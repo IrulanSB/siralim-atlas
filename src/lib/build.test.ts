@@ -794,7 +794,7 @@ describe('preset library audit (representative checks)', () => {
     expect(b.relics).toHaveLength(6);
     const slot1 = b.party[0];
     expect(slot1.creatureId).toBe('creature:aegis-angel');
-    expect(slot1.fusionId).toBe('creature:diamond-paragon');
+    expect(slot1.fusionId).toBe('creature:unicorn-holycaster');
     expect(slot1.artifact).toMatchObject({ typeId: 'shield', tier: 50, extraUpgrade: true });
     expect(slot1.artifact.statSlots.every(Boolean)).toBe(true);
     expect(slot1.nether.enabled).toBe(true);

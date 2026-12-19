@@ -168,7 +168,7 @@ export function HomePage() {
         <header className="home-head">
           <div className="home-head-copy">
             <h1>Builds</h1>
-            <p>430 ready-to-play presets — 10 for every specialization, from fresh-save leveling to maxed endgame. Add one to your local library, then tune it.</p>
+            <p>430 presets — 10 for every specialization with a Realm Depth path: <strong>RD 1–25</strong> start → <strong>RD 25–64</strong> story → <strong>RD 65–239</strong> post-story → <strong>RD 240–414</strong> no-Guild → <strong>RD 415+</strong> endgame. Each preset lists when to switch and what it pushes to.</p>
           </div>
           <div className="section-actions">
             <div className="search-field home-search">
@@ -208,16 +208,22 @@ export function HomePage() {
                   ))}
                 </select>
               </label>
-              <div className="chip-row" role="group" aria-label="Filter by stage">
-                {([['all', `All stages ${presets.length}`], ['leveling', `Leveling ${stageCounts.leveling}`], ['midgame', `Midgame ${stageCounts.midgame}`], ['endgame', `Endgame ${stageCounts.endgame}`]] as const).map(([value, label]) => (
+              <div className="chip-row" role="group" aria-label="Filter by stage and Realm Depth">
+                {([
+                  ['all', `All stages ${presets.length}`, 'RD 1–415+'],
+                  ['leveling', `Leveling ${stageCounts.leveling}`, 'RD 1–64'],
+                  ['midgame', `Midgame ${stageCounts.midgame}`, 'RD 65–239'],
+                  ['endgame', `Endgame ${stageCounts.endgame}`, 'RD 415+'],
+                ] as const).map(([value, label, depthLabel]) => (
                   <button
                     key={value}
                     type="button"
                     className={`chip${libStage === value ? ' is-active' : ''}`}
                     aria-pressed={libStage === value}
                     onClick={() => setLibStage(value)}
+                    title={value === 'all' ? 'Every Realm Depth band' : value === 'leveling' ? 'Story leveling builds: RD 1–25 and RD 25–64 (Antiquarian starts at RD 65)' : value === 'midgame' ? 'Post-story push: RD 65–239 (later cores switch at RD 75–90; Antiquarian at RD 240)' : 'Endgame builds: No-Guild RD 240–414 and Guild/RD 415+ setups'}
                   >
-                    {label}
+                    {label}{value !== 'all' && <span className="chip-depth">{depthLabel}</span>}
                   </button>
                 ))}
               </div>
@@ -239,6 +245,7 @@ export function HomePage() {
                         <div className="lib-row-main">
                           <div className="lib-row-top">
                             <button type="button" className="lib-row-name" onClick={() => setPresetDetail(p)} title="Open preset details">{p.name}</button>
+                            <span className="depth-tag" title={`${p.depth.when} ${p.depth.pushNote}`}>{p.depth.rangeLabel}</span>
                             <span className={`stage-tag stage-${p.stage}`}>{STAGE_LABEL[p.stage]}</span>
                             <span className="lib-role">{p.role}</span>
                           </div>
@@ -282,7 +289,7 @@ export function HomePage() {
                   <li key={cb.link}>
                     <div className="lib-community-head">
                       <a href={cb.link} target="_blank" rel="noreferrer noopener">{cb.name}</a>
-                      <span className="lib-community-meta">{cb.spec} · {cb.stage}{cb.experimental ? ' · experimental' : ''}{cb.credit ? ` · by ${cb.credit}` : ''}</span>
+                      <span className="lib-community-meta">{cb.spec} · {cb.stageLabel} · tested at RD {cb.rd}{cb.experimental ? ' · experimental' : ''}{cb.credit ? ` · by ${cb.credit}` : ''}</span>
                     </div>
                     <p className="lib-community-desc">{cb.desc}</p>
                     <p className="lib-community-creatures">{cb.creatures}</p>
@@ -417,8 +424,29 @@ export function HomePage() {
             const p = index.perkById.get(id);
             return sum + (p ? (b.perkRanks[id] ?? 0) * p.costPerRank : 0);
           }, 0);
+          const d = presetDetail.depth;
+          const pathPresets = presets.filter((x) => x.specName === presetDetail.specName).sort((x, y) => x.pathOrder - y.pathOrder);
+          const nextPreset = d.nextPresetId ? presets.find((x) => x.id === d.nextPresetId) ?? null : null;
           return (
             <div className="preset-detail">
+              <section className="preset-depth" aria-label="Realm Depth plan">
+                <div className="preset-depth-top">
+                  <span className="preset-depth-range">{d.rangeLabel}</span>
+                  <div className="preset-depth-copy">
+                    <strong>{d.switchAt === 1 ? 'Use from the start' : `Switch in at RD ${d.switchAt}`}{d.pushTo ? ` · pushes to RD ${d.pushTo}` : ' · open-ended deep push'}</strong>
+                    <span>{d.when} {d.pushNote}</span>
+                  </div>
+                </div>
+                <ul className="preset-reqs">
+                  {d.requirements.map((req) => <li key={req}>{req}</li>)}
+                </ul>
+                <p className="preset-level-note">No separate character level: creature levels follow your highest Realm Depth. At RD 43 the Power level-up at the Fusion Lab unlocks, so new recruits can jump straight to your highest level.</p>
+                {nextPreset && (
+                  <button type="button" className="btn btn-sm preset-next" onClick={() => setPresetDetail(nextPreset)}>
+                    Next upgrade: {nextPreset.name.replace(`${nextPreset.specName} — `, '')} · {nextPreset.depth.rangeLabel} <ArrowRight size={13} aria-hidden="true" />
+                  </button>
+                )}
+              </section>
               <p className="preset-summary">{presetDetail.summary}</p>
               <p className="preset-notes">{b.notes}</p>
               <div className="preset-grid">
@@ -444,6 +472,29 @@ export function HomePage() {
                   </dl>
                 </section>
               </div>
+              <section className="preset-path" aria-label={`Progression path for ${presetDetail.specName}`}>
+                <h3>Progression path — {presetDetail.specName}</h3>
+                <div className="preset-path-list">
+                  {pathPresets.map((step) => {
+                    const active = step.id === presetDetail.id;
+                    return (
+                      <button
+                        key={step.id}
+                        type="button"
+                        className={`preset-path-step${active ? ' is-current' : ''}`}
+                        aria-current={active ? 'true' : undefined}
+                        onClick={() => setPresetDetail(step)}
+                      >
+                        <span className="preset-path-range">{step.depth.rangeLabel}</span>
+                        <span className="preset-path-main">
+                          <span className="preset-path-name">{step.name.replace(`${step.specName} — `, '')}</span>
+                          <span className="preset-path-role">{step.role.replace(/^[^·]+·\s*/, '')}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
               <p className="preset-source">{presetDetail.source.label} · {presetDetail.tags.join(' · ')}</p>
               <div className="row-wrap preset-actions">
                 <button type="button" className="btn" onClick={() => usePreset(presetDetail, false)}>Add to my builds</button>

@@ -59,7 +59,9 @@ try {
     const libTotal = await page.locator('.home-tab', { hasText: 'Build library' }).innerText();
     assert(libTotal.includes('430'), `build library total: ${libTotal}`);
     assert((await page.locator('.lib-row').count()) === 30, 'library first page has 30 presets');
-    ok('build library shows 430 presets (first page of 30)');
+    const firstDepth = await page.locator('.lib-row .depth-tag').first().innerText();
+    assert(/^RD \d/.test(firstDepth), `first row shows a Realm Depth band: ${firstDepth}`);
+    ok('build library shows 430 presets (first page of 30)', `first band ${firstDepth}`);
     // Filter by specialization + stage
     await page.locator('.lib-filter-field select').selectOption('Cleric');
     await page.waitForTimeout(150);
@@ -77,9 +79,19 @@ try {
     await page.waitForTimeout(200);
     const detailText = (await page.locator('.modal-card').innerText()).toLowerCase();
     assert(detailText.includes('party') && detailText.includes('team setup'), 'preset details render');
+    assert(detailText.includes('progression path') && detailText.includes('next upgrade'), 'progression path and next upgrade render');
+    assert(/switch in at rd|use from the start/.test(detailText), 'switch-in guidance shown');
+    assert(/pushes to rd|deep push/.test(detailText), 'push target shown');
+    const nextBtn = page.locator('.preset-next');
+    assert((await nextBtn.count()) === 1, 'next upgrade button present');
+    const nextLabel = (await nextBtn.innerText()).trim();
+    await nextBtn.click();
+    await page.waitForTimeout(250);
+    const nextTitle = await page.locator('.modal-title').innerText();
+    assert(nextLabel.includes('Next upgrade') && nextTitle.length > 0, 'next upgrade switches the preset');
     await shot(page, '01b-preset-detail', false);
     await page.keyboard.press('Escape');
-    ok('preset details modal opens');
+    ok('preset details: depth plan, path, next upgrade');
     await context.close();
   }
 
@@ -164,6 +176,7 @@ try {
     await page.waitForTimeout(500);
     const planText = await page.locator('.plan-doc').innerText();
     assert(planText.includes('Cleric — Endgame · Life Wall') && planText.includes('Party'), 'plan sheet content');
+    assert(planText.includes('Depth RD 415+') && /Next upgrade:/i.test(planText), 'plan sheet carries the depth plan and next upgrade');
     assert(planText.toLowerCase().includes('sources'), 'plan sheet sources');
     await shot(page, '13-plan-sheet', false);
     ok('plan sheet renders');
