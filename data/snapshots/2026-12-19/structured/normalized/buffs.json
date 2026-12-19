@@ -1,0 +1,386 @@
+[
+  {
+    "id": "buff:agile",
+    "source": "buffs",
+    "name": "Agile",
+    "text": "Creatures with Agile have an additional, independent chance to dodge attacks.",
+    "textHash": "e7e0d8e4abdb",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "Creatures with {CONDNAME_BUFF_AGILE} have an additional, independent chance to dodge attacks.",
+    "refs": {
+      "statuses": [
+        "Agile"
+      ],
+      "buffs": [
+        "Agile"
+      ]
+    }
+  },
+  {
+    "id": "buff:arcane",
+    "source": "buffs",
+    "name": "Arcane",
+    "text": "When an Arcane creature casts a spell, the spell does not consume any charges. Then, this buff is removed.",
+    "textHash": "17500af04a88",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "Until creature casts a spell."
+    },
+    "markup": "When an {CONDNAME_BUFF_ARCANE} creature {ACTION_casts} a spell, the spell does not consume any {STAT_charges}. Then, this buff is removed.",
+    "refs": {
+      "statuses": [
+        "Arcane"
+      ],
+      "buffs": [
+        "Arcane"
+      ],
+      "actions": [
+        "casts"
+      ],
+      "stats": [
+        "charges"
+      ]
+    }
+  },
+  {
+    "id": "buff:barrier",
+    "source": "buffs",
+    "name": "Barrier",
+    "text": "Barrier absorbs a certain amount of damage. After the maximum amount of damage is dealt, the buff is removed. Barrier strength cannot exceed 200% of a creature's highest stat when this buff is applied.",
+    "textHash": "e16ac772d6d3",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "Until barrier is depleted."
+    },
+    "markup": "{CONDNAME_BUFF_BARRIER} absorbs a certain amount of damage. After the maximum amount of damage is dealt, the buff is removed. {CONDNAME_BUFF_BARRIER} strength cannot exceed 200% of a creature's highest stat when this buff is applied.",
+    "refs": {
+      "statuses": [
+        "Barrier"
+      ],
+      "buffs": [
+        "Barrier"
+      ]
+    }
+  },
+  {
+    "id": "buff:berserk",
+    "source": "buffs",
+    "name": "Berserk",
+    "text": "Berserk creatures deal 50% more damage.",
+    "textHash": "beda07891b08",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "{CONDNAME_BUFF_BERSERK} creatures deal 50% more damage.",
+    "refs": {
+      "statuses": [
+        "Berserk"
+      ],
+      "buffs": [
+        "Berserk"
+      ]
+    }
+  },
+  {
+    "id": "buff:defensive",
+    "source": "buffs",
+    "name": "Defensive",
+    "text": "Creatures with Defensive automatically defend at the end of their turn.",
+    "textHash": "c126f61d6375",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "Creatures with {CONDNAME_BUFF_DEFENSIVE} automatically {ACTION_defend} at the end of their turn.",
+    "refs": {
+      "statuses": [
+        "Defensive"
+      ],
+      "buffs": [
+        "Defensive"
+      ],
+      "actions": [
+        "defend"
+      ]
+    }
+  },
+  {
+    "id": "buff:immune",
+    "source": "buffs",
+    "name": "Immune",
+    "text": "Creatures with Immune can't be afflicted with debuffs.",
+    "textHash": "28fea90b5dcc",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "1 Turn"
+    },
+    "markup": "Creatures with {CONDNAME_BUFF_IMMUNITY} can't be afflicted with debuffs.",
+    "refs": {
+      "statuses": [
+        "Immune"
+      ],
+      "buffs": [
+        "Immune"
+      ]
+    }
+  },
+  {
+    "id": "buff:invisible",
+    "source": "buffs",
+    "name": "Invisible",
+    "text": "Invisible creatures cannot be manually targeted by enemy attacks or spells. This buff is removed after the creature takes an action.",
+    "textHash": "935ae8462ac6",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "Until creature takes an action."
+    },
+    "markup": "{CONDNAME_BUFF_INVISIBLE} creatures cannot be manually targeted by enemy attacks or spells. This buff is removed after the creature takes an action.",
+    "refs": {
+      "statuses": [
+        "Invisible"
+      ],
+      "buffs": [
+        "Invisible"
+      ]
+    }
+  },
+  {
+    "id": "buff:leeching",
+    "source": "buffs",
+    "name": "Leeching",
+    "text": "Creatures with Leeching recover health equal to 25% of the damage they deal.",
+    "textHash": "736ffbed1339",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "Creatures with {CONDNAME_BUFF_LEECH} recover {STAT_health} equal to 25% of the damage they deal.",
+    "refs": {
+      "statuses": [
+        "Leeching"
+      ],
+      "buffs": [
+        "Leeching"
+      ],
+      "stats": [
+        "health"
+      ]
+    }
+  },
+  {
+    "id": "buff:mending",
+    "source": "buffs",
+    "name": "Mending",
+    "text": "Creatures with Mending recover 30% health at the start of their turn.",
+    "textHash": "2bc747c88f97",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "Creatures with {CONDNAME_BUFF_MEND} recover 30% {STAT_health} at the start of their turn.",
+    "refs": {
+      "statuses": [
+        "Mending"
+      ],
+      "buffs": [
+        "Mending"
+      ],
+      "stats": [
+        "health"
+      ]
+    }
+  },
+  {
+    "id": "buff:proficient",
+    "source": "buffs",
+    "name": "Proficient",
+    "text": "Proficient creatures gain 30% more benefits from their Artifact's Stat Slots.",
+    "textHash": "802dba53e7fe",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "{CONDNAME_BUFF_PROFICIENT} creatures gain 30% more benefits from their Artifact's Stat Slots.",
+    "refs": {
+      "statuses": [
+        "Proficient"
+      ],
+      "buffs": [
+        "Proficient"
+      ]
+    }
+  },
+  {
+    "id": "buff:protected",
+    "source": "buffs",
+    "name": "Protected",
+    "text": "Creatures with Protected take 50% less damage.",
+    "textHash": "b0b7b1f9db6d",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "Creatures with {CONDNAME_BUFF_PROTECT} take 50% less damage.",
+    "refs": {
+      "statuses": [
+        "Protected"
+      ],
+      "buffs": [
+        "Protected"
+      ]
+    }
+  },
+  {
+    "id": "buff:rebirth",
+    "source": "buffs",
+    "name": "Rebirth",
+    "text": "Creatures with Rebirth are resurrected with 50% health when they die.",
+    "textHash": "36010f23a89a",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "Creatures with {CONDNAME_BUFF_REBIRTH} are resurrected with 50% {STAT_health} when they die.",
+    "refs": {
+      "statuses": [
+        "Rebirth"
+      ],
+      "buffs": [
+        "Rebirth"
+      ],
+      "stats": [
+        "health"
+      ]
+    }
+  },
+  {
+    "id": "buff:repelling",
+    "source": "buffs",
+    "name": "Repelling",
+    "text": "Repelling creatures have a 50% chance to ignore damage from spells.",
+    "textHash": "f1af2f9aef1e",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "{CONDNAME_BUFF_REPELLING} creatures have a 50% chance to ignore damage from spells.",
+    "refs": {
+      "statuses": [
+        "Repelling"
+      ],
+      "buffs": [
+        "Repelling"
+      ]
+    }
+  },
+  {
+    "id": "buff:savage",
+    "source": "buffs",
+    "name": "Savage",
+    "text": "Savage creatures have an additional, independent chance to deal critical damage with attacks.",
+    "textHash": "8b9c886ee70b",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "{CONDNAME_BUFF_SAVAGE} creatures have an additional, independent chance to deal critical damage with attacks.",
+    "refs": {
+      "statuses": [
+        "Savage"
+      ],
+      "buffs": [
+        "Savage"
+      ]
+    }
+  },
+  {
+    "id": "buff:shelled",
+    "source": "buffs",
+    "name": "Shelled",
+    "text": "Shelled negates the next incoming attack or spell.",
+    "textHash": "41bca44a42f7",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": ""
+    },
+    "markup": "{CONDNAME_BUFF_SHELL} negates the next incoming attack or spell.",
+    "refs": {
+      "statuses": [
+        "Shelled"
+      ],
+      "buffs": [
+        "Shelled"
+      ]
+    }
+  },
+  {
+    "id": "buff:splashing",
+    "source": "buffs",
+    "name": "Splashing",
+    "text": "Creatures with Splashing deal 50% of their damage to enemies adjacent to the target they attack.",
+    "textHash": "bd8277d9d6cb",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "Creatures with {CONDNAME_BUFF_SPLASH} deal 50% of their damage to enemies adjacent to the target they {ACTION_attack}.",
+    "refs": {
+      "statuses": [
+        "Splashing"
+      ],
+      "buffs": [
+        "Splashing"
+      ],
+      "actions": [
+        "attack"
+      ]
+    }
+  },
+  {
+    "id": "buff:taunting",
+    "source": "buffs",
+    "name": "Taunting",
+    "text": "Creatures with Taunting automatically provoke at the end of their turn.",
+    "textHash": "6383147e63d5",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "Creatures with {CONDNAME_BUFF_TAUNT} automatically {ACTION_provoke} at the end of their turn.",
+    "refs": {
+      "statuses": [
+        "Taunting"
+      ],
+      "buffs": [
+        "Taunting"
+      ],
+      "actions": [
+        "provoke"
+      ]
+    }
+  },
+  {
+    "id": "buff:warded",
+    "source": "buffs",
+    "name": "Warded",
+    "text": "Creatures with Warded cannot lose stats.",
+    "textHash": "3dfe21354e4f",
+    "meta": {
+      "kind": "buff",
+      "defaultDuration": "3 Turns"
+    },
+    "markup": "Creatures with {CONDNAME_BUFF_WARD} cannot lose stats.",
+    "refs": {
+      "statuses": [
+        "Warded"
+      ],
+      "buffs": [
+        "Warded"
+      ]
+    }
+  }
+]

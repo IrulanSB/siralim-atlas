@@ -1,0 +1,70 @@
+{
+  "capturedAt": "2026-12-19T19:09:20.862261+00:00",
+  "gameDir": "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Siralim Ultimate",
+  "snapshot": "2026-12-19",
+  "tables": {
+    "creatures": {
+      "entries": 1585,
+      "sourceSha256": "519652ff4bdfd3a8e7f190d322bb2f6eab8effd08fb25c725609a6516fcda3d4",
+      "sourceBytes": 482629
+    },
+    "traits": {
+      "entries": 4257,
+      "sourceSha256": "aee719c4d2beee7936e7f4841a52f8a51cbe70ec3fa3c8fa017b451cd68d926e",
+      "sourceBytes": 5701300
+    },
+    "spells": {
+      "entries": 1494,
+      "sourceSha256": "8bc5aae22b7107f3def2e35156fece48d13efb2dce6c8fa1f8d14f41003c09d9",
+      "sourceBytes": 1572039
+    },
+    "perks": {
+      "entries": 1322,
+      "sourceSha256": "ee18115fd02beb753324f4ebcfb24d41194f610826312ac526e77546a5e6b698",
+      "sourceBytes": 1546831
+    },
+    "cards": {
+      "entries": 465,
+      "sourceSha256": "cfbab0c36bd83636ef9af00d817a830f790172cd631d73d23f11ca7d18ca4066",
+      "sourceBytes": 567981
+    },
+    "projects": {
+      "entries": 258,
+      "sourceSha256": "46f552ff3793e30a1d01575b65e034f50fc94387a8297ba3e4daf0ecc1f3f024",
+      "sourceBytes": 309124
+    },
+    "items": {
+      "entries": 3220,
+      "sourceSha256": "288325dfac6d0b81d6451ab650b40b8bf47e0940ab810dec862bbf6e6adb4631",
+      "sourceBytes": 1167250
+    },
+    "codex": {
+      "entries": 341,
+      "sourceSha256": "de9e10e748f2437b417319d789419fd6bacbb65a52af5ee4a36f5245491cce6d",
+      "sourceBytes": 951210
+    },
+    "masters": {
+      "entries": 312,
+      "sourceSha256": "0158d1af0e86db47706a0e088436167b9eb4e4a043c99418881865695bd810a2",
+      "sourceBytes": 625788
+    },
+    "bosses": {
+      "entries": 597,
+      "sourceSha256": "3b1256c0cf887d646faa169e5f94f275a607cdf466b2c91467a9a185bb342feb",
+      "sourceBytes": 1432862
+    },
+    "ui": {
+      "entries": 3073,
+      "sourceSha256": "389d651ae5f3700b1fa4b91b1d7774c5fd9d10ef96ebb5078304c0fd8fa9529f",
+      "sourceBytes": 3418269
+    },
+    "misc": {
+      "entries": 80,
+      "sourceSha256": "958268bbdb77409cc28ea8a679f6c298590177b5cf5c2971baffaccde918a7bf",
+      "sourceBytes": 15537
+    }
+  },
+  "steamLastUpdated": "1797536292",
+  "steamBuildId": "20548371",
+  "totalEntries": 17004
+}

@@ -1,0 +1,49 @@
+{
+  "guilds": [
+    {
+      "id": "chaos", "name": "Chaos Guild", "currency": "Brimstone", "receptionist": "Riddle",
+      "bonuses": ["Attack Damage", "Critical Chance", "Critical Damage"],
+      "unlock": "Complete the Chaos Guild project after unlocking Guilds in the post-game (wiki: after the Realm Depth 415 Nether Boss; in-game Codex: after defeating each Nether Boss twice)."
+    },
+    {
+      "id": "death", "name": "Death Guild", "currency": "Granite", "receptionist": "Jahithber",
+      "bonuses": ["Stat Reduction Effects", "Minion Damage", "Debuff Potency"],
+      "unlock": "Complete the Death Guild project after unlocking Guilds in the post-game."
+    },
+    {
+      "id": "life", "name": "Life Guild", "currency": "Power", "receptionist": "Jerd",
+      "bonuses": ["Less Attack/Spell Damage Taken", "Healing Given", "Healing Received"],
+      "unlock": "Complete the Life Guild project after unlocking Guilds in the post-game."
+    },
+    {
+      "id": "nature", "name": "Nature Guild", "currency": "Crystal", "receptionist": "Nettle",
+      "bonuses": ["Dodge Chance", "Stat Boost Effects", "Less Indirect Damage Taken"],
+      "unlock": "Complete the Nature Guild project after unlocking Guilds in the post-game."
+    },
+    {
+      "id": "sorcery", "name": "Sorcery Guild", "currency": "Essence", "receptionist": "Brevik",
+      "bonuses": ["Spell Damage", "Spell Healing", "Spell Stat Modification"],
+      "unlock": "Complete the Sorcery Guild project after unlocking Guilds in the post-game."
+    }
+  ],
+  "guildNotes": "Guild reputation increases every 1,000 reputation. Each rank improves a permanent guild bonus and unlocks shop offerings (creatures, spells, decorations) bought with that guild's currency. Shop stock includes rank-locked creatures and spells that are otherwise unavailable in realms until purchased.",
+  "falseGods": [
+    { "name": "Caliban the Unredeemed", "bountyCost": "50 Red Amber, 100 Shiny Amber", "specs": ["Evoker", "Trickster", "Demonologist", "Pariah"], "inscriptions": ["Chaos Orb", "Death Orb", "Life Orb", "Nature Orb", "Sorcery Orb"] },
+    { "name": "Hydranox", "bountyCost": "50 Purple Amber, 100 Bold Amber", "specs": ["Astrologer", "Animator", "Doombringer", "Spellweaver", "Toxicologist"], "inscriptions": ["Replicate", "Dream", "Mutagen", "Hypertrophy", "Acid Breath"] },
+    { "name": "Imp Impington Reborn", "bountyCost": "50 Green Amber, 100 Smoky Amber", "specs": ["Druid", "Tribalist", "Windrunner", "Deprived", "Grovetender"], "inscriptions": ["Laser Beam", "Brethren", "Call Help", "Ha Ho Ha", "Hoo Hay Hell"] },
+    { "name": "Jotun", "bountyCost": "50 Green Amber, 100 Pale Amber", "specs": ["Monk", "Warden", "Witch Doctor", "Brewmaster"], "inscriptions": ["Spirit Bond", "Might of the Jotun", "Overcharge", "Ruse", "Ruin"] },
+    { "name": "Loid Prime", "bountyCost": "50 Blue Amber, 100 Bright Amber", "specs": ["Defiler", "Necromancer", "Reaver", "Mime"], "inscriptions": ["Ultimate Odor", "Mouthbreathe", "Pustule", "Clogged Pores", "Loveless"] },
+    { "name": "Lost Construct", "bountyCost": "50 Blue Amber, 100 Deep Amber", "specs": ["Rune Knight", "Siegemaster", "Engineer", "Antiquarian"], "inscriptions": ["Memento of Speed", "Memento of Attack", "Memento of Intelligence", "Memento of Defense", "Fracking Strike", "Overheat"] },
+    { "name": "Mindwurm", "bountyCost": "50 Purple Amber, 100 Rose Amber", "specs": ["Cabalist", "Dreamshade", "Sorcerer", "Graveborn", "Mesmerist"], "inscriptions": ["Subterfuge", "Insincerity", "Friendly Fire", "Brightwave"] },
+    { "name": "Nebodar", "bountyCost": "50 Red Amber, 100 Glossy Amber", "specs": ["Hell Knight", "Pyromancer", "Gladiator"], "inscriptions": ["Devastation", "Controlled Burn", "Frustration", "Flameheart", "Kindle"] },
+    { "name": "Saint Althea", "bountyCost": "50 Yellow Amber, 100 Murky Amber", "specs": ["Cleric", "Fanatic", "Paladin", "Shadowbringer", "Mermaid"], "inscriptions": ["Prosperity", "Plague", "Saint's Touch", "Ill Fate", "Depression"] },
+    { "name": "The Ancestor", "bountyCost": "50 Yellow Amber, 100 Sparkling Amber", "specs": ["Bloodmage", "Inquisitor", "Purgatorian"], "inscriptions": ["Aggravate", "Revelation", "Warning", "Stonewall", "Feign Death"] }
+  ],
+  "falseGodNotes": [
+    "Take a Bounty at any Guild to fight a False God. After defeating five enemy groups at the listed depth you collect five Runestones; the False God portal appears after collecting all five runes (2.0 change).",
+    "Runes empower the False God. 2.0 removed runes that made the False God weaker; reward bonus is additive and expands the treasure and Anointment pool.",
+    "Defeating a False God gives treasure, Guild reputation, and a choice of Anointments (normally one kept).",
+    "Sources: Siralim Ultimate Wiki — Guilds (community), official 2.0 patch notes (runes/portal changes)."
+  ],
+  "godsAndRealmsNote": "God-to-realm mapping and Avatar table are generated from the Compendium 'Riddles' and 'Avatar Reference Sheet' tabs. Use the in-game Teleportation Shrine to confirm current 2.0 realm assignments."
+}

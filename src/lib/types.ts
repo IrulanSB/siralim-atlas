@@ -1,0 +1,430 @@
+export type Confidence = 'verified' | 'official' | 'community' | 'unknown';
+export type ClassName = 'Chaos' | 'Death' | 'Life' | 'Nature' | 'Sorcery';
+
+export interface SourceClaim {
+  kind: string;
+  label: string;
+  detail?: string;
+  evidence: string;
+  confidence: Confidence;
+  evidenceUrl?: string;
+  location?: string;
+  cost?: string;
+  prerequisites?: string;
+}
+
+export interface SourceRegistryEntry {
+  id: string;
+  label: string;
+  kind: string;
+  url?: string;
+}
+
+export interface Creature {
+  id: string;
+  name: string;
+  family: string;
+  race: string;
+  klass: string;
+  baseStats: { health: number; attack: number; intelligence: number; defense: number; speed: number; total: number } | null;
+  traitName: string;
+  traitId: string;
+  materialName: string;
+  materialId: string;
+  sprite: string | null;
+  isNew2_0: boolean;
+  masteryTrait: string;
+  acquisition: SourceClaim[];
+  hasStats: boolean;
+}
+
+export interface Trait {
+  id: string;
+  name: string;
+  text: string;
+  textConfidence: 'verified' | 'community';
+  class: string;
+  family: string;
+  creature: string;
+  materialName: string;
+  materialId: string;
+  slots: string[];
+  doesNotStack: boolean;
+  tags: Record<string, string[]>;
+  acquisition: SourceClaim[];
+}
+
+export interface Material {
+  id: string;
+  name: string;
+  owners: string[];
+  traits: string[];
+  acquisition: SourceClaim[];
+  searchBlob?: string;
+}
+
+export interface Spell {
+  id: string;
+  name: string;
+  text: string;
+  textConfidence: 'verified' | 'community';
+  klass: string;
+  charges: number | null;
+  isNew2_0: boolean;
+  tags: Record<string, string[]>;
+  acquisition: SourceClaim[];
+  legacyApiOnly?: boolean;
+}
+
+export interface Spec {
+  id: string;
+  name: string;
+  abbreviation: string;
+  description: string;
+  unlockText: string;
+  unlock: SourceClaim[];
+  perkIds: string[];
+  isNew2_0: boolean;
+  isChallenge: boolean;
+  starterAllowed: boolean;
+}
+
+export interface Perk {
+  id: string;
+  name: string;
+  text: string;
+  specName: string;
+  specId: string;
+  ranks: number;
+  costPerRank: number;
+  ascension: boolean;
+  anointmentEligible: boolean;
+  anointmentExcludedBy2_0: boolean;
+  tags: Record<string, string[]>;
+  acquisition: SourceClaim[];
+}
+
+export interface RelicRank {
+  rank: number;
+  text: string;
+}
+
+export interface Relic {
+  id: string;
+  name: string;
+  title: string;
+  god: string;
+  statBonus: string;
+  ranks: RelicRank[];
+  acquisition: SourceClaim[];
+}
+
+export interface CardTier {
+  tier: number;
+  required: number;
+  text: string;
+}
+
+export interface CardSet {
+  id: string;
+  family: string;
+  tiers: CardTier[];
+  acquisition: SourceClaim[];
+}
+
+export interface ArtifactMod {
+  id: string;
+  key: string;
+  name: string;
+  text: string;
+  category: 'stat' | 'trick' | 'trait' | 'spell';
+  slotType: string;
+  materialName: string;
+  stats: string[];
+  acquisition: SourceClaim[];
+}
+
+export interface GemProp {
+  id: string;
+  key: string;
+  name: string;
+  text: string;
+  materialName: string;
+  god: string;
+  acquisition: SourceClaim[];
+}
+
+export interface ArtifactType {
+  id: string;
+  name: string;
+  stat: string;
+  trigger: string;
+  proc: number;
+  note: string;
+}
+
+export interface ArtifactSlotRule {
+  id: string;
+  type: 'stat' | 'trick' | 'trait' | 'spell' | 'nether';
+  label: string;
+  tier: number;
+  requiresExtraUpgrade?: boolean;
+}
+
+export interface RulesData {
+  meta: { snapshot: string; ruleset: string; sources: SourceRegistryEntry[] };
+  artifactTypes: ArtifactType[];
+  artifactSlots: ArtifactSlotRule[];
+  artifactCosts: {
+    craft: number;
+    tierUpgrade: { from: number; cost: number; to: number }[];
+    extraUpgrade: number;
+    cumulativeTo50: number;
+    cumulativeAll: number;
+    note: string;
+  };
+  artifactRules: {
+    maxTier: number;
+    extraUpgradeMax: string;
+    statSlotsDocumented: number;
+    statSlotDiscrepancy: string;
+    trickSlots: number;
+    traitSlots: number;
+    spellSlots: number;
+    netherSlots: number;
+    unsocketing: string;
+    artifactSpellSlot: string;
+    classStrengthCap2_0: string;
+  };
+  spellGemRules: {
+    defaultSlots: number;
+    maxTier: number;
+    propertyTiers: number[];
+    duplicateRule: string;
+    classRule: string;
+    notes: string;
+    crafting: string;
+    uniqueSpells: string;
+  };
+  netherStoneRules: {
+    maxTraits: number;
+    maxSpells: number;
+    traitRarityCost: number;
+    spellRarityCost: number;
+    estimatedMaxSpellSlots: number;
+    notes: string[];
+  };
+  relicRules: {
+    unlockCostPiety: number;
+    upgradeCostFormula: string;
+    upgradeNote: string;
+    perkRanks: number[];
+    statBonusPerRankPct: number;
+    maxPerkRank: number;
+    attunement: string;
+    unlockProject: string;
+    pietySources: string;
+  };
+  anointmentRules: {
+    baseCap: number;
+    excludedPerks: string[];
+    royal: { highbornExtra: number; highbornAscensionExtra: number; masterOfAllExtra: number };
+    sources: string;
+    sourceKind: string;
+  };
+  traitRules: { sources: string[]; fusion: string; stackNote: string; materialUse: string };
+  teamRules: { partySize: number; perkPointRule: string; notACombatEngine: string };
+  sourceRegistry: SourceRegistryEntry[];
+}
+
+export interface Guild {
+  id: string;
+  name: string;
+  currency: string;
+  receptionist: string;
+  bonuses: string[];
+  unlock: string;
+}
+
+export interface FalseGod {
+  name: string;
+  bountyCost: string;
+  specs: string[];
+  inscriptions: string[];
+}
+
+export interface ReferenceData {
+  guilds: Guild[];
+  guildNotes: string;
+  falseGods: FalseGod[];
+  falseGodNotes: string[];
+  godsAndRealms: { god: string; realm: string }[];
+  godsAndRealmsNote: string;
+  avatars: { avatar: string; godspawn: string; realm: string; ultimateSpell: string; dumplingSkin: string }[];
+  realmProperties: { target: string; name: string; text: string; hidden: boolean }[];
+  nemesisModifiers: { name: string; text: string }[];
+  statuses: { id: string; name: string; kind: string; text: string; meta: Record<string, unknown> }[];
+  minions: { id: string; name: string; text: string; meta: Record<string, unknown> }[];
+  favorRanks: { rank: number | null; favorNeeded: number | null; totalFavor: number | null }[];
+}
+
+export interface Coverage {
+  total: number;
+  sourced: number;
+  unknownOnly: number;
+}
+
+export interface MetaData {
+  name: string;
+  version: string;
+  ruleset: string;
+  snapshot: string;
+  generatedAt: string;
+  steamBuildId: string;
+  gameCapturedAt: string;
+  gameTables: Record<string, { entries: number; sourceSha256: string; sourceBytes: number }>;
+  counts: Record<string, number>;
+  coverage: Record<string, Coverage>;
+  textConfidence: Record<string, number>;
+  gaps: string[];
+  sourceRegistry: SourceRegistryEntry[];
+  snapshotNotes: Record<string, string>;
+}
+
+export interface AppData {
+  meta: MetaData;
+  creatures: Creature[];
+  traits: Trait[];
+  materials: Material[];
+  spells: Spell[];
+  specs: Spec[];
+  perks: Perk[];
+  relics: Relic[];
+  cards: CardSet[];
+  artifactMods: ArtifactMod[];
+  gemProps: GemProp[];
+  reference: ReferenceData;
+  rules: RulesData;
+}
+
+export interface DataIndexes {
+  creatureById: Map<string, Creature>;
+  creatureByName: Map<string, Creature>;
+  traitById: Map<string, Trait>;
+  materialById: Map<string, Material>;
+  spellById: Map<string, Spell>;
+  spellByName: Map<string, Spell>;
+  specById: Map<string, Spec>;
+  perkById: Map<string, Perk>;
+  relicById: Map<string, Relic>;
+  cardByName: Map<string, CardSet>;
+  cardById: Map<string, CardSet>;
+  artModById: Map<string, ArtifactMod>;
+  gemPropById: Map<string, GemProp>;
+  artifactTypeById: Map<string, ArtifactType>;
+}
+
+// ---------------------------------------------------------------------------
+// Build plan model
+// ---------------------------------------------------------------------------
+export interface GemPlan {
+  spellId: string | null;
+  tier: number;
+  propertyIds: (string | null)[];
+}
+
+export interface ArtifactPlan {
+  typeId: string | null;
+  tier: number;
+  extraUpgrade: boolean;
+  statSlots: (string | null)[];
+  trickSlots: (string | null)[];
+  spellSlotId: string | null;
+}
+
+export interface NetherPlan {
+  enabled: boolean;
+  rarity: number;
+  traitIds: (string | null)[];
+  spellIds: (string | null)[];
+  extraGemSlots: number;
+  note: string;
+}
+
+export interface PartySlot {
+  id: string;
+  creatureId: string | null;
+  fusionId: string | null;
+  artifact: ArtifactPlan;
+  /** Trait granted by the Artifact's Trait Slot */
+  artifactTraitId: string | null;
+  nether: NetherPlan;
+  gems: GemPlan[];
+  notes: string;
+}
+
+export interface RelicPlan {
+  id: string;
+  relicId: string | null;
+  bearer: number | null;
+  rank: number;
+}
+
+export interface Build {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  dataVersion: string;
+  isSample?: boolean;
+  notes: string;
+  specializationId: string | null;
+  party: PartySlot[];
+  /** perkId -> ranks purchased (only the active spec's perks count toward the sheet) */
+  perkRanks: Record<string, number>;
+  /** perkIds equipped as Anointments */
+  anointments: string[];
+  /** Royal Highborn: treat all non-challenge specs as ascended (+5 instead of +3) */
+  ascensionAllSpecs: boolean;
+  relics: RelicPlan[];
+  /** cardSetId -> target tier 1..3 (0/undefined = none) */
+  cardTargets: Record<string, number>;
+  /** guildId -> target rank 0..50 */
+  guildTargets: Record<string, number>;
+}
+
+export type IssueSeverity = 'error' | 'warning' | 'info';
+
+export interface ValidationIssue {
+  id: string;
+  severity: IssueSeverity;
+  scope: 'slot' | 'team' | 'build';
+  slotIndex?: number;
+  field?: string;
+  message: string;
+}
+
+export interface ArtifactCostSummary {
+  tierCost: number; // craft + tier upgrades, cumulative
+  extraUpgrade: number;
+  total: number;
+}
+
+export interface RelicCostSummary {
+  unlock: number;
+  upgrades: number;
+  total: number;
+}
+
+export type PickerItem = {
+  id: string;
+  title: string;
+  subtitle?: string;
+  description?: string;
+  meta?: string;
+  badges?: { label: string; tone?: string }[];
+  searchText?: string;
+  sprite?: string | null;
+  accent?: string;
+  group?: string;
+};
