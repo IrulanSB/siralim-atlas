@@ -39,6 +39,7 @@ cards = load("cards.json")
 artifact_mods = load("artifactMods.json")
 gem_props = load("gemProps.json")
 reference = load("reference.json")
+community = load("communityBuilds.json")
 
 shards = {
     "creatures": creatures, "traits": traits, "materials": materials, "spells": spells, "specs": specs,
@@ -172,7 +173,20 @@ if tier_costs[50] + rules["artifactCosts"]["extraUpgrade"] != rules["artifactCos
 if len(rules["artifactCosts"]["tierUpgrade"]) != 49:
     err("artifactCosts: expected 49 tier upgrades")
 
-print(f"Validated {sum(len(v) for v in shards.values())} records across {len(shards)} shards.")
+# Community build library (player builds; not part of the record coverage ledger).
+cbuilds = community.get("builds") or []
+if len(cbuilds) != meta["counts"].get("communityBuilds"):
+    err(f"communityBuilds: count {len(cbuilds)} != meta {meta['counts'].get('communityBuilds')}")
+cb_ids = [b.get("id") for b in cbuilds]
+if len(set(cb_ids)) != len(cb_ids):
+    err("communityBuilds: duplicate ids")
+for b in cbuilds:
+    if not b.get("plannerUrl", "").startswith("https://"):
+        err(f"communityBuilds:{b.get('id')}: missing plannerUrl")
+    if not isinstance(b.get("build"), dict) or len(b["build"].get("party", [])) != 6:
+        err(f"communityBuilds:{b.get('id')}: build must have six party slots")
+
+print(f"Validated {sum(len(v) for v in shards.values())} records across {len(shards)} shards + {len(cbuilds)} community builds.")
 print(f"Counts: " + ", ".join(f"{k}={len(v)}" for k, v in shards.items()))
 if WARNINGS:
     print("Warnings:")

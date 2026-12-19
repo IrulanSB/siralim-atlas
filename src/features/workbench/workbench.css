@@ -178,7 +178,12 @@
 .wb-count.is-muted { color: var(--faint); }
 .wb-count.is-muted:hover { color: var(--muted); }
 
-.wb-plan-btn { flex: none; height: 36px; padding: 0 14px; }
+.wb-head-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.wb-plan-btn { flex: none; height: 36px; padding: 0 12px; white-space: nowrap; }
+@media (max-width: 520px) {
+  .wb-head-actions { gap: 4px; }
+  .wb-plan-btn { padding: 0 9px; font-size: 11.5px; }
+}
 .wb-head-break { display: none; }
 
 /* --------------------------------------------------------------------------
@@ -1730,7 +1735,8 @@
   .wb-back { order: 1; }
   .wb-name-field { order: 2; flex: 1 1 110px; padding: 1px 5px 1px 7px; }
   .wb-name-input { font-size: 20px; }
-  .wb-plan-btn { order: 3; height: 38px; padding: 0 12px; }
+  .wb-head-actions { order: 3; }
+  .wb-plan-btn { order: initial; height: 38px; padding: 0 10px; }
   .wb-head-break { display: block; order: 4; flex: 0 0 100%; height: 0; margin: -5px 0; }
   .wb-spec-chip { order: 5; max-width: 100%; overflow: hidden; text-overflow: ellipsis; display: inline-block; line-height: 1.9; }
   .wb-spec-chip svg { vertical-align: -2px; margin-right: 5px; }

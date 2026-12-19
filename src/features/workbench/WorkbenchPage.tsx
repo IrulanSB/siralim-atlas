@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, FileQuestion, Layers, Pencil, ScrollText, ShieldCheck, XCircle,
+  AlertTriangle, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, FileQuestion, Layers, ListChecks, Pencil, ScrollText, ShieldCheck, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds } from '../../lib/store';
@@ -456,9 +456,14 @@ export function WorkbenchPage() {
             </button>
           </div>
 
-          <Link to={`/build/${build.id}/plan`} className="btn btn-gold wb-plan-btn">
-            Plan sheet <ArrowRight size={15} aria-hidden="true" />
-          </Link>
+          <div className="wb-head-actions">
+            <Link to={`/build/${build.id}/plan`} className="btn wb-plan-btn" title="Printable plan sheet: full loadout, sources, share and export">
+              Plan sheet <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+            <Link to={`/build/${build.id}/guide`} className="btn btn-gold wb-plan-btn" title="Acquisition guide: what to get, where, what it costs and in what order">
+              <ListChecks size={15} aria-hidden="true" /> Acquisition guide
+            </Link>
+          </div>
         </div>
       </header>
 

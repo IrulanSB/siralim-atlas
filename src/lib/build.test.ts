@@ -8,7 +8,6 @@ import {
   summarizeIssues, syncGemSlots, traitRefsForSlot, validateBuild,
 } from './build';
 import { buildIndexes } from './data';
-import { createPresetLibrary } from './presets';
 import type { AppData, Build, DataIndexes, GemPlan, PartySlot, ValidationIssue } from './types';
 
 function readShard<T>(name: string): T {
@@ -30,6 +29,7 @@ const data: AppData = {
   gemProps: readShard<AppData['gemProps']>('gemProps'),
   reference: readShard<AppData['reference']>('reference'),
   rules: readShard<AppData['rules']>('rules'),
+  communityBuilds: readShard<AppData['communityBuilds']>('communityBuilds'),
 };
 const index: DataIndexes = buildIndexes(data);
 
@@ -765,58 +765,100 @@ describe('validateBuild: baseline', () => {
   });
 });
 
-describe('preset library audit (representative checks)', () => {
-  const presets = createPresetLibrary(data, index);
+describe('community build library audit', () => {
+  const builds = data.communityBuilds.builds;
   const byName = (name: string) => {
-    const p = presets.find((x) => x.name === name);
-    expect(p, name).toBeTruthy();
-    return p!;
+    const b = builds.find((x) => x.name === name);
+    expect(b, name).toBeTruthy();
+    return b!;
   };
+  const errors = (b: Build) => run(b).filter((i) => i.severity === 'error');
 
-  it('ships 430 legal presets, ten for each specialization', () => {
-    expect(presets).toHaveLength(430);
-    expect(new Set(presets.map((p) => p.id)).size).toBe(430);
-    for (const spec of data.specs) expect(presets.filter((p) => p.specName === spec.name), spec.name).toHaveLength(10);
+  it('ships 334 community builds with unique ids and full origin metadata', () => {
+    expect(builds).toHaveLength(334);
+    expect(new Set(builds.map((b) => b.id)).size).toBe(334);
+    expect(data.meta.counts.communityBuilds).toBe(334);
+    for (const b of builds) {
+      expect(b.name.length, b.id).toBeGreaterThan(2);
+      expect(b.author.length, b.id).toBeGreaterThan(0);
+      expect(b.sourceUrl, b.id).toMatch(/^https:\/\//);
+      expect(b.plannerUrl, b.id).toMatch(/^https:\/\/berated-bert\.github\.io\/siralim-planner\//);
+      expect(['story', 'post-story', 'gotg', 'guilds', 'unknown'], b.id).toContain(b.stage);
+      expect(['2.0', '2.0-era', 'legacy'], b.id).toContain(b.confidence);
+      expect(b.extras.missing.length, b.id).toBeGreaterThan(0);
+    }
+    // Confidence and stage flags stay honest about what the source post states.
+    expect(builds.filter((b) => b.confidence === '2.0').length).toBe(66);
+    expect(builds.filter((b) => b.stage === 'unknown').length).toBe(273);
+    expect(builds.filter((b) => b.anySpec).length).toBeGreaterThan(0);
   });
 
-  it('every preset validates with zero errors and zero warnings', () => {
-    for (const preset of presets) {
-      const issues = run(preset.build);
-      expect(issues, `${preset.name}: ${describeIssues(issues)}`).toEqual([]);
+  it('every community build validates with zero errors and only known community-origin notes', () => {
+    let clean = 0;
+    let withWarnings = 0;
+    for (const cb of builds) {
+      const issues = run(cb.build);
+      expect(errors(cb.build), `${cb.name}: ${describeIssues(issues)}`).toEqual([]);
+      for (const issue of issues) {
+        if (issue.severity === 'warning') {
+          expect(issue.id, cb.name).toMatch(/^slot-\d+-artifact-no-type$/);
+        } else if (issue.severity === 'info') {
+          expect(issue.id, cb.name).toBe('team-no-spec');
+        }
+      }
+      if (issues.some((i) => i.severity === 'warning')) withWarnings += 1;
+      else clean += 1;
+    }
+    expect(withWarnings).toBe(308);
+    expect(clean).toBe(26);
+  });
+
+  it('keeps planner-only fields empty instead of inventing gems, cards, perks or Artifact types', () => {
+    for (const cb of builds) {
+      const build = cb.build;
+      expect(build.originCommunityId, cb.name).toBeUndefined();
+      expect(build.cardTargets, cb.name).toEqual({});
+      expect(build.guildTargets, cb.name).toEqual({});
+      expect(build.perkRanks, cb.name).toEqual({});
+      expect(build.ascensionAllSpecs, cb.name).toBe(false);
+      expect(build.notes, cb.name).toContain('Community build by');
+      expect(build.notes, cb.name).toContain(cb.author);
+      for (const slot of build.party) {
+        expect(slot.artifact.typeId, `${cb.name} slot artifact type`).toBeNull();
+        expect(slot.artifact.statSlots, cb.name).toEqual([null, null, null]);
+        expect(slot.artifact.trickSlots, cb.name).toEqual([null, null]);
+        expect(slot.artifact.spellSlotId, cb.name).toBeNull();
+        expect(slot.gems.every((g) => g.spellId === null && g.propertyIds.every((p) => p === null)), cb.name).toBe(true);
+        if (slot.artifactTraitId) expect(slot.artifact.tier, `${cb.name} artifact trait tier`).toBeGreaterThanOrEqual(15);
+        if (slot.nether.enabled) {
+          expect(slot.artifact.tier, `${cb.name} nether tier`).toBe(50);
+          expect(slot.artifact.extraUpgrade, `${cb.name} nether extra upgrade`).toBe(true);
+        }
+        for (const relic of build.relics) if (relic.relicId) expect(relic.rank, cb.name).toBe(1);
+      }
     }
   });
 
-  it('Cleric - Endgame Life Wall resolves its intended selections', () => {
-    const b = byName('Cleric — Endgame · Life Wall').build;
-    expect(b.specializationId).toBe('spec:cleric');
-    expect(Object.keys(b.perkRanks).length).toBeGreaterThanOrEqual(3);
-    expect(b.anointments).toHaveLength(5);
-    expect(b.relics).toHaveLength(6);
-    const slot1 = b.party[0];
-    expect(slot1.creatureId).toBe('creature:aegis-angel');
-    expect(slot1.fusionId).toBe('creature:unicorn-holycaster');
-    expect(slot1.artifact).toMatchObject({ typeId: 'shield', tier: 50, extraUpgrade: true });
-    expect(slot1.artifact.statSlots.every(Boolean)).toBe(true);
-    expect(slot1.nether.enabled).toBe(true);
-    expect(slot1.gems.length).toBeGreaterThanOrEqual(3);
-    expect(slot1.gems.every((g) => g.spellId !== null && g.propertyIds.filter(Boolean).length === 3)).toBe(true);
-    expect(b.cardTargets['cardset:angel']).toBeGreaterThanOrEqual(1);
-    expect(b.guildTargets.life).toBeGreaterThan(0);
-  });
+  it('resolves representative builds: Chain Lightning Evoker and Animator: Provoke Stack', () => {
+    const cl = byName('Chain Lightning Evoker').build;
+    expect(cl.specializationId).toBe('spec:evoker');
+    expect(cl.anointments).toHaveLength(5);
+    expect(cl.relics.filter((r) => r.relicId)).toEqual([]);
+    expect(cl.party.filter((s) => s.artifactTraitId)).toHaveLength(6);
+    expect(cl.party.filter((s) => s.creatureId && s.fusionId)).toHaveLength(6);
+    expect(cl.party.every((s) => s.nether.enabled === false)).toBe(true);
 
-  it('Hell Knight - Story Start is a fresh-save loadout with the canonical starters', () => {
-    const b = byName('Hell Knight — Story Start').build;
-    expect(b.specializationId).toBe('spec:hell-knight');
-    const names = b.party.filter((s) => s.creatureId).map((s) => index.creatureById.get(s.creatureId!)?.name);
-    expect(names).toContain('Asura Bonebreaker');
-    expect(names).toContain('Asura Heartripper');
-    expect(b.anointments).toEqual([]);
-    expect(b.relics).toEqual([]);
-    expect(b.cardTargets).toEqual({});
-    expect(b.guildTargets).toEqual({});
-    expect(Object.keys(b.perkRanks).length).toBeGreaterThan(0);
-    expect(b.party.every((s) => s.artifact.tier <= 15)).toBe(true);
-    expect(b.party.every((s) => s.nether.enabled === false)).toBe(true);
+    const an = byName('Animator: Provoke Stack').build;
+    expect(an.specializationId).toBe('spec:animator');
+    expect(an.anointments).toEqual([]);
+    expect(an.party.filter((s) => s.artifactTraitId)).toHaveLength(2);
+    expect(an.party.filter((s) => !!s.creatureId)).toHaveLength(6);
+    expect(an.party.filter((s) => !s.fusionId && !!s.creatureId)).toHaveLength(1);
+
+    const nb = byName('Never Battle, Never Lose (Occultist Evoker)').build;
+    expect(nb.relics.filter((r) => r.relicId)).toHaveLength(6);
+    expect(nb.relics.every((r) => r.rank === 1)).toBe(true);
+    expect(nb.party.map((s) => index.creatureById.get(s.creatureId ?? '')?.name)).toContain('Shallan');
   });
 });
 

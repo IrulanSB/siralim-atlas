@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, Check, CheckCircle2, Copy, Download, FileText, Info, Printer, Share2, XCircle,
+  AlertTriangle, ArrowLeft, Check, CheckCircle2, Copy, Download, FileText, Info, ListChecks, Printer, Share2, XCircle,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
 import { useAppData } from '../../lib/data';
@@ -20,6 +21,7 @@ import {
   validateBuild,
 } from '../../lib/build';
 import { buildShareUrl, encodeBuild } from '../../lib/codec';
+import { COMMUNITY_DIRECTORY_LABEL, COMMUNITY_DIRECTORY_URL, communityOriginOf, confidenceShort } from '../../lib/community';
 import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { ClassBadge, CreatureSprite, EmptyState, Modal } from '../../components/ui';
 import { SourceList } from '../../components/SourceCard';
@@ -467,7 +469,7 @@ function PartySlotCard({ slot, slotIndex, data, index }: { slot: PartySlot; slot
 // Team & rules document section
 // ---------------------------------------------------------------------------
 
-function TeamRulesSection({ build, data, index }: { build: Build; data: AppData; index: DataIndexes }) {
+function TeamRulesSection({ build, data, index, part = 'all' }: { build: Build; data: AppData; index: DataIndexes; part?: 'all' | 'first' | 'second' }) {
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
   const perks = specPerks(build, data);
   const { spent, ranks } = activePerkPoints(build, data);
@@ -502,14 +504,15 @@ function TeamRulesSection({ build, data, index }: { build: Build; data: AppData;
     <section className="plan-section" aria-labelledby="plan-team-title">
       <div className="plan-section-head">
         <div>
-          <div className="plan-kicker">Section 2</div>
-          <h2 id="plan-team-title">Team &amp; rules</h2>
+          <div className="plan-kicker">Section 2{part === 'second' ? ' (continued)' : ''}</div>
+          <h2 id="plan-team-title">{part === 'second' ? 'Team & rules — Relics, cards & Guilds' : part === 'first' ? 'Team & rules — perks & Anointments' : 'Team & rules'}</h2>
           <p className="plan-section-sub">
-            Specialization, perks, Anointments, Relics, card targets and Guild goals — checked against 2.0 rules.
+            {part === 'second' ? 'Relics, card targets and Guild goals — checked against 2.0 rules.' : part === 'first' ? 'Specialization, perks and Anointments — checked against 2.0 rules.' : 'Specialization, perks, Anointments, Relics, card targets and Guild goals — checked against 2.0 rules.'}
           </p>
         </div>
       </div>
 
+      {part !== 'second' && (<>
       {/* Specialization */}
       <div className="plan-panel">
         <div className="plan-panel-head">
@@ -619,6 +622,8 @@ function TeamRulesSection({ build, data, index }: { build: Build; data: AppData;
         </p>
       </div>
 
+      </>)}
+      {part !== 'first' && (<>
       {/* Relics */}
       <div className="plan-panel">
         <div className="plan-panel-head">
@@ -784,15 +789,7 @@ function TeamRulesSection({ build, data, index }: { build: Build; data: AppData;
         </p>
       </div>
 
-      {/* Build notes */}
-      {build.notes.trim() && (
-        <div className="plan-panel">
-          <div className="plan-panel-head">
-            <h3>Build notes</h3>
-          </div>
-          <p className="plan-notes">{build.notes}</p>
-        </div>
-      )}
+      </>)}
     </section>
   );
 }
@@ -848,6 +845,28 @@ function SourcesSection({ sources }: { sources: BuildSourceGroups }) {
   );
 }
 
+function CompactSourceItem({ item }: { item: SourceItem }) {
+  return (
+    <div className="plan-source-item is-compact">
+      <h4 className="plan-source-item-title">{item.title}</h4>
+      {item.claims.length === 0 ? (
+        <p className="plan-muted-line">Unknown — no source recorded for this item in the 2.0 snapshot.</p>
+      ) : (
+        <ul className="plan-compact-claims">
+          {item.claims.map((c, i) => (
+            <li key={i} className={`is-${c.confidence}`}>
+              <strong>{c.label}</strong>
+              {c.cost ? ` · ${c.cost}` : ''}
+              {c.prerequisites ? ` · Needs: ${c.prerequisites}` : ''}
+              <span className="plan-compact-ev"> [{c.evidence}]</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
@@ -856,6 +875,9 @@ export function PlanSheetPage() {
   const { id } = useParams<{ id: string }>();
   const { data, index } = useAppData();
   const build = useBuild(id);
+
+  // Community copies keep originCommunityId: show where the build comes from and link the author's post + planner link.
+  const community = useMemo(() => communityOriginOf(data, build), [data, build]);
 
   const [shareOpen, setShareOpen] = useState(false);
   const [shareCopied, setShareCopied] = useState<'url' | 'code' | null>(null);
@@ -919,6 +941,264 @@ export function PlanSheetPage() {
   const hasErrors = sum.error > 0;
   const hasWarnings = sum.warning > 0;
 
+  // Group repeated slot warnings ("Slot 1: choose an Artifact type…" ×6) so the summary page never clips them.
+  const groupedIssues = (() => {
+    const groups = new Map<string, { severity: ValidationIssue['severity']; base: string; slots: number[]; message: string }>();
+    for (const issue of issues) {
+      const m = issue.message.match(/^Slot (\d+):\s*(.*)$/);
+      const key = `${issue.severity}|${m ? m[2] : issue.message}`;
+      const g = groups.get(key) ?? { severity: issue.severity, base: m ? m[2] : issue.message, slots: [] as number[], message: issue.message };
+      if (m && !g.slots.includes(Number(m[1]))) g.slots.push(Number(m[1]));
+      groups.set(key, g);
+    }
+    return [...groups.values()].map((g) => {
+      if (g.slots.length <= 1) return { key: `${g.severity}|${g.message}`, severity: g.severity, text: g.message };
+      const sorted = [...g.slots].sort((a, b) => a - b);
+      const contiguous = sorted[sorted.length - 1] - sorted[0] === sorted.length - 1;
+      const label = sorted.length > 2 && contiguous ? `Slots ${sorted[0]}–${sorted[sorted.length - 1]}` : `Slots ${sorted.join(', ')}`;
+      return { key: `${g.severity}|${g.base}`, severity: g.severity, text: `${label}: ${g.base}` };
+    });
+  })();
+
+  // ---- A4 pages: summary -> one page per filled slot -> team rules -> sources ----
+  const specPerkNames = spec ? specPerks(build, data).filter((pk) => (build.perkRanks[pk.id] ?? 0) > 0).map((pk) => pk.name) : [];
+  const anointNames = build.anointments.map((pid) => index.perkById.get(pid)?.name ?? pid);
+  const relicNames = build.relics.filter((rp) => rp.relicId).map((rp) => `${index.relicById.get(rp.relicId!)?.name ?? '?'} (rank ${rp.rank})`);
+  const cardsText = Object.entries(build.cardTargets).filter(([, tier]) => tier > 0).map(([cid, tier]) => `${index.cardById.get(cid)?.family ?? cid} Tier ${tier}`).join(', ');
+  const guildsText = Object.entries(build.guildTargets).filter(([, rank]) => rank > 0).map(([gid, rank]) => `${gid} rank ${rank}`).join(', ');
+  const spentPerkPoints = activePerkPoints(build, data).spent;
+  const hasTeamFirst = !!spec || specPerkNames.length > 0 || anointNames.length > 0;
+  const hasTeamSecond = relicNames.length > 0 || cardsText.length > 0 || guildsText.length > 0;
+  const communityOriginBlock = community ? (
+    <p className="plan-origin">
+      <strong>Where this build comes from:</strong> community build “{community.name}” by {community.author} ({community.sourceLabel}
+      {community.rd != null ? `, mentioned RD ${community.rd}` : ''}; {confidenceShort(community.confidence)}).{' '}
+      <a href={community.sourceUrl} target="_blank" rel="noreferrer noopener">Original post</a> ·{' '}
+      <a href={community.plannerUrl} target="_blank" rel="noreferrer noopener">Siralim Planner link</a> ·{' '}
+      <a href={community.directoryUrl} target="_blank" rel="noreferrer noopener">Community Build Directory</a>
+    </p>
+  ) : (
+    <p className="plan-origin"><strong>Where this build comes from:</strong> your build, sourced from the installed 2.0 game files and the Siralim Wiki. <a href={COMMUNITY_DIRECTORY_URL} target="_blank" rel="noreferrer noopener">{COMMUNITY_DIRECTORY_LABEL}</a></p>
+  );
+
+  type PlanPage = { key: string; kind: string; label: string; node: ReactNode };
+  const pages: PlanPage[] = [];
+
+  const overviewRows = slotEntries.map(({ slot, i }) => {
+    const c = slot.creatureId ? index.creatureById.get(slot.creatureId) : null;
+    const f = slot.fusionId ? index.creatureById.get(slot.fusionId) : null;
+    const at = slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId) : null;
+    const nt = slot.nether.enabled ? slot.nether.traitIds.filter(Boolean).map((tid) => index.traitById.get(tid!)?.name ?? '').filter(Boolean) : [];
+    const rp = build.relics.find((r) => r.bearer === i && r.relicId);
+    const relic = rp?.relicId ? index.relicById.get(rp.relicId) : null;
+    const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) : null;
+    const artText = artType || slot.artifact.tier > 1
+      ? `${artType?.name ?? 'Artifact'} · T${slot.artifact.tier}${slot.artifact.extraUpgrade ? '+' : ''}`
+      : '—';
+    const traitText = [at?.name, nt.length ? `Nether: ${nt.join(', ')}` : ''].filter(Boolean).join(' · ');
+    return (
+      <tr key={i}>
+        <td className="plan-num">{i + 1}</td>
+        <td>{c ? <><strong>{c.name}</strong>{f ? <> + {f.name}</> : null}</> : <span className="plan-muted-inline">empty</span>}</td>
+        <td>{artText}</td>
+        <td>{traitText || <span className="plan-muted-inline">—</span>}</td>
+        <td>{relic ? relic.name : <span className="plan-muted-inline">—</span>}</td>
+      </tr>
+    );
+  });
+
+  pages.push({
+    key: 'summary',
+    kind: 'summary',
+    label: 'Summary · legality · party & team at a glance',
+    node: (
+      <>
+        <header className="plan-head">
+          <div className="plan-head-top">
+            <div className="plan-doc-eyebrow">Siralim Atlas — Plan sheet</div>
+            <div className="plan-head-snapshot">Snapshot {data.meta.snapshot} · game build {data.meta.steamBuildId || '—'} · ruleset 2.0</div>
+          </div>
+          <h1 className="plan-title">{build.name || 'Untitled build'}</h1>
+          <div className="plan-head-badges">
+            {spec ? (
+              <span className="plan-spec-pill">
+                <span className="plan-spec-pill-abbr" aria-hidden="true">{spec.abbreviation || spec.name.slice(0, 2).toUpperCase()}</span>
+                {spec.name}
+                {spec.isChallenge && <em>Challenge</em>}
+                {spec.isNew2_0 && <em>New in 2.0</em>}
+                {spec.starterAllowed && <em>Starter-eligible</em>}
+              </span>
+            ) : build.specializationId ? (
+              <span className="plan-pill-muted is-bad">Unknown specialization</span>
+            ) : (
+              <span className="plan-pill-muted">No specialization selected</span>
+            )}
+            {community && <span className="plan-pill-muted">Community · {community.stageLabel}</span>}
+            <span className="plan-pill-muted">Generated {formatDate(generatedAt)}</span>
+          </div>
+
+          <div className={`plan-legality ${hasErrors ? 'is-error' : hasWarnings ? 'is-warn' : 'is-ok'}`}>
+            <div className="plan-legality-head">
+              {hasErrors
+                ? <XCircle size={18} aria-hidden="true" />
+                : hasWarnings
+                  ? <AlertTriangle size={18} aria-hidden="true" />
+                  : <CheckCircle2 size={18} aria-hidden="true" />}
+              <strong>
+                {hasErrors || hasWarnings
+                  ? `${sum.error} error${sum.error === 1 ? '' : 's'} · ${sum.warning} warning${sum.warning === 1 ? '' : 's'}`
+                  : 'No legality issues'}
+              </strong>
+              {sum.info > 0 && <span className="plan-legality-info">{sum.info} note{sum.info === 1 ? '' : 's'}</span>}
+            </div>
+            {issues.length > 0 && (
+              <ul className="plan-legality-list">
+                {groupedIssues.map((issue) => (
+                  <li key={issue.key} className={`plan-issue is-${issue.severity}`}>
+                    {issue.severity === 'error'
+                      ? <XCircle size={14} aria-hidden="true" />
+                      : issue.severity === 'warning'
+                        ? <AlertTriangle size={14} aria-hidden="true" />
+                        : <Info size={14} aria-hidden="true" />}
+                    <span>{issue.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <p className="plan-disclaimer">
+            This sheet checks legality and sourcing. It does not calculate damage or combat strength.
+          </p>
+          {communityOriginBlock}
+          {build.notes.trim() && (
+            <div className="plan-head-notes">
+              <span className="plan-label">Build notes</span>
+              <p>{build.notes}</p>
+            </div>
+          )}
+        </header>
+
+        <section className="plan-section plan-overview" aria-labelledby="plan-overview-title">
+          <div className="plan-section-head">
+            <div>
+              <div className="plan-kicker">At a glance</div>
+              <h2 id="plan-overview-title">Party &amp; team</h2>
+            </div>
+          </div>
+          {filledSlots.length === 0 ? (
+            <p className="plan-none">No creatures or gear planned in the six party slots yet. Fill the workbench slots, then return here for the printable sheet.</p>
+          ) : (
+            <>
+              <table className="plan-overview-table">
+                <thead><tr><th>Slot</th><th>Creature + fusion</th><th>Artifact</th><th>Artifact trait / Nether</th><th>Relic</th></tr></thead>
+                <tbody>{overviewRows}</tbody>
+              </table>
+              {emptySlotLabels.length > 0 && <p className="plan-empty-slots">Empty slots ({emptySlotLabels.length} of 6): {emptySlotLabels.join(', ')}.</p>}
+            </>
+          )}
+          <div className="plan-overview-team">
+            <span><strong>Specialization</strong> {spec ? spec.name : 'none'}</span>
+            <span><strong>Perks</strong> {specPerkNames.length ? `${specPerkNames.length} chosen · ${formatNumber(spentPerkPoints)} pts` : 'none'}</span>
+            <span><strong>Anointments</strong> {anointNames.length ? anointNames.join(', ') : 'none'}</span>
+            <span><strong>Relics</strong> {relicNames.length ? relicNames.join(', ') : 'none'}</span>
+            <span><strong>Card targets</strong> {cardsText || 'none'}</span>
+            <span><strong>Guild targets</strong> {guildsText || 'none'}</span>
+          </div>
+        </section>
+      </>
+    ),
+  });
+
+  filledSlots.forEach(({ slot, i }, fi) => {
+    const c = slot.creatureId ? index.creatureById.get(slot.creatureId) : null;
+    pages.push({
+      key: `slot-${i}`,
+      kind: 'slot',
+      label: `Slot ${i + 1}${c ? ` · ${c.name}` : ''} · full loadout`,
+      node: (
+        <>
+          <div className="plan-page-heading">
+            <div className="plan-kicker">Section 1 · Party · slot {fi + 1} of {filledSlots.length}</div>
+            <h2>Slot {i + 1}{c ? ` — ${c.name}` : ''}</h2>
+            <p>Base stats come from the Siralim Wiki; item sources for this slot are on its Sources page.</p>
+          </div>
+          <div className="plan-slots">
+            <PartySlotCard slot={slot} slotIndex={i} data={data} index={index} />
+          </div>
+        </>
+      ),
+    });
+  });
+
+  if (hasTeamFirst) {
+    pages.push({ key: 'team-perks', kind: 'team', label: 'Specialization, perks & Anointments', node: <TeamRulesSection build={build} data={data} index={index} part="first" /> });
+  }
+  if (hasTeamSecond) {
+    pages.push({ key: 'team-gear', kind: 'team', label: 'Relics, cards & Guilds', node: <TeamRulesSection build={build} data={data} index={index} part="second" /> });
+  }
+
+  if (sources) {
+    const renderItems = (items: SourceItem[]) => items.map((item, idx) => <CompactSourceItem key={`${item.key}-${idx}`} item={item} />);
+    for (const group of sources.party) {
+      if (group.items.length === 0) continue;
+      const coreItems = group.items.filter((it) => !it.key.startsWith('gem-') && !it.key.startsWith('nether-'));
+      const gemItems = group.items.filter((it) => it.key.startsWith('gem-') || it.key.startsWith('nether-'));
+      if (coreItems.length) {
+        pages.push({
+          key: `src-${group.slotIndex}-core`, kind: 'sources', label: `Sources · ${group.slotIndex + 1}${group.heading.includes('·') ? group.heading.slice(group.heading.indexOf('·')) : ''} · creature, traits & Artifact`,
+          node: (
+            <>
+              <div className="plan-page-heading">
+                <div className="plan-kicker">Section 3 · Sources</div>
+                <h2>{group.heading}</h2>
+                <p>Creature, fusion, innate / fused / Artifact traits, Artifact materials and Artifact spell.</p>
+              </div>
+              <div className="plan-source-group">{renderItems(coreItems)}</div>
+            </>
+          ),
+        });
+      }
+      if (gemItems.length) {
+        pages.push({
+          key: `src-${group.slotIndex}-gems`, kind: 'sources', label: `Sources · slot ${group.slotIndex + 1} · gems & Nether`,
+          node: (
+            <>
+              <div className="plan-page-heading">
+                <div className="plan-kicker">Section 3 · Sources (continued)</div>
+                <h2>{group.heading} — Spell Gems &amp; Nether</h2>
+                <p>Nether Stone targets, Spell Gems, gem properties and their sources.</p>
+              </div>
+              <div className="plan-source-group">{renderItems(gemItems)}</div>
+            </>
+          ),
+        });
+      }
+    }
+    if (sources.team.length > 0) {
+      const chunkSize = 6;
+      const chunks: SourceItem[][] = [];
+      for (let ci = 0; ci < sources.team.length; ci += chunkSize) chunks.push(sources.team.slice(ci, ci + chunkSize));
+      chunks.forEach((chunk, ci) => {
+        pages.push({
+          key: `src-team-${ci}`, kind: 'sources', label: `Sources · team & rules${chunks.length > 1 ? ` (${ci + 1}/${chunks.length})` : ''}`,
+          node: (
+            <>
+              <div className="plan-page-heading">
+                <div className="plan-kicker">Section 3 · Sources{chunks.length > 1 ? ` (${ci + 1}/${chunks.length})` : ''}</div>
+                <h2>Team &amp; rules</h2>
+                <p>Specialization, Anointments, Relics, cards and Guilds.</p>
+              </div>
+              <div className="plan-source-group">{renderItems(chunk)}</div>
+            </>
+          ),
+        });
+      });
+    }
+  }
+  const totalPages = pages.length;
+  const generatedFooter = `Siralim Atlas · ${build.name} · snapshot ${data.meta.snapshot} · game build ${data.meta.steamBuildId || '—'} · generated ${formatDateTime(generatedAt)}`;
+
   const openShare = () => {
     setShareCopied(null);
     setShareFallback(null);
@@ -963,6 +1243,9 @@ export function PlanSheetPage() {
           <Link to={`/build/${build.id}`} className="btn btn-ghost btn-sm plan-back">
             <ArrowLeft size={15} aria-hidden="true" /> Edit build
           </Link>
+          <Link to={`/build/${build.id}/guide`} className="btn btn-sm btn-gold plan-guide-link" title="Acquisition guide: what to get and in what order">
+            <ListChecks size={15} aria-hidden="true" /> Acquisition guide
+          </Link>
           <span className="plan-toolbar-title">Plan sheet</span>
           <span className="plan-snapshot-pill">Data snapshot · 2.0 · {data.meta.snapshot}</span>
           <div className="plan-toolbar-actions">
@@ -988,121 +1271,16 @@ export function PlanSheetPage() {
       </header>
 
       <div className="plan-sheet-wrap">
-        <article className="plan-doc" aria-label={`Plan sheet for ${build.name}`}>
-          {/* Sheet header */}
-          <header className="plan-head">
-            <div className="plan-head-top">
-              <div className="plan-doc-eyebrow">Siralim Atlas — Plan sheet</div>
-              <div className="plan-head-snapshot">Data snapshot {data.meta.snapshot} · game build {data.meta.steamBuildId || '—'} · ruleset 2.0</div>
-            </div>
-            <h1 className="plan-title">{build.name || 'Untitled build'}</h1>
-            <div className="plan-head-badges">
-              {spec ? (
-                <span className="plan-spec-pill">
-                  <span className="plan-spec-pill-abbr" aria-hidden="true">{spec.abbreviation}</span>
-                  {spec.name}
-                  {spec.isChallenge && <em>Challenge</em>}
-                  {spec.isNew2_0 && <em>New in 2.0</em>}
-                  {spec.starterAllowed && <em>Starter-eligible</em>}
-                </span>
-              ) : build.specializationId ? (
-                <span className="plan-pill-muted is-bad">Unknown specialization</span>
-              ) : (
-                <span className="plan-pill-muted">No specialization selected</span>
-              )}
-              <span className="plan-pill-muted">Ruleset 2.0</span>
-              <span className="plan-pill-muted">Snapshot {data.meta.snapshot}</span>
-              <span className="plan-pill-muted">Generated {formatDate(generatedAt)}</span>
-            </div>
-
-            <div className={`plan-legality ${hasErrors ? 'is-error' : hasWarnings ? 'is-warn' : 'is-ok'}`}>
-              <div className="plan-legality-head">
-                {hasErrors
-                  ? <XCircle size={18} aria-hidden="true" />
-                  : hasWarnings
-                    ? <AlertTriangle size={18} aria-hidden="true" />
-                    : <CheckCircle2 size={18} aria-hidden="true" />}
-                <strong>
-                  {hasErrors || hasWarnings
-                    ? `${sum.error} error${sum.error === 1 ? '' : 's'} · ${sum.warning} warning${sum.warning === 1 ? '' : 's'}`
-                    : 'No legality issues'}
-                </strong>
-                {sum.info > 0 && <span className="plan-legality-info">{sum.info} note{sum.info === 1 ? '' : 's'}</span>}
-              </div>
-              {issues.length > 0 && (
-                <ul className="plan-legality-list">
-                  {issues.map((issue) => (
-                    <li key={issue.id} className={`plan-issue is-${issue.severity}`}>
-                      {issue.severity === 'error'
-                        ? <XCircle size={14} aria-hidden="true" />
-                        : issue.severity === 'warning'
-                          ? <AlertTriangle size={14} aria-hidden="true" />
-                          : <Info size={14} aria-hidden="true" />}
-                      <span>{issue.message}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <p className="plan-disclaimer">
-              This sheet checks legality and sourcing. It does not calculate damage or combat strength.
-            </p>
-
-            {build.notes.trim() && (
-              <div className="plan-head-notes">
-                <span className="plan-label">Build notes</span>
-                <p>{build.notes}</p>
-              </div>
-            )}
-          </header>
-
-          {/* Party */}
-          <section className="plan-section" aria-labelledby="plan-party-title">
-            <div className="plan-section-head">
-              <div>
-                <div className="plan-kicker">Section 1</div>
-                <h2 id="plan-party-title">Party</h2>
-                <p className="plan-section-sub">
-                  {filledSlots.length} of 6 slots planned. Base stats are shown when the snapshot records them; empty slots are listed at the bottom.
-                </p>
-              </div>
-            </div>
-            {filledSlots.length === 0 ? (
-              <p className="plan-none">
-                No creatures or gear planned in the six party slots yet. Fill the workbench slots, then return here for the printable sheet.
-              </p>
-            ) : (
-              <div className="plan-slots">
-                {filledSlots.map(({ slot, i }) => (
-                  <PartySlotCard key={slot.id || i} slot={slot} slotIndex={i} data={data} index={index} />
-                ))}
-              </div>
-            )}
-            {filledSlots.length > 0 && emptySlotLabels.length > 0 && (
-              <p className="plan-empty-slots">
-                Empty slots ({emptySlotLabels.length} of 6): {emptySlotLabels.join(', ')}.
-              </p>
-            )}
-          </section>
-
-          {/* Team & rules */}
-          <TeamRulesSection build={build} data={data} index={index} />
-
-          {/* Sources */}
-          {sources && <SourcesSection sources={sources} />}
-
-          <footer className="plan-foot">
-            <div className="plan-foot-row">
-              <span><strong>Data snapshot</strong> {data.meta.snapshot}</span>
-              <span><strong>Game build</strong> {data.meta.steamBuildId || '—'}</span>
-              <span><strong>Ruleset</strong> Siralim Ultimate 2.0</span>
-              <span><strong>Generated</strong> {formatDateTime(generatedAt)}</span>
-            </div>
-            <p>Unofficial fan project. Siralim Ultimate © Thylacine Studios. Not affiliated with or endorsed by Thylacine Studios.</p>
-            <p>Checks loadout legality, requirements, costs and sources only — no damage calculation or combat simulation.</p>
-          </footer>
-        </article>
+        {pages.map((pg, pi) => (
+          <article className={`plan-doc plan-page-sheet plan-sheet-${pg.kind}`} key={pg.key} aria-label={`${build.name} — ${pg.label} (page ${pi + 1} of ${totalPages})`}>
+            <div className="plan-page-body">{pg.node}</div>
+            <footer className="plan-page-foot">
+              <span className="plan-page-foot-label">{pg.label}</span>
+              <span className="plan-page-foot-meta">{generatedFooter}</span>
+              <span className="plan-page-foot-num">Page {pi + 1} / {totalPages}</span>
+            </footer>
+          </article>
+        ))}
       </div>
 
       {notice && <div className="plan-toast" role="status" aria-live="polite"><CheckCircle2 size={15} aria-hidden="true" /> {notice}</div>}

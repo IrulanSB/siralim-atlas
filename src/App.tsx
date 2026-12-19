@@ -7,6 +7,7 @@ import { HomePage } from './features/home/HomePage';
 import { DataPage } from './features/data/DataPage';
 import { WorkbenchPage } from './features/workbench/WorkbenchPage';
 import { PlanSheetPage } from './features/plan/PlanSheetPage';
+import { GuidePage } from './features/guide/GuidePage';
 import { CodexPage } from './features/codex/CodexPage';
 
 function ScrollToTop() {
@@ -109,6 +110,7 @@ function RoutedApp() {
           <Route path="/" element={<HomePage />} />
           <Route path="/build/:id" element={<WorkbenchPage />} />
           <Route path="/build/:id/plan" element={<PlanSheetPage />} />
+          <Route path="/build/:id/guide" element={<GuidePage />} />
           <Route path="/codex" element={<CodexPage />} />
           <Route path="/data" element={<DataPage />} />
           <Route path="/import/:code" element={<HomePage />} />

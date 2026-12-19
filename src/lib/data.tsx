@@ -5,7 +5,7 @@ import type {
 
 const SHARDS = [
   'meta', 'creatures', 'traits', 'materials', 'spells', 'specs', 'perks', 'relics',
-  'cards', 'artifactMods', 'gemProps', 'reference', 'rules',
+  'cards', 'artifactMods', 'gemProps', 'reference', 'rules', 'communityBuilds',
 ] as const;
 
 function normKey(s: string): string {

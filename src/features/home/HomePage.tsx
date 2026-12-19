@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowRight, BookOpen, CheckCircle2, ChevronRight, Copy, Database, Download, FileJson,
-  FileText, Layers, Plus, Search, Trash2, Upload, XCircle,
+  AlertTriangle, ArrowRight, BookOpen, CheckCircle2, ChevronRight, Copy, Download, ExternalLink, FileJson,
+  FileText, Layers, ListChecks, Plus, Search, Trash2, Upload, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
 import { summarizeIssues, validateBuild } from '../../lib/build';
 import { decodeBuild } from '../../lib/codec';
-import { createPresetLibrary, type PresetBuild } from '../../lib/presets';
-import { COMMUNITY_BUILDS } from '../../lib/communityBuilds';
-import type { Build, PresetStage } from '../../lib/types';
+import {
+  COMMUNITY_DIRECTORY_LABEL, COMMUNITY_DIRECTORY_URL, COMMUNITY_STAGE_FILTERS, communityBuildsOf, communityOriginOf,
+  communitySpecLabel, confidenceShort, confidenceTone, stageFilterFor,
+} from '../../lib/community';
+import type { Build, CommunityBuildRecord } from '../../lib/types';
 import { CreatureSprite, EmptyState, Modal } from '../../components/ui';
 import { formatDate, formatNumber } from '../../lib/format';
 import './home.css';
@@ -27,8 +29,12 @@ function downloadJson(build: Build) {
   URL.revokeObjectURL(url);
 }
 
-const STAGE_LABEL: Record<PresetStage, string> = { leveling: 'Leveling', midgame: 'Midgame', endgame: 'Endgame' };
 const LIB_PAGE = 30;
+const STAGE_BADGE: Record<string, string> = {
+  story: 'Story', 'post-story': 'Post-story', gotg: 'Gate', guilds: 'Guilds', unknown: 'Unstated',
+};
+
+type LibStage = 'all' | 'story' | 'post-story' | 'gotg' | 'guilds' | 'unknown';
 
 export function HomePage() {
   const { data, index } = useAppData();
@@ -38,9 +44,9 @@ export function HomePage() {
   const [tab, setTab] = useState<'library' | 'mine'>(() => (builds.length === 0 ? 'library' : 'mine'));
   const [query, setQuery] = useState('');
   const [libSpec, setLibSpec] = useState('all');
-  const [libStage, setLibStage] = useState<'all' | PresetStage>('all');
+  const [libStage, setLibStage] = useState<LibStage>('all');
   const [libVisible, setLibVisible] = useState(LIB_PAGE);
-  const [presetDetail, setPresetDetail] = useState<PresetBuild | null>(null);
+  const [detail, setDetail] = useState<CommunityBuildRecord | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
@@ -49,17 +55,17 @@ export function HomePage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const autoImported = useRef(false);
 
-  const presets = useMemo(() => createPresetLibrary(data, index), [data, index]);
-  const specNames = useMemo(() => {
-    const seen: string[] = [];
-    for (const p of presets) if (!seen.includes(p.specName)) seen.push(p.specName);
-    return seen;
-  }, [presets]);
-  const stageCounts = useMemo(() => ({
-    leveling: presets.filter((p) => p.stage === 'leveling').length,
-    midgame: presets.filter((p) => p.stage === 'midgame').length,
-    endgame: presets.filter((p) => p.stage === 'endgame').length,
-  }), [presets]);
+  const community = useMemo(() => communityBuildsOf(data), [data]);
+  const specOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const b of community) counts.set(communitySpecLabel(b), (counts.get(communitySpecLabel(b)) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => (a[0] === 'Any specialization' ? 1 : 0) - (b[0] === 'Any specialization' ? 1 : 0) || a[0].localeCompare(b[0]));
+  }, [community]);
+  const stageCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: community.length, story: 0, 'post-story': 0, gotg: 0, guilds: 0, unknown: 0 };
+    for (const b of community) counts[b.stage] = (counts[b.stage] ?? 0) + 1;
+    return counts;
+  }, [community]);
 
   const tryImport = (raw: string) => {
     const res = decodeBuild(raw, data, index);
@@ -95,17 +101,18 @@ export function HomePage() {
 
   const q = query.trim().toLowerCase();
 
-  const filteredPresets = useMemo(() => {
-    return presets.filter((p) => {
-      if (libSpec !== 'all' && p.specName !== libSpec) return false;
-      if (libStage !== 'all' && p.stage !== libStage) return false;
+  const filteredCommunity = useMemo(() => {
+    return community.filter((b) => {
+      if (libSpec !== 'all' && communitySpecLabel(b) !== libSpec) return false;
+      if (libStage !== 'all' && b.stage !== libStage) return false;
       if (!q) return true;
-      const creatureNames = p.build.party
-        .map((s) => (s.creatureId ? index.creatureById.get(s.creatureId)?.name ?? '' : ''))
+      const names = b.build.party
+        .flatMap((s) => [s.creatureId, s.fusionId].map((id) => (id ? index.creatureById.get(id)?.name ?? '' : '')))
         .join(' ');
-      return `${p.name} ${p.specName} ${p.role} ${p.summary} ${p.tags.join(' ')} ${p.notes} ${creatureNames}`.toLowerCase().includes(q);
+      const anoints = b.build.anointments.map((id) => index.perkById.get(id)?.name ?? '').join(' ');
+      return `${b.name} ${b.buildName} ${b.specName ?? 'any specialization'} ${b.author} ${b.stageLabel} ${b.confidenceLabel} ${b.description} ${b.mandatory} ${b.creaturesText} ${names} ${anoints}`.toLowerCase().includes(q);
     });
-  }, [presets, libSpec, libStage, q, index]);
+  }, [community, libSpec, libStage, q, index]);
 
   const filteredBuilds = useMemo(() => {
     const sorted = [...builds].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
@@ -136,11 +143,14 @@ export function HomePage() {
     return `${base} (${n})`;
   };
 
-  const usePreset = (preset: PresetBuild, open = true) => {
-    const created = importBuild({ ...preset.build, name: uniqueBuildName(preset.name) });
-    setPresetDetail(null);
-    if (open) {
+  const copyCommunityBuild = (b: CommunityBuildRecord, mode: 'workbench' | 'guide' | 'add' = 'workbench') => {
+    // Keep the origin community id so the copy remembers its author, source links and planner link.
+    const created = importBuild({ ...b.build, name: uniqueBuildName(b.buildName), originCommunityId: b.id });
+    setDetail(null);
+    if (mode === 'workbench') {
       navigate(`/build/${created.id}`);
+    } else if (mode === 'guide') {
+      navigate(`/build/${created.id}/guide`);
     } else {
       setNotice(`Added “${created.name}” to My builds.`);
       setTab('mine');
@@ -151,16 +161,22 @@ export function HomePage() {
   const totalTexts = tc.traitsTotal + tc.spellsTotal + tc.perksTotal + tc.cardEffectsTotal + tc.relicRanksTotal + tc.artifactModsTotal + tc.gemPropsTotal;
   const verifiedTexts = tc.traitsVerified + tc.spellsVerified + tc.perksVerified + tc.cardEffectsVerified + tc.relicRanksVerified + tc.artifactModsVerified + tc.gemPropsVerified;
 
-  const presetParty = (preset: PresetBuild, limit = 6) => {
-    const out: { key: string; name: string; sprite: string | null; klass: string | null; fusion: string | null }[] = [];
-    preset.build.party.forEach((s, i) => {
+  const partyChips = (build: Build, limit = 6) => {
+    const out: { key: string; name: string; sprite: string | null; klass: string | null; fusion: string | null; slot: number }[] = [];
+    build.party.forEach((s, i) => {
       const c = s.creatureId ? index.creatureById.get(s.creatureId) : null;
       if (!c) return;
       const f = s.fusionId ? index.creatureById.get(s.fusionId) : null;
-      out.push({ key: `${preset.id}-${i}`, name: c.name, sprite: c.sprite, klass: c.klass, fusion: f?.name ?? null });
+      out.push({ key: `${build.id}-${i}`, name: c.name, sprite: c.sprite, klass: c.klass, fusion: f?.name ?? null, slot: i + 1 });
     });
     return out.slice(0, limit);
   };
+
+  const stageTabs: { id: LibStage; label: string; band: string }[] = [
+    { id: 'all', label: 'All', band: '' },
+    ...COMMUNITY_STAGE_FILTERS.map((s) => ({ id: s.id as LibStage, label: s.label, band: s.band })),
+    { id: 'unknown', label: 'Unstated', band: '' },
+  ];
 
   return (
     <div className="home">
@@ -168,17 +184,21 @@ export function HomePage() {
         <header className="home-head">
           <div className="home-head-copy">
             <h1>Builds</h1>
-            <p>430 presets — 10 for every specialization with a Realm Depth path: <strong>RD 1–25</strong> start → <strong>RD 25–64</strong> story → <strong>RD 65–239</strong> post-story → <strong>RD 240–414</strong> no-Guild → <strong>RD 415+</strong> endgame. Each preset lists when to switch and what it pushes to.</p>
+            <p>
+              <strong>{formatNumber(community.length)} real community builds</strong>, each decoded from a public Siralim Planner link —
+              creatures, fusions, traits, Nether traits, Anointments and Relics exactly as shared by their authors. Filter by specialization or era,
+              open the author's original post, then load one into the workbench or its acquisition guide.
+            </p>
           </div>
           <div className="section-actions">
             <div className="search-field home-search">
               <Search size={14} aria-hidden="true" />
               <input
                 type="search"
-                placeholder={tab === 'library' ? 'Search presets, specs, creatures…' : 'Search builds, creatures, specs…'}
+                placeholder={tab === 'library' ? 'Search builds, authors, specs, creatures…' : 'Search builds, creatures, specs…'}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                aria-label={tab === 'library' ? 'Search build library' : 'Search my builds'}
+                aria-label={tab === 'library' ? 'Search community builds' : 'Search my builds'}
               />
             </div>
             <button type="button" className="btn" onClick={() => { setImportError(null); setImportOpen(true); }}><Upload size={14} aria-hidden="true" /> Import</button>
@@ -188,7 +208,7 @@ export function HomePage() {
 
         <div className="home-tabs" role="tablist" aria-label="Build library and my builds">
           <button type="button" role="tab" aria-selected={tab === 'library'} className={`home-tab${tab === 'library' ? ' is-active' : ''}`} onClick={() => setTab('library')}>
-            <BookOpen size={14} aria-hidden="true" /> Build library <span className="home-tab-count">{formatNumber(presets.length)}</span>
+            <BookOpen size={14} aria-hidden="true" /> Build library <span className="home-tab-count">{formatNumber(community.length)}</span>
           </button>
           <button type="button" role="tab" aria-selected={tab === 'mine'} className={`home-tab${tab === 'mine' ? ' is-active' : ''}`} onClick={() => setTab('mine')}>
             <Layers size={14} aria-hidden="true" /> My builds <span className="home-tab-count">{formatNumber(builds.length)}</span>
@@ -197,105 +217,104 @@ export function HomePage() {
         </div>
 
         {tab === 'library' ? (
-          <main className="lib-panel" role="tabpanel" aria-label="Build library">
+          <main className="lib-panel" role="tabpanel" aria-label="Community build library">
             <div className="lib-filters">
               <label className="lib-filter-field">
                 <span>Specialization</span>
                 <select className="select select-sm" value={libSpec} onChange={(e) => setLibSpec(e.target.value)} aria-label="Filter by specialization">
-                  <option value="all">All specializations ({presets.length})</option>
-                  {specNames.map((name) => (
-                    <option key={name} value={name}>{name} ({presets.filter((p) => p.specName === name).length})</option>
+                  <option value="all">All specializations ({community.length})</option>
+                  {specOptions.map(([name, count]) => (
+                    <option key={name} value={name}>{name} ({count})</option>
                   ))}
                 </select>
               </label>
-              <div className="chip-row" role="group" aria-label="Filter by stage and Realm Depth">
-                {([
-                  ['all', `All stages ${presets.length}`, 'RD 1–415+'],
-                  ['leveling', `Leveling ${stageCounts.leveling}`, 'RD 1–64'],
-                  ['midgame', `Midgame ${stageCounts.midgame}`, 'RD 65–239'],
-                  ['endgame', `Endgame ${stageCounts.endgame}`, 'RD 415+'],
-                ] as const).map(([value, label, depthLabel]) => (
+              <div className="chip-row" role="group" aria-label="Filter by era and Realm Depth">
+                {stageTabs.map((s) => (
                   <button
-                    key={value}
+                    key={s.id}
                     type="button"
-                    className={`chip${libStage === value ? ' is-active' : ''}`}
-                    aria-pressed={libStage === value}
-                    onClick={() => setLibStage(value)}
-                    title={value === 'all' ? 'Every Realm Depth band' : value === 'leveling' ? 'Story leveling builds: RD 1–25 and RD 25–64 (Antiquarian starts at RD 65)' : value === 'midgame' ? 'Post-story push: RD 65–239 (later cores switch at RD 75–90; Antiquarian at RD 240)' : 'Endgame builds: No-Guild RD 240–414 and Guild/RD 415+ setups'}
+                    className={`chip${libStage === s.id ? ' is-active' : ''}`}
+                    aria-pressed={libStage === s.id}
+                    onClick={() => setLibStage(s.id)}
+                    title={s.id === 'unknown' ? 'The source post does not state a stage or Realm Depth' : (stageFilterFor(s.id).hint || 'Every era')}
                   >
-                    {label}{value !== 'all' && <span className="chip-depth">{depthLabel}</span>}
+                    {s.label} {stageCounts[s.id] ?? 0}{s.band && <span className="chip-depth">{s.band}</span>}
                   </button>
                 ))}
               </div>
-              <span className="lib-count">Showing <strong>{formatNumber(Math.min(libVisible, filteredPresets.length))}</strong> of <strong>{formatNumber(filteredPresets.length)}</strong></span>
+              <span className="lib-count">Showing <strong>{formatNumber(Math.min(libVisible, filteredCommunity.length))}</strong> of <strong>{formatNumber(filteredCommunity.length)}</strong></span>
             </div>
 
-            {filteredPresets.length === 0 ? (
-              <EmptyState icon={<Search size={17} />} title="No presets match those filters" action={<button type="button" className="btn" onClick={() => { setQuery(''); setLibSpec('all'); setLibStage('all'); }}>Clear filters</button>}>
-                Try another specialization, stage, or search term.
+            {community.length === 0 ? (
+              <EmptyState icon={<BookOpen size={18} aria-hidden="true" />} title="No community builds loaded">
+                The community library shard is empty.
+              </EmptyState>
+            ) : filteredCommunity.length === 0 ? (
+              <EmptyState icon={<Search size={17} />} title="No community builds match those filters" action={<button type="button" className="btn" onClick={() => { setQuery(''); setLibSpec('all'); setLibStage('all'); }}>Clear filters</button>}>
+                Try another specialization, era, or search term (author names and creatures work too).
               </EmptyState>
             ) : (
               <>
                 <div className="lib-list">
-                  {filteredPresets.slice(0, libVisible).map((p) => {
-                    const party = presetParty(p, 4);
-                    const filled = p.build.party.filter((s) => s.creatureId).length;
+                  {filteredCommunity.slice(0, libVisible).map((b) => {
+                    const chips = partyChips(b.build, 4);
+                    const filled = b.build.party.filter((s) => s.creatureId).length;
                     return (
-                      <article className="lib-row" key={p.id}>
+                      <article className="lib-row" key={b.id}>
                         <div className="lib-row-main">
                           <div className="lib-row-top">
-                            <button type="button" className="lib-row-name" onClick={() => setPresetDetail(p)} title="Open preset details">{p.name}</button>
-                            <span className="depth-tag" title={`${p.depth.when} ${p.depth.pushNote}`}>{p.depth.rangeLabel}</span>
-                            <span className={`stage-tag stage-${p.stage}`}>{STAGE_LABEL[p.stage]}</span>
-                            <span className="lib-role">{p.role}</span>
+                            <button type="button" className="lib-row-name" onClick={() => setDetail(b)} title="Open community build details">{b.name}</button>
+                            <span className={`stage-tag stage-${b.stage}`}>{STAGE_BADGE[b.stage] ?? b.stage}</span>
+                            {b.rd != null && <span className="depth-tag" title="Realm Depth mentioned in the source post (author-stated, not verified)">RD {b.rd}</span>}
+                            <span className={`conf-tag conf-${confidenceTone(b.confidence)}`} title={b.confidenceLabel}>{confidenceShort(b.confidence)}</span>
+                            {b.experimental && <span className="lib-role">Experimental</span>}
                           </div>
-                          <p className="lib-summary">{p.summary}</p>
+                          <p className="lib-byline">
+                            <strong>{communitySpecLabel(b)}</strong> · by {b.author} · {b.stageLabel} · {b.extras.creatureCount} creature{b.extras.creatureCount === 1 ? '' : 's'}{b.extras.fusionCount > 0 ? ` · ${b.extras.fusionCount} fused` : ''}
+                          </p>
+                          {b.description && <p className="lib-summary">{b.description}</p>}
                           <div className="build-party">
-                            {party.map((c) => (
-                              <span className="build-party-chip" key={c.key} title={c.fusion ? `${c.name} · fused with ${c.fusion}` : c.name}>
+                            {chips.map((c) => (
+                              <span className="build-party-chip" key={c.key} title={c.fusion ? `${c.name} fused with ${c.fusion} — carries both traits and takes ${c.fusion}'s class` : c.name}>
                                 <CreatureSprite name={c.name} sprite={c.sprite} klass={c.klass} size="xs" />
-                                <span>{c.name}</span>
+                                <span className="build-party-pair">
+                                  <span className="build-party-name">{c.name}</span>
+                                  {c.fusion && <span className="build-party-fusion">+ {c.fusion}</span>}
+                                </span>
                               </span>
                             ))}
                             {filled > 4 && <span className="build-empty-party">+{filled - 4} more</span>}
                           </div>
                         </div>
                         <div className="lib-row-actions">
-                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPresetDetail(p)}>Details</button>
-                          <button type="button" className="btn btn-sm btn-gold" onClick={() => usePreset(p)}>Use build</button>
+                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setDetail(b)}>Details</button>
+                          <button type="button" className="btn btn-sm btn-gold" onClick={() => copyCommunityBuild(b)}>Use build</button>
                         </div>
                       </article>
                     );
                   })}
                 </div>
-                {filteredPresets.length > libVisible && (
+                {filteredCommunity.length > libVisible && (
                   <div className="lib-more">
-                    <button type="button" className="btn" onClick={() => setLibVisible((v) => v + LIB_PAGE + 30)}>
+                    <button type="button" className="btn" onClick={() => setLibVisible((v) => v + LIB_PAGE)}>
                       Show 30 more <ChevronRight size={14} aria-hidden="true" />
                     </button>
-                    <span>Showing {formatNumber(Math.min(libVisible, filteredPresets.length))} of {formatNumber(filteredPresets.length)} presets</span>
+                    <span>Showing {formatNumber(Math.min(libVisible, filteredCommunity.length))} of {formatNumber(filteredCommunity.length)} community builds</span>
                   </div>
                 )}
               </>
             )}
 
             <details className="lib-community">
-              <summary>Proven community builds ({COMMUNITY_BUILDS.length}) — tested Discord setups with external planner links</summary>
+              <summary>About this library — sources, credits and what the planner links do (not) encode</summary>
               <p className="lib-community-note">
-                Curated by <a href="https://gamerofpassion.com/siralim-ultimate-build-directory" target="_blank" rel="noreferrer noopener">Gamer of Passion&apos;s Community Build Directory</a> (2.0, updated Nov 2026). Several preset cores above credit these authors. Full trait, gem and Nether setups open in the external Siralim Planner.
+                Every build here is a real community build decoded from a public Siralim Planner link. Sources: <a href={COMMUNITY_DIRECTORY_URL} target="_blank" rel="noreferrer noopener">{COMMUNITY_DIRECTORY_LABEL}</a> (16 tested builds)
+                plus public Reddit, Steam Community, Something Awful, YouTube and wiki posts. Each card credits its author, links the original post and states the era confidence.
               </p>
-              <ul>
-                {COMMUNITY_BUILDS.map((cb) => (
-                  <li key={cb.link}>
-                    <div className="lib-community-head">
-                      <a href={cb.link} target="_blank" rel="noreferrer noopener">{cb.name}</a>
-                      <span className="lib-community-meta">{cb.spec} · {cb.stageLabel} · tested at RD {cb.rd}{cb.experimental ? ' · experimental' : ''}{cb.credit ? ` · by ${cb.credit}` : ''}</span>
-                    </div>
-                    <p className="lib-community-desc">{cb.desc}</p>
-                    <p className="lib-community-creatures">{cb.creatures}</p>
-                  </li>
-                ))}
-              </ul>
+              <p className="lib-community-note">
+                A Siralim Planner link encodes only the specialization, six creatures with their innate + fused + Artifact traits, Nether Stone trait targets, Anointments and Relics.
+                Artifact types/tiers/materials, Spell Gems, cards, scrolls and specialization perks are not part of the link, so they stay empty (Checks lists them as soft warnings) until you fill them in or read the author&apos;s guide.
+              </p>
             </details>
           </main>
         ) : (
@@ -308,26 +327,25 @@ export function HomePage() {
                   action={
                     <div className="row-wrap" style={{ justifyContent: 'center' }}>
                       <button type="button" className="btn btn-primary" onClick={() => setTab('library')}><BookOpen size={14} aria-hidden="true" /> Browse the build library</button>
-                      <button type="button" className="btn" onClick={() => { const b = createBuild(); navigate(`/build/${b.id}`); }}><Plus size={14} aria-hidden="true" /> Blank build</button>
-                      <button type="button" className="btn" onClick={() => { setImportOpen(true); setImportError(null); }}><Upload size={14} aria-hidden="true" /> Import a build</button>
+                      <button type="button" className="btn" onClick={() => { const b = createBuild(); navigate(`/build/${b.id}`); }}><Plus size={14} aria-hidden="true" /> New blank build</button>
                     </div>
                   }
                 >
-                  Pick a preset from the Build library, start from a blank sheet, or import an exported .atlas.json / share code.
+                  Add a community build from the library, import a share link or code, or start a blank build. Saves stay in this browser.
                 </EmptyState>
               ) : filteredBuilds.length === 0 ? (
-                <EmptyState icon={<Search size={17} />} title="No builds match that search">Try a different name, specialization, or creature.</EmptyState>
+                <EmptyState icon={<Search size={17} />} title="No builds match that search" action={<button type="button" className="btn" onClick={() => setQuery('')}>Clear search</button>}>
+                  Try a specialization, creature name or part of the build name.
+                </EmptyState>
               ) : (
                 <div className="build-list">
-                  <div className="build-list-head" aria-hidden="true">
-                    <span>Build</span><span>Party</span><span>Status</span><span>Actions</span>
-                  </div>
                   {filteredBuilds.map((b) => {
-                    const spec = b.specializationId ? index.specById.get(b.specializationId) : null;
                     const issues = validateBuild(b, data, index);
                     const sum = summarizeIssues(issues);
+                    const spec = b.specializationId ? index.specById.get(b.specializationId) : null;
+                    const origin = communityOriginOf(data, b);
                     const filled = b.party.filter((s) => s.creatureId).length;
-                    const relicCount = b.relics.length;
+                    const relicCount = b.relics.filter((r) => r.relicId).length;
                     return (
                       <article className="build-card" key={b.id}>
                         <Link to={`/build/${b.id}`} className="build-row-main">
@@ -337,19 +355,20 @@ export function HomePage() {
                               {spec ? <span className="spec-tag">{spec.name}</span> : <span className="spec-tag is-empty">No specialization</span>}
                               <span>{filled}/6 slots</span>
                               {relicCount > 0 && <span>{relicCount} relic{relicCount === 1 ? '' : 's'}</span>}
+                              {origin && <span title={`Copied from community build by ${origin.author}`}>by {origin.author}</span>}
                               <span className="build-updated">{formatDate(b.updatedAt)}</span>
                             </div>
                           </div>
                           <div className="build-party">
-                            {b.party.map((slot, i) => {
-                              const c = slot.creatureId ? index.creatureById.get(slot.creatureId) : null;
-                              return c ? (
-                                <span className="build-party-chip" key={slot.id} title={`Slot ${i + 1}: ${c.name}`}>
-                                  <CreatureSprite name={c.name} sprite={c.sprite} klass={c.klass} size="xs" />
-                                  <span>{c.name}</span>
+                            {partyChips(b, 6).map((c) => (
+                              <span className="build-party-chip" key={c.key} title={c.fusion ? `Slot ${c.slot}: ${c.name} fused with ${c.fusion}` : `Slot ${c.slot}: ${c.name}`}>
+                                <CreatureSprite name={c.name} sprite={c.sprite} klass={c.klass} size="xs" />
+                                <span className="build-party-pair">
+                                  <span className="build-party-name">{c.name}</span>
+                                  {c.fusion && <span className="build-party-fusion">+ {c.fusion}</span>}
                                 </span>
-                              ) : null;
-                            })}
+                              </span>
+                            ))}
                             {filled === 0 && <span className="build-empty-party">No creatures chosen yet</span>}
                           </div>
                           <div className="build-health">
@@ -360,7 +379,8 @@ export function HomePage() {
                           </div>
                         </Link>
                         <div className="build-card-foot">
-                          <Link to={`/build/${b.id}/plan`} className="btn btn-sm btn-ghost" title="Open the take-to-game plan sheet"><FileText size={13} aria-hidden="true" /> Sheet</Link>
+                          <Link to={`/build/${b.id}/plan`} className="btn btn-sm btn-ghost" title="Open the printable A4 plan sheet"><FileText size={13} aria-hidden="true" /> Plan sheet</Link>
+                          <Link to={`/build/${b.id}/guide`} className="icon-btn" title="Open the acquisition guide" aria-label={`Acquisition guide for ${b.name}`}><ListChecks size={14} aria-hidden="true" /></Link>
                           <button type="button" className="icon-btn" title="Duplicate build" aria-label={`Duplicate ${b.name}`} onClick={() => { const copy = duplicateBuild(b.id); if (copy) setNotice(`Duplicated as “${copy.name}”.`); }}><Copy size={14} /></button>
                           <button type="button" className="icon-btn" title="Export JSON" aria-label={`Export ${b.name}`} onClick={() => { downloadJson(b); setNotice('Build exported as JSON.'); }}><Download size={14} /></button>
                           <button type="button" className="icon-btn" title="Delete build" aria-label={`Delete ${b.name}`} onClick={() => setDeleteTarget(b)}><Trash2 size={14} /></button>
@@ -379,9 +399,9 @@ export function HomePage() {
                 <div className="side-actions">
                   <button type="button" className="btn btn-block btn-primary" onClick={() => { const b = createBuild(); navigate(`/build/${b.id}`); }}><Plus size={14} aria-hidden="true" /> New blank build</button>
                   <button type="button" className="btn btn-block" onClick={() => { setImportError(null); setImportOpen(true); }}><Upload size={14} aria-hidden="true" /> Import file / share code</button>
-                  <button type="button" className="btn btn-block" onClick={() => setTab('library')}><BookOpen size={14} aria-hidden="true" /> Build library ({formatNumber(presets.length)})</button>
+                  <button type="button" className="btn btn-block" onClick={() => setTab('library')}><BookOpen size={14} aria-hidden="true" /> Build library ({formatNumber(community.length)})</button>
                 </div>
-                <p className="side-note">Builds stay in this browser. Use <strong>Sheet → Share</strong> or <strong>Export JSON</strong> to move one to your phone or another PC.</p>
+                <p className="side-note">Builds stay in this browser. Open a build’s <strong>Acquisition guide</strong> to play it step by step, or use <strong>Plan sheet → Share</strong> / <strong>Export JSON</strong> to move it to your phone or another PC.</p>
               </section>
 
               <section className="side-panel">
@@ -395,7 +415,7 @@ export function HomePage() {
                   <div><dt>Perks</dt><dd>{formatNumber(data.meta.counts.perks)}</dd></div>
                 </dl>
                 <p className="side-note">
-                  Texts verified in game build {data.meta.steamBuildId || '20548371'}: <strong>{formatNumber(verifiedTexts)}</strong> / {formatNumber(totalTexts)} (traits, spells, perks, card effects, relic ranks, artifact materials, gem properties).
+                  Sourced from your installed 2.0 game files and the Siralim Wiki. Texts verified in game build {data.meta.steamBuildId || '20548371'}: <strong>{formatNumber(verifiedTexts)}</strong> / {formatNumber(totalTexts)} (traits, spells, perks, card effects, relic ranks, artifact materials, gem properties).
                 </p>
                 <Link to="/data" className="side-link">Sources, rules &amp; gaps <ArrowRight size={13} aria-hidden="true" /></Link>
               </section>
@@ -404,101 +424,133 @@ export function HomePage() {
         )}
       </div>
 
-      {/* Preset detail modal */}
+      {/* Community build detail modal */}
       <Modal
-        open={!!presetDetail}
-        onClose={() => setPresetDetail(null)}
-        title={presetDetail?.name ?? ''}
-        subtitle={presetDetail ? `${presetDetail.specName} · ${presetDetail.role}` : undefined}
+        open={!!detail}
+        onClose={() => setDetail(null)}
+        title={detail ? detail.name : ''}
+        subtitle={detail ? `${communitySpecLabel(detail)} · by ${detail.author} · ${detail.stageLabel}` : undefined}
         size="lg"
       >
-        {presetDetail && (() => {
-          const b = presetDetail.build;
-          const party = presetParty(presetDetail, 6);
-          const perkIds = Object.keys(b.perkRanks);
+        {detail && (() => {
+          const b = detail.build;
+          const party = partyChips(b, 6);
+          const partySlots = b.party.map((slot, i) => {
+            const c = slot.creatureId ? index.creatureById.get(slot.creatureId) : null;
+            const f = slot.fusionId ? index.creatureById.get(slot.fusionId) : null;
+            const at = slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId) : null;
+            const nt = slot.nether.enabled ? slot.nether.traitIds.filter(Boolean).map((id) => index.traitById.get(id!)?.name ?? '').filter(Boolean) : [];
+            const rl = slot.id ? b.relics.find((r) => r.bearer === i && r.relicId) : null;
+            const relic = rl?.relicId ? index.relicById.get(rl.relicId) : null;
+            return { i, c, f, at, nt, relic };
+          }).filter((x) => x.c);
           const anointments = b.anointments.map((id) => index.perkById.get(id)?.name ?? id);
-          const relics = b.relics.map((r) => `${index.relicById.get(r.relicId ?? '')?.name ?? '?'} (rank ${r.rank})`);
-          const cards = Object.entries(b.cardTargets).map(([id, tier]) => `${index.cardById.get(id)?.family ?? id} Tier ${tier}`);
-          const guilds = Object.entries(b.guildTargets).map(([id, rank]) => `${id} rank ${rank}`);
-          const perkSpent = perkIds.reduce((sum, id) => {
-            const p = index.perkById.get(id);
-            return sum + (p ? (b.perkRanks[id] ?? 0) * p.costPerRank : 0);
-          }, 0);
-          const d = presetDetail.depth;
-          const pathPresets = presets.filter((x) => x.specName === presetDetail.specName).sort((x, y) => x.pathOrder - y.pathOrder);
-          const nextPreset = d.nextPresetId ? presets.find((x) => x.id === d.nextPresetId) ?? null : null;
+          const relics = b.relics.map((r, i) => ({ slot: (r.bearer ?? i) + 1, name: index.relicById.get(r.relicId ?? '')?.name ?? '?' }));
+          const encoded = [
+            b.party.some((s) => s.creatureId) && 'creatures',
+            b.party.some((s) => s.fusionId) && 'fusions',
+            b.party.some((s) => s.artifactTraitId) && 'Artifact traits',
+            b.party.some((s) => s.nether.enabled) && 'Nether trait targets',
+            anointments.length > 0 && 'Anointments',
+            relics.length > 0 && 'Relics',
+          ].filter(Boolean) as string[];
           return (
             <div className="preset-detail">
-              <section className="preset-depth" aria-label="Realm Depth plan">
-                <div className="preset-depth-top">
-                  <span className="preset-depth-range">{d.rangeLabel}</span>
-                  <div className="preset-depth-copy">
-                    <strong>{d.switchAt === 1 ? 'Use from the start' : `Switch in at RD ${d.switchAt}`}{d.pushTo ? ` · pushes to RD ${d.pushTo}` : ' · open-ended deep push'}</strong>
-                    <span>{d.when} {d.pushNote}</span>
-                  </div>
-                </div>
-                <ul className="preset-reqs">
-                  {d.requirements.map((req) => <li key={req}>{req}</li>)}
-                </ul>
-                <p className="preset-level-note">No separate character level: creature levels follow your highest Realm Depth. At RD 43 the Power level-up at the Fusion Lab unlocks, so new recruits can jump straight to your highest level.</p>
-                {nextPreset && (
-                  <button type="button" className="btn btn-sm preset-next" onClick={() => setPresetDetail(nextPreset)}>
-                    Next upgrade: {nextPreset.name.replace(`${nextPreset.specName} — `, '')} · {nextPreset.depth.rangeLabel} <ArrowRight size={13} aria-hidden="true" />
-                  </button>
-                )}
-              </section>
-              <p className="preset-summary">{presetDetail.summary}</p>
-              <p className="preset-notes">{b.notes}</p>
-              <div className="preset-grid">
-                <section>
-                  <h3>Party</h3>
-                  <ul className="preset-party">
-                    {party.map((c) => (
-                      <li key={c.key}>
-                        <CreatureSprite name={c.name} sprite={c.sprite} klass={c.klass} size="xs" />
-                        <span><strong>{c.name}</strong>{c.fusion ? <em> fused with {c.fusion}</em> : null}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-                <section>
-                  <h3>Team setup</h3>
-                  <dl className="preset-facts">
-                    <div><dt>Perks</dt><dd>{perkIds.length} chosen · {formatNumber(perkSpent)} pts</dd></div>
-                    <div><dt>Anointments</dt><dd>{anointments.length ? anointments.join(', ') : 'None'}</dd></div>
-                    <div><dt>Relics</dt><dd>{relics.length ? relics.join(', ') : 'None'}</dd></div>
-                    <div><dt>Card targets</dt><dd>{cards.length ? cards.join(', ') : 'None'}</dd></div>
-                    <div><dt>Guild targets</dt><dd>{guilds.length ? guilds.join(', ') : 'None'}</dd></div>
-                  </dl>
-                </section>
+              <div className="lib-detail-badges">
+                <span className={`stage-tag stage-${detail.stage}`}>{STAGE_BADGE[detail.stage] ?? detail.stage}</span>
+                {detail.rd != null && <span className="depth-tag">RD {detail.rd} mentioned</span>}
+                <span className={`conf-tag conf-${confidenceTone(detail.confidence)}`}>{detail.confidenceLabel}</span>
+                {detail.experimental && <span className="lib-role">Experimental</span>}
+                <span className="lib-role">{detail.specName ?? 'Any specialization'}</span>
               </div>
-              <section className="preset-path" aria-label={`Progression path for ${presetDetail.specName}`}>
-                <h3>Progression path — {presetDetail.specName}</h3>
-                <div className="preset-path-list">
-                  {pathPresets.map((step) => {
-                    const active = step.id === presetDetail.id;
-                    return (
-                      <button
-                        key={step.id}
-                        type="button"
-                        className={`preset-path-step${active ? ' is-current' : ''}`}
-                        aria-current={active ? 'true' : undefined}
-                        onClick={() => setPresetDetail(step)}
-                      >
-                        <span className="preset-path-range">{step.depth.rangeLabel}</span>
-                        <span className="preset-path-main">
-                          <span className="preset-path-name">{step.name.replace(`${step.specName} — `, '')}</span>
-                          <span className="preset-path-role">{step.role.replace(/^[^·]+·\s*/, '')}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
+              {detail.description && <p className="preset-summary">{detail.description}</p>}
+              {detail.mandatory && (
+                <div className="lib-detail-block">
+                  <span className="preset-origin-label">Mandatory / how it works</span>
+                  <p>{detail.mandatory}</p>
                 </div>
+              )}
+              {detail.setup && (
+                <details className="lib-detail-more">
+                  <summary>Full written setup from the author&apos;s guide</summary>
+                  <p className="lib-detail-pre">{detail.setup}</p>
+                </details>
+              )}
+              {(detail.gate || detail.weakness) && (
+                <div className="lib-detail-grid">
+                  {detail.gate && <div className="lib-detail-block"><span className="preset-origin-label">Acquisition / gate notes</span><p>{detail.gate}</p></div>}
+                  {detail.weakness && <div className="lib-detail-block"><span className="preset-origin-label">Weaknesses</span><p>{detail.weakness}</p></div>}
+                </div>
+              )}
+
+              <section>
+                <h3>Party</h3>
+                <ul className="lib-party-list">
+                  {partySlots.map(({ i, c, f, at, nt, relic }) => (
+                    <li key={i}>
+                      <span className="lib-party-slot">Slot {i + 1}</span>
+                      <CreatureSprite name={c!.name} sprite={c!.sprite} klass={c!.klass} size="xs" />
+                      <span className="lib-party-main">
+                        <span><strong>{c!.name}</strong>{f ? <> fused with <strong>{f.name}</strong> <em>({f.klass} · {index.traitById.get(f.traitId)?.name ?? '?'})</em></> : null}</span>
+                        <span className="lib-party-sub">
+                          {at ? <>Artifact trait: {at.name}</> : 'No Artifact trait in link'}
+                          {relic ? <> · Relic: {relic.name}</> : ''}
+                          {nt.length > 0 ? <> · Nether targets: {nt.join(', ')}</> : ''}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {party.length > 0 && <div className="build-party lib-detail-chips">{party.map((c) => (
+                  <span className="build-party-chip" key={c.key}><CreatureSprite name={c.name} sprite={c.sprite} klass={c.klass} size="xs" /><span className="build-party-pair"><span className="build-party-name">{c.name}</span>{c.fusion && <span className="build-party-fusion">+ {c.fusion}</span>}</span></span>
+                ))}</div>}
               </section>
-              <p className="preset-source">{presetDetail.source.label} · {presetDetail.tags.join(' · ')}</p>
+
+              <section>
+                <h3>Team setup from the planner link</h3>
+                <dl className="preset-facts">
+                  <div><dt>Specialization</dt><dd>{detail.specName ?? 'Any specialization (none encoded on a spec)'}</dd></div>
+                  <div><dt>Anointments</dt><dd>{anointments.length ? anointments.join(', ') : 'None encoded'}</dd></div>
+                  <div><dt>Relics</dt><dd>{relics.length ? relics.map((r) => `Slot ${r.slot}: ${r.name}`).join(', ') : 'None encoded'}</dd></div>
+                  <div><dt>Artifact traits</dt><dd>{detail.extras.artifactTraitCount || 'None'}</dd></div>
+                  <div><dt>Nether trait targets</dt><dd>{detail.extras.netherTraitCount || 'None'}</dd></div>
+                </dl>
+                <p className="lib-detail-note">
+                  <strong>Encoded in the planner link:</strong> {encoded.length ? encoded.join(', ') : 'nothing beyond the link'}.
+                  {' '}<strong>Not encoded:</strong> {detail.extras.missing.join(', ')} (and scrolls / personality / realm instability). Those stay empty until you fill them in the workbench — Checks flags the missing Artifact types as soft warnings.
+                </p>
+              </section>
+
+              <div className="preset-origin">
+                <span className="preset-origin-label">Where this build comes from</span>
+                <ul className="preset-origin-links">
+                  <li>
+                    <a href={detail.plannerUrl} target="_blank" rel="noreferrer noopener">
+                      <ExternalLink size={12} aria-hidden="true" /> Siralim Planner link
+                      <span> · exact share link this build was decoded from</span>
+                    </a>
+                  </li>
+                  <li>
+                    <a href={detail.sourceUrl} target="_blank" rel="noreferrer noopener">
+                      <ExternalLink size={12} aria-hidden="true" /> {detail.sourceLabel}
+                      <span> · by {detail.author}</span>
+                    </a>
+                  </li>
+                  <li>
+                    <a href={COMMUNITY_DIRECTORY_URL} target="_blank" rel="noreferrer noopener">
+                      <ExternalLink size={12} aria-hidden="true" /> {COMMUNITY_DIRECTORY_LABEL}
+                    </a>
+                  </li>
+                </ul>
+                {detail.provenanceNote && <p className="lib-detail-prov">{detail.provenanceNote}</p>}
+                {detail.anointNotes && <p className="lib-detail-prov"><strong>Author on Anointments:</strong> {detail.anointNotes}</p>}
+                {detail.relicNotes && <p className="lib-detail-prov"><strong>Author on Relics:</strong> {detail.relicNotes}</p>}
+              </div>
+
               <div className="row-wrap preset-actions">
-                <button type="button" className="btn" onClick={() => usePreset(presetDetail, false)}>Add to my builds</button>
-                <button type="button" className="btn btn-primary" onClick={() => usePreset(presetDetail, true)}>Add &amp; open in workbench <ArrowRight size={14} aria-hidden="true" /></button>
+                <button type="button" className="btn" onClick={() => copyCommunityBuild(detail, 'add')}>Add to my builds</button>
+                <button type="button" className="btn" onClick={() => copyCommunityBuild(detail, 'workbench')}>Add &amp; open in workbench <ArrowRight size={14} aria-hidden="true" /></button>
+                <button type="button" className="btn btn-primary" onClick={() => copyCommunityBuild(detail, 'guide')} title="Adds a copy to My builds and opens its step-by-step acquisition guide"><ListChecks size={14} aria-hidden="true" /> Acquisition guide</button>
               </div>
             </div>
           );

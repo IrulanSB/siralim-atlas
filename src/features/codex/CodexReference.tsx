@@ -88,7 +88,6 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
   const linkFor = (id: string): string | undefined => registry.find((entry) => entry.id === id)?.url;
   const wikiUrl = linkFor('wiki') ?? 'https://siralimultimate.wiki.gg/';
   const patchUrl = linkFor('patch-2.0');
-  const compendiumUrl = linkFor('compendium-v2');
 
   const renderSection = (key: RefSectionKey): ReactNode => {
     switch (key) {
@@ -361,11 +360,6 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
             {patchUrl && (
               <a href={patchUrl} target="_blank" rel="noreferrer noopener">
                 Official 2.0 patch notes <ExternalLink size={11} aria-hidden="true" />
-              </a>
-            )}
-            {compendiumUrl && (
-              <a href={compendiumUrl} target="_blank" rel="noreferrer noopener">
-                2.0 Compendium sheet <ExternalLink size={11} aria-hidden="true" />
               </a>
             )}
           </div>

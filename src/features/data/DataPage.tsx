@@ -3,6 +3,7 @@ import {
   AlertTriangle, ArrowRight, BookOpen, CheckCircle2, Database, ExternalLink, FileCheck2, Info, Layers, ShieldCheck, Sparkles,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
+import { COMMUNITY_DIRECTORY_LABEL, COMMUNITY_DIRECTORY_URL, COMMUNITY_STAGE_FILTERS } from '../../lib/community';
 import { ConfidenceBadge, EmptyState } from '../../components/ui';
 import { CONFIDENCE_HELP, formatDateTime, formatNumber, pluralize } from '../../lib/format';
 import type { Confidence } from '../../lib/types';
@@ -34,6 +35,16 @@ export function DataPage() {
   ];
   const verifiedTexts = verifyRows.reduce((n, [, v]) => n + v, 0);
   const totalTexts = verifyRows.reduce((n, [, , t]) => n + t, 0);
+  const communityBuilds = data.communityBuilds.builds;
+  const stageCounts = [
+    ...COMMUNITY_STAGE_FILTERS.map((s) => ({ label: s.label, count: communityBuilds.filter((b) => b.stage === s.id).length })),
+    { label: 'Stage not stated', count: communityBuilds.filter((b) => b.stage === 'unknown').length },
+  ];
+  const confCounts = [
+    { label: '2.0', count: communityBuilds.filter((b) => b.confidence === '2.0').length },
+    { label: '2.0 beta era', count: communityBuilds.filter((b) => b.confidence === '2.0-era').length },
+    { label: 'Pre-2.0', count: communityBuilds.filter((b) => b.confidence === 'legacy').length },
+  ];
 
   return (
     <div className="data-page">
@@ -63,6 +74,7 @@ export function DataPage() {
             <div className="data-stat"><span className="eyebrow">Game build</span><strong>{meta.steamBuildId || '20548371'}</strong><span className="muted">Extracted from your install</span></div>
             <div className="data-stat"><span className="eyebrow">Creatures</span><strong>{formatNumber(meta.counts.creatures)}</strong><span className="muted">{meta.counts.creaturesNew2_0} new in 2.0 · {meta.counts.creaturesWithStats} with base stats</span></div>
             <div className="data-stat"><span className="eyebrow">Texts verified in game files</span><strong>{formatNumber(verifiedTexts)} / {formatNumber(totalTexts)}</strong><span className="muted">{Math.round((verifiedTexts / Math.max(1, totalTexts)) * 100)}% of planner texts matched to local 2.0 strings (build {meta.steamBuildId || '20548371'})</span></div>
+            <div className="data-stat"><span className="eyebrow">Community builds</span><strong>{formatNumber(communityBuilds.length)}</strong><span className="muted">decoded from public Siralim Planner share links</span></div>
           </div>
         </section>
 
@@ -217,6 +229,42 @@ export function DataPage() {
         <section className="data-section">
           <div className="data-section-head">
             <div>
+              <div className="eyebrow">Community build library</div>
+              <h2>{formatNumber(communityBuilds.length)} real player builds, decoded — not generated</h2>
+              <p className="section-sub">
+                Gameplay data on this site comes only from the installed 2.0 game files and the Siralim Wiki. The build library is separate: every entry is a player-published Siralim Planner share link, decoded into creatures, fusions, traits, Nether Stone targets, Anointments and Relics exactly as encoded in the link. Nothing was generated or filled in.
+              </p>
+            </div>
+          </div>
+          <div className="ledger-grid">
+            <div className="ledger-card">
+              <h3>By source era (author-flagged confidence)</h3>
+              <div className="table-tags">
+                {confCounts.map((c) => <span className="table-tag" key={c.label}>{c.label} <em>{formatNumber(c.count)}</em></span>)}
+              </div>
+              <p className="muted small" style={{ marginTop: 10 }}>An era is inferred from the source post date, tests and whether Anointments (a 2.0 feature) are encoded. It is a flag for you to judge, not a guarantee that a pre-2.0 build still works in 2.0.</p>
+            </div>
+            <div className="ledger-card">
+              <h3>By stage stated in the source post</h3>
+              <div className="table-tags">
+                {stageCounts.map((s) => <span className="table-tag" key={s.label}>{s.label} <em>{formatNumber(s.count)}</em></span>)}
+              </div>
+              <p className="muted small" style={{ marginTop: 10 }}>
+                Stage and Realm Depth come from what the author wrote; most posts do not state one. Sources include the{' '}
+                <a href={COMMUNITY_DIRECTORY_URL} target="_blank" rel="noreferrer noopener">{COMMUNITY_DIRECTORY_LABEL}</a>{' '}
+                and public Reddit, Steam Community, Something Awful, YouTube and wiki posts.
+              </p>
+            </div>
+          </div>
+          <div className="data-callout is-quiet">
+            <Info size={16} />
+            <p><strong>What planner links do not encode:</strong> Artifact type, tier and materials, Spell Gems, cards, scrolls, personalities, Realm Instability and specialization perk ranks. Those fields stay empty on every community build and are listed as soft warnings or notes — read the author&apos;s original guide (linked on each build) for the full plan.</p>
+          </div>
+        </section>
+
+        <section className="data-section">
+          <div className="data-section-head">
+            <div>
               <div className="eyebrow">Snapshot ledger</div>
               <h2>2026-12-19 · build {meta.steamBuildId || '20548371'}</h2>
               <p className="section-sub">Generated {formatDateTime(meta.generatedAt)} from committed snapshots. Rebuilding the dataset reads only these snapshots — no live lookups at runtime.</p>
@@ -240,7 +288,7 @@ export function DataPage() {
           </div>
           <div className="data-callout is-quiet">
             <Info size={16} />
-            <p>Counts in this ledger are generated from the data shards. If a number looks wrong, the pipeline is the source of truth: re-run <code>python pipeline/build_data.py</code> after refreshing a snapshot. No claim in the planner is fetched live from the internet.</p>
+            <p>Counts in this ledger are generated from the data shards. If a number looks wrong, the pipeline is the source of truth: re-run <code>python pipeline/fetch_wiki.py &amp;&amp; python pipeline/wiki_refresh.py &amp;&amp; python pipeline/build_community_library.py</code> after refreshing a snapshot. No claim in the planner is fetched live from the internet.</p>
           </div>
         </section>
 

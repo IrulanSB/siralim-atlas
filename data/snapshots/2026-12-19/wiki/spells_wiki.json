@@ -1,0 +1,2999 @@
+{
+"fetchedAt": "2026-12-19T23:15:07.641605+00:00",
+"source": "https://siralimultimate.wiki.gg/api.php",
+"pageUrl": "https://siralimultimate.wiki.gg/wiki/{title}",
+"aliases": {
+"Apocalypse": "Apocalypse (spell)",
+"Concoction": "Concoction (spell)"
+},
+"pages": {
+"Absolute Corruption": {
+"title": "Absolute Corruption",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=15\n|Source=[[Ariamaki]] Shop (Favor Rank 9)\n|Description=Target's [[buffs]] are converted to random [[debuffs]].\n}}"
+},
+"Absolute Focus": {
+"title": "Absolute Focus",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Target's next attack deals 100% more damage. This effect does not stack.\n}}"
+},
+"Abundance": {
+"title": "Abundance",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=Standard Spell\n|Description=Your creatures recover a small amount of {{Health}} and gain a small amount of {{Attackstat}}, {{Intelligence}}, {{Defense}}, and {{Speed}}.\n}}"
+},
+"Acid Bomb": {
+"title": "Acid Bomb",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=17\n|Source=Standard Spell\n|Description=Target takes a small amount of damage, and its {{Bomb}} detonates.\n}}"
+},
+"Acid Breath": {
+"title": "Acid Breath",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=14\n|Source=[[False Gods]] ([[Hydranox]])\n|Description=Target is afflicted with {{Poisoned}} and {{Burning}}.\n}}"
+},
+"Acid Rain": {
+"title": "Acid Rain",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=5\n|Source=[[4080]] Shop (Favor Rank 25)\n|Description=Enemies take a moderate amount of damage and lose a large amount of {{Defense}}.\n}}"
+},
+"Adrenaline Rush": {
+"title": "Adrenaline Rush",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=16\n|Source=[[Venedon]] Shop (Favor Rank 2)\n|Description=Caster {{Attackaction}}s random enemies 3 times. Each attack deals 15% normal damage.\n}}"
+},
+"Affliction": {
+"title": "Affliction",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=14\n|Source=Starter Spell\n|Description=Enemies are afflicted with a random debuff.\n}}"
+},
+"Afterlife": {
+"title": "Afterlife",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Perdition/Avatar|Avatar of Perdition]]\n|Description=Your creatures' on-resurrect and on-death effects activate. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Aftermath": {
+"title": "Aftermath",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=[[4080]] Shop (Favor Rank 12)\n|Description=Caster {{Attackaction}}s the target once for each turn the caster has taken in the current battle.\n}}"
+},
+"Aggravate": {
+"title": "Aggravate",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[False Gods]] ([[The Ancestor]])\n|Description=Enemies with {{Cursed}} {{Attackaction}} the caster for 25% normal damage.\n}}"
+},
+"Amber Ale": {
+"title": "Amber Ale",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[Gambling Dwarves]]\n|Description=Target {{Attackaction}}s a random enemy for 300% normal damage. This spell is a {{Booze Spell}}.\n}}"
+},
+"Ancient Prayer": {
+"title": "Ancient Prayer",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[Yseros]] Shop (Favor Rank 6)\n|Description=Your creatures gain copies of all the target's [[buffs]].\n}}"
+},
+"Anger": {
+"title": "Anger",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=[[Genaros]] Shop (Favor Rank 9)\n|Description=Target creature's {{Attackstat}} is set equal to its {{Intelligence}}.\n}}"
+},
+"Angry Orchard": {
+"title": "Angry Orchard",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=4\n|Source=[[Guilds|Nature Guild]]\n|Description=Enemies take a moderate amount of damage 4 times.\n}}"
+},
+"Annihilate": {
+"title": "Annihilate",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=7\n|Source=[[Alexandria]] Shop (Favor Rank 25)\n|Description=Enemies take a small amount of damage, or a massive amount of damage if they are afflicted with a debuff.\n}}"
+},
+"Antidote": {
+"title": "Antidote",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=17\n|Source=Starter Spell\n|Description=The duration of your creatures' [[debuffs]] is reduced by 1 turn, and they recover a small amount of {{Health}} for each debuff.\n}}"
+},
+"Apocalypse": {
+"title": "Apocalypse (spell)",
+"wikitext": "{{Disambiguation|Apocalypse|Apocalypse (race)|topic=the spell}}\n{{Spell\n|Class=Chaos\n|Charges=4\n|Source=Standard Spell\n|Description=All creatures take a massive amount of damage.\n}}"
+},
+"Arbitration": {
+"title": "Arbitration",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=2\n|Source=Standard Spell (Backer)\n|Description=Enemies' [[buffs]] are removed, and your creatures gain those [[buffs]].\n}}"
+},
+"Arcane Enchantment": {
+"title": "Arcane Enchantment",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=[[Zonte]] Shop (Favor Rank 9)\n|Description=Target gains {{Warded}} and {{Protected}}.\n}}"
+},
+"Arcane Fallacy": {
+"title": "Arcane Fallacy",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=[[False Gods]] (Mindwurm)\n|Description=Target {{Cast}}s one of its multiple-target spells on its allies.\n}}"
+},
+"Archangel's Blessing": {
+"title": "Archangel's Blessing",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=11\n|Source=Standard Spell (Backer)\n|Description=Your creatures recover 30% {{Health}} and gain a random buff.\n}}"
+},
+"Arid Alcohol": {
+"title": "Arid Alcohol",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=8\n|Source=[[Gambling Dwarves]]\n|Description=Enemies are afflicted with a random debuff (minimum of 1, maximum of 3) for every 2 [[debuffs]] they have. This spell is a {{Booze Spell}}.\n}}"
+},
+"Ascension": {
+"title": "Ascension",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=20\n|Source=[[Shallan]] Shop (Favor Rank 2)\n|Description=Caster gains a random trait. This spell cannot be {{Cast}} manually, but has a 50% chance to {{Cast}} when the Caster {{Defend}}s or {{Provoke}}s.\n}}"
+},
+"Astral Dimension": {
+"title": "Astral Dimension",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=Your creatures' Spell Gems are unsealed. This Spell Gem cannot be Sealed.\n}}"
+},
+"Atonement": {
+"title": "Atonement",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=[[Lister]] Shop (Favor Rank 12)\n|Description=Enemies lose a large amount of {{Speed}} and {{Defense}}.\n}}"
+},
+"Avalanche": {
+"title": "Avalanche",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=1\n|Source=[[Torun/Avatar|Avatar of Torun]]\n|Description=Enemies take a devastating amount of damage and are sent to the bottom of the {{Timeline}}. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Awakened Nether Orbs": {
+"title": "Awakened Nether Orbs",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=1\n|Source=[[Caliban/Avatar|Avatar of Caliban]]\n|Description=One of the five Nether Orbs (chosen randomly) is awakened to {{Cast}} a powerful spell. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Balance In All Things": {
+"title": "Balance In All Things",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=1\n|Source=[[Reclusa/Avatar|Avatar of Reclusa]]\n|Description=Your creatures are healed or resurrected with a devastating amount of {{Health}}, and enemies take a devastating amount of damage. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Bangin' Bourbon": {
+"title": "Bangin' Bourbon",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=[[Gambling Dwarves]]\n|Description=Deals a massive amount of damage to the target, then bounces to each of the target's allies at random. The damage is reduced by 20% for each bounce. This spell is a {{Booze Spell}}.\n}}"
+},
+"Banish": {
+"title": "Banish",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=Target's [[minions]] are removed.\n}}"
+},
+"Bazooka": {
+"title": "Bazooka",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Enemies take a large amount of damage. This spell always deals critical damage.\n}}"
+},
+"Benediction": {
+"title": "Benediction",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=4\n|Source=Standard Spell\n|Description=Your creatures recover a massive amount of {{Health}}.\n}}"
+},
+"Big Bang": {
+"title": "Big Bang",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=2\n|Source=Standard Spell (Backer)\n|Description=All creatures take a massive amount of damage, plus 3% more damage for each [[buff]], [[debuff]], and [[minion]] each creature has. Then, their buffs, debuffs, and minions are removed.\n}}"
+},
+"Black Ice": {
+"title": "Black Ice",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=Standard Spell\n|Description=Each enemy has a 50% chance to be afflicted with {{Frozen}}, and each of your creatures have a 50% chance to gain {{Invisible}}.\n}}"
+},
+"Black Magic": {
+"title": "Black Magic",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Random enemies are afflicted with a random [[debuff]] continuously. After each enemy is afflicted with a debuff, this spell has a 50% chance to end.\n}}"
+},
+"Bladestorm": {
+"title": "Bladestorm",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=[[Guilds|Chaos Guild]]\n|Description=Enemies take a moderate amount of damage, plus 1% more damage for every 1% {{Health}} each enemy is missing.\n}}"
+},
+"Blank Slate": {
+"title": "Blank Slate",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=All creatures lose access to the extra traits they gained during battle.\n}}"
+},
+"Blastar Punch": {
+"title": "Blastar Punch",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=8\n|Source=[[Gonfurian]] Shop (Favor Rank 12)\n|Description=Target takes a large amount of damage and is afflicted with {{Scorned}}.\n}}"
+},
+"Blastwave": {
+"title": "Blastwave",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=5\n|Source=Standard Spell\n|Description=Enemies take a small amount of damage, or a massive amount if they are afflicted with {{Burning}}.\n}}"
+},
+"Blinding Beam": {
+"title": "Blinding Beam",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Enemies take a large amount of damage and are afflicted with {{Blind}}.\n}}"
+},
+"Blindside": {
+"title": "Blindside",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=14\n|Source=[[Aurum]] Shop (Favor Rank 16)\n|Description=Target takes a small amount of damage. This damage ignores the target's {{Defense}}.\n}}"
+},
+"Blistering Radiance": {
+"title": "Blistering Radiance",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=[[Shallan]] Shop (Favor Rank 25)\n|Description=Enemies take a large amount of damage and are afflicted with {{Scorned}}.\n}}"
+},
+"Blitz Howl": {
+"title": "Blitz Howl",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Enemies take a moderate amount of damage and have a 10% chance to be afflicted with {{Silenced}}, {{Burning}}, and {{Feared}}. This spell cannot be {{Cast}} manually, but has a 30% chance to {{Cast}} at the start of the Caster's turn.\n}}"
+},
+"Blood Burst": {
+"title": "Blood Burst",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage, plus 2% more damage for every 1% {{Health}} it has.\n}}"
+},
+"Blood Moon": {
+"title": "Blood Moon",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=13\n|Source=[[Guilds|Death Guild]]\n|Description=Target takes damage equal to 30% of the amount of damage it has taken in the current battle.\n}}"
+},
+"Blood Shield": {
+"title": "Blood Shield",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=17\n|Source=Standard Spell\n|Description=Target takes a large amount of damage and gains 200% of the damage taken as a {{Barrier}}.\n}}"
+},
+"Blood Spray": {
+"title": "Blood Spray",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Enemies take a moderate amount of damage, plus 100% more damage for each time they've taken damage from {{Bleeding}} in the current battle.\n}}"
+},
+"Bloodwave": {
+"title": "Bloodwave",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=1\n|Source=[[Mortem/Avatar|Avatar of Mortem]]\n|Description=Enemies take damage equal to 50% of the Maximum {{Health}} the Caster gained in the current battle. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Blow Mind": {
+"title": "Blow Mind",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=[[Guilds|Chaos Guild]]\n|Description=Enemies take a small amount of damage, plus 20% more damage for each time enemies have {{Cast}} a spell in the current battle.\n}}"
+},
+"Blur": {
+"title": "Blur",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[Aeolian]] Shop (Favor Rank 9)\n|Description=Your creatures gain a moderate amount of {{Speed}}.\n}}"
+},
+"Boiling Blood": {
+"title": "Boiling Blood",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description=Target takes a large amount of damage and the Caster recovers a large amount of {{Health}}.\n}}"
+},
+"Bone Armor": {
+"title": "Bone Armor",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=9\n|Source=Standard Spell\n|Description=Target gains a large amount of {{Defense}} and {{Speed}}.\n}}"
+},
+"Bone Offering": {
+"title": "Bone Offering",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Mortem]] Shop (Favor Rank 2)\n|Description=Target loses a large amount of {{Defense}}, and your creatures gain 20% of that amount.\n}}"
+},
+"Bone Spear": {
+"title": "Bone Spear",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=13\n|Source=[[Mortem]] Shop (Favor Rank 6)\n|Description=Target takes a moderate amount of damage. If the amount of damage exceeds 25% of the target's Maximum {{Health}}, all other enemies take a moderate amount of damage as well.\n}}"
+},
+"Boulder": {
+"title": "Boulder",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=[[Meraxis]] Shop (Favor Rank 16)\n|Description=Target takes a massive amount of damage.\n}}"
+},
+"Boulder Crush": {
+"title": "Boulder Crush",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Target takes a massive amount of damage and has a 50% chance to be afflicted with each of {{Bleeding}}, {{Confused}}, {{Weak}}, and {{Vulnerable}}.\n}}"
+},
+"Brain Freeze": {
+"title": "Brain Freeze",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[Azural]] Shop (Favor Rank 16)\n|Description=Enemies' Spell Gems they've {{Cast}} in the current battle are Sealed.\n}}"
+},
+"Breath of Life": {
+"title": "Breath of Life",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=Standard Spell\n|Description=Target recovers a massive amount of {{Health}}, and is resurrected if it's dead.\n}}"
+},
+"Brethren": {
+"title": "Brethren",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=[[False Gods]] ([[Imp Impington Reborn]])\n|Description=Your other creatures that belong to the caster's race {{Attackaction}} a random enemy.\n}}"
+},
+"Brightwave": {
+"title": "Brightwave",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[False Gods]] ([[Mindwurm]])\n|Description=Target {{Cast}}s all of its healing spells in your favor.\n}}"
+},
+"Butcher": {
+"title": "Butcher",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=1\n|Source=[[Tartarith/Avatar|Avatar of Tartarith]]\n|Description=Target takes a devastating amount of damage. In addition, your creatures gain {{Attackstat}}, {{Intelligence}}, {{Defense}} and {{Speed}} equal to 30% of the damage dealt. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Call Help": {
+"title": "Call Help",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=11\n|Source=[[False Gods]] ([[Imp Impington Reborn]])\n|Description=Your creatures' [[minions]] gain 1 stack.\n}}"
+},
+"Camouflage": {
+"title": "Camouflage",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=20\n|Source=Standard Spell\n|Description=Your creatures' classes are changed to match that of the Caster's class.\n}}"
+},
+"Cannibalize": {
+"title": "Cannibalize",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=18\n|Source=Standard Spell\n|Description=Target takes a small amount of damage, or a devastating amount of damage if the target's class is the same as that of the Caster.\n}}"
+},
+"Cauterize Wound": {
+"title": "Cauterize Wound",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Target recovers a small amount of {{Health}}, or a massive amount of {{Health}} if the target is afflicted with {{Burning}}.\n}}"
+},
+"Chain Lightning": {
+"title": "Chain Lightning",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=7\n|Source=Standard Spell\n|Description=Deals a large amount of damage to the target, then bounces to each of the target's allies at random. The damage is reduced by 15% for each bounce.\n}}"
+},
+"Chainsaw": {
+"title": "Chainsaw",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description=Target takes a large amount of damage continuously and is afflicted with {{Bleeding}} and {{Vulnerable}}. After the target takes damage, this spell has a 35% chance to end.\n}}"
+},
+"Chaos Blades": {
+"title": "Chaos Blades",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=18\n|Source=[[Guilds|Chaos Guild]]\n|Description=Target takes a small amount of damage, plus 5% more damage for each time your creatures have {{Attackaction}}ed in the current battle.\n}}"
+},
+"Chaos Bolt": {
+"title": "Chaos Bolt",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage that ignores 50% of its {{Defense}}.\n}}"
+},
+"Chaos Channeling": {
+"title": "Chaos Channeling",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=Standard Spell\n|Description=Target is afflicted with 3 random [[debuffs]].\n}}"
+},
+"Chaos Mastery": {
+"title": "Chaos Mastery",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=Standard Spell\n|Description=Your creatures gain a moderate amount of {{Attackstat}} and {{Savage}}.\n}}"
+},
+"Chaos Nexus": {
+"title": "Chaos Nexus",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=Standard Spell\n|Description=Enemies' classes are changed to match that of the target for the rest of the battle.\n}}"
+},
+"Chaos Orb": {
+"title": "Chaos Orb",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=2\n|Source=[[False Gods]] ([[Caliban the Unredeemed]])\n|Description=Enemies take a large amount of damage and their [[buffs]] and [[minions]] are removed.\n}}"
+},
+"Chaos Reign": {
+"title": "Chaos Reign",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=20\n|Source=Standard Spell (Backer)\n|Description=Caster {{Cast}}s one of the target's Spell Gems.\n}}"
+},
+"Chaos Rift": {
+"title": "Chaos Rift",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=Standard Spell\n|Description=Your creatures gain a random trait.\n}}"
+},
+"Chaos Spheres": {
+"title": "Chaos Spheres",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=20\n|Source=Standard Spell\n|Description=Target's spell gems are Sealed for the rest of the battle.\n}}"
+},
+"Charity": {
+"title": "Charity",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Each of the target's [[buffs]] have a 50% chance to spread to its allies.\n}}"
+},
+"Charm of Life": {
+"title": "Charm of Life",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=Standard Spell\n|Description=Your creatures gain a moderate amount of {{Attackstat}}, {{Speed}}, and Maximum {{Health}}.\n}}"
+},
+"Chastise": {
+"title": "Chastise",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=25\n|Source=Starter Spell\n|Description=Target takes a small amount of damage.\n}}"
+},
+"Cherub's Missile": {
+"title": "Cherub's Missile",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Target is afflicted with {{Poisoned}} and {{Sleeping}}, and enemies adjacent to the target are afflicted with a random debuff.\n}}"
+},
+"Chrysalis": {
+"title": "Chrysalis",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Target gains a massive amount of {{Defense}} and is sent to the bottom of the {{Timeline}}.\n}}"
+},
+"Clawing Shadows": {
+"title": "Clawing Shadows",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=[[Tenebris]] Shop (Favor Rank 2)\n|Description=Target takes a moderate amount of damage. The damage is based on the Caster's highest stat instead of {{Intelligence}}.\n}}"
+},
+"Clayman": {
+"title": "Clayman",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=[[Venedon]] Shop (Favor Rank 6)\n|Description=Target gains Maximum {{Health}} equal to its Current {{Health}}.\n}}"
+},
+"Clogged Pores": {
+"title": "Clogged Pores",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=7\n|Source=[[False Gods]] ([[Loid Prime]])\n|Description=Target is afflicted with {{Poisoned}}, {{Burning}}, and {{Bleeding}}.\n}}"
+},
+"Cloud Beam": {
+"title": "Cloud Beam",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=20\n|Source=Standard Spell\n|Description=Random enemies take a small amount of damage continuously. After each enemy takes damage, the spell has a 20% chance to end.\n}}"
+},
+"Cloud of Anguish": {
+"title": "Cloud of Anguish",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Enemies take a small amount of damage, plus 3% more damage for each [[debuff]] each enemy has. Enemies are afflicted with 2 random debuffs.\n}}"
+},
+"Cloud of Embers": {
+"title": "Cloud of Embers",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=Standard Spell\n|Description=Enemies take a small amount of damage plus 10% for how low they are on the {{Timeline}}.\n}}"
+},
+"Cluster Bomb": {
+"title": "Cluster Bomb",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Random enemies take damage equal to 100% of their {{Bomb}}'s potency. If they do not already have this debuff, they are afflicted with it. After each enemy is affected by this spell, it has a 25% chance to end.\n}}"
+},
+"Co-Ray": {
+"title": "Co-Ray",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=2\n|Source=Standard Spell (Backer)\n|Description=Your other creatures {{Cast}} one of their damaging spell gems.\n}}"
+},
+"Colorwave (Chaos)": {
+"title": "Colorwave (Chaos)",
+"wikitext": null
+},
+"Colorwave (Death)": {
+"title": "Colorwave (Death)",
+"wikitext": null
+},
+"Colorwave (Life)": {
+"title": "Colorwave (Life)",
+"wikitext": null
+},
+"Colorwave (Nature)": {
+"title": "Colorwave (Nature)",
+"wikitext": null
+},
+"Colorwave (Sorcery)": {
+"title": "Colorwave (Sorcery)",
+"wikitext": null
+},
+"Comet": {
+"title": "Comet",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=1\n|Source=[[Vertraag/Avatar|Avatar of Vertraag]]\n|Description=Enemies take a moderate amount of damage, multiplied by the number of turns the Caster has taken in the current battle. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Compulsion": {
+"title": "Compulsion",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=16\n|Source=Standard Spell (Backer)\n|Description=Target is afflicted with {{Mania}} and the caster recovers a small amount of {{Health}}.\n}}"
+},
+"Concoction": {
+"title": "Concoction (spell)",
+"wikitext": "{{Disambiguation|Concoction|topic=the spell}}\n{{Spell\n|Class=Sorcery\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Random enemies take a small amount of damage continuously and are afflicted with a random [[debuff]]. After each enemy takes damage, this spell as a 25% chance to end.\n}}"
+},
+"Concussive Hailstorm": {
+"title": "Concussive Hailstorm",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Enemies take a large amount of damage and are afflicted with {{Confused}} or {{Frozen}}.\n}}"
+},
+"Condemn Light": {
+"title": "Condemn Light",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=[[Muse]] Shop (Favor Rank 6)\n|Description=Enemies' classes are changed to {{Life}}.\n}}"
+},
+"Conductive Chains": {
+"title": "Conductive Chains",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Deals a moderate amount of damage to the target, then bounces to each of the target's allies at random. The damage is increased by 20% for each bounce.\n}}"
+},
+"Conflagration": {
+"title": "Conflagration",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=13\n|Source=Standard Spell\n|Description=Target takes a small amount of damage, and all enemies take damage equal to 35% of the damage the target's {{Burning}} debuff would deal over its remaining duration.\n}}"
+},
+"Confusion": {
+"title": "Confusion",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=14\n|Source=Standard Spell\n|Description=Each enemy has a 50% chance to be afflicted with {{Confused}}.\n}}"
+},
+"Conjoin": {
+"title": "Conjoin",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=Standard Spell\n|Description=Potency of the target's {{Bomb}} is increased by 80% of the Caster's {{Speed}}.\n}}"
+},
+"Consecration": {
+"title": "Consecration",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=Standard Spell\n|Description=Enemies take a small amount of damage and the Caster recovers a large amount of {{Health}}.\n}}"
+},
+"Constriction": {
+"title": "Constriction",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=17\n|Source=Starter Spell\n|Description=Target is afflicted with {{Weak}} and {{Snared}}.\n}}"
+},
+"Contagion": {
+"title": "Contagion",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=13\n|Source=Standard Spell (Backer)\n|Description=Enemies' [[minions]] are removed. Enemies are afflicted with a random debuff for each minion removed.\n}}"
+},
+"Continuum": {
+"title": "Continuum",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description={{Casts}} a random spell repeatedly. After each cast, this spell has a 25% chance to end.\n}}"
+},
+"Controlled Burn": {
+"title": "Controlled Burn",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=[[False Gods]] ([[Nebodar]])\n|Description=Target takes a large amount of damage, plus 5% more damage for each time the Caster has {{Cast}} a spell in the current battle.\n}}"
+},
+"Convoke the Spirits": {
+"title": "Convoke the Spirits",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=9\n|Source=[[Guilds|Life Guild]]\n|Description=Target takes a large amount of damage. The spell's class is considered to be whatever class the target is {{Weak}} against.\n}}"
+},
+"Corpse Explosion": {
+"title": "Corpse Explosion",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=[[Mortem]] Shop (Favor Rank 12)\n|Description=Enemies take a small amount of damage, increased by the number of dead creatures on the battlefield.\n}}"
+},
+"Corpse Shield": {
+"title": "Corpse Shield",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=15\n|Source=[[Mortem]] Shop (Favor Rank 16)\n|Description=Your creatures gain a {{Barrier}} that absorbs a large amount of damage for each of your dead creatures.\n}}"
+},
+"Corruption": {
+"title": "Corruption",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=17\n|Source=[[Friden]] Shop (Favor Rank 2)\n|Description=Target is afflicted with {{Blighted}} and {{Cursed}}.\n}}"
+},
+"Cosmic Ripple": {
+"title": "Cosmic Ripple",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=[[Lister]] Shop (Favor Rank 17)\n|Description=Target takes a moderate amount of damage if it is an enemy, or is healed for a moderate amount of {{Health}} if it is an ally.\n}}"
+},
+"Counterspell": {
+"title": "Counterspell",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=18\n|Source=Standard Spell\n|Description=Target takes a small amount of damage. The amount of damage is increased by 20% for each {{Charge}} this Spell Gem is missing.\n}}"
+},
+"Covenant": {
+"title": "Covenant",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=20\n|Source=Standard Spell\n|Description=Target gains {{Rebirth}}.\n}}"
+},
+"Crackle": {
+"title": "Crackle",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=13\n|Source=[[Lister]] Shop (Favor Rank 2)\n|Description=Target takes a moderate amount of damage and is afflicted with {{Confused}}.\n}}"
+},
+"Cross-Pollination": {
+"title": "Cross-Pollination",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Your creatures' classes are changed to {{Nature}} and they gain a large amount of the Caster's highest stat.\n}}"
+},
+"Crucifixion": {
+"title": "Crucifixion",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=8\n|Source=[[Tenebris]] Shop (Favor Rank 25)\n|Description=Target takes a large amount of damage, plus 35% more damage for each minion the Caster has.\n}}"
+},
+"Cruelty of the Wild": {
+"title": "Cruelty of the Wild",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=Standard Spell\n|Description=Enemies are afflicted with {{Blighted}}. If they are already afflicted with this debuff, they instead recover a moderate amount of {{Health}}.\n}}"
+},
+"Crush Punch": {
+"title": "Crush Punch",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=8\n|Source=[[Gonfurian]] Shop (Favor Rank 2)\n|Description=Target takes a large amount of damage and loses a large amount of {{Defense}}.\n}}"
+},
+"Crushing Impact": {
+"title": "Crushing Impact",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=13\n|Source=Standard Spell\n|Description=Creatures to the left and right of the target {{Attackaction}} the target.\n}}"
+},
+"Cry of the Mandrake": {
+"title": "Cry of the Mandrake",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Enemies each have a 25% chance to be killed.\n}}"
+},
+"Crystal Shield": {
+"title": "Crystal Shield",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=[[Aeolian]] Shop (Favor Rank 16)\n|Description=Your creatures gain a {{Barrier}} that absorbs damage equal to 100% of their {{Defense}}.\n}}"
+},
+"Crystal Spears": {
+"title": "Crystal Spears",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage, plus additional damage equal to 20% of the Caster's Current {{Health}}.\n}}"
+},
+"Curse of Doom": {
+"title": "Curse of Doom",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=Standard Spell\n|Description=Enemies with {{Cursed}} gain a large amount of {{Attackstat}} and {{Intelligence}} and lose a large amount of {{Defense}} and {{Speed}}.\n}}"
+},
+"Curse of Jimly": {
+"title": "Curse of Jimly",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=9\n|Source=Standard Spell (Backer)\n|Description=Enemies are afflicted with a random debuff for every 3 stacks of {{Zombies}} the Caster has.\n}}"
+},
+"Curse of the Swarm": {
+"title": "Curse of the Swarm",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=2\n|Source=Standard Spell (Backer)\n|Description=Enemies are afflicted with a random debuff for each different class of creature fighting on your side.\n}}"
+},
+"Cyanide Gas": {
+"title": "Cyanide Gas",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Enemies are afflicted with {{Poisoned}} and have a 25% chance to be killed.\n}}"
+},
+"Cyclone Strike": {
+"title": "Cyclone Strike",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=11\n|Source=Standard Spell\n|Description=Target and all enemies take a devastating amount of damage. The damage is split amongst all enemies.\n}}"
+},
+"Damnation": {
+"title": "Damnation",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Alexandria]] Shop (Favor Rank 2)\n|Description=Enemies are afflicted with {{Cursed}}.\n}}"
+},
+"Dark Crystal": {
+"title": "Dark Crystal",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=18\n|Source=[[Aurum]] Shop (Favor Rank 2)\n|Description=Target gains {{Shelled}} and {{Arcane}}.\n}}"
+},
+"Dark Enchantment": {
+"title": "Dark Enchantment",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=Standard Spell\n|Description=Target gains {{Arcane}}.\n}}"
+},
+"Dark Ritual": {
+"title": "Dark Ritual",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=Standard Spell\n|Description=Target creature is killed, and the caster gains all its [[buffs]] and 100% of its {{Attackstat}} and {{Speed}}.\n}}"
+},
+"Dark Seraphim": {
+"title": "Dark Seraphim",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=3\n|Source=[[Guilds|Life Guild]]\n|Description=Target recovers {{Health}} equal to 100% of its missing {{Health}} and gains a massive amount of {{Attackstat}}, {{Intelligence}} and {{Speed}}.\n}}"
+},
+"Dark Sky": {
+"title": "Dark Sky",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=A random [[buff]] is removed from random enemies continuously. After each enemy loses a buff, this spell has a 50% chance to end.\n}}"
+},
+"Dark Strike": {
+"title": "Dark Strike",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=1\n|Source=[[Erebyss/Avatar|Avatar of Erebyss]]\n|Description=Target takes a devastating amount of damage, and is afflicted with all [[debuffs]]. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Dark Summoning": {
+"title": "Dark Summoning",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=13\n|Source=[[Guilds|Death Guild]]\n|Description=Your creatures {{Cast}} one of their spells that interact with [[minions]].\n}}"
+},
+"Dark Thoughts": {
+"title": "Dark Thoughts",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=6\n|Source=[[Guilds|Death Guild]]\n|Description=Your creatures gain a massive amount of {{Intelligence}} and are afflicted with {{Scorned}}.\n}}"
+},
+"Dark Tranquility": {
+"title": "Dark Tranquility",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=Standard Spell\n|Description=If the target has less than 85% {{Health}}, its {{Health}} is inverted.\n}}"
+},
+"Dark Transformation": {
+"title": "Dark Transformation",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=13\n|Source=[[Tenebris]] Shop (Favor Rank 16)\n|Description=Target gains a moderate amount of {{Attackstat}}, {{Intelligence}}, {{Defense}}, and {{Speed}} for each minion it has.\n}}"
+},
+"Dark Whispers": {
+"title": "Dark Whispers",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=[[Vertraag]] Shop (Favor Rank 6)\n|Description=Your creatures gain {{Arcane}}.\n}}"
+},
+"Deadly Duel": {
+"title": "Deadly Duel",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Target has a 50% chance to be killed. Otherwise, the caster is killed.\n}}"
+},
+"Death and Destruction": {
+"title": "Death and Destruction",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description={{Casts}} a random spell that belongs to the {{race|Cataclysm}} race. This effect has a 50% chance to repeat indefinitely.\n}}"
+},
+"Death Blossom": {
+"title": "Death Blossom",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Tenebris]] Shop (Favor Rank 6)\n|Description=Enemies take a small amount of damage three times.\n}}"
+},
+"Death Grip": {
+"title": "Death Grip",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=9\n|Source=[[Guilds|Death Guild]]\n|Description=Target takes a large amount of damage and is sent to the bottom of the {{Timeline}}.\n}}"
+},
+"Death Orb": {
+"title": "Death Orb",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=2\n|Source=[[False Gods]] ([[Caliban the Unredeemed]])\n|Description=Enemies are afflicted with a random debuff and lose a moderate amount of stats.\n}}"
+},
+"Death Siphon": {
+"title": "Death Siphon",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=15\n|Source=[[Erebyss]] Shop (Favor Rank 12)\n|Description=Target creature is killed, and the caster gains 50% of its {{Attackstat}}, {{Intelligence}}, {{Defense}}, {{Speed}} and Current and Maximum {{Health}}.\n}}"
+},
+"Death's Call": {
+"title": "Death's Call",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=16\n|Source=Standard Spell\n|Description=Target is afflicted with {{Feared}}, and all its [[buffs]] are removed.\n}}"
+},
+"Debilitate": {
+"title": "Debilitate",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=20\n|Source=Standard Spell\n|Description=Target loses access to the extra traits it gained during battle.\n}}"
+},
+"Debilitating Blast": {
+"title": "Debilitating Blast",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Enemies take a small amount of damage for each debuff (up to 3) they have.\n}}"
+},
+"Decay": {
+"title": "Decay",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=8\n|Source=Standard Spell\n|Description=Enemies are afflicted with {{Disarmed}}.\n}}"
+},
+"Deep Freeze": {
+"title": "Deep Freeze",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Enemies have a 50% chance to be afflicted with {{Frozen}}. If this happens, or if they're already afflicted with {{Frozen}}, they are afflicted with {{Snared}}.\n}}"
+},
+"Deep Submersion": {
+"title": "Deep Submersion",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=18\n|Source=Standard Spell (Backer)\n|Description=Target's lowest stat is set equal to its highest stat. Then, its highest stat is set to its minimum value.\n}}"
+},
+"Defile": {
+"title": "Defile",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=Standard Spell\n|Description=Enemies are afflicted with {{Poisoned}} and {{Blighted}}.\n}}"
+},
+"Defy Light": {
+"title": "Defy Light",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=15\n|Source=[[Tenebris]] Shop (Favor Rank 9)\n|Description=Enemies' classes are changed to {{Death}}.\n}}"
+},
+"Delirium": {
+"title": "Delirium",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Target is afflicted with {{Confused}} and {{Blind}} and gains {{Berserk}} and {{Savage}}.\n}}"
+},
+"Demon Core": {
+"title": "Demon Core",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=5\n|Source=[[Guilds|Chaos Guild]]\n|Description=Your creatures gain a large amount of {{Attackstat}} and {{Intelligence}}, and a random {{Chaos}} Spell Gem.\n}}"
+},
+"Demon's Judgment": {
+"title": "Demon's Judgment",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Enemies lose a large amount of a random stat, and your creatures gain a large amount of that stat.\n}}"
+},
+"Demonbreath": {
+"title": "Demonbreath",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Enemies take a moderate amount of damage and have a 75% chance to be afflicted with {{Blighted}}, a 50% chance to be afflicted with {{Inverted}}, and a 25% chance to be afflicted with {{Cursed}}.\n}}"
+},
+"Demonic Strike": {
+"title": "Demonic Strike",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=11\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage, plus 50% more damage for each enemy of the same class fighting on the target's side.\n}}"
+},
+"Demonwrath": {
+"title": "Demonwrath",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=8\n|Source=[[Guilds|Chaos Guild]]\n|Description=Target takes a massive amount of damage, minus 30% damage for each turn the Caster has taken in the current battle.\n}}"
+},
+"Dense Fog": {
+"title": "Dense Fog",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=Standard Spell\n|Description=Each enemy has a 50% chance to be afflicted with {{Sleeping}}.\n}}"
+},
+"Depression": {
+"title": "Depression",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=[[False Gods]] ([[Saint Althea]])\n|Description=Target is afflicted with a random debuff for each time it has been healed in the current battle.\n}}"
+},
+"Desecrate": {
+"title": "Desecrate",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=13\n|Source=Starter Spell\n|Description=Target takes a moderate amount of damage, plus 100% more damage for each enemy of the same race fighting on the target's side.\n}}"
+},
+"Desperate Bid": {
+"title": "Desperate Bid",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=20\n|Source=Standard Spell (Backer)\n|Description=A random ally and a random enemy are resurrected with a random amount of {{Health}}.\n}}"
+},
+"Desperate Sacrifice": {
+"title": "Desperate Sacrifice",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=1\n|Source=Standard Spell (Backer)\n|Description=Your creatures are resurrected with 100% {{Health}}. Then, this creature is killed.\n}}"
+},
+"Desperation": {
+"title": "Desperation",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=16\n|Source=[[Genaros]] Shop (Favor Rank 12)\n|Description=Target gains a {{Barrier}} that absorbs damage equal to its {{Defense}}, and loses 50% {{Defense}}.\n}}"
+},
+"Determination": {
+"title": "Determination",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=Standard Spell\n|Description=Your creatures gain a large amount of {{Defense}} and Maximum {{Health}}.\n}}"
+},
+"Devastating Throw": {
+"title": "Devastating Throw",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=2\n|Source=Standard Spell (Backer)\n|Description=Target takes a massive amount of damage and has a 50% chance to be sent to the bottom of the {{Timeline}}. 50% of the damage is based on the caster's {{Attackstat}} and 50% of the damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Devastation": {
+"title": "Devastation",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=9\n|Source=[[False Gods]] ([[Nebodar]])\n|Description=Increases the duration of enemies' {{Burning}} and {{Poisoned}} [[debuffs]] by 3 turns and increases their potency by 50%.\n}}"
+},
+"Devour": {
+"title": "Devour",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=6\n|Source=[[Friden]] Shop (Favor Rank 12)\n|Description=Caster steals a large amount of {{Attackstat}}, {{Intelligence}}, {{Defense}} and {{Speed}} from the target.\n}}"
+},
+"Direct Orders": {
+"title": "Direct Orders",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=Standard Spell (Backer)\n|Description=Target takes a moderate amount of damage, plus 20% for each minion the Caster has.\n}}"
+},
+"Discombobulate": {
+"title": "Discombobulate",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=Standard Spell\n|Description=Enemies with {{Confused}} either {{Attackaction}} or {{Cast}} one of their spells, depending on whether their {{Attackstat}} or {{Intelligence}} is higher.\n}}"
+},
+"Disintegrating Arrow": {
+"title": "Disintegrating Arrow",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=9\n|Source=Standard Spell (Backer)\n|Description=Target takes a moderate amount of damage. If this spell kills the target, it cannot be resurrected for the rest of the battle. 100% of this damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Disk of Creation": {
+"title": "Disk of Creation",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[Guilds|Sorcery Guild]]\n|Description=Target's stat gains and losses (other than {{health}}) are removed.\n}}"
+},
+"Dispel": {
+"title": "Dispel",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=20\n|Source=Standard Spell\n|Description=Target's [[buffs]] and [[debuffs]] are removed.\n}}"
+},
+"Dispelling Dervish": {
+"title": "Dispelling Dervish",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Target takes a moderate amount of damage and its [[buffs]] are removed.\n}}"
+},
+"Dissonance": {
+"title": "Dissonance",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=Standard Spell\n|Description=Potencies of enemies' {{Bomb}}, {{Poisoned}} and {{Burning}} [[debuffs]] are averaged.\n}}"
+},
+"Divination": {
+"title": "Divination",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=13\n|Source=Standard Spell\n|Description=Target's Ethereal Spell Gems are sealed, and this creature gains a small amount of {{Intelligence}} for each gem sealed.\n}}"
+},
+"Divine Aegis": {
+"title": "Divine Aegis",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=[[Surathli]] Shop (Favor Rank 2)\n|Description=Caster gains a {{Barrier}} that absorbs a moderate amount of damage.\n}}"
+},
+"Divinity": {
+"title": "Divinity",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=2\n|Source=Standard Spell\n|Description=All creatures are resurrected, recover 100% {{Health}}, and their [[debuffs]] are removed. The {{Timeline}} is shuffled.\n}}"
+},
+"Divulging Bark": {
+"title": "Divulging Bark",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Your creatures gain 1 stack of {{Dire Wolves}}.\n}}"
+},
+"Dogpile": {
+"title": "Dogpile",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=9\n|Source=Standard Spell (Backer)\n|Description=Target takes a moderate amount of damage, plus 5% damage for each stack of [[minions]] the Caster has.\n}}"
+},
+"Double Punch": {
+"title": "Double Punch",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=14\n|Source=[[4080]] Shop (Favor Rank 6)\n|Description=Target takes a small amount of damage twice. 100% of the damage dealt is based on the Caster's {{Attackstat}} instead of {{Intelligence}}.\n}}"
+},
+"Double Strike": {
+"title": "Double Strike",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage twice. If the Caster has {{Proficient}}, this spell is {{Cast}} an additional time and then the {{Proficient}} buff is removed.\n}}"
+},
+"Downburst": {
+"title": "Downburst",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=11\n|Source=[[Venedon]] Shop (Favor Rank 16)\n|Description=Target and the creatures adjacent to it take a moderate amount of damage.\n}}"
+},
+"Drain Life": {
+"title": "Drain Life",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage, and all your creatures recover {{Health}} equal to 100% of the damage dealt.\n}}"
+},
+"Drain Power": {
+"title": "Drain Power",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=3\n|Source=Standard Spell\n|Description=Target's Spell Gems lose 1 {{Charge}}, and the Caster's other Spell Gems gain 1 {{Charge}}.\n}}"
+},
+"Dreadblade": {
+"title": "Dreadblade",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=9\n|Source=[[Ariamaki]] Shop (Favor Rank 25)\n|Description=Target takes a large amount of damage and is afflicted with {{Feared}}.\n}}"
+},
+"Dream": {
+"title": "Dream",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=6\n|Source=[[False Gods]] ([[Hydranox]])\n|Description=Caster {{Cast}}s one of its spells from each class.\n}}"
+},
+"Dream Stomp": {
+"title": "Dream Stomp",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=Standard Spell (Backer)\n|Description=Target takes a small amount of damage, or a massive amount of damage if they are afflicted with {{Sleeping}}.\n}}"
+},
+"Duel": {
+"title": "Duel",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Target and caster {{Provoke}} and {{Attackaction}} each other.\n}}"
+},
+"Dust Cloak": {
+"title": "Dust Cloak",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=[[Reclusa]] Shop (Favor Rank 25)\n|Description=Your creatures gain {{Invisible}} and are sent to the bottom of the {{Timeline}}.\n}}"
+},
+"Dying Wish": {
+"title": "Dying Wish",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=3\n|Source=[[Ariamaki]] Shop (Favor Rank 6)\n|Description=Target is sent to the top of the {{Timeline}}. The Caster is killed.\n}}"
+},
+"Eagle Claws": {
+"title": "Eagle Claws",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=[[Aeolian/Avatar|Avatar of Aeolian]]\n|Description=Caster {{Attackaction}}s each enemy 2 times, and your creatures gain 10% {{Speed}} for each attack. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Earth Enchantment": {
+"title": "Earth Enchantment",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=[[Anneltha]] Shop (Favor Rank 9)\n|Description=Target gains {{Taunting}}, and a large amount of {{Defense}}.\n}}"
+},
+"Earthen Embrace": {
+"title": "Earthen Embrace",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=[[Regalis]] Shop (Favor Rank 12)\n|Description=Target recovers a moderate amount of {{Health}} and gains a {{Barrier}} that absorbs damage equal to 100% of the amount healed.\n}}"
+},
+"Earthen Spike": {
+"title": "Earthen Spike",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=[[Anneltha]] Shop (Favor Rank 2)\n|Description=Target takes a small amount of damage, or massive damage if the target is {{Defend}}ing.\n}}"
+},
+"Earthquake": {
+"title": "Earthquake",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=[[Torun]] Shop (Favor Rank 16)\n|Description=Enemies take a large amount of damage and their [[minions]] are removed.\n}}"
+},
+"Eaten Alive": {
+"title": "Eaten Alive",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Target has a 35% chance to be killed. If this happens, the caster recovers 100% {{health}} and {{Charge}}s.\n}}"
+},
+"EF5 Twister": {
+"title": "EF5 Twister",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description=Enemies take a large amount of damage and have a 50% chance to be afflicted with any of {{Snared}}, {{Scorned}} or {{Silenced}}.\n}}"
+},
+"Elder Dragon's Call": {
+"title": "Elder Dragon's Call",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Target takes a large amount of damage, and all other enemies take 30% of this damage.\n}}"
+},
+"Elemental Barrage": {
+"title": "Elemental Barrage",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=The last 3 Spell Gems that were {{Cast}} by any creature in the current battle are {{Cast}} again in your favor.\n}}"
+},
+"Elemental Barrier": {
+"title": "Elemental Barrier",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=20\n|Source=Standard Spell\n|Description=Target gains a {{Barrier}} that absorbs damage equal to 50% of its {{Defense}}.\n}}"
+},
+"Elemental Guard": {
+"title": "Elemental Guard",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=15\n|Source=[[Reclusa]] Shop (Favor Rank 12)\n|Description=Your creatures gain a {{Barrier}} that absorbs damage equal to 20% of their {{Defense}}.\n}}"
+},
+"Elemental Tome": {
+"title": "Elemental Tome",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=25\n|Source=Starter Spell\n|Description=Your creatures each gain a random Spell Gem until the end of battle.\n}}"
+},
+"Elemental Wrath": {
+"title": "Elemental Wrath",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=Standard Spell\n|Description=Enemies take a large amount of damage.\n}}"
+},
+"Emerald Power": {
+"title": "Emerald Power",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=[[Guilds|Sorcery Guild]]\n|Description=Your creatures gain a copy of the Spell Gem in the target's Artifact's Spell Slot.\n}}"
+},
+"Empower": {
+"title": "Empower",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=18\n|Source=Standard Spell\n|Description=Target gains {{Savage}}.\n}}"
+},
+"Energize": {
+"title": "Energize",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=[[Guilds|Nature Guild]]\n|Description=Target's Spell Gems {{Charge}}s are set to 35%.\n}}"
+},
+"Enfeeble": {
+"title": "Enfeeble",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=11\n|Source=Standard Spell\n|Description=Target loses a large amount of {{Attackstat}}.\n}}"
+},
+"Engorge": {
+"title": "Engorge",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=7\n|Source=Standard Spell\n|Description=Target gains a massive amount of Maximum {{Health}} and loses a massive amount of {{Defense}} and {{Speed}}.\n}}"
+},
+"Enlightenment": {
+"title": "Enlightenment",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[Perdition]] Shop (Favor Rank 9)\n|Description=Target's {{Attackstat}} is added to its {{Intelligence}}. Then, its {{Attackstat}} is set to its minimum value.\n}}"
+},
+"Entangle": {
+"title": "Entangle",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=15\n|Source=Standard Spell\n|Description=Each enemy has a 50% chance to be afflicted with {{Snared}}.\n}}"
+},
+"Entangling Arrow": {
+"title": "Entangling Arrow",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=13\n|Source=[[Apocranox]] Shop (Favor Rank 6)\n|Description=Target takes a moderate amount of damage and is afflicted with {{Snared}}. 100% of the damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Entangling Roots": {
+"title": "Entangling Roots",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=7\n|Source=[[Guilds|Nature Guild]]\n|Description=Enemies are afflicted with {{Snared}}.\n}}"
+},
+"Entropic Swing": {
+"title": "Entropic Swing",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=2\n|Source=Standard Spell (Backer)\n|Description=All creatures' end-of-turn effects are activated and the [[Combat#Timeline|Timeline]] is shuffled. This spell cannot be {{Cast}} manually, and has a 5% chance to be {{Cast}} at the start of each creature's turn.\n}}"
+},
+"Epidemic": {
+"title": "Epidemic",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=6\n|Source=[[Friden]] Shop (Favor Rank 9)\n|Description=Afflicts all enemies with a copy of all the target's [[debuffs]].\n}}"
+},
+"Epiphany": {
+"title": "Epiphany",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=7\n|Source=[[Yseros]] Shop (Favor Rank 2)\n|Description=Your creatures' races are changed to match that of the Caster for the rest of the battle.\n}}"
+},
+"Equality": {
+"title": "Equality",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=20\n|Source=[[Perdition]] Shop (Favor Rank 16)\n|Description=Target's stats are averaged.\n}}"
+},
+"Erratium": {
+"title": "Erratium",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=25\n|Source=Standard Spell (Backer)\n|Description=Your creatures gain a random trait and are afflicted with {{Disarmed}}.\n}}"
+},
+"Ethereal Knives": {
+"title": "Ethereal Knives",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=9\n|Source=Standard Spell\n|Description=Enemies take a moderate amount of damage. 100% of the damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Euthanasia": {
+"title": "Euthanasia",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=15\n|Source=Standard Spell (Backer)\n|Description=A random enemy has a 50% chance to be killed.\n}}"
+},
+"Evangelism": {
+"title": "Evangelism",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=Standard Spell\n|Description=Target gains {{Mending}}, {{Agile}} and {{Warded}}.\n}}"
+},
+"Evil Eye": {
+"title": "Evil Eye",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=Standard Spell\n|Description=Target takes a small amount of damage, or a massive amount of damage if they are afflicted with {{Cursed}}.\n}}"
+},
+"Eviscerate": {
+"title": "Eviscerate",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=[[Genaros]] Shop (Favor Rank 16)\n|Description=Target takes damage. The amount of damage is increased based on how much {{Health}} the target is missing.\n}}"
+},
+"Evolution": {
+"title": "Evolution",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=Standard Spell\n|Description=Target creature is transformed into a creature that belongs to its same race, and gains a massive amount of {{Attackstat}}, {{Intelligence}}, {{Defense}} and {{Speed}}.\n}}"
+},
+"Exhaustion": {
+"title": "Exhaustion",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=[[T'mere M'rgo]] Shop (Favor Rank 16)\n|Description=Battle fatigue is doubled.\n}}"
+},
+"Expel": {
+"title": "Expel",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=6\n|Source=[[Anneltha]] Shop (Favor Rank 6) + [[Guilds|Nature Guild]]\n|Description=One of the target's Spell Gems loses 100% of its {{Charge}}s, and enemies take damage equal to 7% of the target's {{Intelligence}} for each {{Charge}} removed.\n}}"
+},
+"Explosive Arrow": {
+"title": "Explosive Arrow",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=[[Apocranox]] Shop (Favor Rank 2)\n|Description=Target takes a moderate amount of damage, or a devastating amount of damage if it has a {{Bomb}}. 100% of the damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Extinguish": {
+"title": "Extinguish",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=20\n|Source=Standard Spell\n|Description=Kills the target if it has less than 33% {{Health}}.\n}}"
+},
+"Fae Fire": {
+"title": "Fae Fire",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Shallan/Avatar|Avatar of Shallan]]\n|Description=Enemies lose a devastating amount of all stats, and their [[buffs]] and [[minions]] are removed. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]\n\n[[Category:Ultimate Spells]]"
+},
+"Faewind Blade": {
+"title": "Faewind Blade",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=Standard Spell (Backer)\n|Description=Target takes a small amount of damage 3 times.\n}}"
+},
+"Failed Experiment": {
+"title": "Failed Experiment",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=13\n|Source=Standard Spell\n|Description=Enemies take a small amount of damage, or a massive amount if they are afflicted with {{Vulnerable}}.\n}}"
+},
+"Falling Feathers": {
+"title": "Falling Feathers",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Random enemies take a moderate amount of damage continuously. After each enemy takes damage, the spell has a 25% chance to end.\n}}"
+},
+"False Beliefs": {
+"title": "False Beliefs",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=11\n|Source=Standard Spell\n|Description=Enemies take damage equal to 100% of the {{Health}} they've recovered in the current battle.\n}}"
+},
+"Fate": {
+"title": "Fate",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=2\n|Source=Standard Spell (Backer)\n|Description=Each creature has a 50% chance to be killed.\n}}"
+},
+"Feeling Lucky": {
+"title": "Feeling Lucky",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=Standard Spell (Backer)\n|Description=Caster {{Cast}}s one of its other spells. The targets are chosen at complete random.\n}}"
+},
+"Feign Death": {
+"title": "Feign Death",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[False Gods]] ([[The Ancestor]])\n|Description=Caster's on-death effects are activated.\n}}"
+},
+"Fermented Hops": {
+"title": "Fermented Hops",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=9\n|Source=[[Gambling Dwarves]]\n|Description=Enemies with {{Blighted}} are healed for an amount equal to 35% of their Maximum {{Health}}. Otherwise, they are afflicted with {{Blighted}}. This spell is a {{Booze Spell}}.\n}}"
+},
+"Fiery Gleam": {
+"title": "Fiery Gleam",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=Standard Spell\n|Description=Target is afflicted with {{Burning}} and {{Blind}}.\n}}"
+},
+"Fiery Stew": {
+"title": "Fiery Stew",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Target recovers a small amount of {{Health}} and gains a small amount of {{Defense}}. Then, a random enemy is afflicred with {{Burning}}.\n}}"
+},
+"Final Form": {
+"title": "Final Form",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=[[Guilds|Sorcery Guild]]\n|Description=Target gains {{Rebirth}}, {{Protected}} and {{Berserk}}.\n}}"
+},
+"Finger of Death": {
+"title": "Finger of Death",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=4\n|Source=Standard Spell\n|Description=Target takes a massive amount of damage.\n}}"
+},
+"Fire Arrow": {
+"title": "Fire Arrow",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=13\n|Source=[[Apocranox]] Shop (Favor Rank 12)\n|Description=Target takes a moderate amount of damage and is afflicted with {{Burning}}. 100% of the damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Fireball": {
+"title": "Fireball",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=8\n|Source=[[Vulcanar]] Shop (Favor Rank 2)\n|Description=Target takes a moderate amount of damage and is afflicted with {{Burning}}.\n}}"
+},
+"Firebreath": {
+"title": "Firebreath",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Target takes a large amount of damage continuously and is afflicted with {{burning}}. After the target takes damage, this spell has a 30% chance to end.\n}}"
+},
+"Firedevil's Rage": {
+"title": "Firedevil's Rage",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=13\n|Source=Standard Spell (Backer)\n|Description=Enemies are afflicted with {{Burning}}.\n}}"
+},
+"Firestorm": {
+"title": "Firestorm",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=8\n|Source=[[Vulcanar]] Shop (Favor Rank 6)\n|Description=Enemies take a moderate amount of damage and are afflicted with {{Burning}}.\n}}"
+},
+"Firewall": {
+"title": "Firewall",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=6\n|Source=[[4080]] Shop (Favor Rank 2)\n|Description=Enemies take a moderate amount of damage. Your creatures gain a moderate amount of {{Defense}}.\n}}"
+},
+"Fireworks": {
+"title": "Fireworks",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=[[Aurum]] Shop (Favor Rank 12)\n|Description=Enemies take a small amount of damage and have a 50% chance to be afflicted with {{Bomb}}.\n}}"
+},
+"Fist of Heavens": {
+"title": "Fist of Heavens",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=4\n|Source=[[Shallan]] Shop (Favor Rank 9)\n|Description=Target takes a massive amount of damage.\n}}"
+},
+"Fist of Torun": {
+"title": "Fist of Torun",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=4\n|Source=[[Guilds|Nature Guild]]\n|Description=Target takes a devastating amount of damage, and your creatures take damage equal to 20% of the damage dealt.\n}}"
+},
+"Flame Enchantment": {
+"title": "Flame Enchantment",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=13\n|Source=Standard Spell\n|Description=Target gains {{Proficient}}.\n}}"
+},
+"Flame Lash": {
+"title": "Flame Lash",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=Standard Spell\n|Description=Your creatures gain {{Berserk}} and {{Splashing}}.\n}}"
+},
+"Flameheart": {
+"title": "Flameheart",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=22\n|Source=[[False Gods]] ([[Nebodar]])\n|Description=Your creatures gain a {{Barrier}} that absorbs damage equal to the amount of damage they've taken in the current battle.\n}}"
+},
+"Flamestrike": {
+"title": "Flamestrike",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=9\n|Source=[[Vulcanar]] Shop (Favor Rank 9)\n|Description=Enemies take a small amount of damage. This spell {{Cast}}s a number of times equal to the number of enemies that are afflicted with {{Burning}}.\n}}"
+},
+"Flash Freeze": {
+"title": "Flash Freeze",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=[[Azural]] Shop (Favor Rank 6)\n|Description=Each eneemy has a 50% chance to be afflicted with {{Frozen}}.\n}}"
+},
+"Flesh Offering": {
+"title": "Flesh Offering",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Mortem]] Shop (Favor Rank 9)\n|Description=Target loses a large amount of Maximum {{Health}}, and your creatures gain 20% of that amount.\n}}"
+},
+"Flood of Darkness": {
+"title": "Flood of Darkness",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=16\n|Source=Standard Spell\n|Description=Enemies with {{Cursed}} {{Attackaction}} their allies at random.\n}}"
+},
+"Flourish": {
+"title": "Flourish",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=[[Lister]] Shop (Favor Rank 6)\n|Description=Your creatures are resurrected with a small amount of {{Health}}.\n}}"
+},
+"Forbidden Unity": {
+"title": "Forbidden Unity",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=1\n|Source=Standard Spell (Backer)\n|Description=Your other creatures {{Cast}} the Spell Gem in their first slot. Then, those Spell Gems are sealed.\n}}\n\n==Errata==\nAfter version 2.0, this spell is bugging on almost of all OS, only seal your other creatures' Spell Gems in their first slot and they don't {{Cast}}."
+},
+"Fortify": {
+"title": "Fortify",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[Guilds|Life Guild]]\n|Description=Your creatures' {{Barrier}} [[buffs]] are set to their maximum strength. If they don't have a {{Barrier}}, they gain {{Shelled}}.\n}}"
+},
+"Foxfire": {
+"title": "Foxfire",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Target is afflcited with {{Burning}}, and all other enemies are afflicted with either {{Blind}} or {{Blighted}}.\n}}"
+},
+"Fracking Strike": {
+"title": "Fracking Strike",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=18\n|Source=[[False Gods]] ([[Lost Construct]])\n|Description=Target takes a small amount of damage, plus 10% for each {{Charge}} this Spell Gem is missing.\n}}"
+},
+"Fractal Explosion": {
+"title": "Fractal Explosion",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=Standard Spell (Backer)\n|Description=Afflicts 3 random enemies with {{Bomb}}.\n}}"
+},
+"Fracture": {
+"title": "Fracture",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=11\n|Source=[[Guilds|Life Guild]]\n|Description=Target's {{Barrier}} explodes and is removed, dealing damage to enemies equal to 200% of the strength of the {{Barrier}}.\n}}"
+},
+"Fragile Perfection": {
+"title": "Fragile Perfection",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Caster gains 3 random [[buffs]] and is afflicted with 3 random [[debuffs]].\n}}"
+},
+"Fragmenting Arrow": {
+"title": "Fragmenting Arrow",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Target takes a moderate amount of damage that ignores 30% of the target's {{Defense}}. If the amount of damage exceeds 100% of the target's Maximum {{Health}}, all other enemies take this damage as well. 100% of the damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Freezing Sting": {
+"title": "Freezing Sting",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Target takes a moderate amount of damage, loses a moderate amount of {{Speed}}, and is afflicted with {{Frozen}}.\n}}"
+},
+"Friendly Fire": {
+"title": "Friendly Fire",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=[[False Gods]] ([[Mindwurm]])\n|Description=Target {{Cast}}s one of its single-target spells on one of its allies.\n}}\n==Errata==\n'''Friendly Fire''' cannot itself cause a creature to cast the '''Friendly Fire''' spell; this is to prevent infinite looping."
+},
+"Frost Armor": {
+"title": "Frost Armor",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=20\n|Source=[[Azural]] Shop (Favor Rank 2)\n|Description=Target gains {{Shelled}} and 30% {{Defense}}.\n}}"
+},
+"Frost Arrow": {
+"title": "Frost Arrow",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=13\n|Source=[[Apocranox]] Shop (Favor Rank 9)\n|Description=Target takes a moderate amount of damage and is afflicted with {{Frozen}}. 100% of the damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Frost Enchantment": {
+"title": "Frost Enchantment",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=Standard Spell\n|Description=Target gains {{Protected}}, and a large amount of {{Intelligence}}.\n}}"
+},
+"Frost Hammer": {
+"title": "Frost Hammer",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=[[Azural/Avatar|Avatar of Azural]]\n|Description=Target takes a devastating amount of damage, is afflicted with {{Frozen}}, and is sent to the bottom of the {{Timeline}}. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Frost Rampart": {
+"title": "Frost Rampart",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=Your creatures gain {{Protected}}.\n}}"
+},
+"Frustration": {
+"title": "Frustration",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=[[False Gods]] ([[Nebodar]])\n|Description=Target takes a moderate amount of damage, plus 15% more damage for each debuff the Caster has.\n}}"
+},
+"Fulmination": {
+"title": "Fulmination",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=18\n|Source=Standard Spell\n|Description=Target takes a small amount of damage, multiplied by battle fatigue.\n}}"
+},
+"Fury Swipes": {
+"title": "Fury Swipes",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=Standard Spell\n|Description=Target {{Attackaction}}s random enemy creatures 3 times. Each attack deals 25% normal damage.\n}}"
+},
+"Galaxy": {
+"title": "Galaxy",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=[[Aurum]] Shop (Favor Rank 6)\n|Description=Enemies take a small amount of damage, plus 10% more damage for each buff each of your creatures have. Then, these [[buffs]] are removed.\n}}"
+},
+"Gem Bomb": {
+"title": "Gem Bomb",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=[[Aurum/Avatar|Avatar of Aurum]]\n|Description=One of the Caster's Ethereal Spell Gems is Sealed. Then, enemies take damage equal to 5% of the Caster's highest stat for each {{Charge}} the Spell Gem has. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Gem Conversion": {
+"title": "Gem Conversion",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Target's {{Charges}} are redistributed.\n}}"
+},
+"Gem Gamble": {
+"title": "Gem Gamble",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Target's {{Charges}} are set to either 0% or 100%.\n}}"
+},
+"Genesis": {
+"title": "Genesis",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=2\n|Source=Standard Spell (Backer)\n|Description=Your allies are killed, and your dead allies are resurrected with 100% {{Health}} and {{Charge}}s. This spell does not work on {{Ultimate Spell}}s.\n}}"
+},
+"Germinate": {
+"title": "Germinate",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=15\n|Source=Standard Spell\n|Description=Target is afflicted with {{Snared}} and {{Poisoned}}.\n}}"
+},
+"Ghostly Scimitar": {
+"title": "Ghostly Scimitar",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=1\n|Source=[[Friden/Avatar|Avatar of Friden]]\n|Description=Target takes a devastating amount of damage which also ignores 80% of the target's {{Defense}}. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Ghoul's Grip": {
+"title": "Ghoul's Grip",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=9\n|Source=Standard Spell\n|Description=Target takes a large amount of damage and is afflicted with {{Snared}}.\n}}"
+},
+"Giant's Strength": {
+"title": "Giant's Strength",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=7\n|Source=[[Meraxis]] Shop (Favor Rank 12)\n|Description=Target gains a massive amount of {{Attackstat}}.\n}}"
+},
+"Gift of the Wild": {
+"title": "Gift of the Wild",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=13\n|Source=Standard Spell\n|Description=Your creatures recover a small amount of {{Health}} and gain {{Repelling}}.\n}}"
+},
+"Giggle": {
+"title": "Giggle",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=Standard Spell (Backer)\n|Description=Target recovers a small amoount of {{Health}} and gains {{Intelligence}} equal to 100% of the amount healed.\n}}"
+},
+"Glacier": {
+"title": "Glacier",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=Standard Spell\n|Description=Target takes a large amount of damage and is afflicted with {{Frozen}}.\n}}"
+},
+"Glory": {
+"title": "Glory",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[Muse]] Shop (Favor Rank 12)\n|Description=Each of the Caster's other, non-Ethereal Spell Gems have a 30% chance to be {{Cast}}. Maximum of 3 spells can be {{Cast}}.\n}}"
+},
+"Godly Gin": {
+"title": "Godly Gin",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=4\n|Source=[[Gambling Dwarves]]\n|Description=Your creatures gain {{Immune}}. This spell is a {{Booze Spell}}.\n}}"
+},
+"Golden Stout": {
+"title": "Golden Stout",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=30\n|Source=[[Gambling Dwarves]]\n|Description=Caster {{Cast}}s the Spell Gem in its Artifact's Spell Slot. This spell is a {{Booze Spell}}.\n}}"
+},
+"Good Fortune": {
+"title": "Good Fortune",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=1\n|Source=[[Meraxis/Avatar|Avatar of Meraxis]]\n|Description=Your creatures gain all [[buffs]]. This spell does not activate on-buff effects. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Gore Claws": {
+"title": "Gore Claws",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage, plus 5% more damage for every 1% {{Health}} the target is missing.\n}}"
+},
+"Graft Bone": {
+"title": "Graft Bone",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=15\n|Source=[[Erebyss]] Shop (Favor Rank 9)\n|Description=Target creature takes a moderate amount of damage and gains {{Defense}} equal to 200% of the damage taken.\n}}"
+},
+"Grand Explosion": {
+"title": "Grand Explosion",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Enemies take a large amount of damage and are afflicted with {{Bomb}}. For each enemy that already has {{Bomb}}, this spell deals 20% more damage.\n}}"
+},
+"Grand Fireball": {
+"title": "Grand Fireball",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description=Target takes a massive amount of damage and is afflicted with {{Burning}}. Adjacent targets take 35% of this damage and are afflicted with {{Burning}}.\n}}"
+},
+"Grandeur": {
+"title": "Grandeur",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=1\n|Source=[[Ariamaki/Avatar|Avatar of Ariamaki]]\n|Description=Your creatures gain a massive amount of stats and their {{Ultimate Spell}} Gems recover 100% {{Charge}}s. This spell is an {{Ultimate Spell}}.\n}}\n[[Category:Ultimate Spells]]"
+},
+"Graveyard Shift": {
+"title": "Graveyard Shift",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Your creatures gain 1 stack of {{Zombies}}.\n}}"
+},
+"Gravity": {
+"title": "Gravity",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[T'mere M'rgo]] Shop (Favor Rank 12)\n|Description=Enemies take a small amount of damage plus 10% for how high they are on the {{Timeline}}.\n}}"
+},
+"Greater Dispel": {
+"title": "Greater Dispel",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description=Your creatures' [[debuffs]] and enemies' [[buffs]] are removed.\n}}"
+},
+"Guardian Force": {
+"title": "Guardian Force",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[Perdition]] Shop (Favor Rank 12)\n|Description=Your creatures {{Defend}}.\n}}"
+},
+"Gunpowder": {
+"title": "Gunpowder",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=Standard Spell\n|Description=Potency of enemies' {{Bomb}} [[debuffs]] is increased by 30% of the Caster's {{Speed}}.\n}}"
+},
+"Ha Ho Ha": {
+"title": "Ha Ho Ha",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[False Gods]] ([[Imp Impington Reborn]])\n|Description=Target is afflicted with {{Feared}}. If the target is already afflicted with {{Feared}}, it takes a massive amount of damage instead.\n}}"
+},
+"Halfway Through": {
+"title": "Halfway Through",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Target's {{Health}} is set to 50%.\n}}"
+},
+"Harbinger's Curse": {
+"title": "Harbinger's Curse",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Target takes a moderate amount of damage and is afflicted with {{Weak}} and {{Vulnerable}}.\n}}"
+},
+"Haste": {
+"title": "Haste",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=Standard Spell\n|Description=Target gains a massive amount of {{Speed}}.\n}}"
+},
+"Haunt": {
+"title": "Haunt",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=7\n|Source=[[Guilds|Death Guild]]\n|Description=Target takes a small amount of damage and is afflicted with {{Feared}}. If the target is already afflicted with {{Feared}}, it is sent to the bottom of the {{Timeline}}.\n}}"
+},
+"Healing": {
+"title": "Healing",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=Standard Spell\n|Description=Target recovers a moderate amount of {{Health}}.\n}}"
+},
+"Heat Beam": {
+"title": "Heat Beam",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=1\n|Source=[[4080/Avatar|Avatar of 4080]]\n|Description=Target is killed. If it cannot be killed, it takes a devastating amount of damage 3 times. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Heat Wave": {
+"title": "Heat Wave",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=1\n|Source=[[Vulcanar/Avatar|Avatar of Vulcanar]]\n|Description=Enemies take a large amount of damage. In addition, enemies' Maximum {{Health}} is reduced by the amount of damage dealt. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Heaven's Fury": {
+"title": "Heaven's Fury",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=8\n|Source=[[Shallan]] Shop (Favor Rank 6)\n|Description=Target loses a large amount of Maximum {{Health}}.\n}}"
+},
+"Heaven's Thunder": {
+"title": "Heaven's Thunder",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=12\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage and is afflicted with {{Silenced}}.\n}}"
+},
+"Hell Forge": {
+"title": "Hell Forge",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=20\n|Source=Standard Spell\n|Description=Target gains {{Taunting}} and {{Splashing}}.\n}}"
+},
+"Hellcry Punch": {
+"title": "Hellcry Punch",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=8\n|Source=[[Gonfurian]] Shop (Favor Rank 6)\n|Description=Target takes a large amount of damage and is afflicted with {{Cursed}}.\n}}"
+},
+"Hemorrhage": {
+"title": "Hemorrhage",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Target takes 100% of its {{Bleeding}} damage continuously. After the target takes damage, this spell has a 35% chance to end.\n}}"
+},
+"Herd Immunity": {
+"title": "Herd Immunity",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=15\n|Source=Standard Spell\n|Description=Your creatures recover {{Health}} equal to 100% of the target's {{Poisoned}} potency.\n}}"
+},
+"Hero's Blessing": {
+"title": "Hero's Blessing",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=13\n|Source=Standard Spell (Backer)\n|Description=Removes a debuff from your creatures. This spell cannot be {{Cast}} manually, but has a 35% chance to {{Cast}} when the Caster {{Attackaction}}s.\n}}"
+},
+"Hierarchy": {
+"title": "Hierarchy",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=All creatures {{Attackaction}} a random creature on the opposite side. Each creature deals 25% more damage for each creature below it on the [[Combat#Timeline|Timeline]].\n}}"
+},
+"Holy Armor": {
+"title": "Holy Armor",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=Standard Spell\n|Description=Target gains a {{Barrier}} that absorbs a massive amount of damage.\n}}"
+},
+"Holy Blast": {
+"title": "Holy Blast",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=Standard Spell\n|Description=Target's {{Health}} is set to 25%, and it gains a {{Barrier}} that absorbs damage equal to 200% of its Maximum {{Health}}.\n}}"
+},
+"Holy Bulwark": {
+"title": "Holy Bulwark",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=Starter Spell\n|Description=Your creatures gain a {{Barrier}} that absorbs a moderate amount of damage.\n}}"
+},
+"Holy Enchantment": {
+"title": "Holy Enchantment",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=Standard Spell\n|Description=Target recovers a large amount of {{Health}} and gains a {{Barrier}} that absorbs damage equal to the amount of {{Health}} recovered.\n}}"
+},
+"Holy Explosion": {
+"title": "Holy Explosion",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=Standard Spell\n|Description=Enemies take a moderate amount of damage.\n}}"
+},
+"Holy Fire": {
+"title": "Holy Fire",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[Surathli]] Shop (Favor Rank 6)\n|Description=Enemies take damage equal to 30% of the Caster's {{Barrier}} strength.\n}}"
+},
+"Holy Nova": {
+"title": "Holy Nova",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=7\n|Source=[[Surathli]] Shop (Favor Rank 9)\n|Description=Enemies take a moderate amount of damage, and your creatures recover a moderate amount of {{Health}}.\n}}"
+},
+"Holy Protection": {
+"title": "Holy Protection",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=Standard Spell\n|Description=Your creatures gain {{Shelled}}.\n}}"
+},
+"Holy Shock": {
+"title": "Holy Shock",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=13\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage. This spell {{Cast}}s a number of times equal to the number of enemy creatures that belong to the target's class.\n}}"
+},
+"Holy Shrine": {
+"title": "Holy Shrine",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=17\n|Source=[[Guilds|Life Guild]]\n|Description=Your creatures gain a random [[buff]].\n}}"
+},
+"Holy Smite": {
+"title": "Holy Smite",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=20\n|Source=Standard Spell\n|Description=Target takes a small amount of damage and the Caster recovers a small amount of {{Health}}.\n}}"
+},
+"Holy Spear": {
+"title": "Holy Spear",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=[[Surathli]] Shop (Favor Rank 12)\n|Description=Target takes damage equal to 50% of the Caster's {{Barrier}} strength.\n}}"
+},
+"Holy Strike": {
+"title": "Holy Strike",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Surathli/Avatar|Avatar of Surathli]]\n|Description=Target takes a devastating amount of damage, and your creatures gain a {{Barrier}} that absorbs damage equal to 100% of the damage dealt. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Holy Water": {
+"title": "Holy Water",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=A random [[debuff]] is removed from random allies continuously. After each ally loses a debuff, this spell has a 50% chance to end.\n}}"
+},
+"Homing Arrow": {
+"title": "Homing Arrow",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=13\n|Source=[[Apocranox]] Shop (Favor Rank 25)\n|Description=Target takes a moderate amount of damage that ignores 50% of the target's {{Defense}}. 100% of the damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Hoo Hay Hell": {
+"title": "Hoo Hay Hell",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=[[False Gods]] ([[Imp Impington Reborn]])\n|Description=Random enemies take a large amount of damage continuously. After each enemy takes damage, the spell has a 35% chance to end.\n}}"
+},
+"Horrible Howl": {
+"title": "Horrible Howl",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Your creatures with {{Dire Wolves}} gain 3 stacks of this minion.\n}}"
+},
+"Humility": {
+"title": "Humility",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=14\n|Source=[[Perdition]] Shop (Favor Rank 25)\n|Description=Target's stats become equal to its lowest stat.\n}}"
+},
+"Hunger": {
+"title": "Hunger",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Random enemies take a large amount of damage and the caster gains a {{barrier}} equal to 50% of the damage dealt. After each enemy takes damage, this spell has a 35% chance to end.\n}}"
+},
+"Hungering Void": {
+"title": "Hungering Void",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=[[Tenebris/Avatar|Avatar of Tenebris]]\n|Description=Enemies take a moderate amount of damage, plus 30% for each time this spell has been {{Cast}} in the current battle. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Hurling of Rocks": {
+"title": "Hurling of Rocks",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description=Random enemies take a large amount of damage continuously and are afflicted with {{Confused}} and {{Bleeding}}. After each enemy takes damage, this spell has a 35% chance to end.\n}}"
+},
+"Hypertrophy": {
+"title": "Hypertrophy",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=[[False Gods]] ([[Hydranox]])\n|Description=Target gains Maximum {{Health}} equal to 35% of its other stats. Then, those stats are set to their minimum values.\n}}"
+},
+"Ice Bolt": {
+"title": "Ice Bolt",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=18\n|Source=Standard Spell\n|Description=Target takes a small amount of damage and is afflicted with {{Frozen}}.\n}}"
+},
+"Icewolf Bite": {
+"title": "Icewolf Bite",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage twice and is afflicted with {{Frozen}}.\n}}"
+},
+"Icicle Rain": {
+"title": "Icicle Rain",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description=Random enemies take a large amount of damage continuously and are afflicted with {{Frozen}} and {{Bleeding}}. After each enemy takes damage, this spell has a 35% chance to end.\n}}"
+},
+"Icicle Spear": {
+"title": "Icicle Spear",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Target takes 1% to 100% of a large amount of damage 3 times. Each time this spell deals damage, it has a 10% chance to kill the target.\n}}"
+},
+"Ignis Fatuus": {
+"title": "Ignis Fatuus",
+"wikitext": null
+},
+"Ill Fate": {
+"title": "Ill Fate",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[False Gods]] ([[Saint Althea]])\n|Description=Enemies with {{Blighted}} recover a moderate amount of {{Health}}.\n}}"
+},
+"Illusion": {
+"title": "Illusion",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Yseros/Avatar|Avatar of Yseros]]\n|Description=Your creatures gain an {{Illusion}}.\n}}"
+},
+"Immolation Aura": {
+"title": "Immolation Aura",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=Standard Spell\n|Description=Your creatures gain {{Savage}} and {{Splashing}}.\n}}"
+},
+"Impale": {
+"title": "Impale",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=[[Genaros]] Shop (Favor Rank 6)\n|Description=Target takes a large amount of damage, and enemies adjacent to the target take 75% of that damage.\n}}"
+},
+"Impending Doom": {
+"title": "Impending Doom",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=20\n|Source=Standard Spell\n|Description=Target has a 5% chance to be killed for each turn it has taken in the current battle.\n}}"
+},
+"Implosion": {
+"title": "Implosion",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=20\n|Source=Standard Spell\n|Description=Target takes a small amount of damage. This damage is increased by 50% for each buff the target has.\n}}"
+},
+"Improvised Recitation": {
+"title": "Improvised Recitation",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description=Caster {{Cast}}s 3 of their Ethereal Spell Gems.\n}}"
+},
+"Indiscriminate Summoning": {
+"title": "Indiscriminate Summoning",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Your creatures gain a random minion.\n}}"
+},
+"Infernal Charge": {
+"title": "Infernal Charge",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=Standard Spell\n|Description=Target {{Attackaction}}s a random enemy for 200% extra damage.\n}}"
+},
+"Infernal Claw": {
+"title": "Infernal Claw",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=9\n|Source=[[Guilds|Chaos Guild]]\n|Description=Target takes a small amount of damage and is afflicted with {{Burning}}, {{Bleeding}} and {{Vulnerable}}.\n}}"
+},
+"Infernal Pillars": {
+"title": "Infernal Pillars",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=Standard Spell (Backer)\n|Description=Target takes a small amount of damage, or a massive amount of damage if it is afflicted with {{Burning}}.\n}}"
+},
+"Inferno": {
+"title": "Inferno",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=20\n|Source=[[Vulcanar]] Shop (Favor Rank 16)\n|Description=Extends the duration of the enemies' {{Burning}} debuff by 1 turn and increases the debuff's potency by 100%.\n}}"
+},
+"Infinite Blades": {
+"title": "Infinite Blades",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=1\n|Source=[[Alexandria/Avatar|Avatar of Alexandria]]\n|Description=Enemies take a large amount of damage 5 times. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Inner Destruction": {
+"title": "Inner Destruction",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=Standard Spell\n|Description=Caster takes a moderate amount of damage. This spell cannot be {{Cast}} manually, and instead has a 20% chance to be {{Cast}} by enemies at the start of their turns.\n}}"
+},
+"Inner Strength": {
+"title": "Inner Strength",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=7\n|Source=[[Surathli]] Shop (Favor Rank 16)\n|Description=Your creatures gain a massive amount of {{Attackstat}}, {{Intelligence}}, {{Speed}}, or {{Defense}}. The stat is chosen at random.\n}}"
+},
+"Innervate": {
+"title": "Innervate",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=Standard Spell\n|Description=Target recovers a small amount of {{Health}}, or a massive amount if it has {{Mending}}.\n}}"
+},
+"Inoculate": {
+"title": "Inoculate",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Target is healed for a massive amount of {{Health}} and is afflicted with {{Poisoned}}.\n}}"
+},
+"Insight": {
+"title": "Insight",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=Target gains {{Arcane}}. if it already has {{Arcane}}, it {{Cast}}s a non-Ethereal Spell Gem.\n}}"
+},
+"Insincerity": {
+"title": "Insincerity",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[False Gods]] ([[Mindwurm]])\n|Description=Target {{Cast}}s all its buffing spells in your favor.\n}}"
+},
+"Internal Combustion": {
+"title": "Internal Combustion",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Target takes a moderate amount of damage. If the target is killed by this spell, all other enemies take 25% of this damage and are afflicted with {{Burning}}.\n}}"
+},
+"Intimidate": {
+"title": "Intimidate",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell\n|Description=Target loses a large amount of {{Attackstat}} and {{Defense}}.\n}}"
+},
+"Invisibility": {
+"title": "Invisibility",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=20\n|Source=Standard Spell\n|Description=Target gains {{Invisible}}.\n}}"
+},
+"Iron Skin": {
+"title": "Iron Skin",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=7\n|Source=[[Anneltha]] Shop (Favor Rank 16)\n|Description=Target gains a massive amount of {{Defense}}.\n}}"
+},
+"Jinx": {
+"title": "Jinx",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=20\n|Source=Standard Spell\n|Description=Target takes a small amount of damage. This damage is increased by 25% for each debuff the target has.\n}}"
+},
+"Judgment": {
+"title": "Judgment",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=12\n|Source=[[Yseros]] Shop (Favor Rank 12)\n|Description=Enemies are killed if they have less than 33% {{Health}}.\n}}"
+},
+"Judgment Blade": {
+"title": "Judgment Blade",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[Guilds|Life Guild]]\n|Description=Target takes a small amount of damage, plus 10% damage for each time it has {{Attackaction}}ed or {{Cast}} a spell in the current battle.\n}}"
+},
+"Karmic Retribution": {
+"title": "Karmic Retribution",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=Standard Spell (Backer)\n|Description=Target takes a small amount of damage. The amount of damage increases by 50% for each time this Spell Gem has been {{Cast}} in the current battle.\n}}"
+},
+"Kick": {
+"title": "Kick",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage, plus 25% more damage for each debuff it has.\n}}"
+},
+"Kill Streak": {
+"title": "Kill Streak",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description={{Casts}} a random damaging spell for each dead creature on the battlefield.\n}}"
+},
+"Kilonova": {
+"title": "Kilonova",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Random enemies take a large amount of damage continuously. After each enemy takes damage, the spell has a 25% chance to end.\n}}"
+},
+"Kindle": {
+"title": "Kindle",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=[[False Gods]] ([[Nebodar]])\n|Description=Target takes a large amount of damage, plus 5% more damage for each time the Caster has {{Attackaction}}ed in the current battle.\n}}"
+},
+"Knife's Edge": {
+"title": "Knife's Edge",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=8\n|Source=[[Guilds|Chaos Guild]]\n|Description=Target takes a large amount of damage, plus 5% more damage for each 1% {{Health}} the Caster is missing.\n}}"
+},
+"Lacerate": {
+"title": "Lacerate",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=[[Tartarith]] Shop (Favor Rank 2)\n|Description=If the target has {{Bleeding}}, it takes a massive amount of damage. Otherwise, deals a moderate amount of damage and afflicts the target with {{Bleeding}}.\n}}"
+},
+"Lamentation": {
+"title": "Lamentation",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Enemies are afflicted with a random [[debuff]] for each dead ally.\n}}"
+},
+"Land of the Dead": {
+"title": "Land of the Dead",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=3\n|Source=[[Guilds|Death Guild]]\n|Description=Your creatures gain {{Rebirth}} and then they are killed.\n}}"
+},
+"Laser Beam": {
+"title": "Laser Beam",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=[[False Gods]] ([[Imp Impington Reborn]])\n|Description=Target takes a large amount of damage and loses Maximum {{Health}} equal to 100% of the damage dealt.\n}}"
+},
+"Last Stand": {
+"title": "Last Stand",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=[[Guilds|Chaos Guild]]\n|Description=Target {{Attackaction}}s random enemies 3 times for 200% normal damage. Then, it dies.\n}}"
+},
+"Lead the Charge": {
+"title": "Lead the Charge",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Target takes a small amount of damage for each creature fighting on your side that belongs to the Caster's race. 100% of the damage is based on the Caster's highest stat.\n}}"
+},
+"Life Orb": {
+"title": "Life Orb",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=2\n|Source=[[False Gods]] ([[Caliban the Unredeemed]])\n|Description=Your dead creatures are resurrected with a massive amount of {{Health}}. Your living creatures are healed for a massive amount of {{Health}}.\n}}"
+},
+"Lifeline": {
+"title": "Lifeline",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=8\n|Source=[[Muse]] Shop (Favor Rank 2)\n|Description=Caster recovers 100% {{Health}}.\n}}"
+},
+"Lightning Storm": {
+"title": "Lightning Storm",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=4\n|Source=Standard Spell\n|Description=Enemies take a massive amount of damage, and the Caster is afflicted with {{Silenced}}.\n}}"
+},
+"Lightning Strike": {
+"title": "Lightning Strike",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=[[Torun]] Shop (Favor Rank 2)\n|Description=Target takes a small amount of damage, or massive damage if the target is {{Provoking}}.\n}}"
+},
+"Lingering Insanity": {
+"title": "Lingering Insanity",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=11\n|Source=Standard Spell\n|Description=Enemies take a small amount of damage. 100% of the damage is based on the enemies' {{Intelligence}} instead of the Caster's.\n}}"
+},
+"Lionheart": {
+"title": "Lionheart",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[Perdition]] Shop (Favor Rank 6)\n|Description=Target gains a large amount of {{Attackstat}} and {{Defense}}.\n}}"
+},
+"Living Armor": {
+"title": "Living Armor",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[Arena]] Shop (Rank 49)\n|Description=Caster gains a {{Barrier}} that absorbs damage equal to 100% of its Maximum {{Health}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Axe": {
+"title": "Living Axe",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=6\n|Source=[[Arena]] Shop (Rank 44)\n|Description=Target takes a large amount of damage, plus 25% more damage for each {{Arsenal Spell}} spell the Caster has {{Cast}} in the current battle. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Boots": {
+"title": "Living Boots",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=7\n|Source=[[Arena]] Shop (Rank 19)\n|Description=Your creatures gain a moderate amount of {{Speed}}, plus 65% more for each turn they've taken in the current battle. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Bow": {
+"title": "Living Bow",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=[[Arena]] Shop (Rank 43)\n|Description=Caster {{Cast}}s 3 random Arrow spells. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Chaos Lance": {
+"title": "Living Chaos Lance",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=[[Arena]] Shop (Rank 28)\n|Description=Target takes a small amount of damage, or massive damage if the target is a {{Chaos}} creature. The potency is based on the Caster's {{Attackstat}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Chaos Shield": {
+"title": "Living Chaos Shield",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=[[Arena]] Shop (Rank 28)\n|Description=Caster's class is changed to {{Chaos}}, it gains {{Taunting}}, and it gains a moderate amount of {{Defense}}. The potency is based on the Caster's {{Defense}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Cloak": {
+"title": "Living Cloak",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=[[Arena]] Shop (Rank 33)\n|Description=Caster gains a large amount of {{Speed}} and {{Invisible}}. The potency is based on the caster's {{Defense}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Death Lance": {
+"title": "Living Death Lance",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Arena]] Shop (Rank 29)\n|Description=Target takes a small amount of damage, or massive damage if the target is a {{Death}} creature. The damage is based on the Caster's {{Attackstat}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Death Shield": {
+"title": "Living Death Shield",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=7\n|Source=[[Arena]] Shop (Rank 29)\n|Description=Caster's class is changed to {{Death}}, it gains {{Leeching}}, and it gains a moderate amount of {{Defense}}. The potency is based on the Caster's {{Defense}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Gauntlet": {
+"title": "Living Gauntlet",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=4\n|Source=[[Arena]] Shop (Rank 8)\n|Description=Caster gains a massive amount of {{Attackstat}} and {{Savage}}. The potency is based on the caster's {{Defense}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Heavy Shield": {
+"title": "Living Heavy Shield",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=4\n|Source=[[Arena]] Shop (Rank 4)\n|Description=Caster gains a massive amount of {{Defense}} and {{Shelled}}. The potency is based on the caster's {{Defense}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Helmet": {
+"title": "Living Helmet",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=4\n|Source=[[Arena]] Shop (Rank 13)\n|Description=Caster gains a massive amount of Maximum {{Health}} and {{Protected}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Life Lance": {
+"title": "Living Life Lance",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[Arena]] Shop (Rank 32)\n|Description=Target takes a small amount of damage, or massive damage if the target is a {{Life}} creature. The damage is based on the Caster's {{Attackstat}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Life Shield": {
+"title": "Living Life Shield",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=7\n|Source=[[Arena]] Shop (Rank 32)\n|Description=Caster's class is changed to {{Life}}, it gains {{Protected}}, and it gains a moderate amount of {{Defense}}. The potency is based on the Caster's {{Defense}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Mace": {
+"title": "Living Mace",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=2\n|Source=[[Arena]] Shop (Rank 42)\n|Description=Target takes a devastating amount of damage. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Nature Lance": {
+"title": "Living Nature Lance",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=[[Arena]] Shop (Rank 34)\n|Description=Target takes a small amount of damage, or massive damage if the target is a {{Nature}} creature. The damage is based on the Caster's {{Attackstat}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Nature Shield": {
+"title": "Living Nature Shield",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=7\n|Source=[[Arena]] Shop (Rank 34)\n|Description=Caster's class is changed to {{Nature}}, it gains {{Invisible}}, and it gains a moderate amount of {{Defense}}. The potency is based on the Caster's {{Defense}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Necklace": {
+"title": "Living Necklace",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=6\n|Source=[[Arena]] Shop (Rank 14)\n|Description=Your creatures' Spell Gems are unsealed and their {{Silenced}} [[debuffs]] are removed. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Ribbon": {
+"title": "Living Ribbon",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=4\n|Source=[[Arena]] Shop (Rank 18)\n|Description=Your creatures gain {{Immune}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Ring": {
+"title": "Living Ring",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=[[Arena]] Shop (Rank 24)\n|Description=Target takes a devastating amount of damage. The damage is based on the Caster's lowest stat instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Sorcery Lance": {
+"title": "Living Sorcery Lance",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[Arena]] Shop (Rank 39)\n|Description=Target takes a small amount of damage, or massive damage if the target is a {{Sorcery}} creature. The damage is based on the Caster's {{Attackstat}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Sorcery Shield": {
+"title": "Living Sorcery Shield",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=[[Arena]] Shop (Rank 39)\n|Description=Caster's class is changed to {{Sorcery}}, it gains {{Warded}}, and it gains a moderate amount of {{Defense}}. The potency is based on the Caster's {{Defense}} instead of {{Intelligence}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Staff": {
+"title": "Living Staff",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=[[Arena]] Shop (Rank 38)\n|Description=Enemies take a moderate amount of damage, plus 20% damage for each permanent Spell Gem the Caster has equipped. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Sword": {
+"title": "Living Sword",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=5\n|Source=[[Arena]] Shop (Rank 9)\n|Description=Target takes a large amount of damage, plus damage equal to 50% of the Caster's {{Attackstat}}. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Living Wizard Hat": {
+"title": "Living Wizard Hat",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=6\n|Source=[[Arena]] Shop (Rank 23)\n|Description=Caster's Spell Gems do not consume {{Charge}}s for the rest of the battle. This spell is an {{Arsenal Spell}}.\n}}"
+},
+"Loveless": {
+"title": "Loveless",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=[[False Gods]] ([[Loid Prime]])\n|Description=Enemies take damage equal to the amount of {{Intelligence}} the Caster has gained in the current battle. Then, its {{Intelligence}} is set to its minimum value.\n}}"
+},
+"Luck of the Draw": {
+"title": "Luck of the Draw",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=All creatures gain a random buff and a random debuff.\n}}"
+},
+"Luck's Gambit": {
+"title": "Luck's Gambit",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=All creatures' Ethereal Spell Gems are replaced with different ones.\n}}\n==Errata==\nLuck's Gambit does not work on your creatures if your specialization is {{Specialization|Rune Knight}}. If your specialization is {{specialization|Spellweaver}}, Luck's Gambit ''does'' work on your creatures, but never replaces your creatures' [[Colorwave]] spells. In both cases, Luck's Gambit still affects enemies as normal."
+},
+"Lucky Gem": {
+"title": "Lucky Gem",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=Standard Spell (Backer)\n|Description=Target recovers 100% {{Charge}}s. Does not affect {{Ultimate Spell}}. This spell cannot be cast manually, but has a 20% chance to cast on an ally at the end of its turn.\n}}"
+},
+"Luscious Lager": {
+"title": "Luscious Lager",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=12\n|Source=[[Gambling Dwarves]]\n|Description=Enemies are afflicted with {{Sleeping}} and {{Blind}}. This spell is a {{Booze Spell}}.\n}}"
+},
+"Lycanthropy": {
+"title": "Lycanthropy",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=[[Reclusa]] Shop (Favor Rank 16)\n|Description=Caster transforms into a random {{Nature}} creature with 100% {{Health}}. Then, this Spell Gem is Sealed. This spell cannot be {{Cast}} manually, but has a 100% chance to {{Cast}} when this creature takes damage while it is below 25% {{Health}}.\n}}"
+},
+"Madness": {
+"title": "Madness",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=15\n|Source=Standard Spell\n|Description=Target and the Caster take a devastating amount of damage.\n}}"
+},
+"Maelstrom": {
+"title": "Maelstrom",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=15\n|Source=Standard Spell (Backer)\n|Description=Target is afflicted with {{Confused}} and {{Feared}}.\n}}"
+},
+"Magic Jelly Beans": {
+"title": "Magic Jelly Beans",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Target takes a moderate amount of damage and is afflicted with a random debuff, or is healed for a moderate amount of {{Health}} and gains a random buff; depending on whether it is an enemy or an ally.\n}}"
+},
+"Magic Missile": {
+"title": "Magic Missile",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=25\n|Source=Starter Spell\n|Description=Target takes a small amount of damage.\n}}"
+},
+"Magic Suppression": {
+"title": "Magic Suppression",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=Standard Spell\n|Description=Enemies lose a moderate amount of {{Intelligence}} and are afflicted with {{Silenced}}.\n}}"
+},
+"Magma Orb": {
+"title": "Magma Orb",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage, and random enemies take a moderate amount of damage ofr each debuff the target has.\n}}"
+},
+"Magma Shower": {
+"title": "Magma Shower",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description=Random enemies take a large amount of damage continuously and are afflicted with {{Burning}} and {{Vulnerable}}. After each enemy takes damage, this spell has a 35% chance to end.\n}}"
+},
+"Magnification": {
+"title": "Magnification",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description={{Casts}} the last single-target spell your creatures {{Cast}}. The spell targets all enemies.\n}}"
+},
+"Major Healing": {
+"title": "Major Healing",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=Standard Spell\n|Description=Target recovers a large amount of {{Health}}.\n}}"
+},
+"Major Resurrection": {
+"title": "Major Resurrection",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=8\n|Source=Standard Spell\n|Description=Target is resurrected with a large amount of {{Health}}.\n}}"
+},
+"Mangle": {
+"title": "Mangle",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=13\n|Source=Standard Spell\n|Description=Target takes a small amount of damage, plus damage equal to 3 turns of its {{Bleeding}} debuff.\n}}"
+},
+"Mass Dispel": {
+"title": "Mass Dispel",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=All the creatures on the battlefield lose their [[buffs]] and [[debuffs]].\n}}"
+},
+"Mass Mutilation": {
+"title": "Mass Mutilation",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=All creatures {{Attackaction}} themselves for 25% normal damage. This spell can only be {{Cast}} once at a time.\n}}"
+},
+"Mass Taunt": {
+"title": "Mass Taunt",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Your creatures {{Provoke}}.\n}}"
+},
+"Master's Hand": {
+"title": "Master's Hand",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=Standard Spell (Backer)\n|Description=Target takes a small amount of damage, plus 20% more damage for each time the Caster has {{Attackaction}}ed in the current battle.\n}}"
+},
+"Meat Grinder": {
+"title": "Meat Grinder",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=[[Guilds|Chaos Guild]]\n|Description=Enemies take damage equal to 30% of the amount of {{Attackstat}} they've lost in the current battle.\n}}"
+},
+"Mega Magic": {
+"title": "Mega Magic",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=3\n|Source=Jewels of Zantai\n|Description=Enemies take a large amount of damage.\n}}\n[[Mega Magic]] cannot be crafted or bought. This spell is only available to a creature holding one of the ten '''Jewels of Zantai''', dropped by [[Lord Zantai]] upon his defeat.\n<div class=\"noresize\">\n{| class=\"wikitable sortable\"\n|-\n!Trait!!Description!!Material\n|-\n|Zantai's Havoc|| At the start of battle, this creature gains [[Mega Magic]]. Your creatures' [[Mega Magic]] now deals a devastating amount of damage. ||[[Jewel of Zantai (Blue)]]\n|-\n|Zantai's Embrace||At the start of battle, this creature gains [[Mega Magic]]. Your creatures' [[Mega Magic]] now heals your creatures equal to 100% of the damage dealt.||[[Jewel of Zantai (Cyan)]]\n|-\n|Zantai's Inhibition||At the start of battle, this creature gains [[Mega Magic]]. Your creatures' [[Mega Magic]] now decreases enemies stats equal to 25% of the damage dealt.||[[Jewel of Zantai (Green)]]\n|-\n|Zantai's Reign||At the start of battle, this creature gains [[Mega Magic]]. Your creatures' [[Mega Magic]] now increases your creatures' stats equal to 15% of the damage dealt.||[[Jewel of Zantai (Magenta)]]\n|-\n|Zantai's Envy||At the start of battle, this creature gains [[Mega Magic]]. Your creatures' [[Mega Magic]] now afflicts enemies with 3 random [[debuffs]].||[[Jewel of Zantai (Orange)]]\n|-\n|Zantai's Boon||At the start of battle, this creature gains [[Mega Magic]]. Your creatures' [[Mega Magic]] now grants your creatures 3 random [[buffs]].||[[Jewel of Zantai (Purple)]]\n|-\n|Zantai's Call||At the start of battle, this creature gains [[Mega Magic]]. Your creatures' [[Mega Magic]] now grants your creatures 3 random [[minions]].||[[Jewel of Zantai (Red)]]\n|-\n|Zantai's Stratagem||At the start of battle, this creature gains [[Mega Magic]]. The damage of your creatures' [[Mega Magic]] is now based on their highest stat.||[[Jewel of Zantai (Teal)]]\n|-\n|Zantai's Cunning||At the start of battle, this creature gains [[Mega Magic]]. Your creatures' [[Mega Magic]] ignores 50% of the enemies' {{Defense}}.||[[Jewel of Zantai (White)]]\n|-\n|Zantai's Perfection||At the start of battle, this creature gains [[Mega Magic]]. Your creatures' [[Mega Magic]] has 3 extra {{Charge}}s.||[[Jewel of Zantai (Yellow)]]\n|}\n</div>"
+},
+"Mega Tsunami": {
+"title": "Mega Tsunami",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Enemies take a large amount of damage and have a 25% chance to be killed. Otherwise, they are afflicted with {{Cursed}}.\n}}"
+},
+"Memento of Attack": {
+"title": "Memento of Attack",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=20\n|Source=[[False Gods]] ([[Lost Construct]])\n|Description=This spell doesn't do anything when {{Cast}}. The Caster has 5% more {{Attackstat}} for each {{Charge}} this Spell Gem is missing.\n}}"
+},
+"Memento of Defense": {
+"title": "Memento of Defense",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=20\n|Source=[[False Gods]] ([[Lost Construct]])\n|Description=This spell doesn't do anything when {{Cast}}. The Caster has 5% more {{Defense}} for each {{Charge}} this Spell Gem is missing.\n}}"
+},
+"Memento of Intelligence": {
+"title": "Memento of Intelligence",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=20\n|Source=[[False Gods]] ([[Lost Construct]])\n|Description=This spell doesn't do anything when {{Cast}}. The Caster has 5% more {{Intelligence}} for each {{Charge}} this Spell Gem is missing.\n}}"
+},
+"Memento of Speed": {
+"title": "Memento of Speed",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=20\n|Source=[[False Gods]] ([[Lost Construct]])\n|Description=This spell doesn't do anything when {{Cast}}. The Caster has 5% more {{Speed}} for each {{Charge}} this Spell Gem is missing.\n}}"
+},
+"Mental Barrier": {
+"title": "Mental Barrier",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=[[Guilds|Sorcery Guild]]\n|Description=Your creatures gain a {{Barrier}} that absorbs a massive amount of damage.\n}}"
+},
+"Mermaid's Kiss": {
+"title": "Mermaid's Kiss",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Target recovers a massive amount of {{Health}} and gains {{Mending}}.\n}}"
+},
+"Merry Malt": {
+"title": "Merry Malt",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=[[Gambling Dwarves]]\n|Description=Caster gains a random trait that belongs to its race. This spell is a {{Booze Spell}}.\n}}"
+},
+"Metamorphosis": {
+"title": "Metamorphosis",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=20\n|Source=[[Regalis]] Shop (Favor Rank 9)\n|Description=Target's {{Health}} is set to a random amount between 1% and 100%.\n}}"
+},
+"Meteor Shower": {
+"title": "Meteor Shower",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=6\n|Source=[[Anneltha]] Shop (Favor Rank 25)\n|Description=Enemies take a moderate amount of damage three times.\n}}"
+},
+"Might of the Jotun": {
+"title": "Might of the Jotun",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=3\n|Source=[[False Gods]] ([[Jotun]])\n|Description=Target gains a massive amount of {{Attackstat}}. At the start of its next turn, it {{Attackaction}}s a random enemy.\n}}"
+},
+"Mind Blast": {
+"title": "Mind Blast",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=[[Zonte]] Shop (Favor Rank 2)\n|Description=Target takes a moderate amount of damage and is afflicted with {{Stone}}.\n}}"
+},
+"Mind Control": {
+"title": "Mind Control",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=20\n|Source=Standard Spell\n|Description=Target {{Attackaction}}s one of its allies.\n}}"
+},
+"Mind Crunch": {
+"title": "Mind Crunch",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=23\n|Source=Standard Spell\n|Description=Target takes damage equal to its {{Intelligence}} minus its {{Attackstat}}.\n}}"
+},
+"Mind Crush": {
+"title": "Mind Crush",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[Zonte]] Shop (Favor Rank 6)\n|Description=Target loses a moderate amount of {{Intelligence}} and is afflicted with {{Sleeping}}.\n}}"
+},
+"Mind Explosion": {
+"title": "Mind Explosion",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=14\n|Source=[[T'mere M'rgo]] Shop (Favor Rank 9)\n|Description=Target takes a moderate amount of damage. 100% of the damage is based on the target's {{Intelligence}} instead of the Caster's {{Intelligence}}.\n}}"
+},
+"Mind Fizzle": {
+"title": "Mind Fizzle",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=6\n|Source=Standard Spell\n|Description=Enemies lose a large amount of {{Intelligence}}.\n}}"
+},
+"Mind Flay": {
+"title": "Mind Flay",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=16\n|Source=[[Guilds|Sorcery Guild]]\n|Description=Target takes a small amount of damage, plus 50% more for each creature between it and the Caster on the {{Timeline}}.\n}}"
+},
+"Mind Games": {
+"title": "Mind Games",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=[[Guilds|Sorcery Guild]]\n|Description=Target heals your creatures for a large amount of {{Health}} (based on the Caster's {{Intelligence}}).\n}}"
+},
+"Mind Storm": {
+"title": "Mind Storm",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=Each enemy takes a small amount of damage and has a 50% chance to be afflicted with {{Stone}}.\n}}"
+},
+"Mind Tricks": {
+"title": "Mind Tricks",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=[[Zonte]] Shop (Favor Rank 16)\n|Description=Target {{Attackaction}}s itself for 50% normal damage.\n}}"
+},
+"Minor Healing": {
+"title": "Minor Healing",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=20\n|Source=Starter Spell\n|Description=Target recovers a small amount of {{Health}}.\n}}"
+},
+"Minor Resurrection": {
+"title": "Minor Resurrection",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=20\n|Source=Standard Spell\n|Description=Target is resurrected with a small amount of {{Health}}.\n}}"
+},
+"Misery": {
+"title": "Misery",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=Standard Spell\n|Description=Target is afflicted with {{Weak}}, {{Vulnerable}}, {{Feared}}, {{Cursed}} and {{Scorned}}.\n}}"
+},
+"Molten Armor": {
+"title": "Molten Armor",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=18\n|Source=Starter Spell\n|Description=Target gains {{Shelled}} and 30% {{Attackstat}}.\n}}"
+},
+"Molten Wall": {
+"title": "Molten Wall",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=Standard Spell\n|Description=Your creatures gain a moderate amount of Attack and {{Defense}}.\n}}"
+},
+"Momentum": {
+"title": "Momentum",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Random enemies take a small amount of damage continuously. After each enemy takes damage, the damage of this spell is increased by 50% and it has a 25% chance to end.\n}}"
+},
+"Morph: Chaos": {
+"title": "Morph: Chaos",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=4\n|Source=Standard Spell\n|Description=Your creatures gain a large amount of {{Attackstat}} and their classes become {{Chaos}} until the end of battle.\n}}"
+},
+"Morph: Death": {
+"title": "Morph: Death",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=4\n|Source=Standard Spell\n|Description=Your creatures gain a large amount of {{Defense}} and their classes become {{Death}} until the end of battle.\n}}"
+},
+"Morph: Life": {
+"title": "Morph: Life",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=4\n|Source=Standard Spell\n|Description=Your creatures gain a large amount of {{Health}} and their classes become {{Life}} until the end of battle.\n}}"
+},
+"Morph: Nature": {
+"title": "Morph: Nature",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=4\n|Source=Standard Spell\n|Description=Your creatures gain a large amount of {{Speed}} and their classes become {{Nature}} until the end of battle.\n}}"
+},
+"Morph: Sorcery": {
+"title": "Morph: Sorcery",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=4\n|Source=Standard Spell\n|Description=Your creatures gain a large amount of {{Intelligence}} and their classes become {{Sorcery}} until the end of battle.\n}}"
+},
+"Mouthbreathe": {
+"title": "Mouthbreathe",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=[[False Gods]] ([[Loid Prime]])\n|Description=Caster loses a large amount of {{Intelligence}} and enemies take damage equal to 200% of this amount.\n}}"
+},
+"Murder of Crows": {
+"title": "Murder of Crows",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=[[Tenebris]] Shop (Favor Rank 12)\n|Description=Random enemies take a moderate amount of damage 3 times, plus 2 more times for each dead creature on the battlefield.\n}}"
+},
+"Muster": {
+"title": "Muster",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=7\n|Source=Standard Spell\n|Description=Target gains {{Leeching}} and {{Mending}}, and a large amount of {{Attackstat}}.\n}}"
+},
+"Mutagen": {
+"title": "Mutagen",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=[[False Gods]] ([[Hydranox]])\n|Description=Target is resurrected with a large amount of {{Health}} and gains a large amount of stats (excluding {{Health}}).\n}}"
+},
+"Mutilate": {
+"title": "Mutilate",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=[[Tartarith]] Shop (Favor Rank 16)\n|Description=Target takes damage equal to 50% of the Caster's Current {{Health}}.\n}}"
+},
+"Mystery Gem": {
+"title": "Mystery Gem",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Target's {{Charges}} are randomized.\n}}"
+},
+"Napalm": {
+"title": "Napalm",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=2\n|Source=Standard Spell (Backer)\n|Description=Enemies take a large amount of damage, are afflicted with {{Burning}} and {{Vulnerable}}, and lose a large amount of {{Defense}}.\n}}"
+},
+"Nature Orb": {
+"title": "Nature Orb",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=2\n|Source=[[False Gods]] ([[Caliban the Unredeemed]])\n|Description=Your creatures gain a random buff and a moderate amount of stats.\n}}"
+},
+"Nature's Blessing": {
+"title": "Nature's Blessing",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=20\n|Source=Standard Spell\n|Description=Your creatures' [[buffs]] gain 3 turns of duration.\n}}"
+},
+"Necromancy": {
+"title": "Necromancy",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Caster gains one stack of {{Zombies}} for each [[buff]] it has.\n}}"
+},
+"Necromantic Armor": {
+"title": "Necromantic Armor",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell\n|Description=Your creatures gain a moderate amount of {{Defense}} and {{Speed}}.\n}}"
+},
+"Necrosis": {
+"title": "Necrosis",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Friden]] Shop (Favor Rank 16)\n|Description=Enemies take a moderate amount of damage. 50% of the damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Night Sword": {
+"title": "Night Sword",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=[[Alexandria]] Shop (Favor Rank 6)\n|Description=Target takes a moderate amount of damage and the last Spell Gem the target used is Sealed. If no Spell Gem was used, one is chosen at random.\n}}"
+},
+"Nightmare": {
+"title": "Nightmare",
+"wikitext": "{{Disambiguation|Nightmare (Creature)|topic=the spell}}\n{{Spell\n|Class=Death\n|Charges=10\n|Source=Starter Spell\n|Description=Target takes a moderate amount of damage and is afflicted with {{Sleeping}}.\n}}"
+},
+"Nine Meteors": {
+"title": "Nine Meteors",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=A random enemy takes a small amount of damage. This effect occurs 9 times.\n}}"
+},
+"Nourish": {
+"title": "Nourish",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=Standard Spell\n|Description=Your creatures gain {{Mending}}.\n}}"
+},
+"Nuclear Blast": {
+"title": "Nuclear Blast",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=2\n|Source=Standard Spell (Backer)\n|Description=Enemies take a large amount of damage and are afflicted with {{Poisoned}}, {{Blighted}}, and {{Inverted}}.\n}}"
+},
+"Nutrition": {
+"title": "Nutrition",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=[[Reclusa]] Shop (Favor Rank 6)\n|Description=Removes one of the target's [[debuffs]]. If a debuff was successfully removed, heal the target for a large amount of {{Health}}.\n}}"
+},
+"Obelisk of Summoning": {
+"title": "Obelisk of Summoning",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=8\n|Source=[[Guilds|Sorcery Guild]]\n|Description=Target's [[minions]] gain their maximum amount of stacks.\n}}"
+},
+"Orbital Strike": {
+"title": "Orbital Strike",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=1\n|Source=Standard Spell (Backer)\n|Description=Target takes a devastating amount of damage and loses a small amount of {{Defense}}.\n}}"
+},
+"Overcharge": {
+"title": "Overcharge",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=[[False Gods]] ([[Jotun]])\n|Description=Target takes a devastating amount of damage. Then, this Spell Gem is Sealed.\n}}"
+},
+"Overheat": {
+"title": "Overheat",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=[[False Gods]] ([[Lost Construct]])\n|Description=Enemies take a small amount of damage, plus 10% for each {{Charge}} this Spell Gem is missing.\n}}"
+},
+"Pandemonium": {
+"title": "Pandemonium",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=Standard Spell\n|Description=Shuffles the {{Timeline}}.\n}}"
+},
+"Panic Attack": {
+"title": "Panic Attack",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=6\n|Source=Standard Spell\n|Description=Each of your creatures {{Attackaction}} a random enemy for 50% normal damage.\n}}"
+},
+"Parasite Eve": {
+"title": "Parasite Eve",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=4\n|Source=[[Guilds|Nature Guild]]\n|Description=Enemies take damage equal to 10% of stats (other than {{health}}) they've gained in the current battle.\n}}"
+},
+"Parasites": {
+"title": "Parasites",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Friden]] Shop (Favor Rank 6)\n|Description=Enemies are afflicted with {{Blighted}} and {{Leeching}}.\n}}"
+},
+"Party in the Back": {
+"title": "Party in the Back",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=15\n|Source=Standard Spell (Backer)\n|Description=A random enemy recovers a large amount of {{Health}}. This spell cannot be cast manually, but has a 100% chance to be cast after its owner is forcibly moved to the bottom of the [[Combat#Timeline|Timeline]].\n}}"
+},
+"Peace": {
+"title": "Peace",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Lister/Avatar|Avatar of Lister]]\n|Description=Enemies' {{Attackstat}} or {{Intelligence}} (whichever is highest) is set to their minimum values. Then, afflict each enemy with {{Scorned}} or {{Silenced}}, depending on whether their {{Attackstat}} or {{Intelligence}} was unaffected. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Permafrost": {
+"title": "Permafrost",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=[[Azural]] Shop (Favor Rank 12)\n|Description=Enemies that are {{Frozen}} are afflicted with {{Snared}}.\n}}"
+},
+"Pestilence": {
+"title": "Pestilence",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=7\n|Source=Standard Spell\n|Description=Enemies spread 1 of their [[debuffs]] to all other enemies.\n}}"
+},
+"Petrify": {
+"title": "Petrify",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=[[Regalis]] Shop (Favor Rank 6)\n|Description=Target is afflicted with {{Stone}}.\n}}"
+},
+"Phantasm": {
+"title": "Phantasm",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=11\n|Source=[[Guilds|Death Guild]]\n|Description=Target takes damage equal to 10% of the {{Attackstat}}, {{Intelligence}}, {{Defense}} and {{Speed}} it lost in the current battle.\n}}"
+},
+"Phoenix Burst": {
+"title": "Phoenix Burst",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Enemies take a small amount of damage, or a massive amount of damage if the Caster has at least 1 dead enemy. Then, a random enemy is resurrected with 50% {{Health}}.\n}}"
+},
+"Phoenix Down": {
+"title": "Phoenix Down",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Guilds|Life Guild]]\n|Description=Your creatures are resurrected with a moderate amount of {{Health}} and gain a random buff.\n}}"
+},
+"Plague": {
+"title": "Plague",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=11\n|Source=[[False Gods]] ([[Saint Althea]])\n|Description=Target recovers a small amount of {{Health}}. This effect repeats for each enemy with {{Blighted}}.\n}}"
+},
+"Plaguebearer": {
+"title": "Plaguebearer",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Each of the target's [[debuffs]] have a 50% chance to spread to its allies.\n}}"
+},
+"Planets": {
+"title": "Planets",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=6\n|Source=Standard Spell\n|Description=Enemies take a large amount of damage.\n}}"
+},
+"Poison Arrow": {
+"title": "Poison Arrow",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=13\n|Source=Starter Spell\n|Description=Target takes a moderate amount of damage and is afflicted with {{Poisoned}}. 100% of the damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Poison Gas": {
+"title": "Poison Gas",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=22\n|Source=[[Alexandria]] Shop (Favor Rank 12)\n|Description=Enemies are afflicted with {{Poisoned}}.\n}}"
+},
+"Polish": {
+"title": "Polish",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=[[Guilds|Nature Guild]]\n|Description=One of the target's Spell Gems regenerates 100% of its {{Charge}}s.\n}}"
+},
+"Pop": {
+"title": "Pop",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[Guilds|Sorcery Guild]]\n|Description=Random enemies take a moderate amount of damage. The number of times that enemies take damage is equal to the number of times this Spell Gem has been {{Cast}} in the current battle.\n}}"
+},
+"Potent Porter": {
+"title": "Potent Porter",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=[[Gambling Dwarves]]\n|Description=Caster {{Cast}}s 2 of its non-Ethereal Spell Gems. This spell is a {{Booze Spell}}.\n}}"
+},
+"Powered Blast": {
+"title": "Powered Blast",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=Standard Spell (Backer)\n|Description=Target takes a small amount of damage, or a massive amount of damage if the target is the same class as the caster.\n}}"
+},
+"Praise the Sun": {
+"title": "Praise the Sun",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=All creatures recover a large amount of {{Health}}.\n}}"
+},
+"Prismatic Channeling": {
+"title": "Prismatic Channeling",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description=Enemies take a large amount of damage, plus 20% more damage for each different class of creature fighting on your side.\n}}"
+},
+"Productive Belch": {
+"title": "Productive Belch",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=19\n|Source=[[Tartarith]] Shop (Favor Rank 6)\n|Description=Target takes a small amount of damage and afflicts the target with {{Disarmed}}.\n}}"
+},
+"Profanity": {
+"title": "Profanity",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=25\n|Source=[[Torun]] Shop (Favor Rank 6)\n|Description=Target {{Provoke}}s.\n}}"
+},
+"Promethean Blaze": {
+"title": "Promethean Blaze",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=2\n|Source=Standard Spell (Backer)\n|Description=Enemies take a moderate amount of damage and are afflicted with {{Burning}}. Caster gains {{Intelligence}} equal to 10% of the damage dealt.\n}}"
+},
+"Prosperity": {
+"title": "Prosperity",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[False Gods]] ([[Saint Althea]])\n|Description=Target gains 50% Current {{Health}}. This does not count as a healing effect.\n}}"
+},
+"Protect": {
+"title": "Protect",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=Standard Spell\n|Description=Target gains {{Protected}} and {{Warded}}. Then, it {{Defend}}s.\n}}"
+},
+"Psionic Blast": {
+"title": "Psionic Blast",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=[[Aeolian]] Shop (Favor Rank 6)\n|Description=Target takes a moderate amount of damage and is afflicted with {{Weak}}.\n}}"
+},
+"Psychic Rapture": {
+"title": "Psychic Rapture",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=Standard Spell\n|Description=Enemies take a small amount of damage, plus 10% more damage for each Ethereal Spell Gem the Caster has, up to 200% extra damage.\n}}"
+},
+"Pumpkin King's Wrath": {
+"title": "Pumpkin King's Wrath",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Enemies take a moderate amount of damage 2 times.\n}}"
+},
+"Pure Love": {
+"title": "Pure Love",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Alll creatures gain a massive amount of Maximum {{Health}}.\n}}"
+},
+"Purgatory": {
+"title": "Purgatory",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=20\n|Source=[[Vertraag]] Shop (Favor Rank 12)\n|Description=Target is sent to the bottom of the {{Timeline}}.\n}}"
+},
+"Pusplosion": {
+"title": "Pusplosion",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=[[Guilds|Death Guild]]\n|Description=Enemies take a moderate amount of damage, plus 10% more damage for each debuff each enemy has.\n}}"
+},
+"Pustule": {
+"title": "Pustule",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=7\n|Source=[[False Gods]] ([[Loid Prime]])\n|Description=Target takes a small amount of damage and all other enemies take damage equal to 200% of the damage dealt.\n}}"
+},
+"Putrescent Odor": {
+"title": "Putrescent Odor",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Enemies are afflicted with {{Poisoned}}, {{Blind}}, and {{Confused}}.\n}}"
+},
+"Pyroburst": {
+"title": "Pyroburst",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=Standard Spell (Backer)\n|Description=Target takes a small amount of damage, or a massive amount of damage if they are afflicted with {{Bomb}}.\n}}"
+},
+"Quicksand": {
+"title": "Quicksand",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Enemies have a 50% chance to be afflicted with {{Snared}} and to be moved a random number of places down the [[Combat#Timeline|Timeline]].\n}}"
+},
+"Quietus": {
+"title": "Quietus",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=[[T'mere M'rgo/Avatar|Avatar of T'mere M'rgo]]\n|Description=The first time this Spell Gem is {{Cast}}, your creatures gain a squad of [[minions]]. The second time this Spell Gem is {{Cast}}, enemies take a massive amount of damage plus 15% more damage for each minion each of your creatures have, and then their [[minions]] are removed. Then, this spell is reset. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Rabid Dementia": {
+"title": "Rabid Dementia",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=Standard Spell\n|Description=Target {{Attackaction}}s a random enemy for 200% normal damage.\n}}"
+},
+"Radiant Sunfire": {
+"title": "Radiant Sunfire",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description=Your creatures gain a random buff and enemies are afflicted with a random debuff for each enemy with {{Burning}}.\n}}"
+},
+"Raiden": {
+"title": "Raiden",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=4\n|Source=Standard Spell (Backer)\n|Description=Random enemies take a large amount of damage continuously and are afflicted with {{Blind}} and {{Confused}}. After each enemy takes damage, this spell has a 35% chance to end.\n}}"
+},
+"Rain of Arrows": {
+"title": "Rain of Arrows",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=1\n|Source=[[Apocranox/Avatar|Avatar of Apocranox]]\n|Description=Enemies take a small amount of damage and the Caster {{Cast}}s 5 random Arrow spells. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Rain of Blood": {
+"title": "Rain of Blood",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Erebyss]] Shop (Favor Rank 2)\n|Description=Enemies are afflicted with {{Bleeding}}.\n}}"
+},
+"Rapture": {
+"title": "Rapture",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=2\n|Source=Standard Spell\n|Description=Enemies take a massive amount of damage and are afflicted with {{Weak}} and {{Vulnerable}}.\n}}"
+},
+"Ravage": {
+"title": "Ravage",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=11\n|Source=[[Tartarith]] Shop (Favor Rank 12)\n|Description=Target takes a moderate amount of damage and loses a moderate amount of {{Defense}}.\n}}"
+},
+"Raze": {
+"title": "Raze",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=[[Vulcanar]] Shop (Favor Rank 12)\n|Description=Enemies take damage equal to 2 turns of their {{Burning}} debuff.\n}}"
+},
+"Recharge": {
+"title": "Recharge",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=Standard Spell (Backer)\n|Description=Caster's Spell Gems gain 3 {{Charge}}s.\n}}"
+},
+"Reckoning": {
+"title": "Reckoning",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=11\n|Source=Standard Spell (Backer)\n|Description=Enemies take a large amount of damage, modified by 1% to 300%, chosen randomly.\n}}"
+},
+"Redirection": {
+"title": "Redirection",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=Standard Spell\n|Description=Target gains a moderate amount of {{Defense}} and it {{Provoke}}s.\n}}"
+},
+"Redoubt": {
+"title": "Redoubt",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=[[Anneltha]] Shop (Favor Rank 12) + [[Guilds|Nature Guild]]\n|Description=One of the target's Spell Gems loses 100% of its {{Charge}}s, and it gains {{Defense}} equal to 7% of the Caster's {{Intelligence}} for each {{Charge}} removed.\n}}"
+},
+"Refresh": {
+"title": "Refresh",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=20\n|Source=[[Meraxis]] Shop (Favor Rank 9)\n|Description=Target's [[debuffs]] are removed.\n}}"
+},
+"Reincarnation": {
+"title": "Reincarnation",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=Standard Spell\n|Description=Target is killed, then resurrected with a massive amount of {{Health}}.\n}}"
+},
+"Relight": {
+"title": "Relight",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Caster is killed, and your other creatures gain {{Rebirth}}.\n}}"
+},
+"Rend": {
+"title": "Rend",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=Starter Spell\n|Description=Target takes a moderate amount of damage and is afflicted with {{Bleeding}}.\n}}"
+},
+"Replicate": {
+"title": "Replicate",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[False Gods]] ([[Hydranox]])\n|Description=Caster {{Cast}}s 2 of its other spells.\n}}"
+},
+"Requiem": {
+"title": "Requiem",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=2\n|Source=Standard Spell\n|Description=Your creatures are resurrected with a moderate amount of {{Health}}.\n}}\nVery good spell to keep on hand with Generous enchant to give your team a second (and second, and third...) chance. Will be phased out by [[Life Orb]] after reaching Guilds."
+},
+"Resonance": {
+"title": "Resonance",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=13\n|Source=Standard Spell\n|Description=Enemies take a small amount of damage, or a large amount of damage if they are afflicted with {{Silenced}}.\n}}"
+},
+"Resplendence": {
+"title": "Resplendence",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Enemies take a small amount of damage, your creatures recover a small amount of {{Health}}, and your creatures gain a small amount of Maximum {{Health}}.\n}}"
+},
+"Restore Balance": {
+"title": "Restore Balance",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Enemies' {{Health}} percentages are averaged.\n}}"
+},
+"Resurrection": {
+"title": "Resurrection",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=12\n|Source=Standard Spell\n|Description=Target is resurrected with a moderate amount of {{Health}}.\n}}"
+},
+"Revelation": {
+"title": "Revelation",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[False Gods]] ([[The Ancestor]])\n|Description=Caster's on-resurrect effects are activated.\n}}"
+},
+"Reverberate": {
+"title": "Reverberate",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=13\n|Source=[[Aurum]] Shop (Favor Rank 9)\n|Description=Enemies that are afflicted with {{Confused}} {{Attackaction}} one of their allies.\n}}"
+},
+"Reverse Polarity": {
+"title": "Reverse Polarity",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=20\n|Source=Standard Spell\n|Description=Target's [[debuffs]] are converted to random [[buffs]].\n}}"
+},
+"Richter 10": {
+"title": "Richter 10",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Random enemies take a massive amount of damage continuously. After each enemy takes damage, this spell has a 50% chance to end.\n}}"
+},
+"Righteous Storm": {
+"title": "Righteous Storm",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=[[Perdition]] Shop (Favor Rank 2)\n|Description=Enemies take a small amount of damage and lose a small amount of {{Attackstat}}.\n}}"
+},
+"Riotous Rum": {
+"title": "Riotous Rum",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Gambling Dwarves]]\n|Description=Enemies take a moderate amount of damage and are afflicted with {{Feared}}. This spell is a {{Booze Spell}}.\n}}"
+},
+"Riptide": {
+"title": "Riptide",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=Standard Spell (Backer)\n|Description=Random enemies are moved one place down the [[Combat#Timeline|Timeline]]. After each enemy is moved, this spell has a 10% chance to end.\n}}"
+},
+"Ritual of Summoning": {
+"title": "Ritual of Summoning",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Caster is killed, and your creatures' [[minions]] gain 3 stacks.\n}}"
+},
+"River Against the Current": {
+"title": "River Against the Current",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Enemies' [[buffs]] are removed.\n}}"
+},
+"Rolling Meteor": {
+"title": "Rolling Meteor",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Random enemies continuously take damage equal to 20% of this creature's Current {{Health}}. After each enemy takes damage, the spell has a 25% chance to end.\n}}"
+},
+"Ruby Power": {
+"title": "Ruby Power",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=30\n|Source=[[Guilds|Sorcery Guild]]\n|Description=Caster {{Cast}}s the Spell Gem in the target's Artifact Spell Slot. This spell is even more impressive if you manage to read its description ten times out loud.\n}}"
+},
+"Ruin": {
+"title": "Ruin",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=[[False Gods]] ([[Jotun]])\n|Description=Target loses a devastating amount of its highest stat. Then, this Spell Gem is Sealed.\n}}"
+},
+"Rune of Cor": {
+"title": "Rune of Cor",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=20\n|Source=Rune Knight\n|Description=Target takes a large amount of damage, loses a moderate amount of a random stat, and the Caster's on-attack effects are activated. 100% of this spell's damage is based on the Caster's highest stat.\n}}"
+},
+"Rune of Dun": {
+"title": "Rune of Dun",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=20\n|Source=Rune Knight\n|Description=Target takes a large amount of damage, Caster gains a random minion, and the Caster's on-attack effects are activated. 100% of this spell's damage is based on the Caster's highest stat.\n}}"
+},
+"Rune of Lua": {
+"title": "Rune of Lua",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=20\n|Source=Rune Knight\n|Description=Target takes a large amount of damage, Caster recovers {{Health}} equal to 50% of the damage dealt, and the Caster's on-attack effects are activated. 100% of this spell's damage is based on the Caster's highest stat.\n}}"
+},
+"Rune of Nax": {
+"title": "Rune of Nax",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=20\n|Source=Rune Knight\n|Description=Target takes a large amount of damage, Caster gains a moderate amount of a random stat, and the Caster's on-attack effects are activated. 100% of this spell's damage is based on the Caster's highest stat.\n}}"
+},
+"Rune of Sah": {
+"title": "Rune of Sah",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=20\n|Source=Rune Knight\n|Description=Target takes a large amount of damage and its [[buffs]] and [[minions]] are removed, Caster's [[debuffs]] are removed, and the Caster's on-attack effects are activated. 100% of this spell's damage is based on the Caster's highest stat.\n}}"
+},
+"Rupture": {
+"title": "Rupture",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=14\n|Source=[[Venedon]] Shop (Favor Rank 25)\n|Description=Target takes a small amount of damage. This damage is increased by the percentage of {{Attackstat}}, {{Intelligence}}, {{Defense}} and {{Speed}} the Caster has over those of the target.\n}}"
+},
+"Ruse": {
+"title": "Ruse",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=[[False Gods]] ([[Jotun]])\n|Description=At the start of the target's next turn, it {{Cast}}s its top-most Spell Gem twice.\n}}"
+},
+"Sabotage": {
+"title": "Sabotage",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=20\n|Source=[[Genaros]] Shop (Favor Rank 2)\n|Description=Target {{attackaction}}s the Caster 3 times for 5% normal damage. These attacks cannot be dodged, and always deal at least 1 damage.\n}}"
+},
+"Sacred Ground": {
+"title": "Sacred Ground",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=[[Yseros]] Shop (Favor Rank 16)\n|Description=All creatures are afflicted with {{Scorned}}.\n}}"
+},
+"Sacrifice to the Light": {
+"title": "Sacrifice to the Light",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Shallan]] Shop (Favor Rank 16)\n|Description=When the Caster dies, it resurrects with 100% {{Health}}. This spell cannot be {{Cast}} manually.\n}}"
+},
+"Saint's Touch": {
+"title": "Saint's Touch",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[False Gods]] ([[Saint Althea]])\n|Description=Target gains a large amount of its highest stat if it's an ally, or loses a large amount of its highest stat if it's an enemy.\n}}"
+},
+"Sanctuary": {
+"title": "Sanctuary",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=7\n|Source=[[Guilds|Life Guild]]\n|Description=Your creatures gain {{Shelled}}, {{Mending}}, and {{Repelling}}.\n}}"
+},
+"Sandstorm": {
+"title": "Sandstorm",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=Standard Spell\n|Description=Enemies take a moderate amount of damage and are afflicted with {{Blind}}.\n}}"
+},
+"Sapphire Power": {
+"title": "Sapphire Power",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=[[Guilds|Sorcery Guild]]\n|Description=Target's Artifact's Spell Slot has a 100% chance to activate for the rest of the battle.\n}}"
+},
+"Savage Roar": {
+"title": "Savage Roar",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=4\n|Source=[[Genaros]] Shop (Favor Rank 25)\n|Description=Your creatures gain a massive amount of {{Attackstat}}.\n}}"
+},
+"Savage Spores": {
+"title": "Savage Spores",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=[[Regalis]] Shop (Favor Rank 16)\n|Description=All the creatures on the battlefield become {{Berserk}} and lose 40% {{Defense}}.\n}}"
+},
+"Saving Grace": {
+"title": "Saving Grace",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=Standard Spell (Backer)\n|Description=Caster's [[debuffs]] are removed and it gains {{Shelled}}. This spell cannot be {{Cast}} manually, but has a 100% chance to {{Cast}} when this creature takes damage that exceeds 25% of its Maximum {{Health}}.\n}}"
+},
+"Schism": {
+"title": "Schism",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=Standard Spell\n|Description=Enemies take a moderate amount of damage. This spell {{Cast}}s a number of times equal to the number of times your creatures have resurrected in the current battle.\n}}"
+},
+"Scourge Chaos": {
+"title": "Scourge Chaos",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell\n|Description=Target takes a small amount of damage, or massive damage if the target is a {{Chaos}} creature.\n}}"
+},
+"Scourge Death": {
+"title": "Scourge Death",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=Standard Spell\n|Description=Target takes a small amount of damage, or massive damage if the target is a {{Death}} creature.\n}}"
+},
+"Scourge Life": {
+"title": "Scourge Life",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=Standard Spell\n|Description=Target takes a small amount of damage, or massive damage if the target is a {{Life}} creature.\n}}"
+},
+"Scourge Nature": {
+"title": "Scourge Nature",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=Target takes a small amount of damage, or massive damage if the target is a {{Nature}} creature.\n}}"
+},
+"Scourge Sorcery": {
+"title": "Scourge Sorcery",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=Standard Spell\n|Description=Target takes a small amount of damage, or massive damage if the target is a {{Sorcery}} creature.\n}}"
+},
+"Searing Flames": {
+"title": "Searing Flames",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=1\n|Source=Standard Spell (Backer)\n|Description=Enemies take a moderate amount of damage, are afflicted with {{Burning}} and {{Disarmed}}, and their [[buffs]] and [[debuffs]] are removed.\n}}"
+},
+"Secret Stuff": {
+"title": "Secret Stuff",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=7\n|Source=[[Gambling Dwarves]]\n|Description=The enemy with the highest {{Attackstat}} {{Attackaction}}s one of its allies for 200% normal damage. This spell is a {{Booze Spell}}.\n}}"
+},
+"Seduction": {
+"title": "Seduction",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=1\n|Source=[[Regalis/Avatar|Avatar of Regalis]]\n|Description=Each enemy gives 25% of their {{Attackstat}}, {{Intelligence}}, {{Defense}}, and {{Speed}} to your creatures in the enemies' corresponding positions. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Seismic Crash": {
+"title": "Seismic Crash",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage. If the target has {{Stone}}, it has a 25% chance to be killed.\n}}"
+},
+"Self Analysis": {
+"title": "Self Analysis",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Caster gains stats equal to 5% of its allies' stats (other than {{Health}}).\n}}"
+},
+"Sensual Cider": {
+"title": "Sensual Cider",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=8\n|Source=[[Gambling Dwarves]]\n|Description=Your creatures recover a large amount of {{Health}}. This spell is a {{Booze Spell}}.\n}}"
+},
+"Serendipity": {
+"title": "Serendipity",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=Standard Spell\n|Description=Your creatures gain {{Savage}} and {{Agile}}.\n}}"
+},
+"Shadow Crash": {
+"title": "Shadow Crash",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=8\n|Source=[[Ariamaki]] Shop (Favor Rank 16)\n|Description=Enemies take damage equal to 10% of the Caster's {{Intelligence}} for each time they've {{Cast}} a spell in the current battle.\n}}"
+},
+"Shadow Infusion": {
+"title": "Shadow Infusion",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Vertraag]] Shop (Favor Rank 9)\n|Description=Target gains a large amount of {{Attackstat}} and {{Speed}}.\n}}"
+},
+"Shatter": {
+"title": "Shatter",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[Azural]] Shop (Favor Rank 9)\n|Description=Target takes a small amount of damage, or massive damage if the target is {{Frozen}}.\n}}"
+},
+"Shattered Rainbow": {
+"title": "Shattered Rainbow",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Enemies take a small, moderate, large, massive, or devastating amount of damage and are afflicted with 1 to 3 random [[debuffs]].\n}}"
+},
+"Shattering Ice": {
+"title": "Shattering Ice",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Target takes a moderate amount of damage and is afflicted with {{Frozen}}. All other enemies are afflicted with {{Bleeding}}.\n}}"
+},
+"Shellbust": {
+"title": "Shellbust",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=Standard Spell\n|Description=Target loses a moderate amount of {{Defense}} and deals damage equal to 150% of the amount reduced.\n}}"
+},
+"Shield Bash": {
+"title": "Shield Bash",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=12\n|Source=Standard Spell\n|Description=Target takes a small amount of damage and is afflicted with {{Confused}}. 100% of the damage dealt is based on the Caster's {{Defense}} instead of {{Intelligence}}.\n}}"
+},
+"Shield Slam": {
+"title": "Shield Slam",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=13\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage and has a 35% chance to be sent to the bottom of the {{Timeline}}. 100% of the damage is based on the Caster's {{Defense}} instead of {{Intelligence}}.\n}}"
+},
+"Shining Jewel": {
+"title": "Shining Jewel",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Target recovers 100% {{Charge}}s. This spell does not work on {{Ultimate Spell}}.\n}}"
+},
+"Shock": {
+"title": "Shock",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=Standard Spell\n|Description=Enemies take a moderate amount of damage, plus 20% more damage for each debuff they have.\n}}"
+},
+"Shootout": {
+"title": "Shootout",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=1\n|Source=[[Venedon/Avatar|Avatar of Venedon]]\n|Description=Target takes a massive amount of damage. This spell has a 100% chance to deal critical damage and regenerates 1 {{Charge}} after an enemy is killed. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Short Fuse": {
+"title": "Short Fuse",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=Standard Spell\n|Description=Enemies take damage equal to 100% of the potency of their {{Bomb}} [[debuffs]].\n}}\n\nThis spell deals indirect damage."
+},
+"Shotgun": {
+"title": "Shotgun",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Target takes a large amount of damage continuously. After the target takes damage, this spell has a 50% chance to end. This spell always deals critical damage.\n}}"
+},
+"Shrapnel Grenade": {
+"title": "Shrapnel Grenade",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Target takes a massive amount of damage and is afflicted with {{Bleeding}}. Each other enemy has a 50% chance to be targeted by this spell as well.\n}}"
+},
+"Silver Lining": {
+"title": "Silver Lining",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Your creatures gain a random [[buff]] for each dead ally.\n}}"
+},
+"Skewer": {
+"title": "Skewer",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=[[Guilds|Chaos Guild]]\n|Description=Enemies take damage equal to 30% of the amount of damage they've taken from {{Bleeding}} in the current battle.\n}}"
+},
+"Slaughter": {
+"title": "Slaughter",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Caster kills its allies.\n}}"
+},
+"Smoke Bolt": {
+"title": "Smoke Bolt",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Target takes a moderate amount of damage and loses a small amount of {{Attackstat}}, {{Intelligence}} and {{Defense}}.\n}}"
+},
+"Smoke Bomb": {
+"title": "Smoke Bomb",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=[[Reclusa]] Shop (Favor Rank 2)\n|Description=Enemies are afflicted with {{Blind}}.\n}}"
+},
+"Sneak Attack": {
+"title": "Sneak Attack",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=11\n|Source=Standard Spell (Backer)\n|Description=Target takes a massive amount of damage the first time this spell is {{Cast}} in the current battle. Subsequent {{Cast}}s deal a small amount of damage.\n}}"
+},
+"Snipe": {
+"title": "Snipe",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Target takes a massive amount of damage and has a 30% chance to be killed. This spell always deals critical damage.\n}}"
+},
+"Snowball": {
+"title": "Snowball",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=Standard Spell (Backer)\n|Description=Target takes a small amount of damage and is afflicted with {{Frozen}}. If it already has this [[debuff]], it is moved 1 place down the [[Combat#Timeline|Timeline]].\n}}"
+},
+"Snowstorm": {
+"title": "Snowstorm",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=6\n|Source=Standard Spell\n|Description=Enemies take a large amount of damage and have a 50% chance to be afflicted with {{Frozen}}.\n}}"
+},
+"Soothing Breeze": {
+"title": "Soothing Breeze",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=6\n|Source=[[Reclusa]] Shop (Favor Rank 9)\n|Description=Target recovers a massive amount of {{Health}}.\n}}"
+},
+"Sorcery Orb": {
+"title": "Sorcery Orb",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=4\n|Source=[[False Gods]] ([[Caliban the Unredeemed]])\n|Description=Your creatures {{Cast}} a random spell that belongs to their class.\n}}"
+},
+"Soul Fire": {
+"title": "Soul Fire",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=9\n|Source=[[Venedon]] Shop (Favor Rank 9)\n|Description=Enemies take a moderate amount of damage, plus 10% more damage for each buff they have.\n}}"
+},
+"Soul Harvest": {
+"title": "Soul Harvest",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=7\n|Source=[[Alexandria]] Shop (Favor Rank 9)\n|Description=Caster steals a small amount of {{Intelligence}} from all enemies.\n}}"
+},
+"Soul Rage": {
+"title": "Soul Rage",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Your creatures gain {{Leeching}} and {{Splashing}}.\n}}"
+},
+"Soul Sacrifice": {
+"title": "Soul Sacrifice",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=15\n|Source=[[Alexandria]] Shop (Favor Rank 16)\n|Description=Your creatures' {{Health}} is set to 70%.\n}}"
+},
+"Spectral Crash": {
+"title": "Spectral Crash",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage, plus 100% more damage if the Caster has {{Savage}}.\n}}"
+},
+"Spectral Rain": {
+"title": "Spectral Rain",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Increases the potency of all creatures' [[buffs]] and [[debuffs]] by 50%. This spell does not affect {{Inverted}}.\n}}"
+},
+"Spectral Swords": {
+"title": "Spectral Swords",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage. The damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Spell Blast": {
+"title": "Spell Blast",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=18\n|Source=Standard Spell\n|Description=Target takes a small amount of damage. The amount of damage is increased by 10% for each {{Charge}} the Spell Gem has.\n}}"
+},
+"Spell Breath": {
+"title": "Spell Breath",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=Enemies take a moderate amount of damage. 50% of the damage is based on the Caster's {{Attackstat}} instead of {{Intelligence}}.\n}}"
+},
+"Spell Flow": {
+"title": "Spell Flow",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=8\n|Source=[[Zonte]] Shop (Favor Rank 10)\n|Description=Target gains {{Arcane}} and {{Warded}}.\n}}"
+},
+"Spell Leak": {
+"title": "Spell Leak",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=Standard Spell\n|Description=Enemies' Ethereal Spell Gems are sealed.\n}}"
+},
+"Spell Lock": {
+"title": "Spell Lock",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell\n|Description=All creatures are afflicted with {{Silenced}}.\n}}"
+},
+"Spell Strike": {
+"title": "Spell Strike",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=Standard Spell\n|Description=Target takes a moderate amount of damage. 50% of the damage is based on the Caster's Attack instead of {{Intelligence}}.\n}}"
+},
+"Spell Ward": {
+"title": "Spell Ward",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=Standard Spell\n|Description=Your creatures gain {{Warded}}.\n}}"
+},
+"Spicy Suds": {
+"title": "Spicy Suds",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=9\n|Source=[[Gambling Dwarves]]\n|Description=Your creatures with {{Splashing}} {{Attackaction}} random enemies. Otherwise, they gain {{Splashing}}. This spell is a {{Booze Spell}}.\n}}"
+},
+"Spirit Bond": {
+"title": "Spirit Bond",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=20\n|Source=[[False Gods]] ([[Jotun]])\n|Description=Target gains the Caster's trait.\n}}"
+},
+"Spirit Breaker": {
+"title": "Spirit Breaker",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=20\n|Source=[[Lister]] Shop (Favor Rank 9)\n|Description=Target takes a small amount of damage, plus 50% more damage for each turn it has taken in the current battle.\n}}"
+},
+"Spirit Offering": {
+"title": "Spirit Offering",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Mortem]] Shop (Favor Rank 25)\n|Description=Target loses a large amount of {{Intelligence}}, and your creatures gain 20% of that amount.\n}}"
+},
+"Split Punch": {
+"title": "Split Punch",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=8\n|Source=[[Gonfurian]] Shop (Favor Rank 16)\n|Description=Target takes a large amount of damage and is afflicted with {{Bleeding}}.\n}}"
+},
+"Splitting Arrow": {
+"title": "Splitting Arrow",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=14\n|Source=[[Apocranox]] Shop (Favor Rank 16)\n|Description=Enemies take a small amount of damage. 100% of the damage is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Spontaneous Combustion": {
+"title": "Spontaneous Combustion",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Target has a 35% chance to be killed. If this happens, all other enemies take a massive amount of damage.\n}}"
+},
+"Spreading Plague": {
+"title": "Spreading Plague",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=15\n|Source=Standard Spell\n|Description=Target's [[debuffs]] are removed and given to enemies at random.\n}}"
+},
+"Stampede": {
+"title": "Stampede",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=7\n|Source=[[Torun]] Shop (Favor Rank 9)\n|Description=Each of your creatures {{Attackaction}} an enemy for 50% normal damage. Each creature targets an enemy in their corresponding position.\n}}"
+},
+"Star Blast": {
+"title": "Star Blast",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=20\n|Source=[[Guilds|Life Guild]]\n|Description=Target takes a small amount of damage, plus 10% damage for each {{Charge}} this Spell Gem is missing.\n}}"
+},
+"Star Pact": {
+"title": "Star Pact",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=4\n|Source=[[Muse]] Shop (Favor Rank 25)\n|Description=Enemies take a massive amount of damage, plus 10% damage for each buff this creature has.\n}}"
+},
+"Starfire": {
+"title": "Starfire",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=5\n|Source=[[Muse]] Shop (Favor Rank 16)\n|Description=Enemies take a moderate amount of damage and are afflicted with either {{Scorned}} or {{Silenced}}.\n}}"
+},
+"Stasis Sword": {
+"title": "Stasis Sword",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=8\n|Source=Standard Spell\n|Description=Target takes a large amount of damage and is afflicted with {{Stone}}.\n}}"
+},
+"Steel Storm": {
+"title": "Steel Storm",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=Standard Spell\n|Description=Enemies take a massive amount of damage.\n}}"
+},
+"Stellar Flare": {
+"title": "Stellar Flare",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=Standard Spell\n|Description=Enemies take a small amount of damage, plus 10% more damage for each time the Caster has {{Defend}}ed or {{Provoke}}d in the current battle.\n}}"
+},
+"Stone Skin": {
+"title": "Stone Skin",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=5\n|Source=[[Torun]] Shop (Favor Rank 12)\n|Description=Target gains a massive amount of Current and Maximum {{Health}}.\n}}"
+},
+"Stone Ward": {
+"title": "Stone Ward",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=14\n|Source=Standard Spell\n|Description=Target gains a small amount of {{Defense}}. Then, it {{Defend}}s and {{Provoke}}s.\n}}"
+},
+"Stonewall": {
+"title": "Stonewall",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=[[False Gods]] ([[The Ancestor]])\n|Description=Your {{Defend}}ing creatures gain a massive amount of {{Defense}}.\n}}"
+},
+"Stubborn Will": {
+"title": "Stubborn Will",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Target recovers a small amount of {{Health}} for each debuff it has (up to 5).\n}}"
+},
+"Stun Beam": {
+"title": "Stun Beam",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Target is sent to the bottom of the {{Timeline}}.\n}}"
+},
+"Submerge": {
+"title": "Submerge",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=11\n|Source=Standard Spell (Backer)\n|Description=Enemies take a moderate amount of damage, plus 25% damage for each turn they've taken in the current battle.\n}}"
+},
+"Subterfuge": {
+"title": "Subterfuge",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=[[False Gods]] ([[Mindwurm]])\n|Description=Target {{Attackaction}}s itself. Then, it has a 30% chance to {{attackaction}} itself again. This effect can occur multiple times in a row.\n}}"
+},
+"Succulent Scotch": {
+"title": "Succulent Scotch",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=[[Gambling Dwarves]]\n|Description=All the creatures on the battlefield {{Attackaction}} themselves. This spell is a {{Booze Spell}}.\n}}"
+},
+"Sudden Death": {
+"title": "Sudden Death",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=7\n|Source=[[Vertraag]] Shop (Favor Rank 16)\n|Description=Target ally is killed, and enemies take damage equal to 25% of its Current {{Health}}.\n}}"
+},
+"Suffocation": {
+"title": "Suffocation",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=8\n|Source=Standard Spell\n|Description=Target is afflicted with {{Silenced}} and {{Stone}}.\n}}"
+},
+"Summon Animated Gem": {
+"title": "Summon Animated Gem",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=8\n|Source=Standard Spell\n|Description=Caster gains {{Animated Gem}}.\n}}"
+},
+"Summon Animated Weapon": {
+"title": "Summon Animated Weapon",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=8\n|Source=Standard Spell\n|Description=Caster gains {{Animated Weapon}}.\n}}"
+},
+"Summon Conquest": {
+"title": "Summon Conquest",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=Standard Spell\n|Description=Caster gains {{Conquest}}.\n}}"
+},
+"Summon Death": {
+"title": "Summon Death",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=Standard Spell\n|Description=Caster gains {{Deathminion}}.\n}}"
+},
+"Summon Dire Wolf": {
+"title": "Summon Dire Wolf",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=Standard Spell\n|Description=Caster gains 1 stack of {{Dire Wolves}}.\n}}"
+},
+"Summon Doppelganger": {
+"title": "Summon Doppelganger",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=3\n|Source=[[Ariamaki]] Shop (Favor Rank 12)\n|Description=Caster gains {{Doppelganger}}.\n}}"
+},
+"Summon Famine": {
+"title": "Summon Famine",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=Standard Spell\n|Description=Caster gains {{Famine}}.\n}}"
+},
+"Summon Horde": {
+"title": "Summon Horde",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Your creatures gain a random minion for each creature that belongs to the same class as the Caster.\n}}"
+},
+"Summon Spiderlings": {
+"title": "Summon Spiderlings",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=18\n|Source=Standard Spell\n|Description=Caster gains 2 stacks of {{Spiderlings}}.\n}}"
+},
+"Summon Unstable Horror": {
+"title": "Summon Unstable Horror",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell\n|Description=Caster gains 1 stack of {{Unstable Horror}}.\n}}"
+},
+"Summon War": {
+"title": "Summon War",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=5\n|Source=Standard Spell\n|Description=Caster gains {{War}}.\n}}"
+},
+"Summon Writheling": {
+"title": "Summon Writheling",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell\n|Description=Caster gains 1 stack of {{Writhelings}}.\n}}"
+},
+"Summon Zombie": {
+"title": "Summon Zombie",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell\n|Description=Caster gains 1 stack of {{Zombies}}.\n}}"
+},
+"Sunder": {
+"title": "Sunder",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=1\n|Source=[[Gonfurian/Avatar|Avatar of Gonfurian]]\n|Description=Enemies take a large amount of damage and their {{Defense}} and {{Speed}} are set to their minimum values. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Supplicant Sacrifice": {
+"title": "Supplicant Sacrifice",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Caster is killed, and your creatures gain 3 random [[minions]].\n}}"
+},
+"Supremacy": {
+"title": "Supremacy",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Enemies have a 1% chance to be killed for every 1% {{Health}} they're missing.\n}}"
+},
+"Surrender to Madness": {
+"title": "Surrender to Madness",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=[[Aurum]] Shop (Favor Rank 25)\n|Description=Target is afflicted with {{Confused}} and {{Cursed}}.\n}}"
+},
+"Tectonic Upheaval": {
+"title": "Tectonic Upheaval",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=1\n|Source=[[Anneltha/Avatar|Avatar of Anneltha]]\n|Description=Enemies take a massive amount of damage, lose a massive amount of {{Defense}} and {{Speed}}, and are afflicted with {{Snared}}. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Terror": {
+"title": "Terror",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell\n|Description=Target loses a large amount of {{Defense}} and is afflicted with {{Feared}}.\n}}"
+},
+"Thoughts and Prayers": {
+"title": "Thoughts and Prayers",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=15\n|Source=[[Shallan]] Shop (Favor Rank 12)\n|Description=This spell {{Cast}}s three additional times, but doesn't do anything.\n}}"
+},
+"Time Stop": {
+"title": "Time Stop",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=Proceed to the next creature's turn on the {{Timeline}}, ignoring all subsequent effects as a result of {{Cast}}ing this spell.\n}}"
+},
+"Timely Demise": {
+"title": "Timely Demise",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Vertraag]] Shop (Favor Rank 2)\n|Description=Enemies take a small amount of damage. The damage is increased based on the duration of the current battle.\n}}"
+},
+"Timewalk": {
+"title": "Timewalk",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=[[T'mere M'rgo]] Shop (Favor Rank 25)\n|Description=Target executes its start-of-turn effects and increases the number of turns it has taken by 1. This spell can only ever target 1 creature and can only be {{Cast}} once at a time.\n}}\n\n==Errata==\nThis spell does not work whilst fighting {{boss|Jotun}}, or during [[Gate of the Gods#Lister|Lister's]] fight at Gate of the Gods. <!-- in prior version.  This system has adjusted to be effective on during those two battles in ver 2.0. -->"
+},
+"Tornado": {
+"title": "Tornado",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=7\n|Source=[[Guilds|Nature Guild]]\n|Description=Target takes a large amount of damage, plus 35% damage for each dead creature.\n}}"
+},
+"Torun Attunement": {
+"title": "Torun Attunement",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=3\n|Source=[[Guilds|Nature Guild]]\n|Description=Caster gains 1 stack of {{Torun Junior}}.\n}}"
+},
+"Total Carnage": {
+"title": "Total Carnage",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=1\n|Source=[[Genaros/Avatar|Avatar of Genaros]]\n|Description=Enemies are afflicted with {{Bleeding}} and this creature Attacks each enemy. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Toxic Frogmania": {
+"title": "Toxic Frogmania",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=12\n|Source=Standard Spell (Backer)\n|Description=Target takes a small amount of damage, or a massive amount of damage if it is afflicted with {{Poisoned}}.\n}}"
+},
+"Toxic Shield": {
+"title": "Toxic Shield",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=13\n|Source=[[Venedon]] Shop (Favor Rank 12)\n|Description=Target gains 20% {{Defense}} for each debuff it has. Then, the target's [[debuffs]] are removed.\n}}"
+},
+"Trade Offer": {
+"title": "Trade Offer",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=Standard Spell (Backer)\n|Description=Target gains this creature's [[Artifact]]'s Trait.\n}}"
+},
+"Transcendence": {
+"title": "Transcendence",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=25\n|Source=Standard Spell\n|Description=Target gains a random trait that belongs to a creature from its race.\n}}"
+},
+"Treasonous Mind": {
+"title": "Treasonous Mind",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=13\n|Source=Standard Spell (Backer)\n|Description=Caster's [[buffs]] are removed and this Spell Gem's owner steals 5% of the caster's highest stat. This spell cannot be cast manually, but has a 20% chance to be cast by enemies at the start of their turns.\n}}"
+},
+"True Light": {
+"title": "True Light",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=3\n|Source=[[Muse]] Shop (Favor Rank 9)\n|Description=Your creatures gain a large amount of {{Defense}}, and enemies lose a large amount of {{Defense}}.\n}}"
+},
+"True Magic": {
+"title": "True Magic",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Enemies take a moderate amount of damage, plus 5% more damage for each {{Charge}} each of its other Spell Gems are missing.\n}}"
+},
+"Truesight": {
+"title": "Truesight",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=20\n|Source=[[Aeolian]] Shop (Favor Rank 2)\n|Description=Enemies are no longer {{Invisible}}.\n}}"
+},
+"Tsunami": {
+"title": "Tsunami",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=6\n|Source=Standard Spell\n|Description=Enemies take a moderate amount of damage and lose a large amount of {{Speed}}.\n}}"
+},
+"Ultimate Odor": {
+"title": "Ultimate Odor",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=7\n|Source=[[False Gods]] ([[Loid Prime]])\n|Description=Enemies take a small amount of damage. This damage repeats for each debuff the Caster has.\n}}"
+},
+"Ultimus": {
+"title": "Ultimus",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=Standard Spell (Backer)\n|Description=Enemies take a massive amount of damage continuously. After they take damage, this effect has a 50% chance to end, and then it jumps to the next enemy.\n}}"
+},
+"Unbound Combustion": {
+"title": "Unbound Combustion",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=9\n|Source=Standard Spell (Backer)\n|Description=Target takes a small amount of damage. 100% of the damage is based on the Caster's Maximum {{Health}} instead of {{Intelligence}}.\n}}"
+},
+"Unholy Augmentation": {
+"title": "Unholy Augmentation",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell\n|Description=Your creatures gain {{Repelling}}.\n}}"
+},
+"Unholy Confessions": {
+"title": "Unholy Confessions",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=11\n|Source=[[Erebyss]] Shop (Favor Rank 6)\n|Description=Your creatures gain a moderate amount of {{Intelligence}}.\n}}"
+},
+"Unholy Frenzy": {
+"title": "Unholy Frenzy",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=[[Erebyss]] Shop (Favor Rank 16)\n|Description=Your creatures gain {{Berserk}}.\n}}"
+},
+"Unholy Rage": {
+"title": "Unholy Rage",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=13\n|Source=[[Guilds|Death Guild]]\n|Description=Target's {{Defense}} and {{Speed}} are added to their {{Attackstat}} and {{Intelligence}}. Then, their {{Defense}} and {{Speed}} are set to their minimum values.\n}}"
+},
+"Universal Recall": {
+"title": "Universal Recall",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=5\n|Source=Standard Spell (Backer)\n|Description=The number of turns all creatures have taken in the current battle is set to 0.\n}}"
+},
+"Unrighteous Fire": {
+"title": "Unrighteous Fire",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=3\n|Source=Standard Spell (Backer)\n|Description=Caster's {{Health}} is set to 1, and enemies take damage equal to 30% of the amount of {{Health}} removed.\n}}"
+},
+"Unstable Anomaly": {
+"title": "Unstable Anomaly",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=[[Zonte/Avatar|Avatar of Zonte]]\n|Description=Enemies take a small amount of damage multiplied by the number of times your creatures have {{Cast}} a spell in the current battle. This spell is an {{Ultimate Spell}}.\n}}\n\n[[Category:Ultimate Spells]]"
+},
+"Unstable Equilibrium": {
+"title": "Unstable Equilibrium",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Your creatures' Current {{Health}} is set equal to that of the target.\n}}"
+},
+"Unstable Summoning": {
+"title": "Unstable Summoning",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=15\n|Source=[[Ariamaki]] Shop (Favor Rank 2)\n|Description=Target gains a random minion.\n}}"
+},
+"Usury": {
+"title": "Usury",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=12\n|Source=Standard Spell (Backer)\n|Description=Caster gains a small amount of {{Attackstat}} for each turn it has taken in the current battle (up to 5 times).\n}}"
+},
+"Utopia": {
+"title": "Utopia",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Guilds|Life Guild]]\n|Description=All creatures recover {{Health}} equal to 100% of the amount they're missing.\n}}"
+},
+"Uzi": {
+"title": "Uzi",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Random enemies take a small amount of damage continuously. After each enemy takes damage, this spell has a 20% chance to end. This spell always deals critical damage.\n}}"
+},
+"Vaccination": {
+"title": "Vaccination",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=18\n|Source=Standard Spell\n|Description=Your creatures gain their lowest stat equal to 100% of the target's {{Poisoned}} potency.\n}}"
+},
+"Vacuum": {
+"title": "Vacuum",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=15\n|Source=Starter Spell\n|Description=Caster gains the target's trait.\n}}"
+},
+"Vampirism": {
+"title": "Vampirism",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=Starter Spell\n|Description=Your creatures gain {{Leeching}}.\n}}"
+},
+"Verdant Spheres": {
+"title": "Verdant Spheres",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=10\n|Source=[[T'mere M'rgo]] Shop (Favor Rank 6)\n|Description=The Caster {{Cast}}s 3 of the target's Spell Gems in your favor.\n}}"
+},
+"Vertigo": {
+"title": "Vertigo",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=18\n|Source=[[Aeolian]] Shop (Favor Rank 12)\n|Description=Target is afflicted with {{Confused}}.\n}}"
+},
+"Vilify": {
+"title": "Vilify",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=15\n|Source=[[4080]] Shop (Favor Rank 16)\n|Description=Enemies are no longer {{Defend}}ing or {{Provoking}}.\n}}"
+},
+"Virus": {
+"title": "Virus",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=12\n|Source=Standard Spell\n|Description=Enemies take damage equal to 2 turns of their {{Poisoned}} debuff.\n}}"
+},
+"Vitality Explosion": {
+"title": "Vitality Explosion",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=25\n|Source=Standard Spell\n|Description=Target takes damage equal to the amount of Maximum {{Health}} it has greater than its base amount.\n}}"
+},
+"Vivacious Vodka": {
+"title": "Vivacious Vodka",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=23\n|Source=[[Gambling Dwarves]]\n|Description=One of your creatures is moved to the top of the {{Timeline}}. This spell can only ever target 1 creature and can only be {{Cast}} once at a time. This spell is a {{Booze Spell}}.\n}}"
+},
+"Void Flare": {
+"title": "Void Flare",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=20\n|Source=Standard Spell\n|Description=If the target has been resurrected in the current battle, it is killed.\n}}"
+},
+"Volatile Strike": {
+"title": "Volatile Strike",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=7\n|Source=Standard Spell (Backer)\n|Description=Target takes a moderate amount of damage. This damage is mitigated by the target's lowest stat. 100% of the damage dealt is based on the Caster's highest stat instead of {{Intelligence}}.\n}}"
+},
+"Volcano": {
+"title": "Volcano",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=4\n|Source=Standard Spell\n|Description=Enemies take a large amount of damage and are afflicted with {{Burning}}.\n}}"
+},
+"Voodoo": {
+"title": "Voodoo",
+"wikitext": "{{Disambiguation|Witch Doctor|topic=the spell}}\n{{Spell\n|Class=Death\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Caster takes a small, moderate, large, massive or devastating amount of damage. Enemies take this amount of damage as well.\n}}"
+},
+"Warning": {
+"title": "Warning",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=[[False Gods]] ([[The Ancestor]])\n|Description=Your {{Provoking}} creatures gain a massive amount of {{Defense}}.\n}}"
+},
+"Warp Reality": {
+"title": "Warp Reality",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=20\n|Source=[[4080]] Shop (Favor Rank 9)\n|Description=Target's {{Barrier}} shatters, dealing damage to the target equal to 200% of the {{Barrier}}'s strength.\n}}"
+},
+"Water Enchantment": {
+"title": "Water Enchantment",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=Standard Spell\n|Description=Target gains {{Splashing}}, and a large amount of {{Attackstat}}.\n}}"
+},
+"Waterfall": {
+"title": "Waterfall",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=9\n|Source=Standard Spell (Backer)\n|Description=Enemies take a moderate amount of damage, plus 15% more damage for each creature above them on the [[Combat#Timeline|Timeline]].\n}}"
+},
+"Wave of Bliss": {
+"title": "Wave of Bliss",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Enemies are afflicted with {{Mania}}. If they already have this debuff, they take damage equal to 100% of its potency instead.\n}}"
+},
+"Web": {
+"title": "Web",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=18\n|Source=[[Regalis]] Shop (Favor Rank 2)\n|Description=Target is afflicted with {{Snared}}.\n}}"
+},
+"Whiplash": {
+"title": "Whiplash",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=16\n|Source=[[Tartarith]] Shop (Favor Rank 9)\n|Description=Target takes a small amount of damage and is afflicted with {{Bleeding}}. 100% of the damage dealt is based on the Caster's {{Speed}} instead of {{Intelligence}}.\n}}"
+},
+"Whirlwind": {
+"title": "Whirlwind",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=Standard Spell\n|Description=Enemies take a moderate amount of damage that ignores 30% of their {{Defense}}.\n}}"
+},
+"White Magic": {
+"title": "White Magic",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=6\n|Source=Standard Spell (Backer)\n|Description=Random allies gain a random [[buff]] continuously. After each ally gains a buff, this spell has a 50% chance to end.\n}}"
+},
+"Wild Growth": {
+"title": "Wild Growth",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=Standard Spell\n|Description=Target gains {{Mending}}, and a large amount of Maximum {{Health}}.\n}}"
+},
+"Wind Enchantment": {
+"title": "Wind Enchantment",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=8\n|Source=[[Meraxis]] Shop (Favor Rank 6)\n|Description=Target gains {{Agile}}, and a large amount of {{Speed}}.\n}}"
+},
+"Wind Shear": {
+"title": "Wind Shear",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=13\n|Source=[[Meraxis]] Shop (Favor Rank 2)\n|Description=Enemies take a small amount of damage, plus 35% more damage for each {{Nature}} creature fighting on your side.\n}}"
+},
+"Windcutter": {
+"title": "Windcutter",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=14\n|Source=Standard Spell\n|Description=Enemies take a moderate amount of damage. This damage ignores the {{Shelled}} and {{Barrier}} [[buffs]].\n}}"
+},
+"Witchcraft": {
+"title": "Witchcraft",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=7\n|Source=Standard Spell\n|Description=Enemies with {{Cursed}} {{Cast}} one of their single-target damage spells on a random creature.\n}}"
+},
+"Word of Chaos": {
+"title": "Word of Chaos",
+"wikitext": "{{Spell\n|Class=Chaos\n|Charges=10\n|Source=[[Gonfurian]] Shop (Favor Rank 9)\n|Description=Target has a 5% chance to be killed for each debuff it has.\n}}"
+},
+"Words of Encouragement": {
+"title": "Words of Encouragement",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=8\n|Source=Standard Spell (Backer)\n|Description=Target recovers a small amount of {{Health}} 3 times.\n}}"
+},
+"Work of Art": {
+"title": "Work of Art",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Muse/Avatar|Avatar of Muse]]\n|Description=Your creatures gain an army of [[minions]]. This spell does not activate on-minion effects. This spell is an {{Ultimate Spell}}.\n}}\n\n==Errata==\n\"Army of minions\" means maximum stacks of every type of minion, except for all [[Demonologist#Demon_minions|Demons]], Illusion, Torun Junior, and Amalgamation.\n\nAmusingly, {{specialization|Demonologist|Demonologist's}} [[file:Demonologist renouncethelight 0.png]] '''Renounce the Light''' prevents it from gaining any benefit from this spell.\n\n[[Category:Ultimate Spells]]"
+},
+"Wormhole": {
+"title": "Wormhole",
+"wikitext": "{{Spell\n|Class=Sorcery\n|Charges=20\n|Source=[[T'mere M'rgo]] Shop (Favor Rank 2)\n|Description=Caster swaps positions with the target on the {{Timeline}}.\n}}"
+},
+"Wormrot": {
+"title": "Wormrot",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=10\n|Source=Standard Spell\n|Description=Enemies are afflicted with {{Weak}} and {{Vulnerable}}.\n}}"
+},
+"Wrath of Nature": {
+"title": "Wrath of Nature",
+"wikitext": "{{Spell\n|Class=Nature\n|Charges=10\n|Source=Standard Spell\n|Description=Your creatures gain a moderate amount of {{Attackstat}}.\n}}"
+},
+"Zephyr": {
+"title": "Zephyr",
+"wikitext": "{{Spell\n|Class=Life\n|Charges=10\n|Source=[[Yseros]] Shop (Favor Rank 9)\n|Description=Your creatures recover a moderate amount of {{Health}}, plus 25% more healing for each {{Life}} creature fighting on your side.\n}}"
+},
+"Zombie Clap": {
+"title": "Zombie Clap",
+"wikitext": "{{Spell\n|Class=Death\n|Charges=8\n|Source=[[Guilds|Death Guild]]\n|Description=Target takes a large amount of damage and the Caster gains 3 stacks of {{Zombies}}.\n}}"
+}
+}
+}

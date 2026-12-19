@@ -102,6 +102,7 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
     createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : iso,
     updatedAt: iso,
     dataVersion: base.dataVersion,
+    originCommunityId: typeof obj.originCommunityId === 'string' ? obj.originCommunityId : undefined,
     notes: typeof obj.notes === 'string' ? obj.notes : '',
     specializationId: typeof obj.specializationId === 'string' ? obj.specializationId : null,
     party,

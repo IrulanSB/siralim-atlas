@@ -22,6 +22,7 @@ const data: AppData = {
   gemProps: readShard<AppData['gemProps']>('gemProps'),
   reference: readShard<AppData['reference']>('reference'),
   rules: readShard<AppData['rules']>('rules'),
+  communityBuilds: readShard<AppData['communityBuilds']>('communityBuilds'),
 };
 
 const { meta, creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules } = data;
@@ -48,11 +49,12 @@ function claimsOf(entity: EntityWithClaims): SourceClaim[] {
 // Shards and meta counts
 // ===========================================================================
 describe('shard loading and meta counts', () => {
-  it('loads all 13 shards with the expected shapes', () => {
+  it('loads all 14 shards with the expected shapes', () => {
     expect(meta.name).toBe('Siralim Atlas');
     expect(meta.ruleset).toBe('Siralim Ultimate 2.0');
     expect(meta.snapshot).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(Array.isArray(meta.gaps)).toBe(true);
+    expect(data.communityBuilds.builds.length).toBe(meta.counts.communityBuilds);
     for (const [name, list] of ENTITY_LISTS) {
       expect(Array.isArray(list), name).toBe(true);
       expect(list.length, name).toBeGreaterThan(0);
@@ -86,6 +88,7 @@ describe('shard loading and meta counts', () => {
       avatars: reference.avatars.length,
       statuses: reference.statuses.length,
       minions: reference.minions.length,
+      communityBuilds: data.communityBuilds.builds.length,
     };
     expect(Object.keys(actual).sort()).toEqual(Object.keys(meta.counts).sort());
     for (const [key, count] of Object.entries(actual)) {
@@ -105,7 +108,7 @@ describe('shard loading and meta counts', () => {
       artifactMods: artifactMods.length,
       gemProps: gemProps.length,
     }).toEqual({
-      creatures: 1399,
+      creatures: 1362,
       traits: 1780,
       spells: 747,
       specs: 43,
@@ -139,23 +142,23 @@ describe('shard loading and meta counts', () => {
     // Derived coverage totals should add up to the shard sizes.
     expect(meta.coverage.spells.total).toBe(spells.length);
     expect(meta.coverage.creatures.total).toBe(creatures.length);
-    // Rodian Mastery / Backer / special boss materials have no documented standard source.
-    expect(meta.coverage.materials).toEqual({ total: materials.length, sourced: materials.length - 290, unknownOnly: 290 });
+    // Rodian Mastery / Backer / special boss traits and trait materials without a documented standard wiki source stay Unknown.
+    expect(meta.coverage.materials).toEqual({ total: materials.length, sourced: materials.length - 417, unknownOnly: 417 });
   });
 
-  it('contains no duplicate rows created by known API/Compendium typos or placeholder materials', () => {
+  it('contains no duplicate rows from historical name typos or placeholder materials', () => {
     const names = new Set(creatures.map((c) => c.name));
-    // Rover API typos are folded into the canonical Compendium creatures.
+    // Alternate spellings resolve to the canonical creature names.
     for (const alias of ['Abacus Mimic', 'Avarita Sin', 'Bashloack']) expect(names.has(alias), alias).toBe(false);
     for (const canonical of ['Abacus', 'Avaritia Sin', 'Bashcloak']) expect(names.has(canonical), canonical).toBe(true);
-    // The Compendium's "Scoundrel Strike" typo resolves to the canonical trait with its tags intact.
+    // "Scoundrel Strike" resolves to the canonical trait with its tags intact.
     const scoundrel = traits.filter((t) => /^scoundrel/i.test(t.name));
     expect(scoundrel.map((t) => t.name)).toEqual(["Scoundrel's Strike"]);
     expect(scoundrel[0].textConfidence).toBe('verified');
     expect(Object.keys(scoundrel[0].tags).length).toBeGreaterThan(0);
     // "No Material Exists" is a UI placeholder, never a real trait material.
     expect(materials.some((m) => /^no material exists$/i.test(m.name))).toBe(false);
-    // Materials use the in-game 2.0 names where the Compendium had typos.
+    // Materials use the canonical in-game 2.0 names.
     const materialNames = new Set(materials.map((m) => m.name));
     for (const bad of ['Tetsu-Oyakodon', 'Opalscent Eye', 'Berseker Sweat', 'Gloopidator Gel', 'Voltatic Pelt', 'Faded Garnet']) {
       expect(materialNames.has(bad), bad).toBe(false);
@@ -386,7 +389,7 @@ describe('referential integrity', () => {
       expect(card.tiers[1].required, `${card.family} increasing`).toBeLessThan(card.tiers[2].required);
     }
     expect(meta.counts.cardEffects).toBe(155 * 3);
-    // 2.0 wiki counts, including the sets the Compendium sheet left unlisted.
+    // 2.0 wiki counts for all 155 sets.
     const req = (family: string) => cards.find((c) => c.family === family)?.tiers.map((t) => t.required);
     expect(req('Abomination')).toEqual([2, 5, 8]);
     expect(req('Alemental')).toEqual([3, 7, 10]);
@@ -608,20 +611,19 @@ describe('rules.json integrity', () => {
 
   it('Gate of the Gods creatures are not mislabeled as wild realm encounters', () => {
     const gotg = creatures.filter((c) => c.acquisition.some((a) => a.kind === 'gotg'));
-    expect(gotg.length).toBeGreaterThanOrEqual(31);
     for (const c of gotg) {
       expect(c.acquisition.some((a) => a.kind === 'realm' && /Gate of the Gods/.test(a.label)), c.name).toBe(false);
       if (c.race === 'Avatar') {
         expect(c.acquisition.some((a) => a.kind === 'gotg' && a.confidence === 'verified'), c.name).toBe(true);
       } else {
-        // Godspawn (Colg, 8004) share the API token but come from Godspawn projects.
+        // Godspawn (Colg) come from Godspawn projects instead of a God challenge.
         expect(c.race, c.name).toBe('Godspawn');
         expect(c.acquisition.some((a) => /Godspawn project/i.test(a.label)), c.name).toBe(true);
       }
     }
+    expect(gotg.length).toBe(32);
     expect(gotg.filter((c) => c.race === 'Avatar').length).toBe(31);
-    // All 31 Godspawn share the API token; each gets the Godspawn-project explanation instead.
-    expect(gotg.filter((c) => c.race === 'Godspawn' && c.acquisition.some((a) => /Godspawn project/i.test(a.label))).length).toBe(31);
+    expect(gotg.filter((c) => c.race === 'Godspawn').length).toBe(1);
     const benthic = creatures.find((c) => c.name === 'Benthic Guardian');
     expect(benthic?.acquisition.some((a) => a.kind === 'starter' && a.confidence !== 'unknown')).toBe(true);
   });
@@ -633,7 +635,7 @@ describe('rules.json integrity', () => {
       expect(project?.confidence, s.name).toBe('verified');
       expect(project?.evidence, s.name).toBe('game-files');
       // No wiki/patch-note-only text is smuggled into the game-files claim.
-      expect(project?.detail ?? '', s.name).not.toMatch(/\(wiki|patch notes|Compendium specialization description/i);
+      expect(project?.detail ?? '', s.name).not.toMatch(/\(wiki|patch notes|compendium specialization description/i);
     }
     expect(bySpec.get('Antiquarian')?.unlock.some((c) => c.kind === 'requirement' && c.evidence === 'wiki')).toBe(true);
     expect(bySpec.get('Fanatic')?.unlock.some((c) => c.kind === 'requirement' && c.evidence === 'wiki' && /Avatar/i.test(c.detail ?? ''))).toBe(true);
@@ -642,18 +644,49 @@ describe('rules.json integrity', () => {
     expect(bySpec.get('Gladiator')?.unlock.find((c) => c.kind === 'project')?.detail).toMatch(/Arena Shop/);
   });
 
-  it('spell claims avoid misleading recipe wording for Ethereal spells and flag the False God inscription gap', () => {
-    const colorwave = spells.find((s) => s.name === 'Colorwave (Chaos)');
-    expect(colorwave?.acquisition[0]?.detail).toMatch(/Ethereal/i);
-    expect(colorwave?.acquisition[0]?.detail).not.toMatch(/starting recipe/i);
+  it('spell claims follow wiki wording and keep genuine wiki gaps Unknown', () => {
+    const colorwaves = spells.filter((s) => /^Colorwave /.test(s.name));
+    expect(colorwaves.length).toBe(5);
+    for (const spell of colorwaves) {
+      expect(spell.acquisition.every((a) => a.confidence === 'unknown'), spell.name).toBe(true);
+      expect(spell.acquisition[0]?.detail, spell.name).toMatch(/No spell page or source/i);
+    }
+    const knives = spells.find((s) => s.name === 'Ethereal Knives');
+    expect(knives?.acquisition[0]?.detail).toMatch(/Standard spell/i);
+    expect(knives?.acquisition[0]?.detail).not.toMatch(/starting recipe/i);
     const rune = spells.find((s) => s.name === 'Rune of Cor');
-    expect(rune?.acquisition[0]?.detail).toMatch(/cannot be crafted/i);
-    expect(reference.falseGodNotes.some((n) => /Arcane Fallacy/.test(n))).toBe(true);
+    expect(rune?.acquisition.some((a) => a.kind === 'special' && /Rune Knight/i.test(a.detail ?? ''))).toBe(true);
   });
 
   it('source registries are consistent between meta.json and rules.json', () => {
     expect(rules.meta.sources.map((s) => s.id)).toEqual(meta.sourceRegistry.map((s) => s.id));
     expect(rules.sourceRegistry.map((s) => s.id)).toEqual(meta.sourceRegistry.map((s) => s.id));
     expect(meta.sourceRegistry.every((s) => s.id && s.label && s.kind)).toBe(true);
+    expect(meta.sourceRegistry.map((s) => s.id).sort()).toEqual(['game-files', 'patch-2.0', 'wiki']);
+  });
+
+  it('only game-files, patch-2.0 and wiki evidence remain in any shard', () => {
+    const allowed = new Set(['game-files', 'patch-2.0', 'wiki', 'none']);
+    const hits: string[] = [];
+    for (const [name, list] of ENTITY_LISTS) {
+      for (const entity of list) {
+        for (const claim of claimsOf(entity)) {
+          if (!allowed.has(claim.evidence)) hits.push(`${name}:${entity.id}:${claim.evidence}`);
+          if (claim.confidence === 'unknown' && claim.evidence !== 'none') hits.push(`${name}:${entity.id}:unknown-with-${claim.evidence}`);
+          if (claim.confidence !== 'unknown' && claim.evidence === 'none') hits.push(`${name}:${entity.id}:known-with-none`);
+        }
+      }
+    }
+    expect(hits.slice(0, 20)).toEqual([]);
+    // No gameplay shard mentions the removed community data providers (builds are kept separately in communityBuilds).
+    const forbidden = /rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium/i;
+    const shards = {
+      meta: { counts: meta.counts, coverage: meta.coverage, gaps: meta.gaps, snapshotNotes: meta.snapshotNotes, sourceRegistry: meta.sourceRegistry },
+      creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules,
+    };
+    for (const [name, shard] of Object.entries(shards)) {
+      const match = JSON.stringify(shard).match(forbidden);
+      expect(match?.[0] ?? null, name).toBeNull();
+    }
   });
 });

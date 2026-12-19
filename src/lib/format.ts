@@ -20,14 +20,14 @@ export function classColor(klass?: string | null): string {
 export const CONFIDENCE_LABEL: Record<Confidence, string> = {
   verified: 'Verified',
   official: 'Official',
-  community: 'Community',
+  community: 'Wiki',
   unknown: 'Unknown',
 };
 
 export const CONFIDENCE_HELP: Record<Confidence, string> = {
   verified: 'Read directly from the installed 2.0 build or confirmed by in-game text.',
   official: 'Stated in official 2.0 patch notes or developer material.',
-  community: 'Compiled by the community (Compendium, wiki, Rover API, Structured Compendium). Traceable, but not developer-confirmed.',
+  community: 'From the Siralim Wiki (wiki.gg) or derived from it. Traceable to a wiki page, but not developer-confirmed.',
   unknown: 'Not documented in our sources. Left as a gap instead of guessed.',
 };
 

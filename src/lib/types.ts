@@ -34,6 +34,8 @@ export interface Creature {
   sprite: string | null;
   isNew2_0: boolean;
   masteryTrait: string;
+  /** Wiki Realm Depth for this creature (null when not listed, e.g. Avatars or creatures without a wiki page). */
+  realmDepth?: number | null;
   acquisition: SourceClaim[];
   hasStats: boolean;
 }
@@ -312,6 +314,61 @@ export interface MetaData {
   snapshotNotes: Record<string, string>;
 }
 
+// ---------------------------------------------------------------------------
+// Community build library (decoded from public Siralim Planner links)
+// ---------------------------------------------------------------------------
+export interface CommunityBuildExtras {
+  fusionCount: number;
+  anointmentCount: number;
+  relicCount: number;
+  netherTraitCount: number;
+  artifactTraitCount: number;
+  creatureCount: number;
+  /** Pieces the Siralim Planner link format does not encode. */
+  missing: string[];
+}
+
+export interface CommunityBuildRecord {
+  /** Stable id, e.g. "community:chain-lightning-evoker". */
+  id: string;
+  slug: string;
+  name: string;
+  /** Build name used when a copy is added to My builds, e.g. "Evoker — Chain Lightning Evoker". */
+  buildName: string;
+  specName: string | null;
+  specId: string | null;
+  anySpec: boolean;
+  author: string;
+  credit: string;
+  stage: string;
+  stageLabel: string;
+  rd: number | null;
+  experimental: boolean;
+  confidence: '2.0' | '2.0-era' | 'legacy';
+  confidenceLabel: string;
+  description: string;
+  mandatory: string;
+  gate: string;
+  weakness: string;
+  setup: string;
+  anointNotes: string;
+  relicNotes: string;
+  creaturesText: string;
+  sourceLabel: string;
+  sourceUrl: string;
+  plannerUrl: string;
+  directoryUrl: string;
+  /** Where the post/thread was found and when (harvest provenance), or the directory note. */
+  provenanceNote?: string;
+  build: Build;
+  extras: CommunityBuildExtras;
+}
+
+export interface CommunityBuildLibrary {
+  meta: { generatedAt: string; count: number; planner: string; directory: string; note: string };
+  builds: CommunityBuildRecord[];
+}
+
 export interface AppData {
   meta: MetaData;
   creatures: Creature[];
@@ -326,6 +383,7 @@ export interface AppData {
   gemProps: GemProp[];
   reference: ReferenceData;
   rules: RulesData;
+  communityBuilds: CommunityBuildLibrary;
 }
 
 export interface DataIndexes {
@@ -398,6 +456,8 @@ export interface Build {
   updatedAt: string;
   dataVersion: string;
   isSample?: boolean;
+  /** Community build this copy was made from; drives its origin links and guide header. */
+  originCommunityId?: string;
   notes: string;
   specializationId: string | null;
   party: PartySlot[];
@@ -413,8 +473,6 @@ export interface Build {
   /** guildId -> target rank 0..50 */
   guildTargets: Record<string, number>;
 }
-
-export type PresetStage = 'leveling' | 'midgame' | 'endgame';
 
 export type IssueSeverity = 'error' | 'warning' | 'info';
 

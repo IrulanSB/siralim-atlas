@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SHARE_PREFIX, buildShareUrl, decodeBuild, encodeBuild, type DecodeResult } from './codec';
 import { createEmptyBuild, makeEmptyArtifact, makeEmptyGem, makeEmptyNether, validateBuild } from './build';
 import { buildIndexes } from './data';
-import { createPresetLibrary } from './presets';
 import type { AppData, Build, DataIndexes } from './types';
 
 function readShard<T>(name: string): T {
@@ -27,6 +26,7 @@ const data: AppData = {
   gemProps: readShard<AppData['gemProps']>('gemProps'),
   reference: readShard<AppData['reference']>('reference'),
   rules: readShard<AppData['rules']>('rules'),
+  communityBuilds: readShard<AppData['communityBuilds']>('communityBuilds'),
 };
 const index: DataIndexes = buildIndexes(data);
 
@@ -138,7 +138,7 @@ afterEach(() => {
 
 describe('encodeBuild', () => {
   it('prefixes share codes with SA1 and strips a legacy isSample flag without mutating the build', () => {
-    const flagged: Build = { ...createPresetLibrary(data, index)[0].build, isSample: true };
+    const flagged: Build = { ...data.communityBuilds.builds[0].build, isSample: true };
     const code = encodeBuild(flagged);
     expect(code.startsWith(SHARE_PREFIX)).toBe(true);
     expect(SHARE_PREFIX).toBe('SA1');
@@ -214,20 +214,28 @@ describe('decodeBuild round-trips', () => {
     expect(coreOf(res.build!)).toEqual(coreOf(original));
   });
 
-  it('round-trips a spread of build-library presets and drops any legacy sample flag', () => {
-    const library = createPresetLibrary(data, index).map((p) => p.build);
-    expect(library.length).toBe(430);
-    const picks = [...library.filter((_, i) => i % 24 === 0), library[library.length - 1], library.find((b) => b.name.startsWith('Royal — Ascended Zenith'))!];
-    expect(picks.length).toBeGreaterThanOrEqual(18);
-    for (const preset of picks) {
-      const res = decodeBuild(encodeBuild(preset), data, index);
-      expect(res.error, preset.name).toBeUndefined();
+  it('round-trips every community build and keeps the origin community id', () => {
+    const builds = data.communityBuilds.builds;
+    expect(builds.length).toBe(334);
+    for (const cb of builds) {
+      const original: Build = { ...cb.build, originCommunityId: cb.id };
+      const res = decodeBuild(encodeBuild(original), data, index);
+      expect(res.error, cb.name).toBeUndefined();
       const decoded = res.build!;
-      expect('isSample' in decoded, preset.name).toBe(false);
-      expect(decoded.isSample, preset.name).toBeUndefined();
-      expect(coreOf(decoded), preset.name).toEqual(coreOf(preset));
-      expect(validateBuild(decoded, data, index), preset.name).toEqual([]);
+      expect('isSample' in decoded, cb.name).toBe(false);
+      expect(decoded.originCommunityId, cb.name).toBe(cb.id);
+      // decodeBuild trims and caps build names at 120 characters for safety.
+      expect(coreOf(decoded), cb.name).toEqual({ ...coreOf(original), name: original.name.trim().slice(0, 120) });
+      const issues = validateBuild(decoded, data, index);
+      expect(issues.filter((i) => i.severity === 'error'), cb.name).toEqual([]);
     }
+  });
+
+  it('drops a legacy originPresetId and resolves an old community origin from originCommunityId', () => {
+    const cb = data.communityBuilds.builds.find((b) => b.name === 'Chain Lightning Evoker')!;
+    const decoded = decodedCore(JSON.stringify({ ...cb.build, originPresetId: 'evoker-old', originCommunityId: cb.id })).decoded;
+    expect('originPresetId' in decoded).toBe(false);
+    expect(decoded.originCommunityId).toBe(cb.id);
   });
 
   it('preserves unicode text, empty slots, and all six party slots', () => {
@@ -256,7 +264,7 @@ describe('decodeBuild input formats', () => {
   });
 
   it('decodes a raw JSON export that contains a legacy isSample flag', () => {
-    const preset = createPresetLibrary(data, index)[0].build;
+    const preset = data.communityBuilds.builds[0].build;
     const raw = JSON.stringify({ ...preset, isSample: true });
     const { decoded } = decodedCore(raw);
     expect('isSample' in decoded).toBe(false);
