@@ -2,7 +2,6 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { Build } from './types';
 import { useAppData } from './data';
 import { createEmptyBuild, normalizeBuildGems } from './build';
-import { createSampleBuilds } from './samples';
 
 const STORAGE_KEY = 'siralim-atlas.builds.v1';
 
@@ -41,12 +40,12 @@ export function BuildsProvider({ children }: { children: React.ReactNode }) {
   const { data, index } = useAppData();
   const [builds, setBuilds] = useState<Build[]>(() => {
     const stored = loadStored();
-    if (stored && stored.length > 0) {
-      // Normalize gem arrays to the current data snapshot without touching names/ids.
-      return stored.map((b) => normalizeBuildGems(b, data, index));
-    }
-    if (stored && stored.length === 0) return [];
-    return createSampleBuilds(data, index).map((b) => normalizeBuildGems(b, data, index));
+    if (!stored) return [];
+    // The old auto-seeded "sample" builds are retired; drop them from existing local libraries.
+    // Normalize gem arrays to the current data snapshot without touching names/ids.
+    return stored
+      .filter((b) => !b.isSample)
+      .map((b) => normalizeBuildGems(b, data, index));
   });
   const firstPersist = useRef(true);
   useEffect(() => {

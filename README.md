@@ -6,7 +6,7 @@ A standalone, offline-first build planner and sourcing companion for **Siralim U
 
 The UI is a flat, dense planner in the spirit of Path of Building: a compact build list, a three-pane workbench (party rail / editor / sources + checks), a single-bar Codex browser, and a printable plan sheet. No hero pages or decorative cards.
 
-**What it is:** a legality-checked loadout sheet plus a per-item “where to get it” guide, with evidence and confidence on every claim.
+**What it is:** a legality-checked loadout sheet plus a per-item “where to get it” guide, with evidence and confidence on every claim — and a **Build library of 430 presets** (10 per specialization: leveling → maxed endgame) plus a credited index of 16 proven community builds.
 
 **What it is not:** a combat simulator, damage calculator, optimizer, save editor, owned-collection tracker, or sync service. Unknown data stays visibly unknown.
 
@@ -33,7 +33,7 @@ Requires Node 20+ (built with Node 26) and Python 3.11+ for the data pipeline.
 
 ## Using it
 
-- **Builds** (`#/`): local build library as a compact list (party, legality, actions). Saves live in this browser's `localStorage`. Create, duplicate, delete, export `.atlas.json`, or import a file / share code / share link.
+- **Builds** (`#/`): two tabs — **Build library** (430 presets, filter by specialization and stage, open details, one-click “Use build”) and **My builds** (local list with party, legality and actions; saved in this browser's `localStorage`; create, duplicate, delete, export `.atlas.json`, or import a file / share code / share link).
 - **Workbench** (`#/build/:id`):
   - **Party rail**: six ordered slots plus Team & rules.
   - **Per slot**: creature, fusion partner, innate/fused/artifact/nether traits, Artifact (type, tier, stat/trick/trait/spell/nether slots), Nether Stone blueprint, Spell Gems (spell, tier, properties), notes.
@@ -43,6 +43,25 @@ Requires Node 20+ (built with Node 26) and Python 3.11+ for the data pipeline.
 - **Plan sheet** (`#/build/:id/plan`): printable light-paper sheet with the full loadout, team rules, legality summary, every selected item's source cards, Markdown copy, JSON export, share link/code and print-to-PDF.
 - **Codex** (`#/codex`): search bar + tab strip over dense rows for creatures, traits, spells, artifact materials, gem properties, relics, specializations, perks, card sets, and a reference tab (gods, realms, avatars, guilds, False Gods, statuses, minions, realm properties, nemesis modifiers, favor ranks).
 - **Data & sources** (`#/data`): game-file verification table, snapshot ledger, coverage table, rules footnotes, open gaps and the source registry.
+
+### Build library (430 presets)
+
+Every one of the 43 specializations has 10 presets, generated from the 2.0 snapshot and checked by the planner's own validator (zero errors, zero warnings):
+
+| # | Preset | Stage | What it is |
+| --- | --- | --- | --- |
+| 1 | **Story Start** | Leveling | Canonical starter pair + early-realm creatures, tier-5 Artifacts, small perk budget. No Relics, Anointments, cards or Guild ranks. |
+| 2 | **Campaign Carry** | Leveling | Tier-15 Artifacts (Trait Slot opens), two fused slots, bigger perk budget. Still no Guild-locked systems. |
+| 3 | **Post-Story Push** | Midgame | Full core, tier-35 Artifacts, three Relics, one card target. No Anointments yet (Guilds are RD 415). |
+| 4–6 | **Endgame · three cores** | Endgame | Tier-50 Artifacts + Nether forge, six Relics, five Anointments, maxed perks, card and Guild targets. |
+| 7 | **Avatar Ascendant** | Endgame | 4080 / Genaros / Shallan + three Godspawn; carries Army of Gods (or Fanatic Multitheism). Skipped for Deprived. |
+| 8 | **Boss Slayer** | Endgame | Defensive core with survival Anointments (Last Stand, Ascendant, Shining Force, Singleton…). |
+| 9 | **Ascended Zenith** | Endgame | Includes the specialization Ascension perk, all card targets and Guild rank 50. Royal fields 20 Anointments. |
+| 10 | **No-Guild Champion** | Endgame | Endgame gear without Anointments or Guild rank, for saves before Realm Depth 415. |
+
+- Per-specialization restrictions are honored: **Pariah** uses 3 creatures with 3 empty slots; **Deprived** uses no fusions, Relics or Avatars; **Royal** leveling presets have no perks/Anointments and endgame presets buy Highborn + Master of All; **Antiquarian** leveling presets note the 10-Relic project requirement.
+- The 12 team cores are inspired by public community builds (Phase Warrior Siegemaster by Oscanius757, Chain Lightning Evoker by Overzealous, Occultist Evoker by Westrah, Holiday Spirit Purgatorian / Brownie Hell Knight / Guardian Mermaid / Animatus Animator by HideoKojima and others, Herbling Grovetender by AlienPrimate, Shade Inquisitor by Westrah) — credited in each preset's notes. Perks, gems, Artifacts, Relics and Nether targets are generated from the snapshot, so treat presets as strong starting plans to tune, not simulated DPS proofs.
+- Below the presets, the library lists **16 proven community builds** from Gamer of Passion's Community Build Directory (external Siralim Planner links, credited authors).
 
 ### Moving builds between computer and phone
 
@@ -130,7 +149,7 @@ public/
   data/                        generated JSON shards (committed)
   sprites/                     base-game battle sprites (community API)
 src/
-  lib/                         types, data loader, build model/validation, codec, store, samples
+  lib/                         types, data loader, build model/validation, codec, store, presets (430-build library), communityBuilds
   components/                  shared UI, Picker, SourceCard
   features/home|workbench|team|plan|codex|data/
   styles/                      base tokens + shell
@@ -156,9 +175,9 @@ The app uses `base: './'` and hash routing, so `dist/` works from a project-page
 
 ## Verification
 
-- `npm test` — 180 Vitest tests across `build.test.ts` (validation/cost/perk/gem/artifact/relic rules, fusion class inheritance, sample builds), `codec.test.ts` (share codes, URL/JSON import, malformed input) and `data.test.ts` (counts, Anointment eligibility, card thresholds, material canonical names, reference normalization, Gate of the Gods sourcing, referential integrity, duplicate IDs, markup/mojibake hygiene).
+- `npm test` — 185 Vitest tests across `build.test.ts` (validation/cost/perk/gem/artifact/relic rules, fusion class inheritance, preset audit), `codec.test.ts` (share codes, URL/JSON import, malformed input, preset round-trips), `data.test.ts` (counts, game-file text verification, Anointment eligibility, card thresholds, material canonical names, reference normalization, Gate of the Gods sourcing, referential integrity, duplicate IDs, markup/mojibake hygiene) and `presets.test.ts` (430 presets = 10 per spec, zero validation issues, leveling/endgame requirements, Pariah/Deprived/Royal/Antiquarian rules, Ascension and Army of Gods checks).
 - `python pipeline/validate_data.py` — 6,646 records across 10 shards, no hard errors.
-- `npm run smoke` — 25 Playwright checks against the production preview: home, data ledger, Codex search + detail sheets with modal focus trap/restore, workbench sample + team panel, plan sheet + print emulation, share code/link round-trip, new-build editing + mismatch warning, reload persistence, mobile layouts with no horizontal overflow, mobile Codex deep-link tab centering, tablet nav labels + workbench quick bar, and offline PWA reload of home + Codex. Screenshots land in `test-results/` (git-ignored).
+- `npm run smoke` — 27 Playwright checks against the production preview: 430-preset library + spec/stage filters + preset detail modal, data ledger, Codex search + detail sheets with modal focus trap/restore, preset loaded in workbench + team panel, plan sheet + print emulation, share code/link round-trip, new-build editing + mismatch warning, reload persistence, mobile layouts with no horizontal overflow, mobile Codex deep-link tab centering, tablet nav labels + workbench quick bar, and offline PWA reload of home + Codex. Screenshots land in `test-results/` (git-ignored).
 - Modal dialogs move focus inside, trap Tab/Shift+Tab and restore focus to the trigger on close; import errors announce via `role="alert"`; light/dark small text meets WCAG AA contrast.
 
 ## Attribution & licenses

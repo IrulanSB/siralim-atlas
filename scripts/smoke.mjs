@@ -35,9 +35,14 @@ function assert(cond, msg) {
   if (!cond) throw new Error(`Assertion failed: ${msg}`);
 }
 
-async function openClericSample(page) {
+async function openPreset(page, specName, queryText) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
-  await page.locator('.build-card', { hasText: 'Cleric Bulwark' }).locator('a.btn-gold').click();
+  await page.waitForSelector('.home');
+  await page.locator('.home-tab', { hasText: 'Build library' }).click();
+  await page.locator('.lib-filter-field select').selectOption(specName);
+  await page.locator('.home-search input').fill(queryText);
+  await page.waitForTimeout(250);
+  await page.locator('.lib-row', { hasText: queryText }).first().getByRole('button', { name: /^Use build$/ }).click();
   await page.waitForSelector('.wb-head');
   await page.waitForTimeout(500);
 }
@@ -51,8 +56,30 @@ try {
     await page.waitForTimeout(400);
     await shot(page, '01-home-desktop');
     ok('home loads', await page.title());
-    assert((await page.locator('.build-card').count()) >= 2, 'sample builds present');
-    ok('sample builds present');
+    const libTotal = await page.locator('.home-tab', { hasText: 'Build library' }).innerText();
+    assert(libTotal.includes('430'), `build library total: ${libTotal}`);
+    assert((await page.locator('.lib-row').count()) === 30, 'library first page has 30 presets');
+    ok('build library shows 430 presets (first page of 30)');
+    // Filter by specialization + stage
+    await page.locator('.lib-filter-field select').selectOption('Cleric');
+    await page.waitForTimeout(150);
+    assert((await page.locator('.lib-row').count()) === 10, 'Cleric has 10 presets');
+    await page.locator('.lib-filters .chip', { hasText: /^Leveling/ }).click();
+    await page.waitForTimeout(150);
+    assert((await page.locator('.lib-row').count()) === 2, 'two Cleric leveling presets');
+    await page.locator('.lib-filters .chip', { hasText: /^All stages/ }).click();
+    await page.locator('.lib-filter-field select').selectOption('all');
+    await page.waitForTimeout(150);
+    ok('library filters: 10 presets per spec, leveling + endgame stages');
+    // Preset details modal (focus trap + Add/Use buttons)
+    await page.locator('.lib-row-name').first().click();
+    await page.waitForSelector('.modal-card');
+    await page.waitForTimeout(200);
+    const detailText = (await page.locator('.modal-card').innerText()).toLowerCase();
+    assert(detailText.includes('party') && detailText.includes('team setup'), 'preset details render');
+    await shot(page, '01b-preset-detail', false);
+    await page.keyboard.press('Escape');
+    ok('preset details modal opens');
     await context.close();
   }
 
@@ -110,13 +137,13 @@ try {
   // ---------------------------------------------------------------- workbench (desktop) + plan sheet + share code
   {
     const { context, page } = await newPage({ width: 1440, height: 1000 });
-    await openClericSample(page);
-    assert((await page.locator('.wb-name-input').inputValue()) === 'Cleric Bulwark — sample', 'sample name');
+    await openPreset(page, 'Cleric', 'Endgame · Life Wall');
+    assert((await page.locator('.wb-name-input').inputValue()) === 'Cleric — Endgame · Life Wall', 'preset name');
     const checksText = (await page.locator('.wb-head-checks').innerText()).replace(/\s+/g, ' ');
-    assert(checksText.includes('0 errors') && checksText.includes('0 warnings'), `sample legal: ${checksText}`);
+    assert(checksText.includes('0 errors') && checksText.includes('0 warnings'), `preset legal: ${checksText}`);
     await shot(page, '10-workbench-desktop', false);
     await shot(page, '10-workbench-desktop-full');
-    ok('workbench loads sample build, legal', checksText);
+    ok('preset loads in workbench, legal', checksText);
 
     // Sources aside is populated for the selected slot
     await page.locator('.wb-sources, aside').last().waitFor();
@@ -136,7 +163,7 @@ try {
     await page.waitForSelector('.plan-doc', { timeout: 10000 });
     await page.waitForTimeout(500);
     const planText = await page.locator('.plan-doc').innerText();
-    assert(planText.includes('Cleric Bulwark — sample') && planText.includes('Party'), 'plan sheet content');
+    assert(planText.includes('Cleric — Endgame · Life Wall') && planText.includes('Party'), 'plan sheet content');
     assert(planText.toLowerCase().includes('sources'), 'plan sheet sources');
     await shot(page, '13-plan-sheet', false);
     ok('plan sheet renders');
@@ -229,7 +256,7 @@ try {
     await page.getByRole('button', { name: /Import build/i }).click();
     await page.waitForSelector('.wb-head', { timeout: 10000 });
     await page.waitForTimeout(300);
-    assert((await page.locator('.wb-name-input').inputValue()).includes('Cleric Bulwark'), 'imported build name');
+    assert((await page.locator('.wb-name-input').inputValue()).includes('Cleric — Endgame · Life Wall'), 'imported build name');
     const checks = (await page.locator('.wb-head-checks').innerText()).replace(/\s+/g, ' ');
     assert(checks.includes('0 errors'), 'imported build legal');
     ok('share code imports into workbench');
@@ -269,7 +296,7 @@ try {
     await shot(page, '05b-codex-perks-mobile');
     ok('mobile codex deep link centers the active tab');
 
-    await openClericSample(page);
+    await openPreset(page, 'Cleric', 'Endgame · Life Wall');
     await shot(page, '14-workbench-mobile', false);
     assert((await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 1, 'mobile workbench overflow');
     ok('mobile workbench loads without overflow');
@@ -299,7 +326,7 @@ try {
     await page.waitForSelector('.home');
     const navNamed = await page.evaluate(() => Array.from(document.querySelectorAll('.topnav-link')).every((a) => (a.textContent || '').trim().length > 0 && getComputedStyle(a).display !== 'none'));
     assert(navNamed, 'top nav links keep visible text labels at 820px');
-    await openClericSample(page);
+    await openPreset(page, 'Cleric', 'Endgame · Life Wall');
     assert(await page.evaluate(() => getComputedStyle(document.querySelector('.wb-mobilebar')).display !== 'none'), 'workbench quick bar visible at 820px');
     ok('tablet nav keeps labels and workbench quick bar is available');
     await context.close();
@@ -319,7 +346,7 @@ try {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.home', { timeout: 15000 });
     await page.waitForTimeout(500);
-    assert((await page.locator('.build-card').count()) >= 2, 'offline home shows builds');
+    assert((await page.locator('.lib-row').count()) >= 10, 'offline home shows the build library');
     await page.goto(BASE + '#/codex', { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.codex-page', { timeout: 15000 });
     assert((await page.locator('[role="tab"]').count()) === 10, 'offline codex tabs');

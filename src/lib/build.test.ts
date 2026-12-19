@@ -8,7 +8,7 @@ import {
   summarizeIssues, syncGemSlots, traitRefsForSlot, validateBuild,
 } from './build';
 import { buildIndexes } from './data';
-import { createSampleBuilds } from './samples';
+import { createPresetLibrary } from './presets';
 import type { AppData, Build, DataIndexes, GemPlan, PartySlot, ValidationIssue } from './types';
 
 function readShard<T>(name: string): T {
@@ -765,129 +765,58 @@ describe('validateBuild: baseline', () => {
   });
 });
 
-describe('sample builds audit', () => {
-  const samples = createSampleBuilds(data, index);
+describe('preset library audit (representative checks)', () => {
+  const presets = createPresetLibrary(data, index);
+  const byName = (name: string) => {
+    const p = presets.find((x) => x.name === name);
+    expect(p, name).toBeTruthy();
+    return p!;
+  };
 
-  it('creates two distinct sample builds flagged as samples', () => {
-    expect(samples).toHaveLength(2);
-    expect(samples.every((s) => s.isSample)).toBe(true);
-    expect(new Set(samples.map((s) => s.id)).size).toBe(2);
-    expect(samples[0].name).toContain('sample');
-    expect(samples[1].name).toContain('sample');
+  it('ships 430 legal presets, ten for each specialization', () => {
+    expect(presets).toHaveLength(430);
+    expect(new Set(presets.map((p) => p.id)).size).toBe(430);
+    for (const spec of data.specs) expect(presets.filter((p) => p.specName === spec.name), spec.name).toHaveLength(10);
   });
 
-  it('every sample build validates with zero errors and zero warnings', () => {
-    for (const sample of samples) {
-      const issues = run(sample);
-      expect(issues, `${sample.name}: ${describeIssues(issues)}`).toEqual([]);
+  it('every preset validates with zero errors and zero warnings', () => {
+    for (const preset of presets) {
+      const issues = run(preset.build);
+      expect(issues, `${preset.name}: ${describeIssues(issues)}`).toEqual([]);
     }
   });
 
-  it('sample 1 (Cleric Bulwark) resolves all of its intended selections', () => {
-    const s = samples[0];
-    expect(s.specializationId).toBe('spec:cleric');
-    expect(Object.keys(s.perkRanks).sort()).toEqual([
-      'perk:cleric:consecrated-ground',
-      'perk:cleric:greater-healing',
-      'perk:cleric:guardian-angel',
-      'perk:cleric:inner-light',
-    ]);
-    expect(s.perkRanks['perk:cleric:consecrated-ground']).toBe(1);
-    expect(s.perkRanks['perk:cleric:greater-healing']).toBe(10);
-    expect(s.perkRanks['perk:cleric:guardian-angel']).toBe(5);
-    expect(s.perkRanks['perk:cleric:inner-light']).toBe(5);
-
-    expect(s.anointments).toHaveLength(2);
-    for (const id of s.anointments) {
-      const p = index.perkById.get(id);
-      expect(p, id).toBeTruthy();
-      expect(p!.anointmentEligible, id).toBe(true);
-      expect(p!.specName, id).not.toBe('Cleric');
-    }
-
-    const [slot1, slot2, slot3] = s.party;
+  it('Cleric - Endgame Life Wall resolves its intended selections', () => {
+    const b = byName('Cleric — Endgame · Life Wall').build;
+    expect(b.specializationId).toBe('spec:cleric');
+    expect(Object.keys(b.perkRanks).length).toBeGreaterThanOrEqual(3);
+    expect(b.anointments).toHaveLength(5);
+    expect(b.relics).toHaveLength(6);
+    const slot1 = b.party[0];
     expect(slot1.creatureId).toBe('creature:aegis-angel');
     expect(slot1.fusionId).toBe('creature:diamond-paragon');
-    expect(slot1.artifact).toMatchObject({
-      typeId: 'shield', tier: 50, extraUpgrade: true, spellSlotId: 'spell:major-healing',
-    });
-    expect(slot1.artifact.statSlots).toEqual(['artmod:defense', 'artmod:healthdefense', 'artmod:health']);
-    expect(slot1.artifact.trickSlots).toEqual(['artmod:damagereduction', 'artmod:wardedondamage']);
-    expect(slot1.artifactTraitId).toBe('trait:lord-of-the-castle');
-    expect(slot1.nether).toMatchObject({ enabled: true, rarity: 180, extraGemSlots: 1 });
-    expect(slot1.nether.traitIds).toEqual(['trait:bulwark', 'trait:vigor', null]);
-    expect(slot1.nether.spellIds).toEqual(['spell:major-healing', null, null]);
-    expect(slot1.gems).toHaveLength(4); // 3 base + 1 Nether
-    expect(slot1.gems[0]).toEqual({
-      spellId: 'spell:healing',
-      tier: 15,
-      propertyIds: ['gemprop:increasedhealing', 'gemprop:caststwice', 'gemprop:singular'],
-    });
-    expect(slot1.gems.every((g) => g.spellId !== null)).toBe(true);
-    expect(slot1.gems[0].propertyIds.every(Boolean)).toBe(true);
-
-    expect(slot2.creatureId).toBe('creature:diamond-paragon');
-    expect(slot2.fusionId).toBe('creature:aegis-angel');
-    expect(slot2.artifact).toMatchObject({ typeId: 'helmet', tier: 35, extraUpgrade: false, spellSlotId: null });
-    expect(slot2.artifact.statSlots).toEqual(['artmod:health', 'artmod:healthdefense', 'artmod:defense']);
-    expect(slot2.artifact.trickSlots).toEqual(['artmod:damagereduction', 'artmod:spellgemslots']);
-    expect(slot2.artifactTraitId).toBe('trait:rapid-regeneration');
-    expect(slot2.gems).toHaveLength(4); // 3 base + 1 Spell Gem Slots trick material
-    // The Generous property uses the SHARED key; all three properties must resolve.
-    expect(slot2.gems[0]).toEqual({
-      spellId: 'spell:healing',
-      tier: 15,
-      propertyIds: ['gemprop:increasedhealing', 'gemprop:shared', 'gemprop:duration'],
-    });
-    expect(slot2.gems[0].propertyIds.every(Boolean)).toBe(true);
-    for (const g of slot2.gems) expect(g.spellId, 'every sample gem has a spell').toBeTruthy();
-    for (const g of [...slot1.gems, ...slot2.gems]) {
-      expect(g.propertyIds.filter(Boolean).length, 'gem property count fits its tier').toBeLessThanOrEqual(propSlotsForTier(g.tier));
-    }
-
-    expect(slot3.creatureId).toBe('creature:diamond-luckmantria');
-    expect(slot3.artifact).toMatchObject({ typeId: 'staff', tier: 1 });
-    expect(s.relics).toEqual([{ id: 'relic_plan_1', relicId: 'relic:arbiter', bearer: 0, rank: 40 }]);
-    expect(s.cardTargets).toEqual({ 'cardset:angel': 2, 'cardset:unicorn': 1 });
-    expect(s.guildTargets).toEqual({ life: 10 });
+    expect(slot1.artifact).toMatchObject({ typeId: 'shield', tier: 50, extraUpgrade: true });
+    expect(slot1.artifact.statSlots.every(Boolean)).toBe(true);
+    expect(slot1.nether.enabled).toBe(true);
+    expect(slot1.gems.length).toBeGreaterThanOrEqual(3);
+    expect(slot1.gems.every((g) => g.spellId !== null && g.propertyIds.filter(Boolean).length === 3)).toBe(true);
+    expect(b.cardTargets['cardset:angel']).toBeGreaterThanOrEqual(1);
+    expect(b.guildTargets.life).toBeGreaterThan(0);
   });
 
-  it('sample 2 (Hell Knight opening) resolves all of its intended selections', () => {
-    const s = samples[1];
-    expect(s.specializationId).toBe('spec:hell-knight');
-    expect(s.perkRanks).toEqual({
-      'perk:hell-knight:blazing-soul': 1,
-      'perk:hell-knight:bolster': 1,
-      'perk:hell-knight:kindling': 1,
-      'perk:hell-knight:pyromania': 5,
-      'perk:hell-knight:executioner': 10,
-    });
-    expect(s.anointments).toEqual([]);
-    expect(s.relics).toEqual([]);
-
-    const [slot1, slot2] = s.party;
-    expect(slot1.creatureId).toBe('creature:asura-blooddrinker');
-    expect(slot1.fusionId).toBe('creature:smoke-devil');
-    expect(slot1.artifact).toMatchObject({ typeId: 'sword', tier: 25, extraUpgrade: false, spellSlotId: null });
-    expect(slot1.artifact.statSlots).toEqual(['artmod:attack', 'artmod:attackspeed', null]);
-    expect(slot1.artifact.trickSlots).toEqual(['artmod:criticalchance', null]);
-    expect(slot1.artifactTraitId).toBeNull();
-    expect(slot1.gems).toHaveLength(3);
-    expect(slot1.gems[0]).toEqual({
-      spellId: 'spell:fireball',
-      tier: 10,
-      propertyIds: ['gemprop:increaseddamage', 'gemprop:caststwice', null],
-    });
-    expect(slot1.gems[1]).toEqual({
-      spellId: 'spell:chaos-bolt',
-      tier: 5,
-      propertyIds: ['gemprop:increaseddamage', null, null],
-    });
-    expect(slot1.gems[2]).toEqual(makeEmptyGem());
-    for (const g of slot1.gems) expect(g.propertyIds.filter(Boolean).length).toBeLessThanOrEqual(propSlotsForTier(g.tier));
-
-    expect(slot2.creatureId).toBe('creature:whiskull');
-    expect(slot2.artifact).toMatchObject({ typeId: 'boots', tier: 5 });
+  it('Hell Knight - Story Start is a fresh-save loadout with the canonical starters', () => {
+    const b = byName('Hell Knight — Story Start').build;
+    expect(b.specializationId).toBe('spec:hell-knight');
+    const names = b.party.filter((s) => s.creatureId).map((s) => index.creatureById.get(s.creatureId!)?.name);
+    expect(names).toContain('Asura Bonebreaker');
+    expect(names).toContain('Asura Heartripper');
+    expect(b.anointments).toEqual([]);
+    expect(b.relics).toEqual([]);
+    expect(b.cardTargets).toEqual({});
+    expect(b.guildTargets).toEqual({});
+    expect(Object.keys(b.perkRanks).length).toBeGreaterThan(0);
+    expect(b.party.every((s) => s.artifact.tier <= 15)).toBe(true);
+    expect(b.party.every((s) => s.nether.enabled === false)).toBe(true);
   });
 });
 

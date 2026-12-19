@@ -414,6 +414,8 @@ export interface Build {
   guildTargets: Record<string, number>;
 }
 
+export type PresetStage = 'leveling' | 'midgame' | 'endgame';
+
 export type IssueSeverity = 'error' | 'warning' | 'info';
 
 export interface ValidationIssue {

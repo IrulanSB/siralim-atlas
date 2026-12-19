@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SHARE_PREFIX, buildShareUrl, decodeBuild, encodeBuild, type DecodeResult } from './codec';
 import { createEmptyBuild, makeEmptyArtifact, makeEmptyGem, makeEmptyNether, validateBuild } from './build';
 import { buildIndexes } from './data';
-import { createSampleBuilds } from './samples';
+import { createPresetLibrary } from './presets';
 import type { AppData, Build, DataIndexes } from './types';
 
 function readShard<T>(name: string): T {
@@ -137,20 +137,19 @@ afterEach(() => {
 });
 
 describe('encodeBuild', () => {
-  it('prefixes share codes with SA1 and strips the isSample flag without mutating the build', () => {
-    const sample = createSampleBuilds(data, index)[0];
-    expect(sample.isSample).toBe(true);
-    const code = encodeBuild(sample);
+  it('prefixes share codes with SA1 and strips a legacy isSample flag without mutating the build', () => {
+    const flagged: Build = { ...createPresetLibrary(data, index)[0].build, isSample: true };
+    const code = encodeBuild(flagged);
     expect(code.startsWith(SHARE_PREFIX)).toBe(true);
     expect(SHARE_PREFIX).toBe('SA1');
-    expect(sample.isSample).toBe(true); // not mutated
+    expect(flagged.isSample).toBe(true); // not mutated
 
     const payload = LZString.decompressFromEncodedURIComponent(code.slice(SHARE_PREFIX.length));
     expect(payload).toBeTruthy();
     const parsed = JSON.parse(payload!) as Record<string, unknown>;
     expect(parsed.isSample).toBeUndefined();
-    expect(parsed.name).toBe(sample.name);
-    expect(parsed.specializationId).toBe(sample.specializationId);
+    expect(parsed.name).toBe(flagged.name);
+    expect(parsed.specializationId).toBe(flagged.specializationId);
   });
 
   it('encodes a populated build as decodable compressed JSON with every core field', () => {
@@ -215,17 +214,19 @@ describe('decodeBuild round-trips', () => {
     expect(coreOf(res.build!)).toEqual(coreOf(original));
   });
 
-  it('round-trips every bundled sample build and drops the sample flag', () => {
-    const samples = createSampleBuilds(data, index);
-    expect(samples.length).toBeGreaterThanOrEqual(2);
-    for (const sample of samples) {
-      const res = decodeBuild(encodeBuild(sample), data, index);
-      expect(res.error, sample.name).toBeUndefined();
+  it('round-trips a spread of build-library presets and drops any legacy sample flag', () => {
+    const library = createPresetLibrary(data, index).map((p) => p.build);
+    expect(library.length).toBe(430);
+    const picks = [...library.filter((_, i) => i % 24 === 0), library[library.length - 1], library.find((b) => b.name.startsWith('Royal — Ascended Zenith'))!];
+    expect(picks.length).toBeGreaterThanOrEqual(18);
+    for (const preset of picks) {
+      const res = decodeBuild(encodeBuild(preset), data, index);
+      expect(res.error, preset.name).toBeUndefined();
       const decoded = res.build!;
-      expect('isSample' in decoded, sample.name).toBe(false);
-      expect(decoded.isSample, sample.name).toBeUndefined();
-      expect(coreOf(decoded), sample.name).toEqual(coreOf(sample));
-      expect(validateBuild(decoded, data, index), sample.name).toEqual([]);
+      expect('isSample' in decoded, preset.name).toBe(false);
+      expect(decoded.isSample, preset.name).toBeUndefined();
+      expect(coreOf(decoded), preset.name).toEqual(coreOf(preset));
+      expect(validateBuild(decoded, data, index), preset.name).toEqual([]);
     }
   });
 
@@ -254,13 +255,13 @@ describe('decodeBuild input formats', () => {
     }
   });
 
-  it('decodes a raw JSON export that contains an isSample flag from a sample build', () => {
-    const sample = createSampleBuilds(data, index)[0];
-    const raw = JSON.stringify({ ...sample, isSample: true });
+  it('decodes a raw JSON export that contains a legacy isSample flag', () => {
+    const preset = createPresetLibrary(data, index)[0].build;
+    const raw = JSON.stringify({ ...preset, isSample: true });
     const { decoded } = decodedCore(raw);
     expect('isSample' in decoded).toBe(false);
     expect(decoded.isSample).toBeUndefined();
-    expect(decoded.name).toBe(sample.name);
+    expect(decoded.name).toBe(preset.name);
   });
 
   it('decodes a full https://example.test/#/import/SA1... URL', () => {
