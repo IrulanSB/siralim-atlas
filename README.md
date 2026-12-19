@@ -2,6 +2,10 @@
 
 A standalone, offline-first build planner and sourcing companion for **Siralim Ultimate 2.0** (fan-made, unaffiliated with Thylacine Studios). Plan a six-creature party, socket Artifacts and Spell Gems, choose specializations, perks, Anointments, Relics and card targets — then read or print a clean plan sheet with a source card for every chosen item.
 
+**Live:** https://irulansb.github.io/siralim-atlas/ — installable PWA, works on phone and desktop.
+
+The UI is a flat, dense planner in the spirit of Path of Building: a compact build list, a three-pane workbench (party rail / editor / sources + checks), a single-bar Codex browser, and a printable plan sheet. No hero pages or decorative cards.
+
 **What it is:** a legality-checked loadout sheet plus a per-item “where to get it” guide, with evidence and confidence on every claim.
 
 **What it is not:** a combat simulator, damage calculator, optimizer, save editor, owned-collection tracker, or sync service. Unknown data stays visibly unknown.
@@ -29,7 +33,7 @@ Requires Node 20+ (built with Node 26) and Python 3.11+ for the data pipeline.
 
 ## Using it
 
-- **Builds** (`#/`): local build library. Saves live in this browser's `localStorage`. Create, duplicate, delete, export `.atlas.json`, or import a file / share code / share link.
+- **Builds** (`#/`): local build library as a compact list (party, legality, actions). Saves live in this browser's `localStorage`. Create, duplicate, delete, export `.atlas.json`, or import a file / share code / share link.
 - **Workbench** (`#/build/:id`):
   - **Party rail**: six ordered slots plus Team & rules.
   - **Per slot**: creature, fusion partner, innate/fused/artifact/nether traits, Artifact (type, tier, stat/trick/trait/spell/nether slots), Nether Stone blueprint, Spell Gems (spell, tier, properties), notes.
@@ -37,8 +41,8 @@ Requires Node 20+ (built with Node 26) and Python 3.11+ for the data pipeline.
   - **Sources panel**: a per-item source card stack for the selected item or every selected item in the slot.
   - **Checks panel**: hard errors vs soft warnings. It checks slot unlocks, material categories, gem class/duplicate/property limits, non-stacking trait conflicts, Anointment caps and eligibility, Relic duplicates and attunement, and more. It does not judge combat strength.
 - **Plan sheet** (`#/build/:id/plan`): printable light-paper sheet with the full loadout, team rules, legality summary, every selected item's source cards, Markdown copy, JSON export, share link/code and print-to-PDF.
-- **Codex** (`#/codex`): searchable 2.0 reference for creatures, traits, spells, artifact materials, gem properties, relics, specializations, perks, card sets, gods, realms, guilds, False Gods, statuses, minions and realm properties.
-- **Data & sources** (`#/data`): snapshot ledger, coverage table, rules footnotes, open gaps and the source registry.
+- **Codex** (`#/codex`): search bar + tab strip over dense rows for creatures, traits, spells, artifact materials, gem properties, relics, specializations, perks, card sets, and a reference tab (gods, realms, avatars, guilds, False Gods, statuses, minions, realm properties, nemesis modifiers, favor ranks).
+- **Data & sources** (`#/data`): game-file verification table, snapshot ledger, coverage table, rules footnotes, open gaps and the source registry.
 
 ### Moving builds between computer and phone
 
@@ -56,6 +60,25 @@ There is **no account, server, or automatic sync**. Saves stay in the browser wh
   - Curated rule summaries in `data/curated/*.json` with evidence noted per fact (e.g., Artifact tier costs, Reliquary costs, Royal Anointment caps, False God pools from the wiki/Guilds page, 2.0 patch notes).
 - Sprites are the community API's battle sprites in `public/sprites/` (1,198 files). Creatures without a sprite (mostly new 2.0 creatures) show a class-colored monogram, never a fabricated image.
 
+### Game-file verification
+
+Planner text is matched against the English strings of the installed 2.0 build (`data/snapshots/2026-12-19/game/*.json`) rather than trusted from community sheets:
+
+| Catalog | Matched to game strings |
+| --- | --- |
+| Trait texts | 1,780 / 1,780 |
+| Spell texts | 747 / 747 |
+| Perk texts | 661 / 661 (221 keep the Structured Compendium's per-rank / “Maximum Bonus” annotation when the base wording matches; outdated community wording is replaced by the game string) |
+| Card set effects | 465 / 465 |
+| Relic rank effects | 310 / 310 (one 2.0 key alias: god `4080` → `ROBO`) |
+| Artifact materials | 64 / 64 |
+| Spell Gem properties | 28 / 28 |
+| **Total** | **4,055 / 4,055** |
+
+Names are matched against local game strings too: creature names 1,395/1,399, trait names 1,780/1,780, spell names 747/747, perk names 661/661, material names 1,732/1,738 (canonical names from `items.csv` `L_MAT_*`), card-set names 155/155. The live counts are recorded in `meta.textConfidence` and shown on the Data page.
+
+What the localization files do **not** contain — creature base stats, habitats/sources, card collection thresholds, shop tiers — still comes from the cited 2.0 wiki, 2.0 Creatures sheet, Compendium and Rover API, and keeps its Community badge. Splitting verified game text from community-sourced tables is deliberate.
+
 ### Snapshot at a glance
 
 | Measure | Value |
@@ -65,6 +88,7 @@ There is **no account, server, or automatic sync**. Saves stay in the browser wh
 | Records with only an explicit Unknown acquisition card | 414 (42 special/boss creatures — 35 of them identified as Nether Bosses — + 82 new 2.0 spells with no documented specific source yet + 290 Rodian Mastery/Backer/boss trait materials with no standard source) |
 | Trait texts verified against local 2.0 strings | 1,780 / 1,780 |
 | Spell texts verified against local 2.0 strings | 747 / 747 |
+| All planner texts matched to local 2.0 game strings | 4,055 / 4,055 (traits, spells, perks, card effects, relic ranks, artifact mods, gem properties) |
 
 ### Confidence model
 
@@ -89,6 +113,7 @@ Coverage and every known gap are visible on the **Data & sources** page and gene
 - Some new 2.0 creatures (mainly 2.0 additions) lack public base-stat blocks; their stats are shown as not documented.
 - Artifact socket percentages and Nether Stone roll odds are not fixed data. The planner records target picks and applies only documented hard caps.
 - The wiki mixes pre-2.0 numbers in places; game-file text and official patch notes outrank it and community-only claims carry a Community badge.
+- The game's English localization files do not include creature base stats, habitat/source tables, card collection thresholds or shop tiers; those are taken from the cited 2.0 wiki / 2.0 Creatures sheet / Compendium / Rover API. Text, names and materials use the local build strings.
 
 ## Project layout
 

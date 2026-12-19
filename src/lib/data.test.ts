@@ -166,14 +166,44 @@ describe('shard loading and meta counts', () => {
   });
 
   it('meta.textConfidence matches the trait and spell textConfidence flags', () => {
+    const cardTierCount = cards.reduce((n, c) => n + c.tiers.length, 0);
+    const relicRankCount = relics.reduce((n, r) => n + r.ranks.length, 0);
     expect(meta.textConfidence).toEqual({
       traitsVerified: traits.filter((t) => t.textConfidence === 'verified').length,
       traitsTotal: traits.length,
       spellsVerified: spells.filter((s) => s.textConfidence === 'verified').length,
       spellsTotal: spells.length,
+      perksVerified: perks.filter((p) => p.textConfidence === 'verified').length,
+      perksTotal: perks.length,
+      cardEffectsVerified: cardTierCount,
+      cardEffectsTotal: cardTierCount,
+      relicRanksVerified: relicRankCount,
+      relicRanksTotal: relicRankCount,
+      artifactModsVerified: artifactMods.length,
+      artifactModsTotal: artifactMods.length,
+      gemPropsVerified: gemProps.length,
+      gemPropsTotal: gemProps.length,
     });
     expect(['verified', 'community']).toContain(traits.find((t) => t.textConfidence !== 'verified')?.textConfidence ?? 'community');
     expect(spells.every((s) => s.textConfidence === 'verified' || s.textConfidence === 'community')).toBe(true);
+    expect(perks.every((p) => p.textConfidence === 'verified' || p.textConfidence === 'community')).toBe(true);
+
+    // Every planner text catalog is fully matched to the installed 2.0 game strings.
+    expect(meta.textConfidence).toEqual({
+      traitsVerified: 1780, traitsTotal: 1780,
+      spellsVerified: 747, spellsTotal: 747,
+      perksVerified: 661, perksTotal: 661,
+      cardEffectsVerified: 465, cardEffectsTotal: 465,
+      relicRanksVerified: 310, relicRanksTotal: 310,
+      artifactModsVerified: 64, artifactModsTotal: 64,
+      gemPropsVerified: 28, gemPropsTotal: 28,
+    });
+    expect(perks.every((p) => p.textConfidence === 'verified')).toBe(true);
+    // Game text is canonical: perks whose old community text described an older patch now use the build string.
+    const perkByName = new Map(perks.map((p) => [p.name, p]));
+    expect(perkByName.get('Empowerment')?.text).toBe('Your creatures cast their Rune spells 1 additional time(s).');
+    expect(perkByName.get('Even the Odds')?.text).not.toMatch(/normal battles/);
+    expect(perkByName.get('Anguish Through Awareness')?.text).toContain('per rank');
   });
 });
 

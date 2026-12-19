@@ -93,6 +93,7 @@ export interface Perk {
   id: string;
   name: string;
   text: string;
+  textConfidence: 'verified' | 'community';
   specName: string;
   specId: string;
   ranks: number;
@@ -277,6 +278,23 @@ export interface Coverage {
   unknownOnly: number;
 }
 
+export interface TextConfidenceCounts {
+  traitsVerified: number;
+  traitsTotal: number;
+  spellsVerified: number;
+  spellsTotal: number;
+  perksVerified: number;
+  perksTotal: number;
+  cardEffectsVerified: number;
+  cardEffectsTotal: number;
+  relicRanksVerified: number;
+  relicRanksTotal: number;
+  artifactModsVerified: number;
+  artifactModsTotal: number;
+  gemPropsVerified: number;
+  gemPropsTotal: number;
+}
+
 export interface MetaData {
   name: string;
   version: string;
@@ -288,7 +306,7 @@ export interface MetaData {
   gameTables: Record<string, { entries: number; sourceSha256: string; sourceBytes: number }>;
   counts: Record<string, number>;
   coverage: Record<string, Coverage>;
-  textConfidence: Record<string, number>;
+  textConfidence: TextConfidenceCounts;
   gaps: string[];
   sourceRegistry: SourceRegistryEntry[];
   snapshotNotes: Record<string, string>;

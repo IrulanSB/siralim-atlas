@@ -47,12 +47,12 @@ function Topbar() {
             <Library size={15} /> <span>Codex</span>
           </NavLink>
           <NavLink to="/data" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
-            <Database size={15} /> <span>Data &amp; sources</span>
+            <Database size={15} /> <span>Data</span>
           </NavLink>
         </nav>
         <div className="topbar-meta">
           <span className="snapshot-pill" title={`Data snapshot ${data.meta.snapshot} · Steam build ${data.meta.steamBuildId}`}>
-            <span className="live-dot" /> 2.0 snapshot · {data.meta.snapshot}
+            <span className="live-dot" /> 2.0 · build {data.meta.steamBuildId || '20548371'}
           </span>
         </div>
       </div>

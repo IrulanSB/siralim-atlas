@@ -22,6 +22,18 @@ export function DataPage() {
   const totals = coverage.reduce((acc, [, c]) => ({ total: acc.total + c.total, sourced: acc.sourced + c.sourced, unknownOnly: acc.unknownOnly + c.unknownOnly }), { total: 0, sourced: 0, unknownOnly: 0 });
   const pct = totals.total ? Math.round((totals.sourced / totals.total) * 100) : 0;
   const gameTables = Object.entries(meta.gameTables);
+  const tc = meta.textConfidence;
+  const verifyRows: Array<[string, number, number]> = [
+    ['Trait texts', tc.traitsVerified, tc.traitsTotal],
+    ['Spell texts', tc.spellsVerified, tc.spellsTotal],
+    ['Perk texts', tc.perksVerified, tc.perksTotal],
+    ['Card set effects', tc.cardEffectsVerified, tc.cardEffectsTotal],
+    ['Relic rank effects', tc.relicRanksVerified, tc.relicRanksTotal],
+    ['Artifact materials', tc.artifactModsVerified, tc.artifactModsTotal],
+    ['Spell Gem properties', tc.gemPropsVerified, tc.gemPropsTotal],
+  ];
+  const verifiedTexts = verifyRows.reduce((n, [, v]) => n + v, 0);
+  const totalTexts = verifyRows.reduce((n, [, , t]) => n + t, 0);
 
   return (
     <div className="data-page">
@@ -50,7 +62,30 @@ export function DataPage() {
             <div className="data-stat"><span className="eyebrow">Ruleset</span><strong>2.0 only</strong><span className="muted">No 1.x toggle</span></div>
             <div className="data-stat"><span className="eyebrow">Game build</span><strong>{meta.steamBuildId || '20548371'}</strong><span className="muted">Extracted from your install</span></div>
             <div className="data-stat"><span className="eyebrow">Creatures</span><strong>{formatNumber(meta.counts.creatures)}</strong><span className="muted">{meta.counts.creaturesNew2_0} new in 2.0 · {meta.counts.creaturesWithStats} with base stats</span></div>
-            <div className="data-stat"><span className="eyebrow">Text from game files</span><strong>{meta.textConfidence.traitsVerified}/{meta.textConfidence.traitsTotal}</strong><span className="muted">trait texts verified · {meta.textConfidence.spellsVerified}/{meta.textConfidence.spellsTotal} spells</span></div>
+            <div className="data-stat"><span className="eyebrow">Texts verified in game files</span><strong>{formatNumber(verifiedTexts)} / {formatNumber(totalTexts)}</strong><span className="muted">{Math.round((verifiedTexts / Math.max(1, totalTexts)) * 100)}% of planner texts matched to local 2.0 strings (build {meta.steamBuildId || '20548371'})</span></div>
+          </div>
+        </section>
+
+        <section className="data-section data-verify" aria-label="Game-file text verification">
+          <div className="data-section-head">
+            <div>
+              <h2>Matched against your installed 2.0 game files</h2>
+              <p className="section-sub">Every name and effect below was resolved from the English strings of Steam build {meta.steamBuildId || '20548371'} (localization/*.csv, captured {meta.gameCapturedAt ? formatDateTime(meta.gameCapturedAt) : meta.snapshot}). Only text that actually matched a game string is counted.</p>
+            </div>
+            <span className="pill pill-green">{formatNumber(verifiedTexts)} / {formatNumber(totalTexts)} verified</span>
+          </div>
+          <div className="verify-grid">
+            {verifyRows.map(([label, verified, total]) => {
+              const p = total ? Math.round((verified / total) * 100) : 0;
+              const ok = verified === total && total > 0;
+              return (
+                <div className={`verify-card${ok ? ' is-ok' : ''}`} key={label}>
+                  <div className="verify-top"><span>{label}</span><CheckCircle2 size={13} aria-hidden="true" /></div>
+                  <strong>{formatNumber(verified)} <span>/ {formatNumber(total)}</span></strong>
+                  <div className="coverage-bar is-thin"><span style={{ width: `${p}%` }} /></div>
+                </div>
+              );
+            })}
           </div>
         </section>
 

@@ -14,6 +14,7 @@ Ruleset: **Siralim Ultimate 2.0 only**. Everything in `public/data/*.json` is ge
 | `wiki/cards.json`, `wiki/cards.wikitext.txt` | [Siralim Ultimate Wiki — Cards](https://siralimultimate.wiki.gg/wiki/Cards) (`action=raw`) | 2026-12-19 | 2.0-updated card-set collection counts (155 sets, `family → [tier I, II, III]`), used for the planner instead of the Compendium sheet's older counts. Raw wikitext kept alongside the parsed JSON. |
 | `api/creatures.csv`, `api/spells.csv` | [Rover Microver's Siralim Ultimate API](https://github.com/rovermicrover/siralim-ultimate-api) (base game v1.1.1) | 2026-12-19 | 1,201 creature rows (base stats, family, class, sources, innate trait, battle sprite filename) and 668 base-game spell rows with source labels. Treated as base-game/community data, never as proof of a 2.0 change. |
 | `../../public/sprites/*.png` | Rover API `app/data/battle_sprites` | 2026-12-19 | 1,198 battle sprites (community API copies of game sprites; game art belongs to Thylacine Studios). |
+| `game/*.json` (text verification) | Locally installed Siralim Ultimate 2.0 capture (`Steam build 20548371`) | 2026-12-19 | No new snapshot files needed: the already-captured `game/*.json` strings are the verification source for perk, card-effect, relic-rank, artifact-mod and spell-gem-property text. |
 
 Curated summaries live in `data/curated/` (`core.json`, `reference.json`); every rule or claim notes its evidence or source URL. See `NOTICE.md` and `README.md` for attribution.
 

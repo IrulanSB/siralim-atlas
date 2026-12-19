@@ -6,6 +6,7 @@ shards to public/data/. Run with: python pipeline/build_data.py
 from __future__ import annotations
 
 import csv
+import difflib
 import json
 import re
 import sys
@@ -110,7 +111,9 @@ def resolve_tokens(text: str | None) -> str:
         return raw.replace("_", " ").title()
 
     text = TOKEN_RE.sub(repl, text)
-    text = re.sub(r"\[(temporary|slot_[a-z]+|menu_[a-z_]+|icons?,[0-9]+|arrow_right|library_[a-z]+)\]", "", text)
+    # Strip inline icon/term markup tags such as [icons,1972], [slot_spell], [battle_attack],
+    # [life_paladin_retribution] and [temporary]; the visible name follows the tag.
+    text = re.sub(r"\[[A-Za-z0-9_,]+\]", "", text)
     return clean_text(text)
 
 
@@ -132,6 +135,67 @@ def local_name_desc(table: str, name_prefix: str, desc_prefix: str) -> dict[str,
 
 local_trait_text = local_name_desc("traits", "L_TRAIT_NAME_", "L_TRAIT_DESC_")
 local_spell_text = local_name_desc("spells", "L_SN_", "L_SD_")
+
+
+def local_perk_text() -> dict[str, tuple[str, str]]:
+    """Map normalized perk name -> (game key, resolved description) from game/perks.json."""
+    src = game.get("perks", {})
+    out: dict[str, tuple[str, str]] = {}
+    for key, entry in src.items():
+        if not key.startswith("L_P_") or key.endswith("_DESC"):
+            continue
+        desc_entry = src.get(key + "_DESC")
+        if not desc_entry:
+            continue
+        name = norm(entry.get("english", ""))
+        if not name or name in out:
+            continue
+        # Value placeholders like <5> or <2.5> render as the number inside the brackets.
+        raw_desc = re.sub(r"<([^<>]+)>", r"\1", desc_entry.get("english", ""))
+        # Drop appended status-tooltip expansions ({CONDDESC_*}) so the perk line stays concise.
+        raw_desc = re.sub(r"\s*\{CONDDESC_[A-Z0-9_]+\}", "", raw_desc)
+        out[name] = (key, resolve_tokens(raw_desc))
+    return out
+
+
+local_perks = local_perk_text()
+game_ui = game.get("ui", {})
+
+TEXT_MATCH_TRANSLATE = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
+
+
+def text_matches(a: str | None, b: str | None) -> bool:
+    """Compare resolved game text with a structured record's text (ignoring whitespace/quote glyphs)."""
+    na = clean_text((a or "").translate(TEXT_MATCH_TRANSLATE))
+    nb = clean_text((b or "").translate(TEXT_MATCH_TRANSLATE))
+    return bool(na) and na == nb
+
+
+def perk_compare_key(s: str) -> str:
+    s = (s or "").lower().replace("(s)", "")
+    s = re.sub(r"\d+s\b", lambda m: m.group(0)[:-1], s)
+    s = re.sub(r"[^a-z0-9%]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def pick_perk_text(game_text: str, structured_text: str) -> tuple[str, str]:
+    """Pick the verified 2.0 game text for a perk.
+
+    Returns (text, confidence). The installed game string is canonical. Many Structured Compendium
+    entries append a per-rank / "Maximum Bonus" scaling summary to the same wording; those are kept
+    only when the remaining wording matches the game string closely (>= 0.92 similarity). Otherwise
+    the game string wins, since the community record may describe an older patch.
+    """
+    structured_text = structured_text or ""
+    if not game_text:
+        return structured_text, "community"
+    if text_matches(game_text, structured_text):
+        return game_text, "verified"
+    stripped = re.sub(r"\s*Maximum Bonus:.*$", "", structured_text)
+    stripped = re.sub(r"\s+per rank", "", stripped, flags=re.I)
+    if difflib.SequenceMatcher(None, perk_compare_key(game_text), perk_compare_key(stripped)).ratio() >= 0.92:
+        return structured_text, "verified"
+    return game_text, "verified"
 
 comp = read_xlsx(SNAP / "compendium.xlsx")
 sheet20_raw = read_xlsx(SNAP / "creatures20.xlsx")
@@ -928,9 +992,23 @@ for rec in idx_perks:
     # Royal's Master of All. (The Structured Compendium's per-perk 'anointment' flag predates 2.0.36
     # and is missing many perks, including all Animator/Grovetender/new-spec ones, so it is not used.)
     anoint = not excluded and not asc and norm(rec["name"]) not in NON_ANOINTMENT_PERKS
+    # Use the installed 2.0 game description as canonical; see pick_perk_text for how the
+    # Structured Compendium's per-rank scaling annotations are kept when the base wording matches.
+    local_perk = local_perks.get(norm(rec["name"]))
+    game_perk_text = local_perk[1] if local_perk else ""
+    perk_text, perk_text_conf = pick_perk_text(game_perk_text, rec["text"])
+    perk_verified = perk_text_conf == "verified"
     claims = []
     if spec:
-        claims.append(claim("spec", f"{spec['name']} specialization perk", f"Available in the {spec['name']} perk tree once that specialization is unlocked. Spend perk points on ranks here.", evidence="compendium-v2"))
+        spec_detail = f"Available in the {spec['name']} perk tree once that specialization is unlocked. Spend perk points on ranks here."
+        if perk_verified:
+            build_id = game_meta.get("steamBuildId", "")
+            spec_detail += f" Perk text is verified from the installed 2.0 game build{f' (Steam build {build_id})' if build_id else ''}."
+        claims.append(claim(
+            "spec", f"{spec['name']} specialization perk", spec_detail,
+            evidence="game-files" if perk_verified else "compendium-v2",
+            confidence="verified" if perk_verified else "community",
+        ))
         spec["perkIds"].append(rec["id"])
     if anoint:
         claims.append(claim("anointment", "Anointment reward — False God bounty", "This perk is eligible to be equipped as an Anointment (from False God bounty rewards, once Guilds are unlocked). Using it does not require its home specialization.", evidence="game-files", confidence="verified", prerequisites="Unlock Guilds; defeat a False God and choose this Anointment"))
@@ -944,7 +1022,9 @@ for rec in idx_perks:
     if spec_name in NEW_SPEC_PERKS and cost_per_rank == 0:
         cost_per_rank = 1 if asc else 100
     perk = {
-        "id": rec["id"], "name": rec["name"], "text": rec["text"], "specName": spec_name,
+        "id": rec["id"], "name": rec["name"], "text": perk_text,
+        "textConfidence": perk_text_conf,
+        "specName": spec_name,
         "specId": spec["id"] if spec else "",
         "ranks": int(meta.get("ranks") or 1), "costPerRank": cost_per_rank,
         "ascension": asc, "anointmentEligible": anoint,
@@ -964,6 +1044,16 @@ if not spec_by_name.get("unassigned"):
 # Relics
 # ---------------------------------------------------------------------------
 relic_groups: dict[str, dict] = {}
+RELIC_GOD_GAME_ALIASES = {"4080": "ROBO"}
+
+
+def relic_game_key(god: str, rank_index: int) -> str:
+    token = re.sub(r"[^A-Za-z0-9]", "", god or "").upper()
+    token = RELIC_GOD_GAME_ALIASES.get(token, token)
+    return f"L_RELIC_{token}{rank_index}"
+
+
+relic_rank_text_stats = {"verified": 0, "total": 0}
 for rec in idx_relics:
     meta = rec.get("meta", {})
     short = meta.get("shortName") or meta.get("relic", "Unknown")
@@ -972,7 +1062,12 @@ for rec in idx_relics:
         "id": f"relic:{slugify(short)}", "name": short, "title": meta.get("relic", short),
         "god": meta.get("god", ""), "statBonus": meta.get("statBonus", ""), "ranks": [], "acquisition": [],
     })
-    g["ranks"].append({"rank": int(meta.get("rank") or 0), "text": rec["text"]})
+    rank_index = int(meta.get("unlock") or max(1, int(meta.get("rank") or 0) // 10))
+    relic_rank_text = resolve_tokens(game_ui.get(relic_game_key(meta.get("god", ""), rank_index), {}).get("english", ""))
+    relic_rank_text_stats["total"] += 1
+    if relic_rank_text:
+        relic_rank_text_stats["verified"] += 1
+    g["ranks"].append({"rank": int(meta.get("rank") or 0), "text": relic_rank_text or rec["text"]})
     if meta.get("relic") and len(meta.get("relic", "")) > len(g["title"]):
         g["title"] = meta["relic"]
 relics_out = []
@@ -1002,6 +1097,8 @@ wiki_cards = load(SNAP / "wiki" / "cards.json")
 wiki_card_thresholds = {norm(k): [int(n) for n in v[:3]] for k, v in wiki_cards["thresholds"].items()}
 
 card_groups: dict[str, dict] = {}
+game_cards = game.get("cards", {})
+card_tier_text_stats = {"verified": 0, "total": 0}
 for rec in idx_cards:
     meta = rec.get("meta", {})
     fam = meta.get("family", "")
@@ -1019,7 +1116,12 @@ for rec in idx_cards:
         nums = comp_card_thresholds.get(norm(fam), [])
         if 1 <= tier_num <= len(nums):
             required = nums[tier_num - 1]
-    g["tiers"].append({"tier": tier_num, "required": required, "text": rec["text"]})
+    card_game_key = f"L_CARD_{re.sub(r'[^A-Za-z0-9]', '', fam).upper()}{tier_num}"
+    card_game_text = resolve_tokens(game_cards.get(card_game_key, {}).get("english", ""))
+    card_tier_text_stats["total"] += 1
+    if card_game_text:
+        card_tier_text_stats["verified"] += 1
+    g["tiers"].append({"tier": tier_num, "required": required, "text": card_game_text or rec["text"]})
 cards_out = []
 for g in card_groups.values():
     g["tiers"].sort(key=lambda t: t["tier"])
@@ -1079,28 +1181,91 @@ ARTIFACT_MOD_FALLBACK_TEXT = {
     "NATURESTRENGTH": "Creature deals more damage to, and takes less damage from, Nature creatures.",
     "SORCERYSTRENGTH": "Creature deals more damage to, and takes less damage from, Sorcery creatures.",
 }
+# Structured artifact-mod keys -> installed 2.0 game UI string keys (L_ARTMOD_*).
+# Stat mods use L_ARTMOD_<KEY>; other keys have explicit aliases below.
+ARTIFACT_MOD_GAME_KEY_ALIASES = {
+    "ATTACKDAMAGE": "L_ARTMOD_ATTACKDAMAGE_DESC",
+    "SPELLPOTENCY": "L_ARTMOD_SPELLPOTENCY_DESC",
+    "DAMAGEREDUCTION": "L_ARTMOD_DAMAGEREDUCTION_DESC",
+    "DODGECHANCE": "L_ARTMOD_DODGE",
+    "CRITICALCHANCE": "L_ARTMOD_CRITICAL",
+    "SPELLGEMSLOTS": "L_ARTMOD_SPELLSLOTS",
+    "CHAOSSTRENGTH": "L_ARTMOD_CLASSPOTENCY_CHAOS",
+    "DEATHSTRENGTH": "L_ARTMOD_CLASSPOTENCY_DEATH",
+    "LIFESTRENGTH": "L_ARTMOD_CLASSPOTENCY_LIFE",
+    "NATURESTRENGTH": "L_ARTMOD_CLASSPOTENCY_NATURE",
+    "SORCERYSTRENGTH": "L_ARTMOD_CLASSPOTENCY_SORCERY",
+    "TRAIT": "L_ARTMOD_TRAIT",
+    "CASTSPELL": "L_ARTMOD_SPELL",
+    "SAVAGEONDAMAGE": "L_ARTMOD_BUFFHIT_SAVAGE",
+    "BERSERKONDAMAGE": "L_ARTMOD_BUFFHIT_BERSERK",
+    "WARDEDONDAMAGE": "L_ARTMOD_BUFFHIT_WARD",
+    "SHELLEDONDAMAGE": "L_ARTMOD_BUFFHIT_SHELL",
+    "INVISIBLEONDAMAGE": "L_ARTMOD_BUFFHIT_INVISIBLE",
+    "MENDINGONDAMAGE": "L_ARTMOD_BUFFHIT_MEND",
+    "LEECHINGONDAMAGE": "L_ARTMOD_BUFFHIT_LEECH",
+    "AGILEONDAMAGE": "L_ARTMOD_BUFFHIT_AGILE",
+    "IMMUNEONDAMAGE": "L_ARTMOD_BUFFHIT_IMMUNITY",
+    "REBIRTHONDAMAGE": "L_ARTMOD_BUFFHIT_REBIRTH",
+    "TAUNTINGONDAMAGE": "L_ARTMOD_BUFFHIT_TAUNT",
+    "PROTECTEDONDAMAGE": "L_ARTMOD_BUFFHIT_PROTECT",
+    "SPLASHINGONDAMAGE": "L_ARTMOD_BUFFHIT_SPLASH",
+    "BARRIERONDAMAGE": "L_ARTMOD_BUFFHIT_BARRIER",
+    "ARCANEONDAMAGE": "L_ARTMOD_BUFFHIT_ARCANE",
+    "REPELLINGONDAMAGE": "L_ARTMOD_BUFFHIT_REPELLING",
+    "DEFENSIVEONDAMAGE": "L_ARTMOD_BUFFHIT_DEFENSIVE",
+    "PROFICIENTONDAMAGE": "L_ARTMOD_BUFFHIT_PROFICIENT",
+    "CURSEDONDAMAGE": "L_ARTMOD_DEBUFFHIT_CURSED",
+    "VULNERABLEONDAMAGE": "L_ARTMOD_DEBUFFHIT_VULNERABLE",
+    "BLINDONDAMAGE": "L_ARTMOD_DEBUFFHIT_BLIND",
+    "BURNINGONDAMAGE": "L_ARTMOD_DEBUFFHIT_BURNED",
+    "CONFUSEDONDAMAGE": "L_ARTMOD_DEBUFFHIT_CONFUSED",
+    "SNAREDONDAMAGE": "L_ARTMOD_DEBUFFHIT_SNARED",
+    "FROZENONDAMAGE": "L_ARTMOD_DEBUFFHIT_FROZEN",
+    "POISONEDONDAMAGE": "L_ARTMOD_DEBUFFHIT_POISON",
+    "SCORNEDONDAMAGE": "L_ARTMOD_DEBUFFHIT_SCORN",
+    "SILENCEDONDAMAGE": "L_ARTMOD_DEBUFFHIT_SILENCE",
+    "SLEEPONDAMAGE": "L_ARTMOD_DEBUFFHIT_SLEEP",
+    "STONEONDAMAGE": "L_ARTMOD_DEBUFFHIT_STONE",
+    "WEAKONDAMAGE": "L_ARTMOD_DEBUFFHIT_WEAK",
+    "BLEEDINGONDAMAGE": "L_ARTMOD_DEBUFFHIT_BLEED",
+    "BLIGHTEDONDAMAGE": "L_ARTMOD_DEBUFFHIT_BLIGHT",
+    "DISARMEDONDAMAGE": "L_ARTMOD_DEBUFFHIT_DISARMED",
+    "FEAREDONDAMAGE": "L_ARTMOD_DEBUFFHIT_FEAR",
+    "BOMBONDAMAGE": "L_ARTMOD_DEBUFFHIT_BOMB",
+}
+artifact_mod_text_stats = {"verified": 0, "total": 0}
 artifact_mods_out: list[dict] = []
 for row in artifact_mods_raw:
     key = row["key"]
     name = row["name"]
-    text = resolve_tokens(row.get("markup", "")) or ARTIFACT_MOD_FALLBACK_TEXT.get(key, "")
+    game_key = f"L_ARTMOD_{key}" if key in STAT_KEYS else ARTIFACT_MOD_GAME_KEY_ALIASES.get(key)
+    game_mod_text = resolve_tokens(game_ui.get(game_key, {}).get("english", "")) if game_key else ""
+    structured_mod_text = resolve_tokens(row.get("markup", "")) or ARTIFACT_MOD_FALLBACK_TEXT.get(key, "")
     if key in STAT_KEYS:
         cat = "stat"
         material = "Stat Amber (5 socketed together)"
         stats = STAT_KEYS[key]
         slot_type = "stat"
+        curated_text = structured_mod_text
     elif key == "TRAIT":
         cat = "trait"; material = "Trait Material (chosen per trait)"; stats = []; slot_type = "trait"
-        text = "Creature gains an additional trait. The socketed trait material determines the trait."
+        curated_text = "Creature gains an additional trait. The socketed trait material determines the trait."
     elif key == "CASTSPELL":
         cat = "spell"; material = "Spell Gem"; stats = []; slot_type = "spell"
-        text = "Grants the creature a chance to automatically cast the Spell Gem socketed in this slot, triggered by the Artifact type."
+        curated_text = "Grants the creature a chance to automatically cast the Spell Gem socketed in this slot, triggered by the Artifact type."
     elif key.endswith("ONDAMAGE"):
         cat = "trick"; stats = []; slot_type = "trick"
         material = ON_DAMAGE_MATERIALS.get(key, "Trick Material")
+        curated_text = structured_mod_text
     else:
         cat = "trick"; stats = []; slot_type = "trick"
         material = TRICK_MATERIALS.get(key, "Trick Material")
+        curated_text = structured_mod_text
+    text = game_mod_text or curated_text
+    artifact_mod_text_stats["total"] += 1
+    if game_mod_text:
+        artifact_mod_text_stats["verified"] += 1
     claims: list[dict] = []
     if cat == "stat":
         claims.append(claim("material", "Stat material — Amber", "Stat Slots use 5 Amber. Stat materials are the most common artifact material; socketed Amber boosts one stat or a weaker hybrid of two stats, scaling with Artifact tier.", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Artifacts"))
@@ -1121,6 +1286,8 @@ _bad_trick_mats = sorted({
 })
 print("Trick materials not in 2.0 game item strings:", _bad_trick_mats)
 print("Wiki card thresholds loaded:", len(wiki_card_thresholds))
+_community_perks = sorted(p["name"] for p in perks_out if p["textConfidence"] != "verified")
+print("Perks not verified against game strings:", len(_community_perks), _community_perks[:8])
 
 # ---------------------------------------------------------------------------
 # Spell Gem Properties
@@ -1174,16 +1341,23 @@ for row in craft_rows:
             break
 
 gem_props_raw = load(SNAP / "structured" / "source_game" / "spell-gem-props.json")
+gem_prop_text_stats = {"verified": 0, "total": 0}
 gem_props_out: list[dict] = []
 for row in gem_props_raw:
     key = row["key"]
+    if key == "BOTHPROPS":  # pragma: no cover
+        continue
     name = GEM_PROP_DISPLAY.get(key, row["name"])
+    game_prop_text = resolve_tokens(game_ui.get("L_SPELLMOD_" + key, {}).get("english", ""))
     text = resolve_tokens(row.get("markup", ""))
     if key == "SHARED":
         text = "At the start of battle, your other creatures gain an [temporary] Ethereal copy of the Spell Gem, but it has only 1 Charge."
         text = text.replace("[temporary] ", "")
-    if key == "BOTHPROPS":  # pragma: no cover
-        continue
+    if game_prop_text:
+        text = game_prop_text
+    gem_prop_text_stats["total"] += 1
+    if game_prop_text:
+        gem_prop_text_stats["verified"] += 1
     craft = craft_for_key.get(key)
     claims = []
     if craft:
@@ -1200,6 +1374,12 @@ for row in gem_props_raw:
         "god": craft["god"] if craft else "", "acquisition": dedupe_claims(claims),
     })
 gem_props_out.sort(key=lambda g: g["name"].lower())
+print("Text from local game strings:",
+      f"perks {sum(1 for p in perks_out if p['textConfidence'] == 'verified')}/{len(perks_out)},",
+      f"cardEffects {card_tier_text_stats['verified']}/{card_tier_text_stats['total']},",
+      f"relicRanks {relic_rank_text_stats['verified']}/{relic_rank_text_stats['total']},",
+      f"artifactMods {artifact_mod_text_stats['verified']}/{artifact_mod_text_stats['total']},",
+      f"gemProps {gem_prop_text_stats['verified']}/{gem_prop_text_stats['total']}")
 
 # ---------------------------------------------------------------------------
 # Reference extras
@@ -1294,6 +1474,16 @@ text_confidence = {
     "traitsTotal": len(traits_out),
     "spellsVerified": sum(1 for s in spells_out if s["textConfidence"] == "verified"),
     "spellsTotal": len(spells_out),
+    "perksVerified": sum(1 for p in perks_out if p["textConfidence"] == "verified"),
+    "perksTotal": len(perks_out),
+    "cardEffectsVerified": card_tier_text_stats["verified"],
+    "cardEffectsTotal": sum(len(c["tiers"]) for c in cards_out),
+    "relicRanksVerified": relic_rank_text_stats["verified"],
+    "relicRanksTotal": sum(len(r["ranks"]) for r in relics_out),
+    "artifactModsVerified": artifact_mod_text_stats["verified"],
+    "artifactModsTotal": len(artifact_mods_out),
+    "gemPropsVerified": gem_prop_text_stats["verified"],
+    "gemPropsTotal": len(gem_props_out),
 }
 gaps = [
     "Artifact fourth Stat Slot: the 2.0 in-game Codex says maximum-tier Artifacts can have up to 4 Stat Slots, but the documented tier schedule lists three. The 4th slot is not enabled until its unlock condition is verified.",

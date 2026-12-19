@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Anvil, BookOpen, Check, ChevronDown, Compass, Crown, Dna, Gem, Landmark, Layers, Medal,
+  Anvil, Check, ChevronDown, Compass, Crown, Dna, Gem, Landmark, Layers, Medal,
   RotateCcw, Search, SearchX, Sparkles, Swords, X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -690,55 +690,12 @@ export function CodexPage() {
 
   /* ---------------- render ---------------- */
 
-  const textConfidence = data.meta.textConfidence ?? {};
-  const traitsVerified = textConfidence.traitsVerified ?? 0;
-  const traitsTotal = textConfidence.traitsTotal ?? data.traits.length;
-
   return (
     <div className="codex-page">
-      <div className="page-wrap">
-        <header className="codex-masthead">
-          <span className="codex-masthead-watermark" aria-hidden="true">2.0</span>
-          <div className="codex-masthead-copy">
-            <div className="eyebrow codex-masthead-eyebrow">
-              <span className="codex-eyebrow-rule" aria-hidden="true" />
-              Codex · 2.0 snapshot
-            </div>
-            <h1 className="codex-masthead-title">The <em>2.0</em> Codex</h1>
-            <p className="codex-masthead-lede">
-              Search every creature, trait, spell, relic, perk and rule — with its source card attached.
-            </p>
-            <div className="codex-masthead-stats" aria-label="Archive totals">
-              <span><b>{formatNumber(data.creatures.length)}</b> creatures</span>
-              <span><b>{formatNumber(data.traits.length)}</b> traits</span>
-              <span><b>{formatNumber(data.spells.length)}</b> spells</span>
-              <span><b>{formatNumber(data.perks.length)}</b> perks</span>
-              <span><b>{formatNumber(data.relics.length)}</b> relics</span>
-              <span><b>{formatNumber(data.specs.length)}</b> specializations</span>
-              <span><b>{formatNumber(data.cards.length)}</b> card sets</span>
-            </div>
-          </div>
-          <aside className="codex-colophon" aria-label="Snapshot colophon">
-            <div className="codex-colophon-head">
-              <span className="codex-colophon-mark" aria-hidden="true"><BookOpen size={15} /></span>
-              <span>Archive folio</span>
-            </div>
-            <dl className="codex-colophon-list">
-              <div><dt>Snapshot</dt><dd>{data.meta.snapshot}</dd></div>
-              <div><dt>Game build</dt><dd>{data.meta.steamBuildId || '—'}</dd></div>
-              <div><dt>Ruleset</dt><dd>2.0 only</dd></div>
-              <div>
-                <dt>Trait text verified</dt>
-                <dd>{formatNumber(traitsVerified)}<span> / {formatNumber(traitsTotal)}</span></dd>
-              </div>
-            </dl>
-          </aside>
-        </header>
-      </div>
-
       <div className="codex-indexbar">
         <div className="page-wrap codex-indexbar-inner">
           <div className="codex-searchrow">
+            <h1 className="codex-title">Codex</h1>
             <div className="search-field codex-search-field">
               <Search size={18} className="codex-search-icon" aria-hidden="true" />
               <input
