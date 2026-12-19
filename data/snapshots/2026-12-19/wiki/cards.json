@@ -1,0 +1,782 @@
+{
+ "note": "2.0-updated wiki Cards table (the table notes it is being updated for 2.0 with new creatures, card totals and powers; light-grey rows are completed). Parsed as family -> [tier1, tier2, tier3] cards needed. Raw wikitext is saved beside this file as cards.wikitext.txt.",
+ "retrievedAt": "2026-12-19",
+ "source": "https://siralimultimate.wiki.gg/wiki/Cards?action=raw",
+ "thresholds": {
+  "Abomination": [
+   2,
+   5,
+   8
+  ],
+  "Alemental": [
+   3,
+   7,
+   10
+  ],
+  "Amaranth": [
+   2,
+   5,
+   8
+  ],
+  "Amphisbaena": [
+   1,
+   3,
+   6
+  ],
+  "Angel": [
+   2,
+   5,
+   7
+  ],
+  "Animation": [
+   1,
+   3,
+   6
+  ],
+  "Apis": [
+   3,
+   5,
+   8
+  ],
+  "Apocalypse": [
+   2,
+   4,
+   7
+  ],
+  "Arachnalisk": [
+   2,
+   5,
+   8
+  ],
+  "Arbiter": [
+   1,
+   3,
+   6
+  ],
+  "Aspect": [
+   2,
+   5,
+   8
+  ],
+  "Asura": [
+   2,
+   4,
+   7
+  ],
+  "Automaton": [
+   2,
+   4,
+   7
+  ],
+  "Banshee": [
+   2,
+   5,
+   9
+  ],
+  "Bard": [
+   2,
+   5,
+   8
+  ],
+  "Basilisk": [
+   2,
+   4,
+   7
+  ],
+  "Bat": [
+   2,
+   5,
+   9
+  ],
+  "Beacon": [
+   2,
+   4,
+   6
+  ],
+  "Brownie": [
+   2,
+   5,
+   8
+  ],
+  "Calumnier": [
+   1,
+   3,
+   6
+  ],
+  "Carbuncle": [
+   1,
+   3,
+   6
+  ],
+  "Carnage": [
+   2,
+   5,
+   7
+  ],
+  "Carver": [
+   2,
+   5,
+   7
+  ],
+  "Cataclysm": [
+   3,
+   7,
+   11
+  ],
+  "Centaur": [
+   2,
+   5,
+   7
+  ],
+  "Cerberus": [
+   2,
+   4,
+   7
+  ],
+  "Cherub": [
+   2,
+   4,
+   6
+  ],
+  "Chimera": [
+   1,
+   3,
+   6
+  ],
+  "Clockwork": [
+   1,
+   3,
+   6
+  ],
+  "Clutcher": [
+   2,
+   5,
+   9
+  ],
+  "Cockatrice": [
+   1,
+   3,
+   6
+  ],
+  "Concoction": [
+   2,
+   4,
+   6
+  ],
+  "Construct": [
+   3,
+   6,
+   10
+  ],
+  "Cruncher": [
+   1,
+   3,
+   6
+  ],
+  "Crusader": [
+   2,
+   5,
+   8
+  ],
+  "Demigod": [
+   2,
+   5,
+   8
+  ],
+  "Denizen": [
+   1,
+   3,
+   6
+  ],
+  "Devil": [
+   2,
+   5,
+   8
+  ],
+  "Diabolic Horde": [
+   4,
+   7,
+   11
+  ],
+  "Djinn": [
+   2,
+   5,
+   8
+  ],
+  "Doom Fortress": [
+   2,
+   4,
+   7
+  ],
+  "Doomguard": [
+   2,
+   4,
+   7
+  ],
+  "Dragon": [
+   2,
+   5,
+   9
+  ],
+  "Dryad": [
+   2,
+   5,
+   8
+  ],
+  "Dumpling": [
+   2,
+   5,
+   8
+  ],
+  "Effigy": [
+   1,
+   3,
+   6
+  ],
+  "Efreet": [
+   2,
+   4,
+   7
+  ],
+  "Eft": [
+   1,
+   3,
+   6
+  ],
+  "Eggxotic": [
+   1,
+   3,
+   6
+  ],
+  "Electropod": [
+   1,
+   3,
+   6
+  ],
+  "Elementasaur": [
+   2,
+   5,
+   9
+  ],
+  "Elf": [
+   2,
+   5,
+   9
+  ],
+  "Ent": [
+   2,
+   5,
+   9
+  ],
+  "Fae": [
+   1,
+   3,
+   6
+  ],
+  "Familiar": [
+   2,
+   4,
+   7
+  ],
+  "Fiend": [
+   2,
+   4,
+   7
+  ],
+  "Forsaken": [
+   2,
+   4,
+   7
+  ],
+  "Gargantuan": [
+   2,
+   5,
+   8
+  ],
+  "Gargoyle": [
+   2,
+   5,
+   8
+  ],
+  "Gemling": [
+   2,
+   4,
+   6
+  ],
+  "Ghoul": [
+   2,
+   4,
+   7
+  ],
+  "Giant": [
+   3,
+   6,
+   10
+  ],
+  "Golem": [
+   3,
+   7,
+   11
+  ],
+  "Gorgon": [
+   2,
+   4,
+   7
+  ],
+  "Griffon": [
+   2,
+   5,
+   8
+  ],
+  "Grimoire": [
+   3,
+   5,
+   8
+  ],
+  "Harpy": [
+   2,
+   5,
+   8
+  ],
+  "Hemomancer": [
+   1,
+   3,
+   6
+  ],
+  "Hound": [
+   2,
+   5,
+   8
+  ],
+  "Hunter": [
+   2,
+   5,
+   8
+  ],
+  "Imler": [
+   3,
+   5,
+   8
+  ],
+  "Imling": [
+   3,
+   5,
+   8
+  ],
+  "Imp": [
+   2,
+   5,
+   8
+  ],
+  "Inquisitor": [
+   2,
+   4,
+   6
+  ],
+  "Koloss": [
+   1,
+   3,
+   6
+  ],
+  "Kraken": [
+   1,
+   3,
+   6
+  ],
+  "Leech": [
+   1,
+   3,
+   6
+  ],
+  "Leper": [
+   2,
+   5,
+   8
+  ],
+  "Lich": [
+   2,
+   5,
+   8
+  ],
+  "Lucanian": [
+   1,
+   3,
+   6
+  ],
+  "Luckmantria": [
+   1,
+   3,
+   6
+  ],
+  "Maniac": [
+   1,
+   3,
+   6
+  ],
+  "Manticore": [
+   2,
+   5,
+   8
+  ],
+  "Marionette": [
+   2,
+   5,
+   9
+  ],
+  "Masochist": [
+   2,
+   5,
+   7
+  ],
+  "Mimic": [
+   1,
+   2,
+   4
+  ],
+  "Minotaur": [
+   2,
+   4,
+   7
+  ],
+  "Mireling": [
+   1,
+   3,
+   6
+  ],
+  "Mite": [
+   2,
+   4,
+   7
+  ],
+  "Modron": [
+   1,
+   3,
+   6
+  ],
+  "Mummy": [
+   2,
+   4,
+   7
+  ],
+  "Mythicant": [
+   2,
+   4,
+   7
+  ],
+  "Nephilim": [
+   1,
+   3,
+   6
+  ],
+  "Nihilist": [
+   1,
+   3,
+   6
+  ],
+  "Nix": [
+   2,
+   5,
+   8
+  ],
+  "Occultist": [
+   2,
+   5,
+   9
+  ],
+  "Ophan": [
+   2,
+   4,
+   7
+  ],
+  "Ossein": [
+   1,
+   3,
+   6
+  ],
+  "Paragon": [
+   2,
+   5,
+   9
+  ],
+  "Phase Warrior": [
+   2,
+   4,
+   7
+  ],
+  "Phoenix": [
+   2,
+   5,
+   8
+  ],
+  "Pilwiz": [
+   2,
+   5,
+   9
+  ],
+  "Pit Worm": [
+   2,
+   5,
+   8
+  ],
+  "Pit Wraith": [
+   2,
+   4,
+   7
+  ],
+  "Plague Doctor": [
+   2,
+   5,
+   8
+  ],
+  "Priest": [
+   2,
+   5,
+   9
+  ],
+  "Raven": [
+   2,
+   5,
+   8
+  ],
+  "Reaper": [
+   2,
+   5,
+   8
+  ],
+  "Revenant": [
+   2,
+   5,
+   8
+  ],
+  "Rift Dancer": [
+   2,
+   4,
+   7
+  ],
+  "Robodomi": [
+   1,
+   3,
+   6
+  ],
+  "Salamander": [
+   2,
+   4,
+   7
+  ],
+  "Sanctus": [
+   2,
+   5,
+   8
+  ],
+  "Satyr": [
+   1,
+   3,
+   6
+  ],
+  "Sea Shambler": [
+   2,
+   4,
+   7
+  ],
+  "Seraph": [
+   2,
+   4,
+   6
+  ],
+  "Shade": [
+   2,
+   5,
+   8
+  ],
+  "Shadow": [
+   1,
+   3,
+   6
+  ],
+  "Shapeshifter": [
+   2,
+   5,
+   8
+  ],
+  "Sin": [
+   2,
+   5,
+   8
+  ],
+  "Siren": [
+   2,
+   4,
+   7
+  ],
+  "Skeleton": [
+   2,
+   4,
+   7
+  ],
+  "Slime": [
+   2,
+   5,
+   8
+  ],
+  "Smith": [
+   3,
+   6,
+   10
+  ],
+  "Smog": [
+   2,
+   5,
+   9
+  ],
+  "Snaptrap": [
+   1,
+   3,
+   6
+  ],
+  "Soulflayer": [
+   1,
+   3,
+   6
+  ],
+  "Spacecat": [
+   1,
+   3,
+   6
+  ],
+  "Sparktail": [
+   1,
+   3,
+   6
+  ],
+  "Spectre": [
+   2,
+   5,
+   8
+  ],
+  "Spelljuggler": [
+   1,
+   3,
+   6
+  ],
+  "Spellmane": [
+   1,
+   3,
+   6
+  ],
+  "Sphinx": [
+   2,
+   4,
+   7
+  ],
+  "Spirit": [
+   3,
+   6,
+   10
+  ],
+  "Stag": [
+   2,
+   5,
+   8
+  ],
+  "Storm": [
+   2,
+   5,
+   8
+  ],
+  "Toxdweller": [
+   1,
+   3,
+   6
+  ],
+  "Tremor": [
+   2,
+   4,
+   6
+  ],
+  "Troll": [
+   3,
+   5,
+   8
+  ],
+  "Underdweller": [
+   1,
+   3,
+   6
+  ],
+  "Unguided": [
+   1,
+   3,
+   6
+  ],
+  "Unicorn": [
+   2,
+   4,
+   7
+  ],
+  "Uralos": [
+   2,
+   4,
+   7
+  ],
+  "Valkyrie": [
+   2,
+   5,
+   8
+  ],
+  "Voidlord": [
+   1,
+   3,
+   6
+  ],
+  "Vortex": [
+   2,
+   5,
+   9
+  ],
+  "Vulpes": [
+   2,
+   5,
+   8
+  ],
+  "Warhog": [
+   1,
+   3,
+   6
+  ],
+  "Waspid": [
+   2,
+   4,
+   7
+  ],
+  "Watcher": [
+   2,
+   5,
+   8
+  ],
+  "Wight": [
+   2,
+   5,
+   9
+  ],
+  "Wisp": [
+   2,
+   4,
+   6
+  ],
+  "Wolpertinger": [
+   2,
+   5,
+   9
+  ],
+  "Wyvern": [
+   2,
+   4,
+   6
+  ],
+  "Yeti": [
+   2,
+   4,
+   7
+  ]
+ }
+}

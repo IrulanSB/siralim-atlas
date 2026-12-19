@@ -96,7 +96,7 @@
   "relicRules": {
     "unlockCostPiety": 25000,
     "upgradeCostFormula": "(targetRank) * 100 Piety to raise a Relic from rank targetRank-1 to targetRank",
-    "upgradeNote": "Rank 1 to 2 costs 200 Piety; each next rank costs 100 more. Rank 100 costs 529,900 Piety in total upgrades.",
+    "upgradeNote": "Rank 1 to 2 costs 200 Piety; each next rank costs 100 more. Total upgrades from rank 1 to 100 cost 504,900 Piety; including the 25,000 unlock, a rank-100 Relic costs 529,900 Piety.",
     "perkRanks": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
     "statBonusPerRankPct": 0.1,
     "maxPerkRank": 100,
@@ -111,17 +111,20 @@
       "Sleight of Hand", "Somnus", "Superstition", "Kill 'Em With Kindness", "Derelict Blockade",
       "Last of the Ancients", "Renounce the Light"
     ],
+    "nonAnointmentPerks": ["Master of All"],
+    "nonAnointmentNote": "Royal's Master of All raises the Anointment cap by 10 and is itself not an Anointment-eligible perk (wiki Royal page: 'Anointment: No, unsurprisingly'). Ascension perks (one per specialization plus Divine Dualwield, Jubilation and Alveary) are also never Anointment-eligible.",
+    "eligibilityRule": "As of 2.0.36, every standard (non-Ascension) perk is Anointment-eligible except the 12 official exclusions and Royal's Master of All (official 2.0 patch notes; wiki specialization pages).",
     "royal": {
       "highbornExtra": 3,
       "highbornAscensionExtra": 5,
       "masterOfAllExtra": 10
     },
-    "sources": "Anointments are chosen as rewards from False God bounties (Guilds, unlocked in the post-game). You normally see 3 choices; empowering the False God with runes expands the pool. The Royal specialization and its Highborn / Master of All perks raise the equipped cap.",
+    "sources": "Anointments are chosen as rewards from False God bounties (Guilds, unlocked in the post-game). You normally see 3 choices; empowering the False God with runes expands the pool. Royal Mode also drops Anointments from random loot, story bosses and Nether Bosses. The Royal specialization and its Highborn / Master of All perks raise the equipped cap.",
     "sourceKind": "Use of an Anointment does not require the specialization that owns the perk."
   },
   "traitRules": {
     "sources": ["Innate trait of a creature", "Fused trait inherited from the fusion partner", "Artifact Trait Slot using the trait's material", "Nether Stone random trait roll"],
-    "fusion": "Fusing two creatures passes both parents' innate traits to the offspring: the primary's innate trait stays innate and the partner's trait becomes the Fused trait. The fused creature keeps the primary creature's identity/class/race and averages base stats.",
+    "fusion": "Fusing two creatures passes both parents' innate traits to the offspring: the primary parent's trait stays Innate and the secondary partner's trait becomes Fused. The offspring inherits the primary parent's race and personality and the secondary parent's class, with base stats averaged (rounded down). In the planner, the secondary partner's class is therefore the creature's effective class for Spell Gem class checks.",
     "stackNote": "Traits whose text says they do not stack are flagged. Duplicate selections are warnings, not hard errors, because some traits can be shared or copied in battle.",
     "materialUse": "A trait material is socketed into an Artifact's Trait Slot at the Blacksmith to grant that trait as an extra trait. Unsocketing destroys the material."
   },

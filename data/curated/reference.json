@@ -43,7 +43,8 @@
     "Take a Bounty at any Guild to fight a False God. After defeating five enemy groups at the listed depth you collect five Runestones; the False God portal appears after collecting all five runes (2.0 change).",
     "Runes empower the False God. 2.0 removed runes that made the False God weaker; reward bonus is additive and expands the treasure and Anointment pool.",
     "Defeating a False God gives treasure, Guild reputation, and a choice of Anointments (normally one kept).",
-    "Sources: Siralim Ultimate Wiki — Guilds (community), official 2.0 patch notes (runes/portal changes)."
+    "The Inscriptions column comes from the wiki Guilds table. The Rover API lists additional False God inscriptions not yet in that table (for example Arcane Fallacy for Mindwurm), so treat the inscription lists as partial.",
+    "Sources: Siralim Ultimate Wiki — Guilds (community), Rover API spell sources, official 2.0 patch notes (runes/portal changes)."
   ],
-  "godsAndRealmsNote": "God-to-realm mapping and Avatar table are generated from the Compendium 'Riddles' and 'Avatar Reference Sheet' tabs. Use the in-game Teleportation Shrine to confirm current 2.0 realm assignments."
+  "godsAndRealmsNote": "God-to-realm mapping comes from the Compendium 'Riddles' tab with realm-name typos normalized (Frostbite Caverns, Sanctum Umbra, Land of Breath and Balance). The Avatar table comes from the Compendium 'Avatar Reference Sheet' plus Anneltha and Tectonic Upheaval from the Rover API, wiki Avatar page and game trait data. Use the in-game Teleportation Shrine to confirm current 2.0 realm assignments."
 }

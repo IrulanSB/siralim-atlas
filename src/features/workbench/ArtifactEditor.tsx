@@ -1,0 +1,845 @@
+import { useRef, useState } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
+import {
+  AlertTriangle, BookOpen, Check, ChevronDown, Footprints, HardHat, Hammer, Info, Lock, Plus, Shield, Sparkles, Sword, Swords,
+  Trash2, Wand2, X,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type {
+  AppData, ArtifactPlan, ArtifactSlotRule, DataIndexes, PartySlot,
+} from '../../lib/types';
+import { artifactCost, makeEmptyArtifact } from '../../lib/build';
+import { formatNumber } from '../../lib/format';
+import { Stepper } from '../../components/ui';
+import { Card } from './Card';
+import { spellFocus, traitFocus } from './sources';
+import type { OpenPicker, OpenSources } from './types';
+
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  helmet: HardHat,
+  sword: Sword,
+  staff: Wand2,
+  shield: Shield,
+  boots: Footprints,
+};
+
+/** Artifact tiers gate on the documented 50; keep this literal to match the validator. */
+const NETHER_TIER = 50;
+
+function clampTier(tier: number, maxTier: number): number {
+  const n = Number.isFinite(tier) ? Math.round(tier) : 1;
+  return Math.max(1, Math.min(maxTier, n));
+}
+
+// ---------------------------------------------------------------------------
+// Small presentational pieces
+// ---------------------------------------------------------------------------
+
+function Picked({ name, badges, sub, text }: { name: string; badges?: ReactNode; sub?: string; text?: string }) {
+  return (
+    <>
+      <div className="wb-picked-name">
+        {name}
+        {badges}
+      </div>
+      {sub ? <div className="wb-picked-sub">{sub}</div> : null}
+      {text ? <p className="wb-picked-text clamp-2">{text}</p> : null}
+    </>
+  );
+}
+
+interface ArtSlotRowProps {
+  rule: ArtifactSlotRule;
+  locked: boolean;
+  hasValue: boolean;
+  chooseLabel: string;
+  onChoose?: () => void;
+  onClear?: () => void;
+  warningText?: string;
+  children: ReactNode;
+}
+
+function ArtSlotRow({ rule, locked, hasValue, chooseLabel, onChoose, onClear, warningText, children }: ArtSlotRowProps) {
+  return (
+    <div className={`wb-artslot ${locked ? 'is-locked' : 'is-open'}${hasValue ? ' has-value' : ''}${locked && hasValue ? ' is-warn' : ''}`}>
+      <div className="wb-artslot-rail">
+        <span className="wb-artslot-label">{rule.label}</span>
+        <span className={`wb-state ${locked ? 'is-locked' : 'is-open'}`}>
+          {locked ? <Lock size={11} aria-hidden="true" /> : <Check size={11} aria-hidden="true" />}
+          {locked ? `Unlocks at tier ${rule.tier}` : 'Unlocked'}
+        </span>
+      </div>
+      <div className="wb-artslot-main">
+        {children}
+        {warningText ? (
+          <p className="wb-hint is-warn"><AlertTriangle size={12} aria-hidden="true" /> {warningText}</p>
+        ) : null}
+      </div>
+      {onChoose ? (
+        <div className="wb-artslot-actions">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onChoose}>
+            {hasValue ? 'Change' : chooseLabel}
+          </button>
+          {hasValue && onClear ? (
+            <button
+              type="button"
+              className="icon-btn wb-clear-btn"
+              onClick={onClear}
+              aria-label={`Clear ${rule.label}`}
+              title={`Clear ${rule.label}`}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Nether Stone blueprint
+// ---------------------------------------------------------------------------
+
+interface NetherTileProps {
+  slotIndex: number;
+  dataIndex: DataIndexes;
+  valueId: string | null;
+  openPicker: OpenPicker;
+  onClear: () => void;
+}
+
+function NetherTraitTile({ i, slotIndex, dataIndex, valueId, openPicker, openSources, onClear }: NetherTileProps & { i: number; openSources: OpenSources }) {
+  const trait = valueId ? dataIndex.traitById.get(valueId) ?? null : null;
+  return (
+    <div className={`wb-ntile${valueId ? ' has-value' : ''}`}>
+      <div className="wb-ntile-head">
+        <span className="wb-ntile-label">Trait {i + 1}</span>
+        <span className="wb-ntile-roll">random roll</span>
+      </div>
+      {valueId ? (
+        <>
+          <div className="wb-ntile-name">
+            {trait?.name ?? 'Unknown trait'}
+            {trait?.doesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
+          </div>
+          {trait ? <div className="wb-ntile-sub">Material · {trait.materialName || 'not documented'}</div> : null}
+          {trait?.text ? <p className="wb-ntile-text clamp-2">{trait.text}</p> : null}
+          {!trait ? <p className="wb-hint is-warn">Not found in this data snapshot.</p> : null}
+          <div className="wb-ntile-actions">
+            {trait ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm wb-src-btn"
+                onClick={() => openSources(traitFocus(`Nether Stone trait ${i + 1} · random roll`, trait, { name: trait.name }))}
+              >
+                <BookOpen size={13} aria-hidden="true" /> Sources
+              </button>
+            ) : null}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherTrait', slotIndex, index: i })}>
+              Change
+            </button>
+            <button type="button" className="icon-btn wb-clear-btn" onClick={onClear} aria-label={`Clear Nether trait ${i + 1}`} title="Clear">
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+        </>
+      ) : (
+        <button type="button" className="wb-pickbtn" onClick={() => openPicker({ kind: 'netherTrait', slotIndex, index: i })}>
+          <Plus size={14} aria-hidden="true" /> Choose trait
+        </button>
+      )}
+    </div>
+  );
+}
+
+function NetherSpellTile({ i, slotIndex, dataIndex, valueId, openPicker, openSources, onClear }: NetherTileProps & { i: number; openSources: OpenSources }) {
+  const spell = valueId ? dataIndex.spellById.get(valueId) ?? null : null;
+  return (
+    <div className={`wb-ntile${valueId ? ' has-value' : ''}`}>
+      <div className="wb-ntile-head">
+        <span className="wb-ntile-label">Spell {i + 1}</span>
+        <span className="wb-ntile-roll">random trigger</span>
+      </div>
+      {valueId ? (
+        <>
+          <div className="wb-ntile-name">
+            {spell?.name ?? 'Unknown spell'}
+            {spell?.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
+          </div>
+          {spell ? <div className="wb-ntile-sub">{spell.klass || 'Unknown class'} · {spell.charges ?? '?'} charges</div> : null}
+          {spell?.text ? <p className="wb-ntile-text clamp-2">{spell.text}</p> : null}
+          {!spell ? <p className="wb-hint is-warn">Not found in this data snapshot.</p> : null}
+          <div className="wb-ntile-actions">
+            {spell ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm wb-src-btn"
+                onClick={() => openSources(spellFocus(`Nether Stone spell ${i + 1}`, spell, 'random trigger'))}
+              >
+                <BookOpen size={13} aria-hidden="true" /> Sources
+              </button>
+            ) : null}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherSpell', slotIndex, index: i })}>
+              Change
+            </button>
+            <button type="button" className="icon-btn wb-clear-btn" onClick={onClear} aria-label={`Clear Nether spell ${i + 1}`} title="Clear">
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+        </>
+      ) : (
+        <button type="button" className="wb-pickbtn" onClick={() => openPicker({ kind: 'netherSpell', slotIndex, index: i })}>
+          <Plus size={14} aria-hidden="true" /> Choose spell
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface NetherBlueprintProps {
+  slot: PartySlot;
+  slotIndex: number;
+  data: AppData;
+  index: DataIndexes;
+  patch: (updater: (slot: PartySlot) => PartySlot) => void;
+  openPicker: OpenPicker;
+  openSources: OpenSources;
+  scrollRef: RefObject<HTMLDivElement | null>;
+}
+
+function NetherBlueprint({ slot, slotIndex, data, index, patch, openPicker, openSources, scrollRef }: NetherBlueprintProps) {
+  const art = slot.artifact;
+  const nether = slot.nether;
+  const rules = data.rules.netherStoneRules;
+  const maxTier = data.rules.artifactRules.maxTier;
+  const tier = clampTier(art.tier, maxTier);
+  const canPlan = tier >= NETHER_TIER && art.extraUpgrade;
+  const toggleDisabled = !nether.enabled && !canPlan;
+
+  const maxTraits = Math.max(1, Math.min(3, rules.maxTraits || 3));
+  const maxSpells = Math.max(1, Math.min(3, rules.maxSpells || 3));
+  const maxExtra = Math.max(0, Math.min(8, rules.estimatedMaxSpellSlots || 8));
+
+  const chosenTraits = nether.traitIds.slice(0, maxTraits).filter(Boolean).length;
+  const chosenSpells = nether.spellIds.slice(0, maxSpells).filter(Boolean).length;
+  const listCost = chosenTraits * (rules.traitRarityCost || 0) + chosenSpells * (rules.spellRarityCost || 0);
+
+  const patchNether = (updater: (n: PartySlot['nether']) => PartySlot['nether']) => {
+    patch((s) => ({ ...s, nether: updater(s.nether) }));
+  };
+  const setEnabled = (enabled: boolean) => patchNether((n) => ({ ...n, enabled }));
+  const setRarity = (raw: string) => {
+    const n = raw.trim() === '' ? 0 : Number(raw);
+    if (Number.isNaN(n)) return;
+    patchNether((prev) => ({ ...prev, rarity: Math.max(0, Math.min(9999, Math.round(n))) }));
+  };
+  const setTraitAt = (i: number, value: string | null) => {
+    patchNether((n) => ({ ...n, traitIds: n.traitIds.map((v, k) => (k === i ? value : v)) }));
+  };
+  const setSpellAt = (i: number, value: string | null) => {
+    patchNether((n) => ({ ...n, spellIds: n.spellIds.map((v, k) => (k === i ? value : v)) }));
+  };
+
+  return (
+    <div
+      ref={scrollRef}
+      className={`wb-nether${nether.enabled ? ' is-on' : ''}${canPlan ? '' : ' is-locked'}`}
+    >
+      <div className="wb-nether-head">
+        <div className="wb-nether-heading">
+          <span className="wb-nether-icon" aria-hidden="true"><Sparkles size={17} /></span>
+          <div>
+            <h4 className="wb-subhead">Nether Stone blueprint</h4>
+            <p className="wb-nether-sub">Nether Slot · Artifact tier 50 + post-50 upgrade</p>
+          </div>
+        </div>
+        <span className={`wb-state ${canPlan ? 'is-open' : 'is-locked'}`}>
+          {canPlan ? <Check size={11} aria-hidden="true" /> : <Lock size={11} aria-hidden="true" />}
+          {canPlan ? 'Nether Slot open' : 'Locked'}
+        </span>
+      </div>
+
+      <label className={`wb-toggle wb-toggle-nether${toggleDisabled ? ' is-disabled' : ''}`}>
+        <input
+          type="checkbox"
+          checked={nether.enabled}
+          disabled={toggleDisabled}
+          onChange={(e) => setEnabled(e.target.checked)}
+        />
+        <span className="wb-toggle-box" aria-hidden="true"><Check size={13} /></span>
+        <span className="wb-toggle-text">
+          <span className="wb-toggle-title">Plan a Nether Stone</span>
+          <span className="wb-toggle-sub">
+            {canPlan
+              ? `Record the random rolls you are aiming for: up to ${maxTraits} traits, ${maxSpells} spells, extra Spell Gem slots and a rarity budget.`
+              : `Set the Artifact to tier 50 and turn on the post-50 upgrade to unlock this slot (currently tier ${tier}${art.extraUpgrade ? ', upgrade on' : ', upgrade off'}).`}
+          </span>
+        </span>
+      </label>
+
+      {nether.enabled && !canPlan ? (
+        <p className="wb-hint is-warn" role="status">
+          <AlertTriangle size={13} aria-hidden="true" />
+          The blueprint is on, but the Nether Slot needs Artifact tier 50 plus the post-50 upgrade. Raise the tier or turn the upgrade on — Checks reports this. Your entries are kept.
+        </p>
+      ) : null}
+
+      {nether.enabled ? (
+        <div className="wb-nether-body">
+          <div className="wb-nether-top">
+            <label className="wb-field wb-rarity">
+              <span className="wb-field-label">Rarity budget <span className="wb-field-hint">0–9,999</span></span>
+              <input
+                type="number"
+                className="input"
+                min={0}
+                max={9999}
+                step={10}
+                inputMode="numeric"
+                value={nether.rarity}
+                onChange={(e) => setRarity(e.target.value)}
+                aria-label="Nether Stone rarity budget, 0 to 9999"
+              />
+            </label>
+            <p className="wb-nether-estimate">
+              {listCost > 0 ? (
+                <>
+                  Community rarity estimate for the listed rolls: <strong>{formatNumber(listCost)}</strong>{' '}
+                  ({chosenTraits} trait roll{chosenTraits === 1 ? '' : 's'} × {formatNumber(rules.traitRarityCost)} + {chosenSpells} spell roll{chosenSpells === 1 ? '' : 's'} × {formatNumber(rules.spellRarityCost)}).
+                  A budget guide, not a guarantee.
+                </>
+              ) : (
+                <>Rarity is the stone&rsquo;s budget for its random rolls. Trait and spell costs are community estimates, not guarantees.</>
+              )}
+            </p>
+          </div>
+
+          <div className="wb-nether-group">
+            <div className="wb-nether-group-head">
+              <h5>Traits <span>random rolls</span></h5>
+              <span className="wb-nether-count">{chosenTraits}/{maxTraits} listed</span>
+            </div>
+            <div className="wb-nether-grid">
+              {Array.from({ length: maxTraits }, (_, i) => (
+                <NetherTraitTile
+                  key={i}
+                  i={i}
+                  slotIndex={slotIndex}
+                  dataIndex={index}
+                  valueId={nether.traitIds[i] ?? null}
+                  openPicker={openPicker}
+                  openSources={openSources}
+                  onClear={() => setTraitAt(i, null)}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="wb-nether-group">
+            <div className="wb-nether-group-head">
+              <h5>Spells <span>random trigger</span></h5>
+              <span className="wb-nether-count">{chosenSpells}/{maxSpells} listed</span>
+            </div>
+            <div className="wb-nether-grid">
+              {Array.from({ length: maxSpells }, (_, i) => (
+                <NetherSpellTile
+                  key={i}
+                  i={i}
+                  slotIndex={slotIndex}
+                  dataIndex={index}
+                  valueId={nether.spellIds[i] ?? null}
+                  openPicker={openPicker}
+                  openSources={openSources}
+                  onClear={() => setSpellAt(i, null)}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="wb-nether-bottom">
+            <div className="wb-field wb-nether-slots">
+              <span className="wb-field-label">Extra Spell Gem slots</span>
+              <div className="wb-nether-stepper">
+                <Stepper
+                  value={nether.extraGemSlots}
+                  min={0}
+                  max={maxExtra}
+                  onChange={(v) => patchNether((n) => ({ ...n, extraGemSlots: v }))}
+                  ariaLabel="Extra Spell Gem slots granted by the Nether Stone"
+                />
+                <span className="wb-field-hint">
+                  Each adds a Spell Gem slot to this creature (0–{maxExtra}). The Spell Gems section resizes to match.
+                </span>
+              </div>
+            </div>
+            <label className="wb-field wb-nether-note">
+              <span className="wb-field-label">Blueprint note</span>
+              <input
+                type="text"
+                className="input"
+                value={nether.note}
+                maxLength={200}
+                placeholder="e.g. target roll: two defensive traits and one extra gem slot"
+                onChange={(e) => patchNether((n) => ({ ...n, note: e.target.value }))}
+              />
+            </label>
+          </div>
+        </div>
+      ) : canPlan ? (
+        <p className="wb-nether-idle">
+          <Info size={13} aria-hidden="true" />
+          The Nether Slot is open. Turn on &ldquo;Plan a Nether Stone&rdquo; to record the random rolls you are aiming for.
+        </p>
+      ) : (
+        <p className="wb-nether-idle">
+          <Lock size={13} aria-hidden="true" />
+          The Nether Slot unlocks at Artifact tier 50 with the post-50 upgrade (+{formatNumber(data.rules.artifactCosts.extraUpgrade)} Brimstone).
+          Lowering the tier later keeps your blueprint and flags it in Checks.
+        </p>
+      )}
+
+      <details className="wb-details wb-nether-faq">
+        <summary>
+          <span><BookOpen size={13} aria-hidden="true" /> How Nether Stones work</span>
+          <ChevronDown size={14} className="wb-details-chev" aria-hidden="true" />
+        </summary>
+        <ul>
+          {rules.notes.map((note, i) => <li key={i}>{note}</li>)}
+        </ul>
+      </details>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Artifact editor
+// ---------------------------------------------------------------------------
+
+export interface ArtifactEditorProps {
+  slot: PartySlot;
+  slotIndex: number;
+  data: AppData;
+  index: DataIndexes;
+  patch: (updater: (slot: PartySlot) => PartySlot) => void;
+  openPicker: OpenPicker;
+  openSources: OpenSources;
+}
+
+export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker, openSources }: ArtifactEditorProps) {
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const netherRef = useRef<HTMLDivElement>(null);
+
+  const art = slot.artifact;
+  const rules = data.rules;
+  const maxTier = rules.artifactRules.maxTier;
+  const tier = clampTier(art.tier, maxTier);
+  const artType = art.typeId ? index.artifactTypeById.get(art.typeId) ?? null : null;
+  const extraCost = rules.artifactCosts.extraUpgrade;
+  const cost = artifactCost(tier, art.extraUpgrade, data);
+  const canAddExtra = tier >= NETHER_TIER;
+
+  const hasContent = !!art.typeId || art.tier > 1 || art.extraUpgrade || art.spellSlotId != null
+    || art.statSlots.some(Boolean) || art.trickSlots.some(Boolean) || slot.artifactTraitId != null;
+
+  const updateArtifact = (updater: (a: ArtifactPlan) => ArtifactPlan) => {
+    patch((s) => ({ ...s, artifact: updater(s.artifact) }));
+  };
+  const chooseType = (typeId: string) => updateArtifact((a) => ({ ...a, typeId }));
+  const setTier = (next: number) => updateArtifact((a) => ({ ...a, tier: clampTier(next, maxTier) }));
+  const setExtra = (checked: boolean) => updateArtifact((a) => ({ ...a, extraUpgrade: checked }));
+  const setStat = (i: number, value: string | null) => updateArtifact((a) => ({
+    ...a, statSlots: a.statSlots.map((v, k) => (k === i ? value : v)),
+  }));
+  const setTrick = (i: number, value: string | null) => updateArtifact((a) => ({
+    ...a, trickSlots: a.trickSlots.map((v, k) => (k === i ? value : v)),
+  }));
+  const setArtifactSpell = (value: string | null) => updateArtifact((a) => ({ ...a, spellSlotId: value }));
+  const setArtifactTrait = (value: string | null) => patch((s) => ({ ...s, artifactTraitId: value }));
+
+  const removeArtifact = () => {
+    setConfirmRemove(false);
+    patch((s) => ({ ...s, artifact: makeEmptyArtifact(), artifactTraitId: null }));
+  };
+
+  // --- tier helpers ---
+  const milestoneTiers = Array.from(new Set(
+    rules.artifactSlots.filter((r) => r.type !== 'nether').map((r) => r.tier),
+  )).sort((a, b) => a - b);
+  const pct = ((tier - 1) / Math.max(1, maxTier - 1)) * 100;
+  const nextUnlock = rules.artifactSlots.find((r) => r.type !== 'nether' && r.tier > tier);
+  const tierHelper = nextUnlock
+    ? `Next: ${nextUnlock.label} at tier ${nextUnlock.tier}`
+    : (art.extraUpgrade ? 'Every slot is unlocked.' : 'Tier 50 + post-50 upgrade unlocks the Nether Slot.');
+  const unlockedSlots = rules.artifactSlots.filter((r) => (r.requiresExtraUpgrade ? tier >= NETHER_TIER && art.extraUpgrade : tier >= r.tier));
+  const firstSlot = rules.artifactSlots.find((r) => r.type !== 'nether');
+
+  // --- slot rows ---
+  const statRules = rules.artifactSlots.filter((r) => r.type === 'stat');
+  const trickRules = rules.artifactSlots.filter((r) => r.type === 'trick');
+
+  let statCursor = 0;
+  let trickCursor = 0;
+  const slotRows: ReactNode[] = rules.artifactSlots.map((rule) => {
+    const locked = rule.requiresExtraUpgrade ? !(tier >= NETHER_TIER && art.extraUpgrade) : tier < rule.tier;
+
+    if (rule.type === 'stat') {
+      const i = statCursor;
+      statCursor += 1;
+      const valueId = art.statSlots[i] ?? null;
+      const mod = valueId ? index.artModById.get(valueId) ?? null : null;
+      const choose = () => openPicker({ kind: 'stat', slotIndex, index: i });
+      return (
+        <ArtSlotRow
+          key={rule.id}
+          rule={rule}
+          locked={locked}
+          hasValue={!!valueId}
+          chooseLabel="Choose"
+          onChoose={choose}
+          onClear={() => setStat(i, null)}
+          warningText={locked && valueId ? `Chosen while locked: ${rule.label} opens at Artifact tier ${rule.tier}. Raise the tier or clear this slot — Checks flags it.` : undefined}
+        >
+          {valueId && mod ? (
+            <Picked
+              name={mod.name}
+              sub={`${mod.materialName}${mod.stats.length ? ` · ${mod.stats.join(' / ')}` : ''}`}
+              text={mod.text}
+            />
+          ) : valueId ? (
+            <Picked name="Unknown material" sub="Not in this data snapshot" />
+          ) : (
+            <div className="wb-picked-empty">No stat material planned.</div>
+          )}
+        </ArtSlotRow>
+      );
+    }
+
+    if (rule.type === 'trick') {
+      const i = trickCursor;
+      trickCursor += 1;
+      const valueId = art.trickSlots[i] ?? null;
+      const mod = valueId ? index.artModById.get(valueId) ?? null : null;
+      const isGemTrick = mod?.key === 'SPELLGEMSLOTS';
+      const choose = () => openPicker({ kind: 'trick', slotIndex, index: i });
+      return (
+        <ArtSlotRow
+          key={rule.id}
+          rule={rule}
+          locked={locked}
+          hasValue={!!valueId}
+          chooseLabel="Choose"
+          onChoose={choose}
+          onClear={() => setTrick(i, null)}
+          warningText={locked && valueId ? `Chosen while locked: ${rule.label} opens at Artifact tier ${rule.tier}. Raise the tier or clear this slot — Checks flags it.` : undefined}
+        >
+          {valueId && mod ? (
+            <Picked
+              name={mod.name}
+              badges={isGemTrick ? <span className="mini-tag mini-gold">+1 Spell Gem slot</span> : undefined}
+              sub={`Material · ${mod.materialName}`}
+              text={mod.text}
+            />
+          ) : valueId ? (
+            <Picked name="Unknown material" sub="Not in this data snapshot" />
+          ) : (
+            <div className="wb-picked-empty">
+              No trick material planned.{i === 0 ? ' Trick Slot II opens at tier 25.' : ''}
+            </div>
+          )}
+        </ArtSlotRow>
+      );
+    }
+
+    if (rule.type === 'trait') {
+      const valueId = slot.artifactTraitId;
+      const trait = valueId ? index.traitById.get(valueId) ?? null : null;
+      const choose = () => openPicker({ kind: 'artifactTrait', slotIndex });
+      return (
+        <ArtSlotRow
+          key={rule.id}
+          rule={rule}
+          locked={locked}
+          hasValue={!!valueId}
+          chooseLabel="Choose"
+          onChoose={choose}
+          onClear={() => setArtifactTrait(null)}
+          warningText={locked && valueId ? `Chosen while locked: the Artifact Trait Slot opens at tier ${rule.tier}. Raise the tier or clear it — Checks flags it.` : undefined}
+        >
+          {valueId && trait ? (
+            <Picked
+              name={trait.name}
+              badges={trait.doesNotStack ? <span className="mini-tag mini-warning">Does not stack</span> : undefined}
+              sub={`Material · ${trait.materialName || 'not documented'}`}
+              text={trait.text}
+            />
+          ) : valueId ? (
+            <Picked name="Unknown trait" sub="Not in this data snapshot" />
+          ) : (
+            <div className="wb-picked-empty">
+              No trait planned.{locked ? ' Socket the trait material at the Blacksmith once this slot unlocks.' : ''}
+            </div>
+          )}
+        </ArtSlotRow>
+      );
+    }
+
+    if (rule.type === 'spell') {
+      const valueId = art.spellSlotId;
+      const spell = valueId ? index.spellById.get(valueId) ?? null : null;
+      const choose = () => openPicker({ kind: 'artifactSpell', slotIndex });
+      return (
+        <ArtSlotRow
+          key={rule.id}
+          rule={rule}
+          locked={locked}
+          hasValue={!!valueId}
+          chooseLabel="Choose"
+          onChoose={choose}
+          onClear={() => setArtifactSpell(null)}
+          warningText={locked && valueId ? `Chosen while locked: the Artifact Spell Slot opens at tier ${rule.tier}. Raise the tier or clear it — Checks flags it.` : undefined}
+        >
+          {valueId && spell ? (
+            <Picked
+              name={spell.name}
+              badges={spell.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : undefined}
+              sub={`${spell.klass || 'Unknown class'} · ${spell.charges ?? '?'} charges · gem tier and properties are ignored here`}
+              text={spell.text}
+            />
+          ) : valueId ? (
+            <Picked name="Unknown spell" sub="Not in this data snapshot" />
+          ) : (
+            <div className="wb-picked-empty">No spell planned for the Artifact Spell Slot.</div>
+          )}
+        </ArtSlotRow>
+      );
+    }
+
+    // Nether slot summary row — editing happens in the blueprint block below.
+    const nether = slot.nether;
+    const netherTraits = nether.traitIds.filter(Boolean).length;
+    const netherSpells = nether.spellIds.filter(Boolean).length;
+    const jumpToNether = () => netherRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return (
+      <ArtSlotRow
+        key={rule.id}
+        rule={rule}
+        locked={locked}
+        hasValue={nether.enabled}
+        chooseLabel=""
+        warningText={nether.enabled && locked ? 'The Nether Stone blueprint is on, but the Nether Slot needs Artifact tier 50 plus the post-50 upgrade. Checks reports this.' : undefined}
+      >
+        {nether.enabled ? (
+          <>
+            <div className="wb-picked-name">
+              Nether Stone blueprint
+              <span className="mini-tag mini-violet">Rarity {formatNumber(nether.rarity)}</span>
+            </div>
+            <div className="wb-picked-sub">
+              {netherTraits} trait{netherTraits === 1 ? '' : 's'} · {netherSpells} spell{netherSpells === 1 ? '' : 's'} · +{Math.max(0, Math.min(8, nether.extraGemSlots || 0))} Spell Gem slot{Math.max(0, Math.min(8, nether.extraGemSlots || 0)) === 1 ? '' : 's'}
+            </div>
+          </>
+        ) : (
+          <div className="wb-picked-empty">
+            {locked ? 'No Nether Stone planned. The Nether Slot unlocks at tier 50 with the post-50 upgrade.' : 'No Nether Stone planned — use the blueprint below to record one.'}
+          </div>
+        )}
+        <div className="wb-artslot-jump">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={jumpToNether}>
+            {nether.enabled ? 'Edit blueprint' : 'Nether blueprint'} <ChevronDown size={13} aria-hidden="true" />
+          </button>
+        </div>
+      </ArtSlotRow>
+    );
+  });
+
+  return (
+    <Card step="04" eyebrow="Artifact" title="Artifact">
+      {/* --- Type --- */}
+      <div className="wb-art-head">
+        <h4 className="wb-subhead"><Hammer size={14} aria-hidden="true" /> Artifact type</h4>
+        {hasContent ? (
+          <div className="wb-art-remove">
+            {confirmRemove ? (
+              <>
+                <span className="wb-confirm-text">Remove this artifact plan{slot.nether.enabled ? ' (an enabled Nether blueprint is kept and flagged)' : ''}?</span>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmRemove(false)}>Keep</button>
+                <button type="button" className="btn btn-danger btn-sm" onClick={removeArtifact}>
+                  <Trash2 size={13} aria-hidden="true" /> Remove
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-ghost btn-sm wb-remove-btn" onClick={() => setConfirmRemove(true)}>
+                <Trash2 size={13} aria-hidden="true" /> Remove artifact
+              </button>
+            )}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="wb-type-grid" role="group" aria-label="Artifact type">
+        {rules.artifactTypes.map((t) => {
+          const Icon = TYPE_ICONS[t.id] ?? Shield;
+          const selected = art.typeId === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              className={`wb-type${selected ? ' is-active' : ''}`}
+              aria-pressed={selected}
+              onClick={() => chooseType(t.id)}
+              title={t.note}
+            >
+              <span className="wb-type-top">
+                <span className="wb-type-icon" aria-hidden="true"><Icon size={18} /></span>
+                {selected ? <span className="wb-type-check" aria-hidden="true"><Check size={12} /></span> : null}
+              </span>
+              <span className="wb-type-name">{t.name}</span>
+              <span className="wb-type-stat">{t.stat}</span>
+              <span className="wb-type-proc">{t.proc}% on {t.trigger.toLowerCase()}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="wb-note">
+        {artType ? <Swords size={13} aria-hidden="true" /> : <Info size={13} aria-hidden="true" />}
+        <span className={artType ? undefined : 'muted'}>
+          {artType
+            ? artType.note
+            : 'Choose a type to set the Artifact’s base stat and when its Spell Slot fires. You can plan slots first — Checks will remind you to pick a type.'}
+        </span>
+      </p>
+
+      <hr className="wb-rule" />
+
+      {/* --- Tier + cost --- */}
+      <div className="wb-subhead-row">
+        <h4 className="wb-subhead"><Hammer size={14} aria-hidden="true" /> Artifact tier</h4>
+        <div className="wb-tier-display" aria-live="polite">
+          <span className="wb-tier-big">{tier}</span>
+          <span className="wb-tier-of">/ {maxTier}</span>
+        </div>
+      </div>
+
+      <div className="wb-tier-flex">
+        <div className="wb-tier-controls">
+          <input
+            type="range"
+            className="wb-range"
+            min={1}
+            max={maxTier}
+            step={1}
+            value={tier}
+            onChange={(e) => setTier(Number(e.target.value))}
+            aria-label="Artifact tier"
+            style={{ '--wb-pct': `${pct}%` } as CSSProperties}
+          />
+          <div className="wb-tier-ticks" aria-hidden="true">
+            {milestoneTiers.map((t) => (
+              <span
+                key={t}
+                className={`wb-tick${tier >= t ? ' is-past' : ''}`}
+                style={{ left: `${((t - 1) / Math.max(1, maxTier - 1)) * 100}%` }}
+              >
+                <i />T{t}
+              </span>
+            ))}
+          </div>
+          <div className="wb-tier-row">
+            <Stepper value={tier} min={1} max={maxTier} onChange={setTier} ariaLabel="Artifact tier" />
+            <span className="wb-tier-helper">{tierHelper}</span>
+          </div>
+        </div>
+
+        <div className="wb-cost" role="group" aria-label="Artifact Brimstone cost">
+          <div className="wb-cost-row">
+            <span>Tier {tier} · {formatNumber(rules.artifactCosts.craft)} craft + {formatNumber(Math.max(0, cost.tierCost - rules.artifactCosts.craft))} upgrades</span>
+            <strong>{formatNumber(cost.tierCost)}</strong>
+          </div>
+          {art.extraUpgrade ? (
+            <div className="wb-cost-row">
+              <span>Post-50 Nether upgrade</span>
+              <strong>+{formatNumber(cost.extraUpgrade)}</strong>
+            </div>
+          ) : null}
+          <div className="wb-cost-row is-total">
+            <span>Total Brimstone</span>
+            <strong>{formatNumber(cost.total)}</strong>
+          </div>
+          {!art.extraUpgrade ? (
+            <p className="wb-cost-note">
+              {canAddExtra
+                ? `Add the post-50 upgrade for +${formatNumber(extraCost)} Brimstone.`
+                : `The post-50 upgrade adds ${formatNumber(extraCost)} Brimstone at tier 50.`}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      {/* --- Post-50 upgrade --- */}
+      <label className={`wb-toggle${canAddExtra ? '' : ' is-disabled'}`}>
+        <input
+          type="checkbox"
+          checked={art.extraUpgrade}
+          disabled={!canAddExtra}
+          onChange={(e) => setExtra(e.target.checked)}
+        />
+        <span className="wb-toggle-box" aria-hidden="true"><Check size={13} /></span>
+        <span className="wb-toggle-text">
+          <span className="wb-toggle-title">Post-50 upgrade — unlock the Nether Slot</span>
+          <span className="wb-toggle-sub">
+            +{formatNumber(extraCost)} Brimstone{canAddExtra ? ' · does not raise the tier' : ' · Set tier to 50 to enable'}
+          </span>
+        </span>
+      </label>
+
+      {art.extraUpgrade && !canAddExtra ? (
+        <p className="wb-hint is-warn" role="status">
+          <AlertTriangle size={13} aria-hidden="true" />
+          The post-50 upgrade is on, but the Artifact is tier {tier}. Raise the Artifact to tier 50 or turn the upgrade off — Checks reports this as an error. Nothing was cleared automatically.
+        </p>
+      ) : null}
+
+      {/* --- Unlocked slot names --- */}
+      <div className="wb-unlocked">
+        <span className="wb-unlocked-label">Open at this tier</span>
+        <div className="wb-unlocked-chips">
+          {unlockedSlots.length > 0 ? (
+            unlockedSlots.map((s) => (
+              <span key={s.id} className="chip wb-unlocked-chip">{s.label}</span>
+            ))
+          ) : (
+            <span className="wb-unlocked-none">
+              None yet{firstSlot ? ` — ${firstSlot.label} opens at tier ${firstSlot.tier}` : ''}.
+            </span>
+          )}
+        </div>
+      </div>
+
+      <hr className="wb-rule" />
+
+      {/* --- Slots --- */}
+      <div className="wb-subhead-row">
+        <h4 className="wb-subhead"><Sparkles size={14} aria-hidden="true" /> Artifact slots</h4>
+        <span className="wb-state is-neutral">{rules.artifactSlots.length} slots · {unlockedSlots.length} open</span>
+      </div>
+      <div className="wb-artslots">{slotRows}</div>
+      <p className="wb-footnote">
+        <Info size={13} aria-hidden="true" />
+        <span>{rules.artifactRules.unsocketing} Lowering the tier never clears a slot — it stays visible with a warning until you clear it or raise the tier again.</span>
+      </p>
+
+      {/* --- Nether blueprint --- */}
+      <NetherBlueprint
+        slot={slot}
+        slotIndex={slotIndex}
+        data={data}
+        index={index}
+        patch={patch}
+        openPicker={openPicker}
+        openSources={openSources}
+        scrollRef={netherRef}
+      />
+    </Card>
+  );
+}

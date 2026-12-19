@@ -60,8 +60,8 @@
 .sheet-count.is-ok { color: var(--success); } .sheet-count.is-warn { color: var(--warning); } .sheet-count.is-bad { color: var(--danger); }
 .sheet-stamp { font-family: var(--font-mono); font-size: 9px; color: var(--faint); letter-spacing: 0.06em; }
 .hero-float { position: absolute; display: inline-flex; align-items: center; gap: 6px; background: #1d1928; border: 1px solid var(--border-strong); border-radius: 99px; padding: 6px 11px; font-size: 11px; color: var(--ink-soft); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4); white-space: nowrap; }
-.hero-float-a { top: 28px; left: 0; transform: rotate(-2deg); }
-.hero-float-b { bottom: 26px; right: 0; transform: rotate(1.6deg); color: var(--gold-bright); border-color: rgba(201, 170, 112, 0.35); }
+.hero-float-a { top: -6px; left: 14px; transform: rotate(-2deg); z-index: 2; }
+.hero-float-b { bottom: -8px; right: 4px; transform: rotate(1.6deg); color: var(--gold-bright); border-color: rgba(201, 170, 112, 0.35); z-index: 2; }
 .hero-float-b svg { color: var(--gold); }
 
 /* Home sections */
@@ -111,7 +111,7 @@
 .pillar-icon { width: 40px; height: 40px; border-radius: 11px; display: flex; align-items: center; justify-content: center; color: var(--gold-bright); background: var(--gold-dim); border: 1px solid rgba(201, 170, 112, 0.25); margin-bottom: 14px; }
 .pillar-card h3 { font-family: var(--font-display); font-weight: 500; font-size: 21px; margin-bottom: 8px; }
 .pillar-card p { color: var(--muted); font-size: 13.5px; line-height: 1.62; flex: 1; }
-.pillar-link { display: inline-flex; align-items: center; gap: 5px; margin-top: 14px; font-size: 12.5px; font-weight: 650; color: var(--gold-bright); text-decoration: none; }
+.pillar-link { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 10px 0; min-height: 40px; font-size: 12.5px; font-weight: 650; color: var(--gold-bright); text-decoration: none; }
 .pillar-link:hover { text-decoration: underline; }
 .snapshot-strip { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; margin-top: 16px; padding: 14px 18px; border: 1px solid var(--border); border-radius: 12px; background: rgba(7, 6, 10, 0.45); }
 .snapshot-strip > div { display: flex; flex-direction: column; gap: 1px; }

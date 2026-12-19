@@ -14,7 +14,15 @@ npm run dev        # local dev server (Vite)
 npm run build      # type-check + production build into dist/
 npm run preview    # preview the production build
 npm test           # Vitest core + data integrity tests
-npm run data       # rebuild public/data/*.json from committed snapshots
+npm run data       # rebuild public/data/*.json and validate the shards
+```
+
+End-to-end smoke checks use Playwright's Chromium against a preview build:
+
+```bash
+npm run build
+npm run preview -- --port 4173    # leave running in another terminal
+npm run smoke                     # screenshots + interaction checks -> test-results/
 ```
 
 Requires Node 20+ (built with Node 26) and Python 3.11+ for the data pipeline.
@@ -48,6 +56,16 @@ There is **no account, server, or automatic sync**. Saves stay in the browser wh
   - Curated rule summaries in `data/curated/*.json` with evidence noted per fact (e.g., Artifact tier costs, Reliquary costs, Royal Anointment caps, False God pools from the wiki/Guilds page, 2.0 patch notes).
 - Sprites are the community API's battle sprites in `public/sprites/` (1,198 files). Creatures without a sprite (mostly new 2.0 creatures) show a class-colored monogram, never a fabricated image.
 
+### Snapshot at a glance
+
+| Measure | Value |
+| --- | --- |
+| Indexed records (10 shards) | 6,646 |
+| Records with at least one known way to obtain them | 6,232 (93.8%) |
+| Records with only an explicit Unknown acquisition card | 414 (42 special/boss creatures — 35 of them identified as Nether Bosses — + 82 new 2.0 spells with no documented specific source yet + 290 Rodian Mastery/Backer/boss trait materials with no standard source) |
+| Trait texts verified against local 2.0 strings | 1,780 / 1,780 |
+| Spell texts verified against local 2.0 strings | 747 / 747 |
+
 ### Confidence model
 
 | Badge | Meaning |
@@ -63,6 +81,11 @@ Coverage and every known gap are visible on the **Data & sources** page and gene
 
 - The 2.0 in-game Codex says maximum-tier Artifacts can have up to **4 Stat Slots**, while the documented tier table yields three (3, 10, 35). The planner uses the documented table and flags the fourth slot as unresolved until its unlock condition is verified.
 - Some new 2.0 spells have no documented specific inscription source yet; they carry an explicit “no verified source yet” card.
+- 290 trait materials belonging to Rodian Mastery, Backer or special boss traits have no documented standard creature, shop or mission target. Their Trait Slot use is known, but their acquisition shows an explicit Unknown card rather than a guessed Assassination target.
+- Card-set collection counts: the Compendium sheet is stale or missing for most sets (it differs from the 2.0-updated wiki Cards table on 136 of 155 sets and leaves 18 sets unlisted). The planner uses the wiki’s 2.0 table, which covers all 155 sets and includes the new 2.0 families.
+- 19 legacy Compendium trait-material names (mostly older Backer/boss traits) do not exist in the 2.0 game item strings; their names are kept as printed in the Compendium and flagged Community.
+- Anneltha is present in the game data, Rover API and wiki but absent from the Compendium’s Avatar Reference Sheet; its Avatar row is added from those sources, leaving undocumented cells (Godspawn, Dumpling skin) blank rather than guessed.
+- The Compendium God Shops sheet still lists Spell Gem dust/jewels at 10 Emblems, but the official 2.0 patch notes lowered them to 1 Emblem each; the planner shows the 2.0 price.
 - Some new 2.0 creatures (mainly 2.0 additions) lack public base-stat blocks; their stats are shown as not documented.
 - Artifact socket percentages and Nether Stone roll odds are not fixed data. The planner records target picks and applies only documented hard caps.
 - The wiki mixes pre-2.0 numbers in places; game-file text and official patch notes outrank it and community-only claims carry a Community badge.
@@ -99,12 +122,19 @@ python pipeline/build_data.py         # rebuild public/data/*.json
 
 ### Data model notes
 
-- `public/data/`: `meta`, `creatures` (1,402; 1,204 with stats; 160 from the 2.0 sheet), `traits` (1,781; 1,780 verified against local strings), `materials` (1,740), `spells` (747; all 747 texts verified against local strings; 82 new 2.0 spells have no documented specific source yet and carry an Unknown card), `specs` (43, including Antiquarian/Mermaid/Mesmerist with all 48 2.0 perks mapped), `perks` (661), `relics` (31 × 10 ranks), `cards` (155 sets × 3 tiers), `artifactMods` (64), `gemProps` (28), `reference`, `rules`.
+- `public/data/`: `meta`, `creatures` (1,399; 1,201 with stats; 160 from the 2.0 sheet; Rover API name typos folded into canonical creatures), `traits` (1,780; all 1,780 verified against local strings), `materials` (1,738; names canonicalized against the 2.0 game item strings), `spells` (747; all 747 texts verified against local strings; 82 new 2.0 spells have no documented specific source yet and carry an Unknown card), `specs` (43, including Antiquarian/Mermaid/Mesmerist with all 48 2.0 perks mapped), `perks` (661; 605 Anointment-eligible under the 2.0.36 rule), `relics` (31 × 10 ranks), `cards` (155 sets × 3 tiers using the 2.0 wiki counts), `artifactMods` (64), `gemProps` (28), `reference` (31 Avatars), `rules`.
 - Trait/spell texts prefer the verified local game string; source cards use entity-specific data joined by name from the compendium, 2.0 sheet, God Shops sheet and API. Unmatched entries are flagged rather than dropped or guessed.
 
 ## GitHub Pages deployment
 
 The app uses `base: './'` and hash routing, so `dist/` works from a project-page subpath. `.github/workflows/deploy.yml` runs tests + build and deploys `dist/` through GitHub Actions Pages on pushes to `main`. In the repo settings, set **Pages → Build and deployment → Source: GitHub Actions** once. No backend, secrets, or database are required. Until a remote is configured, the repo is local-only.
+
+## Verification
+
+- `npm test` — 180 Vitest tests across `build.test.ts` (validation/cost/perk/gem/artifact/relic rules, fusion class inheritance, sample builds), `codec.test.ts` (share codes, URL/JSON import, malformed input) and `data.test.ts` (counts, Anointment eligibility, card thresholds, material canonical names, reference normalization, Gate of the Gods sourcing, referential integrity, duplicate IDs, markup/mojibake hygiene).
+- `python pipeline/validate_data.py` — 6,646 records across 10 shards, no hard errors.
+- `npm run smoke` — 25 Playwright checks against the production preview: home, data ledger, Codex search + detail sheets with modal focus trap/restore, workbench sample + team panel, plan sheet + print emulation, share code/link round-trip, new-build editing + mismatch warning, reload persistence, mobile layouts with no horizontal overflow, mobile Codex deep-link tab centering, tablet nav labels + workbench quick bar, and offline PWA reload of home + Codex. Screenshots land in `test-results/` (git-ignored).
+- Modal dialogs move focus inside, trap Tab/Shift+Tab and restore focus to the trigger on close; import errors announce via `role="alert"`; light/dark small text meets WCAG AA contrast.
 
 ## Attribution & licenses
 

@@ -95,7 +95,7 @@ function HeroSheet() {
         </div>
       </div>
       <div className="hero-float hero-float-a"><ConfidenceBadge confidence="verified" small /> <span>game build {data.meta.steamBuildId || '2.0'}</span></div>
-      <div className="hero-float hero-float-b"><Sparkles size={13} /><span>Every item traced to a source</span></div>
+      <div className="hero-float hero-float-b"><Sparkles size={13} /><span>Every pick shows its sources — or its gaps</span></div>
     </div>
   );
 }
@@ -359,7 +359,7 @@ export function HomePage() {
             spellCheck={false}
             aria-label="Build code, share link, or JSON"
           />
-          {importError && <div className="form-error"><AlertTriangle size={15} /> {importError}</div>}
+          {importError && <div className="form-error" role="alert"><AlertTriangle size={15} aria-hidden="true" /> {importError}</div>}
           <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn-ghost" onClick={() => { setImportOpen(false); setImportError(null); }}>Cancel</button>
             <button type="button" className="btn btn-primary" onClick={() => tryImport(importText)} disabled={!importText.trim()}><Upload size={15} /> Import build</button>

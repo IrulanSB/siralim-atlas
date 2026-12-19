@@ -6,11 +6,12 @@
   "description": "Siralim Ultimate 2.0 build planner and sourcing companion",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "data": "python pipeline/build_data.py",
+    "smoke": "node scripts/smoke.mjs",
+    "data": "python pipeline/build_data.py && python pipeline/validate_data.py",
     "snapshot": "python pipeline/capture_snapshot.py"
   },
   "dependencies": {

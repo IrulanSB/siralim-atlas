@@ -59,10 +59,15 @@
   .topbar-inner { padding: 0 16px; gap: 12px; }
   .brand-sub { display: none; }
   .topbar-meta { display: none; }
-  .topnav { margin-left: auto; }
-  .topnav-link { padding: 7px 9px; font-size: 13px; }
-  .topnav-link span { display: none; }
-  .topnav-link svg { width: 17px; height: 17px; }
+  .topnav { margin-left: auto; gap: 2px; }
+  /* Keep the text labels down to the mobile-nav breakpoint so links never become unnamed icons. */
+  .topnav-link { padding: 7px 9px; font-size: 13px; gap: 6px; }
+  .topnav-link svg { width: 16px; height: 16px; }
+}
+
+@media (max-width: 820px) {
+  .topnav-link { padding: 7px 8px; font-size: 12.5px; gap: 5px; }
+  .topnav-link svg { display: none; }
 }
 
 @media (max-width: 720px) {

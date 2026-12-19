@@ -143,7 +143,7 @@ export function DataPage() {
             <article className="rule-card">
               <div className="rule-card-head"><CheckCircle2 size={17} /><h3>Anointments &amp; perks</h3></div>
               <p>Base Anointment cap is {rules.anointmentRules.baseCap}. Royal's Highborn adds {rules.anointmentRules.royal.highbornExtra} (or {rules.anointmentRules.royal.highbornAscensionExtra} if all other non-challenge specs are ascended); Master of All adds {rules.anointmentRules.royal.masterOfAllExtra}. Perk points are earned from Realm Quests and not tracked here.</p>
-              <p className="rule-note">2.0 excludes 12 perks from Anointments, including Inertia, Controlled Anger, Superstition, Renounce the Light and others listed in the planner rules.</p>
+              <p className="rule-note">2.0.36 rule: every standard perk is Anointment-eligible except 12 explicit exclusions (Inertia, Controlled Anger, Life After Death, Masochistic Tendencies, Hemostasis, Sleight of Hand, Somnus, Superstition, Kill &apos;Em With Kindness, Derelict Blockade, Last of the Ancients, Renounce the Light) and Royal&apos;s Master of All. Ascension perks are never Anointments. {rules.anointmentRules.nonAnointmentNote}</p>
             </article>
             <article className="rule-card">
               <div className="rule-card-head"><Database size={17} /><h3>Nether Stones</h3></div>

@@ -344,9 +344,13 @@ function slotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, in
   out.push(`### Slot ${slotIndex + 1} — ${esc(heading)}`, '');
 
   // Creature
+  const secondaryPartner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
   if (creature) {
+    const effectiveClass = secondaryPartner?.klass || creature.klass || 'Unknown class';
+    const classFromFusion = secondaryPartner && secondaryPartner.klass && secondaryPartner.klass !== creature.klass
+      ? `class from fusion with ${secondaryPartner.name}` : null;
     const tags = [
-      creature.klass || 'Unknown class',
+      classFromFusion ? `${effectiveClass} (${classFromFusion})` : effectiveClass,
       creature.race ? `${creature.race} race` : null,
       creature.family ? `${creature.family} family` : null,
       creature.isNew2_0 ? 'New in 2.0' : null,
@@ -424,7 +428,8 @@ function slotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, in
       if (!modId) { out.push(`- **${label}:** empty`); return; }
       const mod = index.artModById.get(modId);
       const locked = art.tier < statTiers[si] ? ` _(locked until tier ${statTiers[si]})_` : '';
-      out.push(`- **${label}:** ${mod ? `${esc(mod.name)} — material ${esc(mod.materialName)} · ${oneLine(mod.text)}` : 'unknown material entry'}${locked}`);
+      const modText = mod ? oneLine(mod.text) : '';
+      out.push(`- **${label}:** ${mod ? `${esc(mod.name)} — material ${esc(mod.materialName)}${modText ? ` · ${modText}` : ''}` : 'unknown material entry'}${locked}`);
     });
     const trickTiers = [5, 25];
     art.trickSlots.forEach((modId, si) => {
@@ -432,7 +437,8 @@ function slotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, in
       if (!modId) { out.push(`- **${label}:** empty`); return; }
       const mod = index.artModById.get(modId);
       const locked = art.tier < trickTiers[si] ? ` _(locked until tier ${trickTiers[si]})_` : '';
-      out.push(`- **${label}:** ${mod ? `${esc(mod.name)} — material ${esc(mod.materialName)} · ${oneLine(mod.text)}` : 'unknown material entry'}${locked}`);
+      const modText = mod ? oneLine(mod.text) : '';
+      out.push(`- **${label}:** ${mod ? `${esc(mod.name)} — material ${esc(mod.materialName)}${modText ? ` · ${modText}` : ''}` : 'unknown material entry'}${locked}`);
     });
     if (slot.artifactTraitId) {
       const locked = art.tier < 15 ? ' _(locked until tier 15)_' : '';
@@ -661,7 +667,7 @@ export function buildToMarkdown(build: Build, data: AppData, index: DataIndexes,
       const tiers = [...set.tiers].sort((a, b) => a.tier - b.tier);
       for (const t of tiers) {
         const mark = t.tier < tier ? 'reached' : t.tier === tier ? 'target' : 'not reached';
-        lines.push(`- **Tier ${roman(t.tier)} — ${t.required} cards** (${mark}): ${oneLine(t.text)}`);
+        lines.push(`- **Tier ${roman(t.tier)} — ${t.required > 0 ? `${t.required} cards` : 'card count unlisted'}** (${mark}): ${oneLine(t.text)}`);
       }
       lines.push('');
     }

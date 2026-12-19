@@ -1,6 +1,6 @@
 import LZString from 'lz-string';
 import type { Build } from './types';
-import { createEmptyBuild, makeEmptyArtifact, makeEmptyNether, syncGemSlots } from './build';
+import { createEmptyBuild, makeEmptyArtifact, makeEmptyGem, makeEmptyNether, syncGemSlots } from './build';
 import type { AppData, DataIndexes } from './types';
 
 export const SHARE_PREFIX = 'SA1';
@@ -89,7 +89,9 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
         };
       }),
     };
-    if (slot.gems.length === 0) slot.gems = [];
+    // Missing/empty gem lists fall back to the default empty gems when no data index is supplied.
+    // (With data + index, syncGemSlots below recomputes the exact count from rules and bonuses.)
+    if (slot.gems.length === 0) slot.gems = [makeEmptyGem(), makeEmptyGem(), makeEmptyGem()];
     if (data && index) slot = syncGemSlots(slot, data, index);
     return slot;
   });

@@ -228,6 +228,9 @@ export interface RulesData {
   anointmentRules: {
     baseCap: number;
     excludedPerks: string[];
+    nonAnointmentPerks: string[];
+    nonAnointmentNote?: string;
+    eligibilityRule?: string;
     royal: { highbornExtra: number; highbornAscensionExtra: number; masterOfAllExtra: number };
     sources: string;
     sourceKind: string;

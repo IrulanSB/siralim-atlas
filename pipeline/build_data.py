@@ -177,6 +177,79 @@ api_spells = list(csv.DictReader((SNAP / "api" / "spells.csv").open(encoding="ut
 api_creature_by_name = {norm(r["name"]): r for r in api_creatures}
 api_spell_by_name = {norm(r["name"]): r for r in api_spells}
 api_creature_aliases = {"abacus": "abacus mimic", "avaritia sin": "avarita sin", "bashcloak": "bashloack"}
+# Rover API name typos that are really rows for Compendium creatures; never add as separate creatures.
+API_ALIAS_TARGETS = set(api_creature_aliases.values())
+# Compendium trait-name typos resolved to the canonical in-game / Structured Compendium name.
+TRAIT_NAME_FIXES = {"scoundrel strike": "Scoundrel's Strike"}
+
+def mat_key(s: str | None) -> str:
+    """Normalize a material name, folding possessive apostrophes (Kraynaks' == Kraynaks's)."""
+    s = re.sub(r"['’]s\b", "", (s or "").lower())
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+# Canonical trait-material names from the installed 2.0 game item strings (L_MAT_* keys).
+game_materials_by_key: dict[str, str] = {}
+for _key, _entry in game.get("items", {}).items():
+    if _key.startswith("L_MAT_"):
+        _name = (_entry.get("english") or "").strip()
+        if _name:
+            game_materials_by_key[mat_key(_name)] = _name
+
+
+# Compendium material names that do not match the 2.0 game item strings by spelling alone.
+GAME_MATERIAL_ALIASES = {
+    "opalscenteye": "Opalescent Eye",
+    "bersekersweat": "Berserker Sweat",
+    "gloopidatorgel": "Gloopdiator Gel",
+    "mathtextbook": "Mathematics Textbook",
+    "neutralhivenetworkimplant": "Neural Hive Network Implant",
+    "voltaticpelt": "Voltaic Pelt",
+    "particleof8004": "Particle of B004",
+    "fadedgarnet": "Fading Garnet",
+    "tetsuoyakodon": "Armored Eggshell",
+    "sigiloftheleeche": "Sigil of the Leech",
+    "sigilofthesphinxe": "Sigil of the Sphinx",
+}
+
+# Nether Bosses are identified by their boss-script keys in the installed game files (L_D_NBOSS_*).
+NETHER_BOSS_TOKENS = {
+    m.group(1)
+    for k in game.get("bosses", {})
+    if (m := re.match(r"L_D_NBOSS_([A-Z0-9]+?)(?:_\d+|_LOOP|_END)?$", k))
+}
+NETHER_BOSS_NAME_ALIASES = {
+    "aspect of meraxis": "ASPECTS", "blacksmith ianne": "IANNE",
+    "inner darkness": "SHADOWS", "judgement and mercy": "JUDGMENTANDMERCY",
+}
+
+
+def is_nether_boss(name: str) -> bool:
+    token = re.sub(r"[^A-Z0-9]", "", (name or "").upper())
+    return token in NETHER_BOSS_TOKENS or NETHER_BOSS_NAME_ALIASES.get(norm(name)) in NETHER_BOSS_TOKENS
+
+
+def resolve_material_name(comp_name: str, sheet_name: str = "") -> str:
+    """Pick the canonical 2.0 material name. Returns '' when the source says no material exists."""
+    for candidate in (sheet_name, comp_name):
+        if not candidate or not candidate.strip():
+            continue
+        if norm(candidate) == "no material exists":
+            return ""
+        key = mat_key(candidate)
+        if key in game_materials_by_key:
+            return game_materials_by_key[key]
+        if key in GAME_MATERIAL_ALIASES:
+            return GAME_MATERIAL_ALIASES[key]
+    # Not present in the 2.0 game item strings: keep the Compendium spelling (e.g. legacy boss items).
+    for candidate in (sheet_name, comp_name):
+        if candidate and candidate.strip() and norm(candidate) != "no material exists":
+            return candidate.strip()
+    return ""
+
+
+def canonical_material_name(name: str) -> str:
+    return resolve_material_name(name)
 
 # Structured index lookups
 idx_traits_by_name = {norm(r["name"]): r for r in idx_records if r["type"] == "traits"}
@@ -197,7 +270,7 @@ for row in godshop_rows:
     if row["type"] == "Mana":
         mana_by_item[key].append(row)
     elif row["type"] == "Trait":
-        traitmat_by_item[key].append(row)
+        traitmat_by_item[mat_key(row["item"])].append(row)
     elif row["type"] == "Inscription":
         inscription_by_item[key].append(row)
     elif row["type"] == "Crafting Material":
@@ -211,12 +284,16 @@ KNOWN_REALMS = {
     "Bastion of the Void", "Sanctum Umbra", "Azure Dream", "Titan's Wound", "Eternity's End",
     "Frostbite Caverns", "Temple of Lies", "Great Pandemonium", "Kingdom of Heretics", "Blood Grove",
     "The Swamplands", "Arachnid Nest", "Unsullied Meadows", "Where the Dead Ships Dwell",
-    "Caustic Reactor", "Path of the Damned", "Gate of the Gods", "Land of Breath & Balance",
+    "Caustic Reactor", "Path of the Damned", "Land of Breath & Balance",
     "Land of Breath and Balance", "Forgotten Lab", "Gambler's Hive", "Damarel", "Amalgam Gardens",
     "Fae Lands", "Astral Gallery", "Overgrown Temple", "Sea Blood Grove", "Forbidden Depths",
     "Sanctum Imbra", "Frostbite Cavern",
 }
-REALM_ALIASES = {"Frostbite Cavern": "Frostbite Caverns", "Sanctum Imbra": "Sanctum Umbra"}
+REALM_ALIASES = {
+    "Frostbite Cavern": "Frostbite Caverns",
+    "Sanctum Imbra": "Sanctum Umbra",
+    "Land of Breath & Balance": "Land of Breath and Balance",
+}
 
 
 def classify_source_token(token: str) -> list[dict]:
@@ -224,11 +301,19 @@ def classify_source_token(token: str) -> list[dict]:
     t = token.strip()
     if not t or t.lower() == "unknown":
         return []
+    # Gate of the Gods is a special god-challenge feature, not a wild realm.
+    if t == "Gate of the Gods":
+        return [claim(
+            "gotg", "Gate of the Gods — god challenge",
+            "Challenge this god at the Gate of the Gods (unlocked by defeating each Nether Boss). Winning grants 10% of that god's Mana per difficulty; at 100% Mana you can summon the Avatar. (Game Codex: Gate of the Gods.)",
+            evidence="game-files", confidence="verified", location="Gate of the Gods",
+            prerequisites="Unlock the Gate of the Gods and obtain a Gate of the Gods Key",
+        )]
     if t in KNOWN_REALMS:
         realm = REALM_ALIASES.get(t, t)
         return [claim("realm", f"Wild encounter — {realm}", f"Can spawn in {realm}.", evidence="rover-api")]
     if t == "Otherworld Portal":
-        return [claim("exotic", "Otherworld Portal", "Rare portal found in realms starting at Realm Depth 30. Defeat the Exotic creature inside to gain Mana to summon it.", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Exotic")]
+        return [claim("exotic", "Otherworld Portal", "Starting at Realm Depth 30, Otherworld Portals sometimes appear in realms and lead to an Exotic creature's lair. Defeating it grants Mana to summon the Exotic plus Stardust (spendable at Nethermancer Ned for any Exotic).", evidence="game-files", confidence="verified", prerequisites="Reach Realm Depth 30")]
     if t.endswith("Guild"):
         return [claim("guild", t, f"Sold by the {t} shop once Guilds are unlocked in the post-game. See Reference → Guilds.", evidence="rover-api", prerequisites="Unlock Guilds in the post-game")]
     if t.endswith("God Shop"):
@@ -242,8 +327,6 @@ def classify_source_token(token: str) -> list[dict]:
         return [claim("special", "Rare Encounter", "Spawns as a rare encounter in realms.", evidence="rover-api")]
     if t == "Nether Realms":
         return [claim("special", "Nether Realms", "Encountered through Nether Realms portals.", evidence="rover-api")]
-    if t == "Gate of the Gods":
-        return [claim("special", "Gate of the Gods", "Found at the Gate of the Gods.", evidence="rover-api")]
     if t == "Treasure Golems":
         return [claim("special", "Treasure Golems", "Obtained through the Treasure Golem rare encounter.", evidence="rover-api")]
     if t == "Other":
@@ -261,6 +344,23 @@ def god_shop_claim(row: dict, item_type: str) -> dict:
         cost=f"Favor Tier {tier}; listed price {row['price']}",
         prerequisites=f"Unlock {row['god']} God Shop tier {tier} through Favor.",
     )
+
+
+# Extra documented sources that the Rover API / Compendium do not carry (wiki specialization pages).
+CREATURE_EXTRA_CLAIMS: dict[str, list[dict]] = {
+    "benthic guardian": [claim(
+        "starter", "Mermaid starting creature",
+        "Benthic Guardian is the Mermaid specialization's primary starting creature. Start a new game as Mermaid (or unlock Mermaid) to obtain it.",
+        evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Mermaid",
+        prerequisites="Choose Mermaid as your starting specialization",
+    )],
+    "pearlescent denizen": [claim(
+        "starter", "Mermaid secondary starting creature",
+        "After the tutorial battle with Everett, Pearlescent Denizen is unlocked as the Mermaid specialization's secondary starting creature.",
+        evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Mermaid",
+        prerequisites="Choose Mermaid as your starting specialization",
+    )],
+}
 
 
 def build_creature_acquisition(name: str, race: str, api_row: dict | None, sheet_row: dict | None) -> list[dict]:
@@ -296,16 +396,29 @@ def build_creature_acquisition(name: str, race: str, api_row: dict | None, sheet
     # God shop mana offer (more specific than the API "X God Shop" token)
     for row in mana_by_item.get(norm(name), []):
         claims.append(god_shop_claim(row, "Mana"))
+    # Godspawn share the "Gate of the Gods" API token but are obtained through Godspawn projects.
+    if norm(race) == "godspawn":
+        claims = [c for c in claims if c["kind"] != "gotg"]
+        claims.append(claim(
+            "gotg", "Gate of the Gods — Godspawn project",
+            "Godspawn do not roam realms; each is obtained one at a time through a Godspawn project that requires buying their Heart from their parent god (wiki: Godspawn). The Rover API lists Gate of the Gods as the source.",
+            evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Godspawn",
+            prerequisites="Unlock the Gate of the Gods; buy the Godspawn's Heart from its parent god",
+        ))
     # Exotics
     if norm(race) == "exotic" or norm(name) in ("puffergryph",):
         if not any(c["kind"] == "exotic" for c in claims):
-            claims.append(claim("exotic", "Otherworld Portal", "Rare portal found in realms starting at Realm Depth 30. Defeat the Exotic creature inside to gain Mana to summon it.", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Exotic"))
+            claims.append(claim("exotic", "Otherworld Portal", "Starting at Realm Depth 30, Otherworld Portals sometimes appear in realms and lead to an Exotic creature's lair. Defeating it grants Mana to summon the Exotic plus Stardust (spendable at Nethermancer Ned for any Exotic).", evidence="game-files", confidence="verified", prerequisites="Reach Realm Depth 30"))
         claims.append(claim("stardust", "Nethermancer Ned — Stardust purchase", "2.0: Exotics drop Stardust. Nethermancer Ned sells any Exotic creature for 10,000 Stardust.", cost="10,000 Stardust", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Exotic", confidence="community"))
+    for extra in CREATURE_EXTRA_CLAIMS.get(norm(name), []):
+        claims.append(extra)
     claims = dedupe_claims(claims)
     if not claims:
-        claims.append(unknown_claim(
-            f"{name} appears in the 2.0 creature list, but no habitat or unlock method is recorded in our sources. Check its Codex entry in-game."
-        ))
+        if is_nether_boss(name):
+            detail = f"{name} is a Nether Boss (fought via Nether Realms; identified by its boss script in the installed 2.0 game files). No specific depth or unlock condition for this boss is recorded in our sources yet — check its Codex entry in-game."
+        else:
+            detail = f"{name} appears in the 2.0 creature data as a special or boss creature, but no standard habitat or unlock method is recorded in our sources. Check its Codex entry in-game."
+        claims.append(unknown_claim(detail))
     return claims
 
 
@@ -313,7 +426,15 @@ def build_creature_acquisition(name: str, race: str, api_row: dict | None, sheet
 # Traits + Materials
 # ---------------------------------------------------------------------------
 DOES_NOT_STACK_RE = re.compile(
-    r"does not stack|doesn't stack|does not work if any of your other|will not activate if another|does not activate if another|can only have one|only one of these traits",
+    r"does not stack|doesn't stack"
+    r"|does not work if any of your other|does not work if another creature has this trait"
+    r"|will not activate if another|does not activate if another"
+    r"|does not work with creatures (?:that|who) also have this trait|does not work on creatures that also have this trait"
+    r"|does not benefit from creatures that also have this trait|does not heal creatures that also have this trait"
+    r"|does not affect other creatures with the same trait|does not stack with creatures"
+    r"|does not activate if (?:more than one|the attacking)|ignored if .*?(?:ally|creature) has the same trait"
+    r"|ignores other creatures with this same trait|only activates if none of your other creatures have it"
+    r"|can only have one|only one of these traits",
     re.I,
 )
 TAG_KEYS = ["triggers", "verbs", "targets", "conditions", "qualifiers", "statusInteractions", "families", "equip", "markers"]
@@ -336,7 +457,7 @@ material_index: dict[str, dict] = {}
 
 def get_material(name: str, creature: str, trait_name: str, trait_id: str) -> dict | None:
     name = (name or "").strip()
-    if not name:
+    if not name or norm(name) == "no material exists":
         return None
     mid = f"material:{slugify(name)}"
     if mid not in material_index:
@@ -344,26 +465,30 @@ def get_material(name: str, creature: str, trait_name: str, trait_id: str) -> di
             "id": mid, "name": name, "owners": [], "traits": [], "acquisition": [], "searchBlob": "",
         }
     mat = material_index[mid]
-    if creature and creature not in mat["owners"]:
+    # "Mastery Trait" and "Backer Trait" are placeholder rows, not targetable creatures.
+    if creature and creature not in ("Mastery Trait", "Backer Trait") and creature not in mat["owners"]:
         mat["owners"].append(creature)
     if trait_name not in mat["traits"]:
         mat["traits"].append(trait_name)
     return mat
 
 
-# Compose traits (1780 rows; all count including Mastery/Backer placeholder traits)
+# Compose traits (all rows, including Mastery/Backer placeholder traits)
 traits_out: list[dict] = []
 trait_by_name: dict[str, dict] = {}
 for row in traits_rows:
-    tname = row["trait_name"].strip()
-    if not tname:
+    tname_raw = row["trait_name"].strip()
+    if not tname_raw:
         continue
+    tname = TRAIT_NAME_FIXES.get(norm(tname_raw), tname_raw)
     rec = idx_traits_by_name.get(norm(tname))
     tid = rec["id"] if rec else f"trait:{slugify(tname)}"
     local_text = local_trait_text.get(norm(tname))
     text = local_text or clean_text(row["description"])
-    text_conf = "verified" if local_text else "community"
-    material_name = row["material"].strip()
+    # Prefer the 2.0 Creatures sheet's material for new creatures (the Compendium Traits tab has
+    # a few copy errors there), then canonicalize against the installed 2.0 game item names.
+    sheet_row = sheet20_by_name.get(norm(row["creature"]))
+    material_name = resolve_material_name(row["material"], sheet_row["material"] if sheet_row else "")
     mat = get_material(material_name, row["creature"], tname, tid)
     trait = {
         "id": tid,
@@ -390,12 +515,13 @@ for rec in idx_traits_by_name.values():
     if norm(rec["name"]) not in comp_trait_names:
         meta = rec.get("meta", {})
         local_text = local_trait_text.get(norm(rec["name"]))
+        material_name = canonical_material_name(meta.get("material", ""))
         trait = {
             "id": rec["id"], "name": rec["name"], "text": local_text or rec["text"],
             "textConfidence": "verified" if local_text else "community",
             "class": meta.get("class", "") if meta.get("class") in CLASSES else "",
             "family": meta.get("family", ""), "creature": meta.get("creature", ""),
-            "materialName": meta.get("material", ""), "materialId": "", "slots": rec.get("slots", []),
+            "materialName": material_name, "materialId": "", "slots": rec.get("slots", []),
             "doesNotStack": bool(DOES_NOT_STACK_RE.search(local_text or rec["text"])),
             "tags": compact_tags(rec), "acquisition": [],
         }
@@ -409,14 +535,19 @@ for rec in idx_traits_by_name.values():
 # Build material acquisition, then trait acquisition
 for mat in material_index.values():
     claims: list[dict] = []
-    for row in traitmat_by_item.get(norm(mat["name"]), []):
+    for row in traitmat_by_item.get(mat_key(mat["name"]), []):
         claims.append(god_shop_claim(row, "Trait"))
-    owner = mat["owners"][0] if mat["owners"] else "the matching creature"
-    claims.append(claim(
-        "mission", f"Assassination Mission — target {owner}",
-        "Assassination missions grant the trait material of the targeted creature. Take the mission at the Mission Board / Nortah once unlocked.",
-        evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Missions", prerequisites="Unlock Missions (Projects)",
-    ))
+    if mat["owners"]:
+        owner = mat["owners"][0]
+        claims.append(claim(
+            "mission", f"Assassination Mission — target {owner}",
+            "Assassination missions grant the trait material of the targeted creature. Assassination for a creature unlocks at Knowledge Rank S (>10,000 Knowledge); special boss/NPC traits may not be targetable.",
+            evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Creatures", prerequisites="Unlock Missions (Projects); reach Knowledge Rank S for the target creature",
+        ))
+    else:
+        claims.append(unknown_claim(
+            "This material belongs to a Rodian Mastery, Backer, or special boss trait. No standard creature, shop, or mission target is documented for it in our sources; verify how to obtain it in-game. Its use in the Artifact Trait Slot is still documented below."
+        ))
     claims.append(claim(
         "traitSlot", "Blacksmith — Trait Slot",
         "Socket this material into an Artifact's Trait Slot at the Blacksmith to grant that trait as an extra trait. Unsocketing destroys the material.",
@@ -508,7 +639,7 @@ for cname_norm, row in creature_rows_by_name.items():
         "baseStats": base_stats,
         "traitName": trait["name"] if trait else row["trait_name"].strip(),
         "traitId": trait["id"] if trait else "",
-        "materialName": row["material"].strip(),
+        "materialName": trait["materialName"] if trait else resolve_material_name(row["material"]),
         "materialId": trait["materialId"] if trait else "",
         "sprite": sprite,
         "isNew2_0": is_new,
@@ -524,7 +655,7 @@ creatures_out.sort(key=lambda c: c["name"].lower())
 creature_name_set = {norm(c["name"]) for c in creatures_out}
 for api_row in api_creatures:
     n = norm(api_row["name"])
-    if n in creature_name_set:
+    if n in creature_name_set or n in API_ALIAS_TARGETS:
         continue
     trait = trait_by_name.get(norm(api_row.get("trait", "")))
     if not trait:
@@ -569,7 +700,7 @@ def spell_acqui_for_source(raw: str | None, name: str) -> list[dict]:
     if raw == "Gambling Dwarves":
         return [claim("special", "Gambling Dwarves", "Obtained from the Gambling Dwarves side activity (random).", evidence="rover-api")]
     if raw in ("Spellweaver", "Rune Knight"):
-        return [claim("special", f"{raw} unique spell", f"Unique {raw} spell, not a standard craftable inscription. Granted by the specialization's own mechanics/starting recipe.", evidence="rover-api")]
+        return [claim("special", f"{raw} unique Ethereal spell", f"Unique Ethereal spell tied to the {raw} specialization. Ethereal spells have no inscription, cannot be crafted, and are only cast from Ethereal Spell Gems granted by the specialization (wiki: Spell Gems); the Rover API lists {raw} as the source.", evidence="rover-api", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Spell_Gems")]
     if "False Gods" in raw:
         m = re.search(r"False Gods \((.+)\)", raw)
         who = m.group(1) if m else raw
@@ -707,7 +838,12 @@ NEW_SPEC_PERKS = {
     ],
 }
 NEW_SPEC_PERK_LOOKUP = {norm(name): spec for spec, names in NEW_SPEC_PERKS.items() for name in names}
+# The wiki specialization pages mark these as Ascension perks (1 point, cannot be Anointments).
+NEW_SPEC_ASCENSION = {norm("Divine Dualwield"), norm("Jubilation"), norm("Alveary")}
 ANOINTMENT_EXCLUSIONS = {norm(x) for x in core["anointmentRules"]["excludedPerks"]}
+# Non-Ascension perks that are still not Anointment-eligible (Royal's Master of All).
+NON_ANOINTMENT_PERKS = {norm(x) for x in core["anointmentRules"].get("nonAnointmentPerks", [])}
+PATCH_URL = "https://www.thylacinestudios.com/blog/siralim-ultimate-2-0-patch-notes"
 
 specs_raw = [r for r in idx_records if r["type"] == "specs"]
 spec_by_name: dict[str, dict] = {}
@@ -731,28 +867,38 @@ for rec in specs_raw:
     unlock_desc = re.sub(r"\s+\d+\s*$", "", unlock_desc).strip()
     # Keep the first paragraph only, before the boilerplate "After completing..."
     claims: list[dict] = []
+    # Requirements that are NOT in the installed game's project text come from community/official
+    # sources and get their own claim with matching evidence.
     extra_req = ""
+    extra_evidence = "wiki"
+    extra_conf = "community"
+    extra_url = ""
     lower_name = name.lower()
     if lower_name == "antiquarian":
-        extra_req = "Awaken at least 10 Relics at the Reliquary before starting the project (wiki)."
+        extra_req = "Requires at least 10 Relics awakened at the Reliquary before the project becomes available (wiki: Antiquarian)."
+        extra_url = "https://siralimultimate.wiki.gg/wiki/Antiquarian"
     elif lower_name == "royal":
-        extra_req = "Unlock all other specializations and own at least one Anointment before starting the project (2.0 patch notes)."
+        extra_req = "Requires all other specializations unlocked and at least one Anointment owned before the project can be started (official 2.0 patch notes)."
+        extra_evidence, extra_conf, extra_url = "patch-2.0", "official", PATCH_URL
     elif lower_name == "fanatic":
-        extra_req = "Bring an Avatar creature to Everett to start the project (Compendium specialization description)."
-    elif lower_name == "gladiator":
-        extra_req = "Purchase an item from the Arena Shop to complete the project."
-    elif lower_name == "brewmaster":
-        extra_req = "Purchase an item from one of the Gambling Dwarves to complete the project."
-    elif lower_name in ("pariah", "deprived"):
-        extra_req = "Challenge specialization: it makes the game harder rather than stronger."
-    if lower_name != "antiquarian":
-        claims.append(claim("starter", "Starting specialization", "2.0 lets you start a new game with any specialization except Antiquarian (per official 2.0 patch notes). Starter specs have unique starting creatures and a unique starting spell recipe.", evidence="patch-2.0", confidence="official"))
+        extra_req = "Requires an Avatar creature in your party when speaking to Everett to start the project, unless Fanatic was your starting specialization (wiki: Fanatic)."
+        extra_url = "https://siralimultimate.wiki.gg/wiki/Fanatic"
+    if lower_name == "royal":
+        claims.append(claim("starter", "Starting specialization — Royal Mode only", "Royal can be chosen as a starting specialization only through the Royal Mode New Game option (starter creatures: Legion and Nguruvilu). In a normal game it is unlocked after every other specialization.", evidence="patch-2.0", confidence="official", evidenceUrl=PATCH_URL))
+    elif lower_name != "antiquarian":
+        claims.append(claim("starter", "Starting specialization", "2.0 lets you start a new game with any specialization except Antiquarian. Every specialization now starts with a unique primary and secondary creature and a unique starting spell recipe (official 2.0 patch notes).", evidence="patch-2.0", confidence="official", evidenceUrl=PATCH_URL))
     claims.append(claim(
         "project", f'Unlock project — "Specialization: {name}"',
-        ("Complete the Everett project to switch to this specialization at the Wardrobe. " + (extra_req or "Bring the required project items to Everett.")).strip(),
+        ("Complete the Everett project to switch to this specialization at the Wardrobe." + (f' In-game project text: "{unlock_desc}"' if unlock_desc else " Bring the required project items to Everett.")).strip(),
         evidence="game-files" if unlock_desc else "compendium-v2", confidence="verified" if unlock_desc else "community",
-        prerequisites=extra_req or "Reach Everett's specialization projects",
+        prerequisites="Reach Everett's specialization projects",
     ))
+    if extra_req:
+        claims.append(claim(
+            "requirement", f"Project requirement — {name}", extra_req,
+            evidence=extra_evidence, confidence=extra_conf, evidenceUrl=extra_url,
+            prerequisites=extra_req,
+        ))
     spec = {
         "id": rec["id"], "name": name, "abbreviation": rec.get("meta", {}).get("abbreviation", ""),
         "description": rec.get("text", ""), "unlockText": unlock_desc, "unlock": claims,
@@ -777,7 +923,11 @@ for rec in idx_perks:
         spec_name = "Unassigned"
     spec = spec_by_name.get(norm(spec_name))
     excluded = norm(rec["name"]) in ANOINTMENT_EXCLUSIONS
-    anoint = bool(meta.get("anointment")) and not excluded and not meta.get("ascension")
+    asc = bool(meta.get("ascension")) or (spec_name in NEW_SPEC_PERKS and norm(rec["name"]) in NEW_SPEC_ASCENSION)
+    # Official 2.0 rule: every standard perk is Anointment-eligible except the 12 excluded perks and
+    # Royal's Master of All. (The Structured Compendium's per-perk 'anointment' flag predates 2.0.36
+    # and is missing many perks, including all Animator/Grovetender/new-spec ones, so it is not used.)
+    anoint = not excluded and not asc and norm(rec["name"]) not in NON_ANOINTMENT_PERKS
     claims = []
     if spec:
         claims.append(claim("spec", f"{spec['name']} specialization perk", f"Available in the {spec['name']} perk tree once that specialization is unlocked. Spend perk points on ranks here.", evidence="compendium-v2"))
@@ -787,11 +937,17 @@ for rec in idx_perks:
         fg_names = false_gods_by_spec.get(norm(spec_name), [])
         if fg_names:
             claims.append(claim("falseGod", f"False God Anointment pool — {', '.join(fg_names)}", f"Bounties against these False Gods list {spec_name} among their Anointment reward specializations. You normally see 3 choices and keep 1; empowering the False God with runes expands the pool.", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Guilds", prerequisites="Unlock Guilds (post-game) and take the bounty"))
+    cost_per_rank = int(meta.get("costPerRank") or 0)
+    # The Structured Compendium carries the 48 new 2.0 perks without spec/cost metadata.
+    # Their specialization pages on the wiki list 1 rank each: 100 points for regular perks
+    # and 1 point for Ascension perks.
+    if spec_name in NEW_SPEC_PERKS and cost_per_rank == 0:
+        cost_per_rank = 1 if asc else 100
     perk = {
         "id": rec["id"], "name": rec["name"], "text": rec["text"], "specName": spec_name,
         "specId": spec["id"] if spec else "",
-        "ranks": int(meta.get("ranks") or 1), "costPerRank": int(meta.get("costPerRank") or 0),
-        "ascension": bool(meta.get("ascension")), "anointmentEligible": anoint,
+        "ranks": int(meta.get("ranks") or 1), "costPerRank": cost_per_rank,
+        "ascension": asc, "anointmentEligible": anoint,
         "anointmentExcludedBy2_0": excluded, "tags": compact_tags(rec), "acquisition": claims,
     }
     perks_out.append(perk)
@@ -824,7 +980,7 @@ for g in relic_groups.values():
     g["ranks"].sort(key=lambda r: r["rank"])
     g["acquisition"] = dedupe_claims([
         claim("relic", "Reliquary — awaken Relic", f"Complete the Reliquary project, then pay 25,000 Piety at the Reliquary to unlock {g['name']}.", cost="25,000 Piety", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Reliquary", prerequisites="Complete the Reliquary project (post-game)", confidence="community"),
-        claim("relic", "Reliquary — upgrade with Piety", "Rank 1→2 costs 200 Piety; each next rank costs 100 more ((target rank) × 100). Every 10 ranks (up to 100) unlocks the next listed effect; ranks past 100 only add stat bonus.", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Reliquary", cost="Ranks 1–100: 529,900 Piety total upgrades", confidence="community"),
+        claim("relic", "Reliquary — upgrade with Piety", "Rank 1→2 costs 200 Piety; each next rank costs 100 more ((target rank) × 100). Every 10 ranks (up to 100) unlocks the next listed effect; ranks past 100 only add stat bonus.", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Reliquary", cost="Ranks 1–100: 504,900 Piety in upgrades (plus 25,000 unlock = 529,900 total)", confidence="community"),
         claim("attune", "Attune at the Reliquary", "Attune the Relic to one creature for free. You cannot enter a Realm if the same Relic is attuned to more than one creature in your party. The bearer gains +0.1% of the Relic's stat bonus per rank.", evidence="game-files", confidence="verified"),
     ])
     relics_out.append(g)
@@ -833,6 +989,18 @@ relics_out.sort(key=lambda r: r["name"].lower())
 # ---------------------------------------------------------------------------
 # Cards
 # ---------------------------------------------------------------------------
+comp_card_thresholds: dict[str, list[int]] = {}
+for row in cards_rows:
+    nums = [int(x) for x in re.findall(r"\d+", str(row.get("Tiers", "")))]
+    if norm(row.get("Family", "")) and len(nums) >= 3:
+        comp_card_thresholds[norm(row["Family"])] = nums[:3]
+
+# The 2.0-updated wiki Cards table (snapshot under wiki/cards.json) is the canonical source for
+# card-set collection counts: it includes the new 2.0 families and matches the 2.0 creature roster,
+# while the Compendium sheet's counts are older and missing for 18+ sets.
+wiki_cards = load(SNAP / "wiki" / "cards.json")
+wiki_card_thresholds = {norm(k): [int(n) for n in v[:3]] for k, v in wiki_cards["thresholds"].items()}
+
 card_groups: dict[str, dict] = {}
 for rec in idx_cards:
     meta = rec.get("meta", {})
@@ -842,13 +1010,22 @@ for rec in idx_cards:
     g = card_groups.setdefault(norm(fam), {
         "id": f"cardset:{slugify(fam)}", "family": fam, "tiers": [], "acquisition": [],
     })
-    g["tiers"].append({"tier": int(meta.get("unlock") or 1), "required": int(meta.get("tierRequired") or 0), "text": rec["text"]})
+    tier_num = int(meta.get("unlock") or 1)
+    wiki_nums = wiki_card_thresholds.get(norm(fam), [])
+    required = int(meta.get("tierRequired") or 0)
+    if 1 <= tier_num <= len(wiki_nums):
+        required = wiki_nums[tier_num - 1]
+    elif required == 0:
+        nums = comp_card_thresholds.get(norm(fam), [])
+        if 1 <= tier_num <= len(nums):
+            required = nums[tier_num - 1]
+    g["tiers"].append({"tier": tier_num, "required": required, "text": rec["text"]})
 cards_out = []
 for g in card_groups.values():
     g["tiers"].sort(key=lambda t: t["tier"])
     g["acquisition"] = dedupe_claims([
         claim("card", f"{g['family']} card drops", f"Cards from the {g['family']} set drop rarely from battles against {g['family']} creatures, and very rarely from treasure. Higher creature Knowledge improves card drop odds (Rank A is best). Duplicate cards still give their small stat bonus.", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Cards"),
-        claim("cardSet", "Card set completion", "Collecting the listed number of cards in this set unlocks each tier's account-wide bonus. Card set effects can be toggled at the Cards menu.", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Cards"),
+        claim("cardSet", "Card set completion", "Collecting the listed number of cards in this set unlocks each tier's account-wide bonus. Card set effects can be toggled at the Cards menu. Counts come from the 2.0-updated wiki Cards table (the Compendium sheet has older or missing counts for many sets).", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Cards"),
     ])
     cards_out.append(g)
 cards_out.sort(key=lambda c: c["family"].lower())
@@ -870,11 +1047,43 @@ TRICK_MATERIALS = {
     "CHAOSSTRENGTH": "Chaos Crippler", "DEATHSTRENGTH": "Death Crippler", "LIFESTRENGTH": "Life Crippler",
     "NATURESTRENGTH": "Nature Crippler", "SORCERYSTRENGTH": "Sorcery Crippler",
 }
+# "On damage" trick modifiers use one specific Slate (buff) or Curio (debuff) per status; names
+# verified against the installed 2.0 game item strings (L_MAT_SLATEOF* / L_MAT_CURIOOF*).
+ON_DAMAGE_MATERIALS = {
+    "SAVAGEONDAMAGE": "Slate of Savagery", "BERSERKONDAMAGE": "Slate of Berserking",
+    "WARDEDONDAMAGE": "Slate of Warding", "SHELLEDONDAMAGE": "Slate of Sheltering",
+    "INVISIBLEONDAMAGE": "Slate of Invisibility", "MENDINGONDAMAGE": "Slate of Mending",
+    "LEECHINGONDAMAGE": "Slate of Leeching", "AGILEONDAMAGE": "Slate of Grace",
+    "IMMUNEONDAMAGE": "Slate of Immunity", "REBIRTHONDAMAGE": "Slate of Rebirth",
+    "TAUNTINGONDAMAGE": "Slate of Taunting", "PROTECTEDONDAMAGE": "Slate of Protection",
+    "SPLASHINGONDAMAGE": "Slate of Splashing", "BARRIERONDAMAGE": "Slate of Barriers",
+    "ARCANEONDAMAGE": "Slate of Arcana", "REPELLINGONDAMAGE": "Slate of Resistance",
+    "DEFENSIVEONDAMAGE": "Slate of Defensiveness", "PROFICIENTONDAMAGE": "Slate of Proficiency",
+    "CURSEDONDAMAGE": "Curio of Cursing", "VULNERABLEONDAMAGE": "Curio of Vulnerability",
+    "BLINDONDAMAGE": "Curio of Blindness", "BURNINGONDAMAGE": "Curio of Burning",
+    "CONFUSEDONDAMAGE": "Curio of Confusion", "SNAREDONDAMAGE": "Curio of Ensnaring",
+    "FROZENONDAMAGE": "Curio of Freezing", "POISONEDONDAMAGE": "Curio of Poisoning",
+    "SCORNEDONDAMAGE": "Curio of Scorning", "SILENCEDONDAMAGE": "Curio of Silencing",
+    "SLEEPONDAMAGE": "Curio of Slumbering", "STONEONDAMAGE": "Curio of Stone",
+    "WEAKONDAMAGE": "Curio of Weakness", "BLEEDINGONDAMAGE": "Curio of Bleeding",
+    "BLIGHTEDONDAMAGE": "Curio of Blighting", "DISARMEDONDAMAGE": "Curio of Disarming",
+    "FEAREDONDAMAGE": "Curio of Fearfulness", "BOMBONDAMAGE": "Curio of Bombing",
+}
+ARTIFACT_MOD_FALLBACK_TEXT = {
+    "DODGECHANCE": "Creature has an increased chance to dodge attacks.",
+    "CRITICALCHANCE": "Creature has an increased chance to deal critical damage.",
+    "SPELLGEMSLOTS": "Creature has additional Spell Gem slots.",
+    "CHAOSSTRENGTH": "Creature deals more damage to, and takes less damage from, Chaos creatures.",
+    "DEATHSTRENGTH": "Creature deals more damage to, and takes less damage from, Death creatures.",
+    "LIFESTRENGTH": "Creature deals more damage to, and takes less damage from, Life creatures.",
+    "NATURESTRENGTH": "Creature deals more damage to, and takes less damage from, Nature creatures.",
+    "SORCERYSTRENGTH": "Creature deals more damage to, and takes less damage from, Sorcery creatures.",
+}
 artifact_mods_out: list[dict] = []
 for row in artifact_mods_raw:
     key = row["key"]
     name = row["name"]
-    text = resolve_tokens(row.get("markup", ""))
+    text = resolve_tokens(row.get("markup", "")) or ARTIFACT_MOD_FALLBACK_TEXT.get(key, "")
     if key in STAT_KEYS:
         cat = "stat"
         material = "Stat Amber (5 socketed together)"
@@ -888,9 +1097,7 @@ for row in artifact_mods_raw:
         text = "Grants the creature a chance to automatically cast the Spell Gem socketed in this slot, triggered by the Artifact type."
     elif key.endswith("ONDAMAGE"):
         cat = "trick"; stats = []; slot_type = "trick"
-        status = re.sub(r"\s+on damage$", "", name, flags=re.I).strip()
-        kind = status_kind.get(norm(status), "debuff" if any(w in text.lower() for w in ("afflict", "enemies with")) else "buff")
-        material = f"Slate of {status}" if kind == "buff" else f"Curio of {status}"
+        material = ON_DAMAGE_MATERIALS.get(key, "Trick Material")
     else:
         cat = "trick"; stats = []; slot_type = "trick"
         material = TRICK_MATERIALS.get(key, "Trick Material")
@@ -899,7 +1106,6 @@ for row in artifact_mods_raw:
         claims.append(claim("material", "Stat material — Amber", "Stat Slots use 5 Amber. Stat materials are the most common artifact material; socketed Amber boosts one stat or a weaker hybrid of two stats, scaling with Artifact tier.", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Artifacts"))
         claims.append(claim("lookup", "Rolled value depends on Artifact tier", "The exact percentage depends on the Artifact tier and which Amber is used. The planner records the stat target; check the Blacksmith for the roll at your tier.", evidence="wiki", confidence="community"))
     elif cat == "trick":
-        prefix = "Slate" if key.endswith("ONDAMAGE") and "buff" in text.lower() else "Curio" if key.endswith("ONDAMAGE") else ""
         claims.append(claim("material", f"Trick material — {material}", "Trick materials are found as loot in realms and from shops/chests, and are socketed into Artifact Trick Slots at the Blacksmith. Unsocketing destroys them.", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Artifacts"))
     elif cat == "trait":
         claims.append(claim("slot", "Artifact Trait Slot", "Unlocked at Artifact tier 15. Socket the trait material of the trait you want; see that trait's material card for how to get it.", evidence="game-files", confidence="verified"))
@@ -909,6 +1115,12 @@ for row in artifact_mods_raw:
         "id": f"artmod:{key.lower()}", "key": key, "name": name, "text": text, "category": cat,
         "slotType": slot_type, "materialName": material, "stats": stats, "acquisition": dedupe_claims(claims) if claims else [],
     })
+_bad_trick_mats = sorted({
+    m["materialName"] for m in artifact_mods_out
+    if m["category"] == "trick" and re.sub(r"[^a-z0-9]", "", m["materialName"].lower()) not in game_materials_by_key
+})
+print("Trick materials not in 2.0 game item strings:", _bad_trick_mats)
+print("Wiki card thresholds loaded:", len(wiki_card_thresholds))
 
 # ---------------------------------------------------------------------------
 # Spell Gem Properties
@@ -976,7 +1188,8 @@ for row in gem_props_raw:
     claims = []
     if craft:
         mat = craft["item"]
-        claims.append(claim("gemMaterial", f"Enchanter jewel — {mat}", craft["description"] + f" In 2.0, dust/jewels for Spell Gem crafting are only found in God Shops (1 Emblem each) or from Experiment missions.", evidence="compendium-v2", location=f"{craft['god']} God Shop", cost=f"Favor Tier {craft['tier']}; listed price {craft['price']}", prerequisites=f"Unlock {craft['god']} God Shop tier {craft['tier']} through Favor."))
+        claims.append(claim("gemMaterial", f"Enchanter jewel — {mat}", craft["description"], evidence="compendium-v2", location=f"{craft['god']} God Shop", cost="1 Emblem in 2.0 (official patch notes; Compendium sheet still lists 10)", prerequisites=f"Unlock {craft['god']} God Shop tier {craft['tier']} through Favor."))
+        claims.append(claim("gemMaterial", "2.0 God Shop change — 1 Emblem each", "Spell Gem Crafting Materials (dust) can now only be found in God Shops, and their cost was reduced from 10 Emblems to 1 Emblem. They can also still be obtained from Experiment Missions. The Favor tier and god shown here come from the Compendium God Shops sheet.", evidence="patch-2.0", confidence="official"))
         claims.append(claim("enchanter", "Enchanter — apply property", "Take the jewel to Rhea the Enchanter and pay Crystal to add this property to a compatible Spell Gem. The property's numbers scale with the Spell Gem's tier.", evidence="wiki", evidenceUrl="https://siralimultimate.wiki.gg/wiki/Spell_Gems"))
         mat_name = mat
     else:
@@ -991,11 +1204,33 @@ gem_props_out.sort(key=lambda g: g["name"].lower())
 # ---------------------------------------------------------------------------
 # Reference extras
 # ---------------------------------------------------------------------------
-gods_realms = [{"god": r.get("God", "").strip(), "realm": r.get("Realm", "").strip()} for r in riddles]
+def clean_ref_id(v) -> str:
+    """Compendium numeric IDs come through as floats ('4080.0'); render them as plain text."""
+    s = str(v if v is not None else "").strip()
+    if re.fullmatch(r"\d+\.0", s):
+        s = s[:-2]
+    return "" if s.lower() == "none" else s
+
+
+def clean_realm(v) -> str:
+    s = str(v if v is not None else "").strip()
+    return "" if s.lower() in ("none", "n/a", "na") else REALM_ALIASES.get(s, s)
+
+
+gods_realms = [{"god": clean_ref_id(r.get("God", "")), "realm": clean_realm(r.get("Realm", ""))} for r in riddles]
 avatars = [{
-    "avatar": r.get("Avatar", ""), "godspawn": r.get("Godspawn", ""), "realm": r.get("Realm Name", ""),
-    "ultimateSpell": r.get("Ultimate Spell", ""), "dumplingSkin": r.get("Dumpling Skin", ""),
+    "avatar": clean_ref_id(r.get("Avatar", "")), "godspawn": clean_ref_id(r.get("Godspawn", "")), "realm": clean_realm(r.get("Realm Name", "")),
+    "ultimateSpell": clean_ref_id(r.get("Ultimate Spell", "")), "dumplingSkin": clean_ref_id(r.get("Dumpling Skin", "")),
 } for r in avatars_ref]
+# Anneltha is missing from the Compendium Avatar Reference Sheet but exists in the 2.0 game data
+# (trait Grandiose, relic Vitreous), Rover API spell (Tectonic Upheaval) and wiki Avatar page.
+# Its godspawn and dumpling skin are not documented in the available snapshot sources, so leave blank.
+if not any(a["avatar"].lower() == "anneltha" for a in avatars):
+    avatars.append({
+        "avatar": "Anneltha", "godspawn": "", "realm": "Forbidden Depths",
+        "ultimateSpell": "Tectonic Upheaval", "dumplingSkin": "",
+    })
+avatars.sort(key=lambda a: (a["avatar"].lower() != "4080", a["avatar"].lower()))
 realm_props = [{
     "target": r.get("Target", ""), "name": r.get("Modifier", ""), "text": r.get("Description", ""),
     "hidden": str(r.get("Hidden?", "")).strip().lower() == "yes",
@@ -1031,9 +1266,13 @@ reference = {
 # ---------------------------------------------------------------------------
 # Coverage + meta
 # ---------------------------------------------------------------------------
-def coverage_for(items: list[dict], key: str = "acquisition") -> dict:
+def coverage_for(items: list[dict], key: str = "acquisition", usage_kinds: tuple[str, ...] = ()) -> dict:
+    """A record is sourced only if it has a known way to obtain it, not merely a known use."""
     total = len(items)
-    sourced = sum(1 for x in items if any(c.get("confidence") != "unknown" for c in x.get(key, [])))
+    sourced = sum(
+        1 for x in items
+        if any(c.get("confidence") != "unknown" and c.get("kind") not in usage_kinds for c in x.get(key, []))
+    )
     unknown_only = total - sourced
     return {"total": total, "sourced": sourced, "unknownOnly": unknown_only}
 
@@ -1041,7 +1280,7 @@ def coverage_for(items: list[dict], key: str = "acquisition") -> dict:
 coverage = {
     "creatures": coverage_for(creatures_out),
     "traits": coverage_for(traits_out),
-    "materials": coverage_for(materials_out),
+    "materials": coverage_for(materials_out, usage_kinds=("traitSlot",)),
     "spells": coverage_for(spells_out),
     "specs": coverage_for(specs_out, "unlock"),
     "perks": coverage_for(perks_out),
@@ -1059,6 +1298,11 @@ text_confidence = {
 gaps = [
     "Artifact fourth Stat Slot: the 2.0 in-game Codex says maximum-tier Artifacts can have up to 4 Stat Slots, but the documented tier schedule lists three. The 4th slot is not enabled until its unlock condition is verified.",
     "New 2.0 spells without a Rover API source: listed with an explicit 'no verified source yet' card where no specific inscription source is documented.",
+    "Card-set collection counts: the Compendium sheet is stale or missing for most sets (it differs from the 2.0-updated wiki Cards table on 136 of 155 sets and leaves 18 sets unlisted). The planner uses the wiki's 2.0 table, which covers all 155 sets and includes the new 2.0 families.",
+    "290 trait materials belong to Rodian Mastery, Backer or special boss traits with no documented standard creature/shop/mission source. Their Trait Slot use is known, but acquisition shows an explicit Unknown card instead of a guessed Assassination target.",
+    "Some legacy Compendium trait-material names (mostly older Backer/boss traits) do not exist in the 2.0 game item strings; their names are kept as printed in the Compendium and flagged Community.",
+    "Anneltha (added from game data, Rover API and wiki) has no documented Godspawn, Dumpling skin or starter details in the snapshot sources, so those cells are blank rather than guessed.",
+    "The Compendium God Shops sheet still lists dust/jewels at 10 Emblems, but the official 2.0 patch notes lowered Spell Gem Crafting Materials to 1 Emblem each; the planner shows the 2.0 price.",
     "Some new 2.0 creatures do not have base stats in the available public data; their stat block is shown as not documented rather than guessed.",
     "Exact Artifact socket values and Nether Stone generation odds are not fixed data; the planner records targets and uses only the documented hard caps.",
     "The wiki still mixes pre-2.0 numbers in places. Text and rules from the installed 2.0 build and official patch notes take precedence; community-only claims carry a Community badge.",
@@ -1093,6 +1337,7 @@ meta = {
         "creatures20": "Siralim 2.0 Creatures spreadsheet (downloaded 2026-12-19).",
         "structured": "Structured Compendium commit snapshot; index rebuilt for 4164 records.",
         "roverApi": "Rover Microver Siralim Ultimate API base-game CSVs (v1.1.1).",
+        "wikiCards": "Siralim Ultimate Wiki Cards table (action=raw, retrieved 2026-12-19) — 2.0 card-set collection counts for all 155 sets.",
         "curated": "data/curated/*.json — rules and summaries with evidence noted per claim.",
     },
 }

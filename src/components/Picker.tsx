@@ -113,11 +113,11 @@ export function Picker({
         </div>
         {groups.length > 1 && (
           <div className="chip-row picker-groups" role="tablist" aria-label="Filter by group">
-            <button type="button" role="tab" aria-selected={group === '__all__'} className={`chip${group === '__all__' ? ' is-active' : ''}`} onClick={() => setGroup('__all__')}>
+            <button type="button" role="tab" aria-selected={group === '__all__'} className={`chip${group === '__all__' ? ' is-active' : ''}`} onClick={() => { setGroup('__all__'); inputRef.current?.focus(); }}>
               {groupFilterLabel} <span className="chip-count">{items.length}</span>
             </button>
             {groups.map(([g, n]) => (
-              <button key={g} type="button" role="tab" aria-selected={group === g} className={`chip${group === g ? ' is-active' : ''}`} onClick={() => setGroup(g)}>
+              <button key={g} type="button" role="tab" aria-selected={group === g} className={`chip${group === g ? ' is-active' : ''}`} onClick={() => { setGroup(g); inputRef.current?.focus(); }}>
                 {g} <span className="chip-count">{n}</span>
               </button>
             ))}

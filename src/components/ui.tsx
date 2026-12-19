@@ -91,24 +91,77 @@ interface ModalProps {
   bodyClassName?: string;
 }
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]', 'button:not([disabled])', 'input:not([disabled])', 'select:not([disabled])',
+  'textarea:not([disabled])', '[tabindex]:not([tabindex="-1"])',
+].join(',');
+
 export function Modal({ open, onClose, title, subtitle, size = 'md', children, footer, className = '', bodyClassName = '' }: ModalProps) {
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
+  const restoreRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    // Remember what opened the dialog so focus returns there when it closes.
+    restoreRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const card = ref.current;
+    const focusables = () => (card
+      ? Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => el.getClientRects().length > 0)
+      : []);
+    const timer = window.setTimeout(() => {
+      if (!card || card.contains(document.activeElement)) return;
+      // Prefer an explicit autofocus target, then the first field in the body, then the dialog itself.
+      const preferred = card.querySelector<HTMLElement>('[data-autofocus]')
+        ?? card.querySelector<HTMLElement>('.modal-body input:not([disabled]), .modal-body select:not([disabled]), .modal-body textarea:not([disabled])');
+      (preferred ?? card).focus({ preventScroll: true });
+    }, 0);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !card) return;
+      const items = focusables();
+      if (items.length === 0) {
+        e.preventDefault();
+        card.focus({ preventScroll: true });
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      const inside = !!active && card.contains(active);
+      if (e.shiftKey) {
+        if (!inside || active === first || active === card) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!inside || active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener('keydown', onKey);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
+      window.clearTimeout(timer);
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prevOverflow;
+      const restore = restoreRef.current;
+      restoreRef.current = null;
+      if (restore && document.contains(restore)) {
+        window.setTimeout(() => { if (document.contains(restore)) restore.focus({ preventScroll: true }); }, 0);
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   return (
     <div className="modal-layer" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={ref} className={`modal-card modal-${size} ${className}`} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined}>
+      <div ref={ref} tabIndex={-1} className={`modal-card modal-${size} ${className}`} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined}>
         {(title || subtitle) && (
           <div className="modal-head">
             <div className="modal-title-wrap">

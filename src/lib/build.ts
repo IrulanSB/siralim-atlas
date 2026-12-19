@@ -80,11 +80,19 @@ export function gemSlotCount(slot: PartySlot, data: AppData, index: DataIndexes)
   return defaultGemSlots(data) + extraGemSlots(slot, index);
 }
 
-/** Resize the stored gems array to match current slot rules, preserving existing entries. Returns a new slot. */
-export function syncGemSlots(slot: PartySlot, data: AppData, index: DataIndexes): PartySlot {
+/**
+ * Resize the stored gems array to match current slot rules, preserving existing entries. Returns a new slot.
+ * By default an oversized array is trimmed (used when loading/importing). Pass preserveOverflow = true while
+ * editing so lowering a slot bonus keeps the planned gems and lets validation report the overflow instead of
+ * silently discarding plans.
+ */
+export function syncGemSlots(slot: PartySlot, data: AppData, index: DataIndexes, preserveOverflow = false): PartySlot {
   const target = gemSlotCount(slot, data, index);
   if (slot.gems.length === target) return slot;
-  const gems = slot.gems.slice(0, target);
+  if (slot.gems.length > target) {
+    return preserveOverflow ? slot : { ...slot, gems: slot.gems.slice(0, target) };
+  }
+  const gems = [...slot.gems];
   while (gems.length < target) gems.push(makeEmptyGem());
   return { ...slot, gems };
 }
@@ -160,6 +168,17 @@ export function anointmentCap(build: Build, data: AppData): number {
 export function primaryTraitId(slot: PartySlot, index: DataIndexes): string | null {
   if (!slot.creatureId) return null;
   return index.creatureById.get(slot.creatureId)?.traitId || null;
+}
+
+/**
+ * Effective class of the creature in a slot. The offspring inherits the secondary (fusion)
+ * parent's class; without a fusion partner it keeps the primary creature's class.
+ */
+export function effectiveCreatureClass(slot: PartySlot, index: DataIndexes): string | null {
+  const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) : null;
+  if (fusion?.klass) return fusion.klass;
+  const primary = slot.creatureId ? index.creatureById.get(slot.creatureId) : null;
+  return primary?.klass || null;
 }
 
 export function fusedTraitId(slot: PartySlot, index: DataIndexes): string | null {
@@ -465,9 +484,14 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
         seenSpells.set(spell.id, gi);
       }
       if (creature) {
-        const effectiveClass = swappedClass ?? spell.klass;
-        if (effectiveClass && creature.klass && effectiveClass !== creature.klass) {
-          issues.push(issue('warning', 'slot', prefix(slotIdx, `gem-class-${gi}`), `${label}: ${spell.name} is ${effectiveClass}, but ${creature.name} is ${creature.klass}. By default a creature can only equip its own class's gems — use a Class Swap property, relic, or trait if this is intentional.`, { slotIndex: slotIdx, field: 'gems' }));
+        const gemClass = swappedClass ?? spell.klass;
+        const creatureClass = effectiveCreatureClass(slot, index);
+        const fusionName = slot.fusionId ? index.creatureById.get(slot.fusionId)?.name : null;
+        if (gemClass && creatureClass && gemClass !== creatureClass) {
+          const classNote = fusionName
+            ? `${creature.name} fused with ${fusionName} takes ${fusionName}'s class (${creatureClass})`
+            : `${creature.name} is ${creatureClass}`;
+          issues.push(issue('warning', 'slot', prefix(slotIdx, `gem-class-${gi}`), `${label}: ${spell.name} is ${gemClass}, but ${classNote}. By default a creature can only equip its own class's gems — use a Class Swap property, relic, or trait if this is intentional.`, { slotIndex: slotIdx, field: 'gems' }));
         }
       }
     });

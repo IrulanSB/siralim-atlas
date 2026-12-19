@@ -24,6 +24,7 @@ export function ClaimCard({ claim, compact = false }: { claim: SourceClaim; comp
   const { data } = useAppData();
   const registry = data.meta.sourceRegistry ?? [];
   const evidence = registry.find((s) => s.id === claim.evidence);
+  const evidenceUrl = claim.evidenceUrl ?? evidence?.url;
   const kindLabel = EVIDENCE_KINDS[claim.kind] ?? claim.kind;
   return (
     <article className={`claim claim-${claim.confidence}${compact ? ' is-compact' : ''}`}>
@@ -43,8 +44,8 @@ export function ClaimCard({ claim, compact = false }: { claim: SourceClaim; comp
       )}
       <div className="claim-foot">
         {evidence ? (
-          evidence.url ? (
-            <a href={evidence.url} target="_blank" rel="noreferrer noopener" className="evidence-link">
+          evidenceUrl ? (
+            <a href={evidenceUrl} target="_blank" rel="noreferrer noopener" className="evidence-link">
               {evidence.label} <ExternalLink size={11} />
             </a>
           ) : (
