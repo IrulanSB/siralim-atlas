@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent } from 'react';
 import {
-  AlertTriangle, BookOpen, Check, ChevronDown, ChevronUp, ExternalLink, Info, Plus, Sparkles, Trash2, X, XCircle,
+  AlertTriangle, BookOpen, Check, ChevronDown, ChevronUp, ExternalLink, GripVertical, Info, Plus, Sparkles, Trash2, X, XCircle,
 } from 'lucide-react';
-import type { Build, PickerItem, RelicPlan, SourceClaim } from '../../lib/types';
+import type { Build, Perk, PickerItem, RelicPlan, SourceClaim } from '../../lib/types';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
 import {
@@ -13,10 +13,17 @@ import {
   specPerks,
   validateBuild,
 } from '../../lib/build';
+import { maximizeOptions } from '../../lib/maximize';
+import type { MaximizeOptionId, MaximizeOptionSummary } from '../../lib/maximize';
+import {
+  movePerkOrder, normalizePerkOrder, prunePerkOrderForSpec, selectedPerksInOrder, setPerkRankWithOrder,
+} from '../../lib/perkOrder';
 import { formatNumber } from '../../lib/format';
-import { Button, Stepper } from '../../components/ui';
+import { Button, Modal, Stepper } from '../../components/ui';
+import { AnointmentPips, BulkSweep, OrderBadge, SpecSeal } from '../../components/Motion';
 import { Picker } from '../../components/Picker';
 import { SourceList } from '../../components/SourceCard';
+import type { MaxPulse } from '../workbench/types';
 import './team.css';
 
 const GUILD_WIKI_URL = 'https://siralimultimate.wiki.gg/wiki/Guilds';
@@ -105,7 +112,15 @@ function SourceToggle({ claims, label = 'Sources' }: { claims: SourceClaim[]; la
   );
 }
 
-export function TeamPanel({ build }: { build: Build }) {
+export interface TeamPanelProps {
+  build: Build;
+  /** Route bulk maximize actions through the WorkbenchPage (single snapshot, Undo toast, confirm modal). */
+  onRunMax?: (actionId: MaximizeOptionId) => void;
+  /** One-shot pulse after a bulk maximize action so the affected list plays sweep feedback. */
+  maxPulse?: MaxPulse | null;
+}
+
+export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
   const { data, index } = useAppData();
   const { updateBuild } = useBuilds();
   const update = (updater: (b: Build) => Build) => updateBuild(build.id, updater);
@@ -117,7 +132,11 @@ export function TeamPanel({ build }: { build: Build }) {
   const [cardPickerOpen, setCardPickerOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<TeamSectionId>('spec');
   const [navTop, setNavTop] = useState<number | null>(null);
+  const [pendingSpec, setPendingSpec] = useState<{ id: string | null; nextCap: number } | null>(null);
+  const [movedPerkId, setMovedPerkId] = useState<string | null>(null);
   const navRef = useRef<HTMLDivElement>(null);
+  const movedTimerRef = useRef<number | null>(null);
+  const dragPerkRef = useRef<string | null>(null);
   const sectionRefs = useRef<Record<TeamSectionId, HTMLElement | null>>({
     spec: null, perks: null, anointments: null, relics: null, cards: null, guilds: null, notes: null,
   });
@@ -217,6 +236,38 @@ export function TeamPanel({ build }: { build: Build }) {
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
   const perks = useMemo(() => specPerks(build, data), [build, data]);
   const points = useMemo(() => activePerkPoints(build, data), [build, data]);
+  const selectedOrdered = useMemo(() => selectedPerksInOrder(build, data), [build, data]);
+  const selectedPerkIds = useMemo(() => new Set(selectedOrdered.map((entry) => entry.perk.id)), [selectedOrdered]);
+  const unselectedPerks = useMemo(() => perks.filter((perk) => !selectedPerkIds.has(perk.id)), [perks, selectedPerkIds]);
+  const maxSummary = useMemo(() => maximizeOptions(build, data), [build, data]);
+  const maxOptionMap = useMemo(
+    () => new Map(maxSummary.options.map((option) => [option.id, option])),
+    [maxSummary],
+  );
+  const maxPulseKey = (ids: MaximizeOptionId[]): string | null => (
+    maxPulse && ids.includes(maxPulse.actionId) ? `${maxPulse.actionId}:${maxPulse.seq}` : null
+  );
+  const perkPulse = maxPulseKey(['max-perks', 'max-perks-ascension']);
+  const relicPulse = maxPulseKey(['max-relics']);
+  const cardPulse = maxPulseKey(['max-cards']);
+  const guildPulse = maxPulseKey(['max-guilds']);
+  const anointPulse = maxPulseKey(['trim-anointments']);
+
+  const maxOpt = (id: MaximizeOptionId): MaximizeOptionSummary | undefined => maxOptionMap.get(id);
+  const maxDisabled = (id: MaximizeOptionId): boolean => !onRunMax || !maxOpt(id)?.available;
+  const maxTitle = (id: MaximizeOptionId): string | undefined => {
+    const opt = maxOpt(id);
+    if (!opt) return undefined;
+    return opt.available ? opt.summary : opt.disabledReason ?? opt.summary;
+  };
+  const runMax = (id: MaximizeOptionId) => {
+    if (!onRunMax) return;
+    onRunMax(id);
+  };
+
+  useEffect(() => () => {
+    if (movedTimerRef.current != null) window.clearTimeout(movedTimerRef.current);
+  }, []);
 
   // --- Anointment state -----------------------------------------------------
   const ar = data.rules.anointmentRules;
@@ -334,21 +385,82 @@ export function TeamPanel({ build }: { build: Build }) {
   );
 
   // --- Handlers -------------------------------------------------------------
-  const setSpec = (id: string) => update((b) => ({ ...b, specializationId: id }));
-  const clearSpec = () => update((b) => ({ ...b, specializationId: null }));
+  const applySpec = (id: string | null) => update((b) => prunePerkOrderForSpec({ ...b, specializationId: id }, data));
+  const clearSpec = () => requestSpecChange(null);
 
-  const setPerkRank = (perkId: string, rank: number) => update((b) => {
-    const next = { ...b.perkRanks };
-    if (rank <= 0) delete next[perkId];
-    else next[perkId] = rank;
-    return { ...b, perkRanks: next };
-  });
+  function requestSpecChange(id: string | null) {
+    const nextId = id ?? null;
+    if ((build.specializationId ?? null) === nextId) return;
+    const nextBuild = prunePerkOrderForSpec({ ...build, specializationId: nextId }, data);
+    if (isRoyal) {
+      const nextCap = anointmentCap(nextBuild, data);
+      if (build.anointments.length > nextCap) {
+        setPendingSpec({ id: nextId, nextCap });
+        return;
+      }
+    }
+    applySpec(nextId);
+  }
+
+  const flashMoved = (perkId: string) => {
+    setMovedPerkId(perkId);
+    if (movedTimerRef.current != null) window.clearTimeout(movedTimerRef.current);
+    movedTimerRef.current = window.setTimeout(() => {
+      setMovedPerkId((cur) => (cur === perkId ? null : cur));
+      movedTimerRef.current = null;
+    }, 520);
+  };
+
+  const setPerkRank = (perkId: string, rank: number) => update((b) => setPerkRankWithOrder(b, data, perkId, rank));
+
+  const movePerk = (perkId: string, direction: 'up' | 'down') => {
+    update((b) => movePerkOrder(b, data, perkId, direction));
+    flashMoved(perkId);
+  };
+
+  const reorderPerk = (fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    update((b) => {
+      const order = normalizePerkOrder(b, data);
+      const from = order.indexOf(fromId);
+      const to = order.indexOf(toId);
+      if (from < 0 || to < 0 || from === to) return b;
+      let next = b;
+      const direction = from < to ? 'down' : 'up';
+      for (let step = 0; step < Math.abs(to - from); step += 1) {
+        next = movePerkOrder(next, data, fromId, direction);
+      }
+      return next;
+    });
+    flashMoved(fromId);
+  };
+
+  const onPerkDragStart = (e: ReactDragEvent<HTMLSpanElement>, perkId: string) => {
+    dragPerkRef.current = perkId;
+    try {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', perkId);
+    } catch {
+      // Drag data may be unavailable in synthetic events; the ref still carries the source.
+    }
+  };
+  const onPerkDragEnd = () => { dragPerkRef.current = null; };
+  const onPerkDragOver = (e: ReactDragEvent<HTMLElement>) => {
+    if (dragPerkRef.current) e.preventDefault();
+  };
+  const onPerkDrop = (e: ReactDragEvent<HTMLElement>, targetId: string) => {
+    const fromId = dragPerkRef.current;
+    dragPerkRef.current = null;
+    if (!fromId) return;
+    e.preventDefault();
+    reorderPerk(fromId, targetId);
+  };
 
   const clearPerkRanks = () => update((b) => {
     if (!spec) return b;
     const next = { ...b.perkRanks };
     for (const id of new Set([...spec.perkIds, ...perks.map((p) => p.id)])) delete next[id];
-    return { ...b, perkRanks: next };
+    return prunePerkOrderForSpec({ ...b, perkRanks: next }, data);
   });
 
   const addAnointment = (perkId: string) => update((b) => (
@@ -429,6 +541,116 @@ export function TeamPanel({ build }: { build: Build }) {
 
   const hasAnyPerkRanks = perks.some((p) => (points.ranks[p.id] ?? 0) > 0);
 
+  const renderPerkRow = (p: Perk, orderIndex?: number) => {
+    const rank = Math.max(0, Math.min(p.ranks, points.ranks[p.id] ?? 0));
+    const subtotal = rank * p.costPerRank;
+    const isAnointed = build.anointments.includes(p.id);
+    const willOverCap = !isAnointed && atCap;
+    const anointTitle = isAnointed
+      ? `Remove ${p.name} from Anointments`
+      : willOverCap
+        ? `Cap ${build.anointments.length}/${cap} reached — adding ${p.name} exceeds the cap and triggers validation`
+        : `Add ${p.name} as an Anointment`;
+    const picked = orderIndex != null;
+    const isFirst = picked && orderIndex === 0;
+    const isLast = picked && orderIndex === selectedOrdered.length - 1;
+    const moved = picked && movedPerkId === p.id;
+    return (
+      <article
+        key={p.id}
+        className={`team-perk${rank > 0 ? ' is-active' : ''}${picked ? ' is-picked' : ''}${moved ? ' motion-row-move' : ''}`}
+        onDragOver={picked ? onPerkDragOver : undefined}
+        onDrop={picked ? (e) => onPerkDrop(e, p.id) : undefined}
+      >
+        <div className="team-perk-head">
+          <div className="team-perk-title-wrap">
+            {picked ? (
+              <div className="team-perk-order-row">
+                <span
+                  className="team-perk-drag"
+                  draggable
+                  onDragStart={(e) => onPerkDragStart(e, p.id)}
+                  onDragEnd={onPerkDragEnd}
+                  title="Drag to reorder pick order"
+                  aria-hidden="true"
+                >
+                  <GripVertical size={14} />
+                </span>
+                <OrderBadge n={orderIndex + 1} animateKey={`${p.id}:${orderIndex}`} />
+                <span className="team-perk-move-group" role="group" aria-label={`${p.name} pick order`}>
+                  <button
+                    type="button"
+                    className="team-perk-move motion-press"
+                    aria-label={`Move ${p.name} up in pick order`}
+                    title={isFirst ? `${p.name} is already first` : `Move ${p.name} up in pick order`}
+                    disabled={isFirst}
+                    onClick={() => movePerk(p.id, 'up')}
+                  >
+                    <ChevronUp size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="team-perk-move motion-press"
+                    aria-label={`Move ${p.name} down in pick order`}
+                    title={isLast ? `${p.name} is already last` : `Move ${p.name} down in pick order`}
+                    disabled={isLast}
+                    onClick={() => movePerk(p.id, 'down')}
+                  >
+                    <ChevronDown size={15} aria-hidden="true" />
+                  </button>
+                </span>
+              </div>
+            ) : null}
+            <h3 className="team-perk-name">{p.name}</h3>
+            <div className="team-tag-row">
+              {p.ascension && <span className="mini-tag mini-violet">Ascension</span>}
+              {p.anointmentEligible
+                ? <span className="mini-tag mini-green">Anointment eligible</span>
+                : <span className="mini-tag">Not anointment</span>}
+              <span className="team-perk-tree">In {p.specName} tree · max {p.ranks}</span>
+            </div>
+          </div>
+          <div className="team-perk-control">
+            <Stepper
+              value={rank}
+              min={0}
+              max={p.ranks}
+              onChange={(v) => setPerkRank(p.id, v)}
+              ariaLabel={`${p.name} ranks`}
+            />
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost team-max-btn motion-press"
+              onClick={() => setPerkRank(p.id, p.ranks)}
+              disabled={rank >= p.ranks}
+            >
+              Max
+            </button>
+          </div>
+        </div>
+        <p className="team-perk-text">{p.text}</p>
+        <div className="team-perk-foot">
+          <span className={`team-perk-cost${rank > 0 ? ' has-cost' : ''}`}>
+            {formatNumber(p.costPerRank)} × {rank} = <strong>{formatNumber(subtotal)}</strong> pts
+          </span>
+          {p.anointmentEligible && (
+            <button
+              type="button"
+              className={`team-anoint-quick${isAnointed ? ' is-on' : ''}${willOverCap ? ' is-over-cap' : ''}`}
+              aria-pressed={isAnointed}
+              aria-label={anointTitle}
+              title={anointTitle}
+              onClick={() => toggleAnointment(p.id)}
+            >
+              {isAnointed && <X size={12} aria-hidden="true" />}
+              {isAnointed ? 'Remove Anoint' : '+ Anoint'}
+            </button>
+          )}
+        </div>
+      </article>
+    );
+  };
+
   const navItems: { id: TeamSectionId; label: string; count: string; description: string }[] = [
     { id: 'spec', label: 'Spec', count: spec ? '1' : '0', description: spec ? `${spec.name} selected` : 'No specialization selected' },
     { id: 'perks', label: 'Perks', count: String(rankedPerkCount), description: `${rankedPerkCount} of ${perks.length} ranked` },
@@ -504,14 +726,18 @@ export function TeamPanel({ build }: { build: Build }) {
               Switching keeps every tree&apos;s stored perk ranks.
             </p>
           </div>
-          {spec && <span className="team-section-chip" aria-hidden="true" title={spec.name}>{specAbbr(spec)}</span>}
+          {spec && (
+            <span className="team-section-seal" aria-hidden="true" title={spec.name}>
+              <SpecSeal abbr={specAbbr(spec)} name={spec.name} size={42} active animateKey={spec.id} />
+            </span>
+          )}
         </div>
         <div className="team-section-body">
           {spec ? (
             <div className="team-spec">
               <div className="team-spec-top">
                 <div className="team-spec-id">
-                  <span className="team-spec-abbr" aria-hidden="true">{specAbbr(spec)}</span>
+                  <SpecSeal abbr={specAbbr(spec)} name={spec.name} size={46} active animateKey={spec.id} className="team-spec-seal" />
                   <div>
                     <div className="team-spec-name">{spec.name}</div>
                     <div className="team-tag-row">
@@ -524,7 +750,7 @@ export function TeamPanel({ build }: { build: Build }) {
                   </div>
                 </div>
                 <div className="team-row-actions">
-                  <Button size="sm" variant="gold" onClick={() => setSpecPickerOpen(true)}>Change</Button>
+                  <Button size="sm" variant="gold" className="motion-press" onClick={() => setSpecPickerOpen(true)}>Change</Button>
                   <Button size="sm" variant="ghost" onClick={clearSpec}>Clear</Button>
                 </div>
               </div>
@@ -562,21 +788,43 @@ export function TeamPanel({ build }: { build: Build }) {
             <div className="eyebrow">02 · Perk tree</div>
             <h2 id="team-perks-title" className="team-section-title">Perks{spec ? ` — ${spec.name}` : ''}</h2>
             <p className="team-section-help">
-              Ranks apply to this specialization&apos;s tree only; other trees keep their stored ranks.
+              Ranks apply to this specialization&apos;s tree only; other trees keep their stored ranks. Pick order is advice for readers.
             </p>
           </div>
           <div className="team-section-meta">
             <span className="pill pill-gold">{formatNumber(points.spent)} pts spent</span>
             {spec && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={clearPerkRanks}
-                disabled={!hasAnyPerkRanks}
-                title="Clear ranks for this specialization's perks. Other specializations keep their stored ranks."
-              >
-                Clear perks
-              </Button>
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="motion-press"
+                  onClick={() => runMax('max-perks')}
+                  disabled={maxDisabled('max-perks')}
+                  title={maxTitle('max-perks') ?? 'Max every non-Ascension perk in this tree'}
+                >
+                  Max normal perks
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="motion-press"
+                  onClick={() => runMax('max-perks-ascension')}
+                  disabled={maxDisabled('max-perks-ascension')}
+                  title={maxTitle('max-perks-ascension') ?? 'Max every perk, including Ascension'}
+                >
+                  Include Ascension
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={clearPerkRanks}
+                  disabled={!hasAnyPerkRanks}
+                  title="Clear ranks and pick order for this specialization's perks. Other specializations keep their stored ranks."
+                >
+                  Clear perks
+                </Button>
+              </>
             )}
           </div>
         </div>
@@ -586,71 +834,25 @@ export function TeamPanel({ build }: { build: Build }) {
           ) : perks.length === 0 ? (
             <p className="team-muted-note">No perks are recorded for this specialization in the snapshot.</p>
           ) : (
-            <div className="team-perk-list">
-              {perks.map((p) => {
-                const rank = Math.max(0, Math.min(p.ranks, points.ranks[p.id] ?? 0));
-                const subtotal = rank * p.costPerRank;
-                const isAnointed = build.anointments.includes(p.id);
-                const willOverCap = !isAnointed && atCap;
-                const anointTitle = isAnointed
-                  ? `Remove ${p.name} from Anointments`
-                  : willOverCap
-                    ? `Cap ${build.anointments.length}/${cap} reached — adding ${p.name} exceeds the cap and triggers validation`
-                    : `Add ${p.name} as an Anointment`;
-                return (
-                  <article key={p.id} className={`team-perk${rank > 0 ? ' is-active' : ''}`}>
-                    <div className="team-perk-head">
-                      <div className="team-perk-title-wrap">
-                        <h3 className="team-perk-name">{p.name}</h3>
-                        <div className="team-tag-row">
-                          {p.ascension && <span className="mini-tag mini-violet">Ascension</span>}
-                          {p.anointmentEligible
-                            ? <span className="mini-tag mini-green">Anointment eligible</span>
-                            : <span className="mini-tag">Not anointment</span>}
-                          <span className="team-perk-tree">In {p.specName} tree · max {p.ranks}</span>
-                        </div>
+            <BulkSweep as="div" triggerKey={perkPulse} className="team-list-sweep">
+              <div className="team-perk-list">
+                {selectedOrdered.map(({ perk, orderIndex }) => renderPerkRow(perk, orderIndex))}
+                {unselectedPerks.length > 0 ? (
+                  <>
+                    {selectedOrdered.length > 0 ? (
+                      <div className="team-perk-divider" role="separator">
+                        <span>Not picked yet</span>
                       </div>
-                      <div className="team-perk-control">
-                        <Stepper
-                          value={rank}
-                          min={0}
-                          max={p.ranks}
-                          onChange={(v) => setPerkRank(p.id, v)}
-                          ariaLabel={`${p.name} ranks`}
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-ghost team-max-btn"
-                          onClick={() => setPerkRank(p.id, p.ranks)}
-                          disabled={rank >= p.ranks}
-                        >
-                          Max
-                        </button>
+                    ) : (
+                      <div className="team-perk-divider is-first" role="separator">
+                        <span>Not picked yet</span>
                       </div>
-                    </div>
-                    <p className="team-perk-text">{p.text}</p>
-                    <div className="team-perk-foot">
-                      <span className={`team-perk-cost${rank > 0 ? ' has-cost' : ''}`}>
-                        {formatNumber(p.costPerRank)} × {rank} = <strong>{formatNumber(subtotal)}</strong> pts
-                      </span>
-                      {p.anointmentEligible && (
-                        <button
-                          type="button"
-                          className={`team-anoint-quick${isAnointed ? ' is-on' : ''}${willOverCap ? ' is-over-cap' : ''}`}
-                          aria-pressed={isAnointed}
-                          aria-label={anointTitle}
-                          title={anointTitle}
-                          onClick={() => toggleAnointment(p.id)}
-                        >
-                          {isAnointed && <X size={12} aria-hidden="true" />}
-                          {isAnointed ? 'Remove Anoint' : '+ Anoint'}
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                    )}
+                    {unselectedPerks.map((p) => renderPerkRow(p))}
+                  </>
+                ) : null}
+              </div>
+            </BulkSweep>
           )}
           <details className="team-details team-rules-details">
             <summary>Perk point rules</summary>
@@ -675,6 +877,13 @@ export function TeamPanel({ build }: { build: Build }) {
             <p className="team-section-help">{ar.sourceKind}</p>
           </div>
           <div className="team-section-meta">
+            <AnointmentPips
+              count={build.anointments.length}
+              cap={cap}
+              bonus={Math.max(0, cap - ar.baseCap)}
+              size={8}
+              className="team-anoint-pips"
+            />
             <span className={`team-count-pill team-anoint-cap-pill${overCap ? ' is-bad' : atCap ? ' is-full' : ''}`}>
               {build.anointments.length} / {cap} equipped
             </span>
@@ -683,6 +892,16 @@ export function TeamPanel({ build }: { build: Build }) {
               : atCap
                 ? <span className="mini-tag mini-gold">Cap reached</span>
                 : null}
+            <Button
+              size="sm"
+              variant="secondary"
+              className="motion-press"
+              onClick={() => runMax('trim-anointments')}
+              disabled={maxDisabled('trim-anointments')}
+              title={maxTitle('trim-anointments') ?? 'Trim ineligible, duplicate and over-cap Anointments'}
+            >
+              Trim to cap/ineligible
+            </Button>
           </div>
         </div>
         <div className="team-section-body">
@@ -719,30 +938,32 @@ export function TeamPanel({ build }: { build: Build }) {
           {anointRows.length === 0 ? (
             <p className="team-muted-note">No Anointments equipped yet. Add up to {cap} from any tree&apos;s eligible perks.</p>
           ) : (
-            <ul className="team-anoint-list">
-              {anointRows.map(({ pid, i, perk, issue }) => (
-                <li key={`${pid}-${i}`} className={`team-anoint${issue ? ' has-issue' : ''}`}>
-                  <div className="team-anoint-main">
-                    <div className="team-anoint-head">
-                      <strong>{perk ? perk.name : 'Unknown perk'}</strong>
-                      {perk && <span className="pill pill-violet team-anoint-spec">{perk.specName}</span>}
-                      {issue && <span className="mini-tag mini-red">{issue}</span>}
+            <BulkSweep as="div" triggerKey={anointPulse} className="team-list-sweep">
+              <ul className="team-anoint-list">
+                {anointRows.map(({ pid, i, perk, issue }) => (
+                  <li key={`${pid}-${i}`} className={`team-anoint${issue ? ' has-issue' : ''}`}>
+                    <div className="team-anoint-main">
+                      <div className="team-anoint-head">
+                        <strong>{perk ? perk.name : 'Unknown perk'}</strong>
+                        {perk && <span className="pill pill-violet team-anoint-spec">{perk.specName}</span>}
+                        {issue && <span className="mini-tag mini-red">{issue}</span>}
+                      </div>
+                      {perk
+                        ? <p className="team-anoint-text">{perk.text}</p>
+                        : <p className="team-anoint-text muted">The stored id “{pid}” is not in this data snapshot.</p>}
                     </div>
-                    {perk
-                      ? <p className="team-anoint-text">{perk.text}</p>
-                      : <p className="team-anoint-text muted">The stored id “{pid}” is not in this data snapshot.</p>}
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => removeAnointmentAt(i)}
-                    aria-label={`Remove ${perk ? perk.name : 'this Anointment'}`}
-                  >
-                    <X size={14} aria-hidden="true" /> Remove
-                  </Button>
-                </li>
-              ))}
-            </ul>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => removeAnointmentAt(i)}
+                      aria-label={`Remove ${perk ? perk.name : 'this Anointment'}`}
+                    >
+                      <X size={14} aria-hidden="true" /> Remove
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </BulkSweep>
           )}
 
           <div className="team-row-wrap">
@@ -779,7 +1000,17 @@ export function TeamPanel({ build }: { build: Build }) {
           </div>
           <div className="team-section-meta">
             <span className="pill pill-gold">{build.relics.length} planned · {formatNumber(relicTotal)} Piety</span>
-            <Button size="sm" variant="primary" onClick={openAddRelic}>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="motion-press"
+              onClick={() => runMax('max-relics')}
+              disabled={maxDisabled('max-relics')}
+              title={maxTitle('max-relics') ?? 'Raise every planned Relic to rank 100'}
+            >
+              Max relic ranks
+            </Button>
+            <Button size="sm" variant="primary" className="motion-press" onClick={openAddRelic}>
               <Plus size={15} aria-hidden="true" /> Add relic
             </Button>
           </div>
@@ -790,8 +1021,9 @@ export function TeamPanel({ build }: { build: Build }) {
               No Relics planned. Add one, then choose a bearer and target rank.
             </p>
           ) : (
-            <div className="team-relic-list">
-              {build.relics.map((rp) => {
+            <BulkSweep as="div" triggerKey={relicPulse} className="team-list-sweep">
+              <div className="team-relic-list">
+                {build.relics.map((rp) => {
                 const relic = rp.relicId ? index.relicById.get(rp.relicId) ?? null : null;
                 const cost = relicCostTotal(rp.rank, data);
                 const relicIssues = teamIssues.filter((i) => i.field === `relic:${rp.id}`);
@@ -966,8 +1198,9 @@ export function TeamPanel({ build }: { build: Build }) {
                     )}
                   </article>
                 );
-              })}
-            </div>
+                })}
+              </div>
+            </BulkSweep>
           )}
 
           <details className="team-details team-rules-details">
@@ -998,7 +1231,17 @@ export function TeamPanel({ build }: { build: Build }) {
           </div>
           <div className="team-section-meta">
             <span className="pill pill-gold">{cardEntries.length} set{cardEntries.length === 1 ? '' : 's'} targeted</span>
-            <Button size="sm" variant="primary" onClick={() => setCardPickerOpen(true)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="motion-press"
+              onClick={() => runMax('max-cards')}
+              disabled={maxDisabled('max-cards')}
+              title={maxTitle('max-cards') ?? 'Raise every targeted card set to its highest tier'}
+            >
+              Max to Tier III
+            </Button>
+            <Button size="sm" variant="primary" className="motion-press" onClick={() => setCardPickerOpen(true)}>
               <Plus size={15} aria-hidden="true" /> Add card set
             </Button>
           </div>
@@ -1009,8 +1252,9 @@ export function TeamPanel({ build }: { build: Build }) {
               No card sets targeted. Add a family to choose its tier.
             </p>
           ) : (
-            <div className="team-card-list">
-              {cardEntries.map(([cid, rawTier]) => {
+            <BulkSweep as="div" triggerKey={cardPulse} className="team-list-sweep">
+              <div className="team-card-list">
+                {cardEntries.map(([cid, rawTier]) => {
                 const set = index.cardById.get(cid);
                 if (!set) {
                   return (
@@ -1082,7 +1326,7 @@ export function TeamPanel({ build }: { build: Build }) {
                               <p>{t.text}</p>
                             </div>
                             {reached
-                              ? <Check size={16} className="team-tier-check" aria-label="Reached" />
+                              ? <Check size={16} className={`team-tier-check${reached ? ' motion-check-stamp' : ''}`} aria-label="Reached" />
                               : <span className="team-tier-lock" aria-hidden="true">—</span>}
                           </li>
                         );
@@ -1091,8 +1335,9 @@ export function TeamPanel({ build }: { build: Build }) {
                     <SourceToggle claims={set.acquisition} label="Drop & set sources" />
                   </article>
                 );
-              })}
-            </div>
+                })}
+              </div>
+            </BulkSweep>
           )}
 
           <details className="team-details team-rules-details">
@@ -1124,11 +1369,22 @@ export function TeamPanel({ build }: { build: Build }) {
           </div>
           <div className="team-section-meta">
             <span className="pill pill-gold">{guildEntries.length} / {data.reference.guilds.length} targeted</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="motion-press"
+              onClick={() => runMax('max-guilds')}
+              disabled={maxDisabled('max-guilds')}
+              title={maxTitle('max-guilds') ?? 'Raise every targeted guild to rank 50'}
+            >
+              Max to 50
+            </Button>
           </div>
         </div>
         <div className="team-section-body">
-          <div className="team-guild-list">
-            {data.reference.guilds.map((g) => {
+          <BulkSweep as="div" triggerKey={guildPulse} className="team-list-sweep">
+            <div className="team-guild-list">
+              {data.reference.guilds.map((g) => {
               const stored = build.guildTargets[g.id] ?? 0;
               const rank = Math.max(0, Math.min(50, Math.round(stored)));
               const outOfRange = stored < 0 || stored > 50;
@@ -1176,8 +1432,9 @@ export function TeamPanel({ build }: { build: Build }) {
                   </div>
                 </article>
               );
-            })}
-          </div>
+              })}
+            </div>
+          </BulkSweep>
 
           <details className="team-details team-rules-details">
             <summary>Guild rank rules &amp; wiki</summary>
@@ -1225,6 +1482,43 @@ export function TeamPanel({ build }: { build: Build }) {
       </section>
 
       {/* Pickers ============================================================= */}
+      <Modal
+        open={!!pendingSpec}
+        onClose={() => setPendingSpec(null)}
+        title="Switch specialization?"
+        size="sm"
+        footer={(
+          <div className="team-confirm-actions">
+            <Button variant="ghost" onClick={() => setPendingSpec(null)}>Cancel</Button>
+            <Button
+              variant="primary"
+              className="motion-press"
+              onClick={() => {
+                if (!pendingSpec) return;
+                const nextId = pendingSpec.id;
+                setPendingSpec(null);
+                applySpec(nextId);
+              }}
+            >
+              Switch anyway
+            </Button>
+          </div>
+        )}
+      >
+        {pendingSpec ? (
+          <div className="team-confirm-body">
+            <p>
+              <strong>Leaving Royal lowers the Anointment cap to {pendingSpec.nextCap}.</strong>
+            </p>
+            <p>
+              {build.anointments.length} Anointment{build.anointments.length === 1 ? ' is' : 's are'} equipped, so{' '}
+              {build.anointments.length - pendingSpec.nextCap} would exceed the new cap. Stored perk ranks are kept,
+              and Checks will flag the over-cap Anointments until you trim or remove them.
+            </p>
+          </div>
+        ) : null}
+      </Modal>
+
       <Picker
         open={specPickerOpen}
         onClose={() => setSpecPickerOpen(false)}
@@ -1232,7 +1526,7 @@ export function TeamPanel({ build }: { build: Build }) {
         subtitle={`${data.specs.length} specializations · switching keeps stored perk ranks.`}
         items={specItems}
         selectedId={build.specializationId}
-        onSelect={setSpec}
+        onSelect={requestSpecChange}
         placeholder="Search specializations by name, role, or unlock…"
         emptyText="No specialization matches that search."
       />

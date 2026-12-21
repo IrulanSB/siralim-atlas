@@ -1,23 +1,43 @@
+/* Single sticky 36px build workspace bar (topbar scrolls away on build routes). */
 .build-nav {
-  position: sticky; top: var(--header-h); z-index: 48;
-  background: rgba(11, 10, 15, 0.92); border-bottom: 1px solid var(--border);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  position: sticky; top: 0; z-index: 48;
+  height: var(--workspace-h, 36px);
+  background: var(--bg-deep); border-bottom: 1px solid var(--border);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
 }
-.build-nav-inner { max-width: 1440px; margin: 0 auto; padding: 0 14px; display: flex; align-items: center; gap: 10px; min-height: 38px; }
-.build-nav-tabs { display: flex; align-items: stretch; gap: 2px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.build-nav-inner {
+  max-width: var(--shell-max, 1280px); height: 100%; margin: 0 auto; padding: 0 var(--shell-gutter, 16px);
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.build-nav-name {
+  flex: 0 1 190px; min-width: 0; padding-right: 9px; border-right: 1px solid var(--border);
+  font-size: 12px; font-weight: 650; color: var(--ink-soft);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.build-nav-tabs { display: flex; align-items: stretch; gap: 1px; height: 100%; flex: 1 1 auto; overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .build-nav-tabs::-webkit-scrollbar { display: none; }
 .build-nav-tab {
-  display: inline-flex; align-items: center; gap: 5px; padding: 8px 11px 7px; white-space: nowrap;
-  color: var(--muted); font-size: 12.5px; font-weight: 600; border-bottom: 2px solid transparent; text-decoration: none;
+  display: inline-flex; align-items: center; gap: 4px; height: 100%; padding: 0 8px; white-space: nowrap; flex: none;
+  color: var(--muted); font-size: 12px; font-weight: 600; border-bottom: 2px solid transparent; text-decoration: none;
+  transition: color 0.12s ease, background 0.12s ease;
 }
 .build-nav-tab:hover { color: var(--ink); text-decoration: none; background: rgba(232, 235, 240, 0.04); }
 .build-nav-tab.is-active { color: var(--gold-bright); border-bottom-color: var(--gold); background: rgba(215, 178, 106, 0.06); }
-.build-nav-extra { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
+.build-nav-tab svg { flex: none; }
+.build-nav-extra { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; min-width: 0; }
+/* Pages that merge their own controls (Workbench) own the inner padding. */
+.build-nav.build-nav-has-head .build-nav-inner { padding: 0; gap: 0; }
+
+@media (max-width: 860px) {
+  .build-nav-name { flex-basis: 140px; }
+  .build-nav-tab { padding: 0 7px; font-size: 11.5px; gap: 3px; }
+}
 @media (max-width: 720px) {
-  .build-nav { position: static; }
-  .build-nav-inner { padding: 0 8px; min-height: 36px; }
-  .build-nav-tab { padding: 7px 8px 6px; font-size: 12px; gap: 4px; }
-  .build-nav-tab svg { width: 13px; height: 13px; }
+  .build-nav-inner { padding: 0 8px; gap: 4px; }
+  .build-nav-name { display: none; }
+  .build-nav-tab { padding: 0 7px; font-size: 11.5px; gap: 3px; }
+  .build-nav-tab svg { width: 12px; height: 12px; }
+  .build-nav-extra { display: none; }
 }
 @media print {
   .build-nav { display: none !important; }

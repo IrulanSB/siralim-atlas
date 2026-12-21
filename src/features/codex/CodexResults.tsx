@@ -8,6 +8,8 @@ import { classColor, formatNumber } from '../../lib/format';
 import type { ArtifactMod, CardSet, Creature, GemProp, Perk, Relic, Spec, Spell, Trait } from '../../lib/types';
 import { creatureHasStats, firstLetter } from './codexSearch';
 import { CodexSourceCount, Highlight, PerkBadges, SlotTags } from './CodexBits';
+import { spellFacts } from '../../lib/sim/effectTaxonomy';
+import { spellCoverageBadge, spellKindBadge, spellRoleBadges } from '../../lib/spellFilters';
 import {
   artifactGroupLabel, artifactModGroup, artifactSlotLabel, formatTraitOwnerCell, hashHue, humanizeTag,
   isDuplicateEffectText, perkRankLabel, specStamp, tierLabel, traitOwnerInfo,
@@ -243,6 +245,10 @@ export function SpellResults({ items, tokens, favorites, onOpen }: ResultListPro
     <div className="codex-list">
       {items.map((spell, index) => {
         const verbs = (spell.tags?.verbs ?? []).slice(0, 3).map(humanizeTag);
+        const facts = spellFacts(spell);
+        const roleBadges = spellRoleBadges(facts, 3);
+        const coverageBadge = spellCoverageBadge(facts);
+        const kindBadge = spellKindBadge(facts);
         return (
           <button
             key={spell.id}
@@ -256,9 +262,16 @@ export function SpellResults({ items, tokens, favorites, onOpen }: ResultListPro
               <span className="codex-row-title"><Highlight text={spell.name} tokens={tokens} /></span>
               {favorites.has(spell.id) && <FavMark />}
               {spell.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
+              {kindBadge && <span className={`mini-tag mini-${kindBadge.tone}`}>{kindBadge.label}</span>}
               <ClassBadge klass={spell.klass} />
               <span className={`codex-charges${spell.charges == null ? ' is-unknown' : ''}`}>
                 {spell.charges != null ? `${formatNumber(spell.charges)} charges` : 'Charges: Not documented'}
+              </span>
+              <span className="codex-spell-badges">
+                {roleBadges.map((badge) => (
+                  <span key={badge.label} className={`mini-tag mini-${badge.tone}`}>{badge.label}</span>
+                ))}
+                <span className={`mini-tag mini-${coverageBadge.tone}`} title={coverageBadge.title}>{coverageBadge.label}</span>
               </span>
             </span>
             <span className="codex-row-text clamp-2"><Highlight text={spell.text} tokens={tokens} /></span>

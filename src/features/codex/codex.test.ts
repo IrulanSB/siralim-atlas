@@ -11,7 +11,7 @@ import {
   applyEntryParams, entryShareUrl, parseCodexUrl, writeCodexFilters,
 } from './codexUrl';
 import {
-  isFavoriteIn, parseDensity, parseFavorites, parseRecents, recordRecentIn, toggleFavoriteIn,
+  isFavoriteIn, parseFavorites, parseRecents, recordRecentIn, toggleFavoriteIn,
 } from './codexPrefs';
 import type { Creature, Perk, SourceClaim, Trait } from '../../lib/types';
 
@@ -355,9 +355,11 @@ describe('preference helpers', () => {
       .toEqual([{ tab: 'traits', id: 't1', at: 5 }]);
   });
 
-  it('parses density with comfortable default', () => {
-    expect(parseDensity(null)).toBe('comfortable');
-    expect(parseDensity('compact')).toBe('compact');
-    expect(parseDensity('weird')).toBe('comfortable');
+  it('keeps favorites and recents independent of any fixed-density setting', () => {
+    const favorites = toggleFavoriteIn({}, 'spells', 'spell:fireball');
+    expect(isFavoriteIn(favorites, 'spells', 'spell:fireball')).toBe(true);
+    expect(parseFavorites(null)).toEqual({});
+    expect(parseRecents(JSON.stringify([{ tab: 'spells', id: 'spell:fireball', at: 2 }])))
+      .toEqual([{ tab: 'spells', id: 'spell:fireball', at: 2 }]);
   });
 });

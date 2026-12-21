@@ -16,18 +16,25 @@ Examples:
   python pipeline/approve_submission.py --body-file issue-body.md --slug my-build
   python pipeline/approve_submission.py --packet packet.json --slug my-build --force
 
-Packet expectations (format v1):
+Packet expectations (format v2; legacy v1 packets remain accepted):
   {
     "format": "siralim-atlas-submission",
-    "formatVersion": 1,
+    "formatVersion": 2,
     "submissionId": "sub_...",
     "submittedAt": "ISO-8601",
     "content": {
       "title", "credit", "stage", "rd", "tags", "summary", "strategy",
-      "experimental"?, "plannerUrl"?, "sourceUrl"?, "build"
+      "turnOrder"?, "macros"?, "statPriorities"?, "matchups"?, "weakness"?,
+      "whenToUse"?, "gate"?, "mandatory"?, "anointNotes"?, "relicNotes"?,
+      "changelog"?, "contentWarnings"?, "experimental"?, "plannerUrl"?,
+      "sourceUrl"?, "build"
     },
     "clientChecks": { "preflight": {"errors", "warnings", "info"?, "creatures"}, "dataVersion" }
   }
+
+Format v2 allows partial parties (1–6 resolving creatures in a fixed six-slot array; empty slots
+must be pristine and relic bearers must target filled slots). Format v1 legacy packets still
+require exactly six resolving creatures and the legacy content key allowlist.
 """
 from __future__ import annotations
 
@@ -52,7 +59,9 @@ DEFAULT_REPO = "IrulanSB/siralim-atlas"
 DEFAULT_REVIEWER = "IrulanSB"
 
 FORMAT = "siralim-atlas-submission"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
+LEGACY_FORMAT_VERSION = 1
+ACCEPTED_FORMAT_VERSIONS = {LEGACY_FORMAT_VERSION, FORMAT_VERSION}
 
 # Mirrors src/lib/submissions.ts and pipeline/build_shared_library.py
 STAGES = {
@@ -96,6 +105,24 @@ ID_MAX = 120
 MAX_REVIEWER_NOTE = 1000
 MAX_BODY_BYTES = 1_000_000
 
+COMMENTARY_TOTAL_MAX = 12000
+CONTENT_WARNINGS_MAX = 10
+CONTENT_WARNING_MAX_LEN = 200
+OPTIONAL_COMMENTARY_LIMITS = {
+    "turnOrder": (1, 1200),
+    "macros": (1, 1200),
+    "statPriorities": (1, 800),
+    "matchups": (1, 800),
+    "weakness": (1, 600),
+    "whenToUse": (1, 500),
+    "gate": (1, 800),
+    "mandatory": (1, 800),
+    "anointNotes": (1, 800),
+    "relicNotes": (1, 800),
+    "changelog": (1, 400),
+}
+OPTIONAL_COMMENTARY_FIELDS = tuple(OPTIONAL_COMMENTARY_LIMITS) + ("contentWarnings",)
+
 SUBMISSION_ID_RE = re.compile(r"^sub_[a-z0-9]{6,40}$")
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 EMAIL_RE = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I)
@@ -107,7 +134,8 @@ PACKET_KEYS = {"format", "formatVersion", "submissionId", "submittedAt", "conten
 CONTENT_REQUIRED = {
     "title", "credit", "stage", "rd", "tags", "summary", "strategy", "build",
 }
-CONTENT_OPTIONAL = {"experimental", "plannerUrl", "sourceUrl"}
+CONTENT_OPTIONAL_V1 = {"experimental", "plannerUrl", "sourceUrl"}
+CONTENT_OPTIONAL = CONTENT_OPTIONAL_V1 | set(OPTIONAL_COMMENTARY_FIELDS)
 CLIENT_CHECKS_KEYS = {"preflight", "dataVersion"}
 PREFLIGHT_REQUIRED = {"errors", "warnings", "creatures"}
 PREFLIGHT_OPTIONAL = {"info"}
@@ -129,6 +157,7 @@ INPUT_REQUIRED = {"slug", "name", "reviewer", "reviewedAt", "approvedAt", "publi
 INPUT_OPTIONAL = {
     "author", "credit", "description", "summary", "stage", "rd", "experimental", "tags",
     "whenToUse", "mandatory", "gate", "weakness", "setup", "anointNotes", "relicNotes",
+    "turnOrder", "macros", "statPriorities", "matchups", "changelog",
     "contentWarnings", "reviewerNote", "submissionId", "sourceUrl", "plannerUrl", "provenanceNote",
 }
 INPUT_ALLOWED = INPUT_REQUIRED | INPUT_OPTIONAL
@@ -161,6 +190,103 @@ def is_int(v: Any) -> bool:
 
 def char_len(s: str) -> int:
     return len(s)
+
+
+def normalize_public_text(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def _is_blank_ref(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _all_blank_refs(values: Any) -> bool:
+    if values is None:
+        return True
+    if not isinstance(values, list):
+        return False
+    return all(_is_blank_ref(v) for v in values)
+
+
+def is_pristine_empty_slot(slot: Any) -> bool:
+    """True when a slot has no creature and no gear, gems, nether, notes, trait, or fusion content."""
+    if not isinstance(slot, dict):
+        return False
+    if slot.get("creatureId") is not None:
+        return False
+    if not _is_blank_ref(slot.get("fusionId")):
+        return False
+    if not _is_blank_ref(slot.get("artifactTraitId")):
+        return False
+    notes = slot.get("notes", "")
+    if not isinstance(notes, str) or notes.strip():
+        return False
+
+    art = slot.get("artifact")
+    if art is not None:
+        if not isinstance(art, dict):
+            return False
+        if not _is_blank_ref(art.get("typeId")):
+            return False
+        if art.get("tier", 1) != 1:
+            return False
+        if art.get("extraUpgrade", False) is not False:
+            return False
+        if not _all_blank_refs(art.get("statSlots")):
+            return False
+        if not _all_blank_refs(art.get("trickSlots")):
+            return False
+        if not _is_blank_ref(art.get("spellSlotId")):
+            return False
+
+    nether = slot.get("nether")
+    if nether is not None:
+        if not isinstance(nether, dict):
+            return False
+        if nether.get("enabled", False) is not False:
+            return False
+        if nether.get("rarity", 0) != 0:
+            return False
+        if not _all_blank_refs(nether.get("traitIds")):
+            return False
+        if not _all_blank_refs(nether.get("spellIds")):
+            return False
+        if nether.get("extraGemSlots", 0) != 0:
+            return False
+        note = nether.get("note", "")
+        if not isinstance(note, str) or note.strip():
+            return False
+
+    gems = slot.get("gems")
+    if gems is not None:
+        if not isinstance(gems, list):
+            return False
+        for gem in gems:
+            if not isinstance(gem, dict):
+                return False
+            if not _is_blank_ref(gem.get("spellId")):
+                return False
+            if gem.get("tier", 1) != 1:
+                return False
+            if not _all_blank_refs(gem.get("propertyIds")):
+                return False
+    return True
+
+
+def count_resolving_creatures(build: Any, atlas: "AtlasData") -> int:
+    if not isinstance(build, dict):
+        return 0
+    party = build.get("party")
+    if not isinstance(party, list):
+        return 0
+    count = 0
+    for slot in party[:6]:
+        if not isinstance(slot, dict):
+            continue
+        cid = slot.get("creatureId")
+        if isinstance(cid, str) and cid in atlas.creatures_by_id:
+            count += 1
+    return count
 
 
 def text_problem(text: str) -> str | None:
@@ -479,9 +605,10 @@ def extract_packet(text: str) -> dict:
 # ---------------------------------------------------------------------------
 # Build validation (strict + legality warnings mirroring src/lib/build.ts)
 # ---------------------------------------------------------------------------
-def validate_build(raw: Any, atlas: AtlasData) -> tuple[list[str], list[str]]:
+def validate_build(raw: Any, atlas: AtlasData, format_version: int = FORMAT_VERSION) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
+    is_legacy = format_version == LEGACY_FORMAT_VERSION
 
     def err(msg: str) -> None:
         errors.append(f"build.{msg}")
@@ -550,9 +677,21 @@ def validate_build(raw: Any, atlas: AtlasData) -> tuple[list[str], list[str]]:
             err(f"{label} unknown keys rejected: {', '.join(extra)}")
 
         creature_id = slot.get("creatureId")
+        if creature_id is None:
+            if is_legacy:
+                err(f"{label}.creatureId must resolve to a known creature (all six slots are required in formatVersion 1).")
+            elif not is_pristine_empty_slot(slot):
+                err(
+                    f"{label}: empty party slot (creatureId null) must be pristine; "
+                    "remove artifact, gems, nether, notes, fusion, or artifactTrait content."
+                )
+            continue
         creature = None
         if not isinstance(creature_id, str) or creature_id not in atlas.creatures_by_id:
-            err(f"{label}.creatureId must resolve to a known creature (all six slots are required).")
+            if is_legacy:
+                err(f"{label}.creatureId must resolve to a known creature (all six slots are required in formatVersion 1).")
+            else:
+                err(f"{label}.creatureId must be null (for a pristine empty slot) or resolve to a known creature.")
         else:
             creature = atlas.creatures_by_id[creature_id]
             creature_slots += 1
@@ -841,8 +980,15 @@ def validate_build(raw: Any, atlas: AtlasData) -> tuple[list[str], list[str]]:
                         "its own class's gems — use a Class Swap property, relic, or trait if this is intentional."
                     )
 
-    if len(party_raw) == 6 and creature_slots != 6:
-        err(f"must include all six party creatures (got {creature_slots}).")
+    if len(party_raw) == 6:
+        if is_legacy:
+            if creature_slots != 6:
+                err(f"must include all six party creatures (got {creature_slots}).")
+        else:
+            if creature_slots < 1:
+                err(f"must include at least 1 resolving party creature (got {creature_slots}); partial parties of 1–6 are allowed.")
+            elif creature_slots > 6:
+                err(f"must include at most 6 party creatures (got {creature_slots}).")
 
     # --- Perk ranks ---
     perk_ranks_raw = raw.get("perkRanks", {})
@@ -921,8 +1067,9 @@ def validate_build(raw: Any, atlas: AtlasData) -> tuple[list[str], list[str]]:
             else:
                 seen_bearers.add(bearer)
                 party_slot = party_raw[bearer] if bearer < len(party_raw) else None
-                if not isinstance(party_slot, dict) or not isinstance(party_slot.get("creatureId"), str) or party_slot.get("creatureId") not in atlas.creatures_by_id:
-                    warn(f"{rlabel}: Relic is attuned to slot {bearer + 1}, which has no creature yet.")
+                slot_cid = party_slot.get("creatureId") if isinstance(party_slot, dict) else None
+                if not isinstance(slot_cid, str) or slot_cid not in atlas.creatures_by_id:
+                    err(f"{rlabel}: Relic is attuned to slot {bearer + 1}, which has no resolving creature; choose a filled slot or clear the bearer.")
         rank = relic.get("rank", 1)
         if not is_int(rank) or not (1 <= rank <= 100):
             err(f"{rlabel}.rank must be an integer 1..100.")
@@ -984,8 +1131,10 @@ def validate_packet(packet: Any, atlas: AtlasData, raw_size: int | None = None) 
     if packet.get("format") != FORMAT:
         errors.append(f"format must be {FORMAT!r}.")
     fv = packet.get("formatVersion")
-    if not is_int(fv) or fv != FORMAT_VERSION:
-        errors.append(f"formatVersion must be {FORMAT_VERSION}.")
+    if not is_int(fv) or fv not in ACCEPTED_FORMAT_VERSIONS:
+        errors.append(f"formatVersion must be {LEGACY_FORMAT_VERSION} or {FORMAT_VERSION}.")
+    is_v1 = is_int(fv) and fv == LEGACY_FORMAT_VERSION
+    is_v2 = is_int(fv) and fv == FORMAT_VERSION
     sid = packet.get("submissionId")
     if not isinstance(sid, str) or not SUBMISSION_ID_RE.match(sid):
         errors.append("submissionId must match sub_<lowercase base36> (6–40 characters after sub_).")
@@ -993,6 +1142,7 @@ def validate_packet(packet: Any, atlas: AtlasData, raw_size: int | None = None) 
         errors.append("submittedAt must be an ISO-8601 date/datetime.")
 
     # --- clientChecks ---
+    preflight = None
     checks = packet.get("clientChecks")
     if not isinstance(checks, dict):
         errors.append("clientChecks must be an object.")
@@ -1023,15 +1173,21 @@ def validate_packet(packet: Any, atlas: AtlasData, raw_size: int | None = None) 
                         errors.append(f"clientChecks.preflight.{key} must be a non-negative integer.")
             if is_int(preflight.get("errors")) and preflight.get("errors") != 0:
                 errors.append(f"client preflight reports {preflight.get('errors')} legality error(s); 0 required.")
-            if is_int(preflight.get("creatures")) and preflight.get("creatures") != 6:
-                errors.append(f"client preflight reports {preflight.get('creatures')} creature(s); 6 required.")
+            reported_creatures = preflight.get("creatures")
+            if is_int(reported_creatures):
+                if is_v1:
+                    if reported_creatures != 6:
+                        errors.append(f"client preflight reports {reported_creatures} creature(s); 6 required.")
+                elif not (1 <= reported_creatures <= 6):
+                    errors.append(f"clientChecks.preflight.creatures must be an integer 1..6 (got {reported_creatures}).")
 
     # --- content ---
     content = packet.get("content")
     if not isinstance(content, dict):
         errors.append("content must be an object.")
         return errors, warnings
-    unknown = sorted(set(content.keys()) - (CONTENT_REQUIRED | CONTENT_OPTIONAL))
+    content_optional = CONTENT_OPTIONAL_V1 if is_v1 else CONTENT_OPTIONAL
+    unknown = sorted(set(content.keys()) - (CONTENT_REQUIRED | content_optional))
     missing = sorted(CONTENT_REQUIRED - set(content.keys()))
     if unknown:
         errors.append(f"unknown/private content keys rejected: {', '.join(unknown)}.")
@@ -1047,8 +1203,41 @@ def validate_packet(packet: Any, atlas: AtlasData, raw_size: int | None = None) 
         public_text_error("content.credit", content.get("credit"), errors, min_len=CREDIT_MIN, max_len=CREDIT_MAX, single_line=True)
     if "summary" in content:
         public_text_error("content.summary", content.get("summary"), errors, min_len=SUMMARY_MIN, max_len=SUMMARY_MAX)
+    strategy_text = ""
     if "strategy" in content:
-        public_text_error("content.strategy", content.get("strategy"), errors, min_len=STRATEGY_MIN, max_len=STRATEGY_MAX)
+        strategy_text = public_text_error("content.strategy", content.get("strategy"), errors, min_len=STRATEGY_MIN, max_len=STRATEGY_MAX)
+
+    commentary_texts: dict[str, str] = {}
+    if strategy_text:
+        commentary_texts["strategy"] = strategy_text
+    warning_texts: list[str] = []
+    if not is_v1:
+        for key, (min_len, max_len) in OPTIONAL_COMMENTARY_LIMITS.items():
+            if key in content:
+                text = public_text_error(f"content.{key}", content.get(key), errors, min_len=min_len, max_len=max_len)
+                if text:
+                    commentary_texts[key] = text
+        if "contentWarnings" in content:
+            cw = content.get("contentWarnings")
+            if not isinstance(cw, list):
+                errors.append("content.contentWarnings must be a list of strings.")
+            else:
+                if not cw:
+                    errors.append("content.contentWarnings must not be empty when present; omit the key when unused.")
+                if len(cw) > CONTENT_WARNINGS_MAX:
+                    errors.append(f"content.contentWarnings must have at most {CONTENT_WARNINGS_MAX} entries (got {len(cw)}).")
+                for idx, item in enumerate(cw):
+                    text = public_text_error(
+                        f"content.contentWarnings[{idx + 1}]", item, errors, min_len=1, max_len=CONTENT_WARNING_MAX_LEN
+                    )
+                    if text:
+                        warning_texts.append(text)
+    commentary_total = sum(char_len(t) for t in commentary_texts.values()) + sum(char_len(t) for t in warning_texts)
+    if commentary_total > COMMENTARY_TOTAL_MAX:
+        errors.append(
+            f"content commentary is too long (currently {commentary_total} characters; combined limit "
+            f"{COMMENTARY_TOTAL_MAX} across strategy and optional guide fields)."
+        )
 
     if "stage" in content:
         stage = content.get("stage")
@@ -1084,13 +1273,54 @@ def validate_packet(packet: Any, atlas: AtlasData, raw_size: int | None = None) 
 
     # --- build ---
     if "build" in content:
-        build_errors, build_warnings = validate_build(content.get("build"), atlas)
+        build_errors, build_warnings = validate_build(
+            content.get("build"), atlas, format_version=LEGACY_FORMAT_VERSION if is_v1 else FORMAT_VERSION
+        )
         errors.extend(build_errors)
         warnings.extend(build_warnings)
 
+    if is_v2 and isinstance(preflight, dict):
+        reported_creatures = preflight.get("creatures")
+        if is_int(reported_creatures) and 1 <= reported_creatures <= 6:
+            actual_creatures = count_resolving_creatures(content.get("build"), atlas)
+            if reported_creatures != actual_creatures:
+                errors.append(
+                    f"clientChecks.preflight.creatures ({reported_creatures}) must equal the number of resolving party creatures ({actual_creatures})."
+                )
+
     # Forbid legacy/community or forbidden-provider text in anything that will be published.
-    for label, value in (("content.title", content.get("title")), ("content.credit", content.get("credit")),
-                         ("content.summary", content.get("summary")), ("content.strategy", content.get("strategy"))):
+    published_texts: list[tuple[str, Any]] = [
+        ("content.title", content.get("title")),
+        ("content.credit", content.get("credit")),
+        ("content.summary", content.get("summary")),
+        ("content.strategy", content.get("strategy")),
+    ]
+    if not is_v1:
+        for key in OPTIONAL_COMMENTARY_FIELDS:
+            if key not in content:
+                continue
+            raw = content.get(key)
+            if key == "contentWarnings" and isinstance(raw, list):
+                for idx, item in enumerate(raw):
+                    if isinstance(item, str):
+                        published_texts.append((f"content.contentWarnings[{idx + 1}]", item))
+            elif isinstance(raw, str):
+                published_texts.append((f"content.{key}", raw))
+    raw_build_for_text = content.get("build")
+    if isinstance(raw_build_for_text, dict):
+        if isinstance(raw_build_for_text.get("notes"), str):
+            published_texts.append(("build.notes", raw_build_for_text["notes"]))
+        raw_party_for_text = raw_build_for_text.get("party")
+        if isinstance(raw_party_for_text, list):
+            for idx, slot in enumerate(raw_party_for_text[:6]):
+                if not isinstance(slot, dict):
+                    continue
+                if isinstance(slot.get("notes"), str):
+                    published_texts.append((f"build.party[{idx + 1}].notes", slot["notes"]))
+                nether = slot.get("nether")
+                if isinstance(nether, dict) and isinstance(nether.get("note"), str):
+                    published_texts.append((f"build.party[{idx + 1}].nether.note", nether["note"]))
+    for label, value in published_texts:
         if isinstance(value, str):
             match = FORBIDDEN_PROVIDER_RE.search(value)
             if match:
@@ -1153,10 +1383,10 @@ def build_for_record(raw_build: dict, atlas: AtlasData, slug: str, build_name: s
                 "traitIds": _padded(nether.get("traitIds", [None] * atlas.max_nether_traits), atlas.max_nether_traits),
                 "spellIds": _padded(nether.get("spellIds", [None] * atlas.max_nether_spells), atlas.max_nether_spells),
                 "extraGemSlots": nether.get("extraGemSlots", 0),
-                "note": str(nether.get("note", "")).strip(),
+                "note": normalize_public_text(str(nether.get("note", ""))) if nether.get("note") is not None else "",
             },
             "gems": gems,
-            "notes": str(slot.get("notes", "")).strip(),
+            "notes": normalize_public_text(str(slot.get("notes", ""))) if slot.get("notes") is not None else "",
         })
     relics_out = []
     for i, r in enumerate(raw_build.get("relics") or []):
@@ -1172,7 +1402,7 @@ def build_for_record(raw_build: dict, atlas: AtlasData, slug: str, build_name: s
         "createdAt": approved_at,
         "updatedAt": approved_at,
         "dataVersion": atlas.meta.get("snapshot", "2026-12-19"),
-        "notes": str(raw_build.get("notes", "")),
+        "notes": str(raw_build.get("notes", "")).replace("\r\n", "\n").replace("\r", "\n").strip(),
         "specializationId": raw_build.get("specializationId"),
         "party": party_out,
         "perkRanks": dict(raw_build.get("perkRanks") or {}),
@@ -1219,8 +1449,8 @@ def build_approved_record(
         "name": title,
         "credit": credit,
         "author": credit,
-        "description": content["summary"].strip(),
-        "setup": content["strategy"].strip(),
+        "description": normalize_public_text(content["summary"]),
+        "setup": normalize_public_text(content["strategy"]),
         "stage": content["stage"],
         "rd": content.get("rd"),
         "experimental": bool(content.get("experimental", False)),
@@ -1233,6 +1463,19 @@ def build_approved_record(
         "provenanceNote": provenance,
         "build": build_for_record(raw_build, atlas, slug, build_name, approved_at),
     }
+    for key in OPTIONAL_COMMENTARY_LIMITS:
+        raw = content.get(key)
+        text = normalize_public_text(raw) if isinstance(raw, str) else ""
+        if text:
+            record[key] = text
+    warnings_raw = content.get("contentWarnings")
+    if isinstance(warnings_raw, list):
+        warnings = [
+            normalize_public_text(item) for item in warnings_raw
+            if isinstance(item, str) and normalize_public_text(item)
+        ]
+        if warnings:
+            record["contentWarnings"] = warnings
     if reviewer_note and reviewer_note.strip():
         record["reviewerNote"] = reviewer_note.strip()
     if isinstance(content.get("sourceUrl"), str) and content["sourceUrl"].strip():

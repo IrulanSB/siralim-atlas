@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#0d0c12" />
+    <meta name="color-scheme" content="dark" />
+    <title>Page not found · Siralim Atlas</title>
+    <link rel="icon" type="image/svg+xml" href="https://irulansb.github.io/siralim-atlas/favicon.svg" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0e1014;
+        --bg-deep: #0a0b0f;
+        --panel: #161a21;
+        --panel-2: #1c212b;
+        --ink: #e8ebf0;
+        --muted: #aab3c2;
+        --faint: #7f8999;
+        --gold: #d7b26a;
+        --gold-bright: #f0d08c;
+        --border: rgba(215, 178, 106, 0.24);
+        --font: 'Segoe UI', 'Inter', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+        --mono: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+      }
+      * { box-sizing: border-box; }
+      html, body { min-height: 100%; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        background:
+          radial-gradient(900px 560px at 12% -8%, rgba(215, 178, 106, 0.13), transparent 62%),
+          radial-gradient(760px 520px at 100% 108%, rgba(168, 145, 224, 0.1), transparent 60%),
+          linear-gradient(180deg, #11141a 0%, var(--bg-deep) 100%);
+        color: var(--ink);
+        font-family: var(--font);
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+      .shell {
+        width: min(100% - 40px, 860px);
+        margin: 0 auto;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 28px 0 0;
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        color: var(--ink);
+        text-decoration: none;
+        font-weight: 650;
+        font-size: 17px;
+        letter-spacing: 0.01em;
+      }
+      .brand svg { width: 36px; height: 36px; display: block; filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.55)); }
+      .brand span b { color: var(--gold-bright); font-weight: 650; }
+      main {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        padding: 44px 0 56px;
+      }
+      .card {
+        position: relative;
+        width: 100%;
+        padding: clamp(28px, 5vw, 52px);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background:
+          radial-gradient(520px 260px at 100% 0%, rgba(215, 178, 106, 0.1), transparent 70%),
+          linear-gradient(180deg, rgba(28, 33, 43, 0.96), rgba(19, 22, 29, 0.98));
+        box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+        overflow: hidden;
+      }
+      .card::after {
+        content: '';
+        position: absolute;
+        right: -70px;
+        top: -70px;
+        width: 240px;
+        height: 240px;
+        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M32 8 52 19.5v25L32 56 12 44.5v-25L32 8Z' fill='none' stroke='%23d7b26a' stroke-width='1'/%3E%3Cpath d='M32 15.5 45.5 23v18L32 48.5 18.5 41V23L32 15.5Z' fill='none' stroke='%23d7b26a' stroke-width='1'/%3E%3C/svg%3E") center / contain no-repeat;
+        opacity: 0.14;
+        pointer-events: none;
+      }
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        margin: 0 0 10px;
+        color: var(--gold);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+      }
+      .code {
+        margin: 0;
+        font-family: var(--mono);
+        font-size: clamp(68px, 15vw, 118px);
+        font-weight: 700;
+        line-height: 0.95;
+        letter-spacing: -0.04em;
+        background: linear-gradient(180deg, var(--gold-bright) 0%, var(--gold) 58%, #9a7b46 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        filter: drop-shadow(0 10px 28px rgba(215, 178, 106, 0.16));
+      }
+      h1 {
+        margin: 18px 0 12px;
+        font-size: clamp(24px, 4.2vw, 34px);
+        line-height: 1.15;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+      }
+      p {
+        margin: 0 0 26px;
+        max-width: 58ch;
+        color: var(--muted);
+        font-size: 15.5px;
+      }
+      p code {
+        padding: 1px 6px;
+        border: 1px solid rgba(215, 178, 106, 0.22);
+        border-radius: 4px;
+        background: rgba(13, 12, 18, 0.55);
+        color: var(--gold-bright);
+        font-family: var(--mono);
+        font-size: 0.9em;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 22px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 42px;
+        padding: 0 20px;
+        border-radius: 6px;
+        font-size: 14px;
+        font-weight: 650;
+        text-decoration: none;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+      }
+      .btn-primary {
+        border: 1px solid #e3c07c;
+        background: linear-gradient(180deg, var(--gold-bright), var(--gold));
+        color: #1b150a;
+      }
+      .btn-primary:hover { transform: translateY(-1px); background: linear-gradient(180deg, #f8dca2, #dfbb74); }
+      .btn-ghost {
+        border: 1px solid rgba(215, 178, 106, 0.3);
+        background: rgba(215, 178, 106, 0.06);
+        color: var(--gold-bright);
+      }
+      .btn-ghost:hover { background: rgba(215, 178, 106, 0.13); border-color: rgba(215, 178, 106, 0.5); }
+      .btn:focus-visible, .brand:focus-visible, a:focus-visible {
+        outline: 2px solid var(--gold-bright);
+        outline-offset: 2px;
+      }
+      .hint {
+        margin: 0;
+        padding-top: 18px;
+        border-top: 1px solid rgba(215, 178, 106, 0.14);
+        color: var(--faint);
+        font-size: 13px;
+      }
+      .hint a { color: var(--gold); text-decoration: none; }
+      .hint a:hover { color: var(--gold-bright); text-decoration: underline; }
+      footer {
+        padding: 0 0 30px;
+        color: var(--faint);
+        font-size: 12.5px;
+        line-height: 1.55;
+      }
+      footer p { margin: 0; color: var(--faint); font-size: inherit; max-width: none; }
+      footer a { color: var(--gold); text-decoration: none; }
+      footer a:hover { text-decoration: underline; }
+      @media (max-width: 560px) {
+        .shell { width: min(100% - 28px, 860px); }
+        header { padding-top: 20px; }
+        .actions { flex-direction: column; align-items: stretch; }
+        .btn { width: 100%; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .btn { transition: none; }
+        .btn-primary:hover { transform: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header>
+        <a class="brand" href="https://irulansb.github.io/siralim-atlas/" aria-label="Siralim Atlas home">
+          <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+            <defs>
+              <radialGradient id="bg" cx="35%" cy="25%" r="90%">
+                <stop offset="0" stop-color="#332a47" />
+                <stop offset="1" stop-color="#0d0b12" />
+              </radialGradient>
+            </defs>
+            <rect width="64" height="64" rx="14" fill="url(#bg)" />
+            <rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#c9aa70" stroke-opacity=".5" stroke-width="1.5" />
+            <path d="M32 8 52 19.5v25L32 56 12 44.5v-25L32 8Z" fill="none" stroke="#c9aa70" stroke-width="1.6" />
+            <path d="M32 15.5 45.5 23v18L32 48.5 18.5 41V23L32 15.5Z" fill="none" stroke="#c9aa70" stroke-opacity=".45" stroke-width="1" />
+            <path d="M24.5 42.5c7.4 2 13-1.2 13-7.2 0-6.4-8.8-4.9-10.1-9-.7-2.5 1.1-4.3 4.2-4.3 2.5 0 4.6.8 6.7 2.5M22.5 46.5h19" fill="none" stroke="#e7cd99" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>Siralim <b>Atlas</b></span>
+        </a>
+      </header>
+
+      <main>
+        <section class="card" aria-labelledby="not-found-title">
+          <p class="eyebrow">Lost page</p>
+          <p class="code" aria-hidden="true">404</p>
+          <h1 id="not-found-title">This page is off the map.</h1>
+          <p>
+            The address may be mistyped, outdated, or moved. Siralim Atlas is a single-page app, so
+            planner screens live after the <code>#</code> in the app link — open the app and pick up
+            from Home, or jump straight to the Codex or Data ledger below.
+          </p>
+          <div class="actions">
+            <a class="btn btn-primary" href="https://irulansb.github.io/siralim-atlas/">Return to Siralim Atlas</a>
+            <a class="btn btn-ghost" href="https://irulansb.github.io/siralim-atlas/#/codex">Browse the Codex</a>
+            <a class="btn btn-ghost" href="https://irulansb.github.io/siralim-atlas/#/data">Open the Data ledger</a>
+          </div>
+          <p class="hint">
+            Looking for a shared build? Open the app at
+            <a href="https://irulansb.github.io/siralim-atlas/">irulansb.github.io/siralim-atlas</a>
+            and choose <strong>Shared builds</strong> on Home.
+          </p>
+        </section>
+      </main>
+
+      <footer>
+        <p>
+          Siralim Atlas is an unofficial fan-made companion for Siralim Ultimate. Not affiliated with
+          or endorsed by Thylacine Studios. Siralim Ultimate and related content are the property of
+          Thylacine Studios.
+        </p>
+      </footer>
+    </div>
+  </body>
+</html>

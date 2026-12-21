@@ -7,11 +7,15 @@
  * costs). Nothing here is saved or shared; it is a view over a build.
  */
 import type {
-  AppData, Build, CardSet, Creature, DataIndexes, Guild, PartySlot, Perk, Relic,
-  SharedBuildRecord, SourceClaim, Spec, Spell, Trait,
+  AppData, AtlasGuideRecord, AtlasGuideStage, AtlasGuideStageId, Build, CardSet, Creature, DataIndexes, Guild,
+  GuideCommentaryKey, PartySlot, Perk, Relic, SharedBuildRecord, SourceClaim, Spec, Spell, Trait,
 } from './types';
-import { artifactCost, relicCostTotal, specPerks } from './build';
+import { artifactCost, relicCostTotal } from './build';
+import { selectedPerksInOrder } from './perkOrder';
 import { sharedBuildById } from './sharedBuilds';
+import {
+  ATLAS_STAGE_META, evidenceLabel, resolveGuideOrigin, stageLabelFor, type AtlasGuideOriginResolution,
+} from './atlasGuides';
 
 /* --------------------------------------------------------------------------
    Phases
@@ -117,6 +121,17 @@ export function phaseForRealmDepth(rd: number): GuidePhaseId {
   return 'guilds';
 }
 
+/** Map a Shared build stage id (or unknown) onto an acquisition-guide phase hint. */
+export function phaseForSharedStage(stage: string | null | undefined): GuidePhaseId | null {
+  switch (stage) {
+    case 'story': return 'story';
+    case 'post-story': return 'poststory';
+    case 'gotg': return 'gate';
+    case 'guilds': return 'guilds';
+    default: return null;
+  }
+}
+
 /* --------------------------------------------------------------------------
    Public model
    -------------------------------------------------------------------------- */
@@ -190,9 +205,21 @@ export interface GuideTotals {
 export interface GuideLink { label: string; url: string; }
 
 export interface GuideOrigin {
-  kind: 'shared' | 'custom';
-  /** Shared build display name. */
+  kind: 'shared' | 'custom' | 'atlas';
+  /** Shared build or Atlas guide display name. */
   name?: string;
+  /** Atlas build guide attribution fields. */
+  guideId?: string;
+  guideSlug?: string;
+  guideName?: string;
+  stageId?: AtlasGuideStageId;
+  /** Human evidence label, e.g. "Simulated · Strong engine support" (alias: evidenceLabel). */
+  evidence?: string;
+  evidenceLabel?: string;
+  evidenceSummary?: string;
+  knownModelGaps?: string[];
+  guideRevision?: number;
+  curator?: string;
   author?: string;
   credit?: string;
   reviewer?: string;
@@ -209,6 +236,12 @@ export interface GuideOrigin {
   gate?: string;
   weakness?: string;
   whenToUse?: string;
+  turnOrder?: string;
+  macros?: string;
+  statPriorities?: string;
+  matchups?: string;
+  changelog?: string;
+  contentWarnings?: string[];
   anointNotes?: string;
   relicNotes?: string;
   provenanceNote?: string;
@@ -405,13 +438,13 @@ function creatureGateChip(c: Creature): string | undefined {
   return undefined;
 }
 
-function stageToHint(stage: string | null | undefined): GuidePhaseId | null {
-  switch (stage) {
-    case 'story': return 'story';
-    case 'post-story': return 'poststory';
-    case 'gotg': return 'gate';
-    case 'guilds': return 'guilds';
-    default: return null;
+function atlasStageHint(stageId: AtlasGuideStageId): GuidePhaseId {
+  switch (stageId) {
+    case 'early': return 'story';
+    case 'mid': return 'campaign';
+    case 'late': return 'poststory';
+    case 'gate': return 'gate';
+    case 'endgame': return 'guilds';
   }
 }
 
@@ -430,6 +463,11 @@ function linkLabelFromUrl(url: string): string {
 /* --------------------------------------------------------------------------
    Main builder
    -------------------------------------------------------------------------- */
+export interface BuildGuideAtlasOrigin {
+  guide: AtlasGuideRecord;
+  stage: AtlasGuideStage;
+}
+
 export interface BuildGuideOptions {
   /** Shared library record for this build when known; defaults to looking up build.originSharedId. */
   shared?: SharedBuildRecord | null;
@@ -437,6 +475,33 @@ export interface BuildGuideOptions {
   origin?: SharedBuildRecord | null;
   /** Backward-compatible alias for `shared`. */
   community?: SharedBuildRecord | null;
+  /** Explicit Atlas guide origin (otherwise resolved from originGuideId/originStageId or exact loadout match). */
+  atlas?: BuildGuideAtlasOrigin | null;
+}
+
+function atlasOriginResolution(
+  build: Build,
+  data: AppData,
+  opts: BuildGuideOptions,
+  sharedResolved: boolean,
+): AtlasGuideOriginResolution | null {
+  if (opts.atlas !== undefined) {
+    if (!opts.atlas) return null;
+    const { guide, stage } = opts.atlas;
+    return {
+      guide,
+      stage,
+      stageId: stage.id,
+      exact: true,
+      attributed: true,
+      guideId: guide.id,
+      guideSlug: guide.slug,
+      stageLabel: stageLabelFor(stage.id),
+    };
+  }
+  if (build.originGuideId) return resolveGuideOrigin(build, data);
+  if (!sharedResolved) return resolveGuideOrigin(build, data);
+  return null;
 }
 
 export function buildAcquisitionGuide(
@@ -445,8 +510,16 @@ export function buildAcquisitionGuide(
   index: DataIndexes,
   opts: BuildGuideOptions = {},
 ): BuildGuide {
-  const shared = opts.shared ?? opts.origin ?? opts.community ?? sharedBuildById(data, build.originSharedId);
-  const depthHint = shared ? stageToHint(shared.stage) : null;
+  const explicitShared = opts.shared ?? opts.origin ?? opts.community ?? null;
+  const sharedLookup = explicitShared ?? sharedBuildById(data, build.originSharedId);
+  const atlasResolvedRaw = atlasOriginResolution(build, data, opts, !!sharedLookup);
+  const atlasResolved = atlasResolvedRaw && atlasResolvedRaw.stage ? atlasResolvedRaw : null;
+  const shared = explicitShared ?? (atlasResolved ? null : sharedLookup);
+  const depthHint = shared
+    ? phaseForSharedStage(shared.stage)
+    : atlasResolved
+      ? atlasStageHint(atlasResolved.stage!.id)
+      : null;
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
 
   const phaseSteps = new Map<GuidePhaseId, GuideStep[]>();
@@ -514,11 +587,9 @@ export function buildAcquisitionGuide(
     });
   }
 
-  /* --- 2. Perks (active specialization only) --- */
+  /* --- 2. Perks (active specialization only, in author pick order) --- */
   const perks = spec
-    ? specPerks(build, data)
-      .map((p) => ({ perk: p, rank: build.perkRanks[p.id] ?? 0 }))
-      .filter((x) => x.rank > 0)
+    ? selectedPerksInOrder(build, data).map((entry) => ({ perk: entry.perk, rank: entry.rank, order: entry.orderIndex + 1 }))
     : [];
   const normalPerks = perks.filter((x) => !x.perk.ascension);
   const ascensionPerks = perks.filter((x) => x.perk.ascension);
@@ -528,15 +599,16 @@ export function buildAcquisitionGuide(
     addStep({
       phase: 'unlock',
       kind: 'perk',
-      title: `Buy ${normalPerks.length} ${spec?.name ?? ''} perk${normalPerks.length === 1 ? '' : 's'} (${nf(total)} pts)`,
+      title: `Buy ${normalPerks.length} ${spec?.name ?? ''} perk${normalPerks.length === 1 ? '' : 's'} in pick order (${nf(total)} pts)`,
       where: 'Specialization perk tree',
       cost: `${nf(total)} perk points`,
       bullets: [
-        'Perk points come from Realm Quests and are shared across specializations — buy these as the points come in.',
+        'Perk points come from Realm Quests and are shared across specializations — buy these in pick order as the points come in.',
+        ...(normalPerks.length > 1 ? [`Recommended pick order: ${normalPerks.map(({ perk, order }) => `#${order} ${perk.name}`).join(' → ')}.`] : []),
         ...(spec?.name === 'Royal' ? ['Royal has no tree of its own: Master of All (and Highborn once Ascended) raise the Anointment cap.'] : []),
       ],
-      items: normalPerks.map(({ perk, rank }) => ({
-        label: `${perk.name}${rank > 1 ? ` ×${rank}` : ''}`,
+      items: normalPerks.map(({ perk, rank, order }) => ({
+        label: `#${order} ${perk.name}${rank > 1 ? ` ×${rank}` : ''}`,
         detail: shortText(perk.text, 170),
         stat: `${nf(rank * perk.costPerRank)} pts`,
       })),
@@ -1173,12 +1245,15 @@ export function buildAcquisitionGuide(
     addStep({
       phase: 'ascension',
       kind: 'perk',
-      title: `Buy Ascension perk${ascensionPerks.length === 1 ? '' : 's'}: ${ascNames.join(', ')}`,
+      title: `Buy Ascension perk${ascensionPerks.length === 1 ? '' : 's'} in pick order: ${ascNames.join(', ')}`,
       where: 'Specialization perk tree (after Ascension)',
       cost: `${nf(total)} perk points`,
-      bullets: ['Ascension perks only become purchasable after ascending the specialization.'],
-      items: ascensionPerks.map(({ perk, rank }) => ({
-        label: `${perk.name}${rank > 1 ? ` ×${rank}` : ''}`,
+      bullets: [
+        'Ascension perks only become purchasable after ascending the specialization.',
+        ...(ascensionPerks.length > 1 ? [`Recommended pick order: ${ascensionPerks.map(({ perk, order }) => `#${order} ${perk.name}`).join(' → ')}.`] : []),
+      ],
+      items: ascensionPerks.map(({ perk, rank, order }) => ({
+        label: `#${order} ${perk.name}${rank > 1 ? ` ×${rank}` : ''}`,
         detail: shortText(perk.text, 170),
         stat: `${nf(rank * perk.costPerRank)} pts`,
       })),
@@ -1311,16 +1386,18 @@ export function buildAcquisitionGuide(
   for (const c of cardRows) pushShop('Cards', c);
   for (const g of guildRows) pushShop('Guild', g);
 
-  for (const { perk, rank } of normalPerks) {
+  for (const { perk, rank, order } of normalPerks) {
     pushShop('Perks & Anointments', {
       id: `perk-${perk.id}`, name: perk.name, qty: `${rank} rank${rank === 1 ? '' : 's'} · ${nf(rank * perk.costPerRank)} pts`,
-      where: 'Specialization perk tree', note: shortText(perk.text, 140), claims: [], phase: 'unlock',
+      where: 'Specialization perk tree',
+      note: `Pick order #${order} · ${shortText(perk.text, 140)}`, claims: [], phase: 'unlock',
     });
   }
-  for (const { perk, rank } of ascensionPerks) {
+  for (const { perk, rank, order } of ascensionPerks) {
     pushShop('Perks & Anointments', {
       id: `perk-${perk.id}`, name: `${perk.name} (Ascension perk)`, qty: `${rank} rank${rank === 1 ? '' : 's'} · ${nf(rank * perk.costPerRank)} pts`,
-      where: 'Specialization perk tree (after Ascension)', note: shortText(perk.text, 140), claims: [], phase: 'ascension',
+      where: 'Specialization perk tree (after Ascension)',
+      note: `Pick order #${order} · ${shortText(perk.text, 140)}`, claims: [], phase: 'ascension',
     });
   }
   for (const a of anointmentRows) pushShop('Perks & Anointments', a);
@@ -1343,33 +1420,89 @@ export function buildAcquisitionGuide(
   };
 
   /* --- Origin + external links --- */
-  const origin: GuideOrigin = shared ? {
-    kind: 'shared',
-    name: shared.name,
-    author: shared.author,
-    credit: shared.credit,
-    reviewer: shared.reviewer,
-    reviewedAt: shared.reviewedAt,
-    reviewerNote: shared.reviewerNote ?? '',
-    approvedAt: shared.approvedAt,
-    sourceUrl: shared.sourceUrl ?? undefined,
-    plannerUrl: shared.plannerUrl ?? undefined,
-    stageLabel: shared.stageLabel,
-    rd: shared.rd,
-    description: shared.description ?? '',
-    mandatory: shared.mandatory ?? '',
-    setup: shared.setup ?? '',
-    gate: shared.gate ?? '',
-    weakness: shared.weakness ?? '',
-    whenToUse: shared.whenToUse ?? '',
-    anointNotes: shared.anointNotes ?? '',
-    relicNotes: shared.relicNotes ?? '',
-    provenanceNote: shared.provenanceNote ?? '',
-    missing: Array.isArray(shared.extras?.missing) ? shared.extras.missing : [],
-  } : {
-    kind: 'custom',
-    missing: [],
-  };
+  let origin: GuideOrigin;
+  if (shared) {
+    origin = {
+      kind: 'shared',
+      name: shared.name,
+      author: shared.author,
+      credit: shared.credit,
+      reviewer: shared.reviewer,
+      reviewedAt: shared.reviewedAt,
+      reviewerNote: shared.reviewerNote ?? '',
+      approvedAt: shared.approvedAt,
+      sourceUrl: shared.sourceUrl ?? undefined,
+      plannerUrl: shared.plannerUrl ?? undefined,
+      stageLabel: shared.stageLabel,
+      rd: shared.rd,
+      description: shared.description ?? '',
+      mandatory: shared.mandatory ?? '',
+      setup: shared.setup ?? '',
+      gate: shared.gate ?? '',
+      weakness: shared.weakness ?? '',
+      whenToUse: shared.whenToUse ?? '',
+      turnOrder: shared.turnOrder ?? '',
+      macros: shared.macros ?? '',
+      statPriorities: shared.statPriorities ?? '',
+      matchups: shared.matchups ?? '',
+      changelog: shared.changelog ?? '',
+      contentWarnings: Array.isArray(shared.contentWarnings)
+        ? shared.contentWarnings.filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
+        : [],
+      anointNotes: shared.anointNotes ?? '',
+      relicNotes: shared.relicNotes ?? '',
+      provenanceNote: shared.provenanceNote ?? '',
+      missing: Array.isArray(shared.extras?.missing) ? shared.extras.missing : [],
+    };
+  } else if (atlasResolved && atlasResolved.stage) {
+    const guide = atlasResolved.guide;
+    const stage: AtlasGuideStage = atlasResolved.stage;
+    const effCommentary = (key: GuideCommentaryKey): string =>
+      (stage.commentary && typeof stage.commentary[key] === 'string' ? stage.commentary[key] : undefined)
+      ?? guide.commentary?.[key]
+      ?? '';
+    const stageId = stage.id;
+    const stageLabel = ATLAS_STAGE_META[stageId]?.stageLabel ?? stageLabelFor(stageId);
+    origin = {
+      kind: 'atlas',
+      name: guide.name,
+      author: guide.curator,
+      credit: guide.curator,
+      guideId: guide.id,
+      guideSlug: guide.slug,
+      guideName: guide.name,
+      stageId,
+      stageLabel,
+      rd: stage.rdTarget,
+      description: guide.summary,
+      setup: guide.overview,
+      turnOrder: effCommentary('turnOrder'),
+      macros: effCommentary('macros'),
+      statPriorities: effCommentary('statPriorities'),
+      matchups: effCommentary('matchups'),
+      weakness: effCommentary('weakness'),
+      whenToUse: effCommentary('whenToUse'),
+      gate: effCommentary('gate'),
+      mandatory: effCommentary('mandatory'),
+      anointNotes: effCommentary('anointNotes'),
+      relicNotes: effCommentary('relicNotes'),
+      changelog: effCommentary('changelog'),
+      contentWarnings: [],
+      curator: guide.curator,
+      guideRevision: guide.revision,
+      evidence: evidenceLabel(guide.evidence),
+      evidenceLabel: evidenceLabel(guide.evidence),
+      evidenceSummary: guide.evidence.summary,
+      knownModelGaps: [...(guide.evidence.knownModelGaps ?? [])],
+      provenanceNote: `Atlas build guide · revision ${guide.revision} · evidence ${guide.evidence.verification}.`,
+      missing: [],
+    };
+  } else {
+    origin = {
+      kind: 'custom',
+      missing: [],
+    };
+  }
 
   const linkMap = new Map<string, string>();
   for (const steps of phaseSteps.values()) {

@@ -1,8 +1,9 @@
-import { AlertTriangle, BookOpen, CheckCircle2, Copy, Gem, Info, Lock, Plus, RotateCcw, Search, X, XCircle } from 'lucide-react';
+import { AlertTriangle, BookOpen, CheckCircle2, ChevronDown, Copy, Gem, Info, Lock, Plus, RotateCcw, Search, X, XCircle } from 'lucide-react';
 import type { AppData, DataIndexes, GemPlan, PartySlot, ValidationIssue } from '../../lib/types';
 import { defaultGemSlots, extraGemSlots, gemSlotCount, propSlotsForTier } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
 import { ClassDot, Stepper } from '../../components/ui';
+import { BulkSweep, GemFacets } from '../../components/Motion';
 import { Card } from './Card';
 import { propFocus, spellFocus } from './sources';
 import type { OpenPicker, OpenSources } from './types';
@@ -61,6 +62,10 @@ function GemCard({
   const spell = gem.spellId ? index.spellById.get(gem.spellId) ?? null : null;
   const milestone = (i: number) => propertyTiers[i] ?? FALLBACK_PROPERTY_TIERS[i] ?? (i + 1) * 5;
   const hasValue = !!gem.spellId;
+  const chosenPropNames = gem.propertyIds
+    .map((pid) => (pid ? index.gemPropById.get(pid)?.name ?? 'Unknown property' : null))
+    .filter((name): name is string => !!name);
+  const propSummary = chosenPropNames.length > 0 ? chosenPropNames.join(' · ') : 'No properties chosen';
   // Gem tier presets: 1 plus each property-unlock tier, capped at maxTier, deduped + sorted.
   const tierPresets = Array.from(new Set([1, ...propertyTiers.filter((t) => t <= maxTier), maxTier]))
     .filter((t) => t >= 1 && t <= maxTier)
@@ -69,7 +74,17 @@ function GemCard({
   return (
     <article className={`wb-gem${hasValue ? ' has-spell' : ' is-empty'}`} data-gem-index={gi}>
       <header className="wb-gem-head">
-        <span className="wb-gem-no"><Gem size={13} aria-hidden="true" /> Gem {gi + 1}</span>
+        <span className="wb-gem-facets-wrap">
+          <GemFacets
+            klass={spell?.klass}
+            lit={openProps}
+            max={3}
+            animateKey={`${gem.spellId ?? 'empty'}:${tier}`}
+            size={30}
+            label={`Gem ${gi + 1} facets, ${openProps} unlocked property slot${openProps === 1 ? '' : 's'}`}
+          />
+          <span className="wb-gem-no"><Gem size={13} aria-hidden="true" /> Gem {gi + 1}</span>
+        </span>
         <span className="wb-gem-meta">
           Slot {gi + 1} of {totalSlots}{spell ? ` · ${spell.name}` : ''}
         </span>
@@ -116,7 +131,7 @@ function GemCard({
                     <AlertTriangle size={12} aria-hidden="true" /> Not found in this data snapshot. Clear it and choose again.
                   </p>
                 )}
-                {spell?.text ? <p className="wb-picked-text clamp-3">{spell.text}</p> : null}
+                {spell?.text ? <p className="wb-picked-text clamp-2">{spell.text}</p> : null}
               </div>
               <div className="wb-spellbox-actions">
                 {spell ? (
@@ -166,23 +181,23 @@ function GemCard({
                 onChange={(v) => onTier(gi, v)}
                 ariaLabel={`Gem ${gi + 1} tier`}
               />
-            </div>
-            <div className="wb-gemtier-presets" role="group" aria-label={`Gem ${gi + 1} tier presets`}>
-              {tierPresets.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  className={`chip wb-preset-chip${tier === t ? ' is-active' : ''}`}
-                  aria-pressed={tier === t}
-                  title={`Tier ${t}${t > 1 ? ` — ${propSlotsForTier(t)} of 3 property slots open` : ' — no property slots yet'}`}
-                  onClick={() => onTier(gi, t)}
-                >
-                  T{t}
-                </button>
-              ))}
+              <div className="wb-gemtier-presets" role="group" aria-label={`Gem ${gi + 1} tier presets`}>
+                {tierPresets.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    className={`chip wb-preset-chip${tier === t ? ' is-active' : ''}`}
+                    aria-pressed={tier === t}
+                    title={`Tier ${t}${t > 1 ? ` — ${propSlotsForTier(t)} of 3 property slots open` : ' — no property slots yet'}`}
+                    onClick={() => onTier(gi, t)}
+                  >
+                    T{t}
+                  </button>
+                ))}
+              </div>
             </div>
             <p className={`wb-gemtier-status${openProps === 0 ? ' is-none' : ''}`}>
-              <strong>Tier {tier}</strong>
+              <strong key={`tier-${tier}`} className="motion-tier-pop">Tier {tier}</strong>
               {' → '}
               {openProps === 0
                 ? `no property slots open yet (first at tier ${milestone(0)})`
@@ -191,13 +206,18 @@ function GemCard({
           </div>
         </div>
 
-        {/* --- Properties --- */}
+        {/* --- Properties (collapsed by default; summary shows chosen names) --- */}
         <div className="wb-gem-col wb-props">
-          <div className="wb-props-head">
-            <h5>Properties</h5>
-            <span className="wb-props-count">{openProps} of 3 open</span>
-          </div>
-
+          <details className="wb-gem-props-details">
+            <summary className="wb-gem-props-summary">
+              <span className="wb-props-head">
+                <span className="wb-props-title">Properties</span>
+                <span className="wb-props-count">{openProps} of 3 open</span>
+              </span>
+              <span className="wb-props-summary-text" title={propSummary}>{propSummary}</span>
+              <ChevronDown size={14} className="wb-details-chev" aria-hidden="true" />
+            </summary>
+            <div className="wb-props-list">
           {[0, 1, 2].map((pi) => {
             const enabled = pi < openProps;
             const ms = milestone(pi);
@@ -297,6 +317,8 @@ function GemCard({
               </div>
             );
           })}
+            </div>
+          </details>
         </div>
       </div>
     </article>
@@ -320,15 +342,21 @@ export interface GemEditorProps {
   onResetGem?: (gi: number) => void;
   /** Reset every gem in this slot to empty tier-1 gems. */
   onResetGems?: () => void;
+  /** Raise every gem that has a chosen spell in this slot to the gem tier cap. */
+  onMaxGems?: () => void;
+  /** One-shot sweep trigger after a bulk maximize action. */
+  maxPulseKey?: string | number | null;
 }
 
 export function GemEditor({
   slot, slotIndex, data, index, patch, openPicker, openSources, issues, onOpenChecks, onDuplicateGem, onResetGem, onResetGems,
+  onMaxGems, maxPulseKey,
 }: GemEditorProps) {
   const rules = data.rules.spellGemRules;
   const maxTier = rules.maxTier || 15;
   const propertyTiers = rules.propertyTiers && rules.propertyTiers.length ? rules.propertyTiers : FALLBACK_PROPERTY_TIERS;
   const anyGemDirty = slot.gems.some((g) => !!g.spellId || (g.tier || 1) > 1 || g.propertyIds.some(Boolean));
+  const anyGemBelowMax = slot.gems.some((g) => !!g.spellId && (g.tier || 1) < maxTier);
 
   // Slot-count breakdown: base + "Spell Gem Slots" trick materials + Nether Stone.
   const base = defaultGemSlots(data);
@@ -372,6 +400,19 @@ export function GemEditor({
       )}
       actions={(
         <>
+          {onMaxGems ? (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm wb-gem-maxall motion-press"
+              onClick={onMaxGems}
+              disabled={!anyGemBelowMax}
+              title={anyGemBelowMax
+                ? `Raise every gem with a chosen spell in this slot to tier ${maxTier}`
+                : `No gem with a spell is below tier ${maxTier}`}
+            >
+              All gems → T{maxTier}
+            </button>
+          ) : null}
           {onResetGems ? (
             <button
               type="button"
@@ -410,28 +451,30 @@ export function GemEditor({
         </p>
       ) : null}
 
-      <div className="wb-gems-list">
-        {gems.map((gem, gi) => (
-          <GemCard
-            key={gi}
-            gem={gem}
-            gi={gi}
-            totalSlots={total}
-            slotIndex={slotIndex}
-            creatureName={creature?.name ?? null}
-            data={data}
-            index={index}
-            propertyTiers={propertyTiers}
-            onSpell={setSpell}
-            onTier={setTier}
-            onProp={setProp}
-            onDuplicate={onDuplicateGem}
-            onReset={onResetGem}
-            openPicker={openPicker}
-            openSources={openSources}
-          />
-        ))}
-      </div>
+      <BulkSweep as="div" triggerKey={maxPulseKey} className="wb-gems-sweep">
+        <div className="wb-gems-list">
+          {gems.map((gem, gi) => (
+            <GemCard
+              key={gi}
+              gem={gem}
+              gi={gi}
+              totalSlots={total}
+              slotIndex={slotIndex}
+              creatureName={creature?.name ?? null}
+              data={data}
+              index={index}
+              propertyTiers={propertyTiers}
+              onSpell={setSpell}
+              onTier={setTier}
+              onProp={setProp}
+              onDuplicate={onDuplicateGem}
+              onReset={onResetGem}
+              openPicker={openPicker}
+              openSources={openSources}
+            />
+          ))}
+        </div>
+      </BulkSweep>
 
       <p className="wb-footnote">
         <Info size={13} aria-hidden="true" />

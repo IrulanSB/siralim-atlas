@@ -1,0 +1,2207 @@
+{
+  "slug": "siegemaster-unbroken-bulwark",
+  "name": "Siegemaster — Unbroken Bulwark",
+  "specializationId": "spec:siegemaster",
+  "tags": [
+    "tanky",
+    "auto-battler",
+    "beginner-friendly"
+  ],
+  "difficulty": "beginner",
+  "summary": "Defend-and-Thorns wall that turns every end-of-turn defense into barriers, explosions, debuff cleansing, free heals and retaliation damage.",
+  "overview": "Unbroken Bulwark is the classic immovable Siegemaster. The endgame party defends constantly: Surathli fused with Inaer Rift Dancer gives Prayer Position (every creature defends at the end of its turn and takes 90% less damage while defending) and Fan Dance (all on-defend effects activate one additional time). Dawn Crusader fused with Siralim Seraph adds Royal Authority (Protected, Repelling and end-of-turn defend) and Haven (+50% defense for the party once it has defended). Undolim Seraph fused with Blood Crusader brings Ever Upwards (defends resurrect allies with 50% health) and Blood Weapon sustain. Revenant Cabalist fused with Inaer Rift Dancer adds Pain Redefined (defend grants a random buff to all creatures) with doubled defend triggers. Solar Amaranth fused with Ancient Spirit adds Solar Flare (Stellar Flare casts when attacked while defending or provoking) and Essential Dignity (heals grant random buffs). Vernal Wolpertinger fused with Sturdy Gargantuan adds Camaraderie (defend grants a full-health Barrier and passes it to an ally when already shielded) and Defer Pain (90% of damage delayed). Siegemaster's own kit cashes in every defend: Thorns deals 15% of defense when hit, Defensive Stance grants 5% damage reduction per defend, Explosive Armor grants 10% defense and a Barrier on defend and detonates the old Barrier for 50% of its strength when you already have one, Shield Guard doubles Defense Stat Slot values, Rest Up restores 1 charge to all Spell Gems on defend, Shrug Off removes debuffs and converts them into buffs, War Machine makes provoke defend, Titanic Rage adds 150% damage against defending or provoking enemies, Armor Shred ignores up to 25% Defense, Barricade protects adjacent allies while defending, Last Stand gives a 50% chance to survive lethal at 1 health and ascension Furious Protector makes all attacks critical. Life Guild 50 and Nature Guild 50, Imling/Imler/Sanctus/Masochist cards, Lost Construct anointments and the 5740-NG/Salus/Brambleskin/Hanti & Jihi/Starwrath/Fable relic wall make this the most durable Atlas guide. In Formation and The Best Offense are intentionally not purchased: In Formation's start-of-battle defending is not reliably modeled as an opener and The Best Offense is approximate-tier, so those points go to modeled defensive layers.",
+  "commentary": {
+    "turnOrder": "Slot 1 Surathli/Inaer Rift Dancer starts the engine: once creatures defend, Prayer Position and Fan Dance make every end-of-turn defense trigger every defend payoff twice. Slot 2 Dawn Crusader/Siralim Seraph brings Royal Authority and Haven, Slot 3 Undolim Seraph/Blood Crusader adds resurrection and sustain, Slot 4 Revenant Cabalist/Inaer Rift Dancer stacks Pain Redefined team buffs, Slot 5 Solar Amaranth/Ancient Spirit retaliates with Stellar Flare, and Slot 6 Vernal Wolpertinger/Sturdy Gargantuan shares Barriers and delays damage. In manual play prioritize getting one defend off on Dawn Crusader or Siralim Seraph early so Haven is active.",
+    "macros": "Core loop: every creature defends at end of turn (Prayer Position, Royal Authority, or manual defend) -> Explosive Armor builds defense and a Barrier -> a second defend detonates the old Barrier as area damage and creates a new one -> Rest Up refills Spell Gems -> Shrug Off clears debuffs and converts them into buffs -> Fan Dance doubles every defend trigger -> Thorns and Titanic Rage punish attackers while Solar Flare and Stellar Flare fire -> Ever Upwards and Camaraderie keep the party alive. With War Machine, provoke first so you defend twice per cycle. Keep shield Spell Slots stocked with Living Armor, Holy Enchantment, Living Life Shield, Sanctuary, Protect and Archangel's Blessing to add Barriers and healing on defense.",
+    "statPriorities": "Defense is the only offensive and defensive priority: Thorns, Explosive Armor, Shield Guard, Titanic Rage and Shield spell damage all scale from Defense. Socket Defense in all three Stat Slots on every shield and take Damage Reduction plus Spell Potency in both Trick Slots. Health is second because Barrier, healing and Defer Pain scale with survival; Speed only matters for turn order. Shield Guard doubles the value of Defense Stat Slots, so never replace Defense sockets with hybrid stats.",
+    "matchups": "Best-in-class against attack-based bosses, multi-hit enemies and long attrition fights: high Defense, 90% defending damage reduction, Last Stand, Barrier stacking and Ever Upwards resurrection make the party extremely hard to kill. Good against enemies that rely on debuffs because Shrug Off cleanses on defend and turns debuffs into buffs. Slow against high-health bosses and enemies that ignore or punish defending; raw damage is low, so some Gate difficulty 6 fights and long DPS checks can time out.",
+    "weakness": "Damage is intentionally low: the optimizer-tested proxy dummy number is only around ten thousand, so this is a wall, not a carry. It can time out against heavy Gate bosses or DPS checks and struggles against enemies that bypass defense, prevent defending, or deal massive indirect damage before barriers are up. In Formation and The Best Offense are left unpurchased, and a few defensive clauses in the kit are approximate or unmodeled in the simulator (2 unmodeled clauses, 99.4% modeled coverage).",
+    "whenToUse": "Use Unbroken Bulwark when you want the toughest possible party, a relaxed auto-battler playstyle, or a tank core to pair with a separate damage carry. It is the most beginner-friendly Atlas guide because the loop is simply defend, explode Barriers, cleanse and outlast.",
+    "gate": "Requirements are Siegemaster, Surathli from the Gate of the Gods, Dawn Crusader, Undolim Seraph, Revenant Cabalist, Vernal Wolpertinger from the Life Guild, Solar Amaranth from the Life Guild, the Lost Construct False God bounty pool, Life Guild 50 and Nature Guild 50, and Imling, Imler, Sanctus and Masochist card sets. Endgame planning assumes 604,500 Brimstone, 3,179,400 Piety for rank-100 Relics, 1,101 perk points, 31 card copies and 100 total guild ranks; creature copies, fusions and materials are unmodeled.",
+    "mandatory": "Surathli fused with Inaer Rift Dancer is the non-negotiable engine (Prayer Position plus Fan Dance). Thorns, Defensive Stance, Explosive Armor, Shield Guard, Rest Up, Shrug Off, War Machine, Titanic Rage, Armor Shred, Barricade, Last Stand and ascension Furious Protector are the endgame perks. Dawn Crusader, Undolim Seraph, Revenant Cabalist, Solar Amaranth and Vernal Wolpertinger fill the support and barrier roles; 5740-NG, Salus, Brambleskin and Hanti & Jihi anchor the relic wall.",
+    "anointNotes": "Endgame anointments all come from Lost Construct's pool: No Weak Links, Lucidity, Annealment, Impact Resistance and Primed and Ready. No Weak Links grants Defense equal to 50% of the highest stat at battle start, Lucidity gives immunity to Confused, Annealment makes enemies take 35% more indirect damage, Impact Resistance grants a Barrier equal to Bomb damage dealt, and Primed and Ready starts every enemy with Bomb. These are Siegemaster, Engineer and shared defensive upgrades that fit the Lost Construct theme; only equipped in Endgame per envelope.",
+    "relicNotes": "5740-NG on Slot 1 Surathli is the signature tank relic: end-of-turn counterattacks when undamaged, stacking defense and maximum health, damage reduction and a 100% avoid hit at rank 100 that decays as it triggers. Salus on Slot 2 defends at end of turn, reduces attack/spell damage and casts Soothing Breeze/Zephyr, Hanti & Jihi on Slot 5 intercepts and counterattacks while provoking, Brambleskin on Slot 6 retaliates, provokes and resurrects once, Starwrath on Slot 3 confuses enemies on defend and punishes Confused targets, and Fable on Slot 4 doubles on-defend, on-heal and on-buff triggers. All six are rank 100 in Endgame, with 25 to 35 in Late and 60 to 75 in Gate.",
+    "changelog": "Revision 1: initial Atlas-curated release with five stages, Surathli defend engine, Life and Nature guilds, Lost Construct anointments, tier-3 defensive cards and Furious Protector ascension. In Formation and The Best Offense intentionally excluded."
+  },
+  "stages": [
+    {
+      "id": "early",
+      "rdTarget": 15,
+      "headline": "Dawn Crusader and the first shield wall",
+      "summary": "At RD 15 Dawn Crusader fuses with Blood Crusader for Royal Authority and Blood Weapon, while Ancient Spirit supplies early healing and sustain. Armor Shred rank 2 is the only affordable early Siegemaster perk; tier-5 shields and Life gems introduce Sanctuary, Living Armor and Holy Enchantment.",
+      "goals": [
+        "Field Dawn Crusader fused with Blood Crusader, plus Ancient Spirit.",
+        "Buy Armor Shred rank 2.",
+        "Craft tier-5 shields and tier-5 Life gems."
+      ],
+      "changes": [
+        "Two creatures only; no relics, cards, Nether, guilds, anointments or ascension.",
+        "Tier-5 shields carry one Defense stat and one trick."
+      ],
+      "tips": [
+        "Dawn Crusader defends at the end of its turn before Prayer Position is available; use manual Defends to trigger its support spells.",
+        "Siegemaster's 100-point perks arrive in mid game; early points go into Armor Shred because it has cheap ranks."
+      ],
+      "commentary": {
+        "weakness": "Only Dawn Crusader is a true defender early; damage is minimal and undefended turns are vulnerable."
+      },
+      "upgradePriority": [
+        "Save for Thorns, Defensive Stance and Explosive Armor.",
+        "Recruit Siralim Seraph, Undolim Seraph and Revenant Cabalist at RD 40 to 64."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:siegemaster",
+        "party": [
+          {
+            "creatureId": "creature:dawn-crusader",
+            "fusionId": "creature:blood-crusader",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:sanctuary",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:living-armor",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:holy-enchantment",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ancient-spirit",
+            "fusionId": null,
+            "artifact": {
+              "typeId": "shield",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:protect",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:determination",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:praise-the-sun",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          }
+        ],
+        "perkRanks": {
+          "perk:siegemaster:armor-shred": 2
+        },
+        "perkOrder": [
+          "perk:siegemaster:armor-shred"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [],
+        "cardTargets": {},
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "mid",
+      "rdTarget": 64,
+      "headline": "Defend engine comes online",
+      "summary": "RD 64 grows to four shields: Dawn Crusader/Siralim Seraph, Revenant Cabalist/Inaer Rift Dancer, Undolim Seraph/Blood Crusader and Moss Golem/Sturdy Gargantuan. Thorns, Defensive Stance, Explosive Armor, Shield Guard and Rest Up arrive alongside Armor Shred rank 5; tier-15 trait sockets open and shields start converting defense into damage.",
+      "goals": [
+        "Unlock Thorns, Defensive Stance, Explosive Armor, Shield Guard and Rest Up.",
+        "Field the four defender pairs: Dawn/Siralim, Revenant/Inaer, Undolim/Blood and Moss/Sturdy.",
+        "Upgrade to tier-15 Artifacts and tier-10 gems with trait sockets."
+      ],
+      "changes": [
+        "Add Haven, Ever Upwards, Fan Dance, Pain Redefined and Defer Pain to the roster.",
+        "Artifact Trait Sockets open at tier 15; socket Wretchedness, Appreciation For Ancestry, Armiger Strike and Bloodline."
+      ],
+      "tips": [
+        "Explosive Armor creates a Barrier on defend and explodes it on the next defend; pair with Fan Dance or War Machine so you defend multiple times per round.",
+        "Rest Up restores Spell Gem charges on defend; load defensive shield spells so they are always available."
+      ],
+      "commentary": {
+        "turnOrder": "Open Dawn/Siralim for Haven, then Revenant/Inaer for doubled Pain Redefined buffs, then Undolim/Blood and Moss/Sturdy."
+      },
+      "upgradePriority": [
+        "Push shields to tier 35 for the third Stat and second Trick Socket.",
+        "Add Shrug Off, War Machine, Titanic Rage, Barricade, Last Stand and Armor Shred 10 in Late."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:siegemaster",
+        "party": [
+          {
+            "creatureId": "creature:dawn-crusader",
+            "fusionId": "creature:siralim-seraph",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                null
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:wretchedness",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:sanctuary",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:living-armor",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:holy-enchantment",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:revenant-cabalist",
+            "fusionId": "creature:inaer-rift-dancer",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                null
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:appreciation-for-ancestry",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:protect",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:determination",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:praise-the-sun",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:undolim-seraph",
+            "fusionId": "creature:blood-crusader",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                null
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:archangel-s-blessing",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:stubborn-will",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:major-healing",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:moss-golem",
+            "fusionId": "creature:sturdy-gargantuan",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                null
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:windcutter",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:nourish",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:gift-of-the-wild",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          }
+        ],
+        "perkRanks": {
+          "perk:siegemaster:thorns": 1,
+          "perk:siegemaster:defensive-stance": 1,
+          "perk:siegemaster:explosive-armor": 1,
+          "perk:siegemaster:shield-guard": 1,
+          "perk:siegemaster:rest-up": 1,
+          "perk:siegemaster:armor-shred": 5
+        },
+        "perkOrder": [
+          "perk:siegemaster:thorns",
+          "perk:siegemaster:defensive-stance",
+          "perk:siegemaster:explosive-armor",
+          "perk:siegemaster:shield-guard",
+          "perk:siegemaster:rest-up",
+          "perk:siegemaster:armor-shred"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [],
+        "cardTargets": {},
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "late",
+      "rdTarget": 150,
+      "headline": "Six shields and the first Relic wall",
+      "summary": "RD 150 fields six defenders: Dawn/Siralim, Undolim/Blood, Revenant/Inaer, Ancient Spirit/Willow Spirit, Moss Golem/Ebony Ent and Sturdy Gargantuan/Inaer Rift Dancer. Shrug Off, War Machine, Titanic Rage, Barricade and Last Stand join; tier-35 shields, partial Relic ranks and Tier 1 defensive cards build the wall.",
+      "goals": [
+        "Field six defenders with Fan Dance, Haven, Ever Upwards and Pain Redefined.",
+        "Unlock Shrug Off, War Machine, Titanic Rage, Barricade and Last Stand; raise Armor Shred to rank 10.",
+        "Upgrade shields to tier 35, add Relics 5740-NG, Salus, Brambleskin, Hanti & Jihi, Starwrath and Fable at ranks 25 to 35, and Tier 1 cards."
+      ],
+      "changes": [
+        "Keep Surathli, Solar Amaranth and Vernal Wolpertinger locked until Gate and Endgame.",
+        "Add Tier 1 Imling, Imler, Sanctus and Masochist cards."
+      ],
+      "tips": [
+        "War Machine makes provoke defend, so a single provoke can trigger Explosive Armor twice with Fan Dance-style doubling effects.",
+        "Shrug Off removes debuffs and grants a random buff per debuff removed; against debuff-heavy bosses, defend before they can stack more."
+      ],
+      "commentary": {
+        "relicNotes": "5740-NG at rank 35, Salus at 30 and Brambleskin at 30 already make the line durable; Hanti & Jihi, Starwrath and Fable join at 25 to prepare Gate scaling."
+      },
+      "upgradePriority": [
+        "Prepare tier-50 shields with extra upgrade and Nether Stones for Gate.",
+        "Add Surathli and max Armor Shred at 25 + Shrug Off/Barricade ranks in Gate."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:siegemaster",
+        "party": [
+          {
+            "creatureId": "creature:dawn-crusader",
+            "fusionId": "creature:siralim-seraph",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:sanctuary",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:living-armor",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:holy-enchantment",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:undolim-seraph",
+            "fusionId": "creature:blood-crusader",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:eradication",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:protect",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:determination",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:praise-the-sun",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:revenant-cabalist",
+            "fusionId": "creature:inaer-rift-dancer",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:archangel-s-blessing",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:stubborn-will",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:major-healing",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ancient-spirit",
+            "fusionId": "creature:willow-spirit",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:wretchedness",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:words-of-encouragement",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:evangelism",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:zephyr",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:moss-golem",
+            "fusionId": "creature:ebony-ent",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:appreciation-for-ancestry",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:abundance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:elemental-guard",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:dust-cloak",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:sturdy-gargantuan",
+            "fusionId": "creature:inaer-rift-dancer",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:protect",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:determination",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:praise-the-sun",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:siegemaster:thorns": 1,
+          "perk:siegemaster:defensive-stance": 1,
+          "perk:siegemaster:explosive-armor": 1,
+          "perk:siegemaster:shield-guard": 1,
+          "perk:siegemaster:rest-up": 1,
+          "perk:siegemaster:shrug-off": 1,
+          "perk:siegemaster:war-machine": 1,
+          "perk:siegemaster:titanic-rage": 1,
+          "perk:siegemaster:armor-shred": 10,
+          "perk:siegemaster:barricade": 1,
+          "perk:siegemaster:last-stand": 1
+        },
+        "perkOrder": [
+          "perk:siegemaster:thorns",
+          "perk:siegemaster:defensive-stance",
+          "perk:siegemaster:explosive-armor",
+          "perk:siegemaster:shield-guard",
+          "perk:siegemaster:rest-up",
+          "perk:siegemaster:shrug-off",
+          "perk:siegemaster:war-machine",
+          "perk:siegemaster:titanic-rage",
+          "perk:siegemaster:armor-shred",
+          "perk:siegemaster:barricade",
+          "perk:siegemaster:last-stand"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 0,
+            "rank": 35
+          },
+          {
+            "relicId": "relic:salus",
+            "bearer": 1,
+            "rank": 30
+          },
+          {
+            "relicId": "relic:brambleskin",
+            "bearer": 2,
+            "rank": 30
+          },
+          {
+            "relicId": "relic:hanti-jihi",
+            "bearer": 3,
+            "rank": 25
+          },
+          {
+            "relicId": "relic:starwrath",
+            "bearer": 4,
+            "rank": 25
+          },
+          {
+            "relicId": "relic:fable",
+            "bearer": 5,
+            "rank": 25
+          }
+        ],
+        "cardTargets": {
+          "cardset:imling": 1,
+          "cardset:imler": 1,
+          "cardset:sanctus": 1,
+          "cardset:masochist": 1
+        },
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "gate",
+      "rdTarget": 320,
+      "headline": "Gate of the Gods: Surathli and Nether walls",
+      "summary": "At RD 320 the Gate of the Gods unlock adds Surathli fused with Inaer Rift Dancer in Slot 1, turning every end-of-turn into a team defend with doubled defend triggers. All six shields reach tier 50 with extra upgrades and Nether Stones targeting Best Kind of Weather, Discord, Limitless and similar wards; Relics sit at ranks 60 to 75, cards at Tier 2, and Furious Protector waits for Endgame.",
+      "goals": [
+        "Recruit Surathli at the Gate of the Gods and fuse it with Inaer Rift Dancer.",
+        "Upgrade all six shields to tier 50 with extra upgrade and enable Nether Stones.",
+        "Max Armor Shred to rank 25, rank Relics to 60 to 75, raise cards to Tier 2 and keep Furious Protector, guilds and anointments out until Endgame."
+      ],
+      "changes": [
+        "Add Surathli's Prayer Position and Fan Dance, plus fourth gems and Nether targets.",
+        "Swap in more defensive Life gems for the Gate push."
+      ],
+      "tips": [
+        "Prayer Position makes every creature defend at end of turn; with Fan Dance every defend trigger fires an extra time, doubling Explosive Armor, Rest Up, Shrug Off and Pain Redefined.",
+        "Nether Stones are random rolls; Best Kind of Weather and Discord add free start-of-battle spells, while Limitless and Twin Souls add triggers if you roll them."
+      ],
+      "commentary": {
+        "gate": "Gate caps: Artifact tier 50 plus extra upgrade, Nether Stones allowed, Relics to rank 100, card Tier 2; guilds, anointments and ascension activate only at RD 415."
+      },
+      "upgradePriority": [
+        "Save for Furious Protector ascension, Life Guild 50, Nature Guild 50 and five Lost Construct anointments.",
+        "Prepare Solar Amaranth and Vernal Wolpertinger for the Endgame swaps."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:siegemaster",
+        "party": [
+          {
+            "creatureId": "creature:surathli",
+            "fusionId": "creature:inaer-rift-dancer",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:living-armor"
+            },
+            "artifactTraitId": "trait:wretchedness",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:best-kind-of-weather",
+                "trait:discord",
+                null
+              ],
+              "spellIds": [
+                "spell:living-armor",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:sanctuary",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:living-armor",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:holy-enchantment",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:determination",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dawn-crusader",
+            "fusionId": "creature:siralim-seraph",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:holy-enchantment"
+            },
+            "artifactTraitId": "trait:appreciation-for-ancestry",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:best-kind-of-weather",
+                "trait:discord",
+                null
+              ],
+              "spellIds": [
+                "spell:holy-enchantment",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:protect",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:determination",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:praise-the-sun",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:stubborn-will",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:undolim-seraph",
+            "fusionId": "creature:blood-crusader",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:living-life-shield"
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:best-kind-of-weather",
+                "trait:discord",
+                null
+              ],
+              "spellIds": [
+                "spell:sanctuary",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:archangel-s-blessing",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:stubborn-will",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:major-healing",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:evangelism",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:revenant-cabalist",
+            "fusionId": "creature:inaer-rift-dancer",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:sanctuary"
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:best-kind-of-weather",
+                "trait:discord",
+                null
+              ],
+              "spellIds": [
+                "spell:elemental-barrier",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:words-of-encouragement",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:evangelism",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:zephyr",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:living-armor",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ancient-spirit",
+            "fusionId": "creature:willow-spirit",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:protect"
+            },
+            "artifactTraitId": "trait:eradication",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:best-kind-of-weather",
+                "trait:discord",
+                null
+              ],
+              "spellIds": [
+                "spell:living-armor",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:sanctuary",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:living-armor",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:holy-enchantment",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:determination",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:moss-golem",
+            "fusionId": "creature:sturdy-gargantuan",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:elemental-barrier"
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:best-kind-of-weather",
+                "trait:discord",
+                null
+              ],
+              "spellIds": [
+                "spell:holy-enchantment",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:entangling-roots",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:elemental-barrier",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:stonewall",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:windcutter",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:siegemaster:thorns": 1,
+          "perk:siegemaster:defensive-stance": 1,
+          "perk:siegemaster:explosive-armor": 1,
+          "perk:siegemaster:shield-guard": 1,
+          "perk:siegemaster:rest-up": 1,
+          "perk:siegemaster:shrug-off": 1,
+          "perk:siegemaster:war-machine": 1,
+          "perk:siegemaster:titanic-rage": 1,
+          "perk:siegemaster:armor-shred": 25,
+          "perk:siegemaster:barricade": 1,
+          "perk:siegemaster:last-stand": 1
+        },
+        "perkOrder": [
+          "perk:siegemaster:thorns",
+          "perk:siegemaster:defensive-stance",
+          "perk:siegemaster:explosive-armor",
+          "perk:siegemaster:shield-guard",
+          "perk:siegemaster:rest-up",
+          "perk:siegemaster:shrug-off",
+          "perk:siegemaster:war-machine",
+          "perk:siegemaster:titanic-rage",
+          "perk:siegemaster:armor-shred",
+          "perk:siegemaster:barricade",
+          "perk:siegemaster:last-stand"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 0,
+            "rank": 75
+          },
+          {
+            "relicId": "relic:salus",
+            "bearer": 1,
+            "rank": 70
+          },
+          {
+            "relicId": "relic:brambleskin",
+            "bearer": 2,
+            "rank": 70
+          },
+          {
+            "relicId": "relic:hanti-jihi",
+            "bearer": 3,
+            "rank": 65
+          },
+          {
+            "relicId": "relic:starwrath",
+            "bearer": 4,
+            "rank": 65
+          },
+          {
+            "relicId": "relic:fable",
+            "bearer": 5,
+            "rank": 60
+          }
+        ],
+        "cardTargets": {
+          "cardset:imling": 2,
+          "cardset:imler": 2,
+          "cardset:sanctus": 2,
+          "cardset:masochist": 2
+        },
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "endgame",
+      "rdTarget": 500,
+      "headline": "Unbroken wall: Life and Nature guilds plus Lost Construct",
+      "summary": "The RD 500 snapshot completes the bulwark: Furious Protector ascension, Life Guild 50 and Nature Guild 50, No Weak Links/Lucidity/Annealment/Impact Resistance/Primed and Ready anointments, Solar Amaranth and Vernal Wolpertinger in the party, Tier 3 Imling/Imler/Sanctus/Masochist cards and rank-100 Relics. Every slot is a tier-50 extra-upgrade shield with four tier-15 gems and targeted Nether traits.",
+      "goals": [
+        "Ascend Siegemaster for Furious Protector and reach Life Guild 50 plus Nature Guild 50.",
+        "Swap Solar Amaranth/Ancient Spirit and Vernal Wolpertinger/Sturdy Gargantuan into Slots 5 and 6; equip the five Lost Construct anointments.",
+        "Finish all Relics at rank 100 and Tier 3 defensive cards."
+      ],
+      "changes": [
+        "Add Furious Protector, both guilds, five anointments and the two guild-creature defenders Solar Amaranth and Vernal Wolpertinger.",
+        "Curated Nether targets include Best Kind of Weather, Discord, Limitless, Twin Souls, Thirst For Blood and Sword Dance."
+      ],
+      "tips": [
+        "Furious Protector makes all your attacks and spells critically strike and stops dodging; it is a small damage bump that also makes your counterattacks more consistent.",
+        "The build is intentionally a wall: expect slow fights. If you need more damage for a DPS check, pair it with an external carry rather than dropping defensive perks."
+      ],
+      "commentary": {
+        "macros": "Endgame loop: Surathli's Prayer Position defends the team every turn -> Fan Dance doubles Explosive Armor, Rest Up, Shrug Off, Pain Redefined and Haven triggers -> barriers detonate for area damage -> Thorns, Titanic Rage and Solar Flare retaliate -> Ever Upwards and Camaraderie revive and shield -> No Weak Links, Impact Resistance and Primed and Ready add start-of-battle defense, barrier and Bomb pressure.",
+        "weakness": "Optimizer-tested, best-found under assumptions; coverage 97% (202 exact, 113 approx, 2 unmodeled). Raw damage is very low and several Gate/master scenarios fail by timeout; In Formation and The Best Offense are intentionally excluded."
+      },
+      "upgradePriority": [
+        "Prayer Position/Fan Dance and 5740-NG > Explosive Armor and Shrug Off caps > Life Guild 50 > Tier 3 Imling and Sanctus cards.",
+        "Furious Protector is the last ascension pickup for a pure tank; take it only after the wall is complete."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:siegemaster",
+        "party": [
+          {
+            "creatureId": "creature:surathli",
+            "fusionId": "creature:inaer-rift-dancer",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:living-armor"
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": true,
+              "rarity": 225,
+              "traitIds": [
+                "trait:best-kind-of-weather",
+                null,
+                null
+              ],
+              "spellIds": [
+                "spell:living-armor",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:living-armor",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:protect",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:archangel-s-blessing",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:sanctuary",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dawn-crusader",
+            "fusionId": "creature:siralim-seraph",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:holy-enchantment"
+            },
+            "artifactTraitId": "trait:eradication",
+            "nether": {
+              "enabled": true,
+              "rarity": 225,
+              "traitIds": [
+                "trait:discord",
+                null,
+                null
+              ],
+              "spellIds": [
+                "spell:holy-enchantment",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:holy-enchantment",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:praise-the-sun",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:determination",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:stubborn-will",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:undolim-seraph",
+            "fusionId": "creature:blood-crusader",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:living-life-shield"
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": true,
+              "rarity": 225,
+              "traitIds": [
+                "trait:limitless",
+                null,
+                null
+              ],
+              "spellIds": [
+                "spell:living-life-shield",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:living-life-shield",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:archangel-s-blessing",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:sanctuary",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:praise-the-sun",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:revenant-cabalist",
+            "fusionId": "creature:inaer-rift-dancer",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:sanctuary"
+            },
+            "artifactTraitId": "trait:wretchedness",
+            "nether": {
+              "enabled": true,
+              "rarity": 225,
+              "traitIds": [
+                "trait:twin-souls",
+                null,
+                null
+              ],
+              "spellIds": [
+                "spell:sanctuary",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:sanctuary",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:living-armor",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:holy-enchantment",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:determination",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:solar-amaranth",
+            "fusionId": "creature:ancient-spirit",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:protect"
+            },
+            "artifactTraitId": "trait:appreciation-for-ancestry",
+            "nether": {
+              "enabled": true,
+              "rarity": 225,
+              "traitIds": [
+                "trait:thirst-for-blood",
+                null,
+                null
+              ],
+              "spellIds": [
+                "spell:protect",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:protect",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:archangel-s-blessing",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:praise-the-sun",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:stubborn-will",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:vernal-wolpertinger",
+            "fusionId": "creature:sturdy-gargantuan",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:health",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:elemental-barrier"
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": true,
+              "rarity": 225,
+              "traitIds": [
+                "trait:sword-dance",
+                null,
+                null
+              ],
+              "spellIds": [
+                "spell:elemental-barrier",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:elemental-barrier",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:elemental-guard",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:stonewall",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:stone-skin",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increasedhealing",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:siegemaster:thorns": 1,
+          "perk:siegemaster:defensive-stance": 1,
+          "perk:siegemaster:explosive-armor": 1,
+          "perk:siegemaster:shield-guard": 1,
+          "perk:siegemaster:rest-up": 1,
+          "perk:siegemaster:shrug-off": 1,
+          "perk:siegemaster:war-machine": 1,
+          "perk:siegemaster:titanic-rage": 1,
+          "perk:siegemaster:armor-shred": 25,
+          "perk:siegemaster:barricade": 1,
+          "perk:siegemaster:last-stand": 1,
+          "perk:siegemaster:furious-protector": 1
+        },
+        "perkOrder": [
+          "perk:siegemaster:thorns",
+          "perk:siegemaster:defensive-stance",
+          "perk:siegemaster:explosive-armor",
+          "perk:siegemaster:shield-guard",
+          "perk:siegemaster:rest-up",
+          "perk:siegemaster:shrug-off",
+          "perk:siegemaster:war-machine",
+          "perk:siegemaster:titanic-rage",
+          "perk:siegemaster:armor-shred",
+          "perk:siegemaster:barricade",
+          "perk:siegemaster:last-stand",
+          "perk:siegemaster:furious-protector"
+        ],
+        "anointments": [
+          "perk:siegemaster:no-weak-links",
+          "perk:siegemaster:lucidity",
+          "perk:engineer:annealment",
+          "perk:engineer:impact-resistance",
+          "perk:engineer:primed-and-ready"
+        ],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 0,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:salus",
+            "bearer": 1,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:brambleskin",
+            "bearer": 5,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:hanti-jihi",
+            "bearer": 4,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:starwrath",
+            "bearer": 2,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:fable",
+            "bearer": 3,
+            "rank": 100
+          }
+        ],
+        "cardTargets": {
+          "cardset:imling": 3,
+          "cardset:imler": 3,
+          "cardset:sanctus": 3,
+          "cardset:masochist": 3
+        },
+        "guildTargets": {
+          "life": 50,
+          "nature": 50
+        }
+      }
+    }
+  ],
+  "evidence": {
+    "verification": "simulated",
+    "dataVersion": "2026-12-19",
+    "summary": "Optimizer-tested, best-found under assumptions. Five stages from RD 15 to RD 500 pass legality and envelopes with zero warnings; the endgame wall was optimizer-tested under Endgame caps and evaluated across dummy, enemy, master, realm-pack and Gate scenarios.",
+    "rd": 500,
+    "scenarioIds": [
+      "master:seraph",
+      "master:crusader",
+      "master:gargantuan",
+      "master:golem",
+      "realm:pack:azure-dream:rd415",
+      "realm:pack:overgrown-temple:rd415",
+      "realm:pack:sanctum-umbra:rd240",
+      "gate:surathli:d6",
+      "gate:ariamaki:d6"
+    ],
+    "engineSupport": "moderate",
+    "knownModelGaps": [
+      "In Formation and The Best Offense are intentionally not purchased; In Formation's start-of-battle defend is not a reliable modeled opener and The Best Offense is approximate-tier.",
+      "Coverage is 97% with 202 exact, 113 approx and 2 unmodeled clauses (99.4% modeled); defensive triggers and delayed damage have approximation gaps.",
+      "Low raw damage means timeout failures in hard Gate and master scenarios; this is a wall, not a damage carry.",
+      "Enemy benchmark clear reporting can mis-report when start-of-battle effects resolve outside the turn loop.",
+      "Nether Stone random rolls and Shield spell-slot values are planning targets, not guaranteed outcomes."
+    ],
+    "optimizer": {
+      "dummyDamage": 10411,
+      "enemySurvivabilityPct": 100,
+      "coveragePct": 97,
+      "objectives": [
+        "Dummy damage at Lv 100, 5 turns, max gear, all baselines on.",
+        "Enemy attack benchmark survival at Lv 100, 10 turns.",
+        "Coverage reported as exact/approx/unmodeled clauses.",
+        "Endgame caps enforced for Artifacts, gems, Relics and cards."
+      ],
+      "notes": [
+        "Optimizer-tested · best found under assumptions. stageId=endgame, gearPolicy=upgrade; creatures, fusions, order, traits, perks and cards locked.",
+        "Optimizer ran with stageId endgame and gearPolicy upgrade, preserving defender identities, gem spells, relic names, cards and both guilds.",
+        "Curated build required no optimizer gear changes beyond rank-100 Relics."
+      ]
+    },
+    "sim": {
+      "horizonTurns": 10,
+      "clearedScenarios": [
+        "master:seraph",
+        "master:crusader",
+        "master:gargantuan",
+        "master:golem",
+        "realm:pack:overgrown-temple:rd415",
+        "realm:pack:sanctum-umbra:rd240"
+      ],
+      "failedScenarios": [
+        "realm:pack:azure-dream:rd415",
+        "gate:surathli:d6",
+        "gate:ariamaki:d6"
+      ],
+      "notes": [
+        "Simulated scenario run at Lv 100, 10-turn horizon, max gear, all baselines on: cleared 6 of 9 listed scenarios (profile-only excluded).",
+        "Scenario runs at Lv 100, 10-turn horizon, max gear, all baselines on; realm:pack:azure-dream rd415, gate:surathli d6 and gate:ariamaki d6 time out in the tank proxy.",
+        "Enemy benchmark survives at full health; timeout failures reflect low damage rather than fragility. Profile-only scenarios are excluded."
+      ]
+    }
+  },
+  "curator": "Siralum Atlas",
+  "revision": 1
+}

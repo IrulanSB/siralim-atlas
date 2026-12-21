@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { AlertTriangle, CheckCircle2, Gem, ScrollText, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Dna, Gem, ScrollText, XCircle } from 'lucide-react';
 import type { AppData, Build, DataIndexes, ValidationIssue } from '../../lib/types';
 import { activePerkPoints, effectiveCreatureClass, gemSlotCount } from '../../lib/build';
 import { ClassBadge, CreatureSprite } from '../../components/ui';
@@ -14,6 +14,7 @@ interface PartyNavProps {
   index: DataIndexes;
   onSelectSlot: (slotIndex: number) => void;
   onSelectTeam: () => void;
+  onOpenFusionBoard: () => void;
 }
 
 export function countIssues(issues: ValidationIssue[], predicate: (issue: ValidationIssue) => boolean): { errors: number; warnings: number } {
@@ -56,10 +57,11 @@ export function IssueBadge({ errors, warnings, ok = false }: { errors: number; w
  * The party navigation: a vertical rail on desktop and a horizontal, scrollable
  * strip when the layout collapses. Selecting "Team & rules" opens the team panel.
  */
-export function PartyNav({ variant, build, activeSlot, issues, data, index, onSelectSlot, onSelectTeam }: PartyNavProps) {
+export function PartyNav({ variant, build, activeSlot, issues, data, index, onSelectSlot, onSelectTeam, onOpenFusionBoard }: PartyNavProps) {
   const rail = variant === 'rail';
   const stripRef = useRef<HTMLElement>(null);
   const filled = build.party.filter((s) => !!s.creatureId).length;
+  const fusionCount = build.party.filter((s) => !!s.creatureId && !!s.fusionId && s.creatureId !== s.fusionId).length;
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
   const { ranks } = activePerkPoints(build, data);
   const perkCount = Object.keys(ranks).length;
@@ -95,7 +97,7 @@ export function PartyNav({ variant, build, activeSlot, issues, data, index, onSe
       {rail && (
         <div className="wb-party-head">
           <span className="eyebrow">The party</span>
-          <span className="wb-party-count">{filled} / 6 chosen</span>
+          <span className="wb-party-count">{filled} / 6 chosen · Fusions {fusionCount}/6</span>
         </div>
       )}
 
@@ -104,12 +106,14 @@ export function PartyNav({ variant, build, activeSlot, issues, data, index, onSe
         className={`wb-team${teamActive ? ' is-active' : ''}`}
         aria-pressed={teamActive}
         onClick={onSelectTeam}
-        title="Specialization, perks, Anointments, Relics, cards and guilds"
+        title={spec
+          ? 'Specialization, perks, Anointments, Relics, cards and guilds'
+          : 'Choose a specialization — perks, Anointments, Relics, cards and guilds'}
       >
         <span className="wb-team-icon" aria-hidden="true"><ScrollText size={rail ? 17 : 15} /></span>
         <span className="wb-team-body">
           <span className="wb-team-title">Team &amp; rules</span>
-          <span className={`wb-team-spec${spec ? '' : ' is-empty'}`}>{spec ? spec.name : 'No specialization yet'}</span>
+          <span className={`wb-team-spec${spec ? '' : ' is-empty'}`}>{spec ? spec.name : 'Choose specialization'}</span>
           {rail && (
             <span className="wb-team-meta">
               {perkCount} perk{perkCount === 1 ? '' : 's'} · {relicCount} relic{relicCount === 1 ? '' : 's'} · {anointCount} anoint{anointCount === 1 ? '' : 's'}
@@ -119,10 +123,22 @@ export function PartyNav({ variant, build, activeSlot, issues, data, index, onSe
         <IssueBadge errors={teamCounts.errors} warnings={teamCounts.warnings} />
       </button>
 
+      <button
+        type="button"
+        className={`wb-party-fusionbtn motion-press${rail ? '' : ' is-compact'}`}
+        onClick={onOpenFusionBoard}
+        title="Open the Fusion Board — plan all six fusion pairs"
+      >
+        <Dna size={rail ? 15 : 13} aria-hidden="true" />
+        <span>Fusions {fusionCount}/6 · Plan</span>
+      </button>
+
       <div className="wb-party-slots">
         {build.party.map((slot, idx) => {
           const number = String(idx + 1).padStart(2, '0');
           const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+          const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
+          const partnerName = partner?.name ?? (slot.fusionId ? 'Unknown partner' : null);
           // The secondary (fusion) partner determines the creature's effective class.
           const displayKlass = effectiveCreatureClass(slot, index) ?? '';
           const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
@@ -155,9 +171,12 @@ export function PartyNav({ variant, build, activeSlot, issues, data, index, onSe
                     <span className="wb-slot-tags">
                       <ClassBadge klass={displayKlass || undefined} />
                       {artType && <span className="wb-slot-art">{artType.name} · T{slot.artifact.tier}</span>}
+                      <span className="wb-slot-meta" title={`${filledGems} of ${totalGems} Spell Gem slots socketed`}>
+                        <Gem size={11} aria-hidden="true" /> {filledGems}/{totalGems}
+                      </span>
                     </span>
-                    <span className="wb-slot-meta">
-                      <Gem size={11} aria-hidden="true" /> {filledGems}/{totalGems} gems{artType ? '' : ' · no artifact'}
+                    <span className={`wb-fusionchip${partnerName ? '' : ' is-none'}`} title={partnerName ? `Fused: ${partnerName}` : 'No fusion partner yet'}>
+                      {partnerName ? `Fused: ${partnerName}` : 'No partner'}
                     </span>
                   </>
                 ) : (

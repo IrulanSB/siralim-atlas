@@ -5,6 +5,10 @@ import {
   CLASS_FILTERS, isCodexTab, isCreatureSort, isDetailTab,
   type ClassFilter, type CodexTab, type CreatureSort, type DetailRef, type DetailTab, type MaterialCat,
 } from './codexUtils';
+import {
+  SPELL_FACET_GROUPS, SPELL_SORT_OPTIONS,
+  type SpellFacetGroupId, type SpellFacetSelection, type SpellSortId,
+} from '../../lib/spellFilters';
 
 export const CODEX_VIEWS = ['all', 'favorites', 'recents'] as const;
 export type CodexView = (typeof CODEX_VIEWS)[number];
@@ -16,6 +20,43 @@ export const MATERIAL_CATS: readonly MaterialCat[] = ['all', 'stat', 'trick', 's
 
 export const DEFAULT_PERK_SPEC = 'all';
 
+export const SPELL_FILTER_URL_PARAMS: Record<SpellFacetGroupId, string> = {
+  role: 'spRole',
+  targeting: 'spTgt',
+  coverage: 'spCov',
+  source: 'spSrc',
+  charges: 'spChg',
+  other: 'spOther',
+};
+
+const SPELL_FILTER_URL_KEYS = ['spSort', ...Object.values(SPELL_FILTER_URL_PARAMS)] as const;
+const SPELL_SORT_IDS = new Set<string>(SPELL_SORT_OPTIONS.map((o) => o.id));
+
+export function isSpellSortId(value: string | null | undefined): value is SpellSortId {
+  return value != null && SPELL_SORT_IDS.has(value);
+}
+
+export function parseSpellFacetParams(params: URLSearchParams): SpellFacetSelection {
+  const out: SpellFacetSelection = {};
+  for (const group of SPELL_FACET_GROUPS) {
+    const raw = params.get(SPELL_FILTER_URL_PARAMS[group.id]);
+    if (!raw) continue;
+    const ids = raw.split(',').map((s) => s.trim()).filter((id) => group.options.some((o) => o.id === id));
+    if (ids.length > 0) out[group.id] = Array.from(new Set(ids));
+  }
+  return out;
+}
+
+export function serializeSpellFacets(selection: SpellFacetSelection | undefined): Array<[SpellFacetGroupId, string]> {
+  if (!selection) return [];
+  const out: Array<[SpellFacetGroupId, string]> = [];
+  for (const group of SPELL_FACET_GROUPS) {
+    const selected = selection[group.id]?.filter((id) => group.options.some((o) => o.id === id)) ?? [];
+    if (selected.length > 0) out.push([group.id, Array.from(new Set(selected)).join(',')]);
+  }
+  return out;
+}
+
 export interface CodexUrlState {
   tab: CodexTab;
   query: string;
@@ -26,6 +67,8 @@ export interface CodexUrlState {
   traitArtifactOnly: boolean;
   spellClass: ClassFilter;
   spellNewOnly: boolean;
+  spellFacets: SpellFacetSelection;
+  spellSort: SpellSortId;
   materialCat: MaterialCat;
   specFilter: SpecFilter;
   perkSpec: string;
@@ -86,6 +129,8 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
     traitArtifactOnly: flag(params, 'tArtifact'),
     spellClass: isClassFilter(sClass) ? sClass : 'All',
     spellNewOnly: flag(params, 'sNew'),
+    spellFacets: parseSpellFacetParams(params),
+    spellSort: isSpellSortId(params.get('spSort')) ? params.get('spSort') as SpellSortId : 'name-asc',
     materialCat: isMaterialCat(mCat) ? mCat : 'all',
     specFilter: isSpecFilter(spec) ? spec : 'all',
     perkSpec: params.get('pSpec') || DEFAULT_PERK_SPEC,
@@ -99,6 +144,7 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
 
 const FILTER_KEYS = [
   'q', 'cClass', 'cNew', 'tClass', 'tNoStack', 'tArtifact', 'sClass', 'sNew',
+  ...SPELL_FILTER_URL_KEYS,
   'mCat', 'spec', 'pSpec', 'pAnoint', 'sort', 'view', 'page',
 ] as const;
 
@@ -118,6 +164,10 @@ export function writeCodexFilters(params: URLSearchParams, state: CodexUrlState)
   if (state.traitArtifactOnly) params.set('tArtifact', '1');
   if (state.spellClass !== 'All') params.set('sClass', state.spellClass);
   if (state.spellNewOnly) params.set('sNew', '1');
+  for (const [groupId, value] of serializeSpellFacets(state.spellFacets)) {
+    params.set(SPELL_FILTER_URL_PARAMS[groupId], value);
+  }
+  if (state.spellSort !== 'name-asc') params.set('spSort', state.spellSort);
   if (state.materialCat !== 'all') params.set('mCat', state.materialCat);
   if (state.specFilter !== 'all') params.set('spec', state.specFilter);
   if (state.perkSpec !== DEFAULT_PERK_SPEC) params.set('pSpec', state.perkSpec);

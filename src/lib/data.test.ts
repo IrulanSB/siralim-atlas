@@ -25,9 +25,11 @@ const data: AppData = {
   rules: readShard<AppData['rules']>('rules'),
   sharedBuilds: readShard<AppData['sharedBuilds']>('sharedBuilds'),
   scenarios: readShard<AppData['scenarios']>('scenarios'),
+  atlasGuides: readShard<NonNullable<AppData['atlasGuides']>>('atlasGuides'),
 };
 
 const { meta, creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, sharedBuilds, scenarios } = data;
+const atlasGuides = data.atlasGuides!;
 
 type EntityWithClaims = { id: string; acquisition?: SourceClaim[]; unlock?: SourceClaim[] };
 const ENTITY_LISTS: Array<[string, EntityWithClaims[]]> = [
@@ -51,12 +53,14 @@ function claimsOf(entity: EntityWithClaims): SourceClaim[] {
 // Shards and meta counts
 // ===========================================================================
 describe('shard loading and meta counts', () => {
-  it('loads all 15 shards with the expected shapes', () => {
+  it('loads all 16 shards with the expected shapes', () => {
     expect(meta.name).toBe('Siralim Atlas');
     expect(meta.ruleset).toBe('Siralim Ultimate 2.0');
     expect(meta.snapshot).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(Array.isArray(meta.gaps)).toBe(true);
     expect(sharedBuilds.builds.length).toBe(meta.counts.sharedBuilds);
+    expect(Array.isArray(atlasGuides.guides)).toBe(true);
+    expect(atlasGuides.guides.length).toBe(meta.counts.atlasGuides);
     expect(Array.isArray(scenarios.scenarios)).toBe(true);
     expect(scenarios.scenarios.length).toBe(meta.counts.scenarios);
     expect(scenarios.meta.snapshot).toBe(meta.snapshot);
@@ -98,6 +102,7 @@ describe('shard loading and meta counts', () => {
       minions: reference.minions.length,
       sharedBuilds: sharedBuilds.builds.length,
       scenarios: scenarios.scenarios.length,
+      atlasGuides: atlasGuides.guides.length,
     };
     expect(Object.keys(actual).sort()).toEqual(Object.keys(meta.counts).sort());
     for (const [key, count] of Object.entries(actual)) {
@@ -1190,11 +1195,20 @@ describe('shared builds library', () => {
   const RECORD_KEYS = new Set([
     'id', 'slug', 'submissionId', 'name', 'buildName', 'specId', 'specName', 'anySpec', 'stage',
     'stageLabel', 'rd', 'experimental', 'tags', 'author', 'credit', 'description', 'whenToUse',
-    'mandatory', 'gate', 'weakness', 'setup', 'anointNotes', 'relicNotes', 'contentWarnings',
+    'mandatory', 'gate', 'weakness', 'setup', 'anointNotes', 'relicNotes', 'turnOrder', 'macros',
+    'statPriorities', 'matchups', 'changelog', 'contentWarnings',
     'reviewer', 'reviewerNote', 'reviewedAt', 'approvedAt', 'publishedRevision',
     'sourceUrl', 'plannerUrl', 'provenanceNote', 'build', 'extras',
   ]);
-  const STRATEGY_KEYS = ['whenToUse', 'mandatory', 'gate', 'weakness', 'setup', 'anointNotes', 'relicNotes'] as const;
+  const STRATEGY_KEYS = [
+    'whenToUse', 'mandatory', 'gate', 'weakness', 'setup', 'anointNotes', 'relicNotes',
+    'turnOrder', 'macros', 'statPriorities', 'matchups', 'changelog',
+  ] as const;
+  const COMMENTARY_MAX: Record<string, number> = {
+    setup: 4000, turnOrder: 1200, macros: 1200, statPriorities: 800, matchups: 800,
+    weakness: 600, whenToUse: 500, gate: 800, mandatory: 800, anointNotes: 800,
+    relicNotes: 800, changelog: 400,
+  };
   const TAGS = new Set([
     'beginner-friendly', 'budget', 'no-relics', 'endgame', 'boss-killer', 'speed-farm',
     'auto-battler', 'tanky', 'glass-cannon', 'combo', 'low-apm', 'high-apm', 'realm-push',
@@ -1223,6 +1237,27 @@ describe('shared builds library', () => {
     const root = new URL('../../', import.meta.url);
     expect(fs.existsSync(new URL('public/data/communityBuilds.json', root))).toBe(false);
     expect(fs.existsSync(new URL('data/community', root))).toBe(false);
+  });
+
+  it('Atlas guides shard is compatible with the curated schema and meta ledger', () => {
+    expect(Object.keys(atlasGuides).sort()).toEqual(['guides', 'meta']);
+    expect(Object.keys(atlasGuides.meta).sort()).toEqual(['count', 'generatedAt', 'note', 'reviewPolicy', 'schemaVersion']);
+    expect(atlasGuides.meta.schemaVersion).toBe(1);
+    expect(atlasGuides.meta.reviewPolicy).toBe('atlas-curated-build-guides');
+    expect(atlasGuides.meta.note.trim().length).toBeGreaterThan(0);
+    expect(atlasGuides.meta.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(atlasGuides.guides.length).toBeGreaterThan(0);
+    expect(atlasGuides.meta.count).toBe(atlasGuides.guides.length);
+    expect(atlasGuides.guides.length).toBe(meta.counts.atlasGuides);
+    expect(meta.counts.atlasGuides).toBe(atlasGuides.guides.length);
+    expect(meta.snapshotNotes.atlasGuides).toBeTruthy();
+
+    // Atlas builds are separate from Shared builds; no legacy/forbidden/terminology strings.
+    const blob = JSON.stringify(atlasGuides);
+    expect(blob).not.toMatch(/rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium/i);
+    expect(blob).not.toMatch(/originCommunityId|communityBuilds|build_community_library|data\/community|community:/);
+    expect(blob).not.toMatch(/\bofficial\b|\bapproved\s+builds?\b/i);
+    expect(blob.includes('\uFFFD')).toBe(false);
   });
 
   it('only contains approved public record shapes with unique ids/slugs', () => {
@@ -1281,28 +1316,65 @@ describe('shared builds library', () => {
       expect(b.build.notes.length, b.id).toBeLessThanOrEqual(2000);
       for (const [i, slot] of b.build.party.entries()) {
         expect(slot.id, b.id).toBe(`ssl-${b.slug}-${i + 1}`);
-        expect(typeof slot.creatureId, `${b.id} slot ${i + 1}`).toBe('string');
+        if (slot.creatureId === null) {
+          // Empty party slots are allowed only when pristine.
+          expect(slot.fusionId, `${b.id} slot ${i + 1}`).toBeNull();
+          expect(slot.artifactTraitId, `${b.id} slot ${i + 1}`).toBeNull();
+          expect(slot.notes, `${b.id} slot ${i + 1}`).toBe('');
+          expect(slot.artifact.typeId, `${b.id} slot ${i + 1}`).toBeNull();
+          expect(slot.artifact.tier, `${b.id} slot ${i + 1}`).toBe(1);
+          expect(slot.artifact.extraUpgrade, `${b.id} slot ${i + 1}`).toBe(false);
+          expect(slot.artifact.statSlots.every((x) => x === null), `${b.id} slot ${i + 1}`).toBe(true);
+          expect(slot.artifact.trickSlots.every((x) => x === null), `${b.id} slot ${i + 1}`).toBe(true);
+          expect(slot.artifact.spellSlotId, `${b.id} slot ${i + 1}`).toBeNull();
+          expect(slot.nether.enabled, `${b.id} slot ${i + 1}`).toBe(false);
+          expect(slot.nether.rarity, `${b.id} slot ${i + 1}`).toBe(0);
+          expect(slot.nether.traitIds.every((x) => x === null), `${b.id} slot ${i + 1}`).toBe(true);
+          expect(slot.nether.spellIds.every((x) => x === null), `${b.id} slot ${i + 1}`).toBe(true);
+          expect(slot.nether.extraGemSlots, `${b.id} slot ${i + 1}`).toBe(0);
+          expect(slot.nether.note, `${b.id} slot ${i + 1}`).toBe('');
+          for (const gem of slot.gems) {
+            expect(gem.spellId, `${b.id} slot ${i + 1}`).toBeNull();
+            expect(gem.tier, `${b.id} slot ${i + 1}`).toBe(1);
+            expect(gem.propertyIds.every((x) => x === null), `${b.id} slot ${i + 1}`).toBe(true);
+          }
+        } else {
+          expect(typeof slot.creatureId, `${b.id} slot ${i + 1}`).toBe('string');
+        }
         expect(slot.notes.length, `${b.id} slot ${i + 1}`).toBeLessThanOrEqual(500);
         expect(slot.nether.note.length, `${b.id} slot ${i + 1}`).toBeLessThanOrEqual(500);
       }
       for (const [i, relic] of b.build.relics.entries()) expect(relic.id, b.id).toBe(`srl-${b.slug}-${i + 1}`);
+      let commentaryTotal = 0;
       for (const key of STRATEGY_KEYS) {
         if (key in b) {
           expect(typeof b[key], `${b.id}:${key}`).toBe('string');
-          expect(b[key]!.length, `${b.id}:${key}`).toBeLessThanOrEqual(4000);
+          expect(b[key]!.length, `${b.id}:${key}`).toBeLessThanOrEqual(COMMENTARY_MAX[key]);
+          expect(b[key]!.length, `${b.id}:${key}`).toBeGreaterThanOrEqual(1);
           if (key === 'setup') expect(b[key]!.length, `${b.id}:setup`).toBeGreaterThanOrEqual(80);
+          commentaryTotal += b[key]!.trim().length;
         }
       }
+      if ('contentWarnings' in b) commentaryTotal += b.contentWarnings!.reduce((n, w) => n + w.trim().length, 0);
+      expect(commentaryTotal, b.id).toBeLessThanOrEqual(12000);
       if (b.sourceUrl) expect(b.sourceUrl, b.id).toMatch(/^https:\/\//);
       if (b.plannerUrl) expect(b.plannerUrl, b.id).toMatch(/^https:\/\/berated-bert\.github\.io\/siralim-planner\//);
       const e = b.extras;
-      expect(e.creatureCount, b.id).toBe(6);
+      const resolvedCreatures = b.build.party.filter((s) => typeof s.creatureId === 'string' && s.creatureId.length > 0).length;
+      expect(e.creatureCount, b.id).toBe(resolvedCreatures);
+      expect(e.creatureCount, b.id).toBeGreaterThanOrEqual(1);
+      expect(e.creatureCount, b.id).toBeLessThanOrEqual(6);
       expect(e.fusionCount, b.id).toBe(b.build.party.filter((s) => s.fusionId).length);
       expect(e.anointmentCount, b.id).toBe(b.build.anointments.length);
       expect(e.relicCount, b.id).toBe(b.build.relics.filter((r) => r.relicId).length);
       expect(e.netherTraitCount, b.id).toBe(b.build.party.reduce((n, s) => n + s.nether.traitIds.filter(Boolean).length, 0));
       expect(e.artifactTraitCount, b.id).toBe(b.build.party.filter((s) => s.artifactTraitId).length);
       expect(Array.isArray(e.missing), b.id).toBe(true);
+      for (const relic of b.build.relics) {
+        if (relic.bearer !== null) {
+          expect(typeof b.build.party[relic.bearer]?.creatureId, `${b.id}:relic bearer`).toBe('string');
+        }
+      }
     }
   });
 
@@ -1706,7 +1778,7 @@ describe('rules.json integrity', () => {
     const forbidden = /rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium/i;
     const shards = {
       meta: { counts: meta.counts, coverage: meta.coverage, gaps: meta.gaps, snapshotNotes: meta.snapshotNotes, sourceRegistry: meta.sourceRegistry },
-      creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, sharedBuilds, scenarios,
+      creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, sharedBuilds, scenarios, atlasGuides,
     };
     for (const [name, shard] of Object.entries(shards)) {
       const match = JSON.stringify(shard).match(forbidden);

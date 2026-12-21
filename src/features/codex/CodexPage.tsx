@@ -38,6 +38,12 @@ import {
   createQueryMatcher, creatureHasStats, firstLetter, type PreparedDoc, type QueryMatcher,
 } from './codexSearch';
 import { useCodexPrefs, type RecentEntry } from './codexPrefs';
+import { spellFacts, type SpellFacts } from '../../lib/sim/effectTaxonomy';
+import {
+  compareSpellFacts, spellFacetCountsForFacts, spellMatchesFacetSelection,
+  type SpellFacetGroupId, type SpellFacetSelection, type SpellSortId,
+} from '../../lib/spellFilters';
+import { SpellFacetChips, countSpellFacetSelection } from '../../components/SpellFilterBar';
 import './codex.css';
 
 /* ------------------------------------------------------------------ */
@@ -97,18 +103,6 @@ const TAB_ORDER: readonly CodexTab[] = [
   'creatures', 'traits', 'spells', 'materials', 'gems', 'relics', 'specs', 'perks', 'cards', 'reference',
 ];
 
-const SHELF_TITLE: Record<Exclude<CodexTab, 'reference'>, string> = {
-  creatures: 'The bestiary',
-  traits: 'Trait archive',
-  spells: 'Spell grimoire',
-  materials: 'Artifact properties',
-  gems: 'Gem properties',
-  relics: 'Relics of the gods',
-  specs: 'Specializations',
-  perks: 'Perk ledger',
-  cards: 'Card sets',
-};
-
 const NOUNS: Record<Exclude<CodexTab, 'reference'>, readonly [string, string]> = {
   creatures: ['creature', 'creatures'],
   traits: ['trait', 'traits'],
@@ -135,6 +129,7 @@ interface Facets {
   traitArtifact: number;
   spellClass: Record<ClassFilter, number>;
   spellNew: number;
+  spellFacets: Record<SpellFacetGroupId, Record<string, number>>;
   material: Record<MaterialCat, number>;
   spec: Record<SpecFilter, number>;
   perkSpecCounts: Record<string, number>;
@@ -202,6 +197,14 @@ function compareMaterials(a: ArtifactMod, b: ArtifactMod): number {
   return compareText(a.name, b.name);
 }
 
+const CODEX_SPELL_SORT_OPTIONS: ReadonlyArray<{ id: SpellSortId; label: string }> = [
+  { id: 'name-asc', label: 'Name A-Z' },
+  { id: 'charges-desc', label: 'Charges high → low' },
+  { id: 'charges-asc', label: 'Charges low → high' },
+  { id: 'damage-desc', label: 'Damage tier high → low' },
+  { id: 'new-desc', label: 'New in 2.0 first' },
+];
+
 function orderedItemsForTab(
   tabKey: CodexTab,
   tabData: TabData,
@@ -209,6 +212,7 @@ function orderedItemsForTab(
   searching: boolean,
   view: CodexView,
   recentsByTab: RecentsIndex,
+  spellSort: SpellSortId = 'name-asc',
 ): unknown[] {
   switch (tabKey) {
     case 'creatures':
@@ -225,7 +229,11 @@ function orderedItemsForTab(
       if (view === 'recents') {
         return sortByRecency(tabData.spells.map((e) => e.item), recentsByTab.spells, (a, b) => compareText(a.name, b.name));
       }
-      return orderByRelevance(tabData.spells, searching, (a, b) => compareText(a.name, b.name));
+      return orderByRelevance(
+        tabData.spells,
+        searching,
+        (a, b) => (spellSort === 'name-asc' ? compareText(a.name, b.name) : compareSpellFacts(spellFacts(a), spellFacts(b), spellSort)),
+      );
     case 'materials':
       if (view === 'recents') {
         return sortByRecency(tabData.materials.map((e) => e.item), recentsByTab.materials, compareMaterials);
@@ -293,13 +301,13 @@ export function CodexPage() {
   const state = useMemo(() => parseCodexUrl(searchParams), [searchParams]);
   const {
     tab, query, creatureClass, creatureNewOnly, traitClass, traitNoStack, traitArtifactOnly,
-    spellClass, spellNewOnly, materialCat, specFilter, perkSpec, perkAnointOnly, sort, view,
+    spellClass, spellNewOnly, spellFacets, spellSort, materialCat, specFilter, perkSpec, perkAnointOnly, sort, view,
     page: rawPage, entry: detail,
   } = state;
 
   const prefs = useCodexPrefs();
   const {
-    favorites, recents, density, isFavorite, toggleFavorite, recordRecent, setDensity,
+    favorites, recents, isFavorite, toggleFavorite, recordRecent,
   } = prefs;
 
   const [statlessOpen, setStatlessOpen] = useState(true);
@@ -417,6 +425,8 @@ export function CodexPage() {
       traitArtifactOnly: false,
       spellClass: 'All',
       spellNewOnly: false,
+      spellFacets: {},
+      spellSort: 'name-asc',
       materialCat: 'all',
       specFilter: 'all',
       perkSpec: DEFAULT_PERK_SPEC,
@@ -439,6 +449,8 @@ export function CodexPage() {
       traitArtifactOnly: false,
       spellClass: 'All',
       spellNewOnly: false,
+      spellFacets: {},
+      spellSort: 'name-asc',
       materialCat: 'all',
       specFilter: 'all',
       perkSpec: DEFAULT_PERK_SPEC,
@@ -599,6 +611,7 @@ export function CodexPage() {
     const spellClassFacet = emptyClassCounts();
     let spellNew = 0;
     const spells: ScoredTab<Spell> = [];
+    const spellFacetBaseFacts: SpellFacts[] = [];
     for (const entry of baseSpells) {
       const spell = entry.item;
       const classOk = matchesClass(spell.klass, spellClass);
@@ -606,8 +619,12 @@ export function CodexPage() {
       if (classOk && spell.isNew2_0) spellNew += 1;
       if (spellNewOnly && !spell.isNew2_0) continue;
       if (!classOk) continue;
+      const spellFact = spellFacts(spell);
+      spellFacetBaseFacts.push(spellFact);
+      if (!spellMatchesFacetSelection(spellFact, spellFacets)) continue;
       spells.push(entry);
     }
+    const spellFacetCounts = spellFacetCountsForFacts(spellFacetBaseFacts, spellFacets);
 
     /* Artifact properties */
     const baseMaterials: ScoredTab<ArtifactMod> = [];
@@ -716,6 +733,7 @@ export function CodexPage() {
         traitArtifact,
         spellClass: spellClassFacet,
         spellNew,
+        spellFacets: spellFacetCounts,
         material: materialFacet,
         spec: specFacet,
         perkSpecCounts,
@@ -725,7 +743,7 @@ export function CodexPage() {
   }, [
     data, docs, matcher, tokens, view, favoriteSets, recentsByTab,
     creatureClass, creatureNewOnly, traitClass, traitNoStack, traitArtifactOnly,
-    spellClass, spellNewOnly, materialCat, specFilter, effectivePerkSpec, perkAnointOnly,
+    spellClass, spellNewOnly, spellFacets, materialCat, specFilter, effectivePerkSpec, perkAnointOnly,
   ]);
 
   const tabCounts: Record<CodexTab, number> = useMemo(() => ({
@@ -747,8 +765,8 @@ export function CodexPage() {
   const includeStatless = searching || view === 'recents' || statlessOpen;
 
   const orderedRaw = useMemo(
-    () => orderedItemsForTab(tab, tabData, sort, searching, view, recentsByTab),
-    [tab, tabData, sort, searching, view, recentsByTab],
+    () => orderedItemsForTab(tab, tabData, sort, searching, view, recentsByTab, spellSort),
+    [tab, tabData, sort, searching, view, recentsByTab, spellSort],
   );
 
   const statlessCount = useMemo(() => {
@@ -897,8 +915,8 @@ export function CodexPage() {
   const scrollToLetterRow = useCallback((letter: string) => {
     const el = document.querySelector<HTMLElement>(`.codex-creature-list .codex-creature-row[data-letter="${letter}"]`);
     if (!el) return false;
-    const headerH = document.querySelector<HTMLElement>('.topbar')?.getBoundingClientRect().height ?? 46;
-    const barH = indexbarRef.current?.getBoundingClientRect().height ?? 76;
+    const headerH = document.querySelector<HTMLElement>('.topbar')?.getBoundingClientRect().height ?? 40;
+    const barH = indexbarRef.current?.getBoundingClientRect().height ?? 64;
     const top = el.getBoundingClientRect().top + window.scrollY - headerH - barH - 12;
     window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
     return true;
@@ -921,7 +939,8 @@ export function CodexPage() {
 
   const navKey = [
     tab, query, creatureClass, creatureNewOnly ? '1' : '0', traitClass, traitNoStack ? '1' : '0',
-    traitArtifactOnly ? '1' : '0', spellClass, spellNewOnly ? '1' : '0', materialCat, specFilter,
+    traitArtifactOnly ? '1' : '0', spellClass, spellNewOnly ? '1' : '0', spellSort,
+    JSON.stringify(spellFacets), materialCat, specFilter,
     effectivePerkSpec, perkAnointOnly ? '1' : '0', sort, view, safePage,
   ].join('\u0000');
 
@@ -948,13 +967,13 @@ export function CodexPage() {
     if (detail.tab === tab) {
       list = activeItemsView;
     } else {
-      list = orderedItemsForTab(detail.tab, tabData, sort, searching, view, recentsByTab);
+      list = orderedItemsForTab(detail.tab, tabData, sort, searching, view, recentsByTab, spellSort);
       if (detail.tab === 'creatures' && !(searching || view === 'recents' || statlessOpen)) {
         list = (list as Creature[]).filter(creatureHasStats);
       }
     }
     return (list as Array<{ id: string }>).map((item) => item.id);
-  }, [detail, tab, activeItemsView, tabData, sort, searching, view, recentsByTab, statlessOpen]);
+  }, [detail, tab, activeItemsView, tabData, sort, searching, view, recentsByTab, spellSort, statlessOpen]);
 
   const detailIndex = detail && detailOrderedIds ? detailOrderedIds.indexOf(detail.id) : -1;
   const canPrev = detailIndex > 0;
@@ -1051,10 +1070,11 @@ export function CodexPage() {
     </div>
   );
 
-  const hasMoreFilters = tab === 'traits' || tab === 'specs' || tab === 'perks';
+  const hasMoreFilters = tab === 'traits' || tab === 'specs' || tab === 'perks' || tab === 'spells';
   const moreActiveCount = (tab === 'traits' && traitArtifactOnly ? 1 : 0)
     + (tab === 'specs' && specFilter === 'starter' ? 1 : 0)
-    + (tab === 'perks' && perkAnointOnly ? 1 : 0);
+    + (tab === 'perks' && perkAnointOnly ? 1 : 0)
+    + (tab === 'spells' ? countSpellFacetSelection(spellFacets) : 0);
 
   const renderMorePanel = (): ReactNode => {
     if (!hasMoreFilters) return null;
@@ -1095,6 +1115,13 @@ export function CodexPage() {
             Anointment-eligible only
             <span className="chip-count">{formatNumber(tabData.facets.perkAnoint)}</span>
           </button>
+        )}
+        {tab === 'spells' && (
+          <SpellFacetChips
+            selection={spellFacets}
+            onSelectionChange={(next) => setFilter({ spellFacets: next })}
+            counts={tabData.facets.spellFacets}
+          />
         )}
       </div>
     );
@@ -1164,6 +1191,19 @@ export function CodexPage() {
               New in 2.0
               <span className="chip-count">{formatNumber(facets.spellNew)}</span>
             </button>
+            <label className="codex-select-wrap">
+              <span className="codex-select-label">Sort</span>
+              <select
+                className="select codex-select"
+                value={spellSort}
+                aria-label="Sort spells"
+                onChange={(event) => setFilter({ spellSort: event.target.value as SpellSortId })}
+              >
+                {CODEX_SPELL_SORT_OPTIONS.map((option) => (
+                  <option key={option.id} value={option.id}>{option.label}</option>
+                ))}
+              </select>
+            </label>
           </>
         );
 
@@ -1425,7 +1465,6 @@ export function CodexPage() {
   /* ---------------- derived render values ---------------- */
 
   const meta = TAB_META[tab];
-  const TabIcon = meta.icon;
   const activeFilterCount = [
     tab === 'creatures' && creatureClass !== 'All',
     tab === 'creatures' && creatureNewOnly,
@@ -1438,7 +1477,7 @@ export function CodexPage() {
     tab === 'specs' && specFilter !== 'all',
     tab === 'perks' && effectivePerkSpec !== DEFAULT_PERK_SPEC,
     tab === 'perks' && perkAnointOnly,
-  ].filter(Boolean).length;
+  ].filter(Boolean).length + (tab === 'spells' ? countSpellFacetSelection(spellFacets) : 0);
 
   const referenceMatched = referenceMatchTotal(tabData.reference);
   const searchCount = isReference ? referenceMatched : totalCount;
@@ -1453,7 +1492,8 @@ export function CodexPage() {
   return (
     <div
       ref={rootRef}
-      className={`codex-page codex-root${density === 'compact' ? ' is-compact' : ''}`}
+      /* One fixed compact density across the Codex; no density toggle. */
+      className="codex-page codex-root is-compact"
       data-compact-family={compactFamily ? 'true' : undefined}
     >
       <div className="codex-indexbar" ref={indexbarRef}>
@@ -1528,107 +1568,91 @@ export function CodexPage() {
         <div id="codex-panel" className="codex-panel" role="tabpanel" aria-labelledby={`codex-tab-${tab}`}>
           {!isReference && (
             <section className="codex-shelf" aria-label={`${meta.label} filters and result summary`}>
-              <div className="codex-shelf-head">
-                <h2 className="codex-shelf-title">
-                  <TabIcon size={16} aria-hidden="true" />
-                  {SHELF_TITLE[tab]}
-                </h2>
-                <div className="codex-shelf-tools">
-                  <div className="codex-viewtoggle" role="group" aria-label="Saved entry views">
-                    <button
-                      type="button"
-                      className={chipClass(view === 'all')}
-                      aria-pressed={view === 'all'}
-                      onClick={() => setFilter({ view: 'all' })}
-                    >
-                      All
-                    </button>
-                    <button
-                      type="button"
-                      className={chipClass(view === 'favorites')}
-                      aria-pressed={view === 'favorites'}
-                      onClick={() => setFilter({ view: 'favorites' })}
-                    >
-                      <Star size={11} aria-hidden="true" /> Favorites
-                      <span className="chip-count">{formatNumber(favoriteCount)}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={chipClass(view === 'recents')}
-                      aria-pressed={view === 'recents'}
-                      onClick={() => setFilter({ view: 'recents' })}
-                    >
-                      Recent
-                      <span className="chip-count">{formatNumber(recentCount)}</span>
-                    </button>
-                  </div>
+              <div className="codex-shelf-row">
+                <div className="codex-viewtoggle" role="group" aria-label="Saved entry views">
                   <button
                     type="button"
-                    className={`chip codex-chip codex-density-btn${density === 'compact' ? ' is-active' : ''}`}
-                    aria-pressed={density === 'compact'}
-                    onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}
-                    title="Toggle row density"
+                    className={chipClass(view === 'all')}
+                    aria-pressed={view === 'all'}
+                    onClick={() => setFilter({ view: 'all' })}
                   >
-                    <Layers size={11} aria-hidden="true" />
-                    {density === 'compact' ? 'Compact' : 'Comfortable'}
+                    All
                   </button>
+                  <button
+                    type="button"
+                    className={chipClass(view === 'favorites')}
+                    aria-pressed={view === 'favorites'}
+                    onClick={() => setFilter({ view: 'favorites' })}
+                  >
+                    <Star size={11} aria-hidden="true" /> Favorites
+                    <span className="chip-count">{formatNumber(favoriteCount)}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={chipClass(view === 'recents')}
+                    aria-pressed={view === 'recents'}
+                    onClick={() => setFilter({ view: 'recents' })}
+                  >
+                    Recent
+                    <span className="chip-count">{formatNumber(recentCount)}</span>
+                  </button>
+                </div>
+
+                <div className="codex-shelf-filters">
+                  {renderFilters()}
+                  {hasMoreFilters && (
+                    <button
+                      type="button"
+                      className={chipClass(moreOpen || moreActiveCount > 0)}
+                      aria-expanded={moreOpen}
+                      aria-controls="codex-more-panel"
+                      onClick={() => setMoreOpen((value) => !value)}
+                    >
+                      <SlidersHorizontal size={12} aria-hidden="true" />
+                      More filters
+                      {moreActiveCount > 0 && <span className="chip-count">{moreActiveCount}</span>}
+                      <ChevronDown size={12} aria-hidden="true" className={moreOpen ? 'is-open' : undefined} />
+                    </button>
+                  )}
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      className="chip codex-chip codex-chip-reset"
+                      onClick={resetFilters}
+                      aria-label={`Reset ${activeFilterCount} active ${activeFilterCount === 1 ? 'filter' : 'filters'}`}
+                    >
+                      <RotateCcw size={11} aria-hidden="true" />
+                      Reset filters
+                      <span className="chip-count">{activeFilterCount}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="codex-shelf-summary">
+                  {totalCount === 0 ? (
+                    <>No {noun[1]} match</>
+                  ) : totalCount === 1 ? (
+                    <>Showing <b>1</b> {noun[0]}</>
+                  ) : (
+                    <>
+                      Showing <b>{formatNumber(pageStart + 1)}–{formatNumber(pageStart + pageItems.length)}</b>
+                      {' '}of <b>{formatNumber(totalCount)}</b> {noun[1]}
+                    </>
+                  )}
+                  {totalCount !== archiveTotal && <span> · {formatNumber(archiveTotal)} in archive</span>}
+                  {totalPages > 1 && <span> · Page {safePage} of {totalPages}</span>}
+                  {statlessHidden > 0 && (
+                    <span className="codex-shelf-hidden">
+                      {' '}· {formatNumber(statlessHidden)} no-stats hidden{' '}
+                      <button type="button" className="codex-inline-link" onClick={showStatlessGroup}>
+                        Show no-stats
+                      </button>
+                    </span>
+                  )}
                 </div>
               </div>
 
-              <div className="codex-shelf-filters">
-                {renderFilters()}
-                {hasMoreFilters && (
-                  <button
-                    type="button"
-                    className={chipClass(moreOpen || moreActiveCount > 0)}
-                    aria-expanded={moreOpen}
-                    aria-controls="codex-more-panel"
-                    onClick={() => setMoreOpen((value) => !value)}
-                  >
-                    <SlidersHorizontal size={12} aria-hidden="true" />
-                    More filters
-                    {moreActiveCount > 0 && <span className="chip-count">{moreActiveCount}</span>}
-                    <ChevronDown size={12} aria-hidden="true" className={moreOpen ? 'is-open' : undefined} />
-                  </button>
-                )}
-                {activeFilterCount > 0 && (
-                  <button
-                    type="button"
-                    className="chip codex-chip codex-chip-reset"
-                    onClick={resetFilters}
-                    aria-label={`Reset ${activeFilterCount} active ${activeFilterCount === 1 ? 'filter' : 'filters'}`}
-                  >
-                    <RotateCcw size={11} aria-hidden="true" />
-                    Reset filters
-                    <span className="chip-count">{activeFilterCount}</span>
-                  </button>
-                )}
-              </div>
-
               {moreOpen && hasMoreFilters && renderMorePanel()}
-
-              <div className="codex-shelf-summary">
-                {totalCount === 0 ? (
-                  <>No {noun[1]} match</>
-                ) : totalCount === 1 ? (
-                  <>Showing <b>1</b> {noun[0]}</>
-                ) : (
-                  <>
-                    Showing <b>{formatNumber(pageStart + 1)}–{formatNumber(pageStart + pageItems.length)}</b>
-                    {' '}of <b>{formatNumber(totalCount)}</b> {noun[1]}
-                  </>
-                )}
-                {totalCount !== archiveTotal && <span> · {formatNumber(archiveTotal)} in archive</span>}
-                {totalPages > 1 && <span> · Page {safePage} of {totalPages}</span>}
-                {statlessHidden > 0 && (
-                  <span className="codex-shelf-hidden">
-                    {' '}· {formatNumber(statlessHidden)} no-stats hidden{' '}
-                    <button type="button" className="codex-inline-link" onClick={showStatlessGroup}>
-                      Show no-stats
-                    </button>
-                  </span>
-                )}
-              </div>
             </section>
           )}
 

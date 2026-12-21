@@ -1,10 +1,18 @@
 import type { AppData, Build, DataIndexes, PartySlot } from './types';
+import { selectedPerksInOrder } from './perkOrder';
 import type {
   ContributionRow,
   CoverageSummary,
   SimMetrics,
   SimResult,
 } from './sim/types';
+import {
+  buildCompareScenarioCsv,
+  buildCompareScenarioMarkdown,
+  type CompareScenarioReportInput,
+  type CompareScenarioReportOverview,
+  type CompareScenarioReportScenario,
+} from './compareScenarioReport';
 
 // ---------------------------------------------------------------------------
 // Formatting (self-contained so pure report helpers don't pull in the engine)
@@ -807,8 +815,33 @@ function slotRowValues(build: Build, slotIndex: number, index: DataIndexes): { k
     { key: 'gems', label: 'Spell Gems', value: formatGemsText(slot, index) },
     { key: 'nether', label: 'Nether stone', value: formatNetherText(slot, index) },
     { key: 'relic', label: 'Relic', value: formatRelicTextForSlot(build, slotIndex, index) },
-    { key: 'notes', label: 'Slot notes', value: cleanText(slot?.notes) },
+    { key: 'notes', label: 'Slot commentary', value: cleanText(slot?.notes) },
   ];
+}
+
+/**
+ * Ranked perks for a build in author pick order (`1. Name +rank; 2. …`).
+ * Active-spec perks follow normalized per-application order; any other ranked entries
+ * (e.g. saves with a missing specialization or legacy ranks) append in stored pick order,
+ * then by perk name so report diffs stay deterministic.
+ */
+export function orderedPerkLines(build: Build, data: AppData, index: DataIndexes): string[] {
+  const selected = selectedPerksInOrder(build, data);
+  const seen = new Set(selected.map((entry) => entry.perk.id));
+  const lines = selected.map((entry) => `${entry.perk.name} +${entry.rank}`);
+  const storedOrder = new Map((Array.isArray(build.perkOrder) ? build.perkOrder : []).map((id, i) => [id, i]));
+  const extras = Object.entries(build.perkRanks ?? {})
+    .filter(([id, rank]) => typeof rank === 'number' && rank > 0 && !seen.has(id))
+    .sort((a, b) => {
+      const ai = storedOrder.get(a[0]);
+      const bi = storedOrder.get(b[0]);
+      if (ai != null || bi != null) return (ai ?? Number.POSITIVE_INFINITY) - (bi ?? Number.POSITIVE_INFINITY);
+      return lookupName(index.perkById, a[0], a[0]).localeCompare(lookupName(index.perkById, b[0], b[0]));
+    });
+  for (const [id, rank] of extras) {
+    lines.push(`${lookupName(index.perkById, id, id)} +${rank}`);
+  }
+  return lines.map((line, i) => `${i + 1}. ${line}`);
 }
 
 /** Team & plan rows for a single build (spec, ascension, anointments, perks, cards, guilds, notes). */
@@ -817,10 +850,7 @@ export function teamRowsForBuild(build: Build, index: DataIndexes, data: AppData
     .filter((id): id is string => typeof id === 'string' && !!id)
     .map((id) => lookupName(index.perkById, id, id))
     .sort((a, b) => a.localeCompare(b));
-  const perks = Object.entries(build.perkRanks ?? {})
-    .filter(([, rank]) => typeof rank === 'number' && rank > 0)
-    .map(([id, rank]) => `${lookupName(index.perkById, id, id)} +${rank}`)
-    .sort((a, b) => a.localeCompare(b));
+  const perks = orderedPerkLines(build, data, index);
   const cards = Object.entries(build.cardTargets ?? {})
     .filter(([, tier]) => typeof tier === 'number' && tier > 0)
     .map(([id, tier]) => `${lookupName(index.cardById, id, id)} tier ${tier}`)
@@ -1036,6 +1066,9 @@ export interface CompareReportInput {
   diffLines?: string[];
   notes?: string[];
   includeDeltas?: boolean;
+  /** Multi-scenario Compare report fields; when present, builders emit the scenario report. */
+  scenarios?: CompareScenarioReportScenario[];
+  overview?: CompareScenarioReportOverview;
 }
 
 function reportCellText(row: MetricRow, index: number, includeDeltas: boolean): string {
@@ -1066,6 +1099,9 @@ function csvLine(cells: string[]): string {
 
 /** Build the plain-text / Markdown compare report (complete on-screen content). */
 export function buildCompareMarkdown(report: CompareReportInput): string {
+  if (Array.isArray(report.scenarios) && report.scenarios.length > 0) {
+    return buildCompareScenarioMarkdown(report as unknown as CompareScenarioReportInput);
+  }
   const lines: string[] = [];
   const title = report.title || 'Compare report';
   lines.push(`# Siralim Atlas — ${title}`);
@@ -1170,6 +1206,9 @@ export function buildCompareMarkdown(report: CompareReportInput): string {
 
 /** Build an RFC-4180 CSV report (sections/metrics as rows; one column per build). */
 export function buildCompareCsv(report: CompareReportInput): string {
+  if (Array.isArray(report.scenarios) && report.scenarios.length > 0) {
+    return buildCompareScenarioCsv(report as unknown as CompareScenarioReportInput);
+  }
   const lines: string[] = [];
   const names = report.columns.map((c) => c.name);
   lines.push(csvLine(['Section', 'Metric', ...names]));

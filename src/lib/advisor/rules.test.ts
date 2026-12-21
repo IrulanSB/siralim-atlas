@@ -1,0 +1,298 @@
+import { describe, expect, it } from 'vitest';
+import { applyAdviceFix } from './fixes';
+import { ADVISOR_LOW_COVERAGE_PCT, buildAdvisorReport, buildStaticAdvice } from './rules';
+import { buildTeamProfile } from './profile';
+import { FIXTURE, gem, newBuild, spellId, testEnv, traitId } from './testFixtures';
+import { validateBuild } from '../build';
+import type { SimOptions } from '../sim/types';
+
+function baseThreeCreatureBuild() {
+  const b = newBuild('Rules fixture');
+  b.specializationId = 'spec:evoker';
+  b.party[0].creatureId = FIXTURE.aegisAngel;
+  b.party[1].creatureId = FIXTURE.abominationBrute;
+  b.party[2].creatureId = FIXTURE.asuraBlooddrinker;
+  return b;
+}
+
+describe('static Advisor rules', () => {
+  it('emits only empty onboarding on an empty build (no false role gaps)', () => {
+    const { data, index } = testEnv();
+    const build = newBuild('Empty');
+    const items = buildStaticAdvice(build, data, index);
+    expect(items.map((i) => i.id)).toEqual(['fix:onboarding:empty']);
+    expect(items[0].category).toBe('fix');
+    expect(items[0].priority).toBe('medium');
+    expect(items[0].confidence).toBe('rules');
+    expect(items[0].tier).toBe(2);
+    expect(items.every((i) => !i.id.startsWith('improve:role-gap'))).toBe(true);
+    expect(items.every((i) => !i.id.startsWith('verify:low-coverage'))).toBe(true);
+  });
+
+  it('suppresses noisy completeness on partial builds except onboarding', () => {
+    const { data, index } = testEnv();
+    const build = newBuild('Partial');
+    build.party[0].creatureId = FIXTURE.aegisAngel;
+    const items = buildStaticAdvice(build, data, index);
+    const ids = items.map((i) => i.id);
+    expect(ids).toContain('fix:onboarding:partial');
+    expect(ids.some((id) => id.startsWith('improve:role-gap'))).toBe(false);
+    expect(ids.some((id) => id.startsWith('fix:artifact-unlock'))).toBe(false);
+  });
+
+  it('matches role-gap items to the actual profile on a 3-slot team', () => {
+    const { data, index } = testEnv();
+    const build = baseThreeCreatureBuild();
+    const profile = buildTeamProfile(build, data, index);
+    const items = buildStaticAdvice(build, data, index, { profile });
+    for (const group of ['damage', 'defense', 'healing', 'control', 'support'] as const) {
+      const hit = items.find((i) => i.id === `improve:role-gap:${group}`);
+      if (profile.roleGroups[group].present) expect(hit, group).toBeUndefined();
+      else {
+        expect(hit, group).toBeDefined();
+        expect(hit!.category).toBe('improve');
+        expect(hit!.confidence).toBe('heuristic');
+      }
+    }
+    // Crit payoff without enabler (Thirst For Blood triggers after critical).
+    if (profile.hasCritPayoff && !profile.hasCritEnabler) {
+      expect(items.some((i) => i.id === 'improve:crit-payoff')).toBe(true);
+    }
+  });
+
+  it('does not flag a legal configured slot as an error fix', () => {
+    const { data, index } = testEnv();
+    const build = newBuild('Legal');
+    const slot = build.party[0];
+    slot.creatureId = FIXTURE.aegisAngel;
+    slot.gems[0] = gem({ spellId: FIXTURE.healing, tier: 5, propertyIds: [FIXTURE.swapLife, null, null] });
+    slot.artifact = { ...slot.artifact, typeId: 'shield', tier: 3 };
+    const profile = buildTeamProfile(build, data, index);
+    const issues = validateBuild(build, data, index);
+    expect(issues.filter((i) => i.id.startsWith('slot-1-gem') || i.id.startsWith('slot-1-artifact'))).toEqual([]);
+    const items = buildStaticAdvice(build, data, index, { profile });
+    expect(items.some((i) => i.id.startsWith('fix:gem-') || i.id.startsWith('fix:artifact-'))).toBe(false);
+  });
+
+  it('flags locked Artifact features and applies an additive tier repair', () => {
+    const { data, index } = testEnv();
+    const build = newBuild('Artifact lock');
+    const slot = build.party[0];
+    slot.creatureId = FIXTURE.aegisAngel;
+    slot.artifact = {
+      typeId: 'shield', tier: 1, extraUpgrade: false,
+      statSlots: [FIXTURE.healthMod, null, null], trickSlots: [null, null], spellSlotId: null,
+    };
+    const items = buildStaticAdvice(build, data, index);
+    const hit = items.find((i) => i.id === 'fix:artifact-unlock:0')!;
+    expect(hit).toBeDefined();
+    expect(hit.priority).toBe('high');
+    expect(hit.confidence).toBe('rules');
+    expect(hit.evidence.costs?.[0]?.currency).toBe('Brimstone');
+    const apply = hit.actions.find((a) => a.kind === 'apply-fix')!;
+    expect(apply.kind).toBe('apply-fix');
+    if (apply.kind !== 'apply-fix') return;
+    const before = structuredClone(build);
+    const fixed = applyAdviceFix(build, data, apply.fix);
+    expect(build).toEqual(before); // pure
+    expect(fixed.changed).toBe(true);
+    expect(fixed.build.party[0].artifact.tier).toBe(3);
+    expect(validateBuild(fixed.build, data, index).some((i) => i.id === 'slot-1-stat-locked-0')).toBe(false);
+    // Idempotent/no-op when already raised.
+    const again = applyAdviceFix(fixed.build, data, apply.fix);
+    expect(again.changed).toBe(false);
+    expect(again.build).toBe(fixed.build);
+  });
+
+  it('flags Spell Gem property/tier/duplicate/off-class issues with safe vs picker actions', () => {
+    const { data, index } = testEnv();
+    const build = newBuild('Gem issues');
+    const slot = build.party[0];
+    slot.creatureId = FIXTURE.aegisAngel; // Life
+    slot.gems = [
+      gem({ spellId: FIXTURE.fireball, tier: 1, propertyIds: [data.gemProps[0].id, data.gemProps[0].id, data.gemProps[1].id] }),
+      gem({ spellId: FIXTURE.fireball, tier: 1, propertyIds: [null, null, null] }),
+      gem({ spellId: null, tier: 1, propertyIds: [data.gemProps[2].id, null, null] }),
+    ];
+    const items = buildStaticAdvice(build, data, index);
+    const tierFix = items.find((i) => i.id === 'fix:gem-tier:0:0')!;
+    expect(tierFix).toBeDefined();
+    expect(tierFix.priority).toBe('high');
+    expect(tierFix.actions.some((a) => a.kind === 'apply-fix' && a.fix.type === 'set-gem-tier-for-props')).toBe(true);
+    const dupProp = items.find((i) => i.id === 'fix:gem-prop-dupe:0:0')!;
+    expect(dupProp).toBeDefined();
+    const offClass = items.find((i) => i.id === 'fix:gem-class:0:0')!;
+    expect(offClass).toBeDefined();
+    expect(offClass.priority).toBe('medium');
+    const pickerActions = offClass.actions.filter((a) => a.kind === 'picker');
+    expect(pickerActions.length).toBeGreaterThanOrEqual(2);
+    expect(pickerActions.some((a) => a.kind === 'picker' && a.picker.kind === 'gemProp' && a.picker.suggestedPropId === FIXTURE.swapLife)).toBe(true);
+    expect(offClass.actions.some((a) => a.kind === 'apply-fix' && a.fix.type === 'set-gem-tier-for-props')).toBe(false);
+    const dupSpell = items.find((i) => i.id === 'fix:gem-duplicate:0')!;
+    expect(dupSpell).toBeDefined();
+    expect(items.some((i) => i.id === 'fix:gem-nospell:0:2')).toBe(true);
+
+    // Apply repairs and re-check validation.
+    const tierFixAction = tierFix.actions.find((a) => a.kind === 'apply-fix')!;
+    if (tierFixAction.kind === 'apply-fix') {
+      const r = applyAdviceFix(build, data, tierFixAction.fix);
+      expect(r.build.party[0].gems[0].tier).toBe(15); // 3 props -> tier 15 (min covering all selected props)
+    }
+    const dedupeAction = dupSpell.actions.find((a) => a.kind === 'apply-fix')!;
+    if (dedupeAction.kind === 'apply-fix') {
+      const r = applyAdviceFix(build, data, dedupeAction.fix);
+      expect(r.build.party[0].gems[1].spellId).toBeNull();
+      expect(validateBuild(r.build, data, index).some((i) => i.id === 'slot-1-gem-duplicate-1')).toBe(false);
+    }
+  });
+
+  it('flags off-class at tier enough for properties as a suggestion only', () => {
+    const { data } = testEnv();
+    const build = newBuild('Off class');
+    const slot = build.party[0];
+    slot.creatureId = FIXTURE.aegisAngel;
+    slot.gems[0] = gem({ spellId: FIXTURE.fireball, tier: 5, propertyIds: [null, null, null] });
+    const items = buildStaticAdvice(build, data, testEnv().index);
+    const offClass = items.find((i) => i.id === 'fix:gem-class:0:0')!;
+    expect(offClass).toBeDefined();
+    expect(offClass.actions.every((a) => a.kind !== 'apply-fix')).toBe(true);
+  });
+
+  it('flags cross-slot non-stacking traits and anointment repairs', () => {
+    const { data, index } = testEnv();
+    const build = newBuild('Conflicts');
+    build.party[0].creatureId = FIXTURE.aegisAngel;
+    build.party[1].creatureId = FIXTURE.diamondParagon;
+    const stackTrait = traitId('Master of Abominations');
+    build.party[0].artifactTraitId = stackTrait;
+    build.party[1].artifactTraitId = stackTrait;
+    const eligible = data.perks.filter((p) => p.anointmentEligible).map((p) => p.id);
+    build.anointments = [eligible[0], eligible[0], ...eligible.slice(1, 8)];
+    const items = buildStaticAdvice(build, data, index);
+    const stack = items.find((i) => i.id === `fix:nostack:${stackTrait}`)!;
+    expect(stack).toBeDefined();
+    expect(stack.scope).toBe('team');
+    expect(stack.actions.some((a) => a.kind === 'navigate' && a.slotIndex === 0)).toBe(true);
+    expect(stack.actions.some((a) => a.kind === 'navigate' && a.slotIndex === 1)).toBe(true);
+    const anoint = items.find((i) => i.id === 'fix:anointments')!;
+    expect(anoint).toBeDefined();
+    expect(anoint.priority).toBe('high');
+    const apply = anoint.actions.find((a) => a.kind === 'apply-fix')!;
+    if (apply.kind === 'apply-fix') {
+      const fixed = applyAdviceFix(build, data, apply.fix);
+      expect(fixed.changed).toBe(true);
+      expect(fixed.build.anointments).toEqual(eligible.slice(0, 5));
+      expect(fixed.build.anointments).not.toContain(eligible[0] + '|dup');
+    }
+  });
+
+  it('emits upgrade milestones with costs and additive fixes', () => {
+    const { data, index } = testEnv();
+    const build = newBuild('Milestones');
+    const slot = build.party[0];
+    slot.creatureId = FIXTURE.aegisAngel;
+    slot.artifact = { ...slot.artifact, typeId: 'shield', tier: 1 };
+    slot.gems[0] = gem({ spellId: FIXTURE.healing, tier: 1, propertyIds: [null, null, null] });
+    const relic = data.relics[0];
+    build.relics = [{ id: 'relic_plan_1', relicId: relic.id, bearer: 0, rank: 1 }];
+    const items = buildStaticAdvice(build, data, index, { profile: buildTeamProfile(build, data, index) });
+    const art = items.find((i) => i.id === 'improve:artifact-milestone:0')!;
+    expect(art).toBeDefined();
+    expect(art.evidence.costs?.[0]?.currency).toBe('Brimstone');
+    const gemItem = items.find((i) => i.id === 'improve:gem-milestone:0')!;
+    expect(gemItem).toBeDefined();
+    expect(gemItem.actions.some((a) => a.kind === 'apply-fix' && a.fix.type === 'raise-gem-milestone')).toBe(true);
+    const relicItem = items.find((i) => i.id === 'improve:relic-milestone:relic_plan_1')!;
+    expect(relicItem).toBeDefined();
+    expect(relicItem.evidence.costs?.[0]?.currency).toBe('Piety');
+    const relicAction = relicItem.actions.find((a) => a.kind === 'apply-fix')!;
+    if (relicAction.kind === 'apply-fix') {
+      expect(relicAction.fix).toEqual({ type: 'set-relic-rank', planId: 'relic_plan_1', rank: 10 });
+      const fixed = applyAdviceFix(build, data, relicAction.fix);
+      expect(fixed.build.relics[0].rank).toBe(10);
+    }
+  });
+
+  it('emits Verify items for unmodeled, approx, inert, low coverage and guild baseline', () => {
+    const { data, index } = testEnv();
+    const build = newBuild('Verify');
+    const slot = build.party[0];
+    slot.creatureId = FIXTURE.aegisAngel;
+    slot.gems = [
+      gem({ spellId: FIXTURE.fireball, tier: 5, propertyIds: [null, null, null] }),
+      gem({ spellId: FIXTURE.lycanthropy, tier: 5, propertyIds: [null, null, null] }),
+      gem({ spellId: FIXTURE.divineAegis, tier: 5, propertyIds: [null, null, null] }),
+    ];
+    slot.nether = { ...slot.nether, enabled: true, spellIds: [FIXTURE.resurrection, null, null] };
+    build.guildTargets = { life: 20 };
+    const profile = buildTeamProfile(build, data, index);
+    const simOptions = {
+      level: 100, horizon: 5, scenario: 'dummy', gearMode: 'benchmark',
+      baseline: { guildBonuses: false, mastery: false, knowledge: false, personality: false },
+      dummy: { hp: null, defense: null }, scenarioId: null, realmDepth: 1, enemyLevel: null, encounter: null,
+    } satisfies SimOptions;
+    const items = buildStaticAdvice(build, data, index, { profile, simOptions });
+    const unmodeled = items.find((i) => i.id === `verify:unmodeled:${profile.unmodeledPicks[0].id}`)!;
+    expect(unmodeled).toBeDefined();
+    expect(unmodeled.category).toBe('verify');
+    expect(unmodeled.confidence).toBe('modeled');
+    expect(unmodeled.evidence.coverage).toBeDefined();
+    const approx = items.find((i) => i.id === `verify:approx:${profile.approxPicks[0].id}`)!;
+    expect(approx).toBeDefined();
+    expect(approx.evidence.assumptionIds && approx.evidence.assumptionIds.length > 0).toBe(true);
+    const inert = items.find((i) => i.id.startsWith('verify:inert:'))!;
+    expect(inert).toBeDefined();
+    const guild = items.find((i) => i.id === 'verify:guild-baseline-off')!;
+    expect(guild).toBeDefined();
+    expect(guild.confidence).toBe('rules');
+    if (profile.coverage.modeledPct < ADVISOR_LOW_COVERAGE_PCT) {
+      expect(items.some((i) => i.id === 'verify:low-coverage')).toBe(true);
+    }
+    // Without sim options, guild note is heuristic, not an error.
+    const noOpts = buildStaticAdvice(build, data, index, { profile });
+    const guildHeuristic = noOpts.find((i) => i.id === 'verify:guild-baseline-off')!;
+    expect(guildHeuristic.confidence).toBe('heuristic');
+  });
+
+  it('assembles a merged report with measured items when a sim result is supplied (de-duped by id)', () => {
+    const { data, index } = testEnv();
+    const build = baseThreeCreatureBuild();
+    const profile = buildTeamProfile(build, data, index);
+    const options = {
+      level: 100, horizon: 5, scenario: 'dummy', gearMode: 'benchmark',
+      baseline: { guildBonuses: false, mastery: false, knowledge: false, personality: false },
+      dummy: { hp: null, defense: null }, scenarioId: null, realmDepth: 1, enemyLevel: null, encounter: null,
+    } satisfies SimOptions;
+    const sim = {
+      options,
+      expected: {
+        rng: 'expected', totalDamage: 1000, damagePerTurn: [200, 200, 200, 200, 200],
+        perTurn: [{ turn: 1, damage: 200, damageTaken: 300, enemyHpRemainingPct: 80, teamHpRemainingPct: 40 }],
+        ttkTurns: null, targetHp: 2000, enemyHpRemainingPct: 40, damageTaken: 1500, healingDone: 0,
+        teamHpRemainingPct: 40, deaths: 1, firstActor: 'Aegis Angel', allyOrder: ['Aegis Angel'], breakdown: [{ source: 'Fireball', kind: 'spell', amount: 900, pct: 90 }],
+        log: [], combatants: [], statusApplications: 0,
+      },
+      best: { totalDamage: 1400 },
+      worst: { totalDamage: 200 },
+      bounds: { low: 200, high: 1400 },
+      coverage: { total: 1, modeled: 1, pct: 100, entries: [], ignored: [] },
+      assumptions: [],
+    } as unknown as import('../sim/types').SimResult;
+    const report = buildAdvisorReport(build, data, index, { simResult: sim, simOptions: options, profile });
+    expect(report.profile).toBe(profile);
+    expect(report.staticItems.length).toBeGreaterThan(0);
+    expect(report.measuredItems.length).toBeGreaterThan(0);
+    expect(report.items.some((i) => i.confidence === 'measured')).toBe(true);
+    expect(report.items.some((i) => i.id === 'measured:clear-failure')).toBe(false); // dummy result not clear
+    expect(report.items.some((i) => i.id === 'measured:low-survivability')).toBe(true);
+    expect(report.items.some((i) => i.id === 'measured:damage-concentration')).toBe(true);
+    expect(report.counts.total).toBe(report.items.length);
+    expect(report.counts.byCategory.fix + report.counts.byCategory.improve + report.counts.byCategory.verify).toBe(report.counts.total);
+    // Sorted Fix→Improve→Verify.
+    const cats = report.items.map((i) => i.category);
+    expect(cats.indexOf('fix')).toBe(0);
+    expect(cats.lastIndexOf('fix')).toBeLessThanOrEqual(cats.indexOf('improve'));
+    expect(cats.lastIndexOf('improve')).toBeLessThanOrEqual(cats.indexOf('verify'));
+    expect(spellId('Healing')).toBe(FIXTURE.healing);
+  });
+});

@@ -111,7 +111,7 @@ export interface MadeBuildComparison {
 }
 
 const COMPACT_KEYS = new Set([
-  'exp', 'ttk', 'clear', 'raw', 'overkill', 'surv', 'hpLeft', 'deaths', 'consist', 'speed', 'heal', 'taken', 'enemyHp',
+  'exp', 'ttk', 'raw', 'overkill', 'surv', 'deaths', 'cons', 'speed', 'heal', 'taken', 'enemyHp', 'waves',
 ]);
 
 function toComparisonRow(row: MetricRow): MadeBuildComparisonRow {

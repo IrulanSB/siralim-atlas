@@ -1,0 +1,125 @@
+# Simulator model
+
+Siralim Atlas ships a deterministic, expected-value combat simulator for **Siralim Ultimate 2.0**. It powers **Numbers**, **Optimize**, **Compare** and the simulator summary in **Playbook**. This document describes what is modeled, how coverage is reported, the explicit assumptions boundary and what is intentionally left unmodeled.
+
+Source basis: installed 2.0 game effect text (Steam build `20548371`), the **Siralim Wiki** formulas (Combat, Spell Gems, Debuffs, Class and related pages), the Siralim Ultimate JP Wiki story research for scenario metadata, and explicit named assumptions in `src/lib/sim/assumptionRegistry.ts` and `src/lib/sim/assumptions.ts`. The installed `data.win` is YYC-compiled and contains no readable GML code; mechanics are implemented from documented text/formulas and checked by golden tests.
+
+The simulator is **not** a frame-perfect clone of the game engine and does not simulate every boss mechanic. Unknown magnitudes are exposed as assumptions, and unmodeled effects remain listed as unmodeled.
+
+## Pipeline and Effect IR
+
+Every gameplay text record is parsed into a clause-level **Effect IR** (`src/lib/sim/effectParser.ts`, `src/lib/sim/ir.ts`, `src/lib/sim/compile.ts`) and executed by the engine (`src/lib/sim/engine.ts`).
+
+- **Parser / IR:** each sentence or clause is typed with trigger, target, conditions, actions, status references, tags, source span, tier (`exact` | `approx` | `unmodeled`), assumption ids for approximate clauses and an explicit reason for unmodeled clauses. Utility/flavor/transformation clauses are `unmodeled` with `doNothing` actions; they are never counted as exact.
+- **Compilation:** parsed clauses are compiled into rule modifiers (stat/rule hooks) and executable actions/conditions. Safe modeled actions drive the engine; approximate clauses must reference at least one registered assumption id (validated by tests).
+- **Execution:** the engine evaluates derived parties and enemy waves turn by turn with a prioritized trigger processing system, action caps and deterministic expected-value rolls. Best/worst bounds rerun the same policy with every random proc forced on or off.
+
+### Corpus coverage (current snapshot)
+
+Counts are asserted by `src/lib/sim/effectsFull.test.ts` and shown in the app as clause-level coverage. An entry with any executable modeled clause is listed as modeled even if a separate utility clause inside it remains unmodeled.
+
+| Source | Entries | Modeled entries | Clauses | Exact | Approx | Unmodeled |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Traits | 1,780 | 1,777 | 2,094 | 1,087 | 1,004 | 3 |
+| Spells | 747 | 747 | 952 | 503 | 448 | 1 |
+| Perks | 661 | 659 | 741 | 218 | 520 | 3 |
+| Card tiers | 465 | 406 | 465 | 363 | 43 | 59 |
+| Relic rank lines | 310 | 310 | 317 | 253 | 64 | 0 |
+| Artifact properties | 64 | 64 | 64 | 1 | 63 | 0 |
+| Spell Gem properties | 28 | 28 | 28 | 16 | 12 | 0 |
+| **Total** | **4,055** | **3,991** | **4,661** | **2,441** | **2,154** | **66** |
+
+- Approximate clauses always carry a registered assumption id; exact clauses carry none.
+- Unmodeled clauses are non-combat utility, transformation or flavor effects; they are listed under coverage, never guessed.
+- Player coverage is tracked separately from **Enemy coverage**. Enemy text is parsed through the same IR path and reported separately; neither is part of optimizer scoring.
+
+## Statuses (all 38 modeled)
+
+The status registry (`src/lib/sim/statusRegistry.ts`) defines exactly 38 statuses and all are modeled in the engine:
+
+Agile, Arcane, Barrier, Berserk, Bleeding, Blighted, Blind, Bomb, Burning, Confused, Cursed, Defensive, Disarmed, Feared, Frozen, Immune, Inverted, Invisible, Leeching, Mania, Mending, Poisoned, Proficient, Protected, Rebirth, Repelling, Savage, Scorned, Shelled, Silenced, Sleeping, Snared, Splashing, Stone, Taunting, Vulnerable, Warded, Weak.
+
+The engine covers buffs/debuffs, durations/turn ticks, status caps and stacking-potency limits, Confusion action redirection, Blind, Frozen thaw, Snared timeline effects, Rebirth, Shelled, Invisible, Barrier absorption, Blighted healing inversion, Mending, Splash damage, Proficient, Disarmed, Warded, Feared, Stone crit suppression, Taunting target pressure and more. Buff/debuff keywords and registry-backed status lists are parsed without filtering out statuses.
+
+## Core mechanics
+
+### Stats and derivation
+
+- Base stat formula: `Level x Base Stat x Personality% / 100`. Personality is 30% neutral; with **optimal Personality** toggled, the class primary stat is 40% and the lowest other stat is 20%.
+- Artifact type stat, Stat Slot materials, Relic stat bonus (+0.1%/rank), trait/perk/card/gem-property modifiers, Nether sources and temporary status/stat modifiers derive final stats with floors and diminishing rules recorded as named assumptions.
+- Artifacts: one type per slot, tier rules (stat/trick/trait/spell sockets unlocking at tiers), single Artifact Trait Slot, Artifact Spell Slot and the resolved socket model: **one innate Artifact stat plus three socketable Stat Slots at tiers 3/10/35** (no fourth socket). Type procs (Attack/Cast/Defend/Provoke/Start of turn) can cast the Artifact Spell Slot spell.
+- Spell Gems: class legality, tiers 1-15, property slots unlocking at tiers, all 28 modeled properties (including class-swap and bonus-slot properties). Off-class gems and duplicates are permitted and flagged by plan checks.
+- Relics, Anointments, cards, Guilds and perks apply through the same derived-rule layer. Nether Stone trait targets are treated optimistically as rolled (not random in expected mode beyond documented behavior).
+
+### Damage and healing
+
+- **Attack damage:** `(MAX(Attack - Defense, 0) + 1% Attack) x modifiers`; class strength multipliers (x2 for the class's strong stat / x0.5 for its weak stat), Weak/Berserk/Vulnerable, damage-taken reductions, Defending (+50% Defense, -35% damage taken) and related effects.
+- **Spell damage:** potency tiers small/moderate/large/massive/devastating = 90/110/120/130/150% of Intelligence plus the wiki's +10% base note; tier-based Defense ignored (0/10/20/30/40%); the spell uses the gem's class; all-enemy spells use the post-defense 25% modifier; deterministic spell selection among equipped damaging gems.
+- **Indirect damage:** `potency x modifiers - 20% Defense`; Burning (30% of afflicter Intelligence, 3 turns), Poisoned (30% of Attack), Bleeding (30% of current Health), Weak/Vulnerable, indirect-damage reductions including Gate of the Gods' global 65% reduction.
+- **Status growth cap:** Burning/Poisoned/Bleeding stacking potency boosts compound but are capped at 1000x the status's starting potency.
+- **Healing/leeching:** healing, overheal, Leeching, Blighted (inverts healing), Mending, Splashing, Barrier absorption, resurrection/Rebirth limits and health costs (for example Lich Bloodletter-style costs) are implemented or explicitly approximated via assumption ids.
+- **Cleansing/dispelling/status transfer** and charge/Arcane rules are handled through the action/condition primitives; any unsupported variation remains listed as unmodeled.
+
+### Dodge, critical hits and action selection
+
+- **Dodge:** base 5% plus up to 30 percentage points from Speed ratio, overall cap 90%; independent additional dodge sources multiply; enemy floor caps 30% normal / 60% high or boss (assumption id exposes the split). Dodge triggers (on-dodge counters, casts, buffs) are processed by the trigger system.
+- **Critical hits:** base 5% chance scaling with attacker/target Speed when faster (minimum 5%); critical damage bonus is `25% + max(0, 100% + 100% x ln(attacker Speed / target Speed))` (a derived fit of wiki breakpoints recorded as an explicit assumption). Attacks and spells can crit; indirect damage cannot. Stone suppresses critical hits unless immune.
+- **Turn policy:** each creature deterministically picks the highest estimated immediate-value action among attacking, the best modeled damaging Spell Gem, or Defend/Provoke when a modeled trigger (Stoke/Shield/Helmet-style) pays off. Enemies use the same simple policy. This is an explicit AI simplification, not a game AI clone.
+- **Training Dummy:** no enemy turns; absorbs the full horizon after defeat so damage totals compare cleanly; time-to-kill is recorded separately.
+- **Clear-focused scenarios:** non-dummy scenarios clear waves in order. Displayed damage credit is capped at remaining HP, while uncapped `rawDamage`/`overkillDamage` are recorded for the optimizer's continuous overkill quality.
+
+### Timeline, minions, resurrection and triggers
+
+- **Timeline:** speed/action ordering, Snared, extra turns/actions, start/end-of-round and start/end-of-turn triggers, first actor and per-turn party order are modeled.
+- **Trigger engine:** prioritized triggers with action/trigger caps per step and explicit auto-action limits; trigger ids and ordering rules are registered and surfaced as assumptions where the wiki/game does not publish exact ordering.
+- **Minions:** 27 minion definitions from `src/lib/sim/minions.ts` with summoning, stacking, turn ticks/attacks, caps and minion-damage modifiers.
+- **Resurrection/Rebirth:** resurrection effects, Rebirth buffs, once-per-battle/Second Life-style limits and death-trigger loops respect caps; non-terminating loops are prevented by caps and listed assumptions.
+- **Non-stacking traits:** `Trait.doesNotStack` is propagated into the trait model. Duplicate copies on one creature are ignored, party-wide does-not-stack traits apply once per party, and duplicate enemy team-wide does-not-stack traits apply once per wave. Stackable traits stack.
+
+## Scenarios
+
+`public/data/scenarios.json` contains **708 scenarios** compiled offline from `data/curated/scenarios.json`:
+
+| Category | Count | Readiness / modeling |
+| --- | ---: | --- |
+| Realm | 116 | 272 data-backed total (realm + Master): 5 real-creature family six-stacks (2 curated groups + 3 derived roster groupings from documented six-of-race object encounters) and 111 deterministic representative realm packs across 30 realms (story-start and milestone depths 64 / 240 / 415). Representative packs are roster-derived samples, not exact game encounter tables. |
+| Story | 21 | Profile-only (7 include documented JP mechanics notes): boss names from installed 2.0 strings, realm/Realm Depth from the JP Wiki walkthrough. No waves, stats, levels or companions invented; readable but locked from simulation and falls back to the Training Dummy with a warning. |
+| Nether | 105 | 35 Nether Bosses x 3 tiers, profile-only: class/race, trait names/tier text, materials, fixed-team notes and strategy from the Wiki/JP Wiki. Tier depths follow the wiki order (`70+5i` / `245+5i` / `420+5i`). No waves or invented stats. |
+| Gate of the Gods | 300 | 30 gods x 10 difficulties, **Avatar-backed proxy template**: fixed Ally Lv 100, enemy level from Difficulty 1-10 table (100, 150, 200, 250, 300, 400, 500, 700, 1,000, 1,500). Enemy 1 uses the summonable Avatar's base stats/class/ultimate spell scaled at enemy level and marked `isBoss` so benchmark multipliers apply (health x25, Attack x1.25, Intelligence x1.25, Defense x1.15, Speed x0.9). All Gate enemies receive the wiki's global 65% indirect damage reduction. Enemies 2-6 are a representative draw from the realm's documented Roaming-race companion pool, not exact random companions. The god's recorded challenge trait is attached to the god enemy. |
+| Master | 156 | Rodian Creature Masters six-creature teams from the Siralim Wiki legacy table (`confidence: template`; the wiki credits Aster's Steam guide). Personal names canonicalized from installed 2.0 master strings; two spelling aliases normalized. Scenarios apply the **Mastery trait** plus the wiki team's **family/race override**. 33 teams intentionally repeat creature IDs and are preserved; 30 teams include documented off-race guests. Teams/fusions may differ in 2.0 or under Realm Instability. |
+| False God | 10 | Profile-only: bounty costs, specializations, inscriptions, six documented body parts and per-boss mechanics/strategy from the Wiki and JP Wiki, with lore from installed 2.0 strings. No waves or invented stats. |
+
+Readiness split: **272 data-backed**, **300 Gate proxy**, **136 profile-only**. Confidence labels: `derived` for deterministic sample/six-stack entries, `template` for legacy wiki Master teams and Gate templates, `proxy` for Avatar-backed Gate gods, `profile` for profile-only entries.
+
+### Custom encounters
+
+Up to **10 waves**, **6 enemies per wave**. Each enemy takes a real creature, optional fusion partner, level override, Boss flag (benchmark boss multipliers), up to **6 extra traits** and up to **6 Spell Gems** (tier 1-15, up to 3 properties each). Inputs are sanitized/clamped on load. Fusion partners average base stats, inherit the fusion class and use the enemy's class for gem legality modeling.
+
+### Scenario limitations and known gaps
+
+- **Profile-only entries (136):** Story 21, Nether 105, False God 10. No documented base stats, levels or fixed companion rosters in structured data; readable in the library but blocked from simulation. A stale/saved selection falls back to the Training Dummy with a warning. Mechanics/traits/materials/strategy stay reference-only.
+- **Gate of the Gods (300):** no separately published Gate-god stat block exists, so the Avatar-backed template, global 65% indirect DR, recorded challenge traits and representative companion pool are the explicit boundary. Challenge traits: **27/30 modeled**, **3 unmodeled** (Absence of Light, Loif En't Fair, Spellpocalypse; some others approximate). The Avatar's ultimate spell is recorded but not simulated as a separate boss action. Caliban's extra 30-god challenge fight is recorded as extra reference.
+- **Rodian Masters (156):** legacy wiki templates; 33 teams preserve duplicate creature IDs and 30 document off-race guests. The Mastery trait and family/race override are applied. Teams/fusions/guests may differ in 2.0 or under Realm Instability; the wiki notes Realm Instability interactions are not modeled.
+- **Realm packs/family stacks (116):** deterministic roster-derived samples, not exact encounter tables. Realm generation is procedural; exact enemy level curves, object-encounter species weights, trait/gem rolls and Realm Instability property weights/magnitudes are not published and are not invented. Fusion probabilities are not modeled.
+- **Realm Depth settings:** Realm Depth is availability/depth metadata only. It displays an "Above selected RD" warning badge when a library scenario's listed depth exceeds the entered value, but never filters or blocks scenario selection, never converts to enemy level and has no level curve.
+- **Combat boundary:** deterministic expected-value simulation with named assumptions, not a frame-perfect clone. Story boss mechanics, False God six-part behaviors and Nether Boss trait tiers/fixed-team notes remain reference-only.
+
+The 9 tracked data gaps (including the 11 missing Realm Depths, 17 Unknown Backer trait materials, 40 no-material creatures, 2 Azural materials without Favor Rank, the scenario limits above and simulator limits) are listed in [DATA.md](DATA.md) and on the Data page.
+
+## Optimizer and dual benchmarks
+
+`Optimize` runs a full local search in a Web Worker (`src/lib/sim/optimizer.ts`, `optimizer.worker.ts`). The legacy time-budget input is accepted but ignored; the search runs to convergence and can be cancelled.
+
+- **Dual benchmarks:** every candidate is scored on both a deterministic **Training Dummy benchmark** (expected damage, time-to-kill, Speed score, consistency) and an **Enemy attack benchmark** (real enemies from the current snapshot at the 75th percentile of offensive stat score `max(Attack, Intelligence) + 0.5 x Speed + 0.15 x min(Attack, Intelligence)`, each with a real same-class damaging Spell Gem at tier 15 and its real innate trait; survivability, control, reliability, enemy clear/HP left). Both use the snapshot's level, horizon, gear mode and baseline toggles. The chosen scenario is preserved for Compare/display and is not used to fake the benchmarks.
+- **Scoring:** weighted objective with goal presets (Balanced, Max damage, Safe, Budget, Control) plus custom weights. Clear-focused scoring uses uncapped overkill quality and raw damage; displayed damage remains capped at remaining HP. Coverage is shown separately and is never scored. Candidate tie-breaks are deterministic.
+- **Archetype pools:** 14 tag-driven archetype pools (Dodge/Evasion, On-dodge, Confusion & Chaos, Control, Crit, Buffs/Support, Healing/Leech, Minions, Barrier, Reflect/Counter, Stat Steal, Extra Actions, Timeline, Resurrect), five status themes and four origins built from parsed IR tags and curated trait tags.
+- **Policies and constraints:** Fusion policy defaults to **Prefer fusions** (+0.05 per fused filled slot and +0.05 per preserved existing pair); `Any` uses the pure corrected score; `Require all slots fused` is a hard gate when feasible and returns a best-effort build with a warning when impossible; `Preserve existing fusions` keeps every current non-null pair. Gear policy: Optimize freely / Upgrade existing / Keep existing. Locks, required/banned fields, partner pool scope, specialization scope, hard max RD and soft/weighted cost constraints are all honored; infeasible required items produce an explicit infeasible notice.
+- **Stage presets:** Atlas stage presets are advisory planning envelopes (not game restrictions) enforced as gear/candidate caps. See [ATLAS_GUIDES.md](ATLAS_GUIDES.md) for the band and envelope table. Explicit gear caps merge over the preset; results list active caps. Endgame is the uncapped default.
+
+## Assumptions and coverage reporting
+
+- **Assumption registry:** undocumented magnitudes or modeling decisions have stable ids in `src/lib/sim/assumptionRegistry.ts` with category, confidence, generic source note, used-by tags, constants and structured params. Approximate IR clauses and status definitions reference these ids. Examples: dodge/crit formulas and caps, Confusion duration/chance, Mending 30% vs wiki 25% conflict, Splashing 50% vs wiki 100% conflict, status potency caps, action/trigger caps, enemy floor caps, healing rounding and auto-action selection.
+- **Coverage tiers:** every active effect is shown as Exact (all clauses executed with no assumptions), Approx (executed with registered assumptions) or Unmodeled (listed, never guessed). Clauses are the unit for percentages; entries are also counted. Playbook/Numbers/Optimize/Compare show player coverage, and non-dummy scenarios show enemy coverage separately.
+- **Bounds:** expected mode uses probability-weighted rolls. Best/worst rerun with every random proc forced on/off under the same policy (player-centric: ally procs favor best, enemy procs favor worst). Consistency compares floor vs expected.
+- **Gear/baseline toggles:** benchmark gear = artifact tier 25 / gem tier 10 / relic rank 25 (no extra upgrade); max gear = tier 50 + extra / gem 15 / relic 100. Baselines: Guild bonuses (0.1% per rank cycling three lines; rank 50 assumed when on), maxed Mastery (50), Knowledge rank C (+15% / -15%), optimal Personality (40% primary / 20% lowest other); Artifact type stat +15% at tier 50, stat slot +10% per matching stat, trick modifiers (+20% attack/spell damage, -15% damage taken, class strength x25) are named assumption constants shown in app.
+- **Honesty rules:** approximate clauses always carry assumptions; exact clauses never do; utility/no-op/flavor clauses never count as exact; unmodeled effects remain listed; profile-only scenarios never receive invented waves; Gate, Master and realm template boundaries are labeled in the UI and exports.

@@ -1,0 +1,58 @@
+.route-fallback {
+  min-height: 52vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 40px 16px;
+  color: var(--muted);
+}
+.route-fallback-mark {
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #17130b;
+  background: var(--gold);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.route-fallback-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  line-height: 1.25;
+  font-size: 11.5px;
+}
+.route-fallback-copy strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.route-fallback-bar {
+  width: 132px;
+  height: 3px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.route-fallback-bar > span {
+  display: block;
+  width: 42%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--gold);
+  animation: route-fallback-slide 0.9s ease-in-out infinite alternate;
+}
+@keyframes route-fallback-slide {
+  from { transform: translateX(-12%); opacity: 0.65; }
+  to { transform: translateX(150%); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-fallback-bar > span { animation: none; width: 100%; opacity: 0.8; }
+}

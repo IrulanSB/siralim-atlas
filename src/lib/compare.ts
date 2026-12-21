@@ -1,4 +1,5 @@
 import type { AppData, Build, DataIndexes, SharedBuildRecord } from './types';
+import type { SimOptions } from './sim/types';
 import {
   sharedBuildEntry,
   sharedBuildsOf,
@@ -79,6 +80,24 @@ export function buildContentFingerprint(build: Build | null | undefined): string
   } catch {
     return 'invalid';
   }
+}
+
+/**
+ * Scenario-independent options signature for modeled player-coverage caches. Player coverage only
+ * depends on build-derivation settings (level, horizon, gear, baselines, dummy overrides); changing
+ * the enemy scenario/scenarioId/encounter/enemyLevel must not invalidate or split coverage entries.
+ */
+export function coverageOptionsSignature(options: SimOptions): string {
+  const baseline = options.baseline ?? { guildBonuses: false, mastery: false, knowledge: false, personality: false };
+  const dummy = options.dummy ?? { hp: null, defense: null };
+  return JSON.stringify([
+    options.level,
+    options.horizon,
+    options.gearMode,
+    [!!baseline.guildBonuses, !!baseline.mastery, !!baseline.knowledge, !!baseline.personality],
+    [dummy.hp ?? null, dummy.defense ?? null],
+    options.realmDepth,
+  ]);
 }
 
 /**

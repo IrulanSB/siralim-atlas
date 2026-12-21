@@ -16,16 +16,31 @@ function fakeStorage(): StorageLike & { map: Map<string, string> } {
 
 describe('playbook preferences & check-offs', () => {
   it('ships the expected default sections', () => {
-    expect(DEFAULT_PLAYBOOK_SECTIONS).toEqual(['summary', 'overview', 'slots', 'team', 'route', 'shopping', 'sources']);
+    expect(DEFAULT_PLAYBOOK_SECTIONS).toEqual(['summary', 'overview', 'slots', 'team', 'route', 'shopping', 'sources', 'commentary']);
+    expect(DEFAULT_PLAYBOOK_SECTIONS).toHaveLength(8);
+    expect(PLAYBOOK_SECTIONS).toHaveLength(11);
+    const commentary = PLAYBOOK_SECTIONS.find((s) => s.id === 'commentary');
+    expect(commentary).toMatchObject({ label: 'Author commentary & macros', defaultOn: true });
+    expect(PLAYBOOK_SECTIONS.map((s) => s.id).indexOf('commentary')).toBeGreaterThan(PLAYBOOK_SECTIONS.map((s) => s.id).indexOf('sources'));
+    expect(PLAYBOOK_SECTIONS.map((s) => s.id).indexOf('commentary')).toBeLessThan(PLAYBOOK_SECTIONS.map((s) => s.id).indexOf('notes'));
     expect(PLAYBOOK_SECTIONS.find((s) => s.id === 'notes')?.defaultOn).toBe(false);
     expect(PLAYBOOK_SECTIONS.find((s) => s.id === 'numbers')?.defaultOn).toBe(false);
   });
 
   it('normalizes a section list into canonical order and drops unknown ids', () => {
     expect(normalizeSections(['sources', 'bogus', 'summary', 'summary', 'numbers'])).toEqual(['summary', 'sources', 'numbers']);
+    expect(normalizeSections(['commentary', 'summary'])).toEqual(['summary', 'commentary']);
     expect(normalizeSections(null)).toEqual(DEFAULT_PLAYBOOK_SECTIONS);
     expect(normalizeSections('not-an-array')).toEqual(DEFAULT_PLAYBOOK_SECTIONS);
     expect(normalizeSections([])).toEqual([]);
+  });
+
+  it('keeps explicit stored section lists without the new commentary section toggleable', () => {
+    const storage = fakeStorage();
+    storage.map.set('atlas.playbook.defaults.v1', JSON.stringify(['summary', 'route', 'sources']));
+    expect(readGlobalSections(storage)).toEqual(['summary', 'route', 'sources']);
+    storage.map.set('atlas.playbook.build.b1.v1', JSON.stringify(['summary', 'team']));
+    expect(readBuildSections('b1', storage)).toEqual({ sections: ['summary', 'team'], isOverride: true });
   });
 
   it('uses global defaults for builds without an override, and keeps per-build overrides separate', () => {

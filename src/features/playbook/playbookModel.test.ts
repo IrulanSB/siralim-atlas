@@ -164,11 +164,45 @@ describe('shared-origin copy comparison', () => {
     expect(resolveSharedOrigin(renamed, data, { kind: 'shared', name: record.name, missing: [] }).isEdited).toBe(true);
   });
 
-  it('exposes all shared piloting notes and picks 2–3 key notes', () => {
+  it('exposes all shared piloting/commentary notes and picks 2–3 key notes', () => {
     const notes = sharedPilotNotes({
       kind: 'shared',
       description: 'Summary text',
-      setup: 'Setup text',
+      setup: 'Strategy text',
+      turnOrder: 'Turn order text',
+      macros: 'Macros text',
+      statPriorities: 'Priorities text',
+      matchups: 'Matchups text',
+      weakness: 'Weak text',
+      gate: 'Gate text',
+      anointNotes: 'Anoint text',
+      relicNotes: 'Relic text',
+      whenToUse: 'When text',
+      mandatory: 'Mandatory text',
+      changelog: 'Revision text',
+      contentWarnings: ['Warning one', 'Warning two'],
+      reviewerNote: 'Reviewer text',
+      provenanceNote: 'Provenance text',
+      missing: [],
+    });
+    expect(notes.map((n) => n.key)).toEqual([
+      'description', 'setup', 'turnOrder', 'macros', 'statPriorities', 'matchups', 'whenToUse', 'mandatory',
+      'weakness', 'gate', 'anointNotes', 'relicNotes', 'changelog', 'contentWarnings', 'reviewerNote', 'provenanceNote',
+    ]);
+    expect(notes.map((n) => n.label)).toEqual([
+      'Summary', 'Strategy & game plan', 'Opening, priority & turn order', 'Macros & combo lines',
+      'Stat, perk & gear priorities', 'Bosses, gates & farming', 'When to use', 'Mandatory pieces',
+      'Weaknesses & counters', 'Acquisition / gate notes', 'Anointment commentary', 'Relic commentary',
+      'Revision notes', 'Content notes', 'Reviewer note', 'Provenance',
+    ]);
+    expect(notes.find((n) => n.key === 'contentWarnings')?.text).toBe('Warning one\nWarning two');
+    expect(keyPilotNotes(notes, 3).map((n) => n.key)).toEqual(['description', 'setup', 'turnOrder']);
+
+    // Legacy records without the newer commentary fields still produce no empty notes.
+    const legacy = sharedPilotNotes({
+      kind: 'shared',
+      description: 'Summary text',
+      setup: 'Strategy text',
       weakness: 'Weak text',
       gate: 'Gate text',
       anointNotes: 'Anoint text',
@@ -179,9 +213,9 @@ describe('shared-origin copy comparison', () => {
       provenanceNote: '',
       missing: [],
     });
-    expect(notes.map((n) => n.key)).toEqual(['description', 'whenToUse', 'mandatory', 'setup', 'weakness', 'gate', 'anointNotes', 'relicNotes', 'reviewerNote']);
-    const key = keyPilotNotes(notes, 3);
-    expect(key.map((n) => n.key)).toEqual(['description', 'setup', 'weakness']);
+    expect(legacy.map((n) => n.key)).toEqual(['description', 'setup', 'whenToUse', 'mandatory', 'weakness', 'gate', 'anointNotes', 'relicNotes', 'reviewerNote']);
+    expect(legacy.every((n) => n.text.length > 0)).toBe(true);
+    expect(keyPilotNotes(legacy, 3).map((n) => n.key)).toEqual(['description', 'setup', 'weakness']);
   });
 
   it('splits local build notes from the appended optimizer record', () => {

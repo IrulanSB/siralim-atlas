@@ -1,0 +1,2209 @@
+{
+  "slug": "toxicologist-venom-laboratory",
+  "name": "Toxicologist — Venom Laboratory",
+  "specializationId": "spec:toxicologist",
+  "tags": [
+    "combo",
+    "boss-killer",
+    "thematic"
+  ],
+  "difficulty": "intermediate",
+  "summary": "Poison-ramp Toxicologist that poisons itself on purpose, heals through the damage, grows enemy Poison potency and turns every tick into debuffs and burst.",
+  "overview": "Venom Laboratory is a self-poisoning ramping engine. Cancerous Smog fused with Toxic Smog gives Poison Inoculation (all your creatures start battle Poisoned and heal from Poisoned instead of taking damage) and Tainted Blood (when an enemy takes Poisoned damage, all other enemies take 35% of it). Carcinogen puts Poisoned on every enemy from turn zero, and Diagnosis puts Poisoned on your own creatures with a 50% current-health cap per tick. That self-poison is fuel: Teratogen increases the potency of all enemies' Poisoned debuffs whenever any creature takes Poisoned damage, Prognosis heals another creature when yours take Poisoned damage, Sudden Exposure splashes your Poisoned damage onto a random enemy, Dispersing Plague casts Virus after your creatures take Poisoned damage, Chronic Illness makes Poison tick two extra times and Neurotoxicity makes enemies take 1% more damage from everything per Poison tick. Confounding Factors doubles potency of Poison-interaction spells, Bioassay makes those spells free, Plague of Toads casts Toxic Frogmania after attacks, Side Effects adds random debuffs on enemy Poison ticks, Breath of Death spreads 50% of Poison potency to other enemies when a Poisoned enemy dies, Addictive Effect adds damage based on Poison potency, Inoculate reduces incoming damage per self-poison tick, and ascension Toxic Absorption grants stats equal to 50% of Poison damage taken. The Smog family surrounds the engine: Pestilent Smog's Malady makes enemy Poison last forever, Scourge Smog's Extermination adds 150% damage against Poisoned enemies, Lethal Smog's Creeping Death detonates Poison on defend or provoke, Smog Lord's Transfusion detonates five turns of Poison, Incendiary Smog's Vex raises Burning and Poisoned damage, Noxious Smog's Contamination makes attacks hit 75% harder and Poison, and Toxic Smog's Tainted Blood splits Poison ticks. Toxdweller Mutant and Slasher add Bomb triggers, while Mite Plaguespreader and Woolly Arachnalisk share Poison and Burning potency and double Poison damage against Snared enemies. Death Guild, Smog/Toxdweller/Arachnalisk/Plague Doctor cards, Dusk & Dawn and Bloodseeker relics, and Hydranox's Toxicologist anointment pool complete the lab.",
+  "commentary": {
+    "turnOrder": "Slot 1 Cancerous/Toxic Smog opens to turn on Poison Inoculation, Tainted Blood and self-poison from Diagnosis. Slot 2 Pestilent/Noxious follows for Malady and Contamination, Slot 3 Scourge/Lethal adds Extermination and Creeping Death detonations, Slot 4 Smog Lord/Incendiary stacks Transfusion and Vex, Slot 5 Toxdweller Mutant/Slasher adds Bomb triggers, and Slot 6 Mite Plaguespreader/Woolly Arachnalisk shares potency and doubles Poison against Snared enemies. Put Acid Breath and Devastation early in each gem list so Poison is applied and lengthened before Virus and damage spells.",
+    "macros": "Opening: Carcinogen poisons enemies and Diagnosis plus Poison Inoculation poisons your team safely -> cast Acid Breath, Devastation and Nuclear Blast to stack Poisoned and Burning -> every self-poison tick grows enemy Poison via Teratogen, heals via Prognosis, splashes via Sudden Exposure and casts Virus via Dispersing Plague -> enemy Poison ticks trigger Side Effects debuffs, Tainted Blood splash, Toxdweller Bomb pressure and eventually Breath of Death when a Poisoned enemy dies. Use Creeping Death and Transfusion to detonate large Poison stacks on demand, and keep Malady up so Poison never expires.",
+    "statPriorities": "Intelligence is primary for Poison spell potency and damage, with Attack as a secondary stat because Poisoned potency is based on the inflictor's attack and Smog T2 card adds 50% of attack to Poison. Staves carry Intelligence sockets; the Toxdweller sword carries Attack and Speed. Spell Potency and Increased Duration are the priority Trick Slot properties, and relic ranks provide health and durability.",
+    "matchups": "Excellent against high-health bosses, realm packs and anything that lets Poison ramp over several turns; once Teratogen and Neurotoxicity stack, Poison ticks and detonations scale out of control. Strong in the simulator with 100% enemy benchmark survival and all nine listed scenarios cleared. Weaker against enemies that cleanse debuffs or are immune to Poisoned, fast burst that kills the Smogs before Poison Inoculation stabilizes them, and enemies with very short fights where the ramp never matures.",
+    "weakness": "The engine needs a few turns to ramp; short burst fights finish before Poison and self-poison loops pay off. It also depends on self-inflicted Poison damage, which can be dangerous if you lose Cancerous Smog's Poison Inoculation in game. Several Toxicologist payoffs (Teratogen, Side Effects, Addictive Effect, Plague of Toads) are approximate-tier in the simulator, so exact tick damage can differ.",
+    "whenToUse": "Pick Venom Laboratory when you enjoy damage-over-time ramps, debuff storms and watching one Poison stack turn into a boss-killer. It is thematic, simulator-strong and satisfying in long fights and boss encounters.",
+    "gate": "Requires Toxicologist, Smog creatures across their realms, Toxdweller God Shop creatures, Incendiary Smog from the Chaos Guild at RD 415+, Hydranox's False God bounty pool, Death Guild rank 50, and Smog, Toxdweller, Arachnalisk and Plague Doctor card sets. Endgame planning assumes 604,500 Brimstone, 3,179,400 Piety for rank-100 Relics, 1,101 perk points, 31 card copies and 50 Death Guild ranks; creature copies, fusions and materials are unmodeled.",
+    "mandatory": "Carcinogen, Diagnosis, Confounding Factors, Plague of Toads, Side Effects, Teratogen, Breath of Death, Bioassay, Addictive Effect, Neurotoxicity, Inoculate and ascension Toxic Absorption are the endgame perks; Chronic Illness, Dispersing Plague, Prognosis and Sudden Exposure are supplied as anointments. Cancerous Smog's Poison Inoculation and Toxic Smog's Tainted Blood are the core traits, with Malady, Extermination, Contamination and Transfusion close behind. Dusk & Dawn and Bloodseeker anchor the relic plan.",
+    "anointNotes": "Endgame anointments come from Hydranox's poison pool: Chronic Illness, Dispersing Plague, Prognosis and Sudden Exposure, plus Hydranox-pool Doombringer Momentum. Chronic Illness adds two extra Poison ticks, Dispersing Plague casts Virus after self-poison ticks, Prognosis heals another ally for the self-poison damage, Sudden Exposure echoes self-poison damage onto a random enemy and Momentum gives a 50% chance to double action value. Together they turn Diagnosis's self-poison drawback into extra ticks, heals, enemy damage and doubled actions.",
+    "relicNotes": "Dusk & Dawn on Slot 5 Toxdweller Mutant is the poison relic: it attacks on attack or being attacked, inflicts Poisoned, blocks healing on Poisoned enemies, makes its relic attacks always crit, boosts damage per Poisoned enemy and attacks extra times for each Poisoned enemy at rank 100. Bloodseeker on Slot 1 Cancerous Smog adds lifesteal, Leeching, Mending and huge Health-scaling damage; Arbiter on Slot 2 supports healing, Shelled and resurrection; Fable on Slot 3 doubles on-attack, on-cast and on-debuff triggers; 5740-NG on Slot 4 is a defensive wall; Brambleskin on Slot 6 retaliates and resurrects once. All are rank 100 in Endgame, with partial ranks in Late and Gate.",
+    "changelog": "Revision 1: initial Atlas-curated release with five stages, Smog/Toxdweller/Mite shell, Death Guild, Hydranox Toxicologist anointments, poison card sets and Toxic Absorption ascension."
+  },
+  "stages": [
+    {
+      "id": "early",
+      "rdTarget": 15,
+      "headline": "Smog and Toxdweller starter lab",
+      "summary": "At RD 15 Lethal Smog fuses with Noxious Smog for Creeping Death and Contamination, while Toxdweller Mutant fuses with Toxdweller Slasher for Bomb triggers. Teratogen, Addictive Effect and Confounding Factors each start at rank 1; tier-5 staves and a sword carry Chaos poison gems.",
+      "goals": [
+        "Field Lethal/Noxious Smog and Toxdweller Mutant/Slasher.",
+        "Buy rank 1 of Teratogen, Addictive Effect and Confounding Factors.",
+        "Craft a tier-5 staff and a tier-5 sword with tier-5 Chaos poison gems."
+      ],
+      "changes": [
+        "Two creatures only; no relics, cards, Nether, guilds, anointments or ascension.",
+        "Use Acid Breath, Devastation and Dissonance to start applying Poisoned and Burning."
+      ],
+      "tips": [
+        "Cancerous Smog (Poison Inoculation) unlocks at RD 30; until then rely on Creeping Death and poison gems rather than self-poison.",
+        "Teratogen, Addictive Effect and Confounding Factors are cheap multi-rank perks; rank 1 of each is enough for Early."
+      ],
+      "commentary": {
+        "weakness": "Without Cancerous Smog and Diagnosis the self-poison engine is absent; early damage depends on direct Poison application."
+      },
+      "upgradePriority": [
+        "Save for Carcinogen and Diagnosis.",
+        "Add Cancerous Smog, Pestilent Smog and Scourge Smog at RD 30 to 60."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:toxicologist",
+        "party": [
+          {
+            "creatureId": "creature:lethal-smog",
+            "fusionId": "creature:noxious-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-breath",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:dissonance",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:toxdweller-mutant",
+            "fusionId": "creature:toxdweller-slasher",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-rain",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:acid-bomb",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:nuclear-blast",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          }
+        ],
+        "perkRanks": {
+          "perk:toxicologist:teratogen": 1,
+          "perk:toxicologist:addictive-effect": 1,
+          "perk:toxicologist:confounding-factors": 1
+        },
+        "perkOrder": [
+          "perk:toxicologist:teratogen",
+          "perk:toxicologist:addictive-effect",
+          "perk:toxicologist:confounding-factors"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [],
+        "cardTargets": {},
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "mid",
+      "rdTarget": 60,
+      "headline": "Carcinogen, Diagnosis and the self-poison loop",
+      "summary": "RD 60 expands to four slots: Cancerous/Lethal Smog, Pestilent/Noxious Smog, Scourge/Lethal Smog and Toxdweller Mutant/Slasher. Carcinogen, Diagnosis and Side Effects arrive; Confounding Factors, Teratogen and Addictive Effect reach rank 3; Tier-15 gear opens trait sockets and self-poison heals through the loop.",
+      "goals": [
+        "Unlock Carcinogen, Diagnosis and Side Effects; raise Confounding Factors, Teratogen and Addictive Effect to rank 3.",
+        "Field Cancerous Smog with Poison Inoculation so the whole party heals from Poisoned.",
+        "Upgrade gear to tier 15 Artifacts and tier 10 gems with trait sockets."
+      ],
+      "changes": [
+        "Add Pestilent Smog's Malady, Scourge Smog's Extermination and Cancerous Smog's Poison Inoculation.",
+        "Artifact Trait Sockets open at tier 15; socket Armiger Strike, Bloodline, Sword Dance and Frenzy."
+      ],
+      "tips": [
+        "Diagnosis caps self-poison damage at 50% of current health per tick, which is why Poison Inoculation turns it into a safe heal trigger.",
+        "Cast Devastation to lengthen Poisoned and Acid Breath to apply both Poisoned and Burning; Dissonance averages Bomb, Poisoned and Burning potencies for surprise spikes."
+      ],
+      "commentary": {
+        "turnOrder": "Open Cancerous/Lethal so Poison Inoculation is online before Diagnosis ticks, then Pestilent/Noxious for Malady and Contamination, Scourge/Lethal for detonation and the Toxdweller pair for Bomb pressure."
+      },
+      "upgradePriority": [
+        "Push gear to tier 35 for all Stat and Trick Sockets.",
+        "Add Plague of Toads, Breath of Death, Bioassay, Neurotoxicity, Inoculate and max ranks in Late."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:toxicologist",
+        "party": [
+          {
+            "creatureId": "creature:cancerous-smog",
+            "fusionId": "creature:lethal-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-breath",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:dissonance",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:pestilent-smog",
+            "fusionId": "creature:noxious-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-rain",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:acid-bomb",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:nuclear-blast",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:scourge-smog",
+            "fusionId": "creature:lethal-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flamestrike",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:toxdweller-mutant",
+            "fusionId": "creature:toxdweller-slasher",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                null
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-breath",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:dissonance",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          }
+        ],
+        "perkRanks": {
+          "perk:toxicologist:carcinogen": 1,
+          "perk:toxicologist:diagnosis": 1,
+          "perk:toxicologist:confounding-factors": 3,
+          "perk:toxicologist:teratogen": 3,
+          "perk:toxicologist:side-effects": 1,
+          "perk:toxicologist:addictive-effect": 3
+        },
+        "perkOrder": [
+          "perk:toxicologist:carcinogen",
+          "perk:toxicologist:diagnosis",
+          "perk:toxicologist:confounding-factors",
+          "perk:toxicologist:teratogen",
+          "perk:toxicologist:side-effects",
+          "perk:toxicologist:addictive-effect"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [],
+        "cardTargets": {},
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "late",
+      "rdTarget": 140,
+      "headline": "Smog laboratory with Fable and Dusk & Dawn",
+      "summary": "RD 140 grows to six slots: Cancerous/Toxic Smog, Pestilent/Noxious, Scourge/Lethal, Smog Lord/Noxious, Toxdweller Mutant/Slasher and Mite Plaguespreader/Woolly Arachnalisk. Eleven non-ascension perks are online, gear reaches tier 35, Relics enter at ranks 25 to 35 and Tier 1 Smog, Toxdweller, Arachnalisk and Plague Doctor cards join the plan.",
+      "goals": [
+        "Field all six creatures with Poison Inoculation, Tainted Blood, Malady, Extermination, Creeping Death, Bomb triggers, Villainy Thrives and Arachnophobia.",
+        "Add Plague of Toads, Breath of Death, Bioassay, Neurotoxicity, Inoculate and max Confounding Factors, Teratogen and Addictive Effect at 4.",
+        "Upgrade gear to tier 35, add Relics Dusk & Dawn, Bloodseeker, Arbiter, Fable, 5740-NG and Brambleskin at partial ranks, and Tier 1 cards."
+      ],
+      "changes": [
+        "Use Noxious Smog as Slot 4 partner until Incendiary Smog unlocks from the Chaos Guild in Endgame.",
+        "Add Tier 1 Smog, Toxdweller, Arachnalisk and Plague Doctor cards."
+      ],
+      "tips": [
+        "Smog Lord's Transfusion detonates five turns of Poison on attack and removes it; use it to finish targets after Creeping Death and Virus have stacked Poison high.",
+        "Mite Plaguespreader shares enemy Poisoned and Burning potencies and Woolly Arachnalisk doubles Poison damage against Snared enemies; add Germinate or Arachnalisk support to exploit Snared."
+      ],
+      "commentary": {
+        "relicNotes": "Dusk & Dawn at rank 35 blocks healing on Poisoned enemies and boosts damage per Poisoned target; Fable on Smog Lord doubles on-debuff and on-attack triggers."
+      },
+      "upgradePriority": [
+        "Prepare tier-50 plus extra gear and Nether Stones for Gate.",
+        "Max Confounding Factors, Teratogen and Addictive Effect and save for Toxic Absorption."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:toxicologist",
+        "party": [
+          {
+            "creatureId": "creature:cancerous-smog",
+            "fusionId": "creature:toxic-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-breath",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dissonance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:pestilent-smog",
+            "fusionId": "creature:noxious-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-rain",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:acid-bomb",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:nuclear-blast",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:scourge-smog",
+            "fusionId": "creature:lethal-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flamestrike",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:smog-lord",
+            "fusionId": "creature:noxious-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-breath",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dissonance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:toxdweller-mutant",
+            "fusionId": "creature:toxdweller-slasher",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-rain",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:acid-bomb",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:nuclear-blast",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:mite-plaguespreader",
+            "fusionId": "creature:woolly-arachnalisk",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:petrify",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:lightning-storm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:meteor-shower",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:toxicologist:carcinogen": 1,
+          "perk:toxicologist:diagnosis": 1,
+          "perk:toxicologist:confounding-factors": 4,
+          "perk:toxicologist:plague-of-toads": 1,
+          "perk:toxicologist:side-effects": 1,
+          "perk:toxicologist:teratogen": 4,
+          "perk:toxicologist:breath-of-death": 1,
+          "perk:toxicologist:bioassay": 1,
+          "perk:toxicologist:addictive-effect": 4,
+          "perk:toxicologist:neurotoxicity": 1,
+          "perk:toxicologist:inoculate": 1
+        },
+        "perkOrder": [
+          "perk:toxicologist:carcinogen",
+          "perk:toxicologist:diagnosis",
+          "perk:toxicologist:confounding-factors",
+          "perk:toxicologist:plague-of-toads",
+          "perk:toxicologist:side-effects",
+          "perk:toxicologist:teratogen",
+          "perk:toxicologist:breath-of-death",
+          "perk:toxicologist:bioassay",
+          "perk:toxicologist:addictive-effect",
+          "perk:toxicologist:neurotoxicity",
+          "perk:toxicologist:inoculate"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:dusk-dawn",
+            "bearer": 0,
+            "rank": 35
+          },
+          {
+            "relicId": "relic:bloodseeker",
+            "bearer": 1,
+            "rank": 30
+          },
+          {
+            "relicId": "relic:arbiter",
+            "bearer": 2,
+            "rank": 30
+          },
+          {
+            "relicId": "relic:fable",
+            "bearer": 3,
+            "rank": 25
+          },
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 4,
+            "rank": 25
+          },
+          {
+            "relicId": "relic:brambleskin",
+            "bearer": 5,
+            "rank": 25
+          }
+        ],
+        "cardTargets": {
+          "cardset:smog": 1,
+          "cardset:toxdweller": 1,
+          "cardset:arachnalisk": 1,
+          "cardset:plague-doctor": 1
+        },
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "gate",
+      "rdTarget": 320,
+      "headline": "Gate of the Gods: Nether poison and Tier 2 cards",
+      "summary": "At RD 320 all six Artifacts reach tier 50 with extra upgrades and Nether Stones targeting Limitless, Pyre, Appreciation For Ancestry, Best Kind of Weather and Discord. Four-gem loadouts, ranks 60 to 75 Relics and Tier 2 cards complete the eleven non-ascension perks; Toxic Absorption and guilds still wait for Endgame.",
+      "goals": [
+        "Upgrade all six Artifacts to tier 50 with extra upgrade and enable Nether Stones.",
+        "Add fourth gems and Nether targets such as Limitless, Pyre and Best Kind of Weather.",
+        "Rank Relics to 60 to 75 and cards to Tier 2 inside Gate caps with no guilds, anointments or ascension."
+      ],
+      "changes": [
+        "Nether Stones add free casts and triggers that speed Poison ramp.",
+        "Keep Incendiary Smog and Toxic Absorption locked until Endgame."
+      ],
+      "tips": [
+        "If Poison ramp feels slow at Gate, cast Devastation and Nuclear Blast first; length and potency matter more than raw immediate damage.",
+        "Do not switch Slot 4 to Incendiary Smog until Guilds unlock at RD 415; it is a guild creature."
+      ],
+      "commentary": {
+        "gate": "Gate caps: tier-50 plus extra Artifacts, Nether Stones allowed, card Tier 2 and Relics up to rank 100; guilds, anointments and ascension activate at RD 415+."
+      },
+      "upgradePriority": [
+        "Save for Toxic Absorption ascension, Death Guild 50 and five Hydranox Toxicologist anointments.",
+        "Recruit Incendiary Smog from the Chaos Guild and swap it into Slot 4."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:toxicologist",
+        "party": [
+          {
+            "creatureId": "creature:cancerous-smog",
+            "fusionId": "creature:toxic-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:poison-gas"
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:limitless",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:acid-breath",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-breath",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dissonance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:acid-bomb",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:pestilent-smog",
+            "fusionId": "creature:noxious-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:cyanide-gas"
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:appreciation-for-ancestry",
+                null
+              ],
+              "spellIds": [
+                "spell:devastation",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-rain",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:acid-bomb",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:nuclear-blast",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:scourge-smog",
+            "fusionId": "creature:lethal-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:acid-breath"
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:best-kind-of-weather",
+                null
+              ],
+              "spellIds": [
+                "spell:nuclear-blast",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flamestrike",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:smog-lord",
+            "fusionId": "creature:noxious-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:nuclear-blast"
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:best-kind-of-weather",
+                null
+              ],
+              "spellIds": [
+                "spell:germinate",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-breath",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dissonance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:acid-bomb",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:toxdweller-mutant",
+            "fusionId": "creature:toxdweller-slasher",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:defile"
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:best-kind-of-weather",
+                null
+              ],
+              "spellIds": [
+                "spell:acid-breath",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-rain",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:acid-bomb",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:nuclear-blast",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:mite-plaguespreader",
+            "fusionId": "creature:woolly-arachnalisk",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:germinate"
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:best-kind-of-weather",
+                null
+              ],
+              "spellIds": [
+                "spell:devastation",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:petrify",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:lightning-storm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:meteor-shower",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:abundance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:toxicologist:carcinogen": 1,
+          "perk:toxicologist:diagnosis": 1,
+          "perk:toxicologist:confounding-factors": 5,
+          "perk:toxicologist:plague-of-toads": 1,
+          "perk:toxicologist:side-effects": 1,
+          "perk:toxicologist:teratogen": 5,
+          "perk:toxicologist:breath-of-death": 1,
+          "perk:toxicologist:bioassay": 1,
+          "perk:toxicologist:addictive-effect": 5,
+          "perk:toxicologist:neurotoxicity": 1,
+          "perk:toxicologist:inoculate": 1
+        },
+        "perkOrder": [
+          "perk:toxicologist:carcinogen",
+          "perk:toxicologist:diagnosis",
+          "perk:toxicologist:confounding-factors",
+          "perk:toxicologist:plague-of-toads",
+          "perk:toxicologist:side-effects",
+          "perk:toxicologist:teratogen",
+          "perk:toxicologist:breath-of-death",
+          "perk:toxicologist:bioassay",
+          "perk:toxicologist:addictive-effect",
+          "perk:toxicologist:neurotoxicity",
+          "perk:toxicologist:inoculate"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:dusk-dawn",
+            "bearer": 0,
+            "rank": 75
+          },
+          {
+            "relicId": "relic:bloodseeker",
+            "bearer": 1,
+            "rank": 70
+          },
+          {
+            "relicId": "relic:arbiter",
+            "bearer": 2,
+            "rank": 70
+          },
+          {
+            "relicId": "relic:fable",
+            "bearer": 3,
+            "rank": 65
+          },
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 4,
+            "rank": 65
+          },
+          {
+            "relicId": "relic:brambleskin",
+            "bearer": 5,
+            "rank": 60
+          }
+        ],
+        "cardTargets": {
+          "cardset:smog": 2,
+          "cardset:toxdweller": 2,
+          "cardset:arachnalisk": 2,
+          "cardset:plague-doctor": 2
+        },
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "endgame",
+      "rdTarget": 500,
+      "headline": "Toxic Absorption and the complete poison laboratory",
+      "summary": "The RD 500 snapshot completes Venom Laboratory: Toxic Absorption ascension, Death Guild rank 50, Chronic Illness/Dispersing Plague/Prognosis/Sudden Exposure/Momentum anointments, Incendiary Smog as Slot 4 partner, Tier 3 Smog/Toxdweller/Arachnalisk/Plague Doctor cards and rank-100 Relics.",
+      "goals": [
+        "Ascend Toxicologist for Toxic Absorption and reach Death Guild rank 50.",
+        "Swap Incendiary Smog into Slot 4 and equip Chronic Illness, Dispersing Plague, Prognosis, Sudden Exposure and Momentum.",
+        "Finish all Relics at rank 100 and all four card sets at Tier 3."
+      ],
+      "changes": [
+        "Add Toxic Absorption and Incendiary Smog's Vex for +50% Burning and Poisoned damage.",
+        "Curated Nether targets include Limitless, Appreciation For Ancestry, Best Kind of Weather, Discord and Twin Souls."
+      ],
+      "tips": [
+        "Toxic Absorption converts self-poison damage into Attack, Intelligence, Defense and Speed; with Poison Inoculation healing you at the same time, Diagnosis becomes a stat engine.",
+        "Momentum from Doombringer is in Hydranox's pool and gives a 50% chance to double actions; it is especially strong on Smog Lord's Transfusion detonation turns."
+      ],
+      "commentary": {
+        "macros": "Endgame loop: Carcinogen poisons enemies, Diagnosis and Poison Inoculation poison and heal your team -> self-poison ticks grow enemy Poison via Teratogen, heal via Prognosis, splash via Sudden Exposure and cast Virus via Dispersing Plague -> enemy Poison ticks trigger Side Effects, Tainted Blood, Vex and Breath of Death -> Creeping Death and Transfusion detonate stacks -> Toxic Absorption turns the self-poison into stats.",
+        "weakness": "Slow ramp and dependence on keeping Cancerous Smog alive; debuff cleansing and Poison immunity are real counters. Optimizer-tested, best-found under assumptions; coverage 97% (204 exact, 117 approx, 0 unmodeled)."
+      },
+      "upgradePriority": [
+        "Toxic Absorption > max Confounding Factors/Teratogen/Addictive Effect > rank-100 Dusk & Dawn > Death Guild 50 > Tier 3 Smog cards.",
+        "Momentum anointment is the top endgame pickup after Toxic Absorption."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:toxicologist",
+        "party": [
+          {
+            "creatureId": "creature:cancerous-smog",
+            "fusionId": "creature:toxic-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:poison-gas"
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:limitless",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:poison-gas",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-breath",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dissonance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:acid-rain",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:pestilent-smog",
+            "fusionId": "creature:noxious-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:cyanide-gas"
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:appreciation-for-ancestry",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:cyanide-gas",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-breath",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:nuclear-blast",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:acid-bomb",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:scourge-smog",
+            "fusionId": "creature:lethal-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:acid-breath"
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:best-kind-of-weather",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:acid-breath",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-breath",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dissonance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:acid-rain",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:nuclear-blast",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:smog-lord",
+            "fusionId": "creature:incendiary-smog",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:nuclear-blast"
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:discord",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:nuclear-blast",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:acid-breath",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:nuclear-blast",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:acid-bomb",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:toxdweller-mutant",
+            "fusionId": "creature:toxdweller-slasher",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:speed"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:defile"
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:twin-souls",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:defile",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:acid-breath",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dissonance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:acid-rain",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:mite-plaguespreader",
+            "fusionId": "creature:woolly-arachnalisk",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:germinate"
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:thirst-for-blood",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:germinate",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:germinate",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:cherub-s-missile",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:poison-arrow",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:toxic-frogmania",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:toxicologist:carcinogen": 1,
+          "perk:toxicologist:diagnosis": 1,
+          "perk:toxicologist:confounding-factors": 5,
+          "perk:toxicologist:plague-of-toads": 1,
+          "perk:toxicologist:side-effects": 1,
+          "perk:toxicologist:teratogen": 5,
+          "perk:toxicologist:breath-of-death": 1,
+          "perk:toxicologist:bioassay": 1,
+          "perk:toxicologist:addictive-effect": 5,
+          "perk:toxicologist:neurotoxicity": 1,
+          "perk:toxicologist:inoculate": 1,
+          "perk:toxicologist:toxic-absorption": 1
+        },
+        "perkOrder": [
+          "perk:toxicologist:carcinogen",
+          "perk:toxicologist:diagnosis",
+          "perk:toxicologist:confounding-factors",
+          "perk:toxicologist:plague-of-toads",
+          "perk:toxicologist:side-effects",
+          "perk:toxicologist:teratogen",
+          "perk:toxicologist:breath-of-death",
+          "perk:toxicologist:bioassay",
+          "perk:toxicologist:addictive-effect",
+          "perk:toxicologist:neurotoxicity",
+          "perk:toxicologist:inoculate",
+          "perk:toxicologist:toxic-absorption"
+        ],
+        "anointments": [
+          "perk:toxicologist:chronic-illness",
+          "perk:toxicologist:dispersing-plague",
+          "perk:toxicologist:prognosis",
+          "perk:toxicologist:sudden-exposure",
+          "perk:doombringer:momentum"
+        ],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:dusk-dawn",
+            "bearer": 4,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:bloodseeker",
+            "bearer": 0,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:arbiter",
+            "bearer": 1,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:fable",
+            "bearer": 2,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 3,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:brambleskin",
+            "bearer": 5,
+            "rank": 100
+          }
+        ],
+        "cardTargets": {
+          "cardset:smog": 3,
+          "cardset:toxdweller": 3,
+          "cardset:arachnalisk": 3,
+          "cardset:plague-doctor": 3
+        },
+        "guildTargets": {
+          "death": 50
+        }
+      }
+    }
+  ],
+  "evidence": {
+    "verification": "simulated",
+    "dataVersion": "2026-12-19",
+    "summary": "Optimizer-tested, best-found under assumptions. Five stages from RD 15 to RD 500 pass legality and envelope checks with zero warnings; the endgame poison laboratory was optimizer-tested under Endgame caps and cleared every listed master, realm-pack and Gate scenario.",
+    "rd": 500,
+    "scenarioIds": [
+      "master:smog",
+      "master:toxdweller",
+      "master:arachnalisk",
+      "master:mite",
+      "realm:pack:caustic-reactor:rd415",
+      "realm:pack:the-swamplands:rd415",
+      "realm:pack:great-pandemonium:rd240",
+      "gate:venedon:d6",
+      "gate:meraxis:d6"
+    ],
+    "engineSupport": "strong",
+    "knownModelGaps": [
+      "Poison potency, tick ordering and the 50% current-health cap from Diagnosis are simulated approximations; exact tick counts can differ in game.",
+      "Teratogen, Side Effects, Addictive Effect, Plague of Toads and Dispersing Plague rely on approx-tier parser assumptions.",
+      "Incendiary Smog is a Chaos Guild creature and is only used in the Endgame snapshot; Gate uses Noxious Smog as partner.",
+      "Random debuff selection from Side Effects and Nether Stone rolls are not deterministic planning guarantees.",
+      "Coverage 97% (204 exact, 117 approx, 0 unmodeled) is reported for transparency."
+    ],
+    "optimizer": {
+      "dummyDamage": 18933404,
+      "enemySurvivabilityPct": 100,
+      "coveragePct": 97,
+      "objectives": [
+        "Dummy damage at Lv 100, 5 turns, max gear, all baselines on.",
+        "Enemy attack benchmark survival at Lv 100, 10 turns.",
+        "Coverage tracked by exact/approx/unmodeled clause tiers.",
+        "Endgame caps enforced for Artifacts, gems, Relics and cards."
+      ],
+      "notes": [
+        "Optimizer-tested · best found under assumptions. stageId=endgame, gearPolicy=upgrade; creatures, fusions, order, traits, perks and cards locked.",
+        "Optimizer ran with stageId endgame and gearPolicy upgrade, preserving Smog/Toxdweller/Mite identities, gem spells, relic names, cards and Death Guild.",
+        "Curated endgame snapshot required no optimizer gear changes beyond rank-100 Relics."
+      ]
+    },
+    "sim": {
+      "horizonTurns": 10,
+      "clearedScenarios": [
+        "master:smog",
+        "master:toxdweller",
+        "master:arachnalisk",
+        "master:mite",
+        "realm:pack:caustic-reactor:rd415",
+        "realm:pack:the-swamplands:rd415",
+        "realm:pack:great-pandemonium:rd240",
+        "gate:venedon:d6",
+        "gate:meraxis:d6"
+      ],
+      "failedScenarios": [],
+      "notes": [
+        "Simulated scenario run at Lv 100, 10-turn horizon, max gear, all baselines on: cleared 9 of 9 listed scenarios (profile-only excluded).",
+        "Scenario runs at Lv 100, 10-turn horizon, max gear, all baselines on cleared all nine listed master, realm-pack and Gate scenarios.",
+        "Profile-only falsegod, nether and story scenarios are excluded."
+      ]
+    }
+  },
+  "curator": "Siralum Atlas",
+  "revision": 1
+}

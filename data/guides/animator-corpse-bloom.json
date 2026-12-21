@@ -1,0 +1,2232 @@
+{
+  "slug": "animator-corpse-bloom",
+  "name": "Animator — Corpse Bloom",
+  "specializationId": "spec:animator",
+  "tags": [
+    "thematic",
+    "tanky",
+    "combo"
+  ],
+  "difficulty": "advanced",
+  "summary": "Death-trigger Animatus that feeds Thrive On Death and Death and Decay with Wight, Fae and Chimera revives while Animated minions grind enemies down.",
+  "overview": "Corpse Bloom turns Animator into a death-trigger attrition engine. Slot 1 Animatus fuses with Reclusive Wight for Resurrection Code and keeps the Death class, so all of its gems are Death minion spells. Slot 2 Dread Wight fuses with Dusk Ossein for Undeath and Forbearance, creating a creature that keeps coming back at full value. Slot 3 Asclepias Fae fuses with Terror Wight: Dead Butterflies gives three full-health revives, Dark Embrace turns every allied death into stats, and its own damage penalty is irrelevant because its job is to die. Slot 4 Blessed Chimera fuses with Eldritch Grimoire at endgame (Plague Surgeon in Gate) so Raging Spirit adds random-trait revives while Eldritch Essence converts every ally death into free double casts. Slot 5 Gravekeeper fuses with Lich Necromancer: Corpse Keeper stacks Zombies every turn and Necromastery makes summon-minion Spell Gems free. Slot 6 Lich King fuses with Lich Bloodletter: Hail to the King starts battle with four Horsemen minions and Heretic Blood turns Death spells into free casts paid with health. Thrive On Death at rank 50 turns every fallen ally into 50% of its stats for Animatus, Death and Decay casts Corpse Explosion after each enemy dies, Dancing Blade and Dark Anima add free Animated Weapon and Animated Gem minions, Grimkeeper keeps buffs and minions through death, Forbidden Magic gives Animatus a full-health second life, and ascension Live to Serve turns Animatus's resurrection into a full team revive. Death Guild, Inquisitor, Phoenix, Lich and Maniac cards, and Hydranox's Toxicologist anointment pool supply the rest of the attrition package.",
+  "commentary": {
+    "turnOrder": "Start with Animatus (Slot 1) so Corpse Explosion and Death and Decay triggers begin early, then Dread Wight and Asclepias Fae as the renewable front line. Gravekeeper and Lich King follow to fill the board with Zombies, Conquest, War, Death and Famine, while Blessed Chimera sits in Slot 4 to resurrect fallen allies with random traits. With Eldritch Essence on Slot 4, every ally death also casts one of that ally's spells twice, so sacrifice slots are deliberately placed before the casters.",
+    "macros": "Attrition loop: let Dread Wight, Asclepias Fae and Blessed Chimera trade deaths -> Thrive On Death feeds Animatus -> Death and Decay casts Corpse Explosion after enemy kills -> Blessed Chimera Raging Spirit and Eldritch Essence convert deaths into revives and double casts -> Forbidden Magic returns Animatus once -> Live to Serve resurrects the team when Animatus returns. In longer fights, Gravekeeper stacks Zombies every turn while Lich King's four Horsemen chip enemies down and Lich Bloodletter pays health instead of charges for Death spells.",
+    "statPriorities": "Animatus wants Intelligence first for Corpse Explosion and Death spell damage, with Health and Defense as secondary sockets so it survives to use Thrive On Death and Forbidden Magic. Fodder Wights and Asclepias Fae prioritize Health and Defense; Blessed Chimera and Lich King take Intelligence; Gravekeeper takes Health and Intelligence. Stat sockets on caster staves are Intelligence, Intelligence and Health or Defense; shield slots take Health, Defense and Defense.",
+    "matchups": "Strong in long attrition fights and against enemies without anti-resurrection tools, because every allied death becomes stats, free spells or a return trip to the board. Good against slow bosses and realm packs where Corpse Explosion and minions can stack. Weak against enemies with heavy area burst that kills the backline before the engine starts, anti-resurrection effects, or high single-target damage that kills Animatus before Forbidden Magic is relevant.",
+    "weakness": "The Animatus subsystem is unmodeled in the simulator, so the seven dead or approximated perks (Endowment-style mechanics do not apply here, but Thrive On Death is a wrong-target approximation and Live to Serve, Grimkeeper, Masterpiece and related Animatus triggers are not modeled). Direct simulated damage is low in the proxy shell and several hard Gate and master scenarios fail. The build also leans on random resurrection and trait rolls from Raging Spirit and Blessed Chimera, so outcomes vary.",
+    "whenToUse": "Choose Corpse Bloom when you enjoy death-trigger engines, minion boards and gradual attrition rather than immediate burst. It is a thematic showcase for Wights, Fae, Chimeras, Liches and Animatus all doing what they were designed to do.",
+    "gate": "Requires Animator, Animatus, the Wight, Fae, Chimera, Lich and Exotic Gravekeeper families, the Death Guild, and Hydranox's False God bounty pool for Toxicologist anointments. Eldritch Grimoire is a Guild creature (RD 415+), so Gate uses Plague Surgeon as the Slot 4 fusion partner and Endgame swaps in Eldritch Grimoire. Endgame planning assumes 604,500 Brimstone, 3,179,400 Piety for rank-100 Relics, 601 perk points, 28 card copies and 50 Death Guild ranks; creature copies, fusions and materials are unmodeled.",
+    "mandatory": "Core creatures are Animatus, Dread Wight, Dusk Ossein, Asclepias Fae, Blessed Chimera, Gravekeeper, Lich King and Lich Bloodletter, with Reclusive Wight, Terror Wight, Lich Necromancer and Eldritch Grimoire as fusion partners. Must-have perks are Thrive On Death 50, Death and Decay, Dancing Blade, Dark Anima, Grimkeeper, Forbidden Magic and Live to Serve at endgame. Ripplevein and Arbiter anchor the Relic plan, and Death Guild plus the four card sets finish the build.",
+    "anointNotes": "The endgame anointments come from Hydranox's Toxicologist pool: Carcinogen, Side Effects, Breath of Death, Neurotoxicity and Teratogen. Carcinogen keeps enemies Poisoned from the start, Side Effects adds a random debuff whenever Poison ticks, Breath of Death spreads Poison damage on death, Neurotoxicity ramps damage taken, and Teratogen grows enemy Poisoned potency. The package gives the otherwise death-and-minion team passive poison pressure and debuff density without diluting the Death fantasy. Like all anointments it is only equipped in Endgame.",
+    "relicNotes": "Ripplevein (bearer Gravekeeper in Endgame) is the minion relic: free Zombies at battle start, relic attacks per minion stack and doubled minion-interacting spells. Arbiter on Animatus supports healing, Shelled and a first-death Major Resurrection, Bloodseeker on Dread Wight adds Leeching, Mending and lifesteal, 5740-NG on Lich King is a defensive wall, Brambleskin on Asclepias Fae punishes attackers and resurrects once, and Fable on Blessed Chimera doubles on-death and on-resurrect triggers. All reach rank 100 in Endgame; Gate sits at 60 to 75 and Late at 25 to 35.",
+    "changelog": "Revision 1: initial Atlas-curated release with five stages, Wight/Fae/Chimera/Lich fodder shell, Death Guild, Inquisitor/Phoenix/Lich/Maniac cards and Hydranox Toxicologist anointments."
+  },
+  "stages": [
+    {
+      "id": "early",
+      "rdTarget": 15,
+      "headline": "Animatus and the first Wight deaths",
+      "summary": "At RD 15 Animatus is joined by Gravebane Wight and Dusk Ossein; Thrive On Death rank 5 starts converting deaths into stats. Tier-5 staves and shields plus tier-5 Death minion gems introduce Corpse Explosion, Summon Zombie and Corpse Shield before Dancing Blade and Dark Anima arrive.",
+      "goals": [
+        "Field Animatus, Gravebane Wight and Dusk Ossein.",
+        "Buy five ranks of Thrive On Death.",
+        "Craft tier-5 staves and shields; load tier-5 Death minion gems."
+      ],
+      "changes": [
+        "No relics, cards, Nether, guilds, anointments or ascension in Early.",
+        "Keep three creatures only; the Wight shell grows from RD 30 onward."
+      ],
+      "tips": [
+        "Dusk Ossein's Forbearance pays off later when resurrection effects come online; keep it in the roster.",
+        "Death and Decay and Dancing Blade cost 100 points each, so spend Early points on Thrive On Death ranks first."
+      ],
+      "commentary": {
+        "weakness": "Low direct damage and no revive engine yet; Gravebane Wight's death damage is the main payoff before mid game."
+      },
+      "upgradePriority": [
+        "Save for Death and Decay and Dancing Blade.",
+        "Add Dread Wight and Asclepias Fae at RD 30 to 64."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:animator",
+        "party": [
+          {
+            "creatureId": "creature:animatus",
+            "fusionId": null,
+            "artifact": {
+              "typeId": "staff",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:summon-zombie",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:corpse-shield",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:gravebane-wight",
+            "fusionId": null,
+            "artifact": {
+              "typeId": "shield",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:dark-summoning",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:summon-unstable-horror",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:summon-horde",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dusk-ossein",
+            "fusionId": null,
+            "artifact": {
+              "typeId": "shield",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:vampirism",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:soul-rage",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          }
+        ],
+        "perkRanks": {
+          "perk:animator:thrive-on-death": 5
+        },
+        "perkOrder": [
+          "perk:animator:thrive-on-death"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [],
+        "cardTargets": {},
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "mid",
+      "rdTarget": 64,
+      "headline": "Wight and Fae revival core",
+      "summary": "RD 64 expands to four slots: Animatus/Reclusive Wight, Dread Wight/Dusk Ossein, Asclepias Fae/Terror Wight and Roofstalker Wight/Gravebane Wight. Thrive On Death reaches rank 22, Death and Decay and Dancing Blade come online, and tier-15 gear opens Artifact Trait Sockets.",
+      "goals": [
+        "Unlock Death and Decay and Dancing Blade; raise Thrive On Death to rank 22.",
+        "Fuse Animatus with Reclusive Wight and Asclepias Fae with Terror Wight.",
+        "Upgrade gear to tier 15 Artifacts and tier 10 gems with trait sockets."
+      ],
+      "changes": [
+        "Add Dread Wight, Asclepias Fae, Reclusive Wight, Terror Wight and Roofstalker Wight.",
+        "Artifact Trait Sockets appear at tier 15; socket Goad, Sword Dance, Bloodline and Frenzy."
+      ],
+      "tips": [
+        "Asclepias Fae takes 75% more damage and deals 50% less; do not put offensive gear on it, use it as a deliberate death trigger for Thrive On Death and Death and Decay.",
+        "Keep three distinct resurrection effects: Undeath on Dread Wight, Dead Butterflies on Asclepias Fae and Resurrection Code on Animatus."
+      ],
+      "commentary": {
+        "turnOrder": "Open Animatus then Dread Wight then Asclepias Fae; Roofstalker Wight cleans up after its first-death Afterlife revive."
+      },
+      "upgradePriority": [
+        "Push gear to tier 35 for all Stat and Trick Sockets.",
+        "Add Gravekeeper, Lich King and the Lich partners in Late."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:animator",
+        "party": [
+          {
+            "creatureId": "creature:animatus",
+            "fusionId": "creature:reclusive-wight",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:summon-zombie",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:corpse-shield",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dread-wight",
+            "fusionId": "creature:dusk-ossein",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                null
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:dark-summoning",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:summon-unstable-horror",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:summon-horde",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:asclepias-fae",
+            "fusionId": "creature:terror-wight",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                null
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:vampirism",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:soul-rage",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:roofstalker-wight",
+            "fusionId": "creature:gravebane-wight",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:summon-zombie",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:corpse-shield",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:dark-summoning",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          }
+        ],
+        "perkRanks": {
+          "perk:animator:thrive-on-death": 22,
+          "perk:animator:death-and-decay": 1,
+          "perk:animator:dancing-blade": 1
+        },
+        "perkOrder": [
+          "perk:animator:thrive-on-death",
+          "perk:animator:death-and-decay",
+          "perk:animator:dancing-blade"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [],
+        "cardTargets": {},
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "late",
+      "rdTarget": 140,
+      "headline": "Six-slot death choir with Lich Kings",
+      "summary": "RD 140 completes the six-slot shell: Animatus/Reclusive Wight, Dread Wight/Dusk Ossein, Asclepias Fae/Terror Wight, Blessed Chimera/Plague Surgeon, Gravekeeper/Lich Necromancer and Lich King/Lich Bloodletter. Dark Anima, Grimkeeper and Forbidden Magic come online; tier-35 gear, partial Relic ranks and Tier 1 cards set the stage for Gate.",
+      "goals": [
+        "Field the full six-slot fodder and Lich shell.",
+        "Unlock Dark Anima, Grimkeeper and Forbidden Magic; raise Thrive On Death to rank 38.",
+        "Add Relics Ripplevein, Arbiter, Bloodseeker, 5740-NG, Brambleskin and Fable at ranks 25 to 35, plus Tier 1 cards."
+      ],
+      "changes": [
+        "Use Plague Surgeon as Slot 4 partner until Eldritch Grimoire unlocks at RD 415.",
+        "Add Lich King's four Horsemen and Lich Necromancer's free summon spells."
+      ],
+      "tips": [
+        "Blessed Chimera's Raging Spirit plus Lich Necromancer's free summon gems creates a steady stream of Zombies and revived allies.",
+        "Eldritch Grimoire is a guild creature; do not slot it before Endgame, keep Plague Surgeon through Gate."
+      ],
+      "commentary": {
+        "relicNotes": "Ripplevein on Gravekeeper and Arbiter on Animatus are the two priority Relics; Fable on Blessed Chimera grows with every revive roll."
+      },
+      "upgradePriority": [
+        "Prepare tier-50 plus extra gear and Nether Stones for Gate.",
+        "Push Thrive On Death toward 48 and max Grimkeeper support."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:animator",
+        "party": [
+          {
+            "creatureId": "creature:animatus",
+            "fusionId": "creature:reclusive-wight",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-zombie",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:corpse-shield",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dread-wight",
+            "fusionId": "creature:dusk-ossein",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:dark-summoning",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-unstable-horror",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-horde",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:asclepias-fae",
+            "fusionId": "creature:terror-wight",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:vampirism",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:soul-rage",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:blessed-chimera",
+            "fusionId": "creature:plague-surgeon",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:stun-beam",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:confusion",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:deep-freeze",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:gravekeeper",
+            "fusionId": "creature:lich-necromancer",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:summon-unstable-horror",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-horde",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:vampirism",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:lich-king",
+            "fusionId": "creature:lich-bloodletter",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:soul-rage",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-zombie",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:animator:thrive-on-death": 38,
+          "perk:animator:death-and-decay": 1,
+          "perk:animator:dancing-blade": 1,
+          "perk:animator:dark-anima": 1,
+          "perk:animator:grimkeeper": 1,
+          "perk:animator:forbidden-magic": 1
+        },
+        "perkOrder": [
+          "perk:animator:thrive-on-death",
+          "perk:animator:death-and-decay",
+          "perk:animator:dancing-blade",
+          "perk:animator:dark-anima",
+          "perk:animator:grimkeeper",
+          "perk:animator:forbidden-magic"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:ripplevein",
+            "bearer": 0,
+            "rank": 35
+          },
+          {
+            "relicId": "relic:arbiter",
+            "bearer": 1,
+            "rank": 30
+          },
+          {
+            "relicId": "relic:bloodseeker",
+            "bearer": 2,
+            "rank": 30
+          },
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 3,
+            "rank": 25
+          },
+          {
+            "relicId": "relic:brambleskin",
+            "bearer": 4,
+            "rank": 25
+          },
+          {
+            "relicId": "relic:fable",
+            "bearer": 5,
+            "rank": 25
+          }
+        ],
+        "cardTargets": {
+          "cardset:inquisitor": 1,
+          "cardset:phoenix": 1,
+          "cardset:lich": 1,
+          "cardset:maniac": 1
+        },
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "gate",
+      "rdTarget": 320,
+      "headline": "Gate of the Gods: Nether revives and Tier 2 cards",
+      "summary": "At RD 320 all six slots use tier-50 Artifacts with extra upgrades and Nether Stones targeting Dead Butterflies, Sword Dance, Twin Souls and similar death-value traits. Four-gem loadouts, rank-60 to rank-75 Relics and Tier 2 cards push Thrive On Death to rank 48 while leaving Live to Serve for endgame.",
+      "goals": [
+        "Upgrade all Artifacts to tier 50 with extra upgrade and enable Nether Stones.",
+        "Add fourth gems and Nether targets such as Dead Butterflies, Forbearance and Twin Souls.",
+        "Raise Relics to ranks 60 to 75 and cards to Tier 2; stay inside Gate caps with no guilds, anointments or ascension."
+      ],
+      "changes": [
+        "Nether Dead Butterflies on Dread Wight adds extra revives to the fodder line.",
+        "Raise Thrive On Death to rank 48; keep Live to Serve locked."
+      ],
+      "tips": [
+        "Nether Stone rolls are random; if Dead Butterflies or Forbearance do not appear, substitute any defensive or revive trait rather than stalling progression.",
+        "Gate still uses Plague Surgeon in Slot 4; Eldritch Grimoire is the first endgame upgrade once Guilds unlock."
+      ],
+      "commentary": {
+        "gate": "Gate caps: Artifact tier 50 plus extra upgrade, Nether Stones allowed, card Tier 2, Relics to rank 100; no guilds, anointments or ascension until RD 415."
+      },
+      "upgradePriority": [
+        "Save for Live to Serve ascension, Death Guild rank 50 and five Hydranox Toxicologist anointments.",
+        "Prepare Eldritch Grimoire as the Slot 4 endgame partner."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:animator",
+        "party": [
+          {
+            "creatureId": "creature:animatus",
+            "fusionId": "creature:reclusive-wight",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:corpse-explosion"
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:dead-butterflies",
+                "trait:forbearance",
+                null
+              ],
+              "spellIds": [
+                "spell:corpse-explosion",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-zombie",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:corpse-shield",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-unstable-horror",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dread-wight",
+            "fusionId": "creature:dusk-ossein",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:corpse-shield"
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:dead-butterflies",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:summon-zombie",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:dark-summoning",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-unstable-horror",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-horde",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:soul-rage",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:asclepias-fae",
+            "fusionId": "creature:terror-wight",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:corpse-explosion"
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:sword-dance",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:summon-horde",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:vampirism",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:soul-rage",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:corpse-shield",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:blessed-chimera",
+            "fusionId": "creature:plague-surgeon",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:dark-summoning"
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:dead-butterflies",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:dark-summoning",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:stun-beam",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:confusion",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:deep-freeze",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:magic-suppression",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:gravekeeper",
+            "fusionId": "creature:lich-necromancer",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:defense",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:summon-horde"
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:dead-butterflies",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:corpse-explosion",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:summon-unstable-horror",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-horde",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:vampirism",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:lich-king",
+            "fusionId": "creature:lich-bloodletter",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:corpse-explosion"
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:dead-butterflies",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:summon-zombie",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:soul-rage",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-zombie",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dark-summoning",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:animator:thrive-on-death": 48,
+          "perk:animator:death-and-decay": 1,
+          "perk:animator:dancing-blade": 1,
+          "perk:animator:dark-anima": 1,
+          "perk:animator:grimkeeper": 1,
+          "perk:animator:forbidden-magic": 1
+        },
+        "perkOrder": [
+          "perk:animator:thrive-on-death",
+          "perk:animator:death-and-decay",
+          "perk:animator:dancing-blade",
+          "perk:animator:dark-anima",
+          "perk:animator:grimkeeper",
+          "perk:animator:forbidden-magic"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:ripplevein",
+            "bearer": 0,
+            "rank": 75
+          },
+          {
+            "relicId": "relic:arbiter",
+            "bearer": 1,
+            "rank": 70
+          },
+          {
+            "relicId": "relic:bloodseeker",
+            "bearer": 2,
+            "rank": 70
+          },
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 3,
+            "rank": 65
+          },
+          {
+            "relicId": "relic:brambleskin",
+            "bearer": 4,
+            "rank": 65
+          },
+          {
+            "relicId": "relic:fable",
+            "bearer": 5,
+            "rank": 60
+          }
+        ],
+        "cardTargets": {
+          "cardset:inquisitor": 2,
+          "cardset:phoenix": 2,
+          "cardset:lich": 2,
+          "cardset:maniac": 2
+        },
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "endgame",
+      "rdTarget": 500,
+      "headline": "Live to Serve and Death Guild apotheosis",
+      "summary": "The RD 500 snapshot finishes Corpse Bloom: Live to Serve ascension, Death Guild rank 50, Carcinogen/Side Effects/Breath of Death/Neurotoxicity/Teratogen anointments, Tier 3 Inquisitor/Phoenix/Lich/Maniac cards, rank-100 Relics and Eldritch Grimoire as the Slot 4 fusion partner.",
+      "goals": [
+        "Ascend Animator for Live to Serve and reach Death Guild rank 50.",
+        "Swap Eldritch Grimoire into Slot 4 and equip the five Hydranox Toxicologist anointments.",
+        "Max Thrive On Death and finish all Relics at 100 plus Tier 3 cards."
+      ],
+      "changes": [
+        "Add Live to Serve and replace Plague Surgeon with Eldritch Grimoire for double casts on ally deaths.",
+        "Curate Nether targets toward Dead Butterflies, Pyre, Overpowered and Limitless."
+      ],
+      "tips": [
+        "In play, protect Animatus until Forbidden Magic has triggered; Live to Serve then brings the whole team back and the attrition loop restarts with full bodies.",
+        "The proxy simulation understates this build because Animatus systems are missing. Treat the optimizer-tested result as a legality and floor check, not as the true ceiling."
+      ],
+      "commentary": {
+        "macros": "Endgame loop: fodder deaths feed Thrive On Death -> Dead Butterflies and Undeath keep bodies on the field -> Blessed Chimera Raging Spirit revives with random traits -> Eldritch Essence double-casts from every death -> Death and Decay Corpse Explosion clears waves -> Forbidden Magic and Live to Serve reset the board.",
+        "weakness": "Design-first gaps apply: no Animatus subsystem, Live to Serve and related triggers unmodeled; proxy damage is low and hard scenarios can fail. Optimizer-tested, best-found under assumptions; coverage 97% (195 exact, 120 approx)."
+      },
+      "upgradePriority": [
+        "Live to Serve > Eldritch Grimoire swap > rank-100 Ripplevein > Tier 3 cards.",
+        "Carcinogen anointment completes the poison overlay; get it before pushing Gate difficulty."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:animator",
+        "party": [
+          {
+            "creatureId": "creature:animatus",
+            "fusionId": "creature:reclusive-wight",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:health"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:damagereduction"
+              ],
+              "spellSlotId": "spell:corpse-explosion"
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:sword-dance",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:corpse-explosion",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-zombie",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:corpse-shield",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dark-summoning",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dread-wight",
+            "fusionId": "creature:dusk-ossein",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:health",
+                "artmod:defense",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:corpse-shield"
+            },
+            "artifactTraitId": "trait:undeath",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:dead-butterflies",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:summon-horde",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:summon-unstable-horror",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:vampirism",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:corpse-shield",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:soul-rage",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:asclepias-fae",
+            "fusionId": "creature:terror-wight",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:health",
+                "artmod:defense",
+                "artmod:health"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:corpse-explosion"
+            },
+            "artifactTraitId": "trait:dark-embrace",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:thirst-for-blood",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:summon-zombie",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:summon-zombie",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-horde",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dark-summoning",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:blessed-chimera",
+            "fusionId": "creature:eldritch-grimoire",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:health",
+                "artmod:defense"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:damagereduction"
+              ],
+              "spellSlotId": "spell:dark-summoning"
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:armiger-strike",
+                null
+              ],
+              "spellIds": [
+                "spell:summon-dire-wolf",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:summon-dire-wolf",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-animated-weapon",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-animated-gem",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:improvised-recitation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:gravekeeper",
+            "fusionId": "creature:lich-necromancer",
+            "artifact": {
+              "typeId": "shield",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:health",
+                "artmod:defense",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:damagereduction",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:summon-horde"
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:overpowered",
+                null
+              ],
+              "spellIds": [
+                "spell:summon-unstable-horror",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:summon-unstable-horror",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-horde",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dark-summoning",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:corpse-explosion",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:lich-king",
+            "fusionId": "creature:lich-bloodletter",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:health"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:damagereduction"
+              ],
+              "spellSlotId": "spell:corpse-explosion"
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:limitless",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:corpse-explosion",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:dark-summoning",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:summon-horde",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:vampirism",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:soul-rage",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:animator:thrive-on-death": 50,
+          "perk:animator:death-and-decay": 1,
+          "perk:animator:dancing-blade": 1,
+          "perk:animator:dark-anima": 1,
+          "perk:animator:grimkeeper": 1,
+          "perk:animator:forbidden-magic": 1,
+          "perk:animator:live-to-serve": 1
+        },
+        "perkOrder": [
+          "perk:animator:thrive-on-death",
+          "perk:animator:death-and-decay",
+          "perk:animator:dancing-blade",
+          "perk:animator:dark-anima",
+          "perk:animator:grimkeeper",
+          "perk:animator:forbidden-magic",
+          "perk:animator:live-to-serve"
+        ],
+        "anointments": [
+          "perk:toxicologist:carcinogen",
+          "perk:toxicologist:side-effects",
+          "perk:toxicologist:breath-of-death",
+          "perk:toxicologist:neurotoxicity",
+          "perk:toxicologist:teratogen"
+        ],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:ripplevein",
+            "bearer": 4,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:arbiter",
+            "bearer": 0,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:bloodseeker",
+            "bearer": 1,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 5,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:brambleskin",
+            "bearer": 2,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:fable",
+            "bearer": 3,
+            "rank": 100
+          }
+        ],
+        "cardTargets": {
+          "cardset:inquisitor": 3,
+          "cardset:phoenix": 3,
+          "cardset:lich": 3,
+          "cardset:maniac": 3
+        },
+        "guildTargets": {
+          "death": 50
+        }
+      }
+    }
+  ],
+  "evidence": {
+    "verification": "simulated",
+    "dataVersion": "2026-12-19",
+    "summary": "Design-first guide confirmed for legality and stage envelopes across five stages. Endgame was Optimizer-tested under Endgame caps as an ordinary six-creature proxy; the simulator has no Animatus subsystem, so results are best-found under assumptions and understate the in-game Corpse Bloom engine.",
+    "rd": 500,
+    "scenarioIds": [
+      "master:wight",
+      "master:lich",
+      "master:phoenix",
+      "master:chimera",
+      "realm:pack:path-of-the-damned:rd240",
+      "realm:pack:path-of-the-damned:rd415",
+      "realm:pack:bastion-of-the-void:rd415",
+      "gate:erebyss:d6",
+      "gate:perdition:d6"
+    ],
+    "engineSupport": "design-first",
+    "knownModelGaps": [
+      "No Animatus subsystem: Thrive On Death is a wrong-target approximation and Live to Serve, Grimkeeper, Forbidden Magic, Masterpiece and Gray Matter slots are unmodeled or mismodeled.",
+      "Seven Animator mechanics are dead or approximated overall: Endowment, Cogmind, Damnation's Edge, Forged by Pain, Masterpiece, Live to Serve and Gray Matter extra Spell Gem slots.",
+      "Random revive/trait rolls from Blessed Chimera Raging Spirit and Asclepias Fae chain are simplified, so attrition depth is under-scored.",
+      "Proxy coverage is 97% (195 exact, 120 approx, 0 unmodeled) for the ordinary creature shell only.",
+      "Death-spell health costs, minion persistence through Grimkeeper and Nether roll randomness are planning approximations."
+    ],
+    "optimizer": {
+      "dummyDamage": 94204,
+      "enemySurvivabilityPct": 100,
+      "coveragePct": 97,
+      "objectives": [
+        "Proxy-only: score the ordinary six-creature shell on dummy and enemy benchmarks at Lv 100.",
+        "Enforce Endgame caps and preserve curated gear identities with upgrade policy.",
+        "Report exact/approx/unmodeled coverage for transparency."
+      ],
+      "notes": [
+        "Optimizer-tested · best found under assumptions. stageId=endgame, gearPolicy=upgrade; creatures, fusions, order, traits, perks and cards locked.",
+        "Optimizer ran with stageId endgame and gearPolicy upgrade; the proxy score is a floor check, not the Corpse Bloom ceiling.",
+        "Eldritch Grimoire is included only in Endgame because it is a guild creature outside earlier envelopes."
+      ]
+    },
+    "sim": {
+      "horizonTurns": 10,
+      "clearedScenarios": [
+        "master:wight",
+        "master:lich",
+        "master:phoenix",
+        "realm:pack:path-of-the-damned:rd240",
+        "realm:pack:bastion-of-the-void:rd415",
+        "gate:perdition:d6"
+      ],
+      "failedScenarios": [
+        "master:chimera",
+        "realm:pack:path-of-the-damned:rd415",
+        "gate:erebyss:d6"
+      ],
+      "notes": [
+        "Simulated scenario run at Lv 100, 10-turn horizon, max gear, all baselines on: cleared 6 of 9 listed scenarios (profile-only excluded).",
+        "Scenario runs at Lv 100, 10-turn horizon, max gear and all baselines on; master:chimera, path-of-the-damned rd415 and gate:erebyss d6 fail in the proxy shell.",
+        "Failures reflect the unmodeled Animatus engine and slow attrition in the simulator; profile-only scenarios are excluded."
+      ]
+    }
+  },
+  "curator": "Siralum Atlas",
+  "revision": 1
+}

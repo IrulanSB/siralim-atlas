@@ -136,5 +136,20 @@ describe('optimizer made-build comparison + Save & Compare output', () => {
     expect(parsed.settings?.gearMode).toBe('max');
     expect(parsed.settings?.scenario).toBe('custom');
     expect(parsed.settings?.encounter?.label).toBe('Enemy attack benchmark');
+    // Fallback auto set without data/index still round-trips through set= and recomputes in Compare.
+    expect(parsed.scenarioSet?.mode).toBe('auto');
+    expect(parsed.scenarioSet?.picks).toEqual([{ kind: 'dummy' }, { kind: 'enemy-attack' }]);
+
+    // With data/index: current link scenario (Enemy attack benchmark) first, then Dummy, auto library pick.
+    const navWithSet = buildSaveAndCompareNavigation({ optimizedCopy: copy, made, result, data, index });
+    expect(navWithSet.scenarioSet.mode).toBe('auto');
+    expect(navWithSet.scenarioSet.picks[0]).toEqual({ kind: 'current' });
+    expect(navWithSet.scenarioSet.picks.map((p) => (p.kind === 'library' ? `library:${p.id}` : p.kind))).toEqual([
+      'current', 'dummy', 'library:master:efreet',
+    ]);
+    expect(navWithSet.path).toContain('set=');
+    const parsedWithSet = parseCompareShareLocation(navWithSet.path, data, index);
+    expect(parsedWithSet.scenarioSet).toEqual(navWithSet.scenarioSet);
+    expect(parsedWithSet.hasScenarioSetParam).toBe(true);
   }, 20000);
 });

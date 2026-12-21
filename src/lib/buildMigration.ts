@@ -1,6 +1,8 @@
-import type { Build } from './types';
+import type { AtlasGuideStageId, Build } from './types';
+import { isAtlasGuideStageId } from './atlasGuides';
 
 const MAX_SHARED_ORIGIN_LENGTH = 200;
+const MAX_GUIDE_ORIGIN_LENGTH = 200;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -16,6 +18,22 @@ export function normalizeOriginSharedId(value: unknown): string | undefined {
   if (!trimmed || trimmed.length > MAX_SHARED_ORIGIN_LENGTH) return undefined;
   if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) return undefined;
   return trimmed;
+}
+
+/** Normalize an Atlas guide origin reference (e.g. "atlas:hell-knight"); invalid values become undefined. */
+export function normalizeOriginGuideId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > MAX_GUIDE_ORIGIN_LENGTH) return undefined;
+  if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+/** Keep only a valid Atlas guide stage id ("early"|"mid"|"late"|"gate"|"endgame"). */
+export function normalizeOriginStageId(value: unknown): AtlasGuideStageId | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return isAtlasGuideStageId(trimmed) ? trimmed : undefined;
 }
 
 /* --------------------------------------------------------------------------
@@ -151,6 +169,15 @@ export function migrateLegacyBuild(raw: unknown): Build | null {
   const originSharedId = normalizeOriginSharedId(raw.originSharedId);
   delete rest.originSharedId;
   if (originSharedId) rest.originSharedId = originSharedId;
+
+  const originGuideId = normalizeOriginGuideId(raw.originGuideId);
+  const originStageId = normalizeOriginStageId(raw.originStageId);
+  delete rest.originGuideId;
+  delete rest.originStageId;
+  if (originGuideId) {
+    rest.originGuideId = originGuideId;
+    if (originStageId) rest.originStageId = originStageId;
+  }
 
   if (raw.isSample === true) rest.isSample = true;
   else delete rest.isSample;

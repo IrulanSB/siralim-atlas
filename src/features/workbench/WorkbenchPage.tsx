@@ -1,28 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, Copy, Download, FileQuestion, Gem, Layers, Loader2, MoreHorizontal, Pencil, Plus, Redo2,
-  ScrollText, Send, Share2, ShieldCheck, Trash2, Undo2, X, XCircle,
+  ArrowLeft, BookOpen, CheckCircle2, Copy, Dna, Download, FileQuestion, Gem, Layers, MoreHorizontal, Pencil, Plus, Redo2,
+  ScrollText, Send, Share2, ShieldCheck, Sparkles, Trash2, Undo2, X, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds, useBuildSaveStatus } from '../../lib/store';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import {
-  artifactTierRules, createEmptySlot, defaultGemSlots, effectiveBaseStats, effectiveCreatureClass, gemSlotCount,
+  artifactTierRules, createEmptyBuild, createEmptySlot, defaultGemSlots, effectiveBaseStats, effectiveCreatureClass, gemSlotCount,
   makeEmptyArtifact, makeEmptyGem, makeEmptyNether, propSlotsForTier, summarizeIssues, syncGemSlots, validateBuild,
 } from '../../lib/build';
+import {
+  maxArtifactTier, maxCardTargets, maxGemTiers, maxGuildTargets, maxNetherExtraGemSlots, maxNonAscensionPerks, maxRelicRanks,
+  setNetherEstimateRarity, trimAnointments,
+} from '../../lib/maximize';
+import type { MaximizeOptionId } from '../../lib/maximize';
+import { prunePerkOrderForSpec } from '../../lib/perkOrder';
+import { fusionPreview } from '../../lib/fusionPlan';
 import { formatNumber } from '../../lib/format';
 import {
   CREATURE_THEMES, gemSwappedClass, isStatlessPickerItem, pickerItemHasTheme,
 } from '../../lib/pickerUtils';
 import type {
-  AppData, ArtifactPlan, Build, DataIndexes, GemPlan, NetherPlan, PartySlot, PickerItem, RelicPlan, ValidationIssue,
+  AppData, ArtifactPlan, Build, Creature, DataIndexes, GemPlan, NetherPlan, PartySlot, PickerItem, RelicPlan, ValidationIssue,
 } from '../../lib/types';
 import { Picker } from '../../components/Picker';
-import type { PickerQuickFilter, PickerSelectFilter } from '../../components/Picker';
+import type {
+  PickerFacetGroup, PickerQuickFilter, PickerRecommendedConfig, PickerSelectFilter, PickerSortOption,
+} from '../../components/Picker';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
-import { ClassBadge, CreatureSprite, EmptyState } from '../../components/ui';
+import { ClassBadge, CreatureSprite, EmptyState, Modal } from '../../components/ui';
+import { InkSaveSigil, SpecSeal } from '../../components/Motion';
 import { downloadBuildJson } from '../plan/export';
 import { TeamPanel } from '../team/TeamPanel';
 import { usePickerItemSets } from './pickerItems';
@@ -33,11 +43,22 @@ import type { SlotTools } from './SlotEditor';
 import { SourcesAside } from './SourcesAside';
 import type { IssueQuickAction } from './SourcesAside';
 import { buildSlotSourceEntries } from './sources';
-import type { ActiveSlot, AsideTab, PickerRequest, SourceFocus } from './types';
+import type { ActiveSlot, AsideTab, MaxPulse, PickerRequest, SourceFocus } from './types';
+import { SpecChooser } from './SpecChooser';
+import { specAbbr } from './specChooserHelpers';
+import { MaximizeMenu } from './MaximizeMenu';
+import { FusionBoard } from './FusionBoard';
+import type { FusionBoardApplyResult } from './FusionBoard';
+import { FusionCandidatePreview } from './FusionCandidatePreview';
+import { buildSpellPickerConfig } from './spellPicker';
+import { recommendationsForPicker } from '../../lib/advisor';
+import type { AdvicePickerTarget } from '../../lib/advisor';
+import { AdvisorPanel, useAdvisorReport } from './AdvisorPanel';
 import './workbench.css';
 
 const NO_ITEMS: PickerItem[] = [];
 const SLOT_CLIPBOARD_KEY = 'siralim.atlas.wb.slotClipboard';
+const SPEC_SKIP_KEY_PREFIX = 'siralim.atlas.wb.specSkipped.';
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 const TEAM_SECTION_IDS: Record<string, string> = {
   specialization: 'team-spec-title',
@@ -47,6 +68,278 @@ const TEAM_SECTION_IDS: Record<string, string> = {
   cards: 'team-cards-title',
   guilds: 'team-guilds-title',
 };
+const CREATURE_CLASS_ORDER = ['Chaos', 'Death', 'Life', 'Nature', 'Sorcery'];
+
+function hasSpecSkipMarker(buildId: string): boolean {
+  try {
+    return window.sessionStorage.getItem(`${SPEC_SKIP_KEY_PREFIX}${buildId}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setSpecSkipMarker(buildId: string): void {
+  try {
+    window.sessionStorage.setItem(`${SPEC_SKIP_KEY_PREFIX}${buildId}`, '1');
+  } catch {
+    // Session storage may be unavailable; the chooser still stays closed for this render tree.
+  }
+}
+
+function clearSpecSkipMarker(buildId: string): void {
+  try {
+    window.sessionStorage.removeItem(`${SPEC_SKIP_KEY_PREFIX}${buildId}`);
+  } catch {
+    // ignore
+  }
+}
+
+function isBlankBuild(b: Build): boolean {
+  if (b.specializationId != null) return false;
+  if ((b.notes ?? '').trim() !== '') return false;
+  if (Object.values(b.perkRanks ?? {}).some((v) => (v ?? 0) > 0)) return false;
+  if ((b.anointments ?? []).length > 0) return false;
+  if ((b.relics ?? []).some((r) => !!r.relicId || r.bearer != null)) return false;
+  if (Object.values(b.cardTargets ?? {}).some((v) => (v ?? 0) > 0)) return false;
+  if (Object.values(b.guildTargets ?? {}).some((v) => (v ?? 0) > 0)) return false;
+  if ((b.party ?? []).some(slotHasAnyContent)) return false;
+  return true;
+}
+
+function advicePickerToRequest(target: AdvicePickerTarget): PickerRequest | null {
+  const base = { slotIndex: target.slotIndex, reason: target.reason, suggestedClass: target.suggestedClass, suggestedPropId: target.suggestedPropId };
+  switch (target.kind) {
+    case 'creature':
+    case 'fusion':
+    case 'artifactTrait':
+    case 'artifactSpell':
+      return { ...base, kind: target.kind };
+    case 'stat':
+    case 'trick':
+    case 'netherTrait':
+    case 'netherSpell':
+      return { ...base, kind: target.kind, index: target.index ?? 0 };
+    case 'gemSpell':
+      return { ...base, kind: 'gemSpell', gemIndex: target.gemIndex ?? 0 };
+    case 'gemProp':
+      return { ...base, kind: 'gemProp', gemIndex: target.gemIndex ?? 0, propIndex: target.propIndex ?? 0 };
+    default:
+      return null;
+  }
+}
+
+interface MaxResolved {
+  actionId: MaximizeOptionId;
+  nextBuild: Build;
+  changed: boolean;
+  summary: string;
+  detailLines: string[];
+  costly: boolean;
+  title: string;
+  confirmLabel: string;
+  slotIndex?: number;
+}
+
+function resolveMaxAction(actionId: MaximizeOptionId, build: Build, data: AppData, slotIndex?: number): MaxResolved {
+  const base = {
+    actionId,
+    costly: false,
+    title: 'Confirm maximize action',
+    confirmLabel: 'Apply',
+    slotIndex,
+  };
+  switch (actionId) {
+    case 'max-perks': {
+      const res = maxNonAscensionPerks(build, data);
+      return {
+        ...base,
+        nextBuild: res.build,
+        changed: res.changed,
+        summary: res.summary,
+        detailLines: [
+          `+${formatNumber(res.details.addedPoints)} perk points added`,
+          `${formatNumber(res.details.totalPoints)} perk points total after`,
+        ],
+        costly: true,
+        title: 'Max normal perks?',
+        confirmLabel: 'Max normal perks',
+      };
+    }
+    case 'max-perks-ascension': {
+      const res = maxNonAscensionPerks(build, data, { includeAscension: true });
+      return {
+        ...base,
+        nextBuild: res.build,
+        changed: res.changed,
+        summary: res.summary,
+        detailLines: [
+          `+${formatNumber(res.details.addedPoints)} perk points added (includes Ascension)`,
+          `${formatNumber(res.details.totalPoints)} perk points total after`,
+        ],
+        costly: true,
+        title: 'Max all perks including Ascension?',
+        confirmLabel: 'Max all perks',
+      };
+    }
+    case 'max-relics': {
+      const res = maxRelicRanks(build, data);
+      return {
+        ...base,
+        nextBuild: res.build,
+        changed: res.changed,
+        summary: res.summary,
+        detailLines: [
+          `+${formatNumber(res.details.addedPiety)} Piety added`,
+          `${formatNumber(res.details.totalPiety)} Piety total after`,
+        ],
+        costly: true,
+        title: 'Max Relic ranks?',
+        confirmLabel: 'Max relic ranks',
+      };
+    }
+    case 'max-cards': {
+      const res = maxCardTargets(build, data);
+      return { ...base, nextBuild: res.build, changed: res.changed, summary: res.summary, detailLines: [] };
+    }
+    case 'max-guilds': {
+      const res = maxGuildTargets(build, data);
+      return { ...base, nextBuild: res.build, changed: res.changed, summary: res.summary, detailLines: [] };
+    }
+    case 'max-artifact-tiers': {
+      const res = maxArtifactTier(build, data, { slotIndex });
+      return {
+        ...base,
+        nextBuild: res.build,
+        changed: res.changed,
+        summary: res.summary,
+        detailLines: [
+          `+${formatNumber(res.details.addedBrimstone)} Brimstone added`,
+          `${formatNumber(res.details.totalBrimstone)} Brimstone total after`,
+        ],
+        costly: true,
+        title: slotIndex != null ? `Max Artifact in Slot ${pad2(slotIndex + 1)} to T50?` : 'Max Artifact tiers?',
+        confirmLabel: 'Max artifact tiers',
+      };
+    }
+    case 'max-artifact-complete': {
+      const res = maxArtifactTier(build, data, { extraUpgrade: true, slotIndex });
+      return {
+        ...base,
+        nextBuild: res.build,
+        changed: res.changed,
+        summary: res.summary,
+        detailLines: [
+          `+${formatNumber(res.details.addedBrimstone)} Brimstone added`,
+          `${formatNumber(res.details.totalBrimstone)} Brimstone total after`,
+        ],
+        costly: true,
+        title: slotIndex != null
+          ? `Max Artifact in Slot ${pad2(slotIndex + 1)} to T50 + post-50?`
+          : 'Max Artifact tiers + post-50 upgrade?',
+        confirmLabel: slotIndex != null ? 'Apply T50 + post-50' : 'Max artifacts + upgrades',
+      };
+    }
+    case 'max-gem-tiers': {
+      const res = maxGemTiers(build, data);
+      const maxTier = Math.max(1, Math.round(data.rules.spellGemRules.maxTier || 15));
+      if (slotIndex != null) {
+        const changes = res.details.changes.filter((c) => c.slotIndex === slotIndex);
+        const targetSlot = res.build.party[slotIndex];
+        if (!res.changed || changes.length === 0 || !targetSlot) {
+          const slot = build.party[slotIndex];
+          const hasSpellGem = !!slot?.gems.some((g) => !!g.spellId);
+          return {
+            ...base,
+            nextBuild: build,
+            changed: false,
+            summary: hasSpellGem
+              ? `All selected Spell Gems in Slot ${pad2(slotIndex + 1)} are already at max tier (${maxTier}).`
+              : `No Spell Gems with a spell selected in Slot ${pad2(slotIndex + 1)}.`,
+            detailLines: [],
+          };
+        }
+        const nextBuild: Build = {
+          ...res.build,
+          party: build.party.map((s, i) => (i === slotIndex ? res.build.party[slotIndex] : s)),
+        };
+        return {
+          ...base,
+          nextBuild,
+          changed: true,
+          summary: `Maxed ${changes.length} Spell Gem${changes.length === 1 ? '' : 's'} to tier ${maxTier} in Slot ${pad2(slotIndex + 1)}.`,
+          detailLines: [],
+        };
+      }
+      return { ...base, nextBuild: res.build, changed: res.changed, summary: res.summary, detailLines: [] };
+    }
+    case 'max-nether-extra-gems': {
+      const maxSlots = Math.max(0, Math.round(Number.isFinite(data.rules.netherStoneRules.estimatedMaxSpellSlots) ? data.rules.netherStoneRules.estimatedMaxSpellSlots : 8));
+      if (slotIndex != null) {
+        const res = maxNetherExtraGemSlots(build, data);
+        const changes = res.details.changes.filter((c) => c.slotIndex === slotIndex);
+        const targetSlot = res.build.party[slotIndex];
+        const slot = build.party[slotIndex];
+        if (!res.changed || changes.length === 0 || !targetSlot) {
+          return {
+            ...base,
+            nextBuild: build,
+            changed: false,
+            summary: !slot?.nether.enabled
+              ? `No enabled Nether Stone in Slot ${pad2(slotIndex + 1)}.`
+              : `Nether extra Spell Gem slots in Slot ${pad2(slotIndex + 1)} are already ${maxSlots}.`,
+            detailLines: [],
+          };
+        }
+        const nextBuild: Build = {
+          ...res.build,
+          party: build.party.map((s, i) => (i === slotIndex ? res.build.party[slotIndex] : s)),
+        };
+        return {
+          ...base,
+          nextBuild,
+          changed: true,
+          summary: `Set Nether extra Spell Gem slots to ${changes[0].to} in Slot ${pad2(slotIndex + 1)}.`,
+          detailLines: [],
+        };
+      }
+      const res = maxNetherExtraGemSlots(build, data);
+      return { ...base, nextBuild: res.build, changed: res.changed, summary: res.summary, detailLines: [] };
+    }
+    case 'estimate-nether-rarity': {
+      const res = slotIndex != null
+        ? setNetherEstimateRarity(build, data, slotIndex)
+        : setNetherEstimateRarity(build, data);
+      return { ...base, nextBuild: res.build, changed: res.changed, summary: res.summary, detailLines: [] };
+    }
+    case 'trim-anointments': {
+      const res = trimAnointments(build, data);
+      const detailLines: string[] = [];
+      if (res.changed) {
+        if (res.details.removedIneligibleCount) detailLines.push(`${res.details.removedIneligibleCount} ineligible removed`);
+        if (res.details.removedDuplicateCount) detailLines.push(`${res.details.removedDuplicateCount} duplicate removed`);
+        if (res.details.removedOverCapCount) detailLines.push(`${res.details.removedOverCapCount} over-cap removed`);
+      }
+      return { ...base, nextBuild: res.build, changed: res.changed, summary: res.summary, detailLines };
+    }
+    default:
+      return { ...base, nextBuild: build, changed: false, summary: 'Nothing to do.', detailLines: [] };
+  }
+}
+
+function nextUnfilledTargetSlot(party: PartySlot[], kind: 'fusion' | 'creature', current: number): number | null {
+  if (party.length === 0) return null;
+  for (let step = 1; step < party.length; step += 1) {
+    const idx = (current + step) % party.length;
+    const slot = party[idx];
+    if (!slot) continue;
+    if (kind === 'fusion') {
+      if (!!slot.creatureId && (!slot.fusionId || slot.fusionId === slot.creatureId)) return idx;
+    } else if (!slot.creatureId) {
+      return idx;
+    }
+  }
+  return null;
+}
 
 type PickerBadge = NonNullable<PickerItem['badges']>[number];
 
@@ -220,72 +513,6 @@ function withBadges(item: PickerItem, extra: PickerBadge[]): PickerItem {
   return { ...item, badges: [...(item.badges ?? []), ...extra] };
 }
 
-function FusionPreview({ slot, slotIndex, index }: { slot: PartySlot; slotIndex: number; index: DataIndexes }) {
-  const primary = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
-  const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
-  const effClass = effectiveCreatureClass(slot, index);
-  const stats = effectiveBaseStats(slot, index);
-  const partnerTrait = partner ? index.traitById.get(partner.traitId) ?? null : null;
-  const fusedTraitName = partner ? (partnerTrait?.name || partner.traitName || 'Not documented') : null;
-  const primaryStats = primary?.hasStats && primary.baseStats ? primary.baseStats : null;
-  const partnerStats = partner?.hasStats && partner.baseStats ? partner.baseStats : null;
-  const averaged = !!primaryStats && !!partnerStats;
-  const statNote = stats
-    ? averaged
-      ? `averaged with ${partner?.name ?? 'partner'}, rounded down`
-      : partner ? 'one parent has no documented stats — the other set is kept' : 'primary base before fusion'
-    : 'no base stats documented';
-  return (
-    <div className="wb-fusepreview">
-      <div className="wb-fusepreview-head">
-        <span className="eyebrow">Fusion preview</span>
-        <span className="wb-fusepreview-status">
-          {partner ? <>Current partner: <strong>{partner.name}</strong></> : 'No partner chosen yet — choose one below'}
-        </span>
-      </div>
-      <div className="wb-fusepreview-body">
-        <div className="wb-fusepreview-primary">
-          {primary ? (
-            <>
-              <CreatureSprite name={primary.name} sprite={primary.sprite} klass={primary.klass} size="sm" />
-              <div className="wb-fusepreview-names">
-                <strong>{primary.name}</strong>
-                <span>{primary.klass || 'Unknown class'} · {primary.family === primary.race ? primary.family : `${primary.family} · ${primary.race}`}</span>
-              </div>
-            </>
-          ) : (
-            <span className="wb-fusepreview-empty">Slot {pad2(slotIndex + 1)} has no primary creature yet.</span>
-          )}
-        </div>
-        <dl className="wb-fusepreview-facts">
-          <div>
-            <dt>Effective class</dt>
-            <dd>{effClass || '—'}{partner ? ` (from ${partner.name})` : primary ? ' (primary)' : ''}</dd>
-          </div>
-          <div>
-            <dt>Fused trait</dt>
-            <dd>{fusedTraitName ?? (primary ? 'Partner’s innate trait' : '—')}</dd>
-          </div>
-          <div className="is-wide">
-            <dt>Base stats</dt>
-            <dd>
-              {stats
-                ? `HP ${stats.health} · Atk ${stats.attack} · Int ${stats.intelligence} · Def ${stats.defense} · Spd ${stats.speed} · Total ${stats.total}`
-                : 'Not documented'}
-              {' '}<span className="wb-fusepreview-note">({statNote})</span>
-            </dd>
-          </div>
-        </dl>
-      </div>
-      {primary ? (
-        <p className="wb-fusepreview-rule">
-          A partner sets this creature’s effective class, turns its innate trait into the Fused trait, and averages both base stat lines.
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 function annotateTraitItems(
   items: PickerItem[],
   slot: PartySlot,
@@ -330,12 +557,22 @@ interface PickerView {
   placeholder: string;
   items: PickerItem[];
   selectedId: string | null;
+  quickMode?: 'single' | 'multi';
+  initialQuick?: string[];
   quickFilters?: PickerQuickFilter[];
   selectFilters?: PickerSelectFilter[];
+  facets?: PickerFacetGroup[];
+  sortOptions?: PickerSortOption[];
+  defaultSort?: string;
+  recommended?: PickerRecommendedConfig;
   contextBanner?: ReactNode;
   defaultHidden?: { label: string; match: (item: PickerItem) => boolean };
   recentKey?: string;
   isDisabled?: (item: PickerItem) => boolean;
+  variant?: 'default' | 'wide';
+  hideGroups?: boolean;
+  compact?: boolean;
+  useNext?: boolean;
 }
 
 /** Maps the open picker request to the shared Picker's props for the current slot state. */
@@ -367,42 +604,6 @@ function describePicker(req: PickerRequest, build: Build, data: AppData, index: 
       if (f.traitId) partyTraitIds.add(f.traitId);
     }
   }
-  const creatureQuickFilters = (): PickerQuickFilter[] => {
-    const out: PickerQuickFilter[] = [];
-    if (slotClasses.size > 0) {
-      out.push({
-        id: 'party-class',
-        label: 'Party class',
-        title: `Class appears in this party (${[...slotClasses].join(', ')})`,
-        match: (it) => slotClasses.has(it.accent ?? ''),
-      });
-    }
-    if (slotFamilies.size > 0) {
-      out.push({
-        id: 'party-family',
-        label: 'Party family',
-        title: 'Family appears in this party',
-        match: (it) => {
-          const c = index.creatureById.get(it.id);
-          return !!c && slotFamilies.has(c.family);
-        },
-      });
-    }
-    return out;
-  };
-  const creatureThemesSelect = (): PickerSelectFilter[] => [{
-    id: 'theme',
-    label: 'Theme',
-    options: [
-      { value: 'all', label: 'All themes', match: () => true },
-      ...CREATURE_THEMES.map((t) => ({
-        value: t.id,
-        label: t.label,
-        match: (it: PickerItem) => pickerItemHasTheme(it, t.id),
-      })),
-    ],
-  }];
-
   // How every creature is already used in the party (primary / fusion partner).
   const usage = new Map<string, { primary: number[]; fusion: number[] }>();
   build.party.forEach((s, si) => {
@@ -418,15 +619,145 @@ function describePicker(req: PickerRequest, build: Build, data: AppData, index: 
     }
   });
 
+  const creatureQuickFilters = (kind: 'creature' | 'fusion'): PickerQuickFilter[] => {
+    const out: PickerQuickFilter[] = [];
+    if (slotClasses.size > 0) {
+      out.push({
+        id: 'party-class',
+        label: 'Party class',
+        title: `Class appears in this party (${[...slotClasses].join(', ')})`,
+        match: (it) => slotClasses.has(index.creatureById.get(it.id)?.klass ?? it.accent ?? ''),
+      });
+    }
+    if (slotFamilies.size > 0) {
+      out.push({
+        id: 'party-family',
+        label: 'Party family',
+        title: 'Family appears in this party',
+        match: (it) => {
+          const c = index.creatureById.get(it.id);
+          return !!c && slotFamilies.has(c.family);
+        },
+      });
+    }
+    if (kind === 'fusion') {
+      out.push({
+        id: 'unused-as-partner',
+        label: 'Unused as partner',
+        title: 'Not already a fusion partner in another slot',
+        match: (it) => !build.party.some((s, si) => si !== req.slotIndex && s.fusionId === it.id),
+      });
+      out.push({
+        id: 'not-in-party',
+        label: 'Not in party',
+        title: 'Not used as a primary or fusion partner in any slot',
+        match: (it) => !usage.has(it.id),
+      });
+    } else {
+      out.push({
+        id: 'unused-in-party',
+        label: 'Unused in party',
+        title: 'Not used as a primary or fusion partner in any slot',
+        match: (it) => !usage.has(it.id),
+      });
+      out.push({
+        id: 'not-in-roster',
+        label: 'Not in roster',
+        title: 'Not currently a primary creature in any slot',
+        match: (it) => !build.party.some((s) => s.creatureId === it.id),
+      });
+    }
+    return out;
+  };
+
+  const creatureSelectFilters = (): PickerSelectFilter[] => {
+    const familySet = new Set<string>();
+    const classSet = new Set<string>();
+    for (const c of data.creatures) {
+      if (c.family) familySet.add(c.family);
+      if (c.klass) classSet.add(c.klass);
+    }
+    const classOptions = [
+      ...CREATURE_CLASS_ORDER.filter((k) => classSet.has(k)),
+      ...[...classSet].filter((k) => !CREATURE_CLASS_ORDER.includes(k)).sort((a, b) => a.localeCompare(b)),
+    ];
+    const familyOptions = [...familySet].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }) || a.localeCompare(b));
+    return [
+      {
+        id: 'class',
+        label: 'Class',
+        options: [
+          { value: 'all', label: 'All classes', match: () => true },
+          ...classOptions.map((klass) => ({
+            value: klass,
+            label: klass,
+            match: (it: PickerItem) => (index.creatureById.get(it.id)?.klass ?? it.accent) === klass,
+          })),
+        ],
+      },
+      {
+        id: 'family',
+        label: 'Family',
+        options: [
+          { value: 'all', label: 'All families', match: () => true },
+          ...familyOptions.map((family) => ({
+            value: family,
+            label: family,
+            match: (it: PickerItem) => index.creatureById.get(it.id)?.family === family,
+          })),
+        ],
+      },
+      {
+        id: 'theme',
+        label: 'Theme',
+        options: [
+          { value: 'all', label: 'All themes', match: () => true },
+          ...CREATURE_THEMES.map((t) => ({
+            value: t.id,
+            label: t.label,
+            match: (it: PickerItem) => pickerItemHasTheme(it, t.id),
+          })),
+        ],
+      },
+    ];
+  };
+
+  const creatureSortOptions = (): PickerSortOption[] => {
+    const metric = (pick: (c: Creature) => number | null, direction: 'asc' | 'desc') => (a: PickerItem, b: PickerItem) => {
+      const ca = index.creatureById.get(a.id);
+      const cb = index.creatureById.get(b.id);
+      const av = ca ? pick(ca) : null;
+      const bv = cb ? pick(cb) : null;
+      if (av == null && bv == null) return 0;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      return direction === 'desc' ? bv - av : av - bv;
+    };
+    return [
+      { id: 'name-asc', label: 'Name (A–Z)' },
+      { id: 'total-stats', label: 'Total stats (high → low)', compare: metric((c) => c.baseStats?.total ?? null, 'desc') },
+      { id: 'hp', label: 'HP (high → low)', compare: metric((c) => c.baseStats?.health ?? null, 'desc') },
+      {
+        id: 'realm-depth',
+        label: 'Realm Depth (early → deep)',
+        compare: metric((c) => (typeof c.realmDepth === 'number' && Number.isFinite(c.realmDepth) ? c.realmDepth : null), 'asc'),
+      },
+    ];
+  };
+
   switch (req.kind) {
     case 'creature': {
       const items = sets.creatures.map((it) => {
         const u = usage.get(it.id);
-        if (!u) return it;
         const badges: PickerBadge[] = [];
-        if (u.primary.length) badges.push({ label: `Slot ${u.primary.map((n) => pad2(n + 1)).join(', ')}`, tone: 'info' });
-        if (u.fusion.length) badges.push({ label: `Fusion ${u.fusion.map((n) => pad2(n + 1)).join(', ')}`, tone: 'violet' });
-        return withBadges(it, badges);
+        if (u) {
+          if (u.primary.length) badges.push({ label: `Slot ${u.primary.map((n) => pad2(n + 1)).join(', ')}`, tone: 'info' });
+          if (u.fusion.length) badges.push({ label: `Fusion ${u.fusion.map((n) => pad2(n + 1)).join(', ')}`, tone: 'violet' });
+        }
+        if (slot.fusionId && it.id === slot.fusionId && slot.creatureId !== it.id) {
+          badges.push({ label: 'Current partner · swaps roles', tone: 'warning' });
+        }
+        return badges.length ? withBadges(it, badges) : it;
       });
       return {
         title: 'Choose a creature',
@@ -434,10 +765,17 @@ function describePicker(req: PickerRequest, build: Build, data: AppData, index: 
         placeholder: 'Search by name, class, family, trait, material or source…',
         items,
         selectedId: slot.creatureId,
-        quickFilters: creatureQuickFilters(),
-        selectFilters: creatureThemesSelect(),
+        quickMode: 'multi',
+        quickFilters: creatureQuickFilters('creature'),
+        selectFilters: creatureSelectFilters(),
+        sortOptions: creatureSortOptions(),
+        defaultSort: 'name-asc',
         defaultHidden: { label: 'statless', match: isStatlessPickerItem },
         recentKey,
+        variant: 'wide',
+        hideGroups: true,
+        compact: true,
+        useNext: true,
       };
     }
     case 'fusion': {
@@ -451,7 +789,7 @@ function describePicker(req: PickerRequest, build: Build, data: AppData, index: 
           if (primOther.length) badges.push({ label: `Primary in Slot ${primOther.map((n) => pad2(n + 1)).join(', ')}`, tone: 'info' });
           if (fusOther.length) badges.push({ label: `Fusion in Slot ${fusOther.map((n) => pad2(n + 1)).join(', ')}`, tone: 'violet' });
         }
-        return withBadges(it, badges);
+        return badges.length ? withBadges(it, badges) : it;
       });
       return {
         title: 'Choose a fusion partner',
@@ -459,12 +797,18 @@ function describePicker(req: PickerRequest, build: Build, data: AppData, index: 
         placeholder: 'Search by name, class, family, trait, material or source…',
         items,
         selectedId: slot.fusionId,
-        quickFilters: creatureQuickFilters(),
-        selectFilters: creatureThemesSelect(),
+        quickMode: 'multi',
+        quickFilters: creatureQuickFilters('fusion'),
+        selectFilters: creatureSelectFilters(),
+        sortOptions: creatureSortOptions(),
+        defaultSort: 'name-asc',
         defaultHidden: { label: 'statless', match: isStatlessPickerItem },
-        contextBanner: <FusionPreview slot={slot} slotIndex={req.slotIndex} index={index} />,
         isDisabled: (it) => !!slot.creatureId && it.id === slot.creatureId,
         recentKey,
+        variant: 'wide',
+        hideGroups: true,
+        compact: true,
+        useNext: true,
       };
     }
     case 'artifactTrait': {
@@ -568,7 +912,23 @@ function describePicker(req: PickerRequest, build: Build, data: AppData, index: 
         arr.push(gi);
         gemUsage.set(g.spellId, arr);
       });
-      const items = sets.spells.map((it) => {
+      const recommendations = recommendationsForPicker('artifact', req.slotIndex, build, data, index, {
+        effectiveClass: effectiveKlass,
+        gemSpellUsage: gemUsage,
+        currentSpellId: slot.artifact.spellSlotId,
+      });
+      const cfg = buildSpellPickerConfig({
+        kind: 'artifact',
+        spells: data.spells,
+        spellById: index.spellById,
+        effectiveClass: effectiveKlass,
+        gemSpellUsage: gemUsage,
+        currentSpellId: slot.artifact.spellSlotId,
+        recommendations,
+        recentKey,
+      });
+      const extras = new Map<string, PickerBadge[]>();
+      for (const it of sets.spells) {
         const spell = index.spellById.get(it.id);
         const badges: PickerBadge[] = [];
         const gemsUsing = gemUsage.get(it.id) ?? [];
@@ -576,21 +936,25 @@ function describePicker(req: PickerRequest, build: Build, data: AppData, index: 
         if (spell?.klass && effectiveKlass && spell.klass !== effectiveKlass) {
           badges.push({ label: `Off-class · ${spell.klass}`, tone: 'neutral' });
         }
-        return withBadges(it, badges);
-      });
-      const quickFilters: PickerQuickFilter[] = [];
-      if (effectiveKlass) {
-        quickFilters.push({ id: 'class-match', label: 'Matching class', match: (it) => index.spellById.get(it.id)?.klass === effectiveKlass });
+        if (badges.length) extras.set(it.id, badges);
       }
-      quickFilters.push({ id: 'not-in-gems', label: 'Not in Spell Gems', match: (it) => !(gemUsage.get(it.id)?.length) });
+      const items = cfg.items.map((it) => {
+        const extra = extras.get(it.id);
+        return extra ? withBadges(it, extra) : it;
+      });
       return {
         title: 'Spell Slot — choose a spell',
         subtitle: `${at} · auto-casts on the Artifact’s trigger; gem tier and properties are ignored here`,
-        placeholder: 'Search spells by name, class, effect or source…',
+        placeholder: cfg.placeholder ?? 'Search spells by name, class, effect or source…',
         items,
         selectedId: slot.artifact.spellSlotId,
-        quickFilters,
-        recentKey,
+        quickMode: cfg.quickMode,
+        quickFilters: cfg.quickFilters,
+        facets: cfg.facets,
+        sortOptions: cfg.sortOptions,
+        defaultSort: cfg.defaultSort,
+        recommended: cfg.recommended,
+        recentKey: cfg.recentKey ?? recentKey,
         contextBanner: (
           <div className="wb-pick-context">
             <span>
@@ -612,7 +976,27 @@ function describePicker(req: PickerRequest, build: Build, data: AppData, index: 
         arr.push(gi);
         duplicateBySpell.set(g.spellId, arr);
       });
-      const items = sets.spells.map((it) => {
+      const recommendations = recommendationsForPicker('gem', req.slotIndex, build, data, index, {
+        effectiveClass: effectiveKlass,
+        swappedClass: swapped,
+        currentGemIndex: req.gemIndex,
+        currentSpellId: gem.spellId,
+        duplicateBySpell,
+      });
+      const cfg = buildSpellPickerConfig({
+        kind: 'gem',
+        spells: data.spells,
+        spellById: index.spellById,
+        effectiveClass: effectiveKlass,
+        swappedClass: swapped,
+        duplicateBySpell,
+        currentGemIndex: req.gemIndex,
+        currentSpellId: gem.spellId,
+        recommendations,
+        recentKey,
+      });
+      const extras = new Map<string, PickerBadge[]>();
+      for (const it of sets.spells) {
         const spell = index.spellById.get(it.id);
         const badges: PickerBadge[] = [];
         const others = (duplicateBySpell.get(it.id) ?? []).filter((i) => i !== req.gemIndex);
@@ -623,34 +1007,26 @@ function describePicker(req: PickerRequest, build: Build, data: AppData, index: 
         } else if (swapped && checkedClass === effectiveKlass) {
           badges.push({ label: `Class Swap → ${swapped}`, tone: 'info' });
         }
-        return withBadges(it, badges);
-      });
-      const quickFilters: PickerQuickFilter[] = [];
-      if (effectiveKlass) {
-        quickFilters.push({
-          id: 'class-match',
-          label: 'Matching class',
-          match: (it) => {
-            const spell = index.spellById.get(it.id);
-            const checkedClass = swapped ?? spell?.klass ?? null;
-            return !!checkedClass && checkedClass === effectiveKlass;
-          },
-        });
+        if (badges.length) extras.set(it.id, badges);
       }
-      quickFilters.push({
-        id: 'no-duplicate',
-        label: 'Not in other gems',
-        match: (it) => !(duplicateBySpell.get(it.id) ?? []).some((i) => i !== req.gemIndex),
+      const items = cfg.items.map((it) => {
+        const extra = extras.get(it.id);
+        return extra ? withBadges(it, extra) : it;
       });
       const openProps = propSlotsForTier(gem.tier);
       return {
         title: `Gem ${req.gemIndex + 1} — choose a spell`,
         subtitle: `${at} · off-class spells and duplicates are allowed; Checks flags them`,
-        placeholder: 'Search spells by name, class, effect or source…',
+        placeholder: cfg.placeholder ?? 'Search spells by name, class, effect or source…',
         items,
         selectedId: gem.spellId,
-        quickFilters,
-        recentKey,
+        quickMode: cfg.quickMode,
+        quickFilters: cfg.quickFilters,
+        facets: cfg.facets,
+        sortOptions: cfg.sortOptions,
+        defaultSort: cfg.defaultSort,
+        recommended: cfg.recommended,
+        recentKey: cfg.recentKey ?? recentKey,
         contextBanner: (
           <div className="wb-pick-context">
             <span>
@@ -727,14 +1103,43 @@ function describePicker(req: PickerRequest, build: Build, data: AppData, index: 
         ),
       };
     }
-    case 'netherSpell':
+    case 'netherSpell': {
+      const currentSpellId = slot.nether.spellIds[req.index] ?? null;
+      const usedSpellIds = new Set<string>();
+      build.party.forEach((s, si) => {
+        if (!s.nether?.enabled) return;
+        s.nether.spellIds.forEach((sid, k) => {
+          if (!sid) return;
+          if (si === req.slotIndex && k === req.index) return;
+          usedSpellIds.add(sid);
+        });
+      });
+      const recommendations = recommendationsForPicker('nether', req.slotIndex, build, data, index, {
+        currentSpellId,
+        usedSpellIds,
+      });
+      const cfg = buildSpellPickerConfig({
+        kind: 'nether',
+        spells: data.spells,
+        spellById: index.spellById,
+        currentSpellId,
+        usedSpellIds,
+        recommendations,
+        recentKey,
+      });
       return {
         title: `Nether Stone · Spell ${req.index + 1} (random trigger)`,
         subtitle: `${at} · the trigger is rolled randomly; the bearer is treated as the caster`,
-        placeholder: 'Search spells by name, class, effect or source…',
-        items: sets.spells,
-        selectedId: slot.nether.spellIds[req.index] ?? null,
-        recentKey,
+        placeholder: cfg.placeholder ?? 'Search spells by name, class, effect or source…',
+        items: cfg.items,
+        selectedId: currentSpellId,
+        quickMode: cfg.quickMode,
+        quickFilters: cfg.quickFilters,
+        facets: cfg.facets,
+        sortOptions: cfg.sortOptions,
+        defaultSort: cfg.defaultSort,
+        recommended: cfg.recommended,
+        recentKey: cfg.recentKey ?? recentKey,
         contextBanner: (
           <div className="wb-pick-context">
             <span><strong>Nether Stone spell roll {req.index + 1}</strong> · random trigger — not a guaranteed pick</span>
@@ -742,6 +1147,7 @@ function describePicker(req: PickerRequest, build: Build, data: AppData, index: 
           </div>
         ),
       };
+    }
     default:
       return null;
   }
@@ -759,7 +1165,9 @@ interface Notice {
 
 function openCollapsedDetailsFor(el: HTMLElement | null): void {
   if (!el) return;
-  // Open any closed <details> ancestor (e.g. jump target inside a collapsed mobile section).
+  // A collapsed block can itself be the jump target (e.g. the Nether blueprint <details>).
+  if (el instanceof HTMLDetailsElement && !el.open) el.open = true;
+  // Open any closed <details> ancestor (e.g. jump target inside a collapsed section).
   let parent = el.parentElement;
   while (parent) {
     const details = parent.closest('details');
@@ -776,6 +1184,8 @@ function openCollapsedDetailsFor(el: HTMLElement | null): void {
 export function WorkbenchPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const routeState = (location.state ?? null) as { chooseSpec?: boolean; openAdvisor?: boolean } | null;
   const { data, index } = useAppData();
   const {
     updateBuild, patchBuild, duplicateBuild, undoBuild, redoBuild, canUndo, canRedo,
@@ -790,12 +1200,18 @@ export function WorkbenchPage() {
   const [asideTab, setAsideTab] = useState<AsideTab>('sources');
   const [sourceFocus, setSourceFocus] = useState<SourceFocus | null>(null);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
+  const [pickerActiveId, setPickerActiveId] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [slotClipboard, setSlotClipboardState] = useState<SlotClipboard | null>(() => loadSlotClipboard());
   const [mobileSlotsOpen, setMobileSlotsOpen] = useState(false);
   const [mobileFocus, setMobileFocus] = useState<'editor' | 'aside'>('editor');
+  const [specChooserOpen, setSpecChooserOpen] = useState(false);
+  const [fusionBoardOpen, setFusionBoardOpen] = useState(false);
+  const [maxConfirm, setMaxConfirm] = useState<MaxResolved | null>(null);
+  const [bulkPulse, setBulkPulse] = useState<MaxPulse | null>(null);
+  const [specSealKey, setSpecSealKey] = useState(0);
 
   const lastSlotRef = useRef(0);
   /** True while the Checks tab was chosen automatically because Team & rules was opened. */
@@ -803,16 +1219,21 @@ export function WorkbenchPage() {
   const prevTabRef = useRef<AsideTab>('sources');
 
   const rootRef = useRef<HTMLDivElement>(null);
-  const headRef = useRef<HTMLElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const asideRef = useRef<HTMLElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const noticeSeqRef = useRef(0);
   const toolSeqRef = useRef(0);
+  const bulkSeqRef = useRef(0);
+  const specChooserAutoRef = useRef(true);
   const jumpTimerRef = useRef<number | null>(null);
   const flashRef = useRef<{ el: HTMLElement; timer: number } | null>(null);
 
   const pickerSets = usePickerItemSets(data, index);
+  const [fallbackAdvisorBuild] = useState(() => createEmptyBuild(data.meta.snapshot, 'advisor-preview'));
+  const advisorHook = useAdvisorReport({ build: build ?? fallbackAdvisorBuild, data, index });
+  const advisorCount = build ? advisorHook.counts.total : 0;
+  const blankBuild = useMemo(() => (build ? isBlankBuild(build) : false), [build]);
 
   const issues = useMemo(() => (build ? validateBuild(build, data, index) : []), [build, data, index]);
   const sum = useMemo(() => summarizeIssues(issues), [issues]);
@@ -883,28 +1304,6 @@ export function WorkbenchPage() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [buildId, shareOpen, picker, mobileSlotsOpen, undoAvailable, redoAvailable, undoBuild, redoBuild]);
 
-  // Keep the sticky rail/aside offset in sync with the real header height.
-  useEffect(() => {
-    const head = headRef.current;
-    const root = rootRef.current;
-    if (!head || !root) return;
-    const apply = () => {
-      const h = Math.round(head.getBoundingClientRect().height);
-      if (h > 0) root.style.setProperty('--wb-head', `${h}px`);
-    };
-    apply();
-    let ro: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(apply);
-      ro.observe(head);
-    }
-    window.addEventListener('resize', apply);
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener('resize', apply);
-    };
-  }, [buildId]);
-
   // Opening a different build starts fresh at slot 01 with the Sources tab.
   useEffect(() => {
     lastSlotRef.current = 0;
@@ -913,12 +1312,53 @@ export function WorkbenchPage() {
     setAsideTab('sources');
     setSourceFocus(null);
     setPicker(null);
+    setPickerActiveId(null);
     setShareOpen(false);
     setActionsOpen(false);
     setNotice(null);
     setMobileSlotsOpen(false);
     setMobileFocus('editor');
+    setSpecChooserOpen(false);
+    setFusionBoardOpen(false);
+    setMaxConfirm(null);
+    setBulkPulse(null);
+    setSpecSealKey(0);
+    specChooserAutoRef.current = true;
   }, [id]);
+
+  // Specialization-first flow: new-build navigation state OR a completely blank build,
+  // unless the user already skipped the chooser for this build in this tab.
+  useEffect(() => {
+    if (!build) return;
+    if (routeState?.chooseSpec) {
+      specChooserAutoRef.current = true;
+      setSpecChooserOpen(true);
+      return;
+    }
+    if (blankBuild && !hasSpecSkipMarker(build.id)) {
+      specChooserAutoRef.current = true;
+      setSpecChooserOpen(true);
+    }
+  }, [build?.id, blankBuild, routeState?.chooseSpec]);
+
+  // Apply route navigation intents (New build → chooseSpec, Numbers/Optimize → openAdvisor), then clear state.
+  useEffect(() => {
+    if (!build || !routeState) return;
+    const wantsChoose = routeState.chooseSpec === true;
+    const wantsAdvisor = routeState.openAdvisor === true;
+    if (!wantsChoose && !wantsAdvisor) return;
+    if (wantsChoose) {
+      specChooserAutoRef.current = true;
+      setSpecChooserOpen(true);
+    }
+    if (wantsAdvisor) {
+      autoTeamTabRef.current = false;
+      setAsideTab('advisor');
+      setMobileFocus('aside');
+      if (isNarrowLayout()) window.setTimeout(() => scrollToEl(asideRef.current), 40);
+    }
+    navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
+  }, [routeState, build?.id, navigate, location.pathname, location.search, location.hash]);
 
   // Mobile slots sheet: Escape closes it and the page behind it stops scrolling.
   useEffect(() => {
@@ -979,8 +1419,10 @@ export function WorkbenchPage() {
     setActiveSlot('team');
     setSourceFocus(null);
     setPicker(null);
+    setPickerActiveId(null);
     setMobileFocus('editor');
-    if (asideTab !== 'checks') {
+    // Advisor is treated like Checks: opening Team & rules does not override the reader's right-rail tab.
+    if (asideTab !== 'checks' && asideTab !== 'advisor') {
       prevTabRef.current = asideTab;
       autoTeamTabRef.current = true;
       setAsideTab('checks');
@@ -998,6 +1440,18 @@ export function WorkbenchPage() {
     setMobileFocus('aside');
     if (isNarrowLayout()) window.setTimeout(() => scrollToEl(asideRef.current), 30);
   }, []);
+
+  const openAdvisor = useCallback(() => {
+    autoTeamTabRef.current = false;
+    setAsideTab('advisor');
+    setMobileFocus('aside');
+    if (isNarrowLayout()) window.setTimeout(() => scrollToEl(asideRef.current), 40);
+  }, []);
+
+  const clearRouteState = useCallback(() => {
+    if (!routeState) return;
+    navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
+  }, [routeState, navigate, location.pathname, location.search, location.hash]);
 
   const openSources = useCallback((focus: SourceFocus) => {
     autoTeamTabRef.current = false;
@@ -1021,7 +1475,54 @@ export function WorkbenchPage() {
     if (isNarrowLayout()) window.setTimeout(() => scrollToEl(workspaceRef.current), 30);
   }, [selectTeam]);
 
-  const handleOpenPicker = useCallback((req: PickerRequest) => setPicker(req), []);
+  const openSpecChooser = useCallback(() => {
+    specChooserAutoRef.current = false;
+    setSpecChooserOpen(true);
+  }, []);
+
+  const handleSpecChoose = (specId: string) => {
+    if (!buildId) return;
+    const specName = index.specById.get(specId)?.name ?? 'Specialization';
+    toolSeqRef.current += 1;
+    updateBuild(buildId, (b) => prunePerkOrderForSpec({ ...b, specializationId: specId }, data), {
+      coalesceKey: `wb-tool-${toolSeqRef.current}`,
+    });
+    clearSpecSkipMarker(buildId);
+    specChooserAutoRef.current = false;
+    setSpecChooserOpen(false);
+    setSpecSealKey((n) => n + 1);
+    clearRouteState();
+    selectTeam();
+    setMobileFocus('editor');
+    if (isNarrowLayout()) window.setTimeout(() => scrollToEl(workspaceRef.current), 30);
+    showNotice(`${specName} selected — its perk tree and Anointments are ready in Team & rules.`, { undo: true });
+  };
+
+  const handleSpecSkip = () => {
+    if (buildId) setSpecSkipMarker(buildId);
+    specChooserAutoRef.current = false;
+    setSpecChooserOpen(false);
+    clearRouteState();
+    goToSlot(0);
+    setMobileFocus('editor');
+    showNotice('Any specialization is legal — choose one anytime from the header, Team & rules, or the slot CTA.');
+  };
+
+  const handleSpecChooserClose = () => {
+    if (specChooserAutoRef.current) {
+      handleSpecSkip();
+      return;
+    }
+    setSpecChooserOpen(false);
+    clearRouteState();
+  };
+
+  const openFusionBoard = useCallback(() => setFusionBoardOpen(true), []);
+
+  const handleOpenPicker = useCallback((req: PickerRequest) => {
+    setPickerActiveId(null);
+    setPicker(req);
+  }, []);
 
   const patchSlot = useCallback((slotIndex: number, updater: (slot: PartySlot) => PartySlot) => {
     if (!buildId) return;
@@ -1032,51 +1533,116 @@ export function WorkbenchPage() {
     }));
   }, [buildId, updateBuild, data, index]);
 
-  const applyPickerValue = (req: PickerRequest, value: string | null) => {
-    patchSlot(req.slotIndex, (slot) => {
-      switch (req.kind) {
-        case 'creature':
-          return { ...slot, creatureId: value };
-        case 'fusion':
-          return { ...slot, fusionId: value };
-        case 'artifactTrait':
-          return { ...slot, artifactTraitId: value };
-        case 'stat': {
-          const i = req.index;
-          return { ...slot, artifact: { ...slot.artifact, statSlots: slot.artifact.statSlots.map((v, k) => (k === i ? value : v)) } };
+  const applyPickerValue = (req: PickerRequest, value: string | null): { slot: PartySlot; message: string | null } | null => {
+    if (!buildId || !build) return null;
+    const slot = build.party[req.slotIndex];
+    if (!slot) return null;
+    let nextSlot: PartySlot = slot;
+    let message: string | null = null;
+    const nameOf = (cid: string | null | undefined): string => (cid ? index.creatureById.get(cid)?.name ?? cid : '');
+    const relicWarningForPrimaryChange = (oldPrimary: string | null | undefined): string | null => {
+      if (!oldPrimary) return null;
+      const bound = build.relics.filter((r) => r.bearer === req.slotIndex && !!r.relicId);
+      if (bound.length === 0) return null;
+      const names = bound.map((r) => index.relicById.get(r.relicId!)?.name ?? r.relicId).join(', ');
+      return `Relic ${names} stays bound to Slot ${pad2(req.slotIndex + 1)}${nextSlot.creatureId ? ` with ${nameOf(nextSlot.creatureId)} as its bearer` : ' with no creature'}.`;
+    };
+    switch (req.kind) {
+      case 'creature': {
+        if (value === slot.creatureId) return { slot, message: null };
+        if (value && value === slot.fusionId) {
+          // Never self-fuse: selecting the current fusion partner as primary swaps the pair's roles.
+          const oldPrimary = slot.creatureId === value ? null : slot.creatureId;
+          const newName = nameOf(value);
+          const oldName = nameOf(oldPrimary);
+          message = oldPrimary
+            ? `Swapped roles: ${newName} is now primary and ${oldName} is the fusion partner in Slot ${pad2(req.slotIndex + 1)}.`
+            : `${newName} is now the primary creature in Slot ${pad2(req.slotIndex + 1)}.`;
+          nextSlot = { ...slot, creatureId: value, fusionId: oldPrimary };
+        } else {
+          nextSlot = { ...slot, creatureId: value };
+          if (slot.creatureId && slot.creatureId !== value) {
+            const base = value
+              ? `Replaced ${nameOf(slot.creatureId)} with ${nameOf(value)} in Slot ${pad2(req.slotIndex + 1)}.`
+              : `Cleared the primary creature in Slot ${pad2(req.slotIndex + 1)}.`;
+            const relicNote = relicWarningForPrimaryChange(slot.creatureId);
+            message = relicNote ? `${base} ${relicNote}` : null;
+          }
         }
-        case 'trick': {
-          const i = req.index;
-          return { ...slot, artifact: { ...slot.artifact, trickSlots: slot.artifact.trickSlots.map((v, k) => (k === i ? value : v)) } };
-        }
-        case 'artifactSpell':
-          return { ...slot, artifact: { ...slot.artifact, spellSlotId: value } };
-        case 'gemSpell': {
-          const g = req.gemIndex;
-          return { ...slot, gems: slot.gems.map((gem, k) => (k === g ? { ...gem, spellId: value } : gem)) };
-        }
-        case 'gemProp': {
-          const g = req.gemIndex;
-          const p = req.propIndex;
-          return {
-            ...slot,
-            gems: slot.gems.map((gem, k) => (k === g
-              ? { ...gem, propertyIds: [0, 1, 2].map((pi) => (pi === p ? value : (gem.propertyIds[pi] ?? null))) }
-              : gem)),
-          };
-        }
-        case 'netherTrait': {
-          const i = req.index;
-          return { ...slot, nether: { ...slot.nether, traitIds: slot.nether.traitIds.map((v, k) => (k === i ? value : v)) } };
-        }
-        case 'netherSpell': {
-          const i = req.index;
-          return { ...slot, nether: { ...slot.nether, spellIds: slot.nether.spellIds.map((v, k) => (k === i ? value : v)) } };
-        }
-        default:
-          return slot;
+        break;
       }
-    });
+      case 'fusion': {
+        if (value && value === slot.creatureId) return null; // never self-fuse
+        if (value === slot.fusionId) return { slot, message: null };
+        nextSlot = { ...slot, fusionId: value };
+        break;
+      }
+      case 'artifactTrait': {
+        if (value === slot.artifactTraitId) return { slot, message: null };
+        nextSlot = { ...slot, artifactTraitId: value };
+        break;
+      }
+      case 'stat': {
+        const i = req.index;
+        if ((slot.artifact.statSlots[i] ?? null) === value) return { slot, message: null };
+        nextSlot = { ...slot, artifact: { ...slot.artifact, statSlots: slot.artifact.statSlots.map((v, k) => (k === i ? value : v)) } };
+        break;
+      }
+      case 'trick': {
+        const i = req.index;
+        if ((slot.artifact.trickSlots[i] ?? null) === value) return { slot, message: null };
+        nextSlot = { ...slot, artifact: { ...slot.artifact, trickSlots: slot.artifact.trickSlots.map((v, k) => (k === i ? value : v)) } };
+        break;
+      }
+      case 'artifactSpell': {
+        if (slot.artifact.spellSlotId === value) return { slot, message: null };
+        nextSlot = { ...slot, artifact: { ...slot.artifact, spellSlotId: value } };
+        break;
+      }
+      case 'gemSpell': {
+        const g = req.gemIndex;
+        const gem = slot.gems[g];
+        if (!gem || gem.spellId === value) return { slot, message: null };
+        nextSlot = { ...slot, gems: slot.gems.map((entry, k) => (k === g ? { ...entry, spellId: value } : entry)) };
+        break;
+      }
+      case 'gemProp': {
+        const g = req.gemIndex;
+        const p = req.propIndex;
+        const gem = slot.gems[g];
+        if (!gem || (gem.propertyIds[p] ?? null) === value) return { slot, message: null };
+        nextSlot = {
+          ...slot,
+          gems: slot.gems.map((entry, k) => (k === g
+            ? { ...entry, propertyIds: [0, 1, 2].map((pi) => (pi === p ? value : (entry.propertyIds[pi] ?? null))) }
+            : entry)),
+        };
+        break;
+      }
+      case 'netherTrait': {
+        const i = req.index;
+        if ((slot.nether.traitIds[i] ?? null) === value) return { slot, message: null };
+        nextSlot = { ...slot, nether: { ...slot.nether, traitIds: slot.nether.traitIds.map((v, k) => (k === i ? value : v)) } };
+        break;
+      }
+      case 'netherSpell': {
+        const i = req.index;
+        if ((slot.nether.spellIds[i] ?? null) === value) return { slot, message: null };
+        nextSlot = { ...slot, nether: { ...slot.nether, spellIds: slot.nether.spellIds.map((v, k) => (k === i ? value : v)) } };
+        break;
+      }
+      default:
+        return { slot, message: null };
+    }
+    const synced = nextSlot === slot ? slot : syncGemSlots(nextSlot, data, index, true);
+    if (synced === slot) return { slot, message: null };
+    toolSeqRef.current += 1;
+    updateBuild(buildId, (b) => ({
+      ...b,
+      party: b.party.map((s, i) => (i === req.slotIndex ? synced : s)),
+    }), { coalesceKey: `wb-pick-${toolSeqRef.current}` });
+    if (message) showNotice(message, { undo: true });
+    return { slot: synced, message };
   };
 
   const handlePickerSelect = (value: string) => {
@@ -1087,6 +1653,7 @@ export function WorkbenchPage() {
       if (slot && slot.creatureId === value) return; // never self-fuse
     }
     setPicker(null);
+    setPickerActiveId(null);
     setSourceFocus(null);
     applyPickerValue(req, value);
   };
@@ -1095,11 +1662,33 @@ export function WorkbenchPage() {
     const req = picker;
     if (!req) return;
     setPicker(null);
+    setPickerActiveId(null);
     setSourceFocus(null);
     applyPickerValue(req, null);
   };
 
-  const closePicker = useCallback(() => setPicker(null), []);
+  const handlePickerUseNext = (value: string) => {
+    const req = picker;
+    if (!req || !build || (req.kind !== 'fusion' && req.kind !== 'creature')) return;
+    if (req.kind === 'fusion') {
+      const slot = build.party[req.slotIndex];
+      if (slot && slot.creatureId === value) return; // never self-fuse
+    }
+    const applied = applyPickerValue(req, value);
+    if (!applied) return;
+    const party = build.party.map((s, i) => (i === req.slotIndex ? applied.slot : s));
+    const nextIdx = nextUnfilledTargetSlot(party, req.kind, req.slotIndex);
+    if (nextIdx != null) {
+      setPicker((prev) => (prev && prev.kind === req.kind ? { ...prev, slotIndex: nextIdx } : prev));
+    } else if (!applied.message) {
+      showNotice(`Applied to Slot ${pad2(req.slotIndex + 1)} — no unfilled ${req.kind === 'fusion' ? 'fusion partner' : 'creature'} slots remain.`);
+    }
+  };
+
+  const closePicker = useCallback(() => {
+    setPicker(null);
+    setPickerActiveId(null);
+  }, []);
 
   // --- All slot/gear operations run through updateBuild so the header Undo/Redo covers them. ---
   const runToolUpdate = (updater: (b: Build) => Build, message?: string) => {
@@ -1108,6 +1697,58 @@ export function WorkbenchPage() {
     // A fresh coalesce key per explicit tool action keeps every click its own undo step.
     updateBuild(buildId, updater, { coalesceKey: `wb-tool-${toolSeqRef.current}` });
     if (message) showNotice(message, { undo: true });
+  };
+
+  const applyMaxResolved = (resolved: MaxResolved) => {
+    if (!buildId) return;
+    toolSeqRef.current += 1;
+    updateBuild(buildId, () => resolved.nextBuild, { coalesceKey: `wb-max-${toolSeqRef.current}` });
+    bulkSeqRef.current += 1;
+    setBulkPulse({ actionId: resolved.actionId, seq: bulkSeqRef.current, slotIndex: resolved.slotIndex });
+    showNotice(resolved.summary, { undo: true });
+  };
+
+  const runMaxAction = (actionId: MaximizeOptionId, slotIndex?: number) => {
+    if (!build) return;
+    const resolved = resolveMaxAction(actionId, build, data, slotIndex);
+    if (!resolved.changed) {
+      showNotice(resolved.summary);
+      return;
+    }
+    if (resolved.costly) {
+      setMaxConfirm(resolved);
+      return;
+    }
+    applyMaxResolved(resolved);
+  };
+
+  const confirmMaxAction = () => {
+    if (!maxConfirm) return;
+    const pending = maxConfirm;
+    setMaxConfirm(null);
+    applyMaxResolved(pending);
+  };
+
+  const handleFusionBoardApply = (result: FusionBoardApplyResult) => {
+    if (!buildId || result.changedCount <= 0) return;
+    updateBuild(buildId, () => result.build, { coalesceKey: 'fusion-board' });
+    const base = `Applied ${result.changedCount} fusion change${result.changedCount === 1 ? '' : 's'}`;
+    const warningsText = result.warnings.length > 0
+      ? ` · ${result.warnings.length} warning${result.warnings.length === 1 ? '' : 's'}: ${result.warnings[0]}`
+      : '';
+    showNotice(`${base}${warningsText}`, { undo: true });
+  };
+
+  const swapFusionRoles = (slotIndex: number) => {
+    if (!build) return;
+    const slot = build.party[slotIndex];
+    if (!slot?.creatureId || !slot.fusionId || slot.creatureId === slot.fusionId) return;
+    const oldPrimaryName = index.creatureById.get(slot.creatureId)?.name ?? 'Primary';
+    const oldPartnerName = index.creatureById.get(slot.fusionId)?.name ?? 'Partner';
+    runToolUpdate((b) => ({
+      ...b,
+      party: b.party.map((s, i) => (i === slotIndex ? { ...s, creatureId: s.fusionId, fusionId: s.creatureId } : s)),
+    }), `Swapped roles in Slot ${pad2(slotIndex + 1)}: ${oldPartnerName} is now primary and ${oldPrimaryName} is the fusion partner.`);
   };
 
   const setSlotClipboard = (next: SlotClipboard | null) => {
@@ -1370,7 +2011,7 @@ export function WorkbenchPage() {
   };
 
   // --- Checks: jump to the exact section + unambiguous quick fixes ---
-  const flashAndScroll = (el: HTMLElement | null, fallback: HTMLElement | null) => {
+  const flashAndScroll = (el: HTMLElement | null, fallback: HTMLElement | null, openSelectors?: string[]) => {
     const target = el ?? fallback;
     if (!target) return;
     if (flashRef.current) {
@@ -1379,6 +2020,11 @@ export function WorkbenchPage() {
       flashRef.current = null;
     }
     openCollapsedDetailsFor(target);
+    if (openSelectors && openSelectors.length > 0) {
+      target.querySelectorAll<HTMLDetailsElement>(openSelectors.join(',')).forEach((child) => {
+        if (!child.open) child.open = true;
+      });
+    }
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     target.classList.remove('is-field-flash');
     target.getBoundingClientRect();
@@ -1398,7 +2044,15 @@ export function WorkbenchPage() {
       el = root.matches(`[data-wb-anchor="${field}"]`) ? root : root.querySelector<HTMLElement>(`[data-wb-anchor="${field}"]`);
     }
     if (!el) el = root.querySelector<HTMLElement>('[data-wb-anchor="slot"]') ?? root;
-    flashAndScroll(el, root);
+    // Section-level jumps expand the sub-block that holds the offending field.
+    const openSelectors = field === 'artifact'
+      ? ['details.wb-artslots-details']
+      : field === 'gems'
+        ? ['details.wb-gem-props-details']
+        : field === 'nether'
+          ? ['details.wb-nether']
+          : undefined;
+    flashAndScroll(el, root, openSelectors);
   };
 
   const scrollTeamSection = (key: string) => {
@@ -1431,6 +2085,49 @@ export function WorkbenchPage() {
     const si = issue.slotIndex ?? (typeof activeSlot === 'number' ? activeSlot : 0);
     selectSlot(si);
     jumpTimerRef.current = window.setTimeout(() => scrollSlotField(key), 90);
+  };
+
+  const goToSlotAnchor = (slotIndex: number, anchor?: string) => {
+    autoTeamTabRef.current = false;
+    selectSlot(slotIndex);
+    setMobileFocus('editor');
+    if (jumpTimerRef.current != null) window.clearTimeout(jumpTimerRef.current);
+    if (isNarrowLayout()) window.setTimeout(() => scrollToEl(workspaceRef.current), 30);
+    jumpTimerRef.current = window.setTimeout(() => scrollSlotField(anchor), 90);
+  };
+
+  const goToTeamSection = (section?: string) => {
+    autoTeamTabRef.current = false;
+    selectTeam();
+    setMobileFocus('editor');
+    if (jumpTimerRef.current != null) window.clearTimeout(jumpTimerRef.current);
+    const key = section === 'relics' ? 'relic' : section;
+    jumpTimerRef.current = window.setTimeout(() => {
+      if (key && TEAM_SECTION_IDS[key]) scrollTeamSection(key);
+      else scrollToEl(workspaceRef.current);
+    }, 90);
+  };
+
+  const handleAdvisorPicker = (target: AdvicePickerTarget) => {
+    const req = advicePickerToRequest(target);
+    if (!req) return;
+    autoTeamTabRef.current = false;
+    selectSlot(req.slotIndex);
+    setMobileFocus('editor');
+    setPickerActiveId(null);
+    setPicker(req);
+  };
+
+  const handleAdvisorApplyBuild = (nextBuild: Build, message: string) => {
+    if (!buildId) return;
+    toolSeqRef.current += 1;
+    updateBuild(buildId, () => nextBuild, { coalesceKey: `wb-tool-${toolSeqRef.current}` });
+    showNotice(message, { undo: true });
+  };
+
+  const navigateBuildTab = (tab: 'numbers' | 'optimize', notice?: string) => {
+    if (!buildId) return;
+    navigate(`/build/${buildId}/${tab}`, notice ? { state: { notice } } : undefined);
   };
 
   const quickActionsForIssue = (issue: ValidationIssue): IssueQuickAction[] => {
@@ -1811,8 +2508,13 @@ export function WorkbenchPage() {
       ? 'Saving changes to this device…'
       : 'Changes save automatically on this device.';
   const submitHref = `/submit?build=${encodeURIComponent(build.id)}`;
+  const fusionCount = build.party.filter((s) => !!s.creatureId && !!s.fusionId && s.creatureId !== s.fusionId).length;
 
-  const sourceTabShown: AsideTab = asideTab === 'sources' && sourcesAvailable ? 'sources' : 'checks';
+  const sourceTabShown: AsideTab = asideTab === 'sources' && sourcesAvailable
+    ? 'sources'
+    : asideTab === 'advisor'
+      ? 'advisor'
+      : 'checks';
   const barActive: 'slots' | 'team' | 'sources' | 'checks' = mobileFocus === 'aside'
     ? (sourceTabShown === 'sources' ? 'sources' : 'checks')
     : (activeIsTeam ? 'team' : 'slots');
@@ -1853,6 +2555,7 @@ export function WorkbenchPage() {
     resetGems,
     duplicateGem,
     resetGem,
+    swapFusionRoles,
     jumpField: (field: string) => scrollSlotField(field),
   };
 
@@ -1860,45 +2563,128 @@ export function WorkbenchPage() {
   const specPerkCount = Object.keys(build.perkRanks || {}).filter((k) => (build.perkRanks[k] ?? 0) > 0).length;
   const relicCount = build.relics.filter((r) => !!r.relicId).length;
 
+  // --- Wide picker helpers (fusion + creature pickers) ---
+  const pickerTargetBar = picker && (picker.kind === 'fusion' || picker.kind === 'creature') ? (
+    <div className="wb-pick-targets" role="group" aria-label="Target slot">
+      {build.party.map((s, i) => {
+        const hasPrimary = !!s.creatureId;
+        const fused = hasPrimary && !!s.fusionId && s.fusionId !== s.creatureId;
+        let status: string;
+        if (fused) status = '✓ fused';
+        else if (picker.kind === 'fusion') status = hasPrimary ? '● needs partner' : '○ no primary';
+        else status = hasPrimary ? '● current' : '○ needs creature';
+        const isCurrent = picker.slotIndex === i;
+        return (
+          <button
+            key={s.id}
+            type="button"
+            className={`chip wb-pick-target${isCurrent ? ' is-active' : ''}${fused ? ' is-fused' : ''}`}
+            aria-pressed={isCurrent}
+            title={`Edit Slot ${pad2(i + 1)} — ${status}`}
+            onClick={() => {
+              if (isCurrent) return;
+              setPicker((prev) => (prev && (prev.kind === 'fusion' || prev.kind === 'creature') ? { ...prev, slotIndex: i } : prev));
+            }}
+          >
+            <span className="wb-pick-target-no">{pad2(i + 1)}</span>
+            <span className="wb-pick-target-state">{status}</span>
+          </button>
+        );
+      })}
+    </div>
+  ) : undefined;
+
+  const renderPickerSidePanel = (activeItem: PickerItem | null): ReactNode => {
+    if (!picker || (picker.kind !== 'fusion' && picker.kind !== 'creature')) return null;
+    const slot = build.party[picker.slotIndex];
+    if (!slot) return null;
+    const activeId = activeItem?.id ?? null;
+    let primaryId: string | null;
+    let partnerId: string | null;
+    if (picker.kind === 'fusion') {
+      primaryId = slot.creatureId ?? null;
+      partnerId = activeId && activeId !== slot.creatureId ? activeId : (slot.fusionId ?? null);
+    } else if (!activeId) {
+      primaryId = slot.creatureId ?? null;
+      partnerId = slot.fusionId ?? null;
+    } else if (activeId === slot.fusionId) {
+      // Choosing the current fusion partner as primary swaps roles in one step.
+      primaryId = activeId;
+      partnerId = slot.creatureId && slot.creatureId !== activeId ? slot.creatureId : null;
+    } else {
+      primaryId = activeId;
+      partnerId = slot.fusionId && slot.fusionId !== activeId ? slot.fusionId : null;
+    }
+    const preview = fusionPreview(primaryId, partnerId, slot, index, data, {
+      build,
+      slotIndex: picker.slotIndex,
+    });
+    return (
+      <div className="wb-picker-preview" data-active-id={pickerActiveId ?? undefined}>
+        <FusionCandidatePreview preview={preview} index={index} compact />
+      </div>
+    );
+  };
+
+  const pickerBanner = pickerView
+    ? (picker?.reason ? (
+      <>
+        <div className="wb-pick-context wb-pick-reason">
+          <span><strong>Advisor:</strong> {picker.reason}</span>
+        </div>
+        {pickerView.contextBanner}
+      </>
+    ) : pickerView.contextBanner)
+    : undefined;
+
   return (
     <div className="wb" ref={rootRef}>
-      <BuildWorkspaceNav build={build} />
-      <h1 className="sr-only">{build.name} — build workbench</h1>
-      <header className="wb-head" ref={headRef}>
-        <div className="wb-head-inner">
-          <Link to="/" className="wb-back" title="Back to all builds">
-            <ArrowLeft size={15} aria-hidden="true" /><span>Builds</span>
-          </Link>
+      <BuildWorkspaceNav
+        build={build}
+        renderBar={(tabs) => (
+          <header className="wb-head">
+            <Link to="/" className="wb-back" title="Back to all builds" aria-label="Back to all builds">
+              <ArrowLeft size={15} aria-hidden="true" /><span>Builds</span>
+            </Link>
 
-          <div className="wb-name-field">
-            <input
-              className="wb-name-input"
-              type="text"
-              value={build.name}
-              onChange={(e) => patchBuild(build.id, { name: e.target.value })}
-              onBlur={(e) => { if (!e.currentTarget.value.trim()) patchBuild(build.id, { name: 'Untitled build' }); }}
-              placeholder="Untitled build"
-              maxLength={80}
-              aria-label="Build name"
-              spellCheck={false}
-            />
-            <Pencil size={13} className="wb-name-icon" aria-hidden="true" />
-          </div>
+            <div className="wb-name-field">
+              <input
+                className="wb-name-input"
+                type="text"
+                value={build.name}
+                onChange={(e) => patchBuild(build.id, { name: e.target.value })}
+                onBlur={(e) => { if (!e.currentTarget.value.trim()) patchBuild(build.id, { name: 'Untitled build' }); }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
+                  else if (e.key === 'Escape') { e.preventDefault(); e.currentTarget.blur(); }
+                }}
+                placeholder="Untitled build"
+                maxLength={80}
+                aria-label="Build name"
+                spellCheck={false}
+              />
+              <Pencil size={13} className="wb-name-icon" aria-hidden="true" />
+            </div>
 
-          {/* Forces the spec / saved / checks group onto a second line on phones. */}
-          <span className="wb-head-break" aria-hidden="true" />
+            <button
+              type="button"
+              className={`wb-spec-chip motion-press${spec ? '' : ' is-empty'}${spec?.isChallenge ? ' is-challenge' : ''}`}
+              onClick={spec ? goToTeam : openSpecChooser}
+              title={spec ? `${spec.name} — edit Team & rules` : 'Choose a specialization (any specialization is legal)'}
+            >
+              {spec ? (
+                <span className="wb-spec-seal" aria-hidden="true">
+                  <SpecSeal abbr={specAbbr(spec)} name={spec.name} size={20} active animateKey={`${spec.id}:${specSealKey}`} />
+                </span>
+              ) : (
+                <Sparkles size={13} aria-hidden="true" />
+              )}
+              <span className="wb-spec-chip-label">{spec ? spec.name : 'Choose specialization'}</span>
+            </button>
 
-          <button
-            type="button"
-            className={`wb-spec-chip${spec ? '' : ' is-empty'}${spec?.isChallenge ? ' is-challenge' : ''}`}
-            onClick={goToTeam}
-            title={spec ? `${spec.name} — edit Team & rules` : 'No specialization yet — choose one in Team & rules'}
-          >
-            <ScrollText size={13} aria-hidden="true" />
-            <span>{spec ? spec.name : 'No specialization yet'}</span>
-          </button>
+            {tabs}
 
-          <div className="wb-head-undo" role="group" aria-label="Edit history">
+            <div className="wb-head-undo" role="group" aria-label="Edit history">
             <button
               type="button"
               className="wb-icon-btn"
@@ -1922,13 +2708,11 @@ export function WorkbenchPage() {
           </div>
 
           <div className={`wb-saved is-${saveStatus.state}`} title={saveStatusTitle}>
-            {saveStatus.state === 'saving' ? (
-              <Loader2 size={13} className="wb-saved-spinner" aria-hidden="true" />
-            ) : saveStatus.state === 'error' ? (
-              <AlertTriangle size={13} aria-hidden="true" />
-            ) : (
-              <CheckCircle2 size={13} aria-hidden="true" />
-            )}
+            <InkSaveSigil
+              state={saveStatus.state === 'saving' ? 'saving' : saveStatus.state === 'error' ? 'error' : 'saved'}
+              size={18}
+              aria-hidden
+            />
             {saveStatus.state === 'error' ? (
               <button
                 type="button"
@@ -1943,109 +2727,143 @@ export function WorkbenchPage() {
             )}
           </div>
 
-          <div className="wb-head-checks" role="group" aria-label="Legality check summary">
-            <button
-              type="button"
-              className={`wb-count${sum.error > 0 ? ' is-error' : ' is-ok'}`}
-              onClick={openChecks}
-              aria-label={`${sum.error} error${sum.error === 1 ? '' : 's'} — open Checks`}
-              title={`${sum.error} error${sum.error === 1 ? '' : 's'} — open Checks`}
-            >
-              {sum.error > 0 ? <XCircle size={14} aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" />}
-              <span>
-                <strong>{sum.error}</strong>{' '}
-                <span className="wb-count-word">error{sum.error === 1 ? '' : 's'}</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className={`wb-count${sum.warning > 0 ? ' is-warn' : ' is-muted'}`}
-              onClick={openChecks}
-              aria-label={`${sum.warning} warning${sum.warning === 1 ? '' : 's'} — open Checks`}
-              title={`${sum.warning} warning${sum.warning === 1 ? '' : 's'} — open Checks`}
-            >
-              <AlertTriangle size={14} aria-hidden="true" />
-              <span>
-                <strong>{sum.warning}</strong>{' '}
-                <span className="wb-count-word">warning{sum.warning === 1 ? '' : 's'}</span>
-              </span>
-            </button>
-          </div>
+            <div className="wb-head-checks" role="group" aria-label="Legality check summary">
+              <button
+                type="button"
+                className={`wb-count wb-status-pill${sum.error > 0 ? ' is-error' : sum.warning > 0 ? ' is-warn' : ' is-ok'}`}
+                onClick={openChecks}
+                aria-label={`${sum.error} error${sum.error === 1 ? '' : 's'}, ${sum.warning} warning${sum.warning === 1 ? '' : 's'} — open Checks`}
+                title={`${sum.error} error${sum.error === 1 ? '' : 's'}, ${sum.warning} warning${sum.warning === 1 ? '' : 's'} — open Checks`}
+              >
+                {sum.error > 0
+                  ? <XCircle size={14} aria-hidden="true" />
+                  : <CheckCircle2 size={14} aria-hidden="true" />}
+                {sum.error > 0 ? (
+                  <span className="wb-status-text">
+                    <strong key={`err-${sum.error}`} className="motion-count-settle">{sum.error}</strong>{' '}
+                    <span className="wb-count-word">error{sum.error === 1 ? '' : 's'}</span>
+                    {sum.warning > 0 ? (
+                      <> · <strong key={`warn-${sum.warning}`} className="motion-count-settle">{sum.warning}</strong>{' '}
+                        <span className="wb-count-word">warning{sum.warning === 1 ? '' : 's'}</span></>
+                    ) : null}
+                  </span>
+                ) : (
+                  <span className="wb-status-text">
+                    Legal
+                    {sum.warning > 0 ? (
+                      <span className="wb-status-warn">
+                        {' '}· <strong key={`warn-${sum.warning}`} className="motion-count-settle">{sum.warning}</strong>{' '}
+                        <span className="wb-count-word">warning{sum.warning === 1 ? '' : 's'}</span>
+                      </span>
+                    ) : null}
+                  </span>
+                )}
+                <span className="sr-only">{sum.error} errors, {sum.warning} warnings</span>
+              </button>
+            </div>
 
-          <div className="wb-head-actions" role="group" aria-label="Build actions">
-            <button
-              type="button"
-              className="wb-head-act"
-              onClick={() => setShareOpen(true)}
-              aria-label="Share build"
-              title="Share build link or code"
-            >
-              <Share2 size={14} aria-hidden="true" /><span>Share</span>
-            </button>
-            <button
-              type="button"
-              className="wb-head-act"
-              onClick={handleExport}
-              aria-label="Export JSON"
-              title="Export build as JSON"
-            >
-              <Download size={14} aria-hidden="true" /><span>Export JSON</span>
-            </button>
-            <button
-              type="button"
-              className="wb-head-act"
-              onClick={handleDuplicate}
-              aria-label="Duplicate build"
-              title="Duplicate this build"
-            >
-              <Copy size={14} aria-hidden="true" /><span>Duplicate</span>
-            </button>
-            <Link
-              to={submitHref}
-              className="wb-head-act"
-              aria-label="Submit for review"
-              title="Submit this build for owner review"
-            >
-              <Send size={14} aria-hidden="true" /><span>Submit</span>
-            </Link>
-          </div>
+            <div className="wb-head-actions" role="group" aria-label="Build actions">
+              <MaximizeMenu build={build} data={data} onRun={(optionId) => runMaxAction(optionId)} className="wb-head-maximize" />
+              <button
+                type="button"
+                className="wb-icon-btn wb-head-share"
+                onClick={() => setShareOpen(true)}
+                aria-label="Share build"
+                title="Share build link or code"
+              >
+                <Share2 size={15} aria-hidden="true" />
+              </button>
+            </div>
 
-          <div className="wb-head-more" ref={actionsRef}>
-            <button
-              type="button"
-              className="wb-icon-btn wb-head-more-btn"
-              aria-label="More build actions"
-              aria-haspopup="menu"
-              aria-expanded={actionsOpen}
-              onClick={() => setActionsOpen((v) => !v)}
-              title="More build actions"
-            >
-              <MoreHorizontal size={16} aria-hidden="true" />
-            </button>
-            {actionsOpen && (
-              <div className="wb-head-more-pop" role="menu" aria-label="More build actions">
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="wb-head-more-item"
-                  onClick={() => { setActionsOpen(false); setShareOpen(true); }}
-                >
-                  <Share2 size={14} aria-hidden="true" /><span>Share</span>
-                </button>
-                <button type="button" role="menuitem" className="wb-head-more-item" onClick={handleExport}>
-                  <Download size={14} aria-hidden="true" /><span>Export JSON</span>
-                </button>
-                <button type="button" role="menuitem" className="wb-head-more-item" onClick={handleDuplicate}>
-                  <Copy size={14} aria-hidden="true" /><span>Duplicate build</span>
-                </button>
-                <Link role="menuitem" to={submitHref} className="wb-head-more-item" onClick={() => setActionsOpen(false)}>
-                  <Send size={14} aria-hidden="true" /><span>Submit for review</span>
-                </Link>
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
+            <div className="wb-head-more" ref={actionsRef}>
+              <button
+                type="button"
+                className="wb-icon-btn wb-head-more-btn"
+                aria-label="More build actions"
+                aria-haspopup="menu"
+                aria-expanded={actionsOpen}
+                onClick={() => setActionsOpen((v) => !v)}
+                title="More build actions"
+              >
+                <MoreHorizontal size={16} aria-hidden="true" />
+              </button>
+              {actionsOpen && (
+                <div className="wb-head-more-pop" role="menu" aria-label="More build actions">
+                  <div className="wb-head-more-maximize">
+                    <MaximizeMenu
+                      build={build}
+                      data={data}
+                      onRun={(optionId) => { setActionsOpen(false); runMaxAction(optionId); }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="wb-head-more-item"
+                    onClick={() => { setActionsOpen(false); openFusionBoard(); }}
+                  >
+                    <Dna size={14} aria-hidden="true" /><span>Fusion Board · {fusionCount}/6</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="wb-head-more-item"
+                    onClick={() => { setActionsOpen(false); openSpecChooser(); }}
+                  >
+                    <Sparkles size={14} aria-hidden="true" /><span>{spec ? 'Change specialization' : 'Choose specialization'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="wb-head-more-item"
+                    onClick={() => { setActionsOpen(false); openAdvisor(); }}
+                  >
+                    <Sparkles size={14} aria-hidden="true" /><span>Advisor · {advisorCount} item{advisorCount === 1 ? '' : 's'}</span>
+                  </button>
+                  <div className="wb-head-more-sep" role="separator" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="wb-head-more-item"
+                    onClick={() => { setActionsOpen(false); setShareOpen(true); }}
+                  >
+                    <Share2 size={14} aria-hidden="true" /><span>Share</span>
+                  </button>
+                  <button type="button" role="menuitem" className="wb-head-more-item" onClick={handleExport}>
+                    <Download size={14} aria-hidden="true" /><span>Export JSON</span>
+                  </button>
+                  <button type="button" role="menuitem" className="wb-head-more-item" onClick={handleDuplicate}>
+                    <Copy size={14} aria-hidden="true" /><span>Duplicate build</span>
+                  </button>
+                  <Link role="menuitem" to={submitHref} className="wb-head-more-item" onClick={() => setActionsOpen(false)}>
+                    <Send size={14} aria-hidden="true" /><span>Submit for review</span>
+                  </Link>
+                  <div className="wb-head-more-sep" role="separator" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="wb-head-more-item"
+                    disabled={!undoAvailable}
+                    onClick={() => { setActionsOpen(false); undoBuild(build.id); }}
+                  >
+                    <Undo2 size={14} aria-hidden="true" /><span>Undo</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="wb-head-more-item"
+                    disabled={!redoAvailable}
+                    onClick={() => { setActionsOpen(false); redoBuild(build.id); }}
+                  >
+                    <Redo2 size={14} aria-hidden="true" /><span>Redo</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </header>
+        )}
+      />
+      <h1 className="sr-only">{build.name} — build workbench</h1>
 
       <div className="wb-main">
         <div className="wb-workspace wb-scroll-anchor" ref={workspaceRef}>
@@ -2058,6 +2876,7 @@ export function WorkbenchPage() {
             index={index}
             onSelectSlot={goToSlot}
             onSelectTeam={goToTeam}
+            onOpenFusionBoard={openFusionBoard}
           />
 
           <div className="wb-grid">
@@ -2071,12 +2890,17 @@ export function WorkbenchPage() {
                 index={index}
                 onSelectSlot={selectSlot}
                 onSelectTeam={goToTeam}
+                onOpenFusionBoard={openFusionBoard}
               />
             </div>
 
             <div className="wb-editor">
               {showTeam ? (
-                <TeamPanel build={build} />
+                <TeamPanel
+                  build={build}
+                  onRunMax={(actionId) => runMaxAction(actionId)}
+                  maxPulse={bulkPulse}
+                />
               ) : activeSlotData && safeSlotIndex != null ? (
                 <SlotEditor
                   key={activeSlotData.id}
@@ -2092,6 +2916,11 @@ export function WorkbenchPage() {
                   onOpenChecks={openChecks}
                   onClearFocus={clearFocus}
                   tools={tools}
+                  hasSpec={!!spec}
+                  onChooseSpec={openSpecChooser}
+                  onOpenFusionBoard={openFusionBoard}
+                  onRunMax={runMaxAction}
+                  maxPulse={bulkPulse}
                 />
               ) : null}
             </div>
@@ -2111,6 +2940,23 @@ export function WorkbenchPage() {
               issueQuickActions={quickActionsForIssue}
               onIssueQuickAction={runIssueQuickAction}
               issueGoLabel={issueGoLabel}
+              advisorCount={advisorCount}
+              advisorView={(
+                <AdvisorPanel
+                  build={build}
+                  data={data}
+                  index={index}
+                  activeSlot={safeSlotIndex}
+                  onApplyBuild={handleAdvisorApplyBuild}
+                  onGoToSlot={goToSlotAnchor}
+                  onGoToTeam={goToTeamSection}
+                  onOpenPicker={handleAdvisorPicker}
+                  onOpenCoverage={() => navigateBuildTab('numbers', 'Coverage and unmodeled clauses are listed on the Numbers tab below.')}
+                  onOpenOptimizer={() => navigateBuildTab('optimize')}
+                  onOpenNumbers={() => navigateBuildTab('numbers')}
+                  onUndo={() => undoBuild(build.id)}
+                />
+              )}
             />
           </div>
         </div>
@@ -2158,9 +3004,18 @@ export function WorkbenchPage() {
                 <div className="eyebrow">The party</div>
                 <h2 className="wb-sheet-title">Slots</h2>
               </div>
-              <button type="button" className="icon-btn wb-sheet-close" onClick={closeMobileSlots} aria-label="Close slots">
-                <X size={18} aria-hidden="true" />
-              </button>
+              <div className="wb-sheet-head-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary wb-sheet-fusion-btn motion-press"
+                  onClick={() => { closeMobileSlots(); openFusionBoard(); }}
+                >
+                  <Dna size={13} aria-hidden="true" /> Fusions {fusionCount}/6 · Plan
+                </button>
+                <button type="button" className="icon-btn wb-sheet-close" onClick={closeMobileSlots} aria-label="Close slots">
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
             </header>
             <div className="wb-sheet-body">
               <button
@@ -2171,7 +3026,7 @@ export function WorkbenchPage() {
                 <span className="wb-sheet-media wb-sheet-team-icon" aria-hidden="true"><ScrollText size={17} /></span>
                 <span className="wb-sheet-slot-info">
                   <span className="wb-sheet-slot-title">Team &amp; rules</span>
-                  <span className="wb-sheet-slot-meta">{spec ? spec.name : 'No specialization yet'} · {specPerkCount} perk{specPerkCount === 1 ? '' : 's'} · {relicCount} relic{relicCount === 1 ? '' : 's'}</span>
+                  <span className="wb-sheet-slot-meta">{spec ? spec.name : 'Choose specialization'} · {specPerkCount} perk{specPerkCount === 1 ? '' : 's'} · {relicCount} relic{relicCount === 1 ? '' : 's'}</span>
                 </span>
                 <IssueBadge errors={teamCounts.errors} warnings={teamCounts.warnings} />
               </button>
@@ -2179,6 +3034,8 @@ export function WorkbenchPage() {
               {build.party.map((slot, idx) => {
                 const number = pad2(idx + 1);
                 const cr = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+                const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
+                const partnerName = partner?.name ?? (slot.fusionId ? 'Unknown partner' : null);
                 const effClass = effectiveCreatureClass(slot, index) ?? '';
                 const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
                 const totalGems = gemSlotCount(slot, data, index);
@@ -2209,6 +3066,9 @@ export function WorkbenchPage() {
                             <ClassBadge klass={effClass || undefined} />
                             <span>{artType ? `${artType.name} · T${slot.artifact.tier}` : 'No artifact'}</span>
                             <span><Gem size={11} aria-hidden="true" /> {filledGems}/{totalGems} gems</span>
+                            <span className={`wb-fusionchip${partnerName ? '' : ' is-none'}`} title={partnerName ? `Fused: ${partnerName}` : 'No fusion partner yet'}>
+                              {partnerName ? `Fused: ${partnerName}` : 'No partner'}
+                            </span>
                           </span>
                         ) : (
                           <span className="wb-sheet-slot-meta">No creature yet — quick add opens the creature picker</span>
@@ -2264,13 +3124,73 @@ export function WorkbenchPage() {
         onClear={handlePickerClear}
         placeholder={pickerView?.placeholder}
         groupFilterLabel="All"
+        quickMode={pickerView?.quickMode}
+        initialQuick={pickerView?.initialQuick}
         quickFilters={pickerView?.quickFilters}
         selectFilters={pickerView?.selectFilters}
-        contextBanner={pickerView?.contextBanner}
+        facets={pickerView?.facets}
+        sortOptions={pickerView?.sortOptions}
+        defaultSort={pickerView?.defaultSort}
+        recommended={pickerView?.recommended}
+        contextBanner={pickerBanner}
+        targetBar={pickerView?.variant === 'wide' ? pickerTargetBar : undefined}
+        variant={pickerView?.variant}
+        sidePanel={pickerView?.variant === 'wide' ? renderPickerSidePanel : undefined}
+        onActiveChange={(item) => setPickerActiveId(item?.id ?? null)}
+        hideGroups={pickerView?.hideGroups}
+        compact={pickerView?.compact}
+        onUseNext={pickerView?.useNext ? handlePickerUseNext : undefined}
         defaultHidden={pickerView?.defaultHidden}
         recentKey={pickerView?.recentKey}
         isDisabled={pickerView?.isDisabled}
       />
+
+      <SpecChooser
+        open={specChooserOpen}
+        build={build}
+        data={data}
+        onChoose={handleSpecChoose}
+        onSkip={handleSpecSkip}
+        onClose={handleSpecChooserClose}
+      />
+
+      <FusionBoard
+        open={fusionBoardOpen}
+        build={build}
+        data={data}
+        index={index}
+        onClose={() => setFusionBoardOpen(false)}
+        onApply={handleFusionBoardApply}
+      />
+
+      <Modal
+        open={!!maxConfirm}
+        onClose={() => setMaxConfirm(null)}
+        title={maxConfirm?.title ?? 'Confirm maximize action'}
+        size="sm"
+        footer={(
+          <div className="wb-confirm-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setMaxConfirm(null)}>Cancel</button>
+            <button type="button" className="btn btn-primary motion-press" onClick={confirmMaxAction}>
+              {maxConfirm?.confirmLabel ?? 'Apply'}
+            </button>
+          </div>
+        )}
+      >
+        {maxConfirm ? (
+          <div className="wb-confirm-body">
+            <p className="wb-confirm-summary">{maxConfirm.summary}</p>
+            {maxConfirm.detailLines.length > 0 ? (
+              <ul className="wb-confirm-details">
+                {maxConfirm.detailLines.map((line) => <li key={line}>{line}</li>)}
+              </ul>
+            ) : null}
+            <p className="wb-confirm-note">
+              Applies as a single change with Undo. Costs are estimates from the documented rules.
+            </p>
+          </div>
+        ) : null}
+      </Modal>
 
       <ShareBuildModal build={build} open={shareOpen} onClose={() => setShareOpen(false)} />
 

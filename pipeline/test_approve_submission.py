@@ -119,6 +119,14 @@ class ApprovalTestBase(unittest.TestCase):
             },
         }
 
+    def make_packet_v2(self, creature_count: int = 6) -> dict:
+        packet = self.make_packet()
+        packet["formatVersion"] = approve.FORMAT_VERSION
+        packet["clientChecks"]["preflight"]["creatures"] = creature_count
+        for i in range(creature_count, 6):
+            packet["content"]["build"]["party"][i]["creatureId"] = None
+        return packet
+
     def validate(self, packet: dict):
         return approve.validate_packet(packet, self.atlas)
 
@@ -188,7 +196,10 @@ class TestPacketValidation(ApprovalTestBase):
         self.assert_invalid(packet, "format")
 
         packet = self.make_packet()
-        packet["formatVersion"] = 2
+        packet["formatVersion"] = 3
+        self.assert_invalid(packet, "formatVersion")
+        packet = self.make_packet()
+        packet["formatVersion"] = 0
         self.assert_invalid(packet, "formatVersion")
 
         packet = self.make_packet()
@@ -325,6 +336,194 @@ class TestPacketValidation(ApprovalTestBase):
         packet = self.make_packet()
         packet["content"]["plannerUrl"] = "https://example.com/" + "a" * 600
         self.assert_invalid(packet, "too long")
+
+    def test_format_v2_accepts_valid_partial_packets_and_legacy_v1_requires_six(self) -> None:
+        errors, warnings = self.validate(self.make_packet_v2(6))
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+        for count in range(1, 7):
+            packet = self.make_packet_v2(count)
+            errors, _ = self.validate(packet)
+            self.assertEqual(errors, [], f"{count} creatures: {errors}")
+
+        # 0 creatures blocked in v2.
+        zero = self.make_packet_v2(0)
+        errors, _ = self.validate(zero)
+        self.assertTrue(any("at least 1" in e.lower() for e in errors), errors)
+        self.assertTrue(any("1..6" in e for e in errors), errors)
+
+        # Legacy v1 still requires six resolving creatures.
+        for count in (1, 5):
+            legacy = self.make_packet()
+            for i in range(count - 1, 6):
+                legacy["content"]["build"]["party"][i]["creatureId"] = None
+            legacy["clientChecks"]["preflight"]["creatures"] = count
+            errors, _ = self.validate(legacy)
+            self.assertTrue(any("creatureId" in e or "all six" in e for e in errors), errors)
+            self.assertTrue(any("6 required" in e for e in errors), errors)
+
+        # Pristine empty slot with an empty gem list is accepted.
+        packet = self.make_packet_v2(5)
+        packet["content"]["build"]["party"][5]["gems"] = []
+        errors, _ = self.validate(packet)
+        self.assertEqual(errors, [])
+
+        # Duplicate creatures are allowed.
+        dup = self.make_packet_v2(6)
+        dup["content"]["build"]["party"][1]["creatureId"] = dup["content"]["build"]["party"][0]["creatureId"]
+        errors, _ = self.validate(dup)
+        self.assertEqual(errors, [])
+
+        # Preflight creature count must be an integer 1..6 and match resolving creatures.
+        mismatch = self.make_packet_v2(5)
+        mismatch["clientChecks"]["preflight"]["creatures"] = 4
+        self.assert_invalid(mismatch, "must equal")
+        for bad_count in (0, 7, -1):
+            bad = self.make_packet_v2(5)
+            bad["clientChecks"]["preflight"]["creatures"] = bad_count
+            errors, _ = self.validate(bad)
+            self.assertTrue(any("preflight.creatures" in e for e in errors), errors)
+
+    def test_format_v2_rejects_null_slot_content_and_empty_relic_bearers(self) -> None:
+        def mutate_slot(fn):
+            packet = self.make_packet_v2(5)
+            fn(packet["content"]["build"]["party"][5])
+            return packet
+
+        trait_id = self.atlas.traits[0]["id"]
+        spell_id = self.atlas.spells[0]["id"]
+        prop_id = self.atlas.gem_props[0]["id"]
+        cid = self.creatures[0]
+        cases = [
+            (mutate_slot(lambda s: s["artifact"].update({"typeId": "shield"})), "pristine"),
+            (mutate_slot(lambda s: s["artifact"].update({"tier": 2})), "pristine"),
+            (mutate_slot(lambda s: s["artifact"].update({"statSlots": [next(m["id"] for m in self.atlas.artifact_mods if m["category"] == "stat"), None, None]})), "pristine"),
+            (mutate_slot(lambda s: s.update({"artifactTraitId": trait_id})), "pristine"),
+            (mutate_slot(lambda s: s["nether"].update({"enabled": True})), "pristine"),
+            (mutate_slot(lambda s: s["nether"].update({"note": "nether note"})), "pristine"),
+            (mutate_slot(lambda s: s["gems"][0].update({"spellId": spell_id})), "pristine"),
+            (mutate_slot(lambda s: s["gems"][0].update({"propertyIds": [prop_id, None, None], "tier": 5})), "pristine"),
+            (mutate_slot(lambda s: s.update({"notes": "leftover note"})), "pristine"),
+            (mutate_slot(lambda s: s.update({"fusionId": cid})), "pristine"),
+        ]
+        for packet, needle in cases:
+            self.assert_invalid(packet, needle)
+
+        relic_id = self.atlas.relics[0]["id"]
+        packet = self.make_packet_v2(5)
+        packet["content"]["build"]["relics"] = [{"id": "r", "relicId": relic_id, "bearer": 5, "rank": 1}]
+        errors, _ = self.validate(packet)
+        self.assertTrue(any("no resolving creature" in e for e in errors), errors)
+
+        packet = self.make_packet_v2(5)
+        packet["content"]["build"]["relics"] = [{"id": "r", "relicId": relic_id, "bearer": 0, "rank": 1}]
+        errors, _ = self.validate(packet)
+        self.assertEqual(errors, [])
+
+    def test_commentary_fields_bounds_combined_cap_and_safety(self) -> None:
+        packet = self.make_packet_v2(5)
+        commentary = {
+            "turnOrder": "Turn 1: buff -> shield.",
+            "macros": "Shield macro each turn.",
+            "statPriorities": "Health then Defense.",
+            "matchups": "Good vs slow bosses.",
+            "weakness": "Weak to dispel.",
+            "whenToUse": "Story realms.",
+            "gate": "Tier 50 artifact.",
+            "mandatory": "Cleric anchor.",
+            "anointNotes": "Sustain first.",
+            "relicNotes": "Optional on slot 1.",
+            "changelog": "v1.",
+            "contentWarnings": ["Bright spell effects.", "Flashing lights."],
+        }
+        packet["content"].update(commentary)
+        errors, warnings = self.validate(packet)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+
+        # Optional keys must be omitted when unused and present-empty values rejected.
+        for key in ("turnOrder", "macros", "weakness", "contentWarnings"):
+            for empty in ("", "   ", None):
+                p = self.make_packet_v2(5)
+                p["content"][key] = empty
+                self.assert_invalid(p, key)
+        p = self.make_packet_v2(5)
+        p["content"]["contentWarnings"] = []
+        errors, _ = self.validate(p)
+        self.assertTrue(any("must not be empty" in e for e in errors), errors)
+
+        # Per-field upper bounds and exact boundary acceptance.
+        limits = {
+            "turnOrder": 1200, "macros": 1200, "statPriorities": 800, "matchups": 800,
+            "weakness": 600, "whenToUse": 500, "gate": 800, "mandatory": 800,
+            "anointNotes": 800, "relicNotes": 800, "changelog": 400,
+        }
+        for key, max_len in limits.items():
+            p = self.make_packet_v2(5)
+            p["content"][key] = "c" * max_len
+            errors, _ = self.validate(p)
+            self.assertEqual(errors, [], key)
+            p["content"][key] = "c" * (max_len + 1)
+            self.assert_invalid(p, "at most")
+
+        # contentWarnings list bounds.
+        p = self.make_packet_v2(5)
+        p["content"]["contentWarnings"] = ["w"] * 11
+        self.assert_invalid(p, "at most 10")
+        p = self.make_packet_v2(5)
+        p["content"]["contentWarnings"] = ["w" * 201]
+        self.assert_invalid(p, "at most 200")
+        p = self.make_packet_v2(5)
+        p["content"]["contentWarnings"] = ["ok", ""]
+        self.assert_invalid(p, "required")
+        p = self.make_packet_v2(5)
+        p["content"]["contentWarnings"] = "not a list"
+        self.assert_invalid(p, "list of strings")
+
+        # Combined cap: all maxima sum to 12700; trim turnOrder to 500 for exactly 12000.
+        maxed = {
+            "strategy": "s" * 4000,
+            "turnOrder": "t" * 1200,
+            "macros": "m" * 1200,
+            "statPriorities": "p" * 800,
+            "matchups": "x" * 800,
+            "weakness": "w" * 600,
+            "whenToUse": "u" * 500,
+            "gate": "g" * 800,
+            "mandatory": "d" * 800,
+            "anointNotes": "a" * 800,
+            "relicNotes": "r" * 800,
+            "changelog": "l" * 400,
+        }
+        p = self.make_packet_v2(5)
+        p["content"].update(maxed)
+        errors, _ = self.validate(p)
+        self.assertTrue(any("combined limit" in e for e in errors), errors)
+        maxed["turnOrder"] = "t" * 500
+        p["content"].update(maxed)
+        errors, _ = self.validate(p)
+        self.assertEqual(errors, [], errors)
+
+        # Plain text rules + forbidden provider/legacy references on commentary.
+        for key, value, needle in [
+            ("turnOrder", "Contact player@example.com", "email"),
+            ("macros", "<b>bad</b>", "HTML"),
+            ("weakness", "javascript:alert(1)", "HTML"),
+            ("changelog", "bad\x07control", "control"),
+            ("matchups", "Use the Compendium route.", "forbidden provider"),
+            ("gate", "Copied from communityBuilds data.", "legacy community"),
+        ]:
+            p = self.make_packet_v2(5)
+            p["content"][key] = value
+            self.assert_invalid(p, needle)
+        p = self.make_packet_v2(5)
+        p["content"]["contentWarnings"] = ["Contact player@example.com"]
+        self.assert_invalid(p, "email")
+
+        # Legacy v1 packets reject the new commentary keys.
+        legacy = self.make_packet()
+        legacy["content"]["turnOrder"] = "Turn 1"
+        self.assert_invalid(legacy, "unknown/private content keys")
 
     def test_forbidden_provider_text_is_rejected(self) -> None:
         packet = self.make_packet()
@@ -690,6 +889,64 @@ class TestSlugAndRecord(ApprovalTestBase):
             self.assertNotIn("license", out)
             self.assertNotIn("License:", out["build"]["notes"])
 
+    def test_v2_partial_commentary_record_mapping_and_builder_compat(self) -> None:
+        packet = self.make_packet_v2(2)
+        packet["content"].update({
+            "strategy": STRATEGY + "\nSecond line.",
+            "turnOrder": "Turn 1: buff -> shield.",
+            "macros": "Shield macro.",
+            "statPriorities": "Health then Defense.",
+            "matchups": "Good vs slow bosses.",
+            "weakness": "Weak to dispel.",
+            "whenToUse": "Story realms.",
+            "gate": "Tier 50 artifact.",
+            "mandatory": "Cleric anchor.",
+            "anointNotes": "Sustain first.",
+            "relicNotes": "Optional on slot 1.",
+            "changelog": "v1.",
+            "contentWarnings": ["Bright effects.", "Flashing."],
+        })
+        errors, _ = self.validate(packet)
+        self.assertEqual(errors, [])
+        now = datetime(2026, 12, 21, 1, 2, 3, tzinfo=timezone.utc)
+        record = approve.build_approved_record(packet, self.atlas, "partial-commentary", "IrulanSB", None, None, now)
+        self.assertEqual(approve.validate_approved_record_shape(record, "partial-commentary"), [])
+        self.assertEqual(record["setup"], STRATEGY + "\nSecond line.")
+        for key in (
+            "turnOrder", "macros", "statPriorities", "matchups", "weakness", "whenToUse",
+            "gate", "mandatory", "anointNotes", "relicNotes", "changelog",
+        ):
+            self.assertIn(key, record)
+        self.assertEqual(record["contentWarnings"], ["Bright effects.", "Flashing."])
+        self.assertEqual(len(record["build"]["party"]), 6)
+        self.assertIsNotNone(record["build"]["party"][0]["creatureId"])
+        self.assertIsNone(record["build"]["party"][2]["creatureId"])
+        self.assertEqual(record["build"]["party"][2]["notes"], "")
+        # Optional commentary keys are omitted when absent.
+        plain = approve.build_approved_record(self.make_packet_v2(5), self.atlas, "plain-partial", "IrulanSB", None, None, now)
+        for key in (
+            "turnOrder", "macros", "statPriorities", "matchups", "weakness", "whenToUse",
+            "gate", "mandatory", "anointNotes", "relicNotes", "changelog", "contentWarnings",
+        ):
+            self.assertNotIn(key, plain)
+        if builder is not None:
+            ctx = builder.Context(
+                meta=builder.load("meta"), specs=builder.load("specs"), perks=builder.load("perks"),
+                relics=builder.load("relics"), cards=builder.load("cards"),
+                reference=builder.load("reference"), rules=builder.load("rules"),
+            )
+            errs: list[str] = []
+            out = builder.normalize_record(record, "partial-commentary", ctx, errs)
+            self.assertEqual(errs, [])
+            self.assertIsNotNone(out)
+            self.assertEqual(out["setup"], STRATEGY + "\nSecond line.")
+            self.assertEqual(out["turnOrder"], "Turn 1: buff -> shield.")
+            self.assertEqual(out["changelog"], "v1.")
+            self.assertEqual(out["contentWarnings"], ["Bright effects.", "Flashing."])
+            self.assertEqual(out["extras"]["creatureCount"], 2)
+            self.assertEqual(len(out["build"]["party"]), 6)
+            self.assertIsNone(out["build"]["party"][2]["creatureId"])
+
     def test_build_core_hash_preserves_slot_and_nether_notes_but_strips_local_fields(self) -> None:
         build = self.make_packet()["content"]["build"]
         base_hash = approve.build_core_hash(build)
@@ -802,6 +1059,33 @@ class TestCli(ApprovalTestBase):
             saved2 = json.loads(target.read_text(encoding="utf-8"))
             self.assertEqual(saved2["reviewerNote"], "Re-reviewed")
             self.assertEqual(saved2["publishedRevision"], 2)
+
+    def test_approve_v2_partial_packet_with_commentary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            approved_dir = tmpdir / "approved"
+            packet_path = tmpdir / "packet.json"
+            packet = self.make_packet_v2(2)
+            packet["content"].update({
+                "turnOrder": "Turn 1: buff -> shield.",
+                "macros": "Shield macro.",
+                "changelog": "v1.",
+                "contentWarnings": ["Bright effects."],
+            })
+            packet_path.write_text(json.dumps(packet, indent=2), encoding="utf-8")
+            code, out, err = self.run_cli([
+                "--packet", str(packet_path), "--slug", "partial-two",
+                "--data-dir", str(approve.DATA_DIR), "--approved-dir", str(approved_dir),
+            ])
+            self.assertEqual(code, 0, err)
+            saved = json.loads((approved_dir / "partial-two.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["turnOrder"], "Turn 1: buff -> shield.")
+            self.assertEqual(saved["changelog"], "v1.")
+            self.assertEqual(saved["contentWarnings"], ["Bright effects."])
+            self.assertEqual(len(saved["build"]["party"]), 6)
+            self.assertIsNone(saved["build"]["party"][2]["creatureId"])
+            self.assertEqual(saved["build"]["party"][2]["notes"], "")
+            self.assertIsNone(saved["build"]["party"][5]["creatureId"])
 
     def test_force_reapproval_increments_published_revision_and_dry_run_is_read_only(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

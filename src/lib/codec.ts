@@ -4,11 +4,16 @@ import { createEmptyBuild, makeEmptyArtifact, makeEmptyGem, makeEmptyNether, syn
 import type { AppData, DataIndexes } from './types';
 import {
   migrateLegacyBuild,
+  normalizeOriginGuideId,
   normalizeOriginSharedId,
+  normalizeOriginStageId,
   stripLegacyCommunityNotes,
 } from './buildMigration';
 
-export { migrateLegacyBuild, normalizeOriginSharedId, stripLegacyCommunityNotes } from './buildMigration';
+export {
+  migrateLegacyBuild, normalizeOriginGuideId, normalizeOriginSharedId, normalizeOriginStageId,
+  stripLegacyCommunityNotes,
+} from './buildMigration';
 
 export const SHARE_PREFIX = 'SA1';
 
@@ -26,6 +31,20 @@ export interface DecodeResult {
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function sanitizePerkOrderInput(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const id = item.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
 }
 
 /** Defensive parsing of an imported build code or raw export JSON. */
@@ -107,6 +126,9 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
   const iso = new Date().toISOString();
   const hadLegacyOrigin = 'originCommunityId' in obj || 'originPresetId' in obj;
   const originSharedId = normalizeOriginSharedId(obj.originSharedId);
+  const originGuideId = normalizeOriginGuideId(obj.originGuideId);
+  const originStageId = normalizeOriginStageId(obj.originStageId);
+  const perkOrder = sanitizePerkOrderInput(obj.perkOrder);
   const build: Build = {
     ...base,
     name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim().slice(0, 120) : 'Imported build',
@@ -114,10 +136,13 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
     updatedAt: iso,
     dataVersion: base.dataVersion,
     ...(originSharedId ? { originSharedId } : {}),
+    ...(originGuideId ? { originGuideId } : {}),
+    ...(originGuideId && originStageId ? { originStageId } : {}),
     notes: stripLegacyCommunityNotes(typeof obj.notes === 'string' ? obj.notes : '', { aggressive: hadLegacyOrigin }),
     specializationId: typeof obj.specializationId === 'string' ? obj.specializationId : null,
     party,
     perkRanks: isObject(obj.perkRanks) ? Object.fromEntries(Object.entries(obj.perkRanks).filter(([, v]) => typeof v === 'number')) as Record<string, number> : {},
+    ...(perkOrder !== undefined ? { perkOrder } : {}),
     anointments: Array.isArray(obj.anointments) ? obj.anointments.filter((x): x is string => typeof x === 'string') : [],
     ascensionAllSpecs: obj.ascensionAllSpecs === true,
     relics: Array.isArray(obj.relics) ? obj.relics.filter(isObject).map((r) => ({

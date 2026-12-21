@@ -164,6 +164,15 @@ const BETA_BUILD = makeBuild({
   gear: 'none',
   updatedAt: '2026-06-01T12:00:00.000Z',
 });
+// Partial party fixture: two filled slots + four pristine empty slots (valid for Submit formatVersion 2).
+const PARTIAL_BUILD = makeBuild({
+  id: 'build_smoke_partial',
+  name: 'Smoke Partial Pair',
+  specId: 'spec:evoker',
+  creatureIds: ['creature:aegis-angel', 'creature:diamond-paragon', null, null, null, null],
+  gear: 'none',
+  updatedAt: '2026-05-28T12:00:00.000Z',
+});
 
 const LEGACY_NOTE = [
   'This older planner link lists more Anointments than the 2.0 base cap of 5; only the first five are kept — swap them in the workbench.',
@@ -257,7 +266,9 @@ const FROST_BUILD = makeBuild({
 });
 FROST_BUILD.party[0].artifact.typeId = 'sword';
 FROST_BUILD.party[0].artifact.tier = 15;
-FROST_BUILD.party[0].artifactTraitId = 'trait:syndicate';
+// Anatidaephobia has an unmodeled (flavor) clause: gives the shared Compare fixture a lower modeled
+// coverage than the full/light builds so the coverage caution + Prefer higher coverage flow is exercised.
+FROST_BUILD.party[0].artifactTraitId = 'trait:anatidaephobia';
 const CLERIC_SHARED_BUILD = makeBuild({
   id: 'build_shared_smoke_cleric',
   name: 'Cleric — Smoke Ward',
@@ -278,7 +289,7 @@ const SHARED_RECORDS = [
     stage: 'guilds',
     stageLabel: 'Guilds · RD 415+',
     rd: 430,
-    tags: ['endgame', 'boss-killer'],
+    tags: ['endgame', 'boss-killer', 'combo', 'speed-farm'],
     author: 'Smoke Author',
     credit: 'Smoke Author',
     description: 'Full-gear Evoker smoke fixture with complete artifacts, gems, relic, cards and guild targets.',
@@ -416,7 +427,11 @@ async function newPage(viewport, opts = {}) {
   }
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    if (opts.ignoreConsole && opts.ignoreConsole(m)) return;
+    errors.push(`console: ${m.text()}`);
+  });
   return { context, page };
 }
 
@@ -447,6 +462,60 @@ async function gotoHome(page) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
   await page.waitForSelector('.home');
   await page.waitForTimeout(250);
+}
+
+async function openDetails(locator, open = true) {
+  const isOpen = await locator.evaluate((el) => el.open === true);
+  if (isOpen === open) return;
+  await locator.locator('summary').first().click();
+  await locator.page().waitForTimeout(150);
+}
+
+async function playbookOptionsOpen(page) {
+  return page.locator('.pb-options').evaluate((el) => el.classList.contains('is-open'));
+}
+
+async function openPlaybookOptions(page) {
+  if (!(await playbookOptionsOpen(page))) {
+    await page.locator('.pb-options-toggle').click();
+    await page.waitForSelector('.pb-options.is-open');
+    await page.waitForTimeout(200);
+  }
+}
+
+async function closePlaybookOptions(page) {
+  if (await playbookOptionsOpen(page)) {
+    await page.locator('.pb-options-backdrop').click({ position: { x: 20, y: 120 } });
+    await page.waitForFunction(() => !document.querySelector('.pb-options')?.classList.contains('is-open'));
+    await page.waitForTimeout(150);
+  }
+}
+
+async function playbookTotalPages(page) {
+  const text = norm(await page.locator('.pb-pager-count').innerText());
+  const match = text.match(/\/\s*(\d+)/);
+  assert(match, `could not parse Playbook total pages from "${text}"`);
+  return Number(match[1]);
+}
+
+async function selectPlaybookSection(page, sectionId) {
+  const optionValue = await page.locator('.pb-pager-select option').evaluateAll((opts, id) => {
+    const match = opts.find((o) => (o.getAttribute('value') || '') !== '' && (o.textContent || '').includes(id));
+    return match ? match.getAttribute('value') : null;
+  }, sectionId);
+  assert(optionValue != null, `Playbook pager has section option containing "${sectionId}"`);
+  await page.locator('.pb-pager-select').selectOption(String(optionValue));
+  await page.waitForTimeout(350);
+}
+
+async function ensureDetails(page, selector, open = true) {
+  const loc = page.locator(selector).first();
+  await loc.waitFor();
+  const isOpen = await loc.evaluate((el) => el.open === true);
+  if (isOpen !== open) {
+    await loc.locator('summary').first().click();
+    await page.waitForTimeout(200);
+  }
 }
 
 async function readStorageJson(page, key) {
@@ -652,28 +721,46 @@ try {
     await shot(page, '01-home-desktop');
     ok('home loads', await page.title());
     const topnav = (await page.locator('.topnav-link').allInnerTexts()).map(norm);
-    for (const label of ['Builds', 'Compare', 'Codex', 'Data', 'Submit']) {
+    for (const label of ['Builds', 'Compare', 'Codex', 'Data', 'Submit', 'Tutorial']) {
       assert(topnav.includes(label), `top nav has ${label}: ${topnav.join(', ')}`);
     }
-    assert((await page.locator('.home-tab').count()) === 1, 'fresh Home shows only the Saved builds tab');
-    assert(/Saved builds\s+0/.test(norm(await page.locator('.home-tab').innerText())), 'Saved builds tab count is 0');
+    // Fresh Home (0 saved builds, 12 Atlas guides) defaults to the Atlas builds tab.
+    assert((await page.locator('.home-tab').count()) === 2, 'fresh Home shows Saved builds + Atlas builds tabs');
+    assert(/Saved builds\s+0/.test(norm(await page.locator('.home-tab', { hasText: 'Saved builds' }).innerText())), 'Saved builds tab count is 0');
+    assert(/Atlas builds\s+12/.test(norm(await page.locator('.home-tab', { hasText: 'Atlas builds' }).innerText())), 'Atlas builds tab count is 12');
+    assert(/Atlas builds/.test(norm(await page.locator('.home-tab.is-active').innerText())), 'fresh Home defaults to Atlas builds when Saved is empty');
     assert((await page.locator('.home-tab', { hasText: 'Shared builds' }).count()) === 0, 'Shared builds tab hidden when the ledger is empty');
+    assert((await page.locator('.atlas-row').count()) === 12, 'Atlas builds tab lists 12 curated guides');
+    const tutorialCard = page.locator('.home-tutorial-card');
+    assert((await tutorialCard.count()) === 1, 'Home tutorial card present');
+    assert((await tutorialCard.locator('a[href="#/tutorial?cut=highlight"]').count()) >= 1 && (await tutorialCard.locator('a[href="#/tutorial?cut=full"]').count()) === 1, 'Home tutorial card deep-links Feature Tour and Complete cuts');
+    assert(/Feature Tour/.test(norm(await tutorialCard.innerText())) && /Complete/.test(norm(await tutorialCard.innerText())), 'Home tutorial card names both cuts');
+
+    await page.locator('.home-tab', { hasText: 'Saved builds' }).click();
+    await page.waitForSelector('.home-empty');
+    await page.waitForTimeout(200);
     const emptyText = norm(await page.locator('.home-empty').innerText());
     assert(emptyText.includes('No saved builds yet'), 'fresh empty state title');
     assert(emptyText.includes('Saved builds stay on this device'), 'empty state explains local storage');
     assert((await page.locator('.home-empty-actions button', { hasText: /New build/ }).count()) === 1, 'empty state New build CTA');
     assert((await page.locator('.home-empty-actions button', { hasText: /Import build/ }).count()) === 1, 'empty state Import build CTA');
     assert((await page.locator('.home-empty-actions a[href="#/submit"]').count()) === 1, 'empty state Submit a build CTA');
+    assert((await page.locator('.home-empty-actions a.home-tutorial-cta[href="#/tutorial?cut=highlight"]').count()) === 1, 'empty state Watch the tour CTA');
     assert((await page.locator('.home-steps .home-step-copy').count()) === 3, '3-step saved-build explanation shown');
-    assert((await page.locator('.home-head a[href="#/submit"]').count()) === 1, 'header Submit a build link');
-    assert((await page.locator('.home-side a[href="#/submit"]').count()) >= 1, 'side panel Submit a build link');
+    assert((await page.locator('.home-head a.home-head-submit[href="#/submit"]').count()) === 1, 'header Submit a build link');
+    assert((await page.locator('.home-head button.home-import-btn').count()) === 1 && (await page.locator('.home-head button.home-new-btn').count()) === 1, 'header Import + New build actions');
+    assert((await page.locator('.home-side, .home-head-copy, .home-tab-note, .lib-filters').count()) === 0, 'removed legacy Home chrome is gone');
     const homeText = norm(await page.locator('.home').innerText());
     assert(!/My builds|this browser|Build library|Community library|334|Gamer of Passion|Community build/i.test(homeText), `no legacy community copy on Home: ${homeText.slice(0, 260)}`);
-    assert(homeText.includes('Saved on this device'), 'saved-on-this-device label present');
+    assert(homeText.includes('Saved builds stay on this device'), 'saved-on-this-device label present');
     assertNoBannedVisible(await page.locator('body').innerText(), 'Home');
     const footerText = norm(await page.locator('.site-footer').innerText());
     assert(/unofficial fan-made planner/i.test(footerText) && /Not affiliated with or endorsed by Thylacine Studios/i.test(footerText), 'fan disclaimer present');
-    ok('fresh Home: empty Saved builds, 0 shared / hidden Shared tab, Submit/Import/New CTAs, neutral copy, attribution');
+    const footerLinks = (await page.locator('.footer-link').allInnerTexts()).map(norm);
+    for (const label of ['Tutorial', 'GitHub', 'Releases', 'Siralim Wiki']) {
+      assert(footerLinks.includes(label), `footer link ${label} present: ${footerLinks.join(', ')}`);
+    }
+    ok('fresh Home: default Atlas builds tab (12 guides) + empty Saved tab, tutorial card/CTAs, compact header, neutral copy, footer links, attribution');
     await context.close();
   }
 
@@ -684,9 +771,17 @@ try {
     await page.waitForSelector('.data-page');
     await page.waitForTimeout(400);
     await shot(page, '02-data-desktop');
+    assert((await page.locator('.data-about').count()) === 1 && (await page.locator('.data-about').evaluate((el) => el.open)) === false, 'About ledger details collapsed by default');
+    assert((await page.locator('.data-head > p').count()) === 0, 'Data header uses compact About details instead of a hero paragraph');
+    await page.locator('.data-about > summary').click();
+    await page.waitForTimeout(150);
+    assert(/Every record is tied to a Game, Wiki, or Game \+ Wiki source/i.test(norm(await page.locator('.data-about').innerText())), 'About details explains the ledger');
     assert((await page.locator('.coverage-table').count()) === 1, 'coverage table present');
     const headers = (await page.locator('.coverage-head [role="columnheader"]').allInnerTexts()).map((t) => t.trim().toLowerCase());
     assert(headers.join('|') === 'record type|total|game only|wiki only|game + wiki|unknown|sourced %', `coverage columns match partition: ${headers.join(' | ')}`);
+    assert((await page.locator('.coverage-row').count()) === 13, 'coverage table has header + 11 record rows + overall');
+    const coverageRowHeight = Math.round((await page.locator('.coverage-row').nth(1).boundingBox()).height);
+    assert(coverageRowHeight <= 44, `coverage rows are compact (${coverageRowHeight}px)`);
     assert((await page.locator('.source-registry .registry-card').count()) === 2, 'source registry lists game files and wiki only');
     const registryText = norm(await page.locator('.source-registry').innerText());
     assert(/Game files/i.test(registryText) && /Wiki/i.test(registryText), 'source registry labels Game files + Wiki');
@@ -717,6 +812,8 @@ try {
     const legend = (await page.locator('.source-legend-card').allInnerTexts()).map((t) => norm(t).toLowerCase());
     assert(legend.some((t) => t.startsWith('game')) && legend.some((t) => t.startsWith('wiki')) && legend.some((t) => t.startsWith('game + wiki')) && legend.some((t) => t.startsWith('unknown')), `source legend labels Game/Wiki/Game + Wiki/Unknown: ${legend.join(' | ')}`);
 
+    const snapshotLedger = norm(await page.locator('.data-section', { hasText: 'Snapshot ledger' }).last().innerText());
+    assert(/atlasGuides\s+—\s+Atlas builds: curated Atlas build guides/i.test(snapshotLedger), `snapshot ledger lists the Atlas guides shard note: ${snapshotLedger.slice(0, 260)}`);
     assert((await page.locator('.gap-list .gap-item').count()) === 9, '9 residual gaps listed (shared-builds gap removed)');
     const gapsText = norm(await page.locator('.gap-list').innerText());
     assert(/17 Backer-family trait materials/.test(gapsText) && /40 creatures have no trait material/.test(gapsText) && /2 of the 207 regular god-shop/.test(gapsText) && /11 creatures have no Realm Depth/.test(gapsText), 'residual gaps cover Backer materials, no-material creatures, Azural ranks and missing RD');
@@ -735,7 +832,7 @@ try {
     assert(!/not modelled at all|not a combat calculator/i.test(dataText), 'data page copy reflects the modeled simulator accurately');
     assert(!/\bCommunity\b/.test(dataText), 'Data labels use Wiki rather than Community');
     assertNoBannedVisible(dataText, 'Data page');
-    ok('Data page: 2 sources, partition columns/7,317/34 unknown/1,362 stats, 9 gaps, empty shared ledger, clean wording');
+    ok('Data page: compact About header, 2 sources, partition columns/7,317/34 unknown/1,362 stats, 9 gaps, empty shared ledger, Atlas guides snapshot note, clean wording');
     await context.close();
   }
 
@@ -746,6 +843,12 @@ try {
     await page.waitForSelector('.codex-page');
     await page.waitForTimeout(500);
     await shot(page, '03-codex-desktop');
+    assert((await page.locator('.codex-page.is-compact').count()) === 1, 'Codex always renders the compact layout');
+    assert((await page.locator('.codex-density-btn').count()) === 0, 'Codex has no density toggle anymore');
+    const indexbarHeight = Math.round((await page.locator('.codex-indexbar').boundingBox()).height);
+    const shelfHeight = Math.round((await page.locator('.codex-shelf').boundingBox()).height);
+    assert(Math.abs(indexbarHeight - 63) <= 3, `Codex index bar is compact 63px (${indexbarHeight}px)`);
+    assert(Math.abs(shelfHeight - 44) <= 3, `Codex shelf is a single compact 44px row (${shelfHeight}px)`);
     assert((await page.locator('.codex-tab').count()) === 10, 'codex renders ten category tabs');
     const tabLabels = (await page.locator('.codex-tab').allInnerTexts()).map(norm);
     assert(tabLabels.some((t) => /^Creatures 1,362$/.test(t)), `creatures tab count 1,362 (${tabLabels.join(' | ')})`);
@@ -872,19 +975,66 @@ try {
     assert((await page.locator('.codex-azrail').count()) === 1 && (await page.locator('.codex-azrail-btn').count()) >= 20, 'Name sort shows A–Z jump rail');
     await page.locator('select[aria-label="Sort creatures"]').selectOption('family');
     await page.waitForTimeout(250);
-    const densityBtn = page.locator('.codex-density-btn');
-    assert(/Comfortable/.test(norm(await densityBtn.innerText())), 'density starts comfortable');
-    await densityBtn.click();
-    await page.waitForTimeout(200);
-    assert((await page.locator('.codex-page.is-compact').count()) === 1 && /Compact/.test(norm(await densityBtn.innerText())), 'compact density toggles on');
-    assert((await page.evaluate(() => localStorage.getItem('siralim-atlas.codex.density.v1'))) === 'compact', 'density stored locally');
+    // One fixed compact density (no toggle); reload keeps it compact.
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('.codex-page');
     await page.waitForTimeout(400);
-    assert((await page.locator('.codex-page.is-compact').count()) === 1, 'compact density restored after reload');
-    await page.locator('.codex-density-btn').click();
-    await page.waitForTimeout(200);
-    assert((await page.locator('.codex-page.is-compact').count()) === 0, 'density toggles back to comfortable');
+    assert((await page.locator('.codex-page.is-compact').count()) === 1 && (await page.locator('.codex-density-btn').count()) === 0, 'compact Codex density stays fixed after reload');
+
+    // Spells tab: class/new chips + sort + More filters facets (Role, Targeting, Coverage, Source, Charges, Other) in URL.
+    await page.locator('#codex-tab-spells').click();
+    await page.waitForTimeout(400);
+    assert(/Showing 1.30 of 747 spells . Page 1 of 25/.test(norm(await page.locator('.codex-shelf-summary').innerText())), 'spells tab paginates all 747 spells 30/page');
+    const spellSort = page.locator('select[aria-label="Sort spells"]');
+    const spellSortLabels = (await spellSort.locator('option').allInnerTexts()).map(norm);
+    for (const expected of ['Name A-Z', 'Charges high → low', 'Charges low → high', 'Damage tier high → low', 'New in 2.0 first']) {
+      assert(spellSortLabels.includes(expected), `spell sort option ${expected} present: ${spellSortLabels.join(' | ')}`);
+    }
+    const moreBtn = page.locator('.codex-shelf-filters .codex-chip', { hasText: 'More filters' });
+    await moreBtn.click();
+    await page.waitForSelector('#codex-more-panel');
+    const facetGroups = await page.locator('#codex-more-panel .spell-facet-group').evaluateAll((els) => els.map((el) => [el.getAttribute('aria-label'), el.querySelectorAll('.spell-facet-chip').length]));
+    const facetLabels = facetGroups.map(([label]) => label);
+    for (const expected of ['Role', 'Targeting', 'Coverage', 'Source', 'Charges', 'Other']) {
+      assert(facetLabels.includes(expected), `spell facet group ${expected} present: ${facetLabels.join(', ')}`);
+    }
+    assert(facetGroups.every(([, count]) => count >= 2), 'every spell facet group has options');
+    const facetChip = (group, label) => page.locator(`#codex-more-panel .spell-facet-group[aria-label="${group}"] .spell-facet-chip`, { hasText: new RegExp(`^${label}`) }).first();
+    await facetChip('Role', 'Damage').click();
+    await page.waitForTimeout(350);
+    assert(/spRole=damage/.test(page.url()), `Role facet persisted in URL: ${page.url()}`);
+    assert(/Showing 1.30 of 339 spells . 747 in archive/.test(norm(await page.locator('.codex-shelf-summary').innerText())), 'Damage role facet narrows spells to 339');
+    assert((await page.locator('.codex-spell-badges').count()) > 0, 'spell result rows show role/class/coverage badges');
+    await facetChip('Targeting', 'All enemies').click();
+    await page.waitForTimeout(300);
+    await facetChip('Coverage', 'Exact').click();
+    await page.waitForTimeout(300);
+    await facetChip('Source', 'God Shop').click();
+    await page.waitForTimeout(300);
+    await facetChip('Charges', 'Mid').click();
+    await page.waitForTimeout(300);
+    await facetChip('Other', 'New in 2.0').click();
+    await page.waitForTimeout(350);
+    assert(/spRole=damage/.test(page.url()) && /spTgt=all-enemies/.test(page.url()) && /spCov=exact/.test(page.url()) && /spSrc=godShop/.test(page.url()) && /spChg=mid/.test(page.url()) && /spOther=new2_0/.test(page.url()), `all spell facet groups serialize to URL: ${page.url()}`);
+    const moreBadge = norm(await moreBtn.innerText());
+    assert(/More filters\s*6/.test(moreBadge), `More filters badge counts 6 active spell facets: ${moreBadge}`);
+    await spellSort.selectOption('damage-desc');
+    await page.waitForTimeout(350);
+    assert(/spSort=damage-desc/.test(page.url()), 'spell sort persisted in URL (spSort)');
+    const spellSummary = norm(await page.locator('.codex-shelf-summary').innerText());
+    assert(/in archive/.test(spellSummary), `combined spell facets narrow results: ${spellSummary}`);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.codex-page');
+    await page.waitForTimeout(450);
+    assert((await page.locator('select[aria-label="Sort spells"]').inputValue()) === 'damage-desc', 'spell sort survives reload');
+    assert(/spRole=damage/.test(page.url()) && /spOther=new2_0/.test(page.url()), 'spell facets survive reload');
+    await page.locator('.codex-shelf-filters .codex-chip', { hasText: 'More filters' }).click();
+    await page.waitForTimeout(250);
+    const activeFacets = (await page.locator('#codex-more-panel .spell-facet-chip.is-active').allInnerTexts()).map(norm);
+    assert(activeFacets.length === 6, `six active spell facet chips restored after reload: ${activeFacets.join(' | ')}`);
+    await page.locator('.codex-shelf-filters .codex-chip-reset').click();
+    await page.waitForTimeout(350);
+    assert(/Showing 1.30 of 747 spells/.test(norm(await page.locator('.codex-shelf-summary').innerText())) && !/spRole=|spSort=/.test(page.url()), 'Reset filters restores all spells and clears URL facets');
 
     // Artifact properties tab: 64 entries split Stat 15 / Trick 47 / Slot 2.
     await page.locator('#codex-tab-materials').click();
@@ -931,17 +1081,42 @@ try {
     assert((await refNav.locator('button', { hasText: 'Realm properties' }).getAttribute('aria-current')) === 'location', 'reference nav tracks the active section');
     assertNoBannedVisible(await page.locator('.codex-page').innerText(), 'Codex reference');
     await shot(page, '03e-codex-reference', false);
-    ok('Codex: 10 tabs, family sort/grouping, 30/page, pager/favorite/recents/copy link/deep links, text search, Artifacts 64 (15/47/2), Reference 324 rows sticky nav, density');
+    ok('Codex: 10 tabs, compact fixed layout (no density toggle), family sort/grouping, 30/page, pager/favorite/recents/copy link/deep links, text search, spell facets/sort in URL + badge, Artifacts 64 (15/47/2), Reference 324 rows sticky nav');
     await context.close();
   }
 
   // ---------------------------------------------------------------- saved builds Home (filters/sort/rename/more/share/duplicate/delete)
   if (want('home-saved')) {
     const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD, ALPHA_BUILD, BETA_BUILD] });
-    await gotoHome(page);
+    // Explicit Saved builds tab so deleting the last build leaves the empty saved state reachable on reload.
+    await gotoRoute(page, '/?tab=saved');
+    await page.waitForSelector('.home');
+    await page.waitForTimeout(300);
     assert((await page.locator('.build-card').count()) === 3, 'three saved builds listed');
-    assert(/Saved builds 3/.test(norm(await page.locator('.home-tab', { hasText: 'Saved builds' }).innerText())), 'Saved builds tab shows 3');
+    assert(/Saved builds\s*3/.test(norm(await page.locator('.home-tab', { hasText: 'Saved builds' }).innerText())), 'Saved builds tab shows 3');
     assert((await page.locator('.home-tab', { hasText: 'Shared builds' }).count()) === 0, 'Shared builds tab hidden when empty');
+    assert((await page.locator('.home-tab', { hasText: 'Atlas builds' }).count()) === 1, 'Atlas builds tab still available with saved builds');
+    assert((await page.locator('.build-list.view-rows').count()) === 1, 'saved builds default to Rows view');
+    const rowsHeight = Math.round((await page.locator('.build-card').first().boundingBox()).height);
+    assert(rowsHeight <= 56, `Rows view cards are compact 52px rows (${rowsHeight}px)`);
+    const heroCard = page.locator('.build-card').first();
+    assert((await heroCard.locator('.home-playbook-link').count()) === 1 && (await heroCard.locator('.home-numbers-link').count()) === 1 && (await heroCard.locator('.home-open-link').count()) === 1, 'saved row has Playbook, Numbers and Open actions');
+    assert((await heroCard.locator('a.home-submit-link').count()) === 0, 'Submit link lives inside the closed More menu, not on the row');
+    const viewBtns = (await page.locator('.home-view-btn').allInnerTexts()).map(norm);
+    assert(viewBtns.join('|') === 'Rows|Cards', `saved view toggle offers Rows | Cards: ${viewBtns.join(' | ')}`);
+    await page.locator('.home-view-btn', { hasText: 'Cards' }).click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('.build-list.view-cards').count()) === 1, 'Cards view switches layout');
+    const cardsHeight = Math.round((await page.locator('.build-card').first().boundingBox()).height);
+    assert(cardsHeight > rowsHeight, `Cards view is taller than compact Rows view (${cardsHeight}px vs ${rowsHeight}px)`);
+    assert((await page.evaluate(() => localStorage.getItem('siralim.atlas.home.view'))) === 'cards', 'view mode persisted locally');
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.build-card');
+    await page.waitForTimeout(300);
+    assert((await page.locator('.build-list.view-cards').count()) === 1, 'Cards view restored after reload');
+    await page.locator('.home-view-btn', { hasText: 'Rows' }).click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('.build-list.view-rows').count()) === 1, 'Rows view restored');
 
     const searchSaved = page.locator('input[aria-label="Search saved builds"]');
     await searchSaved.fill('Cleric');
@@ -950,16 +1125,22 @@ try {
     await searchSaved.fill('');
     await page.waitForTimeout(250);
 
-    const savedSpec = page.locator('select[aria-label="Filter saved builds by specialization"]');
+    // Filters live behind the compact Filters popover.
+    assert((await page.locator('.lib-filters').count()) === 0, 'legacy inline filter bar is gone');
+    await page.locator('.home-filters-btn').click();
+    await page.waitForSelector('.home-filters-pop');
+    const savedSpec = page.locator('.home-filters-pop select[aria-label="Filter saved builds by specialization"]');
     await savedSpec.selectOption('spec:animator');
     await page.waitForTimeout(250);
     assert((await page.locator('.build-card').count()) === 1 && norm(await page.locator('.build-card').innerText()).includes('Smoke Animator Pack'), 'saved specialization filter works');
     await savedSpec.selectOption('all');
-    const savedLegal = page.locator('select[aria-label="Filter saved builds by legality"]');
+    const savedLegal = page.locator('.home-filters-pop select[aria-label="Filter saved builds by legality"]');
     await savedLegal.selectOption('legal');
     await page.waitForTimeout(250);
     assert((await page.locator('.build-card').count()) === 3, 'legality filter Legal includes all 3 fixtures');
     await savedLegal.selectOption('all');
+    await page.locator('.home-filters-btn').click();
+    await page.waitForSelector('.home-filters-pop', { state: 'detached' });
 
     const savedSort = page.locator('select[aria-label="Sort saved builds"]');
     await savedSort.selectOption('name');
@@ -988,15 +1169,17 @@ try {
     await page.waitForTimeout(500);
     assert((await readStoredBuild(page, MAIN_BUILD.id))?.name === 'Smoke Evoker Squad', 'rename back saved');
 
-    // More menu: Share, Optimize, Compare, Duplicate, Export JSON, Delete; Share modal.
+    // More menu: Submit/Share/Optimize/Upgrade/Compare/Duplicate/Export JSON/Delete; Share modal.
     mainCard = page.locator('.build-card', { hasText: 'Smoke Evoker Squad' }).first();
     await mainCard.locator('.card-menu-trigger').click();
     const menu = page.locator('.card-menu-pop');
     await menu.waitFor();
     const menuItems = (await menu.locator('.card-menu-item').allInnerTexts()).map(norm);
-    for (const item of ['Share', 'Optimize', 'Compare', 'Duplicate', 'Export JSON', 'Delete']) {
+    for (const item of ['Submit for review', 'Share', 'Optimize', 'Upgrade plan', 'Compare', 'Duplicate', 'Export JSON', 'Delete']) {
       assert(menuItems.includes(item), `More menu has ${item}: ${menuItems.join(', ')}`);
     }
+    assert((await menu.locator('.home-submit-link').getAttribute('href')) === `#/submit?build=${MAIN_BUILD.id}`, 'More menu Submit link targets this saved build');
+    assert((await menu.locator('.home-upgrade-link').getAttribute('href')) === `#/build/${MAIN_BUILD.id}/upgrade`, 'More menu Upgrade plan link targets the Upgrade tab');
     await menu.locator('.card-menu-item', { hasText: 'Share' }).click();
     await page.waitForSelector('.modal-card .share-modal');
     const shareText = norm(await page.locator('.modal-card').innerText());
@@ -1009,6 +1192,7 @@ try {
     await page.locator('.modal-card button', { hasText: 'Close' }).click();
     await page.waitForSelector('.modal-card', { state: 'detached' });
 
+    // Duplicate -> Delete -> Cancel keeps it; More -> Delete -> confirm removes it and stays gone after reload.
     await page.locator('.card-menu-trigger').first().click();
     await page.locator('.card-menu-pop .card-menu-item', { hasText: 'Duplicate' }).click();
     await page.waitForTimeout(500);
@@ -1018,12 +1202,51 @@ try {
     await page.locator('.card-menu-pop .card-menu-item', { hasText: 'Delete' }).click();
     await page.waitForSelector('.modal-card');
     assert(/Delete this build\?/.test(norm(await page.locator('.modal-card .modal-title').innerText())), 'delete confirmation opens');
+    await page.locator('.modal-card button', { hasText: 'Cancel' }).click();
+    await page.waitForSelector('.modal-card', { state: 'detached' });
+    await page.waitForTimeout(300);
+    assert((await page.locator('.build-card').count()) === 4, 'Cancel keeps the build');
+    await page.locator('[aria-label="More actions for Smoke Evoker Squad (copy)"]').click();
+    await page.locator('.card-menu-pop .card-menu-item', { hasText: 'Delete' }).click();
+    await page.waitForSelector('.modal-card');
     await page.locator('.modal-card button', { hasText: 'Delete build' }).click();
-    await page.waitForTimeout(450);
+    await page.waitForTimeout(500);
     assert((await page.locator('.build-card').count()) === 3, 'delete removes the duplicate card');
+    await page.waitForFunction((key) => {
+      try { return JSON.parse(localStorage.getItem(key) || '[]').length === 3; } catch { return false; }
+    }, STORE_KEY, { timeout: 5000 });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.build-card');
+    await page.waitForTimeout(350);
+    assert((await page.locator('.build-card').count()) === 3 && (await page.locator('.build-card-title', { hasText: 'Smoke Evoker Squad (copy)' }).count()) === 0, 'deleted build stays gone after reload');
+
+    // Delete every remaining build; empty saved state appears immediately and persists on reload.
+    for (const name of [BETA_BUILD.name, ALPHA_BUILD.name, MAIN_BUILD.name]) {
+      const row = page.locator('.build-card', { hasText: name }).first();
+      await row.locator('.card-menu-trigger').click();
+      await page.locator('.card-menu-pop .card-menu-item', { hasText: 'Delete' }).click();
+      await page.waitForSelector('.modal-card');
+      await page.locator('.modal-card button', { hasText: 'Delete build' }).click();
+      await page.waitForTimeout(450);
+    }
+    assert((await page.locator('.build-card').count()) === 0, 'deleting the last build removes all rows');
+    await page.waitForSelector('.home-empty');
+    assert((await page.locator('.home-tab.is-active').innerText()).includes('Saved builds'), 'Saved builds tab remains active after deleting the last build');
+    assert(/No saved builds yet/.test(norm(await page.locator('.home-empty').innerText())), 'deleting the last build shows the empty saved state');
+    await page.waitForFunction((key) => {
+      try { return JSON.parse(localStorage.getItem(key) || 'null')?.length === 0; } catch { return false; }
+    }, STORE_KEY, { timeout: 5000 });
+    assert((await readStorageJson(page, STORE_KEY))?.length === 0, 'deleting the last build flushed empty storage immediately');
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.home');
+    await page.waitForTimeout(350);
+    assert(page.url().includes('tab=saved') && (await page.locator('.home-empty').count()) === 1 && /No saved builds yet/.test(norm(await page.locator('.home-empty').innerText())), 'empty saved state persists on reload');
+    assert((await readStorageJson(page, STORE_KEY))?.length === 0, 'storage stays empty after reload');
     assertNoBannedVisible(await page.locator('.home').innerText(), 'Home saved');
-    await shot(page, '01b-home-saved-library', false);
-    ok('saved Home: filters/search/sort, rename persistence, More menu, generic Share modal, duplicate + confirmed delete');
+    await shot(page, '01b-home-saved-empty', false);
+    await gotoHome(page);
+    assert((await page.locator('.home-tab.is-active').innerText()).includes('Atlas builds') && /Saved builds\s*0/.test(norm(await page.locator('.home-tab', { hasText: 'Saved builds' }).innerText())), 'fresh reload with 0 saved builds returns to Atlas builds with Saved 0');
+    ok('saved Home: Rows/Cards view persistence, popover filters/search/sort, rename, More menu Submit/Upgrade links, Share modal, duplicate + Delete Cancel/confirm, reload persistence, deleting last build -> persistent empty state');
     await context.close();
   }
 
@@ -1031,31 +1254,42 @@ try {
   if (want('shared-home')) {
     const { context, page } = await newPage({ width: 1440, height: 1000 }, { sharedShard: SHARED_SHARD });
     await gotoHome(page);
+    await page.waitForSelector('.home-tab', { hasText: 'Shared builds' });
+    // With 0 saved builds and guides present, Home defaults to Atlas builds; the Shared builds tab stays available.
+    assert(/Atlas builds/.test(norm(await page.locator('.home-tab.is-active').innerText())), 'Home defaults to Atlas builds while Shared builds tab is present');
+    await page.locator('.home-tab', { hasText: 'Shared builds' }).click();
     await page.waitForSelector('.shared-row');
     await page.waitForTimeout(300);
-    assert((await page.locator('.home-tab').count()) === 2, 'Shared builds tab appears when ledger has builds');
-    assert(/Shared builds 4/.test(norm(await page.locator('.home-tab.is-active').innerText())), 'Shared builds tab is active with 4 builds when no saved builds exist');
-    assert(/4 approved builds/i.test(norm(await page.locator('.home-head-copy').innerText())), 'header describes approved shared builds');
+    assert((await page.locator('.home-tab').count()) === 3, 'Saved, Shared and Atlas builds tabs appear when ledger has builds');
+    assert(/Shared builds\s*4/.test(norm(await page.locator('.home-tab.is-active').innerText())), 'Shared builds tab shows 4 builds');
+    assert((await page.locator('.home-head-copy, .home-tab-note').count()) === 0, 'compact Home has no shared header copy block');
     assert((await page.locator('.lib-row.shared-row').count()) === 4, 'four shared build rows rendered');
     const blazeRow = page.locator('.shared-row', { hasText: 'Smoke Blaze Evoker' }).first();
     const blazeText = norm(await blazeRow.innerText());
-    assert(blazeText.includes('Approved build'), 'shared card shows Approved build badge');
-    assert(/Guilds/i.test(blazeText) && /Tested RD 430/.test(blazeText), `shared card shows stage and RD: ${blazeText.slice(0, 240)}`);
-    assert(blazeText.includes('Submitted by Smoke Author') && blazeText.includes('Reviewed & approved by IrulanSB'), 'shared card shows submitter and reviewer');
-    assert(blazeText.includes('Endgame') && blazeText.includes('Boss killer'), 'shared card shows tags');
-    assert(blazeText.includes('Full-gear Evoker smoke fixture'), 'shared card shows summary');
-    assert(blazeText.includes('Reviewer note: Legality, clarity and credit checked'), 'shared card shows reviewer note');
-    assert((await blazeRow.locator('.lib-row-actions button', { hasText: 'Details' }).count()) === 1 && (await blazeRow.locator('.lib-row-actions button', { hasText: 'Save a copy' }).count()) === 1, 'shared card has Details and Save a copy actions');
+    assert(blazeText.includes('Approved build'), 'shared row shows Approved build badge');
+    assert(/Guilds/i.test(blazeText) && /Tested RD 420|Tested RD 430/.test(blazeText) && /Tested RD 430/.test(blazeText), `shared row shows stage and RD: ${blazeText.slice(0, 240)}`);
+    assert(blazeText.includes('Smoke Author') && !blazeText.includes('Reviewed & approved by IrulanSB'), 'shared row shows submitter but keeps reviewer out of the compact byline');
+    assert((await blazeRow.locator('.approved-badge').getAttribute('title')) === 'Reviewed and approved by IrulanSB', 'reviewer stays available in the badge title');
+    assert(/Submitted by Smoke Author/.test(await blazeRow.locator('.lib-byline').getAttribute('title') || '') && /Reviewed & approved by IrulanSB/.test(await blazeRow.locator('.lib-byline').getAttribute('title') || ''), 'row byline title carries submitter + reviewer details');
+    assert(blazeText.includes('Endgame') && blazeText.includes('Boss killer') && blazeText.includes('+2'), `shared row caps tags at 2 +n: ${blazeText.slice(0, 240)}`);
+    assert(!blazeText.includes('Speed farm') && !blazeText.includes('Reviewer note:'), 'compact shared row hides extra tags and reviewer note');
+    assert(blazeText.includes('Full-gear Evoker smoke fixture'), 'shared row shows summary');
+    assert((await blazeRow.locator('.lib-row-actions button', { hasText: 'Details' }).count()) === 1 && (await blazeRow.locator('.lib-row-actions button', { hasText: 'Save a copy' }).count()) === 1, 'shared row has Details and Save a copy actions');
     await shot(page, '01-shared-home-desktop', false);
 
-    await page.locator('select[aria-label="Filter shared builds by specialization"]').selectOption('Cleric');
+    // Filters live in the shared Filters popover.
+    await page.locator('.home-filters-btn').click();
+    await page.waitForSelector('.home-filters-pop');
+    await page.locator('.home-filters-pop select[aria-label="Filter shared builds by specialization"]').selectOption('Cleric');
     await page.waitForTimeout(250);
     assert((await page.locator('.shared-row').count()) === 1 && norm(await page.locator('.shared-row').innerText()).includes('Smoke Cleric Clean'), 'specialization filter narrows to Cleric');
-    await page.locator('select[aria-label="Filter shared builds by specialization"]').selectOption('all');
-    await page.locator('select[aria-label="Filter shared builds by stage"]').selectOption('post-story');
+    await page.locator('.home-filters-pop select[aria-label="Filter shared builds by specialization"]').selectOption('all');
+    await page.locator('.home-filters-pop select[aria-label="Filter shared builds by stage"]').selectOption('post-story');
     await page.waitForTimeout(250);
     assert((await page.locator('.shared-row').count()) === 1 && norm(await page.locator('.shared-row').innerText()).includes('Smoke Frost Evoker'), 'stage filter narrows to post-story');
-    await page.locator('select[aria-label="Filter shared builds by stage"]').selectOption('all');
+    await page.locator('.home-filters-pop select[aria-label="Filter shared builds by stage"]').selectOption('all');
+    await page.locator('.home-filters-btn').click();
+    await page.waitForSelector('.home-filters-pop', { state: 'detached' });
     await page.locator('input[aria-label="Search shared builds"]').fill('Smoke Frost');
     await page.waitForTimeout(250);
     assert((await page.locator('.shared-row').count()) === 1 && norm(await page.locator('.shared-row').innerText()).includes('Smoke Frost Evoker'), 'search narrows shared builds');
@@ -1072,6 +1306,7 @@ try {
     const detailText = norm(await page.locator('.modal-card .shared-detail').innerText());
     const detailLower = detailText.toLowerCase();
     assert(detailText.includes('Approved build') && detailText.includes('Submitted by Smoke Author') && detailText.includes('Reviewed & approved by IrulanSB'), 'detail modal shows approval and submitter');
+    assert(detailText.includes('Endgame') && detailText.includes('Boss killer') && detailText.includes('Combo') && detailText.includes('Speed farm'), 'detail modal shows all shared tags');
     assert(detailLower.includes('reviewer note') && detailLower.includes('legality, clarity and credit checked'), `detail modal shows reviewer note: ${detailText.slice(0, 400)}`);
     assert(detailLower.includes('party') && detailLower.includes('team setup') && detailLower.includes('provenance'), 'detail modal shows party, team setup, provenance');
     assert(detailLower.includes('published revision 1') && !detailLower.includes('cc by 4.0') && !detailLower.includes('license'), 'detail modal shows revision without license');
@@ -1083,7 +1318,7 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
     assert((await page.locator('.modal-card').count()) === 0, 'shared detail modal closes on Escape');
-    ok('Shared builds Home: tab appears, Approved badge/reviewer/note, filters/search, detail modal actions, source/planner links, neutral copy');
+    ok('Shared builds Home: tab, compact rows (badge title reviewer, submitter byline, tags 2+n), popover filters/search, detail modal all tags/commentary/actions, provenance, neutral copy');
     await context.close();
   }
 
@@ -1095,8 +1330,8 @@ try {
     );
     await gotoRoute(page, '/compare');
     await page.waitForSelector('.compare-page');
-    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 3, null, { timeout: 15000 });
-    await page.waitForTimeout(700);
+    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 3 && document.querySelectorAll('.compare-scenario-card').length >= 3, null, { timeout: 15000 });
+    await page.waitForTimeout(1600);
     const sharedTitles = (await page.locator('.compare-chip .compare-chip-title').allInnerTexts()).map(norm);
     assert(sharedTitles.length === 3 && sharedTitles[0] === 'Smoke Blaze Evoker', `global Compare auto-fills clean shared anchor + suggestions (${sharedTitles.join(' | ')})`);
     assert(sharedTitles.includes('Smoke Ember Evoker') && sharedTitles.includes('Smoke Frost Evoker'), 'shared suggestions are relevant Evoker builds');
@@ -1110,9 +1345,50 @@ try {
     assert((await page.locator('.compare-chip.is-anchor .compare-chip-links a').count()) === 2, 'shared chip shows source + planner provenance links');
     const sharedCompareUrl = page.url();
     assert(/\/compare\?b=/.test(sharedCompareUrl) && sharedCompareUrl.includes('lib:shared:smoke-evoker-blaze') && (sharedCompareUrl.match(/lib:shared:/g) || []).length === 3, `Compare URL persists 3 shared picks: ${sharedCompareUrl}`);
-    assert((await page.locator('.compare-metrics-table thead th').count()) === 4, 'metric comparison table has metric + 3 columns');
+
+    // Smart benchmark scenario strip + overview matrix + per-scenario tabs.
+    const scenarioCards = page.locator('.compare-scenario-card');
+    const scenarioCount = await scenarioCards.count();
+    assert(scenarioCount >= 3 && scenarioCount <= 4, `Compare auto-picks 3–4 benchmark scenarios (${scenarioCount})`);
+    const scenarioProfiles = await scenarioCards.evaluateAll((els) => els.map((el) => el.getAttribute('data-scenario-profile')));
+    assert(scenarioProfiles.includes('dummy') && scenarioProfiles.includes('enemy-attack') && scenarioProfiles.includes('clear'), `auto scenario set includes Dummy, Enemy attack and a clear library benchmark (${scenarioProfiles.join(', ')})`);
+    assert(norm(await page.locator('.compare-set-mode').innerText()) === 'Auto-picked', 'scenario set badge reports Auto-picked');
+    assert(new RegExp(`${scenarioCount}/${scenarioCount} selected`).test(norm(await page.locator('.compare-scenarios-count').innerText())), 'scenario strip count matches auto picks');
+    assert((await scenarioCards.first().locator('.compare-scenario-why').count()) === 1, 'scenario cards explain why each benchmark was chosen');
+    assert((await page.locator('.compare-overview-panel').count()) === 1, 'At a glance overview panel present');
+    assert((await page.locator('.compare-matrix-row').count()) === 3, 'overview matrix has one row per build');
+    assert((await page.locator('.compare-matrix-cell').count()) === 3 * scenarioCount, 'overview matrix has one cell per build × scenario');
+    const matrixStatuses = await page.locator('.compare-matrix-cell').evaluateAll((els) => els.map((el) => el.getAttribute('data-status')));
+    assert(matrixStatuses.every((s) => ['best', 'best-tied', 'pareto', 'dominated', 'pending', 'error', 'empty'].includes(s)), `matrix cells carry outcome statuses: ${matrixStatuses.join(', ')}`);
+    assert((await page.locator('.compare-overview-verdict').innerText()).trim().length > 10, 'At a glance overall verdict rendered');
+    const scenarioTabs = page.locator('.compare-scenario-tab');
+    assert((await scenarioTabs.count()) === scenarioCount, 'scenario result tabs match scenario strip');
+    assert((await page.locator('.compare-scenario-panel').count()) === scenarioCount, 'all scenario panels rendered (inactive hidden, printable)');
+    assert((await page.locator('.compare-scenario-panel:not(.is-hidden-scenario)').count()) === 1, 'one scenario panel active at a time');
+    const firstScenarioLabel = norm(await scenarioCards.first().locator('.compare-scenario-name').innerText());
+    assert(norm(await page.locator('.compare-scenario-panel:not(.is-hidden-scenario) h2').innerText()) === firstScenarioLabel, 'active scenario panel matches first scenario card');
+    await scenarioTabs.nth(1).click();
+    await page.waitForTimeout(400);
+    assert(norm(await scenarioTabs.nth(1).getAttribute('aria-selected')) === 'true', 'clicking scenario tab selects it');
+    const secondScenarioLabel = norm(await scenarioCards.nth(1).locator('.compare-scenario-name').innerText());
+    assert(norm(await page.locator('.compare-scenario-panel:not(.is-hidden-scenario) h2').innerText()) === secondScenarioLabel, 'active scenario panel follows tab selection');
+    await scenarioTabs.nth(0).click();
+    await page.waitForTimeout(350);
+    const activePanel = page.locator('.compare-scenario-panel:not(.is-hidden-scenario)');
+    assert((await activePanel.locator('.compare-scenario-metrics .compare-metrics-table thead th').count()) === 4, 'active scenario focus metrics table has metric + 3 build columns');
+    assert((await page.locator('.compare-overview-table').count()) === 1, 'overview matrix table present');
     assert((await page.locator('.compare-table td.is-best').count()) > 0 && (await page.locator('.compare-best-badge').count()) > 0, 'Compare highlights per-metric winners');
-    assert((await page.locator('.compare-panel', { hasText: 'Damage by source' }).count()) === 1 && (await page.locator('.compare-panel', { hasText: 'Party & fusions' }).count()) === 1, 'Compare source and party panels present');
+    assert((await page.locator('.compare-scenario-sources').count()) >= 1 && (await page.locator('.compare-panel', { hasText: 'Party & fusions' }).count()) === 1, 'Compare source and party panels present');
+    assert((await page.locator('.compare-fair-chips').first().locator('.compare-fair-chip').count()) >= 3, 'tray chip shows fairness/provenance signals');
+    const fairChipText = norm(await page.locator('.compare-chip').first().locator('.compare-fair-chips').innerText());
+    assert(/6\/6 creatures/.test(fairChipText) && /Evoker/.test(fairChipText) && /Coverage \d+%/.test(fairChipText), `fairness chips include party size, spec and coverage: ${fairChipText}`);
+    assert((await page.locator('.compare-next-build').count()) === 3, 'Next upgrades panel lists all three builds');
+    const firstNext = page.locator('.compare-next-build').first();
+    await firstNext.locator('summary').click();
+    await page.waitForTimeout(250);
+    const nextText = norm(await firstNext.innerText());
+    assert(/Missing plan items/i.test(nextText) && /Lowest \/ losing focus metrics/i.test(nextText) && /Shared build .* save a copy/i.test(nextText), `next upgrades details explain missing items, focus losses and shared copy CTA: ${nextText.slice(0, 320)}`);
+    await page.locator('.compare-definitions').count();
     assert((await page.locator('.compare-definitions').count()) === 1, 'metric definitions panel available');
     await page.locator('.compare-definitions > summary').click();
     await page.waitForTimeout(200);
@@ -1121,7 +1397,21 @@ try {
     assert((await page.locator('.compare-caution').count()) === 1, 'coverage caution shown when modeled coverage differs across shared picks');
     const cautionText = norm(await page.locator('.compare-caution').innerText());
     assert(/coverage differs between these builds/i.test(cautionText) && /modeled coverage:/i.test(cautionText), `coverage caution explains difference: ${cautionText.slice(0, 240)}`);
-    assert((await page.locator('.compare-prefer-btn').count()) === 1 && /Prefer higher coverage/i.test(norm(await page.locator('.compare-prefer-btn').innerText())), 'Prefer higher coverage button offered');
+    const preferBtn = page.locator('.compare-prefer-btn');
+    assert((await preferBtn.count()) === 1 && /Prefer higher coverage/i.test(norm(await preferBtn.innerText())), 'Prefer higher coverage button offered');
+    await preferBtn.click();
+    await page.waitForTimeout(700);
+    assert((await page.locator('.compare-chip').count()) === 3, 'Prefer higher coverage keeps a full 3-build comparison');
+    await page.getByRole('button', { name: /Reset picks/i }).click();
+    await page.waitForTimeout(900);
+    assert(norm(await page.locator('.compare-chip .compare-chip-title').first().innerText()) === 'Smoke Blaze Evoker', 'Reset picks restores the shared anchor after Prefer higher coverage');
+
+    // Export menu: Copy Markdown / Export CSV.
+    await page.locator('.compare-export-menu > button').click();
+    const exportItems = (await page.locator('.compare-export-menu .compare-export-item').allInnerTexts()).map(norm);
+    assert(exportItems.includes('Copy Markdown') && exportItems.includes('Export CSV'), `Compare Export menu offers Markdown and CSV: ${exportItems.join(' | ')}`);
+    await page.locator('.compare-export-menu > button').click();
+    await page.waitForTimeout(200);
 
     // Deltas + Differences only toggles.
     await page.locator('.compare-viewbar button', { hasText: 'Deltas vs starting build' }).click();
@@ -1142,16 +1432,20 @@ try {
     assert(shareModalText.includes('Share comparison') && shareModalText.includes('Shared-only links by default'), 'Share modal explains shared-only default');
     assert((await page.locator('.compare-share-entry').count()) === 3, 'Share modal lists 3 entries');
     assert((await page.locator('.compare-share-entry-status', { hasText: 'linked from shared library' }).count()) === 3, 'shared entries included via library links');
+    const shareScenarioLine = norm(await page.locator('.compare-share-scenarios-line').innerText());
+    assert(new RegExp(`${scenarioCount} scenarios?:`).test(shareScenarioLine) && /Training Dummy/.test(shareScenarioLine) && /Enemy attack benchmark/.test(shareScenarioLine), `share modal includes the scenario set: ${shareScenarioLine}`);
     let shareUrl = await page.locator('.compare-share-url').inputValue();
     assert(shareUrl.includes('#/compare?b=') && shareUrl.includes('lib:shared:') && !shareUrl.includes('sc='), `shared share link has b= picks and no embedded codes: ${shareUrl.slice(0, 160)}`);
     const includeSettings = page.locator('input[aria-label="Include simulator settings snapshot"]');
     assert(await includeSettings.isChecked(), 'settings snapshot included by default');
     assert(/[?&]s=/.test(shareUrl), 'share link includes settings snapshot s=');
+    assert(/[?&]set=/.test(shareUrl), 'share link includes scenario set set=');
     await includeSettings.uncheck();
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(250);
     shareUrl = await page.locator('.compare-share-url').inputValue();
-    assert(!/[?&]s=/.test(shareUrl), 'unchecking settings removes s= param');
+    assert(!/[?&]s=/.test(shareUrl) && !/[?&]set=/.test(shareUrl), 'unchecking settings removes s= and set= params');
     await includeSettings.check();
+    await page.waitForTimeout(200);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(250);
     assert((await page.locator('.modal-card').count()) === 0, 'Share modal closes on Escape');
@@ -1209,7 +1503,7 @@ try {
     const copyLink = page.locator('.compare-toast a, .toast a').first();
     assert((await copyLink.count()) === 1 && /#\/build\/build_/.test(await copyLink.getAttribute('href') || ''), 'Compare toast links to the saved copy');
     await shot(page, '14b-compare-shared-after.png', false);
-    ok('Compare shared library: 3-way auto-fill, badges, caution, definitions/deltas/differences, share modal shared-only/settings, persistence/reset, picker, Save a copy');
+    ok('Compare shared library: smart auto scenario set, overview matrix/tabs, fairness chips, next upgrades, export menu, 3-way auto-fill badges, coverage caution/prefer, definitions/deltas/differences, share modal shared-only/settings+set, persistence/reset, picker, Save a copy');
     await context.close();
   }
 
@@ -1217,6 +1511,7 @@ try {
   if (want('shared-copy')) {
     const { context, page } = await newPage({ width: 1440, height: 1000 }, { sharedShard: SHARED_SHARD });
     await gotoHome(page);
+    await page.locator('.home-tab', { hasText: 'Shared builds' }).click();
     await page.waitForSelector('.shared-row');
     await page.locator('.shared-row', { hasText: 'Smoke Blaze Evoker' }).locator('.lib-row-actions button', { hasText: 'Save a copy' }).click();
     await page.waitForSelector('.toast');
@@ -1240,8 +1535,14 @@ try {
     assert(sharedPbText.includes('Shared build') && sharedPbText.includes('Approved build'), 'shared-origin Playbook shows Shared/Approved badges');
     assert(/Where this build comes from:\s*Shared build "Smoke Blaze Evoker" by Smoke Author/i.test(sharedPbText), `shared-origin attribution: ${sharedPbText.slice(0, 280)}`);
     assert(sharedPbText.includes('Reviewed & approved by IrulanSB') && !/license/i.test(sharedPbText), 'shared-origin Playbook shows reviewer and no license');
-    assert(/Reviewer note/i.test(sharedPbText) && sharedPbText.includes('Legality, clarity and credit checked'), 'shared-origin Playbook shows reviewer note');
     assert((await page.locator('.plan-sheet-summary .plan-origin-links a, .plan-sheet-summary .plan-origin a').count()) >= 1, 'shared-origin Playbook shows provenance links');
+    assert((await page.locator('.plan-sheet-summary .pb-cover-seal').count()) >= 1, 'Playbook cover prints the cover seal');
+    // The full reviewer note lives in the dedicated Author commentary section (default ON).
+    await selectPlaybookSection(page, 'Author commentary');
+    assert((await page.locator('.plan-page-sheet.plan-sheet-commentary').count()) === 1, 'pager navigates to the commentary sheet');
+    const commentaryText = norm(await page.locator('.plan-sheet-commentary').innerText());
+    assert(/Author commentary & macros/i.test(commentaryText) && /Reviewer note/i.test(commentaryText) && commentaryText.includes('Legality, clarity and credit checked'), `shared-origin Playbook commentary shows reviewer note: ${commentaryText.slice(0, 320)}`);
+    assert(/Strategy & game plan/i.test(commentaryText) && commentaryText.includes('Setup note: fixture only'), 'commentary sheet includes shared author commentary');
     await shot(page, '13d-playbook-shared-origin', false);
 
     // Compare saved copy anchor: origin shared excluded; duplicate-origin rows disabled.
@@ -1285,7 +1586,7 @@ try {
     await page.waitForSelector('.playbook-page .plan-page-sheet');
     await page.waitForTimeout(500);
     const editedBadge = page.locator('.pb-edited-badge');
-    assert((await editedBadge.count()) === 1 && norm(await editedBadge.innerText()) === 'Based on approved shared build — locally edited', `edited shared copy badge: ${await editedBadge.innerText().catch(() => 'missing')}`);
+    assert((await editedBadge.count()) === 1 && /^Based on approved shared build [-—] locally edited$/.test(norm(await editedBadge.innerText())), `edited shared copy badge: ${await editedBadge.innerText().catch(() => 'missing')}`);
     const editedPbText = norm(await page.locator('.plan-sheet-summary').allInnerTexts().then((a) => a.join(' ')));
     assert(/locally edited copy/i.test(editedPbText) && !/Approved build/.test(editedPbText), 'edited copy attribution notes local edit without Approved badge');
     assert(/Shared build "Smoke Blaze Evoker" by Smoke Author/.test(editedPbText), 'edited copy still credits shared author');
@@ -1349,20 +1650,37 @@ try {
     assert(/Saved builds 1/.test(savedTabText), `Saved builds count 1: ${savedTabText}`);
     const cardText = norm(await homeCard.innerText());
     assert(cardText.includes(MAIN_BUILD.name) && cardText.includes('Evoker') && cardText.includes('6/6 slots'), `saved card shows build summary: ${cardText.slice(0, 180)}`);
-    assert((await homeCard.locator('a.home-submit-link').getAttribute('href')).includes(`/submit?build=${MAIN_BUILD.id}`), 'saved card has a Submit link for this build');
-    await homeCard.locator('.build-row-main').click();
+    await homeCard.locator('.card-menu-trigger').click();
+    const homeSubmit = page.locator('.card-menu-pop a.home-submit-link');
+    assert((await homeSubmit.count()) === 1 && (await homeSubmit.getAttribute('href')).includes(`/submit?build=${MAIN_BUILD.id}`), 'saved card More menu has a Submit link for this build');
+    await homeCard.locator('.card-menu-trigger').click();
+    await page.waitForSelector('.card-menu-pop', { state: 'detached' });
+    await homeCard.locator('.home-open-link').click();
     await page.waitForSelector('.wb-head');
     await waitSaved(page);
     const buildId = page.url().split('/build/')[1].split('/')[0];
     assert(buildId === MAIN_BUILD.id, 'opened main saved build');
-    const buildNavTabs = await page.locator('.nav-tabs .nav-tab').count().catch(() => 0);
-    const navTabs = (await page.locator('.build-nav-tab, .nav-tab').allInnerTexts()).map(norm);
-    for (const label of ['Edit', 'Numbers', 'Optimize', 'Playbook', 'Compare']) {
-      assert(navTabs.some((t) => t === label || t.startsWith(`${label} `)), `workspace tab ${label} present: ${navTabs.join(', ')} (${buildNavTabs})`);
-    }
+    assert((await page.locator('.build-nav .wb-head').count()) === 1, 'workbench header merges into the single sticky workspace bar');
+    const wbHeadHeight = Math.round((await page.locator('.build-nav').boundingBox()).height);
+    assert(Math.abs(wbHeadHeight - 36) <= 4, `single workspace bar is 36px tall (${wbHeadHeight}px)`);
+    assert((await page.locator('.wb-head-inner, .wb-head-act, .nav-tabs .nav-tab').count()) === 0, 'old stacked workbench header controls are gone');
+    const navTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map(norm);
+    assert(navTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Compare', `workspace tabs include Upgrade: ${navTabs.join(', ')}`);
     assert((await page.locator('.wb-name-input').inputValue()) === MAIN_BUILD.name, 'saved build name loaded');
     const checksText = norm(await page.locator('.wb-head-checks').innerText());
     assert(checksText.includes('0 errors') && /0 warnings/.test(checksText), `fixture build legal with clean checks: ${checksText}`);
+    assert((await page.locator('.wb-head-checks .wb-count.wb-status-pill').count()) === 1, 'legality summary is one status pill button');
+    assert((await page.locator('.wb-spec-chip .wb-spec-chip-label').innerText()) === 'Evoker', 'header spec chip shows current specialization');
+    assert((await page.locator('.wb-head-share').count()) === 1 && (await page.locator('.wb-head-maximize').count()) === 1, 'header exposes Share and Maximize actions');
+    const moreTrigger = page.locator('.wb-head-more-btn');
+    await moreTrigger.click();
+    await page.waitForSelector('.wb-head-more-pop');
+    const moreItems = (await page.locator('.wb-head-more-pop .wb-head-more-item').allInnerTexts()).map(norm);
+    for (const label of ['Fusion Board', 'Change specialization', 'Advisor', 'Share', 'Export JSON', 'Duplicate build', 'Submit for review', 'Undo', 'Redo']) {
+      assert(moreItems.some((t) => t.startsWith(label)), `More menu has ${label}: ${moreItems.join(' | ')}`);
+    }
+    await moreTrigger.click();
+    await page.waitForSelector('.wb-head-more-pop', { state: 'detached' });
     const savedText = norm(await page.locator('.wb-saved').innerText());
     assert(/^Saved/.test(savedText), `workbench shows real save status: ${savedText}`);
     assert((await page.locator('.wb-saved').getAttribute('title') || '').includes('Changes save automatically'), 'save status explains autosave');
@@ -1371,15 +1689,17 @@ try {
     const wbPageText = norm(await page.locator('body').innerText());
     assert(!/My builds|Community library|Build library|Gamer of Passion|this browser|334/i.test(wbPageText), 'workbench uses neutral Saved builds copy');
     assertNoBannedVisible(wbPageText, 'Workbench');
-    assert((await page.locator('.wb-tab', { hasText: 'Sources' }).count()) === 1, 'slot with selected items shows Sources tab');
+    assert((await page.locator('#wb-tab-sources').count()) === 1 && (await page.locator('#wb-tab-checks').count()) === 1 && (await page.locator('#wb-tab-advisor').count()) === 1, 'aside exposes Sources, Checks and Advisor tabs on a filled slot');
+    assert((await page.locator('.wb-party-fusionbtn').count()) >= 1 && /Fusions 0\/6/.test(norm(await page.locator('.wb-party-fusionbtn').first().innerText())), 'party nav exposes the Fusion Board entry');
+    assert((await page.locator('.wb-fusionchip').count()) >= 6, 'party nav renders fusion partner chips');
     await shot(page, '10-workbench-desktop', false);
-    ok('saved build loads in workbench: workspace tabs, clean checks, real Saved status, undo/redo initial state, Submit link on card', checksText);
+    ok('saved build loads in workbench: single 36px workspace bar with header + 6 tabs, one checks pill, Share/Maximize/More menu, real Saved status, undo/redo initial state', checksText);
 
-    // Team & rules hides Sources while Checks stays; sticky team nav, +Anoint, relic bearer/cost, null abbrev fallback.
+    // Team & rules hides Sources while Checks/Advisor stay; sticky team nav, ordered perks/max confirm, +Anoint, relic bearer/cost, null abbrev fallback, Advisor tab.
     await page.locator('.wb-rail-wrap .wb-team').click();
     await page.waitForTimeout(450);
-    assert((await page.locator('.wb-tabs .wb-tab').count()) === 1, 'Team & rules hides the Sources tab');
-    assert((await page.locator('.wb-aside').innerText()).includes('Checks'), 'Checks tab remains visible');
+    assert((await page.locator('.wb-tabs .wb-tab').count()) === 2 && (await page.locator('#wb-tab-sources').count()) === 0, 'Team & rules hides the Sources tab');
+    assert((await page.locator('.wb-aside').innerText()).includes('Checks') && (await page.locator('#wb-tab-advisor').count()) === 1, 'Checks and Advisor tabs remain visible');
     assert(!(await page.locator('.wb-aside').innerText()).includes('Team sources live next to each choice'), 'empty Sources panel removed');
     const editorText = norm(await page.locator('.wb-editor').innerText());
     assert(editorText.includes('Specialization') && editorText.includes('Perks') && editorText.includes('Anointments'), 'team panel rendered');
@@ -1389,6 +1709,44 @@ try {
     for (const label of ['Spec', 'Perks', 'Anointments', 'Relics', 'Cards', 'Guilds', 'Notes']) {
       assert(teamNavLabels.some((t) => t.startsWith(label)), `team nav includes ${label}: ${teamNavLabels.join(' | ')}`);
     }
+
+    // Ordered perks: picked rows expose drag/up/down ordering; single-perk Max; bulk Max confirm modal.
+    await page.locator('.team-nav-btn', { hasText: 'Perks' }).click();
+    await page.waitForTimeout(500);
+    assert((await page.locator('.team-perk.is-picked').count()) === 1 && (await page.locator('.team-perk-divider').count()) === 1, 'ranked perk is marked picked above the Not picked yet divider');
+    let pickedRows = page.locator('.team-perk.is-picked');
+    assert((await pickedRows.first().locator('.team-perk-drag').count()) === 1 && (await pickedRows.first().locator('.team-perk-move').count()) === 2, 'picked perk exposes drag handle and up/down order buttons');
+    assert((await pickedRows.first().locator('.team-max-btn').count()) === 1, 'perk rows expose Max buttons');
+    const firstUnpickedMax = page.locator('.team-perk:not(.is-picked) .team-max-btn:not([disabled])').first();
+    assert((await firstUnpickedMax.count()) === 1, 'an unpicked perk offers an enabled Max button');
+    const addedPerkName = norm(await firstUnpickedMax.locator('xpath=ancestor::article').locator('.team-perk-name').innerText());
+    await firstUnpickedMax.click();
+    await page.waitForTimeout(450);
+    assert((await page.locator('.team-perk.is-picked').count()) === 2 && (await page.locator('.team-perk-divider').count()) === 1, 'Max ranks a second perk and appends it to pick order');
+    const pickedNamesBefore = (await page.locator('.team-perk.is-picked .team-perk-name').allInnerTexts()).map(norm);
+    assert(pickedNamesBefore.includes(addedPerkName) && pickedNamesBefore.length === 2, `picked order lists both ranked perks: ${pickedNamesBefore.join(' | ')}`);
+    await page.locator('.team-perk.is-picked').first().locator('.team-perk-move').nth(1).click();
+    await page.waitForTimeout(450);
+    const pickedNamesAfter = (await page.locator('.team-perk.is-picked .team-perk-name').allInnerTexts()).map(norm);
+    assert(pickedNamesAfter.join('|') === [pickedNamesBefore[1], pickedNamesBefore[0]].join('|'), `move down swaps pick order (${pickedNamesBefore.join(' > ')} => ${pickedNamesAfter.join(' > ')})`);
+    const storedOrder = (await readStoredBuild(page, MAIN_BUILD.id))?.perkOrder;
+    assert(Array.isArray(storedOrder) && storedOrder.length === 2, `perkOrder persisted in localStorage: ${JSON.stringify(storedOrder)}`);
+    await page.locator('.wb-head-undo button[aria-label="Undo last change"]').click();
+    await page.waitForTimeout(350);
+    assert((await page.locator('.team-perk.is-picked .team-perk-name').allInnerTexts()).map(norm).join('|') === pickedNamesBefore.join('|'), 'Undo restores pick order');
+    await page.locator('.wb-head-undo button[aria-label="Undo last change"]').click();
+    await page.waitForTimeout(350);
+    assert((await page.locator('.team-perk.is-picked').count()) === 1, 'Undo restores the original single ranked perk');
+    await page.locator('.team-section', { hasText: 'Perk tree' }).getByRole('button', { name: 'Max normal perks' }).click();
+    await page.waitForSelector('.modal-card');
+    await page.waitForTimeout(200);
+    assert(norm(await page.locator('.modal-card .modal-title').innerText()) === 'Max normal perks?', 'bulk Max normal perks opens a confirmation modal');
+    assert((await page.locator('.modal-card .wb-confirm-body').count()) === 1 && /Maxed \d+ perks?.*points/i.test(norm(await page.locator('.modal-card .wb-confirm-summary').innerText())) && (await page.locator('.modal-card .wb-confirm-details li').count()) >= 1 && /Undo/i.test(norm(await page.locator('.modal-card .wb-confirm-note').innerText())), 'confirm modal shows summary, detail lines and Undo note');
+    await page.locator('.modal-card button', { hasText: 'Cancel' }).click();
+    await page.waitForSelector('.modal-card', { state: 'detached' });
+    await page.waitForTimeout(200);
+    assert((await page.locator('.team-perk.is-picked').count()) === 1, 'Cancel keeps perk ranks unchanged');
+
     await page.locator('.team-nav-btn', { hasText: 'Relics' }).click();
     await page.waitForTimeout(1300);
     assert((await page.locator('.team-nav-btn', { hasText: 'Relics' }).getAttribute('aria-current')) === 'location', 'team nav marks active section');
@@ -1440,12 +1798,38 @@ try {
     await page.locator('.picker-modal .picker-row', { hasText: 'Antiquarian' }).first().click();
     await page.waitForSelector('.picker-modal', { state: 'detached' });
     await page.waitForTimeout(300);
-    assert(norm(await page.locator('.team-spec-abbr').innerText()) === 'ANT', 'null-abbreviation spec renders initials ANT');
+    assert(((await page.locator('.team-spec-seal .motion-seal-abbr').textContent()) || '').trim() === 'ANT', 'null-abbreviation spec renders initials ANT');
+    assert((await page.locator('.team-spec-seal').getAttribute('aria-label') || '').includes('ANT'), 'spec seal accessible label includes ANT');
     assert(!/\bnull\b/i.test(norm(await page.locator('.team-panel').innerText())), 'Team panel never renders literal null');
     await page.locator('.wb-head-undo button[aria-label="Undo last change"]').click();
     await waitSaved(page);
     assert((await page.locator('.team-spec-name').innerText()) === 'Evoker', 'undo restores the specialization after team test');
-    ok('Team & rules: Sources hidden, sticky nav, +Anoint, relic picker/bearer/cost, null-abbrev initials fallback');
+
+    // Advisor tab (third aside tab): header counts, filters, why details, and advisor picker reason banner.
+    await page.locator('#wb-tab-advisor').click();
+    await page.waitForTimeout(500);
+    assert((await page.locator('.wb-advisor .advisor-panel').count()) === 1, 'Advisor opens inside the third aside tab');
+    const advisorTabText = norm(await page.locator('#wb-tab-advisor').innerText());
+    const advisorTotal = Number((await page.locator('#wb-tab-advisor .wb-tab-count').innerText()).trim());
+    assert(advisorTotal > 0 && advisorTabText.includes(String(advisorTotal)), `Advisor tab badge shows item count ${advisorTotal}`);
+    const advHeadText = norm(await page.locator('.wb-advisor .adv-head').innerText());
+    assert(/Advisor . static plan review/i.test(advHeadText) && /Modeled roles, coverage/i.test(advHeadText), `Advisor header explains static plan review: ${advHeadText.slice(0, 160)}`);
+    assert((await page.locator('.wb-advisor .adv-filters').count()) === 2 && (await page.locator('.wb-advisor .adv-group').count()) >= 1, 'Advisor exposes scope/confidence filters and advice groups');
+    const advWhy = page.locator('.wb-advisor .adv-why').first();
+    await advWhy.locator('summary').click();
+    await page.waitForTimeout(200);
+    const whyText = norm(await advWhy.locator('.adv-why-body').innerText());
+    assert(whyText.length > 10 && (await advWhy.locator('.adv-why-body li, .adv-why-body p, .adv-why-body div').count()) > 0, `Advisor Why details show evidence: ${whyText.slice(0, 160)}`);
+    const advPicker = page.locator('.wb-advisor .adv-action[data-action-kind="picker"]').first();
+    if ((await advPicker.count()) > 0) {
+      await advPicker.click();
+      await page.waitForSelector('.picker-modal');
+      await page.waitForTimeout(300);
+      assert((await page.locator('.wb-pick-reason').count()) === 1 && /Advisor:/i.test(norm(await page.locator('.wb-pick-reason').innerText())), 'picker opened from Advisor shows the reason banner');
+      await page.locator('.picker-modal').getByRole('button', { name: 'Close' }).click();
+      await page.waitForSelector('.picker-modal', { state: 'detached' });
+    }
+    ok('Team & rules: Sources hidden, sticky nav, ordered perks (picked/divider/drag/move) + Max + confirm modal, +Anoint, relic picker/bearer/cost, null-abbrev initials fallback, Advisor tab + picker reason');
     await context.close();
   }
 
@@ -1454,9 +1838,24 @@ try {
     const { context, page } = await newPage({ width: 1440, height: 1000 });
     await gotoHome(page);
     await page.locator('.section-actions').getByRole('button', { name: /New build/ }).click();
+    // First-run SpecChooser opens automatically for a new build; skip it to keep editing any-spec.
+    await page.waitForSelector('.fsc-modal');
+    assert((await page.locator('.fsc-modal .fsc-card').count()) >= 40, 'first-run SpecChooser lists specializations');
+    assert((await page.locator('.fsc-modal .fsc-skip').count()) === 1 && /Any specialization . skip for now/i.test(norm(await page.locator('.fsc-modal .fsc-skip').innerText())), 'SpecChooser offers Any specialization — skip for now');
+    await page.waitForTimeout(300);
+    await page.locator('.fsc-modal .fsc-skip').click();
+    await page.waitForSelector('.fsc-modal', { state: 'detached' });
     await page.waitForSelector('.wb-empty');
     const buildId = page.url().split('/build/')[1].split('/')[0];
     assert(/^build_/.test(buildId), 'new build opens in workbench');
+    assert((await page.locator('.wb-empty-step0').count()) === 1 && /Choose a specialization/i.test(norm(await page.locator('.wb-empty-step0').innerText())), 'empty slot shows Step 1 choose-specialization CTA after skipping');
+    await page.waitForFunction(({ key, id }) => {
+      try { return JSON.parse(localStorage.getItem(key) || '[]').some((b) => b.id === id); } catch { return false; }
+    }, { key: STORE_KEY, id: buildId }, { timeout: 5000 });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.wb-head');
+    await page.waitForTimeout(350);
+    assert((await page.locator('.fsc-modal').count()) === 0, 'skipping the SpecChooser persists per build across reload');
     await page.locator('.wb-name-input').fill('E2E Smoke Build');
     await waitSaved(page);
     assert((await readStoredBuild(page, buildId))?.name === 'E2E Smoke Build', 'new build name persists locally');
@@ -1475,15 +1874,19 @@ try {
     await waitSaved(page);
     assert((await page.locator('.wb-name-input').inputValue()) === 'E2E Smoke Build', 'undo back to final build name');
 
-    // Paged picker: 48/page, 1,362 statted creatures, theme select, no statless toggle.
+    // Paged wide creature picker: 48/page, 1,362 statted creatures, theme select, side preview + target chips, no statless toggle.
     await page.getByRole('button', { name: 'Choose a creature', exact: true }).click();
     await page.waitForSelector('.picker-modal');
+    assert((await page.locator('.picker-modal.picker-modal-wide').count()) === 1, 'creature picker uses the wide two-pane modal');
     assert(norm(await page.locator('.picker-modal .modal-title').innerText()) === 'Choose a creature', 'creature picker opens');
     assert((await page.locator('.picker-modal .picker-row').count()) === 48, 'picker shows 48 rows per page');
     assert(norm(await page.locator('.picker-modal .picker-count').innerText()) === '48 of 1362 results', 'picker reports 48 of 1362 results');
     assert((await page.locator('.picker-modal .picker-more').innerText()).includes('Showing 48 of 1362'), 'picker footer shows more');
     assert((await page.locator('.picker-modal .picker-hidden-toggle').count()) === 0, 'no statless toggle when all 1,362 creatures have stats');
     assert((await page.locator('.picker-modal .picker-row .mini-tag', { hasText: 'No stats' }).count()) === 0, 'no No stats badges');
+    assert((await page.locator('.picker-modal .picker-side .wb-picker-preview').count()) === 1, 'wide picker renders the side preview panel');
+    assert((await page.locator('.picker-modal .wb-pick-target').count()) === 6 && (await page.locator('.picker-modal .wb-pick-target.is-active').count()) === 1, 'wide picker has six target-slot chips with slot 1 active');
+    assert((await page.locator('.picker-modal .picker-use-next').count()) === 1 && /Use & choose next/i.test(norm(await page.locator('.picker-modal .picker-use-next').innerText())), 'wide picker offers Use & choose next');
     const themeSelect = page.locator('.picker-modal .picker-selects select[aria-label="Theme"]');
     assert((await themeSelect.count()) === 1, 'picker has theme select');
     const themeOptions = (await themeSelect.locator('option').allInnerTexts()).map(norm);
@@ -1501,15 +1904,17 @@ try {
     await page.waitForTimeout(250);
     assert((await page.locator('.wb-editor').innerText()).includes('Aegis Angel'), 'creature selected');
 
-    // Fusion picker preview, quick filters, self-fusion disabled, effective class + averaged stats.
+    // Fusion picker: wide side preview, quick filters, self-fusion disabled, effective class + averaged stats.
     await page.getByRole('button', { name: 'Choose fusion partner' }).click();
     await page.waitForSelector('.picker-modal');
     await page.waitForTimeout(400);
     assert(norm(await page.locator('.picker-modal .modal-title').innerText()) === 'Choose a fusion partner', 'fusion picker opens');
-    const previewText = norm(await page.locator('.picker-modal .wb-fusepreview').innerText());
-    assert(/Aegis Angel/.test(previewText) && /fused/i.test(previewText), `fusion preview banner present: ${previewText.slice(0, 160)}`);
+    assert((await page.locator('.picker-modal .wb-fusepreview').count()) === 0, 'old fusion preview banner is gone');
+    assert((await page.locator('.picker-modal.picker-modal-wide').count()) === 1 && (await page.locator('.picker-modal .wb-pick-target').count()) === 6, 'fusion picker is wide with target-slot chips');
+    const previewText = norm(await page.locator('.picker-modal .picker-side .wb-picker-preview').innerText());
+    assert(/Aegis Angel/.test(previewText) && /FUSION PREVIEW/i.test(previewText) && /FUSED TRAIT/i.test(previewText), `fusion side preview shows primary, fused trait and stats: ${previewText.slice(0, 200)}`);
     const quickFilters = (await page.locator('.picker-modal .picker-quick .chip').allInnerTexts()).map(norm);
-    assert(quickFilters.some((t) => /^All 1362$/.test(t)) && quickFilters.some((t) => /^Party class/.test(t)) && quickFilters.some((t) => /^Party family/.test(t)), `fusion quick filters present: ${quickFilters.join(' | ')}`);
+    assert(quickFilters.some((t) => /^All 1362$/.test(t)) && quickFilters.some((t) => /^Party class/.test(t)) && quickFilters.some((t) => /^Party family/.test(t)) && quickFilters.some((t) => /^Unused as partner/.test(t)) && quickFilters.some((t) => /^Not in party/.test(t)), `fusion quick filters present: ${quickFilters.join(' | ')}`);
     await page.locator('.picker-modal input[type=search]').fill('Aegis Angel');
     await page.waitForTimeout(300);
     assert((await page.locator('.picker-modal .picker-row.is-disabled').count()) >= 1, 'self-fusion row disabled in picker');
@@ -1528,6 +1933,12 @@ try {
     assert(/fused base stats, averaged with Abomination Brute/.test(await page.locator('.wb-stats').getAttribute('aria-label') || ''), 'fused stats grid labelled averaged');
     await shot(page, '21-workbench-fusion', false);
 
+    // Collapsible details: artifact slots, Nether blueprint, gem properties, extra traits and notes.
+    assert((await page.locator('.wb-nether').evaluate((el) => el.open)) === false, 'Nether Stone blueprint details collapsed by default');
+    assert((await page.locator('.wb-gem-props-details').evaluateAll((els) => els.every((el) => !el.open))), 'gem property details collapsed by default');
+    assert((await page.locator('.wb-collapsible-details').count()) === 2 && (await page.locator('.wb-collapsible-details').evaluateAll((els) => els.every((el) => !el.open))), 'Traits and Notes collapsible details collapsed by default');
+    assert((await page.locator('.wb-artslots-details').evaluate((el) => el.open)) === false, 'Artifact slots details collapsed by default');
+
     // Artifact: type, tier presets, single Artifact Trait editor, gem picker/tier.
     await page.locator('.wb-type-grid button', { hasText: 'Sword' }).click();
     await page.waitForTimeout(200);
@@ -1537,6 +1948,9 @@ try {
     await page.waitForTimeout(250);
     assert(norm(await page.locator('.wb-tier-big').innerText()) === '25', 'tier preset T25 sets Artifact tier 25');
     assert(norm(await page.locator('.wb-tier-of').innerText()) === '/ 50', 'artifact max tier 50 shown');
+    await page.locator('.wb-artslots-details > summary').click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.wb-artslots-details').evaluate((el) => el.open)) === true, 'Artifact slots details opens from its summary');
     const traitRows = page.locator('.wb-artslot').filter({ has: page.locator('.wb-artslot-label', { hasText: /^Trait Slot$/ }) });
     assert((await traitRows.count()) === 1, 'single Artifact Trait editor row exists');
     await traitRows.locator('button', { hasText: /Choose|Change/ }).click();
@@ -1550,10 +1964,32 @@ try {
     await page.waitForTimeout(250);
     assert(norm(await traitRows.innerText()).includes('Flesh Rot'), 'Artifact Trait row shows selected trait');
 
+    // Gem spell picker: Recommended pinned section + why reasons, quick multi chips, facet/sort controls.
     const gem1 = page.locator('.wb-gem').first();
     await gem1.locator('.wb-pickbtn').click();
     await page.waitForSelector('.picker-modal');
+    await page.waitForTimeout(400);
     assert(/Gem 1/.test(norm(await page.locator('.picker-modal .modal-title').innerText())), 'gem spell picker opens for Gem 1');
+    const gemQuick = (await page.locator('.picker-modal .picker-quick .chip').allInnerTexts()).map(norm);
+    assert(gemQuick.some((t) => /^All 747$/.test(t)) && gemQuick.some((t) => /Recommended/.test(t)) && gemQuick.some((t) => /Matching class/.test(t)) && gemQuick.some((t) => /^Damage/.test(t)), `gem picker quick filters present: ${gemQuick.join(' | ')}`);
+    assert((await page.locator('.picker-modal .picker-pinned').count()) === 1 && /pinned/.test(norm(await page.locator('.picker-modal .picker-pinned').innerText())), 'gem picker pins Recommended spells');
+    assert((await page.locator('.picker-modal .picker-row-why').count()) >= 1, 'gem picker rows explain why each spell is recommended');
+    assert((await page.locator('.picker-modal .picker-more-toggle').count()) === 1, 'gem picker has More filters facet toggle');
+    const gemSortSelect = page.locator('.picker-modal .picker-sort select[aria-label="Sort results"]');
+    const gemSortOptions = (await gemSortSelect.locator('option').allInnerTexts()).map(norm);
+    assert(gemSortOptions.includes('Recommended') && gemSortOptions.includes('Default (A–Z)') && gemSortOptions.some((t) => /^Charges \(high/.test(t)), `gem picker sort options: ${gemSortOptions.join(' | ')}`);
+    await page.locator('.picker-modal .picker-more-toggle').click();
+    await page.waitForSelector('.picker-modal .picker-more-panel');
+    const gemFacetGroups = (await page.locator('.picker-modal .picker-facet-group').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label'))));
+    for (const expected of ['Role', 'Targeting', 'Coverage', 'Source', 'Other']) {
+      assert(gemFacetGroups.includes(expected), `gem picker facet group ${expected} present: ${gemFacetGroups.join(', ')}`);
+    }
+    const gemDamageFacet = page.locator('.picker-modal .picker-facet-group[aria-label="Role"] .picker-facet-chip', { hasText: /^Damage/ }).first();
+    await gemDamageFacet.click();
+    await page.waitForTimeout(300);
+    assert((await page.locator('.picker-modal .picker-facet-group[aria-label="Role"] .picker-facet-chip', { hasText: /^Damage/ }).first().getAttribute('aria-pressed')) === 'true', 'gem picker facet chip toggles on');
+    await page.locator('.picker-modal .picker-status-links .link-btn', { hasText: /Reset filters/i }).click();
+    await page.waitForTimeout(250);
     await page.locator('.picker-modal input[type=search]').fill('Fireball');
     await page.waitForTimeout(300);
     await page.locator('.picker-modal .picker-row', { hasText: 'Fireball' }).first().click();
@@ -1561,24 +1997,38 @@ try {
     await page.waitForTimeout(400);
     const afterChecks = norm(await page.locator('.wb-head-checks').innerText());
     assert(afterChecks.includes('0 errors') && afterChecks.includes('1 warning'), `class mismatch warning expected, got: ${afterChecks}`);
-    await page.locator('.wb-head-checks button').nth(1).click();
+    assert((await page.locator('.wb-rail-wrap .wb-slot-meta').first().innerText()).trim() === '1/3', 'party slot meta shows 1/3 gem slots socketed');
+    await page.locator('.wb-head-checks button').click();
     await page.waitForTimeout(350);
     const checksBody = norm(await page.locator('body').innerText());
     assert(/Fireball is Chaos/.test(checksBody) && /Abomination Brute's class \(Death\)/.test(checksBody), `gem class warning names fused effective class: ${checksBody.slice(0, 260)}`);
     await shot(page, '21b-new-build-checks', false);
 
-    // Gem tier presets + property slots.
-    const gemTierPresets = (await gem1.locator('.wb-gemtier-presets button').allInnerTexts()).map(norm);
+    // Gem tier presets + property slots (tier row wraps presets; properties details expand).
+    const gemTierPresets = (await gem1.locator('.wb-gemtier-row .wb-gemtier-presets button').allInnerTexts()).map(norm);
     assert(gemTierPresets.includes('T1') && gemTierPresets.includes('T5') && gemTierPresets.includes('T15'), `gem tier presets: ${gemTierPresets.join(', ')}`);
     await gem1.locator('.wb-gemtier-presets button').filter({ hasText: /^T5$/ }).click();
     await page.waitForTimeout(250);
     assert(/1 of 3 property slots open/.test(norm(await gem1.locator('.wb-gemtier-status').innerText())), 'Gem T5 opens 1 property slot');
+    const propsDetails = gem1.locator('.wb-gem-props-details');
+    assert((await propsDetails.evaluate((el) => el.open)) === false, 'gem properties stay collapsed until opened');
+    await propsDetails.locator('summary').click();
+    await page.waitForTimeout(200);
+    assert((await propsDetails.evaluate((el) => el.open)) === true && (await propsDetails.locator('.wb-props-list .wb-prop').count()) === 3, 'gem properties details expands to three property slots');
+    assert((await propsDetails.locator('.wb-prop-title').first().innerText()).trim().length > 0, 'open gem property slot shows a selectable property title');
+    await propsDetails.locator('summary').click();
+    await page.waitForTimeout(150);
 
-    // Lowering Artifact tier below 15 flags the Artifact Trait lock; Checks quick fix raises it to 15.
+    // Lowering Artifact tier below 15 flags the Artifact Trait lock; Checks jump auto-opens the collapsed artifact details.
     await page.locator('.wb-tier-presets .wb-preset-chip').filter({ hasText: /^T1$/ }).click();
     await page.waitForTimeout(350);
     const lockedChecks = norm(await page.locator('.wb-head-checks').innerText());
     assert(lockedChecks.includes('1 error'), `Artifact Trait locked error appears: ${lockedChecks}`);
+    if (await page.locator('.wb-artslots-details').evaluate((el) => el.open)) {
+      await page.locator('.wb-artslots-details > summary').click();
+      await page.waitForTimeout(200);
+    }
+    assert((await page.locator('.wb-artslots-details').evaluate((el) => el.open)) === false, 'Artifact slots details closed before Checks jump');
     await page.locator('#wb-tab-checks').click();
     await page.waitForTimeout(250);
     assert((await page.locator('.wb-tab.is-active').innerText()).includes('Checks'), 'Checks tab active');
@@ -1588,7 +2038,8 @@ try {
     const artifactJump = page.locator('.wb-issuecard-go', { hasText: 'Artifact' }).first();
     assert((await artifactJump.count()) === 1, 'issue has section-aware Go to Artifact trait jump');
     await artifactJump.click();
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(300);
+    assert((await page.locator('.wb-artslots-details').evaluate((el) => el.open)) === true, 'Checks jump auto-opens collapsed Artifact slots details');
     const raiseBtn = page.locator('.wb-quickfix', { hasText: 'Raise to tier 15' });
     assert((await raiseBtn.count()) === 1, 'locked Artifact Trait offers Raise to tier 15 quick fix');
     await raiseBtn.click();
@@ -1621,15 +2072,23 @@ try {
     await page.waitForTimeout(250);
     assert(norm(await statRow.innerText()).includes('Defense'), 'Stat Slot I material selected');
 
-    // Persistence after reload.
+    // Persistence after reload: details reset collapsed by default; opening them shows persisted gear.
     await waitSaved(page);
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('.wb-head');
     await waitSaved(page);
     assert((await page.locator('.wb-name-input').inputValue()) === 'E2E Smoke Build', 'name persisted after reload');
+    assert((await page.locator('.fsc-modal').count()) === 0, 'existing build does not auto-open the SpecChooser');
+    assert((await page.locator('.wb-artslots-details').evaluate((el) => el.open)) === false, 'Artifact slots details collapse again after reload');
+    assert((await page.locator('.wb-gem-props-details').evaluateAll((els) => els.every((el) => !el.open))), 'gem property details collapse after reload');
+    assert((await page.locator('details.wb-nether').evaluate((el) => el.open)) === false, 'Nether blueprint collapses after reload');
+    assert((await page.locator('.wb-collapsible-details').evaluateAll((els) => els.every((el) => !el.open))), 'Traits/Notes collapsible details collapse after reload');
+    await page.locator('.wb-artslots-details > summary').click();
+    await page.waitForTimeout(200);
     const reloadedEditor = norm(await page.locator('.wb-editor').innerText());
     assert(reloadedEditor.includes('Aegis Angel') && reloadedEditor.includes('Abomination Brute') && reloadedEditor.includes('Flesh Rot') && reloadedEditor.includes('Defense') && reloadedEditor.includes('Fireball'), 'creature/fusion/artifact trait/stat material/gem persisted after reload');
     assert(norm(await page.locator('.wb-tier-big').innerText()) === '15', 'Artifact tier persisted after reload');
+    assert((await page.locator('.wb-rail-wrap .wb-slot-meta').first().innerText()).trim() === '1/3', 'party slot gem meta 1/3 persisted after reload');
 
     // Duplicate gem tool + undo.
     await page.locator('.wb-gem').first().locator('button', { hasText: /Duplicate/ }).click();
@@ -1737,7 +2196,149 @@ try {
     await waitStored(page, buildId, "b.party[0].creatureId === null && b.party[0].artifact.typeId === null");
     await undo();
     await waitStored(page, buildId, "b.party[0].creatureId === 'creature:aegis-angel' && b.party[0].artifact.typeId === 'sword' && b.party[0].gems[0].spellId != null");
-    ok('workbench fresh: paged picker/themes/fusion preview, fused stats/class, artifact tier presets + single trait editor, gem presets, checks anchors/scope/quick fixes, reload persistence, slot/gear tools with undo/redo');
+    ok('workbench fresh: first-run SpecChooser skip persistence, wide picker + theme + side preview + Use & choose next, fusion stats/class, collapsed details + Checks jump auto-open, tier presets + single trait editor, gem picker recommended/why/facets/sort + presets, checks pill/scope/quick fixes, reload persistence, slot/gear tools with undo/redo');
+    await context.close();
+  }
+
+  // ---------------------------------------------------------------- first-run SpecChooser (Esc/skip persistence + choose path)
+  if (want('spec-chooser')) {
+    const { context, page } = await newPage({ width: 1440, height: 1000 });
+    await gotoHome(page);
+    await page.locator('.section-actions').getByRole('button', { name: /New build/ }).click();
+    await page.waitForSelector('.fsc-modal');
+    await page.waitForTimeout(300);
+    assert(norm(await page.locator('.fsc-modal .modal-title').innerText()) === 'Choose specialization', 'first-run New build opens the Choose specialization modal');
+    assert(/Pick the specialization that shapes this build/i.test(norm(await page.locator('.fsc-modal .modal-subtitle').innerText())), 'SpecChooser subtitle explains perks/Anointments');
+    const buildId = page.url().split('/build/')[1].split('/')[0];
+    const fscChips = (await page.locator('.fsc-modal .fsc-chip').allInnerTexts()).map(norm);
+    assert(fscChips.length === 4 && fscChips.some((t) => /^All\s+\d+$/.test(t)) && fscChips.some((t) => /^New in 2\.0\s+\d+$/.test(t)) && fscChips.some((t) => /^Challenge\s+\d+$/.test(t)), `SpecChooser filter chips present: ${fscChips.join(' | ')}`);
+    const allSpecs = await page.locator('.fsc-modal .fsc-card').count();
+    assert(allSpecs >= 40, `SpecChooser lists every specialization (${allSpecs})`);
+    assert((await page.locator('.fsc-modal .fsc-status').innerText()).includes(`${allSpecs} specializations`), 'SpecChooser status reports specialization count');
+    // Esc dismisses and persists per build.
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.fsc-modal', { state: 'detached' });
+    await page.waitForSelector('.wb-empty-step0');
+    await page.waitForFunction(({ key, id }) => {
+      try { return JSON.parse(localStorage.getItem(key) || '[]').some((b) => b.id === id); } catch { return false; }
+    }, { key: STORE_KEY, id: buildId }, { timeout: 5000 });
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.wb-head');
+    await page.waitForTimeout(350);
+    assert((await page.locator('.fsc-modal').count()) === 0 && (await page.locator('.wb-empty-step0').count()) === 1, 'Escape/skip persists per build and leaves the Step 1 specialization CTA');
+    // Reopen via the empty-slot CTA, search/filter, select and choose.
+    await page.locator('.wb-empty-step0').click();
+    await page.waitForSelector('.fsc-modal');
+    await page.locator('.fsc-modal .fsc-search input').fill('Evoker');
+    await page.waitForTimeout(350);
+    assert((await page.locator('.fsc-modal .fsc-card').count()) === 1 && /Evoker/.test(norm(await page.locator('.fsc-modal .fsc-card').innerText())), 'SpecChooser search narrows to Evoker');
+    await page.locator('.fsc-modal .fsc-new-chip, .fsc-modal .fsc-chip', { hasText: /^All/ }).click();
+    await page.waitForTimeout(300);
+    const evokerPick = page.locator('.fsc-modal .fsc-card-pick', { hasText: 'Evoker' }).first();
+    await evokerPick.click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.fsc-modal .fsc-card-choose').count()) >= 1 && /Selected\s+Evoker/i.test(norm(await page.locator('.fsc-modal .fsc-foot-status').innerText())), 'selecting a card highlights it and enables Choose Evoker');
+    assert(/Choose Evoker/.test(norm(await page.locator('.fsc-modal .fsc-foot-actions .fsc-choose-btn').innerText())) && !(await page.locator('.fsc-modal .fsc-foot-actions .fsc-choose-btn').isDisabled()), 'footer choose button names the selected specialization');
+    await page.locator('.fsc-modal .fsc-foot-actions .fsc-choose-btn').click();
+    await page.waitForSelector('.fsc-modal', { state: 'detached' });
+    await page.waitForSelector('.team-panel');
+    await page.waitForTimeout(350);
+    assert((await page.locator('.wb-spec-chip .wb-spec-chip-label').innerText()) === 'Evoker', 'choosing a specialization updates the header chip');
+    assert((await page.locator('.team-spec-name').innerText()) === 'Evoker', 'choosing lands in Team & rules with the selected specialization');
+    await waitSaved(page);
+    assert((await readStoredBuild(page, buildId))?.specializationId === 'spec:evoker', 'chosen specialization persists locally');
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.wb-head');
+    await page.waitForTimeout(350);
+    assert((await page.locator('.fsc-modal').count()) === 0 && (await page.locator('.wb-spec-chip .wb-spec-chip-label').innerText()) === 'Evoker', 'existing specialization does not reopen the chooser after reload');
+    await shot(page, '10b-spec-chooser-workbench', false);
+    ok('SpecChooser first-run: modal, filters/search, Esc/skip persists per build, Step 1 CTA reopens, choose lands Team & rules + header chip persists');
+    await context.close();
+  }
+
+  // ---------------------------------------------------------------- Fusion Board
+  if (want('fusion-board')) {
+    const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD] });
+    await openSavedBuildFromHome(page, MAIN_BUILD.name);
+    await page.locator('.wb-rail-wrap .wb-party-fusionbtn').click();
+    await page.waitForSelector('.fb-modal');
+    await page.waitForTimeout(400);
+    assert(norm(await page.locator('.fb-modal .modal-title').innerText()) === 'Fusion Board', 'Fusion Board modal opens from the party Fusions button');
+    assert(/gear, Relics, and notes stay on their slots/i.test(norm(await page.locator('.fb-modal .modal-subtitle').innerText())), 'Fusion Board subtitle explains slot-anchored gear preservation');
+    assert((await page.locator('.fb-pair-list .fb-pair').count()) === 6 && (await page.locator('.fb-seat').count()) === 12, 'board renders six slot-anchored pairs / twelve seats');
+    assert((await page.locator('.fb-seat-filled').count()) === 6 && (await page.locator('.fb-seat-empty').count()) === 6, 'six primaries filled and six fusion partner seats empty');
+    assert((await page.locator('.fb-library .fb-row').count()) > 0 && (await page.locator('.fb-filters select').count()) === 5, 'library rows and class/family/theme/usage/sort filters rendered');
+    assert(/Pair 01/.test(norm(await page.locator('.fb-pv').innerText())) && /No partner chosen/i.test(norm(await page.locator('.fb-pv').innerText())), 'preview starts on the focused pair with no partner');
+    assert((await page.locator('.fb-draft-count').innerText()).trim() === '0 of 6 pairs changed', 'draft starts unchanged');
+
+    // Focus Pair 01 fusion partner, filter library, seat a creature.
+    const pair1 = page.locator('.fb-pair').first();
+    await pair1.locator('.fb-seat').nth(1).locator('.fb-seat-main').click();
+    await page.waitForTimeout(150);
+    assert(/Pair 01 . Fusion partner/.test(norm(await page.locator('.fb-lib-target').innerText())), `clicking an empty seat focuses it: ${norm(await page.locator('.fb-lib-target').innerText())}`);
+    const classFilter = page.locator('.fb-filters select[aria-label="Filter by class"]');
+    await classFilter.selectOption('Death');
+    await page.waitForTimeout(300);
+    const statusAfterClass = norm(await page.locator('.fb-lib-status').innerText());
+    assert(/of 1,362 creatures/.test(statusAfterClass) && !/^1,362 of/.test(statusAfterClass), `class filter narrows the board library: ${statusAfterClass}`);
+    const libSearch = page.locator('.fb-library input[type=search]');
+    await classFilter.selectOption('');
+    await libSearch.fill('Abomination Brute');
+    await page.waitForTimeout(300);
+    const deathRow = page.locator('.fb-library .fb-row', { hasText: 'Abomination Brute' }).first();
+    await deathRow.waitFor();
+    assert((await page.locator('.fb-library .fb-row').count()) === 1, 'library search narrows to one creature');
+    await deathRow.locator('.fb-row-add').click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.fb-tray-count').innerText()).trim() === '1/12' && (await page.locator('.fb-tray-tokens .fb-token').count()) === 1, 'roster + adds a token to the tray');
+    await page.locator('.fb-tray-actions button', { hasText: 'Clear roster' }).click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.fb-tray-count').innerText()).trim() === '0/12', 'Clear roster empties the tray');
+    await deathRow.locator('.fb-row-main').click();
+    await page.waitForTimeout(300);
+    assert((await pair1.locator('.fb-seat-filled').count()) === 2 && /Abomination Brute/.test(norm(await pair1.innerText())), 'clicking a library row seats the creature into the focused fusion partner seat');
+    const fbPreview = norm(await page.locator('.fb-pv').innerText());
+    assert(/Abomination Brute/.test(fbPreview) && /Fused trait/i.test(fbPreview) && /Averaged base stats/i.test(fbPreview) && /Effective class/i.test(fbPreview), 'preview updates with fused trait, effective class and averaged stats');
+    assert((await page.locator('.fb-draft-count').innerText()).trim() === '1 of 6 pairs changed' && (await page.locator('.fb-draft-change').count()) === 1, 'draft queues one pair change');
+    const applyBtn = page.locator('.fb-apply-btn');
+    assert(/Apply 1 change/.test(norm(await applyBtn.innerText())) && !(await applyBtn.isDisabled()), 'Apply button reflects one queued change');
+    await applyBtn.click();
+    await page.waitForSelector('.fb-modal', { state: 'detached' });
+    await page.waitForTimeout(500);
+    await waitStored(page, MAIN_BUILD.id, "b.party[0].fusionId === 'creature:abomination-brute'");
+    const fbToast = norm(await page.locator('.toast').innerText());
+    assert(/Applied 1 fusion change/i.test(fbToast), `Fusion Board apply shows toast: ${fbToast}`);
+    assert(/Fused: Abomination Brute/.test(norm(await page.locator('.wb-fusionchip').first().innerText())), 'slot fusion chip updates with the applied partner');
+    await page.locator('.wb-head-undo button[aria-label="Undo last change"]').click();
+    await waitStored(page, MAIN_BUILD.id, 'b.party[0].fusionId === null');
+
+    // Reopen: replacing a filled primary asks for confirmation; Back/Cancel leaves build untouched.
+    await page.locator('.wb-rail-wrap .wb-party-fusionbtn').click();
+    await page.waitForSelector('.fb-modal');
+    await page.waitForTimeout(350);
+    const pair1b = page.locator('.fb-pair').first();
+    await pair1b.locator('.fb-seat').first().locator('.fb-seat-main').click();
+    const libSearch2 = page.locator('.fb-library input[type=search]');
+    await libSearch2.fill('Abomination Brute');
+    await page.waitForTimeout(300);
+    await page.locator('.fb-library .fb-row', { hasText: 'Abomination Brute' }).first().locator('.fb-row-main').click();
+    await page.waitForTimeout(300);
+    assert((await page.locator('.fb-apply-btn').innerText()).includes('Apply 1 change'), 'overwriting primary queues one change and enables Apply');
+    await page.locator('.fb-apply-btn').click();
+    await page.waitForSelector('.fb-confirm');
+    await page.waitForTimeout(200);
+    const confirmText = norm(await page.locator('.fb-confirm').innerText());
+    assert(/Apply 1 change and replace 1 existing primary creature/i.test(confirmText) && /Gear stays in slots/i.test(confirmText), `overwrite confirmation explains replaced primary and gear preservation: ${confirmText.slice(0, 220)}`);
+    assert((await page.locator('.fb-confirm-list').count()) === 1 && /Aegis Angel/.test(norm(await page.locator('.fb-confirm-list').innerText())) && /Abomination Brute/.test(norm(await page.locator('.fb-confirm-list').innerText())), 'confirmation lists the primary swap');
+    await page.locator('.fb-confirm-actions button', { hasText: 'Back' }).click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.fb-confirm').count()) === 0, 'Back returns to editing the draft');
+    await page.locator('.fb-foot-right button', { hasText: 'Cancel' }).click();
+    await page.waitForSelector('.fb-modal', { state: 'detached' });
+    await page.waitForTimeout(300);
+    assert((await readStoredBuild(page, MAIN_BUILD.id))?.party[0].creatureId === 'creature:aegis-angel', 'Cancel discards the Fusion Board draft');
+    await shot(page, '10c-fusion-board-desktop', false);
+    ok('Fusion Board: 6 pairs/12 seats, library search/filters/tray, side preview, draft count, Apply + Undo, overwrite confirm Back/Cancel leaves build untouched');
     await context.close();
   }
 
@@ -1766,6 +2367,17 @@ try {
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/numbers`);
     await page.waitForSelector('.numbers-page .sim-stats');
     await page.waitForTimeout(500);
+    assert((await page.locator('.numbers-page .sim-stats').count()) === 1 && (await page.locator('.numbers-page .numbers-context').count()) === 1, 'Numbers uses the compact context bar');
+    assert((await page.locator('.numbers-page .sim-head').count()) === 0, 'old sim-head block removed');
+    assert((await page.locator('.numbers-settings-body').getAttribute('class') || '').includes('is-collapsed'), 'simulation settings collapse by default');
+    assert((await page.locator('.numbers-settings-summary').getAttribute('aria-expanded')) === 'false', 'settings toggle reports collapsed');
+    assert((await page.locator('.numbers-context-meta').innerText()).includes('5 turns') && /Benchmark gear/.test(norm(await page.locator('.numbers-context-meta').innerText())), 'context bar shows horizon + gear mode');
+    const compareHref = await page.locator('.numbers-context-compare').getAttribute('href');
+    assert(compareHref.startsWith(`#/build/${MAIN_BUILD.id}/compare?b=`) && /[?&]s=/.test(compareHref) && /[?&]set=/.test(compareHref), `Compare in this scenario link carries build + settings + scenario set: ${(compareHref || '').slice(0, 100)}`);
+    const advisorStrip = page.locator('.numbers-advisor-strip');
+    assert((await advisorStrip.count()) === 1, 'Numbers renders the measured Advisor strip');
+    assert(/Advisor . measured next steps/i.test(norm(await advisorStrip.innerText())), 'Advisor strip title present');
+    assert((await page.locator('.numbers-advisor-open').getAttribute('href')) === `#/build/${MAIN_BUILD.id}`, 'Advisor strip links back to Edit');
     assert((await page.locator('.numbers-page .sim-stat').count()) === 6, 'Numbers shows six headline metrics');
     const defaultScenario = norm(await page.locator('.numbers-page .scn-trigger-field').innerText());
     assert(/Training Dummy/i.test(defaultScenario), `fresh Numbers defaults to Training Dummy: ${defaultScenario}`);
@@ -1781,16 +2393,15 @@ try {
     await shot(page, '11-numbers-desktop', true);
     const covDetails = page.locator('.numbers-page .numbers-coverage-details');
     assert(/Coverage & unmodeled effects — \d+(\.\d+)?% exact · \d+(\.\d+)?% approx · \d+(\.\d+)?% unmodeled/.test(norm(await covDetails.locator('summary').innerText())), `coverage summary has exact/approx/unmodeled tiers: ${norm(await covDetails.locator('summary').innerText())}`);
-    await covDetails.locator('summary').click();
-    await page.waitForTimeout(250);
+    await ensureDetails(page, '.numbers-page .numbers-coverage-details', true);
     const tierLabels = (await covDetails.locator('.numbers-cov-tier .numbers-cov-tier-label').allInnerTexts()).map((t) => norm(t).toLowerCase());
     assert(tierLabels.join('|') === 'exact|approx|unmodeled', `coverage tiles labels: ${tierLabels.join(' | ')}`);
     assert((await covDetails.locator('.numbers-cov-tier').count()) === 3, 'three clause coverage tiles');
     assert(/Unmodeled parts & reasons/.test(norm(await covDetails.innerText())), 'coverage details list unmodeled parts');
     assert(/Assumption ids/.test(norm(await covDetails.innerText())), 'coverage details list assumption ids');
-    await covDetails.locator('summary').click();
+    await ensureDetails(page, '.numbers-page .numbers-coverage-details', false);
     const formulas = page.locator('.numbers-page .sim-details', { hasText: 'Modeled formulas & assumptions' });
-    await formulas.locator('summary').click();
+    await openDetails(formulas, true);
     await page.waitForTimeout(200);
     assert((await formulas.locator('li').count()) >= 5 && /assumption|damage|stat/i.test(norm(await formulas.innerText())), 'formula assumptions documented');
     ok('Numbers default Training Dummy: six metrics with clause tiers, per-turn table, coverage tiles, assumptions');
@@ -1820,15 +2431,34 @@ try {
     assert(/challenge trait Reflection modeled on the Gate god proxy/i.test(gateEnemyNote) && /enemy numbers are approximations/i.test(gateEnemyNote), `Gate enemy note describes modeled trait and approximation wording: ${gateEnemyNote}`);
     const enemyCov = page.locator('.numbers-enemy-coverage');
     assert((await enemyCov.count()) === 1 && /Enemy coverage & gaps/.test(norm(await enemyCov.locator('summary').innerText())), 'enemy coverage & gaps section rendered');
-    await covDetails.locator('summary').click();
-    await page.waitForTimeout(200);
+    await ensureDetails(page, '.numbers-page .numbers-coverage-details', true);
     assert((await page.locator('.numbers-cov-crosslink').count()) === 1 && /Enemy coverage & gaps/.test(norm(await page.locator('.numbers-cov-crosslink').innerText())), 'enemy coverage crosslink present');
     await page.locator('.numbers-cov-crosslink button').click();
     await page.waitForTimeout(250);
     assert(await enemyCov.evaluate((el) => el.open) === true, 'crosslink opens Enemy coverage & gaps');
-    await covDetails.locator('summary').click();
+    await ensureDetails(page, '.numbers-page .numbers-coverage-details', false);
     await shot(page, '11b-numbers-gate-desktop', true);
-    ok('Numbers Gate D10: clear labels, Avatar-backed proxy note, 6 enemies, enemy coverage crosslink');
+    // "Compare in this scenario" from Gate D10 opens Compare with the current scenario + smart benchmarks.
+    {
+      const gateCompareHref = await page.locator('.numbers-context-compare').getAttribute('href');
+      assert(gateCompareHref.startsWith(`#/build/${MAIN_BUILD.id}/compare?b=`) && /[?&]s=/.test(gateCompareHref) && /[?&]set=/.test(gateCompareHref), `Gate Compare link carries settings + scenario set: ${(gateCompareHref || '').slice(0, 120)}`);
+      const comparePage = await context.newPage();
+      await comparePage.goto(`${BASE}${gateCompareHref}`, { waitUntil: 'networkidle' });
+      await comparePage.waitForSelector('.compare-page');
+      await comparePage.waitForFunction(() => document.querySelectorAll('.compare-scenario-card').length >= 2, null, { timeout: 15000 });
+      await comparePage.waitForTimeout(1400);
+      const cpHref = await comparePage.url();
+      assert(cpHref.includes(`#/build/${MAIN_BUILD.id}/compare?b=mine:${MAIN_BUILD.id}`) && /[?&]s=/.test(cpHref) && /[?&]set=/.test(cpHref), `Numbers Compare link keeps build + settings + scenario set: ${cpHref.slice(0, 180)}`);
+      const cpTitles = (await comparePage.locator('.compare-chip .compare-chip-title').allInnerTexts()).map(norm);
+      assert(cpTitles.length === 1 && cpTitles[0] === MAIN_BUILD.name, 'Numbers Compare link compares the saved build');
+      assert(norm(await comparePage.locator('.compare-set-mode').innerText()) === 'Custom', 'Numbers Compare link uses a custom scenario set');
+      const cpCards = await comparePage.locator('.compare-scenario-card').evaluateAll((els) => els.map((el) => [(el.querySelector('.compare-scenario-name')?.textContent || '').trim(), el.className, !!el.querySelector('.compare-badge.is-current'), (el.textContent || '').replace(/\s+/g, ' ').trim()]));
+      assert(cpCards.length >= 3 && cpCards.some(([name, , , text]) => /Gate of the Gods/.test(name) && /D10|Difficulty 10|Lv 1500/.test(text)), `Compare link includes the Gate D10 scenario: ${cpCards.map(([n]) => n).join(' | ')}`);
+      assert(cpCards.some(([, , isCurrent]) => isCurrent) && /Training Dummy/.test(cpCards.map(([n]) => n).join(' ')) && /Enemy attack benchmark/.test(cpCards.map(([n]) => n).join(' ')), 'current scenario is marked Current alongside Dummy + Enemy attack');
+      assert(/Using settings from this link/i.test(norm(await comparePage.locator('.compare-link-banner').innerText())) && (await comparePage.locator('.compare-link-banner button', { hasText: 'Use my settings' }).count()) === 1, 'Compare link banner explains snapshot settings');
+      await comparePage.close();
+    }
+    ok('Numbers Gate D10: clear labels, Avatar-backed proxy note, 6 enemies, enemy coverage crosslink, Compare in this scenario handoff');
 
     // Luckmantria family six-stack
     await page.locator('.numbers-page .scn-trigger-field').click();
@@ -1844,11 +2474,10 @@ try {
       assert(luckEnemyText.includes(name), `Luckmantria enemy list includes ${name}`);
     }
     assert((await page.locator('.numbers-enemy-coverage').count()) === 1, 'Luckmantria enemy coverage section rendered');
-    await covDetails.locator('summary').click();
-    await page.waitForTimeout(200);
+    await ensureDetails(page, '.numbers-page .numbers-coverage-details', true);
     const scenarioNotes = norm(await page.locator('.numbers-scenario-notes').innerText());
     assert(/House of Cards/.test(scenarioNotes) && /derived roster sample/i.test(scenarioNotes) && /Enemy levels, traits, gems and realm modifiers are not specified/.test(scenarioNotes), `Luckmantria documented notes listed: ${scenarioNotes.slice(0, 240)}`);
-    await covDetails.locator('summary').click();
+    await ensureDetails(page, '.numbers-page .numbers-coverage-details', false);
     await shot(page, '11c-numbers-luckmantria-desktop', true);
     ok('Numbers Luckmantria family six-stack: clear labels, six enemies, documented notes, enemy coverage');
 
@@ -1902,6 +2531,10 @@ try {
     assert(customLabels.includes('damage to clear') && customLabels.includes('turns to clear'), 'custom encounter uses clear-aware labels');
 
     // Settings persistence after reload (long 20-turn multi-wave scenario kept for Playbook print fit).
+    // Settings start collapsed; the summary toggles them open.
+    await page.locator('.numbers-settings-summary').click();
+    await page.waitForTimeout(250);
+    assert(!(await page.locator('.numbers-settings-body').getAttribute('class') || '').includes('is-collapsed') && (await page.locator('.numbers-settings-summary').getAttribute('aria-expanded')) === 'true', 'settings summary expands the simulation settings');
     const turnsInput = page.locator('.numbers-page .sim-settings input[aria-label="Turns"]');
     await turnsInput.fill('20');
     await turnsInput.press('Tab');
@@ -1910,18 +2543,28 @@ try {
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('.numbers-page .sim-stats');
     await page.waitForTimeout(500);
+    assert((await page.locator('.numbers-settings-body').getAttribute('class') || '').includes('is-collapsed'), 'settings are collapsed again after reload');
+    await page.locator('.numbers-settings-summary').click();
+    await page.waitForTimeout(250);
     assert((await page.locator('.numbers-page .sim-settings input[aria-label="Turns"]').inputValue()) === '20', 'Turns persisted across reload');
     assert((await page.locator('.numbers-page .sim-settings select[aria-label="Gear assumed"]').inputValue()) === 'max', 'Gear assumed persisted across reload');
     const reloadTrigger = norm(await page.locator('.numbers-page .scn-trigger-field').innerText());
     assert(/Smoke multi-wave clear/.test(reloadTrigger) && /2 waves \/ 2 enemies/i.test(reloadTrigger), 'multi-wave custom scenario persisted across reload');
     assert((await page.locator('.numbers-enemies-panel tbody tr').count()) === 2, 'custom encounter enemies persisted across reload');
+    assert((await page.locator('.numbers-context-meta').innerText()).includes('20 turns') && /Max gear/.test(norm(await page.locator('.numbers-context-meta').innerText())), 'context bar reflects persisted horizon + max gear');
+    assert((await page.locator('.numbers-settings-body .sim-stats').count()) === 0 && (await page.locator('.numbers-page .sim-stats').count()) >= 1, 'settings panel stays inside the collapsible body');
     await shot(page, '11d-numbers-custom-desktop', true);
-    ok('custom encounter builder (validation + 2-wave clear at enemy Lv 1500, 20 turns) and simulator settings persist after reload');
+    // Advisor strip hands off to the Workbench Advisor tab.
+    await page.locator('.numbers-advisor-open').click();
+    await page.waitForSelector('.wb-head');
+    await page.waitForSelector('.advisor-panel');
+    assert((await page.locator('.wb-advisor .advisor-panel').count()) === 1 && (await page.locator('#wb-tab-advisor').getAttribute('aria-selected')) === 'true', 'Open Advisor in Edit lands on the Workbench Advisor tab');
+    ok('custom encounter builder (validation + 2-wave clear at enemy Lv 1500, 20 turns), collapsed settings persistence after reload, Advisor handoff');
     await context.close();
   }
 
 
-  // ---------------------------------------------------------------- Playbook (Full default, Compact, print layout, exports, check-offs)
+  // ---------------------------------------------------------------- Playbook (Full default, Compact, pager, print, options, exports, check-offs)
   if (want('playbook')) {
     const { context, page } = await newPage(
       { width: 1440, height: 1000 },
@@ -1933,26 +2576,23 @@ try {
     const root = page.locator('.playbook-page');
     let rootClass = await root.getAttribute('class');
     assert(/pb-a4/.test(rootClass) && /pb-margins-standard/.test(rootClass) && /pb-color/.test(rootClass), `Playbook defaults A4/standard/colour: ${rootClass}`);
-    assert((await page.locator('.pb-option').count()) === 10, 'Playbook offers 10 section toggles');
-    assert((await page.locator('.pb-option input:checked').count()) === 7, '7 sections ON by default');
-    assert((await page.locator('.plan-sheet-numbers').count()) === 0, 'Simulator summary is off by default');
-    const optionText = norm(await page.locator('.pb-options-list').innerText());
-    for (const label of ['Summary & legality', 'Party & team at a glance', 'Party slots', 'Team rules', 'Acquisition route', 'Shopping list', 'Sources & evidence', 'Build notes & optimizer record', 'Pilot notes', 'Simulator summary']) {
-      assert(optionText.includes(label), `Playbook section option present: ${label}`);
+    assert((await page.locator('.pb-toolbar-title, .pb-toolbar-back').count()) === 0, 'old Playbook toolbar title/back chrome removed');
+    const presetChips = (await page.locator('.pb-preset-chip').allInnerTexts()).map(norm);
+    assert(presetChips.some((t) => /^Compact . \d+ pages?$/.test(t)) && presetChips.some((t) => /^Full . \d+ pages?$/.test(t)), `toolbar preset chips show page counts: ${presetChips.join(' | ')}`);
+    const fullCount = Number((presetChips.find((t) => /^Full/.test(t)) || '').match(/(\d+) page/)?.[1]);
+    assert(fullCount >= 10, `Full preset has many pages (${fullCount})`);
+    const toolbarBtns = (await page.locator('.pb-toolbar-actions button').allInnerTexts()).map(norm);
+    for (const label of ['Options', 'Share', 'Export', 'Print / Save PDF']) {
+      assert(toolbarBtns.some((t) => t.includes(label)), `Playbook toolbar action ${label} present: ${toolbarBtns.join(' | ')}`);
     }
-    const activePreset = norm(await page.locator('.pb-preset-btn.is-active').innerText());
-    assert(/^Full/.test(activePreset), `default preset is Full reference: ${activePreset}`);
-    const initialPages = await page.locator('.plan-page-sheet').count();
-    assert(initialPages >= 10, `default Playbook Full has many A4 pages: ${initialPages}`);
-    const fullCount = Number(activePreset.match(/(\d+) page/)?.[1]);
-    assert(fullCount === initialPages, `Full preset label matches sheet count (${activePreset})`);
-    const compactLabel = norm(await page.locator('.pb-preset-btn', { hasText: 'Compact' }).innerText());
-    const compactCount = Number(compactLabel.match(/(\d+) page/)?.[1]);
-    assert(compactCount >= 4 && compactCount <= 12, `Compact preset ~6–8 pages: ${compactLabel}`);
-    const countsText = norm(await page.locator('.pb-options-count').innerText());
-    assert(countsText.includes(`${initialPages} A4 pages`), `page count matches sheets: ${countsText}`);
-    const pageNums = await page.locator('.plan-page-foot-num').allInnerTexts();
-    assert(pageNums.length === initialPages && pageNums.every((t, i) => norm(t) === `Page ${i + 1} / ${initialPages}`), 'every sheet is numbered Page n / N');
+    assert((await page.locator('.pb-print-btn').count()) === 1, 'Print / Save PDF button present');
+    // On-screen pager shows one active sheet; all pages still exist in print media.
+    assert((await page.locator('.plan-page-sheet').count()) === 1, 'on-screen Playbook renders only the active sheet');
+    assert((await playbookTotalPages(page)) === fullCount, `pager total matches Full preset page count (${fullCount})`);
+    assert(/^Page\s*1\s*\/\s*\d+$/.test(norm(await page.locator('.pb-pager-count').innerText())), 'pager starts at Page 1');
+    assert((await page.locator('.pb-pager-btn').count()) === 2 && (await page.locator('.pb-pager-btn').first().isDisabled()), 'pager has Prev disabled on first page and Next');
+    assert((await page.locator('.pb-pager-select option').count()) >= 7, 'pager offers a jump-to-section select');
+    assert(norm(await page.locator('.plan-page-foot-num').innerText()) === `Page 1 / ${fullCount}`, 'active sheet footer shows Page 1 / N');
     const tocText = norm(await page.locator('.pb-toc').innerText());
     assert(/p\. \d+/.test(tocText) && /Summary & overview/.test(tocText), `TOC lists sections with page numbers: ${tocText.slice(0, 160)}`);
     const summarySheet = norm(await page.locator('.plan-sheet-summary').first().innerText());
@@ -1960,26 +2600,51 @@ try {
     assert(/Where this build comes from:\s*Saved build/.test(summarySheet), 'saved build provenance on cover');
     assert(summarySheet.includes('No legality issues'), 'cover shows clean legality summary');
     assert(!/Shared build|Approved build/.test(summarySheet), 'saved Playbook has no shared badges');
-    assert((await page.locator('.pb-step-row').count()) > 10, 'acquisition route steps rendered as checklist');
-    assert((await page.locator('.pb-shop-row').count()) > 20, 'shopping list rendered');
-    assert((await page.locator('.pb-toolbar-actions button', { hasText: 'Print / Save PDF' }).count()) === 1, 'Print / Save PDF action present');
-    for (const action of ['Markdown', 'Export HTML', 'Export JSON', 'Share']) {
-      assert((await page.locator('.pb-toolbar-actions button', { hasText: action }).count()) >= 1, `Playbook toolbar action ${action} present`);
+    assert((await page.locator('.plan-sheet-summary .pb-cover-seal').count()) >= 1, 'cover prints the PrintSeal');
+
+    // Options drawer collapsed by default.
+    assert(!(await playbookOptionsOpen(page)), 'Sheet options drawer starts closed on desktop');
+    assert((await page.locator('.pb-option').count()) === 11, 'Playbook offers 11 section toggles');
+    assert((await page.locator('.pb-option input:checked').count()) === 8, '8 sections are ON by default');
+    assert(await page.locator('#pb-sec-commentary').isChecked(), 'Author commentary section is ON by default');
+    assert((await page.locator('.plan-sheet-numbers').count()) === 0, 'Simulator summary is off by default');
+    await openPlaybookOptions(page);
+    await page.waitForSelector('.pb-options.is-open');
+    const optionText = norm(await page.locator('.pb-options-list').innerText());
+    for (const label of [
+      'Summary & legality', 'Party & team at a glance', 'Party slots', 'Team rules', 'Acquisition route', 'Shopping list',
+      'Sources & evidence', 'Author commentary & macros', 'Build notes & optimizer record', 'Pilot notes', 'Simulator summary',
+    ]) {
+      assert(optionText.includes(label), `Playbook section option present: ${label}`);
     }
+    const activePreset = norm(await page.locator('.pb-preset-btn.is-active').innerText());
+    assert(/^Full/.test(activePreset), `default preset is Full reference: ${activePreset}`);
+    const compactLabel = norm(await page.locator('.pb-preset-btn', { hasText: 'Compact' }).innerText());
+    const compactCount = Number(compactLabel.match(/(\d+) page/)?.[1]);
+    assert(compactCount >= 4 && compactCount <= 12, `Compact preset ~6–8 pages: ${compactLabel}`);
+    assert(norm(await page.locator('.pb-options-count').innerText()).includes(`${fullCount} A4 page`), 'options count matches Full preset pages');
+    await closePlaybookOptions(page);
+
+    // Pager navigation between sheets.
+    await selectPlaybookSection(page, 'Party slots');
+    assert(/^Page\s*2\s*\/\s*\d+$/.test(norm(await page.locator('.pb-pager-count').innerText())), 'pager jump moves to Party slots (page 2)');
+    assert((await page.locator('.plan-page-sheet.plan-sheet-slot').count()) === 1, 'active sheet switches to Party slots');
+    await page.locator('.pb-pager-btn', { hasText: 'Prev' }).click();
+    await page.waitForTimeout(300);
+    assert(/^Page\s*1\s*\/\s*\d+$/.test(norm(await page.locator('.pb-pager-count').innerText())), 'Prev pager button returns to page 1');
     await shot(page, '13-playbook-desktop', false);
 
-    // Compact preset switch
+    // Preset switch + paper/print controls + sections (drawer open for these controls).
+    await openPlaybookOptions(page);
     await page.locator('.pb-preset-btn', { hasText: 'Compact' }).click();
     await page.waitForTimeout(450);
-    assert((await page.locator('.plan-page-sheet').count()) === compactCount, 'Compact preset changes rendered page count');
-    assert((await page.locator('.pb-option').count()) === 10 && (await page.locator('.pb-option input:checked').count()) === 7, 'Compact keeps section checklist');
+    assert((await playbookTotalPages(page)) === compactCount, 'Compact preset changes total page count');
+    assert((await page.locator('.pb-option').count()) === 11 && (await page.locator('.pb-option input:checked').count()) === 8, 'Compact keeps section checklist');
     assert(/^Compact/.test(norm(await page.locator('.pb-preset-btn.is-active').innerText())), 'Compact preset marked active');
-    assert((await page.locator('.plan-sheet-compact').count()) === 0 || true, 'compact sections rendered');
     await page.locator('.pb-preset-btn', { hasText: 'Full' }).click();
     await page.waitForTimeout(450);
-    assert((await page.locator('.plan-page-sheet').count()) === initialPages, 'switching back to Full restores page count');
+    assert((await playbookTotalPages(page)) === fullCount, 'switching back to Full restores page count');
 
-    // Paper/print controls: A4/Letter, margins, ink-friendly, print ticks.
     const pageSize = page.locator('select[aria-label="Page size"]');
     await pageSize.selectOption('letter');
     await page.waitForTimeout(350);
@@ -2007,97 +2672,120 @@ try {
     await printTicksCheck.uncheck();
     await page.waitForTimeout(150);
 
-    // Toggle sections + override + Use global default
+    // Toggle sections + custom override + Use global default.
     await page.locator('#pb-sec-route').click();
     await page.waitForTimeout(300);
-    assert((await page.locator('.plan-sheet-route').count()) === 0, 'toggling Acquisition route removes its sheets');
+    assert(!(await page.locator('#pb-sec-route').isChecked()), 'Acquisition route toggles off');
+    assert((await page.locator('.pb-pager-select option', { hasText: 'Acquisition route' }).count()) === 0, 'toggling Acquisition route removes its sheets');
     await page.locator('#pb-sec-shopping').click();
     await page.locator('#pb-sec-sources').click();
     await page.waitForTimeout(350);
-    const fewerPages = await page.locator('.plan-page-sheet').count();
-    assert(fewerPages < initialPages - 4, `toggling sections off removes pages: ${initialPages} -> ${fewerPages}`);
-    assert((await page.locator('.plan-sheet-shopping, .plan-sheet-sources').count()) === 0, 'shopping/sources sheets removed');
+    const fewerPages = await playbookTotalPages(page);
+    assert(fewerPages < fullCount - 4, `toggling sections off removes pages: ${fullCount} -> ${fewerPages}`);
     assert((await page.locator('.pb-options-count').innerText()).includes(`${fewerPages} A4 page`), 'page count updates live');
     assert(/custom saved override/i.test(norm(await page.locator('.pb-options-state').innerText())), 'build override state disclosed');
     await page.getByRole('button', { name: /Use global default/i }).click();
-    await page.waitForTimeout(450);
-    assert((await page.locator('.plan-page-sheet').count()) === initialPages, 'Use global default restores the default sections');
-    assert((await page.locator('.pb-option input:checked').count()) === 7, 'default checkboxes restored');
+    await page.waitForTimeout(500);
+    assert((await playbookTotalPages(page)) === fullCount, 'Use global default restores the default sections');
+    assert((await page.locator('.pb-option input:checked').count()) === 8, 'default checkboxes restored');
     assert(/Using the global default/i.test(norm(await page.locator('.pb-options-state').innerText())), 'state returns to global default');
 
-    // Simulator summary + assumptions depth + turn log + print fit
+    // Simulator summary + assumptions depth + turn log.
     await page.locator('#pb-sec-numbers').click();
     await page.waitForTimeout(650);
-    const withNumbers = await page.locator('.plan-page-sheet').count();
-    const numberSheets = await page.locator('.plan-sheet-numbers').count();
-    assert(numberSheets >= 1 && withNumbers === initialPages + numberSheets, `toggling Simulator summary adds its sheet(s): ${initialPages} + ${numberSheets} = ${withNumbers}`);
-    const numbersSheetText = norm(await page.locator('.plan-sheet-numbers').allInnerTexts().then((a) => a.join(' ')));
+    const withNumbers = await playbookTotalPages(page);
+    assert(withNumbers > fullCount, `toggling Simulator summary adds its sheet(s): ${fullCount} -> ${withNumbers}`);
+    await closePlaybookOptions(page);
+    await selectPlaybookSection(page, 'Simulator summary');
+    await page.waitForSelector('.plan-sheet-numbers');
+    const numbersSheetText = norm(await page.locator('.plan-sheet-numbers').innerText());
     assert(/Simulator summary/i.test(numbersSheetText) && /Modeled coverage/i.test(numbersSheetText), 'Simulator summary sheet renders metrics/coverage');
     assert(/Modeled formulas & assumptions \(full appendix\)/i.test(numbersSheetText), 'Full preset includes full assumptions appendix');
     assert((await page.locator('.plan-sheet-numbers .pb-assumption-cat').count()) >= 3, 'assumptions appendix has categorized sections');
-    assert(/Full turn log/i.test(numbersSheetText), 'Full preset includes full turn log appendix');
+    await openPlaybookOptions(page);
     const assumpSelect = page.locator('select[aria-label="Assumption depth"]');
     assert((await assumpSelect.inputValue()) === 'full', 'assumption depth defaults full');
     await assumpSelect.selectOption('summary');
     await page.waitForTimeout(450);
-    const summaryAssumpText = norm(await page.locator('.plan-sheet-numbers').allInnerTexts().then((a) => a.join(' ')));
+    const summaryAssumpText = norm(await page.locator('.plan-sheet-numbers').innerText());
     assert(/Modeled formulas & assumptions \(summary\)/i.test(summaryAssumpText), 'Summary assumptions heading shown');
     const summaryAssumpCount = await page.locator('.plan-sheet-numbers .pb-assumptions li').count();
     assert(summaryAssumpCount >= 5 && summaryAssumpCount <= 7, `summary assumptions 5–7 lines: ${summaryAssumpCount}`);
     await assumpSelect.selectOption('none');
     await page.waitForTimeout(400);
-    const noAssumpText = norm(await page.locator('.plan-sheet-numbers').allInnerTexts().then((a) => a.join(' ')));
+    const noAssumpText = norm(await page.locator('.plan-sheet-numbers').innerText());
     assert(!/Modeled formulas & assumptions/i.test(noAssumpText), 'assumptions none removes appendix/summary');
     await assumpSelect.selectOption('full');
     await page.waitForTimeout(450);
-    const fullPages = await page.locator('.plan-page-sheet').count();
+    await closePlaybookOptions(page);
+    await selectPlaybookSection(page, 'Summary & overview');
+    await page.waitForTimeout(300);
+    assert((await page.locator('.plan-page-sheet').count()) === 1, 'screen returns to one active sheet after pager navigation');
+
+    // Print media: every page is present and fits A4 without clipping.
+    const fullPages = await playbookTotalPages(page);
     await page.emulateMedia({ media: 'print' });
-    await page.waitForTimeout(400);
+    await page.waitForFunction((n) => document.querySelectorAll('.plan-page-sheet').length === n, fullPages, { timeout: 8000 });
+    await page.waitForTimeout(500);
     const fit = await playbookHeights(page);
     assert(fit.length === fullPages, `all pages present in print media: ${fit.length} vs ${fullPages}`);
     assert(fit.every((p) => !p.pageOverflow && !p.bodyOverflow && !p.footOverflow), `print pages fit A4 without clipping: ${JSON.stringify(fit.filter((p) => p.pageOverflow || p.bodyOverflow || p.footOverflow).slice(0, 3))}`);
     assert(fit.every((p) => Math.abs(p.height - 1123) <= 2), `print pages are A4 height: ${fit.map((p) => p.height).slice(0, 3).join(',')}`);
+    assert((await page.locator('.plan-page-foot-num').count()) === fullPages, 'print media renders a numbered footer for every page');
+    assert((await page.locator('.plan-sheet-numbers').count()) >= 1, 'print media includes the Simulator summary sheet(s)');
+    const printNumbersText = norm(await page.locator('.plan-sheet-numbers').allInnerTexts().then((a) => a.join(' ')));
+    assert(/Full turn log/i.test(printNumbersText) && (await page.locator('.plan-sheet-numbers .pb-turnlog, .plan-sheet-numbers .pb-turnlog-block').count()) >= 1, 'print media includes the full turn log appendix');
     await shot(page, '13b-playbook-print', false);
     await page.emulateMedia({ media: 'screen' });
-    await page.waitForTimeout(250);
-    ok('Playbook: Full default/Compact switch, A4/Letter/margins/ink/print ticks, 10 sections/7 default, TOC/page numbers, live count, Use global default, Simulator summary + assumptions depth, A4 print fit', `${fullPages} pages / ${numberSheets} number sheets`);
+    await page.waitForTimeout(350);
+    assert((await page.locator('.plan-page-sheet').count()) === 1, 'screen media returns to the single active sheet');
+    ok('Playbook: Full default/Compact switch, one-sheet pager (Prev/Next/section select), A4/Letter/margins/ink/print ticks, 11 sections/8 default incl commentary, custom override + Use global default, Simulator summary + assumptions depth, all pages fit A4 in print media', `${fullPages} print pages`);
+    await page.locator('.pb-pager-select').selectOption('0').catch(() => {});
 
     // Check-offs: persist, reset confirmation, undo reset, print ticks hidden.
+    await selectPlaybookSection(page, 'Acquisition route');
+    await page.waitForSelector('.plan-sheet-route .pb-step-row');
     const firstCheck = page.locator('.pb-step-row .pb-check').first();
     await firstCheck.scrollIntoViewIfNeeded();
     await firstCheck.click();
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(250);
     assert((await firstCheck.getAttribute('aria-checked')) === 'true', 'route step check-off toggles on');
-    const progressText = norm(await page.locator('.pb-options-progress').innerText());
+    assert(await firstCheck.evaluate((el) => el.classList.contains('motion-check-stamp')), 'checked step carries the motion-check-stamp class');
+    const progressText = norm(await page.locator('.pb-options-progress').textContent());
     assert(/1 route step/.test(progressText), `check-off counter updates: ${progressText.slice(0, 120)}`);
     await page.emulateMedia({ media: 'print' });
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(250);
     const printSvgDisplay = await page.evaluate(() => {
       const svg = document.querySelector('.pb-step-row .pb-check svg');
       return svg ? getComputedStyle(svg).display : 'missing';
     });
     assert(printSvgDisplay === 'none', `printed check boxes hide on-screen ticks: ${printSvgDisplay}`);
     await page.emulateMedia({ media: 'screen' });
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(200);
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('.playbook-page .plan-page-sheet');
     await page.waitForTimeout(550);
+    assert((await page.locator('.plan-page-sheet').count()) === 1, 'reload resets to one active sheet');
+    await selectPlaybookSection(page, 'Acquisition route');
+    await page.waitForSelector('.plan-sheet-route .pb-step-row');
     assert((await page.locator('.pb-step-row .pb-check').first().getAttribute('aria-checked')) === 'true', 'check-off persists across reload');
+    await openPlaybookOptions(page);
     await page.getByRole('button', { name: /Reset check-offs/i }).click();
     await page.waitForSelector('.pb-reset-confirm');
     assert(/Reset all check-offs for this build/i.test(norm(await page.locator('.pb-reset-confirm').innerText())), 'reset check-offs asks confirmation');
     await page.locator('.pb-reset-confirm button', { hasText: /^Reset$/ }).click();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(300);
     assert((await page.locator('.pb-step-row .pb-check').first().getAttribute('aria-checked')) === 'false', 'reset confirmation clears check-offs');
     const undoResetBtn = page.locator('.pb-toast-undo, .pb-undo-btn').first();
     assert((await undoResetBtn.count()) === 1, 'reset offers Undo');
     await undoResetBtn.click();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(350);
     assert((await page.locator('.pb-step-row .pb-check').first().getAttribute('aria-checked')) === 'true', 'Undo reset restores check-offs');
     await page.getByRole('button', { name: /Reset check-offs/i }).click();
     await page.locator('.pb-reset-confirm button', { hasText: /^Reset$/ }).click();
-    await page.waitForTimeout(200);
-    ok('Playbook check-offs persist locally, reset asks confirmation and offers Undo; printed ticks hidden unless enabled');
+    await page.waitForTimeout(300);
+    await closePlaybookOptions(page);
+    ok('Playbook check-offs persist locally, checked steps use motion-check-stamp, reset asks confirmation and offers Undo; printed ticks hidden unless enabled');
 
     // Print snapshot + stale refresh + Share/Markdown/HTML/JSON exports.
     await page.evaluate(() => { window.__smokePrint = 0; window.print = () => { window.__smokePrint += 1; }; });
@@ -2107,19 +2795,24 @@ try {
     assert((await page.locator('.pb-snapshot-bar').count()) === 1 && /Snapshot captured/.test(norm(await page.locator('.pb-snapshot-bar').innerText())), 'printing captures a snapshot bar');
     const snapshotRaw = await page.evaluate((id) => sessionStorage.getItem(`atlas.playbook.snapshot.v1.${id}`), MAIN_BUILD.id);
     assert(!!snapshotRaw && JSON.parse(snapshotRaw).meta.source === 'print', 'print snapshot stored in sessionStorage');
+    await openPlaybookOptions(page);
     const printTicksToggle = page.locator('.pb-opt-check', { hasText: 'Print current ticks' }).locator('input');
     await printTicksToggle.check();
     await page.waitForTimeout(350);
+    await closePlaybookOptions(page);
     assert((await page.locator('.pb-snapshot-bar.is-stale').count()) === 1 && (await page.locator('.pb-refresh-snapshot').count()) === 1, 'config change marks snapshot stale with refresh control');
     await page.locator('.pb-refresh-snapshot').click();
     await page.waitForTimeout(350);
     assert((await page.locator('.pb-snapshot-bar.is-stale').count()) === 0, 'Refresh from build refreshes the snapshot');
+    await openPlaybookOptions(page);
     await printTicksToggle.uncheck();
     await page.waitForTimeout(350);
+    await closePlaybookOptions(page);
+    assert((await page.locator('.pb-snapshot-bar.is-stale').count()) === 1, 'unchecking print ticks marks snapshot stale again');
     await page.locator('.pb-refresh-snapshot').click();
     await page.waitForTimeout(300);
 
-    // Share modal + snapshot source share
+    // Share modal + snapshot source share.
     await page.locator('.pb-toolbar-actions button', { hasText: 'Share' }).click();
     await page.waitForSelector('.modal-card .share-modal');
     await page.waitForTimeout(250);
@@ -2135,8 +2828,15 @@ try {
     await page.locator('.modal-card button', { hasText: 'Close' }).click();
     await page.waitForSelector('.modal-card', { state: 'detached' });
 
-    // Markdown export modal
-    await page.locator('.pb-toolbar-actions button', { hasText: 'Markdown' }).click();
+    // Export menu: Markdown modal, direct HTML + JSON downloads, Markdown download.
+    const openExportMenu = async () => {
+      await page.locator('.pb-export-btn').click();
+      await page.waitForSelector('.pb-export-menu');
+    };
+    await openExportMenu();
+    const exportItems = (await page.locator('.pb-export-menu [role="menuitem"]').allInnerTexts()).map(norm);
+    assert(exportItems.join('|') === 'Markdown|Export HTML|Export JSON', `Playbook Export menu items: ${exportItems.join(' | ')}`);
+    await page.locator('.pb-export-menu [role="menuitem"]', { hasText: 'Markdown' }).click();
     await page.waitForSelector('.pb-export-modal');
     assert(/Export Playbook/.test(norm(await page.locator('.modal-card .modal-title').innerText())), 'Markdown opens Export Playbook modal');
     const md = await page.locator('.modal-card textarea[aria-label="Markdown export"]').inputValue();
@@ -2151,10 +2851,11 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(250);
 
-    // HTML + JSON downloads (+ Playbook config envelope).
+    // HTML download directly from the Export menu.
+    await openExportMenu();
     const [htmlDownload] = await Promise.all([
       page.waitForEvent('download', { timeout: 10000 }),
-      page.locator('.pb-toolbar-actions button', { hasText: 'Export HTML' }).click(),
+      page.locator('.pb-export-menu [role="menuitem"]', { hasText: 'Export HTML' }).click(),
     ]);
     assert(htmlDownload.suggestedFilename().endsWith('.playbook.html'), `HTML export filename: ${htmlDownload.suggestedFilename()}`);
     const htmlPath = await htmlDownload.path();
@@ -2162,11 +2863,15 @@ try {
       const html = fs.readFileSync(htmlPath, 'utf8');
       assert(html.includes(MAIN_BUILD.name) && /<html/i.test(html), 'standalone HTML contains build content');
     }
+    // Enable Playbook config in JSON export via the options drawer, then download JSON from the Export menu.
+    await openPlaybookOptions(page);
     await page.locator('.pb-opt-check', { hasText: 'Include Playbook config in JSON export' }).locator('input').check();
     await page.waitForTimeout(250);
+    await closePlaybookOptions(page);
+    await openExportMenu();
     const [jsonDownload] = await Promise.all([
       page.waitForEvent('download', { timeout: 10000 }),
-      page.locator('.pb-toolbar-actions button', { hasText: 'Export JSON' }).click(),
+      page.locator('.pb-export-menu [role="menuitem"]', { hasText: 'Export JSON' }).click(),
     ]);
     assert(jsonDownload.suggestedFilename().endsWith('.playbook.json'), `JSON config export filename: ${jsonDownload.suggestedFilename()}`);
     const jsonPath = await jsonDownload.path();
@@ -2174,7 +2879,8 @@ try {
       const envelope = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
       assert(envelope.format === 'siralim-atlas-playbook-json' && envelope.version === 1 && envelope.snapshot?.source === 'json' && envelope.playbookConfig, 'JSON envelope carries config + snapshot metadata');
     }
-    await page.locator('.pb-toolbar-actions button', { hasText: 'Markdown' }).click();
+    await openExportMenu();
+    await page.locator('.pb-export-menu [role="menuitem"]', { hasText: 'Markdown' }).click();
     await page.waitForSelector('.pb-export-modal');
     const [mdDownload] = await Promise.all([
       page.waitForEvent('download', { timeout: 10000 }),
@@ -2184,7 +2890,7 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(200);
     await shot(page, '13c-playbook-share', false);
-    ok('Playbook: print/share snapshot capture + stale refresh, Share modal, Markdown copy, HTML/Markdown/JSON config exports');
+    ok('Playbook: print/share snapshot capture + stale refresh, Share modal, Export menu (Markdown copy/download, HTML download, JSON config envelope)');
 
     // Legacy /guide and /plan URLs redirect to Playbook.
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/guide`);
@@ -2204,13 +2910,25 @@ try {
       { seedBuilds: [MAIN_BUILD], permissions: ['clipboard-read', 'clipboard-write'], mockExternal: true },
     );
     await gotoHome(page);
-    const submitLink = page.locator('.build-card', { hasText: MAIN_BUILD.name }).locator('a.home-submit-link');
-    assert((await submitLink.count()) === 1, 'saved build card has Submit link');
+    const homeCard = page.locator('.build-card', { hasText: MAIN_BUILD.name }).first();
+    await homeCard.waitFor();
+    await homeCard.locator('.card-menu-trigger').click();
+    const submitLink = page.locator('.card-menu-pop a.home-submit-link');
+    assert((await submitLink.count()) === 1 && (await submitLink.getAttribute('href')) === `#/submit?build=${MAIN_BUILD.id}`, 'saved build More menu has Submit link');
     await submitLink.click();
     await page.waitForSelector('.submit-page');
     await page.waitForTimeout(350);
     assert(page.url().includes('/submit?build='), `Submit opened from saved build card: ${page.url()}`);
     assert((await page.locator('#submit-source-saved').inputValue()) === MAIN_BUILD.id, 'saved build preselected on Submit page');
+    // Format v2 fields: structured commentary + slot notes with IDs.
+    for (const id of [
+      'submit-turn-order', 'submit-macros', 'submit-stat-priorities', 'submit-matchups', 'submit-weakness', 'submit-when-to-use',
+      'submit-gate', 'submit-mandatory', 'submit-anoint-notes', 'submit-relic-notes', 'submit-changelog', 'submit-content-warnings',
+      'submit-commentary-count', 'submit-slot-note-1', 'submit-slot-note-6',
+    ]) {
+      assert((await page.locator(`#${id}`).count()) === 1, `Submit form exposes #${id}`);
+    }
+    assert(/0\/12000 combined/.test(norm(await page.locator('#submit-commentary-count').innerText())), 'commentary combined counter starts at 0/12000');
     const submitFormText = norm(await page.locator('.submit-page').innerText());
     assertNoBannedVisible(submitFormText, 'Submit page');
     assert(!/license|CC BY|declaration/i.test(submitFormText), 'Submit page has no licensing/declaration copy');
@@ -2244,6 +2962,27 @@ try {
     assert((await page.locator('#submit-source-saved').inputValue()) === MAIN_BUILD.id, 'switch back to saved build source');
 
     await fillSubmissionForm(page, { title: 'Smoke Evoker Submission' });
+    // Fill optional structured commentary + slot note (format v2).
+    const commentaryFixtures = {
+      '#submit-turn-order': 'Turn 1: buff, Turn 2: shield, then grind.',
+      '#submit-macros': 'Repeat the Evoker chain each wave.',
+      '#submit-stat-priorities': 'Intelligence, then Speed.',
+      '#submit-matchups': 'Good into guild packs.',
+      '#submit-weakness': 'Slow starts against burst.',
+      '#submit-when-to-use': 'Guilds era endgame.',
+      '#submit-gate': 'Unlocks after story.',
+      '#submit-mandatory': 'Keep Aegis Angel in slot 1.',
+      '#submit-anoint-notes': 'Use the spell anointment.',
+      '#submit-relic-notes': 'Relic on slot 1.',
+      '#submit-changelog': 'Initial revision.',
+      '#submit-content-warnings': 'Flashing effects\nLoud music',
+      '#submit-slot-note-1': 'Lead slot commentary.',
+    };
+    for (const [selector, value] of Object.entries(commentaryFixtures)) {
+      await page.locator(selector).fill(value);
+    }
+    await page.waitForTimeout(350);
+    assert(/^\d+\/12000 combined$/.test(norm(await page.locator('#submit-commentary-count').innerText())) && !/^0\//.test(norm(await page.locator('#submit-commentary-count').innerText())), `commentary combined counter updates: ${norm(await page.locator('#submit-commentary-count').innerText())}`);
     assert((await page.locator('#submit-tags .chip[aria-pressed="true"]').count()) === 2, 'two tags selected');
     assert((await page.locator('#submit-credit').inputValue()) === 'Smoke Submitter', 'credit filled');
     const publicCard = page.locator('.submit-public-card');
@@ -2279,14 +3018,23 @@ try {
     await page.waitForTimeout(200);
     const packetText = await page.locator('.submit-packet-details textarea').inputValue();
     const packet = JSON.parse(packetText);
-    assert(packet.format === 'siralim-atlas-submission' && packet.formatVersion === 1, 'packet format version correct');
+    assert(packet.format === 'siralim-atlas-submission' && packet.formatVersion === 2, 'packet format version 2');
     assert(/^sub_[a-z0-9]{6,40}$/.test(packet.submissionId), `packet submission id valid: ${packet.submissionId}`);
     assert(packet.content.title === 'Smoke Evoker Submission' && packet.content.credit === 'Smoke Submitter', 'packet metadata title/credit');
     assert(packet.content.stage === 'guilds' && packet.content.rd === 430 && packet.content.tags.includes('endgame') && packet.content.tags.includes('boss-killer'), 'packet metadata stage/RD/tags');
+    assert(packet.content.turnOrder === commentaryFixtures['#submit-turn-order'] && packet.content.macros === commentaryFixtures['#submit-macros'] && packet.content.statPriorities === commentaryFixtures['#submit-stat-priorities'], 'packet carries structured commentary fields');
+    assert(packet.content.matchups === commentaryFixtures['#submit-matchups'] && packet.content.weakness === commentaryFixtures['#submit-weakness'] && packet.content.whenToUse === commentaryFixtures['#submit-when-to-use'], 'packet carries matchups/weakness/whenToUse');
+    assert(packet.content.gate === commentaryFixtures['#submit-gate'] && packet.content.mandatory === commentaryFixtures['#submit-mandatory'] && packet.content.anointNotes === commentaryFixtures['#submit-anoint-notes'] && packet.content.relicNotes === commentaryFixtures['#submit-relic-notes'] && packet.content.changelog === commentaryFixtures['#submit-changelog'], 'packet carries gate/mandatory/anoint/relic/changelog');
+    assert(Array.isArray(packet.content.contentWarnings) && packet.content.contentWarnings.join('|') === 'Flashing effects|Loud music', 'packet carries content warnings lines');
+    assert(packet.content.build.party[0].notes === 'Lead slot commentary.', 'packet carries per-slot commentary inside the party slot');
     assert(!('license' in packet.content) && !('licenseAccepted' in packet.content) && !('declarationAccepted' in packet.content), 'packet has no license/declaration fields');
     assert(packet.content.plannerUrl === 'https://berated-bert.github.io/siralim-planner/?b=smoke-submit' && packet.content.sourceUrl === 'https://example.com/smoke-submit', 'packet provenance URLs');
     assert(packet.content.build.party.filter((s) => !!s.creatureId).length === 6, 'packet includes six-creature build');
     assert(packet.clientChecks.preflight.errors === 0 && packet.clientChecks.preflight.creatures === 6, 'packet preflight checks attached');
+    // GitHub issue template mirrors formatVersion 2 and partial-party rules.
+    const issueTemplate = fs.readFileSync(path.resolve('.github', 'ISSUE_TEMPLATE', 'submit-build.yml'), 'utf8');
+    assert(/formatVersion:\s*2/.test(issueTemplate) && /1.{1,3}6 creatures/.test(issueTemplate) && /Submission packet \(JSON\)/.test(issueTemplate), 'submit-build issue template documents v2 packet + partial parties');
+    assert(/title=%5BBuild%20submission%5D%20Smoke%20Evoker%20Submission/.test(issueHref), `GitHub issue link prefills submission title: ${issueHref}`);
     if (confirmHeading.includes('Packet copied')) {
       await page.bringToFront();
       await page.waitForTimeout(150);
@@ -2322,7 +3070,62 @@ try {
     receiptText = norm(await receiptRow.innerText());
     assert(receiptText.includes('Smoke Evoker Submission') && receiptText.includes(packet.submissionId) && /In review/i.test(receiptText), 'receipt persists after reload');
     assert((await receiptRow.locator('.submit-receipt-link').getAttribute('href')) === threadUrl, 'review thread link persists after reload');
-    ok('Submit flow: saved build + paste source, blockers, previews, no license copy, packet copy, GitHub issue link, receipt + thread URL persist');
+    ok('Submit flow: More-menu source, v2 fields/commentary IDs, blockers, previews (public + reviewer with commentary), no license copy, formatVersion 2 packet with commentary/warnings/slot note, GitHub issue link + template, receipt + thread URL persist');
+    await context.close();
+  }
+
+  // ---------------------------------------------------------------- partial-party submission (format v2 allows pristine empty slots)
+  if (want('submit-partial')) {
+    const { context, page } = await newPage(
+      { width: 1440, height: 1000 },
+      { seedBuilds: [PARTIAL_BUILD], permissions: ['clipboard-read', 'clipboard-write'], mockExternal: true },
+    );
+    await gotoRoute(page, `/submit?build=${PARTIAL_BUILD.id}`);
+    await page.waitForSelector('.submit-page');
+    await page.waitForTimeout(400);
+    assert((await page.locator('#submit-source-saved').inputValue()) === PARTIAL_BUILD.id, 'partial build preselected');
+    const partialPreview = norm(await page.locator('.submit-build-preview').innerText());
+    assert(partialPreview.includes(PARTIAL_BUILD.name) && partialPreview.includes('2/6 creatures'), `partial build preview shows 2/6 creatures: ${partialPreview.slice(0, 180)}`);
+    assert(/Legal partial party . 0 errors, 2\/6 creatures/i.test(partialPreview) && /Partial parties of 1.6 creatures are allowed; empty slots stay pristine/i.test(partialPreview), `partial build preview states partial party is legal: ${partialPreview.slice(0, 260)}`);
+    const partialRail = norm(await page.locator('.submit-rail').innerText());
+    assert(/2\/6 creatures . partial party allowed/i.test(partialRail), `checks rail allows partial parties: ${partialRail.slice(0, 200)}`);
+    assert((await page.locator('.submit-slot-notes textarea').count()) === 2, 'slot commentary inputs only for two filled slots');
+    assert((await page.locator('#submit-slot-note-3').count()) === 0, 'empty slots have no slot commentary input');
+    const partialBlockersBefore = (await page.locator('.submit-blocker-list li').allInnerTexts()).map(norm);
+    assert(!partialBlockersBefore.some((t) => /partial|creature|party/i.test(t)), `partial party adds no size/party blocker: ${partialBlockersBefore.join(' | ')}`);
+    await fillSubmissionForm(page, {
+      title: 'Smoke Partial Submission',
+      credit: 'Partial Author',
+      stage: 'story',
+      rd: '20',
+      tags: ['Beginner-friendly'],
+      summary: 'A legal two-creature partial party fixture submitted to verify format v2 rules.',
+      strategy: 'Open with the Aegis Angel shield and Diamond Paragon support, keep the two-slot core alive, and scale into a full party later. This note satisfies the required strategy length for partial submissions.',
+      plannerUrl: '',
+      sourceUrl: '',
+    });
+    assert((await page.locator('#submit-credit').inputValue()) === 'Partial Author' && (await page.locator('#submit-summary').inputValue()).includes('partial party fixture'), 'partial submission metadata filled');
+    assert(!(await page.locator('.submit-submit-btn').isDisabled()), 'partial build passes all blockers and can submit');
+    assert((await page.locator('.submit-rail-ok').count()) === 1, 'partial build reaches All checks pass');
+    await shot(page, '30c-submit-partial', false);
+    const popupPromise = context.waitForEvent('page', { timeout: 2500 }).catch(() => null);
+    await page.locator('.submit-submit-btn').click();
+    await page.waitForSelector('.submit-confirm');
+    await page.waitForTimeout(350);
+    const popup = await popupPromise;
+    if (popup) await popup.close().catch(() => {});
+    await page.locator('.submit-packet-details summary').click();
+    await page.waitForTimeout(200);
+    const packet = JSON.parse(await page.locator('.submit-packet-details textarea').inputValue());
+    assert(packet.formatVersion === 2, 'partial packet formatVersion 2');
+    assert(packet.clientChecks.preflight.creatures === 2 && packet.clientChecks.preflight.errors === 0, `partial packet preflight creatures = 2: ${JSON.stringify(packet.clientChecks.preflight)}`);
+    assert(packet.content.build.party.length === 6 && packet.content.build.party.filter((s) => !!s.creatureId).length === 2, 'partial packet keeps fixed six-slot party with two creatures');
+    const emptySlots = packet.content.build.party.filter((s) => !s.creatureId);
+    assert(emptySlots.every((s) => !s.fusionId && s.artifact.typeId == null && s.artifact.tier === 1 && !s.artifactTraitId && s.gems.every((g) => !g.spellId && g.tier === 1 && !g.propertyIds.some(Boolean)) && s.nether.enabled === false && !s.nether.note && !s.notes), 'empty party slots stay pristine in partial packet');
+    assert(packet.content.build.party.filter((s) => !!s.creatureId).every((s) => s.creatureId), 'two filled slots carry creatures');
+    const partialReceipt = norm(await page.locator('.submit-receipts .submit-receipt').first().innerText());
+    assert(partialReceipt.includes('Smoke Partial Submission') && partialReceipt.includes(packet.submissionId), 'partial receipt listed');
+    ok('Submit v2 partial party: 2/6 legal preview/rail, no blockers, slot inputs only filled, pristine empty slots in packet, receipt saved');
     await context.close();
   }
 
@@ -2386,6 +3189,7 @@ try {
       ['/build/build_missing', '.wb-missing'],
       ['/build/build_missing/numbers', '.sim-page .empty-state'],
       ['/build/build_missing/optimize', '.optimize-page .empty-state'],
+      ['/build/build_missing/upgrade', '.upgrade-page .empty-state'],
       ['/build/build_missing/playbook', '.playbook-page .empty-state'],
       ['/build/build_missing/compare', '.compare-missing-anchor .empty-state'],
     ]) {
@@ -2395,7 +3199,7 @@ try {
       assert(missingText.includes('Build not found') && /This build isn.t in Saved builds/i.test(missingText), `${route} shows Build not found copy: ${missingText.slice(0, 140)}`);
       assert(!/community|preset/i.test(missingText), `${route} missing state uses neutral copy`);
     }
-    ok('missing-build states across Edit/Numbers/Optimize/Playbook/Compare show neutral Build not found copy');
+    ok('missing-build states across Edit/Numbers/Optimize/Upgrade/Playbook/Compare show neutral Build not found copy');
     await context.close();
   }
 
@@ -2407,8 +3211,12 @@ try {
     );
     await gotoRoute(page, '/compare');
     await page.waitForSelector('.compare-page');
-    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 1, null, { timeout: 15000 });
-    await page.waitForTimeout(650);
+    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 1 && document.querySelectorAll('.compare-scenario-card').length >= 3, null, { timeout: 15000 });
+    await page.waitForTimeout(1500);
+    const singleScenarioCards = await page.locator('.compare-scenario-card').evaluateAll((els) => els.map((el) => [(el.querySelector('.compare-scenario-name')?.textContent || '').trim(), el.getAttribute('data-scenario-profile')]));
+    assert(singleScenarioCards.length === 3, `single-build Compare auto-picks 3 benchmarks (${singleScenarioCards.map(([n]) => n).join(' | ')})`);
+    assert(singleScenarioCards.some(([, p]) => p === 'dummy') && singleScenarioCards.some(([, p]) => p === 'enemy-attack') && singleScenarioCards.some(([, p]) => p === 'clear'), 'single-build auto set includes Dummy, Enemy attack and a clear library benchmark (RD 64 pack)');
+    assert(norm(await page.locator('.compare-set-mode').innerText()) === 'Auto-picked', 'single-build scenario set is Auto-picked');
     const titles = (await page.locator('.compare-chip .compare-chip-title').allInnerTexts()).map(norm);
     assert(titles.length === 1 && titles[0] === MAIN_BUILD.name, `one saved build auto-fills as the single anchor (${titles.join(' | ')})`);
     assert((await page.locator('.compare-chip .compare-badge.is-anchor').innerText()) === 'Starting build', 'single saved build gets Starting build badge');
@@ -2417,7 +3225,7 @@ try {
     assert(page.url().includes(`#/compare?b=mine:${MAIN_BUILD.id}`), `single saved Compare URL persists pick: ${page.url()}`);
     assert((await page.locator('.compare-single-note').count()) === 1 && /Add at least one more build/i.test(norm(await page.locator('.compare-single-note').innerText())), 'single-build note shown');
     assert((await page.locator('.compare-alert').count()) === 0, 'no evaluation error for single saved build');
-    assert((await page.locator('.compare-metrics-table thead th').count()) === 2, 'single saved comparison table has metric + 1 column');
+    assert((await page.locator('.compare-scenario-panel:not(.is-hidden-scenario) .compare-scenario-metrics .compare-metrics-table thead th').count()) === 2, 'single saved focus metrics table has metric + 1 column');
     assert((await page.locator('.compare-chip-direct-links a').count()) === 4, 'saved chip offers direct Edit/Numbers/Playbook/Optimize links');
 
     // Single-build picker has only Saved builds tab.
@@ -2440,12 +3248,14 @@ try {
     assert(/Omitted · local-only saved build/i.test(shareText) && /local-only and was left out of this link/i.test(shareText), `saved-only share defaults to omission warning: ${shareText.slice(0, 320)}`);
     let url = await page.locator('.compare-share-url').inputValue();
     assert(!/[?&]sc=/.test(url) && !/[?&]b=mine:/.test(url), `omitted saved copy not embedded in default link: ${url}`);
+    assert(/[?&]s=/.test(url) && /[?&]set=/.test(url), 'share link includes settings snapshot + scenario set by default');
+    assert(/3 scenarios:/i.test(norm(await page.locator('.compare-share-scenarios-line').innerText())), 'share modal lists the 3 auto-picked scenarios');
     const includeSaved = page.locator('input[aria-label="Include saved builds as share codes"]');
     await includeSaved.check();
     await page.waitForTimeout(300);
     url = await page.locator('.compare-share-url').inputValue();
     assert(/[?&]sc=/.test(url) && /b=mine:embed_0/.test(url), `including saved builds embeds sc= share code: ${url.slice(0, 180)}`);
-    assert(/[?&]s=/.test(url), 'share link includes settings snapshot by default');
+    assert(/[?&]s=/.test(url) && /[?&]set=/.test(url), 'embedded share link keeps settings + scenario set');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(250);
 
@@ -2459,7 +3269,17 @@ try {
     assert((await page.locator('.compare-recovery .compare-diagnostic').count()) >= 1, 'diagnostic item listed');
     assert((await page.locator('.compare-recovery-actions button').count()) >= 2, 'recovery offers manual add/auto-fill actions');
     await shot(page, '14d-compare-saved-single-desktop', true);
-    ok('Compare single saved build: anchor/note/direct links, Saved-builds-only picker, shared-only default omits saved then embeds sc= + s=, URL diagnostics banner');
+
+    // Compare's "Optimize — Upgrade existing" link hands route state to Optimize with a notice + preselected gear policy.
+    await page.locator('.compare-chip-direct-links a', { hasText: 'Optimize' }).first().click();
+    await page.waitForSelector('.optimize-page', { timeout: 10000 });
+    await page.waitForSelector('.toast', { timeout: 5000 });
+    const optNotice = norm(await page.locator('.toast').innerText());
+    assert(/Starting with Upgrade existing gear policy from Compare/i.test(optNotice), `Compare Optimize link shows Upgrade existing route-state notice: ${optNotice}`);
+    await page.locator('details.opt-advanced > summary').click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('select[aria-label="Gear replacement policy"]').inputValue()) === 'upgrade', 'Compare Optimize link preselects Upgrade existing gear policy');
+    ok('Compare single saved build: anchor/note/direct links, 3 auto scenarios, Saved-builds-only picker, share omits saved then embeds sc= + s= + set=, URL diagnostics banner, Upgrade existing Optimize handoff');
     await context.close();
   }
 
@@ -2476,17 +3296,24 @@ try {
     const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [tieA, tieB] });
     await gotoRoute(page, '/compare');
     await page.waitForSelector('.compare-page');
-    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 2, null, { timeout: 15000 });
-    await page.waitForTimeout(700);
+    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 2 && document.querySelectorAll('.compare-matrix-cell').length > 0, null, { timeout: 15000 });
+    await page.waitForTimeout(1500);
+    const tieScenarioCount = await page.locator('.compare-scenario-card').count();
     assert((await page.locator('.compare-best-badge.is-tied').count()) > 0, 'identical builds show Best · tied badges');
     assert((await page.locator('.compare-best-badge:not(.is-tied)').count()) === 0, 'no sole Best badge when all matched values tie');
-    const leadText = norm(await page.locator('.compare-lead').innerText());
-    assert(/No unique leads across 8 outcome metrics/i.test(leadText) && /8 tied, 0 N\/A/i.test(leadText), `lead summary counts ties without leaders: ${leadText}`);
+    assert((await page.locator('.compare-matrix-cell[data-status="best-tied"]').count()) === 2 * tieScenarioCount, 'overview matrix marks every tied cell best-tied');
+    assert((await page.locator('.compare-matrix-cell[data-status="best"]').count()) === 0, 'overview matrix shows no outright winner when values tie');
+    const verdictText = norm(await page.locator('.compare-overview-verdict').innerText());
+    assert(/No build leads a scenario outright/i.test(verdictText) && /Best . tied/i.test(verdictText) && verdictText.includes(`across ${tieScenarioCount} scenarios`), `overview verdict explains shared ties without leaders: ${verdictText}`);
+    const tieScenarioVerdict = norm(await page.locator('.compare-scenario-panel:not(.is-hidden-scenario) .compare-scenario-verdict').innerText());
+    assert(/No unique leads across \d+ outcome metrics/i.test(tieScenarioVerdict) && /\d+ tied, 0 N\/A/i.test(tieScenarioVerdict), `scenario verdict counts ties without leaders: ${tieScenarioVerdict}`);
     await page.locator('.compare-viewbar button', { hasText: 'Differences only' }).click();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(350);
     assert(/No team or plan differences from the starting build/i.test(norm(await page.locator('.compare-team-table').innerText())), 'Differences only reports no team/plan differences for identical plans');
+    assert(/All compared builds have identical loadouts and plans/i.test(norm(await page.locator('.compare-differences-panel').innerText())), 'Differences panel reports identical loadouts/plans');
+    assert((await page.locator('.compare-panel-flag').count()) >= 1, 'Differences only flags filtered panels');
     await shot(page, '14e-compare-ties-desktop', true);
-    ok('Compare tie semantics: Best · tied, 0 leaders, N/A/ties copy, Differences only empty note');
+    ok('Compare tie semantics: Best · tied, 0 leaders, N/A/ties copy, Difference only empty notes');
     await context.close();
   }
 
@@ -2496,29 +3323,29 @@ try {
     const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: savedThree });
     await gotoRoute(page, '/compare');
     await page.waitForSelector('.compare-page');
-    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 3, null, { timeout: 15000 });
-    await page.waitForTimeout(650);
+    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 3 && document.querySelectorAll('.compare-matrix-cell').length > 0, null, { timeout: 15000 });
+    await page.waitForTimeout(1500);
     const titles = (await page.locator('.compare-chip .compare-chip-title').allInnerTexts()).map(norm);
     assert(titles.join('|') === [MAIN_BUILD.name, ALPHA_BUILD.name, BETA_BUILD.name].join('|'), `global Compare auto-fills latest 3 saved builds in order (${titles.join(' | ')})`);
     assert((await page.locator('.compare-chip .compare-badge.is-mine').count()) === 3 && (await page.locator('.compare-chip .compare-badge.is-approved').count()) === 0, 'saved-only auto-fill badges');
     assert((await page.locator('.compare-chip .compare-badge.is-anchor').count()) === 1 && (await page.locator('.compare-chip.is-anchor .compare-badge.is-anchor').innerText()) === 'Starting build', 'newest saved build is the anchor');
     const globalUrl = page.url();
     assert(globalUrl.includes(`#/compare?b=mine:${MAIN_BUILD.id}`) && globalUrl.includes(`mine:${ALPHA_BUILD.id}`) && globalUrl.includes(`mine:${BETA_BUILD.id}`), `global saved-only URL persists 3 picks: ${globalUrl}`);
-    assert((await page.locator('.compare-metrics-table thead th').count()) === 4, 'saved-only 3-way table has 4 columns');
+    assert((await page.locator('.compare-scenario-panel:not(.is-hidden-scenario) .compare-scenario-metrics .compare-metrics-table thead th').count()) === 4, 'saved-only 3-way active scenario table has 4 columns');
     assert((await page.locator('.compare-table td.is-best').count()) > 0, 'saved-only Compare highlights winners');
     await shot(page, '14f-compare-saved-three-desktop', true);
 
     // Per-build Compare: explicit anchor first + latest two saved builds, fixed anchor, persistence, reset, picker search.
     await gotoRoute(page, `/build/${BETA_BUILD.id}/compare`);
     await page.waitForSelector('.compare-page');
-    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 3, null, { timeout: 15000 });
-    await page.waitForTimeout(650);
+    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 3 && document.querySelectorAll('.compare-matrix-cell').length > 0, null, { timeout: 15000 });
+    await page.waitForTimeout(1500);
     const anchorTitles = (await page.locator('.compare-chip .compare-chip-title').allInnerTexts()).map(norm);
     assert(anchorTitles[0] === BETA_BUILD.name && anchorTitles[1] === MAIN_BUILD.name && anchorTitles[2] === ALPHA_BUILD.name, `per-build Compare auto-fills explicit anchor + latest 2 saved (${anchorTitles.join(' | ')})`);
     assert((await page.locator('.compare-chip.is-anchor .compare-badge.is-anchor').innerText()) === 'Starting build' && (await page.locator('.compare-chip.is-anchor .compare-badge.is-mine').innerText()) === 'Saved build', 'per-build anchor badges');
     assert((await page.locator('.compare-chip.is-anchor .compare-swap-btn').count()) === 1 && (await page.locator('.compare-chip.is-anchor .compare-remove-btn').count()) === 1, 'per-build anchor offers slot-1 swap + remove');
     assert(page.url().includes('?b=') && page.url().includes(`mine:${BETA_BUILD.id}`), 'per-build Compare URL persists anchor + picks');
-    assert((await page.locator('.compare-metrics-table thead th').count()) === 4 && (await page.locator('.compare-table td.is-best').count()) > 0, 'per-build saved comparison table + winners');
+    assert((await page.locator('.compare-scenario-panel:not(.is-hidden-scenario) .compare-scenario-metrics .compare-metrics-table thead th').count()) === 4 && (await page.locator('.compare-table td.is-best').count()) > 0, 'per-build saved comparison table + winners');
     await shot(page, '14g-compare-saved-anchor-desktop', true);
     const removedTitle = anchorTitles[1];
     await page.locator('.compare-chip').nth(1).locator('.compare-remove-btn').click();
@@ -2573,6 +3400,120 @@ try {
   }
 
 
+  // ---------------------------------------------------------------- Compare smart scenario editor (change / reorder / remove / add / persistence)
+  if (want('compare-scenarios')) {
+    const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD, ALPHA_BUILD] });
+    await gotoRoute(page, '/compare');
+    await page.waitForSelector('.compare-page');
+    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 2 && document.querySelectorAll('.compare-scenario-card').length >= 3 && document.querySelectorAll('.compare-matrix-cell').length > 0, null, { timeout: 15000 });
+    await page.waitForTimeout(1500);
+    const scenarioCards = page.locator('.compare-scenario-card');
+    const autoCount = await scenarioCards.count();
+    assert(autoCount >= 3 && autoCount <= 4, `Compare auto-picks ${autoCount} scenarios for two saved builds`);
+    assert(norm(await page.locator('.compare-set-mode').innerText()) === 'Auto-picked', 'scenario set starts Auto-picked');
+    assert(!/set=/.test(page.url()), 'auto scenario set is not serialized into the URL until customized');
+
+    // Change first scenario: modal categories/builtins/profile-only blocking/library search/replace.
+    await scenarioCards.first().locator('.compare-scenario-action', { hasText: 'Change' }).click();
+    await page.waitForSelector('.compare-scenario-modal');
+    await page.waitForTimeout(300);
+    assert(/^Change scenario/.test(norm(await page.locator('.compare-scenario-modal .modal-title').innerText())), 'Change opens the Change scenario modal');
+    assert(/Profile-only entries cannot be simulated/i.test(norm(await page.locator('.compare-scenario-modal .modal-subtitle').innerText())), 'scenario modal explains profile-only/legacy exclusions');
+    assert((await page.locator('.compare-scenario-builtin').count()) === 3, 'scenario modal lists three built-in benchmark scenarios');
+    const builtinStates = await page.locator('.compare-scenario-builtin').evaluateAll((els) => els.map((el) => [el.disabled, (el.querySelector('strong')?.textContent || '').trim()]));
+    assert(builtinStates.length === 3 && builtinStates.some(([, name]) => /^Training Dummy$/.test(name)) && builtinStates.some(([, name]) => /^Enemy attack benchmark$/.test(name)) && builtinStates.some(([, name]) => /^Current settings scenario/.test(name)), `scenario modal lists Dummy, Enemy attack and Current builtins: ${builtinStates.map(([, n]) => n).join(' | ')}`);
+    assert(builtinStates.some(([disabled]) => disabled), `already-included/duplicate builtins are disabled: ${builtinStates.map(([d, n]) => `${n}${d ? ' (disabled)' : ''}`).join(' | ')}`);
+    const modalCats = (await page.locator('.compare-scenario-cat-row .chip').allInnerTexts()).map(norm);
+    for (const expected of ['All 708', 'Realm 116', 'Gate of the Gods 300', 'Masters 156', 'Story 21', 'Nether 105', 'False Gods 10']) {
+      assert(modalCats.includes(expected), `scenario modal category ${expected} present: ${modalCats.join(' | ')}`);
+    }
+    await page.locator('.compare-scenario-cat-row .chip', { hasText: 'False Gods' }).click();
+    await page.waitForTimeout(300);
+    assert((await page.locator('.compare-scenario-lib-row').count()) === 10 && (await page.locator('.compare-scenario-lib-row.is-disabled').count()) === 10, 'False Gods library rows are profile-only and disabled');
+    assert(/Profile only/.test(norm(await page.locator('.compare-scenario-lib-row').first().innerText())), 'profile-only rows explain why they cannot be simulated');
+    const modalPrimary = page.locator('.compare-scenario-modal-foot-actions .btn-primary');
+    assert(await modalPrimary.isDisabled(), 'modal confirm disabled with no selectable scenario selected');
+    await page.locator('.compare-scenario-cat-row .chip', { hasText: /^Realm/ }).click();
+    await page.waitForTimeout(300);
+    const firstSelectable = page.locator('.compare-scenario-lib-row:not(.is-disabled)').first();
+    await firstSelectable.waitFor();
+    const replacementName = norm(await firstSelectable.locator('strong').innerText());
+    await firstSelectable.click();
+    await page.waitForTimeout(200);
+    assert(new RegExp(`Selected: ${replacementName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(norm(await page.locator('.compare-scenario-modal .compare-picker-foot-note').innerText())), 'scenario modal footer names the selected scenario');
+    await modalPrimary.click();
+    await page.waitForSelector('.compare-scenario-modal', { state: 'detached' });
+    await page.waitForTimeout(800);
+    assert(norm(await page.locator('.compare-set-mode').innerText()) === 'Custom', 'replacing a scenario switches the set to Custom');
+    assert(norm(await scenarioCards.first().locator('.compare-scenario-name').innerText()) === replacementName, `first scenario card replaced with ${replacementName}`);
+    assert(/set=/.test(page.url()), `custom scenario set serialized into URL: ${page.url().slice(0, 180)}`);
+    assert((await scenarioCards.count()) === autoCount, 'replacing keeps scenario count');
+
+    // Reorder with move controls, remove one, add one.
+    const namesBeforeMove = (await page.locator('.compare-scenario-card .compare-scenario-name').allInnerTexts()).map(norm);
+    await scenarioCards.nth(1).locator('.compare-scenario-move').first().click();
+    await page.waitForTimeout(500);
+    const namesAfterMove = (await page.locator('.compare-scenario-card .compare-scenario-name').allInnerTexts()).map(norm);
+    assert(namesAfterMove[0] === namesBeforeMove[1] && namesAfterMove[1] === namesBeforeMove[0], `move-left reorders scenario cards (${namesBeforeMove.slice(0, 2).join(', ')} -> ${namesAfterMove.slice(0, 2).join(', ')})`);
+    assert(await scenarioCards.first().locator('.compare-scenario-move').first().isDisabled(), 'first scenario cannot move left');
+    await scenarioCards.last().locator('.compare-scenario-remove').click();
+    await page.waitForTimeout(500);
+    assert((await scenarioCards.count()) === autoCount - 1, 'removing a scenario reduces the strip');
+    const addScenarioBtn = page.locator('.compare-scenarios-actions button', { hasText: 'Add scenario' });
+    assert(!(await addScenarioBtn.isDisabled()), 'Add scenario is enabled once below the max of 4');
+    await addScenarioBtn.click();
+    await page.waitForSelector('.compare-scenario-modal');
+    await page.waitForTimeout(300);
+    assert(/^Add benchmark scenario/.test(norm(await page.locator('.compare-scenario-modal .modal-title').innerText())), 'Add scenario opens Add benchmark scenario modal');
+    await page.locator('.compare-scenario-cat-row .chip', { hasText: /^Realm/ }).click();
+    await page.waitForTimeout(300);
+    const addRow = page.locator('.compare-scenario-lib-row:not(.is-disabled)').first();
+    await addRow.waitFor();
+    const addedName = norm(await addRow.locator('strong').innerText());
+    await addRow.click();
+    await page.waitForTimeout(200);
+    await page.locator('.compare-scenario-modal-foot-actions .btn-primary', { hasText: 'Add scenario' }).click();
+    await page.waitForSelector('.compare-scenario-modal', { state: 'detached' });
+    await page.waitForTimeout(800);
+    assert((await scenarioCards.count()) === autoCount, 'Add scenario restores the scenario count');
+    const namesAfterAdd = (await page.locator('.compare-scenario-card .compare-scenario-name').allInnerTexts()).map(norm);
+    assert(namesAfterAdd.includes(addedName), `added scenario card present: ${addedName}`);
+    const orderBadges = (await page.locator('.compare-scenario-card .compare-scenario-order').allInnerTexts()).map(norm);
+    assert(orderBadges.join('|') === orderBadges.map((_, i) => String(i + 1)).join('|'), `scenario cards renumber 1..N: ${orderBadges.join(', ')}`);
+    assert(norm(await page.locator('.compare-set-mode').innerText()) === 'Custom', 'edited scenario set stays Custom');
+
+    // Persistence across reload + share link carries custom set= only with settings snapshot.
+    const customNames = (await page.locator('.compare-scenario-card .compare-scenario-name').allInnerTexts()).map(norm);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.compare-page');
+    await page.waitForFunction((n) => document.querySelectorAll('.compare-scenario-card').length === n, customNames.length, { timeout: 15000 });
+    await page.waitForTimeout(1500);
+    assert(norm(await page.locator('.compare-set-mode').innerText()) === 'Custom', 'Custom scenario set persists after reload');
+    assert((await page.locator('.compare-scenario-card .compare-scenario-name').allInnerTexts()).map(norm).join('|') === customNames.join('|'), 'custom scenario order persists after reload');
+    await page.locator('.compare-head-actions button[aria-label="Share comparison"]').click();
+    await page.waitForSelector('.compare-share-modal');
+    await page.waitForTimeout(300);
+    const customShareUrl = await page.locator('.compare-share-url').inputValue();
+    assert(/[?&]set=/.test(customShareUrl) && /[?&]s=/.test(customShareUrl), 'share link carries custom set= with settings snapshot');
+    const shareScenarioText = norm(await page.locator('.compare-share-scenarios-line').innerText());
+    assert(customNames.every((n) => shareScenarioText.includes(n)), `share modal scenario line lists the custom scenario set: ${shareScenarioText}`);
+    await page.locator('input[aria-label="Include simulator settings snapshot"]').uncheck();
+    await page.waitForTimeout(250);
+    const noSettingsShareUrl = await page.locator('.compare-share-url').inputValue();
+    assert(!/[?&]set=/.test(noSettingsShareUrl) && !/[?&]s=/.test(noSettingsShareUrl), 'scenario set is omitted when settings snapshot is excluded');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(250);
+
+    // Re-pick auto restores Auto-picked defaults.
+    await page.locator('.compare-scenarios-actions button', { hasText: 'Re-pick auto' }).click();
+    await page.waitForTimeout(900);
+    assert(norm(await page.locator('.compare-set-mode').innerText()) === 'Auto-picked', 'Re-pick auto restores Auto-picked mode');
+    assert((await scenarioCards.count()) >= 3, 'Re-pick auto restores smart benchmark scenarios');
+    await shot(page, '14h-compare-scenarios-desktop', true);
+    ok('Compare smart scenarios: Auto-picked default, Change modal builtins/categories/profile-only blocking/search, replace/reorder/remove/add, Custom URL set=, reload persistence, share set= only with settings, Re-pick auto');
+    await context.close();
+  }
+
   // ---------------------------------------------------------------- Optimize: pool modal, locks, presets, cancel, full run, made panel, save copy/compare
   if (want('optimize')) {
     const { context, page } = await newPage(
@@ -2601,6 +3542,10 @@ try {
     assert((await page.locator('.opt-moves input[type=checkbox]').count()) === 9, 'optimizer shows 9 move toggles');
     assert(moveLabels.includes('Replace creatures') && moveLabels.includes('Fusion partners'), `roster and fusion toggles present: ${moveLabels.join(', ')}`);
     assert(/9 of 9 move groups enabled/.test(norm(await page.locator('.opt-config').innerText())), 'all 9 move groups enabled by default');
+    assert(!(await page.locator('details.opt-advanced').evaluate((el) => el.open)), 'Advanced settings start collapsed');
+    const advancedSummary = norm(await page.locator('details.opt-advanced > summary').innerText());
+    assert(/advanced .* gear \(optimize freely\) & rules/i.test(advancedSummary), `Advanced summary names current gear policy: ${advancedSummary}`);
+    assert((await page.locator('.opt-runbar-controls select[aria-label="Specialization mode"]').count()) === 1, 'run bar carries specialization selector');
     await shot(page, '15-optimize-config', false);
 
     // Creature pool modal (title, tabs, groups, readiness, custom, constraints, locks & gear)
@@ -2675,8 +3620,24 @@ try {
     await page.waitForSelector('.optimize-page');
     await page.waitForTimeout(500);
     assert(/Burning theme/.test(norm(await page.locator('.opt-pool-card').innerText())) && /27 eligible/.test(norm(await page.locator('.opt-pool-card').innerText())), 'pool selection auto-restores after reload');
+    assert(!(await page.locator('details.opt-advanced').evaluate((el) => el.open)), 'Advanced settings stay collapsed after reload');
     await page.locator('details.opt-advanced > summary').click();
     await page.waitForTimeout(200);
+    assert(await page.locator('details.opt-advanced').evaluate((el) => el.open), 'Advanced settings expand on summary click');
+    const stagePreset = page.locator('select[aria-label="Atlas stage preset"]');
+    assert((await stagePreset.count()) === 1 && (await stagePreset.inputValue()) === '', 'Atlas stage preset defaults to None (uncapped planning)');
+    const stageOptions = (await stagePreset.locator('option').allInnerTexts()).map(norm);
+    assert(stageOptions.length === 6 && /^None/.test(stageOptions[0]) && stageOptions.some((t) => /^Early/.test(t)) && stageOptions.some((t) => /^Mid/.test(t)) && stageOptions.some((t) => /^Late/.test(t)) && stageOptions.some((t) => /^Gate of the Gods/.test(t)) && stageOptions.some((t) => /^Endgame/.test(t)), `stage preset options cover all Atlas stages: ${stageOptions.join(' | ')}`);
+    assert((await page.locator('.opt-caps-line').count()) === 0, 'no stage caps active by default');
+    await stagePreset.selectOption('early');
+    await page.waitForTimeout(250);
+    assert(/Active caps:/.test(norm(await page.locator('.opt-caps-line').innerText())), 'selecting a stage preset shows its gear caps');
+    await stagePreset.selectOption('endgame');
+    await page.waitForTimeout(250);
+    assert(/Active caps:/.test(norm(await page.locator('.opt-caps-line').innerText())), 'switching stage preset updates gear caps');
+    await stagePreset.selectOption('');
+    await page.waitForTimeout(250);
+    assert((await page.locator('.opt-caps-line').count()) === 0, 'clearing stage preset removes caps');
     const gearPolicy = page.locator('select[aria-label="Gear replacement policy"]');
     const gearPolicyOptions = (await gearPolicy.locator('option').allInnerTexts()).map(norm);
     assert(gearPolicyOptions.join('|') === 'Optimize freely|Upgrade existing|Keep existing', `advanced gear policy options: ${gearPolicyOptions.join(' | ')}`);
@@ -2736,6 +3697,11 @@ try {
     const resultHead = norm(await page.locator('.opt-result-head').innerText());
     assert(/Luckmantria Family Six-Stack/.test(resultHead) && /Clear objective/.test(resultHead) && /Pool: Burning theme/.test(resultHead), `result head uses snapshot scenario/pool: ${resultHead.slice(0, 240)}`);
     assert(/Fusion: Prefer fusions/.test(resultHead) && /Gear: Optimize freely/.test(resultHead) && /Dual benchmark/.test(resultHead), `result head shows dual benchmark + policy pills: ${resultHead.slice(0, 280)}`);
+    const nextSteps = norm(await page.locator('.opt-next-steps').innerText());
+    assert(/next steps/i.test(nextSteps) && /open advisor/i.test(nextSteps) && /numbers/i.test(nextSteps) && /coverage details/i.test(nextSteps), `next steps panel offers Advisor/Numbers/Coverage details: ${nextSteps.slice(0, 200)}`);
+    assert((await page.locator('.opt-next-steps .opt-next-links a, .opt-next-steps .opt-next-links button').count()) === 3, 'next steps has three navigation controls');
+    assert(/Unmodeled \d+/i.test(nextSteps) && /Inert \d+/i.test(nextSteps) && /Approx \d+/i.test(nextSteps), `next steps shows unmodeled/inert/approx flags: ${nextSteps.slice(0, 200)}`);
+    assert(/Measured|No measured red flags|measured snapshot notes/i.test(nextSteps), 'next steps carries measured notes or empty state');
     assert((await page.locator('.opt-bench-panel').count()) === 2, 'dual benchmark panels rendered');
     const dummyPanel = norm(await page.locator('.opt-bench-panel', { hasText: 'Training Dummy benchmark' }).innerText());
     assert(/Expected damage/i.test(dummyPanel) && /Time to kill/i.test(dummyPanel) && /Speed score/i.test(dummyPanel) && /Consistency/i.test(dummyPanel), 'Training Dummy benchmark shows damage/TTK/speed/consistency');
@@ -2840,14 +3806,17 @@ try {
     await page.waitForSelector('.compare-page');
     await page.waitForTimeout(900);
     const optCompareUrl = page.url();
-    assert(/[?&]b=mine:embed_0,mine:embed_1/.test(optCompareUrl) && /[?&]s=/.test(optCompareUrl) && /[?&]sc=/.test(optCompareUrl), `Save & Compare URL carries embedded picks + settings snapshot: ${optCompareUrl.slice(0, 200)}`);
+    assert(/[?&]b=mine:embed_0,mine:embed_1/.test(optCompareUrl) && /[?&]s=/.test(optCompareUrl) && /[?&]set=/.test(optCompareUrl) && /[?&]sc=/.test(optCompareUrl), `Save & Compare URL carries embedded picks + settings snapshot + scenario set: ${optCompareUrl.slice(0, 220)}`);
     const optCompareTitles = (await page.locator('.compare-chip .compare-chip-title').allInnerTexts()).map(norm);
     assert(optCompareTitles.length === 2 && /Optimized/.test(optCompareTitles[0]) && optCompareTitles[1] === originalBuildName, `Compare shows optimized copy + made build: ${optCompareTitles.join(' | ')}`);
     assert((await page.locator('.compare-chip .compare-badge.is-embedded').count()) === 2, 'both Compare chips marked Link copy');
     assert((await page.locator('.compare-chip.is-anchor .compare-badge.is-anchor').innerText()) === 'Starting build', 'optimized copy is starting build');
     const bannerText = norm(await page.locator('.compare-link-banner').innerText());
-    assert(/Using settings from this link/.test(bannerText) && /Enemy attack benchmark/.test(bannerText) && /Ally Lv 100/.test(bannerText) && /Enemy Lv 100/.test(bannerText) && /5 turns/.test(bannerText) && /nothing was saved/.test(bannerText), `Compare link settings banner: ${bannerText}`);
-    assert((await page.locator('.compare-metrics-table thead th').count()) === 3, 'Compare shows metric + 2 columns for optimized/made');
+    assert(/Using settings from this link/.test(bannerText) && /Enemy attack benchmark/.test(bannerText) && /Lv 100 vs Enemy Lv 100/.test(bannerText) && /5 turns/.test(bannerText) && /Benchmark gear/.test(bannerText) && /nothing was saved/.test(bannerText), `Compare link settings banner: ${bannerText}`);
+    const optCompareCards = await page.locator('.compare-scenario-card').count();
+    const optCompareMode = norm(await page.locator('.compare-set-mode').innerText());
+    assert(optCompareCards >= 3 && optCompareMode === 'Auto-picked', `Save & Compare arrives with the suggested benchmark scenario set: ${optCompareCards} cards, mode ${optCompareMode}`);
+    assert((await page.locator('.compare-scenario-panel:not(.is-hidden-scenario) .compare-scenario-metrics .compare-metrics-table thead th').count()) === 3, 'Compare shows metric + 2 columns for optimized/made');
     const beforeUseSettings = norm(await page.locator('.compare-settings-meta').innerText());
     assert(/Enemy attack benchmark/.test(beforeUseSettings) && /5 turns/.test(beforeUseSettings), 'Compare uses snapshot enemy benchmark settings (5 turns)');
     await page.locator('.compare-link-banner button', { hasText: 'Use my settings' }).click();
@@ -2871,6 +3840,586 @@ try {
     await context.close();
   }
 
+  // ---------------------------------------------------------------- Tutorial (cuts, player, chapters, transcript, downloads, deep links, Home card)
+  if (want('tutorial')) {
+    const { context, page } = await newPage({ width: 1440, height: 1000 });
+    await page.addInitScript(() => {
+      window.__smokePlayCalls = 0;
+      if (window.HTMLMediaElement?.prototype) {
+        window.HTMLMediaElement.prototype.play = function smokePlay() {
+          window.__smokePlayCalls += 1;
+          return Promise.resolve();
+        };
+      }
+    });
+    await gotoRoute(page, '/tutorial');
+    await page.waitForSelector('.tutorial-page');
+    await page.waitForTimeout(550);
+    assert(page.url().includes('#/tutorial?cut=highlight'), `tutorial canonical default cut URL: ${page.url()}`);
+    const tutHead = norm(await page.locator('.tut-head').innerText());
+    assert(tutHead.includes('Siralim Atlas Tutorial') && /2 cuts . Music \+ captions, no voice-over/i.test(tutHead), `Tutorial heading and 2-cut promise: ${tutHead.slice(0, 180)}`);
+    const metaStrip = norm(await page.locator('.tut-meta-strip').innerText());
+    assert(/Bold burned-in captions/i.test(metaStrip) && /no voice narration/i.test(metaStrip) && /12 Atlas guides . 60 stage snapshots/i.test(metaStrip) && /No autoplay . chapters seek the player/i.test(metaStrip), `Tutorial video facts strip: ${metaStrip}`);
+    const cutCards = page.locator('.tut-cut-card');
+    assert((await cutCards.count()) === 2, 'tutorial offers two cut cards');
+    const cutTexts = (await cutCards.allInnerTexts()).map(norm);
+    assert(cutTexts.some((t) => /Feature Tour.*4:30/.test(t)) && cutTexts.some((t) => /Complete Tutorial.*12:50/.test(t)), `cut cards show Feature Tour 4:30 + Complete Tutorial 12:50: ${cutTexts.join(' | ')}`);
+    assert((await page.locator('#cut-tab-highlight').getAttribute('aria-selected')) === 'true' && (await page.locator('#cut-tab-full').getAttribute('aria-selected')) === 'false', 'Feature Tour cut selected by default');
+    const video = page.locator('video.tut-video');
+    assert((await video.count()) === 1, 'tutorial player video present');
+    const videoFacts = await video.evaluate((v) => ({
+      controls: v.hasAttribute('controls'),
+      autoplay: v.hasAttribute('autoplay'),
+      preload: v.getAttribute('preload'),
+      paused: v.paused,
+      poster: v.getAttribute('poster') || '',
+      cut: v.getAttribute('data-cut'),
+      duration: v.getAttribute('data-duration'),
+      source: v.querySelector('source')?.getAttribute('src') || '',
+      sourceType: v.querySelector('source')?.getAttribute('type') || '',
+      trackKind: v.querySelector('track')?.getAttribute('kind') || '',
+      trackSrc: v.querySelector('track')?.getAttribute('src') || '',
+      trackLang: v.querySelector('track')?.getAttribute('srclang') || '',
+      trackDefault: v.querySelector('track')?.hasAttribute('default') || false,
+    }));
+    assert(videoFacts.controls && !videoFacts.autoplay && videoFacts.preload === 'metadata' && videoFacts.paused, `video has controls, no autoplay, metadata preload, starts paused: ${JSON.stringify(videoFacts)}`);
+    assert(videoFacts.poster.includes('media/tutorial/poster-highlight.jpg') && videoFacts.source.includes('media/tutorial/tutorial-highlight-1080p.mp4') && videoFacts.sourceType === 'video/mp4', 'highlight cut poster + 1080p MP4 source');
+    assert(videoFacts.trackKind === 'captions' && videoFacts.trackSrc.includes('media/tutorial/tutorial-highlight.en.vtt') && videoFacts.trackLang === 'en' && videoFacts.trackDefault, 'English VTT caption track is default');
+    assert(videoFacts.cut === 'highlight' && videoFacts.duration === '270', `highlight cut metadata matches 270s timeline: ${videoFacts.cut}/${videoFacts.duration}`);
+    assert((await page.locator('.tut-chapters .tut-chapter').count()) === 7 && (await page.locator('.tut-rail .tut-rail-seg').count()) === 7, 'highlight cut has 7 chapter rows + 7 seek segments');
+    assert((await page.locator('.tut-chapters .tut-chapter.is-active').count()) === 1 && /Start here/.test(norm(await page.locator('.tut-now-title').innerText())), 'active chapter starts at Start here');
+    assert(norm(await page.locator('.tut-now-time').innerText()) === '0:00', 'player clock starts at 0:00');
+    assert((await page.locator('.tut-steps .tut-step').count()) === 5, 'Quick start lists 5 steps');
+    assert((await page.locator('.tut-features .tut-feature').count()) === 8, 'Tour stops reference all 8 feature cards');
+    assert((await page.locator('.tut-download-row').count()) === 7, 'highlight cut lists 7 download rows');
+    await assertNoOverflow(page, 'tutorial desktop');
+
+    // Chapter seek + cut switch + keyboard navigation.
+    await page.locator('.tut-chapter-btn').nth(2).click();
+    await page.waitForTimeout(300);
+    assert(page.url().includes('chapter=workbench'), `chapter button updates deep-link URL: ${page.url()}`);
+    assert(/Workbench, fusion & Upgrade/.test(norm(await page.locator('.tut-now-title').innerText())), 'chapter seek activates Workbench chapter');
+    assert((await page.evaluate(() => window.__smokePlayCalls)) === 1, 'chapter seek asks the player to play once');
+    assert(await video.evaluate((v) => v.paused), 'video remains paused with stubbed play (no autoplay)');
+    await page.locator('#cut-tab-full').click();
+    await page.waitForTimeout(500);
+    assert(page.url().includes('cut=full') && !page.url().includes('chapter='), `cut switch clears chapter deep link: ${page.url()}`);
+    assert((await page.locator('#cut-tab-full').getAttribute('aria-selected')) === 'true', 'Complete Tutorial cut becomes active');
+    const fullFacts = await page.locator('video.tut-video').evaluate((v) => ({
+      cut: v.getAttribute('data-cut'), duration: v.getAttribute('data-duration'),
+      poster: v.getAttribute('poster') || '', source: v.querySelector('source')?.getAttribute('src') || '',
+      track: v.querySelector('track')?.getAttribute('src') || '', paused: v.paused,
+    }));
+    assert(fullFacts.cut === 'full' && fullFacts.duration === '770' && fullFacts.paused, `Complete Tutorial uses full cut 770s and stays paused: ${JSON.stringify(fullFacts)}`);
+    assert(fullFacts.poster.includes('poster-full.jpg') && fullFacts.source.includes('tutorial-full-1080p.mp4') && fullFacts.track.includes('tutorial-full.en.vtt'), 'full cut loads full poster/MP4/VTT assets');
+    assert((await page.locator('.tut-chapters .tut-chapter').count()) === 13 && (await page.locator('.tut-rail .tut-rail-seg').count()) === 13, 'full cut has 13 chapter rows + seek segments');
+    assert(/Start here/.test(norm(await page.locator('.tut-now-title').innerText())), 'cut switch resets active chapter to Start here');
+    const downloadRows = await page.locator('.tut-download-row').evaluateAll((els) => els.map((el) => {
+      const a = el.querySelector('a');
+      return { label: (a?.textContent || '').trim(), href: a?.getAttribute('href') || '', download: a?.hasAttribute('download') || false };
+    }));
+    const downloadLabels = downloadRows.map((r) => r.label);
+    assert(downloadLabels.join('|') === '1080p MP4|720p MP4|Captions (WebVTT)|Captions (SRT)|Poster frame|Transcript (Markdown)|Preview GIF', `download rows list both MP4s, captions, poster, transcript + preview: ${downloadLabels.join(' | ')}`);
+    assert(downloadRows.filter((r) => r.download).length === 5 && downloadRows.find((r) => r.label === '1080p MP4').href.includes('media/tutorial/tutorial-full-1080p.mp4') && downloadRows.find((r) => r.label === 'Preview GIF').href.includes('media/tutorial/preview.gif'), 'download rows link the full-cut assets with download attributes on media files');
+    // Keyboard cut tabs: ArrowLeft from full returns to highlight and focuses the active tab.
+    await page.locator('#cut-tab-full').focus();
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForTimeout(350);
+    assert(page.url().includes('cut=highlight') && await page.locator('#cut-tab-highlight').evaluate((el) => document.activeElement === el), 'ArrowLeft switches cuts and focuses the active tab');
+
+    // Transcript toggle + timestamp seek.
+    const transcript = page.locator('details.tut-transcript');
+    assert(!(await transcript.evaluate((el) => el.open)) && (await page.locator('.tut-transcript-card button[aria-controls="tut-transcript-body"]').getAttribute('aria-expanded')) === 'false', 'transcript starts collapsed');
+    await page.locator('.tut-transcript-card button[aria-controls="tut-transcript-body"]').click();
+    await page.waitForTimeout(250);
+    assert(await transcript.evaluate((el) => el.open) && /Hide transcript/.test(norm(await page.locator('.tut-transcript-card button[aria-controls="tut-transcript-body"]').innerText())), 'Show transcript expands the transcript details');
+    assert((await page.locator('.tut-transcript-section').count()) === 7 && (await page.locator('.tut-ts').count()) > 20, 'highlight transcript renders 7 chapter sections with timestamp buttons');
+    const playsBeforeSeek = await page.evaluate(() => window.__smokePlayCalls);
+    await page.locator('.tut-transcript-section h3 button').nth(2).click();
+    await page.waitForTimeout(250);
+    const playsAfterSeek = await page.evaluate(() => window.__smokePlayCalls);
+    assert(playsAfterSeek > playsBeforeSeek && page.url().includes('chapter=workbench'), 'transcript chapter timestamp seeks + updates URL');
+    await page.locator('.tut-transcript-card button[aria-controls="tut-transcript-body"]').click();
+    await page.waitForTimeout(200);
+    assert(!(await transcript.evaluate((el) => el.open)), 'Hide transcript collapses the transcript');
+
+    // Deep links: direct chapter, cross-cut chapter switches cut, legacy tour alias canonicalizes.
+    await gotoRoute(page, '/tutorial?cut=full&chapter=workbench');
+    await page.waitForSelector('.tutorial-page');
+    await page.waitForTimeout(450);
+    assert((await page.locator('#cut-tab-full').getAttribute('aria-selected')) === 'true' && /Workbench & editing/.test(norm(await page.locator('.tut-now-title').innerText())), 'deep link lands on Complete Tutorial Workbench & editing chapter');
+    assert((await page.locator('video.tut-video').getAttribute('data-cut')) === 'full' && await page.locator('video.tut-video').evaluate((v) => v.paused), 'deep-linked video stays paused');
+    assert((await page.locator('.tut-meta-strip').count()) === 1 && !(await page.locator('.tut-transcript').evaluate((el) => el.open)), 'deep link page starts with transcript collapsed');
+    await gotoRoute(page, '/tutorial?cut=highlight&chapter=guides');
+    await page.waitForSelector('.tutorial-page');
+    await page.waitForFunction(() => location.hash.includes('cut=full') && location.hash.includes('chapter=guides'), null, { timeout: 5000 });
+    assert((await page.locator('#cut-tab-full').getAttribute('aria-selected')) === 'true' && /Inside an Atlas guide/.test(norm(await page.locator('.tut-now-title').innerText())), 'cross-cut chapter deep link switches to Complete Tutorial and canonical URL');
+    await gotoRoute(page, '/tutorial?cut=tour');
+    await page.waitForSelector('.tutorial-page');
+    await page.waitForFunction(() => location.hash.includes('cut=highlight'), null, { timeout: 5000 });
+    assert(page.url().includes('cut=highlight') && (await page.locator('#cut-tab-highlight').getAttribute('aria-selected')) === 'true', 'legacy ?cut=tour alias canonicalizes to highlight');
+    await shot(page, '18-tutorial-desktop', true);
+
+    // Home tutorial card links into both cuts.
+    await gotoHome(page);
+    await page.waitForSelector('.home-tutorial-card');
+    const homeTutText = norm(await page.locator('.home-tutorial-card').innerText());
+    assert(/Watch the tutorial/i.test(homeTutText) && /Feature Tour\s+4:30/.test(homeTutText) && /Complete\s+12:50/.test(homeTutText), `Home tutorial card advertises both cuts: ${homeTutText}`);
+    const homeTutLinks = await page.locator('.home-tutorial-card a').evaluateAll((els) => els.map((a) => ({ text: (a.textContent || '').replace(/\s+/g, ' ').trim(), href: a.getAttribute('href') || '' })));
+    assert(homeTutLinks.some((l) => l.href.includes('tutorial?cut=highlight')) && homeTutLinks.some((l) => l.href.includes('tutorial?cut=full')), `Home tutorial links point at both cuts: ${JSON.stringify(homeTutLinks)}`);
+    await page.locator('.home-tutorial-link', { hasText: 'Complete' }).click();
+    await page.waitForSelector('.tutorial-page');
+    await page.waitForTimeout(350);
+    assert(page.url().includes('#/tutorial?cut=full') && (await page.locator('#cut-tab-full').getAttribute('aria-selected')) === 'true', 'Home Complete link opens the Complete Tutorial');
+    ok('Tutorial: 2 cut cards, video controls/no-autoplay/metadata/MP4/VTT, 7 + 13 chapters, cut switch + keyboard, transcript toggle/seek, 7 download rows, chapter/cross-cut/legacy deep links, Home tutorial card');
+    await context.close();
+  }
+
+  // ---------------------------------------------------------------- Atlas guides (Home guides tab, filters, guide page, save stage, actions, Playbook attribution)
+  if (want('guides')) {
+    const guideShard = readShard('atlasGuides');
+    const atlasGuideList = guideShard.guides;
+    const hellGuide = atlasGuideList.find((g) => g.slug === 'hell-knight-infernal-vanguard');
+    assert(!!hellGuide, 'fixture Hell Knight guide present in atlasGuides.json');
+    const { context, page } = await newPage({ width: 1440, height: 1000 });
+    await gotoHome(page);
+    await page.waitForSelector('.atlas-row');
+    await page.waitForTimeout(350);
+    assert(/Atlas builds/.test(norm(await page.locator('.home-tab.is-active').innerText())) && /12/.test(norm(await page.locator('.home-tab.is-active').innerText())), `fresh Home defaults to Atlas builds tab: ${norm(await page.locator('.home-tab.is-active').innerText())}`);
+    assert((await page.locator('.home-tab .home-tab-count').allInnerTexts()).map(norm).join('|') === '0|12', 'fresh Home shows Saved 0 and Atlas 12 tabs (no empty Shared tab)');
+    assert((await page.locator('.atlas-row').count()) === atlasGuideList.length && atlasGuideList.length === 12, 'Atlas builds lists 12 curated guides');
+    const hellRow = page.locator('.atlas-row[data-guide-slug="hell-knight-infernal-vanguard"]');
+    assert((await hellRow.count()) === 1, 'Hell Knight guide row present');
+    const hellRowText = norm(await hellRow.innerText());
+    assert(hellRowText.includes('Hell Knight — Infernal Vanguard') && hellRowText.includes('Atlas curated') && hellRowText.includes('Hell Knight') && /intermediate/i.test(hellRowText), `Atlas row shows name/badge/spec/difficulty: ${hellRowText.slice(0, 180)}`);
+    assert((await hellRow.locator('.atlas-mini-steps .atlas-mini-step.is-present').count()) === 5 && (await hellRow.locator('.atlas-mini-step.is-missing').count()) === 0, 'Hell Knight row shows all 5 stage dots');
+    assert((await hellRow.locator('.shared-tag').count()) === 3 && (await hellRow.locator('.shared-tag-more').count()) === 1 && /\+1/.test(norm(await hellRow.locator('.shared-tag-more').innerText())), 'Atlas row caps tags at 2 + +1 overflow');
+    assert((await hellRow.locator('.atlas-view-link').getAttribute('href')) === '#/guides/hell-knight-infernal-vanguard' && (await hellRow.locator('.atlas-endgame-link').getAttribute('href')) === '#/guides/hell-knight-infernal-vanguard/endgame', 'Atlas row links View guide + Open endgame');
+    assert(/Hell Knight/.test(await hellRow.locator('.atlas-mini-steps').getAttribute('aria-label') || '') && (await hellRow.locator('.atlas-evidence').innerText()).length > 0, 'Atlas row exposes stage aria-label + evidence label');
+
+    // Filters popover: specialization/stage/difficulty/tag + search + clear.
+    await page.locator('.home-filters-btn').click();
+    await page.waitForSelector('.home-filters-pop');
+    assert((await page.locator('.home-filters-pop select').count()) === 4, 'Atlas filters popover exposes 4 selects');
+    const specFilter = page.locator('.home-filters-pop select[aria-label="Filter Atlas builds by specialization"]');
+    const stageFilter = page.locator('.home-filters-pop select[aria-label="Filter Atlas builds by stage"]');
+    const diffFilter = page.locator('.home-filters-pop select[aria-label="Filter Atlas builds by difficulty"]');
+    const tagFilter = page.locator('.home-filters-pop select[aria-label="Filter Atlas builds by tag"]');
+    assert((await stageFilter.locator('option').count()) === 6, 'stage filter lists All + 5 Atlas stages');
+    assert((await diffFilter.locator('option').evaluateAll((els) => els.map((e) => e.value))).join('|') === 'all|beginner|intermediate|advanced', 'difficulty filter lists All/Beginner/Intermediate/Advanced');
+    assert((await tagFilter.locator('option').evaluateAll((els) => els.map((e) => e.value))).includes('boss-killer'), 'tag filter lists curated tags including boss-killer');
+    const expectedAdvanced = atlasGuideList.filter((g) => g.difficulty === 'advanced').length;
+    const expectedAdvancedBoss = atlasGuideList.filter((g) => g.difficulty === 'advanced' && (g.tags || []).includes('boss-killer')).length;
+    await diffFilter.selectOption('advanced');
+    await page.waitForTimeout(350);
+    assert((await page.locator('.atlas-row').count()) === expectedAdvanced, `difficulty filter narrows Atlas builds to ${expectedAdvanced}`);
+    await tagFilter.selectOption('boss-killer');
+    await page.waitForTimeout(350);
+    assert((await page.locator('.atlas-row').count()) === expectedAdvancedBoss, `difficulty + tag filter narrows Atlas builds to ${expectedAdvancedBoss}`);
+    assert(/Filters \(2\)/.test(norm(await page.locator('.home-filters-btn').innerText())), 'filters button shows active filter count');
+    const filterCount = norm(await page.locator('.home-filters-pop .lib-count').innerText());
+    assert(filterCount.includes(`Showing ${expectedAdvancedBoss}`) && filterCount.includes(`of ${atlasGuideList.length}`), `Atlas filter count updates: ${filterCount}`);
+    await page.locator('.home-filters-pop .link-btn', { hasText: /Clear filters/i }).click();
+    await page.waitForTimeout(350);
+    assert((await page.locator('.atlas-row').count()) === 12 && !/Filters \(/.test(norm(await page.locator('.home-filters-btn').innerText())), 'Clear filters restores all 12 Atlas builds');
+    await page.locator('.home-filters-btn').click();
+    await page.waitForSelector('.home-filters-pop', { state: 'detached' });
+    const atlasSearch = page.locator('input[aria-label="Search Atlas builds"]');
+    await atlasSearch.fill('timeline lockdown');
+    await page.waitForTimeout(350);
+    assert((await page.locator('.atlas-row').count()) === 1 && (await page.locator('.atlas-row-name').innerText()).includes('Sorcerer — Timeline Lockdown'), 'Atlas search matches guide name/spec/overview');
+    await atlasSearch.fill('');
+    await page.waitForTimeout(350);
+    assert((await page.locator('.atlas-row').count()) === 12, 'clearing Atlas search restores all guides');
+    await shot(page, '18b-atlas-home-desktop', true);
+
+    // Open guide page and verify header/stepper/overview/loadout/team/commentary/evidence.
+    await hellRow.locator('.atlas-view-link').click();
+    await page.waitForSelector('.guide-page');
+    await page.waitForTimeout(450);
+    assert(page.url().includes('#/guides/hell-knight-infernal-vanguard'), `View guide navigates to early stage canonical URL: ${page.url()}`);
+    const guideHead = norm(await page.locator('.guide-head').innerText());
+    assert(guideHead.includes(hellGuide.name) && guideHead.includes('Atlas curated') && guideHead.includes('Hell Knight') && /intermediate/i.test(guideHead), `guide head shows curated badge/spec/difficulty: ${guideHead.slice(0, 180)}`);
+    assert(/revision/i.test(guideHead) && /curated by/i.test(guideHead) && /5 known model gaps/i.test(guideHead), `guide head shows revision/curator/known gaps: ${guideHead.slice(-220)}`);
+    assert((await page.locator('.guide-breadcrumb').innerText()).includes('Atlas builds') && (await page.locator('.guide-breadcrumb a').count()) === 2, 'guide breadcrumb links Builds + Atlas builds');
+    assert((await page.locator('.guide-stepper .guide-step').count()) === 5 && (await page.locator('.guide-stepper .guide-step.is-active').getAttribute('data-stage-id')) === 'early', 'guide stepper lists 5 stages with Early active');
+    const stepLabels = (await page.locator('.guide-stepper .guide-step-label').allInnerTexts()).map(norm);
+    assert(stepLabels.join('|') === 'Early|Mid|Late|Gate of the Gods|Endgame', `guide stepper labels canonical order: ${stepLabels.join(' | ')}`);
+    const overviewText = norm(await page.locator('.guide-overview').innerText());
+    assert(overviewText.includes(hellGuide.stages[0].headline) && /RD target 15/.test(overviewText) && /Goals/i.test(overviewText) && /Changes from previous stage/i.test(overviewText) && /Tips/i.test(overviewText) && /Upgrade priorities/i.test(overviewText), `stage overview shows headline/RD/goals/changes/tips/priorities: ${overviewText.slice(0, 260)}`);
+    assert((await page.locator('.guide-overview .guide-bullets').count()) >= 4, 'stage overview renders bulleted goals/changes/tips/priorities');
+    assert((await page.locator('.guide-loadout .guide-slot').count()) === 6 && /2\/6 creatures/.test(norm(await page.locator('.guide-loadout .guide-section-meta').innerText())), 'early stage loadout shows six slots with 2/6 creatures filled');
+    assert((await page.locator('.guide-loadout .guide-slot.is-empty').count()) === 4 && (await page.locator('.guide-loadout .guide-slot-creature').count()) === 2, 'early stage cards mark 2 creature slots + 4 empty slots');
+    assert((await page.locator('.guide-team .guide-team-block').count()) >= 6 && /perks/i.test(norm(await page.locator('.guide-team').innerText())), 'team rules summary lists spec/perks/anointments/relics/cards/guilds');
+    const commentaryText = norm(await page.locator('.guide-commentary').innerText());
+    assert(/How to play & commentary/i.test(commentaryText) && /Guide overview/i.test(commentaryText) && commentaryText.includes(hellGuide.overview.slice(0, 40)), 'commentary section includes guide overview + notes');
+    assert((await page.locator('.guide-commentary-row').count()) >= 1 && /Stage note/.test(commentaryText), 'stage-level commentary override is marked');
+    const evidenceText = norm(await page.locator('.guide-evidence').innerText());
+    assert(/Evidence .* known model gaps/i.test(evidenceText) && /Simulated/i.test(evidenceText) && /Known model gaps/i.test(evidenceText) && /Optimizer metrics|Simulator coverage/i.test(evidenceText), `evidence panel shows verification/known gaps: ${evidenceText.slice(0, 220)}`);
+    assert((await page.locator('.guide-acquisition').count()) === 1 && /Acquisition route & shopping/i.test(norm(await page.locator('.guide-acquisition').innerText())), 'guide page renders acquisition route & shopping section');
+    const acqDetails = page.locator('.guide-acquisition details.guide-acq-details');
+    assert(!(await acqDetails.evaluate((el) => el.open)), 'acquisition route details start collapsed');
+    await acqDetails.locator('summary').click();
+    await page.waitForTimeout(200);
+    assert((await acqDetails.locator('.guide-acq-phase').count()) >= 1 && /Shopping list/i.test(norm(await acqDetails.innerText())), 'expanded acquisition details list phases + shopping list');
+    await assertNoOverflow(page, 'guide desktop');
+    await shot(page, '18c-atlas-guide-desktop', true);
+
+    // Upgrade my build picker empty state on fresh device.
+    await page.locator('.guide-upgrade-mine').click();
+    await page.waitForSelector('.modal-card');
+    const emptyPicker = norm(await page.locator('.modal-card').innerText());
+    assert(/Upgrade to this stage/.test(emptyPicker) && /No saved builds yet/.test(emptyPicker) && /New build & upgrade/.test(emptyPicker), 'Upgrade my build with no saved builds explains + offers New build & upgrade');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.modal-card', { state: 'detached' });
+    assert((await readStorageJson(page, STORE_KEY)).length === 0, 'opening the empty upgrade picker creates no build');
+
+    // Save stage -> banner + storage origin + Playbook attribution.
+    const actionBarText = norm(await page.locator('.guide-action-bar').innerText());
+    for (const label of ['Save stage', 'Save & open Edit', 'Save & open Numbers', 'Save & open Playbook', 'Upgrade my build', 'Optimize this stage']) {
+      assert(actionBarText.includes(label), `guide action bar offers ${label}: ${actionBarText}`);
+    }
+    await page.locator('.guide-save-stage').click();
+    await page.waitForSelector('.guide-banner-saved');
+    await page.waitForTimeout(650);
+    const savedBanner = norm(await page.locator('.guide-banner-saved').innerText());
+    assert(/Saved copy:/.test(savedBanner), `Save stage confirms saved copy: ${savedBanner.slice(0, 180)}`);
+    const bannerLinks = await page.locator('.guide-banner-saved .guide-saved-links a').allInnerTexts();
+    assert(bannerLinks.map(norm).join('|') === 'Open Edit|Numbers|Playbook|Upgrade', `saved banner links Open Edit/Numbers/Playbook/Upgrade: ${bannerLinks.map(norm).join(' | ')}`);
+    let stored = await readStorageJson(page, STORE_KEY);
+    assert(stored.length === 1, 'Save stage creates one saved build');
+    const stageBuild = stored[0];
+    assert(stageBuild.originGuideId === `atlas:${hellGuide.slug}` && stageBuild.originStageId === 'early', `saved copy records Atlas guide origin: ${stageBuild.originGuideId} / ${stageBuild.originStageId}`);
+    assert(stageBuild.name.length > 0 && stageBuild.party.filter((s) => !!s.creatureId).length === 2, 'saved copy is early snapshot with 2 creatures');
+    assert((await page.locator('.guide-banner-saved .guide-saved-links a', { hasText: /^Open Edit$/ }).getAttribute('href')) === `#/build/${stageBuild.id}`, 'saved banner Open Edit links the saved copy');
+
+    // Playbook attribution on the saved Atlas copy.
+    await page.locator('.guide-banner-saved .guide-saved-links a', { hasText: 'Playbook' }).click();
+    await page.waitForSelector('.playbook-page .plan-page-sheet');
+    await page.waitForTimeout(500);
+    const pbSummary = norm(await page.locator('.plan-sheet-summary').first().innerText());
+    assert(/Atlas curated/.test(pbSummary) && /Atlas build guide . Hell Knight . Infernal Vanguard/.test(pbSummary) && /Early/.test(pbSummary), `Playbook cover attributes the Atlas guide + stage: ${pbSummary.slice(0, 280)}`);
+    const originText = norm(await page.locator('.plan-sheet-summary .plan-origin').innerText());
+    assert(/Where this build comes from:\s*Atlas build guide "Hell Knight . Infernal Vanguard"/.test(originText) && /curated by/i.test(originText) && /Open Atlas guide/.test(originText), `Playbook provenance names guide, curator and guide link: ${originText.slice(0, 260)}`);
+    assert((await page.locator('.plan-sheet-summary .plan-origin a', { hasText: 'Open Atlas guide' }).getAttribute('href')) === '#/guides/hell-knight-infernal-vanguard/early', 'Playbook provenance links back to the guide stage');
+    assert(!/Shared build/.test(pbSummary), 'Atlas copy is not labelled Shared build');
+
+    // Save & open Edit / Numbers / Playbook create copies and land on the matching page.
+    const beforeEditCount = (await readStorageJson(page, STORE_KEY)).length;
+    await gotoRoute(page, '/guides/hell-knight-infernal-vanguard/early');
+    await page.waitForSelector('.guide-page');
+    await page.locator('.guide-save-open', { hasText: 'Save & open Edit' }).click();
+    await page.waitForSelector('.wb-head');
+    await waitSaved(page);
+    await page.waitForTimeout(550);
+    stored = await readStorageJson(page, STORE_KEY);
+    const editCopy = stored.find((b) => page.url().includes(`/build/${b.id}`));
+    assert(stored.length === beforeEditCount + 1 && !!editCopy, 'Save & open Edit creates a copy and opens the Workbench');
+    assert(editCopy && editCopy.originGuideId === `atlas:${hellGuide.slug}` && editCopy.originStageId === 'early', 'Edit copy keeps Atlas origin');
+
+    const beforeNumbersCount = stored.length;
+    await gotoRoute(page, '/guides/hell-knight-infernal-vanguard/early');
+    await page.waitForSelector('.guide-page');
+    await page.locator('.guide-save-open', { hasText: 'Save & open Numbers' }).click();
+    await page.waitForSelector('.numbers-page .sim-stats');
+    await page.waitForTimeout(600);
+    stored = await readStorageJson(page, STORE_KEY);
+    assert(stored.length === beforeNumbersCount + 1 && /\/build\/[^/]+\/numbers/.test(page.url()), 'Save & open Numbers creates a copy and opens Numbers');
+    const numbersCopy = stored.find((b) => page.url().includes(`/build/${b.id}`));
+    assert(numbersCopy && numbersCopy.originGuideId === `atlas:${hellGuide.slug}`, 'Numbers copy keeps Atlas origin');
+
+    const beforePlaybookCount = stored.length;
+    await gotoRoute(page, '/guides/hell-knight-infernal-vanguard/early');
+    await page.waitForSelector('.guide-page');
+    await page.locator('.guide-save-open', { hasText: 'Save & open Playbook' }).click();
+    await page.waitForSelector('.playbook-page .plan-page-sheet');
+    await page.waitForTimeout(600);
+    stored = await readStorageJson(page, STORE_KEY);
+    assert(stored.length === beforePlaybookCount + 1 && /\/build\/[^/]+\/playbook/.test(page.url()), 'Save & open Playbook creates a copy and opens Playbook');
+
+    // Optimize this stage -> route state stage caps toast + preset.
+    const beforeOptCount = stored.length;
+    await gotoRoute(page, '/guides/hell-knight-infernal-vanguard/mid');
+    await page.waitForSelector('.guide-page');
+    await page.locator('.guide-optimize-stage').click();
+    await page.waitForSelector('.optimize-page');
+    await page.waitForSelector('.toast');
+    await page.waitForTimeout(600);
+    assert(/Starting with Atlas Mid stage planning caps from Guide\./.test(norm(await page.locator('.toast').innerText())), `Optimize this stage hands Mid planning caps to Optimize: ${norm(await page.locator('.toast').innerText())}`);
+    await page.locator('details.opt-advanced > summary').click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('select[aria-label="Atlas stage preset"]').inputValue()) === 'mid' && /Active caps:/.test(norm(await page.locator('.opt-caps-line').innerText())), 'Optimize stage preset + caps line set to Mid');
+    stored = await readStorageJson(page, STORE_KEY);
+    assert(stored.length === beforeOptCount + 1, 'Optimize this stage creates a saved copy');
+    const optCopy = stored.find((b) => page.url().includes(`/build/${b.id}`));
+    assert(optCopy && optCopy.originStageId === 'mid', 'Optimize copy records Mid stage origin');
+
+    // Upgrade my build picker with saved copies -> Upgrade target prefilled.
+    await gotoRoute(page, '/guides/hell-knight-infernal-vanguard/mid');
+    await page.waitForSelector('.guide-page');
+    await page.locator('.guide-upgrade-mine').click();
+    await page.waitForSelector('.modal-card');
+    const pickerTitle = norm(await page.locator('.modal-card .modal-title').innerText());
+    assert(pickerTitle === 'Upgrade to this stage' && /Hell Knight . Infernal Vanguard . Mid/.test(norm(await page.locator('.modal-card .modal-subtitle').innerText())), `Upgrade picker names target stage: ${pickerTitle}`);
+    assert((await page.locator('.guide-picker-list li').count()) === stored.length && /Spec match/.test(norm(await page.locator('.guide-picker-list').innerText())), 'Upgrade picker lists saved builds with spec matches');
+    await page.locator('.guide-picker-list li button', { hasText: 'Upgrade this build' }).first().click();
+    await page.waitForSelector('.upgrade-page');
+    await page.waitForTimeout(450);
+    assert(/\/build\/[^/]+\/upgrade\?guide=hell-knight-infernal-vanguard&stage=mid/.test(page.url()), `Upgrade picker opens Upgrade page for guide+mid: ${page.url()}`);
+    assert((await page.locator('select[aria-label="Target Atlas build guide"]').inputValue()) === `atlas:${hellGuide.slug}` && (await page.locator('select[aria-label="Target guide stage"]').inputValue()) === 'mid', 'Upgrade page prefills guide + Mid target');
+    assert((await page.locator('.upgrade-plan-toolbar').count()) === 1 && (await page.locator('.upgrade-action').count()) > 0, 'Upgrade page shows a plan or Already on target state');
+
+    // Stage stepper navigation -> Mid overview + upgrade preview + 4/6 loadout.
+    await gotoRoute(page, '/guides/hell-knight-infernal-vanguard/early');
+    await page.waitForSelector('.guide-page');
+    await page.locator('.guide-step[data-stage-id="mid"]').click();
+    await page.waitForFunction(() => location.hash.includes('/guides/hell-knight-infernal-vanguard/mid'), null, { timeout: 5000 });
+    await page.waitForTimeout(400);
+    assert((await page.locator('.guide-stepper .guide-step.is-active').getAttribute('data-stage-id')) === 'mid' && (await page.locator('.guide-stage-headline').innerText()).includes('Asura engine comes online'), 'stepper navigation switches to Mid stage overview');
+    assert(/4\/6 creatures/.test(norm(await page.locator('.guide-loadout .guide-section-meta').innerText())), 'Mid stage loadout reports 4/6 creatures');
+    const upPreview = norm(await page.locator('.guide-upgrade-preview').innerText());
+    assert(/Upgrade from Early . Mid/.test(upPreview) && /Use this stage as upgrade target/.test(upPreview) && (await page.locator('.guide-upgrade-preview .guide-upgrade-action').count()) > 0, 'Mid stage includes Early -> Mid upgrade preview with target button');
+    assert((await page.locator('.guide-next-stage').count()) === 1 && /Next: Late/.test(norm(await page.locator('.guide-next-stage').innerText())), 'Mid stage offers Next: Late link');
+    assert((await page.locator('.guide-stage-foot a', { hasText: /Previous: Early/ }).count()) === 1, 'stage foot links Previous: Early');
+
+    // Unknown guide slug shows neutral missing state.
+    await gotoRoute(page, '/guides/not-a-real-guide');
+    await page.waitForSelector('.guide-missing');
+    const missingGuide = norm(await page.locator('.guide-missing').innerText());
+    assert(/Guide not found/.test(missingGuide) && /Atlas builds/.test(missingGuide) && /Back to builds/.test(missingGuide), `unknown guide shows Guide not found + actions: ${missingGuide.slice(0, 180)}`);
+    ok('Atlas guides: Home default tab 12 rows/tags/stage dots, filters/search, guide header/stepper/overview/loadout/team/commentary/evidence, empty + populated Upgrade picker, Save stage origin, Playbook attribution, Save & open Edit/Numbers/Playbook, Optimize stage caps, stepper navigation, missing state');
+    await context.close();
+  }
+
+  // ---------------------------------------------------------------- Upgrade plan (target, selection, confirm, apply, persist, undo, save copy, optimize handoff)
+  if (want('upgrade')) {
+    const { context, page } = await newPage({ width: 1440, height: 1000 });
+    await gotoRoute(page, '/guides/hell-knight-infernal-vanguard/early');
+    await page.waitForSelector('.guide-page');
+    await page.locator('.guide-save-stage').click();
+    await page.waitForSelector('.guide-banner-saved');
+    await page.waitForTimeout(650);
+    const savedBuild = (await readStorageJson(page, STORE_KEY))[0];
+    assert(!!savedBuild && savedBuild.originStageId === 'early', 'guide stage saved for upgrade fixture');
+
+    await page.locator('.guide-banner-saved a', { hasText: 'Upgrade' }).click();
+    await page.waitForSelector('.upgrade-page');
+    await page.waitForTimeout(450);
+    assert(page.url().includes(`/build/${savedBuild.id}/upgrade?guide=hell-knight-infernal-vanguard&stage=early`), `Upgrade opened from saved stage banner: ${page.url()}`);
+    assert((await page.locator('select[aria-label="Target Atlas build guide"]').inputValue()) === 'atlas:hell-knight-infernal-vanguard', 'Upgrade target guide prefilled from query');
+    assert((await page.locator('select[aria-label="Target guide stage"]').inputValue()) === 'early', 'Upgrade target stage prefilled early');
+    const onTargetPanel = norm(await page.locator('.upgrade-panel.upgrade-on-target').innerText());
+    assert(/Already on target/.test(onTargetPanel) && /no upgrade actions to apply/i.test(onTargetPanel), 'same-stage saved copy shows Already on target');
+    assert((await page.locator('.upgrade-on-target-badge').count()) === 1 && (await page.locator('.upgrade-plan-toolbar').count()) === 0 && await page.locator('.upgrade-undo-btn').isDisabled(), 'on-target state shows badge, no plan toolbar, Undo disabled');
+    assert(/Save copy/.test(onTargetPanel) && /Open Playbook/.test(onTargetPanel) && /Optimize for this stage/.test(onTargetPanel), 'on-target panel offers Save copy / Playbook / Optimize');
+    assert((await page.locator('.upgrade-stage-banner').innerText()).includes('Next stage target: Mid'), 'stage banner offers Next stage target: Mid');
+    await shot(page, '18d-upgrade-on-target', false);
+
+    // Jump target to Mid -> plan with actions.
+    await page.locator('.upgrade-stage-banner button', { hasText: 'Next stage target' }).click();
+    await page.waitForSelector('.upgrade-plan-toolbar');
+    await page.waitForTimeout(500);
+    assert(page.url().includes('stage=mid') && (await page.locator('select[aria-label="Target guide stage"]').inputValue()) === 'mid', 'Next stage target updates URL + select to mid');
+    assert((await page.locator('.upgrade-target-pill').innerText()).includes('Mid') && (await page.locator('.upgrade-target-summary').innerText()).includes('Atlas curated'), 'target summary + pill describe Atlas Mid target');
+    const actionCount = await page.locator('.upgrade-action').count();
+    assert(actionCount === 74, `Mid plan lists 74 upgrade actions (${actionCount})`);
+    const toolbar = page.locator('.upgrade-plan-toolbar');
+    for (const label of ['Apply all', 'Apply selected', 'Save as new build', 'Optimize for this stage']) {
+      assert((await toolbar.getByRole('button', { name: new RegExp(label, 'i') }).count()) === 1, `plan toolbar offers ${label}`);
+    }
+    assert(/^\d+ of \d+ actions? selected/.test(norm(await page.locator('.upgrade-count').innerText())) && new RegExp(`^${actionCount} of ${actionCount} actions selected`).test(norm(await page.locator('.upgrade-count').innerText())), `all plan actions selected by default: ${norm(await page.locator('.upgrade-count').innerText())}`);
+    assert((await page.locator('.upgrade-action[data-checked="true"]').count()) === actionCount, 'all action checkboxes checked by default');
+    assert((await page.locator('.upgrade-cost-strip .upgrade-cost-chip').count()) >= 3, 'selected upgrade totals strip rendered');
+    const previewLine = norm(await page.locator('.upgrade-preview-line').innerText());
+    assert(/Preview: \d+ actions?/.test(previewLine) && /legality/.test(previewLine), `preview line shows applied action count + legality: ${previewLine}`);
+    assert((await page.locator('.upgrade-warning-strip').count()) >= 1 && /destructive|downgrade/i.test(norm(await page.locator('.upgrade-warning-strip').first().innerText())), 'plan warns about destructive/downgrade actions');
+    assert((await page.locator('.upgrade-plan-toolbar .upgrade-optimize-btn').count()) === 1, 'plan toolbar offers Optimize for this stage');
+    await shot(page, '18e-upgrade-plan', false);
+
+    // Selection controls: None disables Apply selected; Select all restores.
+    await page.locator('.upgrade-select-none').click();
+    await page.waitForTimeout(300);
+    assert(/^0 of \d+ actions selected/.test(norm(await page.locator('.upgrade-count').innerText())), 'None clears all selected actions');
+    assert((await page.locator('.upgrade-action[data-checked="true"]').count()) === 0 && await page.locator('.upgrade-apply-selected').isDisabled(), 'None unchecks all actions and disables Apply selected');
+    await page.locator('.upgrade-select-all').click();
+    await page.waitForTimeout(350);
+    assert((await page.locator('.upgrade-action[data-checked="true"]').count()) === actionCount && !(await page.locator('.upgrade-apply-selected').isDisabled()), 'Select all restores every action + Apply selected');
+
+    // Save as new build -> new copy on target, original untouched.
+    const beforeCopy = await readStorageJson(page, STORE_KEY);
+    await page.locator('.upgrade-plan-toolbar .upgrade-save-new').click();
+    await page.waitForSelector('.wb-head');
+    await waitSaved(page);
+    await page.waitForTimeout(550);
+    const afterCopy = await readStorageJson(page, STORE_KEY);
+    assert(afterCopy.length === beforeCopy.length + 1, 'Save as new build adds one saved build and keeps the original');
+    const createdCopy = afterCopy.find((b) => !beforeCopy.some((x) => x.id === b.id));
+    const originalAfterCopy = afterCopy.find((b) => b.id === savedBuild.id);
+    assert(createdCopy && createdCopy.id !== savedBuild.id && createdCopy.name !== savedBuild.name, `upgrade copy has distinct id/name: ${createdCopy?.name}`);
+    assert(createdCopy.originStageId === 'mid' && createdCopy.originGuideId === 'atlas:hell-knight-infernal-vanguard', 'upgrade copy records Mid origin');
+    assert(originalAfterCopy.originStageId === 'early' && originalAfterCopy.party.filter((s) => !!s.creatureId).length === 2, 'original build stays on Early with 2 creatures after Save as new');
+
+    // Apply all -> destructive confirm modal; Cancel leaves build unchanged.
+    await gotoRoute(page, `/build/${savedBuild.id}/upgrade?guide=hell-knight-infernal-vanguard&stage=mid`);
+    await page.waitForSelector('.upgrade-plan-toolbar');
+    await page.waitForTimeout(300);
+    await page.locator('.upgrade-apply-all').click();
+    await page.waitForSelector('.modal-card');
+    await page.waitForTimeout(250);
+    assert(norm(await page.locator('.modal-card .modal-title').innerText()) === 'Confirm destructive upgrades?', 'Apply all on destructive plan opens confirmation modal');
+    const confirmText = norm(await page.locator('.modal-card').innerText());
+    assert(/Existing build content will be replaced or removed/.test(confirmText) && /You can Undo after applying/.test(confirmText), `confirm modal explains destructive replacement + Undo: ${confirmText.slice(0, 220)}`);
+    assert((await page.locator('.modal-card .upgrade-confirm-list li').count()) >= 1, 'confirm modal lists destructive/downgrade actions');
+    assert((await page.locator('.modal-card .upgrade-confirm-actions button').count()) === 2 && /^Apply \d+ actions?$/.test(norm(await page.locator('.upgrade-confirm-apply').innerText())), 'confirm modal has Cancel + Apply N actions');
+    await page.locator('.upgrade-confirm-actions button', { hasText: /^Cancel$/ }).click();
+    await page.waitForSelector('.modal-card', { state: 'detached' });
+    const afterCancel = await readStorageJson(page, STORE_KEY);
+    assert(afterCancel.find((b) => b.id === savedBuild.id).party.filter((s) => !!s.creatureId).length === 2 && (await page.locator('.upgrade-plan-toolbar').count()) === 1, 'Cancel keeps the plan and leaves the build untouched');
+
+    // Confirm Apply -> notice, on target; Undo restores the plan and loadout.
+    await page.locator('.upgrade-apply-all').click();
+    await page.waitForSelector('.upgrade-confirm-apply');
+    await page.locator('.upgrade-confirm-apply').click();
+    await page.waitForSelector('.upgrade-on-target');
+    await page.waitForTimeout(750);
+    const applyNotice = norm(await page.locator('.upgrade-banner-ok').innerText());
+    assert(new RegExp(`Applied ${actionCount} actions . now on target\\.`).test(applyNotice) && /Undo/.test(applyNotice), `applied notice reports ${actionCount} actions + now on target + Undo: ${applyNotice}`);
+    assert((await page.locator('.upgrade-on-target-badge').count()) === 1 && (await page.locator('.upgrade-panel.upgrade-on-target').count()) === 1, 'build marked On target after applying');
+    const afterApply = await readStorageJson(page, STORE_KEY);
+    const appliedBuild = afterApply.find((b) => b.id === savedBuild.id);
+    assert(appliedBuild.originStageId === 'mid' && appliedBuild.party.filter((s) => !!s.creatureId).length === 4 && appliedBuild.party.some((s) => s.creatureId === 'creature:asura-bonebreaker'), 'applied build stores Mid loadout + origin');
+    assert(!(await page.locator('.upgrade-undo-btn').isDisabled()), 'header Undo enabled after applying');
+    await shot(page, '18f-upgrade-applied', false);
+    await page.locator('.upgrade-banner-ok .upgrade-notice-undo').click();
+    await page.waitForFunction(() => (document.querySelector('.upgrade-banner-ok')?.textContent || '').includes('Last upgrade undone'), null, { timeout: 5000 });
+    await page.waitForTimeout(650);
+    assert(/Last upgrade undone\./.test(norm(await page.locator('.upgrade-banner-ok').innerText())), 'Undo reports Last upgrade undone');
+    assert((await page.locator('.upgrade-plan-toolbar').count()) === 1 && (await page.locator('.upgrade-action').count()) === actionCount, 'Undo restores the upgrade plan actions');
+    const afterUndo = await readStorageJson(page, STORE_KEY);
+    const undoneBuild = afterUndo.find((b) => b.id === savedBuild.id);
+    assert(undoneBuild.originStageId === 'early' && undoneBuild.party.filter((s) => !!s.creatureId).length === 2, 'Undo restores Early loadout + origin');
+
+    // Re-apply then reload: On target persists; Optimize for this stage hands Mid caps to Optimize.
+    await page.locator('.upgrade-apply-all').click();
+    await page.waitForSelector('.upgrade-confirm-apply');
+    await page.locator('.upgrade-confirm-apply').click();
+    await page.waitForSelector('.upgrade-on-target');
+    await page.waitForTimeout(750);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.upgrade-page');
+    await page.waitForTimeout(450);
+    assert((await page.locator('.upgrade-panel.upgrade-on-target').count()) === 1 && (await page.locator('.upgrade-on-target-badge').count()) === 1 && page.url().includes('stage=mid'), 'On target state persists across reload');
+    await page.locator('.upgrade-panel.upgrade-on-target .upgrade-optimize-btn').click();
+    await page.waitForSelector('.optimize-page', { timeout: 10000 });
+    await page.waitForSelector('.toast');
+    assert(/Starting with Atlas Mid stage planning caps from Upgrade\./.test(norm(await page.locator('.toast').innerText())), `Upgrade Optimize handoff shows Mid planning-caps notice: ${norm(await page.locator('.toast').innerText())}`);
+    await page.locator('details.opt-advanced > summary').click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('select[aria-label="Atlas stage preset"]').inputValue()) === 'mid' && /Active caps:/.test(norm(await page.locator('.opt-caps-line').innerText())), 'Upgrade Optimize handoff sets Mid stage preset + caps');
+    ok(`Upgrade plan: prefilled target, Already on target, Mid ${actionCount}-action plan, selection None/Select all, destructive confirm Cancel, Apply all -> notice/on-target/persist, Undo restores plan+loadout, Save as new copy keeps original, Optimize stage handoff`);
+    await context.close();
+  }
+
+  // ---------------------------------------------------------------- App shell (lazy route fallback, lazy chunk split, redirects, shell sizes/footer)
+  if (want('shell')) {
+    const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD] });
+    let releaseData;
+    const dataGate = new Promise((resolve) => { releaseData = resolve; });
+    let dataIntercepted = false;
+    await context.route(/\/assets\/DataPage-.*\.js$/, async (route) => {
+      dataIntercepted = true;
+      await dataGate;
+      await route.continue();
+    });
+    await gotoHome(page);
+    await page.waitForSelector('.build-card');
+    const initialResources = await page.evaluate(() => performance.getEntriesByType('resource').map((r) => r.name));
+    assert(!initialResources.some((u) => /\/assets\/(DataPage|CodexPage|TutorialPage|GuidePage|PlaybookPage|OptimizePage|ComparePage|UpgradePage|NumbersPage|WorkbenchPage|SubmitPage)-/.test(u)), `Home does not eagerly load lazy route chunks (${initialResources.filter((u) => u.includes('/assets/')).map((u) => u.split('/assets/')[1]).join(', ')})`);
+    // Desktop shell sizes + footer.
+    const shellMetrics = await page.evaluate(() => {
+      const topbar = document.querySelector('.topbar');
+      const footer = document.querySelector('.site-footer');
+      const sub = document.querySelector('.brand-sub');
+      return {
+        topbarH: topbar ? Math.round(topbar.getBoundingClientRect().height) : 0,
+        topbarPos: topbar ? getComputedStyle(topbar).position : '',
+        footerH: footer ? Math.round(footer.getBoundingClientRect().height) : 0,
+        brandSubDisplay: sub ? getComputedStyle(sub).display : '',
+        footerDisplay: footer ? getComputedStyle(footer).display : '',
+      };
+    });
+    assert(shellMetrics.topbarH === 40 && shellMetrics.topbarPos === 'sticky', `desktop topbar is 40px sticky: ${JSON.stringify(shellMetrics)}`);
+    assert(shellMetrics.footerDisplay !== 'none' && shellMetrics.footerH >= 20 && shellMetrics.footerH <= 72, `desktop footer is compact single-row chrome: ${JSON.stringify(shellMetrics)}`);
+    assert(shellMetrics.brandSubDisplay === 'none', 'brand subtitle stays hidden in compact topbar');
+    const topLinks = (await page.locator('.topnav-link').allInnerTexts()).map(norm);
+    assert(topLinks.join('|') === 'Builds|Compare|Codex|Data|Submit|Tutorial', `desktop top nav lists 6 destinations: ${topLinks.join(' | ')}`);
+    const snapText = norm(await page.locator('.snapshot-pill').innerText());
+    assert(/2\.0 . build \d+/.test(snapText), `topbar snapshot pill shows 2.0 build id: ${snapText}`);
+    const footerText = norm(await page.locator('.site-footer').innerText());
+    assert(/Siralim Atlas/.test(footerText) && /An unofficial fan-made planner/.test(footerText) && /No accounts\. No tracking\. Saved builds stay on this device\./.test(footerText), `footer carries brand/disclaimer/device note: ${footerText.slice(0, 200)}`);
+    const footerLinkLabels = (await page.locator('.footer-link').allInnerTexts()).map(norm);
+    assert(footerLinkLabels.join('|') === 'Tutorial|GitHub|Releases|Siralim Wiki', `footer links include Tutorial + project links: ${footerLinkLabels.join(' | ')}`);
+    const footerMeta = norm(await page.locator('.footer-meta').innerText());
+    assert(/Snapshot/.test(footerMeta) && /build/.test(footerMeta), `footer meta lists snapshot/build: ${footerMeta}`);
+    const mainDisplay = await page.locator('.app-main').evaluate((el) => getComputedStyle(el).minHeight);
+    assert(mainDisplay && mainDisplay !== '0px', 'app-main reserves viewport height below topbar');
+
+    // Direct load of a lazy route while its chunk is held shows RouteFallback inside the shell.
+    const fallbackPage = await context.newPage();
+    fallbackPage.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    fallbackPage.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+    await fallbackPage.goto(`${BASE}#/data`, { waitUntil: 'domcontentloaded' });
+    await fallbackPage.waitForSelector('.route-fallback', { timeout: 8000 });
+    assert(dataIntercepted, 'holding the DataPage chunk request intercepted the lazy route load');
+    assert(await fallbackPage.locator('.route-fallback').isVisible(), 'RouteFallback is visible while lazy chunk loads');
+    assert((await fallbackPage.locator('.route-fallback').getAttribute('role')) === 'status' && (await fallbackPage.locator('.route-fallback').getAttribute('aria-label')) === 'Loading view', 'RouteFallback exposes role=status + Loading view label');
+    const fallbackText = norm(await fallbackPage.locator('.route-fallback').innerText());
+    assert(fallbackText.includes('Siralim Atlas') && /Loading view/.test(fallbackText), `RouteFallback is branded + concise: ${fallbackText}`);
+    assert((await fallbackPage.locator('.route-fallback .route-fallback-mark svg').count()) === 1 && (await fallbackPage.locator('.route-fallback .route-fallback-bar').count()) === 1, 'RouteFallback renders mark + progress bar');
+    assert(await fallbackPage.locator('.topbar').isVisible() && await fallbackPage.locator('.site-footer').isVisible(), 'shell topbar + footer remain mounted during route fallback');
+    await fallbackPage.screenshot({ path: path.join(OUT, '18g-shell-route-fallback.png'), fullPage: false });
+    releaseData();
+    await fallbackPage.waitForSelector('.data-page', { timeout: 10000 });
+    assert(await fallbackPage.locator('.route-fallback').count() === 0, 'RouteFallback clears after the chunk resolves');
+    const afterDataResources = await fallbackPage.evaluate(() => performance.getEntriesByType('resource').map((r) => r.name));
+    assert(afterDataResources.some((u) => /\/assets\/DataPage-.*\.js$/.test(u)), 'DataPage chunk loads on demand');
+    await fallbackPage.close();
+
+    // Redirects: /guides -> /?tab=guides, unknown route -> /.
+    await page.evaluate(() => { location.hash = '#/guides'; });
+    await page.waitForSelector('.atlas-row', { timeout: 10000 });
+    assert(new URL(page.url()).hash === '#/?tab=guides', `/guides redirects to /?tab=guides: ${page.url()}`);
+    assert(/Atlas builds/.test(norm(await page.locator('.home-tab.is-active').innerText())), '/guides redirect lands on Atlas builds tab');
+    await page.evaluate(() => { location.hash = '#/no-such-route'; });
+    await page.waitForFunction(() => location.hash === '#/' || location.hash === '', null, { timeout: 5000 });
+    await page.waitForSelector('.home');
+    assert(new URL(page.url()).hash === '#/' || new URL(page.url()).hash === '', `unknown hash route redirects to Home: ${page.url()}`);
+
+    // Build workspace shell: topbar static, single 36px sticky workspace bar, no footer/mobile nav.
+    await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
+    await page.waitForSelector('.wb-head');
+    await waitSaved(page);
+    const buildShell = await page.evaluate(() => {
+      const topbar = document.querySelector('.topbar');
+      const nav = document.querySelector('.build-nav');
+      return {
+        topbarBuild: !!topbar?.classList.contains('is-build'),
+        topbarPos: topbar ? getComputedStyle(topbar).position : '',
+        navPos: nav ? getComputedStyle(nav).position : '',
+        navH: nav ? Math.round(nav.getBoundingClientRect().height) : 0,
+        footerCount: document.querySelectorAll('.site-footer').length,
+        mobileNavCount: document.querySelectorAll('.mobile-nav').length,
+        mainBuildClass: !!document.querySelector('.app-main.is-build'),
+      };
+    });
+    assert(buildShell.topbarBuild && buildShell.topbarPos === 'static' && buildShell.navPos === 'sticky' && buildShell.navH === 36, `build route scrolls topbar away and pins 36px workspace bar: ${JSON.stringify(buildShell)}`);
+    assert(buildShell.footerCount === 0 && buildShell.mobileNavCount === 0 && buildShell.mainBuildClass, 'build workspace omits site footer + mobile nav');
+    assert((await page.locator('.wb-name-input').inputValue()) === MAIN_BUILD.name && (await page.locator('.build-nav .wb-head').count()) === 1 && (await page.locator('.build-nav-tab').count()) === 6, 'build workspace bar merges build header + 6 tabs');
+    assert((await page.locator('.build-nav-tab', { hasText: 'Upgrade' }).count()) === 1, 'workspace bar includes Upgrade tab');
+    ok('App shell: 40px sticky topbar/6 top links/snapshot pill, compact footer, lazy DataPage chunk + branded RouteFallback with shell mounted, /guides + unknown redirects, build route static topbar + 36px sticky workspace bar + no footer');
+    await context.close();
+  }
+
   // ---------------------------------------------------------------- mobile 390
   if (want('mobile')) {
     const { context, page } = await newPage(
@@ -2882,7 +4431,7 @@ try {
     await shot(page, '04-home-mobile');
     await assertNoOverflow(page, 'mobile home');
     const mobileNav = (await page.locator('.mobile-nav-link').allInnerTexts()).map(norm);
-    assert(mobileNav.length === 4 && ['Builds', 'Compare', 'Codex', 'Data'].every((x) => mobileNav.includes(x)), `mobile nav shows Builds, Compare, Codex, Data (${mobileNav.join(', ')})`);
+    assert(mobileNav.length === 5 && ['Builds', 'Compare', 'Codex', 'Data', 'Tutorial'].every((x) => mobileNav.includes(x)), `mobile nav shows Builds, Compare, Codex, Data, Tutorial (${mobileNav.join(', ')})`);
     ok('mobile home (saved builds) loads without overflow');
 
     await gotoRoute(page, '/codex');
@@ -2907,7 +4456,11 @@ try {
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
     await shot(page, '14-workbench-mobile', false);
     await assertNoOverflow(page, 'mobile workbench');
-    assert((await page.locator('.build-nav-tab').count()) === 5, 'mobile workspace tabs available');
+    assert((await page.locator('.build-nav-tab').count()) === 6, 'mobile workspace tabs available');
+    const mobileWorkspaceTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map(norm);
+    for (const label of ['Edit', 'Numbers', 'Optimize', 'Upgrade', 'Playbook', 'Compare']) {
+      assert(mobileWorkspaceTabs.some((t) => t.includes(label)), `mobile workspace tab ${label} present: ${mobileWorkspaceTabs.join(' | ')}`);
+    }
     assert(await page.locator('.wb-mobilebar').isVisible(), 'mobile workbench quick bar visible');
     const barLabels = (await page.locator('.wb-mobilebar-btn').allInnerTexts()).map(norm);
     for (const label of ['Slots', 'Team', 'Sources', 'Checks']) {
@@ -2930,10 +4483,11 @@ try {
     await page.waitForTimeout(450);
     await assertNoOverflow(page, 'mobile numbers');
     assert(/Training Dummy/i.test(norm(await page.locator('.numbers-page .scn-trigger-field').innerText())), 'mobile fresh context defaults to Training Dummy');
+    assert(/is-collapsed/.test(await page.locator('.numbers-settings-body').getAttribute('class') || '') && (await page.locator('.numbers-settings-summary').getAttribute('aria-expanded')) === 'false', 'mobile Numbers settings start collapsed');
     const mobilePartyCards = await page.locator('.numbers-party-cards .numbers-mobile-card').evaluateAll((els) => els.filter((el) => getComputedStyle(el).display !== 'none').length);
     assert(mobilePartyCards === 6, `mobile Numbers renders six stacked party cards: ${mobilePartyCards}`);
     await shot(page, '14b-numbers-mobile', false);
-    ok('mobile Numbers loads without overflow; six party cards; Training Dummy default');
+    ok('mobile Numbers loads without overflow; six party cards; Training Dummy default; settings collapsed');
 
     await page.locator('.build-nav-tab', { hasText: 'Playbook' }).click();
     await page.waitForSelector('.playbook-page .plan-page-sheet');
@@ -2941,47 +4495,75 @@ try {
     await assertNoOverflow(page, 'mobile playbook');
     assert((await page.locator('.pb-options-details').getAttribute('open')) == null, 'mobile Playbook collapses sheet options by default');
     assert(await page.locator('.pb-mobile-nav').isVisible(), 'mobile Playbook jump-to select visible');
+    assert(await page.locator('.pb-pager').isVisible() && /^Page\s*1\s*\/\s*\d+$/.test(norm(await page.locator('.pb-pager-count').innerText())), 'mobile Playbook keeps the one-sheet pager');
+    assert((await page.locator('.plan-page-sheet').count()) === 1, 'mobile Playbook renders one active sheet');
     assert(await page.locator('.pb-progress-pill').isVisible(), 'mobile Playbook progress pill visible');
     const firstToggle = page.locator('.pb-sheet-toggle').first();
     assert(await firstToggle.isVisible(), 'mobile pages have collapse control');
     await firstToggle.click();
     await page.waitForTimeout(250);
     assert((await page.locator('.plan-page-sheet.is-collapsed').count()) === 1 && /Expand page/.test(norm(await firstToggle.innerText())), 'mobile page collapses/expands');
+    await firstToggle.click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.plan-page-sheet.is-collapsed').count()) === 0, 'mobile page expands again');
     await shot(page, '15-playbook-mobile', false);
-    ok('mobile Playbook: options collapsed, jump select, progress pill, collapsible pages, no overflow');
+    ok('mobile Playbook: options collapsed, jump select, one-sheet pager, progress pill, collapsible page, no overflow');
 
     await page.locator('.build-nav-tab', { hasText: 'Compare' }).click();
     await page.waitForSelector('.compare-page');
-    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 3, null, { timeout: 15000 });
-    await page.waitForTimeout(650);
+    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 3 && document.querySelectorAll('.compare-scenario-card').length >= 3 && document.querySelectorAll('.compare-matrix-cell').length > 0, null, { timeout: 20000 });
+    await page.waitForTimeout(1500);
     assert((await page.locator('.compare-chip').count()) === 3, 'mobile Compare auto-fills 3 saved builds');
     assert(await page.locator('.compare-tray').isVisible(), 'mobile Compare tray visible');
     await assertNoOverflow(page, 'mobile compare');
-    const mobileBuildsDisplay = await page.locator('.compare-mobile-builds').evaluate((el) => getComputedStyle(el).display);
-    assert(mobileBuildsDisplay !== 'none' && (await page.locator('.compare-mobile-build').count()) === 3, 'mobile Compare renders stacked metric headers');
-    const mobileTable = page.locator('.compare-metrics-wrap').first();
-    const mobileScroll = await mobileTable.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, ox: getComputedStyle(el).overflowX }));
-    assert(mobileScroll.cw > 0 && (mobileScroll.ox === 'auto' || mobileScroll.sw <= mobileScroll.cw + 1), `mobile metrics wrap fits/scrolls: ${JSON.stringify(mobileScroll)}`);
-    assert((await page.locator('.compare-table td.is-best').count()) > 0, 'mobile Compare highlights winners');
+    assert((await page.locator('.compare-mobile-builds').count()) === 0, 'legacy separate mobile build cards are removed');
+    const mobileScenarioCards = await page.locator('.compare-scenario-card').count();
+    assert(mobileScenarioCards >= 3, `mobile Compare shows scenario cards (${mobileScenarioCards})`);
+    assert((await page.locator('.compare-scenario-tab').count()) === mobileScenarioCards, 'mobile Compare has a matching scenario tab per card');
+    assert((await page.locator('.compare-matrix-cell').count()) > 0, 'mobile Compare overview matrix rendered');
+    const mobileMetrics = page.locator('.compare-scenario-panel:not(.is-hidden-scenario) .compare-scenario-metrics .compare-metrics-wrap').first();
+    await mobileMetrics.waitFor();
+    const stacked = await mobileMetrics.evaluate((wrap) => {
+      const table = wrap.querySelector('.compare-metrics-table');
+      const thead = table?.querySelector('thead');
+      const tbody = table?.querySelector('tbody');
+      const row = table?.querySelector('tbody tr.compare-metric-row');
+      const th = row?.querySelector('th[scope="row"]');
+      const td = row?.querySelector('td');
+      return {
+        sw: wrap.scrollWidth, cw: wrap.clientWidth,
+        thead: thead ? getComputedStyle(thead).display : '',
+        tbody: tbody ? getComputedStyle(tbody).display : '',
+        rowTh: th ? getComputedStyle(th).display : '',
+        td: td ? getComputedStyle(td).display : '',
+        tdLabel: td?.getAttribute('data-label') || '',
+        beforeContent: td ? getComputedStyle(td, '::before').content : '',
+      };
+    });
+    assert(stacked.cw > 0 && stacked.sw <= stacked.cw + 1, `mobile stacked metrics table fits without horizontal overflow: ${JSON.stringify(stacked)}`);
+    assert(stacked.thead === 'none' && stacked.tbody === 'flex' && stacked.td === 'flex' && stacked.rowTh === 'block', `mobile Compare stacks the metrics table into per-metric cards: ${JSON.stringify(stacked)}`);
+    assert(stacked.tdLabel.length > 0 && stacked.beforeContent && stacked.beforeContent !== 'none' && stacked.beforeContent !== 'normal', `stacked metric cells label each value with the build name: ${stacked.tdLabel} via ${stacked.beforeContent}`);
+    assert((await page.locator('.compare-scenario-panel:not(.is-hidden-scenario) .compare-metrics-table td.is-best').count()) > 0, 'mobile Compare highlights winners');
     await shot(page, '15b-compare-mobile', false);
     await page.locator('.compare-chip').nth(1).locator('.compare-remove-btn').click();
     await page.waitForTimeout(400);
     assert((await page.locator('.compare-chip').count()) === 2, 'mobile Compare tray remove works');
     assert((await page.locator('.compare-add-card').count()) === 1, 'mobile Compare offers Add build slot');
     await page.getByRole('button', { name: /Reset picks/i }).click();
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(700);
     assert((await page.locator('.compare-chip').count()) === 3, 'mobile Reset picks restores 3 saved chips');
     await assertNoOverflow(page, 'mobile compare after tray changes');
-    ok('mobile Compare: stacked metric cards, auto-fill 3, tray/table usable, tooltips/definitions, no overflow');
+    ok('mobile Compare: scenario cards/tabs/matrix, stacked per-metric table with build labels, auto-fill 3, tray/reset usable, no overflow');
 
     await page.locator('.build-nav-tab', { hasText: 'Optimize' }).click();
     await page.waitForSelector('.optimize-page');
     await page.waitForTimeout(400);
     await assertNoOverflow(page, 'mobile optimize');
     assert(await page.locator('.opt-dock').isVisible(), 'mobile Optimize dock visible');
+    assert(!(await page.locator('details.opt-advanced').evaluate((el) => el.open)), 'mobile Optimize advanced settings stay collapsed');
     await shot(page, '15c-optimize-mobile', false);
     await assertOptimizeRunAccess(page, 'mobile 390x844');
-    ok('mobile Optimize: Run in viewport + docked after scrolling, no overflow');
+    ok('mobile Optimize: Run in viewport + docked after scrolling, dock visible, no overflow');
     await context.close();
   }
 
@@ -2992,6 +4574,8 @@ try {
       { sharedShard: SHARED_SHARD, permissions: ['clipboard-read', 'clipboard-write'], mockExternal: true },
     );
     await gotoHome(page);
+    await page.waitForSelector('.atlas-row');
+    await page.locator('.home-tab', { hasText: 'Shared builds' }).click();
     await page.waitForSelector('.shared-row');
     await page.waitForTimeout(300);
     await assertNoOverflow(page, 'mobile shared home');
@@ -3077,7 +4661,11 @@ try {
 
   // ---------------------------------------------------------------- PWA offline
   if (want('pwa')) {
-    const { context, page } = await newPage({ width: 1280, height: 900 }, { serviceWorkers: 'allow' });
+    const offlineMediaConsole = (m) => /\/media\/tutorial\//.test(m.location().url || '');
+    const { context, page } = await newPage(
+      { width: 1280, height: 900 },
+      { serviceWorkers: 'allow', ignoreConsole: offlineMediaConsole },
+    );
     await gotoHome(page);
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
@@ -3085,19 +4673,145 @@ try {
     });
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(650);
+    assert(await page.evaluate(() => !!navigator.serviceWorker.controller), 'service worker controls the page after reload');
+    const readCaches = async () => page.evaluate(async () => {
+      const out = [];
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        const keys = await cache.keys();
+        out.push({ name, urls: keys.map((r) => new URL(r.url).pathname) });
+      }
+      return out;
+    });
+    const initialCaches = await readCaches();
+    const precache = initialCaches.find((c) => c.name.startsWith('workbox-precache-v2-'));
+    assert(!!precache, `precache cache exists: ${initialCaches.map((c) => c.name).join(', ')}`);
+    const swPath = path.resolve('dist', 'sw.js');
+    let expectedPrecache = 77;
+    if (fs.existsSync(swPath)) {
+      const swText = fs.readFileSync(swPath, 'utf8');
+      const swCount = [...swText.matchAll(/\{url:"([^"]+)"/g)].length;
+      if (swCount > 0) expectedPrecache = swCount;
+    }
+    assert(precache.urls.length === expectedPrecache, `precache holds ${precache.urls.length} entries (expected ${expectedPrecache})`);
+    for (const required of [
+      '/index.html', '/manifest.webmanifest', '/data/meta.json', '/data/creatures.json', '/data/traits.json',
+      '/data/spells.json', '/data/specs.json', '/data/scenarios.json', '/data/atlasGuides.json', '/data/sharedBuilds.json',
+    ]) {
+      assert(precache.urls.includes(required), `precache includes ${required}`);
+    }
+    for (const chunk of [
+      'DataPage', 'CodexPage', 'TutorialPage', 'GuidePage', 'UpgradePage', 'PlaybookPage', 'OptimizePage',
+      'ComparePage', 'NumbersPage', 'WorkbenchPage', 'SubmitPage', 'optimizer.worker',
+    ]) {
+      assert(precache.urls.some((u) => u.startsWith(`/assets/${chunk}-`) && u.endsWith('.js')), `precache includes lazy chunk ${chunk}`);
+    }
+    assert(!precache.urls.some((u) => u.includes('/media/tutorial/')), 'tutorial videos/captions/posters are excluded from the precache');
+    assert(!initialCaches.some((c) => c.urls.some((u) => u.includes('/media/tutorial/'))), 'no cache holds tutorial media after install');
+    const dataShardCount = precache.urls.filter((u) => /^\/data\/.+\.json$/.test(u)).length;
+    assert(dataShardCount >= 16, `precache includes all data shards (${dataShardCount})`);
+
+    // Warm the routes online with three saved builds so sprites + lazy chunks are exercised.
+    await page.evaluate((builds) => {
+      localStorage.setItem('siralim-atlas.builds.v1', JSON.stringify(builds));
+    }, [MAIN_BUILD, ALPHA_BUILD, BETA_BUILD]);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForSelector('.build-card');
+    for (const [route, selector] of [
+      ['/tutorial', '.tutorial-page'],
+      ['/guides/hell-knight-infernal-vanguard', '.guide-page'],
+      ['/compare', '.compare-page'],
+      ['/codex', '.codex-page'],
+      ['/data', '.data-page'],
+      [`/build/${MAIN_BUILD.id}`, '.wb-head'],
+      [`/build/${MAIN_BUILD.id}/playbook`, '.playbook-page .plan-page-sheet'],
+    ]) {
+      await gotoRoute(page, route);
+      await page.waitForSelector(selector, { timeout: 15000 });
+      await page.waitForTimeout(route === '/compare' ? 1200 : 450);
+    }
+    await page.evaluate(() => { localStorage.removeItem('siralim-atlas.builds.v1'); });
     await context.setOffline(true);
+
+    // Offline fresh Home: Atlas default, empty Saved tab, no empty Shared tab.
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.home', { timeout: 15000 });
+    await page.waitForSelector('.atlas-row', { timeout: 15000 });
+    await page.waitForTimeout(450);
+    assert((await page.locator('.atlas-row').count()) === 12, 'offline Home renders the 12 Atlas builds from precached data');
+    assert(/Atlas builds/.test(norm(await page.locator('.home-tab.is-active').innerText())), 'offline fresh Home defaults to Atlas builds');
+    assert((await page.locator('.shared-row').count()) === 0 && (await page.locator('.home-tab', { hasText: 'Shared builds' }).count()) === 0, 'offline fresh Home has no shared rows or empty Shared tab');
+    await page.locator('.home-tab', { hasText: 'Saved builds' }).click();
+    await page.waitForSelector('.home-empty');
+    assert((await page.locator('.build-card').count()) === 0 && /No saved builds yet/.test(norm(await page.locator('.home-empty').innerText())), 'offline Saved builds tab shows fresh empty state');
+    assert(await page.locator('.home-tutorial-card').isVisible(), 'offline Home tutorial card remains visible (text/link shell)');
+    await shot(page, '17-pwa-offline-home', false);
+
+    // Restore saved builds offline; Saved tab + Atlas tab both render from cache.
+    await page.evaluate((builds) => {
+      localStorage.setItem('siralim-atlas.builds.v1', JSON.stringify(builds));
+    }, [MAIN_BUILD, ALPHA_BUILD, BETA_BUILD]);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.home', { timeout: 15000 });
-    await page.waitForTimeout(500);
-    assert((await page.locator('.home-empty').count()) === 1 && /No saved builds yet/.test(norm(await page.locator('.home-empty').innerText())), 'offline Home shows fresh empty Saved builds state');
-    assert((await page.locator('.lib-row').count()) === 0 && (await page.locator('.shared-row').count()) === 0, 'offline Home has no community/library rows');
-    assert((await page.locator('.home-tab', { hasText: 'Shared builds' }).count()) === 0, 'offline Home hides empty Shared builds tab');
-    await shot(page, '17-pwa-offline-home', false);
-    await gotoRoute(page, '/codex');
+    await page.waitForSelector('.build-card', { timeout: 15000 });
+    assert((await page.locator('.build-card').count()) === 3 && (await page.locator('.build-card-title').allInnerTexts()).map(norm).includes(MAIN_BUILD.name), 'offline Home renders three saved builds');
+    assert(/Saved builds/.test(norm(await page.locator('.home-tab.is-active').innerText())), 'offline Home with saves defaults to Saved builds');
+    await page.locator('.home-tab', { hasText: 'Atlas builds' }).click();
+    await page.waitForSelector('.atlas-row');
+    await page.waitForTimeout(250);
+    assert((await page.locator('.atlas-row').count()) === 12, 'offline Atlas builds tab renders all 12 guides');
+    await page.locator('.home-tab', { hasText: 'Saved builds' }).click();
+    await page.waitForSelector('.build-card');
+
+    // Offline workbench + Playbook from precached lazy chunks.
+    await page.evaluate((id) => { location.hash = `#/build/${id}`; }, MAIN_BUILD.id);
+    await page.waitForSelector('.wb-head', { timeout: 15000 });
+    await waitSaved(page);
+    assert((await page.locator('.wb-name-input').inputValue()) === MAIN_BUILD.name && (await page.locator('.build-nav-tab').count()) === 6, 'offline Workbench renders the saved build + six workspace tabs');
+    await page.evaluate((id) => { location.hash = `#/build/${id}/playbook`; }, MAIN_BUILD.id);
+    await page.waitForSelector('.playbook-page .plan-page-sheet', { timeout: 15000 });
+    await page.waitForTimeout(450);
+    assert(norm(await page.locator('.plan-sheet-summary').first().innerText()).includes(MAIN_BUILD.name), 'offline Playbook renders the build sheet');
+
+    // Offline Compare with three builds, scenarios, matrix and outcomes.
+    await page.evaluate(() => { location.hash = '#/compare'; });
+    await page.waitForSelector('.compare-page', { timeout: 15000 });
+    await page.waitForFunction(() => document.querySelectorAll('.compare-chip').length === 3 && document.querySelectorAll('.compare-scenario-card').length >= 3 && document.querySelectorAll('.compare-matrix-cell').length > 0, null, { timeout: 30000 });
+    await page.waitForTimeout(1200);
+    const offlineCompareTitles = (await page.locator('.compare-chip .compare-chip-title').allInnerTexts()).map(norm);
+    assert(offlineCompareTitles.includes(MAIN_BUILD.name) && (await page.locator('.compare-chip').count()) === 3, `offline Compare shows three saved builds: ${offlineCompareTitles.join(' | ')}`);
+    assert((await page.locator('.compare-scenario-card').count()) >= 3 && (await page.locator('.compare-matrix-cell').count()) > 0 && (await page.locator('.compare-alert').count()) === 0, 'offline Compare evaluates scenarios + matrix without errors');
+    assert((await page.locator('.compare-scenario-panel:not(.is-hidden-scenario) .compare-metrics-table tbody tr').count()) > 0, 'offline Compare active scenario table renders metrics');
+
+    // Offline Guide, Codex, Data, Tutorial.
+    await page.evaluate(() => { location.hash = '#/guides/hell-knight-infernal-vanguard'; });
+    await page.waitForSelector('.guide-page', { timeout: 15000 });
+    await page.waitForTimeout(450);
+    assert((await page.locator('.guide-head h1').innerText()).includes('Infernal Vanguard') && (await page.locator('.guide-stepper .guide-step').count()) === 5 && (await page.locator('.guide-loadout .guide-slot').count()) === 6, 'offline Atlas guide renders header, stepper and loadout');
+    await page.evaluate(() => { location.hash = '#/codex'; });
     await page.waitForSelector('.codex-page', { timeout: 15000 });
-    assert((await page.locator('[role="tab"]').count()) === 10, 'offline codex tabs');
+    await page.waitForTimeout(500);
+    assert((await page.locator('.codex-tab').count()) === 10 && /Showing 1.30 of 1,362 creatures/.test(norm(await page.locator('.codex-shelf-summary').innerText())), 'offline Codex renders tabs + 30/page shelf from precached shards');
+    await page.evaluate(() => { location.hash = '#/data'; });
+    await page.waitForSelector('.data-page', { timeout: 15000 });
+    await page.waitForTimeout(450);
+    assert((await page.locator('.coverage-row').count()) === 13 && /99\.5%/.test(norm(await page.locator('.data-stats').innerText())), 'offline Data ledger renders coverage table + stats');
+    await page.evaluate(() => { location.hash = '#/tutorial'; });
+    await page.waitForSelector('.tutorial-page', { timeout: 15000 });
+    await page.waitForTimeout(450);
+    assert((await page.locator('.tut-cut-card').count()) === 2 && (await page.locator('video.tut-video').getAttribute('controls')) !== null && await page.locator('video.tut-video').evaluate((v) => v.paused), 'offline Tutorial renders both cuts + paused video UI');
+    await page.locator('.tut-transcript-card button[aria-controls="tut-transcript-body"]').click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('.tut-transcript-section').count()) === 7, 'offline Tutorial transcript toggles and renders all chapters');
+    await shot(page, '17b-pwa-offline-tutorial', false);
+
+    // Offline use never caches excluded tutorial media into the service worker.
+    const afterCaches = await readCaches();
+    const afterPrecache = afterCaches.find((c) => c.name.startsWith('workbox-precache-v2-'));
+    assert(afterPrecache && afterPrecache.urls.length === expectedPrecache, 'precache entry count remains stable after offline use');
+    assert(!afterCaches.some((c) => c.urls.some((u) => u.includes('/media/tutorial/'))), 'tutorial media is never cached by offline use');
     await context.setOffline(false);
-    ok('PWA service worker serves offline Home (fresh empty state, no community rows) + Codex');
+    ok(`PWA offline: ${expectedPrecache}-entry precache (all data + lazy chunks, no tutorial media), fresh + saved offline Home, Workbench, Playbook, Compare (3 builds/scenarios/matrix), Guide, Codex, Data, Tutorial; offline media failures only for intentionally uncached tutorial assets`);
     await context.close();
   }
 

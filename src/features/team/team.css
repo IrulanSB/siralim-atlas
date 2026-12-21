@@ -545,3 +545,90 @@
   .team-check input[type='checkbox'] { width: 20px; height: 20px; }
   .team-notes { min-height: 120px; font-size: 14px; }
 }
+
+/* ==========================================================================
+   Ordered perk picks, SpecSeal, maximize actions & confirm dialog
+   ========================================================================== */
+.team-section-seal { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.team-spec-seal { flex: none; }
+.team-perk.is-picked { border-left: 2px solid rgba(201, 170, 112, 0.52); }
+.team-perk-order-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.team-perk-drag {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  color: var(--faint);
+  cursor: grab;
+}
+.team-perk-drag:hover { color: var(--ink-soft); border-color: var(--border); background: rgba(238, 233, 223, 0.05); }
+.team-perk-drag:active { cursor: grabbing; }
+@media (min-width: 721px) {
+  .team-perk-drag { display: inline-flex; }
+}
+.team-perk-move-group { display: inline-flex; align-items: center; gap: 4px; margin-left: 2px; }
+.team-perk-move {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: rgba(238, 233, 223, 0.035);
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.team-perk-move:hover:not(:disabled) {
+  color: var(--gold-bright);
+  border-color: rgba(201, 170, 112, 0.5);
+  background: var(--gold-dim);
+}
+.team-perk-move:disabled { opacity: 0.32; cursor: not-allowed; }
+.team-perk-move svg { flex: none; }
+.team-perk-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 2px 2px;
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  line-height: 1.5;
+}
+.team-perk-divider::before,
+.team-perk-divider::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--border);
+}
+.team-perk-divider.is-first { margin-top: 2px; }
+.team-list-sweep { display: block; width: 100%; min-width: 0; border-radius: 12px; }
+.team-anoint-pips { flex: none; }
+.team-confirm-body { display: flex; flex-direction: column; gap: 8px; color: var(--ink-soft); font-size: 13px; line-height: 1.55; }
+.team-confirm-body p { margin: 0; }
+.team-confirm-body strong { color: var(--ink); }
+.team-confirm-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; }
+
+@media (max-width: 720px) {
+  .team-perk-move { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  .team-perk-order-row { width: 100%; gap: 8px; }
+  .team-perk-divider { margin-top: 10px; }
+}

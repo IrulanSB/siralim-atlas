@@ -4,6 +4,8 @@ import type {
 } from './types';
 
 export const BASE_GEM_COUNT_FALLBACK = 3;
+/** Maximum guild target rank (single source for validation, maximize helpers and UI). */
+export const MAX_GUILD_RANK = 50;
 const uid = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`;
 
 export function makeEmptyGem(): GemPlan {
@@ -312,7 +314,7 @@ function issue(
   return { id, severity, scope, message, ...extra };
 }
 
-function swapClassFromProp(key: string): string | null {
+export function swapClassFromProp(key: string): string | null {
   switch (key) {
     case 'SWAPCHAOS': return 'Chaos';
     case 'SWAPDEATH': return 'Death';
@@ -414,8 +416,8 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
   }
   for (const [gid, rank] of Object.entries(build.guildTargets)) {
     if (!rank) continue;
-    if (rank < 0 || rank > 50) {
-      issues.push(issue('error', 'team', `guild-${gid}`, `Guild target ranks must be between 0 and 50.`, { field: `guilds:${gid}` }));
+    if (rank < 0 || rank > MAX_GUILD_RANK) {
+      issues.push(issue('error', 'team', `guild-${gid}`, `Guild target ranks must be between 0 and ${MAX_GUILD_RANK}.`, { field: `guilds:${gid}` }));
     }
   }
 
@@ -427,6 +429,9 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
     const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) : null;
     if (slot.creatureId && !creature) {
       issues.push(issue('error', 'slot', prefix(slotIdx, 'creature-bad'), `${label}: the chosen creature does not exist in this data snapshot.`, { slotIndex: slotIdx, field: 'creature' }));
+    }
+    if (slot.fusionId && !slot.creatureId) {
+      issues.push(issue('error', 'slot', prefix(slotIdx, 'fusion-orphan'), `${label}: a fusion partner is selected without a primary creature. Choose a primary creature or clear the fusion partner.`, { slotIndex: slotIdx, field: 'fusion' }));
     }
     if (slot.fusionId && !index.creatureById.has(slot.fusionId)) {
       issues.push(issue('error', 'slot', prefix(slotIdx, 'fusion-bad'), `${label}: the chosen fusion partner does not exist in this data snapshot.`, { slotIndex: slotIdx, field: 'fusion' }));

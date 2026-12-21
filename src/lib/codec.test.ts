@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SHARE_PREFIX, buildShareUrl, decodeBuild, encodeBuild, type DecodeResult } from './codec';
 import { createEmptyBuild, makeEmptyArtifact, makeEmptyGem, makeEmptyNether, validateBuild } from './build';
 import { buildIndexes } from './data';
+import { migrateStoredBuilds } from './buildMigration';
 import type { AppData, Build, DataIndexes } from './types';
 
 function readShard<T>(name: string): T {
@@ -45,6 +46,7 @@ function populatedBuild(): Build {
     'perk:cleric:consecrated-ground': 1,
     'perk:hell-knight:blazing-soul': 1, // inactive spec: preserved verbatim
   };
+  b.perkOrder = ['perk:cleric:consecrated-ground', 'perk:cleric:greater-healing'];
   b.anointments = ['perk:astrologer:ascendant', 'perk:astrologer:cusp'];
   b.ascensionAllSpecs = true;
   b.cardTargets = { 'cardset:angel': 2, 'cardset:unicorn': 3 };
@@ -193,6 +195,7 @@ describe('decodeBuild round-trips', () => {
     expect(decoded.notes).toBe(original.notes);
     expect(decoded.specializationId).toBe('spec:cleric');
     expect(decoded.perkRanks).toEqual(original.perkRanks);
+    expect(decoded.perkOrder).toEqual(original.perkOrder);
     expect(decoded.anointments).toEqual(original.anointments);
     expect(decoded.ascensionAllSpecs).toBe(true);
     expect(decoded.relics).toEqual(original.relics); // ids preserved from JSON
@@ -280,6 +283,47 @@ describe('decodeBuild round-trips', () => {
       const b = decodeBuild(JSON.stringify({ ...populatedBuild(), originSharedId: bad })).build!;
       expect('originSharedId' in b).toBe(false);
       expect(b.originSharedId).toBeUndefined();
+    }
+  });
+
+  it('round-trips perkOrder as-is and keeps legacy builds without perkOrder free of the field', () => {
+    const original = populatedBuild();
+    original.perkOrder = [
+      'perk:cleric:consecrated-ground',
+      'perk:cleric:greater-healing',
+      'perk:hell-knight:blazing-soul',
+    ];
+    const code = encodeBuild(original);
+    const payload = JSON.parse(LZString.decompressFromEncodedURIComponent(code.slice(SHARE_PREFIX.length))!) as Record<string, unknown>;
+    expect(payload.perkOrder).toEqual(original.perkOrder);
+
+    const decoded = decodeBuild(code, data, index).build!;
+    expect(decoded.perkOrder).toEqual(original.perkOrder);
+    expect(coreOf(decoded)).toEqual(coreOf(original));
+
+    // Legacy payload: no perkOrder property at all -> decoded build does not gain one.
+    const { perkOrder: _dropped, ...legacy } = populatedBuild();
+    const legacyDecoded = decodeBuild(JSON.stringify(legacy), data, index).build!;
+    expect('perkOrder' in legacyDecoded).toBe(false);
+    expect(legacyDecoded.perkOrder).toBeUndefined();
+    expect(coreOf(legacyDecoded)).toEqual(coreOf(legacy as Build));
+  });
+
+  it('sanitizes perkOrder on decode: keeps strings, trims/dedupes order, drops invalid input', () => {
+    const raw = {
+      ...populatedBuild(),
+      perkOrder: [' perk:a ', 'perk:b', 42, null, {}, '', '   ', 'perk:a', 'perk:c', 'perk:b'],
+    };
+    const decoded = decodeBuild(JSON.stringify(raw), data, index).build!;
+    expect(decoded.perkOrder).toEqual(['perk:a', 'perk:b', 'perk:c']);
+
+    const emptyDecoded = decodeBuild(JSON.stringify({ ...populatedBuild(), perkOrder: [] }), data, index).build!;
+    expect(emptyDecoded.perkOrder).toEqual([]);
+
+    for (const bad of ['perk:a', { x: 1 }, 42, null]) {
+      const b = decodeBuild(JSON.stringify({ ...populatedBuild(), perkOrder: bad }), data, index).build!;
+      expect('perkOrder' in b).toBe(false);
+      expect(b.perkOrder).toBeUndefined();
     }
   });
 
@@ -642,5 +686,51 @@ describe('decodeBuild error handling', () => {
     for (let n = 0; n < valid.length; n += 7) {
       expect(() => decodeBuild(valid.slice(0, n), data, index), `prefix length ${n}`).not.toThrow();
     }
+  });
+
+  it('round-trips and sanitizes Atlas guide origin fields (originGuideId/originStageId)', () => {
+    const original = populatedBuild();
+    original.originGuideId = 'atlas:fixture-guide';
+    original.originStageId = 'endgame';
+    const res = decodeBuild(encodeBuild(original), data, index);
+    expect(res.error).toBeUndefined();
+    expect(res.build?.originGuideId).toBe('atlas:fixture-guide');
+    expect(res.build?.originStageId).toBe('endgame');
+
+    const base = populatedBuild();
+    const raw = JSON.parse(JSON.stringify(base)) as Record<string, unknown>;
+    delete raw.isSample;
+    const withInvalid = { ...raw, originGuideId: '  bad guide id  ', originStageId: 'story' };
+    const bad = decodeBuild(JSON.stringify(withInvalid), data, index);
+    expect(bad.error).toBeUndefined();
+    expect(bad.build?.originGuideId).toBeUndefined();
+    expect(bad.build?.originStageId).toBeUndefined();
+    expect('originGuideId' in (bad.build as unknown as Record<string, unknown>)).toBe(false);
+    expect('originStageId' in (bad.build as unknown as Record<string, unknown>)).toBe(false);
+
+    const stageOnly = decodeBuild(JSON.stringify({ ...raw, originStageId: 'mid' }), data, index);
+    expect(stageOnly.build?.originGuideId).toBeUndefined();
+    expect(stageOnly.build?.originStageId).toBeUndefined();
+
+    const guideOnly = decodeBuild(JSON.stringify({ ...raw, originGuideId: 'atlas:fixture-guide', originStageId: 'bogus' }), data, index);
+    expect(guideOnly.build?.originGuideId).toBe('atlas:fixture-guide');
+    expect(guideOnly.build?.originStageId).toBeUndefined();
+
+    // Storage migration keeps valid guide origins and strips malformed ones.
+    const stored = migrateStoredBuilds([
+      { ...base, originGuideId: 'atlas:fixture-guide', originStageId: 'early' },
+      { ...base, id: 'bad-stage', originGuideId: 'atlas:fixture-guide', originStageId: 'story' },
+      { ...base, id: 'bad-guide', originGuideId: ' bad id ', originStageId: 'early' },
+      { ...base, id: 'stage-only', originStageId: 'early' },
+    ]);
+    expect(stored.map((b) => b.id)).toEqual(['build_placeholder', 'bad-stage', 'bad-guide', 'stage-only'].map((id) => (id === 'build_placeholder' ? base.id : id)));
+    expect(stored[0].originGuideId).toBe('atlas:fixture-guide');
+    expect(stored[0].originStageId).toBe('early');
+    expect(stored[1].originGuideId).toBe('atlas:fixture-guide');
+    expect(stored[1].originStageId).toBeUndefined();
+    expect(stored[2].originGuideId).toBeUndefined();
+    expect(stored[2].originStageId).toBeUndefined();
+    expect(stored[3].originGuideId).toBeUndefined();
+    expect(stored[3].originStageId).toBeUndefined();
   });
 });

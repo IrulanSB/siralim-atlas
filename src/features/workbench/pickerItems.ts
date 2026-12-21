@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { AppData, DataIndexes, PickerItem, SourceClaim } from '../../lib/types';
 import { creatureThemeIds, creatureThemeTokens, gemPropFamily, gemPropFamilyRank } from '../../lib/pickerUtils';
+import { spellPickerItem } from './spellPicker';
 
 /** Searchable text built from an item's source claims: kinds, labels, locations and costs. */
 function claimSearch(claims: SourceClaim[] | undefined): string {
@@ -58,16 +59,7 @@ export function usePickerItemSets(data: AppData, index: DataIndexes): PickerItem
       searchText: `${t.creature} ${t.materialName} ${t.family} ${t.class} ${claimSearch(t.acquisition)}`,
     }));
 
-    const spells: PickerItem[] = data.spells.map((s) => ({
-      id: s.id,
-      title: s.name,
-      subtitle: `${s.klass || 'Unknown class'} · ${s.charges ?? '?'} charges`,
-      description: s.text,
-      badges: s.isNew2_0 ? [{ label: '2.0', tone: 'gold' }] : undefined,
-      accent: s.klass || undefined,
-      group: s.klass || 'Other',
-      searchText: `${s.klass} ${claimSearch(s.acquisition)} ${s.isNew2_0 ? '2.0 new' : ''}`,
-    }));
+    const spells: PickerItem[] = data.spells.map((s) => spellPickerItem(s));
 
     const statMods: PickerItem[] = [];
     const trickMods: PickerItem[] = [];

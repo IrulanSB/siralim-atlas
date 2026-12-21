@@ -1,6 +1,7 @@
-import type { AppData, Build, DataIndexes, SharedBuildRecord } from '../../lib/types';
+import type { AppData, AtlasGuideRecord, AtlasGuideStage, Build, DataIndexes, SharedBuildRecord } from '../../lib/types';
 import type { BuildGuide, GuideOrigin, GuidePhaseId, GuideStep } from '../../lib/guide';
 import { sharedOriginOf } from '../../lib/sharedBuilds';
+import { ATLAS_STAGE_META, evidenceLabel, resolveGuideOrigin } from '../../lib/atlasGuides';
 import type {
   PlaybookAssumptionDepth,
   PlaybookColorMode,
@@ -102,6 +103,67 @@ export interface SharedOriginState {
   badgeLabel: string | null;
 }
 
+export interface AtlasOriginState {
+  guide: AtlasGuideRecord | null;
+  stage: AtlasGuideStage | null;
+  isAtlas: boolean;
+  /** True when the saved copy's semantic loadout differs from the guide stage snapshot. */
+  isEdited: boolean;
+  /** True when the copy's loadout still matches the guide stage snapshot exactly. */
+  exact: boolean;
+  /** "Atlas curated · <Guide> · <Stage>" for exact copies; "Based on Atlas guide — locally edited" otherwise. */
+  badgeLabel: string | null;
+  /** Human evidence label, e.g. "Simulated · Strong engine support". */
+  evidenceLabel: string | null;
+}
+
+export function emptyAtlasOriginState(): AtlasOriginState {
+  return { guide: null, stage: null, isAtlas: false, isEdited: false, exact: false, badgeLabel: null, evidenceLabel: null };
+}
+
+/** Resolve Atlas guide attribution and exact/local-edit state for a saved copy (shared origin wins upstream). */
+export function resolveAtlasOrigin(
+  build: Build,
+  data: AppData,
+  origin: GuideOrigin,
+): AtlasOriginState {
+  if (origin.kind !== 'atlas' && !build.originGuideId) return emptyAtlasOriginState();
+  const resolution = resolveGuideOrigin(build, data);
+  if (!resolution) return emptyAtlasOriginState();
+  const guide = resolution.guide;
+  const stage = resolution.stage;
+  const exact = resolution.exact && !!stage;
+  const evLabel = evidenceLabel(guide.evidence);
+  const stageName = stage ? ATLAS_STAGE_META[stage.id]?.label ?? stage.id : null;
+  const badgeLabel = exact && stage
+    ? `Atlas curated · ${guide.name} · ${stageName}`
+    : 'Based on Atlas guide — locally edited';
+  return {
+    guide,
+    stage,
+    isAtlas: true,
+    isEdited: !exact,
+    exact,
+    badgeLabel,
+    evidenceLabel: evLabel,
+  };
+}
+
+/** One-line provenance attribution for an Atlas build guide copy. */
+export function formatAtlasAttribution(origin: GuideOrigin): string {
+  const name = origin.guideName?.trim() || origin.name?.trim() || 'Untitled Atlas build guide';
+  const parts: string[] = [`Atlas build guide "${name}"`];
+  if (origin.stageLabel) parts.push(origin.stageLabel);
+  const curator = origin.curator?.trim() || origin.author?.trim();
+  if (curator) parts.push(`curated by ${curator}`);
+  const evidence = origin.evidenceLabel?.trim() || origin.evidence?.trim();
+  if (evidence) parts.push(evidence);
+  if (typeof origin.guideRevision === 'number' && Number.isFinite(origin.guideRevision)) {
+    parts.push(`revision ${origin.guideRevision}`);
+  }
+  return parts.join(' · ');
+}
+
 export function resolveSharedOrigin(
   build: Build,
   data: AppData,
@@ -142,29 +204,72 @@ export interface PilotNoteRow {
   text: string;
 }
 
-/** Canonical shared summary / piloting notes (all optional shared fields, no duplication in Notes). */
+/**
+ * Canonical origin summary / author commentary notes (shared builds and Atlas build guides).
+ * Includes guide overview, all commentary fields (stage overrides already merged by guide.ts), evidence
+ * summary and known model gaps for Atlas copies; shared rows keep their existing labels/order.
+ */
 export function sharedPilotNotes(origin: GuideOrigin): PilotNoteRow[] {
-  if (origin.kind !== 'shared') return [];
+  if (origin.kind !== 'shared' && origin.kind !== 'atlas') return [];
+  const normalize = (r: { key: string; label: string; text: string }): PilotNoteRow => ({
+    ...r, text: r.text.replace(/\r\n?/g, '\n').trim(),
+  });
+  const warnings = Array.isArray(origin.contentWarnings)
+    ? origin.contentWarnings.map((w) => (typeof w === 'string' ? w.trim() : '')).filter(Boolean)
+    : [];
+  if (origin.kind === 'atlas') {
+    const gaps = Array.isArray(origin.knownModelGaps)
+      ? origin.knownModelGaps.map((g) => (typeof g === 'string' ? g.trim() : '')).filter(Boolean)
+      : [];
+    const rows = [
+      { key: 'description', label: 'Summary', text: origin.description ?? '' },
+      { key: 'setup', label: 'Guide overview', text: origin.setup ?? '' },
+      { key: 'turnOrder', label: 'Turn order', text: origin.turnOrder ?? '' },
+      { key: 'macros', label: 'Macros & combo lines', text: origin.macros ?? '' },
+      { key: 'statPriorities', label: 'Stat priorities', text: origin.statPriorities ?? '' },
+      { key: 'matchups', label: 'Matchups', text: origin.matchups ?? '' },
+      { key: 'weakness', label: 'Weaknesses & counters', text: origin.weakness ?? '' },
+      { key: 'whenToUse', label: 'When to use', text: origin.whenToUse ?? '' },
+      { key: 'gate', label: 'Gate / requirements', text: origin.gate ?? '' },
+      { key: 'mandatory', label: 'Mandatory pieces', text: origin.mandatory ?? '' },
+      { key: 'anointNotes', label: 'Anointment notes', text: origin.anointNotes ?? '' },
+      { key: 'relicNotes', label: 'Relic notes', text: origin.relicNotes ?? '' },
+      { key: 'changelog', label: 'Revision notes', text: origin.changelog ?? '' },
+      { key: 'evidence', label: 'Evidence', text: origin.evidenceLabel ?? origin.evidence ?? '' },
+      { key: 'evidenceSummary', label: 'Evidence summary', text: origin.evidenceSummary ?? '' },
+      { key: 'knownModelGaps', label: 'Known model gaps', text: gaps.join('\n') },
+      { key: 'provenanceNote', label: 'Provenance', text: origin.provenanceNote ?? '' },
+    ];
+    return rows.map(normalize).filter((r) => r.text.length > 0);
+  }
   const rows: { key: string; label: string; text: string }[] = [
     { key: 'description', label: 'Summary', text: origin.description ?? '' },
+    { key: 'setup', label: 'Strategy & game plan', text: origin.setup ?? '' },
+    { key: 'turnOrder', label: 'Opening, priority & turn order', text: origin.turnOrder ?? '' },
+    { key: 'macros', label: 'Macros & combo lines', text: origin.macros ?? '' },
+    { key: 'statPriorities', label: 'Stat, perk & gear priorities', text: origin.statPriorities ?? '' },
+    { key: 'matchups', label: 'Bosses, gates & farming', text: origin.matchups ?? '' },
     { key: 'whenToUse', label: 'When to use', text: origin.whenToUse ?? '' },
     { key: 'mandatory', label: 'Mandatory pieces', text: origin.mandatory ?? '' },
-    { key: 'setup', label: 'Setup & piloting', text: origin.setup ?? '' },
-    { key: 'weakness', label: 'Weaknesses', text: origin.weakness ?? '' },
-    { key: 'gate', label: 'Unlock / gate notes', text: origin.gate ?? '' },
-    { key: 'anointNotes', label: 'Anointment notes', text: origin.anointNotes ?? '' },
-    { key: 'relicNotes', label: 'Relic notes', text: origin.relicNotes ?? '' },
+    { key: 'weakness', label: 'Weaknesses & counters', text: origin.weakness ?? '' },
+    { key: 'gate', label: 'Acquisition / gate notes', text: origin.gate ?? '' },
+    { key: 'anointNotes', label: 'Anointment commentary', text: origin.anointNotes ?? '' },
+    { key: 'relicNotes', label: 'Relic commentary', text: origin.relicNotes ?? '' },
+    { key: 'changelog', label: 'Revision notes', text: origin.changelog ?? '' },
+    { key: 'contentWarnings', label: 'Content notes', text: warnings.join('\n') },
     { key: 'reviewerNote', label: 'Reviewer note', text: origin.reviewerNote ?? '' },
     { key: 'provenanceNote', label: 'Provenance', text: origin.provenanceNote ?? '' },
   ];
-  return rows
-    .map((r) => ({ ...r, text: r.text.replace(/\r\n?/g, '\n').trim() }))
-    .filter((r) => r.text.length > 0);
+  return rows.map(normalize).filter((r) => r.text.length > 0);
 }
 
-/** Pick the 2–3 key pilot notes shown prominently on the cover. */
+/** Pick the 2–3 key notes shown prominently on the cover (summary + strategy + opening/macros or next best). */
 export function keyPilotNotes(notes: PilotNoteRow[], max = 3): PilotNoteRow[] {
-  const priority = ['description', 'setup', 'weakness', 'gate', 'whenToUse', 'mandatory', 'anointNotes', 'relicNotes', 'reviewerNote', 'provenanceNote'];
+  const priority = [
+    'description', 'setup', 'turnOrder', 'macros', 'weakness', 'gate', 'whenToUse', 'mandatory',
+    'anointNotes', 'relicNotes', 'statPriorities', 'matchups', 'changelog', 'evidence', 'evidenceSummary',
+    'knownModelGaps', 'contentWarnings', 'reviewerNote', 'provenanceNote',
+  ];
   const rank = new Map(priority.map((key, i) => [key, i]));
   return [...notes]
     .sort((a, b) => (rank.get(a.key) ?? 99) - (rank.get(b.key) ?? 99))
@@ -583,10 +688,14 @@ export function buildProvenanceLine(args: {
   index: DataIndexes;
   origin: GuideOrigin;
   shared: SharedOriginState;
+  atlas?: AtlasOriginState | null;
 }): string {
-  const { origin, shared } = args;
+  const { origin, shared, atlas } = args;
   if (shared.isShared) {
     return `${formatSharedAttribution(origin)}${shared.isEdited ? ' · locally edited copy' : ''}`;
+  }
+  if (atlas?.isAtlas) {
+    return `${formatAtlasAttribution(origin)}${atlas.isEdited ? ' · locally edited copy' : ''}`;
   }
   return `Saved build, using gameplay data from the installed 2.0 game files and the Siralim Wiki (snapshot ${args.data.meta.snapshot}).`;
 }

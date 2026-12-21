@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  countPlannedPages, pageBudgetForPaper, pageLabel, planDocument,
+  countPlannedPages, pageBudgetForPaper, pageLabel, planCommentaryRows, planDocument, splitTextForPlanning,
   type PlanSectionInput,
 } from './playbookPages';
 
@@ -106,6 +106,44 @@ describe('deterministic Playbook page planner', () => {
       expect(page.blocks).toHaveLength(1);
       expect((page.blocks[0].rowEnd ?? 0) - (page.blocks[0].rowStart ?? 0)).toBe(1);
     }
+  });
+
+  it('plans commentary into full-width and paired rows and splits long commentary across pages', () => {
+    const longText = Array.from({ length: 18 }, (_, i) => `Paragraph ${i + 1}: ${'detailed strategy guidance '.repeat(9).trim()}.`).join('\n\n');
+    expect(splitTextForPlanning(longText, 300).length).toBeGreaterThan(3);
+    expect(splitTextForPlanning('   ')).toEqual([]);
+
+    const plan = planCommentaryRows([
+      { key: 'description', label: 'Summary', text: 'Short summary.' },
+      { key: 'setup', label: 'Strategy & game plan', text: longText },
+      { key: 'turnOrder', label: 'Opening, priority & turn order', text: 'Turn one: buff. Turn two: shield.' },
+      { key: 'macros', label: 'Macros & combo lines', text: 'Macro one. Macro two.' },
+      { key: 'statPriorities', label: 'Stat, perk & gear priorities', text: 'Stack speed.' },
+      { key: 'matchups', label: 'Bosses, gates & farming', text: 'Good vs bosses.' },
+      { key: 'weakness', label: 'Weaknesses & counters', text: 'Dies to dispel.' },
+    ]);
+    expect(plan.rows.some((r) => r.kind === 'full' && r.items[0].noteKey === 'setup' && r.items[0].continued)).toBe(true);
+    expect(plan.rows.some((r) => r.kind === 'pair' && r.items.length === 2)).toBe(true);
+    expect(plan.rows.every((r) => r.units <= 74)).toBe(true);
+
+    const result = planDocument([
+      {
+        sectionId: 'commentary',
+        tocLabel: 'Author commentary & macros',
+        kind: 'commentary',
+        blocks: [
+          { kind: 'rows', id: 'commentary-rows', headerUnits: 2, rowUnits: plan.rowUnits },
+        ],
+      },
+    ], 30);
+    expect(result.pages.length).toBeGreaterThan(1);
+    expect(result.toc).toEqual([
+      { sectionId: 'commentary', label: 'Author commentary & macros', page: 1, endPage: result.pages.length, pageCount: result.pages.length },
+    ]);
+    const slices = result.pages.flatMap((p) => p.blocks);
+    const covered = slices.reduce((sum, s) => sum + ((s.rowEnd ?? 0) - (s.rowStart ?? 0)), 0);
+    expect(covered).toBe(plan.rows.length);
+    expect(slices.slice(1).every((s) => s.continued)).toBe(true);
   });
 
   it('adjusts page budget for paper size and margins, and formats page labels', () => {

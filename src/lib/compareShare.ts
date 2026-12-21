@@ -9,11 +9,20 @@ import {
   parseCompareSearch,
   serializeCompareSearch,
   type CompareEntry,
+  type CompareStorage,
 } from './compare';
+import {
+  clampGateDifficulty,
+  encodeScenarioPlanWire,
+  parseScenarioPlanWire,
+  type CompareScenarioDiagnostic,
+  type CompareScenarioPlan,
+} from './sim/compareScenarios';
 
 export const COMPARE_SHARE_VERSION = 1;
 export const COMPARE_PICK_PARAM = 'b';
 export const COMPARE_SETTINGS_PARAM = 's';
+export const COMPARE_SCENARIO_SET_PARAM = 'set';
 export const COMPARE_EMBEDDED_PARAM = 'sc';
 /** Prefix for synthetic saved-build ids carried inside a compare share link payload. */
 export const EMBEDDED_BUILD_PREFIX = 'embed_';
@@ -34,7 +43,7 @@ function rawQueryOf(input: string): string {
     const beforeQuestion = beforeHash.indexOf('?');
     if (beforeQuestion >= 0) return beforeHash.slice(beforeQuestion + 1);
     // Bare hash query such as `#b=...`
-    const m = hash.match(/^([?&])?(b|s|sc)=/);
+    const m = hash.match(/^([?&])?(b|s|sc|set)=/);
     return m ? hash.replace(/^\?/, '') : '';
   }
   const question = s.indexOf('?');
@@ -112,6 +121,159 @@ export function decodeCompareSettings(raw: unknown): SimOptions | null {
     return normalizeSimOptions(parsed);
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Scenario set (`set=`) + sessionStorage
+// ---------------------------------------------------------------------------
+
+/** Compact URL-safe scenario set (`{v:1,mode,picks,gateDifficulty}`, LZString compressed). */
+export function encodeCompareScenarioSet(plan: CompareScenarioPlan | null | undefined): string {
+  if (!plan) return '';
+  try {
+    return LZString.compressToEncodedURIComponent(JSON.stringify(encodeScenarioPlanWire(plan)));
+  } catch {
+    return '';
+  }
+}
+
+export interface DecodedCompareScenarioSet {
+  plan: CompareScenarioPlan | null;
+  diagnostics: CompareScenarioDiagnostic[];
+  /** True when the payload could not be decoded/read at all (vs. partially tolerated picks). */
+  invalid: boolean;
+}
+
+/** Decode a scenario set parameter. Tolerant of invalid/unknown/profile-only picks (diagnostics). */
+export function decodeCompareScenarioSet(
+  raw: unknown,
+  data?: AppData,
+  index?: DataIndexes,
+): DecodedCompareScenarioSet {
+  if (typeof raw !== 'string') {
+    return {
+      plan: null,
+      invalid: true,
+      diagnostics: [{ key: 'set', reason: 'invalid', message: 'Scenario set could not be read; using auto-picked scenarios.' }],
+    };
+  }
+  let text = raw.trim();
+  if (!text) {
+    return {
+      plan: null,
+      invalid: true,
+      diagnostics: [{ key: 'set', reason: 'invalid', message: 'Scenario set parameter is empty; using auto-picked scenarios.' }],
+    };
+  }
+  const candidates: string[] = [text];
+  if (text.includes('%')) {
+    try {
+      const decoded = decodeURIComponent(text);
+      if (decoded && decoded !== text) candidates.unshift(decoded);
+    } catch {
+      // keep raw candidate
+    }
+  }
+  for (const candidate of candidates) {
+    let json: string | null = null;
+    try {
+      json = LZString.decompressFromEncodedURIComponent(candidate);
+    } catch {
+      json = null;
+    }
+    if (!json) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(json);
+    } catch {
+      continue;
+    }
+    const result = parseScenarioPlanWire(parsed, data, index);
+    if (result.plan) {
+      return { plan: result.plan, diagnostics: result.diagnostics, invalid: false };
+    }
+    // Valid compressed JSON but unsupported/invalid structure: still surface decoded diagnostics.
+    return {
+      plan: null,
+      invalid: true,
+      diagnostics: result.diagnostics.length > 0
+        ? result.diagnostics
+        : [{ key: 'set', reason: 'invalid', message: 'Scenario set could not be read; using auto-picked scenarios.' }],
+    };
+  }
+  return {
+    plan: null,
+    invalid: true,
+    diagnostics: [{ key: 'set', reason: 'invalid', message: 'Scenario set in this link couldn’t be decoded — using auto-picked scenarios.' }],
+  };
+}
+
+function defaultShareSessionStorage(): CompareStorage | null {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) return window.sessionStorage;
+  } catch {
+    // blocked by privacy settings
+  }
+  try {
+    if (typeof sessionStorage !== 'undefined' && sessionStorage) return sessionStorage;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+/** sessionStorage key for a Compare scope's scenario set: `atlas.compare.set.v1.<scope>`. */
+export function storageKeyForCompareScenarioSet(scope: string): string {
+  const clean = typeof scope === 'string' ? scope.trim() : '';
+  return `atlas.compare.set.v1.${clean || 'global'}`;
+}
+
+/** Persist a scenario set for a scope in sessionStorage (no-op when storage is unavailable). */
+export function saveCompareScenarioSet(
+  scope: string,
+  plan: CompareScenarioPlan,
+  storage: CompareStorage | null = defaultShareSessionStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(storageKeyForCompareScenarioSet(scope), JSON.stringify(encodeScenarioPlanWire(plan)));
+  } catch {
+    // quota/blocked storage: ignore, plan stays in memory
+  }
+}
+
+/** Load a scenario set for a scope. Returns null when absent/corrupt/unavailable. */
+export function loadCompareScenarioSet(
+  scope: string,
+  storage: CompareStorage | null = defaultShareSessionStorage(),
+): DecodedCompareScenarioSet | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(storageKeyForCompareScenarioSet(scope));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    const result = parseScenarioPlanWire(parsed);
+    return { plan: result.plan, diagnostics: result.diagnostics, invalid: result.plan == null };
+  } catch {
+    return {
+      plan: null,
+      invalid: true,
+      diagnostics: [{ key: 'set', reason: 'invalid', message: 'Stored scenario set could not be read; using auto-picked scenarios.' }],
+    };
+  }
+}
+
+/** Remove a stored scenario set for a scope. */
+export function clearCompareScenarioSet(
+  scope: string,
+  storage: CompareStorage | null = defaultShareSessionStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(storageKeyForCompareScenarioSet(scope));
+  } catch {
+    // ignore
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -245,6 +407,8 @@ export function decodeCompareEmbeddedBuilds(
 export interface CompareLinkOptions {
   /** Simulator settings snapshot to embed in the link (omitted when null/undefined). */
   settings?: SimOptions | null;
+  /** Benchmark scenario set to embed as `set=` (omitted when null/undefined). */
+  scenarioSet?: CompareScenarioPlan | null;
   /** Saved builds to embed as share codes (referenced via `mine:embed_N` picks). */
   embedded?: Build[] | null;
 }
@@ -258,6 +422,8 @@ export function buildCompareSearch(picks: string[], opts: CompareLinkOptions = {
   const parts: string[] = [base ? base.slice(1) : `${COMPARE_PICK_PARAM}=`];
   const settings = opts.settings ? encodeCompareSettings(opts.settings) : '';
   if (settings) parts.push(`${COMPARE_SETTINGS_PARAM}=${settings}`);
+  const scenarioSet = opts.scenarioSet ? encodeCompareScenarioSet(opts.scenarioSet) : '';
+  if (scenarioSet) parts.push(`${COMPARE_SCENARIO_SET_PARAM}=${scenarioSet}`);
   const embedded = opts.embedded && opts.embedded.length > 0 ? encodeCompareEmbeddedBuilds(opts.embedded) : '';
   if (embedded) parts.push(`${COMPARE_EMBEDDED_PARAM}=${embedded}`);
   return `?${parts.join('&')}`;
@@ -336,6 +502,8 @@ export interface CompareShareLinkOptions {
   /** Optional set of keys that are already embedded share-code copies (kept embedded automatically). */
   embeddedKeys?: Iterable<string>;
   settings?: SimOptions | null;
+  /** Scenario set included with the share link; only emitted when a settings snapshot is included. */
+  scenarioSet?: CompareScenarioPlan | null;
   route?: string;
   origin?: string;
   pathname?: string;
@@ -396,10 +564,13 @@ export function buildCompareShareLink(opts: CompareShareLinkOptions): CompareSha
   if (entries.length === 0) warnings.push('No builds are selected to share.');
   else if (picks.length === 0) warnings.push('This link would not include any builds. Enable “Include saved builds” or add a shared build.');
 
-  const search = buildCompareSearch(picks, { settings: opts.settings ?? null, embedded });
+  // Scenario set travels only with the settings snapshot (it describes that snapshot's scenarios).
+  const scenarioSet = opts.settings ? (opts.scenarioSet ?? null) : null;
+  const search = buildCompareSearch(picks, { settings: opts.settings ?? null, scenarioSet, embedded });
   const url = buildCompareUrl({
     picks,
     settings: opts.settings ?? null,
+    scenarioSet,
     embedded,
     route: opts.route ?? '/compare',
     origin: opts.origin,
@@ -424,6 +595,13 @@ export interface ParsedCompareShare {
   settings: SimOptions | null;
   /** True when `s=` is present but could not be decoded. */
   settingsInvalid: boolean;
+  hasScenarioSetParam: boolean;
+  /** Decoded scenario set from `set=` (null when absent or invalid). */
+  scenarioSet: CompareScenarioPlan | null;
+  /** Diagnostics for invalid/unknown/profile-only/duplicate scenario picks in `set=`. */
+  scenarioSetDiagnostics: CompareScenarioDiagnostic[];
+  /** True when `set=` is present but could not be decoded/read at all. */
+  scenarioSetInvalid: boolean;
   embeddedBuilds: Build[];
   embeddedFailed: number;
   hasEmbeddedParam: boolean;
@@ -447,6 +625,16 @@ export function parseCompareShareLocation(
     settings = decodeCompareSettings(sParam.value);
     settingsInvalid = settings === null;
   }
+  const setParam = readRawParam(search, COMPARE_SCENARIO_SET_PARAM);
+  let scenarioSet: CompareScenarioPlan | null = null;
+  let scenarioSetDiagnostics: CompareScenarioDiagnostic[] = [];
+  let scenarioSetInvalid = false;
+  if (setParam.present) {
+    const decodedSet = decodeCompareScenarioSet(setParam.value, data, index);
+    scenarioSet = decodedSet.plan;
+    scenarioSetDiagnostics = decodedSet.diagnostics;
+    scenarioSetInvalid = decodedSet.invalid;
+  }
   const scParam = readRawParam(search, COMPARE_EMBEDDED_PARAM);
   let embeddedBuilds: Build[] = [];
   let embeddedFailed = 0;
@@ -462,6 +650,10 @@ export function parseCompareShareLocation(
     hasSettingsParam: sParam.present,
     settings,
     settingsInvalid,
+    hasScenarioSetParam: setParam.present,
+    scenarioSet,
+    scenarioSetDiagnostics,
+    scenarioSetInvalid,
     embeddedBuilds,
     embeddedFailed,
     hasEmbeddedParam: scParam.present,

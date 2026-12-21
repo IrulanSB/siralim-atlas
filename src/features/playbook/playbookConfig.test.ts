@@ -26,7 +26,7 @@ describe('Playbook output config', () => {
     expect(cfg.pageSize).toBe('a4');
     expect(cfg.margins).toBe('standard');
     expect(cfg.colorMode).toBe('color');
-    expect(cfg.sections).toEqual(['summary', 'overview', 'slots', 'team', 'route', 'shopping', 'sources']);
+    expect(cfg.sections).toEqual(['summary', 'overview', 'slots', 'team', 'route', 'shopping', 'sources', 'commentary']);
   });
 
   it('switches to Compact as a one-click preset while preserving sections/paper/ticks', () => {

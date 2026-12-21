@@ -26,6 +26,16 @@ import {
 } from '../../lib/sim/optimizerTypes';
 import type { Build, DataIndexes } from '../../lib/types';
 import { Modal } from '../../components/ui';
+import { spellFacts, type SpellFacts } from '../../lib/sim/effectTaxonomy';
+import {
+  SPELL_ROLE_LABELS,
+  compareSpellFacts,
+  spellFacetCountsForFacts,
+  spellMatchesFacetSelection,
+  type SpellFacetSelection,
+  type SpellSortId,
+} from '../../lib/spellFilters';
+import { SpellFilterBar } from '../../components/SpellFilterBar';
 import './optimize.css';
 
 export type OptimizerConstraints = OptimizerConstraintsExtended;
@@ -158,11 +168,13 @@ function CandidatePoolModalInner({
   const [customLimit, setCustomLimit] = useState(60);
   const [constraintQuery, setConstraintQuery] = useState('');
   const [constraintKind, setConstraintKind] = useState<'all' | 'creature' | 'trait' | 'spell' | 'artifact' | 'relic' | 'card' | 'guild' | 'perk' | 'archetype'>('all');
+  const [spellSelection, setSpellSelection] = useState<SpellFacetSelection>({});
+  const [spellSort, setSpellSort] = useState<SpellSortId>('name-asc');
   const [resultLimit, setResultLimit] = useState(40);
   const baseId = useId();
 
   useEffect(() => { setCustomLimit(60); }, [customQuery]);
-  useEffect(() => { setResultLimit(40); }, [constraintQuery, constraintKind]);
+  useEffect(() => { setResultLimit(40); }, [constraintQuery, constraintKind, spellSelection, spellSort]);
 
   const traitByName = useMemo(() => {
     const m = new Map<string, string>();
@@ -333,6 +345,8 @@ function CandidatePoolModalInner({
     hay: string;
     fields: { required: ConstraintField; banned: ConstraintField };
     known: boolean;
+    /** Spell taxonomy facts (spell items only). */
+    facts?: SpellFacts;
   }
   const allConstraintItems = useMemo((): ConstraintItem[] => {
     const items: ConstraintItem[] = [];
@@ -352,10 +366,16 @@ function CandidatePoolModalInner({
       });
     }
     for (const s of [...data.spells].sort((a, b) => a.name.localeCompare(b.name))) {
+      const facts = spellFacts(s);
+      const coverage = facts.coverage.tier === 'exact' ? 'Exact' : facts.coverage.hasUnmodeled ? 'Unmodeled' : 'Approx';
+      const roles = facts.roles.slice(0, 3).map((r) => SPELL_ROLE_LABELS[r]).join(', ');
       items.push({
-        name: s.name, meta: `${s.klass} spell · ${s.charges ?? '—'} charges`, kind: 'spell',
-        hay: `${s.name} ${s.klass} ${s.text}`.toLowerCase(),
+        name: s.name,
+        meta: `${s.klass} spell · ${s.charges ?? '—'} charges · ${coverage}${roles ? ` · ${roles}` : ''}`,
+        kind: 'spell',
+        hay: `${s.name} ${s.klass} ${s.text} ${facts.searchText}`.toLowerCase(),
         fields: { required: 'requiredSpells', banned: 'bannedSpells' }, known: true,
+        facts,
       });
     }
     for (const t of data.rules.artifactTypes) {
@@ -405,12 +425,30 @@ function CandidatePoolModalInner({
 
   const filteredConstraintItems = useMemo(() => {
     const terms = constraintQueryNorm ? constraintQueryNorm.split(/\s+/).filter(Boolean) : [];
-    return allConstraintItems.filter((item) => {
+    const spellMode = constraintKind === 'spell';
+    const filtered = allConstraintItems.filter((item) => {
       if (constraintKind !== 'all' && item.kind !== constraintKind) return false;
-      if (terms.length === 0) return true;
-      return terms.every((t) => `${item.hay} ${item.name} ${item.meta}`.toLowerCase().includes(t));
+      if (terms.length > 0 && !terms.every((t) => `${item.hay} ${item.name} ${item.meta}`.toLowerCase().includes(t))) return false;
+      if (spellMode && item.kind === 'spell' && item.facts && !spellMatchesFacetSelection(item.facts, spellSelection)) return false;
+      return true;
     });
-  }, [allConstraintItems, constraintQueryNorm, constraintKind]);
+    if (spellMode && spellSort !== 'name-asc') {
+      return [...filtered].sort((a, b) => {
+        if (a.kind !== 'spell' || b.kind !== 'spell' || !a.facts || !b.facts) return a.name.localeCompare(b.name);
+        return compareSpellFacts(a.facts, b.facts, spellSort) || a.name.localeCompare(b.name);
+      });
+    }
+    return filtered;
+  }, [allConstraintItems, constraintQueryNorm, constraintKind, spellSelection, spellSort]);
+
+  const constraintSpellFacetCounts = useMemo(() => {
+    const terms = constraintQueryNorm ? constraintQueryNorm.split(/\s+/).filter(Boolean) : [];
+    const baseFacts = allConstraintItems
+      .filter((item) => item.kind === 'spell' && item.facts)
+      .filter((item) => terms.length === 0 || terms.every((t) => `${item.hay} ${item.name} ${item.meta}`.toLowerCase().includes(t)))
+      .map((item) => item.facts!);
+    return spellFacetCountsForFacts(baseFacts, spellSelection);
+  }, [allConstraintItems, constraintQueryNorm, spellSelection]);
 
   const itemValue = (item: ConstraintItem): string => {
     if (item.kind === 'archetype') {
@@ -863,6 +901,21 @@ function CandidatePoolModalInner({
                 ))}
               </div>
             </div>
+
+            {constraintKind === 'spell' && (
+              <div className="cnp-spell-filters">
+                <SpellFilterBar
+                  selection={spellSelection}
+                  onSelectionChange={setSpellSelection}
+                  counts={constraintSpellFacetCounts}
+                  sort={spellSort}
+                  onSortChange={setSpellSort}
+                  showQuickRoles
+                  quickRoleIds={['damage', 'heal', 'buff', 'debuff', 'control', 'barrier', 'cleanse', 'dispel', 'resurrect']}
+                  ariaLabel="Filter required and banned spells"
+                />
+              </div>
+            )}
 
             <section className="cnp-cresults" aria-label="Constraint results">
               <h3 className="cnp-group-title">

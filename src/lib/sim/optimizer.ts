@@ -1,9 +1,10 @@
 import type {
-  AppData, ArtifactMod, ArtifactType, Build, CardSet, Creature, DataIndexes, GemProp, PartySlot, Perk, Relic, Spell, Trait,
+  AppData, ArtifactMod, ArtifactType, AtlasGuideStageId, Build, CardSet, Creature, DataIndexes, GemProp, PartySlot, Perk, Relic, Spell, Trait,
 } from '../types';
 import {
   anointmentCap, artifactCost, artifactTierRules, effectiveCreatureClass, propSlotsForTier, relicCostTotal, specPerks,
 } from '../build';
+import { ATLAS_STAGE_META, STAGE_ENVELOPES, isAtlasGuideStageId } from '../atlasGuides';
 import { SIM_CONSTANTS, SPELL_TIERS } from './assumptions';
 import {
   analyzeArtifactMod, analyzeGemProp, analyzeGenericText, analyzePerk, analyzeRelic, analyzeSpell, analyzeTrait,
@@ -11,7 +12,7 @@ import {
 } from './effects';
 import { isModelSimulationSafe, isRelicSimulationSafe, isTraitSimulationSafe } from './optimizerBenchmarks';
 import {
-  poolTraitAllowed, resolveCandidatePool, type CandidateMode as PoolCandidateMode,
+  creatureUnlockRd, poolTraitAllowed, resolveCandidatePool, type CandidateMode as PoolCandidateMode,
 } from './candidatePools';
 import { ARCHETYPE_IDS, ARCHETYPE_BY_ID, archetypeCreatureIds, creatureMatchesArchetype, isArchetypeId, type ArchetypeId } from './optimizerArchetypes';
 import { resolveSimScenario, describeScenario } from './scenarios';
@@ -29,9 +30,9 @@ import {
   PARTNER_POOL_SCOPES,
   type EnemyBenchmarkDefinition, type GearPolicy, type OptimizeConfig, type OptimizerBenchmarkMetrics,
   type OptimizerBenchmarkResult, type OptimizerCandidateExtras, type OptimizerCandidateResultV2,
-  type OptimizerConstraintsExtended, type OptimizerFullRequest, type OptimizerGoalWeights,
+  type OptimizerConstraintsExtended, type OptimizerFullRequest, type OptimizerGearCaps, type OptimizerGoalWeights,
   type OptimizerRequestInput, type OptimizerResultV2, type OptimizerScoreComponent, type OptimizerSlotLocks,
-  type PartnerPoolScope,
+  type PartnerPoolScope, type ResolvedOptimizerGearCaps,
 } from './optimizerTypes';
 import type {
   CoverageSummary, FusionPolicy, GoalWeights, OptimizerCandidateResult,
@@ -172,6 +173,9 @@ interface Ctx {
   requiredArchetypeIds: ArchetypeId[];
   bannedArchetypeIds: ArchetypeId[];
   maxCost: number | null;
+  /** Resolved stage/gear caps; null = default uncapped behavior. */
+  caps: ResolvedOptimizerGearCaps | null;
+  stageId: AtlasGuideStageId | null;
   progress?: (p: OptimizerProgress) => void;
 }
 
@@ -207,6 +211,218 @@ function addWarning(ctx: Ctx, warning: string): void {
 
 function addInfeasible(ctx: Ctx, reason: string): void {
   if (!ctx.hardInfeasibleReasons.includes(reason)) ctx.hardInfeasibleReasons.push(reason);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Stage / gear caps                                                          */
+/* -------------------------------------------------------------------------- */
+
+const DEFAULT_GEAR_CAPS: ResolvedOptimizerGearCaps = {
+  maxArtifactTier: 50,
+  allowExtraUpgrade: true,
+  maxGemTier: 15,
+  maxRelicRank: 100,
+  maxCardTier: 3,
+  allowNether: true,
+  allowGuilds: true,
+  allowAnointments: true,
+  allowAscension: true,
+  maxCreatureRd: null,
+  allowExotics: true,
+};
+
+function finiteCap(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function capsInputHasValue(caps: OptimizerGearCaps | null | undefined): boolean {
+  if (!caps || typeof caps !== 'object') return false;
+  return Object.entries(caps as unknown as Record<string, unknown>)
+    .some(([, value]) => value !== undefined && value !== null);
+}
+
+/**
+ * Resolve request/config stage presets + explicit gearCaps into concrete caps.
+ * Returns null when no stage/caps were supplied so default optimizer behavior is unchanged.
+ */
+export function resolveOptimizerGearCaps(
+  input: { gearCaps?: OptimizerGearCaps | null; stageCaps?: OptimizerGearCaps | null; stageId?: AtlasGuideStageId | null } | null | undefined,
+  sim?: Pick<SimOptions, 'realmDepth'> | null,
+  data?: Pick<AppData, 'rules'> | null,
+): ResolvedOptimizerGearCaps | null {
+  if (!input) return null;
+  const stageId = isAtlasGuideStageId(input.stageId) ? input.stageId : null;
+  if (!stageId && !capsInputHasValue(input.gearCaps) && !capsInputHasValue(input.stageCaps)) return null;
+  const defaultArtifactMax = finiteCap(data?.rules?.artifactRules?.maxTier, 50, 1, 50);
+  const defaultGemMax = finiteCap(data?.rules?.spellGemRules?.maxTier, 15, 1, 15);
+  const defaults: ResolvedOptimizerGearCaps = {
+    ...DEFAULT_GEAR_CAPS,
+    maxArtifactTier: defaultArtifactMax,
+    maxGemTier: defaultGemMax,
+  };
+  const resolved: ResolvedOptimizerGearCaps = stageId
+    ? { ...defaults, ...STAGE_ENVELOPES[stageId] }
+    : { ...defaults };
+
+  const apply = (caps: OptimizerGearCaps | null | undefined): void => {
+    if (!caps || typeof caps !== 'object') return;
+    if (caps.maxArtifactTier !== undefined) {
+      resolved.maxArtifactTier = finiteCap(caps.maxArtifactTier, resolved.maxArtifactTier, 1, defaultArtifactMax);
+    }
+    if (caps.maxGemTier !== undefined) {
+      resolved.maxGemTier = finiteCap(caps.maxGemTier, resolved.maxGemTier, 1, defaultGemMax);
+    }
+    if (caps.maxRelicRank !== undefined) {
+      resolved.maxRelicRank = finiteCap(caps.maxRelicRank, resolved.maxRelicRank, 0, 100);
+    }
+    if (caps.maxCardTier !== undefined) {
+      resolved.maxCardTier = finiteCap(caps.maxCardTier, resolved.maxCardTier, 0, 3);
+    }
+    if (caps.allowExtraUpgrade !== undefined) resolved.allowExtraUpgrade = caps.allowExtraUpgrade === true;
+    if (caps.allowNether !== undefined) resolved.allowNether = caps.allowNether === true;
+    if (caps.allowGuilds !== undefined) resolved.allowGuilds = caps.allowGuilds === true;
+    if (caps.allowAnointments !== undefined) resolved.allowAnointments = caps.allowAnointments === true;
+    if (caps.allowAscension !== undefined) resolved.allowAscension = caps.allowAscension === true;
+    if (caps.allowExotics !== undefined) resolved.allowExotics = caps.allowExotics === true;
+    if (caps.maxCreatureRd !== undefined) {
+      if (caps.maxCreatureRd === null) {
+        resolved.maxCreatureRd = null;
+      } else {
+        resolved.maxCreatureRd = finiteCap(caps.maxCreatureRd, resolved.maxCreatureRd ?? 600, 1, 9999);
+      }
+    }
+  };
+  apply(input.stageCaps);
+  apply(input.gearCaps);
+
+  const schedule = input.gearCaps?.artifactTierSchedule ?? input.stageCaps?.artifactTierSchedule;
+  if (Array.isArray(schedule) && schedule.length > 0) {
+    const realmDepth = typeof sim?.realmDepth === 'number' && Number.isFinite(sim.realmDepth) ? sim.realmDepth : 1;
+    const steps = schedule
+      .filter((step) => step && typeof step.rd === 'number' && Number.isFinite(step.rd)
+        && typeof step.maxArtifactTier === 'number' && Number.isFinite(step.maxArtifactTier))
+      .slice()
+      .sort((a, b) => a.rd - b.rd);
+    let chosen: { rd: number; maxArtifactTier: number } | null = null;
+    for (const step of steps) {
+      if (step.rd <= realmDepth) chosen = step;
+    }
+    if (chosen) {
+      resolved.maxArtifactTier = Math.min(
+        resolved.maxArtifactTier,
+        finiteCap(chosen.maxArtifactTier, resolved.maxArtifactTier, 1, defaultArtifactMax),
+      );
+    }
+  }
+  return resolved;
+}
+
+function isExoticCreature(c: Creature): boolean {
+  return c.family === 'Exotic' || c.race === 'Exotic';
+}
+
+function creatureAllowedByCaps(ctx: Ctx, c: Creature): boolean {
+  if (!ctx.caps) return true;
+  if (!ctx.caps.allowExotics && isExoticCreature(c)) return false;
+  if (ctx.caps.maxCreatureRd != null && creatureUnlockRd(c) > ctx.caps.maxCreatureRd) return false;
+  return true;
+}
+
+function gemTierCap(ctx: Ctx): number {
+  const base = ctx.data.rules.spellGemRules.maxTier;
+  if (!ctx.caps) return base;
+  return Math.max(1, Math.min(base, ctx.caps.maxGemTier));
+}
+
+function extraUpgradeAllowed(ctx: Ctx): boolean {
+  return !ctx.caps || ctx.caps.allowExtraUpgrade;
+}
+
+function netherAllowed(ctx: Ctx): boolean {
+  return !ctx.caps || ctx.caps.allowNether;
+}
+
+function relicRankCap(ctx: Ctx): number {
+  return ctx.caps ? ctx.caps.maxRelicRank : 100;
+}
+
+function clampRelicRank(ctx: Ctx, rank: number): number {
+  const cap = relicRankCap(ctx);
+  const n = typeof rank === 'number' && Number.isFinite(rank) ? Math.round(rank) : 1;
+  if (cap <= 0) return 0;
+  return Math.max(1, Math.min(100, Math.min(cap, n)));
+}
+
+function cardTierCap(ctx: Ctx): number {
+  return ctx.caps ? ctx.caps.maxCardTier : 3;
+}
+
+function guildsAllowed(ctx: Ctx): boolean {
+  return !ctx.caps || ctx.caps.allowGuilds;
+}
+
+function anointmentsAllowed(ctx: Ctx): boolean {
+  return !ctx.caps || ctx.caps.allowAnointments;
+}
+
+function ascensionAllowed(ctx: Ctx): boolean {
+  return !ctx.caps || ctx.caps.allowAscension;
+}
+
+function capsNote(ctx: Ctx): string | null {
+  if (!ctx.caps) return null;
+  const c = ctx.caps;
+  const parts: string[] = [];
+  parts.push(`Artifacts ≤ T${c.maxArtifactTier}${c.allowExtraUpgrade ? ' (+ extra upgrade)' : ' (no extra upgrade)'}`);
+  parts.push(`Spell Gems ≤ T${c.maxGemTier}`);
+  parts.push(c.maxRelicRank <= 0 ? 'no Relics' : `Relics ≤ rank ${c.maxRelicRank}`);
+  parts.push(c.maxCardTier <= 0 ? 'no card targets' : `card targets ≤ Tier ${c.maxCardTier}`);
+  if (!c.allowNether) parts.push('no Nether Stones');
+  if (!c.allowGuilds) parts.push('no Guild targets');
+  if (!c.allowAnointments) parts.push('no Anointments');
+  if (!c.allowAscension) parts.push('no Ascension perks/flag');
+  if (c.maxCreatureRd != null) parts.push(`creatures available by RD ${c.maxCreatureRd}`);
+  if (!c.allowExotics) parts.push('no Exotic creatures');
+  const stageMeta = ctx.stageId ? ATLAS_STAGE_META[ctx.stageId] : null;
+  const label = stageMeta
+    ? `Stage caps active (${stageMeta.stageLabel} Atlas planning envelope — not a game restriction; override with custom caps if intended):`
+    : 'Gear caps active:';
+  return `${label} ${parts.join(' · ')}.`;
+}
+
+function violatesGearCaps(build: Build, ctx: Ctx): boolean {
+  const c = ctx.caps;
+  if (!c) return false;
+  for (const slot of build.party) {
+    if (!slot) continue;
+    if (slot.artifact.tier > c.maxArtifactTier) return true;
+    if (slot.artifact.extraUpgrade && !c.allowExtraUpgrade) return true;
+    for (const gem of slot.gems || []) {
+      if (gem.tier > c.maxGemTier) return true;
+    }
+    const n = slot.nether;
+    if (!c.allowNether && n && (n.enabled || (n.rarity ?? 0) > 0 || (n.extraGemSlots ?? 0) > 0
+      || (n.traitIds || []).some(Boolean) || (n.spellIds || []).some(Boolean))) return true;
+  }
+  for (const relic of build.relics || []) {
+    if (!relic?.relicId) continue;
+    if (c.maxRelicRank <= 0 || relic.rank > c.maxRelicRank) return true;
+  }
+  if (c.maxCardTier < 3) {
+    for (const tier of Object.values(build.cardTargets || {})) {
+      if ((tier ?? 0) > c.maxCardTier) return true;
+    }
+  }
+  if (!c.allowGuilds && Object.values(build.guildTargets || {}).some((rank) => (rank ?? 0) > 0)) return true;
+  if (!c.allowAnointments && (build.anointments || []).length > 0) return true;
+  if (!c.allowAscension) {
+    if (build.ascensionAllSpecs) return true;
+    for (const [pid, rank] of Object.entries(build.perkRanks || {})) {
+      if ((rank ?? 0) > 0 && ctx.index.perkById.get(pid)?.ascension) return true;
+    }
+  }
+  return false;
 }
 
 function modelTierOf(m: { modeled?: boolean; tier?: string } | null | undefined): string {
@@ -601,7 +817,15 @@ function resolveConstraintsAndLocks(req: OptimizerRequestInput, data: AppData, i
     const c = index.creatureByName.get(normalizeKey(name));
     if (!c) addInfeasible(ctx, `Required creature not found: ${name}`);
     else if (!c.baseStats) addInfeasible(ctx, `Required creature has no wiki base stats and cannot be simulated: ${name}`);
-    else if (!ctx.requiredCreatureIds.includes(c.id)) ctx.requiredCreatureIds.push(c.id);
+    else {
+      if (ctx.caps && !ctx.caps.allowExotics && isExoticCreature(c)) {
+        addInfeasible(ctx, `Required creature ${c.name} is Exotic and excluded by the active stage/gear caps.`);
+      }
+      if (ctx.caps && ctx.caps.maxCreatureRd != null && creatureUnlockRd(c) > ctx.caps.maxCreatureRd) {
+        addInfeasible(ctx, `Required creature ${c.name} unlocks after RD ${ctx.caps.maxCreatureRd} and is excluded by the active stage/gear caps.`);
+      }
+      if (!ctx.requiredCreatureIds.includes(c.id)) ctx.requiredCreatureIds.push(c.id);
+    }
   }
   for (const name of merge(req.bannedCreatureNames, ext.bannedCreatures)) {
     const c = index.creatureByName.get(normalizeKey(name));
@@ -804,6 +1028,30 @@ function resolveConstraintsAndLocks(req: OptimizerRequestInput, data: AppData, i
     }
     if (matched === 0) addNote(ctx, `Banned archetype ${ARCHETYPE_BY_ID[id].label} matched no statted creatures.`);
   }
+  // Stage/gear caps vs required pieces.
+  if (ctx.caps) {
+    const c = ctx.caps;
+    if (c.maxRelicRank <= 0 && ctx.requiredRelicIds.length > 0) {
+      addInfeasible(ctx, 'Required relics are excluded by the active stage/gear caps (no Relics allowed).');
+    }
+    if (!c.allowGuilds && ctx.requiredGuildIds.length > 0) {
+      addInfeasible(ctx, 'Required guild targets are excluded by the active stage/gear caps (no Guilds allowed).');
+    }
+    if (c.maxCardTier <= 0 && ctx.requiredCardIds.length > 0) {
+      addInfeasible(ctx, 'Required card sets are excluded by the active stage/gear caps (no card targets allowed).');
+    }
+    for (const pid of ctx.requiredPerkIds) {
+      const p = index.perkById.get(pid);
+      if (!p) continue;
+      const inSomeSpec = data.specs.some((s) => s.perkIds.includes(pid));
+      if (!c.allowAscension && p.ascension) {
+        addInfeasible(ctx, `Required perk ${p.name} is an Ascension perk and is excluded by the active stage/gear caps.`);
+      }
+      if (!c.allowAnointments && !inSomeSpec && p.anointmentEligible) {
+        addInfeasible(ctx, `Required perk ${p.name} is Anointment-only and is excluded by the active stage/gear caps.`);
+      }
+    }
+  }
   // Cost cap
   const maxCost = ext.maxAcquisitionCost ?? req.acquisition.maxCost ?? null;
   if (maxCost != null) {
@@ -908,6 +1156,12 @@ function buildContext(
   const partnerPoolScope: PartnerPoolScope = reqInput.partnerPoolScope === 'any' || reqInput.partnerPoolScope === 'current' ? reqInput.partnerPoolScope : 'same';
   const locks = normalizeLocks(reqInput.locks);
   const constraints: OptimizerConstraintsExtended = { ...EMPTY_OPTIMIZER_CONSTRAINTS, ...(reqInput.constraints ?? {}) };
+  const stageId: AtlasGuideStageId | null = isAtlasGuideStageId(reqInput.stageId) ? reqInput.stageId : null;
+  const caps = resolveOptimizerGearCaps(
+    { gearCaps: reqInput.gearCaps, stageCaps: reqInput.stageCaps, stageId },
+    reqInput.sim,
+    data,
+  );
   const req: OptimizerFullRequest = {
     ...reqInput,
     goals,
@@ -917,6 +1171,8 @@ function buildContext(
     partnerPoolScope,
     locks,
     fusionPolicy,
+    gearCaps: caps,
+    stageId,
   };
 
   const gear: Gear = req.sim.gearMode === 'max'
@@ -991,8 +1247,14 @@ function buildContext(
     requiredArchetypeIds: [],
     bannedArchetypeIds: [],
     maxCost: null,
+    caps,
+    stageId,
     progress,
   };
+  if (caps) {
+    const capNote = capsNote(ctx);
+    if (capNote) addNote(ctx, capNote);
+  }
   void scoringGoals;
   normalizeParty(ctx.sourceBuild);
   normalizeParty(req.build);
@@ -1104,29 +1366,35 @@ function buildContext(
 
   // Candidate creature pool resolved through the shared candidatePools module.
   const poolMode = req.candidateMode as PoolCandidateMode;
+  const effectiveHardMaxRd = caps && caps.maxCreatureRd != null
+    ? (req.acquisition.hardMaxRd == null
+      ? caps.maxCreatureRd
+      : Math.min(req.acquisition.hardMaxRd, caps.maxCreatureRd))
+    : req.acquisition.hardMaxRd;
   const pool = resolveCandidatePool({
     data,
     index,
     build: req.build,
     mode: poolMode,
     customIds: req.customPoolIds,
-    hardMaxRd: req.acquisition.hardMaxRd,
+    hardMaxRd: effectiveHardMaxRd,
     bannedCreatureIds: ctx.bannedCreatureIds,
     requiredCreatureIds: ctx.requiredCreatureIds,
   });
   ctx.allCreatureCount = pool.totalCount;
   ctx.poolLabel = pool.poolLabel;
-  ctx.poolSize = pool.creatures.length;
-  ctx.poolEligible = pool.eligibleCount;
+  let poolCreatures = [...pool.creatures];
+  if (caps) poolCreatures = poolCreatures.filter((c) => creatureAllowedByCaps(ctx, c));
+  ctx.poolSize = poolCreatures.length;
+  ctx.poolEligible = caps ? poolCreatures.length : pool.eligibleCount;
   ctx.skippedNoStats = pool.skippedNoStats;
 
   // Required archetypes: ensure matching candidates enter the pool.
-  let poolCreatures = [...pool.creatures];
   if (ctx.requiredArchetypeIds.length > 0) {
     const included = new Set(poolCreatures.map((c) => c.id));
     for (const aid of ctx.requiredArchetypeIds) {
       const matches = data.creatures
-        .filter((c) => c.baseStats && !ctx.bannedCreatureIds.has(c.id) && creatureMatchesArchetype(c, aid, index))
+        .filter((c) => c.baseStats && !ctx.bannedCreatureIds.has(c.id) && creatureAllowedByCaps(ctx, c) && creatureMatchesArchetype(c, aid, index))
         .sort((a, b) => creatureHeuristic(b, index) - creatureHeuristic(a, index) || a.name.localeCompare(b.name));
       if (matches.length === 0) {
         addInfeasible(ctx, `Required archetype ${ARCHETYPE_BY_ID[aid].label} has no eligible statted creature in the current data/pool filters.`);
@@ -1204,6 +1472,7 @@ function buildContext(
   } else {
     partnerSource = poolCreatures;
   }
+  if (caps) partnerSource = partnerSource.filter((c) => creatureAllowedByCaps(ctx, c));
   const isNarrow = (req.partnerPoolScope === 'same' && (isAll || isBuild || poolLen <= 32));
   const partnerLimit = req.partnerPoolScope === 'any'
     ? PARTNER_SHORTLIST_ALL
@@ -1473,6 +1742,7 @@ function activePerkIds(build: Build, data: AppData): Set<string> {
 }
 
 function violatesConstraints(build: Build, ctx: Ctx): boolean {
+  if (violatesGearCaps(build, ctx)) return true;
   for (const rid of ctx.requiredCreatureIds) {
     if (!build.party.some((s) => s.creatureId === rid || s.fusionId === rid)) return true;
   }
@@ -1866,12 +2136,13 @@ function simulateMode(ctx: Ctx, derived: ReturnType<typeof deriveParty>, rng: 'e
 
 function artifactTierConfig(ctx: Ctx) {
   const r = artifactTierRules(ctx.data);
-  const maxTier = ctx.data.rules.artifactRules.maxTier;
+  const baseMaxTier = ctx.data.rules.artifactRules.maxTier;
+  const maxTier = ctx.caps ? Math.max(1, Math.min(baseMaxTier, ctx.caps.maxArtifactTier)) : baseMaxTier;
   return {
     statSlots: r.statSlotTiers ?? [3, 10, 35],
     trickSlots: r.trickSlotTiers ?? [5, 25],
     traitTier: r.artifactTraitTier ?? 15,
-    spellTier: r.artifactSpellTier ?? maxTier,
+    spellTier: r.artifactSpellTier ?? baseMaxTier,
     netherTier: r.netherTier ?? 50,
     netherRequiresExtra: r.netherRequiresExtraUpgrade ?? true,
     maxTier,
@@ -1879,6 +2150,7 @@ function artifactTierConfig(ctx: Ctx) {
 }
 
 function artifactReadyForNether(slot: PartySlot, ctx: Ctx): boolean {
+  if (!netherAllowed(ctx) || !extraUpgradeAllowed(ctx)) return false;
   const cfg = artifactTierConfig(ctx);
   return slot.artifact.tier >= cfg.netherTier && (!cfg.netherRequiresExtra || !!slot.artifact.extraUpgrade);
 }
@@ -1896,8 +2168,15 @@ function sanitizePerks(build: Build, ctx: Ctx): void {
     const maxRank = Math.max(1, perk.ranks || 1);
     ranks[pid] = Math.max(1, Math.min(maxRank, Math.round(raw)));
   }
+  if (!ascensionAllowed(ctx)) {
+    for (const pid of Object.keys(ranks)) {
+      if (ctx.index.perkById.get(pid)?.ascension) delete ranks[pid];
+    }
+    if (build.ascensionAllSpecs) build.ascensionAllSpecs = false;
+  }
   build.perkRanks = ranks;
   const hardRd = ctx.req.acquisition.hardMaxRd;
+  if (!anointmentsAllowed(ctx)) { build.anointments = []; return; }
   if (hardRd != null && hardRd < 415) { build.anointments = []; return; }
   const rawAnoints = Array.isArray(build.anointments) ? build.anointments : [];
   const seen = new Set<string>();
@@ -1914,24 +2193,29 @@ function sanitizePerks(build: Build, ctx: Ctx): void {
 }
 
 function sanitizeCardsGuilds(build: Build, ctx: Ctx): void {
-  const cards = (build.cardTargets && typeof build.cardTargets === 'object')
-    ? build.cardTargets as Record<string, number>
-    : {};
-  for (const cid of Object.keys(cards)) {
-    const card = ctx.index.cardById.get(cid);
-    if (!card) { delete cards[cid]; continue; }
-    const raw = Number(cards[cid]);
-    if (!Number.isFinite(raw) || raw < 0) { delete cards[cid]; continue; }
-    if (raw === 0) { cards[cid] = 0; continue; }
-    const maxTier = Math.max(1, card.tiers.length || 1);
-    cards[cid] = Math.max(1, Math.min(maxTier, Math.round(raw)));
+  const cardCap = cardTierCap(ctx);
+  if (cardCap <= 0) {
+    build.cardTargets = {};
+  } else {
+    const cards = (build.cardTargets && typeof build.cardTargets === 'object')
+      ? build.cardTargets as Record<string, number>
+      : {};
+    for (const cid of Object.keys(cards)) {
+      const card = ctx.index.cardById.get(cid);
+      if (!card) { delete cards[cid]; continue; }
+      const raw = Number(cards[cid]);
+      if (!Number.isFinite(raw) || raw < 0) { delete cards[cid]; continue; }
+      if (raw === 0) { cards[cid] = 0; continue; }
+      const maxTier = Math.min(cardCap, Math.max(1, card.tiers.length || 1));
+      cards[cid] = Math.max(1, Math.min(maxTier, Math.round(raw)));
+    }
+    build.cardTargets = cards;
   }
-  build.cardTargets = cards;
   const guilds = (build.guildTargets && typeof build.guildTargets === 'object')
     ? build.guildTargets as Record<string, number>
     : {};
   const hardRd = ctx.req.acquisition.hardMaxRd;
-  if (hardRd != null && hardRd < 415) { build.guildTargets = {}; return; }
+  if (!guildsAllowed(ctx) || (hardRd != null && hardRd < 415)) { build.guildTargets = {}; return; }
   for (const gid of Object.keys(guilds)) {
     if (!ctx.data.reference.guilds.some((g) => g.id === gid)) { delete guilds[gid]; continue; }
     const raw = Number(guilds[gid]);
@@ -1944,7 +2228,8 @@ function sanitizeCardsGuilds(build: Build, ctx: Ctx): void {
 
 function sanitizeRelics(build: Build, ctx: Ctx): void {
   const hardRd = ctx.req.acquisition.hardMaxRd;
-  if (hardRd != null && hardRd < 65) { build.relics = []; return; }
+  const rankCap = relicRankCap(ctx);
+  if (rankCap <= 0 || (hardRd != null && hardRd < 65)) { build.relics = []; return; }
   const existing = Array.isArray(build.relics) ? build.relics : [];
   const usedRelics = new Set<string>();
   const usedBearers = new Set<number>();
@@ -1954,7 +2239,7 @@ function sanitizeRelics(build: Build, ctx: Ctx): void {
     if (!ctx.index.relicById.has(r.relicId)) continue;
     if (usedRelics.has(r.relicId)) continue;
     if (typeof r.bearer !== 'number' || r.bearer < 0 || r.bearer >= MAX_PARTY || usedBearers.has(r.bearer)) continue;
-    const rank = Math.max(1, Math.min(100, Math.round(r.rank || 1)));
+    const rank = Math.max(1, Math.min(100, Math.min(rankCap, Math.round(r.rank || 1))));
     usedRelics.add(r.relicId);
     usedBearers.add(r.bearer);
     kept.push({ ...r, rank });
@@ -1968,7 +2253,7 @@ function sanitizeSlotArtifact(slot: PartySlot, ctx: Ctx): void {
   ensureSlotShape(slot);
   if (art.typeId && !ctx.index.artifactTypeById.has(art.typeId)) art.typeId = null;
   art.tier = Math.max(1, Math.min(cfg.maxTier, Math.round(art.tier || 1)));
-  if (art.extraUpgrade && art.tier < cfg.netherTier) art.extraUpgrade = false;
+  if (art.extraUpgrade && (!extraUpgradeAllowed(ctx) || art.tier < cfg.netherTier)) art.extraUpgrade = false;
   if (art.tier < cfg.spellTier) art.spellSlotId = null;
   else if (art.spellSlotId && !ctx.index.spellById.has(art.spellSlotId)) art.spellSlotId = null;
   art.statSlots = art.statSlots.map((modId, i) => {
@@ -1998,12 +2283,35 @@ function sanitizeSlotArtifact(slot: PartySlot, ctx: Ctx): void {
   } else {
     nether.enabled = false;
     nether.traitIds = [null, null, null];
+    if (ctx.caps || !netherAllowed(ctx)) {
+      nether.rarity = 0;
+      nether.spellIds = nether.spellIds.map(() => null);
+      nether.extraGemSlots = 0;
+    }
   }
+  if (!netherAllowed(ctx)) {
+    nether.enabled = false;
+    nether.rarity = 0;
+    nether.traitIds = [null, null, null];
+    nether.spellIds = nether.spellIds.map(() => null);
+    nether.extraGemSlots = 0;
+  }
+}
+
+function allowedGemSlotsForSlot(slot: PartySlot, ctx: Ctx): number {
+  let allowed = ctx.data.rules.spellGemRules.defaultSlots;
+  for (const modId of slot.artifact.trickSlots || []) {
+    if (modId && ctx.index.artModById.get(modId)?.key === 'SPELLGEMSLOTS') allowed += 1;
+  }
+  if (slot.nether?.enabled) {
+    allowed += Math.max(0, Math.min(8, slot.nether.extraGemSlots || 0));
+  }
+  return allowed;
 }
 
 function sanitizeSlotGems(slot: PartySlot, ctx: Ctx): void {
   ensureSlotShape(slot);
-  const maxTier = ctx.data.rules.spellGemRules.maxTier;
+  const maxTier = gemTierCap(ctx);
   slot.gems = slot.gems.map((g) => {
     const gem = g ?? { spellId: null, tier: 1, propertyIds: [null, null, null] };
     if (!Array.isArray(gem.propertyIds)) gem.propertyIds = [null, null, null];
@@ -2023,6 +2331,8 @@ function sanitizeSlotGems(slot: PartySlot, ctx: Ctx): void {
     }
     return gem;
   });
+  const allowed = allowedGemSlotsForSlot(slot, ctx);
+  if (slot.gems.length > allowed) slot.gems = slot.gems.slice(0, allowed);
 }
 
 function sanitizeBuildLegality(build: Build, ctx: Ctx): void {
@@ -2100,7 +2410,7 @@ function fillArtifactSlot(slot: PartySlot, ctx: Ctx, forcedTypeId: string | null
   if (!slotFilled(slot)) return;
   const cfg = artifactTierConfig(ctx);
   const tier = Math.min(cfg.maxTier, Math.max(1, ctx.gear.artifactTier));
-  const extra = ctx.gear.extraUpgrade && tier >= cfg.netherTier;
+  const extra = ctx.gear.extraUpgrade && extraUpgradeAllowed(ctx) && tier >= cfg.netherTier;
   const typeId = forcedTypeId && !isBannedArtifactType(ctx, forcedTypeId)
     ? forcedTypeId
     : defaultArtifactType(ctx, slot);
@@ -2118,7 +2428,7 @@ function fillArtifactSlot(slot: PartySlot, ctx: Ctx, forcedTypeId: string | null
   const spell = tier >= cfg.spellTier ? ctx.topSpellsAll[0] : null;
   slot.artifact.spellSlotId = spell && !ctx.bannedSpellIds.has(spell.id) ? spell.id : null;
   const nether = slot.nether;
-  if (extra) {
+  if (extra && netherAllowed(ctx)) {
     nether.enabled = true;
     nether.rarity = nether.rarity || 0;
     nether.extraGemSlots = nether.extraGemSlots || 0;
@@ -2136,10 +2446,10 @@ function upgradeArtifactSlot(slot: PartySlot, ctx: Ctx): void {
   const type = art.typeId ? ctx.index.artifactTypeById.get(art.typeId) : null;
   if (!type || isBannedArtifactType(ctx, art.typeId)) return;
   const targetTier = Math.min(cfg.maxTier, Math.max(1, ctx.gear.artifactTier));
-  const targetExtra = ctx.gear.extraUpgrade && targetTier >= cfg.netherTier;
+  const targetExtra = ctx.gear.extraUpgrade && extraUpgradeAllowed(ctx) && targetTier >= cfg.netherTier;
   art.tier = Math.min(cfg.maxTier, Math.max(art.tier || 1, targetTier));
   if (targetExtra) art.extraUpgrade = true;
-  if (art.tier < cfg.netherTier) art.extraUpgrade = false;
+  if (art.tier < cfg.netherTier || !extraUpgradeAllowed(ctx)) art.extraUpgrade = false;
   const role = roleStat(slot, ctx.index);
   const statSlots = [...art.statSlots] as (string | null)[];
   const primaryMod = STAT_MOD_ID[role] ?? 'artmod:intelligence';
@@ -2156,7 +2466,11 @@ function upgradeArtifactSlot(slot: PartySlot, ctx: Ctx): void {
   if (art.tier >= cfg.spellTier && !art.spellSlotId && ctx.topSpellsAll[0]) {
     art.spellSlotId = ctx.topSpellsAll[0].id;
   }
-  if (artifactReadyForNether(slot, ctx)) slot.nether.enabled = true;
+  if (artifactReadyForNether(slot, ctx) && netherAllowed(ctx)) slot.nether.enabled = true;
+  else if (!netherAllowed(ctx)) {
+    slot.nether.enabled = false;
+    slot.nether.traitIds = [null, null, null];
+  }
 }
 
 function repairArtifactSlot(slot: PartySlot, ctx: Ctx): void {
@@ -2206,7 +2520,7 @@ function classSpellsFor(ctx: Ctx, klass: string): Spell[] {
 
 function fillGemSlot(slot: PartySlot, ctx: Ctx): void {
   if (!slotFilled(slot)) return;
-  const tier = Math.min(ctx.data.rules.spellGemRules.maxTier, Math.max(1, ctx.gear.gemTier));
+  const tier = Math.min(gemTierCap(ctx), Math.max(1, ctx.gear.gemTier));
   const klass = effectiveClass(slot, ctx.index);
   const spells = classSpellsFor(ctx, klass).slice(0, 3);
   slot.gems = [0, 1, 2].map((gi) => {
@@ -2256,7 +2570,7 @@ function upgradeGemSlot(slot: PartySlot, ctx: Ctx): void {
   if (!slotFilled(slot)) return;
   if (!Array.isArray(slot.gems) || slot.gems.length === 0) return;
   sanitizeSlotGems(slot, ctx);
-  const targetTier = Math.min(ctx.data.rules.spellGemRules.maxTier, Math.max(1, ctx.gear.gemTier));
+  const targetTier = Math.min(gemTierCap(ctx), Math.max(1, ctx.gear.gemTier));
   for (const gem of slot.gems) {
     if (!gem.spellId) continue;
     gem.tier = Math.max(gem.tier || 1, targetTier);
@@ -2432,12 +2746,17 @@ function fillTraits(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
     if (!slotFilled(slot)) continue;
     if (!canEditGear(ctx, i, 'traits', 'traits')) continue;
     if (slot.artifact.tier < cfg.traitTier) slot.artifactTraitId = null;
-    if (artifactReadyForNether(slot, ctx)) {
+    if (artifactReadyForNether(slot, ctx) && netherAllowed(ctx)) {
       slot.nether.enabled = true;
       if (!Array.isArray(slot.nether.traitIds) || slot.nether.traitIds.length !== 3) slot.nether.traitIds = [null, null, null];
     } else {
       slot.nether.enabled = false;
       slot.nether.traitIds = [null, null, null];
+      if (ctx.caps) {
+        slot.nether.spellIds = [null, null, null];
+        slot.nether.extraGemSlots = 0;
+        slot.nether.rarity = 0;
+      }
     }
   }
   const required = ctx.requiredTraitIds.filter((id) => !ctx.bannedTraitIds.has(id));
@@ -2475,10 +2794,11 @@ function fillTraits(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
 
 function eligibleRelicIds(ctx: Ctx): string[] {
   const out: string[] = [];
+  const rank = clampRelicRank(ctx, ctx.gear.relicRank) || 1;
   for (const r of ctx.allRelics) {
     if (ctx.bannedRelicIds.has(r.id)) continue;
     const required = ctx.requiredRelicIds.includes(r.id);
-    if (!required && !isRelicSimulationSafe(r, ctx.data, ctx.index, Math.max(1, ctx.gear.relicRank))) continue;
+    if (!required && !isRelicSimulationSafe(r, ctx.data, ctx.index, rank)) continue;
     out.push(r.id);
   }
   return out;
@@ -2486,19 +2806,23 @@ function eligibleRelicIds(ctx: Ctx): string[] {
 
 function fillRelics(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
   const hardRd = ctx.req.acquisition.hardMaxRd;
-  if (hardRd != null && hardRd < 65) { build.relics = []; return; }
+  const rankCap = relicRankCap(ctx);
+  if (rankCap <= 0 || (hardRd != null && hardRd < 65)) { build.relics = []; return; }
   if (!moveEnabled(ctx, 'relics') || ctx.req.gearPolicy === 'keep') {
     sanitizeRelics(build, ctx);
     return;
   }
-  const targetRank = Math.max(1, Math.min(100, ctx.gear.relicRank));
+  const targetRank = clampRelicRank(ctx, ctx.gear.relicRank);
   if (ctx.req.gearPolicy === 'upgrade') {
     // Preserve identities/bearers; raise ranks on unlocked slots.
     const existing = Array.isArray(build.relics) ? build.relics : [];
     build.relics = existing.map((r) => {
       if (!r || !r.relicId || !ctx.index.relicById.has(r.relicId)) return r;
       const locked = typeof r.bearer === 'number' && relicSlotLocked(ctx, r.bearer);
-      return { ...r, rank: locked ? r.rank : Math.max(r.rank || 1, targetRank) };
+      return {
+        ...r,
+        rank: locked ? Math.max(1, Math.min(rankCap, r.rank || 1)) : Math.max(r.rank || 1, targetRank),
+      };
     });
     sanitizeRelics(build, ctx);
     return;
@@ -2516,7 +2840,7 @@ function fillRelics(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
     if (usedBearers.has(r.bearer) || usedRelics.has(r.relicId)) continue;
     usedBearers.add(r.bearer);
     usedRelics.add(r.relicId);
-    kept.push({ ...r, rank: Math.max(1, Math.min(100, r.rank || 1)) });
+    kept.push({ ...r, rank: Math.max(1, Math.min(100, Math.min(rankCap, r.rank || 1))) });
   }
   if (phase === 'repair') {
     // Preserve incumbent legal relics on unlocked bearers, repairing only missing/invalid ones.
@@ -2527,7 +2851,7 @@ function fillRelics(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
       if (usedBearers.has(r.bearer) || usedRelics.has(r.relicId)) continue;
       usedBearers.add(r.bearer);
       usedRelics.add(r.relicId);
-      kept.push({ ...r, rank: Math.max(1, Math.min(100, r.rank || 1)) });
+      kept.push({ ...r, rank: Math.max(1, Math.min(100, Math.min(rankCap, r.rank || 1))) });
     }
   }
   let pi = 0;
@@ -2594,12 +2918,15 @@ function fillPerks(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
   const hardRd = ctx.req.acquisition.hardMaxRd;
   const spec = build.specializationId ? ctx.index.specById.get(build.specializationId) ?? null : null;
   const required = ctx.requiredPerkIds.filter((id) => !ctx.bannedPerkIds.has(id));
+  const ascensionOk = ascensionAllowed(ctx);
+  const anointmentsOk = anointmentsAllowed(ctx);
   if (ctx.req.gearPolicy === 'free') {
     if (phase === 'initial') {
       build.perkRanks = {};
       if (spec) {
         for (const p of specPerks(build, ctx.data)) {
           if (ctx.bannedPerkIds.has(p.id)) continue;
+          if (p.ascension && !ascensionOk) continue;
           const maxRank = Math.max(1, p.ranks || 1);
           const model = analyzePerk(p, maxRank);
           const req = required.includes(p.id);
@@ -2613,6 +2940,7 @@ function fillPerks(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
       if (spec) {
         for (const p of specPerks(build, ctx.data)) {
           if (ctx.bannedPerkIds.has(p.id)) continue;
+          if (p.ascension && !ascensionOk) continue;
           if ((build.perkRanks[p.id] ?? 0) > 0) continue;
           const req = required.includes(p.id);
           const model = analyzePerk(p, Math.max(1, p.ranks || 1));
@@ -2623,7 +2951,7 @@ function fillPerks(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
         }
       }
     }
-    if (hardRd != null && hardRd < 415) {
+    if (!anointmentsOk || (hardRd != null && hardRd < 415)) {
       build.anointments = [];
       sanitizePerks(build, ctx);
       return;
@@ -2656,13 +2984,18 @@ function fillPerks(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
     // Upgrade existing spec perk ranks to max; fill empty Anointment slots only.
     if (spec) {
       for (const p of specPerks(build, ctx.data)) {
+        if (p.ascension && !ascensionOk) continue;
         const r = build.perkRanks[p.id] ?? 0;
         if (r > 0 && !ctx.bannedPerkIds.has(p.id)) {
           build.perkRanks[p.id] = Math.max(1, p.ranks || 1);
         }
       }
     }
-    if (hardRd != null && hardRd < 415) { build.anointments = []; sanitizePerks(build, ctx); return; }
+    if (!anointmentsOk || (hardRd != null && hardRd < 415)) {
+      build.anointments = [];
+      sanitizePerks(build, ctx);
+      return;
+    }
     const cap = Math.max(0, anointmentCap(build, ctx.data));
     const ownedSpec = new Set(Object.entries(build.perkRanks || {}).filter(([, r]) => r > 0).map(([id]) => id));
     const list = [...(build.anointments || [])];
@@ -2704,15 +3037,23 @@ function fillCardsGuilds(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): v
   sanitizeCardsGuilds(build, ctx);
   if (!moveEnabled(ctx, 'cards') || ctx.req.gearPolicy === 'keep') return;
   const hardRd = ctx.req.acquisition.hardMaxRd;
-  const maxCardTier = (card: CardSet) => Math.max(1, Math.min(3, card.tiers.length || 1));
+  const cardCap = cardTierCap(ctx);
+  const maxCardTier = (card: CardSet) =>
+    (cardCap <= 0 ? 0 : Math.max(1, Math.min(cardCap, card.tiers.length || 1)));
   if (ctx.req.gearPolicy === 'upgrade') {
-    for (const [cid, raw] of Object.entries(build.cardTargets || {})) {
+    for (const [cid] of Object.entries(build.cardTargets || {})) {
       const card = ctx.index.cardById.get(cid);
       if (!card) continue;
       if (ctx.bannedCardIds.has(cid)) continue;
-      build.cardTargets[cid] = Math.max(1, Math.min(maxCardTier(card), Math.max(raw || 1, 3)));
+      const maxTier = maxCardTier(card);
+      if (maxTier <= 0) { delete build.cardTargets[cid]; continue; }
+      build.cardTargets[cid] = maxTier;
     }
-    if (hardRd != null && hardRd < 415) { build.guildTargets = {}; return; }
+    if (!guildsAllowed(ctx) || (hardRd != null && hardRd < 415)) {
+      build.guildTargets = {};
+      sanitizeCardsGuilds(build, ctx);
+      return;
+    }
     for (const [gid, raw] of Object.entries(build.guildTargets || {})) {
       if (ctx.bannedGuildIds.has(gid)) continue;
       build.guildTargets[gid] = Math.max(1, Math.min(50, Math.max(raw || 1, 50)));
@@ -2723,30 +3064,36 @@ function fillCardsGuilds(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): v
   if (phase === 'initial') {
     build.cardTargets = {};
     const chosen: string[] = [];
-    for (const cid of ctx.requiredCardIds) {
-      if (ctx.bannedCardIds.has(cid)) continue;
-      if (!chosen.includes(cid)) chosen.push(cid);
-    }
-    for (const { card } of ctx.topCards) {
-      if (chosen.length >= 6) break;
-      if (ctx.bannedCardIds.has(card.id) || chosen.includes(card.id)) continue;
-      chosen.push(card.id);
-    }
-    for (const cid of chosen) {
-      const card = ctx.index.cardById.get(cid);
-      if (card) build.cardTargets[cid] = maxCardTier(card);
+    if (cardCap > 0) {
+      for (const cid of ctx.requiredCardIds) {
+        if (ctx.bannedCardIds.has(cid)) continue;
+        if (!chosen.includes(cid)) chosen.push(cid);
+      }
+      for (const { card } of ctx.topCards) {
+        if (chosen.length >= 6) break;
+        if (ctx.bannedCardIds.has(card.id) || chosen.includes(card.id)) continue;
+        chosen.push(card.id);
+      }
+      for (const cid of chosen) {
+        const card = ctx.index.cardById.get(cid);
+        const maxTier = card ? maxCardTier(card) : 0;
+        if (card && maxTier > 0) build.cardTargets[cid] = maxTier;
+      }
     }
   } else {
     // Repair: ensure required cards exist; keep incumbent optimized targets.
-    for (const cid of ctx.requiredCardIds) {
-      if (ctx.bannedCardIds.has(cid)) continue;
-      if ((build.cardTargets[cid] ?? 0) <= 0) {
-        const card = ctx.index.cardById.get(cid);
-        if (card) build.cardTargets[cid] = maxCardTier(card);
+    if (cardCap > 0) {
+      for (const cid of ctx.requiredCardIds) {
+        if (ctx.bannedCardIds.has(cid)) continue;
+        if ((build.cardTargets[cid] ?? 0) <= 0) {
+          const card = ctx.index.cardById.get(cid);
+          const maxTier = card ? maxCardTier(card) : 0;
+          if (card && maxTier > 0) build.cardTargets[cid] = maxTier;
+        }
       }
     }
   }
-  if (hardRd != null && hardRd < 415) {
+  if (!guildsAllowed(ctx) || (hardRd != null && hardRd < 415)) {
     build.guildTargets = {};
     sanitizeCardsGuilds(build, ctx);
     return;
@@ -2805,10 +3152,11 @@ function ensureRequiredSpells(build: Build, ctx: Ctx): void {
       if (klass && spell.klass !== klass) continue;
       const emptyIdx = slot.gems.findIndex((g) => !g.spellId);
       if (emptyIdx >= 0) {
+        const targetTier = Math.min(gemTierCap(ctx), Math.max(1, ctx.gear.gemTier));
         slot.gems[emptyIdx] = {
           spellId: sid,
-          tier: Math.min(ctx.data.rules.spellGemRules.maxTier, Math.max(1, ctx.gear.gemTier)),
-          propertyIds: defaultGemProperties(ctx, Math.min(ctx.data.rules.spellGemRules.maxTier, Math.max(1, ctx.gear.gemTier))),
+          tier: targetTier,
+          propertyIds: defaultGemProperties(ctx, targetTier),
         };
         placed = true;
         break;
@@ -3639,7 +3987,7 @@ function searchGemSpells(ctx: Ctx, state: SearchState): boolean {
 
 function searchGemTiers(ctx: Ctx, state: SearchState): boolean {
   if (ctx.req.gearPolicy !== 'free') return false;
-  const maxTier = ctx.data.rules.spellGemRules.maxTier;
+  const maxTier = gemTierCap(ctx);
   const cost = costMatters(ctx);
   const tiers = Array.from(new Set([1, ...(ctx.data.rules.spellGemRules.propertyTiers ?? [5, 10, 15]), maxTier]))
     .filter((t) => Number.isFinite(t) && t >= 1 && t <= maxTier)
@@ -3774,12 +4122,12 @@ function searchArtifactTiers(ctx: Ctx, state: SearchState): boolean {
     if (!canFreeEdit(ctx, i, 'artifact', 'artifacts')) continue;
     const curTier = state.working.party[i].artifact.tier;
     const curExtra = !!state.working.party[i].artifact.extraUpgrade;
-    if (curTier >= cfg.maxTier && curExtra && !cost) continue;
+    if (curTier >= cfg.maxTier && (!extraUpgradeAllowed(ctx) || curExtra) && !cost) continue;
     let bestRec = state.current;
     let bestCombo = `${curTier}|${curExtra ? 1 : 0}`;
     const options: { tier: number; extra: boolean }[] = [];
     for (const t of tiers) options.push({ tier: t, extra: false });
-    if (ctx.gear.extraUpgrade) {
+    if (ctx.gear.extraUpgrade && extraUpgradeAllowed(ctx)) {
       for (const t of tiers) if (t >= cfg.netherTier) options.push({ tier: t, extra: true });
     }
     for (const opt of options) {
@@ -3895,9 +4243,11 @@ function searchRelics(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'relics') || ctx.req.gearPolicy !== 'free') return false;
   const hardRd = ctx.req.acquisition.hardMaxRd;
   if (hardRd != null && hardRd < 65) return false;
+  const rankCap = relicRankCap(ctx);
+  if (rankCap <= 0) return false;
   const allowed = eligibleRelicIds(ctx);
   if (allowed.length === 0) return false;
-  const targetRank = Math.max(1, Math.min(100, ctx.gear.relicRank));
+  const targetRank = clampRelicRank(ctx, ctx.gear.relicRank);
   const relicScoreForSlot = (slot: PartySlot, relicId: string): number => {
     const relic = ctx.index.relicById.get(relicId);
     if (!relic) return -1;
@@ -3946,7 +4296,10 @@ function searchRelics(ctx: Ctx, state: SearchState): boolean {
     }
     // Rank options for current identity (free initial fill uses max rank unless cost-aware).
     if (curId && (costMatters(ctx) || (state.working.relics[planIdx]?.rank ?? 1) < targetRank)) {
-      for (const rank of Array.from(new Set([1, 25, 50, 100, targetRank])).sort((a, b) => a - b)) {
+      const rankOptions = Array.from(new Set([1, 25, 50, 100, targetRank]))
+        .filter((r) => r >= 1 && r <= rankCap)
+        .sort((a, b) => a - b);
+      for (const rank of rankOptions) {
         if (!continueSearch(ctx)) break;
         if (rank === (state.working.relics[planIdx]?.rank ?? 1)) continue;
         const cand = deepClone(state.working);
@@ -3997,6 +4350,7 @@ function searchSpecPerkRanks(ctx: Ctx, state: SearchState): boolean {
   let any = false;
   for (const p of perks) {
     if (!continueSearch(ctx)) break;
+    if (p.ascension && !ascensionAllowed(ctx)) continue;
     const maxRank = Math.max(1, p.ranks || 1);
     const cur = state.working.perkRanks?.[p.id] ?? 0;
     let bestRec = state.current;
@@ -4035,6 +4389,7 @@ function uniqueLegalAnointments(ctx: Ctx, build: Build): string[] {
 
 function searchAnointments(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'perks') || ctx.req.gearPolicy !== 'free') return false;
+  if (!anointmentsAllowed(ctx)) return false;
   if (ctx.topPerks.length === 0) return false;
   const hardRd = ctx.req.acquisition.hardMaxRd;
   if (hardRd != null && hardRd < 415) return false;
@@ -4095,10 +4450,12 @@ function allowedCardsForSearch(ctx: Ctx): CardSet[] {
 
 function searchCards(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'cards') || ctx.req.gearPolicy !== 'free') return false;
+  const cardCap = cardTierCap(ctx);
+  if (cardCap <= 0) return false;
   const allowed = allowedCardsForSearch(ctx);
   if (allowed.length === 0) return false;
   let any = false;
-  const maxTierFor = (card: CardSet) => Math.max(1, Math.min(3, card.tiers.length || 1));
+  const maxTierFor = (card: CardSet) => Math.max(1, Math.min(cardCap, card.tiers.length || 1));
   for (let slot = 0; slot < 6; slot += 1) {
     if (!continueSearch(ctx)) break;
     const entries = Object.entries(state.working.cardTargets || {}).filter(([, v]) => (v ?? 0) > 0);
@@ -4169,6 +4526,7 @@ function searchCards(ctx: Ctx, state: SearchState): boolean {
 
 function searchGuilds(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'cards') || ctx.req.gearPolicy !== 'free') return false;
+  if (!guildsAllowed(ctx)) return false;
   const hardRd = ctx.req.acquisition.hardMaxRd;
   if (hardRd != null && hardRd < 415) return false;
   if (!ctx.req.sim.baseline.guildBonuses && ctx.requiredGuildIds.length === 0) return false;
@@ -4567,6 +4925,26 @@ function computeSearchedFields(ctx: Ctx): { searched: string[]; notSearched: str
     'Unmodeled artifact trick mods, gem properties, traits and spells are excluded unless locked/required; existing locked/kept ones are flagged',
   ];
   if (policy !== 'free') notSearched.push(`Gear replacement is disabled by the ${policy === 'upgrade' ? 'Upgrade existing' : 'Keep existing'} policy`);
+  if (ctx.caps) {
+    const c = ctx.caps;
+    const baseArtifactMax = ctx.data.rules.artifactRules.maxTier;
+    const baseGemMax = ctx.data.rules.spellGemRules.maxTier;
+    if (c.maxArtifactTier < baseArtifactMax) {
+      notSearched.push(`Artifact tiers above T${c.maxArtifactTier} and sub-slots locked behind them (active gear caps)`);
+    }
+    if (!c.allowExtraUpgrade) notSearched.push('Artifact post-50 extra upgrade / Nether Slot (active gear caps)');
+    if (c.maxGemTier < baseGemMax) notSearched.push(`Spell Gem tiers above T${c.maxGemTier} (active gear caps)`);
+    if (c.maxRelicRank <= 0) notSearched.push('Relics (active gear caps)');
+    else if (c.maxRelicRank < 100) notSearched.push(`Relic ranks above ${c.maxRelicRank} (active gear caps)`);
+    if (c.maxCardTier <= 0) notSearched.push('Card sets and card tiers (active gear caps)');
+    else if (c.maxCardTier < 3) notSearched.push(`Card tiers above T${c.maxCardTier} (active gear caps)`);
+    if (!c.allowNether) notSearched.push('Nether Stones and Nether trait/spell targets (active gear caps)');
+    if (!c.allowGuilds) notSearched.push('Guild targets (active gear caps)');
+    if (!c.allowAnointments) notSearched.push('Anointments (active gear caps)');
+    if (!c.allowAscension) notSearched.push('Ascension perks and ascensionAllSpecs (active gear caps)');
+    if (c.maxCreatureRd != null) notSearched.push(`Creatures unlocking after RD ${c.maxCreatureRd} (active gear caps)`);
+    if (!c.allowExotics) notSearched.push('Exotic creatures (active gear caps)');
+  }
   return { searched, notSearched };
 }
 
@@ -4694,6 +5072,8 @@ function buildResult(
     partnerPoolScope: ctx.req.partnerPoolScope,
     locks: ctx.req.locks,
     constraints: ctx.req.constraints,
+    gearCaps: ctx.caps,
+    stageId: ctx.stageId,
     infeasible: !!infeasibleReason,
     infeasibleReason,
     warnings: [...warnings],
@@ -4974,6 +5354,8 @@ export function defaultOptimizeConfig(sim: SimOptions, build: Build | null, data
     maxCost: 100000,
     constraints: deepClone(EMPTY_OPTIMIZER_CONSTRAINTS),
     locks: {},
+    stageId: null,
+    gearCaps: null,
   };
 }
 

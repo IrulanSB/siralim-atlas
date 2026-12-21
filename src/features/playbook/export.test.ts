@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildToMarkdown, buildPlaybookJsonPayload, collectSourceItems, downloadBuildJson } from '../plan/export';
-import { validateBuild } from '../../lib/build';
+import { specPerks, validateBuild } from '../../lib/build';
 import { buildPlaybookAssumptions } from './playbookAssumptions';
 import { buildStandalonePlaybookHtml } from './playbookHtml';
 import { applyPlaybookPreset, defaultPlaybookConfig, normalizePlaybookConfig, type PlaybookConfig } from '../../lib/playbookStore';
@@ -160,6 +160,78 @@ describe('config-aware Playbook Markdown export', () => {
     expect(md).toContain('## Sources');
     expect(md).toContain('Keep my note.');
     expect(md).not.toMatch(/does not calculate damage|not a combat simulation/);
+  });
+
+  it('exports author commentary, slot commentary labels and ordered perks in Markdown and JSON', () => {
+    const sourceBuild = makeTestBuild({ name: 'Commentary Evoker' });
+    const perks = specPerks(sourceBuild, testData).filter((p) => !p.ascension).slice(0, 2);
+    expect(perks).toHaveLength(2);
+    sourceBuild.perkRanks = { [perks[0].id]: 2, [perks[1].id]: 1 };
+    sourceBuild.perkOrder = [perks[1].id, perks[0].id];
+    sourceBuild.party[0].notes = 'Slot one commentary line.';
+    const record = makeTestSharedRecord(sourceBuild, {
+      description: 'SUMMARY_UNIQUE',
+      setup: 'STRATEGY_UNIQUE',
+      turnOrder: 'TURN_ORDER_UNIQUE',
+      macros: 'MACROS_UNIQUE',
+      statPriorities: 'PRIORITIES_UNIQUE',
+      matchups: 'MATCHUPS_UNIQUE',
+      weakness: 'WEAKNESS_UNIQUE',
+      whenToUse: 'WHEN_UNIQUE',
+      mandatory: 'MANDATORY_UNIQUE',
+      gate: 'GATE_UNIQUE',
+      anointNotes: 'ANOINT_UNIQUE',
+      relicNotes: 'RELIC_UNIQUE',
+      changelog: 'CHANGELOG_UNIQUE',
+      contentWarnings: ['WARNING_ONE', 'WARNING_TWO'],
+    });
+    const data = dataWithShared(record);
+    const copy = { ...JSON.parse(JSON.stringify(sourceBuild)), id: 'build_copy_commentary', originSharedId: record.id };
+    const issues = validateBuild(copy, data, testIndex);
+    const md = buildToMarkdown(copy, data, testIndex, issues, {
+      config: configWith({ sections: ['summary', 'slots', 'team', 'commentary'] }),
+    });
+    expect(md).toContain('## Author commentary & macros');
+    for (const text of [
+      'SUMMARY_UNIQUE', 'STRATEGY_UNIQUE', 'TURN_ORDER_UNIQUE', 'MACROS_UNIQUE', 'PRIORITIES_UNIQUE',
+      'MATCHUPS_UNIQUE', 'WEAKNESS_UNIQUE', 'WHEN_UNIQUE', 'MANDATORY_UNIQUE', 'GATE_UNIQUE',
+      'ANOINT_UNIQUE', 'RELIC_UNIQUE', 'CHANGELOG_UNIQUE', 'WARNING_ONE\nWARNING_TWO',
+    ]) {
+      expect(md).toContain(text);
+    }
+    const commentaryIdx = md.indexOf('## Author commentary & macros');
+    const summaryIdx = md.indexOf('## Summary & piloting');
+    expect(summaryIdx).toBeGreaterThanOrEqual(0);
+    expect(commentaryIdx).toBeGreaterThan(summaryIdx);
+    const summarySlice = md.slice(summaryIdx, commentaryIdx);
+    expect(summarySlice).toContain('SUMMARY_UNIQUE');
+    expect(summarySlice).toContain('STRATEGY_UNIQUE');
+    expect(summarySlice).toContain('TURN_ORDER_UNIQUE');
+    expect(summarySlice).not.toContain('WEAKNESS_UNIQUE');
+    expect(md).toContain('**Slot commentary:** Slot one commentary line.');
+    expect(md).toContain('| # | Perk | Ranks | Cost | Effect |');
+    const firstIdx = md.indexOf(perks[1].name);
+    const secondIdx = md.indexOf(perks[0].name);
+    expect(firstIdx).toBeGreaterThan(-1);
+    expect(secondIdx).toBeGreaterThan(firstIdx);
+    expect(md).toMatch(new RegExp(`\\| 1 \\| ${perks[1].name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+
+    // Legacy shared records without commentary fields render no empty commentary blocks.
+    const legacyRecord = makeTestSharedRecord(sourceBuild, {
+      description: '', setup: '', turnOrder: undefined, macros: undefined, statPriorities: undefined,
+      matchups: undefined, changelog: undefined, contentWarnings: [], weakness: '', whenToUse: '',
+      mandatory: '', gate: '', anointNotes: '', relicNotes: '', reviewerNote: '', provenanceNote: '',
+    });
+    const legacyData = dataWithShared(legacyRecord);
+    const legacyCopy = { ...JSON.parse(JSON.stringify(sourceBuild)), id: 'build_copy_legacy', originSharedId: legacyRecord.id };
+    const legacyIssues = validateBuild(legacyCopy, legacyData, testIndex);
+    const legacyMd = buildToMarkdown(legacyCopy, legacyData, testIndex, legacyIssues, {
+      config: configWith({ sections: ['summary', 'commentary'] }),
+    });
+    expect(legacyMd).not.toContain('## Author commentary & macros');
+
+    const payload = buildPlaybookJsonPayload(copy, defaultPlaybookConfig());
+    expect(payload.build.perkOrder).toEqual([perks[1].id, perks[0].id]);
   });
 
   it('builds a JSON export envelope with optional Playbook config', () => {

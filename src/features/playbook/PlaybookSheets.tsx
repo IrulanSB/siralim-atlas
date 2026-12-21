@@ -19,6 +19,7 @@ import {
   relicCostTotal,
   specPerks,
 } from '../../lib/build';
+import { selectedPerksInOrder } from '../../lib/perkOrder';
 import { EVIDENCE_KINDS, formatNumber, titleCase } from '../../lib/format';
 import { formatSourceRegistry, neutralizeWording, safeSourceUrl, sourceLabel } from '../../lib/sourceLabels';
 import { ClassBadge, CreatureSprite } from '../../components/ui';
@@ -463,7 +464,7 @@ export function PartySlotCard({ slot, slotIndex, data, index }: { slot: PartySlo
       </div>
 
       {slot.notes.trim() && (
-        <p className="plan-slot-notes"><strong>Slot notes:</strong> {slot.notes}</p>
+        <p className="plan-slot-notes"><strong>Slot commentary:</strong> {slot.notes}</p>
       )}
     </article>
   );
@@ -597,7 +598,7 @@ export function CompactSlotCard({ slot, slotIndex, data, index }: { slot: PartyS
           {gemLines.map((g) => <span key={g.gi} className="pb-compact-gem">{g.text}</span>)}
         </div>
       )}
-      {slot.notes.trim() && <p className="pb-compact-line pb-compact-notes"><span className="plan-label">Notes</span> {slot.notes.trim()}</p>}
+      {slot.notes.trim() && <p className="pb-compact-line pb-compact-notes"><span className="plan-label">Slot commentary</span> {slot.notes.trim()}</p>}
     </article>
   );
 }
@@ -638,16 +639,15 @@ export function TeamSpecPanel({ build, data, index }: { build: Build; data: AppD
 
 export function TeamPerksPanel({ build, data, index }: { build: Build; data: AppData; index: DataIndexes }) {
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
-  const perks = specPerks(build, data);
-  const { spent, ranks } = activePerkPoints(build, data);
-  const selectedPerks = perks.filter((p) => (ranks[p.id] ?? 0) > 0);
+  const { spent } = activePerkPoints(build, data);
+  const selectedPerks = selectedPerksInOrder(build, data);
   return (
     <div className="plan-panel">
       <div className="plan-panel-head">
         <h3>Perks{spec ? ` — ${spec.name}` : ''}</h3>
         <span className="plan-count-pill">{formatNumber(spent)} points spent</span>
       </div>
-      <p className="plan-rule-note">{data.rules.teamRules.perkPointRule}</p>
+      <p className="plan-rule-note">{data.rules.teamRules.perkPointRule} Perks are listed in the author&apos;s pick order.</p>
       {selectedPerks.length === 0 ? (
         <p className="plan-none">
           {spec ? `No ${spec.name} perks selected.` : 'Choose a specialization to activate its perk tree.'}
@@ -657,6 +657,7 @@ export function TeamPerksPanel({ build, data, index }: { build: Build; data: App
           <table className="plan-table plan-perk-table">
             <thead>
               <tr>
+                <th scope="col">Order</th>
                 <th scope="col">Perk</th>
                 <th scope="col">Ranks</th>
                 <th scope="col">Cost</th>
@@ -664,10 +665,10 @@ export function TeamPerksPanel({ build, data, index }: { build: Build; data: App
               </tr>
             </thead>
             <tbody>
-              {selectedPerks.map((p) => {
-                const r = ranks[p.id] ?? 0;
+              {selectedPerks.map(({ perk: p, rank: r, orderIndex }) => {
                 return (
                   <tr key={p.id}>
+                    <td className="plan-num plan-perk-order">#{orderIndex + 1}</td>
                     <td>
                       <strong>{p.name}</strong>
                       <div className="plan-trait-tags">
@@ -969,8 +970,7 @@ export function TeamRulesSection({ build, data, index, part = 'all' }: { build: 
 /** Compact team summary: only selected perks/Anointments/Relics/card and Guild targets. */
 export function CompactTeamSummary({ build, data, index }: { build: Build; data: AppData; index: DataIndexes }) {
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
-  const { ranks } = activePerkPoints(build, data);
-  const perks = specPerks(build, data).filter((p) => (ranks[p.id] ?? 0) > 0);
+  const perks = selectedPerksInOrder(build, data);
   const cap = anointmentCap(build, data);
   const anoints = build.anointments
     .map((pid) => index.perkById.get(pid) ?? null)
@@ -1001,7 +1001,7 @@ export function CompactTeamSummary({ build, data, index }: { build: Build; data:
     rows.push({
       key: 'perks',
       label: `Perks (${perks.length})`,
-      text: perks.map((p) => `${p.name} ${ranks[p.id] ?? 0}/${p.ranks}`).join(' · '),
+      text: perks.map(({ perk, rank, orderIndex }) => `#${orderIndex + 1} ${perk.name} ${rank}/${perk.ranks}`).join(' · '),
     });
   }
   if (anoints.length) {

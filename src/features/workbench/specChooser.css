@@ -1,0 +1,429 @@
+/* ==========================================================================
+   Siralim Atlas — Specialization chooser modal
+   Prefix: .fsc-* ; tokens from styles/base.css
+   ========================================================================== */
+
+.fsc-modal {
+  width: min(820px, 96vw);
+  max-width: min(820px, 96vw);
+  height: min(88vh, 840px);
+  max-height: 88vh;
+}
+.fsc-body {
+  padding: 0 !important;
+  overflow: hidden !important;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.fsc-modal .modal-foot {
+  padding: 8px 12px;
+  align-items: stretch;
+  flex: none;
+}
+
+/* Controls */
+.fsc-controls {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px 9px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.014);
+}
+.fsc-search {
+  min-height: 36px;
+}
+.fsc-search input[type='search']::-webkit-search-cancel-button {
+  display: none;
+}
+.fsc-chips {
+  gap: 5px;
+}
+.fsc-chip {
+  min-height: 30px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.fsc-chip .chip-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.fsc-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--faint);
+  line-height: 1.35;
+}
+.fsc-status strong {
+  color: var(--ink-soft);
+  font-weight: 650;
+}
+.fsc-status-current strong {
+  color: var(--gold-bright);
+}
+
+/* List + cards */
+.fsc-list {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fsc-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+  min-width: 0;
+}
+.fsc-card:hover {
+  border-color: var(--border-strong);
+  background: var(--panel);
+}
+.fsc-card.is-current {
+  border-left: 2px solid var(--gold);
+}
+.fsc-card.is-selected {
+  border-color: rgba(215, 178, 106, 0.72);
+  background: linear-gradient(90deg, rgba(215, 178, 106, 0.09), rgba(215, 178, 106, 0.02) 55%), var(--panel);
+  box-shadow: 0 0 0 1px rgba(215, 178, 106, 0.25);
+}
+.fsc-card-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px 6px;
+  border: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.fsc-card-pick:focus-visible {
+  outline-offset: -2px;
+}
+.fsc-seal {
+  margin-top: 1px;
+}
+.fsc-card-content {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.fsc-card-top {
+  display: flex;
+  align-items: center;
+  gap: 3px 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.fsc-card-name {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.fsc-card.is-selected .fsc-card-name {
+  color: var(--gold-bright);
+}
+.fsc-card-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.fsc-card-tags .pill {
+  font-size: 10px;
+  padding: 0 5px;
+}
+.fsc-card-tags .mini-tag {
+  font-size: 9.5px;
+}
+.fsc-starter-tag {
+  background: rgba(110, 201, 139, 0.12);
+  color: #a5e2b8;
+}
+.fsc-starter-tag.is-no {
+  background: rgba(232, 235, 240, 0.07);
+  color: var(--faint);
+}
+.fsc-card-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.fsc-card.is-selected .fsc-card-desc {
+  color: var(--ink-soft);
+}
+.fsc-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 5px 8px;
+  flex-wrap: wrap;
+  padding: 0 10px 8px 10px;
+  min-width: 0;
+}
+.fsc-card-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--faint);
+  min-width: 0;
+}
+.fsc-card-unlock {
+  font-weight: 500;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 280px;
+}
+.fsc-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.fsc-perks-toggle {
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.fsc-perks-toggle svg {
+  transition: transform 0.12s ease;
+  flex: none;
+}
+.fsc-perks-toggle svg.is-open {
+  transform: rotate(180deg);
+}
+.fsc-card-choose {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+}
+.fsc-perks {
+  margin: 0 10px 9px 62px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: rgba(14, 16, 20, 0.55);
+  animation: fsc-reveal 0.14s ease;
+}
+@keyframes fsc-reveal {
+  from { opacity: 0; transform: translateY(-3px); }
+}
+.fsc-perks-empty {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.fsc-perk-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 14px;
+}
+.fsc-perk {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 3px 0 4px;
+  border-bottom: 1px solid rgba(43, 48, 59, 0.6);
+  min-width: 0;
+}
+.fsc-perk-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.fsc-perk-meta {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fsc-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.fsc-empty p {
+  margin: 0;
+  max-width: 420px;
+}
+
+/* Footer */
+.fsc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px 12px;
+  flex-wrap: wrap;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+}
+.fsc-foot-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+.fsc-foot-status strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+.fsc-foot-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.fsc-foot-dot {
+  color: var(--faint);
+}
+.fsc-foot-none {
+  color: var(--muted);
+}
+.fsc-foot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+.fsc-skip {
+  font-weight: 600;
+  color: var(--muted);
+}
+.fsc-choose-btn {
+  min-width: 132px;
+  min-height: 32px;
+}
+
+@media (max-width: 720px) {
+  .fsc-modal {
+    width: 100%;
+    max-width: 100%;
+    height: 92vh;
+    max-height: 92vh;
+    border-radius: 10px 10px 0 0;
+    border-bottom: 0;
+  }
+  .fsc-modal .modal-foot {
+    padding: 8px 10px;
+  }
+  .fsc-controls {
+    padding: 9px 10px 8px;
+    gap: 6px;
+  }
+  .fsc-search {
+    min-height: 40px;
+  }
+  .fsc-search input {
+    font-size: 14px;
+  }
+  .fsc-chip {
+    min-height: 40px;
+    padding: 6px 11px;
+    font-size: 12px;
+  }
+  .fsc-list {
+    padding: 9px 10px 12px;
+    gap: 7px;
+  }
+  .fsc-card-pick {
+    padding: 9px 9px 6px;
+    gap: 8px;
+  }
+  .fsc-card-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+  .fsc-perks-toggle,
+  .fsc-card-choose {
+    min-height: 40px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .fsc-card-actions .fsc-perks-toggle {
+    flex: 1 1 auto;
+  }
+  .fsc-card-actions .fsc-card-choose {
+    flex: 1 1 140px;
+  }
+  .fsc-perks {
+    margin: 0 9px 9px 9px;
+    padding: 7px 8px;
+  }
+  .fsc-perk-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fsc-card-unlock {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .fsc-foot {
+    align-items: stretch;
+  }
+  .fsc-foot-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+  .fsc-skip {
+    flex: 1 1 100%;
+    min-height: 40px;
+    white-space: normal;
+    border: 1px solid var(--border);
+    background: rgba(232, 235, 240, 0.03);
+  }
+  .fsc-choose-btn {
+    flex: 1 1 100%;
+    min-height: 42px;
+    font-size: 13px;
+  }
+}

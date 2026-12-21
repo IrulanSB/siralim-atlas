@@ -7,6 +7,7 @@ import { createEmptyBuild } from './build';
 import * as compareLib from './compare';
 import {
   buildContentFingerprint,
+  coverageOptionsSignature,
   formatCompareKey,
   myBuildEntry,
   parseCompareKey,
@@ -371,5 +372,26 @@ describe('compare helpers on shared builds', () => {
     expect(suggestRelevantLibrary(copy, withLibrary([unrelated]), index, 6)).toEqual([]);
     expect(suggestRelevantLibrary(copy, withLibrary([]), index, 6)).toEqual([]);
     expect(compareLib.defaultSharedAnchors(withLibrary([]), index, 3)).toEqual([]);
+  });
+});
+
+describe('scenario-independent coverage cache signature', () => {
+  it('ignores scenario/scenarioId/encounter/enemyLevel but reacts to derivation settings', () => {
+    const base = {
+      level: 100, horizon: 5, scenario: 'dummy' as const, gearMode: 'benchmark' as const,
+      baseline: { guildBonuses: false, mastery: false, knowledge: false, personality: false },
+      dummy: { hp: null, defense: null }, scenarioId: null, realmDepth: 64, enemyLevel: null, encounter: null,
+    };
+    const sig = coverageOptionsSignature(base);
+    expect(coverageOptionsSignature({ ...base, scenario: 'library', scenarioId: 'gate:4080:d1', enemyLevel: 250 })).toBe(sig);
+    expect(coverageOptionsSignature({
+      ...base,
+      scenario: 'custom',
+      encounter: { label: 'X', waves: [[{ creatureId: 'creature:aegis-angel' }]] },
+    })).toBe(sig);
+    expect(coverageOptionsSignature({ ...base, level: 99 })).not.toBe(sig);
+    expect(coverageOptionsSignature({ ...base, gearMode: 'max' })).not.toBe(sig);
+    expect(coverageOptionsSignature({ ...base, baseline: { ...base.baseline, mastery: true } })).not.toBe(sig);
+    expect(coverageOptionsSignature({ ...base, horizon: 8 })).not.toBe(sig);
   });
 });

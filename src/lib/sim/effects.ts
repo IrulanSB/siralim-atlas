@@ -889,16 +889,20 @@ function buildSpellModel(spell: Spell): SpellModel {
   const name = spell.name.toLowerCase();
 
   const dmgMatch = text.match(/\b(small|moderate|large|massive|devastating) amount of damage/i);
-  if (dmgMatch) {
+  // "Barrier that absorbs a moderate amount of damage" is not spell damage.
+  const dmgAbsorbed = !!dmgMatch && /\babsorbs?\s+(?:up\s+to\s+)?(?:a\s+|an\s+)?$/i.test(text.slice(Math.max(0, dmgMatch.index! - 24), dmgMatch.index!));
+  if (dmgMatch && !dmgAbsorbed) {
     const tier = tierFromWord(dmgMatch[1]);
     let targets: SpellTargets = 'single';
     if (/^(?:all enemies|enemies) take/i.test(text) || /all enemies take (?:a|an) (?:small|moderate|large|massive|devastating) amount of damage/i.test(text) || /^enemies take/i.test(text) || /each enemy takes/i.test(text)) targets = 'all';
     model.damage = { tier, targets };
     addRule(model, `${tier.label} ${targets === 'all' ? 'all-enemy' : 'single-target'} damage`);
-  } else if (/\bdeals? (?:a )?(small|moderate|large|massive|devastating) amount of damage/i.test(text) || /\btakes? (?:a )?(small|moderate|large|massive|devastating) amount of damage/i.test(text)) {
-    const m = text.match(/\b(small|moderate|large|massive|devastating) amount of damage/i)!;
-    model.damage = { tier: tierFromWord(m[1]), targets: 'single' };
-    addRule(model, `${tierFromWord(m[1]).label} single-target damage`);
+  } else if (!dmgAbsorbed) {
+    const takeM = /\b(?:deals?|takes?)\s+(?:a\s+)?(small|moderate|large|massive|devastating) amount of damage/i.exec(text);
+    if (takeM) {
+      model.damage = { tier: tierFromWord(takeM[1]), targets: 'single' };
+      addRule(model, `${tierFromWord(takeM[1]).label} single-target damage`);
+    }
   }
 
   // Statuses explicitly applied by the spell ("afflicted with X", "afflicts ... with X").

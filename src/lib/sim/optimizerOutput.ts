@@ -6,7 +6,13 @@ import { DEFAULT_CONTROL_WEIGHT, GEAR_POLICIES, PARTNER_POOL_SCOPES, type Optimi
 import { FUSION_POLICIES } from './types';
 import type { MadeBuildOption } from './optimizerCompare';
 import { buildComparePath, embeddedBuildId } from '../compareShare';
-import { formatCompareKey } from '../compare';
+import { formatCompareKey, type CompareEntry } from '../compare';
+import {
+  COMPARE_SCENARIO_SET_VERSION,
+  extractCompareBuildSignal,
+  suggestCompareScenarios,
+  type CompareScenarioPlan,
+} from './compareScenarios';
 
 export function uniqueOptimizedName(base: string, existing: string[]): string {
   const wanted = base.trim() || 'Optimized build';
@@ -90,23 +96,30 @@ export interface SaveAndCompareNavigation {
   picks: string[];
   embedded: Build[];
   settings: SimOptions;
+  scenarioSet: CompareScenarioPlan;
 }
 
 /** Strip shared-origin markers from comparison embedded copies so Compare shows exactly the two chosen builds. */
 function stripOriginForCompare(build: Build): Build {
   const clone = JSON.parse(JSON.stringify(build)) as Build;
   delete clone.originSharedId;
+  delete clone.originGuideId;
+  delete clone.originStageId;
   return clone;
 }
 
 /**
  * Compose the Save & Compare navigation: full Compare with exactly the optimized saved copy and the
- * one chosen made build embedded (self-contained), plus snapshot-derived enemy-benchmark SimOptions.
+ * one chosen made build embedded (self-contained), plus snapshot-derived enemy-benchmark SimOptions
+ * and the auto benchmark scenario set (current link scenario first, then Dummy, Enemy attack and an
+ * auto library pick when data/index are supplied — Otherwise the auto set is recomputed by Compare).
  */
 export function buildSaveAndCompareNavigation(args: {
   optimizedCopy: Build;
   made: MadeBuildOption;
   result: OptimizerResultV2;
+  data?: AppData;
+  index?: DataIndexes;
 }): SaveAndCompareNavigation {
   const embedded = [stripOriginForCompare(args.optimizedCopy), stripOriginForCompare(args.made.build)];
   const picks = [
@@ -114,6 +127,32 @@ export function buildSaveAndCompareNavigation(args: {
     formatCompareKey('mine', embeddedBuildId(1)),
   ];
   const settings = args.result.enemyBenchmarkOptions;
-  const path = buildComparePath(picks, { settings, embedded });
-  return { path, picks, embedded, settings };
+  let scenarioSet: CompareScenarioPlan = {
+    version: COMPARE_SCENARIO_SET_VERSION,
+    mode: 'auto',
+    picks: [{ kind: 'dummy' }, { kind: 'enemy-attack' }],
+    gateDifficulty: 1,
+  };
+  if (args.data && args.index) {
+    const entries: CompareEntry[] = [
+      { key: picks[0], source: 'mine', name: embedded[0].name || 'Optimized copy', subtitle: '', build: embedded[0] },
+      { key: picks[1], source: 'mine', name: embedded[1].name || args.made.label || 'Made build', subtitle: '', build: embedded[1] },
+    ];
+    const signals = entries.map((entry) => extractCompareBuildSignal(entry, args.data!, args.index!));
+    const suggestion = suggestCompareScenarios({
+      signals,
+      baseOptions: settings,
+      data: args.data,
+      index: args.index,
+      currentFirst: true,
+    });
+    scenarioSet = {
+      version: COMPARE_SCENARIO_SET_VERSION,
+      mode: 'auto',
+      picks: suggestion.picks.map((p) => p.spec),
+      gateDifficulty: suggestion.gateDifficulty,
+    };
+  }
+  const path = buildComparePath(picks, { settings, scenarioSet, embedded });
+  return { path, picks, embedded, settings, scenarioSet };
 }

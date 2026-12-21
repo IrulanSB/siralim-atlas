@@ -1,5 +1,6 @@
 // @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
 import fs from 'node:fs';
+import LZString from 'lz-string';
 import { describe, expect, it } from 'vitest';
 import type { AppData, Build, SharedBuildRecord } from './types';
 import { buildIndexes } from './sim/dataCore';
@@ -11,13 +12,24 @@ import {
   buildCompareSearch,
   buildCompareShareLink,
   buildCompareUrl,
+  clearCompareScenarioSet,
   decodeCompareEmbeddedBuilds,
+  decodeCompareScenarioSet,
   decodeCompareSettings,
   encodeCompareEmbeddedBuilds,
+  encodeCompareScenarioSet,
   encodeCompareSettings,
+  loadCompareScenarioSet,
   parseCompareShareLocation,
+  saveCompareScenarioSet,
+  storageKeyForCompareScenarioSet,
 } from './compareShare';
-import { formatCompareKey, myBuildEntry, sharedBuildEntry, type CompareEntry } from './compare';
+import { formatCompareKey, myBuildEntry, sharedBuildEntry, type CompareEntry, type CompareStorage } from './compare';
+import {
+  COMPARE_SCENARIO_SET_VERSION,
+  DEFAULT_MIDGAME_PACK_ID,
+  type CompareScenarioPlan,
+} from './sim/compareScenarios';
 
 function readShard<T>(name: string): T {
   const url = new URL(`../../public/data/${name}.json`, import.meta.url);
@@ -342,3 +354,178 @@ describe('parseCompareShareLocation', () => {
     expect(parseCompareShareLocation('duck=1&b=lib:shared:alpha').picks).toEqual(['lib:shared:alpha']);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Scenario set (`set=`) + sessionStorage
+// ---------------------------------------------------------------------------
+
+function memorySessionStorage(): CompareStorage & { dump: () => Record<string, string> } {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) as string : null),
+    setItem: (key, value) => { map.set(key, value); },
+    removeItem: (key) => { map.delete(key); },
+    dump: () => Object.fromEntries(map.entries()),
+  };
+}
+
+const scenarioPlan: CompareScenarioPlan = {
+  version: COMPARE_SCENARIO_SET_VERSION,
+  mode: 'custom',
+  picks: [
+    { kind: 'current' },
+    { kind: 'dummy' },
+    { kind: 'enemy-attack' },
+    { kind: 'library', id: DEFAULT_MIDGAME_PACK_ID },
+  ],
+  gateDifficulty: 2,
+};
+
+describe('scenario set share parameter (set=)', () => {
+  it('round-trips a scenario set through URL-safe encoding and parseCompareShareLocation', () => {
+    const encoded = encodeCompareScenarioSet(scenarioPlan);
+    expect(encoded.length).toBeGreaterThan(0);
+    expect(encoded).not.toMatch(/[\s"{}]/);
+    const decoded = decodeCompareScenarioSet(encoded, data, index);
+    expect(decoded.invalid).toBe(false);
+    expect(decoded.plan).toEqual(scenarioPlan);
+    expect(decoded.diagnostics).toEqual([]);
+    expect(encodeCompareScenarioSet(null)).toBe('');
+    expect(decodeCompareScenarioSet(encodeURIComponent(encoded), data, index).plan).toEqual(scenarioPlan);
+
+    const search = buildCompareSearch(['lib:shared:alpha'], {
+      settings: sampleOptions(),
+      scenarioSet: scenarioPlan,
+      embedded: [],
+    });
+    expect(search).toContain('set=');
+    const parsed = parseCompareShareLocation(search, data, index);
+    expect(parsed.hasPicksParam).toBe(true);
+    expect(parsed.hasSettingsParam).toBe(true);
+    expect(parsed.hasScenarioSetParam).toBe(true);
+    expect(parsed.scenarioSet).toEqual(scenarioPlan);
+    expect(parsed.scenarioSetInvalid).toBe(false);
+    expect(parsed.scenarioSetDiagnostics).toEqual([]);
+  });
+
+  it('parses set= from bare query, hash-router URL and full URL', () => {
+    const encoded = encodeCompareScenarioSet(scenarioPlan);
+    for (const url of [
+      `?b=lib:shared:alpha&set=${encoded}`,
+      `#/compare?b=lib:shared:alpha&set=${encoded}`,
+      `https://example.test/app/#/compare?b=lib:shared:alpha&set=${encoded}`,
+      `#b=lib:shared:alpha&set=${encoded}`,
+    ]) {
+      const parsed = parseCompareShareLocation(url, data, index);
+      expect(parsed.picks).toEqual(['lib:shared:alpha']);
+      expect(parsed.scenarioSet).toEqual(scenarioPlan);
+    }
+  });
+
+  it('is carried in share links only when the settings snapshot is included', () => {
+    const withSettings = buildCompareShareLink({
+      entries: [sharedEntry], settings: sampleOptions(), scenarioSet: scenarioPlan,
+      origin: 'https://atlas.test', pathname: '/',
+    });
+    expect(withSettings.url).toContain('#/compare?b=');
+    expect(withSettings.url).toContain('&s=');
+    expect(withSettings.url).toContain('&set=');
+    expect(parseCompareShareLocation(withSettings.url, data, index).scenarioSet).toEqual(scenarioPlan);
+
+    const withoutSettings = buildCompareShareLink({
+      entries: [sharedEntry], settings: null, scenarioSet: scenarioPlan,
+      origin: 'https://atlas.test', pathname: '/',
+    });
+    expect(withoutSettings.url).not.toContain('s=');
+    expect(withoutSettings.url).not.toContain('set=');
+    expect(parseCompareShareLocation(withoutSettings.url, data, index).hasScenarioSetParam).toBe(false);
+    expect(parseCompareShareLocation(withoutSettings.url, data, index).scenarioSet).toBeNull();
+  });
+
+  it('legacy s= links keep the explicit scenario in settings with no scenario set param', () => {
+    const legacyOpts = sampleOptions();
+    const search = buildCompareSearch(['lib:shared:alpha', 'lib:shared:beta'], { settings: legacyOpts });
+    const parsed = parseCompareShareLocation(search, data, index);
+    expect(parsed.hasSettingsParam).toBe(true);
+    expect(parsed.settings?.scenario).toBe('library');
+    expect(parsed.settings?.scenarioId).toBe('some-scenario-id');
+    expect(parsed.settings?.enemyLevel).toBe(105);
+    expect(parsed.hasScenarioSetParam).toBe(false);
+    expect(parsed.scenarioSet).toBeNull();
+    expect(parsed.scenarioSetInvalid).toBe(false);
+  });
+
+  it('tolerates invalid, unknown, legacy, profile-only, duplicate and over-limit set picks with diagnostics', () => {
+    const profileOnlyId = data.scenarios.scenarios.find((d) => d.statsPolicy === 'profile-only')!.id;
+    const badPayload = LZStringCompress({ v: 1, mode: 'custom', gateDifficulty: 99, picks: [
+      'realm', 'bogus', `library:${profileOnlyId}`, 'library:missing:nope', 'dummy', 'dummy',
+      'enemy-attack', 'current', `library:${DEFAULT_MIDGAME_PACK_ID}`, 'library:gate:4080:d1',
+    ] });
+    const decoded = decodeCompareScenarioSet(badPayload, data, index);
+    expect(decoded.invalid).toBe(false);
+    expect(decoded.plan?.gateDifficulty).toBe(10);
+    expect(decoded.plan?.picks.map((p) => (p.kind === 'library' ? `library:${p.id}` : p.kind))).toEqual([
+      'dummy', 'enemy-attack', 'current', `library:${DEFAULT_MIDGAME_PACK_ID}`,
+    ]);
+    const reasons = decoded.diagnostics.map((d) => d.reason);
+    expect(reasons).toEqual(expect.arrayContaining(['legacy', 'invalid', 'profileOnly', 'unavailable', 'duplicate', 'limit']));
+
+    const parsed = parseCompareShareLocation(`?b=lib:shared:alpha&s=${encodeCompareSettings(sampleOptions())}&set=${badPayload}`, data, index);
+    expect(parsed.scenarioSet?.picks.length).toBe(4);
+    expect(parsed.scenarioSetDiagnostics.length).toBeGreaterThan(0);
+    expect(parsed.scenarioSetInvalid).toBe(false);
+  });
+
+  it('flags undecodable or malformed scenario sets without breaking picks/settings parsing', () => {
+    const bad = parseCompareShareLocation(`?b=lib:shared:alpha&s=${encodeCompareSettings(sampleOptions())}&set=not-valid-lz`, data, index);
+    expect(bad.picks).toEqual(['lib:shared:alpha']);
+    expect(bad.settings).toEqual(sampleOptions());
+    expect(bad.hasScenarioSetParam).toBe(true);
+    expect(bad.scenarioSet).toBeNull();
+    expect(bad.scenarioSetInvalid).toBe(true);
+    expect(bad.scenarioSetDiagnostics[0]?.reason).toBe('invalid');
+
+    const wrongVersion = decodeCompareScenarioSet(LZStringCompress({ v: 99, mode: 'custom', picks: ['dummy'] }));
+    expect(wrongVersion.plan).toBeNull();
+    expect(wrongVersion.invalid).toBe(true);
+    expect(decodeCompareScenarioSet('').invalid).toBe(true);
+    expect(decodeCompareScenarioSet(null).invalid).toBe(true);
+  });
+
+  it('persists scenario sets per scope in sessionStorage and degrades gracefully', () => {
+    expect(storageKeyForCompareScenarioSet('global')).toBe('atlas.compare.set.v1.global');
+    expect(storageKeyForCompareScenarioSet('build:abc')).toBe('atlas.compare.set.v1.build:abc');
+    expect(storageKeyForCompareScenarioSet('  ')).toBe('atlas.compare.set.v1.global');
+    const storage = memorySessionStorage();
+    saveCompareScenarioSet('build:abc', scenarioPlan, storage);
+    const stored = storage.dump()['atlas.compare.set.v1.build:abc'];
+    expect(JSON.parse(stored)).toEqual({
+      v: 1, mode: 'custom', gateDifficulty: 2,
+      picks: ['current', 'dummy', 'enemy-attack', `library:${DEFAULT_MIDGAME_PACK_ID}`],
+    });
+    const loaded = loadCompareScenarioSet('build:abc', storage);
+    expect(loaded?.plan).toEqual(scenarioPlan);
+    expect(loaded?.diagnostics).toEqual([]);
+    expect(loaded?.invalid).toBe(false);
+    expect(loadCompareScenarioSet('other', storage)).toBeNull();
+
+    // Corrupt stored payload -> invalid diagnostic, never throws.
+    storage.setItem('atlas.compare.set.v1.bad', '{not json');
+    const bad = loadCompareScenarioSet('bad', storage);
+    expect(bad?.plan).toBeNull();
+    expect(bad?.invalid).toBe(true);
+    expect(bad?.diagnostics[0]?.reason).toBe('invalid');
+
+    clearCompareScenarioSet('build:abc', storage);
+    expect(loadCompareScenarioSet('build:abc', storage)).toBeNull();
+    // Unavailable storage -> no-ops / null.
+    saveCompareScenarioSet('x', scenarioPlan, null);
+    clearCompareScenarioSet('x', null);
+    expect(loadCompareScenarioSet('x', null)).toBeNull();
+  });
+});
+
+function LZStringCompress(value: unknown): string {
+  // Mirrors encodeCompareScenarioSet but lets tests craft invalid/mixed payloads.
+  return LZString.compressToEncodedURIComponent(JSON.stringify(value));
+}

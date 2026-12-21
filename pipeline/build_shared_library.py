@@ -48,7 +48,7 @@ TITLE_MIN, TITLE_MAX = 3, 70
 CREDIT_MIN, CREDIT_MAX = 2, 60
 SUMMARY_MIN, SUMMARY_MAX = 20, 160
 STRATEGY_MIN, STRATEGY_MAX = 80, 4000
-OPTIONAL_STRATEGY_MAX = 4000
+OPTIONAL_STRATEGY_MAX = 1200
 RD_MIN, RD_MAX = 1, 600
 TAGS_MAX = 4
 URL_MAX = 500
@@ -63,6 +63,21 @@ MAX_PROVENANCE_NOTE = 500
 MAX_CONTENT_WARNINGS = 10
 CONTENT_WARNING_MAX = 200
 MAX_ISO_LEN = 40
+COMMENTARY_TOTAL_MAX = 12000
+STRATEGY_FIELD_LIMITS = {
+    "turnOrder": (1, 1200),
+    "macros": (1, 1200),
+    "statPriorities": (1, 800),
+    "matchups": (1, 800),
+    "weakness": (1, 600),
+    "whenToUse": (1, 500),
+    "gate": (1, 800),
+    "mandatory": (1, 800),
+    "anointNotes": (1, 800),
+    "relicNotes": (1, 800),
+    "changelog": (1, 400),
+    "setup": (STRATEGY_MIN, STRATEGY_MAX),
+}
 
 SUBMISSION_TAGS = (
     "beginner-friendly",
@@ -123,6 +138,7 @@ INPUT_REQUIRED = {"slug", "name", "reviewer", "reviewedAt", "approvedAt", "publi
 INPUT_OPTIONAL = {
     "author", "credit", "description", "summary", "stage", "rd", "experimental", "tags",
     "whenToUse", "mandatory", "gate", "weakness", "setup", "anointNotes", "relicNotes",
+    "turnOrder", "macros", "statPriorities", "matchups", "changelog",
     "contentWarnings", "reviewerNote", "submissionId", "sourceUrl", "plannerUrl", "provenanceNote",
 }
 INPUT_ALLOWED = INPUT_REQUIRED | INPUT_OPTIONAL
@@ -137,7 +153,10 @@ ARTIFACT_ALLOWED = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots",
 NETHER_ALLOWED = {"enabled", "rarity", "traitIds", "spellIds", "extraGemSlots", "note"}
 GEM_ALLOWED = {"spellId", "tier", "propertyIds"}
 RELIC_ALLOWED = {"id", "relicId", "bearer", "rank"}
-STRATEGY_FIELDS = ("whenToUse", "mandatory", "gate", "weakness", "setup", "anointNotes", "relicNotes")
+STRATEGY_FIELDS = (
+    "whenToUse", "mandatory", "gate", "weakness", "setup", "anointNotes", "relicNotes",
+    "turnOrder", "macros", "statPriorities", "matchups", "changelog",
+)
 
 
 def load(name: str):
@@ -171,6 +190,80 @@ def parse_iso(value) -> datetime | None:
 
 def normalize_public_text(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def _is_blank_ref(value) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _all_blank_refs(values) -> bool:
+    if values is None:
+        return True
+    if not isinstance(values, list):
+        return False
+    return all(_is_blank_ref(v) for v in values)
+
+
+def is_pristine_empty_slot(slot) -> bool:
+    """True when a slot has no creature and no artifact, gem, nether, notes, trait, or fusion content."""
+    if not isinstance(slot, dict):
+        return False
+    if slot.get("creatureId") is not None:
+        return False
+    if not _is_blank_ref(slot.get("fusionId")):
+        return False
+    if not _is_blank_ref(slot.get("artifactTraitId")):
+        return False
+    notes = slot.get("notes", "")
+    if not isinstance(notes, str) or notes.strip():
+        return False
+    art = slot.get("artifact")
+    if art is not None:
+        if not isinstance(art, dict):
+            return False
+        if not _is_blank_ref(art.get("typeId")):
+            return False
+        if art.get("tier", 1) != 1:
+            return False
+        if art.get("extraUpgrade", False) is not False:
+            return False
+        if not _all_blank_refs(art.get("statSlots")):
+            return False
+        if not _all_blank_refs(art.get("trickSlots")):
+            return False
+        if not _is_blank_ref(art.get("spellSlotId")):
+            return False
+    nether = slot.get("nether")
+    if nether is not None:
+        if not isinstance(nether, dict):
+            return False
+        if nether.get("enabled", False) is not False:
+            return False
+        if nether.get("rarity", 0) != 0:
+            return False
+        if not _all_blank_refs(nether.get("traitIds")):
+            return False
+        if not _all_blank_refs(nether.get("spellIds")):
+            return False
+        if nether.get("extraGemSlots", 0) != 0:
+            return False
+        note = nether.get("note", "")
+        if not isinstance(note, str) or note.strip():
+            return False
+    gems = slot.get("gems")
+    if gems is not None:
+        if not isinstance(gems, list):
+            return False
+        for gem in gems:
+            if not isinstance(gem, dict):
+                return False
+            if not _is_blank_ref(gem.get("spellId")):
+                return False
+            if gem.get("tier", 1) != 1:
+                return False
+            if not _all_blank_refs(gem.get("propertyIds")):
+                return False
+    return True
 
 
 def text_problem(text: str) -> str | None:
@@ -464,21 +557,25 @@ def normalize_record(raw, filename_slug: str, ctx: Context, errors: list[str]):
         tags.append(t)
 
     strategy: dict[str, str] = {}
+    commentary_total = 0
     for key in STRATEGY_FIELDS:
         if key in raw:
-            min_len = STRATEGY_MIN if key == "setup" else 1
-            max_len = STRATEGY_MAX if key == "setup" else OPTIONAL_STRATEGY_MAX
+            min_len, max_len = STRATEGY_FIELD_LIMITS[key]
             text = check_public_text(key, raw[key], fail, min_len=min_len, max_len=max_len,
                                      required=True)
             if not text:
                 return None
             strategy[key] = text
+            commentary_total += len(text)
 
     content_warnings = None
     if "contentWarnings" in raw:
         cw = raw["contentWarnings"]
         if not isinstance(cw, list):
             fail("contentWarnings must be a list of strings")
+            return None
+        if not cw:
+            fail("contentWarnings must not be empty when present; omit the key when unused")
             return None
         if len(cw) > MAX_CONTENT_WARNINGS:
             fail(f"contentWarnings must have at most {MAX_CONTENT_WARNINGS} entries (got {len(cw)})")
@@ -490,8 +587,15 @@ def normalize_record(raw, filename_slug: str, ctx: Context, errors: list[str]):
             if not text:
                 return None
             cleaned.append(text)
+            commentary_total += len(text)
         if cleaned:
             content_warnings = cleaned
+    if commentary_total > COMMENTARY_TOTAL_MAX:
+        fail(
+            f"commentary is too long (currently {commentary_total} characters; combined limit "
+            f"{COMMENTARY_TOTAL_MAX} across setup and optional guide fields)"
+        )
+        return None
 
     reviewer_note = None
     if "reviewerNote" in raw:
@@ -696,6 +800,10 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
         if slot is None:
             return None
         party.append(slot)
+    creature_count = sum(1 for p in party if p["creatureId"])
+    if creature_count < 1:
+        fail(f"build.party must include at least 1 resolving creature (got {creature_count}); partial parties of 1–6 are allowed")
+        return None
 
     # --- Perk ranks ---
     perk_ranks_raw = raw.get("perkRanks", {})
@@ -777,6 +885,9 @@ def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
                 fail(f"{rel_label}: slot {bearer + 1} has more than one Relic")
                 return None
             seen_bearers.add(bearer)
+            if party[bearer].get("creatureId") is None:
+                fail(f"{rel_label}: Relic bearer slot {bearer + 1} has no creature; relic bearers must target a filled slot")
+                return None
         rank = relic_raw.get("rank", 1)
         if not is_int(rank) or not (1 <= rank <= 100):
             fail(f"{rel_label}.rank must be an integer 1..100")
@@ -868,8 +979,44 @@ def normalize_slot(raw, slug: str, index: int, label: str, ctx: Context, fail):
         fail(f"{label} unknown keys rejected: {', '.join(extra)}")
         return None
     creature_id = raw.get("creatureId")
+    if creature_id is None:
+        if not is_pristine_empty_slot(raw):
+            fail(
+                f"{label}: empty party slot (creatureId null) must be pristine; "
+                "remove artifact, gems, nether, notes, fusion, or artifactTrait content"
+            )
+            return None
+        stat_len = len(ctx.stat_tiers) or 3
+        trick_len = len(ctx.trick_tiers) or 2
+        return {
+            "id": f"ssl-{slug}-{index + 1}",
+            "creatureId": None,
+            "fusionId": None,
+            "artifact": {
+                "typeId": None,
+                "tier": 1,
+                "extraUpgrade": False,
+                "statSlots": [None] * stat_len,
+                "trickSlots": [None] * trick_len,
+                "spellSlotId": None,
+            },
+            "artifactTraitId": None,
+            "nether": {
+                "enabled": False,
+                "rarity": 0,
+                "traitIds": [None] * ctx.max_nether_traits,
+                "spellIds": [None] * ctx.max_nether_spells,
+                "extraGemSlots": 0,
+                "note": "",
+            },
+            "gems": [
+                {"spellId": None, "tier": 1, "propertyIds": [None, None, None]}
+                for _ in range(ctx.default_gem_slots)
+            ],
+            "notes": "",
+        }
     if not isinstance(creature_id, str) or creature_id not in ctx.creature_ids:
-        fail(f"{label}.creatureId must resolve to a known creature")
+        fail(f"{label}.creatureId must be null (for a pristine empty slot) or resolve to a known creature")
         return None
     fusion_id = raw.get("fusionId")
     if fusion_id is not None and (not isinstance(fusion_id, str) or fusion_id not in ctx.creature_ids):

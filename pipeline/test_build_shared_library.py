@@ -127,8 +127,13 @@ class SharedBuildBase(unittest.TestCase):
             "mandatory": "Keep the shield up.",
             "gate": "No hard gate.",
             "weakness": "Low burst damage.",
+            "turnOrder": "Turn 1: buff -> shield.",
+            "macros": "Shield macro each turn.",
+            "statPriorities": "Health then Defense.",
+            "matchups": "Good vs slow bosses.",
             "anointNotes": "Use Anointments for sustain.",
             "relicNotes": "Relics are optional.",
+            "changelog": "v1.",
             "contentWarnings": ["Contains bright spell effects."],
             "tags": ["beginner-friendly", "tanky"],
             "stage": "story",
@@ -175,6 +180,11 @@ class TestNormalizeRecord(SharedBuildBase):
         self.assertEqual(out["credit"], "Test Player")
         self.assertEqual(out["description"], SUMMARY)
         self.assertEqual(out["setup"], STRATEGY)
+        self.assertEqual(out["turnOrder"], "Turn 1: buff -> shield.")
+        self.assertEqual(out["macros"], "Shield macro each turn.")
+        self.assertEqual(out["statPriorities"], "Health then Defense.")
+        self.assertEqual(out["matchups"], "Good vs slow bosses.")
+        self.assertEqual(out["changelog"], "v1.")
         self.assertEqual(out["tags"], ["beginner-friendly", "tanky"])
         self.assertEqual(out["contentWarnings"], ["Contains bright spell effects."])
         self.assertEqual(out["reviewer"], "IrulanSB")
@@ -195,7 +205,8 @@ class TestNormalizeRecord(SharedBuildBase):
         record = self.make_record()
         for key in (
             "author", "summary", "stage", "rd", "experimental", "tags", "whenToUse", "mandatory",
-            "gate", "weakness", "setup", "anointNotes", "relicNotes", "contentWarnings",
+            "gate", "weakness", "setup", "anointNotes", "relicNotes", "turnOrder", "macros",
+            "statPriorities", "matchups", "changelog", "contentWarnings",
             "reviewerNote", "submissionId", "sourceUrl", "plannerUrl", "provenanceNote",
         ):
             record.pop(key, None)
@@ -209,7 +220,10 @@ class TestNormalizeRecord(SharedBuildBase):
         self.assertIsNone(out["plannerUrl"])
         self.assertIsNone(out["submissionId"])
         self.assertEqual(out["provenanceNote"], builder.DEFAULT_PROVENANCE_NOTE)
-        for key in ("setup", "reviewerNote", "contentWarnings", "whenToUse"):
+        for key in (
+            "setup", "reviewerNote", "contentWarnings", "whenToUse", "turnOrder", "macros",
+            "statPriorities", "matchups", "changelog",
+        ):
             self.assertNotIn(key, out)
 
     def test_exact_maximum_boundaries_are_accepted(self) -> None:
@@ -219,7 +233,9 @@ class TestNormalizeRecord(SharedBuildBase):
         record["author"] = record["credit"]
         record["description"] = "D" * builder.SUMMARY_MAX
         record["setup"] = "S" * builder.STRATEGY_MAX
-        record["whenToUse"] = "W" * builder.OPTIONAL_STRATEGY_MAX
+        record["whenToUse"] = "W" * builder.STRATEGY_FIELD_LIMITS["whenToUse"][1]
+        record["anointNotes"] = "A" * builder.STRATEGY_FIELD_LIMITS["anointNotes"][1]
+        record["relicNotes"] = "R" * builder.STRATEGY_FIELD_LIMITS["relicNotes"][1]
         record["tags"] = list(builder.SUBMISSION_TAGS[:builder.TAGS_MAX])
         record["contentWarnings"] = ["W" * builder.CONTENT_WARNING_MAX] * builder.MAX_CONTENT_WARNINGS
         record["reviewer"] = "R" * builder.MAX_REVIEWER
@@ -238,6 +254,45 @@ class TestNormalizeRecord(SharedBuildBase):
         self.assertIsNotNone(out)
         self.assertLessEqual(len(out["build"]["notes"]), builder.NOTES_MAX)
         self.assertEqual(out["tags"], list(builder.SUBMISSION_TAGS[:builder.TAGS_MAX]))
+
+    def test_all_commentary_field_maxima_and_combined_cap(self) -> None:
+        for key, (_min_len, max_len) in builder.STRATEGY_FIELD_LIMITS.items():
+            record = self.make_record()
+            record[key] = "x" * max_len
+            out, errs = self.normalize(record)
+            self.assertEqual(errs, [], key)
+            self.assertIsNotNone(out, key)
+            self.assertEqual(len(out[key]), max_len)
+            record[key] = "x" * (max_len + 1)
+            out, errs = self.normalize(record)
+            self.assertIsNone(out, key)
+            self.assertTrue(any("at most" in e for e in errs), (key, errs))
+
+        # Combined cap exactly 12000 passes; one more character fails.
+        maxed = {
+            "setup": "s" * 4000,
+            "turnOrder": "t" * 500,
+            "macros": "m" * 1200,
+            "statPriorities": "p" * 800,
+            "matchups": "x" * 800,
+            "weakness": "w" * 600,
+            "whenToUse": "u" * 500,
+            "gate": "g" * 800,
+            "mandatory": "d" * 800,
+            "anointNotes": "a" * 800,
+            "relicNotes": "r" * 800,
+            "changelog": "l" * 400,
+        }
+        record = self.make_record()
+        record.pop("contentWarnings", None)
+        record.update(maxed)
+        out, errs = self.normalize(record)
+        self.assertEqual(errs, [])
+        self.assertIsNotNone(out)
+        record["turnOrder"] = "t" * 501
+        out, errs = self.normalize(record)
+        self.assertIsNone(out)
+        self.assertTrue(any("combined limit" in e for e in errs), errs)
 
     def test_text_safety_lengths_tags_and_notes_rejected(self) -> None:
         cases: list[tuple[tuple, object, str]] = [
@@ -267,12 +322,23 @@ class TestNormalizeRecord(SharedBuildBase):
             (("setup",), STRATEGY + " <script>alert(1)</script>", "HTML"),
             (("setup",), STRATEGY + " email player@example.com", "email"),
             (("setup",), STRATEGY + " bad\x07control", "control"),
-            (("whenToUse",), "x" * 4001, "at most 4000"),
+            (("whenToUse",), "x" * 501, "at most 500"),
             (("mandatory",), "Contact me at player@example.com for details.", "email"),
             (("gate",), "<img src=x onerror=alert(1)>", "HTML"),
             (("weakness",), "A weakened\x00section", "control"),
-            (("anointNotes",), "x" * 4001, "at most 4000"),
+            (("anointNotes",), "x" * 801, "at most 800"),
             (("relicNotes",), "player@example.com", "email"),
+            (("turnOrder",), "x" * 1201, "at most 1200"),
+            (("turnOrder",), "Turn 1: <script>alert(1)</script>", "HTML"),
+            (("turnOrder",), "Turn 1: player@example.com", "email"),
+            (("macros",), "x" * 1201, "at most 1200"),
+            (("macros",), "Macro bad\x07control", "control"),
+            (("statPriorities",), "x" * 801, "at most 800"),
+            (("statPriorities",), "<b>HP</b>", "HTML"),
+            (("matchups",), "x" * 801, "at most 800"),
+            (("matchups",), "Good vs player@example.com", "email"),
+            (("changelog",), "x" * 401, "at most 400"),
+            (("changelog",), "Copied from the Compendium.", "forbidden provider"),
             (("tags",), ["beginner-friendly", "budget", "no-relics", "endgame", "tanky"], "at most 4"),
             (("tags",), ["tanky", "tanky"], "repeat"),
             (("tags",), ["made-up-tag"], "unknown tag"),
@@ -283,6 +349,10 @@ class TestNormalizeRecord(SharedBuildBase):
             (("contentWarnings",), ["Contact me at player@example.com"], "email"),
             (("contentWarnings",), ["<b>warning</b>"], "HTML"),
             (("contentWarnings",), ["bad\x07warning"], "control"),
+            (("contentWarnings",), [], "not be empty"),
+            (("contentWarnings",), [""], "required"),
+            (("whenToUse",), "   ", "required"),
+            (("turnOrder",), "", "required"),
             (("reviewer",), "x" * 61, "1..60"),
             (("reviewer",), "IrulanSB <b>x</b>", "HTML"),
             (("reviewer",), "owner@example.com", "email"),
@@ -344,6 +414,81 @@ class TestNormalizeRecord(SharedBuildBase):
         for path, value, needle in cases:
             with self.subTest(path=path, needle=needle):
                 self.assert_rejected(lambda rec, p=path, v=value: set_path(rec, p, v), needle)
+
+    def test_partial_party_rules_and_commentary_mapping(self) -> None:
+        for count in (1, 5):
+            record = self.make_record()
+            for i in range(count, 6):
+                record["build"]["party"][i] = make_slot(None, i)
+            out, errs = self.normalize(record)
+            self.assertEqual(errs, [], f"{count} creatures: {errs}")
+            self.assertIsNotNone(out)
+            self.assertEqual(out["extras"]["creatureCount"], count)
+            self.assertEqual(len(out["build"]["party"]), 6)
+            self.assertEqual(out["build"]["party"][0]["notes"], "Opening slot note.")
+            self.assertIsNone(out["build"]["party"][5]["creatureId"])
+            # Empty slots normalize to pristine defaults.
+            empty = out["build"]["party"][count]
+            self.assertIsNone(empty["creatureId"])
+            self.assertEqual(empty["gems"][0], {"spellId": None, "tier": 1, "propertyIds": [None, None, None]})
+            self.assertEqual(out["turnOrder"], "Turn 1: buff -> shield.")
+            self.assertEqual(out["macros"], "Shield macro each turn.")
+            self.assertEqual(out["statPriorities"], "Health then Defense.")
+            self.assertEqual(out["matchups"], "Good vs slow bosses.")
+            self.assertEqual(out["changelog"], "v1.")
+
+        # Duplicate creatures are allowed.
+        record = self.make_record()
+        record["build"]["party"][1]["creatureId"] = record["build"]["party"][0]["creatureId"]
+        out, errs = self.normalize(record)
+        self.assertEqual(errs, [])
+        self.assertIsNotNone(out)
+
+        # Zero creatures rejected.
+        record = self.make_record()
+        for i in range(6):
+            record["build"]["party"][i] = make_slot(None, i)
+        out, errs = self.normalize(record)
+        self.assertIsNone(out)
+        self.assertTrue(any("at least 1" in e for e in errs), errs)
+
+        # Null slots with content rejected.
+        for path, value in (
+            (("build", "party", 5, "artifact", "typeId"), "shield"),
+            (("build", "party", 5, "artifact", "tier"), 2),
+            (("build", "party", 5, "artifactTraitId"), "trait:x"),
+            (("build", "party", 5, "nether", "note"), "note"),
+            (("build", "party", 5, "gems", 0, "tier"), 5),
+            (("build", "party", 5, "notes"), "leftover note"),
+            (("build", "party", 5, "fusionId"), self.creatures[0]),
+        ):
+            record = self.make_record()
+            record["build"]["party"][5] = make_slot(None, 5)
+            set_path(record, path, value)
+            out, errs = self.normalize(record)
+            self.assertIsNone(out, str(path))
+            self.assertTrue(any("pristine" in e for e in errs), (path, errs))
+
+        # Empty slot with omitted/empty gems still accepted (normalizes to default gems).
+        record = self.make_record()
+        record["build"]["party"][5] = make_slot(None, 5)
+        record["build"]["party"][5]["gems"] = []
+        out, errs = self.normalize(record)
+        self.assertEqual(errs, [])
+        self.assertIsNotNone(out)
+        self.assertEqual(len(out["build"]["party"][5]["gems"]), self.ctx.default_gem_slots)
+
+        # Relic bearer pointing at an empty slot rejected; filled slot accepted.
+        relic_id = next(iter(self.ctx.relics_by_id))
+        record = self.make_record()
+        record["build"]["party"][5] = make_slot(None, 5)
+        record["build"]["relics"] = [{"id": "r", "relicId": relic_id, "bearer": 5, "rank": 1}]
+        out, errs = self.normalize(record)
+        self.assertIsNone(out)
+        self.assertTrue(any("no creature" in e for e in errs), errs)
+        record["build"]["relics"] = [{"id": "r", "relicId": relic_id, "bearer": 0, "rank": 1}]
+        out, errs = self.normalize(record)
+        self.assertEqual(errs, [])
 
     def test_unknown_and_private_keys_are_rejected(self) -> None:
         def add_top(rec):
@@ -570,6 +715,126 @@ class TestValidatorDirectShardEdits(SharedBuildBase):
             combined = (result.stdout + result.stderr).lower()
             for needle in ("https", "at least 80", "email"):
                 self.assertIn(needle, combined)
+
+    def test_validator_partial_party_and_commentary_direct_edits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "pipeline").mkdir(parents=True)
+            shutil.copy2(PIPELINE_DIR / "validate_data.py", tmp_root / "pipeline" / "validate_data.py")
+            shutil.copytree(ROOT / "public" / "data", tmp_root / "public" / "data")
+            data_dir = tmp_root / "public" / "data"
+            meta_path = data_dir / "meta.json"
+            shard_path = data_dir / "sharedBuilds.json"
+
+            record = self.make_record()
+            for i in range(2, 6):
+                record["build"]["party"][i] = make_slot(None, i)
+            out, errs = self.normalize(record)
+            self.assertEqual(errs, [])
+            self.assertIsNotNone(out)
+            base_meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            base_meta["counts"]["sharedBuilds"] = 1
+            payload = {
+                "meta": {
+                    "schemaVersion": builder.SCHEMA_VERSION,
+                    "generatedAt": out["approvedAt"],
+                    "count": 1,
+                    "reviewPolicy": builder.REVIEW_POLICY,
+                    "note": builder.SHARD_NOTE,
+                },
+                "builds": [out],
+            }
+
+            def write_and_run(builds):
+                meta_path.write_text(json.dumps(base_meta, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                shard_path.write_text(json.dumps({"meta": payload["meta"], "builds": builds}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                return self._run_validator(tmp_root)
+
+            result = write_and_run([out])
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            def assert_bad(mutate, needles):
+                bad = copy.deepcopy(out)
+                mutate(bad)
+                result = write_and_run([bad])
+                self.assertEqual(result.returncode, 1, f"expected failure for {needles}: {result.stdout + result.stderr}")
+                combined = (result.stdout + result.stderr).lower()
+                for needle in needles:
+                    self.assertIn(needle.lower(), combined, f"missing {needle!r} in {combined}")
+
+            # Null slot content / gem content must be pristine.
+            assert_bad(lambda b: b["build"]["party"][2].__setitem__("notes", "leftover"), ["pristine"])
+            assert_bad(lambda b: b["build"]["party"][2]["gems"][0].__setitem__("tier", 5), ["pristine"])
+            assert_bad(lambda b: b["build"]["party"][2]["artifact"].__setitem__("typeId", "shield"), ["pristine"])
+
+            # Relic bearer must target a filled slot.
+            relic_id = json.loads((data_dir / "relics.json").read_text(encoding="utf-8"))[0]["id"]
+            assert_bad(
+                lambda b: b["build"].__setitem__("relics", [{"id": f"srl-{SLUG}-1", "relicId": relic_id, "bearer": 2, "rank": 1}]),
+                ["no creature"],
+            )
+
+            # Zero resolving creatures with pristine empty slots is rejected.
+            def make_zero(b):
+                for slot in b["build"]["party"]:
+                    slot["creatureId"] = None
+                    slot["fusionId"] = None
+                    slot["artifactTraitId"] = None
+                    slot["notes"] = ""
+                    slot["artifact"] = {
+                        "typeId": None, "tier": 1, "extraUpgrade": False,
+                        "statSlots": [None, None, None], "trickSlots": [None, None], "spellSlotId": None,
+                    }
+                    slot["nether"] = {
+                        "enabled": False, "rarity": 0, "traitIds": [None, None, None],
+                        "spellIds": [None, None, None], "extraGemSlots": 0, "note": "",
+                    }
+                    slot["gems"] = [
+                        {"spellId": None, "tier": 1, "propertyIds": [None, None, None]}
+                        for _ in out["build"]["party"][0]["gems"]
+                    ]
+            assert_bad(make_zero, ["1..6 resolving creatures"])
+
+            # Commentary bounds, plain text, present-empty, forbidden provider, combined cap.
+            assert_bad(lambda b: b.__setitem__("turnOrder", "x" * 1201), ["at most 1200"])
+            assert_bad(lambda b: b.__setitem__("macros", "<b>bad</b>"), ["html"])
+            assert_bad(lambda b: b.__setitem__("whenToUse", ""), ["required"])
+            assert_bad(lambda b: b.__setitem__("contentWarnings", []), ["non-empty list"])
+            assert_bad(lambda b: b.__setitem__("changelog", "Copied from Compendium"), ["forbidden provider"])
+
+            def max_commentary(b):
+                b["setup"] = "s" * 4000
+                b["turnOrder"] = "t" * 1200
+                b["macros"] = "m" * 1200
+                b["statPriorities"] = "p" * 800
+                b["matchups"] = "x" * 800
+                b["weakness"] = "w" * 600
+                b["whenToUse"] = "u" * 500
+                b["gate"] = "g" * 800
+                b["mandatory"] = "d" * 800
+                b["anointNotes"] = "a" * 800
+                b["relicNotes"] = "r" * 800
+                b["changelog"] = "l" * 400
+                b.pop("contentWarnings", None)
+            assert_bad(max_commentary, ["combined limit"])
+
+            # Exact combined limit with commentary and partial party passes.
+            good = copy.deepcopy(out)
+            good["setup"] = "s" * 4000
+            good["turnOrder"] = "t" * 500
+            good["macros"] = "m" * 1200
+            good["statPriorities"] = "p" * 800
+            good["matchups"] = "x" * 800
+            good["weakness"] = "w" * 600
+            good["whenToUse"] = "u" * 500
+            good["gate"] = "g" * 800
+            good["mandatory"] = "d" * 800
+            good["anointNotes"] = "a" * 800
+            good["relicNotes"] = "r" * 800
+            good["changelog"] = "l" * 400
+            good.pop("contentWarnings", None)
+            result = write_and_run([good])
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

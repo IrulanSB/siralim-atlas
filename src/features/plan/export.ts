@@ -18,6 +18,7 @@ import {
   traitRefsForSlot,
 } from '../../lib/build';
 import { EVIDENCE_KINDS, formatDateTime, titleCase } from '../../lib/format';
+import { selectedPerksInOrder } from '../../lib/perkOrder';
 import { neutralizeWording, safeSourceUrl, sourceLabel } from '../../lib/sourceLabels';
 import {
   defaultPlaybookConfig,
@@ -35,7 +36,11 @@ import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { ASSUMPTION_CONFIDENCE_LABELS, buildPlaybookAssumptions } from '../playbook/playbookAssumptions';
 import {
   buildGuideKeyIndex,
+  emptyAtlasOriginState,
+  formatAtlasAttribution,
   formatSharedAttribution,
+  keyPilotNotes,
+  resolveAtlasOrigin,
   resolveSharedOrigin,
   semanticShopKey,
   sharedPilotNotes,
@@ -310,6 +315,16 @@ function esc(value: unknown): string {
   return oneLine(value).replace(/([\\`*\[\]|<>])/g, '\\$1');
 }
 
+/** Markdown escape that preserves line breaks and paragraph spacing for commentary blocks. */
+function escBlock(value: unknown): string {
+  return String(value ?? '')
+    .replace(/\r\n?/g, '\n')
+    .trim()
+    .split('\n')
+    .map((line) => line.replace(/([\\`*\[\]|<>])/g, '\\$1'))
+    .join('\n');
+}
+
 function mdCell(value: unknown): string {
   return oneLine(value).replace(/\|/g, '\\|');
 }
@@ -467,7 +482,7 @@ function compactSlotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppD
     })
     .filter((x): x is string => !!x);
   if (gemLines.length) out.push(`- **Spell Gems:** ${esc(gemLines.join('; '))}`);
-  if (slot.notes.trim()) out.push(`- **Slot notes:** ${oneLine(slot.notes)}`);
+  if (slot.notes.trim()) out.push(`- **Slot commentary:** ${oneLine(slot.notes)}`);
   out.push('');
   return out;
 }
@@ -614,7 +629,7 @@ function slotMarkdownLines(slot: PartySlot, slotIndex: number, data: AppData, in
   }
 
   if (slot.notes.trim()) {
-    out.push('', `**Slot notes:** ${oneLine(slot.notes)}`);
+    out.push('', `**Slot commentary:** ${oneLine(slot.notes)}`);
   }
   out.push('');
   return out;
@@ -660,12 +675,12 @@ interface ResolvedMarkdownConfig {
 
 function resolveMarkdownConfig(options: BuildMarkdownOptions | undefined): ResolvedMarkdownConfig {
   const base = defaultPlaybookConfig();
-  if (!options) return { config: { ...base, sections: ['summary', 'overview', 'slots', 'team', 'route', 'shopping', 'sources', 'notes', 'pilot', 'numbers'] }, legacyFull: true };
+  if (!options) return { config: { ...base, sections: ['summary', 'overview', 'slots', 'team', 'route', 'shopping', 'sources', 'commentary', 'notes', 'pilot', 'numbers'] }, legacyFull: true };
   if (options.matchSelection === false) {
     const full: PlaybookConfig = {
       ...base,
       preset: 'full',
-      sections: ['summary', 'overview', 'slots', 'team', 'route', 'shopping', 'sources', 'notes', 'pilot', 'numbers'],
+      sections: ['summary', 'overview', 'slots', 'team', 'route', 'shopping', 'sources', 'commentary', 'notes', 'pilot', 'numbers'],
       assumptions: 'full',
       detail: { ...base.detail, slots: 'full', coverage: 'full', sources: 'full', turnLog: true, printTicks: options.printTicks ?? false },
     };
@@ -744,6 +759,7 @@ export function buildToMarkdown(
   lines.push('', '> Legality is checked against the 2.0 snapshot rules and data. Combat numbers come from the deterministic Siralim Atlas simulator; modeled coverage and assumptions are noted in the Simulator summary.', '');
 
   const shared = resolveSharedOrigin(build, data, guide.origin);
+  const atlas = !shared.isShared ? resolveAtlasOrigin(build, data, guide.origin) : emptyAtlasOriginState();
   const pilotNotes = sharedPilotNotes(guide.origin);
   const notesSplit = splitBuildNotes(build.notes);
 
@@ -759,17 +775,38 @@ export function buildToMarkdown(
     lines.push('');
   };
 
-  const writeSharedPilotNotes = () => {
-    if (!shared.isShared) return;
-    lines.push(`**Where this build comes from:** ${esc(formatSharedAttribution(guide.origin))}${shared.isEdited ? ` — **${esc(shared.badgeLabel ?? 'locally edited')}**` : ''}.`);
-    if (shared.isEdited && shared.record) {
-      lines.push(`- Original approved shared build: ${esc(shared.record.name)}${shared.record.slug ? ` (#/?shared=${encodeURIComponent(shared.record.slug)})` : ''}`);
+  const writeOriginPilotNotes = () => {
+    if (shared.isShared) {
+      lines.push(`**Where this build comes from:** ${esc(formatSharedAttribution(guide.origin))}${shared.isEdited ? ` — **${esc(shared.badgeLabel ?? 'locally edited')}**` : ''}.`);
+      if (shared.isEdited && shared.record) {
+        lines.push(`- Original approved shared build: ${esc(shared.record.name)}${shared.record.slug ? ` (#/?shared=${encodeURIComponent(shared.record.slug)})` : ''}`);
+      }
+      const linkBits: string[] = [];
+      if (guide.origin.sourceUrl) linkBits.push(`[Source](${guide.origin.sourceUrl})`);
+      if (guide.origin.plannerUrl) linkBits.push(`[Planner link](${guide.origin.plannerUrl})`);
+      if (linkBits.length) lines.push(`- Provenance links: ${linkBits.join(' · ')}`);
+      const summaryNotes = has('commentary') ? keyPilotNotes(pilotNotes, 3) : pilotNotes;
+      for (const note of summaryNotes) {
+        lines.push(`- **${esc(note.label)}:** ${esc(note.text)}`);
+      }
+      lines.push('');
+      return;
+    }
+    if (!atlas.isAtlas) return;
+    lines.push(`**Where this build comes from:** ${esc(formatAtlasAttribution(guide.origin))} — **${esc(atlas.badgeLabel ?? (atlas.isEdited ? 'locally edited' : 'Atlas curated'))}**.`);
+    const guidePath = guide.origin.guideSlug
+      ? `#/guides/${encodeURIComponent(guide.origin.guideSlug)}${guide.origin.stageId ? `/${guide.origin.stageId}` : ''}`
+      : null;
+    if (atlas.isEdited && atlas.guide) {
+      lines.push(`- Original Atlas build guide: ${esc(atlas.guide.name)}${guidePath ? ` (${guidePath})` : ''}`);
     }
     const linkBits: string[] = [];
+    if (guidePath) linkBits.push(`[Atlas guide](${guidePath})`);
     if (guide.origin.sourceUrl) linkBits.push(`[Source](${guide.origin.sourceUrl})`);
     if (guide.origin.plannerUrl) linkBits.push(`[Planner link](${guide.origin.plannerUrl})`);
     if (linkBits.length) lines.push(`- Provenance links: ${linkBits.join(' · ')}`);
-    for (const note of pilotNotes) {
+    const summaryNotes = has('commentary') ? keyPilotNotes(pilotNotes, 3) : pilotNotes;
+    for (const note of summaryNotes) {
       lines.push(`- **${esc(note.label)}:** ${esc(note.text)}`);
     }
     lines.push('');
@@ -802,8 +839,8 @@ export function buildToMarkdown(
       lines.push('');
       if (empty.length > 0) lines.push(`_Empty slots (${empty.length} of 6): ${empty.map(({ i }) => `Slot ${i + 1}`).join(', ')}._`, '');
     }
-    const { ranks, spent } = activePerkPoints(build, data);
-    const perkNames = specPerks(build, data).filter((p) => (ranks[p.id] ?? 0) > 0).map((p) => `${p.name} ${ranks[p.id] ?? 0}/${p.ranks}`);
+    const { spent } = activePerkPoints(build, data);
+    const perkNames = selectedPerksInOrder(build, data).map(({ perk, rank, orderIndex }) => `#${orderIndex + 1} ${perk.name} ${rank}/${perk.ranks}`);
     const anointNames = build.anointments.map((pid) => index.perkById.get(pid)?.name ?? pid);
     const relicNames = build.relics.filter((rp) => rp.relicId).map((rp) => `${index.relicById.get(rp.relicId!)?.name ?? '?'} (rank ${rp.rank})`);
     const cardsText = Object.entries(build.cardTargets).filter(([, tier]) => tier > 0).map(([cid, tier]) => `${index.cardById.get(cid)?.family ?? cid} T${tier}`).join(', ');
@@ -832,9 +869,9 @@ export function buildToMarkdown(
     if (summaryOn) {
       lines.push('### Legality', '');
       writeLegality();
-      lines.push('### Shared summary & pilot note', '');
-      writeSharedPilotNotes();
-      if (!shared.isShared) {
+      lines.push(`### ${atlas.isAtlas ? 'Atlas build guide summary & pilot notes' : 'Shared summary & pilot note'}`, '');
+      writeOriginPilotNotes();
+      if (!shared.isShared && !atlas.isAtlas) {
         lines.push('Custom build, using gameplay data from the installed 2.0 game files and the Siralim Wiki.', '');
       }
     }
@@ -867,13 +904,12 @@ export function buildToMarkdown(
       if (config.detail.slots === 'compact' && config.preset === 'compact') {
         lines.push('### Specialization', '');
         lines.push(spec ? `- **Chosen:** ${esc(spec.name)} (${esc(spec.abbreviation)})${spec.isChallenge ? ' · Challenge' : ''}` : build.specializationId ? '- **Chosen:** unknown specialization entry.' : '- **Chosen:** none chosen yet.', '');
-        const { spent, ranks } = activePerkPoints(build, data);
-        const selectedPerks = specPerks(build, data).filter((p) => (ranks[p.id] ?? 0) > 0);
+        const { spent } = activePerkPoints(build, data);
+        const selectedPerks = selectedPerksInOrder(build, data);
         if (selectedPerks.length) {
           lines.push(`### Perks (${num(spent)} points)`, '');
-          for (const p of selectedPerks) {
-            const r = ranks[p.id] ?? 0;
-            lines.push(`- **${esc(p.name)}** — ${r} / ${p.ranks} ranks · ${num(r * p.costPerRank)} pts`);
+          for (const { perk: p, rank: r, orderIndex } of selectedPerks) {
+            lines.push(`- **#${orderIndex + 1} ${esc(p.name)}** — ${r} / ${p.ranks} ranks · ${num(r * p.costPerRank)} pts`);
           }
           lines.push('');
         }
@@ -922,19 +958,18 @@ export function buildToMarkdown(
         lines.push('');
 
         const perks = specPerks(build, data);
-        const { spent, ranks } = activePerkPoints(build, data);
-        const selectedPerks = perks.filter((p) => (ranks[p.id] ?? 0) > 0);
+        const { spent } = activePerkPoints(build, data);
+        const selectedPerks = selectedPerksInOrder(build, data);
         lines.push(`### Perks — ${spec ? esc(spec.name) : 'no specialization'}`, '');
         lines.push(`- **Perk points spent:** ${num(spent)}${spec ? ` across ${perks.length} available ${spec.name} perks` : ''}`);
         lines.push(`- **Rule note:** ${oneLine(data.rules.teamRules.perkPointRule)}`, '');
         if (selectedPerks.length === 0) {
           lines.push(spec ? `No ${spec.name} perks selected.` : 'No specialization chosen, so no perks are active.', '');
         } else {
-          lines.push('| Perk | Ranks | Cost | Effect |', '|---|---|---|---|');
-          for (const p of selectedPerks) {
-            const r = ranks[p.id] ?? 0;
+          lines.push('| # | Perk | Ranks | Cost | Effect |', '|---|---|---|---|---|');
+          for (const { perk: p, rank: r, orderIndex } of selectedPerks) {
             const flags = [p.ascension ? 'Ascension' : null, p.anointmentEligible ? 'Anointment eligible' : null].filter(Boolean).join('; ');
-            lines.push(`| ${mdCell(p.name)}${flags ? ` _(${mdCell(flags)})_` : ''} | ${r} / ${p.ranks} | ${num(p.costPerRank)} × ${r} = ${num(r * p.costPerRank)} | ${mdCell(p.text)} |`);
+            lines.push(`| ${orderIndex + 1} | ${mdCell(p.name)}${flags ? ` _(${mdCell(flags)})_` : ''} | ${r} / ${p.ranks} | ${num(p.costPerRank)} × ${r} = ${num(r * p.costPerRank)} | ${mdCell(p.text)} |`);
           }
           lines.push('');
         }
@@ -1173,6 +1208,16 @@ export function buildToMarkdown(
       }
     }
 
+    if (sid === 'commentary') {
+      if (pilotNotes.length > 0) {
+        lines.push('## Author commentary & macros', '');
+        for (const note of pilotNotes) {
+          lines.push(`### ${esc(note.label)}`, '');
+          lines.push(escBlock(note.text), '');
+        }
+      }
+    }
+
     if (sid === 'notes') {
       lines.push('## Build notes & optimizer record', '');
       if (notesSplit.localLines.length === 0 && notesSplit.optimizerLines.length === 0) {
@@ -1192,7 +1237,7 @@ export function buildToMarkdown(
     if (sid === 'pilot') {
       lines.push('## Pilot notes', '');
       if (sharedPilotNotes(guide.origin).length > 0) {
-        lines.push('### Shared piloting notes', '');
+        lines.push(`### ${atlas.isAtlas ? 'Atlas build guide piloting notes' : 'Shared piloting notes'}`, '');
         for (const note of sharedPilotNotes(guide.origin)) lines.push(`- **${esc(note.label)}:** ${esc(note.text)}`);
         lines.push('');
       }

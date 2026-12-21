@@ -523,6 +523,7 @@ export interface SharedBuildExtras {
   relicCount: number;
   netherTraitCount: number;
   artifactTraitCount: number;
+  /** Number of creatures planned in the party (0-6). */
   creatureCount: number;
   missing: string[];
 }
@@ -556,6 +557,16 @@ export interface SharedBuildRecord {
   setup?: string;
   anointNotes?: string;
   relicNotes?: string;
+  /** Author commentary on turn order. */
+  turnOrder?: string;
+  /** Author commentary on macro / combo lines. */
+  macros?: string;
+  /** Author commentary on stat priorities. */
+  statPriorities?: string;
+  /** Author commentary on matchups and problem encounters. */
+  matchups?: string;
+  /** Author revision history / changelog. */
+  changelog?: string;
   contentWarnings?: string[];
   /** Reviewer display name, e.g. "IrulanSB". */
   reviewer: string;
@@ -583,6 +594,104 @@ export interface SharedBuildLibrary {
   builds: SharedBuildRecord[];
 }
 
+// ---------------------------------------------------------------------------
+// Atlas builds (curated build guides — separate from Shared builds)
+// ---------------------------------------------------------------------------
+export type AtlasGuideStageId = 'early' | 'mid' | 'late' | 'gate' | 'endgame';
+export type AtlasGuideDifficulty = 'beginner' | 'intermediate' | 'advanced';
+export type AtlasGuideVerification = 'simulated' | 'in-game' | 'mixed';
+export type AtlasGuideEngineSupport = 'strong' | 'moderate' | 'partial' | 'design-first';
+
+/** Shared commentary keys used by Shared builds, Atlas guide stages and guide origins. */
+export interface GuideCommentary {
+  turnOrder: string;
+  macros: string;
+  statPriorities: string;
+  matchups: string;
+  weakness: string;
+  whenToUse: string;
+  gate: string;
+  mandatory: string;
+  anointNotes: string;
+  relicNotes: string;
+  changelog: string;
+}
+
+export type GuideCommentaryKey = keyof GuideCommentary;
+
+export interface AtlasGuideEvidenceOptimizer {
+  dummyDamage?: number;
+  enemySurvivabilityPct?: number;
+  coveragePct?: number;
+  objectives?: string[];
+  notes?: string[];
+}
+
+export interface AtlasGuideEvidenceSim {
+  horizonTurns?: number;
+  clearedScenarios?: string[];
+  failedScenarios?: string[];
+  notes?: string[];
+}
+
+export interface AtlasGuideEvidence {
+  verification: AtlasGuideVerification;
+  dataVersion: string;
+  summary: string;
+  rd?: number | null;
+  scenarioIds?: string[];
+  engineSupport?: AtlasGuideEngineSupport;
+  knownModelGaps?: string[];
+  optimizer?: AtlasGuideEvidenceOptimizer;
+  sim?: AtlasGuideEvidenceSim;
+}
+
+export interface AtlasGuideStage {
+  id: AtlasGuideStageId;
+  /** Realm Depth target within the stage planning band. */
+  rdTarget: number;
+  headline: string;
+  summary: string;
+  goals: string[];
+  changes?: string[];
+  tips?: string[];
+  commentary?: Partial<GuideCommentary>;
+  upgradePriority?: string[];
+  /** Full build snapshot for this stage (partial parties allowed before endgame; pristine empty slots). */
+  build: Build;
+}
+
+export interface AtlasGuideRecord {
+  /** Stable id, e.g. "atlas:hell-knight-blazing-bruiser". */
+  id: string;
+  slug: string;
+  name: string;
+  specializationId: string;
+  specName: string;
+  tags: string[];
+  difficulty: AtlasGuideDifficulty;
+  summary: string;
+  overview: string;
+  commentary: GuideCommentary;
+  stages: AtlasGuideStage[];
+  evidence: AtlasGuideEvidence;
+  curator: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AtlasGuideLibrary {
+  meta: {
+    schemaVersion: number;
+    generatedAt: string;
+    count: number;
+    reviewPolicy: string;
+    note: string;
+  };
+  guides: AtlasGuideRecord[];
+}
+
 export interface AppData {
   meta: MetaData;
   creatures: Creature[];
@@ -599,6 +708,8 @@ export interface AppData {
   rules: RulesData;
   sharedBuilds: SharedBuildLibrary;
   scenarios: ScenariosData;
+  /** Optional curated Atlas build guides shard; older data trees may omit it. */
+  atlasGuides?: AtlasGuideLibrary;
 }
 
 export interface DataIndexes {
@@ -618,6 +729,7 @@ export interface DataIndexes {
   artifactTypeById: Map<string, ArtifactType>;
   sharedBuildById?: Map<string, SharedBuildRecord>;
   scenarioById: Map<string, ScenarioDef>;
+  atlasGuideById?: Map<string, AtlasGuideRecord>;
 }
 
 // ---------------------------------------------------------------------------
@@ -675,11 +787,17 @@ export interface Build {
   isSample?: boolean;
   /** Approved shared build this copy was made from; drives its origin links and guide header. */
   originSharedId?: string;
+  /** Atlas build guide this build was saved/fully derived from (e.g. "atlas:hell-knight"). */
+  originGuideId?: string;
+  /** Atlas guide stage snapshot the build was saved from / fully matched (e.g. "early"). */
+  originStageId?: AtlasGuideStageId;
   notes: string;
   specializationId: string | null;
   party: PartySlot[];
   /** perkId -> ranks purchased (only the active spec's perks count toward the sheet) */
   perkRanks: Record<string, number>;
+  /** Active spec's selected/ranked perk ids in author pick order (advisory; normalized by perkOrder helpers). */
+  perkOrder?: string[];
   /** perkIds equipped as Anointments */
   anointments: string[];
   /** Royal Highborn: treat all non-challenge specs as ascended (+5 instead of +3) */

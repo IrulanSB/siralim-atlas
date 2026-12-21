@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronRight, Info, ShieldCheck, XCircle,
+  AlertTriangle, ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronRight, Info, ShieldCheck, Sparkles, XCircle,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, IssueSeverity, ValidationIssue } from '../../lib/types';
 import { issuePriority, summarizeIssues } from '../../lib/build';
@@ -38,6 +38,10 @@ export interface SourcesAsideProps {
   onIssueQuickAction?: (issue: ValidationIssue, actionId: string) => void;
   /** Section-aware label for the main jump button (e.g. "Go to Artifact"). */
   issueGoLabel?: (issue: ValidationIssue) => string;
+  /** Rendered inside the Advisor tab (the WorkbenchPage wires AdvisorPanel props). */
+  advisorView?: ReactNode;
+  /** Non-dismissed advisor item count for the tab badge. */
+  advisorCount?: number;
 }
 
 function issueTag(issue: ValidationIssue): string {
@@ -52,7 +56,7 @@ function issueTag(issue: ValidationIssue): string {
  */
 export function SourcesAside({
   asideRef, build, data, index, activeSlot, tab, onTabChange, sourceFocus, onClearFocus, issues,
-  onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
+  onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel, advisorView, advisorCount = 0,
 }: SourcesAsideProps) {
   const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<CheckFilter>('all');
@@ -66,7 +70,11 @@ export function SourcesAside({
   const entries = useMemo(() => (slot ? buildSlotSourceEntries(slot, data, index) : []), [slot, data, index]);
   // Hide the Sources tab entirely when there is nothing to source (empty slot / Team & rules).
   const sourcesAvailable = !!sourceFocus || entries.length > 0;
-  const activeTab: AsideTab = tab === 'sources' && sourcesAvailable ? 'sources' : 'checks';
+  const activeTab: AsideTab = tab === 'sources' && sourcesAvailable
+    ? 'sources'
+    : tab === 'advisor'
+      ? 'advisor'
+      : 'checks';
 
   // Scope counts follow the currently active slot ("This slot") and all non-slot issues ("Team").
   const scopeCounts = useMemo(() => {
@@ -106,7 +114,7 @@ export function SourcesAside({
   // an inner scroll position from the previous view must not hide the new heading.
   useEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
-  }, [tab, sourceFocus, slotIndex]);
+  }, [activeTab, sourceFocus, slotIndex]);
 
   const setGroupOpen = (key: string, open: boolean) => {
     setOpenMap((prev) => (prev[key] === open ? prev : { ...prev, [key]: open }));
@@ -334,9 +342,15 @@ export function SourcesAside({
     </div>
   );
 
+  const panelLabelledBy = activeTab === 'sources'
+    ? 'wb-tab-sources'
+    : activeTab === 'advisor'
+      ? 'wb-tab-advisor'
+      : 'wb-tab-checks';
+
   return (
-    <aside ref={asideRef} className="wb-aside wb-scroll-anchor" aria-label="Sources and checks">
-      <div className="wb-tabs" role="tablist" aria-label="Sources and checks">
+    <aside ref={asideRef} className="wb-aside wb-scroll-anchor" aria-label="Sources, checks and advisor">
+      <div className={`wb-tabs${sourcesAvailable ? ' has-sources' : ''}`} role="tablist" aria-label="Sources, checks and advisor">
         {sourcesAvailable && (
           <button
             type="button"
@@ -364,15 +378,37 @@ export function SourcesAside({
             {issues.length}
           </span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          id="wb-tab-advisor"
+          aria-selected={activeTab === 'advisor'}
+          aria-controls="wb-tabpanel"
+          className={`wb-tab${activeTab === 'advisor' ? ' is-active' : ''}`}
+          onClick={() => onTabChange('advisor')}
+        >
+          <Sparkles size={15} aria-hidden="true" /> Advisor
+          <span className={`wb-tab-count${advisorCount === 0 ? ' is-ok' : ''}`} title={`${advisorCount} advisor item${advisorCount === 1 ? '' : 's'}`}>
+            {advisorCount}
+          </span>
+        </button>
       </div>
       <div
         ref={bodyRef}
         className="wb-aside-body"
         id="wb-tabpanel"
         role="tabpanel"
-        aria-labelledby={activeTab === 'sources' ? 'wb-tab-sources' : 'wb-tab-checks'}
+        aria-labelledby={panelLabelledBy}
       >
-        {activeTab === 'sources' ? sourcesView : checksView}
+        {activeTab === 'sources' ? sourcesView : activeTab === 'advisor' ? (
+          <div className="wb-advisor">
+            {advisorView ?? (
+              <EmptyState icon={<Sparkles size={18} />} title="No advisor items">
+                Static plan review appears here while you edit.
+              </EmptyState>
+            )}
+          </div>
+        ) : checksView}
       </div>
     </aside>
   );

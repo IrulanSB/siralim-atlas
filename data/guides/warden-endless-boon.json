@@ -1,0 +1,2277 @@
+{
+  "slug": "warden-endless-boon",
+  "name": "Warden — Endless Boon",
+  "specializationId": "spec:warden",
+  "tags": [
+    "auto-battler",
+    "tanky",
+    "combo"
+  ],
+  "difficulty": "intermediate",
+  "summary": "Buff-engine support Warden that turns every attack, cast, defend, provoke and hit into team buffs, then cashes them in for casts, attacks, shields and immunity.",
+  "overview": "Endless Boon is the strongest buff engine supported by the simulator and a true force multiplier. Every Warden action perk grants a team buff: Preparation starts battle with Invisible and Proficient, Predator grants Splashing and Savage after attacks, Convocation grants Arcane after casts, Awareness grants Defensive and Rebirth after defending, Bristle grants Repelling and Shelled when the party takes spell damage, Luster grants Agile and Mending when hit by attacks, Alpha grants Taunting and Protected after provoking, and Primal Vengeance grants Berserk and Leeching when an ally dies. Those buffs then trigger the payoff perks: Earthen Frenzy rolls attacks on every buff gain, Moment of Clarity rolls spell casts on every buff gain, Spirit Shield gives damage up and damage taken down per buff, Survival of the Fittest grants Immune at seven buffs, and ascension Unending Boon makes buffs last forever with a chance to retain forcefully removed buffs and trigger on-buff effects. The creature shell is built entirely from on-buff amplifiers: Dryad Keeper's Surge gives Attack and Intelligence whenever the team gains a buff, Dryad Seductress copies buffs with Green Eyes, Ectoplasmic Slime copies buffs to allies with Concoction, Ebony Ent keeps Mending and reduces damage, Hemlock Ent heals while Mending, Ancient Spirit grants random buffs when healed, Willow Spirit doubles healing, Amphisbaena Prospector adds an extra random buff on every buff gain, Amphisbaena Inspector triggers extra healing, Elder Ent heals immediately when attacked and Efflorescent Ent reduces damage while Mending. Gems mix Nature and Life buff spells with damage casts so Moment of Clarity has real spells to cast. Nature Guild, Aspect/Cherub/Rift Dancer/Apis buff cards, Fable/Arbiter/Salus/Brambleskin/5740-NG/Prime & Ventus relics and Jotun's anointment pool finish the engine.",
+  "commentary": {
+    "turnOrder": "Slot 1 Dryad Keeper/Ebony Ent opens with Surge online so every later buff grants stats, then Slot 2 Ectoplasmic Slime/Dryad Seductress spreads copied buffs, Slot 3 Dryad Seductress/Hemlock Ent adds Green Eyes and Mending heals, Slot 4 Ancient Spirit/Willow Spirit turns heals into random buffs and doubles healing, Slot 5 Amphisbaena Prospector/Inspector multiplies buff triggers and healing, and Slot 6 Elder Ent/Efflorescent Ent anchors defense. Slot order matters because Surge applies to buffs gained after Dryad Keeper acts; keep Keeper alive.",
+    "macros": "Loop: any creature acts -> Preparation/Predator/Convocation/Awareness/Bristle/Luster/Alpha/Primal Vengeance applies a buff -> Earthen Frenzy rolls an attack and Moment of Clarity rolls a cast -> Surge adds Attack and Intelligence -> Prospector adds another random buff -> Slime and Seductress copy buffs around -> Spirit Shield and Survival of the Fittest turn buff count into defense and immunity. In manual play, alternate attacks, casts, defends and provokes to trigger every buff source, and use Nourish, Gift of the Wild, Abundance and Evangelism to seed more buffs. With Unending Boon at endgame, buffs never expire and each buff gain can re-trigger on-buff effects.",
+    "statPriorities": "Intelligence and Attack both matter because the engine deals damage through Moment of Clarity spell casts and Earthen Frenzy attacks; staves carry Intelligence sockets and survival comes from relic ranks and buffs. Health and Defense are secondary stat priorities on the two Amphisbaena supports and Ent anchors. Spell Potency is the best Trick Slot choice; do not chase Speed because the engine triggers on every action rather than on turn count.",
+    "matchups": "Excellent in long fights, boss battles and realm packs where the engine has time to snowball buffs; Spirit Shield and Survival of the Fittest make the party very hard to kill, while Earthen Frenzy and Moment of Clarity supply steady chip damage and free casts. It is a support-style engine, so raw dummy damage is lower than dedicated carries. Weaker against enemies that strip buffs before Unending Boon is online, or that punish healing and buff spam; high burst can kill key creatures before the engine starts.",
+    "weakness": "The engine depends on many buff-gain triggers and therefore on parser approximations: Spirit Shield, Spirit Shield-like scaling, Careful What You Wish For's one-turn buff clause and several Warden triggers are approximate-tier. Raw damage is modest in the simulator proxy and the enemy benchmark clear flag can be missing even when the party survives at full health. Some buffs like Invisible and Arcane are consumed by actions unless Unending Boon's retention triggers.",
+    "whenToUse": "Use Endless Boon when you want a support engine that makes any team feel unstoppable, or when you enjoy watching a wall of buff icons turn into free casts, attacks and immunity. It is the best 'strongest engine support' pick for players who like setup and auto-battler loops.",
+    "gate": "Requires Warden, Dryad Keeper and Dryad Seductress from their God Shops, Ectoplasmic Slime and Ents, Amphisbaena Prospector and Inspector, the Jotun False God bounty pool, Nature Guild rank 50, and Aspect, Cherub, Rift Dancer and Apis cards. Endgame planning assumes 604,500 Brimstone, 3,179,400 Piety for rank-100 Relics, 1,101 perk points, 29 card copies and 50 Nature Guild ranks; creature copies, fusions and materials are unmodeled.",
+    "mandatory": "Preparation, Predator, Convocation, Awareness, Bristle, Luster, Alpha, Primal Vengeance, Earthen Frenzy, Moment of Clarity, Spirit Shield, Survival of the Fittest and ascension Unending Boon are the endgame perk list. Dryad Keeper's Surge, Dryad Seductress's Green Eyes, Ectoplasmic Slime's Concoction, Ancient Spirit's Essential Dignity, Amphisbaena Prospector's Careful What You Wish For and Amphisbaena Inspector's Unbidden Miracle are the engine creatures. Fable is the key relic; Graceful Spirit, Overrun, Nature's Boon, Eternal Guardian and Grove Ward are the anointment package.",
+    "anointNotes": "Endgame anointments all come from Jotun's pool: Graceful Spirit and Overrun (Warden), Nature's Boon (Warden) and Eternal Guardian (Warden), plus Grove Ward (Warden). Graceful Spirit adds a start-of-turn Barrier scaling with max health, Overrun heals on every buff gain, Nature's Boon adds stats per buff, Eternal Guardian persists buffs through death and Grove Ward grants Warded when creatures lose stats. They stack directly on the buff engine: more survivability, more buff value and more on-buff healing. Earlier in testing Soul of the Forest and Bad Medicine lowered expected dummy output through extra random triggers, so they were left out of the optimized list.",
+    "relicNotes": "Fable on Slot 2 Ectoplasmic Slime in Endgame doubles on-buff, on-heal, on-debuff, on-attack and on-cast triggers, making it the signature engine relic. Arbiter on Slot 3 adds healing, Shelled and a resurrection; Salus on Slot 4 defends at end of turn with healing and Zephyr; Brambleskin on Slot 6 retaliates and provokes; 5740-NG on Slot 5 avoids damage and scales defense; Prime & Ventus on Slot 1 adds Agile, Savage and critical relic strikes. All reach rank 100 in Endgame, with 25 to 35 in Late and 60 to 75 in Gate.",
+    "changelog": "Revision 1: initial Atlas-curated release with five stages, buff-engine creature shell, Nature Guild, Jotun anointment package, buff card sets and Unending Boon ascension."
+  },
+  "stages": [
+    {
+      "id": "early",
+      "rdTarget": 15,
+      "headline": "Ancient Spirit, Ents and a starter attacker",
+      "summary": "At RD 15 Ancient Spirit, Hemlock/Ebony Ent and a sword-wielding Herbling form a three-slot core. Cheap Earthen Frenzy and Moment of Clarity ranks turn the Nature and Life gem buffs from Sanctuary, Evangelism, Gift of the Wild and Abundance into early attacks and free casts.",
+      "goals": [
+        "Field Ancient Spirit, Hemlock Ent fused with Ebony Ent, and Herbling.",
+        "Buy early ranks of Earthen Frenzy and Moment of Clarity.",
+        "Craft tier-5 staves and a tier-5 sword with tier-5 buff and damage gems."
+      ],
+      "changes": [
+        "Three creatures only; no relics, cards, Nether, guilds, anointments or ascension.",
+        "Herbling provides early attack damage while buff triggers build up."
+      ],
+      "tips": [
+        "Earthen Frenzy and Moment of Clarity trigger whenever your creatures gain a buff; even tier-5 Nourish, Gift of the Wild and Abundance count.",
+        "Keep Herbling out of the final roster; it is a starter bridge until Dryads and Amphisbaena arrive."
+      ],
+      "commentary": {
+        "weakness": "The engine is thin before the 100-point Warden action perks arrive; damage is modest and relies on gem buffs."
+      },
+      "upgradePriority": [
+        "Save for Preparation, Predator, Convocation and Awareness.",
+        "Add Ectoplasmic Slime, Dryad Seductress and Dryad Keeper at RD 60 to 64."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:warden",
+        "party": [
+          {
+            "creatureId": "creature:ancient-spirit",
+            "fusionId": null,
+            "artifact": {
+              "typeId": "staff",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:sanctuary",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:starfire",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:evangelism",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:hemlock-ent",
+            "fusionId": "creature:ebony-ent",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:windcutter",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:gift-of-the-wild",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:meteor-shower",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:herbling",
+            "fusionId": null,
+            "artifact": {
+              "typeId": "sword",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:elemental-guard",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:dust-cloak",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:nourish",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          }
+        ],
+        "perkRanks": {
+          "perk:warden:earthen-frenzy": 2,
+          "perk:warden:moment-of-clarity": 2
+        },
+        "perkOrder": [
+          "perk:warden:earthen-frenzy",
+          "perk:warden:moment-of-clarity"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [],
+        "cardTargets": {},
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "mid",
+      "rdTarget": 64,
+      "headline": "Action perks and the first Dryads",
+      "summary": "RD 64 brings four slots: Ancient Spirit/Willow Spirit, Hemlock Ent/Ebony Ent, Ectoplasmic Slime/Dryad Seductress and Dryad Keeper/Efflorescent Ent. Preparation, Predator, Convocation and Awareness arrive alongside Earthen Frenzy and Moment of Clarity rank 4; tier-15 trait sockets open.",
+      "goals": [
+        "Unlock Preparation, Predator, Convocation and Awareness.",
+        "Raise Earthen Frenzy and Moment of Clarity to rank 4.",
+        "Upgrade gear to tier 15 Artifacts and tier 10 gems; field Ectoplasmic Slime, Dryad Seductress and Dryad Keeper."
+      ],
+      "changes": [
+        "Add Surge, Concoction, Green Eyes and Black Lotus to the engine.",
+        "Artifact Trait Sockets appear at tier 15; socket Armiger Strike, Blood Weapon, Goad and Bloodline."
+      ],
+      "tips": [
+        "Ectoplasmic Slime copies its buffs to other creatures with Concoction; pair it with Dryad Seductress so both copy and spread buffs.",
+        "Nature and Life gems should mix buff spells with damage so Moment of Clarity casts have impact."
+      ],
+      "commentary": {
+        "turnOrder": "Open Dryad Keeper then Ectoplasmic Slime then Ancient Spirit then Hemlock Ent so Surge is online before copied buffs spread."
+      },
+      "upgradePriority": [
+        "Push gear to tier 35 for all Stat and Trick Sockets.",
+        "Unlock Bristle, Luster, Alpha, Primal Vengeance, Spirit Shield and Survival of the Fittest in Late."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:warden",
+        "party": [
+          {
+            "creatureId": "creature:ancient-spirit",
+            "fusionId": "creature:willow-spirit",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:sanctuary",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:starfire",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:evangelism",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:hemlock-ent",
+            "fusionId": "creature:ebony-ent",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:windcutter",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:gift-of-the-wild",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:meteor-shower",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ectoplasmic-slime",
+            "fusionId": "creature:dryad-seductress",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:elemental-guard",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:dust-cloak",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:nourish",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dryad-keeper",
+            "fusionId": "creature:efflorescent-ent",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:lightning-storm",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:abundance",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:windcutter",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          }
+        ],
+        "perkRanks": {
+          "perk:warden:preparation": 1,
+          "perk:warden:predator": 1,
+          "perk:warden:convocation": 1,
+          "perk:warden:awareness": 1,
+          "perk:warden:earthen-frenzy": 4,
+          "perk:warden:moment-of-clarity": 4
+        },
+        "perkOrder": [
+          "perk:warden:preparation",
+          "perk:warden:predator",
+          "perk:warden:convocation",
+          "perk:warden:awareness",
+          "perk:warden:earthen-frenzy",
+          "perk:warden:moment-of-clarity"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [],
+        "cardTargets": {},
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "late",
+      "rdTarget": 140,
+      "headline": "Six-slot buff engine at tier 35",
+      "summary": "RD 140 completes the endgame roster: Dryad Keeper/Ebony Ent, Ectoplasmic Slime/Dryad Seductress, Dryad Seductress/Hemlock Ent, Ancient Spirit/Willow Spirit, Amphisbaena Prospector/Inspector and Elder Ent/Efflorescent Ent. All eight action-buff perks plus Earthen Frenzy 7, Moment of Clarity 7 and Spirit Shield 3 are online; tier-35 gear, partial Relics and Tier 1 buff cards enter the build.",
+      "goals": [
+        "Field all six support creatures with Surge, Concoction, Green Eyes, Essential Dignity, Careful What You Wish For, Unbidden Miracle and Nutrient Blood.",
+        "Unlock Bristle, Luster, Alpha, Primal Vengeance, Spirit Shield and Survival of the Fittest.",
+        "Upgrade gear to tier 35, add Relics at ranks 25 to 35 and Tier 1 Aspect, Cherub, Rift Dancer and Apis cards."
+      ],
+      "changes": [
+        "Add Fable, Arbiter, Salus, Brambleskin, 5740-NG and Prime & Ventus at partial ranks; keep Unending Boon locked until Endgame.",
+        "Add Amphisbaena Prospector and Inspector for extra buff generation and healing."
+      ],
+      "tips": [
+        "Amphisbaena Prospector's Careful What You Wish For creates an extra random buff on every buff gain but limits buffs to one turn until Unending Boon overrides it at endgame.",
+        "Spirit Shield turns buff count into both damage and damage reduction; stack cheap buffs before big enemy turns."
+      ],
+      "commentary": {
+        "relicNotes": "Fable on Ectoplasmic Slime doubles buff, heal and cast triggers; Arbiter and Salus add sustain while Brambleskin and 5740-NG protect the front."
+      },
+      "upgradePriority": [
+        "Prepare tier-50 plus extra gear and Nether Stones for Gate.",
+        "Max Earthen Frenzy, Moment of Clarity and Spirit Shield and add Survival of the Fittest."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:warden",
+        "party": [
+          {
+            "creatureId": "creature:dryad-keeper",
+            "fusionId": "creature:ebony-ent",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:nourish",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:lightning-storm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:abundance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ectoplasmic-slime",
+            "fusionId": "creature:dryad-seductress",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:windcutter",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:gift-of-the-wild",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:meteor-shower",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dryad-seductress",
+            "fusionId": "creature:hemlock-ent",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:elemental-guard",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dust-cloak",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:nourish",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ancient-spirit",
+            "fusionId": "creature:willow-spirit",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:eradication",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:starfire",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:evangelism",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:holy-shock",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:amphisbaena-prospector",
+            "fusionId": "creature:amphisbaena-inspector",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:praise-the-sun",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:judgment-blade",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:archangel-s-blessing",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:elder-ent",
+            "fusionId": "creature:efflorescent-ent",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:dust-cloak",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:nourish",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:lightning-storm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:warden:preparation": 1,
+          "perk:warden:predator": 1,
+          "perk:warden:convocation": 1,
+          "perk:warden:awareness": 1,
+          "perk:warden:bristle": 1,
+          "perk:warden:luster": 1,
+          "perk:warden:alpha": 1,
+          "perk:warden:primal-vengeance": 1,
+          "perk:warden:earthen-frenzy": 7,
+          "perk:warden:moment-of-clarity": 7,
+          "perk:warden:spirit-shield": 3
+        },
+        "perkOrder": [
+          "perk:warden:preparation",
+          "perk:warden:predator",
+          "perk:warden:convocation",
+          "perk:warden:awareness",
+          "perk:warden:bristle",
+          "perk:warden:luster",
+          "perk:warden:alpha",
+          "perk:warden:primal-vengeance",
+          "perk:warden:earthen-frenzy",
+          "perk:warden:moment-of-clarity",
+          "perk:warden:spirit-shield"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:fable",
+            "bearer": 0,
+            "rank": 35
+          },
+          {
+            "relicId": "relic:arbiter",
+            "bearer": 1,
+            "rank": 30
+          },
+          {
+            "relicId": "relic:salus",
+            "bearer": 2,
+            "rank": 30
+          },
+          {
+            "relicId": "relic:brambleskin",
+            "bearer": 3,
+            "rank": 25
+          },
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 4,
+            "rank": 25
+          },
+          {
+            "relicId": "relic:prime-ventus",
+            "bearer": 5,
+            "rank": 25
+          }
+        ],
+        "cardTargets": {
+          "cardset:aspect": 1,
+          "cardset:cherub": 1,
+          "cardset:rift-dancer": 1,
+          "cardset:apis": 1
+        },
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "gate",
+      "rdTarget": 320,
+      "headline": "Gate of the Gods: Nether triggers and Tier 2 cards",
+      "summary": "At RD 320 all six Artifacts reach tier 50 with extra upgrades and Nether Stones targeting Limitless, Pyre, Appreciation For Ancestry, Twin Souls and other engine traits. Earthen Frenzy and Moment of Clarity hit rank 10, Spirit Shield rank 5, Survival of the Fittest is active, Gems are four per slot, Relics sit at ranks 60 to 75 and cards at Tier 2; Unending Boon waits for Endgame.",
+      "goals": [
+        "Upgrade all six Artifacts to tier 50 with extra upgrade and enable Nether Stones.",
+        "Max Earthen Frenzy, Moment of Clarity and Spirit Shield; add Survival of the Fittest.",
+        "Add fourth gems, rank Relics to 60 to 75 and raise cards to Tier 2 without guilds, anointments or ascension."
+      ],
+      "changes": [
+        "Nether Stones add extra triggers and free casts on top of the buff loop.",
+        "Keep Nature Guild and Jotun anointments locked until Endgame."
+      ],
+      "tips": [
+        "Survival of the Fittest grants Immune once a creature has seven other buffs; in long fights this shuts down debuff-heavy enemies.",
+        "If buffs fall off quickly before Endgame, remember that Preparation and other action buffs are finite duration until Unending Boon makes them permanent."
+      ],
+      "commentary": {
+        "gate": "Gate caps: tier-50 plus extra Artifacts, Nether Stones, card Tier 2 and Relics to rank 100; guilds, anointments and ascension are outside the envelope until RD 415."
+      },
+      "upgradePriority": [
+        "Save for Unending Boon ascension, Nature Guild 50 and five Jotun anointments.",
+        "Finish Relics at rank 100 and Tier 3 cards at Endgame."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:warden",
+        "party": [
+          {
+            "creatureId": "creature:dryad-keeper",
+            "fusionId": "creature:ebony-ent",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:nourish"
+            },
+            "artifactTraitId": "trait:eradication",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:limitless",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:nourish",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:nourish",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:lightning-storm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:abundance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:gift-of-the-wild",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ectoplasmic-slime",
+            "fusionId": "creature:dryad-seductress",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:abundance"
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:appreciation-for-ancestry",
+                null
+              ],
+              "spellIds": [
+                "spell:abundance",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:windcutter",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:gift-of-the-wild",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:meteor-shower",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dust-cloak",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dryad-seductress",
+            "fusionId": "creature:hemlock-ent",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:gift-of-the-wild"
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:gift-of-the-wild",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:elemental-guard",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:dust-cloak",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:nourish",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:abundance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ancient-spirit",
+            "fusionId": "creature:willow-spirit",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:sanctuary"
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:sanctuary",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:starfire",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:evangelism",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:holy-shock",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:judgment-blade",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:amphisbaena-prospector",
+            "fusionId": "creature:amphisbaena-inspector",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:evangelism"
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:nourish",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:praise-the-sun",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:judgment-blade",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:archangel-s-blessing",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:sanctuary",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:elder-ent",
+            "fusionId": "creature:efflorescent-ent",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:dust-cloak"
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:abundance",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:dust-cloak",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:nourish",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:lightning-storm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:windcutter",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:warden:preparation": 1,
+          "perk:warden:predator": 1,
+          "perk:warden:convocation": 1,
+          "perk:warden:awareness": 1,
+          "perk:warden:bristle": 1,
+          "perk:warden:luster": 1,
+          "perk:warden:alpha": 1,
+          "perk:warden:primal-vengeance": 1,
+          "perk:warden:earthen-frenzy": 10,
+          "perk:warden:moment-of-clarity": 10,
+          "perk:warden:spirit-shield": 5,
+          "perk:warden:survival-of-the-fittest": 1
+        },
+        "perkOrder": [
+          "perk:warden:preparation",
+          "perk:warden:predator",
+          "perk:warden:convocation",
+          "perk:warden:awareness",
+          "perk:warden:bristle",
+          "perk:warden:luster",
+          "perk:warden:alpha",
+          "perk:warden:primal-vengeance",
+          "perk:warden:earthen-frenzy",
+          "perk:warden:moment-of-clarity",
+          "perk:warden:spirit-shield",
+          "perk:warden:survival-of-the-fittest"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:fable",
+            "bearer": 0,
+            "rank": 75
+          },
+          {
+            "relicId": "relic:arbiter",
+            "bearer": 1,
+            "rank": 70
+          },
+          {
+            "relicId": "relic:salus",
+            "bearer": 2,
+            "rank": 70
+          },
+          {
+            "relicId": "relic:brambleskin",
+            "bearer": 3,
+            "rank": 65
+          },
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 4,
+            "rank": 65
+          },
+          {
+            "relicId": "relic:prime-ventus",
+            "bearer": 5,
+            "rank": 60
+          }
+        ],
+        "cardTargets": {
+          "cardset:aspect": 2,
+          "cardset:cherub": 2,
+          "cardset:rift-dancer": 2,
+          "cardset:apis": 2
+        },
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "endgame",
+      "rdTarget": 500,
+      "headline": "Unending Boon and the permanent buff wall",
+      "summary": "The RD 500 snapshot adds Unending Boon ascension, Nature Guild rank 50, Jotun anointments Graceful Spirit, Overrun, Nature's Boon, Eternal Guardian and Grove Ward, Tier 3 Aspect/Cherub/Rift Dancer/Apis cards and rank-100 Relics. Buffs now last forever, Spirit Shield and Survival of the Fittest sit at full value, and the engine triggers attacks and casts on every buff application.",
+      "goals": [
+        "Ascend Warden for Unending Boon and reach Nature Guild rank 50.",
+        "Equip Graceful Spirit, Overrun, Nature's Boon, Eternal Guardian and Grove Ward.",
+        "Finish Earthen Frenzy, Moment of Clarity, Spirit Shield and Survival of the Fittest; rank all Relics to 100 and all four card sets to Tier 3."
+      ],
+      "changes": [
+        "Unending Boon makes buffs permanent and adds a 50% retain-and-retrigger chance on forceful removal.",
+        "Curated Nether targets include Limitless, Pyre, Twin Souls, Best Kind of Weather and Discord."
+      ],
+      "tips": [
+        "In play, seed Invisible, Proficient, Arcane, Mending and other consumable buffs after Unending Boon is active so they persist and keep firing on-buff effects.",
+        "The simulator under-scores support value in raw dummy damage; judge this build by survival, consistency and the strength it adds to your other damage dealers."
+      ],
+      "commentary": {
+        "macros": "Endgame loop: every action grants buffs -> Earthen Frenzy attacks and Moment of Clarity casts -> Surge, Concoction, Green Eyes and Prospector multiply buffs -> Spirit Shield and Survival of the Fittest make the party immune and tanky -> Unending Boon makes the wall permanent -> Graceful Spirit, Overrun, Nature's Boon, Eternal Guardian and Grove Ward compound survivability.",
+        "weakness": "Buff-engine triggers are approx-tier and Unending Boon's retrigger clause is approximate; raw dummy damage is support-level. Optimizer-tested, best-found under assumptions; coverage 97% (190 exact, 127 approx, 0 unmodeled)."
+      },
+      "upgradePriority": [
+        "Unending Boon > rank-100 Fable > Nature's Boon anointment > Nature Guild 50 > Tier 3 Aspect and Cherub cards.",
+        "Nether Best Kind of Weather and Discord rolls are optional upside."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:warden",
+        "party": [
+          {
+            "creatureId": "creature:dryad-keeper",
+            "fusionId": "creature:ebony-ent",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:nourish"
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:limitless",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:nourish",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:nourish",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:lightning-storm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:abundance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:gift-of-the-wild",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ectoplasmic-slime",
+            "fusionId": "creature:dryad-seductress",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:abundance"
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:appreciation-for-ancestry",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:abundance",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:abundance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:meteor-shower",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:gift-of-the-wild",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:dust-cloak",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dryad-seductress",
+            "fusionId": "creature:hemlock-ent",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:gift-of-the-wild"
+            },
+            "artifactTraitId": "trait:eradication",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:twin-souls",
+                "trait:wretchedness",
+                null
+              ],
+              "spellIds": [
+                "spell:gift-of-the-wild",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:gift-of-the-wild",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:lightning-storm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:abundance",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:windcutter",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ancient-spirit",
+            "fusionId": "creature:willow-spirit",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:sanctuary"
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:thirst-for-blood",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:evangelism",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:sanctuary",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:starfire",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:archangel-s-blessing",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:determination",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:amphisbaena-prospector",
+            "fusionId": "creature:amphisbaena-inspector",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:evangelism"
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": true,
+              "rarity": 225,
+              "traitIds": [
+                "trait:best-kind-of-weather",
+                null,
+                null
+              ],
+              "spellIds": [
+                "spell:words-of-encouragement",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:evangelism",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:holy-shock",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:praise-the-sun",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:zephyr",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:elder-ent",
+            "fusionId": "creature:efflorescent-ent",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:dust-cloak"
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": true,
+              "rarity": 225,
+              "traitIds": [
+                "trait:discord",
+                null,
+                null
+              ],
+              "spellIds": [
+                "spell:nourish",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:dust-cloak",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:elemental-guard",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              },
+              {
+                "spellId": "spell:lightning-storm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:morecharges",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:nourish",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:morecharges",
+                  "gemprop:caststwice",
+                  "gemprop:duration"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:warden:preparation": 1,
+          "perk:warden:predator": 1,
+          "perk:warden:convocation": 1,
+          "perk:warden:awareness": 1,
+          "perk:warden:bristle": 1,
+          "perk:warden:luster": 1,
+          "perk:warden:alpha": 1,
+          "perk:warden:primal-vengeance": 1,
+          "perk:warden:earthen-frenzy": 10,
+          "perk:warden:moment-of-clarity": 10,
+          "perk:warden:spirit-shield": 5,
+          "perk:warden:survival-of-the-fittest": 1,
+          "perk:warden:unending-boon": 1
+        },
+        "perkOrder": [
+          "perk:warden:preparation",
+          "perk:warden:predator",
+          "perk:warden:convocation",
+          "perk:warden:awareness",
+          "perk:warden:bristle",
+          "perk:warden:luster",
+          "perk:warden:alpha",
+          "perk:warden:primal-vengeance",
+          "perk:warden:earthen-frenzy",
+          "perk:warden:moment-of-clarity",
+          "perk:warden:spirit-shield",
+          "perk:warden:survival-of-the-fittest",
+          "perk:warden:unending-boon"
+        ],
+        "anointments": [
+          "perk:warden:graceful-spirit",
+          "perk:warden:overrun",
+          "perk:warden:nature-s-boon",
+          "perk:warden:eternal-guardian",
+          "perk:warden:grove-ward"
+        ],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:fable",
+            "bearer": 1,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:arbiter",
+            "bearer": 2,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:salus",
+            "bearer": 3,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:brambleskin",
+            "bearer": 5,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 4,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:prime-ventus",
+            "bearer": 0,
+            "rank": 100
+          }
+        ],
+        "cardTargets": {
+          "cardset:aspect": 3,
+          "cardset:cherub": 3,
+          "cardset:rift-dancer": 3,
+          "cardset:apis": 3
+        },
+        "guildTargets": {
+          "nature": 50
+        }
+      }
+    }
+  ],
+  "evidence": {
+    "verification": "simulated",
+    "dataVersion": "2026-12-19",
+    "summary": "Optimizer-tested, best-found under assumptions. Five stages from RD 15 to RD 500 pass legality and envelope checks with zero warnings; the endgame buff engine was optimizer-tested under Endgame caps and evaluated across dummy, enemy, master, realm-pack and Gate scenarios.",
+    "rd": 500,
+    "scenarioIds": [
+      "master:dryad",
+      "master:ent",
+      "master:amphisbaena",
+      "master:spirit",
+      "master:slime",
+      "realm:pack:fae-lands:rd415",
+      "realm:pack:amalgam-gardens:rd415",
+      "realm:pack:overgrown-temple:rd240",
+      "gate:shallan:d6",
+      "gate:genaros:d6"
+    ],
+    "engineSupport": "strong",
+    "knownModelGaps": [
+      "Buff-gain trigger ordering, Unending Boon retention (50% clause) and some action-buff uptimes are approximated by the simulator.",
+      "Soul of the Forest and Bad Medicine anointments were tested and lowered expected dummy output through extra random triggers, so they were omitted from the optimized list.",
+      "Support value is under-represented by raw dummy damage; the optimizer score values survival and control separately but cannot price team-wide buffs given to hypothetical allies.",
+      "Enemy benchmark clear reporting can miss pre-turn wipe clears or long support-only clears.",
+      "Coverage 97% (190 exact, 127 approx, 0 unmodeled); approx clauses use parser assumptions."
+    ],
+    "optimizer": {
+      "dummyDamage": 4506645,
+      "enemySurvivabilityPct": 100,
+      "coveragePct": 97,
+      "objectives": [
+        "Dummy damage at Lv 100, 5 turns, max gear, all baselines on.",
+        "Enemy attack benchmark survival at Lv 100, 10 turns.",
+        "Coverage tracked by exact/approx/unmodeled clause tiers.",
+        "Endgame caps enforced for Artifacts, gems, Relics and cards."
+      ],
+      "notes": [
+        "Optimizer-tested · best found under assumptions. stageId=endgame, gearPolicy=upgrade; creatures, fusions, order, traits, perks and cards locked.",
+        "Optimizer ran with stageId endgame and gearPolicy upgrade, preserving Warden identities, gem spells, relic names, cards and Nature Guild.",
+        "Final snapshot required no optimizer gear changes beyond rank-100 Relics."
+      ]
+    },
+    "sim": {
+      "horizonTurns": 10,
+      "clearedScenarios": [
+        "master:dryad",
+        "master:ent",
+        "master:amphisbaena",
+        "master:spirit",
+        "master:slime",
+        "realm:pack:fae-lands:rd415",
+        "realm:pack:amalgam-gardens:rd415",
+        "realm:pack:overgrown-temple:rd240",
+        "gate:genaros:d6"
+      ],
+      "failedScenarios": [
+        "gate:shallan:d6"
+      ],
+      "notes": [
+        "Simulated scenario run at Lv 100, 10-turn horizon, max gear, all baselines on: cleared 9 of 10 listed scenarios (profile-only excluded).",
+        "Scenario runs at Lv 100, 10-turn horizon, max gear and all baselines on; gate:shallan d6 fails in the support proxy.",
+        "Warden clears most master and realm scenarios through survivability and buff scaling rather than raw burst."
+      ]
+    }
+  },
+  "curator": "Siralum Atlas",
+  "revision": 1
+}

@@ -223,6 +223,9 @@ function parseSpellDamageQualitative(draft: ClauseDraft, source: EffectSourceInf
     const start = m.index;
     const end = m.index + m[0].length;
     if (overlaps(draft, start, end)) continue;
+    // "Barrier that absorbs a large amount of damage" is a Barrier grant, not damage dealt.
+    const beforeDamage = draft.normText.slice(Math.max(0, start - 24), start);
+    if (/\babsorbs?\s*(?:up\s+to\s+)?(?:a\s+|an\s+)?$/i.test(beforeDamage)) continue;
     const word = m[1].toLowerCase();
     const tier: SpellTier = tierFromWord(word);
     // Find hits/continuous from nearby text.
@@ -2009,7 +2012,8 @@ function parseHealingAndBarrier(draft: ClauseDraft, source: EffectSourceInfo): v
   }
 
   // Barrier: "gains a Barrier that absorbs damage equal to N% of its highest stat/X"
-  const barrierRe = /\b(?:gain(?:s|ed|ing)?|receive(?:s|d)?|get(?:s)?|grant(?:s)?)\s+(?:a\s+|an\s+)?Barrier(?:\s+that\s+absorbs\s+(?:up\s+to\s+)?damage\s+equal\s+to\s+(\d+(?:\.\d+)?)%\s+of\s+([^.;]+?))?(?=(?:\s*(?:[,.;]|$))|\s+and\b)/gi;
+  // or qualitative absorption: "gains a Barrier that absorbs a moderate amount of damage".
+  const barrierRe = /\b(?:gain(?:s|ed|ing)?|receive(?:s|d)?|get(?:s)?|grant(?:s)?)\s+(?:a\s+|an\s+)?Barrier(?:\s+that\s+absorbs\s+(?:(?:up\s+to\s+)?damage\s+equal\s+to\s+(\d+(?:\.\d+)?)%\s+of\s+([^.;]+?)|(?:a\s+|an\s+)?(small|moderate|large|massive|devastating|tiny|huge|significant)\s+amount\s+of\s+damage))?(?=\s*(?:[,.;]|$)|\s+and\b|\s+for\b)/gi;
   while ((m = barrierRe.exec(text)) !== null) {
     const start = m.index;
     const end = m.index + m[0].length;
@@ -2020,6 +2024,10 @@ function parseHealingAndBarrier(draft: ClauseDraft, source: EffectSourceInfo): v
       amount = parseScalingPhrase(m[2], { defaultFrom: 'self' });
       amount.value = pct;
       amount.formula = `${m[1]}% of ${m[2].trim()}`;
+    } else if (m[3]) {
+      const tier = tierFromWord(m[3].toLowerCase());
+      amount = { scaling: 'stat', value: tier.potency, stat: 'intelligence', from: 'actor', formula: `qualitative ${tier.key} Barrier` };
+      addAssumption(draft, 'parser.unstated_magnitude');
     } else {
       amount = { scaling: 'highestStat', value: 1, from: 'self', formula: 'unstated Barrier (100% highest stat assumed)' };
       addAssumption(draft, 'parser.unstated_magnitude');

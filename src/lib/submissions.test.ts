@@ -2,12 +2,14 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  ATLAS_REPO, MAX_RECEIPTS, RECEIPTS_STORAGE_KEY, SUBMISSION_FORMAT, SUBMISSION_FORMAT_VERSION,
-  SUBMISSION_LIMITS, SUBMISSION_TAGS, addReceipt, buildSubmissionPacket, canonicalizeBuildForSubmission, checkIssueUrl,
-  checkPlannerUrl, checkPublicUrl, emptySubmissionDraft, findApprovedSharedBuildForReceipts, formatPacketForIssue, formatPacketJson,
-  githubIssueUrl, isSubmissionId, loadDraftMeta, loadReceipts, makeSubmissionId, packetByteLength, receiptFromPacket,
-  receiptStatus, removeReceipt, resolveSubmissionSource, saveDraftMeta, saveReceipt, saveReceipts, sharedBuildsList,
-  sharedBuildViewHref, slugHintFor, slugifySubmission, updateReceipt, validateSubmissionDraft,
+  ATLAS_REPO, COMMENTARY_FIELD_LABELS, MAX_RECEIPTS, RECEIPTS_STORAGE_KEY, SUBMISSION_COMMENTARY_FIELDS,
+  SUBMISSION_FORMAT, SUBMISSION_FORMAT_VERSION, SUBMISSION_LIMITS, SUBMISSION_TAGS, addReceipt,
+  applySlotNotesOverlay, buildSubmissionPacket, canonicalizeBuildForSubmission, checkIssueUrl, checkPlannerUrl,
+  checkPublicUrl, emptySubmissionDraft, findApprovedSharedBuildForReceipts, formatPacketForIssue, formatPacketJson,
+  githubIssueUrl, isPristineEmptySlot, isSubmissionId, loadDraftMeta, loadReceipts, makeSubmissionId,
+  normalizeContentWarnings, packetByteLength, receiptFromPacket, receiptStatus, removeReceipt, resolveSubmissionSource,
+  saveDraftMeta, saveReceipt, saveReceipts, sharedBuildsList, sharedBuildViewHref, slugHintFor, slugifySubmission,
+  updateReceipt, validateSubmissionDraft,
   type ReceiptStorage, type SharedBuildLike, type SubmissionDraft, type SubmissionPacket, type SubmissionReceipt,
 } from './submissions';
 import { createEmptyBuild, validateBuild } from './build';
@@ -185,7 +187,7 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     expect(isSubmissionId(generated.packet!.submissionId)).toBe(true);
   });
 
-  it('blocks missing builds, fewer than six creatures, and legality errors', () => {
+  it('blocks missing builds, zero creatures, and legality errors; partial parties pass', () => {
     const noBuild = validateSubmissionDraft(validDraft({ build: null }), data, index);
     expect(noBuild.ok).toBe(false);
     expect(noBuild.fieldErrors.build).toMatch(/Choose a saved build/);
@@ -193,19 +195,218 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     const five = sixCreatureBuild();
     five.party[5].creatureId = null;
     const fiveRes = validateSubmissionDraft(validDraft({ build: five }), data, index);
-    expect(fiveRes.ok).toBe(false);
+    expect(fiveRes.ok).toBe(true);
+    expect(fiveRes.blockers).toEqual([]);
     expect(fiveRes.creatures).toBe(5);
-    expect(fiveRes.blockers.some((b) => /5 of 6 creatures/.test(b.message))).toBe(true);
-    expect(fiveRes.errorCount).toBe(0); // validateBuild itself does not flag empty slots
+    expect(fiveRes.errorCount).toBe(0);
+    expect(fiveRes.canonicalBuild!.party).toHaveLength(6);
+    expect(isPristineEmptySlot(fiveRes.canonicalBuild!.party[5])).toBe(true);
+    expect(fiveRes.canonicalBuild!.party[5].gems).toEqual([]);
+    const fivePacket = buildSubmissionPacket(validDraft({ build: five }), data, index, { now: FIXED_NOW, submissionId: 'sub_partial005' });
+    expect(fivePacket.ok).toBe(true);
+    expect(fivePacket.packet!.clientChecks.preflight.creatures).toBe(5);
+    expect(fivePacket.packet!.formatVersion).toBe(SUBMISSION_FORMAT_VERSION);
+    expect(fivePacket.packet!.formatVersion).toBe(2);
+    expect(fivePacket.packet!.content.build.party).toHaveLength(6);
 
-    const bad = validateSubmissionDraft(validDraft({ build: illegalBuild() }), data, index);
-    expect(bad.ok).toBe(false);
-    expect(bad.errorCount).toBeGreaterThan(0);
-    expect(bad.fieldErrors.build).toMatch(/legality error/);
-    expect(bad.blockers.some((b) => /Artifact tier/.test(b.message))).toBe(true);
-    const packetRes = buildSubmissionPacket(validDraft({ build: illegalBuild() }), data, index, { now: FIXED_NOW });
+    const one = sixCreatureBuild();
+    for (let i = 1; i < 6; i += 1) one.party[i].creatureId = null;
+    const oneRes = validateSubmissionDraft(validDraft({ build: one }), data, index);
+    expect(oneRes.ok).toBe(true);
+    expect(oneRes.creatures).toBe(1);
+    const onePacket = buildSubmissionPacket(validDraft({ build: one }), data, index, { now: FIXED_NOW, submissionId: 'sub_partial001' });
+    expect(onePacket.ok).toBe(true);
+    expect(onePacket.packet!.clientChecks.preflight.creatures).toBe(1);
+
+    const zero = sixCreatureBuild();
+    for (const slot of zero.party) slot.creatureId = null;
+    const zeroRes = validateSubmissionDraft(validDraft({ build: zero }), data, index);
+    expect(zeroRes.ok).toBe(false);
+    expect(zeroRes.creatures).toBe(0);
+    expect(zeroRes.blockers.some((b) => b.id === 'party-empty')).toBe(true);
+    expect(zeroRes.blockers.some((b) => /at least 1 creature/i.test(b.message))).toBe(true);
+    expect(zeroRes.blockers.some((b) => /party incomplete/i.test(b.message))).toBe(false);
+
+    // Duplicate creatures are allowed.
+    const dup = sixCreatureBuild();
+    dup.party[1].creatureId = dup.party[0].creatureId;
+    expect(validateSubmissionDraft(validDraft({ build: dup }), data, index).ok).toBe(true);
+
+    // Legality errors on a filled slot still block a partial party.
+    const bad = illegalBuild();
+    bad.party[5].creatureId = null;
+    const badRes = validateSubmissionDraft(validDraft({ build: bad }), data, index);
+    expect(badRes.ok).toBe(false);
+    expect(badRes.creatures).toBe(5);
+    expect(badRes.errorCount).toBeGreaterThan(0);
+    expect(badRes.fieldErrors.build).toMatch(/legality error/);
+    expect(badRes.blockers.some((b) => /Artifact tier/.test(b.message))).toBe(true);
+    const packetRes = buildSubmissionPacket(validDraft({ build: bad }), data, index, { now: FIXED_NOW });
     expect(packetRes.ok).toBe(false);
     expect(packetRes.packet).toBeNull();
+  });
+
+  it('requires pristine empty slots, blocks null slots with content, and rejects relic bearers on empty slots', () => {
+    const legalEmpty = sixCreatureBuild();
+    legalEmpty.party[5].creatureId = null; // default 3 empty gems and default artifact/nether are pristine
+    expect(isPristineEmptySlot(legalEmpty.party[5])).toBe(true);
+    expect(validateSubmissionDraft(validDraft({ build: legalEmpty }), data, index).ok).toBe(true);
+
+    const mutations: [string, (slot: Build['party'][number]) => void][] = [
+      ['artifact', (s) => { s.artifact.typeId = 'shield'; }],
+      ['artifact tier', (s) => { s.artifact.tier = 2; }],
+      ['artifact stat slot', (s) => { s.artifact.statSlots[0] = data.artifactMods.find((m) => m.category === 'stat')!.id; }],
+      ['artifact trick slot', (s) => { s.artifact.trickSlots[0] = data.artifactMods.find((m) => m.category === 'trick')!.id; }],
+      ['artifact trait', (s) => { s.artifactTraitId = data.traits[0].id; }],
+      ['nether', (s) => { s.nether.rarity = 5; }],
+      ['nether note', (s) => { s.nether.note = 'use nether'; }],
+      ['gem spell', (s) => { s.gems[0].spellId = data.spells[0].id; }],
+      ['gem tier', (s) => { s.gems[0].tier = 5; }],
+      ['gem property', (s) => { s.gems[0].propertyIds[0] = data.gemProps[0].id; }],
+      ['notes', (s) => { s.notes = 'leftover slot note'; }],
+      ['fusion', (s) => { s.fusionId = data.creatures[1].id; }],
+    ];
+    for (const [label, mutate] of mutations) {
+      const b = sixCreatureBuild();
+      b.party[3].creatureId = null;
+      mutate(b.party[3]);
+      const res = validateSubmissionDraft(validDraft({ build: b }), data, index);
+      expect(res.ok, label).toBe(false);
+      expect(res.blockers.some((x) => x.id === 'slot-4-empty-content'), `${label}: ${JSON.stringify(res.blockers)}`).toBe(true);
+    }
+    const emptyWithNotesViaOverlay = sixCreatureBuild();
+    emptyWithNotesViaOverlay.party[4].creatureId = null;
+    const overlayRes = validateSubmissionDraft(validDraft({
+      build: emptyWithNotesViaOverlay,
+      slotNotes: ['', '', '', '', 'note on empty slot', ''],
+    }), data, index);
+    expect(overlayRes.ok).toBe(false);
+    expect(overlayRes.blockers.some((x) => x.id === 'slot-5-empty-content')).toBe(true);
+
+    const withRelic = sixCreatureBuild();
+    withRelic.party[2].creatureId = null;
+    withRelic.relics = [{ id: 'relic_1', relicId: data.relics[0].id, bearer: 2, rank: 10 }];
+    const relicRes = validateSubmissionDraft(validDraft({ build: withRelic }), data, index);
+    expect(relicRes.ok).toBe(false);
+    expect(relicRes.blockers.some((x) => x.id === 'relic-bearer-empty')).toBe(true);
+    // A relic bearer on a filled slot is allowed.
+    const onFilled = sixCreatureBuild();
+    onFilled.party[2].creatureId = data.creatures[0].id;
+    onFilled.relics = [{ id: 'relic_1', relicId: data.relics[0].id, bearer: 0, rank: 10 }];
+    expect(validateSubmissionDraft(validDraft({ build: onFilled }), data, index).ok).toBe(true);
+  });
+
+  it('validates all optional author commentary fields and omits blank values from packets', () => {
+    const commentary: Partial<SubmissionDraft> = {
+      turnOrder: 'Turn 1: buff the healer -> shield.',
+      macros: 'Repeat the shield macro each turn.',
+      statPriorities: 'Health then Defense.',
+      matchups: 'Strong vs slow bosses.',
+      weakness: 'Vulnerable to dispel.',
+      whenToUse: 'Story realms around RD 60.',
+      gate: 'Needs the tier 50 artifact.',
+      mandatory: 'Cleric shield anchor.',
+      anointNotes: 'Take sustain anointments first.',
+      relicNotes: 'Optional relic on slot 1.',
+      changelog: 'v1 initial submission.',
+      contentWarnings: ['Bright spell effects.'],
+    };
+    const res = validateSubmissionDraft(validDraft(commentary), data, index);
+    expect(res.ok).toBe(true);
+    const packet = buildSubmissionPacket(validDraft(commentary), data, index, { now: FIXED_NOW, submissionId: 'sub_comment001' }).packet!;
+    for (const [key, value] of Object.entries(commentary)) {
+      if (key === 'contentWarnings') expect(packet.content.contentWarnings).toEqual(['Bright spell effects.']);
+      else expect((packet.content as unknown as Record<string, unknown>)[key]).toBe(value);
+    }
+
+    // Blank optional fields are omitted entirely.
+    const blank = buildSubmissionPacket(validDraft({
+      turnOrder: '   ', macros: '', changelog: '\n', contentWarnings: ['', '  '],
+    }), data, index, { now: FIXED_NOW, submissionId: 'sub_comment002' }).packet!;
+    for (const key of ['turnOrder', 'macros', 'changelog', 'contentWarnings']) {
+      expect(key in blank.content, key).toBe(false);
+    }
+    // contentWarnings list limits and text safety.
+    expect(validateSubmissionDraft(validDraft({ contentWarnings: Array.from({ length: 11 }, (_, i) => `Warning ${i + 1}`) }), data, index).fieldErrors.contentWarnings).toMatch(/at most 10/);
+    expect(validateSubmissionDraft(validDraft({ contentWarnings: ['x'.repeat(201)] }), data, index).fieldErrors.contentWarnings).toMatch(/at most 200/);
+    expect(validateSubmissionDraft(validDraft({ contentWarnings: ['call me at player@example.com'] }), data, index).fieldErrors.contentWarnings).toMatch(/email/);
+    expect(validateSubmissionDraft(validDraft({ turnOrder: 'Turns 1 -> 2 <b>bold</b>' }), data, index).fieldErrors.turnOrder).toMatch(/HTML/);
+    expect(validateSubmissionDraft(validDraft({ weakness: 'Use the Compendium route' }), data, index).fieldErrors.weakness).toMatch(/forbidden provider/);
+
+    // Per-field maximum bounds and boundary acceptance.
+    const bounds: [keyof SubmissionDraft, number, RegExp][] = [
+      ['turnOrder', 1200, /at most 1200/],
+      ['macros', 1200, /at most 1200/],
+      ['statPriorities', 800, /at most 800/],
+      ['matchups', 800, /at most 800/],
+      ['weakness', 600, /at most 600/],
+      ['whenToUse', 500, /at most 500/],
+      ['gate', 800, /at most 800/],
+      ['mandatory', 800, /at most 800/],
+      ['anointNotes', 800, /at most 800/],
+      ['relicNotes', 800, /at most 800/],
+      ['changelog', 400, /at most 400/],
+    ];
+    for (const [key, max, re] of bounds) {
+      const over = validateSubmissionDraft(validDraft({ [key]: 'c'.repeat(max + 1) } as Partial<SubmissionDraft>), data, index);
+      expect(over.ok, key).toBe(false);
+      expect(over.fieldErrors[key as keyof typeof over.fieldErrors], key).toMatch(re);
+      const boundary = validateSubmissionDraft(validDraft({ [key]: 'c'.repeat(max) } as Partial<SubmissionDraft>), data, index);
+      expect(boundary.ok, key).toBe(true);
+    }
+
+    // Combined commentary cap (12000 code points across strategy + optional guide fields).
+    const maxed: Partial<SubmissionDraft> = {
+      strategy: 's'.repeat(4000),
+      turnOrder: 't'.repeat(1200),
+      macros: 'm'.repeat(1200),
+      statPriorities: 'p'.repeat(800),
+      matchups: 'x'.repeat(800),
+      weakness: 'w'.repeat(600),
+      whenToUse: 'u'.repeat(500),
+      gate: 'g'.repeat(800),
+      mandatory: 'd'.repeat(800),
+      anointNotes: 'a'.repeat(800),
+      relicNotes: 'r'.repeat(800),
+      changelog: 'l'.repeat(400),
+    };
+    const overTotal = validateSubmissionDraft(validDraft(maxed), data, index);
+    expect(overTotal.ok).toBe(false);
+    expect(overTotal.blockers.some((b) => b.id === 'commentary-total')).toBe(true);
+    expect(overTotal.fieldErrors.commentary).toMatch(/12000/);
+    const atLimit = validateSubmissionDraft(validDraft({ ...maxed, turnOrder: 't'.repeat(500) }), data, index);
+    expect(atLimit.ok).toBe(true);
+  });
+
+  it('applies slot commentary overlay to copies without mutating the saved build', () => {
+    const build = sixCreatureBuild();
+    build.party[0].notes = 'Original slot 1 note.';
+    build.party[1].creatureId = null;
+    const overlay = ['Edited slot 1 commentary.', '', '', '', '', ''];
+    const draft = validDraft({ build, slotNotes: overlay });
+    const res = validateSubmissionDraft(draft, data, index);
+    expect(res.ok).toBe(true);
+    expect(res.canonicalBuild!.party[0].notes).toBe('Edited slot 1 commentary.');
+    expect(build.party[0].notes).toBe('Original slot 1 note.'); // saved build not mutated
+    const packet = buildSubmissionPacket(draft, data, index, { now: FIXED_NOW, submissionId: 'sub_slotnote001' }).packet!;
+    expect(packet.content.build.party[0].notes).toBe('Edited slot 1 commentary.');
+    expect(packet.content.build.party[1].creatureId).toBeNull();
+    // Clearing a build slot note via the overlay uses an empty string.
+    const cleared = validateSubmissionDraft(validDraft({ build, slotNotes: ['', '', '', '', '', ''] }), data, index);
+    expect(cleared.ok).toBe(true);
+    expect(cleared.canonicalBuild!.party[0].notes).toBe('');
+    // Over-long slot commentary blocked before canonicalization truncates it.
+    const long = validateSubmissionDraft(validDraft({ build, slotNotes: ['n'.repeat(501), '', '', '', '', ''] }), data, index);
+    expect(long.ok).toBe(false);
+    expect(long.fieldErrors.slotNotes).toMatch(/at most 500/);
+    // HTML/email in slot commentary is still public text.
+    const html = validateSubmissionDraft(validDraft({ build, slotNotes: ['<b>bad</b>', '', '', '', '', ''] }), data, index);
+    expect(html.ok).toBe(false);
+    expect(html.blockers.some((b) => /Slot 1 commentary.*HTML/.test(b.message))).toBe(true);
+    // Notes on empty slots are blocked by the pristine rule.
+    const emptyNote = validateSubmissionDraft(validDraft({ build, slotNotes: ['', 'empty slot note', '', '', '', ''] }), data, index);
+    expect(emptyNote.ok).toBe(false);
+    expect(emptyNote.blockers.some((b) => b.id === 'slot-2-empty-content')).toBe(true);
   });
 
   it('treats an empty specialization as an allowed any-spec build', () => {
@@ -401,6 +602,9 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     rawBuild.discord = 'private#0001';
     rawBuild.isSample = true;
     rawBuild.originCommunityId = 'community:old';
+    rawBuild.originGuideId = 'atlas:fixture-guide';
+    rawBuild.originStageId = 'endgame';
+    rawBuild.originSharedId = 'shared:fixture-build';
     (build.party[0] as unknown as Record<string, unknown>).privateNote = 'secret';
     const draft = validDraft({ build }) as unknown as Record<string, unknown>;
     draft.email = 'private@example.com';
@@ -424,8 +628,15 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     expect(json).not.toContain('private@example.com');
     expect(json).not.toContain('privateNote');
     expect(json).not.toContain('originCommunityId');
+    expect(json).not.toContain('originGuideId');
+    expect(json).not.toContain('originStageId');
+    expect(json).not.toContain('originSharedId');
     expect(json).not.toContain('isSample');
     expect(json).not.toContain('discordHandle');
+    const canonical = canonicalizeBuildForSubmission(build);
+    expect('originGuideId' in canonical).toBe(false);
+    expect('originStageId' in canonical).toBe(false);
+    expect('originSharedId' in canonical).toBe(false);
     expect(Object.keys(packet.clientChecks).sort()).toEqual(['dataVersion', 'preflight']);
     expect(Object.keys(packet.clientChecks.preflight).sort()).toEqual(['creatures', 'errors', 'info', 'warnings']);
   });
@@ -807,6 +1018,10 @@ describe('local draft metadata', () => {
     expect(restored.tags).toEqual(['beginner-friendly', 'tanky']);
     expect(restored.summary).toBe(meta.summary);
     expect(restored.strategy).toBe(STRATEGY);
+    expect(restored.turnOrder).toBe('');
+    expect(restored.macros).toBe('');
+    expect(restored.contentWarnings).toEqual([]);
+    expect(restored.slotNotes).toEqual(['', '', '', '', '', '']);
     expect(restored.plannerUrl).toBe(meta.plannerUrl);
     expect(restored.sourceUrl).toBe(meta.sourceUrl);
     expect('declarationAccepted' in restored).toBe(false);
@@ -832,5 +1047,60 @@ describe('local draft metadata', () => {
     expect(loadDraftMeta(memoryStorage({ 'siralim-atlas.submit-draft.v1': 'garbage' }))).toEqual({});
     expect(loadDraftMeta(null)).toEqual({});
     expect(() => saveDraftMeta(meta, null)).not.toThrow();
+  });
+
+  it('persists commentary fields, content warnings, and slot commentary overlay', () => {
+    const storage = memoryStorage();
+    const meta = {
+      ...emptySubmissionDraft(),
+      title: 'Draft',
+      strategy: STRATEGY,
+      turnOrder: 'Buff -> Shield',
+      macros: 'Shield macro',
+      statPriorities: 'HP',
+      matchups: 'Bosses',
+      weakness: 'Dispel',
+      whenToUse: 'Story',
+      gate: 'Tier 50',
+      mandatory: 'Healer',
+      anointNotes: 'Sustain',
+      relicNotes: 'Optional',
+      changelog: 'v1',
+      contentWarnings: ['Bright effects', 'Flashing'],
+      slotNotes: ['Slot 1 note', '', 'Slot 3 note', '', '', ''],
+      plannerUrl: 'https://berated-bert.github.io/siralim-planner/#x',
+      sourceUrl: 'https://example.com/x',
+      experimental: true,
+    } as Omit<SubmissionDraft, 'build'>;
+    saveDraftMeta(meta, storage);
+    const restored = loadDraftMeta(storage);
+    expect(restored.turnOrder).toBe('Buff -> Shield');
+    expect(restored.macros).toBe('Shield macro');
+    expect(restored.statPriorities).toBe('HP');
+    expect(restored.matchups).toBe('Bosses');
+    expect(restored.weakness).toBe('Dispel');
+    expect(restored.whenToUse).toBe('Story');
+    expect(restored.gate).toBe('Tier 50');
+    expect(restored.mandatory).toBe('Healer');
+    expect(restored.anointNotes).toBe('Sustain');
+    expect(restored.relicNotes).toBe('Optional');
+    expect(restored.changelog).toBe('v1');
+    expect(restored.contentWarnings).toEqual(['Bright effects', 'Flashing']);
+    expect(restored.slotNotes).toEqual(['Slot 1 note', '', 'Slot 3 note', '', '', '']);
+  });
+
+  it('normalizes content warnings and exposes pristine/commentary helpers', () => {
+    expect(normalizeContentWarnings('one\n\n two \n')).toEqual(['one', 'two']);
+    expect(normalizeContentWarnings(['one', '  ', 3, 'two'])).toEqual(['one', 'two']);
+    expect(COMMENTARY_FIELD_LABELS.strategy).toBe('Strategy & game plan');
+    expect(SUBMISSION_COMMENTARY_FIELDS.map((f) => f.key)).toContain('turnOrder');
+    const build = sixCreatureBuild();
+    build.party[0].notes = 'Orig';
+    const copy = applySlotNotesOverlay(build, ['New', '', '', '', '', '']);
+    expect(copy.party[0].notes).toBe('New');
+    expect(build.party[0].notes).toBe('Orig');
+    expect(isPristineEmptySlot({ creatureId: null, gems: [], notes: '' })).toBe(true);
+    expect(isPristineEmptySlot({ creatureId: null, gems: [{ spellId: null, tier: 1, propertyIds: [null, null, null] }] })).toBe(true);
+    expect(isPristineEmptySlot({ creatureId: null, gems: [{ spellId: 'spell:x', tier: 1, propertyIds: [null, null, null] }] })).toBe(false);
   });
 });

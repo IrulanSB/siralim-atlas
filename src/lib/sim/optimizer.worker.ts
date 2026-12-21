@@ -2,9 +2,12 @@ import { buildIndexes, loadAppData } from './dataCore';
 import { runOptimization } from './optimizer';
 import type { AppData, DataIndexes } from '../types';
 import type { OptimizerRequest } from './types';
+import type { OptimizerRequestExtras } from './optimizerTypes';
+
+type WorkerRequest = OptimizerRequest & OptimizerRequestExtras;
 
 interface WorkerScope {
-  onmessage: ((ev: MessageEvent<{ type: 'run'; request: OptimizerRequest; baseUrl?: string }>) => void) | null;
+  onmessage: ((ev: MessageEvent<{ type: 'run'; request: WorkerRequest; baseUrl?: string }>) => void) | null;
   postMessage: (msg: unknown) => void;
 }
 
@@ -20,7 +23,8 @@ ctx.onmessage = (ev) => {
         const data = await loadAppData(msg.baseUrl);
         cached = { data, index: buildIndexes(data) };
       }
-      // The request object (including customPoolIds) is structured-cloned by postMessage and passed through intact.
+      // The request object (including customPoolIds and optional stageId/gearCaps/stageCaps) is
+      // structured-cloned by postMessage and passed through intact.
       const result = runOptimization(msg.request, cached.data, cached.index, (progress) => {
         ctx.postMessage({ type: 'progress', progress });
       });

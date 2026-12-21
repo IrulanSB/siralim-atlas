@@ -12,7 +12,7 @@ export const PLANNER_URL_HOST = 'berated-bert.github.io';
 export const PLANNER_URL_PATH = '/siralim-planner';
 export const FORBIDDEN_PROVIDER_RE = /rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium/i;
 export const SUBMISSION_FORMAT = 'siralim-atlas-submission';
-export const SUBMISSION_FORMAT_VERSION = 1;
+export const SUBMISSION_FORMAT_VERSION = 2;
 export const SUBMISSION_TEMPLATE = 'submit-build.yml';
 export const RECEIPTS_STORAGE_KEY = 'siralim-atlas.submissions.v1';
 export const SUBMIT_DRAFT_STORAGE_KEY = 'siralim-atlas.submit-draft.v1';
@@ -27,6 +27,33 @@ export const SUBMISSION_LIMITS = {
   summaryMax: 160,
   strategyMin: 80,
   strategyMax: 4000,
+  turnOrderMin: 1,
+  turnOrderMax: 1200,
+  macrosMin: 1,
+  macrosMax: 1200,
+  statPrioritiesMin: 1,
+  statPrioritiesMax: 800,
+  matchupsMin: 1,
+  matchupsMax: 800,
+  weaknessMin: 1,
+  weaknessMax: 600,
+  whenToUseMin: 1,
+  whenToUseMax: 500,
+  gateMin: 1,
+  gateMax: 800,
+  mandatoryMin: 1,
+  mandatoryMax: 800,
+  anointNotesMin: 1,
+  anointNotesMax: 800,
+  relicNotesMin: 1,
+  relicNotesMax: 800,
+  changelogMin: 1,
+  changelogMax: 400,
+  contentWarningsMax: 10,
+  contentWarningMaxLen: 200,
+  commentaryTotalMax: 12000,
+  minCreatures: 1,
+  maxCreatures: 6,
   rdMin: 1,
   rdMax: 600,
   tagsMax: 4,
@@ -59,6 +86,57 @@ export const SUBMISSION_STAGES: SubmissionStageOption[] = [
   { id: 'post-story', label: 'Post-story', band: 'RD 65+', hint: 'Post-story build (tested around RD 90)' },
   { id: 'gotg', label: 'Gate of the Gods', band: 'RD 240+', hint: 'Gate of the Gods era build (tested around RD 245–340)' },
   { id: 'guilds', label: 'Guilds', band: 'RD 415+', hint: 'Guilds / endgame build (tested around RD 415–540)' },
+];
+
+export type SubmissionCommentaryKey =
+  | 'turnOrder'
+  | 'macros'
+  | 'statPriorities'
+  | 'matchups'
+  | 'weakness'
+  | 'whenToUse'
+  | 'gate'
+  | 'mandatory'
+  | 'anointNotes'
+  | 'relicNotes'
+  | 'changelog';
+
+export interface SubmissionCommentaryFieldDef {
+  key: SubmissionCommentaryKey;
+  label: string;
+  min: number;
+  max: number;
+  placeholder: string;
+}
+
+export const COMMENTARY_FIELD_LABELS = {
+  strategy: 'Strategy & game plan',
+  turnOrder: 'Turn order',
+  macros: 'Macros',
+  statPriorities: 'Stat priorities',
+  matchups: 'Matchups',
+  weakness: 'Weakness',
+  whenToUse: 'When to use',
+  gate: 'Gate / requirements',
+  mandatory: 'Mandatory pieces',
+  anointNotes: 'Anointment notes',
+  relicNotes: 'Relic notes',
+  changelog: 'Changelog',
+  contentWarnings: 'Content warnings',
+} as const;
+
+export const SUBMISSION_COMMENTARY_FIELDS: SubmissionCommentaryFieldDef[] = [
+  { key: 'turnOrder', label: COMMENTARY_FIELD_LABELS.turnOrder, min: SUBMISSION_LIMITS.turnOrderMin, max: SUBMISSION_LIMITS.turnOrderMax, placeholder: 'e.g. Turn 1: buff the healer → Turn 2: shield → then grind bosses' },
+  { key: 'macros', label: COMMENTARY_FIELD_LABELS.macros, min: SUBMISSION_LIMITS.macrosMin, max: SUBMISSION_LIMITS.macrosMax, placeholder: 'Key gameplay macros or repeatable actions and when to use them.' },
+  { key: 'statPriorities', label: COMMENTARY_FIELD_LABELS.statPriorities, min: SUBMISSION_LIMITS.statPrioritiesMin, max: SUBMISSION_LIMITS.statPrioritiesMax, placeholder: 'Which stats to prioritize on artifacts, gems, and relics.' },
+  { key: 'matchups', label: COMMENTARY_FIELD_LABELS.matchups, min: SUBMISSION_LIMITS.matchupsMin, max: SUBMISSION_LIMITS.matchupsMax, placeholder: 'Realms, bosses, or enemy types this party handles well or struggles against.' },
+  { key: 'weakness', label: COMMENTARY_FIELD_LABELS.weakness, min: SUBMISSION_LIMITS.weaknessMin, max: SUBMISSION_LIMITS.weaknessMax, placeholder: 'Known weaknesses, counters, or caveats.' },
+  { key: 'whenToUse', label: COMMENTARY_FIELD_LABELS.whenToUse, min: SUBMISSION_LIMITS.whenToUseMin, max: SUBMISSION_LIMITS.whenToUseMax, placeholder: 'When to pick this build (era, realm depth, playstyle).' },
+  { key: 'gate', label: COMMENTARY_FIELD_LABELS.gate, min: SUBMISSION_LIMITS.gateMin, max: SUBMISSION_LIMITS.gateMax, placeholder: 'Unlock gates, progression requirements, or prerequisite pieces.' },
+  { key: 'mandatory', label: COMMENTARY_FIELD_LABELS.mandatory, min: SUBMISSION_LIMITS.mandatoryMin, max: SUBMISSION_LIMITS.mandatoryMax, placeholder: 'Must-have traits, relics, perks, or anointments.' },
+  { key: 'anointNotes', label: COMMENTARY_FIELD_LABELS.anointNotes, min: SUBMISSION_LIMITS.anointNotesMin, max: SUBMISSION_LIMITS.anointNotesMax, placeholder: 'Anointment choices and order.' },
+  { key: 'relicNotes', label: COMMENTARY_FIELD_LABELS.relicNotes, min: SUBMISSION_LIMITS.relicNotesMin, max: SUBMISSION_LIMITS.relicNotesMax, placeholder: 'Relic bearers, ranks, and alternatives.' },
+  { key: 'changelog', label: COMMENTARY_FIELD_LABELS.changelog, min: SUBMISSION_LIMITS.changelogMin, max: SUBMISSION_LIMITS.changelogMax, placeholder: 'Revision history for this build.' },
 ];
 
 export const SUBMISSION_TAGS = [
@@ -110,6 +188,18 @@ export interface SubmissionContent {
   tags: SubmissionTag[];
   summary: string;
   strategy: string;
+  turnOrder?: string;
+  macros?: string;
+  statPriorities?: string;
+  matchups?: string;
+  weakness?: string;
+  whenToUse?: string;
+  gate?: string;
+  mandatory?: string;
+  anointNotes?: string;
+  relicNotes?: string;
+  changelog?: string;
+  contentWarnings?: string[];
   experimental: boolean;
   plannerUrl?: string;
   sourceUrl?: string;
@@ -145,6 +235,21 @@ export interface SubmissionDraft {
   tags: string[];
   summary: string;
   strategy: string;
+  turnOrder: string;
+  macros: string;
+  statPriorities: string;
+  matchups: string;
+  weakness: string;
+  whenToUse: string;
+  gate: string;
+  mandatory: string;
+  anointNotes: string;
+  relicNotes: string;
+  changelog: string;
+  /** Raw lines; blank lines are ignored and omitted from the packet. */
+  contentWarnings: string[];
+  /** Draft-only per-slot commentary overlay (six slots; applied to a copy of the build). */
+  slotNotes: string[];
   plannerUrl: string;
   sourceUrl: string;
   experimental: boolean;
@@ -159,6 +264,20 @@ export type SubmissionFieldKey =
   | 'tags'
   | 'summary'
   | 'strategy'
+  | 'turnOrder'
+  | 'macros'
+  | 'statPriorities'
+  | 'matchups'
+  | 'weakness'
+  | 'whenToUse'
+  | 'gate'
+  | 'mandatory'
+  | 'anointNotes'
+  | 'relicNotes'
+  | 'changelog'
+  | 'contentWarnings'
+  | 'commentary'
+  | 'slotNotes'
   | 'plannerUrl'
   | 'sourceUrl'
   | 'size';
@@ -166,6 +285,7 @@ export type SubmissionFieldKey =
 export interface SubmissionBlocker {
   field: SubmissionFieldKey;
   message: string;
+  id?: string;
 }
 
 export interface SubmissionValidation {
@@ -217,6 +337,7 @@ const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i;
 const HTML_TAG_RE = /<\s*\/?\s*[a-zA-Z!?][^>]*>/;
 const SCRIPT_TEXT_RE = /\b(?:javascript|vbscript)\s*:/i;
 const CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+const LEGACY_COMMUNITY_RE = /originCommunityId|communityBuilds|build_community_library|data\/community|community:/i;
 
 export function containsEmail(text: string): boolean {
   return EMAIL_RE.test(text);
@@ -231,6 +352,8 @@ export function publicTextProblem(text: string): string | null {
   if (CONTROL_RE.test(text)) return 'contains unsupported control characters';
   if (containsHtml(text)) return 'contains HTML or script markup; plain text only';
   if (containsEmail(text)) return 'contains an email address; remove personal contact details';
+  if (FORBIDDEN_PROVIDER_RE.test(text)) return 'mentions a forbidden provider; remove provider references';
+  if (LEGACY_COMMUNITY_RE.test(text)) return 'contains a legacy community reference; remove it';
   return null;
 }
 
@@ -435,6 +558,91 @@ function cleanNullableId(v: unknown): string | null {
   return t ? t.slice(0, SUBMISSION_LIMITS.idMax) : null;
 }
 
+function isBlankId(v: unknown): boolean {
+  return v == null || (typeof v === 'string' && v.trim() === '');
+}
+
+function allBlankSlots(list: unknown): boolean {
+  if (list == null) return true;
+  if (!Array.isArray(list)) return false;
+  return list.every((item) => item == null || (typeof item === 'string' && item.trim() === ''));
+}
+
+/**
+ * True when a party slot has no creature AND no equipment, notes, nether blueprint,
+ * artifact trait, fusion, or gem plan content. Empty slots must be pristine.
+ */
+export function isPristineEmptySlot(slot: unknown): boolean {
+  if (!isRecord(slot)) return false;
+  if (!isBlankId(slot.creatureId)) return false;
+  if (!isBlankId(slot.fusionId)) return false;
+  if (!isBlankId(slot.artifactTraitId)) return false;
+  if (slot.notes != null && (typeof slot.notes !== 'string' || slot.notes.trim() !== '')) return false;
+
+  const art = slot.artifact;
+  if (art != null) {
+    if (!isRecord(art)) return false;
+    if (!isBlankId(art.typeId)) return false;
+    if (art.tier != null && art.tier !== 1) return false;
+    if (art.extraUpgrade != null && art.extraUpgrade !== false) return false;
+    if (!allBlankSlots(art.statSlots)) return false;
+    if (!allBlankSlots(art.trickSlots)) return false;
+    if (!isBlankId(art.spellSlotId)) return false;
+  }
+
+  const nether = slot.nether;
+  if (nether != null) {
+    if (!isRecord(nether)) return false;
+    if (nether.enabled != null && nether.enabled !== false) return false;
+    if (nether.rarity != null && nether.rarity !== 0) return false;
+    if (!allBlankSlots(nether.traitIds)) return false;
+    if (!allBlankSlots(nether.spellIds)) return false;
+    if (nether.extraGemSlots != null && nether.extraGemSlots !== 0) return false;
+    if (nether.note != null && (typeof nether.note !== 'string' || nether.note.trim() !== '')) return false;
+  }
+
+  const gems = slot.gems;
+  if (gems != null) {
+    if (!Array.isArray(gems)) return false;
+    for (const gem of gems) {
+      if (!isRecord(gem)) return false;
+      if (!isBlankId(gem.spellId)) return false;
+      if (gem.tier != null && gem.tier !== 1) return false;
+      if (!allBlankSlots(gem.propertyIds)) return false;
+    }
+  }
+  return true;
+}
+
+function emptyCanonicalSlot(id: string): PartySlot {
+  return {
+    id,
+    creatureId: null,
+    fusionId: null,
+    artifact: makeEmptyArtifact(),
+    artifactTraitId: null,
+    nether: makeEmptyNether(),
+    gems: [],
+    notes: '',
+  };
+}
+
+/** Applies draft slot-commentary values onto a copy of the build (never mutates the saved build). */
+export function applySlotNotesOverlay(build: Build, slotNotes: readonly string[] | null | undefined): Build {
+  if (!Array.isArray(slotNotes)) return build;
+  const partyIn = Array.isArray(build.party) ? build.party : [];
+  const party: PartySlot[] = Array.from({ length: 6 }, (_, i) => {
+    const base = partyIn[i];
+    const hasOverlay = i < slotNotes.length && typeof slotNotes[i] === 'string';
+    const note = hasOverlay ? slotNotes[i] : (base?.notes ?? '');
+    if (!base) {
+      return { ...emptyCanonicalSlot(`slot_${i + 1}`), notes: note };
+    }
+    return { ...base, notes: note };
+  });
+  return { ...build, party };
+}
+
 function finiteNumber(v: unknown, fallback: number): number {
   if (typeof v === 'number' && Number.isFinite(v)) return v;
   if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
@@ -483,7 +691,7 @@ export function canonicalizeBuildForSubmission(build: Build): Build {
         propertyIds: [0, 1, 2].map((pi) => cleanNullableId(propsIn[pi])),
       };
     });
-    return {
+    const slot: PartySlot = {
       id: typeof s.id === 'string' && s.id.trim() ? s.id.trim().slice(0, SUBMISSION_LIMITS.idMax) : `slot_${i + 1}`,
       creatureId: cleanNullableId(s.creatureId),
       fusionId: cleanNullableId(s.fusionId),
@@ -507,6 +715,12 @@ export function canonicalizeBuildForSubmission(build: Build): Build {
       gems,
       notes: cleanText(s.notes, SUBMISSION_LIMITS.slotNotesMax),
     };
+    // Pristine empty slots are normalized to one canonical shape. Slots with null
+    // creatureId but leftover content are kept intact so validation can reject them.
+    if (slot.creatureId === null && isPristineEmptySlot(slot)) {
+      return emptyCanonicalSlot(slot.id);
+    }
+    return slot;
   });
 
   const relicIn = Array.isArray(buildIn.relics) ? buildIn.relics.slice(0, SUBMISSION_LIMITS.maxRelics) : [];
@@ -542,8 +756,9 @@ export function canonicalizeBuildForSubmission(build: Build): Build {
     cardTargets: cleanNumberRecord(buildIn.cardTargets, SUBMISSION_LIMITS.maxCardTargets),
     guildTargets: cleanNumberRecord(buildIn.guildTargets, SUBMISSION_LIMITS.maxGuildTargets),
   };
-  // Note: legacy origin/community fields are intentionally dropped. The Shared builds
-  // builder rejects legacy community references, so canonical packets stay standalone.
+  // Note: legacy community, shared and Atlas guide origin fields (originSharedId,
+  // originGuideId, originStageId) are intentionally dropped from canonical submission packets.
+  // The Shared builds builder rejects legacy community references, so canonical packets stay standalone.
   return out;
 }
 
@@ -560,10 +775,80 @@ export function emptySubmissionDraft(): SubmissionDraft {
     tags: [],
     summary: '',
     strategy: '',
+    turnOrder: '',
+    macros: '',
+    statPriorities: '',
+    matchups: '',
+    weakness: '',
+    whenToUse: '',
+    gate: '',
+    mandatory: '',
+    anointNotes: '',
+    relicNotes: '',
+    changelog: '',
+    contentWarnings: [],
+    slotNotes: [],
     plannerUrl: '',
     sourceUrl: '',
     experimental: false,
   };
+}
+
+function normalizeCommentaryText(v: unknown): string {
+  return typeof v === 'string' ? v.replace(/\r\n?/g, '\n').trim() : '';
+}
+
+export function normalizeContentWarnings(raw: unknown): string[] {
+  const out: string[] = [];
+  if (typeof raw === 'string') {
+    for (const line of raw.replace(/\r\n?/g, '\n').split('\n')) {
+      const text = line.trim();
+      if (text) out.push(text);
+    }
+  } else if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      const text = item.replace(/\r\n?/g, '\n').trim();
+      if (text) out.push(text);
+    }
+  }
+  return out;
+}
+
+interface NormalizedCommentary {
+  strategy: string;
+  optional: Partial<Record<SubmissionCommentaryKey, string>>;
+  contentWarnings: string[];
+  total: number;
+}
+
+function normalizeDraftCommentary(draft: SubmissionDraft): NormalizedCommentary {
+  const strategy = normalizeCommentaryText(draft.strategy);
+  const optional: Partial<Record<SubmissionCommentaryKey, string>> = {};
+  let total = charLength(strategy);
+  for (const field of SUBMISSION_COMMENTARY_FIELDS) {
+    const text = normalizeCommentaryText((draft as unknown as Record<string, unknown>)[field.key]);
+    if (text) {
+      optional[field.key] = text;
+      total += charLength(text);
+    }
+  }
+  const contentWarnings = normalizeContentWarnings(draft.contentWarnings);
+  for (const warning of contentWarnings) total += charLength(warning);
+  return { strategy, optional, contentWarnings, total };
+}
+
+function commentaryContentFields(commentary: NormalizedCommentary): Pick<
+  SubmissionContent,
+  'strategy' | 'contentWarnings' | SubmissionCommentaryKey
+> {
+  const out: Record<string, unknown> = { strategy: commentary.strategy };
+  for (const field of SUBMISSION_COMMENTARY_FIELDS) {
+    const text = commentary.optional[field.key];
+    if (text) out[field.key] = text;
+  }
+  if (commentary.contentWarnings.length > 0) out.contentWarnings = [...commentary.contentWarnings];
+  return out as Pick<SubmissionContent, 'strategy' | 'contentWarnings' | SubmissionCommentaryKey>;
 }
 
 function checkTextField(
@@ -573,7 +858,7 @@ function checkTextField(
   min: number,
   max: number,
   singleLine: boolean,
-  addBlocker: (field: SubmissionFieldKey, message: string) => void,
+  addBlocker: (field: SubmissionFieldKey, message: string, id?: string) => void,
 ): string {
   const text = typeof raw === 'string' ? raw.replace(/\r\n?/g, '\n').trim() : '';
   if (!text) {
@@ -591,10 +876,10 @@ function checkTextField(
   return text;
 }
 
-function validateBuildNotes(build: Build, addBlocker: (field: SubmissionFieldKey, message: string) => void): void {
+function validateBuildNotes(build: Build, addBlocker: (field: SubmissionFieldKey, message: string, id?: string) => void): void {
   const texts: { label: string; text: string }[] = [{ label: 'Build notes', text: build.notes }];
   build.party.forEach((slot, i) => {
-    if (slot.notes) texts.push({ label: `Slot ${i + 1} notes`, text: slot.notes });
+    if (slot.notes) texts.push({ label: `Slot ${i + 1} commentary`, text: slot.notes });
     if (slot.nether.note) texts.push({ label: `Slot ${i + 1} Nether notes`, text: slot.nether.note });
   });
   for (const { label, text } of texts) {
@@ -606,8 +891,8 @@ function validateBuildNotes(build: Build, addBlocker: (field: SubmissionFieldKey
 export function validateSubmissionDraft(draft: SubmissionDraft, data: AppData, index: DataIndexes): SubmissionValidation {
   const fieldErrors: Partial<Record<SubmissionFieldKey, string>> = {};
   const blockers: SubmissionBlocker[] = [];
-  const addBlocker = (field: SubmissionFieldKey, message: string) => {
-    blockers.push({ field, message });
+  const addBlocker = (field: SubmissionFieldKey, message: string, id?: string) => {
+    blockers.push(id ? { field, message, id } : { field, message });
     if (!fieldErrors[field]) fieldErrors[field] = message;
   };
 
@@ -622,8 +907,33 @@ export function validateSubmissionDraft(draft: SubmissionDraft, data: AppData, i
   if (!draft.build) {
     addBlocker('build', 'Choose a saved build or load an Atlas share code, link, or JSON export.');
   } else {
-    canonicalBuild = canonicalizeBuildForSubmission(draft.build);
-    creatures = canonicalBuild.party.filter((s) => !!s.creatureId).length;
+    const rawParty = Array.isArray(draft.build.party) ? draft.build.party : [];
+    const overlay = Array.isArray(draft.slotNotes) ? draft.slotNotes : null;
+    // Enforce overlay slot-commentary length before canonicalization trims notes.
+    for (let i = 0; i < 6; i += 1) {
+      const hasOverlay = !!overlay && i < overlay.length && typeof overlay[i] === 'string';
+      const rawNote: unknown = hasOverlay ? overlay![i] : rawParty[i]?.notes;
+      const note = typeof rawNote === 'string' ? rawNote.replace(/\r\n?/g, '\n').trim() : '';
+      const len = charLength(note);
+      if (len > SUBMISSION_LIMITS.slotNotesMax) {
+        addBlocker('slotNotes', `Slot ${i + 1} commentary must be at most ${SUBMISSION_LIMITS.slotNotesMax} characters (currently ${len}).`, `slot-${i + 1}-notes-long`);
+      }
+    }
+    const buildForValidation = overlay ? applySlotNotesOverlay(draft.build, overlay) : draft.build;
+    canonicalBuild = canonicalizeBuildForSubmission(buildForValidation);
+
+    // Empty slots must be pristine (no gear, gems, notes, nether, fusion, or artifact trait).
+    canonicalBuild.party.forEach((slot, i) => {
+      if (!slot.creatureId && !isPristineEmptySlot(slot)) {
+        addBlocker(
+          'build',
+          `Slot ${i + 1} has gear, notes, or other content but no creature. Clear the slot or add a creature before submitting.`,
+          `slot-${i + 1}-empty-content`,
+        );
+      }
+    });
+
+    creatures = canonicalBuild.party.filter((s) => !!s.creatureId && index.creatureById.has(s.creatureId)).length;
     buildIssues = validateBuild(canonicalBuild, data, index);
     errorCount = buildIssues.filter((i) => i.severity === 'error').length;
     warningCount = buildIssues.filter((i) => i.severity === 'warning').length;
@@ -634,8 +944,28 @@ export function validateSubmissionDraft(draft: SubmissionDraft, data: AppData, i
     if (errorCount > 0) {
       fieldErrors.build = `${errorCount} legality error${errorCount === 1 ? '' : 's'} in the selected build. Open the workbench to fix ${errorCount === 1 ? 'it' : 'them'}.`;
     }
-    if (creatures !== 6) {
-      addBlocker('build', `Party has ${creatures} of 6 creatures. Fill all six party slots before submitting.`);
+    if (creatures < SUBMISSION_LIMITS.minCreatures) {
+      addBlocker(
+        'build',
+        `Party has ${creatures} resolving creature${creatures === 1 ? '' : 's'}. Add at least ${SUBMISSION_LIMITS.minCreatures} creature before submitting; partial parties of ${SUBMISSION_LIMITS.minCreatures}–${SUBMISSION_LIMITS.maxCreatures} are allowed.`,
+        'party-empty',
+      );
+    } else if (creatures > SUBMISSION_LIMITS.maxCreatures) {
+      addBlocker('build', `Party has ${creatures} creatures; at most ${SUBMISSION_LIMITS.maxCreatures} are allowed.`, 'party-too-many');
+    }
+
+    // Relic bearers must target a filled slot.
+    for (const relic of canonicalBuild.relics) {
+      if (relic.bearer != null && relic.bearer >= 0 && relic.bearer < 6) {
+        const target = canonicalBuild.party[relic.bearer];
+        if (!target || !target.creatureId) {
+          addBlocker(
+            'build',
+            `Relic is attuned to slot ${relic.bearer + 1}, which has no creature. Choose a filled slot or clear the relic bearer.`,
+            'relic-bearer-empty',
+          );
+        }
+      }
     }
     validateBuildNotes(canonicalBuild, addBlocker);
   }
@@ -666,7 +996,47 @@ export function validateSubmissionDraft(draft: SubmissionDraft, data: AppData, i
   }
 
   const summary = checkTextField('summary', 'Short summary', draft.summary, SUBMISSION_LIMITS.summaryMin, SUBMISSION_LIMITS.summaryMax, false, addBlocker);
-  const strategy = checkTextField('strategy', 'Strategy notes', draft.strategy, SUBMISSION_LIMITS.strategyMin, SUBMISSION_LIMITS.strategyMax, false, addBlocker);
+  const strategy = checkTextField('strategy', COMMENTARY_FIELD_LABELS.strategy, draft.strategy, SUBMISSION_LIMITS.strategyMin, SUBMISSION_LIMITS.strategyMax, false, addBlocker);
+  const commentary = normalizeDraftCommentary(draft);
+
+  for (const field of SUBMISSION_COMMENTARY_FIELDS) {
+    const text = normalizeCommentaryText((draft as unknown as Record<string, unknown>)[field.key]);
+    if (!text) continue;
+    const len = charLength(text);
+    if (len < field.min) {
+      addBlocker(field.key, `${field.label} must be at least ${field.min} characters (currently ${len}).`);
+    } else if (len > field.max) {
+      addBlocker(field.key, `${field.label} must be at most ${field.max} characters (currently ${len}).`);
+    }
+    const problem = publicTextProblem(text);
+    if (problem) addBlocker(field.key, `${field.label} ${problem}.`);
+  }
+
+  const rawWarnings = (draft as unknown as { contentWarnings?: unknown }).contentWarnings;
+  if (Array.isArray(rawWarnings) && rawWarnings.some((item) => typeof item !== 'string')) {
+    addBlocker('contentWarnings', 'Content warnings must be text lines.');
+  } else if (rawWarnings != null && !Array.isArray(rawWarnings) && typeof rawWarnings !== 'string') {
+    addBlocker('contentWarnings', 'Content warnings must be text lines.');
+  }
+  if (commentary.contentWarnings.length > SUBMISSION_LIMITS.contentWarningsMax) {
+    addBlocker('contentWarnings', `Content warnings must have at most ${SUBMISSION_LIMITS.contentWarningsMax} entries (currently ${commentary.contentWarnings.length}).`);
+  }
+  commentary.contentWarnings.forEach((warning, i) => {
+    const len = charLength(warning);
+    if (len > SUBMISSION_LIMITS.contentWarningMaxLen) {
+      addBlocker('contentWarnings', `Content warning ${i + 1} must be at most ${SUBMISSION_LIMITS.contentWarningMaxLen} characters (currently ${len}).`);
+    }
+    const problem = publicTextProblem(warning);
+    if (problem) addBlocker('contentWarnings', `Content warning ${i + 1} ${problem}.`);
+  });
+
+  if (commentary.total > SUBMISSION_LIMITS.commentaryTotalMax) {
+    addBlocker(
+      'commentary',
+      `Commentary is too long (${commentary.total} characters; combined limit ${SUBMISSION_LIMITS.commentaryTotalMax} across Strategy & game plan and optional guide fields).`,
+      'commentary-total',
+    );
+  }
 
   let plannerUrl: string | undefined;
   if (typeof draft.plannerUrl === 'string' && draft.plannerUrl.trim()) {
@@ -690,10 +1060,11 @@ export function validateSubmissionDraft(draft: SubmissionDraft, data: AppData, i
       rd: rdCheck.value,
       tags: tags.filter(isSubmissionTag),
       summary: summary || 'x',
-      strategy: strategy || 'x',
       experimental: draft.experimental === true,
       ...(plannerUrl ? { plannerUrl } : {}),
       ...(sourceUrl ? { sourceUrl } : {}),
+      ...commentaryContentFields(commentary),
+      strategy: commentary.strategy || strategy || 'x',
       build: canonicalBuild,
     };
     const estimatePacket: SubmissionPacket = {
@@ -709,7 +1080,7 @@ export function validateSubmissionDraft(draft: SubmissionDraft, data: AppData, i
     };
     const bytes = packetByteLength(JSON.stringify(estimatePacket));
     if (bytes > SUBMISSION_LIMITS.packetMaxBytes) {
-      addBlocker('size', `Submission packet is too large (${bytes} bytes; limit ${SUBMISSION_LIMITS.packetMaxBytes}). Shorten build notes or remove detailed slot notes.`);
+      addBlocker('size', `Submission packet is too large (${bytes} bytes; limit ${SUBMISSION_LIMITS.packetMaxBytes}). Shorten build notes, commentary, or slot notes.`);
     }
   }
 
@@ -746,6 +1117,7 @@ export function buildSubmissionPacket(
   const tags = (draft.tags as SubmissionTag[]).filter(isSubmissionTag);
   const plannerUrl = typeof draft.plannerUrl === 'string' && draft.plannerUrl.trim() ? checkPlannerUrl(draft.plannerUrl, 'Planner link').url : undefined;
   const sourceUrl = typeof draft.sourceUrl === 'string' && draft.sourceUrl.trim() ? checkPublicUrl(draft.sourceUrl, 'Source URL').url : undefined;
+  const commentary = normalizeDraftCommentary(draft);
 
   const content: SubmissionContent = {
     title: String(draft.title).trim(),
@@ -754,10 +1126,10 @@ export function buildSubmissionPacket(
     rd,
     tags: [...tags],
     summary: String(draft.summary).replace(/\r\n?/g, '\n').trim(),
-    strategy: String(draft.strategy).replace(/\r\n?/g, '\n').trim(),
     experimental: draft.experimental === true,
     ...(plannerUrl ? { plannerUrl } : {}),
     ...(sourceUrl ? { sourceUrl } : {}),
+    ...commentaryContentFields(commentary),
     build: validation.canonicalBuild,
   };
 
@@ -1092,6 +1464,24 @@ export function loadDraftMeta(storage: ReceiptStorage | null = defaultReceiptSto
     if (Array.isArray(parsed.tags)) out.tags = parsed.tags.filter(isSubmissionTag).slice(0, SUBMISSION_LIMITS.tagsMax);
     if (typeof parsed.summary === 'string') out.summary = parsed.summary.slice(0, 500);
     if (typeof parsed.strategy === 'string') out.strategy = parsed.strategy.slice(0, 6000);
+    for (const field of SUBMISSION_COMMENTARY_FIELDS) {
+      const value = parsed[field.key];
+      if (typeof value === 'string') out[field.key] = value.slice(0, field.max * 2);
+    }
+    const rawWarnings = parsed.contentWarnings;
+    if (Array.isArray(rawWarnings)) {
+      out.contentWarnings = rawWarnings
+        .filter((item): item is string => typeof item === 'string')
+        .slice(0, 20)
+        .map((item) => item.slice(0, SUBMISSION_LIMITS.contentWarningMaxLen * 2));
+    }
+    const rawSlotNotes = parsed.slotNotes;
+    if (Array.isArray(rawSlotNotes)) {
+      out.slotNotes = Array.from({ length: 6 }, (_, i) => {
+        const item: unknown = rawSlotNotes[i];
+        return typeof item === 'string' ? item.slice(0, SUBMISSION_LIMITS.slotNotesMax * 2) : '';
+      });
+    }
     if (typeof parsed.plannerUrl === 'string') out.plannerUrl = parsed.plannerUrl.slice(0, 600);
     if (typeof parsed.sourceUrl === 'string') out.sourceUrl = parsed.sourceUrl.slice(0, 600);
     if (typeof parsed.experimental === 'boolean') out.experimental = parsed.experimental;
@@ -1112,6 +1502,24 @@ export function saveDraftMeta(meta: SubmissionDraftMeta, storage: ReceiptStorage
       tags: (meta.tags || []).filter(isSubmissionTag).slice(0, SUBMISSION_LIMITS.tagsMax),
       summary: meta.summary.slice(0, 500),
       strategy: meta.strategy.slice(0, 6000),
+      turnOrder: (meta.turnOrder || '').slice(0, SUBMISSION_LIMITS.turnOrderMax * 2),
+      macros: (meta.macros || '').slice(0, SUBMISSION_LIMITS.macrosMax * 2),
+      statPriorities: (meta.statPriorities || '').slice(0, SUBMISSION_LIMITS.statPrioritiesMax * 2),
+      matchups: (meta.matchups || '').slice(0, SUBMISSION_LIMITS.matchupsMax * 2),
+      weakness: (meta.weakness || '').slice(0, SUBMISSION_LIMITS.weaknessMax * 2),
+      whenToUse: (meta.whenToUse || '').slice(0, SUBMISSION_LIMITS.whenToUseMax * 2),
+      gate: (meta.gate || '').slice(0, SUBMISSION_LIMITS.gateMax * 2),
+      mandatory: (meta.mandatory || '').slice(0, SUBMISSION_LIMITS.mandatoryMax * 2),
+      anointNotes: (meta.anointNotes || '').slice(0, SUBMISSION_LIMITS.anointNotesMax * 2),
+      relicNotes: (meta.relicNotes || '').slice(0, SUBMISSION_LIMITS.relicNotesMax * 2),
+      changelog: (meta.changelog || '').slice(0, SUBMISSION_LIMITS.changelogMax * 2),
+      contentWarnings: (meta.contentWarnings || [])
+        .filter((item): item is string => typeof item === 'string')
+        .slice(0, 20)
+        .map((item) => item.slice(0, SUBMISSION_LIMITS.contentWarningMaxLen * 2)),
+      slotNotes: Array.from({ length: 6 }, (_, i) => (
+        typeof meta.slotNotes?.[i] === 'string' ? meta.slotNotes[i].slice(0, SUBMISSION_LIMITS.slotNotesMax * 2) : ''
+      )),
       plannerUrl: meta.plannerUrl.slice(0, 600),
       sourceUrl: meta.sourceUrl.slice(0, 600),
       experimental: meta.experimental === true,

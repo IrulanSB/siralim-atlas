@@ -1,0 +1,277 @@
+/* ==========================================================================
+   Siralim Atlas — Header Maximize menu popover
+   Prefix: .mxm-* ; tokens from styles/base.css
+   ========================================================================== */
+
+.mxm {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.mxm-trigger {
+  gap: 5px;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.mxm-trigger.is-open {
+  background: var(--gold-dim);
+  border-color: rgba(215, 178, 106, 0.55);
+  color: var(--gold-bright);
+}
+.mxm-trigger.is-empty:not(:disabled) {
+  color: var(--muted);
+}
+.mxm-trigger svg {
+  flex: none;
+}
+.mxm-trigger .mxm-chevron {
+  transition: transform 0.12s ease;
+  opacity: 0.8;
+}
+.mxm.is-open .mxm-chevron {
+  transform: rotate(180deg);
+}
+.mxm-trigger-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--gold);
+  color: #17130b;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mxm-menu {
+  position: fixed;
+  z-index: 140;
+  top: 60px;
+  right: 8px;
+  width: min(400px, calc(100vw - 16px));
+  max-height: min(70vh, 560px);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+  animation: fade-in 0.12s ease;
+  outline: none;
+}
+
+.mxm-menu-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+}
+.mxm-menu-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.mxm-menu-title {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.25;
+}
+.mxm-menu-badge {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: rgba(232, 235, 240, 0.04);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mxm-empty {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 11px;
+  border-bottom: 1px solid rgba(224, 177, 95, 0.22);
+  background: rgba(224, 177, 95, 0.09);
+  color: #f1d3a3;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.mxm-empty svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warning);
+}
+
+.mxm-groups {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 5px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.mxm-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.mxm-group + .mxm-group {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(43, 48, 59, 0.7);
+}
+.mxm-group-label {
+  padding: 4px 7px 2px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.mxm-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 7px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  min-height: 40px;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.mxm-item:hover:not(:disabled),
+.mxm-item:focus-visible {
+  background: rgba(215, 178, 106, 0.09);
+  border-color: rgba(215, 178, 106, 0.3);
+}
+.mxm-item:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: -2px;
+}
+.mxm-item:active:not(:disabled) {
+  background: rgba(215, 178, 106, 0.15);
+}
+.mxm-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mxm-item-head {
+  display: flex;
+  align-items: center;
+  gap: 4px 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.mxm-item-label {
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.mxm-item:hover:not(:disabled) .mxm-item-label,
+.mxm-item:focus-visible .mxm-item-label {
+  color: var(--gold-bright);
+}
+.mxm-count {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(110, 201, 139, 0.14);
+  color: #a5e2b8;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.mxm-cost {
+  flex: none;
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid rgba(215, 178, 106, 0.3);
+  border-radius: 3px;
+  background: var(--gold-dim);
+  color: var(--gold-bright);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.mxm-cost.is-muted {
+  border-color: var(--border);
+  background: rgba(232, 235, 240, 0.04);
+  color: var(--faint);
+}
+.mxm-item-summary {
+  display: block;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.mxm-item.is-disabled,
+.mxm-item:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+}
+.mxm-item.is-disabled .mxm-item-label,
+.mxm-item:disabled .mxm-item-label {
+  color: var(--muted);
+  font-weight: 600;
+}
+.mxm-item.is-disabled .mxm-item-summary,
+.mxm-item:disabled .mxm-item-summary {
+  color: var(--faint);
+}
+
+.mxm-menu-foot {
+  flex: none;
+  padding: 6px 11px;
+  border-top: 1px solid var(--border);
+  background: rgba(14, 16, 20, 0.35);
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+@media (max-width: 720px) {
+  .mxm-trigger {
+    min-height: 40px;
+  }
+  .mxm-item {
+    min-height: 46px;
+    padding: 7px 8px;
+  }
+  .mxm-cost {
+    margin-left: 0;
+  }
+}

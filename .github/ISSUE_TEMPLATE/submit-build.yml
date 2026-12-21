@@ -9,21 +9,22 @@ body:
         Thanks for sharing a Siralim Ultimate 2.0 build with Atlas!
 
         **How this works**
-        1. In Atlas, open your build and use **Submit to Shared builds** to copy its **submission packet JSON** (`format: "siralim-atlas-submission"`, `formatVersion: 1`). Paste it unchanged below — it carries the full build plus optional `plannerUrl`/`sourceUrl` provenance links.
-        2. Use the public credit name you want shown on the published build. This issue and packet are public: never include private contact details, emails, addresses or other personal information.
-        3. The owner reviews submissions in the comments, may suggest changes or ask questions, and updates labels (for example `status:pending`, `status:needs-changes`, `status:approved` / `status:declined`).
-        4. Approved builds are published **manually** in the public **Shared builds** library with an **Approved build** badge, "Reviewed & approved by &lt;reviewer&gt;", review/approval dates, an optional reviewer note, and the public credit name. Nothing is published automatically, and pending or declined submissions never enter the public data.
+        1. In Atlas, open your build and use **Submit to Shared builds** to copy its **submission packet JSON** (`format: "siralim-atlas-submission"`, `formatVersion: 2`). Paste it unchanged below — it carries the build, optional `plannerUrl`/`sourceUrl` provenance links, and author commentary (`strategy` required; optional `turnOrder`, `macros`, `statPriorities`, `matchups`, `weakness`, `whenToUse`, `gate`, `mandatory`, `anointNotes`, `relicNotes`, `changelog`, `contentWarnings`). Per-slot commentary stays inside the build (`build.party[i].notes`).
+        2. Parties may be partial: 1–6 creatures in the fixed six-slot party array. Empty slots must be pristine (no artifact, gems, nether stone, fusion, artifact trait, or notes) and relic bearers must point at filled slots. `clientChecks.preflight.creatures` must equal the number of resolving creatures (1–6).
+        3. Use the public credit name you want shown on the published build. This issue and packet are public: never include private contact details, emails, addresses or other personal information. Put author guide commentary in the packet; use the additional-context field only for reviewer context (it is still public, never private details).
+        4. The owner reviews submissions in the comments, may suggest changes or ask questions, and updates labels (for example `status:pending`, `status:needs-changes`, `status:approved` / `status:declined`).
+        5. Approved builds are published **manually** in the public **Shared builds** library with an **Approved build** badge, "Reviewed & approved by &lt;reviewer&gt;", review/approval dates, an optional reviewer note, and the public credit name. Nothing is published automatically, and pending or declined submissions never enter the public data.
 
-        The submission packet is the source of truth; optional `plannerUrl`/`sourceUrl` links are provenance only. Approved builds are published with the public credit name from the packet after owner review.
+        The submission packet is the source of truth; optional `plannerUrl`/`sourceUrl` links are provenance only. Approved builds are published with the public credit name and author commentary from the packet after owner review. Legacy `formatVersion: 1` packets are still accepted for full six-creature parties.
   - type: textarea
     id: submission_packet
     attributes:
       label: Submission packet (JSON)
-      description: Paste the full submission packet JSON copied from Atlas (do not rewrite or omit fields). The packet has top-level keys format ("siralim-atlas-submission"), formatVersion (1), submissionId (e.g. "sub_..."), submittedAt (ISO-8601), content (title, credit, stage, rd, tags, summary, strategy, optional experimental/plannerUrl/sourceUrl, and the complete build) and clientChecks (preflight counts + dataVersion). Do not include private contact information.
+      description: Paste the full submission packet JSON copied from Atlas (do not rewrite or omit fields). The packet has top-level keys format ("siralim-atlas-submission"), formatVersion (2; legacy 1 accepted for full six-creature parties), submissionId (e.g. "sub_..."), submittedAt (ISO-8601), content (title, credit, stage, rd, tags, summary, required strategy, optional commentary fields turnOrder/macros/statPriorities/matchups/weakness/whenToUse/gate/mandatory/anointNotes/relicNotes/changelog/contentWarnings, optional experimental/plannerUrl/sourceUrl, and the complete build of six slots with 1–6 creatures) and clientChecks (preflight counts + dataVersion; preflight.creatures must match resolving creatures 1–6). Slot commentary is stored in build.party slot notes. Do not include private contact information.
       placeholder: |
         {
           "format": "siralim-atlas-submission",
-          "formatVersion": 1,
+          "formatVersion": 2,
           "submissionId": "sub_...",
           "submittedAt": "2026-12-20T12:00:00.000Z",
           "content": {
@@ -34,11 +35,23 @@ body:
             "tags": [],
             "summary": "...",
             "strategy": "...",
+            "turnOrder": "...",
+            "macros": "...",
+            "statPriorities": "...",
+            "matchups": "...",
+            "weakness": "...",
+            "whenToUse": "...",
+            "gate": "...",
+            "mandatory": "...",
+            "anointNotes": "...",
+            "relicNotes": "...",
+            "changelog": "...",
+            "contentWarnings": [],
             "experimental": false,
-            "build": {}
+            "build": { "party": [] }
           },
           "clientChecks": {
-            "preflight": { "errors": 0, "warnings": 0, "info": 0, "creatures": 6 },
+            "preflight": { "errors": 0, "warnings": 0, "info": 0, "creatures": 1 },
             "dataVersion": "2026-12-19"
           }
         }
@@ -49,7 +62,7 @@ body:
     id: review_thread_notes
     attributes:
       label: Additional context for the reviewer (optional)
-      description: Optional notes about provenance, changes, or earlier review discussion. Do not include private contact information.
+      description: Optional reviewer-only context about provenance, changes, or earlier review discussion. Author build commentary belongs in the packet, not here. This issue is public — do not include private contact information.
       placeholder: Optional
     validations:
       required: false

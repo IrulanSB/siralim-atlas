@@ -18,10 +18,10 @@ const COVERAGE_LABELS: Record<string, string> = {
 };
 
 const SOURCE_LEGEND: Array<{ source: string; description: string }> = [
-  { source: 'game-files', description: 'Read from the installed 2.0 game files.' },
-  { source: 'wiki', description: 'Documented on the Siralim Wiki (wiki.gg).' },
-  { source: 'game+wiki', description: 'Documented in both the game files and the wiki.' },
-  { source: 'none', description: 'No documented source; shown as an explicit Unknown card.' },
+  { source: 'game-files', description: 'From the installed 2.0 game files.' },
+  { source: 'wiki', description: 'From the Siralim Wiki (wiki.gg).' },
+  { source: 'game+wiki', description: 'From both game files and the wiki.' },
+  { source: 'none', description: 'No source — explicit Unknown card.' },
 ];
 
 type CoverageExtra = CoverageLike & {
@@ -100,27 +100,36 @@ export function DataPage() {
 
   const sharedBuilds = data.sharedBuilds.builds;
   const sharedBuildMeta = data.sharedBuilds.meta;
+  const atlasGuides = data.atlasGuides?.guides ?? [];
+  const atlasStageCount = atlasGuides.reduce((n, g) => n + g.stages.length, 0);
 
   return (
     <div className="data-page">
       <div className="page-wrap">
-        <header className="page-head">
-          <div>
-            <div className="eyebrow">Data ledger · snapshot {meta.snapshot}</div>
+        <header className="page-head data-head">
+          <div className="data-head-title">
+            <span className="eyebrow">Data ledger · snapshot {meta.snapshot}</span>
             <h1>What Siralim Atlas knows, and how it knows it.</h1>
-            <p>Every record is tied to a Game, Wiki, or Game + Wiki source, or carries an explicit Unknown card. This ledger shows the snapshot, acquisition coverage, game-file text matches, and open gaps. Unknown stays Unknown.</p>
           </div>
+          <details className="data-about">
+            <summary className="data-about-btn" title="About this ledger"><Info size={13} aria-hidden="true" /> About</summary>
+            <p>Every record is tied to a Game, Wiki, or Game + Wiki source, or carries an explicit Unknown card. This ledger shows the snapshot, acquisition coverage, game-file text matches, and open gaps. Unknown stays Unknown.</p>
+          </details>
           <div className="data-head-actions">
-            <Link to="/codex" className="btn btn-secondary"><BookOpen size={15} /> Open Codex</Link>
-            <Link to="/" className="btn btn-primary"><Layers size={15} /> Back to builds</Link>
+            <Link to="/codex" className="btn btn-sm btn-secondary"><BookOpen size={14} /> Open Codex</Link>
+            <Link to="/" className="btn btn-sm btn-primary"><Layers size={14} /> Back to builds</Link>
           </div>
         </header>
 
         <section className="data-stats" aria-label="Coverage summary">
           <div className="data-stat data-stat-main">
-            <div className="eyebrow">Acquisition source coverage</div>
-            <div className="data-big">{totals.sourcedPct}<span>%</span></div>
-            <div className="data-stat-note">{formatNumber(totals.sourced)} of {formatNumber(totals.total)} indexed records list a Game, Wiki, or Game + Wiki source.</div>
+            <div className="data-stat-main-top">
+              <div>
+                <div className="eyebrow">Acquisition source coverage</div>
+                <div className="data-big">{totals.sourcedPct}<span>%</span></div>
+              </div>
+              <div className="data-stat-note">{formatNumber(totals.sourced)} of {formatNumber(totals.total)} indexed records list a Game, Wiki, or Game + Wiki source.</div>
+            </div>
             <div
               className="coverage-bar coverage-stack"
               role="img"
@@ -137,7 +146,7 @@ export function DataPage() {
               <li><i className="legend-dot stack-both-bg" aria-hidden="true" />Game + Wiki <strong>{formatNumber(totals.gameAndWiki)}</strong> <em>{share(totals.gameAndWiki, totals.total)}</em></li>
               <li><i className="legend-dot stack-unknown-bg" aria-hidden="true" />Unknown <strong>{formatNumber(totals.unknownOnly)}</strong> <em>{share(totals.unknownOnly, totals.total)}</em></li>
             </ul>
-            <div className="data-stat-foot">{formatNumber(totals.unknownOnly)} records carry an explicit Unknown source card{unknownSummary ? ` (${unknownSummary})` : ''}.</div>
+            <div className="data-stat-foot" title={`${formatNumber(totals.unknownOnly)} records carry an explicit Unknown source card${unknownSummary ? ` (${unknownSummary})` : ''}.`}>{formatNumber(totals.unknownOnly)} records carry an explicit Unknown source card{unknownSummary ? ` (${unknownSummary})` : ''}.</div>
           </div>
           <div className="data-stat-grid">
             <div className="data-stat"><span className="eyebrow">Ruleset</span><strong>2.0 only</strong><span className="muted">No 1.x toggle</span></div>
@@ -146,6 +155,7 @@ export function DataPage() {
             <div className="data-stat"><span className="eyebrow">Scenarios</span><strong>{formatNumber(scenarioTotal)}</strong><span className="muted">{readiness ? `${formatNumber(readiness.dataBacked)} data-backed · ${formatNumber(readiness.proxy)} proxy · ${formatNumber(readiness.profileOnly)} profile-only` : 'encounter library entries in the snapshot'}</span></div>
             <div className="data-stat"><span className="eyebrow">Game-file text matches</span><strong>{formatNumber(matchedTexts)} / {formatNumber(totalTexts)}</strong><span className="muted">{matchedPct}% matched to installed 2.0 strings (build {meta.steamBuildId || '—'})</span></div>
             <div className="data-stat"><span className="eyebrow">Shared builds</span><strong>{formatNumber(sharedBuilds.length)}</strong><span className="muted">owner-approved submissions only</span></div>
+            <div className="data-stat"><span className="eyebrow">Atlas build guides</span><strong>{formatNumber(atlasGuides.length)}</strong><span className="muted">{formatNumber(atlasStageCount)} stage snapshots · Atlas curated, separate from gameplay data and Shared builds</span></div>
           </div>
         </section>
 
@@ -175,7 +185,7 @@ export function DataPage() {
             <div>
               <div className="eyebrow">Coverage by record type</div>
               <h2 id="coverage-title">{formatNumber(totals.total)} indexed records</h2>
-              <p className="section-sub">Counts are mutually exclusive: each record is Game only, Wiki only, Game + Wiki, or Unknown. Sourced % is the share that is not Unknown.</p>
+              <p className="section-sub">Mutually exclusive counts; Sourced % = not Unknown.</p>
             </div>
           </div>
           <div className="coverage-table" role="table" aria-label="Source coverage by record type">
@@ -191,12 +201,12 @@ export function DataPage() {
             {coverageRows.map(({ key, partition: p }) => (
               <div className={`coverage-row${p.unknownOnly ? ' has-unknown' : ''}`} role="row" key={key}>
                 <span className="coverage-name" role="rowheader">{COVERAGE_LABELS[key] ?? key}</span>
-                <span className="mono cov-cell" role="cell" data-label="Total">{formatNumber(p.total)}</span>
-                <span className={`mono cov-cell coverage-game${p.hasBreakdown && p.gameOnly ? '' : ' faint'}`} role="cell" data-label="Game only">{p.hasBreakdown ? formatNumber(p.gameOnly) : '—'}</span>
-                <span className={`mono cov-cell coverage-wiki${p.hasBreakdown && p.wikiOnly ? '' : ' faint'}`} role="cell" data-label="Wiki only">{p.hasBreakdown ? formatNumber(p.wikiOnly) : '—'}</span>
-                <span className={`mono cov-cell coverage-both${p.hasBreakdown && p.gameAndWiki ? '' : ' faint'}`} role="cell" data-label="Game + Wiki">{p.hasBreakdown ? formatNumber(p.gameAndWiki) : '—'}</span>
-                <span className={`mono cov-cell ${p.unknownOnly ? 'coverage-unknown' : 'faint'}`} role="cell" data-label="Unknown">{formatNumber(p.unknownOnly)}</span>
-                <span className="coverage-meter cov-cell" role="cell" data-label="Sourced">
+                <span className="mono cov-cell" role="cell" data-label="Total" data-short="Tot">{formatNumber(p.total)}</span>
+                <span className={`mono cov-cell coverage-game${p.hasBreakdown && p.gameOnly ? '' : ' faint'}`} role="cell" data-label="Game only" data-short="Game">{p.hasBreakdown ? formatNumber(p.gameOnly) : '—'}</span>
+                <span className={`mono cov-cell coverage-wiki${p.hasBreakdown && p.wikiOnly ? '' : ' faint'}`} role="cell" data-label="Wiki only" data-short="Wiki">{p.hasBreakdown ? formatNumber(p.wikiOnly) : '—'}</span>
+                <span className={`mono cov-cell coverage-both${p.hasBreakdown && p.gameAndWiki ? '' : ' faint'}`} role="cell" data-label="Game + Wiki" data-short="Both">{p.hasBreakdown ? formatNumber(p.gameAndWiki) : '—'}</span>
+                <span className={`mono cov-cell ${p.unknownOnly ? 'coverage-unknown' : 'faint'}`} role="cell" data-label="Unknown" data-short="Unk.">{formatNumber(p.unknownOnly)}</span>
+                <span className="coverage-meter cov-cell" role="cell" data-label="Sourced" data-short="Src">
                   <span className="coverage-bar is-thin" aria-hidden="true"><span style={{ width: `${p.sourcedPct}%` }} /></span>
                   <em>{p.sourcedPct}%</em>
                 </span>
@@ -204,12 +214,12 @@ export function DataPage() {
             ))}
             <div className="coverage-row coverage-total" role="row">
               <span className="coverage-name" role="rowheader">Overall</span>
-              <span className="mono cov-cell" role="cell" data-label="Total">{formatNumber(totals.total)}</span>
-              <span className="mono cov-cell coverage-game" role="cell" data-label="Game only">{formatNumber(totals.gameOnly)}</span>
-              <span className="mono cov-cell coverage-wiki" role="cell" data-label="Wiki only">{formatNumber(totals.wikiOnly)}</span>
-              <span className="mono cov-cell coverage-both" role="cell" data-label="Game + Wiki">{formatNumber(totals.gameAndWiki)}</span>
-              <span className={`mono cov-cell ${totals.unknownOnly ? 'coverage-unknown' : 'faint'}`} role="cell" data-label="Unknown">{formatNumber(totals.unknownOnly)}</span>
-              <span className="coverage-meter cov-cell" role="cell" data-label="Sourced">
+              <span className="mono cov-cell" role="cell" data-label="Total" data-short="Tot">{formatNumber(totals.total)}</span>
+              <span className="mono cov-cell coverage-game" role="cell" data-label="Game only" data-short="Game">{formatNumber(totals.gameOnly)}</span>
+              <span className="mono cov-cell coverage-wiki" role="cell" data-label="Wiki only" data-short="Wiki">{formatNumber(totals.wikiOnly)}</span>
+              <span className="mono cov-cell coverage-both" role="cell" data-label="Game + Wiki" data-short="Both">{formatNumber(totals.gameAndWiki)}</span>
+              <span className={`mono cov-cell ${totals.unknownOnly ? 'coverage-unknown' : 'faint'}`} role="cell" data-label="Unknown" data-short="Unk.">{formatNumber(totals.unknownOnly)}</span>
+              <span className="coverage-meter cov-cell" role="cell" data-label="Sourced" data-short="Src">
                 <span className="coverage-bar is-thin" aria-hidden="true"><span style={{ width: `${totals.sourcedPct}%` }} /></span>
                 <em>{totals.sourcedPct}%</em>
               </span>
@@ -264,8 +274,8 @@ export function DataPage() {
           <div className="data-section-head">
             <div>
               <div className="eyebrow">Game-file text matches</div>
-              <h2>Matched against the installed 2.0 game files</h2>
-              <p className="section-sub">Every name and effect below was resolved from the English strings of Steam build {meta.steamBuildId || '—'} (localization/*.csv, captured {meta.gameCapturedAt ? formatDateTime(meta.gameCapturedAt) : meta.snapshot}). Only text that actually matched a game string is counted.</p>
+              <h2>Matched to installed 2.0 files</h2>
+              <p className="section-sub">English strings from build {meta.steamBuildId || '—'} (localization/*.csv); only actual matches count.</p>
             </div>
             <span className="pill pill-green">{formatNumber(matchedTexts)} / {formatNumber(totalTexts)} matched</span>
           </div>
@@ -289,7 +299,7 @@ export function DataPage() {
             <div>
               <div className="eyebrow">Residual limitations</div>
               <h2 id="open-gaps-title">Open gaps</h2>
-              <p className="section-sub">Coverage above records what is sourced; these are the remaining limits in the snapshot, generated with the data.</p>
+              <p className="section-sub">Remaining limits in the snapshot, generated with the data.</p>
             </div>
             <span className="pill pill-gold">{meta.gaps.length} tracked gaps</span>
           </div>
@@ -405,7 +415,7 @@ export function DataPage() {
             <div>
               <div className="eyebrow">Snapshot ledger</div>
               <h2 id="ledger-title">{meta.snapshot} · build {meta.steamBuildId || '—'}</h2>
-              <p className="section-sub">Generated {formatDateTime(meta.generatedAt)} from committed snapshots — no live lookups at runtime.</p>
+              <p className="section-sub">Generated {formatDateTime(meta.generatedAt)} from committed snapshots; no live lookups.</p>
             </div>
           </div>
           <div className="ledger-grid">
@@ -414,6 +424,11 @@ export function DataPage() {
               <ul>
                 {Object.entries(meta.snapshotNotes).map(([k, v]) => <li key={k}><strong>{k}</strong> — {neutralizeWording(v)}</li>)}
               </ul>
+            </div>
+            <div className="ledger-card">
+              <h3>Atlas build guides</h3>
+              <p className="muted small"><strong>{formatNumber(atlasGuides.length)}</strong> curated Atlas builds with <strong>{formatNumber(atlasStageCount)}</strong> full stage snapshots (Early → Endgame), validated against the current snapshot. Editorial build guides, not gameplay records and not Shared builds.</p>
+              <p className="faint small">Source: <code>data/guides/*.json</code> → <code>public/data/atlasGuides.json</code> · review policy <code>{data.atlasGuides?.meta.reviewPolicy ?? 'atlas-curated-build-guides'}</code>.</p>
             </div>
             <div className="ledger-card">
               <h3>In-game string tables captured</h3>

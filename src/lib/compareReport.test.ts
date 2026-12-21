@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { AppData, Build } from './types';
 import { buildIndexes } from './sim/dataCore';
-import { createEmptyBuild } from './build';
+import { createEmptyBuild, specPerks } from './build';
 import type { CoverageSummary, SimMetrics, SimResult } from './sim/types';
 import {
   bestIndicesFor,
@@ -449,7 +449,8 @@ describe('loadout / team diff helpers', () => {
 
     const slot0 = diff.sections.find((s) => s.key === 'slot-0')!;
     expect(slot0.label).toContain('Slot 1');
-    expect(slot0.rows.find((r) => r.label === 'Slot notes')!.changed).toBe(true);
+    expect(slot0.rows.find((r) => r.label === 'Slot commentary')!.changed).toBe(true);
+    expect(slot0.rows.some((r) => r.label === 'Slot notes')).toBe(false);
     expect(slot0.rows.find((r) => r.label === 'Relic')!.changed).toBe(true);
     // Gem text exposes property names inline (not just a title tooltip).
     const gemText = formatGemsText(base.party[0], index);
@@ -478,6 +479,21 @@ describe('loadout / team diff helpers', () => {
     expect(noBase.changedCount).toBe(0);
     expect(noBase.sections[0].rows.every((r) => r.base === '—' && !r.changed)).toBe(true);
     expect(diffChangedLines(null)).toEqual([]);
+  });
+
+  it('orders team perk rows by author pick order and labels slot commentary', () => {
+    const b = buildWith();
+    b.specializationId = 'spec:evoker';
+    const perks = specPerks(b, data).filter((p) => !p.ascension).slice(0, 2);
+    expect(perks).toHaveLength(2);
+    b.perkRanks = { [perks[0].id]: 2, [perks[1].id]: 1 };
+    b.perkOrder = [perks[1].id, perks[0].id];
+    const rows = teamRowsForBuild(b, index, data);
+    expect(rows.find((r) => r.key === 'perkRanks')!.value).toBe(`1. ${perks[1].name} +1; 2. ${perks[0].name} +2`);
+    const diff = diffBuilds(null, b, { data, index });
+    const slot0 = diff.sections.find((s) => s.key === 'slot-0')!;
+    expect(slot0.rows.some((r) => r.label === 'Slot commentary')).toBe(true);
+    expect(slot0.rows.some((r) => r.label === 'Slot notes')).toBe(false);
   });
 
   it('exposes team rows and missing-plan items for picker rows', () => {

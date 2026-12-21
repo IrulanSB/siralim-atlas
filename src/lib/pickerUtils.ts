@@ -1,6 +1,84 @@
 import type { GemPlan, GemProp, PickerItem } from './types';
 
 // ---------------------------------------------------------------------------
+// Picker config / helper types (shared by Picker.tsx and feature configs)
+// ---------------------------------------------------------------------------
+
+/** Optional row metadata used for sorting, pinned recommendations and inline reasons. */
+export interface PickerItemExtras {
+  /** Numeric sort metric (recommended score, damage tier, charges, …). Higher sorts first for descending orders. */
+  sortValue?: number;
+  /** Optional display/sort text override (defaults to title). */
+  sortText?: string;
+  /** Marks an item as recommended (alternative to the `recommended` picker prop). */
+  recommended?: boolean;
+  /** Optional one-line reason shown under the row description. */
+  why?: string;
+}
+
+/** PickerItem extended with optional sorting/recommendation metadata. */
+export type PickerRowItem = PickerItem & PickerItemExtras;
+
+export interface PickerQuickFilter {
+  id: string;
+  label: string;
+  match: (item: PickerItem) => boolean;
+  title?: string;
+}
+
+export interface PickerSelectOption {
+  value: string;
+  label: string;
+  match: (item: PickerItem) => boolean;
+}
+
+export interface PickerSelectFilter {
+  id: string;
+  label: string;
+  options: PickerSelectOption[];
+}
+
+export interface PickerFacetOption {
+  id: string;
+  label: string;
+  match: (item: PickerItem) => boolean;
+  /** Optional precomputed count; when omitted the Picker counts matches over base items. */
+  count?: number;
+  title?: string;
+}
+
+export interface PickerFacetGroup {
+  id: string;
+  label: string;
+  options: PickerFacetOption[];
+  /** Initial selected option ids (OR within group, AND across groups). */
+  selected?: string[];
+  title?: string;
+}
+
+export interface PickerSortOption {
+  id: string;
+  label: string;
+  /** Optional custom comparator; otherwise built-in ids (name-asc/default, name-desc, recommended, …) are used. */
+  compare?: (a: PickerItem, b: PickerItem) => number;
+}
+
+export interface PickerRecommendedConfig {
+  title?: string;
+  items: PickerItem[];
+  reasons?: Record<string, string>;
+  /** Marks the recommendation set as heuristic (shown as a small label). */
+  heuristic?: boolean;
+  /** Maximum pinned rows (clamped to 3–5, default 4). */
+  max?: number;
+}
+
+export const PICKER_ALL = '__all__';
+export const PICKER_RECENT = '__recent__';
+export const PICKER_RECOMMENDED = '__recommended__';
+export const PICKER_DEFAULT_SORT = 'name-asc';
+
+// ---------------------------------------------------------------------------
 // Search matching + ranking
 // ---------------------------------------------------------------------------
 
@@ -15,7 +93,8 @@ function pickerTokens(text: string): string[] {
 
 /** Searchable haystack used by the Picker (includes badges and extra search text). */
 export function pickerHaystack(item: PickerItem): string {
-  return `${item.title} ${item.subtitle ?? ''} ${item.description ?? ''} ${item.meta ?? ''} ${item.group ?? ''} ${(item.badges ?? []).map((b) => b.label).join(' ')} ${item.searchText ?? ''}`.toLowerCase();
+  const why = (item as PickerRowItem).why ?? '';
+  return `${item.title} ${item.subtitle ?? ''} ${item.description ?? ''}${why ? ` ${why}` : ''} ${item.meta ?? ''} ${item.group ?? ''} ${(item.badges ?? []).map((b) => b.label).join(' ')} ${item.searchText ?? ''}`.toLowerCase();
 }
 
 /** True when every query term appears somewhere in the item's searchable text. */
@@ -243,4 +322,274 @@ export function rememberPickerRecent(key: string | null | undefined, id: string)
     }
   }
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// Pure picker filter / facet / sort helpers (unit-tested)
+// ---------------------------------------------------------------------------
+
+export function pickerItemExtra(item: PickerItem): PickerItemExtras {
+  return item as PickerRowItem;
+}
+
+export function pickerSortTitle(item: PickerItem): string {
+  return pickerItemExtra(item).sortText ?? item.title;
+}
+
+export function pickerSortValue(item: PickerItem): number | null {
+  const value = pickerItemExtra(item).sortValue;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export function comparePickerNameAsc(a: PickerItem, b: PickerItem): number {
+  const at = pickerSortTitle(a);
+  const bt = pickerSortTitle(b);
+  return at.localeCompare(bt, undefined, { sensitivity: 'base' })
+    || at.localeCompare(bt)
+    || a.id.localeCompare(b.id);
+}
+
+export function comparePickerNameDesc(a: PickerItem, b: PickerItem): number {
+  const at = pickerSortTitle(a);
+  const bt = pickerSortTitle(b);
+  return bt.localeCompare(at, undefined, { sensitivity: 'base' })
+    || bt.localeCompare(at)
+    || b.id.localeCompare(a.id);
+}
+
+function compareNumberMetric(a: PickerItem, b: PickerItem, direction: 'asc' | 'desc'): number {
+  const av = pickerSortValue(a);
+  const bv = pickerSortValue(b);
+  if (av == null && bv == null) return comparePickerNameAsc(a, b);
+  if (av == null) return 1;
+  if (bv == null) return -1;
+  if (av !== bv) return direction === 'desc' ? bv - av : av - bv;
+  return comparePickerNameAsc(a, b);
+}
+
+export interface PickerSortContext {
+  /** Explicit order for recommended items (best first); overrides sortValue. */
+  recommendedOrder?: readonly string[] | Map<string, number>;
+  /** Scores used by the recommended sort when no order is provided. */
+  recommendedScores?: Record<string, number> | Map<string, number>;
+}
+
+function pickerOrderOf(order: PickerSortContext['recommendedOrder'], id: string): number | null {
+  if (!order) return null;
+  if (order instanceof Map) return order.has(id) ? order.get(id)! : null;
+  const idx = order.indexOf(id);
+  return idx >= 0 ? idx : null;
+}
+
+function pickerScoreOf(scores: PickerSortContext['recommendedScores'], id: string): number | null {
+  if (!scores) return null;
+  if (scores instanceof Map) return scores.has(id) ? scores.get(id)! : null;
+  return Object.prototype.hasOwnProperty.call(scores, id) ? scores[id] ?? null : null;
+}
+
+/**
+ * Comparator for a picker sort id.
+ * Built-in ids: default/name-asc (A–Z), name-desc/name-za, recommended/score,
+ * damage/damage-desc/damage-tier, charges-desc/charges-high,
+ * charges-asc/charges-low, new-desc.
+ * A caller-provided `sortOptions[].compare` always wins.
+ */
+export function pickerSortComparator(
+  sortId: string | undefined,
+  sortOptions?: readonly PickerSortOption[],
+  ctx: PickerSortContext = {},
+): (a: PickerItem, b: PickerItem) => number {
+  const custom = sortId ? sortOptions?.find((o) => o.id === sortId)?.compare : undefined;
+  if (custom) return (a, b) => custom(a, b) || comparePickerNameAsc(a, b);
+  switch (sortId) {
+    case 'name-desc':
+    case 'name-za':
+    case 'title-desc':
+      return comparePickerNameDesc;
+    case 'damage':
+    case 'damage-desc':
+    case 'damage-tier':
+    case 'damage-tier-desc':
+    case 'charges-desc':
+    case 'charges-high':
+    case 'charges-high-low':
+    case 'new-desc':
+      return (a, b) => compareNumberMetric(a, b, 'desc');
+    case 'charges-asc':
+    case 'charges-low':
+    case 'charges-low-high':
+      return (a, b) => compareNumberMetric(a, b, 'asc');
+    case 'recommended':
+    case 'score':
+    case 'score-desc':
+    case PICKER_RECOMMENDED:
+      return (a, b) => {
+        const oa = pickerOrderOf(ctx.recommendedOrder, a.id);
+        const ob = pickerOrderOf(ctx.recommendedOrder, b.id);
+        if (oa != null || ob != null) {
+          if (oa == null) return 1;
+          if (ob == null) return -1;
+          if (oa !== ob) return oa - ob;
+        }
+        const sa = pickerScoreOf(ctx.recommendedScores, a.id);
+        const sb = pickerScoreOf(ctx.recommendedScores, b.id);
+        if (sa != null || sb != null) {
+          if (sa == null) return 1;
+          if (sb == null) return -1;
+          if (sa !== sb) return sb - sa;
+        }
+        const av = pickerSortValue(a);
+        const bv = pickerSortValue(b);
+        if (av != null || bv != null) {
+          if (av == null) return 1;
+          if (bv == null) return -1;
+          if (av !== bv) return bv - av;
+        }
+        return comparePickerNameAsc(a, b);
+      };
+    case 'name-asc':
+    case 'default':
+    case 'title-asc':
+    default:
+      return comparePickerNameAsc;
+  }
+}
+
+export function sortPickerItems<T extends PickerItem>(
+  items: readonly T[],
+  sortId: string | undefined,
+  sortOptions?: readonly PickerSortOption[],
+  ctx: PickerSortContext = {},
+): T[] {
+  const compare = pickerSortComparator(sortId, sortOptions, ctx);
+  return [...items].sort(compare);
+}
+
+export function pickerFacetSelectionOf(facets: readonly PickerFacetGroup[] | undefined): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const group of facets ?? []) out[group.id] = [...(group.selected ?? [])];
+  return out;
+}
+
+/** OR within each facet group, AND across groups. Empty groups do not filter. */
+export function pickerFacetMatches(
+  item: PickerItem,
+  facets: readonly PickerFacetGroup[] | undefined,
+  selection: Record<string, string[] | undefined>,
+): boolean {
+  for (const group of facets ?? []) {
+    const selected = selection[group.id] ?? [];
+    if (selected.length === 0) continue;
+    const active = group.options.filter((o) => selected.includes(o.id));
+    if (active.length === 0) continue;
+    if (!active.some((o) => o.match(item))) return false;
+  }
+  return true;
+}
+
+/** Counts for every facet option over the supplied base items (or caller-provided counts). */
+export function pickerFacetCounts(
+  baseItems: readonly PickerItem[],
+  facets: readonly PickerFacetGroup[] | undefined,
+): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {};
+  for (const group of facets ?? []) {
+    const counts: Record<string, number> = {};
+    for (const option of group.options) {
+      if (typeof option.count === 'number') {
+        counts[option.id] = option.count;
+      } else {
+        let n = 0;
+        for (const item of baseItems) if (option.match(item)) n += 1;
+        counts[option.id] = n;
+      }
+    }
+    out[group.id] = counts;
+  }
+  return out;
+}
+
+export function countSelectedFacetOptions(facets: readonly PickerFacetGroup[] | undefined): number {
+  let n = 0;
+  for (const group of facets ?? []) n += (group.selected ?? []).filter(Boolean).length;
+  return n;
+}
+
+export interface PickerActiveFilterInput {
+  query: string;
+  group: string;
+  quick: readonly string[];
+  selectFilters?: readonly PickerSelectFilter[];
+  selectValues: Record<string, string>;
+  selectDefaults: Record<string, string>;
+  facets?: readonly PickerFacetGroup[];
+  facetSelection: Record<string, string[] | undefined>;
+  showHidden?: boolean;
+}
+
+/**
+ * Count active filters (query, group, quick chips, non-default selects, facet
+ * options, hidden toggle) for the "Reset filters (N)" label.
+ */
+export function countActivePickerFilters(state: PickerActiveFilterInput): number {
+  let n = 0;
+  if (state.query.trim() !== '') n += 1;
+  if (state.group !== PICKER_ALL) n += 1;
+  for (const id of state.quick) if (id && id !== PICKER_ALL) n += 1;
+  for (const sf of state.selectFilters ?? []) {
+    const value = state.selectValues[sf.id] ?? state.selectDefaults[sf.id] ?? PICKER_ALL;
+    const def = state.selectDefaults[sf.id] ?? PICKER_ALL;
+    if (value !== def) n += 1;
+  }
+  for (const group of state.facets ?? []) {
+    const selected = state.facetSelection[group.id] ?? [];
+    n += selected.filter((id) => group.options.some((o) => o.id === id)).length;
+  }
+  if (state.showHidden) n += 1;
+  return n;
+}
+
+/** Apply quick chips, recents/recommended views and query ranking in one pure pass. */
+export interface PickerQuickFilterInput {
+  items: readonly PickerItem[];
+  quick: readonly string[];
+  quickFilters?: readonly PickerQuickFilter[];
+  recents?: readonly string[];
+  recentSet?: ReadonlySet<string>;
+  recommendedIds?: ReadonlySet<string>;
+  recommendedOrder?: ReadonlyMap<string, number>;
+  query?: string;
+  /** When true the built-in Recommended view is not applied as a quick chip (e.g. pinned section only). */
+  allowRecommended?: boolean;
+}
+
+export function applyPickerQuickFilters(input: PickerQuickFilterInput): PickerItem[] {
+  let list = input.items.slice();
+  const recents = input.recents ?? [];
+  const recentSet = input.recentSet ?? new Set(recents);
+  const quick = input.quick.filter((id) => id && id !== PICKER_ALL);
+  const recentView = quick.includes(PICKER_RECENT);
+  const recommendedView = input.allowRecommended !== false && quick.includes(PICKER_RECOMMENDED);
+  const otherQuick = quick.filter((id) => id !== PICKER_RECENT && id !== PICKER_RECOMMENDED);
+
+  if (recentView) {
+    list = list.filter((it) => recentSet.has(it.id));
+  }
+  if (recommendedView) {
+    const recIds = input.recommendedIds;
+    list = list.filter((it) => recIds?.has(it.id));
+  }
+  for (const qid of otherQuick) {
+    const qf = input.quickFilters?.find((f) => f.id === qid);
+    if (qf) list = list.filter(qf.match);
+  }
+  if (recentView) {
+    const order = new Map(recents.map((id, i) => [id, i]));
+    list.sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999));
+  } else if (recommendedView && input.recommendedOrder) {
+    const order = input.recommendedOrder;
+    list.sort((a, b) => (order.get(a.id) ?? 9999) - (order.get(b.id) ?? 9999));
+  }
+  if (input.query && input.query.trim() !== '') return rankPickerItems(list, input.query);
+  return list;
 }

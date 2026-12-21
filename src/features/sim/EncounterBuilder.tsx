@@ -10,6 +10,12 @@ import {
 } from '../../lib/sim/settings';
 import type { ScenarioEnemySpec, SimEncounter, SimEnemyGem } from '../../lib/sim/types';
 import { ClassDot } from '../../components/ui';
+import { spellFacts, type SpellFacts } from '../../lib/sim/effectTaxonomy';
+import {
+  SPELL_CHARGES_OPTIONS, SPELL_COVERAGE_OPTIONS, SPELL_ROLE_OPTIONS, SPELL_SORT_OPTIONS,
+  compareSpellFacts, spellMatchesFacetSelection,
+  type SpellFacetSelection, type SpellSortId,
+} from '../../lib/spellFilters';
 
 /* ---------------------------------------------------------------------------
  * Shared draft-friendly number input
@@ -158,6 +164,8 @@ interface SearchOption {
   meta?: string;
   klass?: string;
   search?: string;
+  /** Spell taxonomy facts for the spell chooser. */
+  facts?: SpellFacts;
 }
 
 interface SearchSelectProps {
@@ -302,6 +310,241 @@ function SearchSelect({
           ))}
           {filtered.length > maxRender && (
             <div className="enb-combo-more">Showing {maxRender} of {filtered.length} — keep typing to narrow.</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * Spell searchable combobox with taxonomy filters + sort
+ * ------------------------------------------------------------------------- */
+const SPELL_CLASS_CHOICES = ['Chaos', 'Death', 'Life', 'Nature', 'Sorcery'] as const;
+const ENB_SPELL_SORT_OPTIONS = SPELL_SORT_OPTIONS.filter((o) =>
+  ['name-asc', 'name-desc', 'damage-desc', 'charges-desc', 'charges-asc'].includes(o.id),
+);
+
+function SpellSearchSelect({
+  options, value, onChange, placeholder, ariaLabel, maxRender = 60, disabled = false,
+}: {
+  options: SearchOption[];
+  value: string;
+  onChange: (id: string) => void;
+  placeholder: string;
+  ariaLabel: string;
+  maxRender?: number;
+  disabled?: boolean;
+}) {
+  const listId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const selected = value ? options.find((o) => o.id === value) : undefined;
+  const selectedLabel = selected?.label ?? '';
+  const [text, setText] = useState(selectedLabel);
+  const [open, setOpen] = useState(false);
+  const [cursor, setCursor] = useState(0);
+  const [klassFilter, setKlassFilter] = useState('');
+  const [roleFilter, setRoleFilter] = useState('');
+  const [coverageFilter, setCoverageFilter] = useState('');
+  const [chargesFilter, setChargesFilter] = useState('');
+  const [sort, setSort] = useState<SpellSortId>('name-asc');
+
+  useEffect(() => {
+    if (!open) setText(selectedLabel);
+  }, [selectedLabel, open]);
+
+  const query = text.trim().toLowerCase();
+  const untouchedSelection = !!selected && text === selected.label;
+  const filtering = query.length > 0 && !untouchedSelection;
+
+  const selection = useMemo<SpellFacetSelection>(() => {
+    const next: SpellFacetSelection = {};
+    if (roleFilter) next.role = [roleFilter];
+    if (coverageFilter) next.coverage = [coverageFilter];
+    if (chargesFilter) next.charges = [chargesFilter];
+    return next;
+  }, [roleFilter, coverageFilter, chargesFilter]);
+  const filtersActive = !!klassFilter || !!roleFilter || !!coverageFilter || !!chargesFilter;
+
+  const filtered = useMemo(() => {
+    const terms = filtering ? query.split(/\s+/).filter(Boolean) : [];
+    const list = options.filter((o) => {
+      const facts = o.facts;
+      if (klassFilter && (facts?.klass ?? o.klass ?? '') !== klassFilter) return false;
+      if (filtersActive && facts && !spellMatchesFacetSelection(facts, selection)) return false;
+      if (terms.length > 0) {
+        const hay = `${o.label} ${o.sub ?? ''} ${o.meta ?? ''} ${o.search ?? ''} ${facts?.searchText ?? ''}`.toLowerCase();
+        if (!terms.every((t) => hay.includes(t))) return false;
+      }
+      return true;
+    });
+    if (sort !== 'name-asc') {
+      return [...list].sort((a, b) => {
+        if (a.facts && b.facts) return compareSpellFacts(a.facts, b.facts, sort) || a.label.localeCompare(b.label);
+        return a.label.localeCompare(b.label);
+      });
+    }
+    return list;
+  }, [options, klassFilter, roleFilter, coverageFilter, chargesFilter, filtering, query, sort, filtersActive, selection]);
+
+  const visible = filtered.slice(0, maxRender);
+
+  useEffect(() => {
+    if (!open) return;
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-idx="${Math.min(cursor, Math.max(0, visible.length - 1))}"]`);
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [cursor, open, visible.length]);
+
+  const close = () => {
+    setOpen(false);
+    setText(selectedLabel);
+  };
+  const choose = (opt: SearchOption) => {
+    onChange(opt.id);
+    setOpen(false);
+    setText(opt.label);
+    inputRef.current?.blur();
+  };
+
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setOpen(true);
+      setCursor((c) => Math.min(Math.max(0, filtered.length - 1), c + 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setCursor((c) => Math.max(0, c - 1));
+    } else if (e.key === 'Enter') {
+      if (open && filtered.length > 0) {
+        e.preventDefault();
+        choose(filtered[Math.min(cursor, filtered.length - 1)]);
+      }
+    } else if (e.key === 'Escape') {
+      if (open) {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+        inputRef.current?.blur();
+      }
+    }
+  };
+
+  const resetSpellFilters = () => {
+    setKlassFilter('');
+    setRoleFilter('');
+    setCoverageFilter('');
+    setChargesFilter('');
+    setSort('name-asc');
+    setCursor(0);
+  };
+
+  return (
+    <div
+      ref={rootRef}
+      className={`enb-combo enb-spell-combo${open ? ' is-open' : ''}`}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) close();
+      }}
+    >
+      <input
+        ref={inputRef}
+        className="input enb-combo-input"
+        type="text"
+        value={text}
+        placeholder={placeholder}
+        role="combobox"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        autoComplete="off"
+        spellCheck={false}
+        disabled={disabled}
+        onFocus={(e) => { setOpen(true); setCursor(0); e.currentTarget.select(); }}
+        onChange={(e) => { setText(e.target.value); setOpen(true); setCursor(0); }}
+        onKeyDown={onKeyDown}
+      />
+      {open && !disabled && (
+        <div ref={listRef} className="enb-combo-list enb-spell-list" id={listId} aria-label={ariaLabel}>
+          <div className="enb-spell-filterbar" role="group" aria-label="Spell filters">
+            <select
+              className="select select-sm"
+              value={klassFilter}
+              aria-label="Filter spells by class"
+              onChange={(e) => { setKlassFilter(e.target.value); setCursor(0); }}
+            >
+              <option value="">All classes</option>
+              {SPELL_CLASS_CHOICES.map((k) => <option key={k} value={k}>{k}</option>)}
+            </select>
+            <select
+              className="select select-sm"
+              value={roleFilter}
+              aria-label="Filter spells by effect or role"
+              onChange={(e) => { setRoleFilter(e.target.value); setCursor(0); }}
+            >
+              <option value="">All effects</option>
+              {SPELL_ROLE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select>
+            <select
+              className="select select-sm"
+              value={coverageFilter}
+              aria-label="Filter spells by coverage"
+              onChange={(e) => { setCoverageFilter(e.target.value); setCursor(0); }}
+            >
+              <option value="">All coverage</option>
+              {SPELL_COVERAGE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select>
+            <select
+              className="select select-sm"
+              value={chargesFilter}
+              aria-label="Filter spells by charges"
+              onChange={(e) => { setChargesFilter(e.target.value); setCursor(0); }}
+            >
+              <option value="">All charges</option>
+              {SPELL_CHARGES_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select>
+            <select
+              className="select select-sm"
+              value={sort}
+              aria-label="Sort spells"
+              onChange={(e) => { setSort(e.target.value as SpellSortId); setCursor(0); }}
+            >
+              {ENB_SPELL_SORT_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+            </select>
+            {filtersActive && (
+              <button type="button" className="link-btn enb-spell-reset" onClick={resetSpellFilters}>
+                Reset filters
+              </button>
+            )}
+          </div>
+          {visible.length === 0 && <div className="enb-combo-empty">No spells match those filters.</div>}
+          {visible.map((o, i) => (
+            <button
+              type="button"
+              key={o.id}
+              role="option"
+              aria-selected={o.id === value}
+              data-idx={i}
+              className={`enb-combo-option${i === cursor ? ' is-cursor' : ''}${o.id === value ? ' is-selected' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => setCursor(i)}
+              onClick={() => choose(o)}
+            >
+              {o.klass && <ClassDot klass={o.klass} />}
+              <span className="enb-combo-opt-main">
+                <span className="enb-combo-opt-label">{o.label}</span>
+                {o.sub && <span className="enb-combo-opt-sub">{o.sub}</span>}
+              </span>
+              {o.meta && <span className="enb-combo-opt-meta">{o.meta}</span>}
+            </button>
+          ))}
+          {filtered.length > maxRender && (
+            <div className="enb-combo-more">Showing {maxRender} of {filtered.length} — keep typing or filter to narrow.</div>
+          )}
+          {filtered.length > 0 && filtered.length <= maxRender && (
+            <div className="enb-combo-more">{filtered.length} spell{filtered.length === 1 ? '' : 's'}</div>
           )}
         </div>
       )}
@@ -500,7 +743,7 @@ function EnemyEditor({
           return (
             <div className="enb-gem" key={gi}>
               <div className="enb-gem-top">
-                <SearchSelect
+                <SpellSearchSelect
                   options={spellOptions}
                   value={gem.spellId}
                   onChange={(id) => updateGem(gi, { spellId: id })}
@@ -596,13 +839,19 @@ export function EncounterBuilder({ value, onChange }: EncounterBuilderProps) {
   const spellOptions = useMemo<SearchOption[]>(() => data.spells
     .slice()
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((s) => ({
-      id: s.id,
-      label: s.name,
-      sub: s.klass || undefined,
-      klass: s.klass || undefined,
-      search: s.klass ?? '',
-    })), [data.spells]);
+    .map((s) => {
+      const facts = spellFacts(s);
+      const coverage = facts.coverage.tier === 'exact' ? 'Exact' : facts.coverage.hasUnmodeled ? 'Unmodeled' : 'Approx';
+      return {
+        id: s.id,
+        label: s.name,
+        sub: s.klass || undefined,
+        meta: `${s.charges ?? '?'}c · ${coverage}`,
+        klass: s.klass || undefined,
+        search: `${s.klass} ${s.text} ${facts.searchText}`,
+        facts,
+      };
+    }), [data.spells]);
 
   const propOptions = useMemo<SearchOption[]>(() => data.gemProps
     .slice()

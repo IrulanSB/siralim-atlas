@@ -258,4 +258,122 @@ export function countPlannedPages(sections: PlanSectionInput[], pageBudget: numb
   return planDocument(sections, pageBudget).pages.length;
 }
 
+/* --------------------------------------------------------------------------
+   Commentary planning helpers
+   -------------------------------------------------------------------------- */
+
+export interface CommentaryNoteInput {
+  key: string;
+  label: string;
+  text: string;
+}
+
+export interface CommentaryPlanItem {
+  key: string;
+  noteKey: string;
+  label: string;
+  text: string;
+  /** True when this item continues a note split from an earlier page. */
+  continued: boolean;
+}
+
+export interface CommentaryPlanRow {
+  kind: 'full' | 'pair';
+  items: CommentaryPlanItem[];
+  /** Estimated planner units for this row. */
+  units: number;
+}
+
+export interface CommentaryPlanResult {
+  rows: CommentaryPlanRow[];
+  rowUnits: number[];
+}
+
+/** Split commentary text into planner-sized chunks on paragraph/line/word boundaries. */
+export function splitTextForPlanning(text: string | null | undefined, maxChars = 480): string[] {
+  const normalized = String(text ?? '').replace(/\r\n?/g, '\n').trim();
+  if (!normalized) return [];
+  const limit = Math.max(80, Math.floor(maxChars));
+  const chunks: string[] = [];
+  for (const rawPara of normalized.split(/\n{2,}/)) {
+    let rest = rawPara.trim();
+    if (!rest) continue;
+    while (rest.length > limit) {
+      let cut = rest.lastIndexOf('\n', limit);
+      if (cut < limit * 0.4) cut = rest.lastIndexOf(' ', limit);
+      if (cut < limit * 0.4) cut = limit;
+      const piece = rest.slice(0, cut).trim();
+      if (piece) chunks.push(piece);
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) chunks.push(rest);
+  }
+  return chunks.length > 0 ? chunks : [normalized];
+}
+
+function estimateTextLines(text: string, charsPerLine: number): number {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (!normalized) return 0;
+  return Math.max(1, Math.ceil(normalized.length / Math.max(20, charsPerLine)));
+}
+
+/**
+ * Build page-planner rows for author commentary. Strategy, turn order and macros stay
+ * full-width; short fields pair into two-column rows when they fit on one chunk.
+ * Long notes are split into continuation chunks so they flow across pages instead of
+ * overflowing a single sheet.
+ */
+export function planCommentaryRows(
+  notes: CommentaryNoteInput[],
+  options: { fullWidthKeys?: string[]; maxChars?: number } = {},
+): CommentaryPlanResult {
+  const fullWidth = new Set(options.fullWidthKeys ?? ['setup', 'turnOrder', 'macros']);
+  const maxChars = options.maxChars ?? 480;
+  const rows: CommentaryPlanRow[] = [];
+  const pushFull = (item: CommentaryPlanItem) => {
+    rows.push({ kind: 'full', items: [item], units: 1.1 + estimateTextLines(item.text, 100) * 0.62 });
+  };
+  const pushPair = (items: CommentaryPlanItem[]) => {
+    const units = items.length === 1
+      ? 1.1 + estimateTextLines(items[0].text, 100) * 0.62
+      : 1.1 + Math.max(...items.map((item) => estimateTextLines(item.text, 48))) * 0.62;
+    rows.push({ kind: 'pair', items, units });
+  };
+
+  let pendingShort: CommentaryPlanItem | null = null;
+  for (const note of notes) {
+    const chunks = splitTextForPlanning(note.text, maxChars);
+    if (chunks.length === 0) continue;
+    if (fullWidth.has(note.key) || chunks.length > 1) {
+      if (pendingShort) { pushPair([pendingShort]); pendingShort = null; }
+      chunks.forEach((chunk, index) => {
+        pushFull({
+          key: `${note.key}-${index + 1}`,
+          noteKey: note.key,
+          label: note.label,
+          text: chunk,
+          continued: index > 0,
+        });
+      });
+      continue;
+    }
+    const item: CommentaryPlanItem = {
+      key: `${note.key}-1`,
+      noteKey: note.key,
+      label: note.label,
+      text: chunks[0],
+      continued: false,
+    };
+    if (pendingShort) {
+      pushPair([pendingShort, item]);
+      pendingShort = null;
+    } else {
+      pendingShort = item;
+    }
+  }
+  if (pendingShort) pushPair([pendingShort]);
+
+  return { rows, rowUnits: rows.map((row) => row.units) };
+}
+
 export { minNeedForBlock };

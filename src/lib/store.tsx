@@ -202,6 +202,10 @@ export function BuildsProvider({ children }: { children: React.ReactNode }) {
         for (const id of removedIds) delete next[id];
         return next;
       });
+      // Deletions must reach storage immediately: a debounced timer could be cancelled
+      // by a reload, resurrecting the deleted build on next launch.
+      pendingSaveRef.current = true;
+      flushSave();
     }
     if (changedIds.length === 0) return;
 

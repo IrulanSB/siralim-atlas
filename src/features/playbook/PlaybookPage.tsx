@@ -1,13 +1,16 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { CSSProperties, ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Download, FileCode2, FileText,
-  ListChecks, MoreHorizontal, Printer, RefreshCw, RotateCcw, Save, Share2, ShieldCheck,
+  ArrowDown, ArrowLeft, ArrowUp, BookOpen, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileCode2,
+  FileText, ListChecks, Printer, RefreshCw, RotateCcw, Save, Share2, ShieldCheck, SlidersHorizontal,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds } from '../../lib/store';
-import { effectiveCreatureClass, specPerks, summarizeIssues, validateBuild } from '../../lib/build';
+import { ATLAS_STAGE_META } from '../../lib/atlasGuides';
+import { effectiveCreatureClass, summarizeIssues, validateBuild } from '../../lib/build';
+import { prunePerkOrderForSpec, selectedPerksInOrder } from '../../lib/perkOrder';
 import { buildAcquisitionGuide, type BuildGuide, type GuideOrigin, type GuideStep } from '../../lib/guide';
 import { buildShareUrl, encodeBuild } from '../../lib/codec';
 import {
@@ -23,15 +26,16 @@ import {
 } from '../../lib/playbookStore';
 import { buildPlaybookAssumptions, ASSUMPTION_CONFIDENCE_LABELS, type PlaybookAssumptionSummary } from './playbookAssumptions';
 import {
-  planDocument, pageBudgetForPaper, pageLabel, type PlanBlock, type PlanSectionInput, type PlannedBlockSlice,
+  planCommentaryRows, planDocument, pageBudgetForPaper, pageLabel, type PlanBlock, type PlanSectionInput, type PlannedBlockSlice,
   type PlannedTocEntry,
 } from './playbookPages';
 import {
-  buildGuideKeyIndex, buildProvenanceLine, configFingerprint, createPlaybookSnapshotMeta, findNextUnchecked,
-  formatClockTime, formatSharedAttribution, formatUpdatedClock, isSnapshotStale, keyPilotNotes,
-  progressDomId, progressValidity, resolveSharedOrigin, sharedPilotNotes, splitBuildNotes, snapshotStaleLabel,
-  summarizeProgress, type GuideKeyIndex, type PlaybookSnapshotMeta, type ProgressSummary, type SharedOriginState,
-  type SnapshotSource,
+  buildGuideKeyIndex, buildProvenanceLine, configFingerprint, createPlaybookSnapshotMeta, emptyAtlasOriginState,
+  findNextUnchecked, formatAtlasAttribution, formatClockTime, formatSharedAttribution, formatUpdatedClock,
+  isSnapshotStale, keyPilotNotes, progressDomId, progressValidity, resolveAtlasOrigin, resolveSharedOrigin,
+  sharedPilotNotes, splitBuildNotes, snapshotStaleLabel, summarizeProgress,
+  type AtlasOriginState, type GuideKeyIndex, type PlaybookSnapshotMeta, type ProgressSummary,
+  type SharedOriginState, type SnapshotSource,
 } from './playbookModel';
 import { buildStandalonePlaybookHtml } from './playbookHtml';
 import {
@@ -40,6 +44,7 @@ import {
   buildCitationMap, claimCitationKey,
 } from './PlaybookSheets';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
+import { PrintSeal } from '../../components/Motion';
 import { ClassBadge, CreatureSprite, EmptyState, Modal } from '../../components/ui';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
@@ -105,6 +110,16 @@ function useMediaQuery(query: string): boolean {
     return undefined;
   }, [query]);
   return matches;
+}
+
+function waitForPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      resolve();
+      return;
+    }
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+  });
 }
 
 function playbookTurnWaves(perTurn: PerTurnMetrics[], combatants: CombatantSummary[], wavesTotal: number): (number | null)[] {
@@ -227,6 +242,7 @@ interface DocBuilderArgs {
   simResolved: ReturnType<typeof resolveSimScenario>;
   simSummary: ReturnType<typeof describeScenario>;
   shared: SharedOriginState;
+  atlas: AtlasOriginState;
   progress: PlaybookProgress;
   progressSummary: ProgressSummary;
   snapshotMeta: PlaybookSnapshotMeta | null;
@@ -243,7 +259,7 @@ interface BuiltDocument {
 }
 
 function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
-  const { build, config, data, index, guide, keyIndex, sources, issues, groupedIssues, simResult, simOptions, simResolved, simSummary, shared, progress, progressSummary, snapshotMeta, generatedAt } = args;
+  const { build, config, data, index, guide, keyIndex, sources, issues, groupedIssues, simResult, simOptions, simResolved, simSummary, shared, atlas, progress, progressSummary, snapshotMeta, generatedAt } = args;
   const sections: BuiltSection[] = [];
   const renderers = new Map<string, (slice: PlannedBlockSlice, ctx: RenderContext) => ReactNode>();
   const selected = new Set<PlaybookSectionId>(config.sections);
@@ -256,8 +272,6 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
   const notesSplit = splitBuildNotes(build.notes);
   const pilotNotes = sharedPilotNotes(origin);
   const keyNotes = keyPilotNotes(pilotNotes, 3);
-  const keyNoteKeys = new Set(keyNotes.map((n) => n.key));
-  const moreNotes = pilotNotes.filter((n) => !keyNoteKeys.has(n.key));
 
   const addSection = (section: BuiltSection): BuiltSection => {
     sections.push(section);
@@ -286,48 +300,88 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       extraClass: overviewOn ? 'plan-sheet-overview' : undefined,
     });
 
-    addBlock(cover, { kind: 'atomic', id: 'cover-head', units: 8.2 }, () => (
-      <header className="plan-head pb-cover-head">
-        <div className="plan-head-top">
-          <div className="plan-doc-eyebrow">Siralim Atlas — Playbook</div>
-          <span className="pb-updated-chip" title={`Build updated ${formatDateTime(build.updatedAt)}`}>Updated {formatUpdatedClock(build.updatedAt)}</span>
-        </div>
-        <h1 className="plan-title">{build.name || 'Untitled build'}</h1>
-        <div className="plan-head-badges">
-          {spec ? (
-            <span className="plan-spec-pill">
-              <span className="plan-spec-pill-abbr" aria-hidden="true">{spec.abbreviation || spec.name.slice(0, 2).toUpperCase()}</span>
-              {spec.name}
-              {spec.isChallenge && <em>Challenge</em>}
-              {spec.isNew2_0 && <em>New in 2.0</em>}
-              {spec.starterAllowed && <em>Starter-eligible</em>}
-            </span>
-          ) : build.specializationId ? (
-            <span className="plan-pill-muted is-bad">Unknown specialization</span>
-          ) : (
-            <span className="plan-pill-muted">Any specialization</span>
-          )}
-          {shared.isShared && (
-            <>
-              {shared.isEdited ? (
-                <span className="plan-pill-muted pb-edited-badge">{shared.badgeLabel}</span>
-              ) : (
-                <>
-                  <span className="plan-pill-muted">Shared build{origin.stageLabel ? ` · ${origin.stageLabel}` : ''}</span>
-                  {shared.approved && (
-                    <span className="approved-badge" title="Reviewed and approved by the site owner">
-                      <ShieldCheck size={11} aria-hidden="true" /> Approved build
+    addBlock(cover, { kind: 'atomic', id: 'cover-head', units: 8.2 }, () => {
+      const record = shared.record;
+      const sharedPartyCount = typeof record?.extras?.creatureCount === 'number'
+        ? Math.max(0, Math.min(6, record.extras.creatureCount))
+        : build.party.filter((slot) => !!slot.creatureId).length;
+      const partialShared = shared.isShared && sharedPartyCount < 6;
+      const partialAtlasCount = build.party.filter((slot) => !!slot.creatureId).length;
+      const partialAtlas = atlas.isAtlas && !shared.isShared && partialAtlasCount < 6;
+      return (
+        <header className="plan-head pb-cover-head">
+          <PrintSeal size={50} className="pb-cover-seal is-ink" label="Siralim Atlas playbook seal" />
+          <div className="plan-head-top">
+            <div className="plan-doc-eyebrow">Siralim Atlas — Playbook</div>
+            <span className="pb-updated-chip" title={`Build updated ${formatDateTime(build.updatedAt)}`}>Updated {formatUpdatedClock(build.updatedAt)}</span>
+          </div>
+          <h1 className="plan-title">{build.name || 'Untitled build'}</h1>
+          <div className="plan-head-badges">
+            {spec ? (
+              <span className="plan-spec-pill">
+                <span className="plan-spec-pill-abbr" aria-hidden="true">{spec.abbreviation || spec.name.slice(0, 2).toUpperCase()}</span>
+                {spec.name}
+                {spec.isChallenge && <em>Challenge</em>}
+                {spec.isNew2_0 && <em>New in 2.0</em>}
+                {spec.starterAllowed && <em>Starter-eligible</em>}
+              </span>
+            ) : build.specializationId ? (
+              <span className="plan-pill-muted is-bad">Unknown specialization</span>
+            ) : (
+              <span className="plan-pill-muted">Any specialization</span>
+            )}
+            {shared.isShared && (
+              <>
+                {shared.isEdited ? (
+                  <span className="plan-pill-muted pb-edited-badge">{shared.badgeLabel}</span>
+                ) : (
+                  <>
+                    <span className="plan-pill-muted">Shared build{origin.stageLabel ? ` · ${origin.stageLabel}` : ''}</span>
+                    {shared.approved && (
+                      <span className="approved-badge" title="Reviewed and approved by the site owner">
+                        <ShieldCheck size={11} aria-hidden="true" /> Approved build
+                      </span>
+                    )}
+                  </>
+                )}
+                {partialShared && (
+                  <span className="plan-pill-muted pb-partial-badge" title="This shared build fills fewer than six party slots">
+                    Partial party · {sharedPartyCount}/6 creatures
+                  </span>
+                )}
+              </>
+            )}
+            {atlas.isAtlas && (
+              <>
+                {atlas.isEdited ? (
+                  <span className="plan-pill-muted pb-edited-badge">{atlas.badgeLabel}</span>
+                ) : (
+                  <>
+                    <span className="atlas-badge" title="Atlas curated build guide — separate from Shared builds">
+                      <BookOpen size={11} aria-hidden="true" /> Atlas curated
                     </span>
-                  )}
-                </>
-              )}
-            </>
-          )}
-          {!shared.isShared && <span className="plan-pill-muted">Saved build</span>}
-        </div>
-        <p className="plan-disclaimer">Legality is checked against the 2.0 snapshot rules and data; combat figures come from the deterministic Siralim Atlas simulator. Assumptions and coverage are listed in the Simulator summary.</p>
-      </header>
-    ));
+                    <span className="plan-pill-muted">
+                      Atlas build guide · {atlas.guide?.name ?? origin.guideName}
+                      {atlas.stage ? ` · ${ATLAS_STAGE_META[atlas.stage.id].label}` : ''}
+                    </span>
+                  </>
+                )}
+                {atlas.evidenceLabel && (
+                  <span className="plan-pill-muted" title={origin.evidenceSummary || 'Guide evidence label'}>{atlas.evidenceLabel}</span>
+                )}
+                {partialAtlas && (
+                  <span className="plan-pill-muted pb-partial-badge" title="This Atlas guide stage fields fewer than six creatures">
+                    Partial party · {partialAtlasCount}/6 creatures
+                  </span>
+                )}
+              </>
+            )}
+            {!shared.isShared && !atlas.isAtlas && <span className="plan-pill-muted">Saved build</span>}
+          </div>
+          <p className="plan-disclaimer">Legality is checked against the 2.0 snapshot rules and data; combat figures come from the deterministic Siralim Atlas simulator. Assumptions and coverage are listed in the Simulator summary.</p>
+        </header>
+      );
+    });
 
     if (summaryOn) {
       const sum = summarizeIssues(issues);
@@ -418,7 +472,11 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
     });
 
     addBlock(cover, { kind: 'atomic', id: 'cover-provenance', units: 2.6 }, () => {
-      const sharedText = shared.isShared ? formatSharedAttribution(origin) : 'Saved build, using gameplay data from the installed 2.0 game files and the Siralim Wiki.';
+      const sharedText = shared.isShared
+        ? formatSharedAttribution(origin)
+        : atlas.isAtlas
+          ? formatAtlasAttribution(origin)
+          : 'Saved build, using gameplay data from the installed 2.0 game files and the Siralim Wiki.';
       const sourceUrl = origin.sourceUrl;
       const plannerUrl = origin.plannerUrl;
       const record = shared.record;
@@ -426,10 +484,15 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       if (sourceUrl) linkParts.push(<a key="source" href={sourceUrl} target="_blank" rel="noreferrer noopener">Source</a>);
       if (plannerUrl) linkParts.push(<a key="planner" href={plannerUrl} target="_blank" rel="noreferrer noopener">Planner link</a>);
       if (shared.isEdited && record) linkParts.push(<Link key="approved" to={`/?shared=${encodeURIComponent(record.slug)}`}>View approved build</Link>);
+      if (atlas.isAtlas && origin.guideSlug) {
+        const guideTo = `/guides/${encodeURIComponent(origin.guideSlug)}${origin.stageId ? `/${origin.stageId}` : ''}`;
+        linkParts.push(<Link key="atlas-guide" to={guideTo}>Open Atlas guide</Link>);
+      }
       return (
         <p className="plan-origin">
           <strong>Where this build comes from:</strong> {sharedText}.
           {shared.isEdited && <> <span className="pb-edited-note">Locally edited copy — original approved plan unchanged.</span></>}
+          {atlas.isAtlas && atlas.isEdited && <> <span className="pb-edited-note">Locally edited copy — the saved Atlas stage snapshot is unchanged.</span></>}
           {linkParts.length > 0 && (
             <>
               {' '}
@@ -481,34 +544,6 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
         </section>
       ));
     }
-    if (moreNotes.length > 0) {
-      addBlock(
-        cover,
-        {
-          kind: 'rows',
-          id: 'cover-pilot-more',
-          headerUnits: keyNotes.length > 0 ? 0 : 2.0,
-          rowUnits: moreNotes.map((n) => 1.0 + textUnits(n.text, 80) * 0.55),
-        },
-        (slice) => {
-          const rows = moreNotes.slice(slice.rowStart ?? 0, slice.rowEnd ?? 0);
-          return (
-            <section className="pb-pilot-summary pb-pilot-more">
-              {keyNotes.length === 0 && !slice.continued && <h2 className="pb-cover-h2">Summary &amp; piloting</h2>}
-              <div className="pb-pilot-more-list">
-                {rows.map((note) => (
-                  <div className="pb-pilot-more-item" key={note.key}>
-                    <span className="plan-label">{note.label}</span>
-                    <p>{note.text}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
-          );
-        },
-      );
-    }
-
     if (overviewOn) {
       const overviewRows = filledSlots.map(({ slot, i }) => {
         const c = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
@@ -577,7 +612,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
         ));
       }
 
-      const perkNames = Object.entries(build.perkRanks || {}).filter(([, r]) => r > 0).map(([pid]) => index.perkById.get(pid)?.name ?? pid);
+      const perkNames = selectedPerksInOrder(build, data).map(({ perk }) => perk.name);
       const spend = guide.totals.perkPoints;
       const anointNames = build.anointments.map((pid) => index.perkById.get(pid)?.name ?? pid);
       const relicNames = build.relics.filter((rp) => rp.relicId).map((rp) => `${index.relicById.get(rp.relicId!)?.name ?? '?'} (rank ${rp.rank})`);
@@ -681,8 +716,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
           <p>Full reference — specialization, perks, Anointments, Relics, card targets and Guild goals, checked against 2.0 rules.</p>
         </div>
       ));
-      const { ranks } = { ranks: Object.fromEntries(specPerks(build, data).map((p) => [p.id, Math.max(0, Math.round(build.perkRanks?.[p.id] ?? 0))])) };
-      const selectedPerks = specPerks(build, data).filter((p) => (ranks[p.id] ?? 0) > 0);
+      const selectedPerks = selectedPerksInOrder(build, data).map((entry) => entry.perk);
       const relicRankRows = build.relics.reduce((sum, rp) => {
         const relic = rp.relicId ? index.relicById.get(rp.relicId) : null;
         return sum + (relic ? relic.ranks.filter((rr) => rr.rank <= rp.rank).length : 0);
@@ -792,7 +826,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
                         role="checkbox"
                         aria-checked={checked}
                         aria-label={`${checked ? 'Uncheck' : 'Check'} step ${number}: ${step.title}`}
-                        className={`pb-check${checked ? ' is-done' : ''}`}
+                        className={`pb-check${checked ? ' is-done motion-check-stamp' : ''}`}
                         onClick={(e) => { e.stopPropagation(); args.onToggleStep(key); }}
                       >
                         {checked && <Check size={11} aria-hidden="true" />}
@@ -875,7 +909,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
                         role="checkbox"
                         aria-checked={checked}
                         aria-label={`${checked ? 'Uncheck' : 'Check'} shopping item ${item.name}`}
-                        className={`pb-check${checked ? ' is-done' : ''}`}
+                        className={`pb-check${checked ? ' is-done motion-check-stamp' : ''}`}
                         onClick={(e) => { e.stopPropagation(); args.onToggleShop(key); }}
                       >
                         {checked && <Check size={11} aria-hidden="true" />}
@@ -1002,6 +1036,49 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
         }
       }
     }
+  }
+
+  /* ------------------------------ Author commentary & macros ------------------------------ */
+  if (selected.has('commentary') && pilotNotes.length > 0) {
+    const commentarySection = addSection({
+      input: { sectionId: 'commentary', tocLabel: 'Author commentary & macros', kind: 'commentary', blocks: [] },
+      kind: 'commentary',
+    });
+    addBlock(commentarySection, { kind: 'atomic', id: 'commentary-intro', units: 3.1 }, () => (
+      <div className="pb-section-lead">
+        <div className="plan-kicker">Section · Author commentary</div>
+        <h2>Author commentary &amp; macros</h2>
+        <p>Strategy, opening and turn order, combo macros, priorities, matchups, weaknesses, gate notes and revision history written for this build.</p>
+      </div>
+    ));
+    const commentaryPlan = planCommentaryRows(pilotNotes);
+    addBlock(
+      commentarySection,
+      {
+        kind: 'rows',
+        id: 'commentary-rows',
+        headerUnits: 1.9,
+        rowUnits: commentaryPlan.rowUnits,
+      },
+      (slice) => {
+        const rows = commentaryPlan.rows.slice(slice.rowStart ?? 0, slice.rowEnd ?? 0);
+        return (
+          <div className="pb-commentary">
+            <h3 className="pb-subhead pb-commentary-head">{slice.continued ? 'Author commentary & macros (continued)' : 'Author notes'}</h3>
+            {rows.map((row, idx) => (
+              <div className={`pb-commentary-row pb-commentary-${row.kind}`} key={`${slice.rowStart ?? 0}-${idx}`}>
+                {row.items.map((item) => (
+                  <div className="pb-commentary-item" key={item.key}>
+                    <span className="plan-label">{item.label}{item.continued ? ' (continued)' : ''}</span>
+                    <p>{item.text}</p>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        );
+      },
+    );
   }
 
   /* ------------------------------ Notes ------------------------------ */
@@ -1504,22 +1581,24 @@ export function PlaybookPage() {
   const [matchSelection, setMatchSelection] = useState(true);
   const [includeConfigInJson, setIncludeConfigInJson] = useState(false);
   const [snapshot, setSnapshot] = useState<CapturedSnapshot | null>(null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const [exportRendering, setExportRendering] = useState(false);
+  const [activePageKey, setActivePageKey] = useState<string | null>(null);
   const [collapsedPages, setCollapsedPages] = useState<Set<string>>(() => new Set());
   const [snapshotTick, setSnapshotTick] = useState(0);
   const isMobileViewport = useMediaQuery('(max-width: 720px)');
-  const [optionsOpen, setOptionsOpen] = useState<boolean>(() => (
-    !(typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 720px)').matches)
-  ));
+  const printMedia = useMediaQuery('print');
+  const showAllPages = printMedia || printing || exportRendering;
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const generatedAt = useMemo(() => new Date().toISOString(), [id]);
   const pagesRef = useRef<HTMLDivElement>(null);
-  const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const pagerRef = useRef<HTMLDivElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+  const pageNavRef = useRef<Array<{ key: string; sectionId: string; pageInSection: number }>>([]);
+  const pendingJumpRef = useRef<{ domId: string; sectionId: PlaybookSectionId } | null>(null);
   const toggleStepRef = useRef<(key: string) => void>(() => {});
   const toggleShopRef = useRef<(key: string) => void>(() => {});
-
-  useEffect(() => {
-    setOptionsOpen(!isMobileViewport);
-  }, [isMobileViewport]);
 
   useEffect(() => {
     if (!notice) return;
@@ -1534,18 +1613,39 @@ export function PlaybookPage() {
   }, [undoProgress]);
 
   useEffect(() => {
-    if (!mobileMenuOpen) return;
+    if (!exportMenuOpen) return;
     const onPointer = (ev: PointerEvent) => {
-      if (mobileMenuRef.current && !mobileMenuRef.current.contains(ev.target as Node)) setMobileMenuOpen(false);
+      if (exportMenuRef.current && !exportMenuRef.current.contains(ev.target as Node)) setExportMenuOpen(false);
     };
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setMobileMenuOpen(false); };
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setExportMenuOpen(false); };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
     };
-  }, [mobileMenuOpen]);
+  }, [exportMenuOpen]);
+
+  useEffect(() => {
+    if (!optionsOpen) return;
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setOptionsOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [optionsOpen]);
+
+  /* Force all sheets into the DOM synchronously for native print (Ctrl+P) and print media. */
+  useEffect(() => {
+    const onBefore = () => {
+      try { flushSync(() => setPrinting(true)); } catch { setPrinting(true); }
+    };
+    const onAfter = () => setPrinting(false);
+    window.addEventListener('beforeprint', onBefore);
+    window.addEventListener('afterprint', onAfter);
+    return () => {
+      window.removeEventListener('beforeprint', onBefore);
+      window.removeEventListener('afterprint', onAfter);
+    };
+  }, []);
 
   useEffect(() => {
     if (!build) return;
@@ -1602,6 +1702,8 @@ export function PlaybookPage() {
     setCollapsedPages(new Set());
     setResetConfirm(false);
     setUndoProgress(null);
+    setActivePageKey(null);
+    pendingJumpRef.current = null;
   }, [build?.id]);
 
   useEffect(() => {
@@ -1632,6 +1734,9 @@ export function PlaybookPage() {
       record: null, isShared: false, isEdited: false, approved: false, badgeLabel: null,
     }
   ), [build, data, guide]);
+  const atlas = useMemo(() => (
+    build && guide && !shared.isShared ? resolveAtlasOrigin(build, data, guide.origin) : emptyAtlasOriginState()
+  ), [build, data, guide, shared.isShared]);
 
   const progressSummary = useMemo<ProgressSummary>(() => {
     if (!guide || !keyIndex) {
@@ -1657,7 +1762,13 @@ export function PlaybookPage() {
 
   const jumpToSection = useCallback((sectionId: string) => {
     const el = document.getElementById(`pb-section-${sectionId}`);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const target = pageNavRef.current.find((p) => p.sectionId === sectionId && p.pageInSection === 1)
+      ?? pageNavRef.current.find((p) => p.sectionId === sectionId);
+    if (target) setActivePageKey(target.key);
   }, []);
 
   const jumpToNext = useCallback(() => {
@@ -1666,6 +1777,13 @@ export function PlaybookPage() {
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       if (el instanceof HTMLElement) el.focus({ preventScroll: true });
+      return;
+    }
+    const sectionId: PlaybookSectionId = nextUnchecked.kind === 'step' ? 'route' : 'shopping';
+    const target = pageNavRef.current.find((p) => p.sectionId === sectionId);
+    if (target) {
+      pendingJumpRef.current = { domId: nextUnchecked.domId, sectionId };
+      setActivePageKey(target.key);
     } else {
       setNotice('The next unchecked item is in a hidden section; enable Acquisition route or Shopping list to see it.');
     }
@@ -1689,6 +1807,7 @@ export function PlaybookPage() {
         simResolved,
         simSummary,
         shared,
+        atlas,
         progress,
         progressSummary,
         snapshotMeta: snapshot?.meta ?? null,
@@ -1708,12 +1827,12 @@ export function PlaybookPage() {
     const fullCfg = applyPlaybookPreset(config, 'full');
     const compactPlan = planDocument(buildDocumentModel({
       build, config: compactCfg, data, index, guide, keyIndex, sources, issues, groupedIssues, simResult, simOptions,
-      simResolved, simSummary, shared, progress, progressSummary, snapshotMeta: snapshot?.meta ?? null, generatedAt,
+      simResolved, simSummary, shared, atlas, progress, progressSummary, snapshotMeta: snapshot?.meta ?? null, generatedAt,
       onToggleStep: toggleStepRef.current, onToggleShop: toggleShopRef.current, onSaveNotes: saveNotes, onJumpToSection: jumpToSection,
     }).sections.map((s) => s.input), pageBudgetForPaper(compactCfg));
     const fullPlan = planDocument(buildDocumentModel({
       build, config: fullCfg, data, index, guide, keyIndex, sources, issues, groupedIssues, simResult, simOptions,
-      simResolved, simSummary, shared, progress, progressSummary, snapshotMeta: snapshot?.meta ?? null, generatedAt,
+      simResolved, simSummary, shared, atlas, progress, progressSummary, snapshotMeta: snapshot?.meta ?? null, generatedAt,
       onToggleStep: toggleStepRef.current, onToggleShop: toggleShopRef.current, onSaveNotes: saveNotes, onJumpToSection: jumpToSection,
     }).sections.map((s) => s.input), pageBudgetForPaper(fullCfg));
     const sectionById = new Map(current.built.sections.map((s) => [s.input.sectionId, s]));
@@ -1753,7 +1872,39 @@ export function PlaybookPage() {
       fullCount: fullPlan.pages.length,
     };
     // toggleStepRef/toggleShopRef are stable refs; progressSummary depends on progress.
-  }, [build, config, data, index, guide, keyIndex, sources, issues, groupedIssues, simResult, simOptions, simResolved, simSummary, shared, progress, progressSummary, snapshot?.meta, generatedAt, saveNotes, jumpToSection]);
+  }, [build, config, data, index, guide, keyIndex, sources, issues, groupedIssues, simResult, simOptions, simResolved, simSummary, shared, atlas, progress, progressSummary, snapshot?.meta, generatedAt, saveNotes, jumpToSection]);
+
+  useEffect(() => {
+    pageNavRef.current = (docModel?.pages ?? []).map((p) => ({ key: p.key, sectionId: p.sectionId, pageInSection: p.pageInSection }));
+  }, [docModel]);
+
+  useEffect(() => {
+    if (!activePageKey) return;
+    const pager = pagerRef.current;
+    if (pager) {
+      const top = pager.getBoundingClientRect().top + window.scrollY - 48;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+    }
+  }, [activePageKey]);
+
+  useEffect(() => {
+    const pending = pendingJumpRef.current;
+    if (!pending || showAllPages) return;
+    const el = document.getElementById(pending.domId);
+    if (el) {
+      pendingJumpRef.current = null;
+      window.requestAnimationFrame(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (el instanceof HTMLElement) el.focus({ preventScroll: true });
+      });
+      return;
+    }
+    const list = docModel?.pages ?? [];
+    const currentIndex = Math.max(0, list.findIndex((p) => p.key === activePageKey));
+    const next = list.find((p, idx) => idx > currentIndex && p.sectionId === pending.sectionId);
+    if (next && next.key !== activePageKey) setActivePageKey(next.key);
+    else pendingJumpRef.current = null;
+  }, [activePageKey, docModel, showAllPages]);
 
   // Stable refs for toggle callbacks let the model memo call the latest implementation without extra rebuilds.
   const persistConfig = useCallback((next: PlaybookConfig) => {
@@ -1896,28 +2047,34 @@ export function PlaybookPage() {
   const exportHtmlFile = async () => {
     if (!build) return;
     const captured = captureSnapshot('html');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    const pagesEl = pagesRef.current?.querySelector('.plan-sheet-wrap') ?? pagesRef.current;
-    const bodyHtml = pagesEl ? pagesEl.outerHTML : '';
-    const html = buildStandalonePlaybookHtml({
-      title: `${build.name || 'Siralim Atlas build'} — Playbook`,
-      bodyHtml,
-      css: `${planCssRaw}\n${playbookCssRaw}`,
-      pageSize: config.pageSize,
-      margins: config.margins,
-      colorMode: config.colorMode,
-      printTicks: config.detail.printTicks,
-      capturedAt: captured?.meta.capturedAt ?? null,
-      buildUpdatedAt: build.updatedAt,
-    });
-    downloadPlaybookHtml(build, html);
-    setNotice('Standalone Playbook HTML downloaded (.playbook.html).');
+    setExportRendering(true);
+    try {
+      await waitForPaint();
+      const pagesEl = pagesRef.current?.querySelector('.plan-sheet-wrap') ?? pagesRef.current;
+      const bodyHtml = pagesEl ? pagesEl.outerHTML : '';
+      const html = buildStandalonePlaybookHtml({
+        title: `${build.name || 'Siralim Atlas build'} — Playbook`,
+        bodyHtml,
+        css: `${planCssRaw}\n${playbookCssRaw}`,
+        pageSize: config.pageSize,
+        margins: config.margins,
+        colorMode: config.colorMode,
+        printTicks: config.detail.printTicks,
+        capturedAt: captured?.meta.capturedAt ?? null,
+        buildUpdatedAt: build.updatedAt,
+      });
+      downloadPlaybookHtml(build, html);
+      setNotice('Standalone Playbook HTML downloaded (.playbook.html).');
+    } finally {
+      setExportRendering(false);
+    }
   };
 
   const exportJsonFile = () => {
     if (!build) return;
     const captured = captureSnapshot('json');
-    downloadBuildJson(build, {
+    const exportBuild = prunePerkOrderForSpec(build, data);
+    downloadBuildJson(exportBuild, {
       includeConfig: includeConfigInJson || config.includeConfigInJson,
       config,
       snapshotMeta: captured?.meta ?? snapshotMetaForExport('json'),
@@ -1928,14 +2085,16 @@ export function PlaybookPage() {
   const printPlaybook = async () => {
     if (!build) return;
     captureSnapshot('print');
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    setPrinting(true);
+    await waitForPaint();
     window.print();
+    window.setTimeout(() => setPrinting(false), 250);
   };
 
   const openShare = async () => {
     if (!build) return;
     captureSnapshot('share');
-    setMobileMenuOpen(false);
+    setExportMenuOpen(false);
     setShareOpen(true);
   };
 
@@ -1958,6 +2117,17 @@ export function PlaybookPage() {
   const origin = guide.origin;
   const totalPages = docModel.pageCount;
   const pages = docModel.pages;
+  const activeIndexRaw = activePageKey ? pages.findIndex((pg) => pg.key === activePageKey) : 0;
+  const activeIndex = activeIndexRaw >= 0 ? activeIndexRaw : 0;
+  const activePage = pages[activeIndex] ?? null;
+  const renderedPages = showAllPages
+    ? pages.map((pg, pi) => ({ pg, pi }))
+    : (activePage ? [{ pg: activePage, pi: activeIndex }] : []);
+  const goToPage = (index: number) => {
+    const clamped = Math.max(0, Math.min(pages.length - 1, index));
+    const target = pages[clamped];
+    if (target) setActivePageKey(target.key);
+  };
   const selectedSet = new Set(sections);
   const pageCountFor = (sid: PlaybookSectionId): number => {
     if (sid === 'summary' || sid === 'overview') {
@@ -1995,22 +2165,19 @@ export function PlaybookPage() {
       <Printer size={14} aria-hidden="true" /> Print / Save PDF
     </button>
   );
-  const secondaryActions = (
-    <>
-      <button type="button" className="btn btn-sm" onClick={() => void openMarkdown()}><FileText size={14} aria-hidden="true" /> Markdown</button>
-      <button type="button" className="btn btn-sm" onClick={() => void exportHtmlFile()}><FileCode2 size={14} aria-hidden="true" /> Export HTML</button>
-      <button type="button" className="btn btn-sm" onClick={exportJsonFile}><Download size={14} aria-hidden="true" /> Export JSON</button>
-      <button type="button" className="btn btn-sm" onClick={() => void openShare()}><Share2 size={14} aria-hidden="true" /> Share</button>
-    </>
-  );
 
   return (
     <div className={paperClass} style={paperStyle}>
-      <BuildWorkspaceNav build={build} />
+      <BuildWorkspaceNav
+        build={build}
+        extra={(
+          <span className="pb-updated-chip pb-toolbar-updated" title={`Build updated ${formatDateTime(build.updatedAt)}`}>
+            Updated {formatUpdatedClock(build.updatedAt)}
+          </span>
+        )}
+      />
       <header className="pb-toolbar">
         <div className="pb-toolbar-inner">
-          <Link to={`/build/${build.id}`} className="btn btn-sm btn-ghost pb-toolbar-back"><ArrowLeft size={14} aria-hidden="true" /> Edit build</Link>
-          <span className="pb-toolbar-title">Playbook</span>
           <span className="pb-preset-chips" aria-label="Preset page counts">
             <button type="button" className={`pb-preset-chip${config.preset === 'compact' ? ' is-active' : ''}`} onClick={() => applyPreset('compact')}>
               Compact · {docModel.compactCount} page{docModel.compactCount === 1 ? '' : 's'}
@@ -2020,32 +2187,49 @@ export function PlaybookPage() {
               Full · {docModel.fullCount} page{docModel.fullCount === 1 ? '' : 's'}
             </button>
           </span>
-          <span className="pb-updated-chip pb-toolbar-updated" title={`Build updated ${formatDateTime(build.updatedAt)}`}>Updated {formatUpdatedClock(build.updatedAt)}</span>
           <div className="pb-toolbar-actions">
-            {!isMobileViewport && secondaryActions}
+            <button
+              type="button"
+              className={`btn btn-sm pb-options-toggle${optionsOpen ? ' is-active' : ''}`}
+              aria-expanded={optionsOpen}
+              aria-controls="pb-options-drawer"
+              onClick={() => setOptionsOpen((value) => !value)}
+            >
+              <SlidersHorizontal size={14} aria-hidden="true" /> Options
+              <span className="pb-options-toggle-count">{sections.length} on</span>
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => void openShare()}>
+              <Share2 size={14} aria-hidden="true" /> Share
+            </button>
+            <div className="pb-more-wrap" ref={exportMenuRef}>
+              <button
+                type="button"
+                className="btn btn-sm pb-export-btn"
+                aria-haspopup="menu"
+                aria-expanded={exportMenuOpen}
+                aria-label="Export Playbook"
+                onClick={() => setExportMenuOpen((value) => !value)}
+              >
+                <Download size={14} aria-hidden="true" /> Export <ChevronDown size={12} aria-hidden="true" />
+              </button>
+              {exportMenuOpen && (
+                <div className="pb-export-menu" role="menu" aria-label="Export Playbook">
+                  <span className="pb-export-menu-label">Documents</span>
+                  <button type="button" role="menuitem" onClick={() => { setExportMenuOpen(false); void openMarkdown(); }}>
+                    <FileText size={14} aria-hidden="true" /> Markdown
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setExportMenuOpen(false); void exportHtmlFile(); }}>
+                    <FileCode2 size={14} aria-hidden="true" /> Export HTML
+                  </button>
+                  <span className="pb-export-menu-sep" aria-hidden="true" />
+                  <span className="pb-export-menu-label">Data</span>
+                  <button type="button" role="menuitem" onClick={() => { setExportMenuOpen(false); exportJsonFile(); }}>
+                    <Download size={14} aria-hidden="true" /> Export JSON
+                  </button>
+                </div>
+              )}
+            </div>
             {primaryActions}
-            {isMobileViewport && (
-              <div className="pb-more-wrap" ref={mobileMenuRef}>
-                <button
-                  type="button"
-                  className="btn btn-sm pb-more-btn"
-                  aria-haspopup="menu"
-                  aria-expanded={mobileMenuOpen}
-                  aria-label="More Playbook actions"
-                  onClick={() => setMobileMenuOpen((v) => !v)}
-                >
-                  <MoreHorizontal size={16} aria-hidden="true" /> More
-                </button>
-                {mobileMenuOpen && (
-                  <div className="pb-more-menu" role="menu">
-                    <button type="button" role="menuitem" onClick={() => { setMobileMenuOpen(false); void openMarkdown(); }}><FileText size={14} aria-hidden="true" /> Markdown</button>
-                    <button type="button" role="menuitem" onClick={() => { setMobileMenuOpen(false); void exportHtmlFile(); }}><FileCode2 size={14} aria-hidden="true" /> Export HTML</button>
-                    <button type="button" role="menuitem" onClick={() => { setMobileMenuOpen(false); exportJsonFile(); }}><Download size={14} aria-hidden="true" /> Export JSON</button>
-                    <button type="button" role="menuitem" onClick={() => void openShare()}><Share2 size={14} aria-hidden="true" /> Share</button>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         </div>
         {(snapshot || snapshotStale) && (
@@ -2078,22 +2262,18 @@ export function PlaybookPage() {
                 aria-label="Jump to page or section"
                 defaultValue=""
                 onChange={(e) => {
-                  const target = e.target.value;
-                  if (!target) return;
-                  const el = document.getElementById(target);
-                  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  const key = e.target.value;
+                  if (!key) return;
+                  setActivePageKey(key);
                   e.target.value = '';
                 }}
               >
                 <option value="">Page / section…</option>
-                {pages.map((pg, pi) => {
-                  const domId = pg.pageInSection === 1 ? `pb-section-${pg.sectionId}` : `pb-page-${pg.key}`;
-                  return (
-                    <option key={pg.key} value={domId}>
-                      p.{pi + 1} · {pg.label}
-                    </option>
-                  );
-                })}
+                {pages.map((pg, pi) => (
+                  <option key={pg.key} value={pg.key}>
+                    p.{pi + 1} · {pg.label}
+                  </option>
+                ))}
               </select>
             </div>
           )}
@@ -2104,50 +2284,105 @@ export function PlaybookPage() {
               </EmptyState>
             </div>
           ) : (
-            <div className="plan-sheet-wrap" ref={pagesRef}>
-              {pages.map((pg, pi) => {
-                const collapsed = isMobileViewport && collapsedPages.has(pg.key);
-                const extra = pg.extraClass ? ` ${pg.extraClass}` : '';
-                return (
-                  <article
-                    className={`plan-doc plan-page-sheet pb-sheet pb-page plan-sheet-${pg.kind}${extra}${pg.continued ? ' is-continued' : ''}${collapsed ? ' is-collapsed' : ''}`}
-                    key={pg.key}
-                    id={pi === 0 && pg.sectionId !== 'cover' ? `pb-section-${pg.sectionId}` : (pg.pageInSection === 1 ? `pb-section-${pg.sectionId}` : `pb-page-${pg.key}`)}
-                    aria-label={`${build.name} — ${pg.label} (page ${pi + 1} of ${totalPages})`}
-                    data-page-key={pg.key}
+            <>
+              <div className="pb-pager" ref={pagerRef} role="navigation" aria-label="Playbook pages">
+                <div className="pb-pager-buttons">
+                  <button
+                    type="button"
+                    className="btn btn-sm pb-pager-btn"
+                    onClick={() => goToPage(activeIndex - 1)}
+                    disabled={activeIndex <= 0}
+                    aria-label="Previous page"
                   >
-                    {isMobileViewport && (
-                      <button
-                        type="button"
-                        className="pb-sheet-toggle"
-                        aria-expanded={!collapsed}
-                        onClick={() => {
-                          setCollapsedPages((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(pg.key)) next.delete(pg.key);
-                            else next.add(pg.key);
-                            return next;
-                          });
-                        }}
-                      >
-                        {collapsed ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-                        {collapsed ? 'Expand page' : 'Collapse page'}
-                      </button>
-                    )}
-                    <div className="plan-page-body">{pg.blocks}</div>
-                    <footer className="plan-page-foot">
-                      <span className="plan-page-foot-label">{pg.label}</span>
-                      <span className="plan-page-foot-meta">{build.name}</span>
-                      <span className="plan-page-foot-num">Page {pi + 1} / {totalPages}</span>
-                    </footer>
-                  </article>
-                );
-              })}
-            </div>
+                    <ChevronLeft size={14} aria-hidden="true" /> Prev
+                  </button>
+                  <span className="pb-pager-count" aria-live="polite">Page <b>{activeIndex + 1}</b> / {totalPages}</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm pb-pager-btn"
+                    onClick={() => goToPage(activeIndex + 1)}
+                    disabled={activeIndex >= totalPages - 1}
+                    aria-label="Next page"
+                  >
+                    Next <ChevronRight size={14} aria-hidden="true" />
+                  </button>
+                </div>
+                <label className="pb-pager-jump">
+                  <span>Section</span>
+                  <select
+                    className="select select-sm pb-pager-select"
+                    aria-label="Jump to section"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      e.target.value = '';
+                      if (raw === '') return;
+                      const index = Number(raw);
+                      if (Number.isFinite(index)) goToPage(index);
+                    }}
+                  >
+                    <option value="">Jump to section…</option>
+                    {docModel.toc.map((entry) => (
+                      <option key={`${entry.sectionId}-${entry.page}`} value={entry.page - 1}>
+                        {entry.label} (p. {entry.page})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span className="pb-pager-meta">{PLAYBOOK_PRESETS[config.preset].label} · {config.pageSize === 'letter' ? 'US Letter' : 'A4'}</span>
+              </div>
+              <div className="plan-sheet-wrap" ref={pagesRef}>
+                {renderedPages.map(({ pg, pi }) => {
+                  const collapsed = isMobileViewport && collapsedPages.has(pg.key);
+                  const extra = pg.extraClass ? ` ${pg.extraClass}` : '';
+                  return (
+                    <article
+                      className={`plan-doc plan-page-sheet pb-sheet pb-page plan-sheet-${pg.kind}${extra}${pg.continued ? ' is-continued' : ''}${collapsed ? ' is-collapsed' : ''}`}
+                      key={pg.key}
+                      id={pg.pageInSection === 1 ? `pb-section-${pg.sectionId}` : `pb-page-${pg.key}`}
+                      aria-label={`${build.name} — ${pg.label} (page ${pi + 1} of ${totalPages})`}
+                      data-page-key={pg.key}
+                    >
+                      {isMobileViewport && (
+                        <button
+                          type="button"
+                          className="pb-sheet-toggle"
+                          aria-expanded={!collapsed}
+                          onClick={() => {
+                            setCollapsedPages((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(pg.key)) next.delete(pg.key);
+                              else next.add(pg.key);
+                              return next;
+                            });
+                          }}
+                        >
+                          {collapsed ? <ChevronRight size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+                          {collapsed ? 'Expand page' : 'Collapse page'}
+                        </button>
+                      )}
+                      <div className="plan-page-body">{pg.blocks}</div>
+                      <footer className="plan-page-foot">
+                        <span className="plan-page-foot-label">{pg.label}</span>
+                        <span className="plan-page-foot-meta">{build.name}</span>
+                        <span className="plan-page-foot-num">Page {pi + 1} / {totalPages}</span>
+                      </footer>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
           )}
         </main>
 
-        <aside className="pb-options" aria-label="Playbook sheet options">
+        <aside className={`pb-options${optionsOpen ? ' is-open' : ''}`} id="pb-options-drawer" aria-label="Playbook sheet options">
+          <button
+            type="button"
+            className="pb-options-backdrop"
+            aria-label="Close sheet options"
+            tabIndex={optionsOpen ? 0 : -1}
+            onClick={() => setOptionsOpen(false)}
+          />
           <details
             className="pb-options-details"
             open={optionsOpen}

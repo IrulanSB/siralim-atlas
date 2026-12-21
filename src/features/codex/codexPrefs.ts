@@ -1,12 +1,10 @@
-/* Persisted Codex preferences: favorites per category, recently opened entries and density. */
+/* Persisted Codex preferences: favorites per category and recently opened entries.
+   Codex uses one fixed compact density (no density toggle or stored setting). */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DetailTab } from './codexUtils';
 
 export const FAVORITES_KEY = 'siralim-atlas.codex.favorites.v1';
 export const RECENTS_KEY = 'siralim-atlas.codex.recents.v1';
-export const DENSITY_KEY = 'siralim-atlas.codex.density.v1';
-
-export type Density = 'comfortable' | 'compact';
 
 export interface RecentEntry {
   tab: DetailTab;
@@ -90,10 +88,6 @@ export function recordRecentIn(
   return [{ tab, id, at }, ...rest].slice(0, MAX_RECENTS);
 }
 
-export function parseDensity(raw: string | null): Density {
-  return raw === 'compact' ? 'compact' : 'comfortable';
-}
-
 function readRaw(key: string): string | null {
   try {
     return storage()?.getItem(key) ?? null;
@@ -113,21 +107,17 @@ function writeRaw(key: string, value: string): void {
 export interface CodexPrefs {
   favorites: FavoritesMap;
   recents: RecentEntry[];
-  density: Density;
   isFavorite: (tab: string, id: string) => boolean;
   toggleFavorite: (tab: string, id: string) => void;
   recordRecent: (tab: DetailTab, id: string, at?: number) => void;
-  setDensity: (density: Density) => void;
 }
 
 export function useCodexPrefs(): CodexPrefs {
   const [favorites, setFavorites] = useState<FavoritesMap>(() => parseFavorites(readRaw(FAVORITES_KEY)));
   const [recents, setRecents] = useState<RecentEntry[]>(() => parseRecents(readRaw(RECENTS_KEY)));
-  const [density, setDensityState] = useState<Density>(() => parseDensity(readRaw(DENSITY_KEY)));
 
   useEffect(() => { writeRaw(FAVORITES_KEY, JSON.stringify(favorites)); }, [favorites]);
   useEffect(() => { writeRaw(RECENTS_KEY, JSON.stringify(recents)); }, [recents]);
-  useEffect(() => { writeRaw(DENSITY_KEY, density); }, [density]);
 
   const isFavorite = useCallback((tab: string, id: string) => isFavoriteIn(favorites, tab, id), [favorites]);
   const toggleFavorite = useCallback((tab: string, id: string) => {
@@ -139,9 +129,8 @@ export function useCodexPrefs(): CodexPrefs {
       return recordRecentIn(prev, tab, id, at);
     });
   }, []);
-  const setDensity = useCallback((next: Density) => setDensityState(next), []);
 
   return useMemo(() => ({
-    favorites, recents, density, isFavorite, toggleFavorite, recordRecent, setDensity,
-  }), [favorites, recents, density, isFavorite, toggleFavorite, recordRecent, setDensity]);
+    favorites, recents, isFavorite, toggleFavorite, recordRecent,
+  }), [favorites, recents, isFavorite, toggleFavorite, recordRecent]);
 }

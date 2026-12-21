@@ -1,239 +1,111 @@
-# Siralim Atlas - Siralim Ultimate 2.0 Build Planner, Playbook & Simulator
+# Siralim Atlas
 
-A standalone, offline-first build planner, sourcebook and deterministic simulator for **Siralim Ultimate 2.0** (fan-made, unaffiliated with Thylacine Studios). Build or load a six-creature party, socket Artifacts and Spell Gems, choose specializations, perks, Anointments, Relics and card targets - then read printable A4 pages, inspect modeled numbers, optimize fusion/order/gear, compare builds, and submit a build for owner review. Saved builds stay in this browser; the public **Shared builds** library starts empty and only ever shows player submissions reviewed and approved by the site owner.
+Offline-first build planner, sourcebook and deterministic combat simulator for **Siralim Ultimate 2.0**. Fan-made; not affiliated with or endorsed by Thylacine Studios.
 
-**Live:** https://irulansb.github.io/siralim-atlas/ - installable PWA, works on phone and desktop.
+**Live app:** https://irulansb.github.io/siralim-atlas/ - installable PWA for desktop and phone.
+**Tutorial:** https://irulansb.github.io/siralim-atlas/#/tutorial - Feature Tour (~4:30) and Full Tutorial (~12:50), captions, transcript and downloadable cuts.
 
-The UI is a flat, dense planner in the spirit of Path of Building: a compact builds list, a workbench, a printable Playbook, a Numbers simulator, an Optimize search, a Compare view, a Submit page and a single-bar Codex browser. No hero pages or decorative cards.
+[![Watch the Siralim Atlas tutorial](public/media/tutorial/poster-highlight.jpg)](https://irulansb.github.io/siralim-atlas/#/tutorial)
 
-**What it is:** a legality-checked loadout sheet, a per-item "where to get it" guide with evidence and confidence on every claim, a **Shared builds** library (owner-approved player submissions, `public/data/sharedBuilds.json`; starts empty), a **708-entry scenario library** (real-creature realm packs, story/Nether/False God profiles, Avatar-backed Gate of the Gods encounters and legacy-wiki Rodian Master templates), and a **modeled deterministic combat simulator** with an optimizer that searches legal fusions, party order, trait placement, Spell Gems, Artifacts, Relics, perks, Anointments, cards, Guilds and other constraints. Gameplay data comes from the **installed 2.0 game files, the Siralim Wiki (wiki.gg), the Siralim Ultimate JP Wiki story walkthrough and curated/derived scenario rules** - no generated presets, community spreadsheets or gameplay data APIs. Scenario entries carry confidence, stats policy, provenance and unmodeled notes; derived samples, legacy wiki templates, proxy stats and profile-only entries are explicitly labelled.
+GitHub Markdown cannot inline MP4 video. The Tutorial page streams `public/media/tutorial/tutorial-highlight-1080p.mp4` and `tutorial-full-1080p.mp4` (plus 720p cuts); a preview GIF is at `public/media/tutorial/preview.gif`, and release downloads are on [GitHub Releases](https://github.com/IrulanSB/siralim-atlas/releases) (v2.0.0). Details: [docs/TUTORIAL.md](docs/TUTORIAL.md).
 
-The snapshot indexes **7,317 records** (6,609 gameplay records in 10 catalog shards plus 708 scenarios): 235 Game only, 5,868 Wiki only, 1,180 Game + Wiki and 34 Unknown (**99.5% sourced**). Catalog totals are **1,362 creatures** (all 1,362 with wiki base stats; 1,351 with documented Realm Depth and 11 without), **1,780 traits** (1,763 sourced, 17 Unknown), **1,738 trait materials** (1,721 sourced, 17 Unknown; 40 creatures have no trait material), **747 spells** (all 747 sourced, including the Colorwave variants and Ignis Fatuus), **43 specializations**, **661 perks**, **31 relics** (310 ranks), **155 card sets** (465 effects), **64 Artifact properties**, **28 Spell Gem properties** and **324 reference rows** (30 gods/realms, 31 Avatars, 5 guilds, 10 False Gods, 38 statuses, 27 minions, 67 realm properties, 16 Nemesis modifiers and 100 Favor ranks). All 4,055 planner text records match the installed 2.0 game strings.
+**Snapshot 2026-12-19** | Siralim Ultimate 2.0 only | Steam build `20548371` | **7,317 indexed records** (99.5% sourced) | **12 Atlas guides / 60 stage snapshots** | **971 Vitest tests**
 
-**What it is not:** a frame-perfect clone of the game's combat engine or a full simulation of every boss encounter. Every modeled mechanic cites a Siralim Wiki formula or installed game text; values that are not documented are explicit assumptions listed in the app, every build shows clause-level modeled-effect coverage (Exact / Approx / Unmodeled) with enemy coverage tracked separately, and unmodeled effects are listed, never guessed. Profile-only story/Nether/False God entries have no invented enemy waves and fall back to the training dummy with a warning; Gate of the Gods uses an explicitly labelled Avatar-backed proxy with documented modifiers applied and recorded limits; Rodian Masters use wiki legacy templates with the Mastery trait and family/race override. It is not a save editor, owned-collection tracker, sync service or account system: there is no backend, account login, hidden admin authentication or live polling.
+## What it is
+
+Siralim Atlas plans a six-creature Siralim Ultimate 2.0 party end to end:
+
+- **Build** - choose a specialization (or skip and choose later), pick and fuse creatures, socket Artifacts and Spell Gems, order perks, plan Relics, Anointments, cards and Guilds. Legality warnings, quick fixes, Undo/Redo and an Advisor help as you go.
+- **Simulate** - Numbers runs a deterministic, expected-value combat model against the Training Dummy, 708 library scenarios or a custom encounter, with clause-level Exact / Approx / Unmodeled coverage shown separately from enemy coverage.
+- **Optimize** - a local Web Worker search evaluates every creature and fuses/order/gear moves against dual benchmarks (Training Dummy offense + real-enemy attack survival/control), with locks, rules, Atlas stage presets and gear caps.
+- **Compare** - put up to three saved or Shared builds side by side across an auto-picked or custom benchmark scenario set, with fairness notes, rationale, mechanism counters, next upgrades and shareable links.
+- **Print** - the Playbook is a configurable A4/US-Letter document in Full (default) or Compact preset, with acquisition route check-offs, shopping list, sources, commentary and optional simulator summary.
+- **Follow Atlas builds** - 12 Atlas-curated build guides with five ordered stages each (Early, Mid, Late, Gate, Endgame). The Upgrade tab derives a costed, prerequisite-aware plan from your build to any guide stage - or to a saved/Shared build - and applies it with Undo or saves a new copy.
+- **Look things up** - the Codex is a 10-tab searchable browser (creatures, traits, spells, Artifacts, gem properties, relics, specializations, perks, cards and 324 reference rows) with filters, favorites, recents and deep links. The Data ledger shows sources, coverage and every open gap.
+- **Share locally or submit** - saved builds stay in this browser's storage; share or export with a link, `SA1...` code or JSON. The public **Shared builds** library starts empty and only ever publishes player submissions reviewed and approved by the site owner.
+
+Everything works offline after first load (installable PWA). There is no account system, backend, tracking or live polling.
+
+## Screenshots
+
+| Home - Saved, Shared and Atlas builds | Workbench - Edit, Fusion Board and Advisor |
+| --- | --- |
+| ![Home library with Saved, Shared and Atlas builds tabs](docs/screenshots/home.png) | ![Workbench party editor with slot cards and Advisor rail](docs/screenshots/workbench.png) |
+| **Compare** | **Atlas build guide** |
+| ![Compare builds across benchmark scenarios](docs/screenshots/compare.png) | ![Atlas build guide stage page with evidence and upgrade path](docs/screenshots/guide.png) |
+
+More screenshots: [docs/screenshots/](docs/screenshots/) - gallery and captions in [docs/USAGE.md](docs/USAGE.md).
+
+## Feature highlights
+
+- **Home & libraries:** compact Rows default or Cards view; search, filters and sort; Saved builds, Shared builds (when published) and Atlas builds tabs; import by drag-and-drop, `SA1...` code, share link or JSON; copies keep origin badges.
+- **Workbench Edit:** specialization chooser (skip allowed; starter-eligible, New in 2.0 and Challenge filters); wide paged pickers (48 rows per page, target-slot chips, Use next, fusion preview, spell filters and recommended picks); **Fusion Board** with roster tray, pair-in-order, seat moves/swaps, role swaps, draft undo and confirm-before-apply; ordered perks (move up/down or drag); **Maximize** menu with per-group actions, confirmation for destructive steps and Undo; slot tools and copy/paste; Checks with quick fixes; **Advisor** tab blending deterministic rules, heuristics and measured next steps (with fixes, navigation and dismissals).
+- **Numbers:** compact settings bar, quick presets (Training Dummy default), searchable 708-entry Scenario library, custom encounter builder (up to 10 waves x 6 enemies), clear-focused or dummy metrics, bounds, coverage tiers, assumptions, turn log, Advisor measured strip and **Compare in this scenario**.
+- **Optimize:** goal presets (Balanced, Max damage, Safe, Budget, Control), per-objective weights, 14 archetype pools plus status themes/origins/custom pools, 12 move toggles, locks, required/banned constraints, fusion policy (Any / Prefer fusions / Require all fused / Preserve existing), gear policy (free / upgrade / keep), partner-pool scope, acquisition filters, stage presets and gear caps, saved config presets, cancelable background search, pinned/inspected candidates, optimized-vs-made-build comparison, **Save copy**, **Export JSON** and **Save & Compare**.
+- **Compare:** up to 3 builds and up to 4 benchmark scenarios; auto-fill from relevant Shared builds (or saved builds when the library is empty); scenario set editor with auto-pick reasons; overview matrix and per-scenario panels; definitions, rationale, mechanism counters, fairness/provenance checks, next upgrades, differences-only view, Markdown/CSV/Print export and links carrying settings, scenario set and optional embedded saved builds.
+- **Playbook:** Full default or Compact switch; 11 configurable sections (8 on by default), page counts, jump-to-page and section nav; paper, margins, colour/ink, assumptions depth, sources mode, detail levels, turn log and print-ticks options; acquisition-route check-offs with reset Undo; snapshot staleness with Refresh from build; Print, Share, Markdown, standalone HTML and JSON exports.
+- **Atlas builds & Upgrade:** 12 curated guides / 60 stage snapshots with overview, commentary, evidence, known model gaps and per-stage changes/tips; save a stage copy or open it in Optimize with stage caps; Upgrade plan shows modeled costs (Brimstone, Piety, perk points, card copies, guild ranks, Nether rarity) and unmodeled notes, expands prerequisites, confirms destructive actions, applies with Undo and can save as a new copy.
+- **Codex & Data:** 10 Codex tabs with search, sorts, facets, favorites, recents, 30-per-page catalog pagination, detail sheets and cross-links; Data ledger with source coverage, snapshot notes, text-match counts, 9 open gaps and the Shared-builds review state.
+- **Submit & Shared builds:** format-v2 submission packets support partial parties (1-6 creatures, pristine empty slots), 11 optional commentary fields, content warnings and per-slot notes; GitHub issue is the public review thread; only owner-approved records enter `public/data/sharedBuilds.json` through the local pipeline.
+- **PWA & mobile:** installable, offline app shell + data, on-demand sprite caching, responsive rows/cards, mobile navigation and a slot sheet.
 
 ## Quick start
 
-```bash
-npm install
-npm run dev        # local dev server (Vite)
-npm run build      # type-check + production build into dist/
-npm run preview -- --host 127.0.0.1 --port 4173
-npm test           # Vitest suite (build rules, data integrity, scenarios, simulator, optimizer, Compare, Shared builds/submissions, Playbook)
-npm run data       # rebuild public/data/*.json from snapshots, curated rules/scenarios and approved Shared builds, then validate
-npm run smoke      # Playwright checks against the preview build (set BASE_URL if needed)
-```
-
 Requires Node 20+ (built with Node 26) and Python 3.11+ for the data pipeline.
 
-Run the smoke suite against a running preview: set `BASE_URL=http://127.0.0.1:4173/` (PowerShell: `$env:BASE_URL='http://127.0.0.1:4173/'`), and optionally filter sections with `SMOKE_ONLY='codex,numbers'`. Screenshots are written to the git-ignored `test-results/` folder.
+```bash
+npm install
+npm run dev          # Vite dev server
+npm run build        # type-check + production build into dist/
+npm run preview -- --host 127.0.0.1 --port 4173
+npm test             # Vitest suite: 971 tests across 67 files
+npm run data         # rebuild gameplay, scenario, Atlas-guide and Shared-build shards, then validate
+npm run smoke        # Playwright checks against a preview build
+npm run deploy       # build and publish dist/ to the gh-pages branch (no CI)
+```
 
-## Using it
+For smoke checks against an existing preview, set `BASE_URL=http://127.0.0.1:4173/` (PowerShell: `$env:BASE_URL='http://127.0.0.1:4173/'`), optionally filter with `SMOKE_ONLY='data,codex'`.
 
-- **Saved builds** (`#/`): the local build list (saved in this browser's `localStorage`). Each card shows its party, legality/warnings and actions - **Playbook**, **Numbers**, **Submit**, **Open**, and a **More** menu with **Share**, **Optimize**, **Compare**, **Duplicate**, **Export JSON** and **Delete**. Filters cover specialization, stage, legality and search, with sorting. Create a blank build, or import an `.atlas.json` file / Atlas share code / share link (including drag-and-drop). Copies made from the retired seeded library are migrated locally by stripping the dead legacy origin and its generated note while keeping the build data and user notes. Copy/share/rename/delete controls are keyboard-accessible with inline confirmation where needed.
-- **Shared builds** (`#/`): the owner-approved public library. The tab appears once the first approved build is published (the shard starts empty). Search and filter by specialization and stage; each entry carries an **Approved build** badge, "Reviewed & approved by &lt;reviewer&gt;" with date and an optional reviewer note, **Submitted by &lt;credit&gt;**, summary, strategy/setup notes, tags, tested Realm Depth and optional Source/Planner links only when provided. Open details to inspect the full plan and **Save a copy**, **Save & open Edit**, **Save & open Numbers** or **Save & open Playbook**. Copies remember the shared record through `originSharedId`; approval covers legality, clarity and credit review, not a guarantee of meta strength.
-- **Build workspace tabs** on every build: **Edit**, **Numbers**, **Optimize**, **Playbook**, **Compare**.
-- **Edit** (`#/build/:id`): the workbench. Party rail, per-slot editor (creature, fusion preview with effective class/averaged base stats, traits, Artifact, Nether, Spell Gems, notes), Team & rules, source cards and Checks. Irrelevant panels disappear: with Team & rules selected, or an empty slot, Sources is hidden rather than showing placeholder panels. The header shows **Saved / Saving** status plus **Undo / Redo** (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) for header and slot/gear tool operations. The picker is paged (`48 of 1,362 results`) with quick filters, theme handling and fusion-partner rules. Artifact editing includes tier presets, a single Artifact Trait editor, and the resolved slot model (one innate artifact stat plus three socketable Stat Slots at tiers 3/10/35; no fourth socket). Spell Gem editing includes tier presets, property selection and effective-class swap warnings. Team & rules has a sticky section nav, **+Anoint** and Relic bearer/cost handling. Checks offers severity and scope filters, anchors, quick fixes and section-aware jumps. Mobile and tablet get a quick bar (Slots / Team / Sources / Checks) and a slot sheet. Autosave is debounced with an explicit error fallback and JSON export escape hatch.
-- **Numbers** (`#/build/:id/numbers`): the deterministic simulator. Scenario picker with **Quick presets** (Training Dummy default, legacy 6-enemy realm pack and legacy benchmark boss using benchmark boss multipliers: 25x HP, 1.25x Atk/Int, 1.15x Def, 0.9x Spd), the searchable/filterable **Scenario library** (708 entries by category, god/realm and difficulty; profile-only entries are readable but locked from simulation) and a **Custom encounter** builder (up to 10 waves x 6 enemies per wave, each with a real creature, optional fusion partner, level override, Boss flag applying the benchmark boss multipliers, up to 6 extra traits and up to 6 Spell Gems with tier 1-15 and up to 3 properties). Also level, enemy-level override, Realm Depth (depth/availability metadata + an "Above selected RD" warning badge only - no scenario filtering and no enemy-level curve; entries listed above the selected RD remain selectable), turns (1-20), gear assumed (benchmark vs max), dummy HP/Defense and baseline toggles (Guild bonuses, maxed Mastery, Knowledge rank C, optimal Personality). Shows resolved scenario badges/warnings and unmodeled notes. For clear scenarios it shows **Damage to clear**, **Turns to clear** (or "Not cleared in horizon"), waves cleared, enemy HP left and surviving team HP, plus wave columns in the per-turn table; for the dummy it shows expected damage and time-to-kill. Also best/worst bounds, consistency (floor vs expected), player clause coverage (Exact / Approx / Unmodeled) with a jump link to **Enemy coverage & gaps** and separate enemy coverage, speed/action order, damage by source, party stats, enemy table (class, level, traits, Spell Gems, HP left), formula assumptions and the simulated turn log. Settings persist in `localStorage` under v2 (`atlas.sim.options.v2`) and migrate v1 options.
-- **Optimize** (`#/build/:id/optimize`): full local search with **dual benchmarks** - a Training Dummy benchmark (damage, TTK, Speed score, consistency) and a deterministic real-enemy attack benchmark (survivability, control, reliability, enemy clear/HP left) using 3 real benchmark enemies - plus clear-focused scoring with uncapped overkill quality beyond the displayed clear cap. Goal presets (Balanced, Max damage, Safe, Budget, Control) plus per-objective weights; acquisition modes (optional hard max-RD filter and/or soft cost score; independent of scenario Realm Depth metadata, which never filters scenarios); move toggles; the 14 tag-driven archetype pools (Dodge/Evasion, On-dodge, Confusion & Chaos, Control, Crit, Buffs/Support, Healing/Leech, Minions, Barrier, Reflect/Counter, Stat Steal, Extra Actions, Timeline, Resurrect) plus 5 status themes and general pools (all 1,362 creatures, current build, party families, party classes), classes, families, 4 origins (Godspawn, Exotic, Guild, Special) and a searchable **Custom pool** checklist. A **Locks & rules** panel manages slot locks, **Required & banned** constraints across creatures/traits/spells/Artifact types/Relics/cards/Guilds/perks/archetypes and gear policy (Optimize freely, Upgrade existing, Keep existing), partner pool scope, specialization mode, cost caps and other constraints. **Fusion policy** selector: **Any (pure score)**, **Prefer fusions** (default: small near-tie bonus for fused slots and preserved existing pairs), **Require all slots fused** (best-effort warning when impossible) and **Preserve existing fusions** (keeps every current non-null pair). Duplicate species are allowed across party and fusion slots (only self-fusion is blocked). Save/load/delete config presets persist locally. Runs in a **Web Worker** with progress and co-located **Cancel search**. Results show ranked alternatives (Pareto markers), pinned/inspected candidates, why-it-wins changes, per-effect contribution, resulting party, dual benchmark tiles, score/coverage/cost/fusion summary and a **Details** panel (score math, clause coverage, assumptions, sources, optimizer notes, contribution bars, turn logs). The **Optimized vs made build** panel compares the optimized copy against Original/Saved/Approved Shared builds under the same raw benchmarks (verdict, leads, metric table) without applying optimizer weights. **Save copy** stays on Optimize with a snapshot-settings notice, **Export JSON** downloads the result, and **Save & Compare** opens full Compare with the optimized copy + made build embedded as share codes plus the snapshot settings (`s=`). Changing settings marks older results stale; **Save settings globally** is explicit and never mutates existing results.
-- **Playbook** (`#/build/:id/playbook`, replaces Plan sheet + Acquisition guide; old `/plan` and `/guide` routes redirect): a configurable printable document. **Full** is the default preset (separate slot pages, full team rules, full source claim cards, full assumptions appendix and turn log) with a **Compact** switch for a field-ready checklist. A side panel manages **10 sections** in print order with live page counts (7 on by default):
-  1. Summary & legality (cover, badges, legality, pilot notes, provenance, contents with page numbers)
-  2. Party & team at a glance
-  3. Party slots
-  4. Team rules
-  5. Acquisition route (phased checklist rows with persistent check-offs and phase progress)
-  6. Shopping list (aggregated quantities, costs and sources)
-  7. Sources & evidence (citation index in Compact, full source claim cards with URLs in Full)
-  8. Build notes & optimizer record (off by default)
-  9. Pilot notes (off by default; shared setup/weakness/gate notes plus inline editing of build notes)
-  10. Simulator summary (off by default; full-horizon Numbers summary, coverage, assumptions and optional turn log)
+There is no GitHub Actions or CI pipeline. Deployment is a local branch push to `gh-pages`; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
-  Options cover A4 or US Letter, standard or narrow margins, colour or ink-friendly printing, assumptions depth (summary/full/none), sources mode (off/index/full), slot detail, coverage detail, turn log, print current ticks (off by default so printed boxes stay blank for paper tracking) and hiding completed rows on screen. Sections save globally and optionally per build (**Use global default** clears the override). Route/shopping check-offs stay local and private to the device; **Reset check-offs** asks for confirmation and offers **Undo**. Print/Share/Export capture a snapshot (source state, config and build identity); changing config or build marks the snapshot stale with a **Refresh from build** control. The sheet shows shared-build attribution (Shared build/Edited, Approved build when unedited, submitter credit, reviewer/date and note, Source/Planner links) plus title and provenance, live page counts and numbered A4/Letter pages. Also offers **Share** (link/code), **Markdown copy**, standalone HTML export, optional config-included `.playbook.json`, and the older build JSON export. Old `/plan`/`/guide` bookmarks redirect to Playbook.
-- **Compare** (`#/compare`, or `#/build/:id/compare` for a build): pick up to 3 builds from **Saved builds** or **Shared builds**; picks persist per scope in `sessionStorage` and in the URL (`?b=...`). Auto-fill starts from the current build or a clean Shared anchor and fills with relevant Shared builds - sharing specialization, creatures/traits, tags/stage/tested RD, preferring higher modeled coverage - skipping experimental entries while any clean Shared build exists and never including both a saved build and its shared origin. With an empty library it fills with the latest Saved builds. Every slot (including slot 1 / starting build) supports **Swap** and **Remove**; this includes starting-build swap in per-build Compare and removing the starting build on a build route, which moves to global Compare with an **Undo** toast. Shared/saved picker tabs have search and specialization filters. The side-by-side report covers outcome metrics, winner/ties ("Best - tied" does not count as a lead), definitions, coverage caution when modeled coverage differs, team/plan differences, deltas and **Differences only**. Link/share handling includes shared-only defaults (saved builds are omitted unless **Include saved builds as share codes** is checked, which embeds `sc=` copies plus the settings snapshot `s=`), settings snapshots with a "Using settings from this link" banner and **Use my settings**, copyable Compare URL, diagnostics/recovery banner for missing/duplicate/limit picks, Markdown report copy and CSV export. Shared builds follow the submitted plan; optional pieces left blank lower modeled coverage instead of being invented. Mobile uses stacked metric cards.
-- **Submit** (`#/submit`, optionally `#/submit?build=<savedId>`): submit a Saved build (or paste an Atlas share code, Atlas share link or JSON export) for owner review. Client preflight requires 0 legality errors, 6/6 creatures, a title, public credit name, stage, short summary, strategy notes, up to 4 fixed-vocabulary tags, optional tested Realm Depth 1-600 and optional provenance URLs; public text must be plain text without emails, HTML/script or control characters and the packet must fit 128 KB. Siralim Planner links are accepted only as optional provenance (never decoded). On submit, Atlas builds a format-v1 submission packet, saves a local receipt (`siralim-atlas.submissions.v1`; draft metadata in `siralim-atlas.submit-draft.v1`), copies the packet JSON to the clipboard and opens the GitHub issue form (`.github/ISSUE_TEMPLATE/submit-build.yml`). A GitHub account is required to sign in and create the public review issue: paste the packet into the **Submission packet (JSON)** field and submit. Paste the created issue URL back into the receipt if desired. Receipts stay on this device and switch from **In review** to **Approved** when the loaded Shared builds shard contains a record with the same `submissionId`. Nothing is published automatically; owner approval is a local CLI step (`pipeline/approve_submission.py`) followed by `npm run data`, tests, commit and PR/merge - see [`SUBMISSIONS.md`](SUBMISSIONS.md) for the full workflow, packet schema and limits.
-- **Codex** (`#/codex`): search bar + 10-tab strip over **Creatures** (1,362), **Traits** (1,780), **Spells** (747), **Artifacts** (64 artifact properties), **Gem properties** (28), **Relics** (31), **Specializations** (43), **Perks** (661), **Cards** (155) and **Reference** (324 rows). Features include URL/deep-link tab and entry state, A-Z/family/relevance sorts for creatures, favorites and recents per tab, compact/comfortable density, 30-per-page pagination for catalog tabs, and a detail sheet with cross-links and source/evidence sections. Trait/spell/perk confidence badges separate installed **Game files** text from cached **Wiki transcript** text. Reference is nine stacked tables (gods/realms, Avatars, guilds, False Gods, statuses, minions, realm properties, Nemesis modifiers, Favor ranks) with a sticky jump nav under the Codex index bar.
-- **Data & sources** (`#/data`): game-file source table, snapshot ledger (including the scenario and Shared builds shards), source coverage partition (7,317 records; 235 Game only / 5,868 Wiki only / 1,180 Game + Wiki / 34 Unknown), all 9 open gaps, the source registry (installed 2.0 game files, Siralim Wiki; curated derived/scenario rules are labelled in the ledger) and the Shared builds owner-review/approved-only ledger.
+## Documentation
 
-### Shared builds workflow
+| Guide | What is inside |
+| --- | --- |
+| [docs/USAGE.md](docs/USAGE.md) | Every page and feature: Home, Workbench, Fusion Board, Team, Checks, Advisor, Numbers, Optimize, Compare, Playbook, Atlas builds, Upgrade, Codex, Data, Submit, Tutorial, PWA/import/export/delete behavior |
+| [docs/SIMULATOR.md](docs/SIMULATOR.md) | Formula model, Effect IR/parser, all 38 statuses, triggers, minions/resurrection, Gate and Master rules, assumptions, dual benchmarks, coverage tiers, known limits |
+| [docs/DATA.md](docs/DATA.md) | Source provenance, exact counts and coverage, 9 residual gaps, snapshot layout, pipeline commands and validation |
+| [docs/ATLAS_GUIDES.md](docs/ATLAS_GUIDES.md) | Atlas build guide policy, schema and compiler, all 12 guides, stage envelopes, evidence and known gaps, Upgrade cost rules, how to contribute |
+| [docs/TUTORIAL.md](docs/TUTORIAL.md) | Tutorial page, Feature Tour and Full Tutorial videos, captions, transcript, posters, chapter links and asset locations |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Manual `gh-pages` deployment, GitHub Pages setup, PWA precache/runtime caching, social preview upload, screenshots |
+| [SUBMISSIONS.md](SUBMISSIONS.md) | Format-v2 packet schema, commentary fields and limits, partial-party rules, GitHub issue flow, owner approval CLI, tests |
+| [NOTICE.md](NOTICE.md) | Fan disclaimer, source attribution and ownership |
+| [CHANGELOG.md](CHANGELOG.md) | Release milestones |
+| [data/snapshots/2026-12-19/README.md](data/snapshots/2026-12-19/README.md) | Captured game strings, cached wiki pages, curated scenario inputs and refresh procedure |
 
-Shared builds are **owner-approved** player submissions only; the public shard `public/data/sharedBuilds.json` starts empty. The complete workflow, packet schema, limits and CLI are in [`SUBMISSIONS.md`](SUBMISSIONS.md):
-
-1. Build in Atlas and open **Submit**, or paste an Atlas share code/link/JSON export.
-2. Preflight validates metadata, legality and 6/6 creatures; Atlas builds a format-v1 packet, copies it to the clipboard, saves a local receipt and opens the GitHub issue form.
-3. The submitter pastes the packet into the public GitHub issue (a GitHub account is required to create it). The issue is the public review thread.
-4. The owner reviews/comments/labels and runs `python pipeline/approve_submission.py` locally to validate the packet strictly and write `data/shared/approved/<slug>.json` (nothing is committed or pushed by the CLI).
-5. Run `npm run data`, tests and review, then commit/PR/merge. `pipeline/build_shared_library.py` rebuilds the public shard from approved records only. Pending, declined, private or unapproved submissions never enter it.
-6. Local receipts flip to **Approved** when the loaded shard contains the same `submissionId`. Editing an approved build requires a new review/revision; the old published record stays live until the replacement is approved, rebuilt and merged.
-
-### Moving builds between computer and phone
-
-There is **no account, server, or automatic sync**. Saved builds stay in the browser where they were made. To move a build, use **Playbook -> Share** (link or `SA1...` code) or **Export JSON**, then paste/import it on the other device. The app is an installable PWA and works offline after the first load (cached Home empty state and Codex).
-
-### Simulator model
-
-Formulas come from the Siralim Wiki's Combat, Spell Gems, Debuffs and Class pages plus the installed game's effect text (the installed `data.win` is YYC-compiled and contains no readable GML code; mechanics are implemented from the wiki + text and tested with golden scenarios such as the Efreet/Burning package).
-
-**Modeled:**
-- Stats: `Level x Base Stat x Personality% / 100` (30% neutral; 40% class primary / 20% lowest other when optimal Personality is toggled); Artifact type stat, Stat Slot materials, Relic stat bonus (+0.1%/rank), trait/perk stat modifiers.
-- Attack damage: `(MAX(Attack - Defense, 0) + 1% Attack) x modifiers` (class strength x2 / x0.5, Weak/Berserk, Vulnerable, damage-taken reductions, defending +50% Defense and -35% damage taken).
-- Spell damage: potency tiers small/moderate/large/massive/devastating (90/110/120/130/150% of Intelligence + the wiki's +10% base note) with tier-based Defense ignored (0/10/20/30/40%); class uses the spell gem's class; all-enemy spells use the 25% post-defense modifier; deterministic spell selection among equipped damaging gems.
-- Indirect damage: `potency x modifiers - 20% Defense`; Burning (30% of afflicter Intelligence, 3 turns), Poisoned (30% of Attack), Bleeding (30% current Health), Weak/Vulnerable, indirect-damage reductions (including the Gate's global 65% reduction).
-- Full effect parser + Effect IR: every trait, spell, perk, card tier, Relic rank line, Artifact property and Spell Gem property is parsed into clause-level typed effects with Exact / Approx / Unmodeled tiers (1,777/1,780 traits, 747/747 spells, 659/661 perks, 406/465 card tiers, all 310 Relic rank lines and all 64 Artifact / 28 Spell Gem entries modeled; the remaining 67 clauses are non-combat utility, transformation or flavor effects). Approximate clauses always carry a registered assumption id; utility/no-op clauses are never counted as exact.
-- Combat engine: all 38 buffs/debuffs (including Confusion, Blind, Frozen thaw, Snared, Rebirth, Shelled, Invisible, Barrier, Blighted, Mending, Splashing, Proficient, Disarmed, Warded and Feared), dodge and critical-hit pipelines with speed formulas/caps/on-dodge/on-crit triggers, Confusion/control action redirection, a prioritized trigger dispatcher with action/trigger caps, healing/overheal/Leeching/Blighted/Mending, layered stats with floors and Warded/Feared rules, timeline order/Snared/extra turns, 27 minion definitions, resurrection/Rebirth limits, charges/Arcane, reflect/counter/Splashing, and every IR action/target/condition primitive. The Efreet/Burning package and Pyromancer perks remain covered alongside generic IR execution.
-- Non-stacking traits: `Trait.doesNotStack` propagates onto the trait model; duplicate copies on the same creature are ignored, party-wide does-not-stack traits apply once per party, and duplicate does-not-stack team-wide enemy traits apply once per wave. Stackable traits keep stacking.
-- Artifacts: type proc (Attack/Cast/Defend/Provoke/Start of turn) casting the Artifact Spell Slot spell, stat/trick slots, Artifact Trait Slot, Artifact Spell Slot; Spell Gems with class legality, tiers and all 28 modeled properties; Relics, Anointments, one Artifact per slot; Nether Stone trait targets treated optimistically as rolled.
-- Scenario enemies: library and custom encounters use real creature wiki base stats, class and neutral Personality scaled at the chosen enemy level; fusion partners average base stats and inherit the fusion class; explicit extra traits and Spell Gems run through the same rule engine (off-class enemy gems use the spell's class); per-enemy level and statScale apply; `isBoss` enemies then get the benchmark boss multipliers (x25 HP, x1.25 Attack/Intelligence, x1.15 Defense, x0.9 Speed). Legacy realm/boss presets keep averaged synthetic stat lines. Gate god enemy 1 is an explicitly labelled Avatar-backed template: base stats/class/ultimate spell from the summonable Avatar reference, scaled at enemy level and then multiplied by the benchmark boss multipliers; its recorded challenge trait is attached to the god enemy (27/30 modeled; 3 unmodeled; some approximate) and the wiki's global 65% indirect damage reduction is applied to all Gate enemies. Rodian Master scenarios apply the Mastery trait plus the wiki team's family/race override. Unsupported enemy effects are listed in the separate enemy coverage summary.
-- Clear-focused scoring: non-dummy scenarios (legacy presets, scenario library and custom encounters) clear waves in order; displayed enemy damage credit is capped at remaining HP (no overkill credit) and results record clear turns, waves cleared, enemy HP left and surviving team HP. The engine also records uncapped `rawDamage` and `overkillDamage`, which the optimizer uses for continuous overkill quality instead of saturating at the clear cap. The training dummy keeps full-horizon damage with time-to-kill recorded separately.
-- Status cap (documented assumption): Burning multiplicative potency boosts compound but are capped at 1000x the status's starting potency; Poisoned and Bleeding reuse the same 1000x starting-potency growth cap so repeated stacking stays finite.
-
-**Assumptions (shown in-app):** undocumented magnitudes are named constants - artifact type stat +15% at tier 50, stat slot +10% per matching stat, trick modifiers (+20% attack/spell damage, -15% damage taken, class strength x25), Guild bonuses (0.1% per rank cycling across three lines; rank 50 assumed when toggled), Knowledge rank C +15% / -15% when toggled, maxed Mastery 50 when toggled, benchmark gear tier 25 / gem 10 / relic 25, max gear tier 50+ / gem 15 / relic 100, and a 1000x starting-potency cap on Burning, Poisoned and Bleeding. Dodge, critical hits, Confusion/control targeting, status values, healing, action/trigger caps, stat floors/diminishing and timeline rules use named assumption entries (for example base dodge 5% with a 30% speed-ratio cap and 90% overall cap, speed-based critical chance and damage curve, Confusion 50% for 3 turns, Mending 30% vs wiki 25% conflict, Splashing 50% vs wiki 100% conflict, enemy floor caps and auto-action limits) surfaced in the app and listed by the Playbook/Numbers assumptions panels. Turn policy: each creature automatically picks the highest estimated immediate-value action (attack, best modeled damaging gem, or Defend/Provoke when a modeled trigger such as Stoke/Shield/Helmet pays off); enemies use the same simple policy. Training dummy has no enemy turns and absorbs the full horizon after defeat so damage totals compare cleanly while time-to-kill is still recorded separately. Non-dummy scenarios use real creature base stats at the chosen enemy level (or explicit per-enemy overrides), fix Gate of the Gods allies at level 100 and use the wiki Difficulty 1-10 enemy-level table (100, 150, 200, 250, 300, 400, 500, 700, 1,000, 1,500), and score clearing all waves. Boss enemies (`isBoss`) apply benchmark boss multipliers after level scaling. Realm Depth is depth/availability metadata plus an "Above selected RD" warning badge only: it has no level curve, never converts into or scales enemy level, and never filters or blocks library scenarios (entries listed above the selected RD remain selectable and show the warning). Custom encounter limits are 10 waves, 6 enemies per wave, 6 traits and 6 gems per enemy, and 3 properties per gem (sanitized and clamped on load). Simulator options persist in `localStorage` under v2 (`atlas.sim.options.v2`); legacy v1 options are migrated and normalized. Fusion policy defaults to **Prefer fusions** (+0.05 per fused filled slot and +0.05 per preserved existing pair); **Any** uses the pure corrected score, **Require all slots fused** is a hard gate when feasible (returning a best-effort build with a warning otherwise), and **Preserve existing fusions** keeps every existing non-null pair. Candidate tie-breaks are deterministic. Optimizer dual benchmarks always use the snapshot settings (2.0 Training Dummy + 3 real benchmark enemies) while the chosen scenario is kept for Compare/display; coverage is shown separately and never scored.
-
-**Coverage & bounds:** every active effect is listed as modeled or unmodeled with clause-level tiers Exact / Approx / Unmodeled. Player coverage is tracked separately from enemy coverage and never mixed into enemy coverage or optimizer scoring. Expected mode uses probability-weighted rolls; best/worst bounds rerun with every random proc forced on or off using the same action policy (player-centric: ally procs favor best, enemy procs favor worst). Unmodeled effects are never silently added.
-
-### Scenario library (708 scenarios)
-
-`data/curated/scenarios.json` is compiled offline by `pipeline/build_scenarios.py` into `public/data/scenarios.json` (and the `meta.json` scenario ledger). Every entry records confidence, stats policy, provenance claims and unmodeled notes. Readiness is **272 data-backed** (realm + master), **300 Gate (Avatar-backed proxy template)** and **136 profile-only**:
-
-| Category | Count | Source/modeling |
-| --- | --- | --- |
-| Realm | 116 | 5 real-creature family six-stacks (2 curated catalog groups + 3 derived roster groupings from documented object encounters) and 111 deterministic representative realm packs across 30 realms (story-start and milestone depths 64 / 240 / 415). **Representative packs are roster-derived samples, not exact game encounters.** |
-| Story | 21 | Profile-only boss entries (name from installed 2.0 game strings; realm/Realm Depth from the Siralim Ultimate JP Wiki story walkthrough; 7 include documented JP mechanics). No waves, stats, levels or companions are invented; mechanics remain reference notes and selection falls back to the training dummy with a warning. |
-| Nether | 105 | 35 Nether Bosses x 3 tiers, profile-only (class/race, trait names/tier text, materials, fixed-team notes and strategy from the Siralim Wiki/JP Wiki; tier depths follow the wiki's 70+5i / 245+5i / 420+5i order). No waves or invented stats. |
-| Gate of the Gods | 300 | 30 gods x 10 difficulties. Allies fixed at level 100; enemy level follows the wiki Difficulty 1-10 table. Enemy 1 is an **explicitly labelled Avatar-backed template** using the summonable Avatar's base stats/class/ultimate spell (no separate Gate-god stat block is published), scaled at enemy level and marked `isBoss` so benchmark multipliers apply (x25 HP, x1.25 Atk/Int, x1.15 Def, x0.9 Spd). All Gate enemies get the wiki's global 65% indirect damage reduction applied in simulation. The god's recorded challenge trait is attached to the god enemy (27/30 modeled, 3 unmodeled, some approximate). Enemies 2-6 are a representative draw from the realm's documented Roaming-race companion pool, not the exact random roll. Caliban (the wiki's extra 30-god challenge fight) is recorded as extra challenge reference. The Avatar's ultimate spell is recorded but not simulated as a separate boss action. |
-| Master | 156 | Rodian Creature Masters six-creature teams from the Siralim Wiki's legacy wiki table (confidence `template`; the wiki credits Aster's Steam guide; personal names canonicalized from installed 2.0 master strings; two spelling aliases normalized). Master scenarios apply the **Mastery trait** plus the wiki team's **family/race override**. 33 teams intentionally repeat creature IDs as listed in the wiki table and are preserved/allowed; 30 teams include documented off-race guests. Teams/fusions may differ in 2.0 or under Realm Instability. |
-| False God | 10 | Profile-only entries (lore from installed 2.0 game strings; bounty costs/specializations/inscriptions from the Siralim Wiki Guilds/False God pages plus the JP Wiki six-part boss walkthrough). Six body parts and per-boss mechanics are recorded as reference notes; no waves or invented stats. |
-
-**Scenario limitations and known gaps (also shown in-app as 9 tracked gaps):**
-
-- Profile-only entries (story 21, Nether 105, False God 10 - 136 total) have no documented base stats, levels or fixed companion rosters in structured data; they are readable in the library but blocked from simulation, and a stale/saved selection falls back to the training dummy with a warning. Documented mechanics/trait tiers/materials/strategy stay reference-only.
-- Gate of the Gods has no separately published god stat block; the Avatar-backed template, the global 65% indirect DR, the recorded challenge traits (27/30 modeled, 3 unmodeled: Absence of Light, Loif En't Fair and Spellpocalypse; some approximate), representative companion pool and unmodeled ultimate-spell boss action are the explicit boundary of its simulation. Gate companions are a representative draw from the realm Roaming-race pool, not the game's exact random companions. Caliban's extra fight is recorded for reference.
-- Rodian Creature Master teams are legacy wiki templates; teams/fusions/off-race guests may differ in 2.0 or under Realm Instability. 33 teams intentionally repeat creature IDs and 30 teams document off-race guests. Mastery trait and family/race override are applied.
-- Realm representative packs and derived family stacks are deterministic roster-derived samples, not exact encounter tables. Realm generation is procedural; exact enemy level curves, object-encounter species weights, trait/gem rolls and Realm Instability property weights/magnitudes are not invented. Fusion probabilities and exact enemy level curves are not modeled.
-- Story boss mechanics, False God six-part behaviors and Nether Boss trait tiers/fixed-team notes remain reference-only profiles because base stats/levels are undocumented.
-- Combat modeling is deterministic expected-value simulation with explicit assumptions (listed above), overviews with Exact/Approx/Unmodeled clause tiers, player and enemy coverage separated, and unsupported effects listed in enemy coverage. It is not a frame-perfect clone of the game engine.
-
-**Other data gaps in the snapshot (all 9 recorded in-app):**
-
-- 11 creatures have no Realm Depth documented on the wiki (Animatus, Benthic Guardian, Pandemonium King, Pandemonium Queen, Treasure Golem, Underdweller Fearmonger, Underdweller Hexblade, Underdweller Mischiefmaker, Underdweller Ripper, Underdweller Ritesmaster, Underdweller Rot-thief); all 1,362 creatures have base stats, including Avatars from their `/Avatar` pages.
-- 17 Backer-family trait materials have no documented source on the wiki or in installed game strings and stay Unknown: !@#$ing Magnets, Adept's Tool Bag, Burnt Spoon, Counterclockwise Clock, Die Fragments, Ethereal Lens, Forbidden Relic Shard, Gemspike Shield Fragment, Horse Head in a Bed, Manual Kinetic Splitter, Nightmare Eyes, Rigged Die, Ruby Dagger, Sickly Toad's Stool, The Abraxas, Twin Gems, Venomous Stinger.
-- 40 creatures have no trait material documented on the wiki (No Material Exists): 31 Avatars and 9 special entries (Animatus, Cloth Abomination, Herbling, Mimic, Pandemonium King, Pandemonium Queen, Pandora, Thylacine, Treasure Golem); their traits are innate/fusion/nether only.
-- God Shops: 205 God Shop acquisition claims carry Favor Rank/source details; 2 of the 207 regular god-shop creature materials (Death Axe and War Axe, Azural) have no documented Favor Rank and keep only Trait Slot and Assassination Mission claims. Spell Gem property Favor Rank 4 / 1 Emblem in 2.0 is recorded for all 28 properties.
-- The Artifact fourth-Stat-Slot question is resolved in the data: one innate Artifact stat plus 3 socketable Stat Slots (tiers 3/10/35); the in-game Codex counts the innate stat as a slot, there is no fourth socket.
-- The Shared builds library starts empty; only owner-approved submissions enter `public/data/sharedBuilds.json`. Pending, declined or private submissions are never published, and approval covers legality, clarity and credit review - not a guarantee of meta strength. Blank optional pieces lower modeled coverage rather than being filled in.
-
-### Data snapshot (2026-12-19)
-
-- Snapshot: `2026-12-19` - ruleset: **2.0 only** - Steam build `20548371`.
-- **Installed game files:** English gameplay strings extracted by `pipeline/capture_snapshot.py` into `data/snapshots/2026-12-19/game/*.json`. All 4,055 planner text records match the local 2.0 strings; scenario boss names, False God lore and fixed game data also come from these strings, plus Notes/codex fields used for rules and research.
-- **Siralim Wiki (wiki.gg):** cached by `pipeline/fetch_wiki.py` into `data/snapshots/2026-12-19/wiki/` - creature infoboxes (class, base stats, Realm Depth, Source, trait/material) for all 1,362 creatures, spell infoboxes (class, charges, Source) for all 747 spells (including multi-template Colorwave pages matched by class and Ignis Fatuus), the Spell Gems table, the 2.0 Cards table, trait-material category pages, realm/god pages (Emblem Shops, Roaming races, object encounters) and False God pages. Scenario reference pages (Rodian Creature Masters, Nether Bosses, Gate of the Gods, Guilds, fetched 2026-12-20) and the JP Wiki story walkthrough are transcribed into `data/curated/scenarios.json` with source URLs.
-- **Siralim Ultimate JP Wiki:** story walkthrough pages (`Realm 1~30`, `Realm 31~63`, fetched 2026-12-20) for story boss realms/Realm Depths, Nether Boss trait tiers/fixed-team notes and the False God six-part boss note; research is baked into `data/curated/scenarios.json` with source URLs.
-- **Curated rules & scenarios** in `data/curated/*.json` with evidence noted per fact.
-- **Evidence registry:** gameplay catalog shards use installed game files, the Siralim Wiki or explicit Unknown/no-source gaps; scenario provenance uses game files, wiki or explicit derived/profile/template/proxy claims. In the UI, wiki-sourced text is labelled **Wiki**; installed game text is labelled **Game files** (traits/spells/perks split game-file text vs cached wiki transcript only where needed); there is no stale confidence vocabulary.
-- **Scenarios:** `data/curated/scenarios.json` compiled offline into `public/data/scenarios.json` (708 scenarios; see above and the snapshot table).
-- **Shared builds:** public shard compiled from `data/shared/approved/*.json` by `pipeline/build_shared_library.py`; starts at 0 approved builds. The submission packet/schema and approval CLI live in `src/lib/submissions.ts`, `pipeline/approve_submission.py`, `pipeline/build_shared_library.py` and `.github/ISSUE_TEMPLATE/submit-build.yml`.
-- **Sprites:** mirrored copies of the game's battle sprites in `public/sprites/` (1,198 files; game art belongs to Thylacine Studios).
-
-### Snapshot at a glance
+## Snapshot at a glance
 
 | Measure | Value |
 | --- | --- |
-| Creatures | 1,362 playable entries, all 1,362 with wiki base stats (1,351 with documented Realm Depth; 11 without); 40 have no trait material (31 Avatars + 9 special entries) |
-| Traits / trait materials | 1,780 / 1,738 (1,763 / 1,721 sourced; 17 / 17 Unknown Backer materials) |
-| Spells | 747 (all 747 sourced, including Colorwave variants and Ignis Fatuus) |
-| Other catalogs | 43 specializations, 661 perks, 31 relics (310 ranks), 155 card sets (465 effects), 64 Artifact properties, 28 Spell Gem properties, 324 reference rows |
-| Indexed records | 7,317: 6,609 gameplay records across 10 shards + 708 scenarios - 235 Game only / 5,868 Wiki only / 1,180 Game + Wiki / 34 Unknown (99.5% sourced) |
-| Planner texts matching installed 2.0 strings | 4,055 / 4,055 |
-| Scenario library | 708 (272 data-backed, 300 Gate proxy, 136 profile-only - realm 116, story 21, nether 105, gate 300, master 156, falsegod 10) |
-| Shared builds | 0 approved (public shard starts empty; owner-approved submissions only) |
+| Creatures | 1,362 (all 1,362 with wiki base stats; 1,351 with documented Realm Depth, 11 without; 160 new in 2.0) |
+| Traits / trait materials | 1,780 (1,763 sourced, 17 Unknown) / 1,738 (1,721 sourced, 17 Unknown); 40 creatures have no material (31 Avatars + 9 special entries) |
+| Spells | 747 (all 747 sourced, including Colorwave variants and Ignis Fatuus; 82 new in 2.0) |
+| Other catalogs | 43 specializations (3 new in 2.0, 2 challenge), 661 perks, 31 relics (310 ranks), 155 card sets (465 effects), 64 Artifact properties (62 materials + 2 slot descriptors), 28 Spell Gem properties (Favor Rank 4 / 1 Emblem), 324 reference rows |
+| Indexed records | **7,317** = 6,609 catalog records in 10 gameplay shards (235 Game only / 5,868 Wiki only / 1,180 Game + Wiki / 34 Unknown; 99.5% sourced) + 708 scenarios. Atlas guides (12 guides / 60 stage snapshots) are a separate editorial library and are not counted in the 7,317. |
+| Scenario library | 708: 272 data-backed (116 realm + 156 Master), 300 Gate of the Gods Avatar-backed proxy templates, 136 profile-only (21 story + 105 Nether + 10 False God) |
+| Planner text match | 4,055 / 4,055 planner text records match installed 2.0 game strings |
+| Shared builds | 0 approved at start (public shard starts empty; owner-approved player submissions only) |
+| Tracked gaps | 9, listed on the Data page and in [docs/DATA.md](docs/DATA.md) |
 
-## Project layout
+## Local checks
 
-```
-data/
-  snapshots/2026-12-19/        installed-game strings + cached wiki pages
-  curated/                     rules, reference summaries and scenario catalog with evidence notes
-  shared/approved/             owner-approved input records for Shared builds (one JSON per slug; starts empty)
-pipeline/
-  capture_snapshot.py          extracts English game strings from the local install
-  fetch_wiki.py                caches wiki.gg pages for creatures, spells, Spell Gems, cards, materials, realms and gods
-  wiki_refresh.py              rebuilds gameplay data shards from game files + wiki snapshot + curated
-  build_scenarios.py           compiles data/curated/scenarios.json -> public/data/scenarios.json
-  build_shared_library.py      validates data/shared/approved/*.json -> public/data/sharedBuilds.json
-  approve_submission.py        owner review CLI: packet / GitHub issue -> data/shared/approved/<slug>.json
-  test_approve_submission.py   Python approval tests
-  test_build_shared_library.py Python Shared build shard tests
-  validate_data.py             validates the 10 gameplay shards, approved Shared builds and scenarios
-public/
-  data/                        generated JSON shards (committed; includes sharedBuilds.json + scenarios.json)
-  sprites/                     battle sprites (game art)
-scripts/
-  smoke.mjs                    Playwright end-to-end checks against the preview build (optional SMOKE_ONLY filter)
-src/
-  lib/
-    sim/                       engine (formulas/effects/IR/derive/assumptions), scenario resolution + enemy derivation,
-                               candidate pools/archetypes, optimizer + dual-benchmark Web Worker, settings v2 migration
-    submissions.ts             submission packet build/validate, source parsing, issue URL, local receipts/drafts
-    sharedBuilds.ts            Shared build lookups, default anchors and origin helpers
-    buildMigration.ts          migrates legacy saved copies (drops dead origins/generated notes, keeps build data)
-    playbookStore.ts           Playbook section defaults/overrides, output config and check-off progress
-    compare.ts, compareShare.ts, compareReport.ts   Shared build suggestions/guardrails/auto-fill, link/share codec, report builders
-    guide.ts, codec.ts, build.ts, types.ts, format.ts, sourceLabels.ts, dataLoader, store
-  features/
-    home/                      Saved builds + Shared builds tabs, import modal, Shared detail modal
-    sim/                       NumbersPage, OptimizePage, ComparePage, ScenarioPicker, EncounterBuilder,
-                               CandidatePoolModal, SimSettingsPanel
-    submit/                    SubmitPage (preflight, packet copy, receipt tracking)
-    playbook/                  PlaybookPage, PlaybookSheets, standalone HTML/Markdown/JSON export
-    workbench, team, codex, data, components
-  App.tsx                      hash-router routes, workspace layouts and PWA shell
-.github/ISSUE_TEMPLATE/
-  submit-build.yml             GitHub issue form for public build submissions
-```
+- `npm test` - **971 tests across 67 files** passing, covering build rules, sharing/import, data integrity, submissions, the simulator/Effect IR/full engine, optimizer and stage caps, Compare and scenario sets, Atlas guide models, Upgrade, Playbook, Advisor and Codex.
+- Python pipeline tests - **59 tests**: `pipeline/test_approve_submission.py` (36), `pipeline/test_build_shared_library.py` (11), `pipeline/test_build_atlas_guides.py` (12).
+- `python pipeline/validate_data.py` - passes: **6,609 records across 10 shards + 0 shared builds + 12 Atlas guides + 708 scenarios**, no hard errors.
+- `npm run smoke` - Playwright browser suite in `scripts/smoke.mjs` against a production preview; run it locally before a release.
 
-### Pipeline
+## Attribution
 
-```bash
-python pipeline/capture_snapshot.py        # optional: re-extract local 2.0 strings
-python pipeline/fetch_wiki.py              # optional: refresh cached wiki pages (network)
-python pipeline/wiki_refresh.py            # rebuild gameplay shards from game + wiki + curated rules
-python pipeline/build_scenarios.py         # rebuild public/data/scenarios.json from curated scenarios
-python pipeline/build_shared_library.py    # rebuild public/data/sharedBuilds.json from approved Shared builds
-python pipeline/validate_data.py           # validate 10 gameplay shards + approved Shared builds + scenarios
-```
+Siralim Atlas is a fan project and is not affiliated with, sponsored by or endorsed by Thylacine Studios. Siralim Ultimate, its names, effect text, sprites, artwork and other game content belong to Thylacine Studios. Gameplay text and fixed data come from the installed 2.0 game files (Steam build 20548371) and the Siralim Ultimate Wiki (wiki.gg); story/Nether research also uses the Siralim Ultimate JP Wiki walkthrough. Scenario rules and Atlas guides are curated editorial derivations and are labeled as such. Source labels in the app are **Game**, **Wiki**, **Game + Wiki** or explicit **Unknown**; no unmodeled value is invented.
 
-`npm run data` runs the last four steps (`wiki_refresh`, `build_scenarios`, `build_shared_library`, `validate_data`).
-
-### Approving a Shared build
-
-```bash
-python pipeline/approve_submission.py --issue 42 --reviewer IrulanSB --note "Tested at RD 90"
-# or: --packet path/to/packet.json / --body-file issue-body.md
-# add --dry-run to validate without writing, --slug <slug> to override, --force to overwrite an existing slug
-npm run data      # rebuilds public/data/sharedBuilds.json, then validates
-npm test
-# commit data/shared/approved/<slug>.json + public/data/sharedBuilds.json, open a PR, merge to deploy
-```
-
-See [`SUBMISSIONS.md`](SUBMISSIONS.md) for the packet schema, review flow, CLI details and tests.
-
-## Verification
-
-Checked locally against the current snapshot and build:
-
-- `npm test` - **609 tests across 35 files**, including **191 simulator tests** (`src/lib/sim/*`): build legality/cost/perk/gem/artifact/relic rules, fusion class inheritance and stat averaging; share codes, import/export round-trips, legacy origin/note cleanup; shard counts, game-file text matches, wiki gaps, evidence registry, referential integrity, scenario meta/category counts/provenance/profile-only no-wave checks, Gate Avatar-backed/indirect-DR/challenge-trait checks, Master template/mastery checks, Shared builds shard schema/empty start and no legacy refs; acquisition-guide invariants; Shared build shard/helpers/origin lookup, legacy note sanitization, saved-build migration, submission draft preflight, packet schema/allowlists, source parsing, issue URL/slug helpers, local receipt/draft persistence and approved-shard matching by `submissionId`; non-stacking trait propagation/deduplication; Efreet/Burning golden rules, parser regressions, stat scaling/formulas, bounds ordering, scenario fallbacks/summaries, real enemy creatures/fusions/traits/gems, benchmark multipliers, proxy labels, clear metrics and enemy coverage; full effect parser clause-tier snapshots (traits 1,780 / spells 747 / perks 661 / cards 465 / relic lines 310 / Artifact properties 64 / gem properties 28); optimizer golden runs, all-creature search, fusion policy matrices and fallbacks, uncapped overkill/raw scoring, absolute speed stability, multi-start/joint structural search, gear preservation, archive diversity, required/banned constraints, duplicate species, Nether spell preservation, 14 archetype pool readiness, custom/theme pools, dual benchmark and made-build comparison; Playbook section overrides/defaults/check-offs/config v2, simulator settings v2 migration, Compare suggestions/guardrails/auto-fill/dedup/URL persistence/diagnostics/share links/report builders, and Playbook planning/print pagination.
-- Python pipeline tests - **39 tests passed**: `pipeline/test_approve_submission.py` (31 tests: packet extraction, strict validation, build legality errors/warnings, approval CLI dry-run/write/duplicate/force/slug, compatibility with `build_shared_library.py` normalization) and `pipeline/test_build_shared_library.py` (8 tests: record normalization, strict allowlists/lengths, deterministic shard rebuild, validator rejection of direct bad edits).
-- `npm run data` - succeeds (rebuilds gameplay shards, scenarios and Shared builds shard); `python pipeline/validate_data.py` passes: **6,609 records across 10 shards + 0 shared builds + 708 scenarios**, 0 errors.
-- `npx tsc --noEmit` - clean; `npm run build` - production build succeeds.
-- `npm run smoke` - Playwright suite in `scripts/smoke.mjs` against the production preview. **46 checks pass** covering Home saved/shared empty and populated states, legacy build migration, Data page counts/source partition/9 gaps, Codex 10 tabs/filters/sorts/favorites/recents/deep links/Artifacts 64/Reference 324, workbench fresh and saved flows (paged picker/themes/fusion preview/class swap/Artifact/Gem presets/checks/anchors/quick fixes/slot and gear tools with undo-redo/reload persistence), Team & rules sticky nav +Anoint and relic bearer, import/share code + drag-drop, Numbers Training Dummy/Gate D10 Avatar-backed proxy/Luckmantria family six-stack/custom 2-wave 20-turn clear + settings persistence, Playbook Full/Compact/A4-Letter/margins/ink/ticks/sections/TOC/page numbers/assumptions/turn log/check-off persistence/reset undo/print-share snapshot stale refresh/Share/Markdown/HTML/JSON/legacy redirects, Submit preflight/blockers/packet copy/GitHub issue URL/receipt persistence/approved-shard flip, Compare empty/missing states/single saved/shared library/tie semantics/shared fixtures/copy provenance/per-build anchor swap-remove-Undo, Optimize pool/locks/rules/presets/cancel/full dual-benchmark run/stale snapshot/Details/made-build/pin-inspect/Save copy/Save & Compare embedded link, mobile 390 and tablet 820 layouts/no-overflow, and PWA offline Home/Codex, plus a dedicated known-bug regression probe. The known-bug probe currently fails on a real app bug in `src/features/codex/CodexPage.tsx` (`let traitNoStack = 0` shadows the URL `traitNoStack` boolean filter, so the Traits tab shows 747 entries instead of 1,780 and drops 1,033 non-stacking traits after the first `doesNotStack` trait) and is kept failing until the app code is fixed; no app source was changed as part of the smoke/docs work.
-
-Threading/encoding note: build modes are deterministic expected-value simulations seeded by the build ID; the optimizer search runs in a Web Worker in the browser only (no backend).
-
-## Attribution & fan disclaimer
-
-- Fan project; not affiliated with or endorsed by Thylacine Studios. Siralim Ultimate, its names, effect text, creature sprites and other game content belong to Thylacine Studios; third-party wiki data and assets remain subject to their original owners' and maintainers' terms.
-- Gameplay data: the installed 2.0 game files (Steam build 20548371), the **Siralim Ultimate Wiki** (wiki.gg), and the **Siralim Ultimate JP Wiki** story walkthrough (for story boss realms/Realm Depths, Nether Boss details and the False God six-part note). There is no reliance on community spreadsheets or gameplay data APIs.
-- Scenario library: curated in `data/curated/scenarios.json` from the Siralim Wiki's **Creatures**, **Rodian Creature Masters** (a legacy wiki table; the wiki credits Aster's Steam guide; labelled `template`), **Nether Bosses**, **Gate of the Gods**, **Guilds** and False God pages, the installed 2.0 game strings, and the JP Wiki story walkthrough. Representative realm packs/family stacks are derived deterministically from the atlas creature catalog; Gate god encounters are explicitly labelled Avatar-backed proxy templates with recorded modifiers and limits; profile-only entries invent no stats or waves.
-- Simulator formulas: the Siralim Wiki **Combat**, **Spell Gems**, **Debuffs** and **Class** pages plus the installed game's effect text; undocumented magnitudes are explicit assumptions displayed in-app.
-- Shared builds: player submissions reviewed and approved by the site owner; each published record credits its submitter, reviewer and dates and stores optional external Planner/Source links strictly as provenance - Atlas does not decode Siralim Planner links for submissions. Approval covers legality, clarity and credit review, not a guarantee of meta strength.
-- Sprites are mirrored copies of the game's battle sprites (asset files mirrored via the Rover Microver Siralim Ultimate repository's `battle_sprites` folder; no API gameplay tables or code are used). Game art belongs to Thylacine Studios.
-- See [`NOTICE.md`](NOTICE.md) and [`SUBMISSIONS.md`](SUBMISSIONS.md).
+See [NOTICE.md](NOTICE.md) for full source attribution and [SUBMISSIONS.md](SUBMISSIONS.md) for Shared-build submissions.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, CheckCircle2, Download, FlaskConical, Info, Pencil, RefreshCw, Save, Scale, Square, Star, X,
 } from 'lucide-react';
@@ -8,6 +8,7 @@ import { useBuild, useBuilds } from '../../lib/store';
 import { loadSimOptions, saveSimOptions } from '../../lib/sim/settings';
 import { ARCHETYPE_DEFS, ARCHETYPE_IDS, archetypeCreatureIds, resolveCandidatePool, type CandidateMode } from '../../lib/sim/candidatePools';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
+import { ATLAS_GUIDE_STAGES, ATLAS_STAGE_META, isAtlasGuideStageId } from '../../lib/atlasGuides';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
 import {
   DEFAULT_GOALS, FUSION_POLICIES, OPTIMIZER_MOVES,
@@ -18,10 +19,10 @@ import {
   DEFAULT_CONTROL_WEIGHT, EMPTY_OPTIMIZER_CONSTRAINTS, GEAR_POLICIES, LOCK_ROWS, PARTNER_POOL_SCOPES,
   normalizeGoals,
   type GearPolicy, type OptimizeConfig, type OptimizerCandidateResultV2, type OptimizerConstraintsExtended,
-  type OptimizerGoalWeights, type OptimizerRequestInput, type OptimizerResultV2, type OptimizerSlotLocks,
-  type PartnerPoolScope,
+  type OptimizerGearCaps, type OptimizerGoalWeights, type OptimizerRequestInput, type OptimizerResultV2, type OptimizerSlotLocks,
+  type PartnerPoolScope, type ResolvedOptimizerGearCaps,
 } from '../../lib/sim/optimizerTypes';
-import { defaultOptimizeConfig } from '../../lib/sim/optimizer';
+import { defaultOptimizeConfig, resolveOptimizerGearCaps } from '../../lib/sim/optimizer';
 import { evaluateMadeBuildComparison, madeBuildOptions, type MadeBenchmarkComparison, type MadeBuildOption } from '../../lib/sim/optimizerCompare';
 import {
   clearOptimizeResultState, deleteOptimizePreset, listOptimizePresets, loadOptimizeConfig, loadOptimizeResultState,
@@ -29,12 +30,16 @@ import {
   type PersistedOptimizeSnapshot,
 } from '../../lib/optimizeStore';
 import { buildOptimizedCopy as makeOptimizedCopy, buildSaveAndCompareNavigation } from '../../lib/sim/optimizerOutput';
-import type { Build } from '../../lib/types';
+import type { AtlasGuideStageId, Build } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
+import { isStageOptimizeRouteState } from '../upgrade/upgradeLinks';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
 import { ScenarioSummaryButton } from '../sim/ScenarioPicker';
 import { CandidatePoolModal, buildCreaturePoolIds, type OptimizerConstraints } from './CandidatePoolModal';
 import { EmptyState } from '../../components/ui';
+import { ScryingRing } from '../../components/Motion';
+import { buildTeamProfile } from '../../lib/advisor/profile';
+import { measuredAdviceFromOptimize } from '../../lib/advisor/measured';
 import '../sim/sim.css';
 import './optimize.css';
 
@@ -197,6 +202,9 @@ function mergeRestoredConfig(base: OptimizeConfig, raw: OptimizeConfig | null): 
     const goals = normalizeGoals(raw.goals);
     const moves: Record<string, boolean> = { ...base.moves };
     for (const m of OPTIMIZER_MOVES) moves[m.id] = raw.moves?.[m.id] !== false;
+    const rawCaps = raw.gearCaps && typeof raw.gearCaps === 'object'
+      ? raw.gearCaps
+      : (raw.stageCaps && typeof raw.stageCaps === 'object' ? raw.stageCaps : null);
     return {
       ...base,
       sim: raw.sim && typeof raw.sim === 'object' ? { ...base.sim, ...raw.sim } : base.sim,
@@ -217,10 +225,36 @@ function mergeRestoredConfig(base: OptimizeConfig, raw: OptimizeConfig | null): 
       maxCost: Number.isFinite(raw.maxCost) ? Math.max(0, Math.round(raw.maxCost)) : base.maxCost,
       constraints: normalizeConstraints(raw.constraints),
       locks: normalizeLocks(raw.locks),
+      stageId: isAtlasGuideStageId(raw.stageId) ? raw.stageId : (base.stageId ?? null),
+      gearCaps: rawCaps ? { ...rawCaps } : (base.gearCaps ?? null),
     };
   } catch {
     return base;
   }
+}
+
+function readGearPolicyRouteState(state: unknown): { policy: GearPolicy; fromCompare: boolean } | null {
+  if (!state || typeof state !== 'object') return null;
+  const s = state as { preselectGearPolicy?: unknown; gearPolicy?: unknown; from?: unknown };
+  const value = s.preselectGearPolicy ?? s.gearPolicy;
+  if (value !== 'free' && value !== 'upgrade' && value !== 'keep') return null;
+  return { policy: value, fromCompare: s.from === 'compare' };
+}
+
+function gearCapsSummary(caps: ResolvedOptimizerGearCaps): string {
+  const parts = [
+    `artifacts T${caps.maxArtifactTier}${caps.allowExtraUpgrade ? '+' : ''}`,
+    `gems T${caps.maxGemTier}`,
+    caps.maxRelicRank > 0 ? `relics ≤R${caps.maxRelicRank}` : 'no relics',
+    caps.maxCardTier > 0 ? `cards ≤T${caps.maxCardTier}` : 'no cards',
+    caps.allowNether ? 'Nether' : 'no Nether',
+    caps.allowGuilds ? 'Guilds' : 'no Guilds',
+    caps.allowAnointments ? 'Anointments' : 'no Anointments',
+    caps.allowAscension ? 'Ascension' : 'no Ascension',
+  ];
+  if (caps.maxCreatureRd != null) parts.push(`creature RD ≤${caps.maxCreatureRd}`);
+  if (!caps.allowExotics) parts.push('no exotics');
+  return parts.join(' · ');
 }
 
 function requestSignature(req: OptimizerRequestInput): string {
@@ -243,6 +277,8 @@ function requestSignature(req: OptimizerRequestInput): string {
     partnerPoolScope: req.partnerPoolScope ?? 'same',
     locks: req.locks ?? {},
     allowedSpecIds: req.specMode === 'choose' && Array.isArray(req.allowedSpecIds) ? [...req.allowedSpecIds].sort() : null,
+    ...(req.stageId ? { stageId: req.stageId } : {}),
+    ...(req.gearCaps ? { gearCaps: req.gearCaps } : {}),
   });
 }
 
@@ -284,6 +320,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const { data, index } = useAppData();
   const { builds, importBuild } = useBuilds();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const initialConfig = useMemo(() => {
     const base = defaultOptimizeConfig(loadSimOptions(), build, data);
@@ -314,6 +351,8 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const [maxCost, setMaxCost] = useState(initialConfig.maxCost);
   const [constraints, setConstraints] = useState<OptimizerConstraintsExtended>(() => normalizeConstraints(initialConfig.constraints));
   const [locks, setLocks] = useState<OptimizerSlotLocks>(() => normalizeLocks(initialConfig.locks));
+  const [stageId, setStageId] = useState<AtlasGuideStageId | null>(() => (isAtlasGuideStageId(initialConfig.stageId) ? initialConfig.stageId : null));
+  const [gearCaps, setGearCaps] = useState<OptimizerGearCaps | null>(() => (initialConfig.gearCaps ? { ...initialConfig.gearCaps } : null));
 
   const [presets, setPresets] = useState<OptimizePreset[]>(() => listOptimizePresets());
   const [presetName, setPresetName] = useState('');
@@ -356,6 +395,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const resultsRef = useRef<HTMLElement | null>(null);
   const railScrollRef = useRef<HTMLDivElement | null>(null);
   const skipSaveRef = useRef(true);
+  const routeStateKeyRef = useRef<string | null>(null);
 
   useEffect(() => () => {
     runSeqRef.current += 1;
@@ -367,6 +407,29 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     const t = window.setTimeout(() => setNotice(null), 4200);
     return () => window.clearTimeout(t);
   }, [notice]);
+  // Compare's "Optimize · Upgrade existing" link passes { preselectGearPolicy: 'upgrade', from: 'compare' }.
+  // Consume it once per history entry (clear the route state so later navigation/reload stays untouched).
+  useEffect(() => {
+    if (routeStateKeyRef.current === location.key) return;
+    routeStateKeyRef.current = location.key;
+    const stagePreset = isStageOptimizeRouteState(location.state) ? location.state : null;
+    if (stagePreset) {
+      setStageId(stagePreset.stageId);
+      setGearCaps({ ...stagePreset.gearCaps });
+      const stageLabel = ATLAS_STAGE_META[stagePreset.stageId]?.label ?? stagePreset.stageId;
+      setNotice(`Starting with Atlas ${stageLabel} stage planning caps from ${stagePreset.from === 'guide' ? 'Guide' : 'Upgrade'}.`);
+      navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
+      return;
+    }
+    const preselect = readGearPolicyRouteState(location.state);
+    if (!preselect) return;
+    setGearPolicy(preselect.policy);
+    const label = GEAR_POLICIES.find((p) => p.id === preselect.policy)?.label ?? preselect.policy;
+    setNotice(preselect.fromCompare
+      ? `Starting with ${label} gear policy from Compare.`
+      : `Starting with ${label} gear policy.`);
+    navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
+  }, [location.key, location.pathname, location.search, location.hash, location.state, navigate]);
   useEffect(() => {
     if (preset === 'custom') setWeightsOpen(true);
   }, [preset]);
@@ -492,6 +555,10 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const lockCount = LOCK_KEYS.reduce((n, key) => n + (locks[key] ?? []).filter(Boolean).length, 0);
   const gearPolicyLabel = GEAR_POLICIES.find((p) => p.id === gearPolicy)?.label ?? gearPolicy;
   const partnerScopeLabel = PARTNER_POOL_SCOPES.find((p) => p.id === partnerPoolScope)?.label ?? partnerPoolScope;
+  const resolvedGearCaps = useMemo(
+    () => resolveOptimizerGearCaps({ stageId, gearCaps }, sim, data),
+    [stageId, gearCaps, sim, data],
+  );
 
   const currentConfig = useMemo<OptimizeConfig>(() => ({
     version: 1,
@@ -513,7 +580,9 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     maxCost,
     constraints: { ...effectiveConstraints },
     locks: normalizeLocks(locks),
-  }), [sim, goals, preset, moves, fusionPolicy, gearPolicy, partnerPoolScope, candidateMode, customPoolIds, specMode, allowedSpecIds, softCost, hardRdEnabled, hardRd, maxCostEnabled, maxCost, effectiveConstraints, locks]);
+    stageId,
+    gearCaps: gearCaps ? { ...gearCaps } : null,
+  }), [sim, goals, preset, moves, fusionPolicy, gearPolicy, partnerPoolScope, candidateMode, customPoolIds, specMode, allowedSpecIds, softCost, hardRdEnabled, hardRd, maxCostEnabled, maxCost, effectiveConstraints, locks, stageId, gearCaps]);
 
   // Auto-restore/save config per build + global fallback.
   useEffect(() => {
@@ -558,6 +627,8 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     bannedTraitNames: [...constraints.bannedTraits],
     constraints: { ...effectiveConstraints },
     allowedSpecIds: specMode === 'choose' ? (allowedSpecIds === null ? null : [...allowedSpecIds]) : null,
+    stageId,
+    gearCaps: gearCaps ? { ...gearCaps } : null,
   });
 
   const currentRequestKey = requestSignature(makeRequest());
@@ -643,6 +714,8 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     setMaxCost(merged.maxCost);
     setConstraints(normalizeConstraints(merged.constraints));
     setLocks(normalizeLocks(merged.locks));
+    setStageId(isAtlasGuideStageId(merged.stageId) ? merged.stageId : null);
+    setGearCaps(merged.gearCaps ? { ...merged.gearCaps } : null);
     setWeightsOpen(merged.preset === 'custom');
     setNotice(`Loaded config preset “${name}”.`);
   };
@@ -674,6 +747,8 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     setMaxCost(base.maxCost);
     setConstraints(normalizeConstraints(EMPTY_OPTIMIZER_CONSTRAINTS));
     setLocks({});
+    setStageId(null);
+    setGearCaps(null);
     resetOptimizeConfig(build.id);
     saveOptimizeConfig(build.id, base);
     setNotice('Optimizer config reset to defaults (saved presets and results kept).');
@@ -817,8 +892,9 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     if (!snapshot) return;
     const copy = buildOptimizedCopy(candidate, snapshot, made);
     const created = importBuild(copy);
-    // Compare opens in the snapshot enemy-attack benchmark settings (no global SimOptions mutation).
-    const nav = buildSaveAndCompareNavigation({ optimizedCopy: created, made, result: snapshot.result });
+    // Compare opens in the snapshot enemy-attack benchmark settings (no global SimOptions mutation),
+    // with the auto scenario set (current scenario first + Dummy, Enemy attack and auto library pick).
+    const nav = buildSaveAndCompareNavigation({ optimizedCopy: created, made, result: snapshot.result, data, index });
     navigate(nav.path);
   };
 
@@ -837,16 +913,6 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     <div className="optimize-page">
       <BuildWorkspaceNav build={build} />
       <div className="sim-page">
-        <header className="sim-head opt-head">
-          <div>
-            <div className="eyebrow">Optimize · full search &amp; dual benchmark</div>
-            <h1>{build.name || 'Untitled build'}</h1>
-            <p>
-              Full local search over roster, fusions, order and gear — scored on both a Training Dummy benchmark and a real enemy-attack benchmark in a Web Worker.
-            </p>
-          </div>
-        </header>
-
         <div className="opt-runbar" role="region" aria-label="Optimizer run bar">
           <div className="opt-runbar-grid">
             <div className="opt-runbar-target">
@@ -858,34 +924,39 @@ function OptimizeWorkspace({ build }: { build: Build }) {
               className={`opt-pool-card${livePool.creatures.length === 0 ? ' is-warn' : ''}`}
               onClick={() => openPoolModal('pool')}
               aria-haspopup="dialog"
-              aria-label={`Creature pool, locks and rules: ${livePool.poolLabel}, ${livePool.eligibleCount} eligible${extraRequired > 0 ? ` plus ${extraRequired} required` : ''}. Open creature pool, locks and rules`}
+              aria-label={`Creature pool, locks and rules: ${livePool.poolLabel}, ${fmtInt(livePool.eligibleCount)} eligible${extraRequired > 0 ? ` plus ${extraRequired} required` : ''}, gear policy ${gearPolicyLabel}. Open creature pool, locks and rules`}
+              title={`Creature pool, locks & rules · Gear: ${gearPolicyLabel}`}
             >
               <span className="opt-pool-head">
-                <span className="scn-trigger-eyebrow">Creature pool, locks &amp; rules</span>
-                <span className="scn-card-edit"><Pencil size={12} aria-hidden="true" /> Change</span>
+                <span className="opt-pool-kicker">Pool · locks · rules</span>
+                <span className="scn-card-edit"><Pencil size={11} aria-hidden="true" /> Change</span>
               </span>
-              <span className="opt-pool-name">{livePool.poolLabel}</span>
-              <span className="opt-pool-meta">
-                <strong>{fmtInt(livePool.eligibleCount)}</strong> eligible{extraRequired > 0 ? ` + ${extraRequired} required` : ''} of {fmtInt(livePool.totalCount)} statted
-                {hardRdFilter != null ? ` · RD ≤ ${hardRdFilter}` : ''}
-                {candidateMode === 'custom' ? ` · ${customPoolIds.length} selected` : ''}
-              </span>
-              {(requiredTotal > 0 || bannedTotal > 0 || lockCount > 0) && (
-                <span className="opt-pool-constraints">
-                  {requiredTotal > 0 && `${requiredTotal} required`}
-                  {requiredTotal > 0 && bannedTotal > 0 ? ' · ' : ''}
-                  {bannedTotal > 0 && `${bannedTotal} banned`}
-                  {(requiredTotal > 0 || bannedTotal > 0) && lockCount > 0 ? ' · ' : ''}
-                  {lockCount > 0 && `${lockCount} lock${lockCount === 1 ? '' : 's'}`}
+              <span className="opt-pool-line">
+                <span className="opt-pool-name">{livePool.poolLabel}</span>
+                <span className="opt-pool-meta">
+                  <strong>{fmtInt(livePool.eligibleCount)}</strong> eligible{extraRequired > 0 ? ` + ${extraRequired} required` : ''} of {fmtInt(livePool.totalCount)} statted
+                  {hardRdFilter != null ? ` · RD ≤ ${hardRdFilter}` : ''}
+                  {candidateMode === 'custom' ? ` · ${customPoolIds.length} selected` : ''}
                 </span>
-              )}
+                {(requiredTotal > 0 || bannedTotal > 0 || lockCount > 0) && (
+                  <span className="opt-pool-constraints">
+                    {requiredTotal > 0 && `${requiredTotal} required`}
+                    {requiredTotal > 0 && bannedTotal > 0 ? ' · ' : ''}
+                    {bannedTotal > 0 && `${bannedTotal} banned`}
+                    {(requiredTotal > 0 || bannedTotal > 0) && lockCount > 0 ? ' · ' : ''}
+                    {lockCount > 0 && `${lockCount} lock${lockCount === 1 ? '' : 's'}`}
+                  </span>
+                )}
+                <span className="opt-pool-gear">Gear: {gearPolicyLabel}</span>
+              </span>
             </button>
 
             <div className="opt-runbar-controls">
-              <label className="opt-runfield">
+              <label className="opt-runfield opt-runfield-spec">
                 <span>Specialization</span>
                 <select
                   className="select select-sm"
+                  aria-label="Specialization mode"
                   value={specMode}
                   onChange={(e) => setSpecMode(e.target.value as 'lock' | 'choose')}
                 >
@@ -895,32 +966,44 @@ function OptimizeWorkspace({ build }: { build: Build }) {
               </label>
               <div className="opt-runfield opt-runfield-static">
                 <span>Search effort</span>
-                <span className="opt-effort-label">Maximum · full plan to convergence</span>
+                <span className="opt-effort-label" title="Maximum · full plan to convergence">Max effort</span>
+                <span className="opt-effort-note">Maximum · full plan to convergence</span>
               </div>
             </div>
 
             <div className="opt-runbar-action">
               {!running ? (
                 <button type="button" className="btn btn-primary opt-run-btn" onClick={run} disabled={!canRun}>
-                  <FlaskConical size={15} aria-hidden="true" /> Run optimizer
+                  <FlaskConical size={14} aria-hidden="true" /> Run optimizer
                 </button>
               ) : (
                 <button type="button" className="btn btn-danger opt-run-btn" onClick={cancel}>
-                  <Square size={13} aria-hidden="true" /> Cancel search
+                  <Square size={12} aria-hidden="true" /> Cancel search
                 </button>
               )}
-              {runBlockReason && !running && <span className="opt-run-hint">{runBlockReason}</span>}
             </div>
           </div>
+          {!build.specializationId && specMode === 'lock' && (
+            <div className="opt-no-spec" role="note">
+              <Info size={12} aria-hidden="true" />
+              <span>
+                No specialization chosen — perks can&apos;t be optimized; choose one in{' '}
+                <Link to={`/build/${build.id}`} className="link-btn">Edit</Link>{' '}
+                or switch specialization to{' '}
+                <button type="button" className="link-btn" onClick={() => setSpecMode('choose')}>Choose</button>.
+              </span>
+            </div>
+          )}
+          {runBlockReason && !running && <span className="opt-run-hint">{runBlockReason}</span>}
         </div>
 
         <div className={`opt-layout${running || snapshot ? ' has-output' : ''}`}>
           <aside className="opt-config" aria-label="Optimizer settings">
             <div className="opt-config-scroll" ref={railScrollRef}>
-              <section className="opt-section">
+              <section className="opt-section opt-sim-section">
                 <h2>Simulation</h2>
                 <SimSettingsPanel options={sim} onChange={setSimOptions} compact showScenario={false} />
-                <p className="sim-panel-note opt-local-note">
+                <p className="sim-panel-note opt-local-note" title="Settings stay local to this Optimize snapshot — changes here do not overwrite global SimOptions.">
                   Settings stay local to this Optimize snapshot — changes here do not overwrite global SimOptions.
                 </p>
                 <button type="button" className="link-btn" onClick={() => { saveSimOptions(sim); setNotice('Saved these Optimize settings as the global SimOptions.'); }}>
@@ -928,7 +1011,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                 </button>
               </section>
 
-              <section className="opt-section">
+              <section className="opt-section opt-scoring-section">
                 <h2>Scoring</h2>
                 <div className="opt-preset-row" role="group" aria-label="Goal presets">
                   {GOAL_PRESETS.map((p) => (
@@ -1007,7 +1090,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                 </div>
               </section>
 
-              <section className="opt-section">
+              <section className="opt-section opt-moves-section">
                 <div className="opt-section-head">
                   <h2>What may change</h2>
                   <div className="opt-mini-actions">
@@ -1031,7 +1114,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
               </section>
 
               <details className="opt-section opt-advanced">
-                <summary>Advanced details — gear policy, partner pool, locks, constraints, acquisition, presets</summary>
+                <summary title="Gear policy, partner pool, stage caps, locks, constraints, acquisition, config presets">Advanced — gear ({gearPolicyLabel}) &amp; rules</summary>
                 <div className="opt-advanced-body">
                   <label className="sim-field">
                     <span>Gear replacement policy</span>
@@ -1062,6 +1145,40 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                     </select>
                   </label>
                   <p className="sim-panel-note">{PARTNER_POOL_SCOPES.find((p) => p.id === partnerPoolScope)?.hint}</p>
+
+                  <div className="opt-advanced-block">
+                    <div className="opt-advanced-head">
+                      <span>Stage preset &amp; gear caps</span>
+                    </div>
+                    <label className="sim-field">
+                      <span>Atlas stage preset</span>
+                      <select
+                        className="select select-sm"
+                        aria-label="Atlas stage preset"
+                        value={stageId ?? ''}
+                        onChange={(e) => setStageId(isAtlasGuideStageId(e.target.value) ? e.target.value : null)}
+                      >
+                        <option value="">None — uncapped planning</option>
+                        {ATLAS_GUIDE_STAGES.map((id) => (
+                          <option key={id} value={id}>{ATLAS_STAGE_META[id].stageLabel}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {resolvedGearCaps ? (
+                      <p className="sim-panel-note opt-caps-line" title="Stage caps are advisory planning envelopes, not game restrictions.">
+                        Active caps: {gearCapsSummary(resolvedGearCaps)}
+                        {gearCaps ? ' · explicit gearCaps applied' : ''}
+                      </p>
+                    ) : (
+                      <p className="sim-panel-note">No stage/gear caps — optimizer may use any gear in the selected pool.</p>
+                    )}
+                    {gearCaps && (
+                      <div className="opt-advanced-actions">
+                        <button type="button" className="link-btn" onClick={() => setGearCaps(null)}>Clear explicit gear caps</button>
+                      </div>
+                    )}
+                    <p className="sim-panel-note">Stage presets start from Atlas planning envelopes; explicit gearCaps are merged over them.</p>
+                  </div>
 
                   {specMode === 'choose' && (
                     <div className="opt-advanced-block">
@@ -1234,47 +1351,58 @@ function OptimizeWorkspace({ build }: { build: Build }) {
           <main className="opt-results" aria-live="polite" aria-busy={running} ref={resultsRef}>
             {!snap && !running && (
               <div className="opt-placeholder">
-                <EmptyState icon={<FlaskConical size={22} />} title="Run the optimizer to see ranked alternatives">
-                  Pick a target encounter and creature pool in the run bar, choose scoring and what may change, then press <strong>Run optimizer</strong>.
-                  The full search plan runs all roster, fusion, order and gear phases to convergence in a background worker.
-                  Nothing is added to Saved builds until Save copy is pressed; results, pins and config auto-restore for this build.
+                <EmptyState icon={<FlaskConical size={20} />} title="Run the optimizer to see ranked alternatives">
+                  Pick a target and creature pool in the run bar, choose scoring and moves, then press <strong>Run optimizer</strong>.
+                  Full search runs in a background worker; nothing is added to Saved builds until Save copy.
                 </EmptyState>
                 <p className="sim-panel-note">
-                  Every run scores candidates on two benchmarks: Training Dummy (damage, kill speed, Speed) and a deterministic real-enemy attack benchmark (survival, control, reliability). Coverage is shown separately as exact/approx/unmodeled clauses and is never scored.
+                  Scores both benchmarks — Training Dummy (damage, kill speed, Speed) and real-enemy attack (survival, control, reliability). Coverage (exact/approx/unmodeled) is reported separately and never scored.
                 </p>
               </div>
             )}
 
             {running && (
               <div className="opt-progress" role="region" aria-label="Optimizer progress">
-                <div className="opt-progress-head">
-                  <strong><RefreshCw size={14} className="opt-spin" aria-hidden="true" /> Optimizing…</strong>
-                  <span className="sim-pill">{pct}%</span>
-                </div>
-                <div
-                  className="coverage-bar"
-                  role="progressbar"
-                  aria-label="Optimization progress"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={pct}
-                  aria-valuetext={`${progressPhase} — ${pct}%`}
-                >
-                  <span style={{ width: `${pct}%` }} />
-                </div>
-                <p className="opt-progress-phase">
-                  <strong>{progressPhase}</strong>{progress?.detail ? ` — ${progress.detail}` : ''}
-                </p>
-                <p className="sim-panel-note">
-                  {workerLoading
-                    ? 'Worker loading: the background thread is starting and loading simulator data (first run only).'
-                    : 'Maximum-effort search: all pools, roster/fusion/order, gear and refinement phases run to convergence. Cancel any time.'}
-                  {snap ? ' Previous results stay on screen until the new run finishes.' : ''}
-                </p>
-                <div className="opt-progress-actions">
-                  <button type="button" className="btn btn-sm btn-danger" onClick={cancel}>
-                    <Square size={12} aria-hidden="true" /> Cancel search
-                  </button>
+                <div className="opt-progress-main">
+                  <ScryingRing
+                    pct={pct}
+                    phase={progressPhase}
+                    running={running}
+                    size={84}
+                    aria-hidden
+                    className="opt-progress-ring"
+                  />
+                  <div className="opt-progress-body">
+                    <div className="opt-progress-head">
+                      <strong><RefreshCw size={14} className="opt-spin" aria-hidden="true" /> Optimizing…</strong>
+                      <span className="sim-pill">{pct}%</span>
+                    </div>
+                    <div
+                      className="coverage-bar"
+                      role="progressbar"
+                      aria-label="Optimization progress"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={pct}
+                      aria-valuetext={`${progressPhase} — ${pct}%`}
+                    >
+                      <span style={{ width: `${pct}%` }} />
+                    </div>
+                    <p className="opt-progress-phase">
+                      <strong>{progressPhase}</strong>{progress?.detail ? ` — ${progress.detail}` : ''}
+                    </p>
+                    <p className="sim-panel-note">
+                      {workerLoading
+                        ? 'Worker loading: starting the background thread and loading simulator data (first run only).'
+                        : 'Maximum-effort search: all phases run to convergence. Cancel any time.'}
+                      {snap ? ' Previous results stay on screen until the new run finishes.' : ''}
+                    </p>
+                    <div className="opt-progress-actions">
+                      <button type="button" className="btn btn-sm btn-danger" onClick={cancel}>
+                        <Square size={12} aria-hidden="true" /> Cancel search
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
@@ -1316,6 +1444,14 @@ function OptimizeWorkspace({ build }: { build: Build }) {
               <span style={{ width: `${pct}%` }} />
             </span>
           )}
+          <ScryingRing
+            pct={running ? pct : snapshot ? 100 : 0}
+            phase={running ? progressPhase : snapshot ? 'Done' : 'Idle'}
+            running={running}
+            size={32}
+            aria-hidden
+            className="opt-dock-ring"
+          />
           <div className="opt-dock-info">
             <strong className="opt-dock-title">
               {running ? `Optimizing… ${pct}%` : livePool.poolLabel}
@@ -1439,6 +1575,9 @@ function ResultPanel({
 
   const rows = useMemo(() => [result.best, ...result.alternatives] as OptimizerCandidateResultV2[], [result]);
   const frontier = useMemo(() => paretoSet(rows), [rows]);
+  const ALTS_PREVIEW = 6;
+  const [altsExpanded, setAltsExpanded] = useState(false);
+  const visibleRows = altsExpanded ? rows : rows.slice(0, ALTS_PREVIEW);
 
   const madeOptions = useMemo(() => madeBuildOptions(request.build, builds, data), [request.build, builds, data]);
   const [madeKey, setMadeKey] = useState<string>(() => madeOptions[0]?.key ?? '');
@@ -1467,6 +1606,22 @@ function ResultPanel({
   }, [made, view.build, result, data, index]);
 
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const advisorProfile = useMemo(
+    () => buildTeamProfile(view.build, data, index),
+    [view.build, data, index],
+  );
+  const measuredNext = useMemo(
+    () => measuredAdviceFromOptimize(view, result, advisorProfile, { limit: 3 }),
+    [view, result, advisorProfile],
+  );
+  const openCoverageDetails = () => {
+    setDetailsOpen(true);
+    const el = detailsRef.current;
+    if (!el) return;
+    el.open = true;
+    try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { el.scrollIntoView(); }
+  };
   const selectedFull = useMemo(() => {
     if (!detailsOpen) return null;
     try {
@@ -1604,11 +1759,89 @@ function ResultPanel({
           {request.acquisition.hardMaxRd != null && <span className="sim-pill">Hard RD ≤ {request.acquisition.hardMaxRd}</span>}
           {request.acquisition.maxCost != null && <span className="sim-pill">Cost cap ≤ {request.acquisition.maxCost}</span>}
           <span className="sim-pill">Spec: {result.chosenSpecName ?? 'Any'}</span>
+          {result.stageId && <span className="sim-pill">Stage: {ATLAS_STAGE_META[result.stageId]?.label ?? result.stageId}</span>}
+          {result.gearCaps && <span className="sim-pill">Gear caps active</span>}
         </div>
         <p className="opt-result-line">
-          Scored on both benchmarks under snapshot settings: Training Dummy offense/speed + real-enemy attack survival/control/reliability. Snapshot scenario is kept for Compare; coverage is reported separately and never scored.
+          Scored on both benchmarks: Dummy offense/speed + enemy-attack survival/control/reliability. Scenario kept for Compare; coverage is never scored.
         </p>
       </div>
+
+      <section className="opt-next-steps" aria-label="Optimizer next steps">
+        <div className="opt-next-head">
+          <div className="opt-next-title">
+            <span className="eyebrow">Next steps · {view.label}</span>
+            <p className="opt-next-sub">
+              Candidate flags + measured snapshot notes (no extra simulation); coverage is never scored.
+            </p>
+          </div>
+          <div className="opt-next-links">
+            <Link to={`/build/${request.buildId}`} state={{ openAdvisor: true }} className="btn btn-sm btn-gold">Open Advisor</Link>
+            <Link to={`/build/${request.buildId}/numbers`} className="btn btn-sm btn-ghost">Numbers</Link>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={openCoverageDetails}>Coverage details</button>
+          </div>
+        </div>
+        <div className="opt-next-chips">
+          <span
+            className={`opt-flag-chip${view.unmodeledPicks.length > 0 ? ' is-warn' : ' is-quiet'}`}
+            title={view.unmodeledPicks.length ? view.unmodeledPicks.join(' · ') : 'No unmodeled picks'}
+          >
+            Unmodeled {view.unmodeledPicks.length}
+          </span>
+          <span
+            className={`opt-flag-chip${view.inertPicks.length > 0 ? ' is-warn' : ' is-quiet'}`}
+            title={view.inertPicks.length ? view.inertPicks.join(' · ') : 'No inert picks'}
+          >
+            Inert {view.inertPicks.length}
+          </span>
+          <span
+            className={`opt-flag-chip${view.approxPicks.length > 0 ? ' is-info' : ' is-quiet'}`}
+            title={view.approxPicks.length ? view.approxPicks.join(' · ') : 'No approx picks'}
+          >
+            Approx {view.approxPicks.length}
+          </span>
+          {view.warnings.length > 0 && (
+            <span className="opt-flag-chip is-warn" title={view.warnings.slice(0, 5).join(' · ')}>
+              Warnings {view.warnings.length}
+            </span>
+          )}
+          {isNoChange && <span className="opt-flag-chip is-good">No changes — current build already wins</span>}
+        </div>
+        {(view.unmodeledPicks.length > 0 || view.inertPicks.length > 0 || view.approxPicks.length > 0) && (
+          <p className="opt-next-picks">
+            {view.unmodeledPicks.length > 0 && <span><strong>Unmodeled:</strong> {view.unmodeledPicks.slice(0, 3).join(', ')}{view.unmodeledPicks.length > 3 ? ` +${view.unmodeledPicks.length - 3}` : ''}</span>}
+            {view.inertPicks.length > 0 && <span><strong>Inert:</strong> {view.inertPicks.slice(0, 3).join(', ')}{view.inertPicks.length > 3 ? ` +${view.inertPicks.length - 3}` : ''}</span>}
+            {view.approxPicks.length > 0 && <span><strong>Approx:</strong> {view.approxPicks.slice(0, 3).join(', ')}{view.approxPicks.length > 3 ? ` +${view.approxPicks.length - 3}` : ''}</span>}
+          </p>
+        )}
+        <p className="opt-next-guidance">
+          {isNoChange
+            ? 'No legal change improved the weighted score. Keep this build or compare alternatives; rerun first if stale.'
+            : 'Review measured notes and flagged picks before saving a copy; the original stays untouched until you save.'}
+        </p>
+        {measuredNext.length === 0 ? (
+          <p className="opt-next-measured-empty">
+            <CheckCircle2 size={12} aria-hidden="true" /> No measured red flags from this candidate&apos;s benchmark snapshot.
+          </p>
+        ) : (
+          <ul className="opt-next-measured">
+            {measuredNext.map((item) => (
+              <li key={item.id} className={`is-${item.priority}`} data-measured-id={item.id}>
+                <div className="opt-next-measured-top">
+                  <strong>{item.title}</strong>
+                  <span className="sim-pill is-gold">Measured</span>
+                </div>
+                <p>{item.reason}</p>
+                {item.evidence.benchmark && (
+                  <span className="opt-next-measured-bench" title={item.evidence.benchmark.settings}>
+                    {item.evidence.benchmark.name}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div className="opt-bench-grid">
         <section className="opt-bench-panel" aria-label="Training Dummy benchmark">
@@ -1805,7 +2038,7 @@ function ResultPanel({
           </>
         )}
 
-        <details className="sim-details opt-details" onToggle={(ev) => setDetailsOpen((ev.currentTarget as HTMLDetailsElement).open)}>
+        <details ref={detailsRef} className="sim-details opt-details" onToggle={(ev) => setDetailsOpen((ev.currentTarget as HTMLDetailsElement).open)}>
           <summary>Details — score math, coverage, assumptions, sources, optimizer notes, contribution &amp; turn log</summary>
           <div className="opt-details-body">
             <h3>Score math (objective = Σ weight × quality)</h3>
@@ -1904,6 +2137,13 @@ function ResultPanel({
               <li><strong>Searched:</strong> {result.searchedFields.length > 0 ? result.searchedFields.join(', ') : 'none'}</li>
               <li><strong>Not searched / preserved:</strong> {result.notSearchedFields.join('; ')}</li>
               <li><strong>Gear policy:</strong> {GEAR_POLICIES.find((p) => p.id === result.gearPolicy)?.label ?? result.gearPolicy} — {GEAR_POLICIES.find((p) => p.id === result.gearPolicy)?.hint}</li>
+              {(result.stageId || result.gearCaps) && (
+                <li>
+                  <strong>Stage / gear caps:</strong>{' '}
+                  {result.stageId ? `${ATLAS_STAGE_META[result.stageId]?.stageLabel ?? result.stageId} preset` : 'Explicit gear caps'}
+                  {result.gearCaps ? ` — ${gearCapsSummary(result.gearCaps)}` : ''} (planning envelope, not a game restriction).
+                </li>
+              )}
             </ul>
 
             <h3>Assumptions &amp; formulas</h3>
@@ -2042,7 +2282,7 @@ function ResultPanel({
                 <td className="num col-cov" data-label="Coverage E/A/U">{fmtPct(baseline.coveragePct)}%</td>
                 <td className="col-act"><span className="sim-muted opt-baseline-tag">Baseline</span></td>
               </tr>
-              {rows.map((r, idx) => {
+              {visibleRows.map((r, idx) => {
                 const rD = r.benchmarks.dummy.metrics;
                 const rE = r.benchmarks.enemy.metrics;
                 const rFullChanges = r.changes.filter((c) => c.trim().length > 0 && !/^Fusions:\s*$/i.test(c.trim()));
@@ -2100,6 +2340,18 @@ function ResultPanel({
             </tbody>
           </table>
         </div>
+        {rows.length > ALTS_PREVIEW && (
+          <div className="opt-alts-more">
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-expanded={altsExpanded}
+              onClick={() => setAltsExpanded((v) => !v)}
+            >
+              {altsExpanded ? `Show top ${ALTS_PREVIEW} candidates` : `Show all ${rows.length} ranked candidates`}
+            </button>
+          </div>
+        )}
         {result.alternatives.length === 0 && (
           <p className="sim-panel-note">No other distinct candidate was found by the full search — enable more move groups or widen the pool for more alternatives.</p>
         )}

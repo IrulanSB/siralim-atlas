@@ -10,14 +10,15 @@ import { summarizeIssues, validateBuild } from '../../lib/build';
 import { CreatureSprite, StatusPill } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
 import {
-  ATLAS_REPO, RECEIPTS_STORAGE_KEY, SUBMISSION_LIMITS, SUBMISSION_STAGES, SUBMISSION_TAGS,
-  SUBMISSION_TAG_LABELS, addReceipt as addStoredReceipt, buildSubmissionPacket, checkIssueUrl, checkPlannerUrl, checkPublicUrl,
+  ATLAS_REPO, COMMENTARY_FIELD_LABELS, RECEIPTS_STORAGE_KEY, SUBMISSION_COMMENTARY_FIELDS, SUBMISSION_LIMITS,
+  SUBMISSION_STAGES, SUBMISSION_TAGS, SUBMISSION_TAG_LABELS, addReceipt as addStoredReceipt, applySlotNotesOverlay,
+  buildSubmissionPacket, checkIssueUrl, checkPlannerUrl, checkPublicUrl,
   copyTextToClipboard, emptySubmissionDraft, findApprovedSharedBuildForReceipts, formatPacketJson, githubIssueUrl,
-  isSubmissionStage, isSubmissionTag, loadDraftMeta, loadReceipts, normalizeRd, receiptFromPacket, removeReceipt as removeStoredReceipt,
-  resolveSubmissionSource, saveDraftMeta, sharedBuildsList, sharedBuildViewHref, slugHintFor, submissionStageLabel,
-  updateReceipt as updateStoredReceipt, validateSubmissionDraft,
-  type SharedBuildLike, type SubmissionDraft, type SubmissionDraftMeta, type SubmissionFieldKey, type SubmissionPacket,
-  type SubmissionReceipt, type SubmissionSourceKind, type SubmissionTag, type SubmissionValidation,
+  isSubmissionStage, isSubmissionTag, loadDraftMeta, loadReceipts, normalizeContentWarnings, normalizeRd, receiptFromPacket,
+  removeReceipt as removeStoredReceipt, resolveSubmissionSource, saveDraftMeta, sharedBuildsList, sharedBuildViewHref,
+  slugHintFor, submissionStageLabel, updateReceipt as updateStoredReceipt, validateSubmissionDraft,
+  type SharedBuildLike, type SubmissionCommentaryKey, type SubmissionDraft, type SubmissionDraftMeta, type SubmissionFieldKey,
+  type SubmissionPacket, type SubmissionReceipt, type SubmissionSourceKind, type SubmissionTag, type SubmissionValidation,
 } from '../../lib/submissions';
 import type { AppData, Build, DataIndexes } from '../../lib/types';
 import './submit.css';
@@ -28,19 +29,54 @@ type SourceMode = 'saved' | 'paste';
 function initialMetaState(): MetaState {
   const base = emptySubmissionDraft();
   const { build: _build, ...rest } = base;
-  return { ...rest, ...loadDraftMeta() };
+  const loaded = loadDraftMeta();
+  return {
+    ...rest,
+    ...loaded,
+    slotNotes: loaded.slotNotes ?? rest.slotNotes,
+    contentWarnings: loaded.contentWarnings ?? rest.contentWarnings,
+  };
 }
 
 function charLen(s: string): number {
   return Array.from(s).length;
 }
 
+function normalizedFieldText(value: unknown): string {
+  return typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : '';
+}
+
+function combinedCommentaryCount(meta: MetaState): number {
+  let total = charLen(normalizedFieldText(meta.strategy));
+  for (const field of SUBMISSION_COMMENTARY_FIELDS) total += charLen(normalizedFieldText(meta[field.key]));
+  for (const warning of normalizeContentWarnings(meta.contentWarnings)) total += charLen(warning);
+  return total;
+}
+
+const COMMENTARY_INPUT_IDS: Partial<Record<SubmissionCommentaryKey, string>> = {
+  turnOrder: 'submit-turn-order',
+  macros: 'submit-macros',
+  statPriorities: 'submit-stat-priorities',
+  matchups: 'submit-matchups',
+  weakness: 'submit-weakness',
+  whenToUse: 'submit-when-to-use',
+  gate: 'submit-gate',
+  mandatory: 'submit-mandatory',
+  anointNotes: 'submit-anoint-notes',
+  relicNotes: 'submit-relic-notes',
+  changelog: 'submit-changelog',
+};
+
 function fieldElementId(field: SubmissionFieldKey, mode: SourceMode): string {
   if (field === 'build') return mode === 'saved' ? 'submit-source-saved' : 'submit-source-paste';
   if (field === 'plannerUrl') return 'submit-planner-url';
   if (field === 'sourceUrl') return 'submit-source-url';
   if (field === 'size') return 'submit-rail';
-  return `submit-${field}`;
+  if (field === 'commentary' || field === 'strategy' || field === 'contentWarnings') {
+    return field === 'strategy' ? 'submit-strategy' : field === 'contentWarnings' ? 'submit-content-warnings' : 'submit-commentary';
+  }
+  if (field === 'slotNotes') return 'submit-slot-notes';
+  return COMMENTARY_INPUT_IDS[field as SubmissionCommentaryKey] ?? `submit-${field}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -284,6 +320,25 @@ function partyDetails(build: Build, index: DataIndexes): PartyDetail[] {
   });
 }
 
+interface CommentaryDisplayRow {
+  key: string;
+  label: string;
+  max: number;
+  value: string;
+}
+
+function commentaryDisplayRows(meta: MetaState): CommentaryDisplayRow[] {
+  return [
+    { key: 'strategy', label: COMMENTARY_FIELD_LABELS.strategy, max: SUBMISSION_LIMITS.strategyMax, value: normalizedFieldText(meta.strategy) },
+    ...SUBMISSION_COMMENTARY_FIELDS.map((field) => ({
+      key: field.key,
+      label: field.label,
+      max: field.max,
+      value: normalizedFieldText(meta[field.key]),
+    })),
+  ];
+}
+
 function PublicCardPreview({
   meta, build, data, index,
 }: {
@@ -301,6 +356,17 @@ function PublicCardPreview({
   const tags = meta.tags.filter(isSubmissionTag);
   const details = build ? partyDetails(build, index) : partyDetails({ party: [] } as unknown as Build, index);
   const filled = build ? build.party.filter((s) => !!s.creatureId).length : 0;
+  const commentaryRows = commentaryDisplayRows(meta);
+  const commentaryFilled = commentaryRows.filter((row) => !!row.value);
+  const warnings = normalizeContentWarnings(meta.contentWarnings);
+  const slotNotes = build
+    ? Array.from({ length: 6 }, (_, i) => {
+      const slot = build.party[i];
+      if (!slot || !slot.creatureId) return null;
+      const note = normalizedFieldText(slot.notes);
+      return note ? { index: i, note } : null;
+    }).filter((item): item is { index: number; note: string } => item !== null)
+    : [];
   return (
     <div className="submit-public-card">
       <div className="submit-public-top">
@@ -335,8 +401,45 @@ function PublicCardPreview({
           </span>
         ))}
       </div>
+      {(commentaryFilled.length > 0 || warnings.length > 0) && (
+        <div className="submit-public-commentary" aria-label="Author commentary preview">
+          {commentaryFilled.map((row) => (
+            <div className="submit-commentary-row" key={row.key}>
+              <div className="submit-commentary-row-head">
+                <span>{row.label}</span>
+                <span className="submit-count">{charLen(row.value)}/{row.max}</span>
+              </div>
+              <p className="submit-public-commentary-text">{row.value}</p>
+            </div>
+          ))}
+          {warnings.length > 0 && (
+            <div className="submit-commentary-row">
+              <div className="submit-commentary-row-head">
+                <span>{COMMENTARY_FIELD_LABELS.contentWarnings}</span>
+                <span className="submit-count">{warnings.length}/{SUBMISSION_LIMITS.contentWarningsMax}</span>
+              </div>
+              <ul className="submit-public-warnings">
+                {warnings.map((warning, i) => <li key={i}>{warning}</li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+      {slotNotes.length > 0 && (
+        <div className="submit-public-slot-notes" aria-label="Slot commentary preview">
+          {slotNotes.map(({ index: slotIndex, note }) => (
+            <div className="submit-commentary-row" key={slotIndex}>
+              <div className="submit-commentary-row-head">
+                <span>Slot {slotIndex + 1} commentary</span>
+                <span className="submit-count">{charLen(note)}/{SUBMISSION_LIMITS.slotNotesMax}</span>
+              </div>
+              <p className="submit-public-commentary-text">{note}</p>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="submit-public-foot">
-        <span>{filled}/6 creatures</span>
+        <span>{filled}/6 creatures{filled > 0 && filled < 6 ? ' · partial party' : ''}</span>
         <span>Reviewed &amp; approved by owner after GitHub review</span>
         {build && build.relics.filter((r) => r.relicId).length > 0 && <span>{build.relics.filter((r) => r.relicId).length} relic{build.relics.filter((r) => r.relicId).length === 1 ? '' : 's'}</span>}
         {build && build.anointments.length > 0 && <span>{build.anointments.length} anointment{build.anointments.length === 1 ? '' : 's'}</span>}
@@ -363,6 +466,10 @@ function ReviewerSnapshot({
   const infos = validation.buildIssues.filter((i) => i.severity === 'info');
   const plannerCheck = meta.plannerUrl.trim() ? checkPlannerUrl(meta.plannerUrl, 'Planner link') : null;
   const sourceCheck = meta.sourceUrl.trim() ? checkPublicUrl(meta.sourceUrl, 'Source URL') : null;
+  const commentaryRows = commentaryDisplayRows(meta);
+  const contentWarnings = normalizeContentWarnings(meta.contentWarnings);
+  const combinedCount = combinedCommentaryCount(meta);
+  const creatureTone = validation.creatures === 6 ? 'green' : validation.creatures > 0 ? 'gold' : 'red';
   return (
     <div className="submit-reviewer">
       <dl className="submit-fact-grid">
@@ -399,8 +506,32 @@ function ReviewerSnapshot({
         <p>{meta.summary.trim() || <span className="muted">Not written yet.</span>}</p>
       </div>
       <div className="submit-reviewer-block">
-        <h4>Strategy notes</h4>
-        <p className="submit-pre">{meta.strategy.trim() || <span className="muted">Not written yet.</span>}</p>
+        <h4>Commentary</h4>
+        <p className="submit-hint">
+          Combined author text: {combinedCount}/{SUBMISSION_LIMITS.commentaryTotalMax} characters.
+        </p>
+        <div className="submit-commentary-list">
+          {commentaryRows.map((row) => (
+            <div className="submit-commentary-item" key={row.key}>
+              <div className="submit-commentary-row-head">
+                <span className="submit-commentary-item-label">{row.label}</span>
+                <span className="submit-count">{charLen(row.value)}/{row.max}</span>
+              </div>
+              {row.value ? <p className="submit-pre">{row.value}</p> : <p className="muted">Not provided.</p>}
+            </div>
+          ))}
+          <div className="submit-commentary-item">
+            <div className="submit-commentary-row-head">
+              <span className="submit-commentary-item-label">{COMMENTARY_FIELD_LABELS.contentWarnings}</span>
+              <span className="submit-count">{contentWarnings.length}/{SUBMISSION_LIMITS.contentWarningsMax}</span>
+            </div>
+            {contentWarnings.length > 0 ? (
+              <ul className="submit-public-warnings">
+                {contentWarnings.map((warning, i) => <li key={i}>{warning}</li>)}
+              </ul>
+            ) : <p className="muted">None.</p>}
+          </div>
+        </div>
       </div>
 
       <div className="submit-reviewer-block">
@@ -428,7 +559,9 @@ function ReviewerSnapshot({
                           </span>
                         )}
                         <span>Gems: {d.gemLines.length ? d.gemLines.join(', ') : 'none planned'}</span>
-                        {d.notes && <span>Notes: {d.notes}</span>}
+                        {d.notes && (
+                          <span>Slot commentary ({charLen(d.notes.trim())}/{SUBMISSION_LIMITS.slotNotesMax}): {d.notes}</span>
+                        )}
                       </div>
                     </>
                   ) : <span className="muted">Empty slot</span>}
@@ -445,7 +578,9 @@ function ReviewerSnapshot({
           <StatusPill tone={errors.length ? 'red' : 'green'}>{errors.length} error{errors.length === 1 ? '' : 's'}</StatusPill>
           <StatusPill tone={warnings.length ? 'gold' : 'neutral'}>{warnings.length} warning{warnings.length === 1 ? '' : 's'}</StatusPill>
           <StatusPill tone={infos.length ? 'blue' : 'neutral'}>{infos.length} note{infos.length === 1 ? '' : 's'}</StatusPill>
-          <StatusPill tone={validation.creatures === 6 ? 'green' : 'red'}>{validation.creatures}/6 creatures</StatusPill>
+          <StatusPill tone={creatureTone}>
+            {validation.creatures}/6 creatures{validation.creatures > 0 && validation.creatures < 6 ? ' · partial allowed' : ''}
+          </StatusPill>
         </div>
         {errors.length > 0 && (
           <ul className="submit-issue-list is-error">
@@ -465,7 +600,7 @@ function ReviewerSnapshot({
             {infos.map((issue) => <li key={issue.id}><Info size={12} aria-hidden="true" /> {issue.message}</li>)}
           </ul>
         )}
-        <p className="submit-hint">Preflight uses data snapshot {data.meta.snapshot}. Warnings do not block submission.</p>
+        <p className="submit-hint">Preflight uses data snapshot {data.meta.snapshot}. Warnings do not block submission; partial parties of 1–6 creatures are allowed.</p>
       </div>
     </div>
   );
@@ -513,6 +648,7 @@ export function SubmitPage() {
   const [receiptCopied, setReceiptCopied] = useState(false);
   const [confirmNotice, setConfirmNotice] = useState<string | null>(null);
   const autoTitleRef = useRef<string | null>(null);
+  const slotPrefillRef = useRef<string | null>(null);
   const receiptHook = useSubmissionReceipts();
   const { receipts, add: addReceiptLocal, update: updateReceiptLocal, remove: removeReceiptLocal } = receiptHook;
 
@@ -543,12 +679,43 @@ export function SubmitPage() {
     autoTitleRef.current = auto;
   }, [chosenBuild?.id, chosenBuild?.name]);
 
+  // Prefill per-slot commentary from the chosen build's slot notes; switching builds resets the overlay.
+  useEffect(() => {
+    if (!chosenBuild) return;
+    const key = chosenBuild.id;
+    if (slotPrefillRef.current === null) {
+      slotPrefillRef.current = key;
+      setMeta((prev) => {
+        let changed = false;
+        const next = Array.from({ length: 6 }, (_, i) => {
+          const current = typeof prev.slotNotes?.[i] === 'string' ? prev.slotNotes[i] : '';
+          if (current.trim()) return current;
+          const fromBuild = chosenBuild.party[i]?.notes ?? '';
+          if (fromBuild) changed = true;
+          return fromBuild || current;
+        });
+        return changed ? { ...prev, slotNotes: next } : prev;
+      });
+      return;
+    }
+    if (slotPrefillRef.current === key) return;
+    slotPrefillRef.current = key;
+    setMeta((prev) => ({
+      ...prev,
+      slotNotes: Array.from({ length: 6 }, (_, i) => chosenBuild.party[i]?.notes ?? ''),
+    }));
+  }, [chosenBuild?.id]);
+
   const updateMeta = useCallback(<K extends keyof MetaState>(key: K, value: MetaState[K]) => {
     setMeta((prev) => ({ ...prev, [key]: value }));
   }, []);
 
   const draft: SubmissionDraft = useMemo(() => ({ ...meta, build: chosenBuild }), [meta, chosenBuild]);
   const preflight = useMemo(() => validateSubmissionDraft(draft, data, index), [draft, data, index]);
+  const previewBuild = useMemo(
+    () => (chosenBuild ? applySlotNotesOverlay(chosenBuild, meta.slotNotes) : null),
+    [chosenBuild, meta.slotNotes],
+  );
 
   const chosenSpec = chosenBuild?.specializationId ? index.specById.get(chosenBuild.specializationId) ?? null : null;
   const chosenSpecName = chosenSpec?.name ?? null;
@@ -693,6 +860,19 @@ export function SubmitPage() {
       tags: [],
       summary: '',
       strategy: '',
+      turnOrder: '',
+      macros: '',
+      statPriorities: '',
+      matchups: '',
+      weakness: '',
+      whenToUse: '',
+      gate: '',
+      mandatory: '',
+      anointNotes: '',
+      relicNotes: '',
+      changelog: '',
+      contentWarnings: [],
+      slotNotes: Array.from({ length: 6 }, () => ''),
       plannerUrl: '',
       sourceUrl: '',
       experimental: false,
@@ -713,16 +893,16 @@ export function SubmitPage() {
         <div className="page-wrap submit-wrap">
           <header className="submit-head">
             <div className="submit-head-main">
-              <div className="eyebrow">Shared builds submission</div>
+              <span className="eyebrow">Shared builds submission</span>
               <h1>{submitted.copied ? 'Packet copied — finish on GitHub' : 'Packet ready — finish on GitHub'}</h1>
-              <p className="submit-lede">
-                Submission <strong>“{submitted.packet.content.title}”</strong> is saved as a local receipt.
-                The GitHub issue is the review thread and the packet JSON is the source of truth.
-              </p>
             </div>
             <div className="submit-head-actions">
               <Link to="/" className="btn btn-sm"><ArrowLeft size={13} aria-hidden="true" /> Back to Saved builds</Link>
             </div>
+            <p className="submit-lede" title={`Submission “${submitted.packet.content.title}” is saved as a local receipt. The GitHub issue is the review thread and the packet JSON is the source of truth.`}>
+              Submission <strong>“{submitted.packet.content.title}”</strong> is saved as a local receipt.
+              The GitHub issue is the review thread and the packet JSON is the source of truth.
+            </p>
           </header>
 
           <section className="submit-confirm" aria-labelledby="submit-confirm-title">
@@ -827,7 +1007,19 @@ export function SubmitPage() {
   const titleCount = charLen(meta.title.trim());
   const creditCount = charLen(meta.credit.trim());
   const summaryCount = charLen(meta.summary.trim());
-  const strategyCount = charLen(meta.strategy.trim());
+  const strategyCount = charLen(normalizedFieldText(meta.strategy));
+  const commentaryCombinedCount = combinedCommentaryCount(meta);
+  const warningEntries = normalizeContentWarnings(meta.contentWarnings);
+  const filledSlotEntries = chosenBuild
+    ? Array.from({ length: 6 }, (_, i) => ({ slot: chosenBuild.party[i], index: i })).filter((entry) => !!entry.slot?.creatureId)
+    : [];
+  const slotNoteError = (touched.slotNotes || submitAttempted) ? preflight.fieldErrors.slotNotes : undefined;
+  const structuralBuildBlockers = preflight.blockers.filter((b) => {
+    if (b.field !== 'build') return false;
+    if (b.id === 'party-empty' || b.id === 'party-too-many') return false;
+    if (!b.id && chosenSum.error > 0) return false;
+    return true;
+  });
 
   const ready = preflight.ok && !!chosenBuild;
   const blockerCount = preflight.blockers.length;
@@ -837,13 +1029,8 @@ export function SubmitPage() {
       <div className="page-wrap submit-wrap">
         <header className="submit-head">
           <div className="submit-head-main">
-            <div className="eyebrow">Shared builds</div>
+            <span className="eyebrow">Shared builds</span>
             <h1>Submit a build</h1>
-            <p className="submit-lede">
-              Submit a Saved build or an Atlas share code, link, or JSON for owner review on GitHub.
-              The issue and packet are public — include no private details, and the credit name is shown publicly.
-              Only owner-approved builds publish in Shared builds.
-            </p>
           </div>
           <div className="submit-head-actions">
             <Link to="/" className="btn btn-sm"><ArrowLeft size={13} aria-hidden="true" /> Back to Saved builds</Link>
@@ -851,6 +1038,11 @@ export function SubmitPage() {
               <ExternalLink size={13} aria-hidden="true" /> Review issues
             </a>
           </div>
+          <p className="submit-lede" title="Submit a Saved build or an Atlas share code, link, or JSON for owner review on GitHub. The issue and packet are public — include no private details, and the credit name is shown publicly. Only owner-approved builds publish in Shared builds.">
+            Submit a Saved build or an Atlas share code, link, or JSON for owner review on GitHub.
+            The issue and packet are public — include no private details, and the credit name is shown publicly.
+            Only owner-approved builds publish in Shared builds.
+          </p>
         </header>
 
         <form className="submit-layout" onSubmit={handleSubmit} noValidate>
@@ -861,7 +1053,7 @@ export function SubmitPage() {
                 <span className="submit-step" aria-hidden="true">1</span>
                 <div>
                   <h2 id="submit-step1-title">Choose the build</h2>
-                  <p className="submit-panel-note">Pick a Saved build or load an Atlas share code, link, or JSON export.</p>
+                  <p className="submit-panel-note">Saved build or Atlas share code, link, or JSON.</p>
                 </div>
               </div>
 
@@ -931,7 +1123,7 @@ export function SubmitPage() {
                   <textarea
                     id="submit-source-paste"
                     className="input mono submit-paste"
-                    rows={4}
+                    rows={3}
                     placeholder="SA1… code, https://…/#/import/SA1… link, or exported Atlas JSON"
                     value={pasteText}
                     onChange={(e) => { setPasteText(e.target.value); setPasteError(null); }}
@@ -946,7 +1138,7 @@ export function SubmitPage() {
                     {pasteBuild && pasteKind && (
                       <span className="submit-loaded-note"><CheckCircle2 size={12} aria-hidden="true" /> Loaded from {pasteKind === 'json' ? 'JSON export' : pasteKind === 'share-link' ? 'share link' : 'share code'}.</span>
                     )}
-                    <span className="submit-hint">Planner links are provenance only — paste those in the Planner link field in step 2.</span>
+                    <span className="submit-hint">Planner links are provenance only (step 2).</span>
                   </div>
                 </div>
               )}
@@ -988,22 +1180,46 @@ export function SubmitPage() {
                       </span>
                     ))}
                   </div>
-                  {chosenSum.error > 0 || chosenFilled < 6 ? (
+                  {chosenSum.error > 0 ? (
                     <div className="submit-build-alert is-bad" role="alert">
                       <XCircle size={15} aria-hidden="true" />
                       <div>
-                        <strong>Not ready: {chosenSum.error > 0 ? `${chosenSum.error} legality error${chosenSum.error === 1 ? '' : 's'}` : 'party incomplete'}{chosenFilled < 6 ? ` · ${chosenFilled} of 6 creatures` : ''}.</strong>
+                        <strong>Not ready: {chosenSum.error} legality error{chosenSum.error === 1 ? '' : 's'}.</strong>
                         <p>
                           {sourceMode === 'saved' && selectedSaved
                             ? 'Fix the build in the workbench, then return.'
                             : 'Open a copy in the workbench, fix it, then submit the Saved build.'}
                         </p>
-                        {chosenIssues.filter((i) => i.severity === 'error').length > 0 && (
-                          <ul className="submit-issue-list is-error">
-                            {chosenIssues.filter((i) => i.severity === 'error').slice(0, 6).map((issue) => <li key={issue.id}>{issue.message}</li>)}
-                            {chosenIssues.filter((i) => i.severity === 'error').length > 6 && <li>…and {chosenIssues.filter((i) => i.severity === 'error').length - 6} more in the workbench Checks panel.</li>}
-                          </ul>
-                        )}
+                        <ul className="submit-issue-list is-error">
+                          {chosenIssues.filter((i) => i.severity === 'error').slice(0, 6).map((issue) => <li key={issue.id}>{issue.message}</li>)}
+                          {chosenIssues.filter((i) => i.severity === 'error').length > 6 && <li>…and {chosenIssues.filter((i) => i.severity === 'error').length - 6} more in the workbench Checks panel.</li>}
+                        </ul>
+                      </div>
+                    </div>
+                  ) : chosenFilled === 0 ? (
+                    <div className="submit-build-alert is-bad" role="alert">
+                      <XCircle size={15} aria-hidden="true" />
+                      <div>
+                        <strong>Not ready: 0/6 creatures in the party.</strong>
+                        <p>Add at least one creature in the workbench; partial parties of 1–6 creatures are allowed.</p>
+                      </div>
+                    </div>
+                  ) : structuralBuildBlockers.length > 0 ? (
+                    <div className="submit-build-alert is-bad" role="alert">
+                      <XCircle size={15} aria-hidden="true" />
+                      <div>
+                        <strong>Not ready: fix the party slots below.</strong>
+                        <ul className="submit-issue-list is-error">
+                          {structuralBuildBlockers.slice(0, 6).map((b, i) => <li key={`${b.id}-${i}`}>{b.message}</li>)}
+                        </ul>
+                      </div>
+                    </div>
+                  ) : chosenFilled < 6 ? (
+                    <div className="submit-build-alert is-partial" role="status">
+                      <CheckCircle2 size={15} aria-hidden="true" />
+                      <div>
+                        <strong>Legal partial party — 0 errors, {chosenFilled}/6 creatures{chosenSum.warning > 0 ? `, ${chosenSum.warning} warning${chosenSum.warning === 1 ? '' : 's'} (non-blocking)` : ''}.</strong>
+                        <p>Partial parties of 1–6 creatures are allowed; empty slots stay pristine.</p>
                       </div>
                     </div>
                   ) : (
@@ -1031,7 +1247,7 @@ export function SubmitPage() {
                 <span className="submit-step" aria-hidden="true">2</span>
                 <div>
                   <h2 id="submit-step2-title">Describe the build</h2>
-                  <p className="submit-panel-note">Plain text metadata for the public card and reviewer snapshot.</p>
+                  <p className="submit-panel-note">Plain text for the public card and reviewer snapshot.</p>
                 </div>
               </div>
 
@@ -1110,7 +1326,7 @@ export function SubmitPage() {
                     onBlur={() => touch('rd')}
                     aria-invalid={showError('rd') || undefined}
                   />
-                  <p className="submit-hint">Whole number 1–600; leave blank if unstated.</p>
+                  <p className="submit-hint">Whole number 1–600, or blank.</p>
                   {showError('rd') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.rd}</div>}
                 </div>
               </div>
@@ -1150,7 +1366,7 @@ export function SubmitPage() {
                 <textarea
                   id="submit-summary"
                   className="input"
-                  rows={3}
+                  rows={2}
                   value={meta.summary}
                   maxLength={SUBMISSION_LIMITS.summaryMax}
                   placeholder="One or two sentences for the public build card."
@@ -1158,28 +1374,131 @@ export function SubmitPage() {
                   onBlur={() => touch('summary')}
                   aria-invalid={showError('summary') || undefined}
                 />
-                <p className="submit-hint">{SUBMISSION_LIMITS.summaryMin}–{SUBMISSION_LIMITS.summaryMax} characters.</p>
+                <p className="submit-hint">{SUBMISSION_LIMITS.summaryMin}–{SUBMISSION_LIMITS.summaryMax} characters, plain text.</p>
                 {showError('summary') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.summary}</div>}
               </div>
 
               <div className="submit-field">
                 <div className="submit-label-row">
-                  <label htmlFor="submit-strategy" className="submit-label">Strategy notes <span className="submit-req">required</span></label>
+                  <label htmlFor="submit-strategy" className="submit-label">{COMMENTARY_FIELD_LABELS.strategy} <span className="submit-req">required</span></label>
                   <span className={`submit-count${strategyCount > SUBMISSION_LIMITS.strategyMax ? ' is-over' : ''}`}>{strategyCount}/{SUBMISSION_LIMITS.strategyMax}</span>
                 </div>
                 <textarea
                   id="submit-strategy"
                   className="input"
-                  rows={8}
+                  rows={5}
                   value={meta.strategy}
                   maxLength={SUBMISSION_LIMITS.strategyMax}
-                  placeholder="How the party works, opening setup, gearing priorities, key traits and relics, weaknesses or caveats."
+                  placeholder="How the party works, opening setup, turn order, gearing priorities, key traits and relics, weaknesses or caveats."
                   onChange={(e) => updateMeta('strategy', e.target.value)}
                   onBlur={() => touch('strategy')}
                   aria-invalid={showError('strategy') || undefined}
                 />
-                <p className="submit-hint">{SUBMISSION_LIMITS.strategyMin}–{SUBMISSION_LIMITS.strategyMax} characters; shown in full to the reviewer.</p>
+                <p className="submit-hint">{SUBMISSION_LIMITS.strategyMin}–{SUBMISSION_LIMITS.strategyMax} chars; plain text only (use →); shown in full to the reviewer.</p>
                 {showError('strategy') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.strategy}</div>}
+              </div>
+
+              <div className="submit-commentary-group" id="submit-commentary" tabIndex={-1}>
+                <div className="submit-commentary-head">
+                  <div>
+                    <span className="submit-label">Structured commentary <span className="submit-optional">optional</span></span>
+                    <p className="submit-hint">Optional guide sections (blank fields omitted). Plain text only, use → instead of angle brackets; per-field limits shown by counters.</p>
+                  </div>
+                  <span
+                    id="submit-commentary-count"
+                    className={`submit-count${commentaryCombinedCount > SUBMISSION_LIMITS.commentaryTotalMax ? ' is-over' : ''}`}
+                  >
+                    {commentaryCombinedCount}/{SUBMISSION_LIMITS.commentaryTotalMax} combined
+                  </span>
+                </div>
+                {SUBMISSION_COMMENTARY_FIELDS.map((field) => {
+                  const fieldId = fieldElementId(field.key, sourceMode);
+                  const count = charLen(normalizedFieldText(meta[field.key]));
+                  return (
+                    <div className="submit-field" key={field.key}>
+                      <div className="submit-label-row">
+                        <label htmlFor={fieldId} className="submit-label">{field.label} <span className="submit-optional">optional</span></label>
+                        <span className={`submit-count${count > field.max ? ' is-over' : ''}`}>{count}/{field.max}</span>
+                      </div>
+                      <textarea
+                        id={fieldId}
+                        className="input submit-commentary-input"
+                        rows={2}
+                        value={meta[field.key]}
+                        maxLength={field.max}
+                        placeholder={field.placeholder}
+                        onChange={(e) => updateMeta(field.key, e.target.value)}
+                        onBlur={() => touch(field.key)}
+                        aria-invalid={showError(field.key) || undefined}
+                      />
+                      {showError(field.key) && <div className="submit-field-error" role="alert">{preflight.fieldErrors[field.key]}</div>}
+                    </div>
+                  );
+                })}
+                <div className="submit-field">
+                  <div className="submit-label-row">
+                    <label htmlFor="submit-content-warnings" className="submit-label">{COMMENTARY_FIELD_LABELS.contentWarnings} <span className="submit-optional">optional</span></label>
+                    <span className={`submit-count${warningEntries.length > SUBMISSION_LIMITS.contentWarningsMax ? ' is-over' : ''}`}>{warningEntries.length}/{SUBMISSION_LIMITS.contentWarningsMax}</span>
+                  </div>
+                  <textarea
+                    id="submit-content-warnings"
+                    className="input submit-commentary-input"
+                    rows={2}
+                    value={(Array.isArray(meta.contentWarnings) ? meta.contentWarnings : []).join('\n')}
+                    placeholder="One content warning per line (max 10 lines, 200 characters each)."
+                    onChange={(e) => updateMeta('contentWarnings', e.target.value.split(/\r?\n/))}
+                    onBlur={() => touch('contentWarnings')}
+                    aria-invalid={showError('contentWarnings') || undefined}
+                  />
+                  <p className="submit-hint">One per line; up to {SUBMISSION_LIMITS.contentWarningsMax} lines, {SUBMISSION_LIMITS.contentWarningMaxLen} characters each.</p>
+                  {showError('contentWarnings') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.contentWarnings}</div>}
+                </div>
+                {showError('commentary') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.commentary}</div>}
+              </div>
+
+              <div className="submit-slot-notes" id="submit-slot-notes" tabIndex={-1}>
+                <div className="submit-label-row">
+                  <span className="submit-label">Slot commentary <span className="submit-optional">optional</span></span>
+                  <span className="submit-count">{filledSlotEntries.length} filled slot{filledSlotEntries.length === 1 ? '' : 's'}</span>
+                </div>
+                <p className="submit-hint">Optional per-slot commentary for filled slots (up to {SUBMISSION_LIMITS.slotNotesMax} chars each); empty slots stay pristine.</p>
+                {filledSlotEntries.length === 0 ? (
+                  <p className="submit-hint">Add a creature to a party slot to write slot commentary.</p>
+                ) : filledSlotEntries.map(({ slot, index: slotIndex }) => {
+                  const note = typeof meta.slotNotes?.[slotIndex] === 'string' ? meta.slotNotes[slotIndex] : (slot.notes ?? '');
+                  const count = charLen(note.trim());
+                  const inputId = `submit-slot-note-${slotIndex + 1}`;
+                  return (
+                    <div className="submit-field submit-slot-note" key={slot.id || slotIndex}>
+                      <div className="submit-label-row">
+                        <label htmlFor={inputId} className="submit-label">Slot {slotIndex + 1} commentary <span className="submit-optional">optional</span></label>
+                        <span className={`submit-count${count > SUBMISSION_LIMITS.slotNotesMax ? ' is-over' : ''}`}>{count}/{SUBMISSION_LIMITS.slotNotesMax}</span>
+                      </div>
+                      <textarea
+                        id={inputId}
+                        className="input submit-commentary-input"
+                        rows={2}
+                        value={note}
+                        maxLength={SUBMISSION_LIMITS.slotNotesMax}
+                        placeholder={`Commentary for ${index.creatureById.get(slot.creatureId!)?.name ?? `slot ${slotIndex + 1}`}`}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setMeta((prev) => {
+                            const next = Array.from({ length: 6 }, (_, i) => {
+                              if (typeof prev.slotNotes?.[i] === 'string') return prev.slotNotes[i];
+                              return chosenBuild?.party[i]?.notes ?? '';
+                            });
+                            next[slotIndex] = value;
+                            return { ...prev, slotNotes: next };
+                          });
+                        }}
+                        onBlur={() => touch('slotNotes')}
+                        aria-invalid={showError('slotNotes') || undefined}
+                      />
+                    </div>
+                  );
+                })}
+                {slotNoteError && <div className="submit-field-error" role="alert">{slotNoteError}</div>}
               </div>
 
               <div className="submit-grid-2">
@@ -1196,9 +1515,7 @@ export function SubmitPage() {
                     onBlur={() => touch('plannerUrl')}
                     aria-invalid={showError('plannerUrl') || undefined}
                   />
-                  <p className="submit-hint">
-                    Optional https://berated-bert.github.io/siralim-planner/… link (https only). Provenance only; not decoded.
-                  </p>
+                  <p className="submit-hint">Optional https://berated-bert.github.io/siralim-planner/… link (provenance only; not decoded).</p>
                   {showError('plannerUrl') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.plannerUrl}</div>}
                 </div>
                 <div className="submit-field">
@@ -1214,9 +1531,7 @@ export function SubmitPage() {
                     onBlur={() => touch('sourceUrl')}
                     aria-invalid={showError('sourceUrl') || undefined}
                   />
-                  <p className="submit-hint">
-                    Optional public https:// link to the original post, video, or guide.
-                  </p>
+                  <p className="submit-hint">Optional public https:// link to the original post, video, or guide.</p>
                   {showError('sourceUrl') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.sourceUrl}</div>}
                 </div>
               </div>
@@ -1237,7 +1552,7 @@ export function SubmitPage() {
                 <span className="submit-step" aria-hidden="true">3</span>
                 <div>
                   <h2 id="submit-preview-title">Preview</h2>
-                  <p className="submit-panel-note">Public card and reviewer snapshot generated from the same packet.</p>
+                  <p className="submit-panel-note">Public card and reviewer snapshot from the same packet.</p>
                 </div>
                 <div className="submit-preview-tabs" role="tablist" aria-label="Preview mode">
                   <button
@@ -1261,8 +1576,8 @@ export function SubmitPage() {
                 </div>
               </div>
               {previewTab === 'public'
-                ? <PublicCardPreview meta={meta} build={chosenBuild} data={data} index={index} />
-                : <ReviewerSnapshot meta={meta} build={chosenBuild} validation={preflight} data={data} index={index} />}
+                ? <PublicCardPreview meta={meta} build={previewBuild} data={data} index={index} />
+                : <ReviewerSnapshot meta={meta} build={previewBuild} validation={preflight} data={data} index={index} />}
             </section>
           </main>
 
@@ -1304,9 +1619,11 @@ export function SubmitPage() {
                     {chosenBuild ? <Check size={12} aria-hidden="true" /> : <XCircle size={12} aria-hidden="true" />}
                     <span>{chosenBuild ? 'Build selected' : 'No build selected'}</span>
                   </li>
-                  <li className={chosenFilled === 6 ? 'is-ok' : 'is-bad'}>
-                    {chosenFilled === 6 ? <Check size={12} aria-hidden="true" /> : <XCircle size={12} aria-hidden="true" />}
-                    <span>{chosenFilled}/6 creatures in party</span>
+                  <li className={chosenFilled === 0 ? 'is-bad' : chosenFilled === 6 ? 'is-ok' : 'is-warn'}>
+                    {chosenFilled === 0 ? <XCircle size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}
+                    <span>
+                      {chosenFilled}/6 creatures — {chosenFilled === 6 ? 'full party' : chosenFilled === 0 ? 'add at least 1' : 'partial party allowed'}
+                    </span>
                   </li>
                   <li className={preflight.errorCount === 0 && !!chosenBuild ? 'is-ok' : 'is-bad'}>
                     {preflight.errorCount === 0 && !!chosenBuild ? <Check size={12} aria-hidden="true" /> : <XCircle size={12} aria-hidden="true" />}
@@ -1343,8 +1660,58 @@ export function SubmitPage() {
                   <RailCheck ok={!preflight.fieldErrors.rd} label={`Realm Depth valid (${SUBMISSION_LIMITS.rdMin}–${SUBMISSION_LIMITS.rdMax} or blank)`} onJump={() => focusField('rd')} />
                   <RailCheck ok={!preflight.fieldErrors.tags} label={`Tags (max ${SUBMISSION_LIMITS.tagsMax})`} onJump={() => focusField('tags')} />
                   <RailCheck ok={!!meta.summary.trim() && !preflight.fieldErrors.summary} label={`Summary (${SUBMISSION_LIMITS.summaryMin}–${SUBMISSION_LIMITS.summaryMax})`} onJump={() => focusField('summary')} />
-                  <RailCheck ok={!!meta.strategy.trim() && !preflight.fieldErrors.strategy} label={`Strategy notes (${SUBMISSION_LIMITS.strategyMin}–${SUBMISSION_LIMITS.strategyMax})`} onJump={() => focusField('strategy')} />
                   <RailCheck ok={!preflight.fieldErrors.plannerUrl && !preflight.fieldErrors.sourceUrl} label="Provenance links valid" onJump={() => focusField(preflight.fieldErrors.plannerUrl ? 'plannerUrl' : 'sourceUrl')} />
+                </ul>
+              </div>
+
+              <div className="submit-rail-section">
+                <h3>Commentary</h3>
+                <ul className="submit-rail-list">
+                  <RailCheck
+                    ok={!preflight.fieldErrors.commentary && commentaryCombinedCount <= SUBMISSION_LIMITS.commentaryTotalMax}
+                    label={`Combined author text (${commentaryCombinedCount}/${SUBMISSION_LIMITS.commentaryTotalMax})`}
+                    onJump={() => focusField('commentary')}
+                  />
+                  <RailCheck
+                    ok={!!normalizedFieldText(meta.strategy) && !preflight.fieldErrors.strategy}
+                    label={`${COMMENTARY_FIELD_LABELS.strategy} (${strategyCount}/${SUBMISSION_LIMITS.strategyMax})`}
+                    onJump={() => focusField('strategy')}
+                  />
+                  {SUBMISSION_COMMENTARY_FIELDS.map((field) => {
+                    const count = charLen(normalizedFieldText(meta[field.key]));
+                    return (
+                      <RailCheck
+                        key={field.key}
+                        ok={!preflight.fieldErrors[field.key]}
+                        label={`${field.label} (${count}/${field.max})`}
+                        onJump={() => focusField(field.key)}
+                      />
+                    );
+                  })}
+                  <RailCheck
+                    ok={!preflight.fieldErrors.contentWarnings}
+                    label={`${COMMENTARY_FIELD_LABELS.contentWarnings} (${warningEntries.length}/${SUBMISSION_LIMITS.contentWarningsMax})`}
+                    onJump={() => focusField('contentWarnings')}
+                  />
+                  {filledSlotEntries.length === 0 ? (
+                    <li className="is-neutral">
+                      <Info size={12} aria-hidden="true" />
+                      <span>Slot commentary (no filled slots)</span>
+                    </li>
+                  ) : filledSlotEntries.map(({ slot, index: slotIndex }) => {
+                    const rawNote = typeof meta.slotNotes?.[slotIndex] === 'string'
+                      ? meta.slotNotes[slotIndex]
+                      : (slot?.notes ?? '');
+                    const count = charLen(normalizedFieldText(rawNote));
+                    return (
+                      <RailCheck
+                        key={`slot-note-${slotIndex}`}
+                        ok={!preflight.fieldErrors.slotNotes}
+                        label={`Slot ${slotIndex + 1} commentary (${count}/${SUBMISSION_LIMITS.slotNotesMax})`}
+                        onJump={() => focusField('slotNotes')}
+                      />
+                    );
+                  })}
                 </ul>
               </div>
 

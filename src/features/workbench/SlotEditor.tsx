@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import {
-  AlertTriangle, BookOpen, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardPaste, Copy, Dna, Gem, Info, Layers, Lock,
+  AlertTriangle, ArrowLeftRight, BookOpen, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, ClipboardPaste, Copy, Dna, Gem, Info, Layers, Lock,
   Search, Sparkles, Trash2, Wrench, X, XCircle,
 } from 'lucide-react';
 import type { AppData, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
+import type { MaximizeOptionId } from '../../lib/maximize';
 import { effectiveBaseStats, effectiveCreatureClass } from '../../lib/build';
 import type { EffectiveBaseStats } from '../../lib/build';
 import { ClassBadge, CreatureSprite } from '../../components/ui';
+import { FusionSigil, classTint } from '../../components/Motion';
 import { Card } from './Card';
 import { ArtifactEditor } from './ArtifactEditor';
 import { GemEditor } from './GemEditor';
 import { traitFocus } from './sources';
-import type { OpenPicker, OpenSources, PatchSlot } from './types';
+import type { MaxPulse, OpenPicker, OpenSources, PatchSlot } from './types';
 
 // ---------------------------------------------------------------------------
 // Slot tools (copy/paste/swap/move/clear…)
@@ -38,6 +40,7 @@ export interface SlotTools {
   resetGems: (slotIndex: number) => void;
   duplicateGem: (slotIndex: number, gemIndex: number) => void;
   resetGem: (slotIndex: number, gemIndex: number) => void;
+  swapFusionRoles: (slotIndex: number) => void;
   jumpField: (field: string) => void;
 }
 
@@ -105,7 +108,15 @@ function SectionIssues({ errors, warnings }: { errors: number; warnings: number 
   );
 }
 
-function EmptySlotCard({ number, replaceId, onChoose }: { number: string; replaceId: boolean; onChoose: () => void }) {
+function EmptySlotCard({
+  number, replaceId, onChoose, hasSpec, onChooseSpec,
+}: {
+  number: string;
+  replaceId: boolean;
+  onChoose: () => void;
+  hasSpec: boolean;
+  onChooseSpec?: () => void;
+}) {
   return (
     <section className="wb-card wb-empty" data-wb-anchor="creature">
       <span className="wb-empty-num" aria-hidden="true">{number}</span>
@@ -118,13 +129,22 @@ function EmptySlotCard({ number, replaceId, onChoose }: { number: string; replac
       <p className="wb-empty-lede">
         Pick the primary creature for this slot, then fuse it with a partner, apply traits, build its Artifact and plan Spell Gems.
       </p>
+      {!hasSpec && onChooseSpec ? (
+        <button type="button" className="wb-empty-step0 motion-press" onClick={onChooseSpec}>
+          <span className="wb-empty-step0-icon" aria-hidden="true"><Sparkles size={16} /></span>
+          <span className="wb-empty-step0-text">
+            <span className="wb-empty-step0-label">Step 1 · Choose a specialization</span>
+            <span className="wb-empty-step0-sub">Sets the perk tree and Anointments. You can skip and choose it later.</span>
+          </span>
+        </button>
+      ) : null}
       {replaceId ? (
         <p className="wb-hint is-warn">
           <AlertTriangle size={13} aria-hidden="true" />
           The creature saved in this slot is not in this data snapshot. Pick a creature to replace it.
         </p>
       ) : null}
-      <button type="button" className="btn btn-primary btn-lg wb-empty-cta" onClick={onChoose}>
+      <button type="button" className="btn btn-primary btn-lg wb-empty-cta motion-press" onClick={onChoose}>
         <Search size={17} aria-hidden="true" /> Choose a creature
       </button>
       <div className="wb-empty-hints">
@@ -376,6 +396,12 @@ export interface SlotEditorProps {
   onOpenChecks: () => void;
   onClearFocus: () => void;
   tools: SlotTools;
+  /** False while the build has no specialization (shows the Step 1 CTA in the empty slot card). */
+  hasSpec?: boolean;
+  onChooseSpec?: () => void;
+  onOpenFusionBoard?: () => void;
+  onRunMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
+  maxPulse?: MaxPulse | null;
 }
 
 function countFields(issues: ValidationIssue[], fields: string[]): { errors: number; warnings: number; list: ValidationIssue[] } {
@@ -391,6 +417,7 @@ function countFields(issues: ValidationIssue[], fields: string[]): { errors: num
 
 export function SlotEditor({
   slot, slotIndex, slotCount, data, index, issues, patchSlot, openPicker, openSources, onOpenChecks, onClearFocus, tools,
+  hasSpec = true, onChooseSpec, onOpenFusionBoard, onRunMax, maxPulse,
 }: SlotEditorProps) {
   const number = String(slotIndex + 1).padStart(2, '0');
   const patch = (updater: (slot: PartySlot) => PartySlot) => patchSlot(slotIndex, updater);
@@ -411,6 +438,8 @@ export function SlotEditor({
         <EmptySlotCard
           number={number}
           replaceId={!!slot.creatureId}
+          hasSpec={hasSpec}
+          onChooseSpec={onChooseSpec}
           onChoose={() => openPicker({ kind: 'creature', slotIndex })}
         />
       </div>
@@ -647,7 +676,13 @@ export function SlotEditor({
         >
           <div className="wb-creature">
             <div className="wb-creature-figure">
-              <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="xl" />
+              <span
+                key={slot.creatureId ?? 'none'}
+                className="motion-summon wb-creature-summon"
+                style={{ '--summon-color': classTint(creature.klass) } as CSSProperties}
+              >
+                <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="xl" />
+              </span>
             </div>
             <div className="wb-creature-tags">
               <ClassBadge klass={effectiveKlass || undefined} />
@@ -739,16 +774,42 @@ export function SlotEditor({
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'fusion', slotIndex })}>
                 <Dna size={13} aria-hidden="true" /> Change fusion
               </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm motion-press"
+                onClick={() => tools.swapFusionRoles(slotIndex)}
+                title="Swap primary and fusion partner roles. Gear, gems and notes stay on this slot."
+              >
+                <ArrowLeftRight size={13} aria-hidden="true" /> Swap roles
+              </button>
+              {onOpenFusionBoard ? (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={onOpenFusionBoard}>
+                  <Dna size={13} aria-hidden="true" /> Open fusion board
+                </button>
+              ) : null}
               <button type="button" className="btn btn-ghost btn-sm wb-clear-text-btn" onClick={clearFusion}>
                 <X size={13} aria-hidden="true" /> Clear
               </button>
             </>
+          ) : onOpenFusionBoard ? (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenFusionBoard}>
+              <Dna size={13} aria-hidden="true" /> Open fusion board
+            </button>
           ) : undefined}
         >
           {fusion ? (
             <>
               <div className="wb-fusion-top">
                 <CreatureSprite name={fusion.name} sprite={fusion.sprite} klass={fusion.klass} size="lg" />
+                <FusionSigil
+                  primaryClass={creature.klass}
+                  partnerClass={fusion.klass}
+                  fused={fusion.id !== creature.id}
+                  animateKey={`${slot.creatureId ?? ''}|${slot.fusionId ?? ''}`}
+                  size={34}
+                  className="wb-fusion-sigil"
+                  label={`${creature.name} fused with ${fusion.name}`}
+                />
                 <div className="wb-fusion-info">
                   <div className="wb-creature-tags">
                     <ClassBadge klass={fusion.klass} />
@@ -788,6 +849,11 @@ export function SlotEditor({
               <button type="button" className="btn btn-secondary" onClick={() => openPicker({ kind: 'fusion', slotIndex })}>
                 <Dna size={14} aria-hidden="true" /> {fusionMissing ? 'Choose a new partner' : 'Choose fusion partner'}
               </button>
+              {onOpenFusionBoard ? (
+                <button type="button" className="btn btn-ghost" onClick={onOpenFusionBoard}>
+                  Open fusion board
+                </button>
+              ) : null}
             </div>
           )}
           <p className="wb-footnote" title={data.rules.traitRules.fusion}>
@@ -797,10 +863,10 @@ export function SlotEditor({
         </Card>
       </section>
 
-      {/* ================= 03 · Extra traits ================= */}
+      {/* ================= 03 · Extra traits (collapsed summary on every viewport) ================= */}
       <CollapsibleSection
         anchor="traits"
-        compact={compact}
+        compact
         open={!!openSections.traits}
         onOpenChange={(v) => setSectionOpen('traits', v)}
         title="03 · Extra traits"
@@ -832,6 +898,8 @@ export function SlotEditor({
           openSources={openSources}
           issues={artifactIssues.list}
           onOpenChecks={onOpenChecks}
+          onRequestMax={onRunMax}
+          maxPulse={maxPulse}
         />
       </CollapsibleSection>
 
@@ -859,13 +927,19 @@ export function SlotEditor({
           onDuplicateGem={(gi) => tools.duplicateGem(slotIndex, gi)}
           onResetGem={(gi) => tools.resetGem(slotIndex, gi)}
           onResetGems={() => tools.resetGems(slotIndex)}
+          onMaxGems={onRunMax ? () => onRunMax('max-gem-tiers', slotIndex) : undefined}
+          maxPulseKey={maxPulse
+            && maxPulse.actionId === 'max-gem-tiers'
+            && (maxPulse.slotIndex == null || maxPulse.slotIndex === slotIndex)
+            ? `${maxPulse.actionId}:${maxPulse.seq}`
+            : null}
         />
       </CollapsibleSection>
 
-      {/* ================= 06 · Notes ================= */}
+      {/* ================= 06 · Notes (collapsed summary on every viewport) ================= */}
       <CollapsibleSection
         anchor="notes"
-        compact={compact}
+        compact
         open={!!openSections.notes}
         onOpenChange={(v) => setSectionOpen('notes', v)}
         title="06 · Notes"

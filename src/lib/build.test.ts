@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  BASE_GEM_COUNT_FALLBACK, activePerkPoints, anointmentCap, artifactCost, artifactSlotUnlocked, artifactTierRules,
+  BASE_GEM_COUNT_FALLBACK, MAX_GUILD_RANK, activePerkPoints, anointmentCap, artifactCost, artifactSlotUnlocked, artifactTierRules,
   createEmptyBuild, createEmptySlot, defaultGemSlots, effectiveBaseStats, effectiveCreatureClass, extraGemSlots,
   fusedTraitId, gemSlotCount, isRoyalPerkActive, issuePriority, makeEmptyArtifact, makeEmptyGem, makeEmptyNether,
   netherSlotUnlocked, normalizeBuildGems, primaryTraitId, propSlotsForTier, relicCostTotal, specPerks,
@@ -789,6 +789,32 @@ describe('validateBuild: baseline', () => {
     expect(self).toMatchObject({ severity: 'error', scope: 'slot', slotIndex: 0, field: 'fusion' });
     expect(self!.message).toContain('cannot be fused with itself');
     expect(errorsOf(issues).map((i) => i.id)).toEqual(['slot-1-fusion-self']);
+  });
+
+  it('flags a fusion partner without a primary creature as an orphan error', () => {
+    const b = buildWithSlot((s) => {
+      s.creatureId = null;
+      s.fusionId = FUSION_CREATURE;
+    });
+    const issues = expectError(b, 'slot-1-fusion-orphan');
+    const orphan = issues.find((i) => i.id === 'slot-1-fusion-orphan')!;
+    expect(orphan).toMatchObject({ severity: 'error', scope: 'slot', slotIndex: 0, field: 'fusion' });
+    expect(orphan.message).toContain('without a primary creature');
+    expect(orphan.message).toContain('Slot 1');
+    expect(errorsOf(issues).map((i) => i.id)).toEqual(['slot-1-fusion-orphan']);
+
+    // Unknown orphan partner reports both the unknown reference and the orphan condition.
+    const unknown = buildWithSlot((s) => {
+      s.creatureId = null;
+      s.fusionId = 'creature:nope';
+    });
+    expect(errorIds(unknown).sort()).toEqual(['slot-1-fusion-bad', 'slot-1-fusion-orphan']);
+    // Clearing the partner removes the orphan error.
+    const cleared = buildWithSlot((s) => {
+      s.creatureId = null;
+      s.fusionId = null;
+    });
+    expect(errorIds(cleared)).not.toContain('slot-1-fusion-orphan');
   });
 
   it('allows the same fusion partner species across different slots', () => {
@@ -1627,18 +1653,19 @@ describe('validateBuild: cards and guilds', () => {
     expect(run(unknown)).toEqual([]);
   });
 
-  it('accepts guild targets 0..50 and errors outside the range', () => {
+  it('accepts guild targets 0..MAX_GUILD_RANK and errors outside the range', () => {
+    expect(MAX_GUILD_RANK).toBe(50);
     expect(data.reference.guilds.map((g) => g.id)).toContain('life');
     const ok = legalBuild();
-    ok.guildTargets = { life: 50, chaos: 0 };
+    ok.guildTargets = { life: MAX_GUILD_RANK, chaos: 0 };
     expect(run(ok)).toEqual([]);
 
-    for (const rank of [51, 999, -1, -50]) {
+    for (const rank of [MAX_GUILD_RANK + 1, 999, -1, -50]) {
       const bad = legalBuild();
       bad.guildTargets = { life: rank };
       const issues = expectError(bad, 'guild-life');
       expect(errorsOf(issues)).toHaveLength(1);
-      expect(issues[0].message).toContain('Guild target ranks must be between 0 and 50');
+      expect(issues[0].message).toContain(`Guild target ranks must be between 0 and ${MAX_GUILD_RANK}`);
     }
   });
 });

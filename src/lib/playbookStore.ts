@@ -1,5 +1,5 @@
 export type PlaybookSectionId =
-  | 'summary' | 'overview' | 'slots' | 'team' | 'route' | 'shopping' | 'sources' | 'notes' | 'pilot' | 'numbers';
+  | 'summary' | 'overview' | 'slots' | 'team' | 'route' | 'shopping' | 'sources' | 'commentary' | 'notes' | 'pilot' | 'numbers';
 
 export interface PlaybookSectionDef {
   id: PlaybookSectionId;
@@ -16,8 +16,9 @@ export const PLAYBOOK_SECTIONS: PlaybookSectionDef[] = [
   { id: 'route', label: 'Acquisition route', hint: 'Phased action checklist with check-offs and phase progress.', defaultOn: true },
   { id: 'shopping', label: 'Shopping list', hint: 'Aggregated buy list by category with quantities, costs and sources.', defaultOn: true },
   { id: 'sources', label: 'Sources & evidence', hint: 'Citation index (Compact) or full source claim cards with URLs (Full); sources can also be set off/index/full.', defaultOn: true },
-  { id: 'notes', label: 'Build notes & optimizer record', hint: 'Local build notes and optimizer record from the build; shared summary notes live in Summary & piloting.', defaultOn: false },
-  { id: 'pilot', label: 'Pilot notes', hint: 'Optional pilot-notes section: shared setup/weakness/gate notes plus inline editing of build notes.', defaultOn: false },
+  { id: 'commentary', label: 'Author commentary & macros', hint: 'Author commentary: strategy, opening and turn order, macros, stat priorities, matchups, weaknesses, gate notes, mandatory pieces, anointment and relic notes, revision notes and content notes.', defaultOn: true },
+  { id: 'notes', label: 'Build notes & optimizer record', hint: 'Local build notes and optimizer record from the build; shared commentary lives in Author commentary & macros and Summary.', defaultOn: false },
+  { id: 'pilot', label: 'Pilot notes', hint: 'Optional pilot-notes section: shared commentary notes plus inline editing of build notes.', defaultOn: false },
   { id: 'numbers', label: 'Simulator summary', hint: 'Deterministic simulator summary, settings strip, coverage, assumptions and optional full turn log.', defaultOn: false },
 ];
 

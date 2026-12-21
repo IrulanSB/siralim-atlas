@@ -1,0 +1,2209 @@
+{
+  "slug": "pyromancer-efreet-living-flame",
+  "name": "Pyromancer — Efreet Living Flame",
+  "specializationId": "spec:pyromancer",
+  "tags": [
+    "combo",
+    "boss-killer",
+    "endgame"
+  ],
+  "difficulty": "intermediate",
+  "summary": "Six-Efreet Burning engine that turns Firestarter, Living Flame and Hot Streak into endless area damage, healing and detonations.",
+  "overview": "Efreet Living Flame is the strongest Pyromancer engine supported by the simulator, and the cleanest expression of the Burning plan. Five Efreet primaries and one repeated Efreet carry every Efreet shell trait: Wildfire Efreet's Ashes to Ashes spreads Burning on attacks, Frostfire Efreet's Living Flame echoes each enemy Burning tick to all other enemies, Flametongue Efreet's In Flames makes the whole party heal from Burning, Ashbone Efreet's Infinite Inferno makes enemy Burning last forever, Volcanic Efreet's Smolder detonates Burning when it attacks a Burning target, Dreadful Efreet's Stoke raises enemy Burning potency when defending or provoking, and Obsidian Efreet's Snuff punishes expiration or removal. Firestarter keeps every enemy Burning from the start, Living Flame makes your own creatures heal from Burning, and Hot Streak, Burn Out, Immolation, Conflagration, Pyroblast and Roaring Blaze convert every tick and every kill into more damage. Kindle the Flame frees Burning-interaction spells from charges, and Cauterize, Flashover, Backdraft, Combustion, Burn Their Corpses, From Ashes and ascension Empowering Flames round out the endgame. Efreet are Sorcery-class, so all Chaos fire gems carry Class Swap: Sorcery; this is legal under the default class rule and validator reports zero class warnings. Sorcery Guild, Efreet/Cerberus/Devil/Automaton cards, Blazefury and Ribcracker relics, and Nebodar's Pyromancer anointment package complete the furnace.",
+  "commentary": {
+    "turnOrder": "Slot 1 Wildfire/Frostfire opens and immediately starts Burning spread while Living Flame echoes any tick. Slot 2 Flametongue/Ashbone establishes In Flames and Infinite Inferno, Slot 3 Volcanic/Dreadful stacks Smolder detonations and Stoke potency, Slot 4 Obsidian/Djinn applies Snuff and spell-cast burn, Slot 5 Dreadful/Ashskin adds Flamestalker fire casts, and Slot 6 Ashbone/Wildfire closes with another Ashes to Ashes spread. Because every creature is a Sorcery-class Efreet, gem order matters more than slot order: keep Firestorm and Flame Lash early, Devastation/Inferno in the middle and finishers like Volcano or Flamestrike late.",
+    "macros": "Opening: Firestarter puts Burning on all enemies -> Kindling not needed here because the Pyromancer tree does not take it -> cast Devastation or Inferno to raise duration and potency -> attack with Efreet to trigger and detonate Burning. Every Burning tick feeds Hot Streak potency, Burn Out bonus damage, Conflagration echo and Pyroblast Scourge casts; a kill triggers Roaring Blaze area damage and From Ashes resurrection chances. Kindle the Flame keeps Burning-interaction spells from consuming charges, so cast freely. In manual play, defend or provoke with Dreadful Efreet when you need a big potency spike before Volcano or Flamestrike.",
+    "statPriorities": "Intelligence is everything for Burning potency and spell damage; socket Intelligence in all three Stat Slots and take Spell Potency in both Trick Slots on every staff. Speed is a distant secondary for turn order and should not replace Intelligence. Health and Defense come from relic ranks and Born-in-Fire healing rather than sockets. Pyromancer has no Attack-scaling requirement in this guide, unlike the Hell Knight Pyre Charge crossover.",
+    "matchups": "Dominates multi-enemy realm packs, regeneration/rejuvenation bosses and long Gate fights where Burning ticks many times, because Infinite Inferno prevents expiry and Living Flame turns single-target ticks into full-team damage. Strong against enemies that rely on damage-over-time or chip damage because In Flames converts your Burning into healing. Weaker against enemies that strip debuffs every turn, apply Scorned/Silenced to shut down casts, or burst the party before the first Burning tick; anti-Burning immunities also slow the engine.",
+    "weakness": "The shell is vulnerable to debuff cleansing and silence, and its early game before Living Flame and Firestarter comes online is much weaker than the endgame furnace. The simulator models Pyromancer's Burning interactions through many approximate-tier clauses, so exact damage depends on parser assumptions; random Nether Stone rolls and glyph/socket values are planning targets. Enemy benchmark reporting can also flag no-clear when a start-of-battle fire wipe kills the wave before the turn counter records it.",
+    "whenToUse": "Use Efreet Living Flame when you want the definitive Pyromancer experience: stack Burning, heal through it, echo it across the room and detonate it. It is ideal for realm pushing, boss farming and players who like spell engines more than attack carries.",
+    "gate": "Requires Pyromancer, Efreet creatures from Great Pandemonium, Nebodar's False God bounty pool, Sorcery Guild rank 50, and Efreet, Cerberus, Devil and Automaton card sets. Endgame planning assumes 604,500 Brimstone, 3,179,400 Piety for rank-100 Relics, 1,501 perk points, 29 card copies and 50 Sorcery Guild ranks; creature copies, fusion costs, Amber, Crystal and trait materials are unmodeled.",
+    "mandatory": "Firestarter, Living Flame, Hot Streak, Burn Out, Immolation and Kindle the Flame are the load-bearing Pyromancer perks, followed by Conflagration, Pyroblast and Roaring Blaze. The Efreet trait package (Living Flame, In Flames, Infinite Inferno, Ashes to Ashes, Smolder, Stoke, Snuff) is non-negotiable. Blazefury and Ribcracker are the signature relics, and Class Swap: Sorcery on Chaos fire gems is mandatory for all Sorcery-class Efreet.",
+    "anointNotes": "Endgame anointments come from Nebodar's pool: Flashover, Backdraft, Combustion, Burn Their Corpses and Enduring Rage. Flashover adds Bomb when enemies take Burning damage, Backdraft adds Scorned or Silenced, Combustion sends enemies to the bottom of the Timeline, Burn Their Corpses blocks resurrection for enemies killed while Burning, and Enduring Rage (Hell Knight, also in Nebodar's pool) adds a baseline extra attack for Smolder and Ashes to Ashes triggers. They layer extra control and anti-resurrection on top of the Burning engine; all five are only equipped in Endgame.",
+    "relicNotes": "Blazefury (bearer Slot 2 Flametongue/Ashbone in Endgame) is the fire relic: extra relic attacks on cast or single-target hits, Burning application, self-healing from Burning and death detonation. Ribcracker on Slot 1 Wildfire/Frostfire scales with every cast and makes Spell Gems free after five casts. Triumvir on Slot 6 adds Arcane and Firestorm procs, Whisper on Slot 4 adds Invisible and Intelligence-scaled attacks, Arbiter on Slot 3 supplies Shelled, healing and a first-death resurrection, and 5740-NG on Slot 5 is a defense and damage-avoidance wall. Partial ranks in Late (25 to 35) and Gate (60 to 75) build toward rank 100 in Endgame.",
+    "changelog": "Revision 1: initial Atlas-curated release with five stages, six-Efreet shell, full Pyromancer tree with Empowering Flames ascension, Nebodar anointments, Blazefury/Ribcracker relics and Sorcery Guild cap."
+  },
+  "stages": [
+    {
+      "id": "early",
+      "rdTarget": 22,
+      "headline": "Two fire starters and the first Burning perks",
+      "summary": "At RD 22 Wildfire Efreet fuses with Cinder Devil and Volcanic Efreet fuses with Twisted Devil, keeping both slots Chaos-class for early Chaos fire gems. Cheaper ranks of Hot Streak, Burn Out and Immolation begin the Burning scaling before Firestarter arrives in the mid game.",
+      "goals": [
+        "Field Wildfire Efreet and Volcanic Efreet fused with Chaos Devils.",
+        "Buy early ranks of Hot Streak, Burn Out and Immolation.",
+        "Craft tier-5 staves and tier-5 Chaos fire gems."
+      ],
+      "changes": [
+        "Two creatures only; no relics, cards, Nether, guilds, anointments or ascension.",
+        "Tier-5 staves carry one Intelligence stat and one Spell Potency trick."
+      ],
+      "tips": [
+        "Chaos Devil partners make the first two slots Chaos-class so Flame Lash, Kindle, Firestorm and Devastation are legal without Class Swap.",
+        "Firestarter and Living Flame cost 100 points each; buy them as soon as mid-game points arrive."
+      ],
+      "commentary": {
+        "weakness": "Burning has no reliable reapplication yet beyond your spells and Wildfire attacks; without In Flames the Efreet take their own Burning damage."
+      },
+      "upgradePriority": [
+        "Save for Firestarter and Living Flame.",
+        "Upgrade staves to tier 15 and add Frostfire, Ashbone and Dreadful Efreet."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:pyromancer",
+        "party": [
+          {
+            "creatureId": "creature:wildfire-efreet",
+            "fusionId": "creature:cinder-devil",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:volcanic-efreet",
+            "fusionId": "creature:twisted-devil",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:devastation",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          }
+        ],
+        "perkRanks": {
+          "perk:pyromancer:hot-streak": 2,
+          "perk:pyromancer:burn-out": 2,
+          "perk:pyromancer:immolation": 2
+        },
+        "perkOrder": [
+          "perk:pyromancer:hot-streak",
+          "perk:pyromancer:burn-out",
+          "perk:pyromancer:immolation"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [],
+        "cardTargets": {},
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "mid",
+      "rdTarget": 60,
+      "headline": "Living Flame, Firestarter and Infinity Inferno",
+      "summary": "RD 60 expands to four slots: Wildfire/Frostfire, Volcanic/Obsidian, Ashskin Spellmane/Djinn Pyromancer and Cerberus Banelord/Dreadful Efreet. Firestarter and Living Flame come online, Kindle the Flame frees Burning spells from charges, and Sorcery-class slots switch to Class Swap: Sorcery fire gems at tier 10.",
+      "goals": [
+        "Unlock Firestarter, Living Flame and Kindle the Flame.",
+        "Raise Hot Streak, Burn Out and Immolation to rank 6 to 8.",
+        "Upgrade gear to tier 15 Artifacts and tier 10 gems with two properties."
+      ],
+      "changes": [
+        "Add Frostfire's Living Flame, Obsidian's Snuff, Dreadful's Stoke and Ashskin's Flamestalker.",
+        "Adopt Class Swap: Sorcery as the first gem property on Sorcery-class slots."
+      ],
+      "tips": [
+        "Frostfire Efreet's Living Flame does not stack, so one copy on Slot 1 is enough; use other partners for second traits.",
+        "Dreadful Efreet's Stoke triggers on defend or provoke; use it as a manual potency spike when a boss survives the first Burning cycle."
+      ],
+      "commentary": {
+        "turnOrder": "Wildfire/Frostfire first for Living Flame echo, then Volcanic/Obsidian for Snuff, Ashskin/Djinn for casts and Cerberus/Dreadful as the Stoke anchor."
+      },
+      "upgradePriority": [
+        "Push all staves to tier 35 for the third Stat Slot and second Trick Slot.",
+        "Add Flametongue, Ashbone, Conflagration and Roaring Blaze in the late game."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:pyromancer",
+        "party": [
+          {
+            "creatureId": "creature:wildfire-efreet",
+            "fusionId": "creature:frostfire-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:eradication",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:volcanic-efreet",
+            "fusionId": "creature:obsidian-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:devastation",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ashskin-spellmane",
+            "fusionId": "creature:djinn-pyromancer",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:inferno",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:flamestrike",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:volcano",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:cerberus-banelord",
+            "fusionId": "creature:dreadful-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                null
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:conflagration",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:raze",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:fireball",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          }
+        ],
+        "perkRanks": {
+          "perk:pyromancer:firestarter": 1,
+          "perk:pyromancer:living-flame": 1,
+          "perk:pyromancer:hot-streak": 8,
+          "perk:pyromancer:burn-out": 6,
+          "perk:pyromancer:immolation": 6,
+          "perk:pyromancer:kindle-the-flame": 1
+        },
+        "perkOrder": [
+          "perk:pyromancer:firestarter",
+          "perk:pyromancer:living-flame",
+          "perk:pyromancer:hot-streak",
+          "perk:pyromancer:burn-out",
+          "perk:pyromancer:immolation",
+          "perk:pyromancer:kindle-the-flame"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [],
+        "cardTargets": {},
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "late",
+      "rdTarget": 140,
+      "headline": "Full Efreet furnace at tier 35",
+      "summary": "RD 140 completes the six-Efreet shell: Wildfire/Frostfire, Flametongue/Ashbone, Volcanic/Dreadful, Obsidian/Djinn Pyromancer, Dreadful/Ashskin Spellmane and Ashbone/Wildfire. Conflagration and Roaring Blaze join at rank 10, tier-35 staves and tier-15 gems carry three properties, and partial Relic ranks plus Tier 1 cards enter the plan.",
+      "goals": [
+        "Field all six Efreet slots with Living Flame, In Flames, Infinite Inferno, Ashes to Ashes, Smolder, Stoke and Snuff active.",
+        "Raise Hot Streak to 16, Burn Out and Immolation to 12, and add Conflagration and Roaring Blaze at 10.",
+        "Upgrade gear to tier 35, add Relics at ranks 25 to 35 and Tier 1 Efreet, Cerberus, Devil and Automaton cards."
+      ],
+      "changes": [
+        "Add Flametongue's In Flames and Ashbone's Infinite Inferno to the party.",
+        "Add Blazefury, Ribcracker, Triumvir, Whisper, Arbiter and 5740-NG at partial ranks; no guilds, anointments or ascension yet."
+      ],
+      "tips": [
+        "In Flames also makes your own creatures recover health from Burning, so the whole team stops fearing its own Burn stacks.",
+        "Keep the single Living Flame on Slot 1; stacked copies are wasted because the trait does not stack."
+      ],
+      "commentary": {
+        "relicNotes": "Blazefury at rank 35 heals from Burning and detonates on death; Ribcracker at rank 30 already scales casts. Save Piety for the Gate push rather than pushing ranks past 35 now."
+      },
+      "upgradePriority": [
+        "Prepare tier-50 staves with extra upgrade and Nether Stones for Gate.",
+        "Push Hot Streak, Burn Out and Immolation toward cap and add Pyroblast."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:pyromancer",
+        "party": [
+          {
+            "creatureId": "creature:wildfire-efreet",
+            "fusionId": "creature:frostfire-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:flametongue-efreet",
+            "fusionId": "creature:ashbone-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:volcanic-efreet",
+            "fusionId": "creature:dreadful-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:inferno",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:flamestrike",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:volcano",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:obsidian-efreet",
+            "fusionId": "creature:djinn-pyromancer",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:conflagration",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:raze",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:fireball",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dreadful-efreet",
+            "fusionId": "creature:ashskin-spellmane",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:eradication",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ashbone-efreet",
+            "fusionId": "creature:wildfire-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:pyromancer:firestarter": 1,
+          "perk:pyromancer:living-flame": 1,
+          "perk:pyromancer:hot-streak": 16,
+          "perk:pyromancer:burn-out": 12,
+          "perk:pyromancer:immolation": 12,
+          "perk:pyromancer:kindle-the-flame": 1,
+          "perk:pyromancer:conflagration": 10,
+          "perk:pyromancer:roaring-blaze": 10
+        },
+        "perkOrder": [
+          "perk:pyromancer:firestarter",
+          "perk:pyromancer:living-flame",
+          "perk:pyromancer:hot-streak",
+          "perk:pyromancer:burn-out",
+          "perk:pyromancer:immolation",
+          "perk:pyromancer:kindle-the-flame",
+          "perk:pyromancer:conflagration",
+          "perk:pyromancer:roaring-blaze"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:blazefury",
+            "bearer": 0,
+            "rank": 35
+          },
+          {
+            "relicId": "relic:ribcracker",
+            "bearer": 1,
+            "rank": 30
+          },
+          {
+            "relicId": "relic:triumvir",
+            "bearer": 2,
+            "rank": 30
+          },
+          {
+            "relicId": "relic:whisper",
+            "bearer": 3,
+            "rank": 25
+          },
+          {
+            "relicId": "relic:arbiter",
+            "bearer": 4,
+            "rank": 25
+          },
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 5,
+            "rank": 25
+          }
+        ],
+        "cardTargets": {
+          "cardset:efreet": 1,
+          "cardset:cerberus": 1,
+          "cardset:devil": 1,
+          "cardset:automaton": 1
+        },
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "gate",
+      "rdTarget": 320,
+      "headline": "Gate of the Gods: Nether fire and Tier 2 cards",
+      "summary": "At RD 320 all six staves reach tier 50 with extra upgrades and Nether Stones aimed at Limitless, Pyre, Twin Souls and Frenzy. Gems stay tier 15 with a fourth slot, Relics rise to ranks 60 to 75, cards reach Tier 2, and Cauterize, Flashover, Pyroblast and deeper Conflagration/Roaring Blaze are online; Empowering Flames still waits for Endgame.",
+      "goals": [
+        "Upgrade all six staves to tier 50 with extra upgrade and enable Nether Stones.",
+        "Add fourth Spell Gems and target Limitless and Pyre on Nether Stones.",
+        "Rank Relics to 60 to 75, raise cards to Tier 2 and push Firestarter, Living Flame, Hot Streak, Burn Out, Immolation and Conflagration ranks inside Gate caps."
+      ],
+      "changes": [
+        "Add Pyroblast rank 8, Cauterize and Flashover; keep Empowering Flames locked.",
+        "No guilds, anointments or ascension in Gate."
+      ],
+      "tips": [
+        "Nether Stones are random rolls; treat Limitless and Pyre as targets and accept substitutes rather than delaying Gate progress.",
+        "Pyroblast casts Scourge spells based on enemy class when Burning ticks; it is extra value on top of Hot Streak scaling, not a replacement."
+      ],
+      "commentary": {
+        "gate": "Gate envelope allows tier-50 plus extra Artifacts, Nether Stones, Relic ranks up to 100 and card Tier 2; guilds, anointments and ascension activate only at RD 415+."
+      },
+      "upgradePriority": [
+        "Save for Empowering Flames ascension, Sorcery Guild 50 and five Nebodar anointments.",
+        "Finish rank-100 Relics and Tier 3 cards at Endgame."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:pyromancer",
+        "party": [
+          {
+            "creatureId": "creature:wildfire-efreet",
+            "fusionId": "creature:frostfire-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:flame-lash"
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:limitless",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:flame-lash",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:flametongue-efreet",
+            "fusionId": "creature:ashbone-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:devastation"
+            },
+            "artifactTraitId": "trait:eradication",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:frenzy",
+                null
+              ],
+              "spellIds": [
+                "spell:devastation",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:flamestrike",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:volcanic-efreet",
+            "fusionId": "creature:dreadful-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:firestorm"
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:firestorm",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:inferno",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:flamestrike",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:volcano",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:raze",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:obsidian-efreet",
+            "fusionId": "creature:djinn-pyromancer",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:inferno"
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:kindle",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:conflagration",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:raze",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:fireball",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dreadful-efreet",
+            "fusionId": "creature:ashskin-spellmane",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:napalm"
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:flame-lash",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ashbone-efreet",
+            "fusionId": "creature:wildfire-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:flame-lash"
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:devastation",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:flamestrike",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:pyromancer:firestarter": 1,
+          "perk:pyromancer:living-flame": 1,
+          "perk:pyromancer:hot-streak": 22,
+          "perk:pyromancer:burn-out": 17,
+          "perk:pyromancer:immolation": 17,
+          "perk:pyromancer:kindle-the-flame": 1,
+          "perk:pyromancer:conflagration": 16,
+          "perk:pyromancer:pyroblast": 8,
+          "perk:pyromancer:roaring-blaze": 16,
+          "perk:pyromancer:cauterize": 1,
+          "perk:pyromancer:flashover": 1
+        },
+        "perkOrder": [
+          "perk:pyromancer:firestarter",
+          "perk:pyromancer:living-flame",
+          "perk:pyromancer:hot-streak",
+          "perk:pyromancer:burn-out",
+          "perk:pyromancer:immolation",
+          "perk:pyromancer:kindle-the-flame",
+          "perk:pyromancer:conflagration",
+          "perk:pyromancer:pyroblast",
+          "perk:pyromancer:roaring-blaze",
+          "perk:pyromancer:cauterize",
+          "perk:pyromancer:flashover"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:blazefury",
+            "bearer": 0,
+            "rank": 75
+          },
+          {
+            "relicId": "relic:ribcracker",
+            "bearer": 1,
+            "rank": 70
+          },
+          {
+            "relicId": "relic:triumvir",
+            "bearer": 2,
+            "rank": 70
+          },
+          {
+            "relicId": "relic:whisper",
+            "bearer": 3,
+            "rank": 65
+          },
+          {
+            "relicId": "relic:arbiter",
+            "bearer": 4,
+            "rank": 65
+          },
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 5,
+            "rank": 60
+          }
+        ],
+        "cardTargets": {
+          "cardset:efreet": 2,
+          "cardset:cerberus": 2,
+          "cardset:devil": 2,
+          "cardset:automaton": 2
+        },
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "endgame",
+      "rdTarget": 500,
+      "headline": "Living Flame ascension and Nebodar pyre",
+      "summary": "The RD 500 snapshot maxes all sixteen Pyromancer perks including ascension Empowering Flames, adds Sorcery Guild rank 50, the five Nebodar anointments, Tier 3 Efreet/Cerberus/Devil/Automaton cards and rank-100 Relics. Every slot is a tier-50 extra-upgrade staff with four tier-15 gems and targeted Nether traits for a complete Burning furnace.",
+      "goals": [
+        "Ascend Pyromancer for Empowering Flames and reach Sorcery Guild rank 50.",
+        "Equip Flashover, Backdraft, Combustion, Burn Their Corpses and Enduring Rage from Nebodar's pool.",
+        "Max the full sixteen-perk Pyromancer tree, finish all Relics at 100 and all four card sets at Tier 3."
+      ],
+      "changes": [
+        "Add Backdraft, Combustion, Burn Their Corpses, From Ashes and Empowering Flames.",
+        "Curated Nether targets include Limitless, Twin Souls, Overpowered, Appreciation For Ancestry and Pyre."
+      ],
+      "tips": [
+        "Empowering Flames turns Living Flame healing into Attack and Intelligence, making the party's self-healing from Burning double as a stat engine.",
+        "Simulator burning interactions rely on approx clauses; treat the optimizer-tested score as best-found under assumptions, not proof of exact in-game tick orders."
+      ],
+      "commentary": {
+        "macros": "Engine loop: Firestarter Burning on all enemies -> Devastation/Inferno raise duration and potency -> every tick feeds Hot Streak, Burn Out, Conflagration and Pyroblast -> Living Flame echoes to the room -> kills trigger Roaring Blaze -> In Flames heals the party and Empowering Flames converts that healing into stats -> From Ashes resurrects fallen Efreet.",
+        "weakness": "Optimizer-tested, best-found under assumptions. Coverage 97% (214 exact, 111 approx); Pyromancer Burning payoffs rely on parser rank-scaling assumptions. Watch for debuff cleansing, Silence and anti-Burning enemies."
+      },
+      "upgradePriority": [
+        "Priority: Empowering Flames > rank-100 Blazefury and Ribcracker > Flashover anointment > Tier 3 Efreet and Cerberus cards.",
+        "Nether Limitless rolls are last; they are random upside."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:pyromancer",
+        "party": [
+          {
+            "creatureId": "creature:wildfire-efreet",
+            "fusionId": "creature:frostfire-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:flame-lash"
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:limitless",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:flame-lash",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:flametongue-efreet",
+            "fusionId": "creature:ashbone-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:devastation"
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:overpowered",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:devastation",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:volcanic-efreet",
+            "fusionId": "creature:dreadful-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:firestorm"
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:armiger-strike",
+                null
+              ],
+              "spellIds": [
+                "spell:kindle",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:volcano",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:obsidian-efreet",
+            "fusionId": "creature:djinn-pyromancer",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:inferno"
+            },
+            "artifactTraitId": "trait:eradication",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:appreciation-for-ancestry",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:firestorm",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:inferno",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:dreadful-efreet",
+            "fusionId": "creature:ashskin-spellmane",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:napalm"
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:twin-souls",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:napalm",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:volcano",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:flamestrike",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:ashbone-efreet",
+            "fusionId": "creature:wildfire-efreet",
+            "artifact": {
+              "typeId": "staff",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:intelligence",
+                "artmod:intelligence",
+                "artmod:intelligence"
+              ],
+              "trickSlots": [
+                "artmod:spellpotency",
+                "artmod:spellpotency"
+              ],
+              "spellSlotId": "spell:flame-lash"
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:armiger-strike",
+                null
+              ],
+              "spellIds": [
+                "spell:kindle",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flamestrike",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:conflagration",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:swapsorcery",
+                  "gemprop:increaseddamage",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:pyromancer:firestarter": 1,
+          "perk:pyromancer:living-flame": 1,
+          "perk:pyromancer:hot-streak": 25,
+          "perk:pyromancer:burn-out": 20,
+          "perk:pyromancer:immolation": 20,
+          "perk:pyromancer:kindle-the-flame": 1,
+          "perk:pyromancer:conflagration": 20,
+          "perk:pyromancer:pyroblast": 10,
+          "perk:pyromancer:roaring-blaze": 20,
+          "perk:pyromancer:cauterize": 1,
+          "perk:pyromancer:flashover": 1,
+          "perk:pyromancer:backdraft": 1,
+          "perk:pyromancer:combustion": 20,
+          "perk:pyromancer:burn-their-corpses": 1,
+          "perk:pyromancer:from-ashes": 25,
+          "perk:pyromancer:empowering-flames": 1
+        },
+        "perkOrder": [
+          "perk:pyromancer:firestarter",
+          "perk:pyromancer:living-flame",
+          "perk:pyromancer:hot-streak",
+          "perk:pyromancer:burn-out",
+          "perk:pyromancer:immolation",
+          "perk:pyromancer:kindle-the-flame",
+          "perk:pyromancer:conflagration",
+          "perk:pyromancer:pyroblast",
+          "perk:pyromancer:roaring-blaze",
+          "perk:pyromancer:cauterize",
+          "perk:pyromancer:flashover",
+          "perk:pyromancer:backdraft",
+          "perk:pyromancer:combustion",
+          "perk:pyromancer:burn-their-corpses",
+          "perk:pyromancer:from-ashes",
+          "perk:pyromancer:empowering-flames"
+        ],
+        "anointments": [
+          "perk:pyromancer:flashover",
+          "perk:pyromancer:backdraft",
+          "perk:pyromancer:combustion",
+          "perk:pyromancer:burn-their-corpses",
+          "perk:hell-knight:enduring-rage"
+        ],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:blazefury",
+            "bearer": 1,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:ribcracker",
+            "bearer": 0,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:triumvir",
+            "bearer": 5,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:whisper",
+            "bearer": 3,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:arbiter",
+            "bearer": 2,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:5740-ng",
+            "bearer": 4,
+            "rank": 100
+          }
+        ],
+        "cardTargets": {
+          "cardset:efreet": 3,
+          "cardset:cerberus": 3,
+          "cardset:devil": 3,
+          "cardset:automaton": 3
+        },
+        "guildTargets": {
+          "sorcery": 50
+        }
+      }
+    }
+  ],
+  "evidence": {
+    "verification": "simulated",
+    "dataVersion": "2026-12-19",
+    "summary": "Optimizer-tested, best-found under assumptions. Five stages from RD 22 to RD 500 pass legality and envelope checks with zero warnings; the endgame Efreet furnace was run through the optimizer under Endgame caps and evaluated across dummy, enemy, master, realm-pack and Gate scenarios.",
+    "rd": 500,
+    "scenarioIds": [
+      "master:efreet",
+      "master:cerberus",
+      "master:djinn",
+      "realm:pack:great-pandemonium:rd64",
+      "realm:pack:great-pandemonium:rd240",
+      "realm:pack:great-pandemonium:rd415",
+      "realm:pack:caustic-reactor:rd240",
+      "gate:vulcanar:d6"
+    ],
+    "engineSupport": "strong",
+    "knownModelGaps": [
+      "Pyromancer Burning payoffs (Burn Out, Hot Streak, Conflagration, Pyroblast, Roaring Blaze, From Ashes) are modeled through approx-tier parser assumptions.",
+      "Burning tick ordering, Living Flame echo timing and In Flames conversion are approximations of in-game sequencing.",
+      "Some Pyromancer perks are strong in the simulator because they trigger every tick; real enemy healing/debuff cleansing can change uptime.",
+      "Enemy benchmark clear can mis-report when start-of-battle fire kills the wave before the turn loop records it.",
+      "Coverage 97% (214 exact, 111 approx, 0 unmodeled) is reported for transparency; Nether Stone effects are random rolls."
+    ],
+    "optimizer": {
+      "dummyDamage": 2674696522,
+      "enemySurvivabilityPct": 100,
+      "coveragePct": 97,
+      "objectives": [
+        "Dummy damage at Lv 100, 5 turns, max gear, all baselines on.",
+        "Enemy attack benchmark survival at Lv 100, 10 turns.",
+        "Coverage tracked by exact/approx/unmodeled clauses.",
+        "Endgame caps enforced for artifacts, gems, Relics and cards."
+      ],
+      "notes": [
+        "Optimizer-tested · best found under assumptions. stageId=endgame, gearPolicy=upgrade; creatures, fusions, order, traits, perks and cards locked.",
+        "Optimizer ran with stageId endgame and gearPolicy upgrade, preserving Efreet identities, fire gems, relic names, cards and Sorcery Guild.",
+        "Final endgame snapshot matched optimizer limits with no required gear changes."
+      ]
+    },
+    "sim": {
+      "horizonTurns": 10,
+      "clearedScenarios": [
+        "master:efreet",
+        "master:cerberus",
+        "master:djinn",
+        "realm:pack:great-pandemonium:rd64",
+        "realm:pack:great-pandemonium:rd240",
+        "realm:pack:great-pandemonium:rd415",
+        "realm:pack:caustic-reactor:rd240",
+        "gate:vulcanar:d6"
+      ],
+      "failedScenarios": [],
+      "notes": [
+        "Simulated scenario run at Lv 100, 10-turn horizon, max gear, all baselines on: cleared 8 of 8 listed scenarios (profile-only excluded).",
+        "Scenario suite at Lv 100, 10-turn horizon, max gear, all baselines on cleared all listed master, realm-pack and Gate scenarios.",
+        "Profile-only falsegod, nether and story scenarios are excluded from scenarioIds and clearedScenarios."
+      ]
+    }
+  },
+  "curator": "Siralum Atlas",
+  "revision": 1
+}

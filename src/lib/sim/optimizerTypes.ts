@@ -1,4 +1,4 @@
-import type { AppData, Build, DataIndexes, PartySlot } from '../types';
+import type { AppData, AtlasGuideStageId, Build, DataIndexes, PartySlot } from '../types';
 import type {
   CoverageSummary,
   CoverageTierCounts,
@@ -118,6 +118,53 @@ export interface OptimizerGoalWeights extends GoalWeights {
   control?: number;
 }
 
+/** Optional artifact tier step keyed by Realm Depth (highest step with rd <= sim.realmDepth applies). */
+export interface OptimizerArtifactTierStep {
+  rd: number;
+  maxArtifactTier: number;
+}
+
+/**
+ * Gear/progression caps enforced throughout the optimizer (fills, sanitizers, local searches and
+ * candidate validation). Omitted fields are uncapped for default behavior; a `stageId` preset starts
+ * from the Atlas stage planning envelope (advisory, not a game restriction).
+ */
+export interface OptimizerGearCaps {
+  maxArtifactTier?: number;
+  allowExtraUpgrade?: boolean;
+  maxGemTier?: number;
+  /** 0 = no Relics allowed. */
+  maxRelicRank?: number;
+  /** 0 = no card targets allowed. */
+  maxCardTier?: number;
+  allowNether?: boolean;
+  allowGuilds?: boolean;
+  allowAnointments?: boolean;
+  allowAscension?: boolean;
+  /** Candidate-creature Realm Depth planning bound (null = uncapped). */
+  maxCreatureRd?: number | null;
+  allowExotics?: boolean;
+  artifactTierSchedule?: OptimizerArtifactTierStep[];
+}
+
+/** Alias for callers that prefer the stage-oriented name. */
+export type StageCaps = OptimizerGearCaps;
+
+/** Fully resolved caps (all fields concrete); null means default uncapped behavior. */
+export interface ResolvedOptimizerGearCaps {
+  maxArtifactTier: number;
+  allowExtraUpgrade: boolean;
+  maxGemTier: number;
+  maxRelicRank: number;
+  maxCardTier: number;
+  allowNether: boolean;
+  allowGuilds: boolean;
+  allowAnointments: boolean;
+  allowAscension: boolean;
+  maxCreatureRd: number | null;
+  allowExotics: boolean;
+}
+
 export interface OptimizerRequestExtras {
   /** Explicit constraints; legacy top-level required/banned arrays remain supported and merged. */
   constraints?: Partial<OptimizerConstraintsExtended>;
@@ -126,6 +173,11 @@ export interface OptimizerRequestExtras {
   locks?: Partial<OptimizerSlotLocks>;
   /** When specMode === 'choose', restrict the searched specializations to these ids (empty = none allowed). */
   allowedSpecIds?: string[] | null;
+  /** Enforced optimizer caps; stageCaps is an alias merged before gearCaps. */
+  gearCaps?: OptimizerGearCaps | null;
+  stageCaps?: OptimizerGearCaps | null;
+  /** Atlas stage preset: starts from STAGE_ENVELOPES[stageId] before applying explicit caps. */
+  stageId?: AtlasGuideStageId | null;
 }
 
 export type OptimizerRequestInput = Omit<OptimizerRequest, 'goals' | 'acquisition' | 'timeBudgetMs'> & {
@@ -237,6 +289,10 @@ export interface OptimizerResultExtras {
   partnerPoolScope: PartnerPoolScope;
   locks: OptimizerSlotLocks;
   constraints: OptimizerConstraintsExtended;
+  /** Resolved caps actually enforced by this run (null = default uncapped behavior). */
+  gearCaps: ResolvedOptimizerGearCaps | null;
+  /** Atlas stage preset used for the caps, when any. */
+  stageId: AtlasGuideStageId | null;
   infeasible: boolean;
   infeasibleReason: string | null;
   warnings: string[];
@@ -280,6 +336,8 @@ export interface OptimizerFullRequest extends Omit<OptimizerRequestInput, 'goals
   partnerPoolScope: PartnerPoolScope;
   locks: OptimizerSlotLocks;
   fusionPolicy: FusionPolicy;
+  gearCaps: ResolvedOptimizerGearCaps | null;
+  stageId: AtlasGuideStageId | null;
 }
 
 export interface OptimizeConfig {
@@ -302,6 +360,10 @@ export interface OptimizeConfig {
   maxCost: number;
   constraints: OptimizerConstraintsExtended;
   locks: OptimizerSlotLocks;
+  /** Persisted optimizer stage/gear caps (optional for backwards compatibility with stored configs). */
+  stageId?: AtlasGuideStageId | null;
+  gearCaps?: OptimizerGearCaps | null;
+  stageCaps?: OptimizerGearCaps | null;
 }
 
 export type OptimizerProgressCallback = (p: OptimizerProgress) => void;

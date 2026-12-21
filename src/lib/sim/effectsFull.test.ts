@@ -781,6 +781,22 @@ describe('card tier parsing', () => {
   });
 });
 
+describe('Barrier absorption parser regression', () => {
+  it('parses Barrier absorption wording as grantBarrier, never as spell damage', () => {
+    for (const name of ['Divine Aegis', 'Holy Armor', 'Holy Bulwark', 'Mental Barrier', 'Corpse Shield']) {
+      const model = analyzeSpell(spellByName(name));
+      const actions = model.ir!.clauses.flatMap((clause) => clause.actions);
+      expect(actions.some((a) => a.type === 'dealDamage'), `${name} should not deal damage`).toBe(false);
+      expect(actions.some((a) => a.type === 'grantBarrier'), `${name} should grant Barrier`).toBe(true);
+      expect(model.damage, `${name} legacy damage`).toBeNull();
+    }
+    // A real damage + Barrier spell keeps its damage action.
+    const bloodShield = analyzeSpell(spellByName('Blood Shield'));
+    expect(bloodShield.damage?.tier.key).toBe('large');
+    expect(bloodShield.ir!.clauses.flatMap((c) => c.actions).some((a) => a.type === 'dealDamage')).toBe(true);
+  });
+});
+
 describe('legacy model compatibility and helpers', () => {
   it('keeps legacy fields populated while exposing IR/coverage helpers', () => {
     const fireball = analyzeSpell(spellByName('Fireball'));

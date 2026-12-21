@@ -1,0 +1,2180 @@
+{
+  "slug": "hell-knight-infernal-vanguard",
+  "name": "Hell Knight — Infernal Vanguard",
+  "specializationId": "spec:hell-knight",
+  "tags": [
+    "boss-killer",
+    "glass-cannon",
+    "combo"
+  ],
+  "difficulty": "intermediate",
+  "summary": "Crit-Savage sword vanguard that stacks extra attacks, critical triggers and Hellion scaling into a late-battle execution engine.",
+  "overview": "Infernal Vanguard is the purest expression of the Hell Knight fantasy: six sword-wielding attackers that turn every attack into another attack. Magma Diver hands the whole party Savage and Splashing, Reckless Abandon converts Savage into guaranteed critical strikes, and Enduring Rage adds a baseline extra attack on every creature. Asura Bonebreaker supplies Ferocity for even more critical chance, Asura Heartripper supplies Pummel for critical damage, Asura Gutslasher chains Sidewinder attacks, Asura Fleshstomper reacts to every allied critical hit, and Asura Strangler adds Silenced and Bleeding pressure. Skeleton Sniper and Skeleton Gunslinger bring the highest attack and speed in the early and mid game, Shadow Reaper provides cleave, and Chaos Devil partners add Smoking Kills to push damage against same-class enemies. At endgame Hellion is the payoff: each attack in the battle permanently raises attack damage, so long fights and Gate bosses melt once the engine is online. Chaos Guild, four full attack card sets, six attack relics and Nebodar's anointment pool all reinforce the same plan. This is an Optimizer-tested, best-found-under-assumptions loadout: all numbers come from the simulator under documented settings, while Death Sentence, Executioner and Deadly Calm are kept for their installed game text even though the model does not score them.",
+  "commentary": {
+    "turnOrder": "Lead with Slot 1 Asura Bonebreaker so Ferocity and its Asura package open the fight, then Slot 2 Asura Gutslasher and Slot 3 Asura Fleshstomper to start the critical chain. Slot 4 Skeleton Sniper and Slot 5 Skeleton Gunslinger follow with the highest raw attack output, and Slot 6 Shadow Reaper closes by cleaning up wounded targets. In practice the exact order matters less than keeping Bonebreaker alive: the simulator resolves allies in slot order, and any creature that dies drops its contribution to later slots. Put the fastest relic bearers such as Vitreous and Thousand Needles on the creatures that attack most often (Slots 1 and 2 in the endgame snapshot).",
+    "macros": "There are no manual setup rounds in the simulator: Magma Diver applies Savage and Splashing at battle start, Reckless Abandon makes Savage attacks critically strike, and Enduring Rage adds the extra attack automatically. In real play open with Bonebreaker's attack, then let Gutslasher and Fleshstomper follow; use attack-based Chaos gems such as Flame Lash and Kindle whenever a target survives the first swing. The core line is attack -> critical -> Sidewinder or Marked With Blood follow-up -> Hellion stack -> bigger next attack. Against high-defense bosses, keep Splashing alive and focus the lowest-health target so Shadow Reaper's execute threshold triggers sooner.",
+    "statPriorities": "Attack is the only offensive stat that matters for the sword plan; Speed is the secondary stat because it sets turn order and critical/dodge ratings. Socket Attack in all three Stat Slots on every sword and take Attack Damage plus Critical Chance in both Trick Slots. Among secondary stat options, Attack/Speed hybrids on Slot 4 Skeleton Sniper are reasonable, but pure Attack gems and stat sockets are better than splitting into Intelligence. Health comes from relic ranks and Blood Weapon-style traits rather than dedicated sockets.",
+    "matchups": "Strong against single-target Gate bosses and Nether Bosses that let the party stack attacks over several turns, because Hellion and Vitreous both scale with battle length. Good against bulky realm packs where Splashing and Shadow Reaper cleave shorten waves. Weaker against enemies that punish attacks with recoil, mass Scorned (Indomitable blocks Scorned for your creatures once purchased), or heavy dodge/evasion before Dreadnaught is online. High-burst enemy packs can trade favourably into a low-health Asura line, so the relic sustain from Thirst For Blood and Fleshripper matters.",
+    "weakness": "The shell is fragile: Asura have 9 to 12 base defense and Reaper has 12, so enemy attack benchmarks can drop two or three creatures before the engine snowballs. Death Sentence, Executioner and Deadly Calm are compile-dead in the simulator, and Dreadnaught, Bolster, Inner Focus and Massacre are mis-modeled, so part of the listed power is installed-text value rather than simulated damage. The build also has no native healing beyond critical heals, relic sustain and Blood Weapon sockets, so healing-reduction or anti-crit effects are real counters.",
+    "whenToUse": "Use Infernal Vanguard when you want a classic attack-carry Hell Knight that scales into long boss fights and still farms realm packs quickly. It is a strong first Hell Knight guide for players who like direct attack plans, but players who want a sturdier or spell-driven Hell Knight should look at Pyre Charge.",
+    "gate": "Core gates are the Hell Knight specialization, the Nebodar False God bounty pool for the listed anointments, Chaos Guild rank 50, and the Asura, Reaper, Skeleton and Devil card sets. Endgame gear assumes tier-50 Artifacts with the post-50 extra upgrade, Nether Stones with targeted rolls, and six relics ranked to 100. The endgame snapshot costs about 604,500 Brimstone for Artifacts, 3,179,400 Piety for relics, 691 perk points, 30 card copies and 50 Chaos Guild ranks; creature copies, fusion costs, Amber, Crystal and trait materials are not priced by the planner.",
+    "mandatory": "Must-have pieces are Enduring Rage, Magma Diver and Reckless Abandon, because they create the extra attack and the guaranteed critical loop. Asura Bonebreaker's Ferocity and Asura Heartripper's Pummel are the core trait pair, and Hellion is the endgame ascension payoff. Sword Artifacts with Attack stats and Attack Damage tricks, Chaos Guild, and the four attack card families complete the identity. Death Sentence and Executioner are iconic installed-text pieces; keep them if you want the authentic Hell Knight sheet, but do not count on them for simulated damage.",
+    "anointNotes": "Endgame uses five Nebodar-pool anointments: Enduring Rage, Reckless Abandon, Magma Diver, Frenzy and War Paint. Enduring Rage and Magma Diver stack extra attacks and Savage uptime, while Reckless Abandon reinforces critical strikes and Frenzy (Gladiator) rewards the heavy Trick Slot debuff plan from Savage On Damage and your gems. War Paint adds stats per permanent Arsenal Spell equipped; in this loadout it is a modest stat filler that keeps the anointment list inside Nebodar's Hell Knight, Pyromancer and Gladiator pool. Anointments are endgame-only in this planning envelope, so none of them appear in early through Gate snapshots.",
+    "relicNotes": "Relic ranks are a late-game Piety sink, so the progression stages deliberately use partial ranks: 25 to 35 in Late, 60 to 75 in Gate and 100 in Endgame. Vitreous is the primary scaling relic (more attacks -> more attack and critical chance), Thousand Needles adds extra attacks and casts, Prime & Ventus supports Agile and Savage criticals, Ferro adds Proficient and relic strikes, Temptation punishes enemy attacks and strips defending/provoking, and Fleshripper adds Bleeding sustain. Bearers in the snapshots are chosen to match slots, and the Reliquary attunement is free; re-attune freely if you swap creatures.",
+    "changelog": "Revision 1: initial Atlas-curated release with five stage snapshots (Early RD 15 to Endgame RD 500), Nebodar anointment package, Chaos Guild rank 50, full card sets and optimized Artifact, gem and Nether blueprints."
+  },
+  "stages": [
+    {
+      "id": "early",
+      "rdTarget": 15,
+      "headline": "Skeleton starters and first sword tricks",
+      "summary": "Two skeleton sword carriers open the Hell Knight plan at RD 15. Skeleton Sniper fuses with Twisted Devil for Head Shot and Dragon's Undoing, while Skeleton Gunslinger brings Quick Shot; executioner ranks and a tier-5 sword start the attack-damage ramp.",
+      "goals": [
+        "Field Skeleton Sniper (fused with Twisted Devil) and Skeleton Gunslinger.",
+        "Craft tier-5 Sword Artifacts with one Attack stat and one trick each.",
+        "Buy early ranks of Executioner and Death Sentence."
+      ],
+      "changes": [
+        "Start with two creatures only; empty slots stay pristine until the campaign.",
+        "Use tier-5 swords, tier-5 gems and no relics, cards, Nether or guilds."
+      ],
+      "tips": [
+        "Twisted Devil changes the fused slot to Chaos class, so its gems can be Chaos spells while the unfused Skeleton Gunslinger uses Death gems.",
+        "Keep gems at tier 5: one property per gem is enough before the RD 25 envelope."
+      ],
+      "commentary": {
+        "weakness": "Two low-defense skeletons with only tier-5 gear are fragile and rely on raw attack; do not expect them to tank story bosses without heals."
+      },
+      "upgradePriority": [
+        "Push both Swords to tier 15 for the Artifact Trait Slot.",
+        "Add Asura Bonebreaker and Asura Gutslasher in the mid game."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:hell-knight",
+        "party": [
+          {
+            "creatureId": "creature:skeleton-sniper",
+            "fusionId": "creature:twisted-devil",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:kindle",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:skeleton-gunslinger",
+            "fusionId": null,
+            "artifact": {
+              "typeId": "sword",
+              "tier": 5,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                null,
+                null
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": null,
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:death-blossom",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:soul-rage",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:vampirism",
+                "tier": 5,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  null,
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          }
+        ],
+        "perkRanks": {
+          "perk:hell-knight:executioner": 3,
+          "perk:hell-knight:death-sentence": 2
+        },
+        "perkOrder": [
+          "perk:hell-knight:executioner",
+          "perk:hell-knight:death-sentence"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [],
+        "cardTargets": {},
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "mid",
+      "rdTarget": 52,
+      "headline": "Asura engine comes online",
+      "summary": "Four attackers at RD 52 add Asura Bonebreaker, Asura Gutslasher, Asura Blooddrinker and Asura Heartripper alongside Shadow Reaper. Enduring Rage, Magma Diver and Reckless Abandon turn every slot into a Savage critical attacker, and tier-15 swords unlock trait sockets.",
+      "goals": [
+        "Unlock Enduring Rage, Magma Diver and Reckless Abandon.",
+        "Fuse Asura pairs for Ferocity, Pummel, Sidewinder and Thirst For Blood.",
+        "Upgrade swords to tier 15 and gems to tier 10 with Artifact Trait Sockets."
+      ],
+      "changes": [
+        "Roster grows to four: Bonebreaker, Gutslasher, Fleshstomper/Reaper line and Gunslinger.",
+        "Replace tier-5 gear with tier-15 Artifacts and tier-10 gems."
+      ],
+      "tips": [
+        "Bonebreaker keeps Ferocity; fuse it with Skeleton Sniper to borrow Head Shot and set effective class to Death for that slot's gems.",
+        "At tier 15 the Trait Slot opens, so socket global attack traits such as Bloodline and Blood Weapon."
+      ],
+      "commentary": {
+        "turnOrder": "Open with Bonebreaker, then Gutslasher, Shadow Reaper and Gunslinger. Bonebreaker's Ferocity boosts every later attacker in the slot order."
+      },
+      "upgradePriority": [
+        "Reach sword tier 35 for the third Stat Slot and second Trick Slot.",
+        "Save Piety for the Reliquary at RD 65."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:hell-knight",
+        "party": [
+          {
+            "creatureId": "creature:asura-bonebreaker",
+            "fusionId": "creature:skeleton-sniper",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                null
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:bone-spear",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:gore-claws",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:murder-of-crows",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:asura-gutslasher",
+            "fusionId": "creature:asura-blooddrinker",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                null
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:firestorm",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:shadow-reaper",
+            "fusionId": "creature:asura-heartripper",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                null
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:inferno",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:volcano",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:skeleton-gunslinger",
+            "fusionId": "creature:twisted-devil",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 15,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                null
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                null
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  null
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 10,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  null
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": null
+          },
+          {
+            "creatureId": null
+          }
+        ],
+        "perkRanks": {
+          "perk:hell-knight:enduring-rage": 1,
+          "perk:hell-knight:magma-diver": 1,
+          "perk:hell-knight:reckless-abandon": 1,
+          "perk:hell-knight:executioner": 10,
+          "perk:hell-knight:death-sentence": 6
+        },
+        "perkOrder": [
+          "perk:hell-knight:enduring-rage",
+          "perk:hell-knight:magma-diver",
+          "perk:hell-knight:reckless-abandon",
+          "perk:hell-knight:executioner",
+          "perk:hell-knight:death-sentence"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [],
+        "cardTargets": {},
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "late",
+      "rdTarget": 140,
+      "headline": "Full swords, Relics and Tier 1 card sets",
+      "summary": "The full six-creature endgame shell is assembled by RD 140: three Asura pairs, Skeleton Sniper with Thunder Salamander, Skeleton Gunslinger with Smoke Devil and Shadow Reaper with Skull Devil. Tier-35 swords, first Relic ranks and Tier 1 Asura, Reaper, Skeleton and Devil cards complete the core.",
+      "goals": [
+        "Field all six endgame attackers with their fusion partners.",
+        "Upgrade every sword to tier 35 and every gem to tier 15.",
+        "Unlock six Relics at ranks 25 to 35 and collect Tier 1 attack cards."
+      ],
+      "changes": [
+        "Add Indomitable and Dreadnaught; keep Hellion locked until endgame.",
+        "Add Relics Vitreous, Thousand Needles, Prime & Ventus, Ferro, Temptation and Fleshripper."
+      ],
+      "tips": [
+        "Thunder Salamander gives Slot 4 Limitless for double-cast Chaos gems; Smoke Devil gives Slot 5 Smoking Kills for same-class damage.",
+        "Relic ranks are the cheapest early boost: stop around rank 30 and save Piety for the Gate push."
+      ],
+      "commentary": {
+        "relicNotes": "Late ranks are 25 to 35: enough to unlock the rank-10 through rank-30 relic perks without draining Piety needed for rank 75 Gate relics."
+      },
+      "upgradePriority": [
+        "Tier-50 Artifacts plus the extra upgrade for Nether Slots.",
+        "Rank Relics toward 75 and raise card sets to Tier 2."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:hell-knight",
+        "party": [
+          {
+            "creatureId": "creature:asura-bonebreaker",
+            "fusionId": "creature:asura-heartripper",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:asura-gutslasher",
+            "fusionId": "creature:asura-blooddrinker",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:asura-fleshstomper",
+            "fusionId": "creature:asura-strangler",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:eradication",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:inferno",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:volcano",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:skeleton-sniper",
+            "fusionId": "creature:thunder-salamander",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:skeleton-gunslinger",
+            "fusionId": "creature:smoke-devil",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:inferno",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:shadow-reaper",
+            "fusionId": "creature:skull-devil",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 35,
+              "extraUpgrade": false,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": null
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": false,
+              "rarity": 0,
+              "traitIds": [
+                null,
+                null,
+                null
+              ],
+              "spellIds": [
+                null,
+                null,
+                null
+              ],
+              "extraGemSlots": 0,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:volcano",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:hell-knight:enduring-rage": 1,
+          "perk:hell-knight:magma-diver": 1,
+          "perk:hell-knight:reckless-abandon": 1,
+          "perk:hell-knight:executioner": 25,
+          "perk:hell-knight:death-sentence": 15,
+          "perk:hell-knight:indomitable": 1,
+          "perk:hell-knight:dreadnaught": 1
+        },
+        "perkOrder": [
+          "perk:hell-knight:enduring-rage",
+          "perk:hell-knight:magma-diver",
+          "perk:hell-knight:reckless-abandon",
+          "perk:hell-knight:executioner",
+          "perk:hell-knight:death-sentence",
+          "perk:hell-knight:indomitable",
+          "perk:hell-knight:dreadnaught"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:vitreous",
+            "bearer": 0,
+            "rank": 35
+          },
+          {
+            "relicId": "relic:thousand-needles",
+            "bearer": 1,
+            "rank": 30
+          },
+          {
+            "relicId": "relic:prime-ventus",
+            "bearer": 2,
+            "rank": 30
+          },
+          {
+            "relicId": "relic:ferro",
+            "bearer": 3,
+            "rank": 25
+          },
+          {
+            "relicId": "relic:temptation",
+            "bearer": 4,
+            "rank": 25
+          },
+          {
+            "relicId": "relic:fleshripper",
+            "bearer": 5,
+            "rank": 25
+          }
+        ],
+        "cardTargets": {
+          "cardset:asura": 1,
+          "cardset:reaper": 1,
+          "cardset:skeleton": 1,
+          "cardset:devil": 1
+        },
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "gate",
+      "rdTarget": 320,
+      "headline": "Gate of the Gods: Nether Stones and Tier 2 cards",
+      "summary": "At RD 320 the six-slot shell adds tier-50 Artifacts with the extra upgrade, Nether Stones targeting Frenzy, Twin Souls, Limitless and other attack traits, tier-15 four-gem loadouts, rank-60 to rank-75 Relics and Tier 2 cards. Executioner and Death Sentence are pushed near cap before ascension.",
+      "goals": [
+        "Craft tier-50 Artifacts with the extra upgrade on all six slots.",
+        "Enable Nether Stones with attack-focused trait and spell targets.",
+        "Raise Relics to ranks 60 to 75 and cards to Tier 2; stay inside the Gate envelope with no guilds, anointments or ascension."
+      ],
+      "changes": [
+        "Add Nether Stones and a fourth Spell Gem per creature.",
+        "Push Executioner to rank 40 and Death Sentence to rank 24."
+      ],
+      "tips": [
+        "Nether Stones are random rolls: treat Frenzy, Twin Souls, Overpowered and Limitless as targets to chase, not guaranteed outcomes.",
+        "Gate envelope excludes guilds and anointments; do not slot them early even though the planner can display them."
+      ],
+      "commentary": {
+        "gate": "Gate caps allow Artifact tier 50 plus extra upgrade, Nether Stones, card Tier 2 and Relic ranks up to 100; guilds, anointments and the Hellion ascension perk wait for endgame."
+      },
+      "upgradePriority": [
+        "Save for Hellion ascension and Chaos Guild rank 50.",
+        "Rank Relics to 100 and finish Tier 3 card sets at RD 415+."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:hell-knight",
+        "party": [
+          {
+            "creatureId": "creature:asura-bonebreaker",
+            "fusionId": "creature:asura-heartripper",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:flame-lash"
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:frenzy",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:flame-lash",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:asura-gutslasher",
+            "fusionId": "creature:asura-blooddrinker",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:devastation"
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:twin-souls",
+                "trait:limitless",
+                null
+              ],
+              "spellIds": [
+                "spell:devastation",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:volcano",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:asura-fleshstomper",
+            "fusionId": "creature:asura-strangler",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:firestorm"
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:twin-souls",
+                "trait:eradication",
+                null
+              ],
+              "spellIds": [
+                "spell:kindle",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:inferno",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:volcano",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:skeleton-sniper",
+            "fusionId": "creature:thunder-salamander",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:napalm"
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:twin-souls",
+                "trait:overpowered",
+                null
+              ],
+              "spellIds": [
+                "spell:firestorm",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:skeleton-gunslinger",
+            "fusionId": "creature:smoke-devil",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:inferno"
+            },
+            "artifactTraitId": "trait:frenzy",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:twin-souls",
+                "trait:overpowered",
+                null
+              ],
+              "spellIds": [
+                "spell:flame-lash",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:inferno",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:shadow-reaper",
+            "fusionId": "creature:skull-devil",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:flame-lash"
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:twin-souls",
+                "trait:overpowered",
+                null
+              ],
+              "spellIds": [
+                "spell:devastation",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:volcano",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:hell-knight:enduring-rage": 1,
+          "perk:hell-knight:magma-diver": 1,
+          "perk:hell-knight:reckless-abandon": 1,
+          "perk:hell-knight:executioner": 40,
+          "perk:hell-knight:death-sentence": 24,
+          "perk:hell-knight:indomitable": 1,
+          "perk:hell-knight:dreadnaught": 1
+        },
+        "perkOrder": [
+          "perk:hell-knight:enduring-rage",
+          "perk:hell-knight:magma-diver",
+          "perk:hell-knight:reckless-abandon",
+          "perk:hell-knight:executioner",
+          "perk:hell-knight:death-sentence",
+          "perk:hell-knight:indomitable",
+          "perk:hell-knight:dreadnaught"
+        ],
+        "anointments": [],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:vitreous",
+            "bearer": 0,
+            "rank": 75
+          },
+          {
+            "relicId": "relic:thousand-needles",
+            "bearer": 1,
+            "rank": 70
+          },
+          {
+            "relicId": "relic:prime-ventus",
+            "bearer": 2,
+            "rank": 70
+          },
+          {
+            "relicId": "relic:ferro",
+            "bearer": 3,
+            "rank": 65
+          },
+          {
+            "relicId": "relic:temptation",
+            "bearer": 4,
+            "rank": 65
+          },
+          {
+            "relicId": "relic:fleshripper",
+            "bearer": 5,
+            "rank": 60
+          }
+        ],
+        "cardTargets": {
+          "cardset:asura": 2,
+          "cardset:reaper": 2,
+          "cardset:skeleton": 2,
+          "cardset:devil": 2
+        },
+        "guildTargets": {}
+      }
+    },
+    {
+      "id": "endgame",
+      "rdTarget": 500,
+      "headline": "Hellion ascension and Chaos Guild finishing kit",
+      "summary": "The RD 500 snapshot adds Hellion, Chaos Guild rank 50, five Nebodar-pool anointments, Tier 3 card sets and rank-100 Relics. Slot 3's Nether Any Given Sin plus Indomitable immunity to Scorned is the key endgame interaction, and Goad on Slot 4 feeds the adjacent attackers extra swings.",
+      "goals": [
+        "Ascend Hell Knight and slot Hellion.",
+        "Reach Chaos Guild rank 50 and equip five Nebodar-pool anointments.",
+        "Finish all six Relics at rank 100 and max Tier 3 Asura, Reaper, Skeleton and Devil cards."
+      ],
+      "changes": [
+        "Add Hellion ascension and replace generic Nether targets with curated endgame traits.",
+        "Equip Enduring Rage, Reckless Abandon, Magma Diver, Frenzy and War Paint anointments."
+      ],
+      "tips": [
+        "Any Given Sin afflicts your attackers with Scorned after they attack; Indomitable makes the party immune, turning the drawback into a free attack-damage boost in the simulator and in game.",
+        "Keep the simulator caveat in mind: the optimizer's best-found score does not reward the compile-dead Death Sentence, Executioner or Deadly Calm ranks."
+      ],
+      "commentary": {
+        "macros": "Endgame line: Magma Diver gives Savage -> Reckless Abandon crits -> Bonebreaker/Gutslasher/Fleshstomper trigger chain -> Hellion and Vitreous stack with every swing. Goad on Slot 4 grants adjacent Slots 3 and 5 two extra attacks each turn, and Any Given Sin plus Indomitable converts Scorned into extra damage.",
+        "weakness": "Even at rank-100 Relics the Asura shell is a glass cannon when focused; the enemy benchmark still records casualties. Optimizer-tested, best-found-under-assumptions only: 97% clause coverage with 196 exact and 116 approx clauses, 0 unmodeled."
+      },
+      "upgradePriority": [
+        "Max Death Sentence and Executioner last if you value installed-text completeness over simulated gain.",
+        "Re-attune Relics only if you swap attackers; rank 100 is the hard cap."
+      ],
+      "build": {
+        "notes": "",
+        "specializationId": "spec:hell-knight",
+        "party": [
+          {
+            "creatureId": "creature:asura-bonebreaker",
+            "fusionId": "creature:asura-heartripper",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:flame-lash"
+            },
+            "artifactTraitId": "trait:sword-dance",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:frenzy",
+                "trait:twin-souls",
+                null
+              ],
+              "spellIds": [
+                "spell:flame-lash",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:asura-gutslasher",
+            "fusionId": "creature:asura-blooddrinker",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:devastation"
+            },
+            "artifactTraitId": "trait:eradication",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:wretchedness",
+                null
+              ],
+              "spellIds": [
+                "spell:flame-lash",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:asura-fleshstomper",
+            "fusionId": "creature:asura-strangler",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:savageondamage"
+              ],
+              "spellSlotId": "spell:firestorm"
+            },
+            "artifactTraitId": "trait:armiger-strike",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:any-given-sin",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:devastation",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:skeleton-sniper",
+            "fusionId": "creature:thunder-salamander",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:speed"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:napalm"
+            },
+            "artifactTraitId": "trait:goad",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:overpowered",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:firestorm",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:skeleton-gunslinger",
+            "fusionId": "creature:smoke-devil",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:inferno"
+            },
+            "artifactTraitId": "trait:bloodline",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:pyre",
+                "trait:armiger-strike",
+                null
+              ],
+              "spellIds": [
+                "spell:kindle",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:devastation",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:kindle",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          },
+          {
+            "creatureId": "creature:shadow-reaper",
+            "fusionId": "creature:skull-devil",
+            "artifact": {
+              "typeId": "sword",
+              "tier": 50,
+              "extraUpgrade": true,
+              "statSlots": [
+                "artmod:attack",
+                "artmod:attack",
+                "artmod:attack"
+              ],
+              "trickSlots": [
+                "artmod:attackdamage",
+                "artmod:criticalchance"
+              ],
+              "spellSlotId": "spell:flame-lash"
+            },
+            "artifactTraitId": "trait:blood-weapon",
+            "nether": {
+              "enabled": true,
+              "rarity": 375,
+              "traitIds": [
+                "trait:twin-souls",
+                "trait:pyre",
+                null
+              ],
+              "spellIds": [
+                "spell:napalm",
+                null,
+                null
+              ],
+              "extraGemSlots": 1,
+              "note": ""
+            },
+            "gems": [
+              {
+                "spellId": "spell:firestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:napalm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:flame-lash",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              },
+              {
+                "spellId": "spell:bladestorm",
+                "tier": 15,
+                "propertyIds": [
+                  "gemprop:increaseddamage",
+                  "gemprop:defensepenetration",
+                  "gemprop:caststwice"
+                ]
+              }
+            ],
+            "notes": ""
+          }
+        ],
+        "perkRanks": {
+          "perk:hell-knight:enduring-rage": 1,
+          "perk:hell-knight:magma-diver": 1,
+          "perk:hell-knight:reckless-abandon": 1,
+          "perk:hell-knight:death-sentence": 30,
+          "perk:hell-knight:executioner": 50,
+          "perk:hell-knight:indomitable": 1,
+          "perk:hell-knight:dreadnaught": 1,
+          "perk:hell-knight:hellion": 1
+        },
+        "perkOrder": [
+          "perk:hell-knight:enduring-rage",
+          "perk:hell-knight:magma-diver",
+          "perk:hell-knight:reckless-abandon",
+          "perk:hell-knight:death-sentence",
+          "perk:hell-knight:executioner",
+          "perk:hell-knight:indomitable",
+          "perk:hell-knight:dreadnaught",
+          "perk:hell-knight:hellion"
+        ],
+        "anointments": [
+          "perk:hell-knight:enduring-rage",
+          "perk:hell-knight:reckless-abandon",
+          "perk:hell-knight:magma-diver",
+          "perk:gladiator:frenzy",
+          "perk:gladiator:war-paint"
+        ],
+        "ascensionAllSpecs": false,
+        "relics": [
+          {
+            "relicId": "relic:vitreous",
+            "bearer": 1,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:thousand-needles",
+            "bearer": 0,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:prime-ventus",
+            "bearer": 4,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:ferro",
+            "bearer": 3,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:temptation",
+            "bearer": 2,
+            "rank": 100
+          },
+          {
+            "relicId": "relic:fleshripper",
+            "bearer": 5,
+            "rank": 100
+          }
+        ],
+        "cardTargets": {
+          "cardset:asura": 3,
+          "cardset:reaper": 3,
+          "cardset:skeleton": 3,
+          "cardset:devil": 3
+        },
+        "guildTargets": {
+          "chaos": 50
+        }
+      }
+    }
+  ],
+  "evidence": {
+    "verification": "simulated",
+    "dataVersion": "2026-12-19",
+    "summary": "Optimizer-tested, best-found under assumptions. Five stage snapshots from RD 15 to RD 500 were checked for legality and stage envelopes; the endgame build ran through the optimizer with Endgame caps and was evaluated on dummy, enemy and eight realm/master/Gate scenarios.",
+    "rd": 500,
+    "scenarioIds": [
+      "master:asura",
+      "master:skeleton",
+      "master:reaper",
+      "realm:pack:great-pandemonium:rd240",
+      "realm:pack:great-pandemonium:rd415",
+      "realm:pack:path-of-the-damned:rd415",
+      "gate:vulcanar:d6",
+      "gate:gonfurian:d6"
+    ],
+    "engineSupport": "partial",
+    "knownModelGaps": [
+      "Death Sentence, Executioner and Deadly Calm compile without a scored effect in the simulator; they are kept for installed game text, not simulated output.",
+      "Dreadnaught, Bolster, Inner Focus and Massacre are approximated or mis-modeled (for example Massacre does not widen Splashing as in game).",
+      "Coverage is 97%: 196 exact, 116 approx and 0 unmodeled clauses; approx clauses rely on parser assumptions and tag fallbacks.",
+      "Enemy benchmark results can report no clear when start-of-battle spells wipe the enemy wave before the turn loop records it.",
+      "Burning/Pyre ticks, Nether Stone random rolls and Artifact socket values are planning targets, not guaranteed rolls."
+    ],
+    "optimizer": {
+      "dummyDamage": 6225193,
+      "enemySurvivabilityPct": 62.1,
+      "coveragePct": 97,
+      "objectives": [
+        "Dummy damage over 5 turns at Lv 100, max gear, guild/mastery/knowledge/personality baselines on.",
+        "Enemy attack benchmark survival and clear at Lv 100, 10 turns.",
+        "Coverage tracked as exact/approx/unmodeled clauses; never included in optimizer score.",
+        "Endgame envelope enforced: T50+extra artifacts, T15 gems, Relics to 100, card Tier 3."
+      ],
+      "notes": [
+        "Optimizer-tested · best found under assumptions. stageId=endgame, gearPolicy=upgrade; creatures, fusions, order, traits, perks and cards locked.",
+        "Run mode: optimization with stageId endgame and gearPolicy upgrade; creature, fusion, order, traits, perks and cards locked so curated identity is preserved.",
+        "Optimizer judged the final snapshot under Endgame caps; no further upgrades were found inside the preserved gear identities."
+      ]
+    },
+    "sim": {
+      "horizonTurns": 10,
+      "clearedScenarios": [
+        "master:asura",
+        "master:skeleton",
+        "master:reaper",
+        "realm:pack:great-pandemonium:rd240",
+        "realm:pack:great-pandemonium:rd415",
+        "gate:vulcanar:d6"
+      ],
+      "failedScenarios": [
+        "realm:pack:path-of-the-damned:rd415",
+        "gate:gonfurian:d6"
+      ],
+      "notes": [
+        "Simulated scenario run at Lv 100, 10-turn horizon, max gear, all baselines on: cleared 6 of 8 listed scenarios (profile-only excluded).",
+        "Scenario evals use Lv 100 allies, 10-turn horizon, max gear and all baseline toggles on; profile-only falsegod/nether/story scenarios are excluded.",
+        "Failing scenarios are reported honestly in failedScenarios; they are tuning targets for play and future simulator revisions."
+      ]
+    }
+  },
+  "curator": "Siralum Atlas",
+  "revision": 1
+}

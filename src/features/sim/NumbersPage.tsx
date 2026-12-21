@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, ArrowRight, BarChart3, CheckCircle2, FileText, FlaskConical, Info, Scale, ShieldAlert, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, BarChart3, CheckCircle2, FileText, FlaskConical, Info, Scale, ShieldAlert, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild } from '../../lib/store';
 import { validateBuild } from '../../lib/build';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
+import { buildTeamProfile } from '../../lib/advisor/profile';
+import { measuredAdvice } from '../../lib/advisor/measured';
+import { ADVISOR_LOW_COVERAGE_PCT } from '../../lib/advisor/rules';
 import { loadSimOptions, saveSimOptions } from '../../lib/sim/settings';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
+import { buildComparePath } from '../../lib/compareShare';
+import {
+  COMPARE_SCENARIO_SET_VERSION, classifyCurrentScenario, type CompareScenarioPickSpec,
+} from '../../lib/sim/compareScenarios';
 import type { CombatantSummary, CoverageSummary, PerTurnMetrics, ResolvedScenario, SimMetrics, SimOptions } from '../../lib/sim/types';
 import type { ScenarioDef } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
-import {
-  SCENARIO_ABOVE_RD_LABEL, ScenarioBadges, resolvedScenarioDef, scenarioAboveRdWarning, scenarioNoticeLines,
-} from './ScenarioPicker';
+import { ScenarioSummaryButton, resolvedScenarioDef } from './ScenarioPicker';
 import { EmptyState } from '../../components/ui';
 import { formatNumber } from '../../lib/format';
 import '../sim/sim.css';
@@ -329,32 +334,12 @@ function CoverageDetailLists({ coverage, scope }: { coverage: CoverageSummary; s
 
 function StatTile({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'good' | 'warn' }) {
   return (
-    <div className={`sim-stat${tone ? ` is-${tone}` : ''}`}>
-      <span className="label">{label}</span>
+    <div className={`sim-stat${tone ? ` is-${tone}` : ''}`} title={hint}>
+      <span className="label" title={label}>{label}</span>
       <span className="value">{value}</span>
       {hint && <span className="hint">{hint}</span>}
     </div>
   );
-}
-
-function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState<boolean>(() => (
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia(query).matches
-      : false
-  ));
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia(query);
-    const update = () => setMatches(mq.matches);
-    update();
-    if (typeof mq.addEventListener === 'function') {
-      mq.addEventListener('change', update);
-      return () => mq.removeEventListener('change', update);
-    }
-    return undefined;
-  }, [query]);
-  return matches;
 }
 
 export function NumbersPage() {
@@ -366,14 +351,9 @@ export function NumbersPage() {
   const [options, setOptions] = useState<SimOptions>(() => loadSimOptions());
   const [notice, setNotice] = useState<string | null>(() => readRouteNotice(location.state));
   const enemyCoverageRef = useRef<HTMLDetailsElement>(null);
-  const isMobileViewport = useMediaQuery('(max-width: 720px)');
-  const [settingsOpen, setSettingsOpen] = useState<boolean>(() => (
-    !(typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 720px)').matches)
-  ));
-
-  useEffect(() => {
-    setSettingsOpen(!isMobileViewport);
-  }, [isMobileViewport]);
+  const coverageRef = useRef<HTMLDetailsElement>(null);
+  // Compact density: settings start collapsed on every width; the context line carries the summary.
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const setSim = (next: SimOptions) => { setOptions(next); saveSimOptions(next); };
 
@@ -414,18 +394,23 @@ export function NumbersPage() {
     return merged;
   }, [resolved, result]);
   const summary = useMemo(() => describeScenario(displayResolved), [displayResolved]);
-  const aboveRdWarning = useMemo(
-    () => scenarioAboveRdWarning(displayResolved, options),
-    [displayResolved, options],
-  );
-  const noticeLines = useMemo(
-    () => scenarioNoticeLines(displayResolved, options),
-    [displayResolved, options],
-  );
   const planIssues = useMemo(
     () => (build ? validateBuild(build, data, index) : []),
     [build, data, index],
   );
+  const advisorProfile = useMemo(
+    () => (build ? buildTeamProfile(build, data, index) : null),
+    [build, data, index],
+  );
+  const advisorMeasured = useMemo(() => {
+    if (!build || !result) return [];
+    return measuredAdvice(result, options, build, advisorProfile, {
+      limit: 3,
+      benchmarkName: summary.label,
+      settingsLabel: `${summary.detail} · Ally Lv ${formatNumber(displayResolved.allyLevel)} · ${options.horizon} turn${options.horizon === 1 ? '' : 's'} · ${options.gearMode === 'max' ? 'max gear' : 'benchmark gear'}`,
+      ...(advisorProfile ? { buildFingerprint: advisorProfile.fingerprint } : {}),
+    });
+  }, [build, result, options, advisorProfile, summary.label, summary.detail, displayResolved.allyLevel]);
 
   const enemyRows = useMemo<EnemyRow[]>(() => {
     if (!e) return [];
@@ -564,81 +549,89 @@ export function NumbersPage() {
     el.open = true;
     el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+  const jumpToCoverage = () => {
+    const el = coverageRef.current;
+    if (!el) return;
+    el.open = true;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const measuredStrip = advisorMeasured.slice(0, 3);
+  const lowCoverage = !!coverageTiers && (coverageTiers.modeledPct < ADVISOR_LOW_COVERAGE_PCT || coverageTiers.unmodeled > 0);
+
+  // "Compare in this scenario" handoff: current options + explicit scenario set (current first,
+  // then Dummy and Enemy attack; current is omitted when it is the dummy or not simulatable).
+  const currentCompareClass = classifyCurrentScenario(options, data, index);
+  const compareScenarioPicks: CompareScenarioPickSpec[] = [];
+  const compareScenarioIdentities = new Set<string>();
+  if (currentCompareClass.simulatable) {
+    compareScenarioPicks.push({ kind: 'current' });
+    if (currentCompareClass.identity) compareScenarioIdentities.add(currentCompareClass.identity);
+  }
+  if (!compareScenarioIdentities.has('dummy')) {
+    compareScenarioPicks.push({ kind: 'dummy' });
+    compareScenarioIdentities.add('dummy');
+  }
+  if (!compareScenarioIdentities.has('enemy-attack')) {
+    compareScenarioPicks.push({ kind: 'enemy-attack' });
+    compareScenarioIdentities.add('enemy-attack');
+  }
+  const compareInScenarioPath = buildComparePath([], {
+    route: `/build/${build.id}/compare`,
+    settings: options,
+    scenarioSet: {
+      version: COMPARE_SCENARIO_SET_VERSION,
+      mode: 'custom',
+      picks: compareScenarioPicks,
+      gateDifficulty: 1,
+    },
+  });
 
   return (
     <div className="numbers-page">
       <BuildWorkspaceNav build={build} />
       <div className="sim-page">
-        <header className="sim-head">
-          <div>
-            <div className="eyebrow">Numbers · simulator</div>
-            <h1>{build.name || 'Untitled build'}</h1>
-            <p>
-              {isClear && e ? (
-                <>
-                  Deterministic expected-value model · clear {wavesTotal} {waveWord(wavesTotal)} ({enemyRows.length} {enemyWord(enemyRows.length)})
-                  {' '}· Ally Lv {formatNumber(displayResolved.allyLevel)} vs Enemy Lv {formatNumber(displayResolved.enemyLevel)}
-                  {' '}· RD {formatNumber(displayResolved.realmDepth)} · {options.horizon} turn{options.horizon === 1 ? '' : 's'}.
-                </>
-              ) : (
-                <>
-                  Deterministic expected-value model over {options.horizon} turn{options.horizon === 1 ? '' : 's'} at Level {formatNumber(displayResolved.allyLevel)}
-                  {' '}against {summary.label}.
-                </>
-              )}
-            </p>
-          </div>
-          <div className="sim-head-actions">
-            <Link to={`/build/${build.id}/optimize`} className="btn btn-sm btn-gold"><FlaskConical size={14} /> Optimize</Link>
-            <Link to={`/build/${build.id}/compare`} className="btn btn-sm"><Scale size={14} /> Compare</Link>
-            <Link to={`/build/${build.id}/playbook`} className="btn btn-sm"><FileText size={14} /> Playbook</Link>
-            <Link to={`/build/${build.id}`} className="btn btn-sm btn-ghost"><ArrowLeft size={14} /> Edit</Link>
-          </div>
-        </header>
-
-        <div className={`numbers-scenario-strip${displayResolved.kind === 'fallback-dummy' ? ' is-warn' : ''}`} aria-label="Resolved scenario">
-          <div className="numbers-scenario-main">
-            <ScenarioBadges badges={summary.badges} />
-            <span className="numbers-scenario-detail">{summary.detail}</span>
-          </div>
-          {noticeLines.length > 0 && (
-            <p className="numbers-scenario-warn" title={noticeLines.join(' · ')}>
-              <AlertTriangle size={12} aria-hidden="true" />
-              <span>
-                {noticeLines[0]}
-                {noticeLines.length > 1 ? ` (+${noticeLines.length - 1} more — see Coverage)` : ''}
-              </span>
-            </p>
-          )}
-        </div>
-
         <div className="numbers-settings-details">
-          <button
-            type="button"
-            className="numbers-settings-summary"
-            aria-expanded={settingsOpen}
-            aria-controls="numbers-settings-body"
-            onClick={() => setSettingsOpen((open) => !open)}
-          >
-            <span className="numbers-settings-summary-title">Scenario &amp; settings</span>
-            <span className="numbers-settings-summary-meta">
-              {summary.label} · {isClear ? `${wavesTotal} ${waveWord(wavesTotal)} clear` : 'dummy'} ·
-              {' '}Ally Lv {formatNumber(displayResolved.allyLevel)}{isClear ? ` · Enemy Lv ${formatNumber(displayResolved.enemyLevel)}` : ''} ·
-              {' '}{options.horizon} turn{options.horizon === 1 ? '' : 's'} · {options.gearMode === 'max' ? 'max gear' : 'benchmark gear'}
-            </span>
-            {aboveRdWarning && (
-              <span className="numbers-settings-summary-rd" title={aboveRdWarning}>{SCENARIO_ABOVE_RD_LABEL}</span>
-            )}
-            {scenarioWarnings.length > 0 && (
-              <span className="numbers-settings-summary-warn">{scenarioWarnings.length} warning{scenarioWarnings.length === 1 ? '' : 's'}</span>
-            )}
-            <span className="numbers-settings-summary-chevron" aria-hidden="true">▾</span>
-          </button>
+          <div className={`numbers-context${displayResolved.kind === 'fallback-dummy' ? ' is-warn' : ''}`}>
+            <div className="numbers-scenario-strip" aria-label="Resolved scenario">
+              <ScenarioSummaryButton
+                options={options}
+                onChange={setSim}
+                variant="field"
+                className="numbers-context-trigger"
+              />
+            </div>
+            <div className="numbers-context-meta">
+              <span>{options.horizon} turn{options.horizon === 1 ? '' : 's'}</span>
+              <span>{options.gearMode === 'max' ? 'Max gear' : 'Benchmark gear'}</span>
+            </div>
+            <button
+              type="button"
+              className="numbers-settings-summary"
+              aria-expanded={settingsOpen}
+              aria-controls="numbers-settings-body"
+              aria-label="Simulation settings"
+              title="Simulation settings"
+              onClick={() => setSettingsOpen((open) => !open)}
+            >
+              <SlidersHorizontal size={13} aria-hidden="true" />
+              <span className="numbers-settings-summary-title">Settings</span>
+              <span className="numbers-settings-summary-chevron" aria-hidden="true">▾</span>
+            </button>
+            <Link
+              to={compareInScenarioPath}
+              className="btn btn-sm btn-ghost numbers-context-compare"
+              title="Open Compare with this scenario plus Dummy and Enemy attack benchmarks"
+              aria-label="Compare in this scenario"
+            >
+              <Scale size={12} aria-hidden="true" />
+              <span className="numbers-context-compare-label">Compare in this scenario</span>
+            </Link>
+          </div>
           <div
             id="numbers-settings-body"
             className={`numbers-settings-body${settingsOpen ? '' : ' is-collapsed'}`}
           >
-            <SimSettingsPanel options={options} onChange={setSim} showScenarioResolved={false} />
+            <SimSettingsPanel options={options} onChange={setSim} showScenario={false} showScenarioResolved={false} />
           </div>
         </div>
 
@@ -702,16 +695,20 @@ export function NumbersPage() {
                 <>
                   <StatTile label={`Damage to clear · ${turnsUsed} turn${turnsUsed === 1 ? '' : 's'}`} value={formatDamage(e.totalDamage)}
                     hint={`target HP ${formatDamage(e.targetHp)} / total encounter HP ${formatDamage(encounterHp)} · worst ${formatDamage(result.worst.totalDamage)} to best ${formatDamage(result.best.totalDamage)}`} />
-                  <StatTile label="Turns to clear" value={clearTurns != null ? `${clearTurns} turn${clearTurns === 1 ? '' : 's'}` : 'Not cleared in horizon'}
-                    hint={`${wavesCleared}/${wavesTotal} ${waveWord(wavesTotal)} cleared · ${formatNumber(e.enemyHpRemainingPct)}% enemy HP left`}
+                  <StatTile label="Turns to clear" value={clearTurns != null ? `${clearTurns} turn${clearTurns === 1 ? '' : 's'}` : 'Not cleared'}
+                    hint={clearTurns != null
+                      ? `${wavesCleared}/${wavesTotal} ${waveWord(wavesTotal)} cleared · ${formatNumber(e.enemyHpRemainingPct)}% enemy HP left`
+                      : `not cleared in ${options.horizon} turns · ${wavesCleared}/${wavesTotal} ${waveWord(wavesTotal)} · ${formatNumber(e.enemyHpRemainingPct)}% HP left`}
                     tone={clearTurns === 1 ? 'good' : clearTurns == null ? 'warn' : undefined} />
                 </>
               ) : (
                 <>
                   <StatTile label={`Damage · ${options.horizon} turns`} value={formatDamage(e.totalDamage)}
                     hint={`expected · worst ${formatDamage(result.worst.totalDamage)} to best ${formatDamage(result.best.totalDamage)}`} />
-                  <StatTile label="Time to kill" value={e.ttkTurns != null ? `${e.ttkTurns} turn${e.ttkTurns === 1 ? '' : 's'}` : 'Not in horizon'}
-                    hint={`target HP ${formatDamage(e.targetHp)} · ${formatNumber(e.enemyHpRemainingPct)}% left`} tone={e.ttkTurns === 1 ? 'good' : undefined} />
+                  <StatTile label="Time to kill" value={e.ttkTurns != null ? `${e.ttkTurns} turn${e.ttkTurns === 1 ? '' : 's'}` : '—'}
+                    hint={e.ttkTurns != null
+                      ? `target HP ${formatDamage(e.targetHp)} · ${formatNumber(e.enemyHpRemainingPct)}% left`
+                      : `not killed in ${options.horizon} turns · target HP ${formatDamage(e.targetHp)} · ${formatNumber(e.enemyHpRemainingPct)}% left`} tone={e.ttkTurns === 1 ? 'good' : undefined} />
                 </>
               )}
               <StatTile label="Survivability" value={`${formatNumber(e.teamHpRemainingPct)}%`}
@@ -726,6 +723,51 @@ export function NumbersPage() {
                 tone={(coverageTiers?.modeledPct ?? result.coverage.pct) >= 85 ? 'good' : (coverageTiers?.modeledPct ?? result.coverage.pct) < 50 ? 'warn' : undefined} />
               <StatTile label="Speed" value={e.firstActor ?? '—'} hint={`Acts first · ${e.allyOrder.join(' → ') || 'no allies'}`} />
             </div>
+
+            <section className="numbers-advisor-strip" aria-label="Advisor measured next steps" data-measured-count={measuredStrip.length}>
+              <div className="numbers-advisor-head">
+                <div className="numbers-advisor-title">
+                  <span className="eyebrow">Advisor · measured next steps</span>
+                  <span className="numbers-advisor-sub">From this simulation run only; no extra simulation. Static plan advice lives in Edit.</span>
+                </div>
+                <div className="numbers-advisor-head-links">
+                  {lowCoverage && (
+                    <button type="button" className="link-btn numbers-advisor-shortcut" onClick={jumpToCoverage}>
+                      Coverage &amp; unmodeled — {coverageTiers?.modeledPct ?? 0}% modeled · {coverageTiers?.unmodeled ?? 0} unmodeled clause{coverageTiers?.unmodeled === 1 ? '' : 's'} ↓
+                    </button>
+                  )}
+                  <Link to={`/build/${build.id}`} state={{ openAdvisor: true }} className="link-btn numbers-advisor-open">
+                    Open Advisor in Edit
+                  </Link>
+                </div>
+              </div>
+              {measuredStrip.length === 0 ? (
+                <p className="numbers-advisor-none">
+                  <CheckCircle2 size={12} aria-hidden="true" /> No measured red flags in this run.
+                </p>
+              ) : (
+                <ul className="numbers-advisor-list">
+                  {measuredStrip.map((item) => (
+                    <li key={item.id} className={`numbers-advisor-item is-${item.priority}`} data-advisor-item-id={item.id}>
+                      <div className="numbers-advisor-item-top">
+                        <strong>{item.title}</strong>
+                        <span className={`sim-badge ${item.priority === 'high' ? 'is-bad' : item.priority === 'medium' ? 'is-warn' : 'is-info'}`}>
+                          {item.priority === 'high' ? 'High' : item.priority === 'medium' ? 'Medium' : 'Low'}
+                        </span>
+                        <span className="sim-badge">Measured</span>
+                      </div>
+                      <p className="numbers-advisor-reason">{item.reason}</p>
+                      {item.evidence.benchmark && (
+                        <span className="numbers-advisor-bench" title={item.evidence.benchmark.settings}>
+                          {item.evidence.benchmark.name}
+                          {item.evidence.benchmark.summary ? ` · ${item.evidence.benchmark.summary}` : ''}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
 
             <div className="sim-grid">
               <section className="sim-panel" aria-label="Damage over turns">
@@ -959,7 +1001,7 @@ export function NumbersPage() {
               </section>
             )}
 
-            <details className="sim-details numbers-coverage-details" open={(coverageTiers?.modeledPct ?? result.coverage.pct) < 100}>
+            <details ref={coverageRef} className="sim-details numbers-coverage-details" open={(coverageTiers?.modeledPct ?? result.coverage.pct) < 100}>
               <summary>
                 <ShieldAlert size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
                 Coverage &amp; unmodeled effects — {coverageTiers?.exactPct ?? 0}% exact · {coverageTiers?.approxPct ?? 0}% approx · {coverageTiers?.unmodeledPct ?? 0}% unmodeled
@@ -1014,10 +1056,10 @@ export function NumbersPage() {
               <pre className="sim-log">{e.log.join('\n') || 'No events recorded.'}</pre>
             </details>
 
-            <div className="row-wrap" style={{ marginTop: 12 }}>
-              <Link to={`/build/${build.id}/optimize`} className="btn btn-primary"><FlaskConical size={14} /> Optimize fusion, order &amp; gear</Link>
-              <Link to={`/build/${build.id}/compare`} className="btn"><Scale size={14} /> Compare with relevant builds</Link>
-              <Link to={`/build/${build.id}/playbook`} className="btn"><FileText size={14} /> Open Playbook</Link>
+            <div className="row-wrap numbers-foot-links">
+              <Link to={`/build/${build.id}/optimize`} className="btn btn-sm btn-gold"><FlaskConical size={13} /> Optimize fusion, order &amp; gear</Link>
+              <Link to={`/build/${build.id}/compare`} className="btn btn-sm"><Scale size={13} /> Compare with relevant builds</Link>
+              <Link to={`/build/${build.id}/playbook`} className="btn btn-sm"><FileText size={13} /> Open Playbook</Link>
             </div>
           </>
         ) : null}
