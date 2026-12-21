@@ -3,44 +3,101 @@ import {
   AlertTriangle, BookOpen, CheckCircle2, Database, ExternalLink, FileCheck2, Info, Layers, ShieldCheck, Sparkles,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
-import { ConfidenceBadge, EmptyState } from '../../components/ui';
-import { CONFIDENCE_HELP, CONFIDENCE_LABEL, formatDateTime, formatNumber } from '../../lib/format';
-import type { Confidence } from '../../lib/types';
+import { EmptyState } from '../../components/ui';
+import { SourceBadge } from '../../components/SourceCard';
+import { formatDateTime, formatNumber } from '../../lib/format';
+import {
+  coveragePartition, formatSourceRegistry, neutralizeWording, type CoverageLike,
+} from '../../lib/sourceLabels';
 import './data.css';
 
 const COVERAGE_LABELS: Record<string, string> = {
   creatures: 'Creatures', traits: 'Traits', materials: 'Trait materials', spells: 'Spells', specs: 'Specializations',
-  perks: 'Perks', relics: 'Relics', cards: 'Card sets', artifactMods: 'Artifact materials', gemProps: 'Spell Gem properties',
+  perks: 'Perks', relics: 'Relics', cards: 'Card sets', artifactMods: 'Artifact entries', gemProps: 'Spell Gem properties',
   scenarios: 'Scenarios',
 };
 
-const CONFIDENCES = Object.keys(CONFIDENCE_LABEL) as Confidence[];
+const SOURCE_LEGEND: Array<{ source: string; description: string }> = [
+  { source: 'game-files', description: 'Read from the installed 2.0 game files.' },
+  { source: 'wiki', description: 'Documented on the Siralim Wiki (wiki.gg).' },
+  { source: 'game+wiki', description: 'Documented in both the game files and the wiki.' },
+  { source: 'none', description: 'No documented source; shown as an explicit Unknown card.' },
+];
 
-const SOURCE_KIND_LABELS: Record<string, string> = {
-  verified: 'Verified',
-  official: 'Official',
-  wiki: 'Wiki',
+type CoverageExtra = CoverageLike & {
+  withStats?: number | null;
+  readiness?: { dataBacked?: number | null; proxy?: number | null; profileOnly?: number | null } | null;
 };
+
+function readinessCounts(coverage: CoverageExtra | undefined) {
+  const raw = coverage?.readiness;
+  if (!raw) return null;
+  const dataBacked = Math.max(0, Number(raw.dataBacked ?? 0) || 0);
+  const proxy = Math.max(0, Number(raw.proxy ?? 0) || 0);
+  const profileOnly = Math.max(0, Number(raw.profileOnly ?? 0) || 0);
+  const total = dataBacked + proxy + profileOnly;
+  return { dataBacked, proxy, profileOnly, total };
+}
+
+function share(part: number, total: number): string {
+  if (!total) return '0%';
+  return `${Math.round((part / total) * 1000) / 10}%`;
+}
 
 export function DataPage() {
   const { data } = useAppData();
   const { meta, rules } = data;
-  const coverage = Object.entries(meta.coverage);
-  const totals = coverage.reduce((acc, [, c]) => ({ total: acc.total + c.total, sourced: acc.sourced + c.sourced, unknownOnly: acc.unknownOnly + c.unknownOnly }), { total: 0, sourced: 0, unknownOnly: 0 });
-  const pct = totals.total ? Math.round((totals.sourced / totals.total) * 100) : 0;
-  const gameTables = Object.entries(meta.gameTables);
+  const coverageMap = (meta.coverage ?? {}) as unknown as Record<string, CoverageExtra>;
+  const coverageRows = Object.entries(coverageMap).map(([key, raw]) => ({
+    key,
+    raw,
+    partition: coveragePartition(raw),
+  }));
+  const aggregate: CoverageLike = {
+    total: coverageRows.reduce((n, r) => n + r.partition.total, 0),
+    sourced: coverageRows.reduce((n, r) => n + r.partition.sourced, 0),
+    unknownOnly: coverageRows.reduce((n, r) => n + r.partition.unknownOnly, 0),
+    bySource: {
+      gameOnly: coverageRows.reduce((n, r) => n + r.partition.gameOnly, 0),
+      wikiOnly: coverageRows.reduce((n, r) => n + r.partition.wikiOnly, 0),
+      gameAndWiki: coverageRows.reduce((n, r) => n + r.partition.gameAndWiki, 0),
+      unknownOnly: coverageRows.reduce((n, r) => n + r.partition.unknownOnly, 0),
+    },
+  };
+  const totals = coveragePartition(aggregate);
+  const unknownRows = coverageRows
+    .filter((r) => r.partition.unknownOnly > 0)
+    .map((r) => `${COVERAGE_LABELS[r.key] ?? r.key} ${formatNumber(r.partition.unknownOnly)}`);
+  const unknownSummary = unknownRows.join(' · ');
+
+  const gameTables = Object.entries(meta.gameTables ?? {});
   const tc = meta.textConfidence;
-  const verifyRows: Array<[string, number, number]> = [
+  const textRows: Array<[string, number, number]> = [
     ['Trait texts', tc.traitsVerified, tc.traitsTotal],
     ['Spell texts', tc.spellsVerified, tc.spellsTotal],
     ['Perk texts', tc.perksVerified, tc.perksTotal],
     ['Card set effects', tc.cardEffectsVerified, tc.cardEffectsTotal],
     ['Relic rank effects', tc.relicRanksVerified, tc.relicRanksTotal],
-    ['Artifact materials', tc.artifactModsVerified, tc.artifactModsTotal],
+    ['Artifact entries', tc.artifactModsVerified, tc.artifactModsTotal],
     ['Spell Gem properties', tc.gemPropsVerified, tc.gemPropsTotal],
   ];
-  const verifiedTexts = verifyRows.reduce((n, [, v]) => n + v, 0);
-  const totalTexts = verifyRows.reduce((n, [, , t]) => n + t, 0);
+  const matchedTexts = textRows.reduce((n, [, v]) => n + v, 0);
+  const totalTexts = textRows.reduce((n, [, , t]) => n + t, 0);
+  const matchedPct = totalTexts ? Math.round((matchedTexts / totalTexts) * 100) : 0;
+
+  const creaturesCoverage = coverageMap.creatures;
+  const creatureTotal = creaturesCoverage?.total ?? data.creatures.length;
+  const creatureWithStats = creaturesCoverage?.withStats ?? data.creatures.filter((c) => c.hasStats).length;
+  const scenariosCoverage = coverageMap.scenarios;
+  const scenarioTotal = scenariosCoverage?.total ?? data.scenarios.scenarios.length;
+  const readiness = readinessCounts(scenariosCoverage);
+
+  const artifactEntries = data.artifactMods ?? [];
+  const descriptorCount = artifactEntries.filter((m) => m.category === 'trait' || m.category === 'spell').length;
+  const materialEntryCount = Math.max(0, artifactEntries.length - descriptorCount);
+
+  const registryEntries = formatSourceRegistry(meta.sourceRegistry ?? rules.sourceRegistry ?? []);
+
   const sharedBuilds = data.sharedBuilds.builds;
   const sharedBuildMeta = data.sharedBuilds.meta;
 
@@ -51,7 +108,7 @@ export function DataPage() {
           <div>
             <div className="eyebrow">Data ledger · snapshot {meta.snapshot}</div>
             <h1>What Siralim Atlas knows, and how it knows it.</h1>
-            <p>Every claim in Siralim Atlas carries a confidence level. This page shows the exact 2.0 snapshot, how many records have a source, every known gap, and where each piece of evidence came from. Unknown fields stay unknown.</p>
+            <p>Every record is tied to a Game, Wiki, or Game + Wiki source, or carries an explicit Unknown card. This ledger shows the snapshot, acquisition coverage, game-file text matches, and open gaps. Unknown stays Unknown.</p>
           </div>
           <div className="data-head-actions">
             <Link to="/codex" className="btn btn-secondary"><BookOpen size={15} /> Open Codex</Link>
@@ -59,183 +116,265 @@ export function DataPage() {
           </div>
         </header>
 
-        <section className="data-stats">
+        <section className="data-stats" aria-label="Coverage summary">
           <div className="data-stat data-stat-main">
-            <div className="eyebrow">Source coverage</div>
-            <div className="data-big">{pct}<span>%</span></div>
-            <div className="data-stat-note">{formatNumber(totals.sourced)} of {formatNumber(totals.total)} indexed records list at least one non-unknown source or method.</div>
-            <div className="coverage-bar"><span style={{ width: `${pct}%` }} /></div>
-            <div className="data-stat-foot">{formatNumber(totals.unknownOnly)} records have only an explicit “no verified source yet” card.</div>
+            <div className="eyebrow">Acquisition source coverage</div>
+            <div className="data-big">{totals.sourcedPct}<span>%</span></div>
+            <div className="data-stat-note">{formatNumber(totals.sourced)} of {formatNumber(totals.total)} indexed records list a Game, Wiki, or Game + Wiki source.</div>
+            <div
+              className="coverage-bar coverage-stack"
+              role="img"
+              aria-label={`Source split: Game only ${totals.gameOnly}, Wiki only ${totals.wikiOnly}, Game + Wiki ${totals.gameAndWiki}, Unknown ${totals.unknownOnly}`}
+            >
+              {totals.gameOnly > 0 && <span className="stack-game" style={{ width: `${share(totals.gameOnly, totals.total)}` }} />}
+              {totals.wikiOnly > 0 && <span className="stack-wiki" style={{ width: `${share(totals.wikiOnly, totals.total)}` }} />}
+              {totals.gameAndWiki > 0 && <span className="stack-both" style={{ width: `${share(totals.gameAndWiki, totals.total)}` }} />}
+              {totals.unknownOnly > 0 && <span className="stack-unknown" style={{ width: `${share(totals.unknownOnly, totals.total)}` }} />}
+            </div>
+            <ul className="coverage-legend" aria-label="Source coverage totals">
+              <li><i className="legend-dot stack-game-bg" aria-hidden="true" />Game only <strong>{formatNumber(totals.gameOnly)}</strong> <em>{share(totals.gameOnly, totals.total)}</em></li>
+              <li><i className="legend-dot stack-wiki-bg" aria-hidden="true" />Wiki only <strong>{formatNumber(totals.wikiOnly)}</strong> <em>{share(totals.wikiOnly, totals.total)}</em></li>
+              <li><i className="legend-dot stack-both-bg" aria-hidden="true" />Game + Wiki <strong>{formatNumber(totals.gameAndWiki)}</strong> <em>{share(totals.gameAndWiki, totals.total)}</em></li>
+              <li><i className="legend-dot stack-unknown-bg" aria-hidden="true" />Unknown <strong>{formatNumber(totals.unknownOnly)}</strong> <em>{share(totals.unknownOnly, totals.total)}</em></li>
+            </ul>
+            <div className="data-stat-foot">{formatNumber(totals.unknownOnly)} records carry an explicit Unknown source card{unknownSummary ? ` (${unknownSummary})` : ''}.</div>
           </div>
           <div className="data-stat-grid">
             <div className="data-stat"><span className="eyebrow">Ruleset</span><strong>2.0 only</strong><span className="muted">No 1.x toggle</span></div>
-            <div className="data-stat"><span className="eyebrow">Game build</span><strong>{meta.steamBuildId || '20548371'}</strong><span className="muted">Extracted from the installed game</span></div>
-            <div className="data-stat"><span className="eyebrow">Creatures</span><strong>{formatNumber(meta.counts.creatures)}</strong><span className="muted">{meta.counts.creaturesNew2_0} new in 2.0 · {meta.counts.creaturesWithStats} with base stats</span></div>
-            <div className="data-stat"><span className="eyebrow">Texts verified in game files</span><strong>{formatNumber(verifiedTexts)} / {formatNumber(totalTexts)}</strong><span className="muted">{Math.round((verifiedTexts / Math.max(1, totalTexts)) * 100)}% of extracted texts matched to installed 2.0 strings (build {meta.steamBuildId || '20548371'})</span></div>
-            <div className="data-stat"><span className="eyebrow">Scenarios</span><strong>{formatNumber(meta.counts.scenarios ?? data.scenarios.scenarios.length)}</strong><span className="muted">encounter library entries in the snapshot</span></div>
+            <div className="data-stat"><span className="eyebrow">Game build</span><strong>{meta.steamBuildId || '—'}</strong><span className="muted">Read from the installed game</span></div>
+            <div className="data-stat"><span className="eyebrow">Creatures</span><strong>{formatNumber(meta.counts.creatures ?? data.creatures.length)}</strong><span className="muted">{formatNumber(creatureWithStats)} / {formatNumber(creatureTotal)} with base stats · {formatNumber(meta.counts.creaturesNew2_0 ?? 0)} new in 2.0</span></div>
+            <div className="data-stat"><span className="eyebrow">Scenarios</span><strong>{formatNumber(scenarioTotal)}</strong><span className="muted">{readiness ? `${formatNumber(readiness.dataBacked)} data-backed · ${formatNumber(readiness.proxy)} proxy · ${formatNumber(readiness.profileOnly)} profile-only` : 'encounter library entries in the snapshot'}</span></div>
+            <div className="data-stat"><span className="eyebrow">Game-file text matches</span><strong>{formatNumber(matchedTexts)} / {formatNumber(totalTexts)}</strong><span className="muted">{matchedPct}% matched to installed 2.0 strings (build {meta.steamBuildId || '—'})</span></div>
             <div className="data-stat"><span className="eyebrow">Shared builds</span><strong>{formatNumber(sharedBuilds.length)}</strong><span className="muted">owner-approved submissions only</span></div>
           </div>
         </section>
 
-        <section className="data-section data-verify" aria-label="Game-file text verification">
-          <div className="data-section-head">
-            <div>
-              <h2>Matched against the installed 2.0 game files</h2>
-              <p className="section-sub">Every name and effect below was resolved from the English strings of Steam build {meta.steamBuildId || '20548371'} (localization/*.csv, captured {meta.gameCapturedAt ? formatDateTime(meta.gameCapturedAt) : meta.snapshot}). Only text that actually matched a game string is counted.</p>
-            </div>
-            <span className="pill pill-green">{formatNumber(verifiedTexts)} / {formatNumber(totalTexts)} verified</span>
-          </div>
-          <div className="verify-grid">
-            {verifyRows.map(([label, verified, total]) => {
-              const p = total ? Math.round((verified / total) * 100) : 0;
-              const ok = verified === total && total > 0;
-              return (
-                <div className={`verify-card${ok ? ' is-ok' : ''}`} key={label}>
-                  <div className="verify-top"><span>{label}</span><CheckCircle2 size={13} aria-hidden="true" /></div>
-                  <strong>{formatNumber(verified)} <span>/ {formatNumber(total)}</span></strong>
-                  <div className="coverage-bar is-thin"><span style={{ width: `${p}%` }} /></div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="data-section">
+        <section className="data-section" aria-labelledby="source-labels-title">
           <div className="data-section-head">
             <div>
               <div className="eyebrow">Reading the badges</div>
-              <h2>Four levels of confidence</h2>
+              <h2 id="source-labels-title">Source labels</h2>
             </div>
           </div>
-          <div className="conf-grid">
-            {CONFIDENCES.map((c) => (
-              <div className={`conf-card conf-card-${CONFIDENCE_LABEL[c].toLowerCase()}`} key={c}>
-                <ConfidenceBadge confidence={c} />
-                <p>{CONFIDENCE_HELP[c]}</p>
+          <div className="source-legend-grid">
+            {SOURCE_LEGEND.map((row) => (
+              <div className={`source-legend-card source-legend-${row.source === 'none' ? 'none' : row.source}`} key={row.source}>
+                <SourceBadge source={row.source} />
+                <p>{row.description}</p>
               </div>
             ))}
           </div>
           <div className="data-callout">
             <Info size={16} />
-            <p><strong>Never invented.</strong> When no source records where an item comes from, Siralim Atlas shows an Unknown source card and lists the item below. Simulator numbers are modeled estimates built from the documented formulas and assumptions on the Numbers tab; unmodeled effects stay listed as gaps instead of being guessed.</p>
+            <p><strong>Never invented.</strong> Every record counted as Unknown has an explicit Unknown source card. Simulator numbers are modeled estimates built from documented formulas and assumptions on the Numbers tab; unmodeled effects stay listed as gaps instead of being guessed.</p>
           </div>
         </section>
 
-        <section className="data-section">
+        <section className="data-section" aria-labelledby="coverage-title">
           <div className="data-section-head">
             <div>
               <div className="eyebrow">Coverage by record type</div>
-              <h2>{formatNumber(totals.total)} indexed records</h2>
+              <h2 id="coverage-title">{formatNumber(totals.total)} indexed records</h2>
+              <p className="section-sub">Counts are mutually exclusive: each record is Game only, Wiki only, Game + Wiki, or Unknown. Sourced % is the share that is not Unknown.</p>
             </div>
           </div>
           <div className="coverage-table" role="table" aria-label="Source coverage by record type">
             <div className="coverage-row coverage-head" role="row">
-              <span>Record type</span><span>Total</span><span>Sourced</span><span>Unknown only</span><span aria-hidden="true" />
+              <span role="columnheader">Record type</span>
+              <span role="columnheader">Total</span>
+              <span role="columnheader">Game only</span>
+              <span role="columnheader">Wiki only</span>
+              <span role="columnheader">Game + Wiki</span>
+              <span role="columnheader">Unknown</span>
+              <span role="columnheader">Sourced %</span>
             </div>
-            {coverage.map(([key, c]) => {
-              const p = c.total ? Math.round((c.sourced / c.total) * 100) : 0;
+            {coverageRows.map(({ key, partition: p }) => (
+              <div className={`coverage-row${p.unknownOnly ? ' has-unknown' : ''}`} role="row" key={key}>
+                <span className="coverage-name" role="rowheader">{COVERAGE_LABELS[key] ?? key}</span>
+                <span className="mono cov-cell" role="cell" data-label="Total">{formatNumber(p.total)}</span>
+                <span className={`mono cov-cell coverage-game${p.hasBreakdown && p.gameOnly ? '' : ' faint'}`} role="cell" data-label="Game only">{p.hasBreakdown ? formatNumber(p.gameOnly) : '—'}</span>
+                <span className={`mono cov-cell coverage-wiki${p.hasBreakdown && p.wikiOnly ? '' : ' faint'}`} role="cell" data-label="Wiki only">{p.hasBreakdown ? formatNumber(p.wikiOnly) : '—'}</span>
+                <span className={`mono cov-cell coverage-both${p.hasBreakdown && p.gameAndWiki ? '' : ' faint'}`} role="cell" data-label="Game + Wiki">{p.hasBreakdown ? formatNumber(p.gameAndWiki) : '—'}</span>
+                <span className={`mono cov-cell ${p.unknownOnly ? 'coverage-unknown' : 'faint'}`} role="cell" data-label="Unknown">{formatNumber(p.unknownOnly)}</span>
+                <span className="coverage-meter cov-cell" role="cell" data-label="Sourced">
+                  <span className="coverage-bar is-thin" aria-hidden="true"><span style={{ width: `${p.sourcedPct}%` }} /></span>
+                  <em>{p.sourcedPct}%</em>
+                </span>
+              </div>
+            ))}
+            <div className="coverage-row coverage-total" role="row">
+              <span className="coverage-name" role="rowheader">Overall</span>
+              <span className="mono cov-cell" role="cell" data-label="Total">{formatNumber(totals.total)}</span>
+              <span className="mono cov-cell coverage-game" role="cell" data-label="Game only">{formatNumber(totals.gameOnly)}</span>
+              <span className="mono cov-cell coverage-wiki" role="cell" data-label="Wiki only">{formatNumber(totals.wikiOnly)}</span>
+              <span className="mono cov-cell coverage-both" role="cell" data-label="Game + Wiki">{formatNumber(totals.gameAndWiki)}</span>
+              <span className={`mono cov-cell ${totals.unknownOnly ? 'coverage-unknown' : 'faint'}`} role="cell" data-label="Unknown">{formatNumber(totals.unknownOnly)}</span>
+              <span className="coverage-meter cov-cell" role="cell" data-label="Sourced">
+                <span className="coverage-bar is-thin" aria-hidden="true"><span style={{ width: `${totals.sourcedPct}%` }} /></span>
+                <em>{totals.sourcedPct}%</em>
+              </span>
+            </div>
+          </div>
+
+          <div className="coverage-notes">
+            <article className="coverage-note">
+              <div className="coverage-note-head">
+                <span className="eyebrow">Creature stats</span>
+                <span className="pill pill-green">{share(creatureWithStats, creatureTotal)}</span>
+              </div>
+              <strong>{formatNumber(creatureWithStats)} / {formatNumber(creatureTotal)}</strong>
+              <div className="coverage-bar is-thin" aria-hidden="true"><span style={{ width: `${share(creatureWithStats, creatureTotal)}` }} /></div>
+              <p className="muted small">Creatures with base stats recorded in the snapshot.</p>
+            </article>
+            <article className="coverage-note">
+              <div className="coverage-note-head">
+                <span className="eyebrow">Scenario readiness</span>
+                <span className="pill pill-gold">{formatNumber(readiness?.total ?? scenarioTotal)} scenarios</span>
+              </div>
+              {readiness && readiness.total > 0 ? (
+                <>
+                  <div className="readiness-bar" role="img" aria-label={`Scenario readiness: data-backed ${readiness.dataBacked}, proxy ${readiness.proxy}, profile-only ${readiness.profileOnly}`}>
+                    {readiness.dataBacked > 0 && <span className="readiness-dataBacked" style={{ width: share(readiness.dataBacked, readiness.total) }} />}
+                    {readiness.proxy > 0 && <span className="readiness-proxy" style={{ width: share(readiness.proxy, readiness.total) }} />}
+                    {readiness.profileOnly > 0 && <span className="readiness-profileOnly" style={{ width: share(readiness.profileOnly, readiness.total) }} />}
+                  </div>
+                  <ul className="readiness-legend">
+                    <li><i className="legend-dot readiness-dataBacked-bg" aria-hidden="true" />Data-backed <strong>{formatNumber(readiness.dataBacked)}</strong> <em>{share(readiness.dataBacked, readiness.total)}</em></li>
+                    <li><i className="legend-dot readiness-proxy-bg" aria-hidden="true" />Proxy <strong>{formatNumber(readiness.proxy)}</strong> <em>{share(readiness.proxy, readiness.total)}</em></li>
+                    <li><i className="legend-dot readiness-profileOnly-bg" aria-hidden="true" />Profile-only <strong>{formatNumber(readiness.profileOnly)}</strong> <em>{share(readiness.profileOnly, readiness.total)}</em></li>
+                  </ul>
+                </>
+              ) : (
+                <p className="muted small">No readiness breakdown in this snapshot.</p>
+              )}
+              <p className="muted small">Readiness is separate from source coverage: proxy scenarios use labeled estimates and profile-only scenarios have no waves, so both fall back with a warning in the Simulator.</p>
+            </article>
+            <article className="coverage-note">
+              <div className="coverage-note-head">
+                <span className="eyebrow">Artifact catalog</span>
+                <span className="pill pill-neutral">{formatNumber(artifactEntries.length)} entries</span>
+              </div>
+              <strong>{formatNumber(materialEntryCount)} materials + {formatNumber(descriptorCount)} slot descriptors</strong>
+              <p className="muted small">Slot descriptors (Trait and Cast Spell) are catalog entries alongside the material entries; all are counted under Artifact entries above.</p>
+            </article>
+          </div>
+        </section>
+
+        <section className="data-section data-verify" aria-label="Game-file text matches">
+          <div className="data-section-head">
+            <div>
+              <div className="eyebrow">Game-file text matches</div>
+              <h2>Matched against the installed 2.0 game files</h2>
+              <p className="section-sub">Every name and effect below was resolved from the English strings of Steam build {meta.steamBuildId || '—'} (localization/*.csv, captured {meta.gameCapturedAt ? formatDateTime(meta.gameCapturedAt) : meta.snapshot}). Only text that actually matched a game string is counted.</p>
+            </div>
+            <span className="pill pill-green">{formatNumber(matchedTexts)} / {formatNumber(totalTexts)} matched</span>
+          </div>
+          <div className="verify-grid">
+            {textRows.map(([label, matched, total]) => {
+              const p = total ? Math.round((matched / total) * 1000) / 10 : 0;
+              const ok = matched === total && total > 0;
               return (
-                <div className="coverage-row" role="row" key={key}>
-                  <span className="coverage-name">{COVERAGE_LABELS[key] ?? key}</span>
-                  <span className="mono">{formatNumber(c.total)}</span>
-                  <span className="mono coverage-sourced">{formatNumber(c.sourced)}</span>
-                  <span className={`mono ${c.unknownOnly ? 'coverage-unknown' : 'faint'}`}>{formatNumber(c.unknownOnly)}</span>
-                  <span className="coverage-meter"><span className="coverage-bar is-thin"><span style={{ width: `${p}%` }} /></span><em>{p}%</em></span>
+                <div className={`verify-card${ok ? ' is-ok' : ''}`} key={label}>
+                  <div className="verify-top"><span>{label}</span><CheckCircle2 size={13} aria-hidden="true" /></div>
+                  <strong>{formatNumber(matched)} <span>/ {formatNumber(total)}</span></strong>
+                  <div className="coverage-bar is-thin" aria-hidden="true"><span style={{ width: `${p}%` }} /></div>
                 </div>
               );
             })}
           </div>
         </section>
 
-        <section className="data-section">
+        <section className="data-section" aria-labelledby="open-gaps-title">
           <div className="data-section-head">
             <div>
-              <div className="eyebrow">Open gaps</div>
-              <h2>What is still unresolved</h2>
+              <div className="eyebrow">Residual limitations</div>
+              <h2 id="open-gaps-title">Open gaps</h2>
+              <p className="section-sub">Coverage above records what is sourced; these are the remaining limits in the snapshot, generated with the data.</p>
             </div>
             <span className="pill pill-gold">{meta.gaps.length} tracked gaps</span>
           </div>
           <div className="gap-list">
             {meta.gaps.map((g, i) => (
-              <div className="gap-item" key={i}><span className="gap-num">{String(i + 1).padStart(2, '0')}</span><p>{g}</p></div>
+              <div className="gap-item" key={i}><span className="gap-num">{String(i + 1).padStart(2, '0')}</span><p>{neutralizeWording(g)}</p></div>
             ))}
           </div>
         </section>
 
-        <section className="data-section">
+        <section className="data-section" aria-labelledby="rules-title">
           <div className="data-section-head">
             <div>
               <div className="eyebrow">Rules that drive checks and costs</div>
-              <h2>System rules &amp; their footnotes</h2>
+              <h2 id="rules-title">System rules &amp; their footnotes</h2>
             </div>
           </div>
           <div className="rules-grid">
             <article className="rule-card">
               <div className="rule-card-head"><ShieldCheck size={17} /><h3>Artifacts</h3></div>
               <p>Each creature can equip one Artifact. Documented slot schedule: Stat at tiers 3, 10 and 35; Trick at 5 and 25; Trait at 15; Spell at 50; Nether after the post-50 extra upgrade.</p>
-              <p className="rule-note"><AlertTriangle size={13} /> {rules.artifactRules.statSlotDiscrepancy}</p>
-              <p className="rule-note">Costs: {formatNumber(rules.artifactCosts.craft)} Brimstone to craft, {formatNumber(rules.artifactCosts.cumulativeTo50)} cumulative to tier 50, plus {formatNumber(rules.artifactCosts.extraUpgrade)} for the Nether upgrade. Class Strength properties cap at 80% in 2.0. {rules.artifactRules.unsocketing}</p>
+              <p className="rule-note"><AlertTriangle size={13} /> {neutralizeWording(rules.artifactRules.statSlotDiscrepancy)}</p>
+              <p className="rule-note">Costs: {formatNumber(rules.artifactCosts.craft)} Brimstone to craft, {formatNumber(rules.artifactCosts.cumulativeTo50)} cumulative to tier 50, plus {formatNumber(rules.artifactCosts.extraUpgrade)} for the Nether upgrade. Class Strength properties cap at 80% in 2.0. {neutralizeWording(rules.artifactRules.unsocketing)}</p>
             </article>
             <article className="rule-card">
               <div className="rule-card-head"><Sparkles size={17} /><h3>Spell Gems</h3></div>
               <p>Default 3 gems per creature, own class only, no duplicate spells. Gems cap at tier 15; property slots open at tiers 5, 10 and 15. The workbench warns when a pick breaks a default rule so overrides can be noted.</p>
-              <p className="rule-note">Artifact Spell Slot: {rules.artifactRules.artifactSpellSlot}</p>
+              <p className="rule-note">Artifact Spell Slot: {neutralizeWording(rules.artifactRules.artifactSpellSlot)}</p>
             </article>
             <article className="rule-card">
               <div className="rule-card-head"><Database size={17} /><h3>Relics &amp; Piety</h3></div>
               <p>Unlock cost {formatNumber(rules.relicRules.unlockCostPiety)} Piety; rank upgrades follow (target rank) × 100 Piety. Every 10 ranks up to 100 unlocks the next listed effect. One Relic per creature, and the same Relic cannot be attuned twice in a party.</p>
-              <p className="rule-note">{rules.relicRules.attunement}</p>
+              <p className="rule-note">{neutralizeWording(rules.relicRules.attunement)}</p>
             </article>
             <article className="rule-card">
               <div className="rule-card-head"><CheckCircle2 size={17} /><h3>Anointments &amp; perks</h3></div>
-              <p>Base Anointment cap is {rules.anointmentRules.baseCap}. Royal's Highborn adds {rules.anointmentRules.royal.highbornExtra} (or {rules.anointmentRules.royal.highbornAscensionExtra} if all other non-challenge specs are ascended); Master of All adds {rules.anointmentRules.royal.masterOfAllExtra}. Perk points are earned from Realm Quests and not tracked here.</p>
-              <p className="rule-note">2.0.36 rule: every standard perk is Anointment-eligible except 12 explicit exclusions (Inertia, Controlled Anger, Life After Death, Masochistic Tendencies, Hemostasis, Sleight of Hand, Somnus, Superstition, Kill &apos;Em With Kindness, Derelict Blockade, Last of the Ancients, Renounce the Light) and Royal&apos;s Master of All. Ascension perks are never Anointments. {rules.anointmentRules.nonAnointmentNote}</p>
+              <p>Base Anointment cap is {rules.anointmentRules.baseCap}. Royal&apos;s Highborn adds {rules.anointmentRules.royal.highbornExtra} (or {rules.anointmentRules.royal.highbornAscensionExtra} if all other non-challenge specs are ascended); Master of All adds {rules.anointmentRules.royal.masterOfAllExtra}. Perk points are earned from Realm Quests and not tracked here.</p>
+              <p className="rule-note">2.0.36 rule: every standard perk is Anointment-eligible except 12 explicit exclusions (Inertia, Controlled Anger, Life After Death, Masochistic Tendencies, Hemostasis, Sleight of Hand, Somnus, Superstition, Kill &apos;Em With Kindness, Derelict Blockade, Last of the Ancients, Renounce the Light) and Royal&apos;s Master of All. Ascension perks are never Anointments. {neutralizeWording(rules.anointmentRules.nonAnointmentNote)}</p>
             </article>
             <article className="rule-card">
               <div className="rule-card-head"><Database size={17} /><h3>Nether Stones</h3></div>
               <p>Random rolls, not fixed items. Hard caps: up to {rules.netherStoneRules.maxTraits} traits and {rules.netherStoneRules.maxSpells} spells. The workbench records a target blueprint (rarity number, planned traits/spells, extra gem slots 0–8) and warns outside stated caps.</p>
-              <p className="rule-note">All Nether Stone notes, including Zantai's merchant and 2.0 Nether Synthesis, are shown on the blueprint panel.</p>
+              <p className="rule-note">All Nether Stone notes, including Zantai&apos;s merchant and 2.0 Nether Synthesis, are shown on the blueprint panel.</p>
             </article>
             <article className="rule-card">
               <div className="rule-card-head"><FileCheck2 size={17} /><h3>Traits &amp; fusions</h3></div>
-              <p>Traits can be innate, inherited through fusion, socketed via an Artifact Trait Slot using the trait's material, or rolled randomly on a Nether Stone. Trait text saying it does not stack drives duplicate warnings.</p>
-              <p className="rule-note">{rules.traitRules.materialUse}</p>
+              <p>Traits can be innate, inherited through fusion, socketed via an Artifact Trait Slot using the trait&apos;s material, or rolled randomly on a Nether Stone. Trait text saying it does not stack drives duplicate warnings.</p>
+              <p className="rule-note">{neutralizeWording(rules.traitRules.materialUse)}</p>
             </article>
           </div>
         </section>
 
-        <section className="data-section">
+        <section className="data-section" aria-labelledby="registry-title">
           <div className="data-section-head">
             <div>
               <div className="eyebrow">Source registry</div>
-              <h2>Where the data comes from</h2>
+              <h2 id="registry-title">Where the data comes from</h2>
             </div>
           </div>
           <div className="source-registry">
-            {rules.sourceRegistry.map((s) => {
-              const kindLabel = SOURCE_KIND_LABELS[s.kind];
-              return (
-                <article className="registry-card" key={s.id}>
-                  <div className="registry-head">
-                    <span className={`registry-kind registry-${kindLabel ? s.kind : 'other'}`}>{kindLabel ?? 'Source'}</span>
-                    <code>{s.id}</code>
-                  </div>
-                  <h3>{s.label}</h3>
-                  {s.url ? <a href={s.url} target="_blank" rel="noreferrer noopener" className="registry-link">{s.url.replace(/^https?:\/\//, '').split('/')[0]} <ExternalLink size={12} /></a> : <span className="registry-link is-local">Bundled snapshot · committed with the project</span>}
-                </article>
-              );
-            })}
+            {registryEntries.map((s) => (
+              <article className="registry-card" key={s.id}>
+                <div className="registry-head">
+                  <span className={`registry-kind registry-${s.tone}`}>{s.kindLabel}</span>
+                  <code>{s.id}</code>
+                </div>
+                <h3>{s.label}</h3>
+                {s.url ? (
+                  <a href={s.url} target="_blank" rel="noreferrer noopener" className="registry-link">
+                    {s.url.replace(/^https?:\/\//, '').split('/')[0]} <ExternalLink size={12} aria-hidden="true" />
+                  </a>
+                ) : (
+                  <span className="registry-link is-local">Bundled snapshot · committed with the project</span>
+                )}
+              </article>
+            ))}
           </div>
         </section>
 
-        <section className="data-section">
+        <section className="data-section" aria-labelledby="shared-builds-title">
           <div className="data-section-head">
             <div>
               <div className="eyebrow">Shared builds</div>
-              <h2>{formatNumber(sharedBuilds.length)} approved shared {sharedBuilds.length === 1 ? 'build' : 'builds'}</h2>
-              <p className="section-sub">
-                Shared builds are player-submitted loadouts published only after owner review and validation against the current snapshot. Each published record keeps its public submitter credit, reviewer, review and approval dates, license and provenance.
-              </p>
+              <h2 id="shared-builds-title">{formatNumber(sharedBuilds.length)} approved shared {sharedBuilds.length === 1 ? 'build' : 'builds'}</h2>
+              <p className="section-sub">Player-submitted loadouts published only after owner review and validation against the current snapshot.</p>
             </div>
           </div>
           {sharedBuilds.length === 0 && (
@@ -244,51 +383,54 @@ export function DataPage() {
               <p>No shared builds approved yet — owner reviews submissions before publication.</p>
             </div>
           )}
-          <div className="ledger-grid" style={sharedBuilds.length === 0 ? { marginTop: 12 } : undefined}>
-            <div className="ledger-card">
-              <h3>Review policy</h3>
-              <p className="muted small">Review policy: <code>{sharedBuildMeta.reviewPolicy}</code></p>
-              <p className="muted small" style={{ marginTop: 8 }}>{sharedBuildMeta.note}</p>
+          <details className="data-details">
+            <summary>Publication and review details</summary>
+            <div className="ledger-grid">
+              <div className="ledger-card">
+                <h3>Review policy</h3>
+                <p className="muted small">Review policy: <code>{sharedBuildMeta.reviewPolicy}</code></p>
+                <p className="muted small">{neutralizeWording(sharedBuildMeta.note)}</p>
+              </div>
+              <div className="ledger-card">
+                <h3>Approved-only publication</h3>
+                <p className="muted small">Only submissions explicitly reviewed and approved enter Shared builds. Pending, unapproved and private submissions are never published. Shared builds are player submissions, not gameplay data.</p>
+                <p className="faint small">Published builds: {formatNumber(sharedBuilds.length)} · ledger count {formatNumber(sharedBuildMeta.count)} · updated {formatDateTime(sharedBuildMeta.generatedAt)}.</p>
+              </div>
             </div>
-            <div className="ledger-card">
-              <h3>Approved-only publication</h3>
-              <p className="muted small">Only submissions explicitly reviewed and approved enter Shared builds. Pending, unapproved and private submissions are never published. Shared builds are player submissions, not gameplay data.</p>
-              <p className="faint small" style={{ marginTop: 10 }}>Published builds: {formatNumber(sharedBuilds.length)} · ledger count {formatNumber(sharedBuildMeta.count)} · updated {formatDateTime(sharedBuildMeta.generatedAt)}.</p>
-            </div>
-          </div>
+          </details>
         </section>
 
-        <section className="data-section">
+        <section className="data-section" aria-labelledby="ledger-title">
           <div className="data-section-head">
             <div>
               <div className="eyebrow">Snapshot ledger</div>
-              <h2>{meta.snapshot} · build {meta.steamBuildId || '20548371'}</h2>
-              <p className="section-sub">Generated {formatDateTime(meta.generatedAt)} from committed snapshots. Rebuilding the dataset reads only these snapshots — no live lookups at runtime.</p>
+              <h2 id="ledger-title">{meta.snapshot} · build {meta.steamBuildId || '—'}</h2>
+              <p className="section-sub">Generated {formatDateTime(meta.generatedAt)} from committed snapshots — no live lookups at runtime.</p>
             </div>
           </div>
           <div className="ledger-grid">
             <div className="ledger-card">
               <h3>Snapshot notes</h3>
               <ul>
-                {Object.entries(meta.snapshotNotes).map(([k, v]) => <li key={k}><strong>{k}</strong> — {v}</li>)}
+                {Object.entries(meta.snapshotNotes).map(([k, v]) => <li key={k}><strong>{k}</strong> — {neutralizeWording(v)}</li>)}
               </ul>
             </div>
             <div className="ledger-card">
               <h3>In-game string tables captured</h3>
-              <p className="muted small">English gameplay strings extracted from the installed build&apos;s <code>localization/*.csv</code> files. Text confidence is assigned only when a record&apos;s name and description both match a captured string.</p>
+              <p className="muted small">English gameplay strings extracted from the installed build&apos;s <code>localization/*.csv</code> files. Text matches are counted only when a record&apos;s name and description both match a captured string.</p>
               <div className="table-tags">
                 {gameTables.map(([name, t]) => <span className="table-tag" key={name}>{name} <em>{formatNumber(t.entries)}</em></span>)}
               </div>
-              <p className="faint small" style={{ marginTop: 10 }}>Captured {formatDateTime(meta.gameCapturedAt)}.</p>
+              <p className="faint small">Captured {formatDateTime(meta.gameCapturedAt)}.</p>
             </div>
           </div>
-          <div className="data-callout is-quiet">
-            <Info size={16} />
-            <p>Counts in this ledger are generated from the 15 data shards. If a number looks wrong, the pipeline is the source of truth: re-run <code>npm run data</code> (<code>python pipeline/wiki_refresh.py &amp;&amp; python pipeline/build_scenarios.py &amp;&amp; python pipeline/build_shared_library.py &amp;&amp; python pipeline/validate_data.py</code>) after refreshing a snapshot. No claim in Siralim Atlas is fetched live from the internet.</p>
-          </div>
+          <details className="data-details">
+            <summary>Rebuild details</summary>
+            <p className="muted small">Counts in this ledger are generated from the committed JSON shards. Rebuild with <code>npm run data</code> after refreshing a snapshot; no claim is fetched live from the internet.</p>
+          </details>
         </section>
 
-        {coverage.length === 0 && <EmptyState icon={<Database size={18} />} title="No data loaded" />}
+        {coverageRows.length === 0 && <EmptyState icon={<Database size={18} />} title="No data loaded" />}
       </div>
     </div>
   );

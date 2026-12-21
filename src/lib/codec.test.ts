@@ -405,9 +405,10 @@ describe('decodeBuild defaults for missing/partial fields', () => {
       expect(slot.nether).toEqual(makeEmptyNether());
       expect(slot.gems).toEqual([makeEmptyGem(), makeEmptyGem(), makeEmptyGem()]);
     }
-    // The decoded minimal build passes validation with only the missing-spec info.
+    // The decoded minimal build reports only the empty-party warning and the missing-spec info.
     const issues = validateBuild(b, data, index);
-    expect(issues.filter((i) => i.severity !== 'info')).toEqual([]);
+    expect(issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(issues.map((i) => i.id).sort()).toEqual(['team-empty', 'team-no-spec']);
   });
 
   it('fills defaults for a minimal {} export without data/index, including three empty gems per slot', () => {

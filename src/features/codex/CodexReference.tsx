@@ -1,14 +1,14 @@
-/* Reference tab: nine stacked tables with anchor chips, active-section tracking while scrolling,
-   and a source note linking out to the wiki and patch notes. Filtering is shared with the global
-   search via filterReference() in codexUtils; the page passes the already-filtered rows in. */
-import { useEffect, useState } from 'react';
+/* Reference tab: nine stacked tables with a sticky jump nav under the Codex index bar,
+   active-section tracking while scrolling, row counts per table and an evidence note. */
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Coins, ExternalLink, Info, MapPin, RotateCcw, SearchX } from 'lucide-react';
 import { Button, EmptyState } from '../../components/ui';
 import { classColor, formatNumber } from '../../lib/format';
+import { safeSourceUrl } from '../../lib/sourceLabels';
 import type { AppData } from '../../lib/types';
 import {
-  REF_SECTIONS, chunk, refChance, refDuration,
+  REF_SECTIONS, chunk, refChance, refDuration, referenceRowTotal, referenceSectionCounts,
   type FilteredReference, type RefSectionKey,
 } from './codexUtils';
 
@@ -21,19 +21,31 @@ interface CodexReferenceProps {
 
 export function CodexReference({ data, filtered, query, onClearSearch }: CodexReferenceProps) {
   const ref = data.reference;
+  const navRef = useRef<HTMLElement>(null);
   const visible = REF_SECTIONS.filter((section) => filtered[section.key].length > 0);
   const activeKeys = visible.map((section) => section.key).join(',');
   const [active, setActive] = useState<RefSectionKey>('gods');
   const trimmed = query.trim();
+  const sectionTotals = referenceSectionCounts(ref);
+  const totalRows = referenceRowTotal(ref);
+  const matchedRows = visible.reduce((sum, section) => sum + filtered[section.key].length, 0);
 
   useEffect(() => {
     const keys = activeKeys ? (activeKeys.split(',') as RefSectionKey[]) : [];
     if (!keys.length) return undefined;
     const compute = () => {
+      const nav = navRef.current;
+      const threshold = (nav ? nav.getBoundingClientRect().bottom : 180) + 24;
+      const doc = document.documentElement;
+      const atBottom = window.scrollY + window.innerHeight >= doc.scrollHeight - 4;
       let current: RefSectionKey = keys[0];
-      for (const key of keys) {
-        const el = document.getElementById(`codex-ref-${key}`);
-        if (el && el.getBoundingClientRect().top <= 230) current = key;
+      if (atBottom) {
+        current = keys[keys.length - 1];
+      } else {
+        for (const key of keys) {
+          const el = document.getElementById(`codex-ref-${key}`);
+          if (el && el.getBoundingClientRect().top <= threshold) current = key;
+        }
       }
       setActive(current);
     };
@@ -53,41 +65,70 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
     el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const registry = data.meta.sourceRegistry ?? [];
+  const linkFor = (id: string): string | undefined => registry.find((entry) => entry.id === id)?.url;
+  const wikiUrl = safeSourceUrl(linkFor('wiki')) ?? 'https://siralimultimate.wiki.gg/';
+
+  const overview = (
+    <div className="codex-ref-overview">
+      <div className="codex-ref-total">
+        <strong>{formatNumber(totalRows)} rows</strong>
+        <span>across {REF_SECTIONS.length} reference tables</span>
+        {matchedRows !== totalRows && (
+          <span className="codex-ref-match">{formatNumber(matchedRows)} match current search</span>
+        )}
+      </div>
+      <ul className="codex-ref-breakdown" aria-label="Reference table row counts">
+        {REF_SECTIONS.map((section) => (
+          <li key={section.key}>
+            <span>{section.label}</span>
+            <b>{formatNumber(sectionTotals[section.key])}</b>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  const evidence = (
+    <div className="codex-ref-evidence">
+      <Info size={16} aria-hidden="true" />
+      <div>
+        <p>
+          <strong>Where these tables come from.</strong> Reference tables are compiled from the Siralim
+          Ultimate Wiki and installed 2.0 game files. Wiki pages can lag behind the live game, so confirm
+          exact numbers in the game.
+        </p>
+        <div className="codex-ref-links">
+          <a href={wikiUrl} target="_blank" rel="noreferrer noopener">
+            Siralim Ultimate Wiki <ExternalLink size={11} aria-hidden="true" />
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+
   if (!visible.length) {
     return (
-      <EmptyState
-        icon={<SearchX size={19} />}
-        title="No reference entries match"
-        action={(
-          <Button variant="gold" onClick={onClearSearch}>
-            <RotateCcw size={14} aria-hidden="true" /> Clear search
-          </Button>
-        )}
-      >
-        Nothing in the nine reference tables matches {trimmed ? <strong>“{trimmed}”</strong> : 'the current search'}.
-        {' '}Try a god, realm, status, guild or rank number.
-      </EmptyState>
+      <div className="codex-ref">
+        {overview}
+        {evidence}
+        <EmptyState
+          icon={<SearchX size={19} />}
+          title="No reference rows match"
+          action={(
+            <Button variant="gold" onClick={onClearSearch}>
+              <RotateCcw size={14} aria-hidden="true" /> Clear search
+            </Button>
+          )}
+        >
+          Nothing in the nine reference tables matches {trimmed ? <strong>“{trimmed}”</strong> : 'the current search'}.
+          {' '}Try a god, realm, status, guild or rank number.
+        </EmptyState>
+      </div>
     );
   }
 
-  const totalFor = (key: RefSectionKey): number => {
-    switch (key) {
-      case 'gods': return ref.godsAndRealms.length;
-      case 'avatars': return ref.avatars.length;
-      case 'guilds': return ref.guilds.length;
-      case 'falseGods': return ref.falseGods.length;
-      case 'statuses': return ref.statuses.length;
-      case 'minions': return ref.minions.length;
-      case 'realmProperties': return ref.realmProperties.length;
-      case 'nemesis': return ref.nemesisModifiers.length;
-      case 'favor': return ref.favorRanks.length;
-    }
-  };
-
-  const registry = data.meta.sourceRegistry ?? [];
-  const linkFor = (id: string): string | undefined => registry.find((entry) => entry.id === id)?.url;
-  const wikiUrl = linkFor('wiki') ?? 'https://siralimultimate.wiki.gg/';
-  const patchUrl = linkFor('patch-2.0');
+  const totalFor = (key: RefSectionKey): number => sectionTotals[key];
 
   const renderSection = (key: RefSectionKey): ReactNode => {
     switch (key) {
@@ -328,7 +369,9 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
 
   return (
     <div className="codex-ref">
-      <nav className="codex-ref-nav" aria-label="Reference sections">
+      {overview}
+
+      <nav ref={navRef} className="codex-ref-nav" aria-label="Reference sections">
         <span className="codex-ref-nav-label">Jump to</span>
         {visible.map((section) => (
           <button
@@ -344,26 +387,7 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
         ))}
       </nav>
 
-      <div className="codex-ref-evidence">
-        <Info size={16} aria-hidden="true" />
-        <div>
-          <p>
-            <strong>Where these tables come from.</strong> Reference tables are compiled from the Siralim
-            Ultimate Wiki and installed 2.0 game data, then reconciled with official 2.0 patch notes where
-            possible. Wiki pages can lag behind live patches, so confirm exact numbers in the game.
-          </p>
-          <div className="codex-ref-links">
-            <a href={wikiUrl} target="_blank" rel="noreferrer noopener">
-              Siralim Ultimate Wiki <ExternalLink size={11} aria-hidden="true" />
-            </a>
-            {patchUrl && (
-              <a href={patchUrl} target="_blank" rel="noreferrer noopener">
-                Official 2.0 patch notes <ExternalLink size={11} aria-hidden="true" />
-              </a>
-            )}
-          </div>
-        </div>
-      </div>
+      {evidence}
 
       {visible.map((section) => {
         const count = filtered[section.key].length;
@@ -383,8 +407,8 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
               </div>
               <span className="codex-ref-count">
                 {count === total
-                  ? `${formatNumber(total)} ${total === 1 ? 'entry' : 'entries'}`
-                  : `${formatNumber(count)} of ${formatNumber(total)} shown`}
+                  ? `${formatNumber(total)} ${total === 1 ? 'row' : 'rows'}`
+                  : `${formatNumber(count)} of ${formatNumber(total)} rows shown`}
               </span>
             </header>
             {renderSection(section.key)}

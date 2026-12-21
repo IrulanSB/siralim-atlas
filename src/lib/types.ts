@@ -154,6 +154,8 @@ export interface GemProp {
   text: string;
   materialName: string;
   god: string;
+  /** Favor Rank required at the god's shop (1 Emblem in 2.0); absent on legacy records. */
+  favorRank?: number;
   acquisition: SourceClaim[];
 }
 
@@ -191,6 +193,12 @@ export interface RulesData {
     extraUpgradeMax: string;
     statSlotsDocumented: number;
     statSlotDiscrepancy: string;
+    /** One innate artifact-type stat line (not a socket); the Codex total includes it. */
+    innateStatSlot: number;
+    /** Socketable Stat Slots unlocked at tiers 3, 10 and 35. */
+    statSlotsSocketable: number;
+    statSlotsTotal: number;
+    statSlotExplanation: string;
     trickSlots: number;
     traitSlots: number;
     spellSlots: number;
@@ -198,6 +206,7 @@ export interface RulesData {
     unsocketing: string;
     artifactSpellSlot: string;
     classStrengthCap2_0: string;
+    palette?: string;
   };
   spellGemRules: {
     defaultSlots: number;
@@ -259,6 +268,21 @@ export interface FalseGod {
   inscriptions: string[];
 }
 
+export interface ReferenceRealmObjectEncounter {
+  race: string;
+  object: string;
+}
+
+export interface ReferenceRealm {
+  name: string;
+  god: string;
+  classes: string[];
+  roamingRaces: string[];
+  objectEncounters: ReferenceRealmObjectEncounter[];
+  godShopRaces: string[];
+  sourceUrl?: string;
+}
+
 export interface ReferenceData {
   guilds: Guild[];
   guildNotes: string;
@@ -267,11 +291,14 @@ export interface ReferenceData {
   godsAndRealms: { god: string; realm: string }[];
   godsAndRealmsNote: string;
   avatars: { avatar: string; godspawn: string; realm: string; ultimateSpell: string; dumplingSkin: string }[];
-  realmProperties: { target: string; name: string; text: string; hidden: boolean }[];
+  realmProperties: { tag?: string; target: string; name: string; text: string; hidden: boolean }[];
+  realmPropertiesNote?: string;
   nemesisModifiers: { name: string; text: string }[];
   statuses: { id: string; name: string; kind: string; text: string; meta: Record<string, unknown> }[];
   minions: { id: string; name: string; text: string; meta: Record<string, unknown> }[];
   favorRanks: { rank: number | null; favorNeeded: number | null; totalFavor: number | null }[];
+  realms?: ReferenceRealm[];
+  realmsNote?: string;
 }
 
 export interface ScenarioEnemySpec {
@@ -302,6 +329,73 @@ export interface ScenarioProvenanceClaim {
   sourceUrl?: string;
 }
 
+export interface ScenarioTraitTier {
+  tier: number;
+  text: string;
+}
+
+export interface ScenarioMaterialRef {
+  id: string;
+  name: string;
+  tier: number;
+}
+
+export interface ScenarioNetherMember {
+  name: string;
+  klass: string;
+  race: string;
+}
+
+export interface ScenarioFalseGodPart {
+  name: string;
+  behavior: string;
+}
+
+export interface ScenarioDuplicateGroup {
+  creatureId: string;
+  name: string;
+  count: number;
+}
+
+export interface ScenarioOffRaceGuest {
+  creatureId: string;
+  name: string;
+  family?: string;
+  count: number;
+}
+
+export interface ScenarioEncounterSource {
+  kind?: string;
+  realm?: string;
+  object?: string;
+  race?: string;
+  count?: number;
+  sourceUrl?: string;
+}
+
+export interface ScenarioGateModifiers {
+  indirectDamageReductionPct?: number;
+}
+
+export interface ScenarioGateSpecialFoe {
+  name: string;
+  traitId: string;
+  traitName: string;
+  traitText: string;
+  note: string;
+  sourceUrl?: string;
+}
+
+export interface ScenariosMeta {
+  snapshot: string;
+  ruleset: string;
+  gameBuildId: string;
+  counts: Record<string, number>;
+  gateModifiers?: ScenarioGateModifiers;
+  gateSpecialFoes?: ScenarioGateSpecialFoe[];
+  notes?: string[];
+}
+
 export interface ScenarioDef {
   id: string;
   name: string;
@@ -322,18 +416,67 @@ export interface ScenarioDef {
   provenance?: ScenarioProvenanceClaim[];
   unmodeled?: string[];
   notes?: string;
+  /* Documented reference profiles (optional; not all entries are simulatable waves). */
+  mechanics?: string[];
+  klass?: string;
+  race?: string;
+  members?: ScenarioNetherMember[];
+  traitName?: string;
+  traitTiers?: ScenarioTraitTier[];
+  traitMaterials?: ScenarioMaterialRef[];
+  tierMaterial?: ScenarioMaterialRef;
+  strategy?: string;
+  fixedTeamNotes?: string[];
+  bodyPartCount?: number;
+  parts?: ScenarioFalseGodPart[];
+  sourceUrl?: string;
+  avatarBacked?: boolean;
+  avatarCreatureId?: string;
+  avatarName?: string;
+  avatarClass?: string;
+  avatarBaseStats?: { health: number; attack: number; intelligence: number; defense: number; speed: number };
+  ultimateSpell?: string;
+  ultimateSpellId?: string;
+  traitId?: string;
+  traitText?: string;
+  gateModifiers?: ScenarioGateModifiers;
+  companionPool?: string[];
+  companionPoolSize?: number;
+  companionSample?: string[];
+  masterName?: string;
+  wikiAuthor?: string;
+  masteryTraitId?: string;
+  masteryTraitName?: string;
+  duplicateCreatureIds?: string[];
+  duplicateGroups?: ScenarioDuplicateGroup[];
+  duplicateCount?: number;
+  offRaceGuests?: ScenarioOffRaceGuest[];
+  guestCount?: number;
+  raceChangeTraitIds?: string[];
+  encounterSource?: ScenarioEncounterSource;
+  packPoolKind?: string;
 }
 
 export interface ScenariosData {
-  meta: { snapshot: string; ruleset: string; gameBuildId: string; counts: Record<string, number>; notes?: string[] };
+  meta: ScenariosMeta;
   scenarios: ScenarioDef[];
   notes?: string[];
+}
+
+export interface CoverageBySource {
+  gameOnly: number;
+  wikiOnly: number;
+  gameAndWiki: number;
+  unknownOnly: number;
 }
 
 export interface Coverage {
   total: number;
   sourced: number;
   unknownOnly: number;
+  bySource?: CoverageBySource;
+  withStats?: number;
+  readiness?: Record<string, number>;
 }
 
 export interface TextConfidenceCounts {
@@ -361,6 +504,7 @@ export interface MetaData {
   generatedAt: string;
   steamBuildId: string;
   gameCapturedAt: string;
+  wikiFetchedAt?: string;
   gameTables: Record<string, { entries: number; sourceSha256: string; sourceBytes: number }>;
   counts: Record<string, number>;
   coverage: Record<string, Coverage>;
@@ -413,8 +557,6 @@ export interface SharedBuildRecord {
   anointNotes?: string;
   relicNotes?: string;
   contentWarnings?: string[];
-  /** License id, e.g. "cc-by-4.0". */
-  license: string;
   /** Reviewer display name, e.g. "IrulanSB". */
   reviewer: string;
   reviewerNote?: string;

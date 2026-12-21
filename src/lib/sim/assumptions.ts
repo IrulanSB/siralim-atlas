@@ -1,4 +1,5 @@
 import type { StatBlock, StatKey } from './types';
+import { assumptionHeadlines } from './assumptionRegistry';
 
 /**
  * Modeled combat rules use the formulas published on the Siralim Wiki (Combat, Spell Gems, Debuffs, Class pages)
@@ -62,6 +63,97 @@ export const SIM_CONSTANTS = {
   gateEnemyLevelByDifficulty: {
     1: 100, 2: 150, 3: 200, 4: 250, 5: 300, 6: 400, 7: 500, 8: 700, 9: 1000, 10: 1500,
   } as Record<number, number>,
+
+  // -------------------------------------------------------------------------
+  // Full-coverage rebuild constants (all additive; existing keys above unchanged)
+  // See assumptionRegistry.ts for ids/explanations backing these values.
+  // -------------------------------------------------------------------------
+
+  /** Dodge: base 5%; Speed difference adds up to +30 percentage points; overall cap 90%; low-level cap = attacker level. */
+  dodgeBasePct: 0.05,
+  dodgeSpeedContributionCap: 0.30,
+  dodgeOverallCapPct: 0.90,
+  dodgeLowLevelCapEqualsLevel: true,
+  /** Enemy level-advantage floor caps (normal / high-or-boss); exact split is an explicit assumption. */
+  dodgeEnemyFloorCap: 0.30,
+  dodgeEnemyFloorCapHigh: 0.60,
+
+  /** Crit chance: base 5%; when faster, 5% x attackerSpeed / targetSpeed (minimum 5%). */
+  critBaseChancePct: 0.05,
+  critChanceMinPct: 0.05,
+  critChanceSpeedScaling: true,
+  critAppliesToSpells: true,
+  /** Crit damage bonus = 25% + max(0, 100% + 100% x ln(attackerSpeed / targetSpeed)); equal +125%, 2x +194%, 3x +235%, 27x +455%. */
+  critDamageBaseBonusPct: 0.25,
+  critDamageFlatLogPct: 1.00,
+  critDamageLogScale: 1.00,
+  critDamageMinBonusPct: 0.25,
+
+  /** Confusion: 50% chance per action, 3 turns default; redirects attacks/harmful single-target spells to a random ally. */
+  confusionChance: 0.50,
+  confusionTurns: 3,
+
+  /** Status effect values (source-backed unless noted). */
+  agileDodgeChancePct: 0.20, // assumption: magnitude not printed in game text
+  savageCritChancePct: 0.20, // assumption: magnitude not printed in game text
+  barrierCapHighestStatPct: 2.00, // max 200% of highest stat at application, max-replace
+  barrierMaxReplace: true,
+  shelledNegatesNextAttackOrSpell: true,
+  rebirthHealthPct: 0.50,
+  protectedDamageReductionPct: 0.50,
+  repellingSpellIgnorePct: 0.50,
+  leechingHealPct: 0.25,
+  mendingHealPct: 0.30, // reference/game text 30%
+  mendingWikiHealPct: 0.25, // wiki conflict value
+  blightedHealDamagePct: 0.50,
+  bombAfflictorSpeedPct: 0.80,
+  cursedTargetAttackPct: 1.00,
+  bleedingCurrentHpPct: 0.30,
+  maniaHealedPct: 0.03,
+  maniaTurns: 1, // wiki default 1 turn; reference omits duration (explicit assumption)
+  invertedOffsetPotency: true,
+  snaredBreakChancePct: 0.10,
+  snaredResistantBreakChancePct: 0.30, // 3x resistant
+  frozenThawChancePct: 0.25,
+  frozenResistantThawChancePct: 0.50, // 2x resistant
+  frozenThawDoublesEachTurn: true,
+  sleepingWakesOnDamage: true,
+  scornedSilencedOverwriteEachOther: true,
+  stoneDisablesDodgeCrit: true,
+  splashingPct: 0.50, // reference/game text 50%
+  splashingWikiPct: 1.00, // wiki conflict value
+  proficientStatSlotBonusPct: 0.30,
+  disarmedArtifactStatBonusesLost: true,
+  disarmedArtifactHealthKept: true,
+  disarmedArtifactTricksKept: true,
+  disarmedArtifactTraitsKept: true,
+
+  /** Healing rules: healing cannot exceed max HP unless stated; Leeching heals 25% of damage dealt; Blighted converts heals to damage. */
+  healOverhealAllowed: false,
+  leechingHealsFromAllDamage: true,
+
+  /** Action limits per creature (wiki Combat): 15 per category per turn, 10 resurrections per battle, 10 extra traits at once. */
+  actionLimitPerTurn: 15,
+  actionCategoryLimitPerTurn: 15,
+  resurrectionLimitPerBattle: 10,
+  extraTraitLimitAtOnce: 10,
+
+  /** Stat floors and diminishing returns (wiki Combat): floor 20% of start-of-battle; diminishing kicks in at 5x base (10x Further Beyond), min 1% of gain. */
+  statFloorPctOfStart: 0.20,
+  statGainDiminishingThreshold: 5,
+  statGainDiminishingThresholdFurtherBeyond: 10,
+  statGainDiminishingMinPct: 0.01,
+  statLossOnDeathReset: true,
+
+  /** Timeline rules (wiki Combat): top move sends current top to bottom and resets turn limits; bottom move ignored by bosses. */
+  timelineTopSendsTopToBottom: true,
+  timelineBottomImmuneBoss: true,
+  timelineTopResetsTurnLimits: true,
+
+  /** Minions (reference metadata): chance to leave after battle 5% lesser / 25% standard / 35% greater; stack cap 9 where stated. */
+  minionDefaultLeaveChancePct: 0.25,
+  minionLeaveChancePct: { lesserDemon: 0.05, standard: 0.25, greaterDemon: 0.35 } as Record<string, number>,
+  minionStackCapPerType: 9,
 } as const;
 
 /** Gate of the Gods allies are always scaled to this level. */
@@ -102,7 +194,6 @@ export const ASSUMPTION_LINES: string[] = [
   'Spell potency tiers come from the wiki Spell Gems table (small/moderate/large/massive/devastating), with the +10% base potency noted on the Combat page.',
   'Burning and Poisoned use 30% of the afflicter\'s Intelligence / Attack as potency and last 3 turns by default; Weak is -50% damage dealt and Vulnerable is +50% damage taken.',
   'Level stats use Level x Base Stat x Personality% (30% neutral; 40%/20% when the Personality baseline toggle is on).',
-  'Critical chance/damage from Speed has no published formula on the wiki and is not simulated; only explicitly stated critical modifiers are considered.',
   'Artifact magnitudes that are not printed in game text are transparent assumptions: +15% of the type stat at tier 50, +10% of a stat per matching Stat Slot material, and a small modeled set of Trick modifiers (attack/spell +20%, damage reduction 15%, class strength 25%).',
   'Relic stat bonus is +0.1% per rank; Guild bonuses are about 0.1% per rank cycling across the three guild lines (rank 50 assumed when the toggle is on).',
   'Baselines (Guild bonuses, maxed Mastery, Knowledge rank C, optimal Personality) are OFF by default so numbers stay comparable; enabling them reflects an account-wide maxed setup.',
@@ -120,4 +211,5 @@ export const ASSUMPTION_LINES: string[] = [
   'Custom encounters run through the same engine with real creatures and optional fusion, traits, gems and level overrides; scenarios marked profile-only or with no simulatable waves fall back to the training dummy with a warning.',
   'Turn policy: each creature automatically picks the highest estimated immediate-value action (attack, a modeled damaging Spell Gem, or Defend/Provoke when that triggers a modeled effect).',
   'Effects the rule engine does not model are never silently added: they are listed on the Numbers page and the modeled coverage percentage is shown on every result.',
+  ...assumptionHeadlines(),
 ];

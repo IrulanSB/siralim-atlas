@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  ATLAS_REPO, MAX_RECEIPTS, RECEIPTS_STORAGE_KEY, SUBMISSION_FORMAT, SUBMISSION_FORMAT_VERSION, SUBMISSION_LICENSE,
+  ATLAS_REPO, MAX_RECEIPTS, RECEIPTS_STORAGE_KEY, SUBMISSION_FORMAT, SUBMISSION_FORMAT_VERSION,
   SUBMISSION_LIMITS, SUBMISSION_TAGS, addReceipt, buildSubmissionPacket, canonicalizeBuildForSubmission, checkIssueUrl,
   checkPlannerUrl, checkPublicUrl, emptySubmissionDraft, findApprovedSharedBuildForReceipts, formatPacketForIssue, formatPacketJson,
   githubIssueUrl, isSubmissionId, loadDraftMeta, loadReceipts, makeSubmissionId, packetByteLength, receiptFromPacket,
@@ -78,8 +78,6 @@ function validDraft(overrides: Partial<SubmissionDraft> = {}): SubmissionDraft {
     plannerUrl: 'https://berated-bert.github.io/siralim-planner/#abc',
     sourceUrl: 'https://example.com/posts/123',
     experimental: false,
-    declarationAccepted: true,
-    licenseAccepted: true,
     ...overrides,
   };
 }
@@ -140,9 +138,9 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     expect(packet.content.stage).toBe('story');
     expect(packet.content.rd).toBe(60);
     expect(packet.content.tags).toEqual(['beginner-friendly', 'tanky']);
-    expect(packet.content.license).toBe(SUBMISSION_LICENSE);
-    expect(packet.content.licenseAccepted).toBe(true);
-    expect(packet.content.declarationAccepted).toBe(true);
+    expect('license' in packet.content).toBe(false);
+    expect('licenseAccepted' in packet.content).toBe(false);
+    expect('declarationAccepted' in packet.content).toBe(false);
     expect(packet.content.experimental).toBe(false);
     expect(packet.content.plannerUrl).toBe('https://berated-bert.github.io/siralim-planner/#abc');
     expect(packet.content.sourceUrl).toBe('https://example.com/posts/123');
@@ -362,15 +360,20 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     expect(checkPublicUrl('http://example.com/a?b=1#c').error).toMatch(/https/);
   });
 
-  it('requires the declaration and CC BY 4.0 license checkboxes', () => {
-    const noDecl = validateSubmissionDraft(validDraft({ declarationAccepted: false }), data, index);
-    expect(noDecl.ok).toBe(false);
-    expect(noDecl.fieldErrors.declaration).toBeTruthy();
-    const noLicense = validateSubmissionDraft(validDraft({ licenseAccepted: false }), data, index);
-    expect(noLicense.ok).toBe(false);
-    expect(noLicense.fieldErrors.license).toBeTruthy();
-    const both = validateSubmissionDraft(validDraft({ declarationAccepted: false, licenseAccepted: false }), data, index);
-    expect(both.blockers.filter((b) => b.field === 'declaration' || b.field === 'license')).toHaveLength(2);
+  it('does not require or emit license/declaration fields', () => {
+    const withLegacy = validDraft() as unknown as Record<string, unknown>;
+    withLegacy.license = 'mit';
+    withLegacy.licenseAccepted = false;
+    withLegacy.declarationAccepted = false;
+    const pre = validateSubmissionDraft(withLegacy as unknown as SubmissionDraft, data, index);
+    expect(pre.ok).toBe(true);
+    expect(pre.blockers).toEqual([]);
+    const res = buildSubmissionPacket(withLegacy as unknown as SubmissionDraft, data, index, { now: FIXED_NOW, submissionId: 'sub_nolic000001' });
+    expect(res.ok).toBe(true);
+    const keys = Object.keys(res.packet!.content);
+    expect(keys).not.toContain('license');
+    expect(keys).not.toContain('licenseAccepted');
+    expect(keys).not.toContain('declarationAccepted');
   });
 
   it('rejects personal contact details and HTML/script in public fields and build notes', () => {
@@ -407,7 +410,7 @@ describe('validateSubmissionDraft / buildSubmissionPacket', () => {
     const packet = res.packet!;
     expect(Object.keys(packet).sort()).toEqual(['clientChecks', 'content', 'format', 'formatVersion', 'submissionId', 'submittedAt']);
     expect(Object.keys(packet.content).sort()).toEqual([
-      'build', 'credit', 'declarationAccepted', 'experimental', 'license', 'licenseAccepted', 'plannerUrl', 'rd', 'sourceUrl',
+      'build', 'credit', 'experimental', 'plannerUrl', 'rd', 'sourceUrl',
       'stage', 'strategy', 'summary', 'tags', 'title',
     ]);
     expect(Object.keys(packet.content.build).sort()).toEqual([
@@ -806,13 +809,22 @@ describe('local draft metadata', () => {
     expect(restored.strategy).toBe(STRATEGY);
     expect(restored.plannerUrl).toBe(meta.plannerUrl);
     expect(restored.sourceUrl).toBe(meta.sourceUrl);
-    // Declarations and license acceptance must be confirmed fresh on every submission.
     expect('declarationAccepted' in restored).toBe(false);
     expect('licenseAccepted' in restored).toBe(false);
+    expect('license' in restored).toBe(false);
     expect('build' in restored).toBe(false);
     const storedRaw = JSON.parse(storage.data['siralim-atlas.submit-draft.v1']) as Record<string, unknown>;
-    expect(storedRaw.declarationAccepted).toBe(false);
-    expect(storedRaw.licenseAccepted).toBe(false);
+    expect('declarationAccepted' in storedRaw).toBe(false);
+    expect('licenseAccepted' in storedRaw).toBe(false);
+    expect('license' in storedRaw).toBe(false);
+
+    // Legacy declaration/license keys left in storage are ignored on load.
+    const legacy = memoryStorage({
+      'siralim-atlas.submit-draft.v1': JSON.stringify({
+        credit: 'Legacy Player', declarationAccepted: true, licenseAccepted: true, license: 'cc-by-4.0',
+      }),
+    });
+    expect(loadDraftMeta(legacy)).toEqual({ credit: 'Legacy Player' });
 
     const bad = memoryStorage({ 'siralim-atlas.submit-draft.v1': '{"credit": 42, "stage": "nonsense", "tags": ["tanky", "evil", 3], "rd": 5}' });
     expect(loadDraftMeta(bad)).toEqual({ tags: ['tanky'] });

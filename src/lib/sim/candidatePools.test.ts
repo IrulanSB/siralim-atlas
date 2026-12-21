@@ -5,10 +5,16 @@ import type { AppData, Build, Creature, Trait } from '../types';
 import { createEmptyBuild } from '../build';
 import { buildIndexes } from './dataCore';
 import {
+  ARCHETYPE_BY_ID,
+  ARCHETYPE_DEFS,
+  ARCHETYPE_IDS,
   BUILTIN_POOLS,
   FAMILY_NAMES,
   ORIGIN_IDS,
   THEME_IDS,
+  archetypeReadiness,
+  archetypeTraitMatches,
+  creatureMatchesArchetype,
   creatureMatchesPool,
   creatureUnlockRd,
   customPoolFromNames,
@@ -17,6 +23,7 @@ import {
   themeForMode,
   themeTraitMatches,
   traitOwnerIds,
+  type ArchetypeId,
   type CandidateMode,
   type ThemeId,
 } from './candidatePools';
@@ -65,7 +72,7 @@ const statted = data.creatures.filter((c) => !!c.baseStats);
 describe('candidatePools', () => {
   it('exposes built-in pools in display group order with unique ids and complete family coverage', () => {
     const groups = BUILTIN_POOLS.map((p) => p.group);
-    const order = ['general', 'archetypes', 'classes', 'families', 'origins', 'custom'];
+    const order = ['general', 'archetypes', 'themes', 'classes', 'families', 'origins', 'custom'];
     const rank = (g: string) => order.indexOf(g);
     for (let i = 1; i < groups.length; i++) expect(rank(groups[i])).toBeGreaterThanOrEqual(rank(groups[i - 1]));
     expect(groups).not.toContain('custom');
@@ -78,12 +85,21 @@ describe('candidatePools', () => {
     expect(BUILTIN_POOLS.filter((p) => p.group === 'families').map((p) => p.id))
       .toEqual(stattedFamilies.map((f) => `family:${f}`));
     const familyPools = BUILTIN_POOLS.filter((p) => p.group === 'families');
-    expect(familyPools.some((p) => p.id === 'family:Avatar')).toBe(false);
+    expect(familyPools.some((p) => p.id === 'family:Avatar')).toBe(true);
+    expect(familyPools).toHaveLength(164);
     expect(familyPools.find((p) => p.id === 'family:Dragon')?.label).toBe('Dragon family');
     expect(familyPools.some((p) => p.id === 'family:Exotic')).toBe(true);
     expect(familyPools.some((p) => p.id === 'family:Godspawn')).toBe(true);
 
     for (const theme of THEME_IDS) expect(BUILTIN_POOLS.some((p) => p.id === `theme:${theme}`)).toBe(true);
+    for (const archetype of ARCHETYPE_IDS) {
+      expect(BUILTIN_POOLS.some((p) => p.id === `theme:${archetype}`)).toBe(true);
+      expect(ARCHETYPE_BY_ID[archetype].label.trim().length).toBeGreaterThan(0);
+    }
+    expect(ARCHETYPE_IDS).toHaveLength(14);
+    expect(ARCHETYPE_DEFS.map((d) => d.id)).toEqual([...ARCHETYPE_IDS]);
+    expect(BUILTIN_POOLS.filter((p) => p.group === 'archetypes')).toHaveLength(14);
+    expect(BUILTIN_POOLS.filter((p) => p.group === 'themes')).toHaveLength(5);
     for (const klass of ['Chaos', 'Death', 'Life', 'Nature', 'Sorcery']) {
       expect(BUILTIN_POOLS.some((p) => p.id === `class:${klass}`)).toBe(true);
     }
@@ -97,20 +113,20 @@ describe('candidatePools', () => {
       const res = resolveCandidatePool({ data, index, build, mode: pool.id, hardMaxRd: null });
       expect(res.creatures.length, `${pool.id} creatures`).toBeGreaterThan(0);
       expect(res.eligibleCount, `${pool.id} eligible`).toBeGreaterThan(0);
-      expect(res.totalCount).toBe(1329);
-      expect(res.skippedNoStats).toBe(data.creatures.length - 1329);
+      expect(res.totalCount).toBe(1362);
+      expect(res.skippedNoStats).toBe(data.creatures.length - 1362);
       expect(res.poolLabel).toBe(pool.label);
       expect(res.theme).toBe(themeForMode(pool.id));
     }
   });
 
-  it('resolves the all pool to all 1,329 statted creatures with no statless entries', () => {
+  it('resolves the all pool to all 1,362 statted creatures with no statless entries', () => {
     const res = resolveCandidatePool({ data, index, build: emptyBuild(), mode: 'all', hardMaxRd: null });
-    expect(res.totalCount).toBe(1329);
-    expect(res.eligibleCount).toBe(1329);
-    expect(res.creatures.length).toBe(1329);
+    expect(res.totalCount).toBe(1362);
+    expect(res.eligibleCount).toBe(1362);
+    expect(res.creatures.length).toBe(1362);
     expect(res.creatures.every((c) => !!c.baseStats && c.hasStats)).toBe(true);
-    expect(res.skippedNoStats).toBeGreaterThan(0);
+    expect(res.skippedNoStats).toBe(0);
     expect(res.skippedNoStats).toBe(data.creatures.filter((c) => !c.baseStats).length);
     expect(res.theme).toBeNull();
     expect(res.poolLabel).toBe('All creatures');
@@ -133,16 +149,17 @@ describe('candidatePools', () => {
     expect(themeTraitMatches({ name: 'X', text: "Frozen debuff expires, this creature afflicts it with Snared." }, 'debuffs')).toBe(true);
     expect(themeTraitMatches({ name: 'X', text: 'Afflicts enemies with Burning.' }, 'poison')).toBe(false);
 
-    const expectedCounts: Record<ThemeId, number> = {
+    const expectedCounts: Record<string, number> = {
       burning: 27,
-      poison: 27,
+      poison: 28,
       bleed: 20,
-      frozen: 14,
-      debuffs: 44,
-      dodge: 36,
+      frozen: 15,
+      debuffs: 46,
+      dodge: 55,
       barrier: 26,
-      minions: 22,
+      minions: 37,
     };
+    const legacyPatternIds = new Set<string>(['burning', 'poison', 'bleed', 'frozen', 'debuffs']);
     for (const theme of THEME_IDS) {
       const mode = `theme:${theme}` as CandidateMode;
       const res = resolveCandidatePool({ data, index, build: emptyBuild(), mode, hardMaxRd: null });
@@ -152,21 +169,59 @@ describe('candidatePools', () => {
       expect(new Set(res.creatures.map((c) => c.id)).size).toBe(res.creatures.length);
       expect(res.creatures.every((c) => creatureMatchesPool(c, mode, emptyBuild(), index))).toBe(true);
 
-      const traitOnlyCount = statted.filter((c) => themeTraitMatches(index.traitById.get(c.traitId), theme)).length;
-      expect(traitOnlyCount).toBe(expectedCounts[theme]);
+      if (legacyPatternIds.has(theme)) {
+        const traitOnlyCount = statted.filter((c) => themeTraitMatches(index.traitById.get(c.traitId), theme)).length;
+        expect(traitOnlyCount).toBe(expectedCounts[theme]);
+      } else {
+        // dodge/barrier/minions are tag-driven archetypes now.
+        expect(res.creatures.every((c) => creatureMatchesArchetype(c, theme as ArchetypeId, index))).toBe(true);
+        expect(statTraitCount(theme)).toBe(expectedCounts[theme]);
+      }
 
-      const computedCount = statted.filter((c) => {
-        if (themeTraitMatches(index.traitById.get(c.traitId), theme)) return true;
-        if (theme === 'burning' && (/efreet/i.test(c.family) || /efreet/i.test(c.name))) return true;
-        return false;
-      }).length;
-      expect(res.creatures.length).toBe(computedCount);
+      if (legacyPatternIds.has(theme)) {
+        const computedCount = statted.filter((c) => {
+          if (themeTraitMatches(index.traitById.get(c.traitId), theme)) return true;
+          if (theme === 'burning' && (/efreet/i.test(c.family) || /efreet/i.test(c.name))) return true;
+          return false;
+        }).length;
+        expect(res.creatures.length).toBe(computedCount);
+      }
     }
+
+    function statTraitCount(theme: ThemeId): number {
+      return statted.filter((c) => creatureMatchesArchetype(c, theme as ArchetypeId, index)).length;
+    }
+  });
+
+  it('exposes tag-driven readiness for all 14 archetype pools with exact/approx/unmodeled counts', () => {
+    expect(ARCHETYPE_IDS).toHaveLength(14);
+    const readiness = archetypeReadiness(data, index);
+    expect(readiness.map((r) => r.id)).toEqual([...ARCHETYPE_IDS]);
+    for (const ready of readiness) {
+      expect(ready.candidates, ready.id).toBeGreaterThan(0);
+      expect(ready.exactCandidates + ready.approxCandidates + ready.unmodeledCandidates, ready.id).toBe(ready.candidates);
+      expect(ready.clauseExact + ready.clauseApprox + ready.clauseUnmodeled, ready.id).toBeGreaterThan(0);
+      expect(ready.exactCandidates + ready.approxCandidates, ready.id).toBeGreaterThan(0);
+      expect(ready.readinessPct, ready.id).toBeGreaterThan(0);
+      const mode = `theme:${ready.id}` as CandidateMode;
+      expect(themeForMode(mode)).toBe(ready.id);
+      const res = resolveCandidatePool({ data, index, build: emptyBuild(), mode, hardMaxRd: null });
+      expect(res.eligibleCount, ready.id).toBe(ready.candidates);
+      expect(res.creatures.every((c) => creatureMatchesArchetype(c, ready.id, index)), ready.id).toBe(true);
+      expect(res.poolLabel, ready.id).toBe(ready.label);
+    }
+    // Spot-check power archetypes: tag-driven triggers and actions.
+    expect(archetypeReadiness(data, index).find((r) => r.id === 'on-dodge')?.candidates).toBeGreaterThan(0);
+    expect(archetypeReadiness(data, index).find((r) => r.id === 'resurrect')?.candidates).toBeGreaterThan(0);
+    expect(archetypeReadiness(data, index).find((r) => r.id === 'stat-steal')?.candidates).toBeGreaterThan(0);
   });
 
   it('normalizes theme modes and the legacy efreet-burning alias', () => {
     expect(themeForMode('theme:burning')).toBe('burning');
     expect(themeForMode('theme:minions')).toBe('minions');
+    expect(themeForMode('theme:control')).toBe('control');
+    expect(themeForMode('theme:on-dodge')).toBe('on-dodge');
+    expect(themeForMode('theme:extra-actions')).toBe('extra-actions');
     expect(themeForMode('efreet-burning')).toBe('burning');
     for (const mode of [
       'all', 'build', 'party-family', 'party-class', 'class:Chaos', 'family:Dragon', 'origin:guild', 'custom',
@@ -309,33 +364,42 @@ describe('candidatePools', () => {
     const wildfire = creature('Wildfire Efreet');
     const volcanic = creature('Volcanic Efreet');
     const dragon = creature('Dragon Scout');
-    const avatar = data.creatures.find((c) => !c.baseStats)!;
+    const statless: Creature = {
+      ...creature('Dragon Scout'),
+      id: 'creature:synthetic-statless',
+      name: 'Synthetic Statless',
+      baseStats: null,
+      hasStats: false,
+    };
+    const dataWithStatless: AppData = { ...data, creatures: [...data.creatures, statless] };
+    const indexWithStatless = buildIndexes(dataWithStatless);
 
     const banned = new Set([wildfire.id]);
     const allBanned = resolveCandidatePool({
-      data, index, build: emptyBuild(), mode: 'all', hardMaxRd: null, bannedCreatureIds: banned,
+      data: dataWithStatless, index: indexWithStatless, build: emptyBuild(), mode: 'all', hardMaxRd: null, bannedCreatureIds: banned,
     });
-    expect(allBanned.totalCount).toBe(1329);
-    expect(allBanned.eligibleCount).toBe(1328);
-    expect(allBanned.creatures.length).toBe(1328);
+    expect(allBanned.totalCount).toBe(1362);
+    expect(allBanned.eligibleCount).toBe(1361);
+    expect(allBanned.creatures.length).toBe(1361);
+    expect(allBanned.skippedNoStats).toBe(1);
     expect(allBanned.creatures.some((c) => c.id === wildfire.id)).toBe(false);
 
     const dragonBase = resolveCandidatePool({ data, index, build: emptyBuild(), mode: 'family:Dragon', hardMaxRd: null });
     expect(dragonBase.creatures.some((c) => c.id === wildfire.id)).toBe(false);
     const dragonWithRequired = resolveCandidatePool({
-      data,
-      index,
+      data: dataWithStatless,
+      index: indexWithStatless,
       build: emptyBuild(),
       mode: 'family:Dragon',
       hardMaxRd: null,
-      requiredCreatureIds: [wildfire.id, dragon.id, wildfire.id, 'creature:does-not-exist', avatar.id],
+      requiredCreatureIds: [wildfire.id, dragon.id, wildfire.id, 'creature:does-not-exist', statless.id],
     });
-    expect(dragonWithRequired.totalCount).toBe(1329);
+    expect(dragonWithRequired.totalCount).toBe(1362);
     expect(dragonWithRequired.eligibleCount).toBe(dragonBase.eligibleCount);
     expect(dragonWithRequired.creatures.length).toBe(dragonBase.creatures.length + 1);
     expect(dragonWithRequired.creatures.filter((c) => c.id === wildfire.id).length).toBe(1);
     expect(dragonWithRequired.creatures.filter((c) => c.id === dragon.id).length).toBe(1);
-    expect(dragonWithRequired.creatures.some((c) => c.id === avatar.id)).toBe(false);
+    expect(dragonWithRequired.creatures.some((c) => c.id === statless.id)).toBe(false);
     expect(dragonWithRequired.creatures.find((c) => c.id === wildfire.id)?.baseStats).toBeTruthy();
 
     const bannedAndRequired = resolveCandidatePool({
@@ -355,11 +419,19 @@ describe('candidatePools', () => {
   it('resolves custom pools from names and ids', () => {
     const wildfire = creature('Wildfire Efreet');
     const volcanic = creature('Volcanic Efreet');
-    const statless = data.creatures.find((c) => !c.baseStats)!;
+    const statless: Creature = {
+      ...creature('Dragon Scout'),
+      id: 'creature:synthetic-statless',
+      name: 'Synthetic Statless',
+      baseStats: null,
+      hasStats: false,
+    };
+    const dataWithStatless: AppData = { ...data, creatures: [...data.creatures, statless] };
+    const indexWithStatless = buildIndexes(dataWithStatless);
     const ids = customPoolFromNames(
       ['  wildfire   efreet ', 'WILDFIRE EFREET', 'Volcanic Efreet', 'Not A Real Creature', statless.name],
-      data,
-      index,
+      dataWithStatless,
+      indexWithStatless,
     );
     expect(ids).toEqual([wildfire.id, volcanic.id]);
 
@@ -378,7 +450,7 @@ describe('candidatePools', () => {
     });
     expect(empty.eligibleCount).toBe(0);
     expect(empty.creatures.length).toBe(0);
-    expect(empty.totalCount).toBe(1329);
+    expect(empty.totalCount).toBe(1362);
     expect(empty.poolLabel).toBe('Custom pool');
   });
 
@@ -417,5 +489,13 @@ describe('candidatePools', () => {
     const burningTrait: Trait = { ...bland, text: 'Afflicts enemies with Burning.' };
     expect(poolTraitAllowed(burningTrait, { mode: 'theme:burning', poolCreatureIds: emptyPool })).toBe(true);
     expect(poolTraitAllowed(burningTrait, { mode: 'efreet-burning', poolCreatureIds: emptyPool })).toBe(true);
+
+    // Archetype themes are tag-driven too.
+    const dodgeTrait: Trait = { ...bland, name: 'Dodge Test', text: 'Has an independent 25% chance to dodge attacks.' };
+    expect(archetypeTraitMatches(dodgeTrait, 'dodge')).toBe(true);
+    expect(poolTraitAllowed(dodgeTrait, { mode: 'theme:dodge', poolCreatureIds: emptyPool })).toBe(true);
+    expect(poolTraitAllowed(burningTrait, { mode: 'theme:resurrect', poolCreatureIds: emptyPool })).toBe(false);
+    const resurrectTrait: Trait = { ...bland, name: 'Revive Test', text: 'When this creature dies, resurrect it with 50% Health.' };
+    expect(archetypeTraitMatches(resurrectTrait, 'resurrect')).toBe(true);
   });
 });

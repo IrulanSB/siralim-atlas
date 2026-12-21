@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, BarChart3, CheckCircle2, FileText, FlaskConical, Info, Scale, ShieldAlert, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, BarChart3, CheckCircle2, FileText, FlaskConical, Info, Scale, ShieldAlert, Sparkles } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild } from '../../lib/store';
+import { validateBuild } from '../../lib/build';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
 import { loadSimOptions, saveSimOptions } from '../../lib/sim/settings';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
-import type { CombatantSummary, PerTurnMetrics, ResolvedScenario, SimMetrics, SimOptions } from '../../lib/sim/types';
+import type { CombatantSummary, CoverageSummary, PerTurnMetrics, ResolvedScenario, SimMetrics, SimOptions } from '../../lib/sim/types';
+import type { ScenarioDef } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
-import { SCENARIO_ABOVE_RD_LABEL, ScenarioBadges, ScenarioNotices, scenarioAboveRdWarning } from './ScenarioPicker';
+import {
+  SCENARIO_ABOVE_RD_LABEL, ScenarioBadges, resolvedScenarioDef, scenarioAboveRdWarning, scenarioNoticeLines,
+} from './ScenarioPicker';
 import { EmptyState } from '../../components/ui';
 import { formatNumber } from '../../lib/format';
 import '../sim/sim.css';
@@ -124,6 +128,205 @@ function enemyTagTone(tag: string): 'neutral' | 'warn' | 'bad' | 'info' {
   return 'info';
 }
 
+interface CoverageTierInfo {
+  exact: number;
+  approx: number;
+  unmodeled: number;
+  total: number;
+  exactPct: number;
+  approxPct: number;
+  unmodeledPct: number;
+  modeledPct: number;
+}
+
+function coverageTierInfo(coverage: CoverageSummary): CoverageTierInfo {
+  const exact = coverage.clauses?.exact ?? coverage.exact ?? coverage.tierCounts?.exact ?? 0;
+  const approx = coverage.clauses?.approx ?? coverage.approx ?? coverage.tierCounts?.approx ?? 0;
+  const unmodeled = coverage.clauses?.unmodeled ?? coverage.unmodeled ?? coverage.tierCounts?.unmodeled
+    ?? Math.max(0, coverage.total - coverage.modeled);
+  const total = exact + approx + unmodeled;
+  const pct = (n: number) => (total > 0 ? Math.round((n / total) * 1000) / 10 : 0);
+  return {
+    exact,
+    approx,
+    unmodeled,
+    total,
+    exactPct: pct(exact),
+    approxPct: pct(approx),
+    unmodeledPct: pct(unmodeled),
+    modeledPct: pct(exact + approx),
+  };
+}
+
+interface CoverageUnmodeledRow {
+  name: string;
+  slotLabel?: string;
+  parts: string[];
+  assumptions: string[];
+}
+
+interface CoverageApproxRow {
+  name: string;
+  slotLabel?: string;
+  clauses: string[];
+  assumptions: string[];
+}
+
+interface CoverageDetails {
+  unmodeled: CoverageUnmodeledRow[];
+  approx: CoverageApproxRow[];
+  assumptions: string[];
+}
+
+function coverageEntryDetails(coverage: CoverageSummary): CoverageDetails {
+  const unmodeled: CoverageUnmodeledRow[] = [];
+  const approx: CoverageApproxRow[] = [];
+  const allAssumptions = new Set<string>();
+  for (const entry of coverage.entries) {
+    const assumptions = new Set<string>();
+    for (const id of entry.assumptionIds ?? []) {
+      assumptions.add(id);
+      allAssumptions.add(id);
+    }
+    const parts: string[] = [];
+    const approxClauses: string[] = [];
+    for (const clause of entry.clauses ?? []) {
+      for (const id of clause.assumptionIds ?? []) {
+        assumptions.add(id);
+        allAssumptions.add(id);
+      }
+      if (clause.tier === 'unmodeled') {
+        const reason = clause.unmodeledReason ?? 'unmodeled';
+        parts.push(clause.text ? `${reason}: ${clause.text}` : reason);
+      } else if (clause.tier === 'approx') {
+        const text = clause.text?.trim() || clause.actionTypes.join('/') || 'approx clause';
+        const ids = clause.assumptionIds?.length ? ` [${clause.assumptionIds.join(', ')}]` : '';
+        approxClauses.push(`${text}${ids}`);
+      }
+    }
+    for (const part of entry.unmodeledParts ?? []) {
+      if (!parts.includes(part)) parts.push(part);
+    }
+    if (!entry.modeled && parts.length === 0) {
+      const reason = entry.ignored?.trim();
+      parts.push(reason || 'Not modeled by the engine.');
+    }
+    if (parts.length > 0) {
+      unmodeled.push({
+        name: entry.name,
+        ...(entry.slotLabel ? { slotLabel: entry.slotLabel } : {}),
+        parts: [...new Set(parts)],
+        assumptions: [...assumptions],
+      });
+    }
+    if (approxClauses.length > 0) {
+      approx.push({
+        name: entry.name,
+        ...(entry.slotLabel ? { slotLabel: entry.slotLabel } : {}),
+        clauses: [...new Set(approxClauses)],
+        assumptions: [...assumptions],
+      });
+    }
+  }
+  return { unmodeled, approx, assumptions: [...allAssumptions].sort() };
+}
+
+function CoverageTierStats({ coverage }: { coverage: CoverageSummary }) {
+  const tiers = coverageTierInfo(coverage);
+  return (
+    <div className="numbers-cov-tiers" role="list" aria-label="Coverage tiers">
+      <div className="numbers-cov-tier is-exact" role="listitem">
+        <span className="numbers-cov-tier-label">Exact</span>
+        <strong>{formatNumber(tiers.exact)}</strong>
+        <span className="numbers-cov-tier-sub">{tiers.exactPct}% of clauses</span>
+      </div>
+      <div className="numbers-cov-tier is-approx" role="listitem">
+        <span className="numbers-cov-tier-label">Approx</span>
+        <strong>{formatNumber(tiers.approx)}</strong>
+        <span className="numbers-cov-tier-sub">{tiers.approxPct}% of clauses</span>
+      </div>
+      <div className="numbers-cov-tier is-unmodeled" role="listitem">
+        <span className="numbers-cov-tier-label">Unmodeled</span>
+        <strong>{formatNumber(tiers.unmodeled)}</strong>
+        <span className="numbers-cov-tier-sub">{tiers.unmodeledPct}% of clauses</span>
+      </div>
+    </div>
+  );
+}
+
+function CoverageDetailLists({ coverage, scope }: { coverage: CoverageSummary; scope?: 'enemy' }) {
+  const details = coverageEntryDetails(coverage);
+  const modeledEntries = coverage.entries.filter((entry) => entry.modeled);
+  const enemy = scope === 'enemy';
+  return (
+    <>
+      <CoverageTierStats coverage={coverage} />
+      <p className="numbers-cov-legend">
+        Exact = executed from documented text; Approx = executed using named assumptions; Unmodeled = documented but not simulated.
+        Coverage is diagnostic only; it does not affect damage or scores.
+      </p>
+      <div className="sim-coverage-grid numbers-cov-grid">
+        <div>
+          <h3>{enemy ? 'Unmodeled enemy parts & reasons' : 'Unmodeled parts & reasons'} ({details.unmodeled.length})</h3>
+          {details.unmodeled.length === 0 ? (
+            <p className="sim-muted"><CheckCircle2 size={12} aria-hidden="true" /> No unmodeled parts recorded.</p>
+          ) : (
+            <ul className="sim-cov-list">
+              {details.unmodeled.map((entry, i) => (
+                <li key={`${entry.name}-${i}`}>
+                  <strong>{entry.slotLabel ? `${entry.slotLabel} · ` : ''}{entry.name}</strong>
+                  {entry.parts.length > 0 && <> — {entry.parts.join(' · ')}</>}
+                  {entry.assumptions.length > 0 && (
+                    <span className="numbers-cov-assumptions">Assumptions: {entry.assumptions.join(', ')}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div>
+          <h3>{enemy ? 'Modeled enemy traits, gems & mechanics' : 'Modeled rules in this build'} ({modeledEntries.length})</h3>
+          {modeledEntries.length === 0 ? (
+            <p className="sim-muted">No modeled {enemy ? 'enemy effects' : 'effects'} were recorded for this run.</p>
+          ) : (
+            <ul className="sim-cov-list">
+              {modeledEntries.map((entry, i) => (
+                <li key={`${entry.slotLabel ?? ''}-${entry.name}-${i}`}>
+                  <strong>{entry.slotLabel ? `${entry.slotLabel} · ` : ''}{entry.name}</strong>
+                  {entry.rules.length > 0 ? ` — ${entry.rules.join('; ')}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div>
+          <h3>{enemy ? 'Approx enemy clauses & assumptions' : 'Approx clauses & assumptions'} ({details.approx.length})</h3>
+          {details.approx.length === 0 ? (
+            <p className="sim-muted">No approx clauses in {enemy ? 'enemy effects' : 'this build'}.</p>
+          ) : (
+            <ul className="sim-cov-list">
+              {details.approx.map((entry, i) => (
+                <li key={`${entry.name}-${i}`}>
+                  <strong>{entry.slotLabel ? `${entry.slotLabel} · ` : ''}{entry.name}</strong>
+                  {entry.clauses.map((clause, ci) => <span className="numbers-cov-approx" key={ci}>{clause}</span>)}
+                </li>
+              ))}
+            </ul>
+          )}
+          <h3>Assumption ids ({details.assumptions.length})</h3>
+          {details.assumptions.length === 0 ? (
+            <p className="sim-muted">No assumption ids recorded.</p>
+          ) : (
+            <p className="numbers-cov-assumption-ids">
+              {details.assumptions.map((id) => <code key={id}>{id}</code>)}
+            </p>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
 function StatTile({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'good' | 'warn' }) {
   return (
     <div className={`sim-stat${tone ? ` is-${tone}` : ''}`}>
@@ -215,6 +418,14 @@ export function NumbersPage() {
     () => scenarioAboveRdWarning(displayResolved, options),
     [displayResolved, options],
   );
+  const noticeLines = useMemo(
+    () => scenarioNoticeLines(displayResolved, options),
+    [displayResolved, options],
+  );
+  const planIssues = useMemo(
+    () => (build ? validateBuild(build, data, index) : []),
+    [build, data, index],
+  );
 
   const enemyRows = useMemo<EnemyRow[]>(() => {
     if (!e) return [];
@@ -288,15 +499,36 @@ export function NumbersPage() {
   const showEnemyCoverage = !!enemyCoverage && (isClear || enemyCoverage.total > 0);
   const enemyStatsNote = useMemo(() => {
     if (!e || enemyRows.length === 0) return null;
+    const def: ScenarioDef | null = resolvedScenarioDef(displayResolved);
     if (displayResolved.kind === 'dummy') return 'Training dummy has no enemy turns, traits or spell gems.';
     if (displayResolved.kind === 'fallback-dummy') {
-      const prefix = displayResolved.profileOnly ? 'Profile-only scenario — no verified enemy stats. ' : '';
+      if (def?.category === 'falsegod' && (def.parts?.length || def.bodyPartCount != null)) {
+        const count = def.bodyPartCount ?? def.parts?.length ?? 0;
+        return `Profile only (${count} documented parts): parts, mechanics and strategy are reference notes, not simulated waves.`;
+      }
+      if (def?.category === 'nether') {
+        return `Profile only${def.traitName ? ` (${def.traitName})` : ''}: class/race, trait tiers and strategy are reference notes, not simulated waves.`;
+      }
+      if (def?.category === 'story') {
+        return 'Profile only: documented story mechanics are reference notes, not simulated waves.';
+      }
+      const prefix = displayResolved.profileOnly ? 'Profile-only scenario — no documented enemy stats. ' : '';
       return `${prefix}${displayResolved.warnings[0] ?? 'Scenario fell back to the training dummy.'}`;
     }
     if (displayResolved.category === 'gate') {
-      return 'Gate of the Gods: allies are fixed at Lv 100 and the enemy level follows the Difficulty 1–10 table; god stats that are not data-backed are proxy approximations.';
+      const bits: string[] = ['Gate of the Gods: Ally Lv 100 and Difficulty 1–10 enemy levels'];
+      if (def?.avatarBacked) {
+        const avatar = def.avatarName ? ` (${def.avatarName}${def.avatarClass ? ` · ${def.avatarClass}` : ''})` : '';
+        bits.push(`Avatar-backed god template${avatar}`);
+      }
+      if (def?.companionPoolSize != null) bits.push(`companions sampled from a ${def.companionPoolSize}-creature pool`);
+      if (def?.gateModifiers?.indirectDamageReductionPct != null) {
+        bits.push(`${def.gateModifiers.indirectDamageReductionPct}% indirect DR applied to all enemies`);
+      }
+      if (def?.traitName) bits.push(`challenge trait ${def.traitName} modeled on the Gate god proxy`);
+      return `${bits.join(' · ')} · enemy numbers are approximations.`;
     }
-    if (displayResolved.statsPolicy === 'proxy') return 'Proxy enemy stats — enemy numbers are approximations, not verified wiki creature stats.';
+    if (displayResolved.statsPolicy === 'proxy') return 'Proxy enemy stats — enemy numbers are approximations, not documented wiki creature stats.';
     if (displayResolved.statsPolicy === 'mixed') return 'Mixed stats — enemies tagged Proxy stats are approximations.';
     if (displayResolved.legacyPreset === 'realm') return 'Legacy realm preset: six synthetic enemies at the averaged benchmark stat line (not real creature kits).';
     if (displayResolved.legacyPreset === 'boss') return 'Legacy boss preset: one synthetic benchmark boss with elevated stats (not a real creature kit).';
@@ -317,11 +549,15 @@ export function NumbersPage() {
   const maxTurnDamage = e ? Math.max(1, ...e.damagePerTurn) : 1;
   const enemyWord = (n: number) => `enem${n === 1 ? 'y' : 'ies'}`;
   const waveWord = (n: number) => `wave${n === 1 ? '' : 's'}`;
-  const enemyCoverageModeled = enemyCoverage
-    ? enemyCoverage.entries.filter((x) => x.modeled)
-    : [];
+  const planErrors = planIssues.filter((issue) => issue.severity === 'error');
+  const planWarnings = planIssues.filter((issue) => issue.severity === 'warning');
   const scenarioWarnings = displayResolved.warnings ?? [];
   const scenarioUnmodeled = displayResolved.unmodeled ?? [];
+  const coverageTiers = result ? coverageTierInfo(result.coverage) : null;
+  const enemyCoverageTiers = enemyCoverage ? coverageTierInfo(enemyCoverage) : null;
+  const formulaAssumptions = result
+    ? result.assumptions.filter((line) => !/^Warning: |^Unmodeled: /.test(line))
+    : [];
   const jumpToEnemyCoverage = () => {
     const el = enemyCoverageRef.current;
     if (!el) return;
@@ -340,15 +576,14 @@ export function NumbersPage() {
             <p>
               {isClear && e ? (
                 <>
-                  Deterministic expected-value model for {summary.label}: clear {wavesTotal} {waveWord(wavesTotal)} ({enemyRows.length} {enemyWord(enemyRows.length)})
-                  {' '}· Ally Lv {formatNumber(displayResolved.allyLevel)} vs enemy Lv {formatNumber(displayResolved.enemyLevel)}
-                  {' '}· RD {formatNumber(displayResolved.realmDepth)} over {options.horizon} turn{options.horizon === 1 ? '' : 's'}.
-                  Unmodeled effects are listed below, never guessed.
+                  Deterministic expected-value model · clear {wavesTotal} {waveWord(wavesTotal)} ({enemyRows.length} {enemyWord(enemyRows.length)})
+                  {' '}· Ally Lv {formatNumber(displayResolved.allyLevel)} vs Enemy Lv {formatNumber(displayResolved.enemyLevel)}
+                  {' '}· RD {formatNumber(displayResolved.realmDepth)} · {options.horizon} turn{options.horizon === 1 ? '' : 's'}.
                 </>
               ) : (
                 <>
-                  Deterministic expected-value model over {options.horizon} turn{options.horizon === 1 ? '' : 's'} at level {formatNumber(displayResolved.allyLevel)}
-                  {' '}against {summary.label}. Unmodeled effects are listed below, never guessed.
+                  Deterministic expected-value model over {options.horizon} turn{options.horizon === 1 ? '' : 's'} at Level {formatNumber(displayResolved.allyLevel)}
+                  {' '}against {summary.label}.
                 </>
               )}
             </p>
@@ -366,7 +601,15 @@ export function NumbersPage() {
             <ScenarioBadges badges={summary.badges} />
             <span className="numbers-scenario-detail">{summary.detail}</span>
           </div>
-          <ScenarioNotices resolved={displayResolved} />
+          {noticeLines.length > 0 && (
+            <p className="numbers-scenario-warn" title={noticeLines.join(' · ')}>
+              <AlertTriangle size={12} aria-hidden="true" />
+              <span>
+                {noticeLines[0]}
+                {noticeLines.length > 1 ? ` (+${noticeLines.length - 1} more — see Coverage)` : ''}
+              </span>
+            </p>
+          )}
         </div>
 
         <div className="numbers-settings-details">
@@ -395,9 +638,56 @@ export function NumbersPage() {
             id="numbers-settings-body"
             className={`numbers-settings-body${settingsOpen ? '' : ' is-collapsed'}`}
           >
-            <SimSettingsPanel options={options} onChange={setSim} />
+            <SimSettingsPanel options={options} onChange={setSim} showScenarioResolved={false} />
           </div>
         </div>
+
+        {hasCreatures && planIssues.length === 0 && (
+          <p className="numbers-checks is-ok">
+            <CheckCircle2 size={12} aria-hidden="true" />
+            <span>Plan checks: legal — no validation issues.</span>
+          </p>
+        )}
+        {hasCreatures && planIssues.length > 0 && (
+          <section className={`numbers-checks${planErrors.length > 0 ? ' is-error' : ''}`} aria-label="Plan checks">
+            <div className="numbers-checks-head">
+              <AlertTriangle size={13} aria-hidden="true" />
+              <strong>Plan checks</strong>
+              <span>{planErrors.length} error{planErrors.length === 1 ? '' : 's'} · {planWarnings.length} warning{planWarnings.length === 1 ? '' : 's'}</span>
+            </div>
+            {planErrors.length > 0 && (
+              <ul className="numbers-checks-list">
+                {planErrors.map((issue, i) => (
+                  <li key={`err-${issue.id}-${i}`}>
+                    <strong>{issue.scope}{issue.slotIndex != null ? ` ${issue.slotIndex + 1}` : ''}</strong> — {issue.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {planWarnings.length > 0 && (
+              planWarnings.length <= 5 ? (
+                <ul className="numbers-checks-list">
+                  {planWarnings.map((issue, i) => (
+                    <li key={`warn-${issue.id}-${i}`}>
+                      <strong>{issue.scope}{issue.slotIndex != null ? ` ${issue.slotIndex + 1}` : ''} warning</strong> — {issue.message}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <details className="numbers-checks-details">
+                  <summary>Warnings ({planWarnings.length})</summary>
+                  <ul className="numbers-checks-list">
+                    {planWarnings.map((issue, i) => (
+                      <li key={`warn-${issue.id}-${i}`}>
+                        <strong>{issue.scope}{issue.slotIndex != null ? ` ${issue.slotIndex + 1}` : ''} warning</strong> — {issue.message}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )
+            )}
+          </section>
+        )}
 
         {!hasCreatures ? (
           <div className="sim-empty">
@@ -429,9 +719,11 @@ export function NumbersPage() {
                 tone={e.teamHpRemainingPct >= 99 ? 'good' : e.teamHpRemainingPct < 50 ? 'warn' : undefined} />
               <StatTile label="Consistency" value={`${formatNumber(Math.round((result.worst.totalDamage / Math.max(1, e.totalDamage)) * 100))}%`}
                 hint="floor vs expected (random procs off vs expected)" />
-              <StatTile label="Modeled effects" value={`${result.coverage.pct}%`}
-                hint={`${result.coverage.modeled} of ${result.coverage.total} active effects · ${result.coverage.ignored.length} unmodeled`}
-                tone={result.coverage.pct >= 85 ? 'good' : result.coverage.pct < 50 ? 'warn' : undefined} />
+              <StatTile label="Modeled effects" value={`${coverageTiers?.modeledPct ?? result.coverage.pct}%`}
+                hint={coverageTiers
+                  ? `${formatNumber(coverageTiers.exact)} exact · ${formatNumber(coverageTiers.approx)} approx · ${formatNumber(coverageTiers.unmodeled)} unmodeled clauses`
+                  : `${result.coverage.modeled} of ${result.coverage.total} active effects`}
+                tone={(coverageTiers?.modeledPct ?? result.coverage.pct) >= 85 ? 'good' : (coverageTiers?.modeledPct ?? result.coverage.pct) < 50 ? 'warn' : undefined} />
               <StatTile label="Speed" value={e.firstActor ?? '—'} hint={`Acts first · ${e.allyOrder.join(' → ') || 'no allies'}`} />
             </div>
 
@@ -667,100 +959,53 @@ export function NumbersPage() {
               </section>
             )}
 
-            <details className="sim-details" open={result.coverage.pct < 100}>
-              <summary><ShieldAlert size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Coverage &amp; unmodeled effects — {result.coverage.pct}% modeled ({result.coverage.modeled}/{result.coverage.total})</summary>
-              <div className="sim-coverage-grid" style={{ marginTop: 8 }}>
-                <div>
-                  <h3>Unmodeled ({result.coverage.ignored.length})</h3>
-                  {result.coverage.ignored.length === 0 ? (
-                    <p className="sim-muted"><CheckCircle2 size={12} /> Every active effect in this build has at least one modeled rule.</p>
-                  ) : (
+            <details className="sim-details numbers-coverage-details" open={(coverageTiers?.modeledPct ?? result.coverage.pct) < 100}>
+              <summary>
+                <ShieldAlert size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+                Coverage &amp; unmodeled effects — {coverageTiers?.exactPct ?? 0}% exact · {coverageTiers?.approxPct ?? 0}% approx · {coverageTiers?.unmodeledPct ?? 0}% unmodeled
+              </summary>
+              <div className="numbers-cov-body">
+                {(scenarioWarnings.length > 0 || scenarioUnmodeled.length > 0) && (
+                  <section className="numbers-scenario-notes" aria-label="Scenario warnings and documented notes">
+                    <h3>Scenario warnings &amp; documented notes</h3>
                     <ul className="sim-cov-list">
-                      {result.coverage.ignored.map((name) => {
-                        const entries = result.coverage.entries.filter((x) => !x.modeled && x.name === name);
-                        return <li key={name}><strong>{name}</strong>{entries[0]?.ignored ? ` — ${entries[0].ignored}` : ''}</li>;
-                      })}
+                      {scenarioWarnings.map((warning, i) => <li key={`sw-${i}`}><strong>Warning</strong> — {warning}</li>)}
+                      {scenarioUnmodeled.map((note, i) => <li key={`su-${i}`}><strong>Documented note</strong> — {note}</li>)}
                     </ul>
-                  )}
-                </div>
-                <div>
-                  <h3>Modeled rules in this build</h3>
-                  <ul className="sim-cov-list">
-                    {result.coverage.entries.filter((x) => x.modeled).map((x, i) => (
-                      <li key={`${x.name}-${i}`}><strong>{x.name}</strong> — {x.rules.join('; ')}</li>
-                    ))}
-                  </ul>
-                </div>
+                  </section>
+                )}
+                <CoverageDetailLists coverage={result.coverage} />
+                {showEnemyCoverage && enemyCoverage && enemyCoverageTiers && (
+                  <p className="numbers-cov-crosslink">
+                    <button type="button" className="link-btn" onClick={jumpToEnemyCoverage}>
+                      Enemy coverage &amp; gaps — {enemyCoverageTiers.exactPct}% exact · {enemyCoverageTiers.approxPct}% approx · {enemyCoverageTiers.unmodeledPct}% unmodeled ↓
+                    </button>
+                  </p>
+                )}
               </div>
-              {showEnemyCoverage && enemyCoverage && (
-                <p className="numbers-cov-crosslink">
-                  <button type="button" className="link-btn" onClick={jumpToEnemyCoverage}>
-                    Enemy coverage &amp; gaps — {enemyCoverage.pct}% modeled ({enemyCoverage.modeled}/{enemyCoverage.total}) ↓
-                  </button>
-                </p>
-              )}
             </details>
 
-            {showEnemyCoverage && enemyCoverage && (
+            {showEnemyCoverage && enemyCoverage && enemyCoverageTiers && (
               <details
                 className="sim-details numbers-enemy-coverage"
                 id="numbers-enemy-coverage"
                 ref={enemyCoverageRef}
-                open={enemyCoverage.pct < 100 || enemyCoverage.ignored.length > 0}
+                open={(enemyCoverageTiers.modeledPct) < 100 || enemyCoverage.ignored.length > 0}
               >
-                <summary><ShieldAlert size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Enemy coverage &amp; gaps — {enemyCoverage.pct}% modeled ({enemyCoverage.modeled}/{enemyCoverage.total})</summary>
-                {(scenarioWarnings.length > 0 || scenarioUnmodeled.length > 0) && (
-                  <div className="numbers-enemy-scenario-notes">
-                    <h3>Scenario warnings &amp; unmodeled notes</h3>
-                    <ul className="sim-cov-list">
-                      {scenarioWarnings.map((w, i) => <li key={`sw-${i}`}><strong>Warning</strong> — {w}</li>)}
-                      {scenarioUnmodeled.map((u, i) => <li key={`su-${i}`}><strong>Unmodeled</strong> — {u}</li>)}
-                    </ul>
-                  </div>
-                )}
-                <div className="sim-coverage-grid" style={{ marginTop: 8 }}>
-                  <div>
-                    <h3>Unmodeled enemy effects ({enemyCoverage.ignored.length})</h3>
-                    {enemyCoverage.ignored.length === 0 ? (
-                      <p className="sim-muted"><CheckCircle2 size={12} /> Every active enemy effect has at least one modeled rule.</p>
-                    ) : (
-                      <ul className="sim-cov-list">
-                        {enemyCoverage.ignored.map((name) => {
-                          const entries = enemyCoverage.entries.filter((x) => !x.modeled && x.name === name);
-                          return (
-                            <li key={name}>
-                              <strong>{name}</strong>
-                              {entries[0]?.slotLabel ? ` (${entries[0].slotLabel})` : ''}
-                              {entries[0]?.ignored ? ` — ${entries[0].ignored}` : ''}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
-                  <div>
-                    <h3>Modeled enemy traits, gems &amp; mechanics</h3>
-                    {enemyCoverageModeled.length === 0 ? (
-                      <p className="sim-muted">No enemy traits, spell gems or mechanics were modeled for this scenario.</p>
-                    ) : (
-                      <ul className="sim-cov-list">
-                        {enemyCoverageModeled.map((x, i) => (
-                          <li key={`${x.name}-${i}`}>
-                            <strong>{x.slotLabel ? `${x.slotLabel} · ` : ''}{x.name}</strong>
-                            {x.rules.length > 0 ? ` — ${x.rules.join('; ')}` : ''}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
+                <summary>
+                  <ShieldAlert size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+                  Enemy coverage &amp; gaps — {enemyCoverageTiers.exactPct}% exact · {enemyCoverageTiers.approxPct}% approx · {enemyCoverageTiers.unmodeledPct}% unmodeled
+                </summary>
+                <div className="numbers-cov-body">
+                  <CoverageDetailLists coverage={enemyCoverage} scope="enemy" />
                 </div>
               </details>
             )}
 
             <details className="sim-details">
-              <summary><Info size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Modeled formulas &amp; assumptions</summary>
+              <summary><Info size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Modeled formulas &amp; assumptions ({formulaAssumptions.length})</summary>
               <ul>
-                {result.assumptions.map((line, i) => <li key={i}>{line}</li>)}
+                {formulaAssumptions.map((line, i) => <li key={i}>{line}</li>)}
               </ul>
             </details>
 

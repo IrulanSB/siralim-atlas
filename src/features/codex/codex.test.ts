@@ -1,0 +1,363 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createQueryMatcher, creatureHasStats, firstLetter, highlightSegments, prepareDoc, relevanceTierLabel,
+} from './codexSearch';
+import {
+  artifactModGroup, classFilterLabel, clampPage, compareCreatureSort, isDuplicateEffectText, orderCreatures, orderTraits,
+  paginationRange, perkRankLabel, splitSources, sourceSummary, specStamp, tierLabel, traitOwnerInfo,
+  visibleClassFilters, type ClassFilter,
+} from './codexUtils';
+import {
+  applyEntryParams, entryShareUrl, parseCodexUrl, writeCodexFilters,
+} from './codexUrl';
+import {
+  isFavoriteIn, parseDensity, parseFavorites, parseRecents, recordRecentIn, toggleFavoriteIn,
+} from './codexPrefs';
+import type { Creature, Perk, SourceClaim, Trait } from '../../lib/types';
+
+function creature(partial: Partial<Creature> & { id: string; name: string }): Creature {
+  return {
+    family: 'Abomination',
+    race: 'Abomination',
+    klass: 'Death',
+    baseStats: null,
+    traitName: '',
+    traitId: '',
+    materialName: '',
+    materialId: '',
+    sprite: null,
+    isNew2_0: false,
+    masteryTrait: '',
+    acquisition: [],
+    hasStats: false,
+    ...partial,
+  };
+}
+
+function stats(overrides: Partial<NonNullable<Creature['baseStats']>> = {}): NonNullable<Creature['baseStats']> {
+  return { health: 100, attack: 50, intelligence: 40, defense: 60, speed: 45, total: 295, ...overrides };
+}
+
+function trait(partial: Partial<Trait> & { id: string; name: string }): Trait {
+  return {
+    text: '',
+    textConfidence: 'verified',
+    class: 'Death',
+    family: 'Abomination',
+    creature: 'Abomination Brute',
+    materialName: 'Brute Stitches',
+    materialId: 'material:brute-stitches',
+    slots: ['innate', 'fusion'],
+    doesNotStack: false,
+    tags: {},
+    acquisition: [],
+    ...partial,
+  };
+}
+
+function claim(kind: string, label: string): SourceClaim {
+  return { kind, label, evidence: 'game-files', confidence: 'verified' };
+}
+
+describe('codex search ranking', () => {
+  const docs = {
+    heal: prepareDoc({ title: 'Heal', body: ['Restore health to a target.'] }),
+    healer: prepareDoc({ title: 'Healer', body: ['Support passive.'] }),
+    ritual: prepareDoc({ title: 'Ritual of Mending', body: ['Heal the lowest-health ally.'] }),
+    healthBody: prepareDoc({ title: 'Vitality', body: ['Increases health by 20%.'] }),
+    healthTitle: prepareDoc({ title: 'Health Surge', body: ['Gain maximum health.'] }),
+    substring: prepareDoc({ title: 'Warded', body: ['A theatrical display of healing.'] }),
+    metaOnly: prepareDoc({ title: 'Glimmer', body: ['Sparkles.'], meta: ['healing tag'] }),
+    other: prepareDoc({ title: 'Fireball', body: ['Deals damage.'] }),
+  };
+
+  it('orders exact title, title prefix, title word prefix, word-boundary text, substring, metadata', () => {
+    const m = createQueryMatcher('heal');
+    const scores = Object.fromEntries(Object.entries(docs).map(([key, doc]) => [key, m.score(doc)]));
+    expect(scores.heal).toBe(0);
+    expect(scores.healer).toBe(1);
+    expect(scores.healthTitle).toBe(1);
+    expect(scores.ritual).toBe(3);
+    expect(scores.healthBody).toBe(5);
+    expect(scores.metaOnly).toBe(6);
+    expect(scores.other).toBe(Number.POSITIVE_INFINITY);
+    // "heal" word-boundary matches "Heal the lowest-health ally" but not "health" in the body.
+    expect(m.score(docs.ritual)).toBeLessThan(m.score(docs.healthBody));
+    expect(relevanceTierLabel(m.score(docs.heal), true)).toBe('exact-title');
+    expect(relevanceTierLabel(m.score(docs.ritual), true)).toBe('word-boundary');
+    expect(relevanceTierLabel(m.score(docs.healthBody), true)).toBe('body-substring');
+  });
+
+  it('matches inflections like heals/healing at word boundary but not health', () => {
+    const m = createQueryMatcher('heal');
+    expect(m.score(prepareDoc({ title: 'Spark', body: ['Heals the target.'] }))).toBe(3);
+    expect(m.score(prepareDoc({ title: 'Spark', body: ['Cleansing healing winds.'] }))).toBe(3);
+    expect(m.score(prepareDoc({ title: 'Spark', body: ['Mass health boost.'] }))).toBe(5);
+  });
+
+  it('requires every token (AND) across title, body and metadata', () => {
+    const doc = prepareDoc({ title: 'Brute Stitches', body: ['Grants Flesh Rot.'], meta: ['mission'] });
+    expect(createQueryMatcher('flesh rot').score(doc)).toBe(3);
+    expect(createQueryMatcher('brute mission').score(doc)).toBe(6);
+    expect(createQueryMatcher('brute fire').score(doc)).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it('is inactive for whitespace-only queries', () => {
+    const m = createQueryMatcher('   ');
+    expect(m.active).toBe(false);
+    expect(m.tokens).toEqual([]);
+    expect(m.score(docs.other)).toBe(0);
+  });
+
+  it('highlights every token case-insensitively', () => {
+    const segments = highlightSegments('Heal the Health of allies', ['heal', 'allies']);
+    expect(segments.filter((s) => s.match).map((s) => s.text)).toEqual(['Heal', 'Heal', 'allies']);
+    expect(highlightSegments('plain text', ['zzz'])).toEqual([{ text: 'plain text', match: false }]);
+  });
+});
+
+describe('creature sorting and statless handling', () => {
+  const entries = [
+    { item: creature({ id: 's1', name: '4080', family: 'Avatar' }), score: 0 },
+    { item: creature({ id: 'c1', name: 'Zombie', family: 'Zombie', hasStats: true, baseStats: stats({ total: 300 }) }), score: 0 },
+    { item: creature({ id: 'c2', name: 'Abomination Brute', family: 'Abomination', hasStats: true, baseStats: stats({ total: 500 }) }), score: 0 },
+    { item: creature({ id: 'c3', name: 'Alpha', family: 'Angel', hasStats: true, baseStats: stats({ total: 400 }) }), score: 0 },
+    { item: creature({ id: 's2', name: 'Aeolian', family: 'Avatar', realmDepth: null }), score: 0 },
+  ];
+
+  it('default family order puts statted creatures first by family, then statless grouped at end', () => {
+    const ordered = orderCreatures(entries, 'family', false);
+    expect(ordered.map((c) => c.name)).toEqual(['Abomination Brute', 'Alpha', 'Zombie', '4080', 'Aeolian']);
+  });
+
+  it('sorts by total stats descending and puts statless entries at the end', () => {
+    const ordered = orderCreatures(entries, 'total', false);
+    expect(ordered.map((c) => c.name)).toEqual(['Abomination Brute', 'Alpha', 'Zombie', '4080', 'Aeolian']);
+  });
+
+  it('sorts by name and depth ascending with missing depth last', () => {
+    const byName = orderCreatures(entries, 'name', false);
+    expect(byName.map((c) => c.name)).toEqual(['Abomination Brute', 'Alpha', 'Zombie', '4080', 'Aeolian']);
+    const withDepth = entries.map((entry, index) => ({
+      ...entry,
+      item: { ...entry.item, realmDepth: [null, 5, 2, 9, null][index] as number | null },
+    }));
+    const byDepth = orderCreatures(withDepth, 'depth', false);
+    expect(byDepth.filter(creatureHasStats).map((c) => c.name)).toEqual(['Abomination Brute', 'Zombie', 'Alpha']);
+  });
+
+  it('uses relevance before sort when searching, and never hides statless matches', () => {
+    const scored = [
+      { item: creature({ id: 'c1', name: 'Zombie', hasStats: true, baseStats: stats() }), score: 5 },
+      { item: creature({ id: 'c2', name: 'Aegis Angel', family: 'Angel', hasStats: true, baseStats: stats() }), score: 0 },
+      { item: creature({ id: 's1', name: '4080', family: 'Avatar' }), score: 1 },
+    ];
+    const ordered = orderCreatures(scored, 'family', true);
+    // Statless matches are ranked within their group but stay grouped at the end.
+    expect(ordered.map((c) => c.name)).toEqual(['Aegis Angel', 'Zombie', '4080']);
+  });
+
+  it('compares stats with a stable name tie-break', () => {
+    const a = creature({ id: 'a', name: 'Alpha', hasStats: true, baseStats: stats({ health: 100 }) });
+    const b = creature({ id: 'b', name: 'Beta', hasStats: true, baseStats: stats({ health: 120 }) });
+    expect(compareCreatureSort(a, b, 'health')).toBeGreaterThan(0);
+    expect(compareCreatureSort(a, b, 'name')).toBeLessThan(0);
+  });
+
+  it('orders traits by family by default and by relevance while searching', () => {
+    const traits = [
+      { item: trait({ id: 't1', name: 'Zeta', family: 'Zombie' }), score: 5 },
+      { item: trait({ id: 't2', name: 'Flesh Rot', family: 'Abomination' }), score: 0 },
+    ];
+    expect(orderTraits(traits, false).map((t) => t.name)).toEqual(['Flesh Rot', 'Zeta']);
+    expect(orderTraits(traits, true).map((t) => t.name)).toEqual(['Flesh Rot', 'Zeta']);
+  });
+
+  it('firstLetter buckets names sensibly', () => {
+    expect(firstLetter('Aegis Angel')).toBe('A');
+    expect(firstLetter('4080')).toBe('#');
+    expect(firstLetter('')).toBe('#');
+  });
+});
+
+describe('wording and sources', () => {
+  it('describes creature, mastery and unique trait owners', () => {
+    const isCreature = (name: string) => name === 'Abomination Brute';
+    expect(traitOwnerInfo('Abomination Brute', isCreature).label).toBe('Innate trait of Abomination Brute');
+    expect(traitOwnerInfo('Mastery Trait', isCreature).label).toBe('Mastery trait');
+    expect(traitOwnerInfo('Backer Trait', isCreature).label).toBe('Backer trait');
+    expect(traitOwnerInfo('Zantai Material', isCreature).label).toBe('Zantai material');
+    expect(traitOwnerInfo('Vlora', isCreature).label).toBe('Special trait · Vlora');
+    expect(traitOwnerInfo('', isCreature).label).toBe('Owner not documented');
+  });
+
+  it('separates specific sources from generic mechanics', () => {
+    const claims = [
+      claim('fusion', 'Fused trait'),
+      claim('traitSlot', 'Artifact Trait Slot — material: Brute Stitches'),
+      claim('mission', 'Assassination Mission — target Abomination Brute'),
+      claim('nether', 'Random Nether Stone trait roll'),
+    ];
+    const { primary, mechanics } = splitSources(claims);
+    expect(primary.map((c) => c.kind)).toEqual(['mission']);
+    expect(mechanics.map((c) => c.kind)).toEqual(['fusion', 'traitSlot', 'nether']);
+    expect(sourceSummary(claims)).toBe('1 source · +3 methods');
+    expect(sourceSummary(mechanics)).toBe('3 methods · no direct source');
+    expect(sourceSummary([])).toBe('Not documented');
+  });
+
+  it('labels perk costs and spec stamps clearly', () => {
+    const perk = (ranks: number, costPerRank: number) => ({ ranks, costPerRank } as Pick<Perk, 'ranks' | 'costPerRank'>);
+    expect(perkRankLabel(perk(1, 100))).toBe('1 rank · 100 cost');
+    expect(perkRankLabel(perk(3, 50))).toBe('3 ranks · 50 cost each');
+    expect(specStamp({ abbreviation: '', name: 'Antiquarian', isNew2_0: true })).toBe('2.0');
+    expect(specStamp({ abbreviation: 'AN', name: 'Animator', isNew2_0: false })).toBe('AN');
+    expect(tierLabel(3)).toBe('Tier III');
+  });
+
+  it('labels the Other class filter as Any class for traits only', () => {
+    expect(classFilterLabel('traits', 'Other')).toBe('Any class');
+    expect(classFilterLabel('perks', 'Other')).toBe('Any class');
+    expect(classFilterLabel('creatures', 'Other')).toBe('Other');
+    const counts: Record<ClassFilter, number> = { All: 10, Chaos: 2, Death: 0, Life: 1, Nature: 0, Sorcery: 0, Other: 7 };
+    expect(visibleClassFilters(counts, 'All', 'creatures')).toEqual(['All', 'Chaos', 'Life', 'Other']);
+    expect(visibleClassFilters(counts, 'All', 'traits')).toContain('Other');
+  });
+
+  it('groups artifact properties into stat, trick and slot', () => {
+    expect(artifactModGroup({ category: 'stat' })).toBe('stat');
+    expect(artifactModGroup({ category: 'trick' })).toBe('trick');
+    expect(artifactModGroup({ category: 'trait' })).toBe('slot');
+    expect(artifactModGroup({ category: 'spell' })).toBe('slot');
+  });
+
+  it('detects gem effect text that only repeats the property name', () => {
+    expect(isDuplicateEffectText('Cascading', 'Cascading')).toBe(true);
+    expect(isDuplicateEffectText('Cascading', ' cascading ')).toBe(true);
+    expect(isDuplicateEffectText('Cascading', '1% Chance to Attack')).toBe(false);
+    expect(isDuplicateEffectText('Cascading', '')).toBe(false);
+  });
+});
+
+describe('pagination helpers', () => {
+  it('clamps pages safely', () => {
+    expect(clampPage(0, 5)).toBe(1);
+    expect(clampPage(99, 5)).toBe(5);
+    expect(clampPage(Number.NaN, 5)).toBe(1);
+    expect(clampPage(3, 0)).toBe(1);
+  });
+
+  it('builds a compact page list with ellipses', () => {
+    expect(paginationRange(1, 1)).toEqual([1]);
+    expect(paginationRange(1, 5)).toEqual([1, 2, 3, 4, 5]);
+    expect(paginationRange(1, 10)).toEqual([1, 2, 3, 'gap', 10]);
+    expect(paginationRange(5, 10)).toEqual([1, 'gap', 4, 5, 6, 'gap', 10]);
+    expect(paginationRange(10, 10)).toEqual([1, 'gap', 8, 9, 10]);
+  });
+});
+
+describe('URL state helpers', () => {
+  it('parses defaults and deep-link params', () => {
+    const defaults = parseCodexUrl(new URLSearchParams('tab=perks'));
+    expect(defaults.tab).toBe('perks');
+    expect(defaults.query).toBe('');
+    expect(defaults.sort).toBe('family');
+    expect(defaults.page).toBe(1);
+    expect(defaults.entry).toBeNull();
+
+    const full = parseCodexUrl(new URLSearchParams(
+      'tab=traits&q=flesh+rot&tClass=Death&tNoStack=1&tArtifact=1&sort=total&view=favorites&page=3&entryTab=creatures&entry=creature%3A4080',
+    ));
+    expect(full.query).toBe('flesh rot');
+    expect(full.traitClass).toBe('Death');
+    expect(full.traitNoStack).toBe(true);
+    expect(full.traitArtifactOnly).toBe(true);
+    expect(full.sort).toBe('total');
+    expect(full.view).toBe('favorites');
+    expect(full.page).toBe(3);
+    expect(full.entry).toEqual({ tab: 'creatures', id: 'creature:4080' });
+  });
+
+  it('falls back on invalid values', () => {
+    const parsed = parseCodexUrl(new URLSearchParams('tab=nope&cClass=Fire&sort=fast&page=-2&view=weird&entryTab=nope&entry=x'));
+    expect(parsed.tab).toBe('creatures');
+    expect(parsed.creatureClass).toBe('All');
+    expect(parsed.sort).toBe('family');
+    expect(parsed.page).toBe(1);
+    expect(parsed.view).toBe('all');
+    expect(parsed.entry).toBeNull();
+  });
+
+  it('writes compact params and preserves unrelated keys', () => {
+    const params = new URLSearchParams('tab=traits&utm=keep&page=4&cClass=Chaos');
+    const state = parseCodexUrl(params);
+    state.query = 'heal';
+    state.traitClass = 'Life';
+    state.creatureClass = 'All';
+    state.page = 1;
+    state.sort = 'name';
+    writeCodexFilters(params, state);
+    expect(params.get('utm')).toBe('keep');
+    expect(params.get('tab')).toBe('traits');
+    expect(params.get('q')).toBe('heal');
+    expect(params.get('tClass')).toBe('Life');
+    expect(params.get('cClass')).toBeNull();
+    expect(params.get('page')).toBeNull();
+    expect(params.get('sort')).toBe('name');
+  });
+
+  it('sets and clears entry params', () => {
+    const params = new URLSearchParams('tab=traits&q=heal');
+    applyEntryParams(params, { tab: 'traits', id: 'trait:flesh-rot' });
+    expect(params.get('entryTab')).toBe('traits');
+    expect(params.get('entry')).toBe('trait:flesh-rot');
+    applyEntryParams(params, null);
+    expect(params.get('entryTab')).toBeNull();
+    expect(params.get('entry')).toBeNull();
+    expect(params.get('q')).toBe('heal');
+  });
+
+  it('builds a shareable hash URL for an entry', () => {
+    const url = new URL(entryShareUrl('https://example.test/atlas/#/codex?tab=creatures&q=heal&entryTab=creatures&entry=old', {
+      tab: 'ingredients',
+      id: 'material:brute-stitches',
+    }));
+    expect(url.hash.startsWith('#/codex?')).toBe(true);
+    const params = new URLSearchParams(url.hash.split('?')[1]);
+    expect(params.get('tab')).toBe('materials');
+    expect(params.get('entryTab')).toBe('ingredients');
+    expect(params.get('entry')).toBe('material:brute-stitches');
+    expect(params.get('q')).toBe('heal');
+  });
+});
+
+describe('preference helpers', () => {
+  it('toggles favorites per category and tolerates bad storage', () => {
+    let favorites = toggleFavoriteIn({}, 'creatures', 'creature:4080');
+    expect(isFavoriteIn(favorites, 'creatures', 'creature:4080')).toBe(true);
+    expect(isFavoriteIn(favorites, 'traits', 'creature:4080')).toBe(false);
+    favorites = toggleFavoriteIn(favorites, 'creatures', 'creature:4080');
+    expect(favorites).toEqual({});
+    expect(parseFavorites('not json')).toEqual({});
+    expect(parseFavorites(JSON.stringify({ creatures: ['a', 'a', 3], traits: 'bad' }))).toEqual({ creatures: ['a'] });
+    expect(parseFavorites(null)).toEqual({});
+  });
+
+  it('keeps recent entries unique, newest first and capped', () => {
+    let recents = recordRecentIn([], 'creatures', 'a', 1);
+    recents = recordRecentIn(recents, 'traits', 'b', 2);
+    recents = recordRecentIn(recents, 'creatures', 'a', 3);
+    expect(recents.map((r) => `${r.tab}:${r.id}`)).toEqual(['creatures:a', 'traits:b']);
+    for (let i = 0; i < 40; i += 1) recents = recordRecentIn(recents, 'spells', `s${i}`, i);
+    expect(recents.length).toBe(24);
+    expect(parseRecents('nope')).toEqual([]);
+    expect(parseRecents(JSON.stringify([{ tab: 'traits', id: 't1', at: 5 }, { tab: 'traits', id: 't1', at: 4 }])))
+      .toEqual([{ tab: 'traits', id: 't1', at: 5 }]);
+  });
+
+  it('parses density with comfortable default', () => {
+    expect(parseDensity(null)).toBe('comfortable');
+    expect(parseDensity('compact')).toBe('compact');
+    expect(parseDensity('weird')).toBe('comfortable');
+  });
+});

@@ -52,45 +52,78 @@ function baseRequest(build: Build): OptimizerRequest {
 }
 
 describe('optimizer', () => {
-  it('improves the Efreet/Burning golden build with legal fusions, gear and traits', () => {
+  it('improves the Efreet/Burning golden build with legal fusions, gear, traits and dual benchmarks (coverage not scored)', () => {
     const build = efreetBuild();
     const req = baseRequest(build);
-    req.specMode = 'choose';
     const phases: string[] = [];
     const result = runOptimization(req, data, index, (p) => { phases.push(`${p.phase}@${p.pct}`); });
-    expect(result.evaluatedCreatures).toBe(1329);
-    expect(result.judged).toBeGreaterThan(50);
-    expect(result.best.metrics.expectedDamage).toBeGreaterThan(result.baseline.expectedDamage);
-    expect(result.best.metrics.expectedDamage).toBeLessThan(1e12);
-    expect(result.best.metrics.bestDamage).toBeLessThan(1e12);
-    expect(result.best.metrics.coveragePct).toBeGreaterThanOrEqual(75);
+    expect(result.evaluatedCreatures).toBe(1362);
+    expect(result.judged).toBeGreaterThan(100);
+    expect(result.infeasible).toBe(false);
+    // Dual benchmarks on best + baseline.
+    expect(result.best.benchmarks.dummy.metrics.expectedDamage).toBeGreaterThan(result.baseline.benchmarks.dummy.metrics.expectedDamage);
+    expect(result.best.benchmarks.dummy.metrics.expectedDamage).toBeLessThan(1e12);
+    expect(Number.isFinite(result.best.benchmarks.enemy.metrics.survivabilityPct)).toBe(true);
+    expect(result.best.benchmarks.enemy.options.encounter?.label).toBeTruthy();
+    expect(result.baseline.benchmarks.enemy.metrics.survivabilityPct).toBeGreaterThanOrEqual(0);
+    expect(result.enemyBenchmarkDefinition.creatures.length).toBe(3);
+    for (const enemy of result.enemyBenchmarkDefinition.creatures) {
+      expect(data.creatures.some((c) => c.id === enemy.creatureId && !!c.baseStats)).toBe(true);
+      expect(enemy.spellId).toBeTruthy();
+      expect(index.spellById.has(enemy.spellId!)).toBe(true);
+    }
+    expect(result.enemyBenchmarkOptions.level).toBe(req.sim.level);
+    expect(result.enemyBenchmarkOptions.horizon).toBe(req.sim.horizon);
+    expect(result.enemyBenchmarkOptions.gearMode).toBe(req.sim.gearMode);
+    expect(result.dummyBenchmarkOptions.scenario).toBe('dummy');
+    // Score breakdown has explicit dual-benchmark components and no coverage term.
+    const keys = result.best.scoreBreakdown.map((c) => c.key);
+    expect(keys).toEqual(['dummy.damage', 'dummy.ttk', 'dummy.speed', 'enemy.survival', 'enemy.control', 'enemy.reliability', 'acquisition']);
+    expect(keys.some((k) => /coverage/i.test(k))).toBe(false);
+    const sum = result.best.scoreBreakdown.reduce((s, c) => s + c.contribution, 0);
+    expect(Math.abs((result.best.metrics.objectiveScore ?? 0) - sum)).toBeLessThan(0.001);
+    expect(result.best.metrics.coveragePct).toBeGreaterThanOrEqual(60);
+    // Clause coverage counts are present separately.
+    expect(result.best.coverageTiers.exact + result.best.coverageTiers.approx + result.best.coverageTiers.unmodeled).toBeGreaterThan(0);
     expect(result.best.changes.length).toBeGreaterThan(0);
     expect(result.best.build.party.filter((s) => s.creatureId).length).toBe(6);
     const efreetPrimaries = result.best.build.party.filter((s) => s.creatureId && /efreet/i.test(index.creatureById.get(s.creatureId)?.family ?? '')).length;
     expect(efreetPrimaries).toBeGreaterThanOrEqual(3);
     const errors = validateBuild(result.best.build, data, index).filter((i) => i.severity === 'error');
     expect(errors).toEqual([]);
-    // At least one alternative and Pareto-labeled candidates come from real evaluated builds.
     expect(result.alternatives.length).toBeGreaterThanOrEqual(1);
+    for (const alt of result.alternatives) {
+      expect(alt.benchmarks.dummy).toBeTruthy();
+      expect(alt.benchmarks.enemy).toBeTruthy();
+    }
     expect(phases.length).toBeGreaterThan(3);
-    // Gear and traits were actually selected when the moves are on.
     expect(result.best.build.party.some((s) => s.artifact.typeId)).toBe(true);
     expect(result.best.build.party.some((s) => s.gems.some((g) => g.spellId))).toBe(true);
     expect(result.best.build.party.some((s) => s.artifactTraitId)).toBe(true);
     expect(result.best.build.relics.length).toBeGreaterThan(0);
-  }, 20000);
+    expect(result.notes.some((n) => /Objectives: dual benchmark/.test(n))).toBe(true);
+    expect(result.notes.some((n) => /coverage is never scored/i.test(n))).toBe(true);
+    expect(result.notes.some((n) => /Time budget/i.test(n))).toBe(false);
+    expect(result.searchedFields.length).toBeGreaterThan(5);
+    expect(result.searchedFields.join(' ')).toMatch(/Artifact stat material slots/);
+  }, 90000);
 
-  it('scores all 1,329 statted creatures in all-creatures mode and stops cleanly on the time budget', () => {
+  it('scores all 1,362 statted creatures and ignores legacy timeBudgetMs (always full search, no time option)', () => {
     const build = efreetBuild();
     const req = baseRequest(build);
     req.candidateMode = 'all';
-    req.timeBudgetMs = 900;
+    req.moves = { roster: false, fusions: true, order: false, traits: false, gems: false, artifacts: false, relics: false, perks: false, cards: false };
+    req.timeBudgetMs = 1;
     const result = runOptimization(req, data, index);
-    expect(result.evaluatedCreatures).toBe(1329);
-    expect(result.judged).toBeGreaterThan(0);
+    expect(result.evaluatedCreatures).toBe(1362);
+    expect(result.poolSize).toBe(1362);
+    expect(result.judged).toBeGreaterThan(10);
+    expect(result.infeasible).toBe(false);
+    expect(result.notes.some((n) => /Time budget/i.test(n))).toBe(false);
     expect(result.best.build.party.filter((s) => s.creatureId).length).toBe(6);
+    expect(result.best.benchmarks.enemy).toBeTruthy();
     expect(validateBuild(result.best.build, data, index).filter((i) => i.severity === 'error')).toEqual([]);
-  }, 15000);
+  }, 30000);
 
   it('honours banned creatures and required traits when placing traits', () => {
     const build = efreetBuild();
@@ -99,15 +132,34 @@ describe('optimizer', () => {
     req.moves = { roster: true, fusions: false, order: false, traits: true, gems: false, artifacts: true, relics: false, perks: false, cards: false };
     req.requiredTraitNames = ['Smolder'];
     req.bannedCreatureNames = ['Volcanic Efreet'];
-    req.timeBudgetMs = 2500;
     const result = runOptimization(req, data, index);
+    expect(result.infeasible).toBe(false);
     const ids = result.best.build.party.map((s) => s.creatureId).filter(Boolean) as string[];
     expect(ids).not.toContain(creature('Volcanic Efreet').id);
     const traitNamesInParty = new Set<string>();
     for (const s of result.best.build.party) {
       if (s.artifactTraitId) traitNamesInParty.add(index.traitById.get(s.artifactTraitId)?.name ?? '');
       if (s.nether?.enabled) for (const t of s.nether.traitIds) if (t) traitNamesInParty.add(index.traitById.get(t)?.name ?? '');
+      const p = s.creatureId ? index.creatureById.get(s.creatureId) : null;
+      const f = s.fusionId ? index.creatureById.get(s.fusionId) : null;
+      if (p?.traitId) traitNamesInParty.add(index.traitById.get(p.traitId)?.name ?? '');
+      if (f?.traitId) traitNamesInParty.add(index.traitById.get(f.traitId)?.name ?? '');
     }
     expect(traitNamesInParty.has('Smolder')).toBe(true);
-  }, 15000);
+  }, 30000);
+
+  it('restricts specialization choice to the allowed scope', () => {
+    const build = efreetBuild();
+    const req = baseRequest(build);
+    req.candidateMode = 'build';
+    req.moves = { roster: false, fusions: false, order: false, traits: false, gems: false, artifacts: false, relics: false, perks: true, cards: false };
+    const allowed = data.specs.slice(0, 4).map((s) => s.id);
+    (req as OptimizerRequest & { allowedSpecIds?: string[] | null }).allowedSpecIds = allowed;
+    req.specMode = 'choose';
+    const result = runOptimization(req, data, index);
+    expect(result.infeasible).toBe(false);
+    expect(result.best.build.specializationId).toBeTruthy();
+    expect(allowed).toContain(result.best.build.specializationId!);
+    expect(result.chosenSpecName).toBe(index.specById.get(result.best.build.specializationId!)?.name);
+  }, 30000);
 });

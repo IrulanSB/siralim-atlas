@@ -20,13 +20,15 @@ interface Props {
   compact?: boolean;
   /** Set false when the host page renders its own scenario target card (e.g. Optimize run bar). */
   showScenario?: boolean;
+  /** Set false when the host page already shows the resolved scenario strip/notices (Numbers). */
+  showScenarioResolved?: boolean;
 }
 
 function fmt(n: number): string {
   return n.toLocaleString('en-US');
 }
 
-export function SimSettingsPanel({ options, onChange, compact = false, showScenario = true }: Props) {
+export function SimSettingsPanel({ options, onChange, compact = false, showScenario = true, showScenarioResolved = true }: Props) {
   const { data, index } = useAppData();
   const set = (patch: Partial<SimOptions>) => onChange({ ...options, ...patch });
   const setBaseline = (patch: Partial<SimOptions['baseline']>) => onChange({ ...options, baseline: { ...options.baseline, ...patch } });
@@ -89,7 +91,7 @@ export function SimSettingsPanel({ options, onChange, compact = false, showScena
         </div>
       )}
 
-      {!compact && showScenario && (
+      {!compact && showScenario && showScenarioResolved && (
         <div className={`sim-scenario-resolved${resolved.kind === 'fallback-dummy' ? ' is-warn' : ''}`} aria-live="polite">
           <div className="sim-scenario-resolved-head">
             <span className="sim-scenario-resolved-label"><strong>Resolved:</strong> {summary.label}</span>

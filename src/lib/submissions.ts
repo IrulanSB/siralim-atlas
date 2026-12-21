@@ -13,8 +13,6 @@ export const PLANNER_URL_PATH = '/siralim-planner';
 export const FORBIDDEN_PROVIDER_RE = /rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium/i;
 export const SUBMISSION_FORMAT = 'siralim-atlas-submission';
 export const SUBMISSION_FORMAT_VERSION = 1;
-export const SUBMISSION_LICENSE = 'cc-by-4.0';
-export const SUBMISSION_LICENSE_LABEL = 'CC BY 4.0';
 export const SUBMISSION_TEMPLATE = 'submit-build.yml';
 export const RECEIPTS_STORAGE_KEY = 'siralim-atlas.submissions.v1';
 export const SUBMIT_DRAFT_STORAGE_KEY = 'siralim-atlas.submit-draft.v1';
@@ -112,9 +110,6 @@ export interface SubmissionContent {
   tags: SubmissionTag[];
   summary: string;
   strategy: string;
-  license: typeof SUBMISSION_LICENSE;
-  licenseAccepted: true;
-  declarationAccepted: true;
   experimental: boolean;
   plannerUrl?: string;
   sourceUrl?: string;
@@ -153,8 +148,6 @@ export interface SubmissionDraft {
   plannerUrl: string;
   sourceUrl: string;
   experimental: boolean;
-  declarationAccepted: boolean;
-  licenseAccepted: boolean;
 }
 
 export type SubmissionFieldKey =
@@ -168,8 +161,6 @@ export type SubmissionFieldKey =
   | 'strategy'
   | 'plannerUrl'
   | 'sourceUrl'
-  | 'declaration'
-  | 'license'
   | 'size';
 
 export interface SubmissionBlocker {
@@ -572,8 +563,6 @@ export function emptySubmissionDraft(): SubmissionDraft {
     plannerUrl: '',
     sourceUrl: '',
     experimental: false,
-    declarationAccepted: false,
-    licenseAccepted: false,
   };
 }
 
@@ -692,13 +681,6 @@ export function validateSubmissionDraft(draft: SubmissionDraft, data: AppData, i
     else sourceUrl = check.url;
   }
 
-  if (draft.declarationAccepted !== true) {
-    addBlocker('declaration', 'Confirm the ownership and credit declaration.');
-  }
-  if (draft.licenseAccepted !== true) {
-    addBlocker('license', 'Accept the CC BY 4.0 credit and license terms.');
-  }
-
   // --- Packet size estimate (same shape as the final packet, fixed metadata ids) ---
   if (canonicalBuild) {
     const estimateContent: SubmissionContent = {
@@ -709,9 +691,6 @@ export function validateSubmissionDraft(draft: SubmissionDraft, data: AppData, i
       tags: tags.filter(isSubmissionTag),
       summary: summary || 'x',
       strategy: strategy || 'x',
-      license: SUBMISSION_LICENSE,
-      licenseAccepted: true,
-      declarationAccepted: true,
       experimental: draft.experimental === true,
       ...(plannerUrl ? { plannerUrl } : {}),
       ...(sourceUrl ? { sourceUrl } : {}),
@@ -776,9 +755,6 @@ export function buildSubmissionPacket(
     tags: [...tags],
     summary: String(draft.summary).replace(/\r\n?/g, '\n').trim(),
     strategy: String(draft.strategy).replace(/\r\n?/g, '\n').trim(),
-    license: SUBMISSION_LICENSE,
-    licenseAccepted: true,
-    declarationAccepted: true,
     experimental: draft.experimental === true,
     ...(plannerUrl ? { plannerUrl } : {}),
     ...(sourceUrl ? { sourceUrl } : {}),
@@ -1119,8 +1095,6 @@ export function loadDraftMeta(storage: ReceiptStorage | null = defaultReceiptSto
     if (typeof parsed.plannerUrl === 'string') out.plannerUrl = parsed.plannerUrl.slice(0, 600);
     if (typeof parsed.sourceUrl === 'string') out.sourceUrl = parsed.sourceUrl.slice(0, 600);
     if (typeof parsed.experimental === 'boolean') out.experimental = parsed.experimental;
-    // Declarations and license acceptance are intentionally never restored from storage;
-    // they must be confirmed fresh for each submission.
     return out;
   } catch {
     return {};
@@ -1141,9 +1115,6 @@ export function saveDraftMeta(meta: SubmissionDraftMeta, storage: ReceiptStorage
       plannerUrl: meta.plannerUrl.slice(0, 600),
       sourceUrl: meta.sourceUrl.slice(0, 600),
       experimental: meta.experimental === true,
-      // Never persist declaration/license acceptance; the UI always asks fresh.
-      declarationAccepted: false,
-      licenseAccepted: false,
     };
     storage.setItem(SUBMIT_DRAFT_STORAGE_KEY, JSON.stringify(safe));
   } catch {

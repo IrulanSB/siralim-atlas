@@ -1,11 +1,12 @@
-import React from 'react';
 import {
   ExternalLink, MapPin, Coins, LockKeyhole, Dices, CheckCircle2, Info, Hammer, Gift, BookOpen, Sparkles,
 } from 'lucide-react';
 import type { SourceClaim } from '../lib/types';
 import { useAppData } from '../lib/data';
-import { ConfidenceBadge } from './ui';
 import { EVIDENCE_KINDS } from '../lib/format';
+import {
+  confidenceLabel, formatSourceRegistry, neutralizeWording, safeSourceUrl, sourceLabel, sourceTone,
+} from '../lib/sourceLabels';
 
 function KindIcon({ kind }: { kind: string }) {
   switch (kind) {
@@ -20,41 +21,79 @@ function KindIcon({ kind }: { kind: string }) {
   }
 }
 
+function siteLabel(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return 'Source page';
+  }
+}
+
+export function SourceBadge({ source, small = false }: { source: unknown; small?: boolean }) {
+  const label = sourceLabel(source);
+  const tone = sourceTone(source);
+  return (
+    <span className={`source-badge source-badge-${tone}${small ? ' is-small' : ''}`} title={`Source: ${label}`}>
+      <span className="source-badge-mark" aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
+
+/** True when the neutral confidence note adds information beyond the source badge. */
+function usefulConfidenceNote(confidence: unknown, evidence: unknown, label: string): string | null {
+  const note = confidenceLabel(confidence, evidence);
+  if (!note) return null;
+  const normalized = note.toLowerCase();
+  if (normalized === label.toLowerCase()) return null;
+  if (label === 'Game' && normalized === 'game files') return null;
+  return note;
+}
+
 export function ClaimCard({ claim, compact = false }: { claim: SourceClaim; compact?: boolean }) {
   const { data } = useAppData();
-  const registry = data.meta.sourceRegistry ?? [];
+  const registry = formatSourceRegistry(data.meta.sourceRegistry ?? data.rules.sourceRegistry ?? []);
   const evidence = registry.find((s) => s.id === claim.evidence);
-  const evidenceUrl = claim.evidenceUrl ?? evidence?.url;
-  const kindLabel = EVIDENCE_KINDS[claim.kind] ?? claim.kind;
+  const evidenceUrl = safeSourceUrl(claim.evidenceUrl) ?? evidence?.url;
+  const kindLabel = neutralizeWording(EVIDENCE_KINDS[claim.kind] ?? claim.kind);
+  const sourceInput = claim.evidence && claim.evidence !== 'none' ? claim.evidence : (claim.evidence === 'none' ? 'none' : claim.confidence);
+  const label = sourceLabel(sourceInput);
+  const tone = sourceTone(sourceInput);
+  const confidenceNote = usefulConfidenceNote(claim.confidence, sourceInput, label);
+  const visibleLabel = neutralizeWording(claim.label);
+  const visibleDetail = neutralizeWording(claim.detail);
+  const visibleLocation = neutralizeWording(claim.location);
+  const visibleCost = neutralizeWording(claim.cost);
+  const visiblePrerequisites = neutralizeWording(claim.prerequisites);
+  const footerText = visibleLabel || '';
   return (
-    <article className={`claim claim-${claim.confidence}${compact ? ' is-compact' : ''}`}>
+    <article className={`claim claim-${tone}${compact ? ' is-compact' : ''}`}>
       <div className="claim-head">
         <span className="claim-kind"><KindIcon kind={claim.kind} />{kindLabel}</span>
-        <ConfidenceBadge confidence={claim.confidence} small />
+        <SourceBadge source={sourceInput} small />
       </div>
-      <div className="claim-label">{claim.label}</div>
-      {claim.detail && !compact && <p className="claim-detail">{claim.detail}</p>}
-      {compact && claim.detail && <p className="claim-detail is-clamped">{claim.detail}</p>}
-      {(claim.location || claim.cost || claim.prerequisites) && (
+      <div className="claim-label">{visibleLabel}</div>
+      {visibleDetail && !compact && <p className="claim-detail">{visibleDetail}</p>}
+      {compact && visibleDetail && <p className="claim-detail is-clamped">{visibleDetail}</p>}
+      {(visibleLocation || visibleCost || visiblePrerequisites) && (
         <dl className="claim-meta">
-          {claim.location && <div><dt><MapPin size={12} />Where</dt><dd>{claim.location}</dd></div>}
-          {claim.cost && <div><dt><Coins size={12} />Cost</dt><dd>{claim.cost}</dd></div>}
-          {claim.prerequisites && <div><dt><LockKeyhole size={12} />Requires</dt><dd>{claim.prerequisites}</dd></div>}
+          {visibleLocation && <div><dt><MapPin size={12} />Where</dt><dd>{visibleLocation}</dd></div>}
+          {visibleCost && <div><dt><Coins size={12} />Cost</dt><dd>{visibleCost}</dd></div>}
+          {visiblePrerequisites && <div><dt><LockKeyhole size={12} />Requires</dt><dd>{visiblePrerequisites}</dd></div>}
         </dl>
       )}
       <div className="claim-foot">
-        {evidence ? (
-          evidenceUrl ? (
-            <a href={evidenceUrl} target="_blank" rel="noreferrer noopener" className="evidence-link">
-              {evidence.label} <ExternalLink size={11} />
-            </a>
-          ) : (
-            <span className="evidence-name">{evidence.label}</span>
-          )
-        ) : claim.evidence && claim.evidence !== 'none' ? (
-          <span className="evidence-name">{claim.evidence}</span>
+        {confidenceNote && <span className="claim-confidence-note">{confidenceNote}</span>}
+        {evidenceUrl ? (
+          <a href={evidenceUrl} target="_blank" rel="noreferrer noopener" className="evidence-link" title={evidence?.label ?? footerText}>
+            {siteLabel(evidenceUrl)} <ExternalLink size={11} aria-hidden="true" />
+          </a>
+        ) : evidence ? (
+          <span className="evidence-name">{evidence.label}</span>
+        ) : tone === 'unknown' ? (
+          <span className="evidence-name is-unknown">{confidenceNote ? 'No direct source' : 'No documented source'}</span>
         ) : (
-          <span className="evidence-name is-unknown">No source recorded</span>
+          <span className="evidence-name">{label}</span>
         )}
       </div>
     </article>
@@ -73,6 +112,6 @@ export function SourceList({ claims, emptyText = 'No sources recorded for this i
 }
 
 export function SourceCount({ claims }: { claims: SourceClaim[] }) {
-  const known = claims.filter((c) => c.confidence !== 'unknown').length;
+  const known = claims.filter((c) => c.confidence !== 'unknown' && c.evidence !== 'none').length;
   return <span className="source-count">{known > 0 ? `${known} source${known === 1 ? '' : 's'}` : 'Source unknown'}</span>;
 }

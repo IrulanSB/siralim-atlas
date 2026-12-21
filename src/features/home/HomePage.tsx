@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowRight, BarChart3, CheckCircle2, ChevronRight, Copy, Download, ExternalLink, FileJson,
-  FileText, Layers, Plus, Search, Send, ShieldCheck, Trash2, Upload, XCircle,
+  FileText, FlaskConical, Layers, MoreHorizontal, Pencil, Plus, Scale, Search, Send, Share2, ShieldCheck, Trash2,
+  Upload, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
@@ -15,6 +17,7 @@ import {
 import { SUBMISSION_TAG_LABELS } from '../../lib/submissions';
 import type { Build, SharedBuildRecord } from '../../lib/types';
 import { CreatureSprite, EmptyState, Modal } from '../../components/ui';
+import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { formatDate, formatNumber } from '../../lib/format';
 import './home.css';
 
@@ -36,15 +39,6 @@ function tagLabel(tag: string): string {
   return (SUBMISSION_TAG_LABELS as Record<string, string>)[tag] ?? tag.replace(/-/g, ' ');
 }
 
-function licenseLabel(id: string | null | undefined): string {
-  if (!id) return 'Not stated';
-  const key = id.trim().toLowerCase();
-  if (key === 'cc-by-4.0') return 'CC BY 4.0';
-  if (key === 'cc-by-sa-4.0') return 'CC BY-SA 4.0';
-  if (key === 'cc0-1.0') return 'CC0 1.0';
-  return id;
-}
-
 /** Only https links are rendered as clickable provenance. */
 function safeHttpsUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -60,13 +54,16 @@ const LIB_PAGE = 30;
 
 export function HomePage() {
   const { data, index } = useAppData();
-  const { builds, createBuild, importBuild, deleteBuild, duplicateBuild } = useBuilds();
+  const { builds, createBuild, importBuild, deleteBuild, duplicateBuild, patchBuild } = useBuilds();
   const navigate = useNavigate();
   const { code } = useParams<{ code?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const shared = useMemo(() => sharedBuildsOf(data), [data]);
   const [tab, setTab] = useState<HomeTab>(() => (builds.length === 0 && shared.length > 0 ? 'shared' : 'saved'));
   const [query, setQuery] = useState('');
+  const [savedSpec, setSavedSpec] = useState('all');
+  const [savedLegality, setSavedLegality] = useState<'all' | 'errors' | 'legal' | 'warnings'>('all');
+  const [savedSort, setSavedSort] = useState<'updated' | 'name'>('updated');
   const [libSpec, setLibSpec] = useState('all');
   const [libStage, setLibStage] = useState('all');
   const [libVisible, setLibVisible] = useState(LIB_PAGE);
@@ -74,29 +71,46 @@ export function HomePage() {
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Build | null>(null);
+  const [shareTarget, setShareTarget] = useState<Build | null>(null);
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const autoImported = useRef(false);
+  const dragDepth = useRef(0);
+  const renameActiveRef = useRef<string | null>(null);
+  const titleNavTimer = useRef<number | null>(null);
 
   const activeTab: HomeTab = tab === 'shared' && shared.length === 0 ? 'saved' : tab;
 
-  const openImport = () => { setImportError(null); setImportOpen(true); };
-  const closeImport = () => { setImportOpen(false); setImportError(null); };
+  const openImport = () => { setImportError(null); setDragActive(false); dragDepth.current = 0; setImportOpen(true); };
+  const closeImport = () => { setImportOpen(false); setImportError(null); setDragActive(false); dragDepth.current = 0; };
   const startNewBuild = () => { const b = createBuild(); navigate(`/build/${b.id}`); };
 
   const selectTab = (next: HomeTab) => {
     if (next === activeTab) return;
     setTab(next);
     setQuery('');
+    setSavedSpec('all');
+    setSavedLegality('all');
     setLibSpec('all');
     setLibStage('all');
+    setMenuOpenId(null);
   };
 
   const clearSharedFilters = () => {
     setQuery('');
     setLibSpec('all');
     setLibStage('all');
+  };
+
+  const clearSavedFilters = () => {
+    setQuery('');
+    setSavedSpec('all');
+    setSavedLegality('all');
   };
 
   const tryImport = (raw: string) => {
@@ -229,17 +243,85 @@ export function HomePage() {
     });
   }, [shared, libSpec, libStage, q, index]);
 
+  const savedValidation = useMemo(() => {
+    const byId = new Map<string, ReturnType<typeof summarizeIssues>>();
+    let withErrors = 0;
+    let legal = 0;
+    let withWarnings = 0;
+    for (const b of builds) {
+      const sum = summarizeIssues(validateBuild(b, data, index));
+      byId.set(b.id, sum);
+      if (sum.error > 0) withErrors += 1;
+      else legal += 1;
+      if (sum.warning > 0) withWarnings += 1;
+    }
+    return { byId, withErrors, legal, withWarnings };
+  }, [builds, data, index]);
+
+  const savedSpecOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const b of builds) {
+      const id = b.specializationId && index.specById.has(b.specializationId) ? b.specializationId : 'none';
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([id, count]) => ({
+        id,
+        name: id === 'none' ? 'No specialization' : index.specById.get(id)?.name ?? 'Unknown specialization',
+        count,
+      }))
+      .sort((a, b) => (a.id === 'none' ? 1 : 0) - (b.id === 'none' ? 1 : 0) || a.name.localeCompare(b.name));
+  }, [builds, index]);
+
   const filteredBuilds = useMemo(() => {
-    const sorted = [...builds].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-    if (!q) return sorted;
-    return sorted.filter((b) => {
+    const filtered = builds.filter((b) => {
+      if (savedSpec !== 'all') {
+        const specId = b.specializationId && index.specById.has(b.specializationId) ? b.specializationId : 'none';
+        if (specId !== savedSpec) return false;
+      }
+      if (savedLegality !== 'all') {
+        const sum = savedValidation.byId.get(b.id);
+        if (!sum) return false;
+        if (savedLegality === 'errors' && sum.error === 0) return false;
+        if (savedLegality === 'legal' && sum.error > 0) return false;
+        if (savedLegality === 'warnings' && sum.warning === 0) return false;
+      }
+      if (!q) return true;
       const spec = b.specializationId ? index.specById.get(b.specializationId)?.name ?? '' : '';
       const names = b.party
         .flatMap((s) => [s.creatureId, s.fusionId].map((id) => (id ? index.creatureById.get(id)?.name ?? '' : '')))
         .join(' ');
       return `${b.name} ${spec} ${names} ${b.notes}`.toLowerCase().includes(q);
     });
-  }, [builds, q, index]);
+    if (savedSort === 'name') {
+      filtered.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+        || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    } else {
+      filtered.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    }
+    return filtered;
+  }, [builds, savedSpec, savedLegality, savedSort, savedValidation, q, index]);
+
+  useEffect(() => {
+    if (!menuOpenId) return;
+    const onDown = (e: MouseEvent) => {
+      const el = e.target instanceof Element ? e.target.closest('.card-menu') : null;
+      if (!el || el.getAttribute('data-menu-id') !== menuOpenId) setMenuOpenId(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpenId(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpenId]);
+
+  useEffect(() => () => {
+    if (titleNavTimer.current != null) window.clearTimeout(titleNavTimer.current);
+  }, []);
 
   const onFile = async (file: File | null | undefined) => {
     if (!file) return;
@@ -252,6 +334,73 @@ export function HomePage() {
     }
   };
 
+  const onDropFiles = (e: ReactDragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDragActive(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (file) void onFile(file);
+  };
+
+  const beginRename = (build: Build) => {
+    setMenuOpenId(null);
+    renameActiveRef.current = build.id;
+    setRenamingId(build.id);
+    setRenameDraft(build.name);
+  };
+
+  const cancelRename = () => {
+    renameActiveRef.current = null;
+    setRenamingId(null);
+    setRenameDraft('');
+  };
+
+  const commitRename = (build: Build) => {
+    if (renameActiveRef.current !== build.id) return;
+    renameActiveRef.current = null;
+    const next = renameDraft.trim() || 'Untitled build';
+    setRenamingId(null);
+    setRenameDraft('');
+    if (next !== build.name) {
+      patchBuild(build.id, { name: next }, { coalesceKey: `rename:${build.id}` });
+      setNotice(`Renamed to “${next}”.`);
+    }
+  };
+
+  const handleTitleClick = (e: ReactMouseEvent<HTMLAnchorElement>, build: Build) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (e.detail > 1) {
+      if (titleNavTimer.current != null) {
+        window.clearTimeout(titleNavTimer.current);
+        titleNavTimer.current = null;
+      }
+      return;
+    }
+    if (titleNavTimer.current != null) window.clearTimeout(titleNavTimer.current);
+    titleNavTimer.current = window.setTimeout(() => {
+      titleNavTimer.current = null;
+      navigate(`/build/${build.id}`);
+    }, 220);
+  };
+
+  const handleTitleDoubleClick = (e: ReactMouseEvent<HTMLAnchorElement>, build: Build) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (titleNavTimer.current != null) {
+      window.clearTimeout(titleNavTimer.current);
+      titleNavTimer.current = null;
+    }
+    beginRename(build);
+  };
+
+  const handleRowClick = (e: ReactMouseEvent<HTMLDivElement>, build: Build) => {
+    if (e.defaultPrevented) return;
+    const target = e.target instanceof Element ? e.target.closest('a, button, input, select, textarea') : null;
+    if (target) return;
+    navigate(`/build/${build.id}`);
+  };
+
   const uniqueBuildName = (base: string): string => {
     const existing = new Set(builds.map((b) => b.name.toLowerCase()));
     if (!existing.has(base.toLowerCase())) return base;
@@ -260,7 +409,7 @@ export function HomePage() {
     return `${base} (${n})`;
   };
 
-  const copySharedBuild = (record: SharedBuildRecord, mode: 'save' | 'workbench' | 'playbook') => {
+  const copySharedBuild = (record: SharedBuildRecord, mode: 'save' | 'workbench' | 'playbook' | 'numbers') => {
     // sharedBuildEntry keeps originSharedId pointing at the approved shared record; importBuild sanitizes and re-ids.
     const entry = sharedBuildEntry(record);
     const created = importBuild({ ...entry.build, name: uniqueBuildName(entry.build.name || record.name) });
@@ -269,10 +418,14 @@ export function HomePage() {
       navigate(`/build/${created.id}`);
     } else if (mode === 'playbook') {
       navigate(`/build/${created.id}/playbook`);
+    } else if (mode === 'numbers') {
+      navigate(`/build/${created.id}/numbers`);
     } else {
       setNotice(`Saved “${created.name}” to Saved builds.`);
       setTab('saved');
       setQuery('');
+      setSavedSpec('all');
+      setSavedLegality('all');
       setLibSpec('all');
       setLibStage('all');
     }
@@ -280,7 +433,7 @@ export function HomePage() {
 
   const tc = data.meta.textConfidence;
   const totalTexts = tc.traitsTotal + tc.spellsTotal + tc.perksTotal + tc.cardEffectsTotal + tc.relicRanksTotal + tc.artifactModsTotal + tc.gemPropsTotal;
-  const verifiedTexts = tc.traitsVerified + tc.spellsVerified + tc.perksVerified + tc.cardEffectsVerified + tc.relicRanksVerified + tc.artifactModsVerified + tc.gemPropsVerified;
+  const matchedGameTexts = tc.traitsVerified + tc.spellsVerified + tc.perksVerified + tc.cardEffectsVerified + tc.relicRanksVerified + tc.artifactModsVerified + tc.gemPropsVerified;
 
   const partyChips = (build: Build, limit = 6) => {
     const out: { key: string; name: string; sprite: string | null; klass: string | null; fusion: string | null; slot: number }[] = [];
@@ -301,21 +454,19 @@ export function HomePage() {
             <h1>Builds</h1>
             {activeTab === 'shared' ? (
               <p>
-                <strong>{formatNumber(shared.length)} approved build{shared.length === 1 ? '' : 's'}</strong> reviewed by the site owner
-                before publishing. Save a copy to edit, inspect Numbers or print the Playbook.
+                <strong>{formatNumber(shared.length)} approved build{shared.length === 1 ? '' : 's'}</strong> in Shared builds · owner-reviewed.
+                Save a copy to edit, inspect Numbers, or print the Playbook.
               </p>
             ) : builds.length > 0 ? (
               <p>
-                <strong>{formatNumber(builds.length)} saved build{builds.length === 1 ? '' : 's'}</strong> on this device. Create or import
-                builds, then export a copy or share code to move between devices.
+                <strong>{formatNumber(builds.length)} saved build{builds.length === 1 ? '' : 's'}</strong> on this device.
               </p>
             ) : shared.length > 0 ? (
               <p>
-                <strong>{formatNumber(shared.length)} approved build{shared.length === 1 ? '' : 's'}</strong> in Shared builds reviewed by the
-                site owner. Save a copy to edit, or start a build on this device.
+                <strong>{formatNumber(shared.length)} approved build{shared.length === 1 ? '' : 's'}</strong> in Shared builds.
               </p>
             ) : (
-              <p>Save builds on this device, import a share code or file, or submit a build for owner review.</p>
+              <p>Saved builds and owner-approved Shared builds.</p>
             )}
           </div>
           <div className="section-actions">
@@ -493,21 +644,21 @@ export function HomePage() {
                       </div>
                     }
                   >
-                    Start a blank build, import a share code or file, or save a copy from Shared builds. Saved builds stay on this device.
+                    Saved builds stay on this device.
                   </EmptyState>
                   <ol className="home-steps" aria-label="How saved builds work">
                     <li>
                       <span className="home-step-num">01</span>
                       <div className="home-step-copy">
                         <strong>Build</strong>
-                        <span>Start blank or import an Atlas share code, link, or JSON file.</span>
+                        <span>Start blank or import an Atlas share code or JSON file.</span>
                       </div>
                     </li>
                     <li>
                       <span className="home-step-num">02</span>
                       <div className="home-step-copy">
                         <strong>Save on this device</strong>
-                        <span>Saved builds use local storage; export a copy to move between devices.</span>
+                        <span>Stored locally; export a copy to move between devices.</span>
                       </div>
                     </li>
                     <li>
@@ -519,97 +670,235 @@ export function HomePage() {
                     </li>
                   </ol>
                 </div>
-              ) : filteredBuilds.length === 0 ? (
-                <EmptyState
-                  icon={<Search size={17} aria-hidden="true" />}
-                  title="No saved builds match that search"
-                  action={<button type="button" className="btn" onClick={() => setQuery('')}>Clear search</button>}
-                >
-                  Try a specialization, creature name or part of the build name.
-                </EmptyState>
               ) : (
-                <div className="build-list">
-                  {filteredBuilds.map((b) => {
-                    const issues = validateBuild(b, data, index);
-                    const sum = summarizeIssues(issues);
-                    const spec = b.specializationId ? index.specById.get(b.specializationId) : null;
-                    const origin = sharedOriginOf(data, b);
-                    const originAuthor = origin ? (origin.author || origin.credit || 'Unknown submitter') : null;
-                    const filled = b.party.filter((s) => s.creatureId).length;
-                    const relicCount = b.relics.filter((r) => r.relicId).length;
-                    return (
-                      <article className="build-card" key={b.id}>
-                        <Link to={`/build/${b.id}`} className="build-row-main">
-                          <div className="build-row-name">
-                            <div className="build-card-title">{b.name}</div>
-                            <div className="build-row-sub">
-                              {spec ? <span className="spec-tag">{spec.name}</span> : <span className="spec-tag is-empty">No specialization</span>}
-                              <span>{filled}/6 slots</span>
-                              {relicCount > 0 && <span>{relicCount} relic{relicCount === 1 ? '' : 's'}</span>}
-                              {origin && (
-                                <span className="build-origin" title={`Saved from shared build “${origin.name}”`}>
-                                  Shared origin · {originAuthor}
-                                </span>
-                              )}
-                              <span className="build-updated">{formatDate(b.updatedAt)}</span>
+                <>
+                  <div className="lib-filters saved-filters">
+                    <label className="lib-filter-field">
+                      <span>Specialization</span>
+                      <select
+                        className="select select-sm"
+                        value={savedSpec}
+                        onChange={(e) => setSavedSpec(e.target.value)}
+                        aria-label="Filter saved builds by specialization"
+                      >
+                        <option value="all">All specializations ({formatNumber(builds.length)})</option>
+                        {savedSpecOptions.map((s) => (
+                          <option key={s.id} value={s.id}>{s.name} ({formatNumber(s.count)})</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="lib-filter-field">
+                      <span>Legality</span>
+                      <select
+                        className="select select-sm"
+                        value={savedLegality}
+                        onChange={(e) => setSavedLegality(e.target.value as 'all' | 'errors' | 'legal' | 'warnings')}
+                        aria-label="Filter saved builds by legality"
+                      >
+                        <option value="all">All builds ({formatNumber(builds.length)})</option>
+                        <option value="errors">Has errors ({formatNumber(savedValidation.withErrors)})</option>
+                        <option value="legal">Legal ({formatNumber(savedValidation.legal)})</option>
+                        <option value="warnings">Has warnings ({formatNumber(savedValidation.withWarnings)})</option>
+                      </select>
+                    </label>
+                    <label className="lib-filter-field">
+                      <span>Sort</span>
+                      <select
+                        className="select select-sm"
+                        value={savedSort}
+                        onChange={(e) => setSavedSort(e.target.value as 'updated' | 'name')}
+                        aria-label="Sort saved builds"
+                      >
+                        <option value="updated">Recently updated</option>
+                        <option value="name">Name (A–Z)</option>
+                      </select>
+                    </label>
+                    <span className="lib-count">
+                      Showing <strong>{formatNumber(filteredBuilds.length)}</strong> of <strong>{formatNumber(builds.length)}</strong>
+                    </span>
+                  </div>
+                  {filteredBuilds.length === 0 ? (
+                    <EmptyState
+                      icon={<Search size={17} aria-hidden="true" />}
+                      title="No saved builds match those filters"
+                      action={<button type="button" className="btn" onClick={clearSavedFilters}>Clear filters</button>}
+                    >
+                      Try another specialization, legality filter, or search term.
+                    </EmptyState>
+                  ) : (
+                    <div className="build-list">
+                      {filteredBuilds.map((b) => {
+                        const sum = savedValidation.byId.get(b.id) ?? { error: 0, warning: 0, info: 0 };
+                        const spec = b.specializationId ? index.specById.get(b.specializationId) : null;
+                        const origin = sharedOriginOf(data, b);
+                        const originAuthor = origin ? (origin.author || origin.credit || 'Unknown submitter') : null;
+                        const filled = b.party.filter((s) => s.creatureId).length;
+                        const relicCount = b.relics.filter((r) => r.relicId).length;
+                        const isRenaming = renamingId === b.id;
+                        const menuOpen = menuOpenId === b.id;
+                        return (
+                          <article className={`build-card${menuOpen ? ' is-menu-open' : ''}`} data-build-id={b.id} key={b.id}>
+                            <div className="build-row-main" onClick={(e) => handleRowClick(e, b)}>
+                              <div className="build-row-name">
+                                <div className="build-card-title-row">
+                                  {isRenaming ? (
+                                    <input
+                                      className="build-card-title-input"
+                                      value={renameDraft}
+                                      onChange={(e) => setRenameDraft(e.target.value)}
+                                      onBlur={() => commitRename(b)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') { e.preventDefault(); commitRename(b); }
+                                        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelRename(); }
+                                      }}
+                                      onClick={(e) => e.stopPropagation()}
+                                      onDoubleClick={(e) => e.stopPropagation()}
+                                      onFocus={(e) => e.currentTarget.select()}
+                                      aria-label={`Rename ${b.name}`}
+                                      placeholder="Build name"
+                                      maxLength={80}
+                                      autoFocus
+                                    />
+                                  ) : (
+                                    <>
+                                      <Link
+                                        to={`/build/${b.id}`}
+                                        className="build-card-title"
+                                        title="Open build (double-click the name to rename)"
+                                        onClick={(e) => handleTitleClick(e, b)}
+                                        onDoubleClick={(e) => handleTitleDoubleClick(e, b)}
+                                      >
+                                        {b.name}
+                                      </Link>
+                                      <button
+                                        type="button"
+                                        className="build-rename-btn"
+                                        aria-label={`Rename ${b.name}`}
+                                        title="Rename build"
+                                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); beginRename(b); }}
+                                      >
+                                        <Pencil size={12} aria-hidden="true" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                                <div className="build-row-sub">
+                                  {spec ? <span className="spec-tag">{spec.name}</span> : <span className="spec-tag is-empty">No specialization</span>}
+                                  <span>{filled}/6 slots</span>
+                                  {relicCount > 0 && <span>{relicCount} relic{relicCount === 1 ? '' : 's'}</span>}
+                                  {origin && (
+                                    <span className="build-origin" title={`Saved from shared build “${origin.name}”`}>
+                                      Shared origin · {originAuthor}
+                                    </span>
+                                  )}
+                                  <span className="build-updated">{formatDate(b.updatedAt)}</span>
+                                </div>
+                              </div>
+                              <div className="build-party">
+                                {partyChips(b, 6).map((c) => (
+                                  <span
+                                    className="build-party-chip"
+                                    key={c.key}
+                                    title={c.fusion ? `Slot ${c.slot}: ${c.name} fused with ${c.fusion}` : `Slot ${c.slot}: ${c.name}`}
+                                  >
+                                    <CreatureSprite name={c.name} sprite={c.sprite} klass={c.klass} size="xs" />
+                                    <span className="build-party-pair">
+                                      <span className="build-party-name">{c.name}</span>
+                                      {c.fusion && <span className="build-party-fusion">+ {c.fusion}</span>}
+                                    </span>
+                                  </span>
+                                ))}
+                                {filled === 0 && <span className="build-empty-party">No creatures chosen yet</span>}
+                              </div>
+                              <div className="build-health">
+                                {sum.error > 0
+                                  ? <span className="health health-bad"><XCircle size={13} aria-hidden="true" />{sum.error} error{sum.error === 1 ? '' : 's'}</span>
+                                  : <span className="health health-ok"><CheckCircle2 size={13} aria-hidden="true" />Legal</span>}
+                                {sum.warning > 0 && <span className="health health-warn"><AlertTriangle size={13} aria-hidden="true" />{sum.warning} warning{sum.warning === 1 ? '' : 's'}</span>}
+                              </div>
                             </div>
-                          </div>
-                          <div className="build-party">
-                            {partyChips(b, 6).map((c) => (
-                              <span
-                                className="build-party-chip"
-                                key={c.key}
-                                title={c.fusion ? `Slot ${c.slot}: ${c.name} fused with ${c.fusion}` : `Slot ${c.slot}: ${c.name}`}
-                              >
-                                <CreatureSprite name={c.name} sprite={c.sprite} klass={c.klass} size="xs" />
-                                <span className="build-party-pair">
-                                  <span className="build-party-name">{c.name}</span>
-                                  {c.fusion && <span className="build-party-fusion">+ {c.fusion}</span>}
-                                </span>
-                              </span>
-                            ))}
-                            {filled === 0 && <span className="build-empty-party">No creatures chosen yet</span>}
-                          </div>
-                          <div className="build-health">
-                            {sum.error > 0
-                              ? <span className="health health-bad"><XCircle size={13} aria-hidden="true" />{sum.error} error{sum.error === 1 ? '' : 's'}</span>
-                              : <span className="health health-ok"><CheckCircle2 size={13} aria-hidden="true" />Legal</span>}
-                            {sum.warning > 0 && <span className="health health-warn"><AlertTriangle size={13} aria-hidden="true" />{sum.warning} warning{sum.warning === 1 ? '' : 's'}</span>}
-                          </div>
-                        </Link>
-                        <div className="build-card-foot">
-                          <Link to={`/build/${b.id}/playbook`} className="btn btn-sm btn-ghost" title="Open the printable Playbook (sheet + acquisition guide)"><FileText size={13} aria-hidden="true" /> Playbook</Link>
-                          <Link to={`/build/${b.id}/numbers`} className="icon-btn" title="Open Numbers: simulated damage and coverage" aria-label={`Numbers for ${b.name}`}><BarChart3 size={14} aria-hidden="true" /></Link>
-                          <button type="button" className="icon-btn" title="Duplicate build" aria-label={`Duplicate ${b.name}`} onClick={() => { const copy = duplicateBuild(b.id); if (copy) setNotice(`Duplicated as “${copy.name}”.`); }}><Copy size={14} /></button>
-                          <button type="button" className="icon-btn" title="Export JSON" aria-label={`Export ${b.name}`} onClick={() => { downloadJson(b); setNotice('Build exported as JSON.'); }}><Download size={14} /></button>
-                          <button type="button" className="icon-btn" title="Delete build" aria-label={`Delete ${b.name}`} onClick={() => setDeleteTarget(b)}><Trash2 size={14} /></button>
-                          <Link to={`/submit?build=${encodeURIComponent(b.id)}`} className="btn btn-sm btn-ghost home-submit-link" title="Submit this build for owner review" aria-label={`Submit ${b.name} for review`}><Send size={13} aria-hidden="true" /> Submit</Link>
-                          <Link to={`/build/${b.id}`} className="btn btn-sm btn-gold">Open <ChevronRight size={13} aria-hidden="true" /></Link>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
+                            <div className="build-card-foot">
+                              <Link to={`/build/${b.id}/playbook`} className="btn btn-sm btn-ghost" title="Open the printable Playbook (sheet + acquisition guide)"><FileText size={13} aria-hidden="true" /> Playbook</Link>
+                              <Link to={`/build/${b.id}/numbers`} className="btn btn-sm btn-ghost home-numbers-link" title="Open Numbers: simulated damage and coverage" aria-label={`Numbers for ${b.name}`}><BarChart3 size={13} aria-hidden="true" /> Numbers</Link>
+                              <Link to={`/submit?build=${encodeURIComponent(b.id)}`} className="btn btn-sm btn-ghost home-submit-link" title="Submit this build for owner review" aria-label={`Submit ${b.name} for review`}><Send size={13} aria-hidden="true" /> Submit</Link>
+                              <div className="card-menu" data-menu-id={b.id}>
+                                <button
+                                  type="button"
+                                  className={`btn btn-sm btn-ghost card-menu-trigger${menuOpen ? ' is-open' : ''}`}
+                                  aria-haspopup="menu"
+                                  aria-expanded={menuOpen}
+                                  aria-controls={`saved-card-menu-${b.id}`}
+                                  aria-label={`More actions for ${b.name}`}
+                                  title="Share, Optimize, Compare, Duplicate, Export, Delete"
+                                  onClick={() => setMenuOpenId((cur) => (cur === b.id ? null : b.id))}
+                                >
+                                  <MoreHorizontal size={14} aria-hidden="true" /><span>More</span>
+                                </button>
+                                {menuOpen && (
+                                  <div className="card-menu-pop" id={`saved-card-menu-${b.id}`} role="menu" aria-label={`More actions for ${b.name}`}>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="card-menu-item"
+                                      onClick={() => { setMenuOpenId(null); setShareTarget(b); }}
+                                    >
+                                      <Share2 size={14} aria-hidden="true" /><span>Share</span>
+                                    </button>
+                                    <Link role="menuitem" to={`/build/${b.id}/optimize`} className="card-menu-item" onClick={() => setMenuOpenId(null)}>
+                                      <FlaskConical size={14} aria-hidden="true" /><span>Optimize</span>
+                                    </Link>
+                                    <Link role="menuitem" to={`/build/${b.id}/compare`} className="card-menu-item" onClick={() => setMenuOpenId(null)}>
+                                      <Scale size={14} aria-hidden="true" /><span>Compare</span>
+                                    </Link>
+                                    <div className="card-menu-sep" role="separator" />
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="card-menu-item"
+                                      onClick={() => {
+                                        setMenuOpenId(null);
+                                        const copy = duplicateBuild(b.id);
+                                        if (copy) setNotice(`Duplicated as “${copy.name}”.`);
+                                      }}
+                                    >
+                                      <Copy size={14} aria-hidden="true" /><span>Duplicate</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="card-menu-item"
+                                      onClick={() => { setMenuOpenId(null); downloadJson(b); setNotice('Build exported as JSON.'); }}
+                                    >
+                                      <Download size={14} aria-hidden="true" /><span>Export JSON</span>
+                                    </button>
+                                    <div className="card-menu-sep" role="separator" />
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="card-menu-item is-danger"
+                                      onClick={() => { setMenuOpenId(null); setDeleteTarget(b); }}
+                                    >
+                                      <Trash2 size={14} aria-hidden="true" /><span>Delete</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                              <Link to={`/build/${b.id}`} className="btn btn-sm btn-gold">Open <ChevronRight size={13} aria-hidden="true" /></Link>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
               )}
             </main>
 
             <aside className="home-side">
               <section className="side-panel">
-                <h2>Start something</h2>
-                <div className="side-actions">
-                  <button type="button" className="btn btn-block btn-primary" onClick={startNewBuild}><Plus size={14} aria-hidden="true" /> New build</button>
-                  <button type="button" className="btn btn-block" onClick={openImport}><Upload size={14} aria-hidden="true" /> Import build</button>
-                </div>
-                <p className="side-note">
-                  Saved builds stay on this device. Open a build’s <strong>Playbook</strong> to print the sheet and acquisition route, or
-                  {' '}<strong>Numbers</strong> to see modeled damage and coverage. Export a copy as JSON or a share code to move it between devices.
-                </p>
-              </section>
-
-              <section className="side-panel">
                 <h2>Shared builds</h2>
                 <p className="side-note side-note-first">
-                  Shared builds are reviewed and approved by the site owner before publishing. Approved submissions appear in the Shared builds tab.
+                  Owner-approved builds published from submissions.
                 </p>
                 <div className="side-actions side-actions-spaced">
                   {shared.length > 0 && (
@@ -632,7 +921,7 @@ export function HomePage() {
                   <div><dt>Perks</dt><dd>{formatNumber(data.meta.counts.perks)}</dd></div>
                 </dl>
                 <p className="side-note">
-                  Sourced from the installed 2.0 game files and the Siralim Wiki. Texts verified in game build {data.meta.steamBuildId || '20548371'}: <strong>{formatNumber(verifiedTexts)}</strong> / {formatNumber(totalTexts)} (traits, spells, perks, card effects, relic ranks, artifact materials, gem properties).
+                  Installed 2.0 game files and Siralim Wiki. Game files in build {data.meta.steamBuildId || '20548371'}: <strong>{formatNumber(matchedGameTexts)}</strong> / {formatNumber(totalTexts)} texts matched.
                 </p>
                 <Link to="/data" className="side-link">Sources, rules &amp; gaps <ArrowRight size={13} aria-hidden="true" /></Link>
               </section>
@@ -889,7 +1178,6 @@ export function HomePage() {
                   <div><dt>Approved</dt><dd>{formatDate(rec.approvedAt)}</dd></div>
                   <div><dt>Reviewed</dt><dd>{formatDate(rec.reviewedAt)}</dd></div>
                   <div><dt>Revision</dt><dd>{rec.publishedRevision ? `Published revision ${rec.publishedRevision}` : '—'}</dd></div>
-                  <div><dt>License</dt><dd>{licenseLabel(rec.license)}</dd></div>
                 </dl>
               </div>
 
@@ -899,6 +1187,14 @@ export function HomePage() {
                 </button>
                 <button type="button" className="btn" onClick={() => copySharedBuild(rec, 'workbench')}>
                   Save &amp; open Edit <ArrowRight size={14} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => copySharedBuild(rec, 'numbers')}
+                  title="Saves a copy to Saved builds and opens its Numbers page"
+                >
+                  <BarChart3 size={14} aria-hidden="true" /> Save &amp; open Numbers
                 </button>
                 <button
                   type="button"
@@ -923,13 +1219,43 @@ export function HomePage() {
         size="md"
       >
         <div className="stack">
-          <label className="import-drop" htmlFor="build-file">
+          <label
+            className={`import-drop${dragActive ? ' is-dragging' : ''}`}
+            htmlFor="build-file"
+            onDragEnter={(e) => {
+              e.preventDefault();
+              dragDepth.current += 1;
+              setDragActive(true);
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+              if (!dragActive) setDragActive(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              dragDepth.current = Math.max(0, dragDepth.current - 1);
+              if (dragDepth.current === 0) setDragActive(false);
+            }}
+            onDrop={onDropFiles}
+          >
             <FileJson size={20} aria-hidden="true" />
             <div>
-              <strong>Choose an exported file</strong>
+              <strong>{dragActive ? 'Drop file to load it' : 'Drag & drop or choose a file'}</strong>
               <span>JSON export from Siralim Atlas (.atlas.json)</span>
             </div>
-            <input id="build-file" ref={fileRef} type="file" accept=".json,.atlas.json,application/json,text/plain" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
+            <input
+              id="build-file"
+              ref={fileRef}
+              type="file"
+              accept=".json,.atlas.json,application/json,text/plain"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void onFile(file);
+                e.target.value = '';
+              }}
+            />
             <span className="btn btn-sm">Browse</span>
           </label>
           <div className="rule-labelled"><span>or paste</span></div>
@@ -951,6 +1277,13 @@ export function HomePage() {
           </div>
         </div>
       </Modal>
+
+      <ShareBuildModal
+        build={shareTarget}
+        open={!!shareTarget}
+        onClose={() => setShareTarget(null)}
+        onNotice={(message) => setNotice(message)}
+      />
 
       <Modal
         open={!!deleteTarget}

@@ -254,11 +254,16 @@ describe('uncapped enemy damage metrics', () => {
     for (const mode of ['expected', 'best', 'worst'] as const) {
       const m = res[mode];
       expect(m.targetHp).toBe(targetHp);
-      expect(m.totalDamage).toBe(targetHp);
-      expect(m.rawDamage).toBeGreaterThan(m.totalDamage);
-      expect(m.overkillDamage).toBeGreaterThan(0);
+      // Player-worst lets the enemy dodge (documented bounds semantics), so a lethal hit is guaranteed in expected/best.
+      if (mode !== 'worst') {
+        expect(m.totalDamage).toBe(targetHp);
+        expect(m.rawDamage).toBeGreaterThan(m.totalDamage);
+        expect(m.overkillDamage).toBeGreaterThan(0);
+      }
+      expect(m.totalDamage).toBeLessThanOrEqual(targetHp);
       expect(m.rawDamage).toBe(m.totalDamage + m.overkillDamage!);
     }
+    if (res.expected.totalDamage < targetHp) throw new Error('expected lethal hit should land');
     const m = res.expected;
     expect(m.overkillDamage!).toBeGreaterThan(100);
     // Existing totalDamage breakdown / log semantics are unchanged (capped at remaining HP).

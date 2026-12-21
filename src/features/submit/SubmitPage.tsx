@@ -10,7 +10,7 @@ import { summarizeIssues, validateBuild } from '../../lib/build';
 import { CreatureSprite, StatusPill } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
 import {
-  ATLAS_REPO, RECEIPTS_STORAGE_KEY, SUBMISSION_LICENSE_LABEL, SUBMISSION_LIMITS, SUBMISSION_STAGES, SUBMISSION_TAGS,
+  ATLAS_REPO, RECEIPTS_STORAGE_KEY, SUBMISSION_LIMITS, SUBMISSION_STAGES, SUBMISSION_TAGS,
   SUBMISSION_TAG_LABELS, addReceipt as addStoredReceipt, buildSubmissionPacket, checkIssueUrl, checkPlannerUrl, checkPublicUrl,
   copyTextToClipboard, emptySubmissionDraft, findApprovedSharedBuildForReceipts, formatPacketJson, githubIssueUrl,
   isSubmissionStage, isSubmissionTag, loadDraftMeta, loadReceipts, normalizeRd, receiptFromPacket, removeReceipt as removeStoredReceipt,
@@ -193,15 +193,15 @@ export function SubmissionReceiptList({ receipts: receiptsProp, onUpdate, onRemo
       <div className="submit-receipts-head">
         <div>
           <div className="eyebrow">Submission receipts</div>
-          <h2>Submissions from this device</h2>
+          <h2>Submissions on this device</h2>
         </div>
         <span className="submit-receipts-count">{receipts.length}</span>
       </div>
       <p className="submit-receipts-note">
-        Tracking stays on this device — approvals publish in Shared builds. A receipt switches to Approved when Shared builds include a build with the same submission ID.
+        Local to this device; a receipt switches to Approved when Shared builds include the same submission ID.
       </p>
       {receipts.length === 0 ? (
-        <p className="submit-receipts-empty">No submission receipts yet. Packets sent for review are tracked on this device.</p>
+        <p className="submit-receipts-empty">No submission receipts yet.</p>
       ) : (
         <ul className="submit-receipt-list">
           {receipts.map((r) => (
@@ -337,7 +337,6 @@ function PublicCardPreview({
       </div>
       <div className="submit-public-foot">
         <span>{filled}/6 creatures</span>
-        <span>License: {SUBMISSION_LICENSE_LABEL}</span>
         <span>Reviewed &amp; approved by owner after GitHub review</span>
         {build && build.relics.filter((r) => r.relicId).length > 0 && <span>{build.relics.filter((r) => r.relicId).length} relic{build.relics.filter((r) => r.relicId).length === 1 ? '' : 's'}</span>}
         {build && build.anointments.length > 0 && <span>{build.anointments.length} anointment{build.anointments.length === 1 ? '' : 's'}</span>}
@@ -375,8 +374,6 @@ function ReviewerSnapshot({
         <div><dt>Tested RD</dt><dd>{rd != null ? `RD ${rd}` : 'Not stated'}</dd></div>
         <div><dt>Tags</dt><dd>{tags.length ? tags.map((t) => SUBMISSION_TAG_LABELS[t]).join(', ') : 'None'}</dd></div>
         <div><dt>Experimental</dt><dd>{meta.experimental ? 'Yes' : 'No'}</dd></div>
-        <div><dt>License</dt><dd>{SUBMISSION_LICENSE_LABEL}{meta.licenseAccepted ? ' · accepted' : ' · not accepted'}</dd></div>
-        <div><dt>Declaration</dt><dd>{meta.declarationAccepted ? 'Confirmed' : 'Not confirmed'}</dd></div>
         <div>
           <dt>Planner link</dt>
           <dd>
@@ -468,7 +465,7 @@ function ReviewerSnapshot({
             {infos.map((issue) => <li key={issue.id}><Info size={12} aria-hidden="true" /> {issue.message}</li>)}
           </ul>
         )}
-        <p className="submit-hint">Preflight uses data snapshot {data.meta.snapshot}. Warnings are visible to the reviewer and do not block submission.</p>
+        <p className="submit-hint">Preflight uses data snapshot {data.meta.snapshot}. Warnings do not block submission.</p>
       </div>
     </div>
   );
@@ -672,14 +669,14 @@ export function SubmitPage() {
     setSubmitted((prev) => (prev ? { ...prev, receipt: { ...prev.receipt, issueUrl: check.url } } : prev));
     setReviewUrl(check.url);
     setReviewUrlError(null);
-    setReviewUrlNotice('Review thread link saved to the receipt on this device.');
+    setReviewUrlNotice('Review thread link saved to the receipt.');
   };
 
   const copyReceipt = async () => {
     if (!submitted) return;
     const ok = await copyTextToClipboard(JSON.stringify(submitted.receipt, null, 2));
     setReceiptCopied(ok);
-    setConfirmNotice(ok ? 'Receipt copied to clipboard.' : 'Clipboard is unavailable; the receipt stays listed on this device below.');
+    setConfirmNotice(ok ? 'Receipt copied to clipboard.' : 'Clipboard is unavailable; the receipt stays listed below.');
     if (ok) window.setTimeout(() => setReceiptCopied(false), 1800);
   };
 
@@ -699,8 +696,6 @@ export function SubmitPage() {
       plannerUrl: '',
       sourceUrl: '',
       experimental: false,
-      declarationAccepted: false,
-      licenseAccepted: false,
     }));
     setPreviewTab('public');
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -721,7 +716,7 @@ export function SubmitPage() {
               <div className="eyebrow">Shared builds submission</div>
               <h1>{submitted.copied ? 'Packet copied — finish on GitHub' : 'Packet ready — finish on GitHub'}</h1>
               <p className="submit-lede">
-                Submission <strong>“{submitted.packet.content.title}”</strong> is saved as a receipt on this device.
+                Submission <strong>“{submitted.packet.content.title}”</strong> is saved as a local receipt.
                 The GitHub issue is the review thread and the packet JSON is the source of truth.
               </p>
             </div>
@@ -737,15 +732,15 @@ export function SubmitPage() {
                 <h2 id="submit-confirm-title">Finish the submission on GitHub</h2>
                 <p className="submit-confirm-sub">
                   Packet ID <span className="mono">{submitted.packet.submissionId}</span> · {submitted.packet.content.credit}
-                  {' · '}{SUBMISSION_LICENSE_LABEL} · receipt saved on this device
+                  {' · '}local receipt
                 </p>
               </div>
             </div>
 
             <ol className="submit-steps">
-              <li><strong>Sign in to GitHub.</strong> The submission issue and review thread are public and need a GitHub account.</li>
+              <li><strong>Sign in to GitHub.</strong> A GitHub account is required to post the issue.</li>
               <li>Open the submission issue form, then paste the packet JSON into the <strong>Submission packet</strong> field. Use <em>Copy packet again</em> if the field is empty.</li>
-              <li>Tick the declaration checkboxes in the GitHub form and select <strong>Submit new issue</strong>.</li>
+              <li>Confirm this public issue and packet contain no private details, then select <strong>Submit new issue</strong>.</li>
               <li>Optional: paste the created issue URL into the review-thread field below so the receipt links to the discussion.</li>
             </ol>
 
@@ -793,7 +788,7 @@ export function SubmitPage() {
                 />
                 <button type="button" className="btn btn-gold" onClick={saveReviewUrl}>Save link to receipt</button>
               </div>
-              <p className="submit-hint">Paste the created issue URL after GitHub creates it (https://github.com/IrulanSB/siralim-atlas/issues/… only). Tracking stays on this device — approvals publish in Shared builds.</p>
+              <p className="submit-hint">Paste the created issue URL after GitHub creates it (https://github.com/IrulanSB/siralim-atlas/issues/… only).</p>
               {reviewUrlError && <div className="submit-field-error" role="alert">{reviewUrlError}</div>}
               {reviewUrlNotice && <div className="submit-notice" role="status"><CheckCircle2 size={13} aria-hidden="true" /> {reviewUrlNotice}</div>}
             </div>
@@ -845,8 +840,9 @@ export function SubmitPage() {
             <div className="eyebrow">Shared builds</div>
             <h1>Submit a build</h1>
             <p className="submit-lede">
-              Send a saved build or an Atlas share code/link/JSON for owner review on GitHub. Approved submissions publish in
-              Shared builds under CC BY 4.0 with a public credit name. Nothing is published automatically.
+              Submit a Saved build or an Atlas share code, link, or JSON for owner review on GitHub.
+              The issue and packet are public — include no private details, and the credit name is shown publicly.
+              Only owner-approved builds publish in Shared builds.
             </p>
           </div>
           <div className="submit-head-actions">
@@ -865,7 +861,7 @@ export function SubmitPage() {
                 <span className="submit-step" aria-hidden="true">1</span>
                 <div>
                   <h2 id="submit-step1-title">Choose the build</h2>
-                  <p className="submit-panel-note">Use a Saved build on this device, or load an Atlas share code, share link, or JSON export.</p>
+                  <p className="submit-panel-note">Pick a Saved build or load an Atlas share code, link, or JSON export.</p>
                 </div>
               </div>
 
@@ -999,8 +995,8 @@ export function SubmitPage() {
                         <strong>Not ready: {chosenSum.error > 0 ? `${chosenSum.error} legality error${chosenSum.error === 1 ? '' : 's'}` : 'party incomplete'}{chosenFilled < 6 ? ` · ${chosenFilled} of 6 creatures` : ''}.</strong>
                         <p>
                           {sourceMode === 'saved' && selectedSaved
-                            ? 'Fix the build in the workbench, then return to this page. Draft metadata stays on this device.'
-                            : 'Open a copy in the workbench and fix it there, then submit the fixed Saved build. Draft metadata stays on this device.'}
+                            ? 'Fix the build in the workbench, then return.'
+                            : 'Open a copy in the workbench, fix it, then submit the Saved build.'}
                         </p>
                         {chosenIssues.filter((i) => i.severity === 'error').length > 0 && (
                           <ul className="submit-issue-list is-error">
@@ -1015,15 +1011,11 @@ export function SubmitPage() {
                       <CheckCircle2 size={15} aria-hidden="true" />
                       <div>
                         <strong>Legal build — 0 errors{chosenSum.warning > 0 ? `, ${chosenSum.warning} warning${chosenSum.warning === 1 ? '' : 's'} (non-blocking)` : ''}.</strong>
-                        <p>
-                          {sourceMode === 'saved' && selectedSaved ? 'Editing in the workbench keeps the metadata draft on this device.' : 'Copies opened in the workbench are added to Saved builds.'}
-                          {' '}Warnings are shared with the reviewer.
-                        </p>
                       </div>
                     </div>
                   )}
                   {chosenSpecName == null && chosenBuild.specializationId == null && (
-                    <p className="submit-hint"><Info size={12} aria-hidden="true" /> No specialization chosen — the build publishes as an any-specialization build.</p>
+                    <p className="submit-hint"><Info size={12} aria-hidden="true" /> No specialization chosen — publishes as any-specialization.</p>
                   )}
                 </div>
               ) : (
@@ -1039,7 +1031,7 @@ export function SubmitPage() {
                 <span className="submit-step" aria-hidden="true">2</span>
                 <div>
                   <h2 id="submit-step2-title">Describe the build</h2>
-                  <p className="submit-panel-note">Public fields only — never include private contact details. Plain text; the packet is posted publicly as the GitHub issue.</p>
+                  <p className="submit-panel-note">Plain text metadata for the public card and reviewer snapshot.</p>
                 </div>
               </div>
 
@@ -1078,7 +1070,7 @@ export function SubmitPage() {
                     onBlur={() => touch('credit')}
                     aria-invalid={showError('credit') || undefined}
                   />
-                  <p className="submit-hint">Shown publicly as “Submitted by …”. 2–60 characters; remembered on this device.</p>
+                  <p className="submit-hint">Shown as “Submitted by …”. 2–60 characters.</p>
                   {showError('credit') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.credit}</div>}
                 </div>
               </div>
@@ -1166,7 +1158,7 @@ export function SubmitPage() {
                   onBlur={() => touch('summary')}
                   aria-invalid={showError('summary') || undefined}
                 />
-                <p className="submit-hint">Public card summary, {SUBMISSION_LIMITS.summaryMin}–{SUBMISSION_LIMITS.summaryMax} characters. Plain text only.</p>
+                <p className="submit-hint">{SUBMISSION_LIMITS.summaryMin}–{SUBMISSION_LIMITS.summaryMax} characters.</p>
                 {showError('summary') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.summary}</div>}
               </div>
 
@@ -1186,7 +1178,7 @@ export function SubmitPage() {
                   onBlur={() => touch('strategy')}
                   aria-invalid={showError('strategy') || undefined}
                 />
-                <p className="submit-hint">{SUBMISSION_LIMITS.strategyMin}–{SUBMISSION_LIMITS.strategyMax} characters. Published as the build&apos;s strategy / setup notes and visible in full to the reviewer.</p>
+                <p className="submit-hint">{SUBMISSION_LIMITS.strategyMin}–{SUBMISSION_LIMITS.strategyMax} characters; shown in full to the reviewer.</p>
                 {showError('strategy') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.strategy}</div>}
               </div>
 
@@ -1205,8 +1197,7 @@ export function SubmitPage() {
                     aria-invalid={showError('plannerUrl') || undefined}
                   />
                   <p className="submit-hint">
-                    Optional https://berated-bert.github.io/siralim-planner/… link only (https required; http:// links are rejected).
-                    Stored as provenance only; Atlas does not decode Planner links for this submission.
+                    Optional https://berated-bert.github.io/siralim-planner/… link (https only). Provenance only; not decoded.
                   </p>
                   {showError('plannerUrl') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.plannerUrl}</div>}
                 </div>
@@ -1224,7 +1215,7 @@ export function SubmitPage() {
                     aria-invalid={showError('sourceUrl') || undefined}
                   />
                   <p className="submit-hint">
-                    Optional public https:// link to the original post, video, or guide (https required; http:// links are rejected).
+                    Optional public https:// link to the original post, video, or guide.
                   </p>
                   {showError('sourceUrl') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.sourceUrl}</div>}
                 </div>
@@ -1238,42 +1229,6 @@ export function SubmitPage() {
                 />
                 <span><strong>Experimental build</strong> — mark as untested or off-meta for readers.</span>
               </label>
-
-              <div className="submit-license-box">
-                <div className="submit-license-head">
-                  <ShieldCheck size={16} aria-hidden="true" />
-                  <strong>Published under {SUBMISSION_LICENSE_LABEL}</strong>
-                  <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" className="submit-license-link">
-                    License summary <ExternalLink size={11} aria-hidden="true" />
-                  </a>
-                </div>
-                <p className="submit-license-copy">
-                  Approved builds publish in Shared builds with the public credit name above under CC BY 4.0: credit is required, and
-                  others may share and adapt the build and notes with attribution. Nothing is published until the owner approves it.
-                </p>
-                <label className="submit-check" htmlFor="submit-declaration">
-                  <input
-                    id="submit-declaration"
-                    type="checkbox"
-                    checked={meta.declarationAccepted}
-                    onChange={(e) => { updateMeta('declarationAccepted', e.target.checked); touch('declaration'); }}
-                    aria-invalid={showError('declaration') || undefined}
-                  />
-                  <span><strong>Declaration:</strong> this build is the submitter&apos;s original work, or permission to share it has been granted, and the credit name above is accurate.</span>
-                </label>
-                {showError('declaration') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.declaration}</div>}
-                <label className="submit-check" htmlFor="submit-license">
-                  <input
-                    id="submit-license"
-                    type="checkbox"
-                    checked={meta.licenseAccepted}
-                    onChange={(e) => { updateMeta('licenseAccepted', e.target.checked); touch('license'); }}
-                    aria-invalid={showError('license') || undefined}
-                  />
-                  <span><strong>CC BY 4.0 credit &amp; license permission:</strong> the build and notes may be published under CC BY 4.0 with the public credit name above (credit required).</span>
-                </label>
-                {showError('license') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.license}</div>}
-              </div>
             </section>
 
             {/* Step 3 — preview */}
@@ -1282,7 +1237,7 @@ export function SubmitPage() {
                 <span className="submit-step" aria-hidden="true">3</span>
                 <div>
                   <h2 id="submit-preview-title">Preview</h2>
-                  <p className="submit-panel-note">Public card preview and the reviewer snapshot generated from the same packet.</p>
+                  <p className="submit-panel-note">Public card and reviewer snapshot generated from the same packet.</p>
                 </div>
                 <div className="submit-preview-tabs" role="tablist" aria-label="Preview mode">
                   <button
@@ -1327,7 +1282,7 @@ export function SubmitPage() {
                   <div className="submit-rail-ok"><CheckCircle2 size={14} aria-hidden="true" /> All checks pass — ready to submit.</div>
                 ) : (
                   <>
-                    <p className="submit-rail-note">Clear each blocker before submitting. Selecting a blocker jumps to the field.</p>
+                    <p className="submit-rail-note">Clear blockers before submitting; select one to jump to its field.</p>
                     <ul className="submit-blocker-list">
                       {preflight.blockers.map((blocker, i) => (
                         <li key={`${blocker.field}-${i}`}>
@@ -1375,7 +1330,7 @@ export function SubmitPage() {
                   </details>
                 )}
                 <p className="submit-rail-note">
-                  <Info size={12} aria-hidden="true" /> Duplicate submissions cannot be checked here; the owner checks duplicates during GitHub review. No backend lookup runs.
+                  <Info size={12} aria-hidden="true" /> Duplicate check happens during GitHub review; no backend lookup.
                 </p>
               </div>
 
@@ -1390,8 +1345,6 @@ export function SubmitPage() {
                   <RailCheck ok={!!meta.summary.trim() && !preflight.fieldErrors.summary} label={`Summary (${SUBMISSION_LIMITS.summaryMin}–${SUBMISSION_LIMITS.summaryMax})`} onJump={() => focusField('summary')} />
                   <RailCheck ok={!!meta.strategy.trim() && !preflight.fieldErrors.strategy} label={`Strategy notes (${SUBMISSION_LIMITS.strategyMin}–${SUBMISSION_LIMITS.strategyMax})`} onJump={() => focusField('strategy')} />
                   <RailCheck ok={!preflight.fieldErrors.plannerUrl && !preflight.fieldErrors.sourceUrl} label="Provenance links valid" onJump={() => focusField(preflight.fieldErrors.plannerUrl ? 'plannerUrl' : 'sourceUrl')} />
-                  <RailCheck ok={meta.declarationAccepted} label="Declaration confirmed" onJump={() => focusField('declaration')} />
-                  <RailCheck ok={meta.licenseAccepted} label={`${SUBMISSION_LICENSE_LABEL} accepted`} onJump={() => focusField('license')} />
                 </ul>
               </div>
 
@@ -1399,8 +1352,8 @@ export function SubmitPage() {
                 <Send size={14} aria-hidden="true" /> Copy packet &amp; open GitHub issue
               </button>
               <p className="submit-rail-note submit-rail-foot">
-                Submitting builds the packet, saves a receipt on this device, copies the packet JSON, and opens the GitHub issue form
-                in a new tab. A GitHub account is required to post the issue. Nothing publishes until owner review and approval.
+                Builds the packet, saves a local receipt, copies the JSON, and opens the GitHub issue form in a new tab.
+                A GitHub account is required to post.
               </p>
             </div>
           </aside>

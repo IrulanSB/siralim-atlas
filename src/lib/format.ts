@@ -1,4 +1,5 @@
 import type { Confidence } from './types';
+import { sourceLabel } from './sourceLabels';
 
 export const CLASS_NAMES = ['Chaos', 'Death', 'Life', 'Nature', 'Sorcery'] as const;
 
@@ -18,16 +19,16 @@ export function classColor(klass?: string | null): string {
 }
 
 export const CONFIDENCE_LABEL: Record<Confidence, string> = {
-  verified: 'Verified',
-  official: 'Official',
-  community: 'Wiki',
-  unknown: 'Unknown',
+  verified: sourceLabel('game'),
+  official: sourceLabel('unknown'),
+  community: sourceLabel('wiki'),
+  unknown: sourceLabel('unknown'),
 };
 
 export const CONFIDENCE_HELP: Record<Confidence, string> = {
-  verified: 'Read directly from the installed 2.0 build or confirmed by in-game text.',
-  official: 'Stated in official 2.0 patch notes or developer material.',
-  community: 'From the Siralim Wiki (wiki.gg) or derived from it. Traceable to a wiki page, but not developer-confirmed.',
+  verified: 'Read from the installed 2.0 game files.',
+  official: 'No Game or Wiki source recorded in this snapshot.',
+  community: 'From the Siralim Wiki (wiki.gg) or derived from it.',
   unknown: 'Not documented in available sources. Left as a gap instead of guessed.',
 };
 

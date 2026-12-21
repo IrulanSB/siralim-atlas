@@ -1,0 +1,169 @@
+/* URL/deep-link state for the Codex.
+   Hash-router friendly: all state lives in the `#/codex?...` query string so reloads, shared
+   links and browser Back/Forward restore tab, search, filters, sort, page and the open entry. */
+import {
+  CLASS_FILTERS, isCodexTab, isCreatureSort, isDetailTab,
+  type ClassFilter, type CodexTab, type CreatureSort, type DetailRef, type DetailTab, type MaterialCat,
+} from './codexUtils';
+
+export const CODEX_VIEWS = ['all', 'favorites', 'recents'] as const;
+export type CodexView = (typeof CODEX_VIEWS)[number];
+
+export const SPEC_FILTERS = ['all', 'new', 'challenge', 'starter'] as const;
+export type SpecFilter = (typeof SPEC_FILTERS)[number];
+
+export const MATERIAL_CATS: readonly MaterialCat[] = ['all', 'stat', 'trick', 'slot'];
+
+export const DEFAULT_PERK_SPEC = 'all';
+
+export interface CodexUrlState {
+  tab: CodexTab;
+  query: string;
+  creatureClass: ClassFilter;
+  creatureNewOnly: boolean;
+  traitClass: ClassFilter;
+  traitNoStack: boolean;
+  traitArtifactOnly: boolean;
+  spellClass: ClassFilter;
+  spellNewOnly: boolean;
+  materialCat: MaterialCat;
+  specFilter: SpecFilter;
+  perkSpec: string;
+  perkAnointOnly: boolean;
+  sort: CreatureSort;
+  view: CodexView;
+  page: number;
+  entry: DetailRef | null;
+}
+
+export function isSpecFilter(value: string | null | undefined): value is SpecFilter {
+  return value != null && (SPEC_FILTERS as readonly string[]).includes(value);
+}
+
+export function isCodexView(value: string | null | undefined): value is CodexView {
+  return value != null && (CODEX_VIEWS as readonly string[]).includes(value);
+}
+
+export function isClassFilter(value: string | null | undefined): value is ClassFilter {
+  return value != null && (CLASS_FILTERS as readonly string[]).includes(value);
+}
+
+export function isMaterialCat(value: string | null | undefined): value is MaterialCat {
+  return value != null && (MATERIAL_CATS as readonly string[]).includes(value);
+}
+
+function flag(params: URLSearchParams, key: string): boolean {
+  const value = params.get(key);
+  return value === '1' || value === 'true';
+}
+
+function positiveInt(value: string | null): number {
+  if (!value || !/^\d+$/.test(value)) return 1;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+}
+
+export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
+  const rawTab = params.get('tab');
+  const tab: CodexTab = isCodexTab(rawTab) ? rawTab : 'creatures';
+  const cClass = params.get('cClass');
+  const tClass = params.get('tClass');
+  const sClass = params.get('sClass');
+  const mCat = params.get('mCat');
+  const spec = params.get('spec');
+  const sort = params.get('sort');
+  const view = params.get('view');
+  const entryTab = params.get('entryTab');
+  const entryId = params.get('entry');
+  const entry = isDetailTab(entryTab) && entryId ? { tab: entryTab, id: entryId } : null;
+  return {
+    tab,
+    query: params.get('q') ?? '',
+    creatureClass: isClassFilter(cClass) ? cClass : 'All',
+    creatureNewOnly: flag(params, 'cNew'),
+    traitClass: isClassFilter(tClass) ? tClass : 'All',
+    traitNoStack: flag(params, 'tNoStack'),
+    traitArtifactOnly: flag(params, 'tArtifact'),
+    spellClass: isClassFilter(sClass) ? sClass : 'All',
+    spellNewOnly: flag(params, 'sNew'),
+    materialCat: isMaterialCat(mCat) ? mCat : 'all',
+    specFilter: isSpecFilter(spec) ? spec : 'all',
+    perkSpec: params.get('pSpec') || DEFAULT_PERK_SPEC,
+    perkAnointOnly: flag(params, 'pAnoint'),
+    sort: isCreatureSort(sort) ? sort : 'family',
+    view: isCodexView(view) ? view : 'all',
+    page: positiveInt(params.get('page')),
+    entry,
+  };
+}
+
+const FILTER_KEYS = [
+  'q', 'cClass', 'cNew', 'tClass', 'tNoStack', 'tArtifact', 'sClass', 'sNew',
+  'mCat', 'spec', 'pSpec', 'pAnoint', 'sort', 'view', 'page',
+] as const;
+
+function setOrDelete(params: URLSearchParams, key: string, value: string | null): void {
+  if (value == null || value === '') params.delete(key);
+  else params.set(key, value);
+}
+
+/** Write every filter/sort/view/page/search key, leaving unrelated params (and tab/entry) alone. */
+export function writeCodexFilters(params: URLSearchParams, state: CodexUrlState): void {
+  for (const key of FILTER_KEYS) params.delete(key);
+  if (state.query !== '') params.set('q', state.query);
+  if (state.creatureClass !== 'All') params.set('cClass', state.creatureClass);
+  if (state.creatureNewOnly) params.set('cNew', '1');
+  if (state.traitClass !== 'All') params.set('tClass', state.traitClass);
+  if (state.traitNoStack) params.set('tNoStack', '1');
+  if (state.traitArtifactOnly) params.set('tArtifact', '1');
+  if (state.spellClass !== 'All') params.set('sClass', state.spellClass);
+  if (state.spellNewOnly) params.set('sNew', '1');
+  if (state.materialCat !== 'all') params.set('mCat', state.materialCat);
+  if (state.specFilter !== 'all') params.set('spec', state.specFilter);
+  if (state.perkSpec !== DEFAULT_PERK_SPEC) params.set('pSpec', state.perkSpec);
+  if (state.perkAnointOnly) params.set('pAnoint', '1');
+  if (state.sort !== 'family') params.set('sort', state.sort);
+  if (state.view !== 'all') params.set('view', state.view);
+  if (state.page > 1) params.set('page', String(state.page));
+}
+
+/** Set or clear the open detail entry parameters. */
+export function applyEntryParams(params: URLSearchParams, ref: DetailRef | null): void {
+  if (!ref) {
+    params.delete('entryTab');
+    params.delete('entry');
+    return;
+  }
+  params.set('entryTab', ref.tab);
+  params.set('entry', ref.id);
+}
+
+/** Parse "creatures:creature:4080" style spec → DetailRef. */
+export function entryFromString(value: string | null | undefined): DetailRef | null {
+  if (!value) return null;
+  const index = value.indexOf(':');
+  if (index <= 0) return null;
+  const tab = value.slice(0, index);
+  const id = value.slice(index + 1);
+  return isDetailTab(tab) && id ? { tab, id } : null;
+}
+
+/** Shareable absolute URL for a deep-linked entry (keeps the current tab/search/filters). */
+export function entryShareUrl(href: string, ref: DetailRef): string {
+  const url = new URL(href);
+  const hash = url.hash.startsWith('#') ? url.hash.slice(1) : url.hash;
+  const queryIndex = hash.indexOf('?');
+  const rawPath = queryIndex >= 0 ? hash.slice(0, queryIndex) : hash;
+  const path = rawPath.startsWith('/') && rawPath.length > 0 ? rawPath : '/codex';
+  const params = new URLSearchParams(queryIndex >= 0 ? hash.slice(queryIndex + 1) : '');
+  params.set('tab', ref.tab === 'ingredients' ? 'materials' : ref.tab);
+  params.set('entryTab', ref.tab);
+  params.set('entry', ref.id);
+  url.hash = `#${path}?${params.toString()}`;
+  return url.href;
+}
+
+/** Which URL tab a detail entry should highlight when opened directly by link. */
+export function tabForDetailTab(tab: DetailTab): CodexTab {
+  return tab === 'ingredients' ? 'materials' : tab;
+}

@@ -1,7 +1,8 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Confidence } from '../lib/types';
 import { CLASS_SLUG, CONFIDENCE_HELP, CONFIDENCE_LABEL, classColor, initials } from '../lib/format';
+import { sourceLabel } from '../lib/sourceLabels';
 
 export function Eyebrow({ children }: { children: React.ReactNode }) {
   return <div className="eyebrow">{children}</div>;
@@ -23,8 +24,12 @@ export function ClassDot({ klass }: { klass?: string | null }) {
   return <span className="class-dot" style={{ background: classColor(klass) }} aria-hidden="true" />;
 }
 
-export function ConfidenceBadge({ confidence, small = false, help = true }: { confidence: Confidence; small?: boolean; help?: boolean }) {
-  const label = CONFIDENCE_LABEL[confidence] ?? confidence;
+export function ConfidenceBadge({
+  confidence, evidence, small = false, help = true,
+}: { confidence: Confidence; evidence?: unknown; small?: boolean; help?: boolean }) {
+  const label = evidence !== undefined
+    ? sourceLabel(evidence)
+    : (CONFIDENCE_LABEL[confidence] ?? sourceLabel(confidence));
   return (
     <span className={`conf-badge conf-${confidence}${small ? ' is-small' : ''}`} title={help ? CONFIDENCE_HELP[confidence] : undefined}>
       <span className="conf-mark" aria-hidden="true" />
@@ -178,23 +183,95 @@ export function Modal({ open, onClose, title, subtitle, size = 'md', children, f
   );
 }
 
+export function clampStepperValue(value: number, min: number, max: number): number {
+  const rounded = Math.round(Number.isFinite(value) ? value : min);
+  return Math.max(min, Math.min(max, rounded));
+}
+
+/** Parse a typed draft into a whole number; empty/intermediate strings return null. */
+export function parseStepperDraft(draft: string): number | null {
+  const trimmed = draft.trim();
+  if (!/^[+-]?\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Commit a draft on blur/Enter: invalid text keeps the current value, valid text is rounded + clamped. */
+export function commitStepperDraft(draft: string, current: number, min: number, max: number): number {
+  const parsed = parseStepperDraft(draft);
+  if (parsed === null) return clampStepperValue(current, min, max);
+  return clampStepperValue(parsed, min, max);
+}
+
+/** Arrow/button stepping from the visible draft (clamped) or the current committed value. */
+export function stepStepperValue(current: number, draft: string, delta: number, min: number, max: number): number {
+  const parsed = parseStepperDraft(draft);
+  const base = parsed === null ? clampStepperValue(current, min, max) : clampStepperValue(parsed, min, max);
+  return clampStepperValue(base + delta, min, max);
+}
+
+/** Allow clearing and partial numeric drafts while typing; negatives only when min < 0. */
+export function isStepperDraftAllowed(draft: string, allowNegative = false): boolean {
+  return allowNegative ? /^-?\d*$/.test(draft) : /^\d*$/.test(draft);
+}
+
 export function Stepper({
   value, min = 0, max = 99, onChange, ariaLabel, disabled = false,
 }: { value: number; min?: number; max?: number; onChange: (v: number) => void; ariaLabel?: string; disabled?: boolean }) {
-  const clamp = (v: number) => Math.max(min, Math.min(max, v));
+  const [draft, setDraft] = useState(() => String(value));
+
+  // Keep the visible draft in sync with external changes (buttons, undo, parent resets).
+  useEffect(() => { setDraft(String(value)); }, [value]);
+
+  const commit = (raw: string) => {
+    const next = commitStepperDraft(raw, value, min, max);
+    setDraft(String(next));
+    if (next !== value) onChange(next);
+  };
+
+  const stepBy = (delta: number) => {
+    if (disabled) return;
+    const next = stepStepperValue(value, draft, delta, min, max);
+    setDraft(String(next));
+    if (next !== value) onChange(next);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      stepBy(1);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      stepBy(-1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      commit(draft);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setDraft(String(value));
+    }
+  };
+
   return (
     <div className={`stepper${disabled ? ' is-disabled' : ''}`} role="group" aria-label={ariaLabel}>
-      <button type="button" onClick={() => onChange(clamp(value - 1))} disabled={disabled || value <= min} aria-label="Decrease">−</button>
+      <button type="button" onClick={() => stepBy(-1)} disabled={disabled || value <= min} aria-label="Decrease">−</button>
       <input
-        type="number"
-        value={value}
-        min={min}
-        max={max}
+        type="text"
+        inputMode="numeric"
+        role="spinbutton"
+        aria-valuenow={value}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        value={draft}
         disabled={disabled}
         aria-label={ariaLabel}
-        onChange={(e) => { const n = Number(e.target.value); if (!Number.isNaN(n)) onChange(clamp(Math.round(n))); }}
+        autoComplete="off"
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => { if (isStepperDraftAllowed(e.target.value, min < 0)) setDraft(e.target.value); }}
+        onBlur={() => commit(draft)}
+        onKeyDown={onKeyDown}
       />
-      <button type="button" onClick={() => onChange(clamp(value + 1))} disabled={disabled || value >= max} aria-label="Increase">+</button>
+      <button type="button" onClick={() => stepBy(1)} disabled={disabled || value >= max} aria-label="Increase">+</button>
     </div>
   );
 }

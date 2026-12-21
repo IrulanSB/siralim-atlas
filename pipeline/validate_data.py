@@ -60,14 +60,46 @@ for name, arr in shards.items():
     if not cov:
         err(f"{name}: missing coverage")
         continue
-    usage_kinds = {"traitSlot"} if name == "materials" else set()
-    sourced = sum(
-        1 for x in arr
-        if any(c.get("confidence") != "unknown" and c.get("kind") not in usage_kinds for c in x.get("acquisition", x.get("unlock", [])))
-    )
-    unknown = len(arr) - sourced
-    if (cov["total"], cov["sourced"], cov["unknownOnly"]) != (len(arr), sourced, unknown):
+    if name == "materials":
+        usage_kinds = {"traitSlot"}
+    elif name == "traits":
+        usage_kinds = {"fusion", "traitSlot", "nether"}
+    else:
+        usage_kinds = set()
+
+    def claim_bucket(claims):
+        evidences = set()
+        for c in claims:
+            if c.get("kind") in usage_kinds or c.get("confidence") == "unknown":
+                continue
+            ev = c.get("evidence")
+            if ev in (None, "", "none"):
+                continue
+            evidences.add(ev)
+        if "game-files" in evidences and "wiki" in evidences:
+            return "gameAndWiki"
+        if "game-files" in evidences:
+            return "gameOnly"
+        if "wiki" in evidences:
+            return "wikiOnly"
+        return "unknownOnly"
+
+    buckets = {"gameOnly": 0, "wikiOnly": 0, "gameAndWiki": 0, "unknownOnly": 0}
+    for x in arr:
+        buckets[claim_bucket(x.get("acquisition", x.get("unlock", [])))] += 1
+    sourced = len(arr) - buckets["unknownOnly"]
+    unknown = buckets["unknownOnly"]
+    if (cov.get("total"), cov.get("sourced"), cov.get("unknownOnly")) != (len(arr), sourced, unknown):
         err(f"{name}: coverage mismatch meta={cov} actual={(len(arr), sourced, unknown)}")
+    if "bySource" in cov:
+        if cov["bySource"] != buckets:
+            err(f"{name}: bySource mismatch meta={cov['bySource']} actual={buckets}")
+        if sum(cov["bySource"].values()) != len(arr):
+            err(f"{name}: bySource partition does not sum to {len(arr)}")
+    if name == "creatures":
+        with_stats = sum(1 for x in arr if x.get("hasStats") or x.get("baseStats"))
+        if "withStats" in cov and cov["withStats"] != with_stats:
+            err(f"creatures: coverage.withStats {cov['withStats']} != actual {with_stats}")
 
 id_sets = {
     "creature": {c["id"] for c in creatures}, "trait": {t["id"] for t in traits}, "material": {m["id"] for m in materials},
@@ -132,6 +164,146 @@ if len(artifact_mods) != 64:
 if len(gem_props) != 28:
     err(f"gemProps: expected 28, got {len(gem_props)}")
 
+# ---------------------------------------------------------------------------
+# Resolved data checks: Artifact 4th stat slot, God Shop materials, gem favor,
+# realm metadata / installed realm properties
+# ---------------------------------------------------------------------------
+ar = rules.get("artifactRules", {})
+if ar.get("innateStatSlot") != 1 or ar.get("statSlotsSocketable") != 3 or ar.get("statSlotsTotal") != 4:
+    err("artifactRules: expected innateStatSlot=1, statSlotsSocketable=3, statSlotsTotal=4")
+if "Innate artifact stat + 3 socketed Stat Slots" not in str(ar.get("statSlotExplanation", "")):
+    err("artifactRules.statSlotExplanation missing resolved innate+3 explanation")
+if "unresolved" in str(ar.get("statSlotDiscrepancy", "")).lower():
+    err("artifactRules.statSlotDiscrepancy still describes an unresolved gap")
+
+SHOP_COST_RE = re.compile(r"^Favor Rank (\d+) \u00b7 10 Emblems$")
+god_shop_mat_count = 0
+god_shop_mat_claims = 0
+for m in materials:
+    shop_claims = [c for c in m.get("acquisition", []) if c.get("kind") == "godShop"]
+    if shop_claims:
+        god_shop_mat_count += 1
+        god_shop_mat_claims += len(shop_claims)
+    for c in shop_claims:
+        lbl = str(c.get("label", ""))
+        if not lbl.endswith(" God Shop"):
+            err(f"material {m['name']}: godShop label must be '<God> God Shop', got {lbl!r}")
+            continue
+        god = lbl[:-len(" God Shop")]
+        cm = SHOP_COST_RE.match(str(c.get("cost", "")))
+        if not cm:
+            err(f"material {m['name']}: bad godShop cost {c.get('cost')!r}")
+        else:
+            rank = cm.group(1)
+            if c.get("location") != f"{god} God Shop":
+                err(f"material {m['name']}: godShop location mismatch {c.get('location')!r}")
+            if c.get("prerequisites") != f"Reach Favor Rank {rank} with {god}":
+                err(f"material {m['name']}: godShop prerequisites mismatch {c.get('prerequisites')!r}")
+            if f"Favor Rank {rank}" not in str(c.get("detail", "")):
+                err(f"material {m['name']}: godShop detail missing Favor Rank {rank}")
+        pu = urlparse(str(c.get("evidenceUrl", "")))
+        if c.get("evidence") != "wiki" or pu.scheme != "https" or pu.hostname != "siralimultimate.wiki.gg" or not pu.path.startswith("/wiki/"):
+            err(f"material {m['name']}: godShop must cite a wiki.gg god page URL, got {c.get('evidenceUrl')!r}")
+        if str(c.get("evidenceUrl", "")).rstrip("/").endswith("/Spell_Gems"):
+            err(f"material {m['name']}: godShop evidenceUrl must be the god page, not Spell_Gems")
+traits_with_god_shop = sum(1 for t in traits if any(c.get("kind") == "godShop" for c in t.get("acquisition", [])))
+if god_shop_mat_count != 205 or god_shop_mat_claims != 205:
+    err(f"materials: expected 205 materials with one godShop claim each, got {god_shop_mat_count} materials / {god_shop_mat_claims} claims")
+if traits_with_god_shop != 205:
+    err(f"traits: expected 205 traits with godShop claim, got {traits_with_god_shop}")
+for unresolved_name in ("Death Axe", "War Axe"):
+    m = next((x for x in materials if x["name"] == unresolved_name), None)
+    if not m:
+        err(f"materials: missing {unresolved_name}")
+    elif any(c.get("kind") == "godShop" for c in m.get("acquisition", [])):
+        err(f"materials: {unresolved_name} must not have an invented godShop rank claim")
+    elif not any(c.get("kind") == "mission" for c in m.get("acquisition", [])):
+        err(f"materials: {unresolved_name} should keep its Assassination Mission claim")
+imp = next((x for x in materials if x["id"] == "material:impedance"), None)
+if not imp or imp.get("name") != "Cerebral Wind":
+    err("materials: material:impedance display name must be fixed to Cerebral Wind")
+cerebral = next((c for c in creatures if c["name"] == "Cerebral Vortex"), None)
+if not cerebral or cerebral.get("materialId") != "material:impedance":
+    err("creatures: Cerebral Vortex must resolve materialId material:impedance")
+fill_detail_claims = sum(
+    1 for m in materials for c in m.get("acquisition", [])
+    if c.get("kind") == "godShop" and "JP Wiki progression research" in str(c.get("detail", ""))
+)
+if fill_detail_claims != 14:
+    err(f"godShop: expected 14 JP-progression fill claims (9 blank rows + 5 extra progression), got {fill_detail_claims}")
+for mat_name, legacy in (
+    ("Baleful Tusk", "Accursed Tusk"), ("Bladed Tusk", "Barbed Tusk"), ("Gold Tusk", "Dire Tusk"),
+    ("Runic Tusk", "Mystic Tusk"), ("Corroded Tusk", "Oozing Tusk"), ("Armored Tusk", "Plated Tusk"),
+    ("Merciful Stardust", "Judge Stardust"), ("Demolisher Stardust", "Desecrator Stardust"),
+    ("Dimensional Stardust", "Agnostic Stardust"), ("Errant Stardust", "Heathen Stardust"),
+):
+    m = next((x for x in materials if x["name"] == mat_name), None)
+    if not m:
+        err(f"godShop alias target missing: {mat_name}")
+    elif not any(c.get("kind") == "godShop" and legacy in str(c.get("detail", "")) for c in m.get("acquisition", [])):
+        err(f"godShop alias {legacy} -> {mat_name}: raw legacy label must be preserved in detail")
+azural_shop = [m for m in materials if any(
+    c.get("kind") == "godShop" and str(c.get("label")) == "Azural God Shop" for c in m.get("acquisition", [])
+)]
+if len(azural_shop) != 8:
+    err(f"godShop: expected 8 Azural materials with rank claims (6 base + 2 progression fills), got {len(azural_shop)}")
+
+gem_pairs = set()
+for g in gem_props:
+    if g.get("favorRank") != 4:
+        err(f"gemProp {g['id']}: favorRank must be 4, got {g.get('favorRank')!r}")
+    gem_pairs.add((g.get("materialName"), g.get("god")))
+    gm = next((c for c in g.get("acquisition", []) if c.get("kind") == "gemMaterial"), None)
+    if not gm:
+        err(f"gemProp {g['id']}: missing gemMaterial claim")
+        continue
+    if gm.get("cost") != "Favor Rank 4 \u00b7 1 Emblem in 2.0":
+        err(f"gemProp {g['id']}: bad cost {gm.get('cost')!r}")
+    if gm.get("prerequisites") != f"Reach Favor Rank 4 with {g.get('god')}":
+        err(f"gemProp {g['id']}: bad prerequisites {gm.get('prerequisites')!r}")
+    if gm.get("location") != f"{g.get('god')} God Shop":
+        err(f"gemProp {g['id']}: bad location {gm.get('location')!r}")
+    gu = urlparse(str(gm.get("evidenceUrl", "")))
+    if gu.scheme != "https" or gu.hostname != "siralimultimate.wiki.gg" or not gu.path.startswith("/wiki/") or gu.path.rstrip("/").endswith("/Spell_Gems"):
+        err(f"gemProp {g['id']}: gemMaterial must cite the god page, got {gm.get('evidenceUrl')!r}")
+    if "Favor Rank 4" not in str(gm.get("detail", "")) or "1 Emblem" not in str(gm.get("detail", "")):
+        err(f"gemProp {g['id']}: gemMaterial detail must state Favor Rank 4 and 1 Emblem")
+    if not any(str(c.get("evidenceUrl", "")).rstrip("/").endswith("/Spell_Gems") for c in g.get("acquisition", [])):
+        err(f"gemProp {g['id']}: must keep a Spell_Gems rule claim")
+if len(gem_pairs) != 21:
+    err(f"gemProps: expected 21 unique jewel/god pairs, got {len(gem_pairs)}")
+
+ref_realms = reference.get("realms") or []
+if len(ref_realms) != 30:
+    err(f"reference.realms: expected 30 realm metadata entries, got {len(ref_realms)}")
+else:
+    expected_map = {g["god"]: g["realm"] for g in reference.get("godsAndRealms", [])}
+    for rr in ref_realms:
+        if expected_map.get(rr.get("god")) != rr.get("name"):
+            err(f"reference.realms: god/realm mismatch {rr.get('god')!r}/{rr.get('name')!r}")
+        if not isinstance(rr.get("roamingRaces"), list) or not rr.get("roamingRaces"):
+            err(f"reference.realms {rr.get('name')}: roamingRaces must be a non-empty list")
+        if not isinstance(rr.get("objectEncounters"), list):
+            err(f"reference.realms {rr.get('name')}: objectEncounters must be a list")
+    tort = next((r for r in ref_realms if r.get("name") == "Torture Chamber"), None)
+    if not tort or "Underdweller" not in (tort.get("roamingRaces") or []):
+        err("reference.realms Torture Chamber missing Underdweller roaming race")
+if not isinstance(reference.get("realmProperties"), list) or len(reference.get("realmProperties")) < 60:
+    err(f"reference.realmProperties: expected installed 2.0 realm property labels (>=60), got {len(reference.get('realmProperties') or [])}")
+else:
+    for rp in reference["realmProperties"]:
+        if rp.get("target") not in ("Enemy", "Player", "Realm"):
+            err(f"reference.realmProperties bad target {rp.get('target')!r}")
+        if not str(rp.get("name", "")).strip() or not str(rp.get("text", "")).strip():
+            err(f"reference.realmProperties empty name/text for {rp!r}")
+        if not isinstance(rp.get("hidden"), bool):
+            err(f"reference.realmProperties hidden must be bool for {rp.get('name')!r}")
+for g in reference.get("godsAndRealms", []):
+    if not isinstance(g.get("roamingRaces"), list) or not g.get("roamingRaces"):
+        err(f"reference.godsAndRealms {g.get('god')}: missing roamingRaces metadata")
+    if not isinstance(g.get("objectEncounters"), list):
+        err(f"reference.godsAndRealms {g.get('god')}: missing objectEncounters metadata")
+
 # Evidence consistency + text hygiene across every claim/record
 allowed_conf = {"verified", "official", "community", "unknown"}
 allowed_evidence = {s["id"] for s in rules["sourceRegistry"]} | {"none"}
@@ -164,6 +336,20 @@ for name, arr in shards.items():
             if TOKEN_RE.search(v):
                 err(f"{name}:{x.get('name')}: unresolved markup in {field}: {TOKEN_RE.search(v).group(0)}")
 
+# No patch-note registry or patch-derived citations may remain in generated gameplay data.
+for registry_owner, reg in (("meta", meta.get("sourceRegistry")), ("rules", rules.get("sourceRegistry")), ("rules.meta", (rules.get("meta") or {}).get("sources"))):
+    if any(s.get("id") == "patch-2.0" for s in (reg or [])):
+        err(f"{registry_owner}: patch-2.0 source entry must be removed")
+for name in ("meta", "rules", "reference", "creatures", "traits", "materials", "spells", "specs", "perks", "relics", "cards", "artifactMods", "gemProps"):
+    shard = load(f"{name}.json")
+    blob = json.dumps(shard, ensure_ascii=False)
+    if "patch-2.0" in blob:
+        err(f"{name}: still contains patch-2.0 evidence")
+    if "thylacinestudios.com" in blob.lower():
+        err(f"{name}: still contains patch-note URL")
+    if re.search(r"patch[- ]notes?", blob, re.I):
+        err(f"{name}: still mentions patch notes")
+
 # Source claims sanity: JSON has no NaN, rule costs sum correctly
 tier_costs = {1: rules["artifactCosts"]["craft"]}
 running = rules["artifactCosts"]["craft"]
@@ -191,7 +377,6 @@ SHARED_STAGE_LABELS = {
     "guilds": "Guilds · RD 415+",
     "unknown": "Stage not stated",
 }
-SHARED_LICENSES = {"cc-by-4.0"}
 SHARED_TITLE_MIN, SHARED_TITLE_MAX = 3, 70
 SHARED_CREDIT_MIN, SHARED_CREDIT_MAX = 2, 60
 SHARED_SUMMARY_MIN, SHARED_SUMMARY_MAX = 20, 160
@@ -218,7 +403,7 @@ SHARED_SUBMISSION_TAGS = (
 SHARED_TAGS_SET = set(SHARED_SUBMISSION_TAGS)
 SHARED_REQUIRED_FIELDS = {
     "id", "slug", "name", "buildName", "specId", "specName", "anySpec", "stage", "stageLabel",
-    "rd", "experimental", "tags", "author", "credit", "description", "license", "reviewer",
+    "rd", "experimental", "tags", "author", "credit", "description", "reviewer",
     "reviewedAt", "approvedAt", "publishedRevision", "provenanceNote", "build", "extras",
 }
 SHARED_OPTIONAL_FIELDS = {
@@ -863,10 +1048,10 @@ if "communityBuilds" in (meta.get("snapshotNotes") or {}):
     err("meta.snapshotNotes: legacy communityBuilds note must be removed")
 if not shared_nonempty_str((meta.get("snapshotNotes") or {}).get("sharedBuilds")):
     err("meta.snapshotNotes missing sharedBuilds note")
-if not any(str(g).startswith("Shared builds: ") for g in meta.get("gaps", [])):
-    err("meta.gaps missing Shared builds entry")
 for gap in meta.get("gaps", []):
     gap_l = str(gap).lower()
+    if gap_l.startswith("shared builds: "):
+        err("meta.gaps must not contain a Shared builds gap entry")
     if "community build library" in gap_l or "planner share links used for the community" in gap_l:
         err("meta.gaps still contains a removed community build library gap")
 if (DATA / "communityBuilds.json").exists():
@@ -974,8 +1159,6 @@ for b in sb_builds:
                                  max_len=SHARED_MAX_REVIEWER_NOTE, required=True)
     check_shared_public_text(owner, "provenanceNote", b.get("provenanceNote"), min_len=1,
                              max_len=SHARED_MAX_PROVENANCE_NOTE, required=True)
-    if b.get("license") not in SHARED_LICENSES:
-        err(f"sharedBuilds:{owner}: license {b.get('license')!r} must be one of {sorted(SHARED_LICENSES)}")
     reviewed_raw = b.get("reviewedAt")
     approved_raw = b.get("approvedAt")
     if (
@@ -1026,12 +1209,78 @@ SCENARIO_CATEGORIES = ["realm", "story", "nether", "gate", "master", "falsegod"]
 SCENARIO_CONFIDENCE = {"verified", "template", "profile", "derived", "proxy"}
 SCENARIO_STATS_POLICY = {"data-backed", "mixed", "proxy", "profile-only"}
 SCENARIO_PROV_CONFIDENCE = {"verified", "official", "community", "profile", "template", "derived", "proxy"}
-SCENARIO_PROV_EVIDENCE = {"game-files", "patch-2.0", "wiki", "derived"}
+SCENARIO_PROV_EVIDENCE = {"game-files", "wiki", "derived"}
 GATE_ENEMY_LEVELS = {1: 100, 2: 150, 3: 200, 4: 250, 5: 300, 6: 400, 7: 500, 8: 700, 9: 1000, 10: 1500}
-PROXY_LABEL = "Gate god proxy (stats assumed)"
-# Hosts actually used by scenario provenance (Siralim Wiki wiki.gg + Siralim Ultimate JP Wiki walkthrough).
+GATE_LABEL = "Gate god — Avatar-backed template"
+GATE_INDIRECT_DR_PCT = 65
+# Hosts actually used by scenario provenance (Siralim Wiki wiki.gg + Siralim Ultimate JP Wiki walkthrough/Nether Boss).
 SCENARIO_SOURCE_URL_HOSTS = {"siralimultimate.wiki.gg", "wikiwiki.jp"}
 EXPECTED_DUPLICATE_MASTER_TEAMS = 33
+CANONICAL_MASTER_NAMES = {
+    "master:asura": ("Apok", "Jin"),
+    "master:construct": ("Monos", "Construct Master, Monos"),
+    "master:devil": ("Ashton", "Aston"),
+    "master:diabolic-horde": ("Woovie", "Darrius"),
+    "master:djinn": ("Connor", "Gowsin"),
+    "master:golem": ("Orvus, Best Golemancer", "Labonte"),
+    "master:leper": ("Big Ed", "Bid Ed"),
+    "master:shapeshifter": ("Rensole", "Daemn"),
+    "master:voidlord": ("Shuulmoth", "Harro"),
+    "master:wight": ("Jawack", "Shad"),
+}
+NETHER_CLASS_RACE = {
+    "kiichi": ("Nature", "Eft"),
+    "blacksmith-ianne": ("Sorcery", "Smith"),
+    "ceaseless-gladiator": ("Death", "Pit Worm"),
+    "myrtle": ("Sorcery", "Cruncher"),
+    "nerlyx": ("Life", "Ophan"),
+    "king-andrick": ("Death", "Lich"),
+    "loid": ("Chaos", "Maniac"),
+    "zenpang": ("Nature", "Pilwiz"),
+    "phobos": ("Sorcery", "Masochist"),
+    "giran": ("Death", "Ossein"),
+    "chroma": ("Life", "Paragon"),
+    "flubris": ("Sorcery", "Slime"),
+    "vlora": ("Death", "Banshee"),
+    "sarea": ("Sorcery", "Occultist"),
+    "shackler": ("Death", "Shade"),
+    "furness": ("Nature", "Wolpertinger"),
+    "aspect-of-meraxis": ("Nature", "Aspect"),
+    "vext": ("Sorcery", "Yeti"),
+    "xyrxzys": ("Sorcery", "Soulflayer"),
+    "katarina": ("Life", "Siren"),
+    "medierra": ("Sorcery", "Watcher"),
+    "spoonor": ("Chaos", "Toxdweller"),
+    "deathwalker": ("Death", "Forsaken"),
+    "qila": ("Life", "Unicorn"),
+    "scylla-charybdis": ("Death / Chaos", "Revenant / Apocalypse"),
+    "vitja": ("Sorcery", "Carbuncle"),
+    "imp-impington": ("Nature", "Imp"),
+    "judgment-and-mercy": ("Life", "Angel"),
+    "etta": ("Nature", "Dryad"),
+    "tellur": ("Sorcery", "Dragon"),
+    "noetherian": ("Life", "Demigod"),
+    "ramses": ("Life", "Sphinx"),
+    "kraynaks": ("Chaos", "Mimic"),
+    "cyhra": ("Life", "Vulpes"),
+    "inner-darkness": ("Death", "Shadow"),
+}
+FAMILY_EXPECTED = {
+    "realm:family:luckmantria": ("Gambler's Hive", "House of Cards", "Luckmantria"),
+    "realm:family:unicorn": ("Azure Dream", "Wishing Stars (Glory)", "Unicorn"),
+    "realm:family:wyvern": ("Faraway Enclave", "Drake Eggs", "Wyvern"),
+    "realm:family:pit-wraith": ("Where the Dead Ships Dwell", "Masks", "Pit Wraith"),
+    "realm:family:arachnalisk": ("Arachnid Nest", "Spider Eggs", "Arachnalisk"),
+}
+STORY_MECHANICS_EXPECTED = {
+    "story:kiichi": "Bleeding",
+    "story:loid": "Scorned",
+    "story:meraxis-trial": "indirect",
+    "story:qila": "Barrier",
+    "story:vitja-gemlings": "Gemling",
+    "story:tartarith": "Tenebris",
+    "story:caliban-final": "revive",
+}
 
 
 def check_scenario_provenance(owner: str, claims):
@@ -1170,9 +1419,18 @@ else:
     extra_top = set(scenarios_shard.keys()) - {"meta", "scenarios", "notes"}
     if extra_top:
         err(f"scenarios: unexpected top-level keys {sorted(extra_top)}")
-    extra_meta = set(smeta.keys()) - {"snapshot", "ruleset", "gameBuildId", "counts", "notes"}
+    extra_meta = set(smeta.keys()) - {"snapshot", "ruleset", "gameBuildId", "counts", "notes", "gateModifiers", "gateSpecialFoes"}
     if extra_meta:
         err(f"scenarios: unexpected meta keys {sorted(extra_meta)}")
+    if smeta.get("gateModifiers") != {"indirectDamageReductionPct": GATE_INDIRECT_DR_PCT}:
+        err(f"scenarios: meta.gateModifiers must be {{'indirectDamageReductionPct': {GATE_INDIRECT_DR_PCT}}}, got {smeta.get('gateModifiers')!r}")
+    special_foes = smeta.get("gateSpecialFoes")
+    if not isinstance(special_foes, list) or not any(
+        isinstance(x, dict) and x.get("name") == "Caliban" and x.get("traitId") == "gotg:total-nightmare"
+        and "Nether Orbs" in str(x.get("note", "")) and "not one of the 30 Realm gods" in str(x.get("note", ""))
+        for x in (special_foes or [])
+    ):
+        err("scenarios: meta.gateSpecialFoes must record Caliban (Total Nightmare) as an extra fight outside the 30-god Ascension set")
     if not isinstance(scenarios_shard.get("notes", []), list):
         err("scenarios: notes must be a list")
 
@@ -1201,10 +1459,41 @@ else:
     def has_realm_claim(c: dict, realm: str) -> bool:
         return any(a.get("kind") == "realm" and a.get("location") == realm for a in c.get("acquisition", []))
 
+    realm_meta_by_name = {r["name"]: r for r in (reference.get("realms") or [])}
+
+    def norm_key_v(s: str) -> str:
+        return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+
+    def roaming_pool_ids(realm: str) -> list[str]:
+        rm = realm_meta_by_name.get(realm) or {}
+        roaming = {norm_key_v(r) for r in rm.get("roamingRaces", [])}
+        out = []
+        for c in creatures:
+            if not c.get("hasStats") or not c.get("baseStats"):
+                continue
+            fam = norm_key_v(c.get("family"))
+            race = norm_key_v(c.get("race"))
+            if fam in ("dumpling", "exotic") or race in ("dumpling", "exotic"):
+                continue
+            if not roaming or (fam not in roaming and race not in roaming):
+                continue
+            if not has_realm_claim(c, realm):
+                continue
+            out.append(c["id"])
+        return sorted(out)
+
     scenario_fields = {
         "id", "name", "category", "group", "realm", "realmDepth", "tier", "difficulty", "description",
         "confidence", "statsPolicy", "objective", "allyLevel", "enemyLevel", "waves", "tags",
         "provenance", "unmodeled", "notes",
+        "mechanics", "parts", "bodyPartCount", "strategy", "sourceUrl", "encounterSource", "packPoolKind",
+        "klass", "race", "members", "fixedTeamNotes", "traitName", "traitTiers", "traitMaterials", "tierMaterial",
+        "avatarBacked", "avatarCreatureId", "avatarName", "avatarClass", "avatarBaseStats",
+        "ultimateSpell", "ultimateSpellId", "traitId", "traitText", "gateModifiers",
+        "companionPool", "companionPoolSize", "companionSample",
+        "masterName", "wikiAuthor", "masteryTraitId", "masteryTraitName",
+        "duplicateCreatureIds", "duplicateGroups", "duplicateCount",
+        "offRaceGuests", "guestCount", "raceChangeTraitIds",
     }
     family_stack_count = 0
     realm_pack_count = 0
@@ -1276,6 +1565,21 @@ else:
             rd = s.get("realmDepth")
             if not isinstance(rd, int) or not (1 <= rd <= 64):
                 err(f"scenario {owner}: invalid story realmDepth {rd!r}")
+            if sid in STORY_MECHANICS_EXPECTED:
+                mech_text = " ".join(s.get("mechanics") or []).lower()
+                if STORY_MECHANICS_EXPECTED[sid].lower() not in mech_text:
+                    err(f"scenario {owner}: missing documented mechanics keyword {STORY_MECHANICS_EXPECTED[sid]!r}")
+                if not any(c.get("kind") == "jp-wiki-mechanics" for c in (s.get("provenance") or [])):
+                    err(f"scenario {owner}: missing JP-wiki-mechanics provenance source note")
+            if sid == "story:caliban-final":
+                if s.get("realmDepth") != 63:
+                    err(f"scenario {owner}: final Caliban realmDepth must be 63 per installed achievement, got {s.get('realmDepth')!r}")
+                if "rd:63" not in (tags or []):
+                    err(f"scenario {owner}: final Caliban tags must carry rd:63")
+                if not any(c.get("kind") == "achievement-realm-depth" and c.get("evidence") == "game-files" for c in (s.get("provenance") or [])):
+                    err(f"scenario {owner}: final Caliban must carry an installed-achievement realm depth source note")
+            if "mechanics" in s and (not isinstance(s["mechanics"], list) or any(not isinstance(m, str) or not m.strip() for m in s["mechanics"])):
+                err(f"scenario {owner}: mechanics must be a list of non-empty strings")
         elif cat == "nether":
             if s.get("tier") not in (1, 2, 3):
                 err(f"scenario {owner}: bad nether tier {s.get('tier')!r}")
@@ -1292,11 +1596,85 @@ else:
                 nether_seen[key][t] = s
             if s.get("confidence") != "profile" or s.get("statsPolicy") != "profile-only":
                 err(f"scenario {owner}: nether scenario must be profile-only")
+            nm = re.match(r"^nether:(.+):t([123])$", sid or "")
+            nkey = nm.group(1) if nm else ""
+            expected_cr = NETHER_CLASS_RACE.get(nkey)
+            if not expected_cr:
+                err(f"scenario {owner}: unknown Nether Boss key {nkey!r}")
+            else:
+                if s.get("klass") != expected_cr[0]:
+                    err(f"scenario {owner}: klass {s.get('klass')!r} != {expected_cr[0]!r}")
+                if s.get("race") != expected_cr[1]:
+                    err(f"scenario {owner}: race {s.get('race')!r} != {expected_cr[1]!r}")
+            if not isinstance(s.get("traitName"), str) or not s.get("traitName").strip():
+                err(f"scenario {owner}: nether missing traitName")
+            tt = s.get("traitTiers")
+            if not isinstance(tt, list) or len(tt) != 3 or [x.get("tier") for x in tt if isinstance(x, dict)] != [1, 2, 3]:
+                err(f"scenario {owner}: nether traitTiers must be 3 tier objects 1..3")
+            if not isinstance(s.get("traitMaterials"), list) or len(s.get("traitMaterials")) != 3:
+                err(f"scenario {owner}: nether must list 3 traitMaterials")
+            tm = s.get("tierMaterial")
+            if not isinstance(tm, dict) or tm.get("tier") != s.get("tier") or not tm.get("id") or not tm.get("name"):
+                err(f"scenario {owner}: nether tierMaterial missing/mismatched for tier {s.get('tier')!r}")
+            if not isinstance(s.get("strategy"), str) or not s.get("strategy", "").strip():
+                err(f"scenario {owner}: nether missing strategy")
+            mech_text = " ".join(s.get("mechanics") or [])
+            if nkey == "phobos" and "all six enemies are Phobos" not in mech_text:
+                err(f"scenario {owner}: Phobos fixed-team note required")
+            if nkey == "flubris" and s.get("tier") == 3 and "all six enemies are Flubris" not in mech_text:
+                err(f"scenario {owner}: Flubris Tier 3 fixed-team note required")
+            if nkey == "vitja" and ("Gemling" not in mech_text or "immune to damage while any Gemling" not in mech_text):
+                err(f"scenario {owner}: Vitja Gemling fixed-team note required")
+            if nkey == "aspect-of-meraxis" and "six Aspect" not in mech_text:
+                err(f"scenario {owner}: Aspect of Meraxis six-Aspects note required")
+            if nkey == "scylla-charybdis" and ("two named bosses" not in mech_text or not isinstance(s.get("members"), list) or len(s.get("members")) != 2):
+                err(f"scenario {owner}: Scylla & Charybdis pair metadata required")
+            if nkey == "judgment-and-mercy" and ("two named bosses" not in mech_text or not isinstance(s.get("members"), list) or len(s.get("members")) != 2):
+                err(f"scenario {owner}: Judgment & Mercy pair metadata required")
+            if nkey == "kraynaks" and s.get("tier") == 3 and "all six enemies are Kraynaks" not in mech_text:
+                err(f"scenario {owner}: Kraynaks Tier 3 fixed-team note required")
+            if not any(c.get("kind") == "jp-wiki-nether-boss" and str(c.get("sourceUrl", "")).startswith("https://wikiwiki.jp/") for c in (s.get("provenance") or [])):
+                err(f"scenario {owner}: missing JP Wiki Nether Boss provenance URL")
         elif cat == "falsegod":
             if s.get("group") != "False Gods":
                 err(f"scenario {owner}: falsegod group must be 'False Gods'")
             if "six-part" not in (s.get("notes") or "").lower():
                 err(f"scenario {owner}: falsegod notes must include the six-part boss note")
+            if s.get("bodyPartCount") != 6:
+                err(f"scenario {owner}: falsegod bodyPartCount must be 6")
+            parts = s.get("parts")
+            if not isinstance(parts, list) or len(parts) != 6:
+                err(f"scenario {owner}: falsegod parts must be a list of 6 body parts")
+            else:
+                for pi, part in enumerate(parts):
+                    if not isinstance(part, dict) or not str(part.get("name", "")).strip() or not str(part.get("behavior", "")).strip():
+                        err(f"scenario {owner}: falsegod part {pi + 1} needs non-empty name and behavior")
+            mech = s.get("mechanics")
+            if not isinstance(mech, list) or not mech or any(not isinstance(x, str) or not x.strip() for x in mech):
+                err(f"scenario {owner}: falsegod mechanics must be a non-empty string list")
+            mech_text = " ".join(mech or []).lower()
+            notes_text = (s.get("notes") or "").lower()
+            all_text = mech_text + " " + notes_text
+            if "torso can revive up to two times" in all_text or "torso only takes damage after the other parts are destroyed" in all_text:
+                err(f"scenario {owner}: falsegod must not repeat the old blanket torso-gating/revival claim")
+            if s.get("name") == "Caliban the Unredeemed":
+                if "revives twice" not in mech_text or "heart" not in mech_text:
+                    err(f"scenario {owner}: Caliban must record its Heart gating and two revivals")
+            elif s.get("name") == "Jotun":
+                if "immune to damage" not in mech_text or "timewalk" not in mech_text:
+                    err(f"scenario {owner}: Jotun must record immune parts and disabled Timewalk")
+            elif s.get("name") == "Loid Prime":
+                if "resurrects loid's body parts" not in mech_text:
+                    err(f"scenario {owner}: Loid Prime must record head reviving body parts")
+            elif s.get("name") == "Nebodar":
+                if "burning" not in mech_text:
+                    err(f"scenario {owner}: Nebodar must record Burning mechanics")
+            if not isinstance(s.get("strategy"), str) or not s.get("strategy", "").strip():
+                err(f"scenario {owner}: falsegod missing strategy")
+            if not isinstance(s.get("sourceUrl"), str) or "siralimultimate.wiki.gg/wiki/" not in s.get("sourceUrl", ""):
+                err(f"scenario {owner}: falsegod missing wiki sourceUrl")
+            if not any(c.get("kind") == "wiki-falsegod-page" and "siralimultimate.wiki.gg/wiki/" in str(c.get("sourceUrl", "")) for c in (s.get("provenance") or [])):
+                err(f"scenario {owner}: falsegod missing wiki-falsegod-page provenance URL")
         elif cat == "gate":
             d = s.get("difficulty")
             if not isinstance(d, int) or d not in GATE_ENEMY_LEVELS:
@@ -1313,16 +1691,74 @@ else:
             if s.get("realm") not in realm_set:
                 err(f"scenario {owner}: unknown gate realm {s.get('realm')!r}")
             gate_desc = f"{s.get('description') or ''} {s.get('notes') or ''}".lower()
+            if "avatar-backed" not in gate_desc:
+                err(f"scenario {owner}: gate description/notes must disclose the Avatar-backed template")
             if "benchmark boss multipliers" not in gate_desc:
-                err(f"scenario {owner}: gate description/notes must disclose the benchmark boss multipliers applied to the isBoss proxy")
+                err(f"scenario {owner}: gate description/notes must disclose the benchmark boss multipliers applied to the isBoss template")
+            if "representative draw from pool" not in gate_desc:
+                err(f"scenario {owner}: gate description/notes must label companions as a representative draw from pool")
+            if "average base" in gate_desc or "proxy god" in gate_desc:
+                err(f"scenario {owner}: gate description/notes still use old average-stat/Chaos proxy wording")
             proxy_claim = next((c for c in s.get("provenance", []) if c.get("kind") == "proxy-stats"), None)
-            if not proxy_claim or "benchmark boss multipliers" not in (proxy_claim.get("detail") or "").lower():
-                err(f"scenario {owner}: proxy-stats provenance must disclose the benchmark boss multipliers")
+            if (not proxy_claim or "avatar-backed" not in (proxy_claim.get("detail") or "").lower()
+                    or "benchmark boss multipliers" not in (proxy_claim.get("detail") or "").lower()):
+                err(f"scenario {owner}: proxy-stats provenance must disclose Avatar-backed template and benchmark boss multipliers")
+            companions_claim = next((c for c in s.get("provenance", []) if c.get("kind") == "realm-companions"), None)
+            if (not companions_claim or "representative draw from pool" not in (companions_claim.get("detail") or "").lower()
+                    or "representative draw from pool" not in (companions_claim.get("label") or "").lower()):
+                err(f"scenario {owner}: realm-companions provenance must be labeled representative draw from pool")
+            gate_mod_claim = next((c for c in s.get("provenance", []) if c.get("kind") == "gate-modifier"), None)
+            if not gate_mod_claim or "65%" not in (gate_mod_claim.get("detail") or ""):
+                err(f"scenario {owner}: gate missing 65% indirect damage reduction provenance")
+            elif "applied" not in (gate_mod_claim.get("detail") or "").lower():
+                err(f"scenario {owner}: gate 65% indirect damage reduction provenance must state it is applied in simulation")
             unmodeled_text = " ".join(s.get("unmodeled") or []).lower()
-            if "benchmark boss multipliers" not in unmodeled_text:
-                err(f"scenario {owner}: gate unmodeled notes must disclose the benchmark boss multipliers")
-            if "orbs" not in unmodeled_text or "unmodeled" not in unmodeled_text:
-                err(f"scenario {owner}: gate unmodeled notes must flag god challenge trait/orbs/mechanics as unmodeled")
+            if "benchmark boss multipliers" not in unmodeled_text or "avatar-backed" not in unmodeled_text:
+                err(f"scenario {owner}: gate unmodeled notes must disclose Avatar-backed template + benchmark boss multipliers")
+            if "representative draw from pool" not in unmodeled_text:
+                err(f"scenario {owner}: gate unmodeled notes must disclose representative draw from pool")
+            if "nether orb" in gate_desc or "nether orb" in unmodeled_text:
+                err(f"scenario {owner}: gate must not use generic Nether Orbs wording")
+            if s.get("gateModifiers") != {"indirectDamageReductionPct": GATE_INDIRECT_DR_PCT}:
+                err(f"scenario {owner}: gateModifiers must be {{'indirectDamageReductionPct': {GATE_INDIRECT_DR_PCT}}}")
+            if s.get("avatarBacked") is not True:
+                err(f"scenario {owner}: avatarBacked must be true")
+            g_god = god_realm and next((g["god"] for g in reference["godsAndRealms"] if g["realm"] == s.get("realm")), None)
+            avatar_ref = next((a for a in reference.get("avatars", []) if g_god and norm_key_v(a.get("avatar")) == norm_key_v(g_god)), None)
+            avatar_cid = next((c["id"] for c in creatures if norm_key_v(c["name"]) == norm_key_v(g_god)), None)
+            avatar_cr = creature_by_id_v.get(avatar_cid) if avatar_cid else None
+            if not avatar_ref or not avatar_cr or not avatar_cr.get("baseStats"):
+                err(f"scenario {owner}: cannot resolve Avatar-backed data for god {g_god!r}")
+            else:
+                if s.get("avatarCreatureId") != avatar_cr["id"]:
+                    err(f"scenario {owner}: avatarCreatureId {s.get('avatarCreatureId')!r} != {avatar_cr['id']!r}")
+                if s.get("avatarClass") != avatar_cr.get("klass"):
+                    err(f"scenario {owner}: avatarClass {s.get('avatarClass')!r} != Avatar class {avatar_cr.get('klass')!r}")
+                if s.get("ultimateSpell") != avatar_ref.get("ultimateSpell"):
+                    err(f"scenario {owner}: ultimateSpell {s.get('ultimateSpell')!r} != Avatar ultimate {avatar_ref.get('ultimateSpell')!r}")
+                if s.get("ultimateSpellId") and s.get("ultimateSpellId") not in id_sets["spell"]:
+                    err(f"scenario {owner}: ultimateSpellId unresolved {s.get('ultimateSpellId')!r}")
+                abs_stats = s.get("avatarBaseStats") or {}
+                for k in ("health", "attack", "intelligence", "defense", "speed"):
+                    if abs_stats.get(k) != avatar_cr["baseStats"].get(k):
+                        err(f"scenario {owner}: avatarBaseStats.{k} != Avatar base stat")
+            tid = s.get("traitId")
+            if not isinstance(tid, str) or not tid.startswith("gotg:") or not str(s.get("traitName", "")).strip() or not str(s.get("traitText", "")).strip():
+                err(f"scenario {owner}: gate must record challenge traitId/traitName/traitText")
+            pool = s.get("companionPool")
+            expected_pool = roaming_pool_ids(s.get("realm"))
+            if not isinstance(pool, list) or not all(isinstance(x, str) for x in pool):
+                err(f"scenario {owner}: companionPool must be a list of creature ids")
+            else:
+                if pool != expected_pool:
+                    err(f"scenario {owner}: companionPool does not match documented Roaming-race pool for {s.get('realm')!r}")
+                if len(set(pool)) != len(pool):
+                    err(f"scenario {owner}: companionPool has duplicates")
+                if s.get("companionPoolSize") != len(pool):
+                    err(f"scenario {owner}: companionPoolSize {s.get('companionPoolSize')!r} != {len(pool)}")
+            sample = s.get("companionSample")
+            if not isinstance(sample, list) or len(sample) != 5 or len(set(sample)) != 5:
+                err(f"scenario {owner}: companionSample must contain 5 distinct creature ids")
             m = re.match(r"^gate:(.+):d(\d+)$", sid or "")
             if not m:
                 err(f"scenario {owner}: gate id must look like gate:<god>:d<difficulty>")
@@ -1342,28 +1778,30 @@ else:
                 else:
                     first = enemies[0]
                     if not isinstance(first, dict) or first.get("creatureId") is not None:
-                        err(f"scenario {owner}: gate enemy 1 must be the proxy (creatureId null)")
+                        err(f"scenario {owner}: gate enemy 1 must be the template enemy (creatureId null)")
                     else:
-                        if first.get("label") != PROXY_LABEL:
-                            err(f"scenario {owner}: gate proxy label must be {PROXY_LABEL!r}")
-                        if first.get("proxyClass") not in ("Chaos", "neutral", "Neutral"):
-                            err(f"scenario {owner}: gate proxyClass must be Chaos or neutral, got {first.get('proxyClass')!r}")
+                        if first.get("label") != GATE_LABEL:
+                            err(f"scenario {owner}: gate template label must be {GATE_LABEL!r}")
+                        if avatar_cr and first.get("proxyClass") != avatar_cr.get("klass"):
+                            err(f"scenario {owner}: gate proxyClass {first.get('proxyClass')!r} != Avatar class {avatar_cr.get('klass')!r}")
                         ps = first.get("proxyStats") or {}
-                        for k, v in avg.items():
-                            if not isinstance(ps.get(k), (int, float)) or abs(ps[k] - v) > 2e-6:
-                                err(f"scenario {owner}: proxyStats.{k}={ps.get(k)!r} does not match average {v:.6f}")
+                        if avatar_cr and avatar_cr.get("baseStats"):
+                            for k in ("health", "attack", "intelligence", "defense", "speed"):
+                                if ps.get(k) != avatar_cr["baseStats"].get(k):
+                                    err(f"scenario {owner}: proxyStats.{k}={ps.get(k)!r} does not match Avatar base stat {avatar_cr['baseStats'].get(k)!r}")
                     resolved = check_scenario_enemies(owner, w, allow_proxy=True, proxy_index=0)
                     if len(resolved) != 5 or len(set(resolved)) != 5:
                         err(f"scenario {owner}: gate needs 5 distinct real companions")
+                    if isinstance(sample, list) and resolved != sample:
+                        err(f"scenario {owner}: companionSample {sample} != gate enemies 2-6 {resolved}")
                     for cid in resolved:
                         c = creature_by_id_v.get(cid)
                         if not c:
                             continue
                         if not has_realm_claim(c, s.get("realm")):
                             err(f"scenario {owner}: companion {cid} has no realm claim for {s.get('realm')}")
-                        rd = c.get("realmDepth")
-                        if rd is None or rd > 240:
-                            err(f"scenario {owner}: companion {cid} realmDepth {rd!r} > 240 or missing")
+                        if isinstance(pool, list) and cid not in pool:
+                            err(f"scenario {owner}: companion {cid} is not in companionPool")
         elif cat == "master":
             if not isinstance(s.get("name"), str) or not s.get("name", "").startswith("Master of "):
                 err(f"scenario {owner}: master name must start with 'Master of '")
@@ -1384,14 +1822,68 @@ else:
                     master_duplicate_teams += 1
                     if "intentional duplicate" not in (s.get("notes") or "").lower():
                         err(f"scenario {owner}: Master team repeats creature IDs (allowed); notes must document the intentional duplicate")
+            master_name = s.get("masterName")
+            if not isinstance(master_name, str) or not master_name.strip():
+                err(f"scenario {owner}: master missing canonical masterName")
+            if "<!--" in (s.get("description") or "") or "<!--" in (master_name or "") or "<!--" in str(s.get("wikiAuthor", "")):
+                err(f"scenario {owner}: HTML comment remains in master metadata")
+            if sid in CANONICAL_MASTER_NAMES:
+                exp_name, exp_wiki = CANONICAL_MASTER_NAMES[sid]
+                if master_name != exp_name:
+                    err(f"scenario {owner}: canonical masterName {master_name!r} != {exp_name!r}")
+                if s.get("wikiAuthor") != exp_wiki:
+                    err(f"scenario {owner}: wikiAuthor {s.get('wikiAuthor')!r} != {exp_wiki!r}")
+            if sid == "master:familiar" and master_name != "Bayaz":
+                err(f"scenario {owner}: canonical masterName must be 'Bayaz' (comment stripped)")
+            if sid == "master:ghoul" and master_name != "Glokta":
+                err(f"scenario {owner}: canonical masterName must be 'Glokta' (comment stripped)")
+            if master_name and master_name not in (s.get("description") or ""):
+                err(f"scenario {owner}: master description must use canonical masterName")
+            mtid = s.get("masteryTraitId")
+            mtname = s.get("masteryTraitName")
+            if not isinstance(mtid, str) or mtid not in id_sets["trait"]:
+                err(f"scenario {owner}: masteryTraitId unresolved {mtid!r}")
+            else:
+                mt = next((t for t in traits if t["id"] == mtid), None)
+                if mt and mtname != mt.get("name"):
+                    err(f"scenario {owner}: masteryTraitName {mtname!r} != {mt.get('name')!r}")
+            dgroups = s.get("duplicateGroups")
+            dcount = s.get("duplicateCount")
+            dids = s.get("duplicateCreatureIds")
+            if not isinstance(dgroups, list) or not isinstance(dcount, int) or not isinstance(dids, list):
+                err(f"scenario {owner}: master duplicate metadata malformed")
+            else:
+                calc_dup = sum(int(g.get("count", 0)) - 1 for g in dgroups if isinstance(g, dict))
+                if calc_dup != dcount:
+                    err(f"scenario {owner}: duplicateCount {dcount!r} != {calc_dup}")
+                if sorted(g.get("creatureId") for g in dgroups) != sorted(dids):
+                    err(f"scenario {owner}: duplicateCreatureIds != duplicateGroups ids")
+            guests = s.get("offRaceGuests")
+            gcount = s.get("guestCount")
+            race = next((t[len("race:"):] for t in (s.get("tags") or []) if t.startswith("race:")), "")
+            if not isinstance(guests, list) or not isinstance(gcount, int):
+                err(f"scenario {owner}: master guest metadata malformed")
+            else:
+                if gcount != sum(int(g.get("count", 0)) for g in guests if isinstance(g, dict)):
+                    err(f"scenario {owner}: guestCount {gcount!r} != sum of offRaceGuests counts")
+                for g in guests:
+                    if not isinstance(g, dict) or not g.get("creatureId") or not g.get("name"):
+                        err(f"scenario {owner}: malformed offRaceGuests entry")
+                        continue
+                    c = creature_by_id_v.get(g.get("creatureId"))
+                    if not c:
+                        err(f"scenario {owner}: offRaceGuest unresolved {g.get('creatureId')!r}")
+            rct = s.get("raceChangeTraitIds")
+            if not isinstance(rct, list) or any(t not in id_sets["trait"] for t in rct):
+                err(f"scenario {owner}: raceChangeTraitIds must be unresolved-free trait id list")
             master_names.append(s.get("name"))
         elif cat == "realm":
             if not isinstance(waves, list):
                 continue
             if isinstance(sid, str) and sid.startswith("realm:family:"):
                 family_stack_count += 1
-                if s.get("confidence") not in ("verified", "derived"):
-                    err(f"scenario {owner}: family stack confidence must be verified or derived")
+                if s.get("confidence") != "derived":
+                    err(f"scenario {owner}: family stack confidence must be derived (roster sample, not exact encounter)")
                 if s.get("statsPolicy") != "data-backed":
                     err(f"scenario {owner}: family stack must be data-backed")
                 if len(waves) != 1:
@@ -1400,6 +1892,21 @@ else:
                     resolved = check_scenario_enemies(owner, waves[0], allow_proxy=False)
                     if len(resolved) != 6 or len(set(resolved)) != 6:
                         err(f"scenario {owner}: family stack needs 6 distinct real creature IDs")
+                fam_text = f"{s.get('description') or ''} {s.get('notes') or ''}".lower()
+                if "exact six-variant" in fam_text or "exact six " in fam_text or "exact six-" in fam_text or (s.get("description") or "").strip().lower().startswith("exact"):
+                    err(f"scenario {owner}: family stack must not claim an exact six-variant encounter")
+                if "derived" not in (s.get("description") or "").lower():
+                    err(f"scenario {owner}: family stack description must label it a derived roster sample")
+                es = s.get("encounterSource")
+                exp_fam = FAMILY_EXPECTED.get(sid)
+                if not exp_fam:
+                    err(f"scenario {owner}: unexpected family stack id")
+                elif not isinstance(es, dict) or es.get("kind") != "realm-object" or es.get("realm") != exp_fam[0] or es.get("object") != exp_fam[1] or es.get("race") != exp_fam[2] or es.get("count") != 6:
+                    err(f"scenario {owner}: encounterSource must record {exp_fam} as a 6-of-race realm object encounter")
+                if not any(c.get("kind") == "realm-object-encounter" for c in (s.get("provenance") or [])):
+                    err(f"scenario {owner}: family stack missing realm-object-encounter provenance")
+                if sid == "realm:family:unicorn" and "pegasus" not in fam_text:
+                    err(f"scenario {owner}: Unicorn stack must note possible Pegasus")
             elif isinstance(sid, str) and sid.startswith("realm:pack:"):
                 realm_pack_count += 1
                 if s.get("confidence") != "derived" or s.get("statsPolicy") != "data-backed":
@@ -1411,6 +1918,11 @@ else:
                     err(f"scenario {owner}: realm pack invalid realmDepth {rd!r}")
                 if "representative pack" not in (s.get("name") or "").lower():
                     err(f"scenario {owner}: realm pack name must include 'representative pack'")
+                pkind = s.get("packPoolKind")
+                if pkind not in ("roaming", "realm-claims-fallback"):
+                    err(f"scenario {owner}: realm pack pool kind must be roaming or realm-claims-fallback, got {pkind!r}")
+                rm_meta = realm_meta_by_name.get(s.get("realm")) or {}
+                roaming_norm = {norm_key_v(r) for r in rm_meta.get("roamingRaces", [])}
                 if len(waves) != 1:
                     err(f"scenario {owner}: realm pack must have 1 wave")
                 else:
@@ -1425,8 +1937,14 @@ else:
                             if not has_realm_claim(c, s.get("realm")):
                                 err(f"scenario {owner}: pack creature {cid} has no realm claim for {s.get('realm')}")
                             crd = c.get("realmDepth")
-                            if crd is None or not isinstance(rd, int) or crd > rd:
+                            if crd is not None and (not isinstance(rd, int) or crd > rd):
                                 err(f"scenario {owner}: pack creature {cid} realmDepth {crd!r} > target {rd!r}")
+                            fam = norm_key_v(c.get("family"))
+                            rac = norm_key_v(c.get("race"))
+                            if fam in ("dumpling", "exotic") or rac in ("dumpling", "exotic"):
+                                err(f"scenario {owner}: pack contains excluded Dumpling/Exotic {cid}")
+                            if pkind == "roaming" and (not roaming_norm or (fam not in roaming_norm and rac not in roaming_norm)):
+                                err(f"scenario {owner}: roaming pack creature {cid} is not in documented Roaming races")
                 if not any(isinstance(t, str) and t.startswith("realm:") for t in (tags or [])):
                     err(f"scenario {owner}: realm pack tags must include realm filter")
                 if not any(isinstance(t, str) and (t.startswith("depth:") or t.startswith("rd:")) for t in (tags or [])):
@@ -1504,8 +2022,38 @@ else:
         if any(c.get("confidence") != "unknown" and c.get("evidence") not in ("none", None, "") for c in s.get("provenance", []))
     )
     expected_cov = {"total": len(scenario_list), "sourced": sourced_count, "unknownOnly": len(scenario_list) - sourced_count}
-    if meta.get("coverage", {}).get("scenarios") != expected_cov:
-        err(f"meta.coverage.scenarios {meta.get('coverage', {}).get('scenarios')} != {expected_cov}")
+    scenario_cov = meta.get("coverage", {}).get("scenarios") or {}
+    if any(scenario_cov.get(k) != v for k, v in expected_cov.items()):
+        err(f"meta.coverage.scenarios {scenario_cov} != {expected_cov}")
+    allowed_scenario_cov = set(expected_cov) | {"bySource", "readiness"}
+    extra_scenario_cov = set(scenario_cov) - allowed_scenario_cov
+    if extra_scenario_cov:
+        err(f"meta.coverage.scenarios unexpected keys {sorted(extra_scenario_cov)}")
+    if "bySource" in scenario_cov:
+        sb = {"gameOnly": 0, "wikiOnly": 0, "gameAndWiki": 0, "unknownOnly": 0}
+        for s in scenario_list:
+            evidences = {
+                c.get("evidence") for c in s.get("provenance", [])
+                if c.get("confidence") != "unknown" and c.get("evidence") not in (None, "", "none")
+            }
+            if "game-files" in evidences and "wiki" in evidences:
+                sb["gameAndWiki"] += 1
+            elif "game-files" in evidences:
+                sb["gameOnly"] += 1
+            elif "wiki" in evidences:
+                sb["wikiOnly"] += 1
+            else:
+                sb["unknownOnly"] += 1
+        if scenario_cov["bySource"] != sb:
+            err(f"meta.coverage.scenarios.bySource {scenario_cov['bySource']} != {sb}")
+    if "readiness" in scenario_cov:
+        expected_readiness = {
+            "dataBacked": sum(1 for s in scenario_list if s.get("statsPolicy") == "data-backed"),
+            "proxy": sum(1 for s in scenario_list if s.get("statsPolicy") == "proxy"),
+            "profileOnly": sum(1 for s in scenario_list if s.get("statsPolicy") == "profile-only"),
+        }
+        if scenario_cov["readiness"] != expected_readiness:
+            err(f"meta.coverage.scenarios.readiness {scenario_cov['readiness']} != {expected_readiness}")
     if "scenarios" not in (meta.get("snapshotNotes") or {}):
         err("meta.snapshotNotes missing scenarios note")
     scenario_gaps_meta = [g for g in meta.get("gaps", []) if str(g).startswith("Scenarios: ")]
@@ -1513,6 +2061,11 @@ else:
         err("meta.gaps missing Scenarios entries")
     if len(scenario_gaps_meta) != len(set(scenario_gaps_meta)):
         err("meta.gaps has duplicate Scenarios entries")
+    all_gaps_meta = [str(g) for g in meta.get("gaps", [])]
+    if len(all_gaps_meta) != len(set(all_gaps_meta)):
+        err("meta.gaps has duplicate entries")
+    if sum(1 for g in all_gaps_meta if g.startswith("Simulator:")) > 1:
+        err("meta.gaps has duplicate Simulator entries")
 
     # forbidden community providers must not appear in the scenario shard or scenario meta notes
     forbidden_scen = re.compile(r"rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium", re.I)

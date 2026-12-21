@@ -37,6 +37,63 @@ export function myBuildEntry(build: Build): CompareEntry {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Saved-build coverage cache keys
+// ---------------------------------------------------------------------------
+
+function fnv1aHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/**
+ * Content fingerprint of the build fields that affect simulation/coverage.
+ * Notes, names and `updatedAt` are deliberately excluded so cosmetic edits do not
+ * invalidate cached coverage; callers pair this with `updatedAt` for saved builds.
+ */
+export function buildContentFingerprint(build: Build | null | undefined): string {
+  if (!build) return 'none';
+  try {
+    const payload = {
+      spec: build.specializationId ?? null,
+      ascension: build.ascensionAllSpecs === true,
+      perks: build.perkRanks ?? {},
+      anointments: build.anointments ?? [],
+      relics: build.relics ?? [],
+      cards: build.cardTargets ?? {},
+      guilds: build.guildTargets ?? {},
+      party: (build.party ?? []).map((slot) => ({
+        c: slot?.creatureId ?? null,
+        f: slot?.fusionId ?? null,
+        at: slot?.artifactTraitId ?? null,
+        art: slot?.artifact ?? null,
+        nether: slot?.nether ?? null,
+        gems: slot?.gems ?? [],
+      })),
+    };
+    return fnv1aHash(JSON.stringify(payload));
+  } catch {
+    return 'invalid';
+  }
+}
+
+/**
+ * Coverage cache key for a saved build. Includes the options signature, id, `updatedAt`
+ * and a content hash so edits invalidate cached values even when the id stays the same.
+ */
+export function savedBuildCoverageCacheKey(optionsSignature: string, build: Build): string {
+  return `${optionsSignature}|b:${build?.id ?? 'unknown'}|${build?.updatedAt ?? ''}|${buildContentFingerprint(build)}`;
+}
+
+/** Coverage cache key for a shared-library record (tied to its published revision + content). */
+export function recordCoverageCacheKey(optionsSignature: string, record: SharedBuildRecord): string {
+  return `${optionsSignature}|r:${record?.id ?? 'unknown'}|${record?.publishedRevision ?? ''}|${record?.approvedAt ?? ''}|${buildContentFingerprint(record?.build)}`;
+}
+
 function partyTraitIds(build: Build | null | undefined, index: DataIndexes): Set<string> {
   const out = new Set<string>();
   for (const slot of build?.party || []) {
@@ -704,6 +761,185 @@ export function initialCompareSelection(args: InitialCompareSelectionArgs): Init
   return { entries, anchorKey: anchorEntry.key };
 }
 
+export type ComparePickDiagnosticReason =
+  | 'invalid'
+  | 'duplicate'
+  | 'limit'
+  | 'localOnly'
+  | 'unavailable'
+  | 'dedupedOrigin';
+
+export interface ComparePickDiagnostic {
+  /** Canonical key (or raw text for malformed picks). */
+  key: string;
+  reason: ComparePickDiagnosticReason;
+  /** Human-readable recovery text for the inline banner. */
+  message: string;
+  /** Display name when the key resolved to something (deduped origin / limit). */
+  name?: string;
+  /** Name of the entry that already represents the same origin (dedupedOrigin only). */
+  otherName?: string;
+}
+
+export interface CompareResolution {
+  entries: CompareEntry[];
+  diagnostics: ComparePickDiagnostic[];
+  resolvedKeys: string[];
+}
+
+/** Deterministic saved-build ordering used by Compare pickers and "Compare my saved builds". */
+export function orderSavedBuildsForCompare(builds: Build[]): Build[] {
+  return sortedMyBuilds((builds ?? []).filter((b) => !!b && typeof b.id === 'string' && !!b.id));
+}
+
+/** Canonical keys (`mine:<id>`) for the most recently updated saved builds, capped at `limit`. */
+export function savedBuildKeysForCompare(builds: Build[], limit = 3): string[] {
+  const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 3;
+  if (max === 0) return [];
+  const out: string[] = [];
+  for (const build of orderSavedBuildsForCompare(builds)) {
+    const key = formatCompareKey('mine', build.id);
+    if (!key) continue;
+    out.push(key);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/**
+ * Resolve persisted/URL compare keys with diagnostics.
+ *
+ * Same resolution rules as `resolveCompareEntries`: first occurrence wins, malformed keys are
+ * skipped, and a saved build and its shared origin record are never both emitted. In addition
+ * every dropped/merged pick is reported:
+ *   - `localOnly`: `mine:<id>` was not found on this device (deleted or shared link from another device)
+ *   - `unavailable`: `lib:<id>` is not in the approved shared library (removed/retired)
+ *   - `dedupedOrigin`: entry duplicates the shared origin already represented by another pick
+ *   - `duplicate`: same key listed more than once
+ *   - `limit`: valid pick beyond the Compare cap
+ *   - `invalid`: malformed key
+ */
+export function resolveCompareEntriesDetailed(
+  keys: string[],
+  myBuilds: Build[],
+  data: AppData,
+  limit = 3,
+): CompareResolution {
+  const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : limit === Infinity ? Infinity : 3;
+  const library = sharedBuildsOf(data);
+  const builds = myBuilds ?? [];
+  const buildsById = new Map<string, Build>();
+  for (const build of builds) if (build && typeof build.id === 'string') buildsById.set(build.id, build);
+  const libraryById = new Map<string, SharedBuildRecord>();
+  for (const record of library) if (record && typeof record.id === 'string') libraryById.set(record.id, record);
+
+  const entries: CompareEntry[] = [];
+  const diagnostics: ComparePickDiagnostic[] = [];
+  const attemptedKeys = new Set<string>();
+  const selectedSharedIds = new Set<string>();
+  const selectedOriginIds = new Set<string>();
+  const rawList = Array.isArray(keys) ? keys : [];
+
+  for (const raw of rawList) {
+    const parsed = parseCompareKey(raw);
+    if (!parsed) {
+      const text = typeof raw === 'string' ? raw.trim() : '';
+      const seen = diagnostics.some((d) => d.reason === 'invalid' && d.key === text);
+      if (!seen) {
+        diagnostics.push({
+          key: text,
+          reason: 'invalid',
+          message: text ? `Ignored malformed pick “${text}”.` : 'Ignored an empty pick.',
+        });
+      }
+      continue;
+    }
+    const key = formatCompareKey(parsed.source, parsed.id);
+    if (!key) continue;
+    if (attemptedKeys.has(key)) {
+      diagnostics.push({ key, reason: 'duplicate', message: `“${key}” was listed more than once; duplicates were merged.` });
+      continue;
+    }
+    attemptedKeys.add(key);
+
+    if (parsed.source === 'mine') {
+      const build = buildsById.get(parsed.id);
+      if (!build) {
+        diagnostics.push({
+          key,
+          reason: 'localOnly',
+          message: `Saved build “${parsed.id}” is stored only on another device (or was deleted here). Saved builds stay local unless embedded as share codes.`,
+        });
+        continue;
+      }
+      const name = build.name || 'Untitled build';
+      // Resolve origin through the live library so originSharedId aliases canonicalize.
+      const originRecord = sharedOriginOf(data, build);
+      const originId = originRecord?.id ?? build.originSharedId ?? null;
+      if (originId && selectedSharedIds.has(originId)) {
+        const other = entries.find((entry) => entry.record?.id === originId);
+        diagnostics.push({
+          key,
+          name,
+          otherName: other?.name ?? originId,
+          reason: 'dedupedOrigin',
+          message: `“${name}” was skipped because its shared origin${other?.name ? ` “${other.name}”` : ''} is already included.`,
+        });
+        continue;
+      }
+      if (entries.length >= max) {
+        diagnostics.push({
+          key,
+          name,
+          reason: 'limit',
+          message: `“${name}” was left out because Compare holds at most ${max} builds.`,
+        });
+        continue;
+      }
+      if (originId) selectedOriginIds.add(originId);
+      entries.push(myBuildEntry(build));
+    } else {
+      const record = libraryById.get(parsed.id);
+      if (!record) {
+        diagnostics.push({
+          key,
+          reason: 'unavailable',
+          message: `Shared build “${parsed.id}” is not available in the approved shared library (removed or old link).`,
+        });
+        continue;
+      }
+      const name = record.name || 'Shared build';
+      // A selected saved build or another shared record already represents this origin.
+      if (selectedSharedIds.has(record.id) || selectedOriginIds.has(record.id)) {
+        const viaMine = selectedOriginIds.has(record.id);
+        const other = entries.find((entry) => (entry.record?.id ?? sharedOriginOf(data, entry.build)?.id ?? entry.build.originSharedId) === record.id);
+        diagnostics.push({
+          key,
+          name,
+          otherName: other?.name,
+          reason: 'dedupedOrigin',
+          message: viaMine
+            ? `“${name}” was skipped because its saved copy${other?.name ? ` “${other.name}”` : ''} already represents this shared origin.`
+            : `“${name}” was skipped because “${other?.name ?? 'another build'}” with the same shared origin is already included.`,
+        });
+        continue;
+      }
+      if (entries.length >= max) {
+        diagnostics.push({
+          key,
+          name,
+          reason: 'limit',
+          message: `“${name}” was left out because Compare holds at most ${max} builds.`,
+        });
+        continue;
+      }
+      selectedSharedIds.add(record.id);
+      entries.push(sharedEntry(record));
+    }
+  }
+  return { entries, diagnostics, resolvedKeys: entries.map((entry) => entry.key) };
+}
+
 /**
  * Resolve persisted compare keys to live entries against current data. Missing/deleted builds,
  * malformed keys and retired `lib:community:*` keys are skipped. A saved build and its shared origin
@@ -716,47 +952,5 @@ export function resolveCompareEntries(
   data: AppData,
   limit = 3,
 ): CompareEntry[] {
-  const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : limit === Infinity ? Infinity : 3;
-  if (max === 0) return [];
-  const library = sharedBuildsOf(data);
-  const builds = myBuilds ?? [];
-  const buildsById = new Map<string, Build>();
-  for (const build of builds) if (build && typeof build.id === 'string') buildsById.set(build.id, build);
-  const libraryById = new Map<string, SharedBuildRecord>();
-  for (const record of library) if (record && typeof record.id === 'string') libraryById.set(record.id, record);
-
-  const entries: CompareEntry[] = [];
-  const seenKeys = new Set<string>();
-  const selectedSharedIds = new Set<string>();
-  const selectedOriginIds = new Set<string>();
-
-  for (const raw of normalizeCompareKeys(keys)) {
-    if (entries.length >= max) break;
-    const parsed = parseCompareKey(raw);
-    if (!parsed) continue;
-    if (parsed.source === 'mine') {
-      const build = buildsById.get(parsed.id);
-      if (!build) continue;
-      const key = formatCompareKey('mine', build.id);
-      if (seenKeys.has(key)) continue;
-      // Resolve origin through the live library so originSharedId aliases canonicalize.
-      const originRecord = sharedOriginOf(data, build);
-      const originId = originRecord?.id ?? build.originSharedId ?? null;
-      if (originId && selectedSharedIds.has(originId)) continue;
-      seenKeys.add(key);
-      if (originId) selectedOriginIds.add(originId);
-      entries.push(myBuildEntry(build));
-    } else {
-      const record = libraryById.get(parsed.id);
-      if (!record) continue;
-      const key = formatCompareKey('library', record.id);
-      if (seenKeys.has(key)) continue;
-      // A selected saved build already represents this shared origin.
-      if (selectedSharedIds.has(record.id) || selectedOriginIds.has(record.id)) continue;
-      seenKeys.add(key);
-      selectedSharedIds.add(record.id);
-      entries.push(sharedEntry(record));
-    }
-  }
-  return entries;
+  return resolveCompareEntriesDetailed(keys, myBuilds, data, limit).entries;
 }

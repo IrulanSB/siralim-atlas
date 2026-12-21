@@ -7,6 +7,17 @@ import {
   type ArtifactModModel, type BasePassiveModel, type DealtMods, type GemPropModel, type PerkModel, type RelicModel,
   type SimStatus, type SpellModel, type TraitModel,
 } from './effects';
+import {
+  compileModel, coverageEntryFromCompile, mergeCompiledRules, isLegacySpecialModel,
+  type AlwaysStatusSpec, type IrBindingRuntime, type ModelCompileResult,
+} from './compile';
+import {
+  createRuleMods, mergeRuleModsInto, getModelIRs,
+  type RuleMods,
+} from './rules';
+import { normalizeStatusId, type StatusId } from './statusRegistry';
+import { resolveMinion } from './minions';
+import type { EffectIR } from './ir';
 import type {
   CoverageEntry, CoverageSummary, ResolvedScenario, ScenarioEnemySpec, SimOptions, StatBlock, StatKey,
 } from './types';
@@ -19,6 +30,8 @@ export interface GemRuntime {
   tier: number;
   props: GemPropModel[];
   propNames: string[];
+  /** IR from the raw spell data or parser model, when present. */
+  ir?: EffectIR[];
 }
 
 export interface ArtifactTriggerRuntime {
@@ -27,6 +40,7 @@ export interface ArtifactTriggerRuntime {
   proc: number; // 0..1
   spell: Spell;
   model: SpellModel;
+  ir?: EffectIR[];
 }
 
 export interface FighterRuntime {
@@ -68,12 +82,29 @@ export interface FighterRuntime {
   /** For reporting. */
   traitNames: string[];
   spellGemNames: string[];
+  /** Full-engine compiled data (optional additions; existing fields preserved). */
+  rules?: RuleMods;
+  irBindings?: IrBindingRuntime[];
+  runtimeBindings?: IrBindingRuntime[];
+  alwaysStatuses?: AlwaysStatusSpec[];
+  statusImmunity?: StatusId[];
+  statusResistant?: StatusId[];
+  initialMinions?: { name: string; stacks: number }[];
+  namedFlags?: Record<string, boolean>;
+  artifactTypeContrib?: Partial<Record<StatKey, number>>;
+  artifactStatContrib?: Partial<Record<StatKey, number>>;
+  artifactStatSlotContrib?: Partial<Record<StatKey, number>>;
+  artifactProficientBonus?: Partial<Record<StatKey, number>>;
+  artifactStatSlotTotal?: number;
+  /** Static stat points added after percent scaling (IR modifyStats flat). */
+  flatStatBonus?: Partial<Record<StatKey, number>>;
 }
 
 export interface PartyPassive {
   source: string;
   ownerSlot: number | null;
   model: BasePassiveModel;
+  compiled?: ModelCompileResult;
 }
 
 export interface EnemyRuntime extends FighterRuntime {
@@ -115,6 +146,21 @@ export interface DerivedParty {
   /** Average base stat line of all creatures with wiki stats (for preset enemies/dummy benchmarks). */
   avgBase: StatBlock;
   warnings: string[];
+  /** Derivation/compilation stats for tests and diagnostics. */
+  engineStats?: EngineDerivationStats;
+}
+
+export interface EngineDerivationStats {
+  irModels: number;
+  legacyModels: number;
+  clausesExact: number;
+  clausesApprox: number;
+  clausesUnmodeled: number;
+  actionTypes: Record<string, number>;
+  statuses: Record<string, number>;
+  triggers: Record<string, number>;
+  enemyIrModels: number;
+  enemyLegacyModels: number;
 }
 
 export function summarizeCoverage(entries: CoverageEntry[]): CoverageSummary {
@@ -122,13 +168,202 @@ export function summarizeCoverage(entries: CoverageEntry[]): CoverageSummary {
   const total = entries.length;
   const ignoredSet = new Set<string>();
   for (const e of entries) if (!e.modeled) ignoredSet.add(e.name);
+  const tierCounts = { exact: 0, approx: 0, unmodeled: 0 };
+  const clauseCounts = { exact: 0, approx: 0, unmodeled: 0 };
+  let hasClauses = false;
+  for (const e of entries) {
+    const tier = e.tier ?? (e.modeled ? 'exact' : 'unmodeled');
+    tierCounts[tier] += 1;
+    if (e.clauses && e.clauses.length > 0) {
+      hasClauses = true;
+      for (const c of e.clauses) clauseCounts[c.tier] += 1;
+    }
+  }
+  const clauses = hasClauses ? clauseCounts : { ...tierCounts };
+  const totalClauses = clauses.exact + clauses.approx + clauses.unmodeled;
+  const pctOf = (n: number): number => (totalClauses > 0 ? Math.round((n / totalClauses) * 1000) / 10 : 0);
   return {
     total,
     modeled,
     pct: total ? Math.round((modeled / total) * 100) : 100,
     entries,
     ignored: [...ignoredSet],
+    exact: clauses.exact,
+    approx: clauses.approx,
+    unmodeled: clauses.unmodeled,
+    clauses,
+    tierCounts,
+    exactPct: pctOf(clauses.exact),
+    approxPct: pctOf(clauses.approx),
+    modeledPct: pctOf(clauses.exact + clauses.approx),
+    byTier: tierCounts,
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Compilation helpers                                                        */
+/* -------------------------------------------------------------------------- */
+
+const compileCache = new WeakMap<object, Map<string, ModelCompileResult>>();
+
+function cachedCompile(model: unknown, opts: Parameters<typeof compileModel>[1] & { legacyKind?: 'trait' | 'perk' | 'other'; forceIr?: boolean }): ModelCompileResult {
+  if (!model || typeof model !== 'object') return compileModel(model, opts);
+  const special = !opts.forceIr && isLegacySpecialModel(model, opts.legacyKind ?? 'other');
+  const key = JSON.stringify([
+    opts.sourceName, opts.teamWide ?? false, opts.doesNotStack ?? false, opts.slotLabel ?? '',
+    opts.legacyStatuses?.allies ?? [], opts.legacyStatuses?.enemies ?? [],
+    (opts.extraIRs ?? []).length, opts.legacyKind ?? 'other', special, !!opts.forceIr,
+  ]);
+  let byKey = compileCache.get(model as object);
+  if (!byKey) {
+    byKey = new Map();
+    compileCache.set(model as object, byKey);
+  }
+  let hit = byKey.get(key);
+  if (!hit) {
+    const compileOpts = special ? { ...opts, forceLegacyAlwaysStatuses: true } : opts;
+    hit = compileModel(model, compileOpts);
+    if (special) hit = { ...hit, runtimeBindings: [] };
+    byKey.set(key, hit);
+  }
+  return hit;
+}
+
+interface RuntimeAggregate {
+  rules: RuleMods;
+  bindings: IrBindingRuntime[];
+  runtimeBindings: IrBindingRuntime[];
+  alwaysStatuses: AlwaysStatusSpec[];
+  statusImmunity: StatusId[];
+  statusResistant: StatusId[];
+  initialMinions: { name: string; stacks: number }[];
+  namedFlags: Record<string, boolean>;
+  artifactTypePct: Partial<Record<StatKey, number>>;
+  artifactSlotBasePct: Partial<Record<StatKey, number>>;
+  artifactSlotPct: Partial<Record<StatKey, number>>;
+  statFlat: Partial<Record<StatKey, number>>;
+  statPctFromIR: Partial<Record<StatKey, number>>;
+  dealtFromIR: DealtMods;
+  takenLessFromIR: number[];
+  extraAttacksFromIR: number;
+  barrierFromIR: number;
+  spellPotencyFromIR: number;
+}
+
+function newRuntimeAggregate(): RuntimeAggregate {
+  return {
+    rules: createRuleMods(),
+    bindings: [],
+    runtimeBindings: [],
+    alwaysStatuses: [],
+    statusImmunity: [],
+    statusResistant: [],
+    initialMinions: [],
+    namedFlags: {},
+    artifactTypePct: {},
+    artifactSlotBasePct: {},
+    artifactSlotPct: {},
+    statFlat: {},
+    statPctFromIR: {},
+    dealtFromIR: { attack: 0, spell: 0, indirect: 0 },
+    takenLessFromIR: [],
+    extraAttacksFromIR: 0,
+    barrierFromIR: 0,
+    spellPotencyFromIR: 0,
+  };
+}
+
+function addAlwaysUnique(target: AlwaysStatusSpec[], spec: AlwaysStatusSpec): void {
+  if (target.some((s) => s.status === spec.status && s.scope === spec.scope && s.sourceName === spec.sourceName)) return;
+  target.push(spec);
+}
+
+function addCompiledToAggregate(agg: RuntimeAggregate, compiled: ModelCompileResult, includeStaticLegacy = true): void {
+  mergeRuleModsInto(agg.rules, compiled.rules);
+  for (const b of compiled.bindings) agg.bindings.push(b);
+  for (const b of compiled.runtimeBindings) agg.runtimeBindings.push(b);
+  for (const s of compiled.alwaysStatuses) addAlwaysUnique(agg.alwaysStatuses, s);
+  for (const s of compiled.statusImmunity) if (!agg.statusImmunity.includes(s)) agg.statusImmunity.push(s);
+  for (const s of compiled.statusResistant) if (!agg.statusResistant.includes(s)) agg.statusResistant.push(s);
+  for (const m of compiled.initialMinions) {
+    const ex = agg.initialMinions.find((x) => x.name.toLowerCase() === m.name.toLowerCase());
+    if (ex) ex.stacks = Math.max(ex.stacks, m.stacks);
+    else agg.initialMinions.push({ ...m });
+  }
+  for (const [k, v] of Object.entries(compiled.namedFlags)) if (v) agg.namedFlags[k] = true;
+  if (includeStaticLegacy && compiled.preferIR) {
+    for (const [k, v] of Object.entries(compiled.legacyFromIR.statPct) as [StatKey, number][]) {
+      agg.statPctFromIR[k] = (agg.statPctFromIR[k] ?? 0) + (v ?? 0);
+    }
+    for (const [k, v] of Object.entries(compiled.legacyFromIR.statFlat) as [StatKey, number][]) {
+      agg.statFlat[k] = (agg.statFlat[k] ?? 0) + (v ?? 0);
+    }
+    agg.dealtFromIR.attack += compiled.legacyFromIR.dealtPct.attack;
+    agg.dealtFromIR.spell += compiled.legacyFromIR.dealtPct.spell;
+    agg.dealtFromIR.indirect += compiled.legacyFromIR.dealtPct.indirect;
+    agg.takenLessFromIR.push(...compiled.legacyFromIR.takenLess);
+    agg.extraAttacksFromIR += compiled.legacyFromIR.extraAttacks;
+    agg.barrierFromIR += compiled.legacyFromIR.barrierPct;
+    agg.spellPotencyFromIR += compiled.legacyFromIR.spellPotencyPct;
+  }
+}
+
+function combineLessInto(list: number[], value: number): void {
+  if (value > 0) list.push(Math.min(0.9, value));
+}
+
+function addPctMap(target: Partial<Record<StatKey, number>>, source: Partial<Record<StatKey, number>>, factor = 1): void {
+  for (const k of Object.keys(source) as StatKey[]) target[k] = (target[k] ?? 0) + (source[k] ?? 0) * factor;
+}
+
+function covModel(
+  entries: CoverageEntry[],
+  kind: CoverageEntry['kind'],
+  name: string,
+  model: unknown,
+  compiled: ModelCompileResult,
+  fallback: { modeled: boolean; rules: string[]; ignored?: string },
+  slotLabel?: string,
+): void {
+  entries.push(coverageEntryFromCompile(kind, name, compiled, { ...fallback, slotLabel }));
+}
+
+function covPlain(
+  entries: CoverageEntry[],
+  kind: CoverageEntry['kind'],
+  name: string,
+  modeled: boolean,
+  rules: string[],
+  ignored?: string,
+  slotLabel?: string,
+): void {
+  entries.push({ kind, name, modeled, rules, ignored, slotLabel, tier: modeled ? 'exact' : 'unmodeled' });
+}
+
+function accumulateDerivationStats(stats: EngineDerivationStats, compiled: ModelCompileResult, enemy = false): void {
+  if (compiled.coverage) {
+    if (compiled.coverage.modeled) {
+      if (enemy) stats.enemyIrModels += 1; else stats.irModels += 1;
+    }
+    stats.clausesExact += compiled.coverage.exact;
+    stats.clausesApprox += compiled.coverage.approx;
+    stats.clausesUnmodeled += compiled.coverage.unmodeled;
+    for (const c of compiled.coverage.clauses) {
+      for (const at of c.actionTypes) stats.actionTypes[at] = (stats.actionTypes[at] ?? 0) + 1;
+    }
+  } else if (enemy) stats.enemyLegacyModels += 1; else stats.legacyModels += 1;
+  for (const b of compiled.bindings) {
+    stats.triggers[b.clause.trigger] = (stats.triggers[b.clause.trigger] ?? 0) + 1;
+    for (const a of b.clause.actions) {
+      if (a.type === 'applyStatus') {
+        const id = normalizeStatusId(a.status);
+        if (id) stats.statuses[id] = (stats.statuses[id] ?? 0) + 1;
+      } else if (a.type === 'applyRandomStatus') {
+        const key = `random:${a.pool}`;
+        stats.statuses[key] = (stats.statuses[key] ?? 0) + 1;
+      }
+    }
+  }
 }
 
 export function averageBaseStats(data: AppData): StatBlock {
@@ -198,7 +433,7 @@ interface WorkingFighter {
   runtime: Omit<FighterRuntime, 'stats' | 'dealtPct' | 'takenLessList' | 'statusTakenLess' | 'extraAttacks' | 'barrierPct' | 'spellPotencyPct' | 'attackAppliesStatuses' | 'classStrength' | 'indirectTakenLess' | 'alwaysStrong' | 'attackIntBlend' | 'spellClassPct' | 'offClassSpellPct' | 'canaChance'> & { fused: boolean; fusionId: string | null };
   rawBase: StatBlock;
   baseStatPct: Partial<Record<StatKey, number>>;
-  ownPassives: BasePassiveModel[];
+  ownPassives: { model: BasePassiveModel; compiled: ModelCompileResult }[];
   ownDealt: DealtMods;
   ownTakenLess: number[];
   ownStatusLess: Partial<Record<SimStatus, number>>;
@@ -207,6 +442,13 @@ interface WorkingFighter {
   ownBarrierPct: number;
   ownSpellPotencyPct: number;
   ownAttackApplies: SimStatus[];
+  agg: RuntimeAggregate;
+  /** Artifact-specific percentage contributions populated while processing gear. */
+  artifactTypePct: Partial<Record<StatKey, number>>;
+  artifactSlotBasePct: Partial<Record<StatKey, number>>;
+  artifactSlotPct: Partial<Record<StatKey, number>>;
+  /** Legacy/own stat% contributions that are not artifact (for Disarmed/Proficient math). */
+  baseStatPctRaw: Partial<Record<StatKey, number>>;
 }
 
 function emptyRaw(): StatBlock {
@@ -242,6 +484,7 @@ interface EnemyDerivation {
   templates: EnemyRuntime[];
   coverage: CoverageSummary;
   warnings: string[];
+  stats?: EngineDerivationStats;
 }
 
 interface EnemyWorking {
@@ -257,20 +500,38 @@ interface EnemyWorking {
   enemyIndex: number;
   traitIds: string[];
   traitModels: TraitModel[];
+  traitCompileds: ModelCompileResult[];
   traitNames: string[];
   gemModels: GemRuntime[];
   spellGemNames: string[];
   fusionId: string | null;
+  agg: RuntimeAggregate;
+  gemPropCompileds: ModelCompileResult[];
 }
 
 const enemyDerivationCache = new WeakMap<object, Map<string, EnemyDerivation>>();
 
 function enemyScenarioKey(resolved: ResolvedScenario): string {
+  const def = resolved.scenarioDef;
   return JSON.stringify({
     kind: resolved.kind,
     id: resolved.id,
+    category: resolved.category ?? def?.category,
     enemyLevel: resolved.enemyLevel,
     waves: resolved.waves,
+    scenarioMechanics: def
+      ? {
+          traitId: def.traitId ?? null,
+          traitName: def.traitName ?? null,
+          traitText: def.traitText ?? null,
+          gateModifiers: def.gateModifiers ?? null,
+          masteryTraitId: def.masteryTraitId ?? null,
+          masteryTraitName: def.masteryTraitName ?? null,
+          raceChangeTraitIds: def.raceChangeTraitIds ?? null,
+          offRaceGuests: def.offRaceGuests ?? null,
+          duplicateCreatureIds: def.duplicateCreatureIds ?? null,
+        }
+      : null,
   });
 }
 
@@ -287,15 +548,95 @@ function clampStatScale(v: unknown): number {
 }
 
 function emptyDerivation(): EnemyDerivation {
-  return { waves: [], templates: [], coverage: summarizeCoverage([]), warnings: [] };
+  return {
+    waves: [], templates: [], coverage: summarizeCoverage([]), warnings: [],
+    stats: {
+      irModels: 0, legacyModels: 0, clausesExact: 0, clausesApprox: 0, clausesUnmodeled: 0,
+      actionTypes: {}, statuses: {}, triggers: {}, enemyIrModels: 0, enemyLegacyModels: 0,
+    },
+  };
 }
 
-function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): EnemyDerivation {
+function synthesizeGateChallengeTrait(def: NonNullable<ResolvedScenario['scenarioDef']>): Trait | null {
+  const text = typeof def.traitText === 'string' ? def.traitText.trim() : '';
+  if (!text) return null;
+  const name = typeof def.traitName === 'string' && def.traitName.trim()
+    ? def.traitName.trim()
+    : 'Gate of the Gods challenge trait';
+  const id = typeof def.traitId === 'string' && def.traitId.trim()
+    ? def.traitId.trim()
+    : `gotg:${def.id.replace(/^gate:/, '')}`;
+  return {
+    id,
+    name,
+    text,
+    textConfidence: 'verified',
+    class: '',
+    family: '',
+    creature: 'Gate of the Gods',
+    materialName: '',
+    materialId: '',
+    slots: [],
+    doesNotStack: /does not stack/i.test(text),
+    tags: { triggers: ['passive'] },
+    acquisition: [],
+  };
+}
+
+function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes, data?: AppData): EnemyDerivation {
   const entries: CoverageEntry[] = [];
   const warnings: string[] = [];
-  const cov = (kind: CoverageEntry['kind'], name: string, modeled: boolean, rules: string[], ignored?: string, slotLabel?: string) => {
-    entries.push({ kind, name, modeled, rules, ignored, slotLabel });
+  const estats: EngineDerivationStats = {
+    irModels: 0, legacyModels: 0, clausesExact: 0, clausesApprox: 0, clausesUnmodeled: 0,
+    actionTypes: {}, statuses: {}, triggers: {}, enemyIrModels: 0, enemyLegacyModels: 0,
   };
+  const cov = (kind: CoverageEntry['kind'], name: string, modeled: boolean, rules: string[], ignored?: string, slotLabel?: string) => {
+    covPlain(entries, kind, name, modeled, rules, ignored, slotLabel);
+  };
+  const scenarioDef = resolved.scenarioDef;
+  const scenarioCategory = scenarioDef?.category ?? resolved.category;
+  const isGateScenario = scenarioCategory === 'gate';
+  const isMasterScenario = scenarioCategory === 'master';
+
+  const gateRawPct = isGateScenario
+    ? (scenarioDef?.gateModifiers?.indirectDamageReductionPct ?? data?.scenarios?.meta?.gateModifiers?.indirectDamageReductionPct)
+    : undefined;
+  const gateIndirectReductionPct = typeof gateRawPct === 'number' && Number.isFinite(gateRawPct)
+    ? Math.max(0, Math.min(95, gateRawPct))
+    : 0;
+  const gateIndirectTakenLess = Math.min(0.95, gateIndirectReductionPct / 100);
+  if (gateIndirectReductionPct > 0) {
+    cov('trait', `Gate of the Gods: ${gateIndirectReductionPct}% indirect damage reduction`, true, [
+      `Applied to every Gate enemy as ${gateIndirectReductionPct}% incoming indirect damage reduction (combines multiplicatively with trait reductions via 1-(1-a)(1-b), capped at 95% by the engine).`,
+      'Documented wiki Gate modifier (gateModifiers.indirectDamageReductionPct).',
+    ]);
+  }
+  const gateChallengeTrait = isGateScenario && scenarioDef ? synthesizeGateChallengeTrait(scenarioDef) : null;
+
+  const masteryTraitId = isMasterScenario && typeof scenarioDef?.masteryTraitId === 'string'
+    ? scenarioDef.masteryTraitId.trim()
+    : '';
+  const masteryTrait = masteryTraitId ? index.traitById.get(masteryTraitId) : undefined;
+  const masteryFamily = masteryTrait
+    ? (masteryTrait.family?.trim() || masteryTrait.tags?.families?.[0]?.trim() || '')
+    : '';
+  if (isMasterScenario && masteryTraitId && !masteryTrait) {
+    cov('trait', `Master scenario: mastery trait ${masteryTraitId} not found`, false, [],
+      `Unknown mastery trait id ${masteryTraitId}; mastery aura and family override were not applied.`);
+    warnings.push(`Master scenario "${resolved.name}": unknown mastery trait id ${masteryTraitId}; ignored.`);
+  }
+  if (isMasterScenario && masteryTrait) {
+    const offRaceGuests = scenarioDef?.offRaceGuests?.length ?? 0;
+    const duplicateGroups = scenarioDef?.duplicateCreatureIds?.length ?? 0;
+    cov('trait', `Master scenario: ${masteryTrait.name}`, true, [
+      masteryFamily
+        ? `Mastery trait added to every enemy; effective family/race set to ${masteryFamily} for every enemy in the wave${offRaceGuests > 0 ? ` (including ${offRaceGuests} off-race guest creature${offRaceGuests === 1 ? '' : 's'} kept from the fixed template)` : ''}.`
+        : 'Mastery trait added to every enemy; the trait has no family field, so enemy families were not overridden.',
+      'Mastery aura is applied once per wave as a team-wide passive; duplicate creature ids from the template are preserved.',
+      ...(duplicateGroups > 0 ? [`Fixed template repeats ${duplicateGroups} creature id${duplicateGroups === 1 ? '' : 's'}; duplicate entries remain separate enemies.`] : []),
+    ]);
+  }
+
   const wavesOut: EnemyWaveRuntime[] = [];
   const templates: EnemyRuntime[] = [];
   const resolvedWaves = Array.isArray(resolved.waves) ? resolved.waves : [];
@@ -341,9 +682,9 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): Enem
         family = primary?.family || primary?.race || '';
         cov('fusion', `Proxy stats: ${name}`, false, [
           `Proxy base stats used (health ${rawBase.health}, attack ${rawBase.attack}, intelligence ${rawBase.intelligence}, defense ${rawBase.defense}, speed ${rawBase.speed}), scaled at enemy level ${level} as class ${klass}.`,
-          'Proxy/god stats are approximations and are not verified wiki creature stats.',
+          'Proxy/god stats are approximations and are not documented wiki creature stats.',
         ], 'Proxy enemy stats are approximations, not data-backed wiki stats.', slotLabel);
-        warnings.push(`${slotLabel} (${name}): proxy enemy stats are approximations, not verified wiki data.`);
+        warnings.push(`${slotLabel} (${name}): proxy enemy stats are approximations, not documented wiki data.`);
       } else {
         primary = spec.creatureId ? index.creatureById.get(spec.creatureId) : undefined;
         if (!primary) {
@@ -377,32 +718,81 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): Enem
         rawBase = raw;
       }
 
+      // Master scenario: the mastery aura also changes every enemy's effective race/family.
+      if (isMasterScenario && masteryTrait && masteryFamily) family = masteryFamily;
+
       const traitModels: TraitModel[] = [];
+      const traitCompileds: ModelCompileResult[] = [];
       const traitIds: string[] = [];
       const traitNames: string[] = [];
+      const agg = newRuntimeAggregate();
       const seenTraits = new Set<string>();
-      const addTraitById = (traitId: string | null | undefined, sourceLabel: string, note?: string) => {
-        if (!traitId || seenTraits.has(traitId)) return;
-        const trait = index.traitById.get(traitId);
+      const addTraitModel = (
+        trait: Trait | undefined,
+        traitIdKey: string | null | undefined,
+        sourceLabel: string,
+        note?: string,
+        opts?: { forceTeamWide?: boolean; forceIr?: boolean },
+      ) => {
+        const key = trait?.id || (typeof traitIdKey === 'string' ? traitIdKey.trim() : '');
+        if (!key || seenTraits.has(key)) return;
         if (!trait) {
-          seenTraits.add(traitId);
-          cov('trait', `${name}: ${sourceLabel} trait ${traitId} not found`, false, [],
-            `Unknown trait id ${traitId}; ignored for this enemy.`, slotLabel);
-          warnings.push(`${slotLabel} (${name}): unknown trait id ${traitId}; ignored.`);
+          seenTraits.add(key);
+          cov('trait', `${name}: ${sourceLabel} trait ${key} not found`, false, [],
+            `Unknown trait id ${key}; ignored for this enemy.`, slotLabel);
+          warnings.push(`${slotLabel} (${name}): unknown trait id ${key}; ignored.`);
           return;
         }
-        seenTraits.add(traitId);
-        const model = analyzeTrait(trait);
+        seenTraits.add(key);
+        const analyzed = analyzeTrait(trait);
+        const model = opts?.forceTeamWide && !analyzed.teamWide ? { ...analyzed, teamWide: true } : analyzed;
+        const compiled = cachedCompile(model, {
+          sourceName: `Trait: ${trait.name}`,
+          teamWide: model.teamWide,
+          doesNotStack: model.doesNotStack,
+          slotLabel,
+          legacyStatuses: { allies: model.startAlliesStatuses, enemies: model.startEnemyStatuses },
+          extraIRs: getModelIRs(trait),
+          legacyKind: 'trait',
+          ...(opts?.forceIr ? { forceIr: true } : {}),
+        });
         traitModels.push(model);
+        traitCompileds.push(compiled);
         traitIds.push(trait.id);
         traitNames.push(trait.name);
+        accumulateDerivationStats(estats, compiled, true);
+        if (!model.teamWide) addCompiledToAggregate(agg, compiled);
         const rules = note ? [...model.rules, note] : model.rules;
-        cov('trait', `${name}: ${trait.name}`, model.modeled, rules, model.ignored, slotLabel);
+        covModel(entries, 'trait', `${name}: ${trait.name}`, model, compiled, {
+          modeled: model.modeled, rules, ignored: model.ignored,
+        }, slotLabel);
+      };
+      const addTraitById = (traitId: string | null | undefined, sourceLabel: string, note?: string) => {
+        if (!traitId || seenTraits.has(traitId)) return;
+        addTraitModel(index.traitById.get(traitId), traitId, sourceLabel, note);
       };
 
       addTraitById(primary?.traitId, 'Innate');
       if (partner) addTraitById(partner.traitId, 'Fused');
       for (const tid of spec.traitIds ?? []) addTraitById(tid, 'Extra');
+      if (isGateScenario && gateChallengeTrait && (isProxy || isBoss)) {
+        addTraitModel(
+          gateChallengeTrait,
+          gateChallengeTrait.id,
+          'Gate challenge',
+          `Gate of the Gods challenge trait attached to the proxy god enemy and parsed into effect IR; unmodeled clauses are reported in coverage.`,
+          { forceIr: true },
+        );
+      }
+      if (isMasterScenario && masteryTrait) {
+        addTraitModel(
+          masteryTrait,
+          masteryTrait.id,
+          'Mastery',
+          `Master scenario: effective family/race set to ${masteryFamily || '(trait family)'}; mastery aura applied once per wave as a team-wide passive.`,
+          { forceTeamWide: true, forceIr: true },
+        );
+      }
 
       // Spell Gems: only explicit enemy spec gems; class mismatch is allowed (class modifier uses spell class).
       const gemModels: GemRuntime[] = [];
@@ -438,23 +828,44 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): Enem
           const pm = analyzeGemProp(prop);
           props.push(pm);
           propNames.push(prop.name);
-          cov('gem-prop', `${name}: Gem ${gi + 1} property: ${prop.name}`, pm.modeled, pm.rules, pm.ignored, slotLabel);
+          const pcomp = cachedCompile(pm, {
+            sourceName: `Gem Property: ${prop.name}`,
+            teamWide: false,
+            slotLabel,
+            extraIRs: getModelIRs(prop),
+          });
+          addCompiledToAggregate(agg, pcomp);
+          accumulateDerivationStats(estats, pcomp, true);
+          covModel(entries, 'gem-prop', `${name}: Gem ${gi + 1} property: ${prop.name}`, pm, pcomp, {
+            modeled: pm.modeled, rules: pm.rules, ignored: pm.ignored,
+          }, slotLabel);
         }
         const sm = analyzeSpell(spell);
+        const spellCompiled = cachedCompile(sm, {
+          sourceName: `Spell: ${spell.name}`,
+          teamWide: false,
+          slotLabel,
+          extraIRs: getModelIRs(spell),
+        });
+        accumulateDerivationStats(estats, spellCompiled, true);
         const rules = [...sm.rules];
         if (tierClamped) rules.push(`Tier clamped to ${tier} (valid range 1..15)`);
         if (spell.klass && klass && spell.klass !== klass) {
           rules.push(`Off-class enemy gem allowed; damage uses the spell's ${spell.klass} class`);
         }
         const gemIndex = gemModels.length;
-        gemModels.push({ gemIndex, spell, model: sm, tier, props, propNames });
+        const rawSpellIRs = getModelIRs(spell);
+        const spellIRs = rawSpellIRs.length > 0 ? rawSpellIRs : getModelIRs(sm);
+        gemModels.push({ gemIndex, spell, model: sm, tier, props, propNames, ...(spellIRs.length ? { ir: spellIRs } : {}) });
         spellGemNames.push(spell.name);
-        cov('spell', `${name}: Gem ${gi + 1}: ${spell.name} (tier ${tier})`, sm.modeled, rules, sm.ignored, slotLabel);
+        covModel(entries, 'spell', `${name}: Gem ${gi + 1}: ${spell.name} (tier ${tier})`, sm, spellCompiled, {
+          modeled: sm.modeled, rules, ignored: sm.ignored,
+        }, slotLabel);
       }
 
       working.push({
         spec, name, family, klass, rawBase, isBoss, isProxy, level, statScale, enemyIndex: sIdx,
-        traitIds, traitModels, traitNames, gemModels, spellGemNames, fusionId,
+        traitIds, traitModels, traitCompileds, traitNames, gemModels, spellGemNames, fusionId, agg, gemPropCompileds: [],
       });
     }
 
@@ -464,18 +875,24 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): Enem
 
     // Enemy-side team-wide passives are scoped to the wave that owns them.
     // Non-stacking team-wide traits apply at most once per wave, even if multiple enemies carry the trait.
-    const teamPassives: BasePassiveModel[] = [];
+    const teamPassives: { model: BasePassiveModel; compiled: ModelCompileResult }[] = [];
     const seenWaveNoStackTraitIds = new Set<string>();
     for (const w of working) {
-      for (const m of w.traitModels) {
-        if (!m.teamWide) continue;
-        if (m.doesNotStack) {
+      for (let ti = 0; ti < w.traitModels.length; ti += 1) {
+        const m = w.traitModels[ti]!;
+        const isMasteryAura = !!masteryTrait && m.traitId === masteryTrait.id;
+        if (!m.teamWide && !isMasteryAura) continue;
+        if (m.doesNotStack || isMasteryAura) {
           const key = m.traitId ?? m.name;
           if (seenWaveNoStackTraitIds.has(key)) continue;
           seenWaveNoStackTraitIds.add(key);
         }
-        teamPassives.push(m);
+        teamPassives.push({ model: m, compiled: w.traitCompileds[ti]! });
       }
+    }
+    // Team-wide compiled effects apply to every enemy in the wave.
+    for (const w of working) {
+      for (const tp of teamPassives) addCompiledToAggregate(w.agg, tp.compiled);
     }
     const classGemCounts: Record<string, number> = {};
     for (const w of working) for (const g of w.gemModels) classGemCounts[g.spell.klass] = (classGemCounts[g.spell.klass] ?? 0) + 1;
@@ -492,7 +909,7 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): Enem
       let barrierPct = 0;
       let spellPotency = 0;
       const attackApplies: SimStatus[] = [];
-      let indirectTakenLess = 0;
+      let indirectTakenLess = gateIndirectTakenLess;
       let alwaysStrong = false;
       let attackIntBlend = 0;
       const spellClassPct: Record<string, number> = {};
@@ -500,8 +917,9 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): Enem
       let canaChance = 0;
       let extraAttacksPerFusionMatch = 0;
 
-      const addPassive = (m: BasePassiveModel) => {
+      const addPassive = (m: BasePassiveModel, compiled?: ModelCompileResult) => {
         if (m.conditionAllRace && !allWaveFamily(m.conditionAllRace)) return;
+        void compiled;
         addStatPct(statPct, m.statPct);
         addDealt(dealt, m.dealtPct);
         combineLess(takenLess, m.takenLessPct);
@@ -526,8 +944,18 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): Enem
           if (count > 0) addStatPct(statPct, { intelligence: count * ip.pct });
         }
       };
-      for (const m of w.traitModels) if (!m.teamWide) addPassive(m);
-      for (const m of teamPassives) addPassive(m);
+      for (let ti = 0; ti < w.traitModels.length; ti += 1) {
+        const m = w.traitModels[ti]!;
+        if (!m.teamWide) addPassive(m, w.traitCompileds[ti]);
+      }
+      for (const tp of teamPassives) addPassive(tp.model, tp.compiled);
+      // Merge IR static legacy contributions aggregated onto this enemy.
+      addStatPct(statPct, w.agg.statPctFromIR);
+      addDealt(dealt, w.agg.dealtFromIR);
+      for (const v of w.agg.takenLessFromIR) combineLess(takenLess, v);
+      extraAttacks += w.agg.extraAttacksFromIR;
+      barrierPct += w.agg.barrierFromIR;
+      spellPotency += w.agg.spellPotencyFromIR;
 
       if (extraAttacksPerFusionMatch > 0 && w.fusionId) {
         const same = working.filter((o) => o !== w && o.fusionId === w.fusionId).length;
@@ -537,12 +965,13 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): Enem
       const scaled = scaleBaseStats(w.rawBase, w.level, w.klass, false);
       const boss = w.isBoss ? { health: 25, attack: 1.25, intelligence: 1.25, defense: 1.15, speed: 0.9 } : { health: 1, attack: 1, intelligence: 1, defense: 1, speed: 1 };
       const safeStat = (v: number, min: number): number => (Number.isFinite(v) ? Math.max(min, Math.round(v)) : min);
+      const flat = w.agg.statFlat;
       const stats: StatBlock = {
-        health: safeStat(scaled.health * (1 + (statPct.health ?? 0)) * w.statScale * boss.health, 1),
-        attack: safeStat(scaled.attack * (1 + (statPct.attack ?? 0)) * w.statScale * boss.attack, 1),
-        intelligence: safeStat(scaled.intelligence * (1 + (statPct.intelligence ?? 0)) * w.statScale * boss.intelligence, 1),
-        defense: safeStat(scaled.defense * (1 + (statPct.defense ?? 0)) * w.statScale * boss.defense, 0),
-        speed: safeStat(scaled.speed * (1 + (statPct.speed ?? 0)) * w.statScale * boss.speed, 1),
+        health: safeStat((scaled.health * (1 + (statPct.health ?? 0)) + (flat.health ?? 0)) * w.statScale * boss.health, 1),
+        attack: safeStat((scaled.attack * (1 + (statPct.attack ?? 0)) + (flat.attack ?? 0)) * w.statScale * boss.attack, 1),
+        intelligence: safeStat((scaled.intelligence * (1 + (statPct.intelligence ?? 0)) + (flat.intelligence ?? 0)) * w.statScale * boss.intelligence, 1),
+        defense: safeStat((scaled.defense * (1 + (statPct.defense ?? 0)) + (flat.defense ?? 0)) * w.statScale * boss.defense, 0),
+        speed: safeStat((scaled.speed * (1 + (statPct.speed ?? 0)) + (flat.speed ?? 0)) * w.statScale * boss.speed, 1),
       };
       const uid = `enemy:w${waveIndex}:s${w.enemyIndex}:${w.spec.creatureId ?? (w.isProxy ? 'proxy' : 'none')}`;
       const enemy: EnemyRuntime = {
@@ -551,11 +980,20 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): Enem
         artifactType: null, artifactTrigger: null, artifactLabel: null, relicLabel: null,
         dealtPct: dealt, takenLessList: takenLess, statusTakenLess: statusLess,
         extraAttacks: Math.min(6, extraAttacks), barrierPct: Math.min(10, barrierPct), spellPotencyPct: Math.min(10, spellPotency),
-        attackAppliesStatuses: attackApplies, classStrength, indirectTakenLess, alwaysStrong, attackIntBlend,
+        attackAppliesStatuses: attackApplies, classStrength, indirectTakenLess: Math.min(0.95, indirectTakenLess), alwaysStrong, attackIntBlend,
         spellClassPct, offClassSpellPct, canaChance, missingStats: false,
         traitNames: w.traitNames, spellGemNames: w.spellGemNames,
         wave: waveIndex, waveLabel: effectiveWaveLabel, enemyIndex: w.enemyIndex, isBoss: w.isBoss, isProxy: w.isProxy,
         level: w.level, label: w.name, spec: w.spec,
+        rules: w.agg.rules,
+        irBindings: w.agg.bindings,
+        runtimeBindings: w.agg.runtimeBindings,
+        alwaysStatuses: w.agg.alwaysStatuses,
+        statusImmunity: w.agg.statusImmunity,
+        statusResistant: w.agg.statusResistant,
+        initialMinions: w.agg.initialMinions,
+        namedFlags: w.agg.namedFlags,
+        // status modifiers from IR are additive into legacy fields already; also keep rules bag
       };
       enemies.push(enemy);
       templates.push(enemy);
@@ -568,6 +1006,7 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): Enem
     templates,
     coverage: summarizeCoverage(entries),
     warnings,
+    stats: estats,
   };
 }
 
@@ -582,7 +1021,7 @@ function deriveEnemyForcesCached(resolved: ResolvedScenario, data: AppData, inde
   }
   const cached = perData.get(key);
   if (cached) return cached;
-  const derived = deriveEnemyForces(resolved, index);
+  const derived = deriveEnemyForces(resolved, index, data);
   perData.set(key, derived);
   return derived;
 }
@@ -614,21 +1053,52 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
   warnings.push(...enemyDerivation.warnings);
 
   const cov = (kind: CoverageEntry['kind'], name: string, modeled: boolean, rules: string[], ignored?: string, slotLabel?: string) => {
-    entries.push({ kind, name, modeled, rules, ignored, slotLabel });
+    covPlain(entries, kind, name, modeled, rules, ignored, slotLabel);
+  };
+  const estats: EngineDerivationStats = {
+    irModels: enemyDerivation.stats?.enemyIrModels ?? 0,
+    legacyModels: 0,
+    clausesExact: enemyDerivation.stats?.clausesExact ?? 0,
+    clausesApprox: enemyDerivation.stats?.clausesApprox ?? 0,
+    clausesUnmodeled: enemyDerivation.stats?.clausesUnmodeled ?? 0,
+    actionTypes: { ...(enemyDerivation.stats?.actionTypes ?? {}) },
+    statuses: { ...(enemyDerivation.stats?.statuses ?? {}) },
+    triggers: { ...(enemyDerivation.stats?.triggers ?? {}) },
+    enemyIrModels: enemyDerivation.stats?.enemyIrModels ?? 0,
+    enemyLegacyModels: enemyDerivation.stats?.enemyLegacyModels ?? 0,
   };
 
   // ---- Active perks: active specialization's bought perks + Anointments ----
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
   const perkModels: { perk: Perk; model: PerkModel; rank: number }[] = [];
+  const perkCompileds: ModelCompileResult[] = [];
   const seenPerkIds = new Set<string>();
+  const addPerkModel = (p: Perk, model: PerkModel, rank: number, label: string) => {
+    const compiled = cachedCompile(model, {
+      sourceName: `Perk: ${p.name}`,
+      teamWide: model.teamWide,
+      doesNotStack: model.doesNotStack,
+      legacyStatuses: { allies: model.startAlliesStatuses, enemies: model.startEnemyStatuses },
+      extraIRs: getModelIRs(p),
+      legacyKind: 'perk',
+    });
+    if (/serenity/i.test(p.name)) {
+      compiled.rules.spellDodgeRatio = Math.max(compiled.rules.spellDodgeRatio, Math.min(1, rank * 0.05));
+    }
+    perkModels.push({ perk: p, model, rank });
+    perkCompileds.push(compiled);
+    accumulateDerivationStats(estats, compiled);
+    covModel(entries, 'perk', label, model, compiled, {
+      modeled: model.modeled, rules: model.rules, ignored: model.ignored,
+    });
+  };
   if (spec) {
     for (const p of specPerks(build, data)) {
       const rank = build.perkRanks?.[p.id] ?? 0;
       if (rank > 0) {
         const model = analyzePerk(p, rank);
-        perkModels.push({ perk: p, model, rank });
+        addPerkModel(p, model, rank, `${p.name}${rank > 1 ? ` (rank ${rank})` : ''}`);
         seenPerkIds.add(p.id);
-        cov('perk', `${p.name}${rank > 1 ? ` (rank ${rank})` : ''}`, model.modeled, model.rules, model.ignored);
       }
     }
   }
@@ -637,15 +1107,15 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
     const p = index.perkById.get(pid);
     if (!p) continue;
     const model = analyzePerk(p, 1);
-    perkModels.push({ perk: p, model, rank: 1 });
+    addPerkModel(p, model, 1, `${p.name} (Anointment)`);
     seenPerkIds.add(pid);
-    cov('perk', `${p.name} (Anointment)`, model.modeled, model.rules, model.ignored);
   }
 
   // Party-wide generic passives (team-wide traits + perks + parsed card effects).
   const partyPassives: PartyPassive[] = [];
-  for (const pm of perkModels) {
-    partyPassives.push({ source: `Perk: ${pm.perk.name}`, ownerSlot: null, model: pm.model });
+  for (let pi = 0; pi < perkModels.length; pi += 1) {
+    const pm = perkModels[pi]!;
+    partyPassives.push({ source: `Perk: ${pm.perk.name}`, ownerSlot: null, model: pm.model, compiled: perkCompileds[pi] });
   }
 
   // ---- Cards (generic parsed tier effects) ----
@@ -657,18 +1127,72 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
     const lines: string[] = [];
     const parsedRules: string[] = [];
     let unparsed = 0;
+    let cardPartnerPassive: BasePassiveModel | null = null;
+    let cardModeled = false;
+    const cardClauses: CoverageEntry['clauses'] = [];
+    const cardAssumptions: string[] = [];
+    const cardUnmodeledParts: string[] = [];
+    let cardExact = 0;
+    let cardApprox = 0;
+    let cardUnmodeled = 0;
     for (const t of card.tiers.filter((x) => x.tier <= tier)) {
       const res = analyzeGenericText(`${card.family} Tier ${t.tier}`, t.text);
-      if (res.modeled) {
+      const extraIRs = getModelIRs(t as unknown);
+      const compiled = cachedCompile(res.passive, {
+        sourceName: `Cards: ${card.family} T${t.tier}`,
+        teamWide: true,
+        legacyStatuses: { allies: res.passive.startAlliesStatuses, enemies: res.passive.startEnemyStatuses },
+        extraIRs,
+      });
+      accumulateDerivationStats(estats, compiled);
+      if (!cardPartnerPassive) cardPartnerPassive = res.passive;
+      const hasIRCoverage = !!compiled.coverage;
+      if (hasIRCoverage && compiled.coverage) {
+        for (const c of compiled.coverage.clauses) {
+          cardClauses!.push(c);
+          if (c.tier === 'exact') cardExact += 1;
+          else if (c.tier === 'approx') cardApprox += 1;
+          else {
+            cardUnmodeled += 1;
+            cardUnmodeledParts!.push(c.text ? `${c.unmodeledReason ?? 'unmodeled'}: ${c.text}` : (c.unmodeledReason ?? 'unmodeled'));
+          }
+          for (const id of c.assumptionIds) if (!cardAssumptions.includes(id)) cardAssumptions.push(id);
+          if (c.tier !== 'unmodeled') parsedRules.push(`T${t.tier}: ${c.text || c.actionTypes.join('/')}`);
+        }
+        if (compiled.coverage.modeled) {
+          cardModeled = true;
+          partyPassives.push({ source: `Cards: ${card.family} T${t.tier}`, ownerSlot: null, model: res.passive, compiled });
+        }
+      } else if (res.modeled) {
+        cardModeled = true;
         parsedRules.push(...res.rules.map((r) => `T${t.tier}: ${r}`));
-        partyPassives.push({ source: `Cards: ${card.family} T${t.tier}`, ownerSlot: null, model: res.passive });
+        partyPassives.push({ source: `Cards: ${card.family} T${t.tier}`, ownerSlot: null, model: res.passive, compiled });
       } else {
         unparsed += 1;
         lines.push(t.text);
       }
     }
-    cov('card', `${card.family} cards (Tier ${tier})`, parsedRules.length > 0, parsedRules,
-      unparsed ? `${unparsed} of ${tier} tier effect line${unparsed === 1 ? '' : 's'} not modeled: ${summarizeIgnoredText(lines.join(' | '))}` : undefined);
+    if (cardClauses && cardClauses.length > 0) {
+      const total = cardClauses.length;
+      const tierName = cardExact === total ? 'exact' : cardModeled ? 'approx' : 'unmodeled';
+      entries.push({
+        kind: 'card',
+        name: `${card.family} cards (Tier ${tier})`,
+        modeled: cardModeled,
+        rules: parsedRules,
+        ignored: cardUnmodeled > 0 || unparsed > 0
+          ? [...cardUnmodeledParts ?? [], ...(unparsed ? [`${unparsed} of ${tier} tier effect line${unparsed === 1 ? '' : 's'} not modeled: ${summarizeIgnoredText(lines.join(' | '))}`] : [])].join(' | ')
+          : undefined,
+        tier: tierName,
+        clauses: cardClauses,
+        assumptionIds: cardAssumptions,
+        unmodeledParts: cardUnmodeledParts,
+      });
+    } else {
+      cov('card', `${card.family} cards (Tier ${tier})`, parsedRules.length > 0, parsedRules,
+        unparsed ? `${unparsed} of ${tier} tier effect line${unparsed === 1 ? '' : 's'} not modeled: ${summarizeIgnoredText(lines.join(' | '))}` : undefined);
+    }
+    void cardPartnerPassive;
   }
 
   // ---- Guild targets (combat bonus applied only when the Guild baseline toggle is ON) ----
@@ -727,13 +1251,27 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
     const traitModels: TraitModel[] = [];
     const traitIds: string[] = [];
     const traitNames: string[] = [];
-    const ownPassives: BasePassiveModel[] = [];
+    const ownPassives: { model: BasePassiveModel; compiled: ModelCompileResult }[] = [];
+    const agg = newRuntimeAggregate();
+    const artifactTypePctLocal: Partial<Record<StatKey, number>> = {};
+    const artifactSlotBasePctLocal: Partial<Record<StatKey, number>> = {};
+    const artifactSlotPctLocal: Partial<Record<StatKey, number>> = {};
     /** Non-stacking trait ids already present on this creature (innate/fused/artifact/nether). */
     const slotNoStackTraitIds = new Set<string>();
 
     const addTrait = (trait: Trait | undefined, sourceLabel: string, note?: string) => {
       if (!trait) return;
       const model = analyzeTrait(trait);
+      const compiled = cachedCompile(model, {
+        sourceName: `Trait: ${trait.name}`,
+        teamWide: model.teamWide,
+        doesNotStack: model.doesNotStack,
+        slotLabel,
+        legacyStatuses: { allies: model.startAlliesStatuses, enemies: model.startEnemyStatuses },
+        extraIRs: getModelIRs(trait),
+        legacyKind: 'trait',
+      });
+      accumulateDerivationStats(estats, compiled);
       const noStackKey = model.doesNotStack ? (model.traitId ?? model.name) : null;
       let duplicateOnCreature = false;
       let duplicatePartyWide = false;
@@ -754,13 +1292,16 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
         traitNames.push(trait.name);
         if (model.teamWide) {
           if (!duplicatePartyWide) {
-            partyPassives.push({ source: `Trait: ${model.name} (${sourceLabel})`, ownerSlot: i, model });
+            partyPassives.push({ source: `Trait: ${model.name} (${sourceLabel})`, ownerSlot: i, model, compiled });
           }
         } else {
-          ownPassives.push(model);
+          ownPassives.push({ model, compiled });
+          addCompiledToAggregate(agg, compiled);
         }
       }
-      cov('trait', `${sourceLabel}: ${trait.name}`, model.modeled, model.rules, model.ignored ?? (model.ignored ? undefined : undefined), slotLabel);
+      covModel(entries, 'trait', `${sourceLabel}: ${trait.name}`, model, compiled, {
+        modeled: model.modeled, rules: model.rules, ignored: model.ignored,
+      }, slotLabel);
       const extraRules: string[] = [];
       if (note) extraRules.push(note);
       if (duplicateOnCreature) extraRules.push('Duplicate copy on the same creature ignored (does not stack)');
@@ -813,14 +1354,30 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
         if (statKey) {
           const pct = SIM_CONSTANTS.artifactTypeStatPctAt50 * tierFactor;
           statPct[statKey] = (statPct[statKey] ?? 0) + pct;
+          artifactTypePctLocal[statKey] = (artifactTypePctLocal[statKey] ?? 0) + pct;
         }
         artifactLabel = `${type.name} T${art.tier}${art.extraUpgrade ? '+' : ''}`;
+        const typeIRs = getModelIRs(type);
+        if (typeIRs.length > 0) {
+          const tcomp = cachedCompile(type, { sourceName: `Artifact: ${type.name}`, teamWide: false, slotLabel, extraIRs: typeIRs });
+          addCompiledToAggregate(agg, tcomp);
+          accumulateDerivationStats(estats, tcomp);
+        }
         const spellId = art.spellSlotId;
         const spell = spellId ? index.spellById.get(spellId) : undefined;
         if (spell) {
           const sm = analyzeSpell(spell);
-          artifactTrigger = { source: `Spell Slot (${spell.name})`, trigger: type.trigger, proc: Math.min(1, type.proc / 100), spell, model: sm };
-          cov('spell', `Artifact Spell Slot: ${spell.name} (${slotLabel})`, sm.modeled, sm.rules, sm.ignored);
+          const spellCompiled = cachedCompile(sm, { sourceName: `Spell: ${spell.name}`, teamWide: false, slotLabel, extraIRs: getModelIRs(spell) });
+          accumulateDerivationStats(estats, spellCompiled);
+          const rawSpellIRs = getModelIRs(spell);
+          const spellIRs = rawSpellIRs.length > 0 ? rawSpellIRs : getModelIRs(sm);
+          artifactTrigger = {
+            source: `Spell Slot (${spell.name})`, trigger: type.trigger, proc: Math.min(1, type.proc / 100), spell, model: sm,
+            ...(spellIRs.length ? { ir: spellIRs } : {}),
+          };
+          covModel(entries, 'spell', `Artifact Spell Slot: ${spell.name} (${slotLabel})`, sm, spellCompiled, {
+            modeled: sm.modeled, rules: sm.rules, ignored: sm.ignored,
+          });
         }
         cov('artifact-type', `${type.name} (${slotLabel})`, true, [
           `${type.trigger} trigger: ${type.proc}% chance to cast the Artifact Spell Slot spell`,
@@ -835,12 +1392,25 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
         const mod = index.artModById.get(modId);
         if (!mod) return;
         const mm = analyzeArtifactMod(mod);
-        const boosted: Partial<Record<StatKey, number>> = {};
-        for (const [k, v] of Object.entries(mm.statPct) as [StatKey, number][]) boosted[k] = (v ?? 0) * artifactStatBoostFactor;
-        addStatPct(statPct, boosted);
-        addDealt(gearDealt, mm.dealtPct);
-        combineLess(gearTakenLess, mm.takenLessPct);
-        cov('artifact-mod', `${slotLabel} Stat Slot ${si + 1}: ${mod.name}`, mm.modeled, mm.rules, mm.ignored);
+        const mcomp = cachedCompile(mm, {
+          sourceName: `Artifact: ${mod.name}`, teamWide: false, slotLabel, extraIRs: getModelIRs(mod),
+        });
+        addCompiledToAggregate(agg, mcomp);
+        accumulateDerivationStats(estats, mcomp);
+        {
+          const boosted: Partial<Record<StatKey, number>> = {};
+          for (const [k, v] of Object.entries(mm.statPct) as [StatKey, number][]) {
+            boosted[k] = (v ?? 0) * artifactStatBoostFactor;
+            artifactSlotBasePctLocal[k] = (artifactSlotBasePctLocal[k] ?? 0) + (v ?? 0);
+            artifactSlotPctLocal[k] = (artifactSlotPctLocal[k] ?? 0) + boosted[k]!;
+          }
+          addStatPct(statPct, boosted);
+          addDealt(gearDealt, mm.dealtPct);
+          combineLess(gearTakenLess, mm.takenLessPct);
+        }
+        covModel(entries, 'artifact-mod', `${slotLabel} Stat Slot ${si + 1}: ${mod.name}`, mm, mcomp, {
+          modeled: mm.modeled, rules: mm.rules, ignored: mm.ignored,
+        });
       });
       // Trick slots
       (art.trickSlots ?? []).forEach((modId, ti) => {
@@ -848,13 +1418,20 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
         const mod = index.artModById.get(modId);
         if (!mod) return;
         const mm = analyzeArtifactMod(mod);
+        const mcomp = cachedCompile(mm, {
+          sourceName: `Artifact: ${mod.name}`, teamWide: false, slotLabel, extraIRs: getModelIRs(mod),
+        });
+        addCompiledToAggregate(agg, mcomp);
+        accumulateDerivationStats(estats, mcomp);
         addDealt(gearDealt, mm.dealtPct);
         combineLess(gearTakenLess, mm.takenLessPct);
         if (mm.classStrengthPct > 0) {
           const cls = /^(.+) Strength$/.exec(mod.name)?.[1];
           if (cls) gearClassStrength[cls] = (gearClassStrength[cls] ?? 0) + mm.classStrengthPct;
         }
-        cov('artifact-mod', `${slotLabel} Trick Slot ${ti + 1}: ${mod.name}`, mm.modeled, mm.rules, mm.ignored);
+        covModel(entries, 'artifact-mod', `${slotLabel} Trick Slot ${ti + 1}: ${mod.name}`, mm, mcomp, {
+          modeled: mm.modeled, rules: mm.rules, ignored: mm.ignored,
+        });
       });
       // Nether spells note handled above; artifact spell alone was already covered.
     }
@@ -871,7 +1448,78 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
         const pct = SIM_CONSTANTS.relicStatPctPerRank * rank;
         statPct[rm.statBonus] = (statPct[rm.statBonus] ?? 0) + pct;
       }
-      cov('relic', `${relic.name} (rank ${rank}, ${slotLabel})`, rm.modeled, rm.rules, rm.ignored);
+      const relicIRs = getModelIRs(relic);
+      const relicTeamWide = relicIRs.some((ir) => /your creatures|allies|your party/i.test(ir.text ?? '')) || /your creatures|allies|your party/i.test((relic.ranks || []).filter((r) => r.rank <= rank).map((r) => r.text).join(' '));
+      const rcomp = cachedCompile(rm, {
+        sourceName: `Relic: ${relic.name}`, teamWide: relicTeamWide, slotLabel, extraIRs: relicIRs,
+      });
+      accumulateDerivationStats(estats, rcomp);
+      if (!relicTeamWide) addCompiledToAggregate(agg, rcomp);
+      // Relic rank passives (unlocked by rank) are compiled too.
+      const rankRules: string[] = [...rm.rules];
+      const rankClauses: CoverageEntry['clauses'] = [];
+      let rankModeled = rm.modeled;
+      let rankTier: CoverageEntry['tier'] = rcomp.coverage?.tier;
+      const rankAssumptions: string[] = [...(rcomp.coverage?.assumptionIds ?? [])];
+      if (rcomp.coverage) {
+        for (const c of rcomp.coverage.clauses) rankClauses!.push(c);
+      }
+      const unlocked = (relic.ranks || []).filter((r) => r.rank <= rank && r.text.trim());
+      const unmodeledRankTexts: string[] = [];
+      for (const rr of unlocked) {
+        const res = analyzeGenericText(`${relic.name} R${rr.rank}`, rr.text);
+        const rcompRank = cachedCompile(res.passive, {
+          sourceName: `Relic: ${relic.name} R${rr.rank}`,
+          teamWide: res.passive.teamWide || /your creatures|allies/i.test(rr.text),
+          slotLabel,
+          legacyStatuses: { allies: res.passive.startAlliesStatuses, enemies: res.passive.startEnemyStatuses },
+          extraIRs: getModelIRs(rr as unknown),
+        });
+        accumulateDerivationStats(estats, rcompRank);
+        if (rcompRank.coverage) {
+          for (const c of rcompRank.coverage.clauses) rankClauses!.push(c);
+          for (const id of rcompRank.coverage.assumptionIds) if (!rankAssumptions.includes(id)) rankAssumptions.push(id);
+          if (rcompRank.coverage.modeled) {
+            rankModeled = true;
+            for (const c of rcompRank.coverage.clauses) if (c.tier !== 'unmodeled') rankRules.push(`R${rr.rank}: ${c.text || c.actionTypes.join('/')}`);
+          }
+        } else if (res.modeled) {
+          rankModeled = true;
+          for (const r of res.rules) rankRules.push(`R${rr.rank}: ${r}`);
+        } else {
+          unmodeledRankTexts.push(`R${rr.rank}: ${summarizeIgnoredText(rr.text)}`);
+        }
+        if (res.passive.teamWide || /your creatures|allies/i.test(rr.text)) {
+          partyPassives.push({ source: `Relic: ${relic.name} R${rr.rank}`, ownerSlot: i, model: res.passive, compiled: rcompRank });
+        } else {
+          ownPassives.push({ model: res.passive, compiled: rcompRank });
+          addCompiledToAggregate(agg, rcompRank);
+        }
+      }
+      if (rankClauses && rankClauses.length > 0) {
+        const total = rankClauses.length;
+        const ex = rankClauses.filter((c) => c.tier === 'exact').length;
+        const ap = rankClauses.filter((c) => c.tier === 'approx').length;
+        rankTier = ex === total ? 'exact' : rankModeled ? 'approx' : 'unmodeled';
+        entries.push({
+          kind: 'relic',
+          name: `${relic.name} (rank ${rank}, ${slotLabel})`,
+          modeled: rankModeled,
+          rules: rankRules,
+          ignored: unmodeledRankTexts.length || (rcomp.coverage && rcomp.coverage.unmodeled > 0)
+            ? [...unmodeledRankTexts, ...(rcomp.coverage?.unmodeledReasons ?? [])].join(' | ')
+            : rm.ignored,
+          tier: rankTier,
+          clauses: rankClauses,
+          assumptionIds: rankAssumptions,
+          unmodeledParts: [...unmodeledRankTexts],
+          effectCoverage: rcomp.coverage ?? undefined,
+        });
+      } else {
+        const rankEntryModeled = rm.modeled || unlocked.some((rr) => analyzeGenericText(`${relic.name} R${rr.rank}`, rr.text).modeled);
+        cov('relic', `${relic.name} (rank ${rank}, ${slotLabel})`, rankEntryModeled, rankRules,
+          unmodeledRankTexts.length ? `Rank passives not modeled: ${unmodeledRankTexts.join(' | ')}` : rm.ignored);
+      }
       relicLabel = relicLabel ? `${relicLabel}, ${relic.name}` : relic.name;
     }
 
@@ -886,15 +1534,33 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
         if (!prop) continue;
         const pm = analyzeGemProp(prop);
         props.push(pm);
-        cov('gem-prop', `Gem ${gi + 1} property: ${prop.name} (${slotLabel})`, pm.modeled, pm.rules, pm.ignored);
+        const pcomp = cachedCompile(pm, {
+          sourceName: `Gem Property: ${prop.name}`, teamWide: false, slotLabel, extraIRs: getModelIRs(prop),
+        });
+        addCompiledToAggregate(agg, pcomp);
+        accumulateDerivationStats(estats, pcomp);
+        covModel(entries, 'gem-prop', `Gem ${gi + 1} property: ${prop.name} (${slotLabel})`, pm, pcomp, {
+          modeled: pm.modeled, rules: pm.rules, ignored: pm.ignored,
+        });
       }
       if (!gem.spellId) return;
       const spell = index.spellById.get(gem.spellId);
       if (!spell) return;
       const sm = analyzeSpell(spell);
-      gemModels.push({ gemIndex: gi, spell, model: sm, tier: gem.tier || 1, props, propNames });
+      const spellCompiled = cachedCompile(sm, {
+        sourceName: `Spell: ${spell.name}`, teamWide: false, slotLabel, extraIRs: getModelIRs(spell),
+      });
+      accumulateDerivationStats(estats, spellCompiled);
+      const rawSpellIRs = getModelIRs(spell);
+      const spellIRs = rawSpellIRs.length > 0 ? rawSpellIRs : getModelIRs(sm);
+      gemModels.push({
+        gemIndex: gi, spell, model: sm, tier: gem.tier || 1, props, propNames,
+        ...(spellIRs.length ? { ir: spellIRs } : {}),
+      });
       spellGemNames.push(spell.name);
-      cov('spell', `${slotLabel} Gem ${gi + 1}: ${spell.name} (tier ${gem.tier || 1})`, sm.modeled, sm.rules, sm.ignored);
+      covModel(entries, 'spell', `${slotLabel} Gem ${gi + 1}: ${spell.name} (tier ${gem.tier || 1})`, sm, spellCompiled, {
+        modeled: sm.modeled, rules: sm.rules, ignored: sm.ignored,
+      });
     });
 
     const runtimeBase: WorkingFighter['runtime'] = {
@@ -907,6 +1573,11 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
       runtime: runtimeBase, rawBase: raw, baseStatPct: statPct, ownPassives, ownDealt: gearDealt, ownTakenLess: gearTakenLess,
       ownStatusLess: {}, ownClassStrength: gearClassStrength, ownExtraAttacks: 0, ownBarrierPct: 0, ownSpellPotencyPct: 0,
       ownAttackApplies: [],
+      agg,
+      artifactTypePct: artifactTypePctLocal,
+      artifactSlotBasePct: artifactSlotBasePctLocal,
+      artifactSlotPct: artifactSlotPctLocal,
+      baseStatPctRaw: { ...statPct },
     });
   }
 
@@ -920,14 +1591,19 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
   const allies: FighterRuntime[] = [];
   for (const w of working) {
     const statPct: Partial<Record<StatKey, number>> = { ...w.baseStatPct };
+    const agg = w.agg;
+    for (const pp of partyPassives) if (pp.compiled) addCompiledToAggregate(agg, pp.compiled);
+    // Merge IR static legacy contributions.
+    addStatPct(statPct, agg.statPctFromIR);
+    const statFlat: Partial<Record<StatKey, number>> = { ...agg.statFlat };
 
-    const dealt: DealtMods = { attack: w.ownDealt.attack, spell: w.ownDealt.spell, indirect: w.ownDealt.indirect };
-    const takenLess: number[] = [...w.ownTakenLess];
+    const dealt: DealtMods = { attack: w.ownDealt.attack + agg.dealtFromIR.attack, spell: w.ownDealt.spell + agg.dealtFromIR.spell, indirect: w.ownDealt.indirect + agg.dealtFromIR.indirect };
+    const takenLess: number[] = [...w.ownTakenLess, ...agg.takenLessFromIR];
     const statusLess: Partial<Record<SimStatus, number>> = { ...w.ownStatusLess };
     const classStrength: Record<string, number> = { ...w.ownClassStrength };
-    let extraAttacks = w.ownExtraAttacks;
-    let barrierPct = w.ownBarrierPct;
-    let spellPotency = w.ownSpellPotencyPct;
+    let extraAttacks = w.ownExtraAttacks + agg.extraAttacksFromIR;
+    let barrierPct = w.ownBarrierPct + agg.barrierFromIR;
+    let spellPotency = w.ownSpellPotencyPct + agg.spellPotencyFromIR;
     const attackApplies: SimStatus[] = [...w.ownAttackApplies];
     let indirectTakenLess = 0;
     let alwaysStrong = false;
@@ -938,8 +1614,9 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
     let extraAttacksPerFusionMatch = 0;
 
     // Own non-team-wide passives (traits analyzed onto this fighter).
-    const addPassive = (m: BasePassiveModel) => {
+    const addPassive = (m: BasePassiveModel, compiled?: ModelCompileResult) => {
       if (m.conditionAllRace && !allPartyFamily(m.conditionAllRace)) return;
+      void compiled;
       addStatPct(statPct, m.statPct);
       addDealt(dealt, m.dealtPct);
       combineLess(takenLess, m.takenLessPct);
@@ -964,8 +1641,8 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
         if (count > 0) addStatPct(statPct, { intelligence: count * ip.pct });
       }
     };
-    for (const m of w.ownPassives) addPassive(m);
-    for (const pp of partyPassives) addPassive(pp.model);
+    for (const op of w.ownPassives) addPassive(op.model, op.compiled);
+    for (const pp of partyPassives) addPassive(pp.model, pp.compiled);
 
     // Shared secondary-Fusion bonus (e.g. Valiant Heart).
     if (extraAttacksPerFusionMatch > 0 && w.runtime.fusionId) {
@@ -980,17 +1657,35 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
     // Trait/perk statPct from passives were added via addPassive. Base stat scaling below.
     const scaled = scaleBaseStats(w.rawBase, resolvedScenario.allyLevel, w.runtime.klass, options.baseline.personality);
     const stats: StatBlock = {
-      health: scaled.health * (1 + (statPct.health ?? 0)),
-      attack: scaled.attack * (1 + (statPct.attack ?? 0)),
-      intelligence: scaled.intelligence * (1 + (statPct.intelligence ?? 0)),
-      defense: scaled.defense * (1 + (statPct.defense ?? 0)),
-      speed: scaled.speed * (1 + (statPct.speed ?? 0)),
+      health: scaled.health * (1 + (statPct.health ?? 0)) + (statFlat.health ?? 0),
+      attack: scaled.attack * (1 + (statPct.attack ?? 0)) + (statFlat.attack ?? 0),
+      intelligence: scaled.intelligence * (1 + (statPct.intelligence ?? 0)) + (statFlat.intelligence ?? 0),
+      defense: scaled.defense * (1 + (statPct.defense ?? 0)) + (statFlat.defense ?? 0),
+      speed: scaled.speed * (1 + (statPct.speed ?? 0)) + (statFlat.speed ?? 0),
     };
     stats.health = Math.max(1, Math.round(stats.health));
     stats.attack = Math.max(1, Math.round(stats.attack));
     stats.intelligence = Math.max(1, Math.round(stats.intelligence));
     stats.defense = Math.max(0, Math.round(stats.defense));
     stats.speed = Math.max(1, Math.round(stats.speed));
+
+    // Layered artifact contributions (absolute stat values) for Disarmed/Proficient.
+    const artifactTypeContrib: Partial<Record<StatKey, number>> = {};
+    const artifactSlotContrib: Partial<Record<StatKey, number>> = {};
+    const artifactProficientBonus: Partial<Record<StatKey, number>> = {};
+    let artifactStatSlotTotal = 0;
+    for (const k of ['health', 'attack', 'intelligence', 'defense', 'speed'] as StatKey[]) {
+      const typeShare = scaled[k] * (w.artifactTypePct[k] ?? 0);
+      const slotShare = scaled[k] * (w.artifactSlotPct[k] ?? 0);
+      const profShare = scaled[k] * (w.artifactSlotBasePct[k] ?? 0) * SIM_CONSTANTS.proficientStatSlotBonusPct;
+      if (typeShare !== 0) artifactTypeContrib[k] = typeShare;
+      if (slotShare !== 0) {
+        artifactSlotContrib[k] = slotShare;
+        artifactStatSlotTotal += Math.abs(slotShare);
+      }
+      if (profShare !== 0) artifactProficientBonus[k] = profShare;
+    }
+    // Proficient bonus stored via rules custom for engine; artifact contributions attached on runtime below.
 
     // Baselines + guild bonuses.
     if (options.baseline.knowledge) {
@@ -1016,6 +1711,13 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
     }
 
     const maxHp = stats.health;
+    const artifactStatContrib: Partial<Record<StatKey, number>> = {};
+    for (const k of ['health', 'attack', 'intelligence', 'defense', 'speed'] as StatKey[]) {
+      const v = (artifactTypeContrib[k] ?? 0) + (artifactSlotContrib[k] ?? 0);
+      if (v !== 0) artifactStatContrib[k] = v;
+    }
+    // Include artifact proficiency bonus inside rules bag custom map for engine.
+   (w.agg.rules.custom as Record<string, number>).artifactStatSlotTotal = artifactStatSlotTotal;
     allies.push({
       ...w.runtime,
       stats,
@@ -1035,6 +1737,20 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
       spellClassPct,
       offClassSpellPct,
       canaChance,
+      rules: w.agg.rules,
+      irBindings: w.agg.bindings,
+      runtimeBindings: w.agg.runtimeBindings,
+      alwaysStatuses: w.agg.alwaysStatuses,
+      statusImmunity: w.agg.statusImmunity,
+      statusResistant: w.agg.statusResistant,
+      initialMinions: w.agg.initialMinions,
+      namedFlags: w.agg.namedFlags,
+      artifactTypeContrib,
+      artifactStatSlotContrib: artifactSlotContrib,
+      artifactStatContrib,
+      artifactProficientBonus,
+      artifactStatSlotTotal,
+      flatStatBonus: statFlat,
     });
   }
 
@@ -1050,6 +1766,7 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
     coverage: summarizeCoverage(entries),
     avgBase,
     warnings,
+    engineStats: estats,
   };
 }
 

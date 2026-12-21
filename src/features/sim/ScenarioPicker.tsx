@@ -7,9 +7,9 @@ import { gateEnemyLevel } from '../../lib/sim/assumptions';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { normalizeSimEncounter } from '../../lib/sim/settings';
 import type {
-  ResolvedScenario, ScenarioDef, ScenariosData, SimEncounter, SimOptions,
+  ResolvedScenario, ScenariosData, SimEncounter, SimOptions,
 } from '../../lib/sim/types';
-import type { AppData, DataIndexes } from '../../lib/types';
+import type { AppData, DataIndexes, ScenarioDef } from '../../lib/types';
 import { Modal } from '../../components/ui';
 import { EncounterBuilder, cloneEncounterForBuilder, countEncounterValid } from './EncounterBuilder';
 import './sim.css';
@@ -33,11 +33,11 @@ const PICKER_CATEGORY_LABELS: Record<ScenarioDef['category'], string> = {
 };
 
 const CONFIDENCE_LABELS: Record<ScenarioDef['confidence'], string> = {
-  verified: 'Verified',
-  template: 'Template',
+  verified: 'Data-backed',
+  template: 'Wiki template',
   profile: 'Profile',
   derived: 'Derived',
-  proxy: 'Proxy',
+  proxy: 'Proxy template',
 };
 
 const STATS_POLICY_LABELS: Record<ScenarioDef['statsPolicy'], string> = {
@@ -75,11 +75,11 @@ function statsPolicyTone(policy: ScenarioDef['statsPolicy']): SimBadgeTone {
 export function badgeToneFor(label: string): SimBadgeTone {
   const l = label.toLowerCase();
   if (l === SCENARIO_ABOVE_RD_LABEL.toLowerCase()) return 'warn';
-  if (l === 'verified' || l === 'data-backed stats') return 'good';
-  if (l === 'template' || l === 'derived') return 'info';
+  if (l === 'data-backed' || l === 'data-backed stats') return 'good';
+  if (l === 'wiki template' || l === 'derived' || l === 'template') return 'info';
   if (l === 'mixed stats') return 'warn';
   if (l === 'profile' || l === 'profile only') return 'violet';
-  if (l === 'proxy' || l === 'proxy stats' || l.includes('warning') || l.includes('fallback') || l.includes('override')) return 'warn';
+  if (l === 'proxy template' || l === 'proxy' || l === 'proxy stats' || l.includes('warning') || l.includes('fallback') || l.includes('override')) return 'warn';
   if (l.includes('clear')) return 'gold';
   if (l === 'dummy' || l === 'no enemy turns') return 'neutral';
   return 'neutral';
@@ -103,7 +103,7 @@ export function scenarioDefHasWaves(def: ScenarioDef): boolean {
 
 /** Profile-only entries and entries without modeled waves stay readable but cannot be simulated. */
 export function scenarioDefBlockedReason(def: ScenarioDef): string | null {
-  if (def.statsPolicy === 'profile-only') return 'Profile only — no verified enemy stats';
+  if (def.statsPolicy === 'profile-only') return 'Profile only — no documented enemy stats';
   if (!scenarioDefHasWaves(def)) return 'Profile only — no modeled enemy waves';
   return null;
 }
@@ -200,16 +200,38 @@ export function scenarioAboveRdWarning(
   return `Above selected RD — scenario depth RD ${tag.libraryRd} is higher than the current Realm Depth (${tag.currentRd}); still simulatable, and RD never scales enemy level.`;
 }
 
+/** Resolve the optional data-layer scenario definition carried on a resolved scenario. */
+export function resolvedScenarioDef(resolved: ResolvedScenario): ScenarioDef | null {
+  return (resolved.scenarioDef as ScenarioDef | undefined) ?? null;
+}
+
+/** Concise, accurate Gate profile wording built from the scenario's own documented fields. */
+function gateProfileSummary(def: ScenarioDef | null): string | null {
+  if (!def) return null;
+  const bits: string[] = [];
+  if (def.avatarBacked) bits.push('Avatar-backed god template');
+  if (def.companionPoolSize != null) bits.push(`${def.companionPoolSize}-creature companion pool draw`);
+  if (def.gateModifiers?.indirectDamageReductionPct != null) bits.push(`${def.gateModifiers.indirectDamageReductionPct}% indirect DR`);
+  if (def.traitName) bits.push(`challenge trait ${def.traitName}`);
+  if (bits.length === 0) return null;
+  return `${bits.join(' · ')} — proxy approximations; documented trait/modifiers are modeled in simulation`;
+}
+
 /** Concise, honest warning lines (RD depth, proxy / template / fallback) for a resolved scenario. */
 export function scenarioNoticeLines(resolved: ResolvedScenario, options?: Pick<SimOptions, 'realmDepth'>): string[] {
   const lines: string[] = [];
   const add = (line: string | null) => { if (line && !lines.includes(line)) lines.push(line); };
   if (options) add(scenarioAboveRdWarning(resolved, options));
-  if (resolved.category === 'gate') add('Proxy god stats · god challenge trait unmodeled');
-  else if (resolved.statsPolicy === 'proxy') add('Proxy enemy stats — numbers are approximations');
-  else if (resolved.statsPolicy === 'mixed') add('Mixed data-backed and proxy stats — proxy enemies are approximations');
+  const def = resolvedScenarioDef(resolved);
+  if (resolved.category === 'gate') {
+    add(gateProfileSummary(def) ?? 'Avatar-backed god template — proxy approximations; documented trait/modifiers are modeled in simulation');
+  } else if (resolved.statsPolicy === 'proxy') {
+    add('Proxy enemy stats — numbers are approximations');
+  } else if (resolved.statsPolicy === 'mixed') {
+    add('Mixed data-backed and proxy stats — proxy enemies are approximations');
+  }
   for (const warning of resolved.warnings) {
-    if (resolved.category === 'gate' && /uses proxy enemy stats/i.test(warning)) continue;
+    if (resolved.category === 'gate' && /(uses proxy enemy stats|avatar-backed god template|gate proxy template)/i.test(warning)) continue;
     add(warning);
   }
   return lines;
@@ -396,6 +418,9 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
     return normalizedCustom ? { ...options, scenario: 'custom', encounter: normalizedCustom, scenarioId: null } : null;
   }, [tab, preset, libraryId, normalizedCustom, options]);
 
+  const gateSpecialFoes = data.scenarios?.meta?.gateSpecialFoes ?? [];
+  const gateIndirectDrPct = data.scenarios?.meta?.gateModifiers?.indirectDamageReductionPct;
+
   const draftResolved = useMemo(
     () => (draftOptions ? resolveSimScenario(draftOptions, data, index) : null),
     [draftOptions, data, index],
@@ -417,7 +442,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
         if (gateDiff !== ALL && String(def.difficulty ?? '') !== gateDiff) return false;
       }
       if (terms.length > 0) {
-        const hay = `${def.name} ${def.realm ?? ''} ${def.group ?? ''} ${(def.tags ?? []).join(' ')} ${def.id} ${PICKER_CATEGORY_LABELS[def.category] ?? ''}`.toLowerCase();
+        const hay = `${def.name} ${def.realm ?? ''} ${def.group ?? ''} ${def.masterName ?? ''} ${def.traitName ?? ''} ${def.klass ?? ''} ${def.race ?? ''} ${(def.mechanics ?? []).join(' ')} ${def.strategy ?? ''} ${(def.tags ?? []).join(' ')} ${def.id} ${PICKER_CATEGORY_LABELS[def.category] ?? ''}`.toLowerCase();
         if (!terms.every((t) => hay.includes(t))) return false;
       }
       return true;
@@ -710,7 +735,31 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
             {allBlocked && (
               <div className="scn-lib-note">
                 <Lock size={12} aria-hidden="true" />
-                <span>Profile-only category: these entries are reference profiles without verified enemy stats and cannot be selected for simulation.</span>
+                <span>Profile-only category: these entries are reference profiles without documented enemy stats and cannot be selected for simulation.</span>
+              </div>
+            )}
+
+            {category === 'gate' && (gateIndirectDrPct != null || gateSpecialFoes.length > 0) && (
+              <div className="scn-gate-extra">
+                {gateIndirectDrPct != null && (
+                  <span className="scn-gate-mod-note">All Gate enemies: {gateIndirectDrPct}% indirect damage reduction (applied to all Gate enemies in simulation).</span>
+                )}
+                {gateSpecialFoes.length > 0 && (
+                  <details className="scn-gate-foes">
+                    <summary>Extra Gate challenge{gateSpecialFoes.length === 1 ? '' : 's'} ({gateSpecialFoes.length})</summary>
+                    <ul>
+                      {gateSpecialFoes.map((foe) => (
+                        <li key={`${foe.name}-${foe.traitId}`}>
+                          <strong>{foe.name}</strong> — {foe.traitName}: {foe.traitText}
+                          {foe.note ? ` ${foe.note}` : ''}
+                          {foe.sourceUrl && (
+                            <> <a href={foe.sourceUrl} target="_blank" rel="noreferrer">Source</a></>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
               </div>
             )}
 
@@ -758,6 +807,228 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
 /* ---------------------------------------------------------------------------
  * ScenarioCard
  * ------------------------------------------------------------------------- */
+/** Documented profile details (collapsed under each card's Details control). */
+function ScenarioProfileDetails({ def, index }: { def: ScenarioDef; index: DataIndexes }) {
+  const blocks: ReactNode[] = [];
+  const add = (key: string, label: string, body: ReactNode) => {
+    blocks.push(
+      <div className="scn-card-extra-block" key={key}>
+        <span className="scn-card-extra-label">{label}</span>
+        {body}
+      </div>,
+    );
+  };
+  const creatureName = (id: string | null | undefined) => (id ? index.creatureById.get(id)?.name ?? id : '');
+  const traitName = (id: string | null | undefined) => (id ? index.traitById.get(id)?.name ?? id : '');
+  const sourceLink = def.sourceUrl ? (
+    <a className="scn-profile-link" href={def.sourceUrl} target="_blank" rel="noreferrer">Source page</a>
+  ) : null;
+
+  if (def.category === 'nether') {
+    const profileBits: string[] = [];
+    if (def.klass) profileBits.push(`Class: ${def.klass}`);
+    if (def.race) profileBits.push(`Race: ${def.race}`);
+    if (def.members?.length) {
+      profileBits.push(`Members: ${def.members.map((m) => `${m.name} (${m.klass} / ${m.race})`).join('; ')}`);
+    }
+    if (profileBits.length > 0) {
+      add('nether-profile', 'Nether Boss profile', <p className="scn-profile-text">{profileBits.join(' · ')}</p>);
+    }
+    if (def.traitName || def.traitTiers?.length) {
+      add('nether-trait', 'Boss trait', (
+        <>
+          {def.traitName && <p className="scn-profile-text"><strong>{def.traitName}</strong></p>}
+          {def.traitTiers && def.traitTiers.length > 0 && (
+            <ul className="scn-profile-list">
+              {def.traitTiers.map((tier) => (
+                <li key={tier.tier}><em>Tier {tier.tier}:</em> {tier.text}</li>
+              ))}
+            </ul>
+          )}
+        </>
+      ));
+    }
+    if (def.traitMaterials?.length || def.tierMaterial) {
+      add('nether-materials', 'Trait materials', (
+        <>
+          {def.traitMaterials && def.traitMaterials.length > 0 && (
+            <p className="scn-profile-text">
+              {def.traitMaterials.map((m) => `${m.name} (Tier ${m.tier})`).join(' · ')}
+            </p>
+          )}
+          {def.tierMaterial && (
+            <p className="scn-profile-text">This tier: {def.tierMaterial.name} (Tier {def.tierMaterial.tier})</p>
+          )}
+        </>
+      ));
+    }
+    if (def.fixedTeamNotes?.length) {
+      add('nether-team', 'Fixed team notes', (
+        <ul className="scn-profile-list">
+          {def.fixedTeamNotes.map((note, i) => <li key={i}>{note}</li>)}
+        </ul>
+      ));
+    }
+  }
+
+  if (def.category === 'falsegod') {
+    const parts = def.parts ?? [];
+    if (parts.length > 0 || def.bodyPartCount != null) {
+      add('falsegod-parts', `Body parts (${def.bodyPartCount ?? parts.length})`, (
+        <ul className="scn-profile-list">
+          {parts.map((part, i) => (
+            <li key={`${part.name}-${i}`}><em>{part.name}:</em> {part.behavior}</li>
+          ))}
+        </ul>
+      ));
+    }
+  }
+
+  if (def.category === 'gate') {
+    const poolSize = def.companionPoolSize ?? def.companionPool?.length ?? def.companionSample?.length ?? 0;
+    const sampleIds = def.companionSample?.length ? def.companionSample : (def.companionPool ?? []).slice(0, 5);
+    const sampleNames = sampleIds.map((id) => creatureName(id)).filter(Boolean);
+    const stats = def.avatarBaseStats;
+    add('gate-avatar', 'Avatar-backed template', (
+      <>
+        <p className="scn-profile-text">
+          {def.avatarBacked ? 'Avatar-backed god template' : 'Gate proxy template'}
+          {def.avatarName ? ` — summonable Avatar ${def.avatarName}` : ''}
+          {def.avatarClass ? ` · ${def.avatarClass}` : ''}
+          {def.ultimateSpell ? ` · Ultimate spell: ${def.ultimateSpell}` : ''}
+        </p>
+        {stats && (
+          <p className="scn-profile-text">
+            Summonable Avatar base stats: HP {stats.health} · Atk {stats.attack} · Int {stats.intelligence}
+            {' '}· Def {stats.defense} · Spd {stats.speed}. Scaled at enemy level with benchmark boss multipliers
+            {' '}(HP ×25, Atk/Int ×1.25, Def ×1.15, Spd ×0.9).
+          </p>
+        )}
+        {def.traitName && (
+          <p className="scn-profile-text">
+            Challenge trait <strong>{def.traitName}</strong>{def.traitText ? ` — ${def.traitText}` : ''}
+          </p>
+        )}
+        {def.gateModifiers?.indirectDamageReductionPct != null && (
+          <p className="scn-profile-text">
+            Gate modifier: {def.gateModifiers.indirectDamageReductionPct}% indirect damage reduction (applied to all Gate enemies in simulation).
+          </p>
+        )}
+        {poolSize > 0 && (
+          <p className="scn-profile-text">
+            Companion pool: {poolSize} creatures
+            {sampleNames.length > 0 ? ` · ${def.companionSample?.length ? 'sample' : 'first'}: ${sampleNames.join(', ')}` : ''}.
+          </p>
+        )}
+      </>
+    ));
+  }
+
+  if (def.category === 'master') {
+    const headerBits: string[] = [];
+    if (def.masterName) headerBits.push(`Master: ${def.masterName}`);
+    if (def.masteryTraitName) headerBits.push(`Mastery trait: ${def.masteryTraitName}`);
+    if (def.wikiAuthor) headerBits.push(`Wiki author: ${def.wikiAuthor}`);
+    if (headerBits.length > 0) {
+      add('master-profile', 'Master template', <p className="scn-profile-text">{headerBits.join(' · ')}</p>);
+    }
+    const dupGroups = def.duplicateGroups ?? [];
+    const dupCount = def.duplicateCount ?? dupGroups.reduce((sum, group) => sum + group.count, 0);
+    if (dupGroups.length > 0 || dupCount > 0) {
+      add('master-duplicates', `Duplicate creature IDs (${dupCount})`, (
+        <ul className="scn-profile-list">
+          {dupGroups.length > 0
+            ? dupGroups.map((group) => <li key={group.creatureId}>{group.name} ×{group.count}</li>)
+            : (def.duplicateCreatureIds ?? []).map((id) => <li key={id}>{creatureName(id)}</li>)}
+        </ul>
+      ));
+    }
+    const guests = def.offRaceGuests ?? [];
+    const guestCount = def.guestCount ?? guests.reduce((sum, guest) => sum + guest.count, 0);
+    if (guests.length > 0 || guestCount > 0) {
+      add('master-guests', `Off-race guests (${guestCount})`, (
+        <ul className="scn-profile-list">
+          {guests.map((guest) => (
+            <li key={guest.creatureId}>
+              {guest.name}{guest.family ? ` (${guest.family})` : ''} ×{guest.count}
+            </li>
+          ))}
+        </ul>
+      ));
+    }
+    if (def.raceChangeTraitIds?.length) {
+      add('master-race-traits', 'Race-change traits', (
+        <p className="scn-profile-text">
+          {def.raceChangeTraitIds.map((id) => traitName(id)).join(' · ')}
+        </p>
+      ));
+    }
+  }
+
+  if (def.category === 'realm') {
+    const isFamilyStack = (def.tags ?? []).includes('family-stack');
+    if (isFamilyStack) {
+      add('realm-family', 'Derived roster sample', (
+        <p className="scn-profile-text">
+          Family six-stack derived from catalogued variants — a deterministic roster sample, not an exact encounter table.
+        </p>
+      ));
+    }
+    if (def.encounterSource) {
+      const src = def.encounterSource;
+      add('realm-source', 'Encounter source', (
+        <p className="scn-profile-text">
+          {src.object ?? src.kind ?? 'Realm encounter'}
+          {src.race ? ` · ${src.race}` : ''}
+          {src.realm ? ` · ${src.realm}` : ''}
+          {src.count != null ? ` · ${src.count} enemies` : ''}
+          {src.sourceUrl && (
+            <> · <a className="scn-profile-link" href={src.sourceUrl} target="_blank" rel="noreferrer">Source page</a></>
+          )}
+        </p>
+      ));
+    }
+    if (def.packPoolKind) {
+      const poolCopy = def.packPoolKind === 'roaming'
+        ? 'Representative pack derived from documented Roaming races; not an exact game encounter.'
+        : def.packPoolKind === 'realm-claims-fallback'
+          ? 'Representative pack from realm claims fallback; not an exact game encounter.'
+          : `Pack pool: ${def.packPoolKind}`;
+      add('realm-pool', 'Pack pool', <p className="scn-profile-text">{poolCopy}</p>);
+    }
+  }
+
+  if (def.mechanics?.length) {
+    add('mechanics', 'Documented mechanics', (
+      <ul className="scn-profile-list">
+        {def.mechanics.map((line, i) => <li key={i}>{line}</li>)}
+      </ul>
+    ));
+  }
+  if (def.strategy) {
+    add('strategy', 'Strategy', <p className="scn-profile-text">{def.strategy}</p>);
+  }
+  if (sourceLink) {
+    add('source', 'Reference', sourceLink);
+  }
+
+  if (blocks.length === 0) return null;
+  return <>{blocks}</>;
+}
+
+function scenarioPolicyNote(def: ScenarioDef): string | null {
+  if (def.category === 'gate') {
+    const bits: string[] = [def.avatarBacked ? 'Avatar-backed template' : 'Gate proxy template'];
+    if (def.gateModifiers?.indirectDamageReductionPct != null) bits.push(`${def.gateModifiers.indirectDamageReductionPct}% indirect DR`);
+    if (def.traitName) bits.push(`trait ${def.traitName}`);
+    bits.push('proxy approximations · traits/modifiers modeled');
+    return bits.join(' · ');
+  }
+  if (def.statsPolicy === 'proxy') return 'Proxy enemy stats · approximations';
+  if (def.statsPolicy === 'mixed') return 'Mixed stats · proxy enemies are approximations';
+  return null;
+}
+
 function ScenarioCard({
   def, selected, onSelect, index, currentRd,
 }: {
@@ -785,6 +1056,13 @@ function ScenarioCard({
   if (def.category === 'gate') {
     const d = def.difficulty ?? 1;
     meta.push(`D${d} · Enemy Lv ${def.enemyLevel ?? gateEnemyLevel(d)}`);
+    if (def.traitName) meta.push(`Trait ${def.traitName}`);
+  } else if (def.category === 'nether' && def.traitName) {
+    meta.push(`Trait ${def.traitName}`);
+  } else if (def.category === 'falsegod' && def.bodyPartCount != null) {
+    meta.push(`${def.bodyPartCount} parts`);
+  } else if (def.category === 'master' && def.masterName) {
+    meta.push(`Master: ${def.masterName}`);
   } else if (def.difficulty != null) {
     meta.push(`D${def.difficulty}`);
   } else if (def.enemyLevel != null && def.allyLevel != null && def.allyLevel !== def.enemyLevel) {
@@ -795,16 +1073,11 @@ function ScenarioCard({
     meta.push(`Lv ${def.allyLevel}`);
   }
 
-  const policyNote = def.category === 'gate'
-    ? 'Proxy god stats · god challenge trait unmodeled'
-    : def.statsPolicy === 'proxy'
-      ? 'Proxy enemy stats · approximations'
-      : def.statsPolicy === 'mixed'
-        ? 'Mixed stats · proxy enemies are approximations'
-        : null;
-
-  const unmodeled = def.unmodeled ?? [];
+  const policyNote = scenarioPolicyNote(def);
   const tags = def.tags ?? [];
+  const isAvatarBacked = tags.includes('avatar-backed') || def.avatarBacked === true;
+  const isFamilyStack = tags.includes('family-stack');
+  const unmodeled = def.unmodeled ?? [];
   const waves = Array.isArray(def.waves) ? def.waves : [];
 
   const content = (
@@ -827,6 +1100,8 @@ function ScenarioCard({
             {SCENARIO_ABOVE_RD_LABEL}
           </span>
         )}
+        {isAvatarBacked && <span className="sim-badge is-info">Avatar-backed</span>}
+        {isFamilyStack && <span className="sim-badge is-info">Family six-stack · derived</span>}
       </span>
       {meta.length > 0 && <span className="scn-card-meta">{meta.join(' · ')}</span>}
       {def.description && <span className="scn-card-desc">{def.description}</span>}
@@ -896,6 +1171,7 @@ function ScenarioCard({
               ))}
             </div>
           )}
+          <ScenarioProfileDetails def={def} index={index} />
           {unmodeled.length > 0 && (
             <div className="scn-card-extra-block">
               <span className="scn-card-extra-label">Unmodeled notes ({unmodeled.length})</span>

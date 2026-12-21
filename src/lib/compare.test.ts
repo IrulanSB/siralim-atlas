@@ -6,8 +6,10 @@ import { buildIndexes } from './sim/dataCore';
 import { createEmptyBuild } from './build';
 import * as compareLib from './compare';
 import {
+  buildContentFingerprint,
   formatCompareKey,
   myBuildEntry,
+  parseCompareKey,
   sharedEntry,
   suggestRelevantLibrary,
 } from './compare';
@@ -64,7 +66,6 @@ function makeRecord(build: Build, overrides: Partial<SharedBuildRecord> = {}): S
     author: overrides.author ?? 'Author',
     credit: overrides.credit ?? 'Author',
     description: overrides.description ?? '',
-    license: 'cc-by-4.0',
     reviewer: 'Reviewer',
     reviewedAt: '2026-01-01T00:00:00.000Z',
     approvedAt: '2026-01-01T00:00:00.000Z',
@@ -329,6 +330,36 @@ describe('compare helpers on shared builds', () => {
     expect(absHigh.reasons).toContain('high modeled coverage');
     expect(absLow.reasons).not.toContain('high modeled coverage');
     expect(absHigh.score).toBeGreaterThan(absLow.score);
+  });
+
+  it('parses canonical compare keys for saved builds and shared library ids (including colons)', () => {
+    expect(parseCompareKey('mine:build_1')).toEqual({ source: 'mine', id: 'build_1' });
+    expect(parseCompareKey('  lib:shared:chain-lightning-evoker  ')).toEqual({ source: 'library', id: 'shared:chain-lightning-evoker' });
+    expect(formatCompareKey('library', 'shared:id:with:colons')).toBe('lib:shared:id:with:colons');
+    expect(formatCompareKey('mine', '  ')).toBe('');
+    expect(parseCompareKey('')).toBeNull();
+    expect(parseCompareKey('lib:')).toBeNull();
+    expect(parseCompareKey('community:old')).toBeNull();
+    expect(parseCompareKey(42 as unknown as string)).toBeNull();
+  });
+
+  it('produces deterministic content fingerprints that ignore cosmetic fields', () => {
+    const base = evokerBuild('Fingerprint');
+    base.id = 'build_fp';
+    const fp = buildContentFingerprint(base);
+    expect(fp).toBe(buildContentFingerprint({ ...base }));
+    expect(fp).not.toBe('none');
+    expect(buildContentFingerprint({ ...base, name: 'Renamed', notes: 'cosmetic', updatedAt: '2099-01-01T00:00:00.000Z' })).toBe(fp);
+    const edited = structuredClone(base);
+    edited.party[0].creatureId = 'creature:abomination-brute';
+    expect(buildContentFingerprint(edited)).not.toBe(fp);
+    const anointed = { ...base, anointments: ['perk:some'] };
+    expect(buildContentFingerprint(anointed)).not.toBe(fp);
+    const artifacts = structuredClone(base);
+    artifacts.party[0].artifact.tier = 50;
+    expect(buildContentFingerprint(artifacts)).not.toBe(fp);
+    expect(buildContentFingerprint(null)).toBe('none');
+    expect(buildContentFingerprint(undefined)).toBe('none');
   });
 
   it('omits zero-signal unrelated records and handles an empty library safely', () => {

@@ -108,9 +108,6 @@ class ApprovalTestBase(unittest.TestCase):
                 "tags": ["beginner-friendly", "tanky"],
                 "summary": SUMMARY,
                 "strategy": STRATEGY,
-                "license": "cc-by-4.0",
-                "licenseAccepted": True,
-                "declarationAccepted": True,
                 "experimental": False,
                 "plannerUrl": "https://berated-bert.github.io/siralim-planner/#abc",
                 "sourceUrl": "https://example.com/posts/123",
@@ -157,14 +154,17 @@ class TestPacketValidation(ApprovalTestBase):
         self.assertEqual(errors, [])
         self.assertTrue(any("Nether Stone blueprint has entries" in w for w in warnings))
 
-    def test_requires_license_declaration_and_assent(self) -> None:
-        for key in ("license", "licenseAccepted", "declarationAccepted"):
+    def test_rejects_legacy_license_and_declaration_fields(self) -> None:
+        # Packets no longer carry license or declaration fields; the strict allowlist rejects them.
+        for key, value in (
+            ("license", "cc-by-4.0"),
+            ("licenseAccepted", True),
+            ("declarationAccepted", True),
+        ):
             packet = self.make_packet()
-            packet["content"][key] = "mit" if key == "license" else False
+            packet["content"][key] = value
             self.assert_invalid(packet, key)
-        packet = self.make_packet()
-        del packet["content"]["declarationAccepted"]
-        self.assert_invalid(packet, "declarationAccepted")
+            self.assert_invalid(packet, "unknown/private content keys")
 
     def test_strict_allowlists_reject_private_and_unknown_fields(self) -> None:
         for location in ("packet", "content", "build", "slot"):
@@ -592,9 +592,8 @@ class TestExtraction(ApprovalTestBase):
         issue_body = (
             "### Submission packet (JSON)\n\n"
             f"{pretty}\n\n"
-            "### Declarations\n\n"
-            "- [X] I built this myself\n\n"
             "### Additional context for the reviewer (optional)\n\n"
+            "- [X] Public issue notes\n\n"
             "_No response_\n"
         )
         self.assertEqual(approve.extract_packet(issue_body), packet)
@@ -602,7 +601,7 @@ class TestExtraction(ApprovalTestBase):
         fenced_section_body = (
             "### Submission packet (JSON)\n\n"
             f"```json\n{pretty}\n```\n\n"
-            "### Declarations\n\n- [X] ok\n"
+            "### Additional context for the reviewer (optional)\n\n- [X] ok\n"
         )
         self.assertEqual(approve.extract_packet(fenced_section_body), packet)
 
@@ -648,7 +647,9 @@ class TestSlugAndRecord(ApprovalTestBase):
         self.assertEqual(record["author"], "Test Player")
         self.assertEqual(record["description"], SUMMARY)
         self.assertEqual(record["setup"], STRATEGY)
-        self.assertEqual(record["license"], "cc-by-4.0")
+        self.assertNotIn("license", record)
+        self.assertNotIn("licenseAccepted", record)
+        self.assertNotIn("declarationAccepted", record)
         self.assertEqual(record["reviewer"], "IrulanSB")
         self.assertEqual(record["reviewerNote"], "Tested at RD 90")
         self.assertEqual(record["reviewedAt"], "2026-12-21T01:02:03Z")
@@ -686,6 +687,8 @@ class TestSlugAndRecord(ApprovalTestBase):
             self.assertEqual(out["description"], SUMMARY)
             self.assertEqual(out["setup"], STRATEGY)
             self.assertEqual(out["extras"]["creatureCount"], 6)
+            self.assertNotIn("license", out)
+            self.assertNotIn("License:", out["build"]["notes"])
 
     def test_build_core_hash_preserves_slot_and_nether_notes_but_strips_local_fields(self) -> None:
         build = self.make_packet()["content"]["build"]
@@ -842,7 +845,7 @@ class TestCli(ApprovalTestBase):
             body = (
                 "### Submission packet (JSON)\n\n"
                 + json.dumps(packet, indent=2)
-                + "\n\n### Declarations\n\n- [X] ok\n"
+                + "\n\n### Additional context for the reviewer (optional)\n\n- [X] ok\n"
             )
             body_path.write_text(body, encoding="utf-8")
             code, out, err = self.run_cli([
@@ -887,7 +890,7 @@ class TestCli(ApprovalTestBase):
         with tempfile.TemporaryDirectory() as tmp:
             tmpdir = Path(tmp)
             approved_dir = tmpdir / "approved"
-            body = "### Submission packet (JSON)\n\n" + json.dumps(self.make_packet(), indent=2) + "\n\n### Declarations\n\n- [X] ok\n"
+            body = "### Submission packet (JSON)\n\n" + json.dumps(self.make_packet(), indent=2) + "\n\n### Additional context for the reviewer (optional)\n\n- [X] ok\n"
             gh_payload = {
                 "title": "[Build submission] Cleric Angel Wall",
                 "body": body,

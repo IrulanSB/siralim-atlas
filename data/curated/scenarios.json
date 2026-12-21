@@ -3,13 +3,14 @@
     "snapshot": "2026-12-19",
     "ruleset": "Siralim Ultimate 2.0",
     "notes": [
-      "Curated scenario source for pipeline/build_scenarios.py. The builder is fully offline and reads only this file plus public/data/creatures.json, traits.json, spells.json, gemProps.json, reference.json and meta.json.",
-      "Rodian Master teams were transcribed from the Siralim Wiki Rodian Creature Masters page (legacy wiki table, itself sourced from Aster's Steam guide) on 2026-12-20. Two wiki spelling errors were resolved to canonical creature names (Gloopidator -> Gloopdiator; Manticore Conquerer -> Manticore Conqueror). All 156 teams resolve to real creature IDs with base stats. 33 teams intentionally repeat one or more creature IDs exactly as printed in the wiki table; duplicate creature IDs are allowed and preserved for Master team waves (unlike realm family stacks and representative packs, which require six distinct creatures).",
-      "Nether Boss trait names and tier descriptions were transcribed from the Siralim Wiki Nether Bosses page on 2026-12-20. Tier depths follow the wiki order (Tier 1: 70+5*i, Tier 2: 245+5*i, Tier 3: 420+5*i).",
-      "Gate god traits and the Difficulty 1-10 enemy level table come from the Siralim Wiki Gate of the Gods page; god-to-realm mapping comes from reference.json. God stats are not documented, so Gate scenarios use a clearly labelled proxy whose base stats are the average base stats of all statted creatures, proxy class Chaos, followed by 5 deterministic real creatures from the god's realm. The proxy enemy is marked isBoss=true, so the engine scales the proxy base stats at the enemy level (level x base x 30% neutral personality) and then applies benchmark boss multipliers: health x25, attack x1.25, intelligence x1.25, defense x1.15, speed x0.9. Gate god challenge trait, Nether Orbs and other god-specific mechanics are unmodeled and disclosed in every Gate scenario's description, provenance, notes and unmodeled list.",
-      "Story boss realms/depths come from the Siralim Ultimate JP Wiki walkthrough (Realm 1~30 and Realm 31~63, accessed 2026-12-20) and boss names from the installed 2.0 game strings. Boss stats and companions are not documented; story scenarios carry no waves.",
-      "False God lore comes from installed 2.0 game strings; bounty costs/specializations/inscriptions from the wiki Guilds table and reference.json; the six-part boss structure note comes from the JP Wiki final-boss walkthrough.",
-      "Family stacks and realm packs are derived from real creature IDs and base stats in public/data/creatures.json. Realm representative packs are deterministic roster samples, not exact encounters."
+      "Curated scenario source for pipeline/build_scenarios.py. The builder is fully offline and reads only this file plus public/data/creatures.json, traits.json, materials.json, spells.json, gemProps.json, reference.json and meta.json.",
+      "Rodian Master teams were transcribed from the Siralim Wiki Rodian Creature Masters page (legacy wiki table, itself sourced from Aster's Steam guide). Personal names for all 156 Masters are canonicalized from the installed 2.0 localization masters table; the original wiki author is kept as wikiAuthor where it differs. All 156 teams resolve to real creature IDs with base stats; 33 teams intentionally repeat creature IDs as printed in the wiki table; off-race guests and duplicate metadata are emitted per team.",
+      "Nether Boss names, traits and tier texts come from the Siralim Wiki Nether Bosses page (fetched 2026-12-20); class/race, fixed-team notes and strategy summaries come from the Siralim Ultimate JP Wiki Nether Boss page (https://wikiwiki.jp/siralim_ult/Nether%20Boss). Tier depths follow the wiki order (Tier 1: 70+5*i, Tier 2: 245+5*i, Tier 3: 420+5*i).",
+      "Gate of the Gods traits and the Difficulty 1-10 enemy level table come from the Siralim Wiki Gate of the Gods page; god-to-realm mapping and summonable Avatars (stats/class/ultimate spell) come from reference.json/creatures.json. No separate Gate-god stat block is published, so the god enemy is an explicitly labelled Avatar-backed template (challenge traits differ from summonable Avatars). The wiki's global Gate modifier (65% indirect damage reduction on all enemies) is recorded per scenario but not yet simulated.",
+      "Gate companions are a deterministic representative draw from the god realm's documented Roaming-race pool (wiki.gg Realm pages, excluding object-only races, Dumpling and Exotic; unknown-RD Underdwellers with a realm claim are included). They are not the game's exact random companions.",
+      "Story boss realms/depths come from the Siralim Ultimate JP Wiki walkthrough (Realm 1~30 and Realm 31~63, accessed 2026-12-20) and boss names from the installed 2.0 game strings. The final Caliban entry records Realm Depth 63 per the installed 2.0 achievement, noting that the JP walkthrough labels the final gauntlet 'Realm Death 64'. Documented JP mechanics are recorded for seven story encounters; boss stats and companion rosters are not documented, so story scenarios carry no waves.",
+      "False God lore comes from installed 2.0 game strings; bounty costs/specializations/inscriptions come from the wiki Guilds table and reference.json; six-part body layouts, per-part behaviors, revivals (Caliban only), Jotun's immunity/Timewalk lock and other mechanics come from the individual Siralim Wiki False God pages cached by fetch_wiki.py.",
+      "Family stacks are derived roster samples of documented '6 of race' realm object encounters (House of Cards, Wishing Stars/Glory, Drake Eggs, Spider Eggs, Masks); realm representative packs use statted creatures from documented Roaming races in each realm page. Neither is an exact encounter table."
     ]
   },
   "familyStacks": [
@@ -28,8 +29,8 @@
         "Joker Luckmantria",
         "Spade Luckmantria"
       ],
-      "confidence": "verified",
-      "description": "Exact six-variant Luckmantria family stack: Ace, Club, Diamond, Heart, Joker and Spade Luckmantria. Every enemy is a real statted creature from the verified creature catalog; all six variants are documented wild in Gambler's Hive.",
+      "confidence": "derived",
+      "description": "Derived six-creature Luckmantria roster sample for the Gambler's Hive House of Cards object encounter (the realm page documents a fight with 6 Luckmantria). The six listed creatures are real statted Luckmantria variants forming a deterministic roster sample, not an exact species list.",
       "tags": [
         "realm",
         "family-stack",
@@ -41,7 +42,7 @@
         {
           "kind": "creature-catalog",
           "label": "Siralim Atlas creature catalog — Luckmantria variants",
-          "detail": "All six Luckmantria variants exist as statted creatures with base stats and wild realm acquisition claims in Gambler's Hive.",
+          "detail": "The listed Luckmantria creatures exist as statted creatures with base stats and documented realm acquisition claims in Gambler's Hive.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Luckmantria",
@@ -49,18 +50,36 @@
         },
         {
           "kind": "family-roster",
-          "label": "Complete Luckmantria family (6 of 6 variants)",
-          "detail": "No family variant is omitted; variant names are Ace, Club, Diamond, Heart, Joker and Spade.",
+          "label": "Derived Luckmantria roster sample",
+          "detail": "All six catalogued Luckmantria variants are used as a deterministic six-creature roster sample; the actual encounter can choose any six Luckmantria creatures.",
           "evidence": "derived",
           "confidence": "derived",
           "sourceRef": "creatures.json"
+        },
+        {
+          "kind": "realm-object-encounter",
+          "label": "Gambler's Hive — House of Cards (6 Luckmantria)",
+          "detail": "House of Cards: offers a fight with 6 Luckmantria and rewards favor. This scenario is a derived six-creature roster sample for that documented object encounter, not an exact species list.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "House of Cards",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gambler's_Hive"
         }
       ],
       "unmodeled": [
-        "Family stack composition is a catalog grouping of all six real variants, not a documented fixed encounter table.",
+        "House of Cards triggers a fight with 6 Luckmantria; the actual species, levels, traits, gems and Realm Instability effects are randomized and not specified.",
+        "This stack is a derived roster sample of the six catalogued Luckmantria variants, not an exact encounter table.",
         "Enemy levels, traits, gems and realm modifiers are not specified by this scenario."
       ],
-      "notes": "All six enemies are distinct real creature IDs with base stats. Realm Depth shown is the highest variant min-depth (Joker Luckmantria, 75)."
+      "notes": "Derived roster sample of the Gambler's Hive House of Cards '6 Luckmantria' encounter, not exact species. All six enemies are distinct real creature IDs with base stats. Realm Depth shown is the highest variant min-depth (Joker Luckmantria, 75).",
+      "encounterSource": {
+        "kind": "realm-object",
+        "realm": "Gambler's Hive",
+        "object": "House of Cards",
+        "race": "Luckmantria",
+        "count": 6,
+        "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gambler's_Hive"
+      }
     },
     {
       "id": "realm:family:unicorn",
@@ -78,7 +97,7 @@
         "Unicorn Vivifier"
       ],
       "confidence": "derived",
-      "description": "Six Unicorn-prefixed variants: Consecrator, Firewalker, Holycaster, Stormbringer, Thundercracker and Vivifier. Every enemy is a real statted creature documented wild in Azure Dream.",
+      "description": "Derived six-creature Unicorn roster sample for the Azure Dream Wishing Stars / Glory object encounter (the realm page documents a fight with 6 Unicorns). The listed creatures are the six Unicorn-prefixed variants, a deterministic roster sample; the actual encounter may include Pegasus, which shares the Unicorn race in the catalog.",
       "tags": [
         "realm",
         "family-stack",
@@ -90,7 +109,7 @@
         {
           "kind": "creature-catalog",
           "label": "Siralim Atlas creature catalog — Unicorn variants",
-          "detail": "All six Unicorn-prefixed variants exist as statted creatures with base stats and wild realm acquisition claims in Azure Dream.",
+          "detail": "The listed Unicorn creatures exist as statted creatures with base stats and documented realm acquisition claims in Azure Dream.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Unicorn",
@@ -98,18 +117,36 @@
         },
         {
           "kind": "family-roster",
-          "label": "Unicorn family selection (6 of 7 family entries)",
-          "detail": "The creature catalog also lists Pegasus in the Unicorn race/family; Pegasus is not one of the six Unicorn-prefixed variants, so it is excluded.",
+          "label": "Derived Unicorn roster sample",
+          "detail": "The catalog contains seven entries in the Unicorn race/family, including Pegasus; this deterministic sample uses the six Unicorn-prefixed variants and notes that Pegasus may appear in the actual 6-Unicorn object encounter.",
           "evidence": "derived",
           "confidence": "derived",
           "sourceRef": "creatures.json"
+        },
+        {
+          "kind": "realm-object-encounter",
+          "label": "Azure Dream — Wishing Stars (Glory) (6 Unicorn)",
+          "detail": "Wishing Stars: wishing for Glory allows a fight with 6 Unicorns. This scenario is a derived six-creature roster sample for that documented object encounter, not an exact species list.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Wishing Stars (Glory)",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Azure_Dream"
         }
       ],
       "unmodeled": [
-        "Selection of the six Unicorn-prefixed variants (excluding Pegasus) is a deterministic roster grouping, not a fixed encounter table.",
+        "Wishing Stars (Glory) triggers a fight with 6 Unicorns; the actual species (which may include Pegasus), levels, traits, gems and Realm Instability effects are randomized and not specified.",
+        "This stack is a derived roster sample of six Unicorn-prefixed variants, not an exact encounter table.",
         "Enemy levels, traits, gems and realm modifiers are not specified by this scenario."
       ],
-      "notes": "Six real creature IDs with base stats; Pegasus shares the Unicorn family in the catalog but is not a Unicorn-prefixed variant."
+      "notes": "Derived roster sample of the Azure Dream Wishing Stars/Glory '6 Unicorns' encounter, not exact species. Pegasus shares the Unicorn race and may appear in the real encounter; this sample lists the six Unicorn-prefixed variants. Six real creature IDs with base stats.",
+      "encounterSource": {
+        "kind": "realm-object",
+        "realm": "Azure Dream",
+        "object": "Wishing Stars (Glory)",
+        "race": "Unicorn",
+        "count": 6,
+        "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Azure_Dream"
+      }
     },
     {
       "id": "realm:family:wyvern",
@@ -126,8 +163,8 @@
         "Wyvern Toxicfang",
         "Wyvern Windrider"
       ],
-      "confidence": "verified",
-      "description": "Exact six-variant Wyvern family stack: Airslayer, Daybreaker, Skystalker, Sonicscreecher, Toxicfang and Windrider. Every enemy is a real statted creature documented wild in Faraway Enclave.",
+      "confidence": "derived",
+      "description": "Derived six-creature Wyvern roster sample for the Faraway Enclave Drake Eggs object encounter (the realm page documents a battle with 6 Wyverns). The six listed creatures are real statted Wyvern variants forming a deterministic roster sample, not an exact species list.",
       "tags": [
         "realm",
         "family-stack",
@@ -139,7 +176,7 @@
         {
           "kind": "creature-catalog",
           "label": "Siralim Atlas creature catalog — Wyvern variants",
-          "detail": "All six Wyvern family variants exist as statted creatures with base stats and wild realm acquisition claims in Faraway Enclave.",
+          "detail": "The listed Wyvern creatures exist as statted creatures with base stats and documented realm acquisition claims in Faraway Enclave.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Wyvern",
@@ -147,18 +184,36 @@
         },
         {
           "kind": "family-roster",
-          "label": "Complete Wyvern family (6 of 6 variants)",
-          "detail": "The Wyvern family contains exactly these six statted variants.",
+          "label": "Derived Wyvern roster sample",
+          "detail": "All six catalogued Wyvern variants are used as a deterministic six-creature roster sample; the actual encounter can choose any six Wyvern creatures.",
           "evidence": "derived",
           "confidence": "derived",
           "sourceRef": "creatures.json"
+        },
+        {
+          "kind": "realm-object-encounter",
+          "label": "Faraway Enclave — Drake Eggs (6 Wyvern)",
+          "detail": "Drake Eggs: interacting with these triggers a battle with 6 Wyverns and rewards 75 favor with Lister. This scenario is a derived six-creature roster sample for that documented object encounter, not an exact species list.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Drake Eggs",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Faraway_Enclave"
         }
       ],
       "unmodeled": [
-        "Family stack composition is a catalog grouping of all six real variants, not a documented fixed encounter table.",
+        "Drake Eggs triggers a battle with 6 Wyverns; the actual species, levels, traits, gems and Realm Instability effects are randomized and not specified.",
+        "This stack is a derived roster sample of the six catalogued Wyvern variants, not an exact encounter table.",
         "Enemy levels, traits, gems and realm modifiers are not specified by this scenario."
       ],
-      "notes": "Six distinct real creature IDs with base stats. This exact six-creature Wyvern team also appears in the wiki Rodian Master table for Therron, Master of Wyverns."
+      "notes": "Derived roster sample of the Faraway Enclave Drake Eggs '6 Wyverns' encounter, not exact species. Six distinct real creature IDs with base stats. This six-creature Wyvern team also appears in the wiki Rodian Master table for Therron, Master of Wyverns.",
+      "encounterSource": {
+        "kind": "realm-object",
+        "realm": "Faraway Enclave",
+        "object": "Drake Eggs",
+        "race": "Wyvern",
+        "count": 6,
+        "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Faraway_Enclave"
+      }
     },
     {
       "id": "realm:family:pit-wraith",
@@ -176,7 +231,7 @@
         "Pit Wraith Redeemer"
       ],
       "confidence": "derived",
-      "description": "Six Pit Wraith variants: Dominator, Liberator, Lord, Obliterator, Overmind and Redeemer. Every enemy is a real statted creature documented wild in Where the Dead Ships Dwell.",
+      "description": "Derived six-creature Pit Wraith roster sample for the Where the Dead Ships Dwell Masks object encounter (the realm page documents a battle with 6 Pit Wraiths). The listed creatures are real statted Pit Wraith variants forming a deterministic roster sample, not an exact species list.",
       "tags": [
         "realm",
         "family-stack",
@@ -188,7 +243,7 @@
         {
           "kind": "creature-catalog",
           "label": "Siralim Atlas creature catalog — Pit Wraith variants",
-          "detail": "All six chosen Pit Wraith variants exist as statted creatures with base stats and wild realm acquisition claims in Where the Dead Ships Dwell.",
+          "detail": "The listed Pit Wraith creatures exist as statted creatures with base stats and documented realm acquisition claims in Where the Dead Ships Dwell.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Pit Wraith",
@@ -196,18 +251,36 @@
         },
         {
           "kind": "family-roster",
-          "label": "Pit Wraith family selection (6 of 7 variants)",
-          "detail": "The family has seven statted variants; this stack excludes the highest-depth variant (Pit Wraith Tormenter, RD 90), matching the six-creature Pit Wraith team in the wiki Rodian Master table.",
+          "label": "Derived Pit Wraith roster sample",
+          "detail": "The family has seven statted variants; this sample selects the six lowest-depth variants (excludes Pit Wraith Tormenter, RD 90). The actual encounter can choose any six Pit Wraith creatures.",
           "evidence": "derived",
           "confidence": "derived",
           "sourceRef": "creatures.json"
+        },
+        {
+          "kind": "realm-object-encounter",
+          "label": "Where the Dead Ships Dwell — Masks (6 Pit Wraith)",
+          "detail": "Masks: may trigger a battle with 6 Pit Wraiths and reward 75 favor. This scenario is a derived six-creature roster sample for that documented object encounter, not an exact species list.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Masks",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Where_the_Dead_Ships_Dwell"
         }
       ],
       "unmodeled": [
-        "Selecting six of seven Pit Wraith variants (excluding Tormenter) is a deterministic roster grouping constrained by the six-enemy wave cap; it is not a fixed encounter table.",
+        "Masks may trigger a battle with 6 Pit Wraiths; the actual species, levels, traits, gems and Realm Instability effects are randomized and not specified.",
+        "This stack is a derived roster sample of six Pit Wraith variants, not an exact encounter table.",
         "Enemy levels, traits, gems and realm modifiers are not specified by this scenario."
       ],
-      "notes": "Six distinct real creature IDs with base stats; Pit Wraith Tormenter (RD 90) is excluded by the deterministic lowest-depth six selection."
+      "notes": "Derived roster sample of the Where the Dead Ships Dwell Masks '6 Pit Wraiths' encounter, not exact species. Six distinct real creature IDs with base stats; Pit Wraith Tormenter (RD 90) is excluded by the deterministic lowest-depth six selection.",
+      "encounterSource": {
+        "kind": "realm-object",
+        "realm": "Where the Dead Ships Dwell",
+        "object": "Masks",
+        "race": "Pit Wraith",
+        "count": 6,
+        "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Where_the_Dead_Ships_Dwell"
+      }
     },
     {
       "id": "realm:family:arachnalisk",
@@ -225,7 +298,7 @@
         "Ancient Arachnalisk"
       ],
       "confidence": "derived",
-      "description": "Six Arachnalisk variants: Canopy, Dragonlair, Spitting, Goliath, Woolly and Ancient Arachnalisk. Every enemy is a real statted creature documented wild in Arachnid Nest.",
+      "description": "Derived six-creature Arachnalisk roster sample for the Arachnid Nest Spider Eggs object encounter (the realm page documents a battle with 6 Arachnalisks). The listed creatures are real statted Arachnalisk variants forming a deterministic roster sample, not an exact species list.",
       "tags": [
         "realm",
         "family-stack",
@@ -237,7 +310,7 @@
         {
           "kind": "creature-catalog",
           "label": "Siralim Atlas creature catalog — Arachnalisk variants",
-          "detail": "All six chosen Arachnalisk variants exist as statted creatures with base stats and wild realm acquisition claims in Arachnid Nest.",
+          "detail": "The listed Arachnalisk creatures exist as statted creatures with base stats and documented realm acquisition claims in Arachnid Nest.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Arachnalisk",
@@ -245,18 +318,36 @@
         },
         {
           "kind": "family-roster",
-          "label": "Arachnalisk family selection (6 of 8 variants)",
-          "detail": "The family has eight statted variants. The six lowest-depth wild variants are selected; Creeping Arachnalisk (RD 90) and Razorweb Arachnalisk (RD 415, no wild realm claim) are excluded by the deterministic selection.",
+          "label": "Derived Arachnalisk roster sample",
+          "detail": "The family has eight statted variants; this sample selects the six lowest-depth wild variants (excludes Creeping Arachnalisk RD 90 and Razorweb Arachnalisk RD 415). The actual encounter can choose any six Arachnalisk creatures.",
           "evidence": "derived",
           "confidence": "derived",
           "sourceRef": "creatures.json"
+        },
+        {
+          "kind": "realm-object-encounter",
+          "label": "Arachnid Nest — Spider Eggs (6 Arachnalisk)",
+          "detail": "Spider Eggs: may trigger a battle with 6 Arachnalisks and reward 75 favor. This scenario is a derived six-creature roster sample for that documented object encounter, not an exact species list.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Spider Eggs",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Arachnid_Nest"
         }
       ],
       "unmodeled": [
-        "Selecting six of eight Arachnalisk variants is a deterministic roster grouping constrained by the six-enemy wave cap; it is not a fixed encounter table.",
+        "Spider Eggs may trigger a battle with 6 Arachnalisks; the actual species, levels, traits, gems and Realm Instability effects are randomized and not specified.",
+        "This stack is a derived roster sample of six Arachnalisk variants, not an exact encounter table.",
         "Enemy levels, traits, gems and realm modifiers are not specified by this scenario."
       ],
-      "notes": "Six distinct real creature IDs with base stats; Creeping (RD 90) and Razorweb (RD 415, no wild realm claim) are excluded."
+      "notes": "Derived roster sample of the Arachnid Nest Spider Eggs '6 Arachnalisks' encounter, not exact species. Six distinct real creature IDs with base stats; Creeping (RD 90) and Razorweb (RD 415, no wild realm claim) are excluded by the deterministic selection.",
+      "encounterSource": {
+        "kind": "realm-object",
+        "realm": "Arachnid Nest",
+        "object": "Spider Eggs",
+        "race": "Arachnalisk",
+        "count": 6,
+        "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Arachnid_Nest"
+      }
     }
   ],
   "storyBosses": [
@@ -289,13 +380,26 @@
           "confidence": "community",
           "sourceRef": "Realm Depth1~3 Blood Grove",
           "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        },
+        {
+          "kind": "jp-wiki-mechanics",
+          "label": "Story mechanics — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Documented battle mechanics: At battle start Kiichi afflicts the player party with Bleeding (JP walkthrough).",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm 1~30 / Realm 31~63 walkthrough",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
         }
       ],
       "unmodeled": [
-        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
-        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+        "Boss base stats, level, traits and fixed companion stats are not documented in structured data; no enemy wave is invented.",
+        "Documented mechanics are recorded in the mechanics field for reference only; they are not simulated by the engine.",
+        "This scenario remains a profile-only reference entry."
       ],
-      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+      "notes": "Profile-only story boss; no waves. Documented JP mechanic: battle-start Bleeding on the player party (not simulated).",
+      "mechanics": [
+        "At battle start Kiichi afflicts the player party with Bleeding (JP walkthrough)."
+      ]
     },
     {
       "id": "story:myrtle",
@@ -363,13 +467,26 @@
           "confidence": "community",
           "sourceRef": "Realm Depth7~9 Caustic Reactor",
           "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        },
+        {
+          "kind": "jp-wiki-mechanics",
+          "label": "Story mechanics — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Documented battle mechanics: Loid afflicts Scorned when attacking and Silenced when casting a spell (JP walkthrough; matches his later Nether Boss Tier 1 behaviour).",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm 1~30 / Realm 31~63 walkthrough",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
         }
       ],
       "unmodeled": [
-        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
-        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+        "Boss base stats, level, traits and fixed companion stats are not documented in structured data; no enemy wave is invented.",
+        "Documented mechanics are recorded in the mechanics field for reference only; they are not simulated by the engine.",
+        "This scenario remains a profile-only reference entry."
       ],
-      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+      "notes": "Profile-only story boss; no waves. Documented JP mechanic: attacks apply Scorned, casts apply Silenced (not simulated).",
+      "mechanics": [
+        "Loid afflicts Scorned when attacking and Silenced when casting a spell (JP walkthrough; matches his later Nether Boss Tier 1 behaviour)."
+      ]
     },
     {
       "id": "story:giran",
@@ -476,14 +593,29 @@
           "confidence": "community",
           "sourceRef": "Realm Depth16~18 The Swamplands",
           "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        },
+        {
+          "kind": "jp-wiki-mechanics",
+          "label": "Story mechanics — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Documented battle mechanics: The trial is six Aspect-race enemies led by Genggai (Genggai, Shijian, Donji, Chuntian, Xiatian, Qiuji). All enemies are Aspect race with high dodge; the enemy side is immune to indirect damage. JP walkthrough recommends spells or unavoidable attacks (for example Hell Knight) because evasion and indirect immunity blunt ordinary attacks.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm 1~30 / Realm 31~63 walkthrough",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
         }
       ],
       "unmodeled": [
-        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
-        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry.",
-        "Six conjured Aspect bosses (Genggai, Shijian, Donji, Chuntian, Xiatian, Qiuji) are named in the installed 2.0 game strings; their enemy composition and stats are not documented in structured data."
+        "Boss base stats, level, traits and fixed companion stats are not documented in structured data; no enemy wave is invented.",
+        "Documented mechanics are recorded in the mechanics field for reference only; they are not simulated by the engine.",
+        "This scenario remains a profile-only reference entry.",
+        "Six conjured Aspect bosses (Genggai, Shijian, Donji, Chuntian, Xiatian, Qiuji) are named in the installed 2.0 game strings; their individual stats and AI are not documented in structured data."
       ],
-      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+      "notes": "Profile-only story boss; no waves. Documented JP mechanics: six Aspect enemies led by Genggai, high dodge and immunity to indirect damage (not simulated).",
+      "mechanics": [
+        "The trial is six Aspect-race enemies led by Genggai (Genggai, Shijian, Donji, Chuntian, Xiatian, Qiuji).",
+        "All enemies are Aspect race with high dodge; the enemy side is immune to indirect damage.",
+        "JP walkthrough recommends spells or unavoidable attacks (for example Hell Knight) because evasion and indirect immunity blunt ordinary attacks."
+      ]
     },
     {
       "id": "story:xyrxzys",
@@ -589,13 +721,28 @@
           "confidence": "community",
           "sourceRef": "Realm Depth25~27 Azure Dream",
           "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        },
+        {
+          "kind": "jp-wiki-mechanics",
+          "label": "Story mechanics — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Documented battle mechanics: Qila frequently gains a very high-potency Barrier buff that absorbs damage. Qila's followers are all Life-class creatures and can heal/revive, prolonging the fight. JP walkthrough suggests buff removal/steal, Blighted, or focused burst such as Hell Knight.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm 1~30 / Realm 31~63 walkthrough",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
         }
       ],
       "unmodeled": [
-        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
-        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+        "Boss base stats, level, traits and fixed companion stats are not documented in structured data; no enemy wave is invented.",
+        "Documented mechanics are recorded in the mechanics field for reference only; they are not simulated by the engine.",
+        "This scenario remains a profile-only reference entry."
       ],
-      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+      "notes": "Profile-only story boss; no waves. Documented JP mechanics: frequent high-potency Barrier plus Life-class healing/revival followers (not simulated).",
+      "mechanics": [
+        "Qila frequently gains a very high-potency Barrier buff that absorbs damage.",
+        "Qila's followers are all Life-class creatures and can heal/revive, prolonging the fight.",
+        "JP walkthrough suggests buff removal/steal, Blighted, or focused burst such as Hell Knight."
+      ]
     },
     {
       "id": "story:vitja-gemlings",
@@ -627,14 +774,28 @@
           "confidence": "community",
           "sourceRef": "Realm Depth28~30 Temple of Lies",
           "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        },
+        {
+          "kind": "jp-wiki-mechanics",
+          "label": "Story mechanics — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Documented battle mechanics: Vitja is accompanied by Gemlings (animating Spell Gem creatures). Vitja takes no damage while any Gemling ally is alive; Gemlings cast spells when they die (death casts).",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm 1~30 / Realm 31~63 walkthrough",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
         }
       ],
       "unmodeled": [
-        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
-        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry.",
-        "The walkthrough notes the story fight escorts Vitja with Gemlings (animated Spell Gems); exact Gemling identities and counts are not stored in structured data."
+        "Boss base stats, level, traits and fixed companion stats are not documented in structured data; no enemy wave is invented.",
+        "Documented mechanics are recorded in the mechanics field for reference only; they are not simulated by the engine.",
+        "This scenario remains a profile-only reference entry.",
+        "Gemling identities, counts and stats are not documented in structured data."
       ],
-      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+      "notes": "Profile-only story boss; no waves. Documented JP mechanics: Vitja is protected while Gemlings live and dying Gemlings cast spells (not simulated).",
+      "mechanics": [
+        "Vitja is accompanied by Gemlings (animated Spell Gem creatures).",
+        "Vitja is immune to damage while any Gemling ally is alive; Gemlings cast spells when they die (death casts)."
+      ]
     },
     {
       "id": "story:imp-impington",
@@ -962,13 +1123,28 @@
           "confidence": "community",
           "sourceRef": "Realm Depth55~57 Torture Chamber",
           "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        },
+        {
+          "kind": "jp-wiki-mechanics",
+          "label": "Story mechanics — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Documented battle mechanics: Tartarith is immune to all damage/debuffs except from Tenebris (inspect trait description). The fight is a survival test: after a number of turns, Tenebris automatically intervenes and deals indirect damage to Tartarith until it dies; the exact interval is undocumented. Tartarith is alone in current 2.0 (the JP note says earlier versions could include a Mythicant Populi add that reduced the Tenebris damage via indirect-damage reduction).",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm 1~30 / Realm 31~63 walkthrough",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
         }
       ],
       "unmodeled": [
-        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
-        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+        "Boss base stats, level, traits and fixed companion stats are not documented in structured data; no enemy wave is invented.",
+        "Documented mechanics are recorded in the mechanics field for reference only; they are not simulated by the engine.",
+        "This scenario remains a profile-only reference entry."
       ],
-      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+      "notes": "Profile-only story boss; no waves. Documented JP mechanics: Tartarith is immune except to periodic Tenebris indirect damage; survive until Tenebris intervenes (not simulated).",
+      "mechanics": [
+        "Tartarith is immune to all damage/debuffs except from Tenebris (inspect trait description).",
+        "The fight is a survival test: after a number of turns, Tenebris automatically intervenes and deals indirect damage to Tartarith until it dies; the exact interval is undocumented.",
+        "Tartarith is alone in current 2.0 (the JP note says earlier versions could include a Mythicant Populi add that reduced the Tenebris damage via indirect-damage reduction)."
+      ]
     },
     {
       "id": "story:lucius-caliban-rd60",
@@ -1012,13 +1188,13 @@
       "id": "story:caliban-final",
       "name": "Caliban (Final Boss)",
       "realm": "Sanctum Umbra",
-      "realmDepth": 64,
-      "description": "Final boss of the main storyline at Realm Depth 64. Caliban's finale is a two-stage battle: first Caliban in an Avatar-like form with five Nether Orb companions, then a single six-part boss whose torso revives until the other parts are destroyed.",
+      "realmDepth": 63,
+      "description": "Final boss of the main storyline at Realm Depth 63 (installed 2.0 achievement; the JP walkthrough labels the final gauntlet 'Realm Death 64', after Sanctum Umbra RD 61-63). Caliban's finale is a two-stage battle: first Caliban in an Avatar-like form with five Nether Orb companions, then a single six-part boss whose torso only takes damage once the other parts are destroyed and revives with the other parts up to twice.",
       "tags": [
         "story",
         "boss",
         "final",
-        "rd:64",
+        "rd:63",
         "realm:sanctum-umbra",
         "multi-phase"
       ],
@@ -1033,20 +1209,46 @@
         },
         {
           "kind": "story-walkthrough",
-          "label": "Story realm and Realm Depth 64 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Wiki walkthrough places the encounter at Realm Depth 64 in Sanctum Umbra.",
+          "label": "Story realm / JP walkthrough 'Realm Death 64' ? Siralim Ultimate JP Wiki walkthrough",
+          "detail": "The JP walkthrough places the final Caliban gauntlet after Sanctum Umbra (RD 61-63), labelled 'Realm Death 64'. The installed 2.0 achievement metadata labels the final clear Realm Depth 63, which is the realmDepth recorded here (both labels noted).",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Death 64",
           "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        },
+        {
+          "kind": "achievement-realm-depth",
+          "label": "Installed 2.0 achievement — Caliban finale at Realm Depth 63",
+          "detail": "The installed 2.0 achievement metadata places the final Caliban clear at Realm Depth 63; the JP walkthrough labels the final battle 'Realm Death 64'. Recorded as Realm Depth 63 per the installed achievement, with both source labels noted.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "Installed 2.0 achievement / story metadata"
+        },
+        {
+          "kind": "jp-wiki-mechanics",
+          "label": "Story mechanics — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Documented battle mechanics: Phase 1: Caliban in Avatar-like form plus five Nether Orb companions; these enemies have no special gating and can be fought like a normal boss wave. Phase 2: Caliban becomes a single six-part boss; the torso can only be damaged after the other body parts are destroyed. If the torso gets a turn (or is attacked) while only the torso remains, all destroyed body parts revive together. Parts revive up to twice and these revivals cannot be prevented or limited by any effect; destroy non-torso parts three times before finishing the torso. Phase 1 and Phase 2 are consecutive and Spell Gem charges do not refresh between them; Phase 2 stats are also high. Status debuffs (including Silenced/Scorned and Frozen) and stat changes work on the final boss, with resistances but no immunity. If the player loses in Phase 2, the next attempt skips Phase 1 as a relief measure.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm 1~30 / Realm 31~63 walkthrough",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
         }
       ],
       "unmodeled": [
-        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
-        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry.",
-        "The final Caliban battle has two stages (Avatar-form Caliban plus five Nether Orbs, then a six-part boss with limited revivals); the multi-part encounter is not simulated as ordinary wave enemies."
+        "Boss base stats, level, traits and fixed companion stats are not documented in structured data; no enemy wave is invented.",
+        "Documented mechanics are recorded in the mechanics field for reference only; they are not simulated by the engine.",
+        "This scenario remains a profile-only reference entry."
       ],
-      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+      "notes": "Profile-only story boss; no waves. Documented JP mechanics: two consecutive phases (Avatar-form Caliban + 5 Nether Orbs, then six-part boss), torso gating, up to two non-negatable revivals, no Spell Gem charge refresh between phases, and Phase 1 skipped on retry after a Phase 2 loss.",
+      "mechanics": [
+        "Phase 1: Caliban in Avatar-like form plus five Nether Orb companions; these enemies have no special gating and can be fought like a normal boss wave.",
+        "Phase 2: Caliban becomes a single six-part boss; the torso can only be damaged after the other body parts are destroyed.",
+        "If the torso gets a turn (or is attacked) while only the torso remains, all destroyed body parts revive together.",
+        "Parts revive up to twice and these revivals cannot be prevented or limited by any effect; destroy non-torso parts three times before finishing the torso.",
+        "Phase 1 and Phase 2 are consecutive and Spell Gem charges do not refresh between them; Phase 2 stats are also high.",
+        "Status debuffs (including Silenced/Scorned and Frozen) and stat changes work on the final boss, with resistances but no immunity.",
+        "If the player loses in Phase 2, the next attempt skips Phase 1 as a relief measure."
+      ]
     }
   ],
   "netherBosses": [
@@ -1059,7 +1261,10 @@
         "Enemies always have Bleeding. After an enemy takes damage from this debuff, all other enemies take the same amount of damage. Enemies' Bleeding damage is based on its highest stat instead of Health.",
         "Enemies always have Bleeding. After an enemy takes damage from this debuff, all other enemies take the same amount of damage. Enemies' Bleeding damage is based on its highest stat instead of Health. Enemies take damage from Bleeding 1 additional time."
       ],
-      "sourceRef": "Kiichi"
+      "sourceRef": "Kiichi",
+      "klass": "Nature",
+      "race": "Eft",
+      "strategy": "Bleeding damage is effectively team-wide; Tier 2 bases Bleeding damage on the target's highest stat instead of Health, so avoid raising non-Health stats carelessly. Bring Bleeding/indirect damage mitigation, Barrier, or Phase Warrior mastery immunity."
     },
     {
       "key": "blacksmith-ianne",
@@ -1070,7 +1275,10 @@
         "Your creatures take 10% less damage for each time they took damage in the current battle. Maximum of 95% damage reduction.",
         "Your creatures take 10% less damage for each time they took damage in the current battle. Maximum of 95% damage reduction. After this creature takes damage from an attack or spell, it gains Shelled."
       ],
-      "sourceRef": "Blacksmith Ianne"
+      "sourceRef": "Blacksmith Ianne",
+      "klass": "Sorcery",
+      "race": "Smith",
+      "strategy": "Her damage reduction stacks each time she is damaged (up to 95%) and Tier 3 adds Shelled after attack/spell damage. Burst her early with pre-stacked stats or out-sustain her; watch healing/reviving adds."
     },
     {
       "key": "ceaseless-gladiator",
@@ -1081,7 +1289,10 @@
         "After your creatures take damage, they gain Shelled. This creature intercepts all damage dealt to its allies. This creature starts battles with Rebirth.",
         "After your creatures take damage, they gain Shelled. This creature intercepts all damage dealt to its allies. Your creatures start battles with Rebirth."
       ],
-      "sourceRef": "Ceaseless Gladiator"
+      "sourceRef": "Ceaseless Gladiator",
+      "klass": "Death",
+      "race": "Pit Worm",
+      "strategy": "Takes damage for allies and gains Shelled/Rebirth while redirecting damage. Indirect damage that bypasses Shelled (or ignore-Shelled like Jaculus/Windcutter) is effective; Pyromancer can bypass Rebirth."
     },
     {
       "key": "myrtle",
@@ -1092,7 +1303,10 @@
         "After a creature is killed, this creature gains 50% of their stats. This creature is immune to damage while its allies are alive.",
         "After a creature is killed, this creature gains 100% of their stats. This creature is immune to damage while its allies are alive."
       ],
-      "sourceRef": "Myrtle"
+      "sourceRef": "Myrtle",
+      "klass": "Sorcery",
+      "race": "Cruncher",
+      "strategy": "Tier 2+ is immune while any ally lives and gains stats when creatures die. Kill adds while controlling her stat gains (Feared), or lock her down with Snared; Tier 1 can be rushed first."
     },
     {
       "key": "nerlyx",
@@ -1103,7 +1317,10 @@
         "At the end of this creature's turn, it locks on to two enemy creatures. At the start of its turn, it deals damage equal to 10,000% of its Attack to the creatures it locked on to, or 300% if the creature is Defending.",
         "At the end of this creature's turn, it locks on to an enemy creature. At the start of its turn, it deals damage equal to 10,000% of its Attack to the creature it locked on to."
       ],
-      "sourceRef": "Nerlyx"
+      "sourceRef": "Nerlyx",
+      "klass": "Life",
+      "race": "Ophan",
+      "strategy": "Locks onto enemies at end of its turn and hits them at its next turn start for massive attack-based damage (reduced if the target Defends at Tier 1-2; Tier 3 cannot be reduced by Defend). Snared or a fast kill before the next turn helps; revive tools are useful."
     },
     {
       "key": "king-andrick",
@@ -1114,7 +1331,10 @@
         "At the start of battle, this creature and its allies gain all minions. At the start of this creature's turn, it casts Rapture.",
         "This creature and its allies always have all minions. At the start of this creature's turn, it casts Rapture."
       ],
-      "sourceRef": "King Andrick"
+      "sourceRef": "King Andrick",
+      "klass": "Death",
+      "race": "Lich",
+      "strategy": "Starts with/creates an army of minions and casts Rapture (heavy AoE plus Weak/Vulnerable). Minion clearing is useful until Tier 3 where minions cannot be removed while he lives; race/fast single-target focus and debuff protection help."
     },
     {
       "key": "loid",
@@ -1125,7 +1345,10 @@
         "After an enemy attacks, they are afflicted with Scorned and lose 35% Attack. After an enemy casts a spell, they are afflicted with Silenced and lose 35% Intelligence.",
         "After an enemy attacks, they are afflicted with Scorned and lose 35% Attack. after an enemy casts a spell, they are afflicted with Silenced and lose 35% Intelligence. Enemies can have both Scorned and Silenced at the same time."
       ],
-      "sourceRef": "Loid"
+      "sourceRef": "Loid",
+      "klass": "Chaos",
+      "race": "Maniac",
+      "strategy": "Attacks apply Scorned and casts apply Silenced; Tier 2 also reduces Attack/Intelligence and Tier 3 allows both debuffs simultaneously. Prevent or resist Scorned (Hell Knight) / Silenced (Cabalist, Evoker, Rune Knight), or clean/ward debuffs."
     },
     {
       "key": "zenpang",
@@ -1136,7 +1359,10 @@
         "At the start and end of each enemy's turn, this creature attacks 2 times. This creature deals 25% more damage for each time it attacked in the current battle.",
         "At the start and end of each enemy's turn, this creature attacks 3 times. This creature deals 25% more damage for each time it attacked in the current battle."
       ],
-      "sourceRef": "Zenpang"
+      "sourceRef": "Zenpang",
+      "klass": "Nature",
+      "race": "Pilwiz",
+      "strategy": "Attacks at the start and end of enemies' turns and gains +25% damage per attack made in the battle; Tier 2 attacks twice and Tier 3 three times. Use Scorned/Weak/Snared or force friendly fire and finish quickly."
     },
     {
       "key": "phobos",
@@ -1147,7 +1373,10 @@
         "After this creature takes damage from an attack or spell, all other creatures with this trait attack the enemy who afflicted that damage. This attack always deals critical damage and cannot be dodged.",
         "After this creature takes damage from an attack or spell, all other creatures with this trait attack the enemy who afflicted that damage 3 times. These attacks always deal critical damage and cannot be dodged."
       ],
-      "sourceRef": "Phobos"
+      "sourceRef": "Phobos",
+      "klass": "Sorcery",
+      "race": "Masochist",
+      "strategy": "Fixed encounter: from Tier 1 all six enemies are Phobos (despite pre-battle dialogue showing one). When any Phobos takes attack/spell damage, the other Phobos copies attack the attacker; Tier 2+ copies are guaranteed critical and unavoidable, and Tier 3 makes three attacks each. Avoid AoE damage; control/disable attacks or use non-damaging setup."
     },
     {
       "key": "giran",
@@ -1158,7 +1387,10 @@
         "This creature has additional stats equal to 50% of all other creatures' stats.",
         "This creature has additional stats equal to 100% of all other creatures' stats."
       ],
-      "sourceRef": "Giran"
+      "sourceRef": "Giran",
+      "klass": "Death",
+      "race": "Ossein",
+      "strategy": "Adds a share of allies' stats to itself, becoming a huge stat stick at Tier 2/3 (Tier 3 uses 100% of all creatures' stats). No special gimmick beyond raw stats: debuff/lock down (Snared, Scorned, Silenced, stat reduction) and clear adds first."
     },
     {
       "key": "chroma",
@@ -1169,7 +1401,10 @@
         "Your creatures only take damage from one class at a time and are immune to debuffs. At the start of this creature's turn, the class changes.",
         "Your creatures only take damage from one class at a time, are immune to debuffs, and are immune to indirect damage. At the start of this creature's turn, the class changes."
       ],
-      "sourceRef": "Chroma"
+      "sourceRef": "Chroma",
+      "klass": "Life",
+      "race": "Paragon",
+      "strategy": "Allies can only take damage from one class at a time (marked on enemies; changes at the boss's turn start; Tier 2+ also immune to debuffs, Tier 3 immune to indirect damage). Match attacker classes to the active damage class or use Morph spells, and rely on buffs/stat changes while waiting for the right class."
     },
     {
       "key": "flubris",
@@ -1180,7 +1415,10 @@
         "At the start of this creature's turn, it transforms into a different type of Slime. Each type of Slime is immune to damage from attacks, spells, or both. This creature is immune to indirect damage.",
         "At the start of this creature's turn, it transforms into a different type of Slime. Each type of Slime is immune to damage from attacks, spells, or both. This creature is immune to indirect damage."
       ],
-      "sourceRef": "Flubris"
+      "sourceRef": "Flubris",
+      "klass": "Sorcery",
+      "race": "Slime",
+      "strategy": "Turns into a different slime form at the start of its turn; forms are immune to attack, spell or both, and Tier 2+ is immune to indirect damage. Tier 3: all six enemies are Flubris (same trait). Debuffs still work in every form; Wormhole can force extra form changes."
     },
     {
       "key": "vlora",
@@ -1191,7 +1429,10 @@
         "At the end of each enemy's turn, this creature is moved to the top of the Timeline. After this creature is moved to the top of the Timeline, enemies take damage equal to 15% of its highest stat.",
         "At the end of each enemy's turn, this creature is moved to the top of the Timeline. After this creature is moved to the top of the Timeline, enemies take damage equal to 15% of its highest stat and one of your other creatures is moved to the top of the Timeline as well."
       ],
-      "sourceRef": "Vlora"
+      "sourceRef": "Vlora",
+      "klass": "Death",
+      "race": "Banshee",
+      "strategy": "Moves to the top of the Timeline at the end of each enemy turn; from Tier 2 moving to top deals damage to all enemies equal to 15%/25% of their highest stat, and Tier 3 also moves an ally to the top. Burst her down before she acts repeatedly; Snared is mostly ineffective because her trait moves her."
     },
     {
       "key": "sarea",
@@ -1202,7 +1443,10 @@
         "At the start of this creature's turn, it forces an enemy to attack one of its allies 2 times. At the end of its turn, it forces an ally to cast a spell 2 times.",
         "At the start of this creature's turn, it forces an enemy to attack one of its allies 3 times. At the end of its turn, it forces an ally to cast a spell 3 times."
       ],
-      "sourceRef": "Sarea"
+      "sourceRef": "Sarea",
+      "klass": "Sorcery",
+      "race": "Occultist",
+      "strategy": "Forces an enemy to attack an ally at the boss's turn start and makes an ally cast spells at turn end (2-3 times at higher tiers). Lock the boss with Snared or convert friendly-fire damage with Nature Shapeshifter/Dreamshade; debuff/stat reduction protection helps."
     },
     {
       "key": "shackler",
@@ -1213,7 +1457,10 @@
         "Your creatures are immune to damage from attacks and spells. In addition, your creatures are resistant to debuffs.",
         "Your creatures are immune to damage from attacks and spells. In addition, your creatures are resistant to debuffs. At the start of this creature's turn, it removes a random debuff from its allies."
       ],
-      "sourceRef": "Shackler"
+      "sourceRef": "Shackler",
+      "klass": "Death",
+      "race": "Shade",
+      "strategy": "Immune to attack/spell damage and resistant to debuffs (Tier 2+ shares both with allies; Tier 3 removes a random debuff from allies at turn start). Only indirect damage (debuffs/DoTs) works; bring strong indirect damage and ways to apply debuffs repeatedly."
     },
     {
       "key": "furness",
@@ -1224,7 +1471,10 @@
         "Your creatures have access to all Booze Spells.",
         "Your creatures have access to all Booze Spells and they have double the normal chance for them to be cast."
       ],
-      "sourceRef": "Furness"
+      "sourceRef": "Furness",
+      "klass": "Nature",
+      "race": "Wolpertinger",
+      "strategy": "Accesses all Booze Spells (Tier 2+ allies too; Tier 3 doubles cast chance). RNG-heavy burst/debuff pressure; bring debuff/status protection, friendly-fire/immunity tools, and finish quickly."
     },
     {
       "key": "aspect-of-meraxis",
@@ -1235,7 +1485,10 @@
         "Your creatures are immune to damage that doesn't come from attacks or spells. After your creatures are damaged, the enemy takes damage equal to 30% of the damage dealt. This trait persists even after this creature is dead.",
         "Your creatures are immune to damage that doesn't come from attacks or spells. After your creatures are damaged, the enemy takes damage equal to 30% of the damage dealt. Your creatures always deal critical damage. This trait persists even after this creature is dead."
       ],
-      "sourceRef": "Aspect of Meraxis"
+      "sourceRef": "Aspect of Meraxis",
+      "klass": "Nature",
+      "race": "Aspect",
+      "strategy": "Fixed encounter: all six enemies (boss plus named companions) are Aspect race, like the story trial. The enemy side is immune to indirect damage, reflects 30% of damage taken, always Defends (Tier 1-2), and Tier 3 adds guaranteed critical hits; the trait persists after the boss dies. High dodge from Aspect allies punishes attacks, so spells and unavoidable/anti-dodge tools help."
     },
     {
       "key": "vext",
@@ -1246,7 +1499,10 @@
         "At the start of this creature's turn, it steals 10% Attack, Intelligence, Defense, and Speed from each enemy. It shares 50% of these stats with its allies.",
         "At the start of this creature's turn, it steals 20% Attack, Intelligence, Defense, and Speed from each enemy. It shares 50% of these stats with its allies."
       ],
-      "sourceRef": "Vext"
+      "sourceRef": "Vext",
+      "klass": "Sorcery",
+      "race": "Yeti",
+      "strategy": "At its turn start steals 5%/10%/20% of each enemy's Attack, Intelligence, Defense and Speed and shares half with allies (Tier 2+). Lock it down with Snared or burst it; Health-focused builds (e.g. Bloodmage) are less affected by the stat theft."
     },
     {
       "key": "xyrxzys",
@@ -1257,7 +1513,10 @@
         "After an enemy takes an action, they must take that same action for the rest of the battle. Enemies can attack a maximum of 1 time per turn.",
         "After an enemy takes an action, they must take that same action for the rest of the battle. Enemies can attack and cast a maximum of 1 time per turn."
       ],
-      "sourceRef": "Xyrxzys"
+      "sourceRef": "Xyrxzys",
+      "klass": "Sorcery",
+      "race": "Soulflayer",
+      "strategy": "After an enemy acts, that enemy must repeat the same action for the rest of the battle (attack per turn capped at 1 at Tier 2+; attack and spell each capped at 1 at Tier 3). Build around auto-actions/passives or plan first actions carefully; death/resurrection resets the restriction."
     },
     {
       "key": "katarina",
@@ -1268,7 +1527,10 @@
         "After your creatures take damage, they become Invisible and gain Shelled, Mending, and Repelling.",
         "After your creatures take damage, they become Invisible and gain Shelled, Mending, and Repelling, and a Barrier that absorbs damage equal to 30% of their Defense."
       ],
-      "sourceRef": "Katarina"
+      "sourceRef": "Katarina",
+      "klass": "Life",
+      "race": "Siren",
+      "strategy": "Allies gain Invisible/Shelled after taking damage, plus Mending/Repelling at Tier 2 and Barrier at Tier 3. Pre-buff/heavy single hits reduce trigger count; Blighted stops healing, Dispel/Arbitration remove buffs, and debuffs still land."
     },
     {
       "key": "medierra",
@@ -1279,7 +1541,10 @@
         "After your creatures attack, this creature attacks the enemy 2 times as well. When your creatures cast a spell, this creature casts that spell 2 times as well.",
         "After your creatures attack, this creature attacks the enemy 3 times as well. When your creatures cast a spell, this creature casts that spell 3 times as well."
       ],
-      "sourceRef": "Medierra"
+      "sourceRef": "Medierra",
+      "klass": "Sorcery",
+      "race": "Watcher",
+      "strategy": "After allies attack or cast, it repeats the same action on enemies (twice at Tier 2, three times at Tier 3). Prevent or limit enemy extra actions (Satyr/Windrunner effects), or use Blighted/Warded against the copied healing/debuff spells."
     },
     {
       "key": "spoonor",
@@ -1290,7 +1555,10 @@
         "Enemies always have Poisoned and Burning. At the start of this creature's turn, the potency of the enemies' Poisoned and Burning debuffs increases by 50%.",
         "Enemies always have Poisoned, Burning and Bleeding. At the start of this creature's turn, the potency of the enemies' Poisoned and Burning debuffs increases by 50%."
       ],
-      "sourceRef": "Spoonor"
+      "sourceRef": "Spoonor",
+      "klass": "Chaos",
+      "race": "Toxdweller",
+      "strategy": "Enemies are always Poisoned (Tier 2 adds Burning, Tier 3 adds Bleeding) and potency increases 50% at the boss's turn start. Bring strong indirect-damage mitigation and kill/lock the boss quickly; debuff cleansing works better after the boss dies."
     },
     {
       "key": "deathwalker",
@@ -1301,7 +1569,10 @@
         "Enemies always have Scorned. This debuff switches back and forth with Silenced at the start of this creature's turn.",
         "Enemies always have Scorned. This debuff switches back and forth with Silenced at the start of this creature's turn. Enemies can only attack and cast spells 1 time per turn."
       ],
-      "sourceRef": "Deathwalker"
+      "sourceRef": "Deathwalker",
+      "klass": "Death",
+      "race": "Forsaken",
+      "strategy": "Enemies alternate Scorned and Silenced at the boss's turn start (Tier 3 caps attacks and spells at 1 per turn). Negate/resist Scorned (Hell Knight) or Silenced (Cabalist/Evoker/Rune Knight) or burst during the vulnerable window; Snared on the boss limits its turn."
     },
     {
       "key": "qila",
@@ -1312,7 +1583,10 @@
         "At the start of battle and at the start of your creatures' turns, they gain a Barrier that absorbs damage equal to 100% of their Maximum Health. After your creatures Barrier buffs are destroyed, they gain Shelled.",
         "At the start of battle and at the start of your creatures' turns, they gain a Barrier that absorbs damage equal to 100% of their Maximum Health. After your creatures Barrier buffs are destroyed, they gain Shelled. Your creatures always have Mending and Leeching."
       ],
-      "sourceRef": "Qila"
+      "sourceRef": "Qila",
+      "klass": "Life",
+      "race": "Unicorn",
+      "strategy": "At battle start and each turn start allies gain a Barrier equal to 100% max Health; Tier 2 adds Shelled when Barrier breaks, Tier 3 also grants Mending and Leeching. Delay/lock the boss with Snared, strip buffs (Dispel/Arbitration, Warp Reality), and apply Blighted against healing."
     },
     {
       "key": "scylla-charybdis",
@@ -1323,7 +1597,22 @@
         "After this creature is killed, its partner gains 300% of its stats. In addition, while this creature's partner is dead, it deals 200% more damage.",
         "After this creature is killed, its partner gains 500% of its stats. In addition, while this creature's partner is dead, it deals 200% more damage and takes 80% less damage."
       ],
-      "sourceRef": "Scylla & Charybdis"
+      "sourceRef": "Scylla & Charybdis",
+      "klass": "Death / Chaos",
+      "race": "Revenant / Apocalypse",
+      "strategy": "Fixed encounter: two named bosses, Scylla (Death/Revenant) and Charybdis (Chaos/Apocalypse). When one dies, the survivor gains 200%/300%/500% of the dead partner's stats; Tier 2+ survivor also deals 200% more damage while the partner is dead, and Tier 3 adds 80% damage reduction. Kill them together or control/weaken the survivor (Feared can prevent the stat gain if applied just before the kill).",
+      "members": [
+        {
+          "name": "Scylla",
+          "klass": "Death",
+          "race": "Revenant"
+        },
+        {
+          "name": "Charybdis",
+          "klass": "Chaos",
+          "race": "Apocalypse"
+        }
+      ]
     },
     {
       "key": "vitja",
@@ -1334,7 +1623,10 @@
         "After one of your creatures is killed, they cast 5 powerful spells. This creature is immune to damage while its allies are alive.",
         "After one of your creatures is killed, they cast 10 powerful spells. This creature is immune to damage while its allies are alive."
       ],
-      "sourceRef": "Vitja"
+      "sourceRef": "Vitja",
+      "klass": "Sorcery",
+      "race": "Carbuncle",
+      "strategy": "Fixed encounter: Gemling allies in every realm. Vitja is immune to damage while any Gemling ally lives; when a Gemling dies it casts 5 random spells (Tier 1), 5 powerful spells (Tier 2), or 10 powerful spells (Tier 3). Clear Gemlings carefully with defensive buffs (Barrier/Rebirth, Silence/Weak) and kill Vitja once adds are gone."
     },
     {
       "key": "imp-impington",
@@ -1345,7 +1637,10 @@
         "Your creatures take two turns at a time. Your creatures attack and cast spells 5 additional times.",
         "Your creatures take two turns at a time. Your creatures attack and cast spells 5 additional times. At the start of your creatures' turns, they gain a random minion."
       ],
-      "sourceRef": "Imp Impington"
+      "sourceRef": "Imp Impington",
+      "klass": "Nature",
+      "race": "Imp",
+      "strategy": "Acts twice per turn; Tier 2+ attacks and casts 5 additional times, Tier 3 gains a random minion at turn start. After defeat it revives as Imp Impington Prime (same race, similar stats, debuffs/stat drops reset). Use Silenced/stat reduction, minion removal at Tier 3, and survive burst with defensive buffs."
     },
     {
       "key": "judgment-and-mercy",
@@ -1356,7 +1651,22 @@
         "At the start of Judgment's turn, it sets all enemies' Health to 10%. This creature starts battles at the top of the Timeline. | At the start of Mercy's turn, it kills enemies that are below 20% Health. This creature starts battles at the bottom of the Timeline.",
         "At the start of Judgment's turn, it sets all enemies' Health to 5%. This creature starts battles at the top of the Timeline. | At the start of Mercy's turn, it kills enemies that are below 35% Health. This creature starts battles at the bottom of the Timeline."
       ],
-      "sourceRef": "Judgment and Mercy"
+      "sourceRef": "Judgment and Mercy",
+      "klass": "Life",
+      "race": "Angel",
+      "strategy": "Fixed encounter: two named bosses, Judgment and Mercy (both Life/Angel). Judgment starts at the top of the Timeline and sets all enemies' Health to 20%/10%/5% at its turn start; Mercy starts at the bottom and kills enemies at 5%/20%/35% Health or less. Opener healing prevents the instant-kill combo; burst one boss down when possible, or keep Judgment Snared.",
+      "members": [
+        {
+          "name": "Judgment",
+          "klass": "Life",
+          "race": "Angel"
+        },
+        {
+          "name": "Mercy",
+          "klass": "Life",
+          "race": "Angel"
+        }
+      ]
     },
     {
       "key": "etta",
@@ -1367,7 +1677,10 @@
         "At the start of each enemy's turn, this creature forces them to deal damage to one of their allies equal to 50% of their highest stat.",
         "At the start of each enemy's turn, this creature forces them to deal damage to one of their allies equal to 100% of their highest stat."
       ],
-      "sourceRef": "Etta"
+      "sourceRef": "Etta",
+      "klass": "Nature",
+      "race": "Dryad",
+      "strategy": "At each enemy's turn start forces that enemy to damage another enemy for 50%/100% of its highest stat. Convert friendly-fire damage with Nature Shapeshifter/Dreamshade, or mitigate indirect damage; Snared is less effective because the trigger is on player turns."
     },
     {
       "key": "tellur",
@@ -1378,7 +1691,10 @@
         "Your creatures can only take damage equal to 10% (5% if it's this creature) of their Maximum Health at a time. Your creatures deal 10% more damage for each time they've been damaged in the current battle.",
         "Your creatures can only take damage equal to 5% of their Maximum Health at a time. Your creatures deal 20% more damage for each time they've been damaged in the current battle."
       ],
-      "sourceRef": "Tellur"
+      "sourceRef": "Tellur",
+      "klass": "Sorcery",
+      "race": "Dragon",
+      "strategy": "Allies can only take a capped amount of damage per hit (15%/10%/5% max Health per hit; Tellur itself 5%); Tier 2+ allies gain +10%/+20% damage per time they were damaged. Use multi-hit effects; lower enemy Attack/Intelligence early to keep their damage scaling low."
     },
     {
       "key": "noetherian",
@@ -1389,7 +1705,10 @@
         "At the end of this creature's turn, it grants your creatures a Barrier. At the start of this creature's turn, it shatters your creatures' Barrier buffs, dealing damage to enemies equal to 300% of the Barrier's absorption.",
         "At the end of this creature's turn, it grants your creatures a Barrier and Shelled. At the start of this creature's turn, it shatters your creatures' Barrier buffs, dealing damage to enemies equal to 300% of the Barrier's absorption."
       ],
-      "sourceRef": "Noetherian"
+      "sourceRef": "Noetherian",
+      "klass": "Life",
+      "race": "Demigod",
+      "strategy": "Grants Barrier to allies at turn end (all allies at Tier 2; adds Shelled at Tier 3) and at turn start removes those Barriers to deal 300% of their potency to all enemies. Break/strip Barriers before its next turn or lock/delay it with Snared; Warp Reality/Dispel/Arbitration help."
     },
     {
       "key": "ramses",
@@ -1400,7 +1719,10 @@
         "Enemies always have Cursed. At the start of each enemy's turn, they attack one of their allies. After this creature takes damage, it recovers 15% Health.",
         "Enemies always have Cursed. At the start of each enemy's turn, they attack 3 of their allies. After this creature takes damage, it recovers 15% Health."
       ],
-      "sourceRef": "Ramses"
+      "sourceRef": "Ramses",
+      "klass": "Life",
+      "race": "Sphinx",
+      "strategy": "Enemies are always Cursed: at each enemy's turn start they attack their own side (one ally at Tier 1, random ally at Tier 2, three allies at Tier 3), and Ramses heals 15% Health after taking damage. Low-Attack spell teams or friendly-fire conversion/reduction mitigate the forced attacks, and attack denial helps."
     },
     {
       "key": "kraynaks",
@@ -1411,7 +1733,10 @@
         "After this creature is killed, it transforms into one of the enemy creatures and gains a random trait that belongs to that creature's race.",
         "After this creature is killed, it transforms into one of the enemy creatures and gains a random trait that belongs to that creature's race. (Also, the fight is against SIX KRAYNAKS. SIX OF THEM.)"
       ],
-      "sourceRef": "Kraynaks"
+      "sourceRef": "Kraynaks",
+      "klass": "Chaos",
+      "race": "Mimic",
+      "strategy": "Transforms into and revives as enemy creatures when killed (Tier 2+ also gains a random trait from that creature's race); Tier 3: all six enemies are Kraynaks. Up to six transformations make a long fight; use Pyromancer/resurrection prevention or Inquisitor/Satyr Guardian limits, and clear gained traits with Debilitate/Blank Slate."
     },
     {
       "key": "cyhra",
@@ -1422,7 +1747,10 @@
         "This creature can only take damage, lose stats, or be afflicted with debuffs while its allies are all dead. At the end of this creature's turn, it resurrects 3 allies.",
         "This creature can only take damage, lose stats, or be afflicted with debuffs while its allies are all dead. At the end of this creature's turn, it resurrects its allies."
       ],
-      "sourceRef": "Cyhra"
+      "sourceRef": "Cyhra",
+      "klass": "Life",
+      "race": "Vulpes",
+      "strategy": "Immune to all damage/stat loss/debuffs while any ally lives; resurrects three allies (Tier 2) or all allies (Tier 3) at turn end. Kill adds first, then focus Cyhra; use resurrection prevention/limits (Pyromancer, Satyr Guardian) to stop the cycle."
     },
     {
       "key": "inner-darkness",
@@ -1433,14 +1761,17 @@
         "After your creatures take damage during their turn, this creature deals the same amount of damage to a random enemy. After your creatures attack, they deal 100% of this damage to all other enemies. category:game Mechanics",
         "After your creatures take damage during their turn, this creature deals the same amount of damage to a random enemy. After your creatures attack, they deal 100% of this damage to all other enemies. category:game Mechanics"
       ],
-      "sourceRef": "Inner Darkness"
+      "sourceRef": "Inner Darkness",
+      "klass": "Death",
+      "race": "Shadow",
+      "strategy": "Embodying shadow: apply Scorned/Silenced cycling debuffs and Tier 3 limits attacks/spells per turn. Negate or resist the debuffs (Hell Knight / Cabalist / Evoker / Rune Knight) or use debuff cleansing/immunity; burst during the favourable window."
     }
   ],
   "falseGods": [
     {
       "id": "falsegod:saint-althea",
       "name": "Saint Althea",
-      "description": "Saint Althea was once a devoted follower of Surathli until she was corrupted by the Nether Orb of Life. Now she struggles to maintain her sanity as the Nether Orb forces her to ascend to godhood against her will. Guild bounty cost: 50 Yellow Amber, 100 Murky Amber. Anointment specializations: Cleric, Fanatic, Paladin, Shadowbringer, Mermaid. Inscriptions: Prosperity, Plague, Saint's Touch, Ill Fate, Depression.",
+      "description": "Saint Althea was once a devoted follower of Surathli until she was corrupted by the Nether Orb of Life. Now she struggles to maintain her sanity as the Nether Orb forces her to ascend to godhood against her will. Guild bounty cost: 50 Yellow Amber, 100 Murky Amber. Anointment specializations: Cleric, Fanatic, Paladin, Shadowbringer, Mermaid. Inscriptions: Prosperity, Plague, Saint's Touch, Ill Fate, Depression. Six-part False God encounter: see parts and mechanics for documented per-part behaviors.",
       "bountyCost": "50 Yellow Amber, 100 Murky Amber",
       "specs": [
         "Cleric",
@@ -1481,26 +1812,61 @@
           "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
         },
         {
-          "kind": "multi-part-note",
-          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "kind": "wiki-falsegod-page",
+          "label": "Siralim Wiki — Saint Althea (False God page)",
+          "detail": "Six body parts, per-part behaviors and strategy notes are transcribed from the individual False God page.",
           "evidence": "wiki",
           "confidence": "community",
-          "sourceRef": "Realm Death 64",
-          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+          "sourceRef": "Saint Althea",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Saint_Althea"
         }
       ],
       "unmodeled": [
-        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
-        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "False God base stats, level, traits and companion stats are not documented in structured data; waves are intentionally empty.",
+        "The six documented body parts and their behaviors/mechanics are recorded for reference only and are not simulated as ordinary wave enemies.",
         "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
       ],
-      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+      "notes": "Six-part False God profile: 6 documented body parts (names/behaviors in parts). Enemies always have Blighted and cannot be immune to it; Body heals all other parts and Head grants Shelled. Profile only; no waves.",
+      "bodyPartCount": 6,
+      "parts": [
+        {
+          "name": "Shoulder of Althea",
+          "behavior": "This shoulder Casts spells on enemies."
+        },
+        {
+          "name": "Head of Althea",
+          "behavior": "The head grants all body parts Shelled."
+        },
+        {
+          "name": "Shoulder of Althea",
+          "behavior": "This shoulder Casts healing spells on enemies."
+        },
+        {
+          "name": "Hand of Althea",
+          "behavior": "This hand Casts spells on enemies."
+        },
+        {
+          "name": "Body of Althea",
+          "behavior": "Enemies always have Blighted. Enemies cannot be immune to Blighted. The body heals all other body parts."
+        },
+        {
+          "name": "Hand of Althea",
+          "behavior": "This hand Casts healing spells on enemies."
+        }
+      ],
+      "mechanics": [
+        "Six parts: Shoulder ×2, Head, Hand ×2, Body.",
+        "Shoulders, Head and Hands cast spells on enemies.",
+        "Head grants all body parts Shelled.",
+        "Body ensures enemies always have Blighted and enemies cannot be immune to Blighted; the Body heals all other body parts."
+      ],
+      "strategy": "Blighted cannot be made immune here, so use Leech Digger/Oculum Leech to prevent self-healing from stopping, or Shadowbringer's Arrogance is Confidence / Mermaid's Bountiful Seas perks to negate Blighted's effect; bring buff removal against Shelled/healing.",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Saint_Althea"
     },
     {
       "id": "falsegod:nebodar",
       "name": "Nebodar",
-      "description": "Nebodar the Dragon King was thought to be a myth told among children in Rodia. Reports show he has acquired the Nether Orb of Chaos and seeks to use it to bring destruction to the world. Guild bounty cost: 50 Red Amber, 100 Glossy Amber. Anointment specializations: Hell Knight, Pyromancer, Gladiator. Inscriptions: Devastation, Controlled Burn, Frustration, Flameheart, Kindle.",
+      "description": "Nebodar the Dragon King was thought to be a myth told among children in Rodia. Reports show he has acquired the Nether Orb of Chaos and seeks to use it to bring destruction to the world. Guild bounty cost: 50 Red Amber, 100 Glossy Amber. Anointment specializations: Hell Knight, Pyromancer, Gladiator. Inscriptions: Devastation, Controlled Burn, Frustration, Flameheart, Kindle. Six-part False God encounter: see parts and mechanics for documented per-part behaviors.",
       "bountyCost": "50 Red Amber, 100 Glossy Amber",
       "specs": [
         "Hell Knight",
@@ -1539,26 +1905,62 @@
           "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
         },
         {
-          "kind": "multi-part-note",
-          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "kind": "wiki-falsegod-page",
+          "label": "Siralim Wiki — Nebodar (False God page)",
+          "detail": "Six body parts, per-part behaviors and strategy notes are transcribed from the individual False God page.",
           "evidence": "wiki",
           "confidence": "community",
-          "sourceRef": "Realm Death 64",
-          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+          "sourceRef": "Nebodar",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Nebodar"
         }
       ],
       "unmodeled": [
-        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
-        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "False God base stats, level, traits and companion stats are not documented in structured data; waves are intentionally empty.",
+        "The six documented body parts and their behaviors/mechanics are recorded for reference only and are not simulated as ordinary wave enemies.",
         "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
       ],
-      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+      "notes": "Six-part False God profile: 6 documented body parts (names/behaviors in parts). Burning is always applied and cannot be circumvented (immunity to the debuff still works); Claws scale with Burning potency; Body buffs Defense; Wings cast spells. Profile only; no waves.",
+      "bodyPartCount": 6,
+      "parts": [
+        {
+          "name": "Wing of Nebodar",
+          "behavior": "This wing Casts a powerful spell."
+        },
+        {
+          "name": "Head of Nebodar",
+          "behavior": "The head ensures that enemies always have Burning, and it increases the potency of this debuff. In addition, enemies cannot circumvent damage from Burning."
+        },
+        {
+          "name": "Wing of Nebodar",
+          "behavior": "This wing Casts a powerful spell."
+        },
+        {
+          "name": "Claw of Nebodar",
+          "behavior": "This claw Attacks enemies and deals additional damage based on the potency of their Burning debuffs."
+        },
+        {
+          "name": "Body of Nebodar",
+          "behavior": "The body greatly increases the Defense of all the body parts."
+        },
+        {
+          "name": "Claw of Nebodar",
+          "behavior": "This claw Attacks enemies and deals additional damage based on the potency of their Burning debuffs."
+        }
+      ],
+      "mechanics": [
+        "Six parts: Wing ×2, Head, Claw ×2, Body.",
+        "Wings cast a powerful spell.",
+        "Head ensures enemies always have Burning and increases its potency; enemies cannot circumvent Burning damage.",
+        "Claws attack enemies and deal additional damage based on the potency of their Burning debuffs.",
+        "Body greatly increases the Defense of all body parts."
+      ],
+      "strategy": "Burning damage cannot be circumvented, but enemies can still be made immune to the Burning debuff itself (for example Onyx Carbuncle); mitigate indirect/fire damage and bring debuff protection.",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Nebodar"
     },
     {
       "id": "falsegod:jotun",
       "name": "Jotun",
-      "description": "Jotun, the last of his kind, sought to resurrect his people with the Nether Orb of Nature. Instead of reawakening his clan, the orb roused an insatiable bloodlust in him. Guild bounty cost: 50 Green Amber, 100 Pale Amber. Anointment specializations: Monk, Warden, Witch Doctor, Brewmaster. Inscriptions: Spirit Bond, Might of the Jotun, Overcharge, Ruse, Ruin.",
+      "description": "Jotun, the last of his kind, sought to resurrect his people with the Nether Orb of Nature. Instead of reawakening his clan, the orb roused an insatiable bloodlust in him. Guild bounty cost: 50 Green Amber, 100 Pale Amber. Anointment specializations: Monk, Warden, Witch Doctor, Brewmaster. Inscriptions: Spirit Bond, Might of the Jotun, Overcharge, Ruse, Ruin. Six-part False God encounter: see parts and mechanics for documented per-part behaviors.",
       "bountyCost": "50 Green Amber, 100 Pale Amber",
       "specs": [
         "Monk",
@@ -1598,26 +2000,62 @@
           "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
         },
         {
-          "kind": "multi-part-note",
-          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "kind": "wiki-falsegod-page",
+          "label": "Siralim Wiki — Jotun (False God page)",
+          "detail": "Six body parts, per-part behaviors and strategy notes are transcribed from the individual False God page.",
           "evidence": "wiki",
           "confidence": "community",
-          "sourceRef": "Realm Death 64",
-          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+          "sourceRef": "Jotun",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Jotun"
         }
       ],
       "unmodeled": [
-        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
-        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "False God base stats, level, traits and companion stats are not documented in structured data; waves are intentionally empty.",
+        "The six documented body parts and their behaviors/mechanics are recorded for reference only and are not simulated as ordinary wave enemies.",
         "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
       ],
-      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+      "notes": "Six-part False God profile: 6 documented body parts (names/behaviors in parts). All six parts are immune to damage; survive until Jotun gets bored (turn-count based); Timewalk is disabled. Profile only; no waves.",
+      "bodyPartCount": 6,
+      "parts": [
+        {
+          "name": "Jotun Part 1",
+          "behavior": "Immune to damage. Your best bet is to survive the onslaught until Jotun becomes bored and goes away."
+        },
+        {
+          "name": "Jotun Part 2",
+          "behavior": "Immune to damage. Your best bet is to survive the onslaught until Jotun becomes bored and goes away."
+        },
+        {
+          "name": "Jotun Part 3",
+          "behavior": "Immune to damage. Your best bet is to survive the onslaught until Jotun becomes bored and goes away."
+        },
+        {
+          "name": "Jotun Part 4",
+          "behavior": "Immune to damage. Your best bet is to survive the onslaught until Jotun becomes bored and goes away."
+        },
+        {
+          "name": "Jotun Part 5",
+          "behavior": "Immune to damage. Your best bet is to survive the onslaught until Jotun becomes bored and goes away."
+        },
+        {
+          "name": "Jotun Part 6",
+          "behavior": "Immune to damage. Your best bet is to survive the onslaught until Jotun becomes bored and goes away."
+        }
+      ],
+      "mechanics": [
+        "All six parts are immune to damage.",
+        "The battle is a survival test until Jotun becomes bored: it ends based on the total number of turns taken by all creatures in the battle (Jotun does not need to take turns).",
+        "The Timewalk spell cannot be used while fighting Jotun.",
+        "Damage-reduction/avoidance runes do nothing because Jotun cannot take damage anyway.",
+        "Jotun's hidden trait is called Death By Boredom."
+      ],
+      "strategy": "Simply survive until Jotun gets bored; do not pick runes that reduce his damage taken or grant avoidance because he is damage-immune, and Timewalk is disabled.",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Jotun"
     },
     {
       "id": "falsegod:hydranox",
       "name": "Hydranox",
-      "description": "Hydranox once lived deep in the oceans of Rodia before stumbling upon the Nether Orb of Sorcery. The orb transformed Hydranox into a massive, sentient menace that now stalks the earth in search of prey. Guild bounty cost: 50 Purple Amber, 100 Bold Amber. Anointment specializations: Astrologer, Animator, Doombringer, Spellweaver, Toxicologist. Inscriptions: Replicate, Dream, Mutagen, Hypertrophy, Acid Breath.",
+      "description": "Hydranox once lived deep in the oceans of Rodia before stumbling upon the Nether Orb of Sorcery. The orb transformed Hydranox into a massive, sentient menace that now stalks the earth in search of prey. Guild bounty cost: 50 Purple Amber, 100 Bold Amber. Anointment specializations: Astrologer, Animator, Doombringer, Spellweaver, Toxicologist. Inscriptions: Replicate, Dream, Mutagen, Hypertrophy, Acid Breath. Six-part False God encounter: see parts and mechanics for documented per-part behaviors.",
       "bountyCost": "50 Purple Amber, 100 Bold Amber",
       "specs": [
         "Astrologer",
@@ -1658,26 +2096,61 @@
           "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
         },
         {
-          "kind": "multi-part-note",
-          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "kind": "wiki-falsegod-page",
+          "label": "Siralim Wiki — Hydranox (False God page)",
+          "detail": "Six body parts, per-part behaviors and strategy notes are transcribed from the individual False God page.",
           "evidence": "wiki",
           "confidence": "community",
-          "sourceRef": "Realm Death 64",
-          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+          "sourceRef": "Hydranox",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Hydranox"
         }
       ],
       "unmodeled": [
-        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
-        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "False God base stats, level, traits and companion stats are not documented in structured data; waves are intentionally empty.",
+        "The six documented body parts and their behaviors/mechanics are recorded for reference only and are not simulated as ordinary wave enemies.",
         "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
       ],
-      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+      "notes": "Six-part False God profile: 6 documented body parts (names/behaviors in parts). Five heads cast/attack and one head buffs the other heads; the body grants heads random buffs and cleanses debuffs. Profile only; no waves.",
+      "bodyPartCount": 6,
+      "parts": [
+        {
+          "name": "Head of Hydranox",
+          "behavior": "This head Casts spells on enemies."
+        },
+        {
+          "name": "Head of Hydranox",
+          "behavior": "This head grants its other heads 20% Attack and Intelligence."
+        },
+        {
+          "name": "Head of Hydranox",
+          "behavior": "This head Casts spells on enemies."
+        },
+        {
+          "name": "Head of Hydranox",
+          "behavior": "This head Attacks each enemy."
+        },
+        {
+          "name": "Body of Hydranox",
+          "behavior": "The body grants each head a random buff and removes a random debuff."
+        },
+        {
+          "name": "Head of Hydranox",
+          "behavior": "This head Attacks each enemy."
+        }
+      ],
+      "mechanics": [
+        "Six parts: five Heads and one Body.",
+        "Heads cast spells on enemies or attack each enemy.",
+        "One Head grants its other Heads 20% Attack and Intelligence.",
+        "The Body grants each Head a random buff and removes a random debuff."
+      ],
+      "strategy": "Focus the Body or the buffing Head to stop the head-wide scaling and cleansing, while managing the spell/attack pressure from the remaining heads.",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Hydranox"
     },
     {
       "id": "falsegod:loid-prime",
       "name": "Loid Prime",
-      "description": "Tired of being picked on by the ruler of the castle, Loid sought out the Nether Orb of Death and transformed himself into a much larger and even less appealing version of his former self. Guild bounty cost: 50 Blue Amber, 100 Bright Amber. Anointment specializations: Defiler, Necromancer, Reaver, Mime. Inscriptions: Ultimate Odor, Mouthbreathe, Pustule, Clogged Pores, Loveless.",
+      "description": "Tired of being picked on by the ruler of the castle, Loid sought out the Nether Orb of Death and transformed himself into a much larger and even less appealing version of his former self. Guild bounty cost: 50 Blue Amber, 100 Bright Amber. Anointment specializations: Defiler, Necromancer, Reaver, Mime. Inscriptions: Ultimate Odor, Mouthbreathe, Pustule, Clogged Pores, Loveless. Six-part False God encounter: see parts and mechanics for documented per-part behaviors.",
       "bountyCost": "50 Blue Amber, 100 Bright Amber",
       "specs": [
         "Defiler",
@@ -1717,26 +2190,62 @@
           "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
         },
         {
-          "kind": "multi-part-note",
-          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "kind": "wiki-falsegod-page",
+          "label": "Siralim Wiki — Loid Prime (False God page)",
+          "detail": "Six body parts, per-part behaviors and strategy notes are transcribed from the individual False God page.",
           "evidence": "wiki",
           "confidence": "community",
-          "sourceRef": "Realm Death 64",
-          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+          "sourceRef": "Loid Prime",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Loid_Prime"
         }
       ],
       "unmodeled": [
-        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
-        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "False God base stats, level, traits and companion stats are not documented in structured data; waves are intentionally empty.",
+        "The six documented body parts and their behaviors/mechanics are recorded for reference only and are not simulated as ordinary wave enemies.",
         "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
       ],
-      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+      "notes": "Six-part False God profile: 6 documented body parts (names/behaviors in parts). Head heals and resurrects Loid's body parts; hands/body burst boils at 30% highest stat after damage; body scales with enemy debuffs. Profile only; no waves.",
+      "bodyPartCount": 6,
+      "parts": [
+        {
+          "name": "Shoulder of Loid",
+          "behavior": "This shoulder afflicts enemies with a random debuff."
+        },
+        {
+          "name": "Head of Loid",
+          "behavior": "The head heals and resurrects Loid's body parts."
+        },
+        {
+          "name": "Shoulder of Loid",
+          "behavior": "This shoulder afflicts enemies with a random debuff."
+        },
+        {
+          "name": "Hand of Loid",
+          "behavior": "This hand Attacks enemies. After this hand takes enough damage, its boils burst, damaging the enemy equal to 30% of this hand's highest stat."
+        },
+        {
+          "name": "Body of Loid",
+          "behavior": "The body deals damage to enemies based on the number of debuffs they have. After the body takes damage, its boils burst, damaging the enemy equal to 30% of the body's highest stat."
+        },
+        {
+          "name": "Hand of Loid",
+          "behavior": "This hand Attacks enemies. After this hand takes enough damage, its boils burst, damaging the enemy equal to 30% of this hand's highest stat."
+        }
+      ],
+      "mechanics": [
+        "Six parts: Shoulder ×2, Head, Hand ×2, Body.",
+        "Shoulders afflict enemies with a random debuff.",
+        "Head heals and resurrects Loid's body parts (revives parts, not just itself).",
+        "Hands attack enemies; after a hand takes enough damage its boils burst, dealing 30% of the hand's highest stat to the enemy.",
+        "Body deals damage to enemies based on the number of debuffs on them; after the body takes damage its boils burst for 30% of the body's highest stat."
+      ],
+      "strategy": "The Head resurrects destroyed body parts, so pressure it; boil-burst damage is the main threat, and the JP notes recommend indirect-damage immunity/reduction such as Phase Warrior's mastery trait.",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Loid_Prime"
     },
     {
       "id": "falsegod:imp-impington-reborn",
       "name": "Imp Impington Reborn",
-      "description": "After suffering countless defeats, Imp Impington obtained the Nether Orb of Nature and used it to ascend to godhood and exact revenge on his archnemesis. Guild bounty cost: 50 Green Amber, 100 Smoky Amber. Anointment specializations: Druid, Tribalist, Windrunner, Deprived, Grovetender. Inscriptions: Laser Beam, Brethren, Call Help, Ha Ho Ha, Hoo Hay Hell.",
+      "description": "After suffering countless defeats, Imp Impington obtained the Nether Orb of Nature and used it to ascend to godhood and exact revenge on his archnemesis. Guild bounty cost: 50 Green Amber, 100 Smoky Amber. Anointment specializations: Druid, Tribalist, Windrunner, Deprived, Grovetender. Inscriptions: Laser Beam, Brethren, Call Help, Ha Ho Ha, Hoo Hay Hell. Six-part False God encounter: see parts and mechanics for documented per-part behaviors.",
       "bountyCost": "50 Green Amber, 100 Smoky Amber",
       "specs": [
         "Druid",
@@ -1777,26 +2286,62 @@
           "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
         },
         {
-          "kind": "multi-part-note",
-          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "kind": "wiki-falsegod-page",
+          "label": "Siralim Wiki — Imp Impington Reborn (False God page)",
+          "detail": "Six body parts, per-part behaviors and strategy notes are transcribed from the individual False God page.",
           "evidence": "wiki",
           "confidence": "community",
-          "sourceRef": "Realm Death 64",
-          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+          "sourceRef": "Imp Impington Reborn",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Imp_Impington_Reborn"
         }
       ],
       "unmodeled": [
-        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
-        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "False God base stats, level, traits and companion stats are not documented in structured data; waves are intentionally empty.",
+        "The six documented body parts and their behaviors/mechanics are recorded for reference only and are not simulated as ordinary wave enemies.",
         "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
       ],
-      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+      "notes": "Six-part False God profile: 6 documented body parts (names/behaviors in parts). Instant-kill Head, healing Body, Timeline-disrupting Hand, two spellcasting Shoulders and a laser Cannon. Profile only; no waves.",
+      "bodyPartCount": 6,
+      "parts": [
+        {
+          "name": "Shoulder of Impington",
+          "behavior": "This shoulder Casts spells on enemies."
+        },
+        {
+          "name": "Head of Impington",
+          "behavior": "The head kills enemies instantly."
+        },
+        {
+          "name": "Shoulder of Impington",
+          "behavior": "This shoulder Casts spells on enemies."
+        },
+        {
+          "name": "Cannon of Impington",
+          "behavior": "This cannon fires lasers at enemies."
+        },
+        {
+          "name": "Body of Impington",
+          "behavior": "The body heals all other body parts."
+        },
+        {
+          "name": "Hand of Impington",
+          "behavior": "This hand sends the top-most enemy on the Timeline to the bottom."
+        }
+      ],
+      "mechanics": [
+        "Six parts: Shoulder ×2, Head, Cannon, Body, Hand.",
+        "Shoulders cast spells on enemies; Cannon fires lasers at enemies.",
+        "Head kills enemies instantly.",
+        "Body heals all other body parts.",
+        "Hand sends the top-most enemy on the Timeline to the bottom."
+      ],
+      "strategy": "Protect against the instant-kill Head and keep the Body from healing the other parts; the Hand disrupts your Timeline order.",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Imp_Impington_Reborn"
     },
     {
       "id": "falsegod:the-ancestor",
       "name": "The Ancestor",
-      "description": "The Ancestor's origins are unknown. This False God used the Nether Orb of Life to ascend to godhood and wanders the plains of Rodia in search of devoted followers. Guild bounty cost: 50 Yellow Amber, 100 Sparkling Amber. Anointment specializations: Bloodmage, Inquisitor, Purgatorian. Inscriptions: Aggravate, Revelation, Warning, Stonewall, Feign Death.",
+      "description": "The Ancestor's origins are unknown. This False God used the Nether Orb of Life to ascend to godhood and wanders the plains of Rodia in search of devoted followers. Guild bounty cost: 50 Yellow Amber, 100 Sparkling Amber. Anointment specializations: Bloodmage, Inquisitor, Purgatorian. Inscriptions: Aggravate, Revelation, Warning, Stonewall, Feign Death. Six-part False God encounter: see parts and mechanics for documented per-part behaviors.",
       "bountyCost": "50 Yellow Amber, 100 Sparkling Amber",
       "specs": [
         "Bloodmage",
@@ -1835,26 +2380,62 @@
           "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
         },
         {
-          "kind": "multi-part-note",
-          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "kind": "wiki-falsegod-page",
+          "label": "Siralim Wiki — The Ancestor (False God page)",
+          "detail": "Six body parts, per-part behaviors and strategy notes are transcribed from the individual False God page.",
           "evidence": "wiki",
           "confidence": "community",
-          "sourceRef": "Realm Death 64",
-          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+          "sourceRef": "The Ancestor",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/The_Ancestor"
         }
       ],
       "unmodeled": [
-        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
-        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "False God base stats, level, traits and companion stats are not documented in structured data; waves are intentionally empty.",
+        "The six documented body parts and their behaviors/mechanics are recorded for reference only and are not simulated as ordinary wave enemies.",
         "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
       ],
-      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+      "notes": "Six-part False God profile: 6 documented body parts (names/behaviors in parts). Head instant-kills non-Defending enemies; Hands deal bonus damage to non-Provoking enemies; Body buffs other parts' Attack and Intelligence. Profile only; no waves.",
+      "bodyPartCount": 6,
+      "parts": [
+        {
+          "name": "Shoulder of The Ancestor",
+          "behavior": "This shoulder Casts spells on enemies."
+        },
+        {
+          "name": "Head of The Ancestor",
+          "behavior": "The head kills enemies who aren't Defending."
+        },
+        {
+          "name": "Shoulder of The Ancestor",
+          "behavior": "This shoulder Casts spells on enemies."
+        },
+        {
+          "name": "Hand of The Ancestor",
+          "behavior": "This hand deals damage to enemies, and significantly more damage if they're not Provoking."
+        },
+        {
+          "name": "Body of The Ancestor",
+          "behavior": "The body increases the other body parts' Attack and Intelligence."
+        },
+        {
+          "name": "Hand of The Ancestor",
+          "behavior": "This hand deals damage to enemies, and significantly more damage if they're not Provoking."
+        }
+      ],
+      "mechanics": [
+        "Six parts: Shoulder ×2, Head, Hand ×2, Body.",
+        "Shoulders cast spells on enemies.",
+        "Head kills enemies who are not Defending (instant kill).",
+        "Hands deal damage to enemies, with significantly more damage if enemies are not Provoking.",
+        "Body increases the other body parts' Attack and Intelligence."
+      ],
+      "strategy": "Automatic Defend effects (such as Guardian Force or Wizard's Defender) protect against the Head's instant kill; Provoking reduces the Hands' bonus damage.",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/The_Ancestor"
     },
     {
       "id": "falsegod:caliban-the-unredeemed",
       "name": "Caliban the Unredeemed",
-      "description": "Though Caliban suffered defeat, he can never be truly killed. The lingering effects of the Nether Orbs granted him power beyond imagining and everlasting immortality; he returns as Caliban the Unredeemed. Guild bounty cost: 50 Red Amber, 100 Shiny Amber. Anointment specializations: Evoker, Trickster, Demonologist, Pariah. Inscriptions: Chaos Orb, Death Orb, Life Orb, Nature Orb, Sorcery Orb.",
+      "description": "Though Caliban suffered defeat, he can never be truly killed. The lingering effects of the Nether Orbs granted him power beyond imagining and everlasting immortality; he returns as Caliban the Unredeemed. Guild bounty cost: 50 Red Amber, 100 Shiny Amber. Anointment specializations: Evoker, Trickster, Demonologist, Pariah. Inscriptions: Chaos Orb, Death Orb, Life Orb, Nature Orb, Sorcery Orb. Six-part False God encounter: see parts and mechanics for documented per-part behaviors.",
       "bountyCost": "50 Red Amber, 100 Shiny Amber",
       "specs": [
         "Evoker",
@@ -1894,26 +2475,61 @@
           "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
         },
         {
-          "kind": "multi-part-note",
-          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "kind": "wiki-falsegod-page",
+          "label": "Siralim Wiki — Caliban the Unredeemed (False God page)",
+          "detail": "Six body parts, per-part behaviors and strategy notes are transcribed from the individual False God page.",
           "evidence": "wiki",
           "confidence": "community",
-          "sourceRef": "Realm Death 64",
-          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+          "sourceRef": "Caliban the Unredeemed",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Caliban_the_Unredeemed"
         }
       ],
       "unmodeled": [
-        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
-        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "False God base stats, level, traits and companion stats are not documented in structured data; waves are intentionally empty.",
+        "The six documented body parts and their behaviors/mechanics are recorded for reference only and are not simulated as ordinary wave enemies.",
         "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
       ],
-      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+      "notes": "Six-part False God profile: 6 documented body parts (names/behaviors in parts). Heart/torso gating and two unavoidable revivals (must defeat three times), plus per-turn Erratium trait/Disarmed pressure. Profile only; no waves.",
+      "bodyPartCount": 6,
+      "parts": [
+        {
+          "name": "Orbs of Caliban",
+          "behavior": "The orbs Cast powerful spells."
+        },
+        {
+          "name": "Head of Caliban",
+          "behavior": "The head Provokes enemies."
+        },
+        {
+          "name": "Orbs of Caliban",
+          "behavior": "The orbs Cast powerful spells."
+        },
+        {
+          "name": "Hand of Caliban",
+          "behavior": "This hand Attacks enemies."
+        },
+        {
+          "name": "Heart of Caliban",
+          "behavior": "The heart Defends itself. It can only be damaged after the other body parts have been weakened."
+        },
+        {
+          "name": "Hand of Caliban",
+          "behavior": "This hand Attacks enemies."
+        }
+      ],
+      "mechanics": [
+        "Six parts: Orbs of Caliban ×2, Head of Caliban, Hand of Caliban ×2, Heart of Caliban.",
+        "The Heart (torso) can only be damaged after the other body parts have been weakened/destroyed.",
+        "Caliban revives twice after being defeated (must be defeated three times); these revivals cannot be negated by any effect.",
+        "A part casts Erratium every turn, giving all parts a random extra trait and the Disarmed debuff; remove dangerous gained traits if possible."
+      ],
+      "strategy": "Plan for a long fight: scaling offense (stat increase, Uralos/Bloodfang Gargoyle, Genaros Bloodmage, Inquisitor, Reaver) helps; remove dangerous traits gained through Erratium; the two revivals are unavoidable.",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Caliban_the_Unredeemed"
     },
     {
       "id": "falsegod:mindwurm",
       "name": "Mindwurm",
-      "description": "The Mindwurm is a menacing foe who traveled to Rodia from another dimension to obtain the Nether Orb of Sorcery and uses it to manipulate foes into fighting each other. Guild bounty cost: 50 Purple Amber, 100 Rose Amber. Anointment specializations: Cabalist, Dreamshade, Sorcerer, Graveborn, Mesmerist. Inscriptions: Subterfuge, Insincerity, Friendly Fire, Brightwave.",
+      "description": "The Mindwurm is a menacing foe who traveled to Rodia from another dimension to obtain the Nether Orb of Sorcery and uses it to manipulate foes into fighting each other. Guild bounty cost: 50 Purple Amber, 100 Rose Amber. Anointment specializations: Cabalist, Dreamshade, Sorcerer, Graveborn, Mesmerist. Inscriptions: Subterfuge, Insincerity, Friendly Fire, Brightwave. Six-part False God encounter: see parts and mechanics for documented per-part behaviors.",
       "bountyCost": "50 Purple Amber, 100 Rose Amber",
       "specs": [
         "Cabalist",
@@ -1953,26 +2569,62 @@
           "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
         },
         {
-          "kind": "multi-part-note",
-          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "kind": "wiki-falsegod-page",
+          "label": "Siralim Wiki — Mindwurm (False God page)",
+          "detail": "Six body parts, per-part behaviors and strategy notes are transcribed from the individual False God page.",
           "evidence": "wiki",
           "confidence": "community",
-          "sourceRef": "Realm Death 64",
-          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+          "sourceRef": "Mindwurm",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Mindwurm"
         }
       ],
       "unmodeled": [
-        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
-        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "False God base stats, level, traits and companion stats are not documented in structured data; waves are intentionally empty.",
+        "The six documented body parts and their behaviors/mechanics are recorded for reference only and are not simulated as ordinary wave enemies.",
         "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
       ],
-      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+      "notes": "Six-part False God profile: 6 documented body parts (names/behaviors in parts). Saddle buffs all parts, Body increases all parts' stats, Tail provokes, Orbs cast and Head attacks. Profile only; no waves.",
+      "bodyPartCount": 6,
+      "parts": [
+        {
+          "name": "Orbs of Mindwurm",
+          "behavior": "These orbs Cast spells on enemies."
+        },
+        {
+          "name": "Head of Mindwurm",
+          "behavior": "The head Attacks enemies."
+        },
+        {
+          "name": "Orbs of Mindwurm",
+          "behavior": "These orbs Cast spells on enemies."
+        },
+        {
+          "name": "Saddle of Mindwurm",
+          "behavior": "The saddle grants protective buffs to all the body parts."
+        },
+        {
+          "name": "Body of Mindwurm",
+          "behavior": "The body increases all the body parts' stats."
+        },
+        {
+          "name": "Tail of Mindwurm",
+          "behavior": "The tail Provokes enemies."
+        }
+      ],
+      "mechanics": [
+        "Six parts: Orbs of Mindwurm ×2, Head, Saddle, Body, Tail.",
+        "Orbs cast spells on enemies; Head attacks enemies.",
+        "Saddle grants protective buffs to all body parts.",
+        "Body increases all body parts' stats.",
+        "Tail provokes enemies."
+      ],
+      "strategy": "Remove or lock down the Saddle/Body buffers and disrupt the provokes from the Tail while handling spell/attack pressure from the Orbs and Head.",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Mindwurm"
     },
     {
       "id": "falsegod:lost-construct",
       "name": "Lost Construct",
-      "description": "The Lost Construct is a failed prototype created by Zonte, discarded as a disappointment and thought lost forever. Contact with the Nether Orb of Sorcery let it ascend and seek revenge. Guild bounty cost: 50 Blue Amber, 100 Deep Amber. Anointment specializations: Rune Knight, Siegemaster, Engineer, Antiquarian. Inscriptions: Memento of Speed, Memento of Attack, Memento of Intelligence, Memento of Defense, Fracking Strike, Overheat.",
+      "description": "The Lost Construct is a failed prototype created by Zonte, discarded as a disappointment and thought lost forever. Contact with the Nether Orb of Sorcery let it ascend and seek revenge. Guild bounty cost: 50 Blue Amber, 100 Deep Amber. Anointment specializations: Rune Knight, Siegemaster, Engineer, Antiquarian. Inscriptions: Memento of Speed, Memento of Attack, Memento of Intelligence, Memento of Defense, Fracking Strike, Overheat. Six-part False God encounter: see parts and mechanics for documented per-part behaviors.",
       "bountyCost": "50 Blue Amber, 100 Deep Amber",
       "specs": [
         "Rune Knight",
@@ -2013,21 +2665,58 @@
           "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
         },
         {
-          "kind": "multi-part-note",
-          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "kind": "wiki-falsegod-page",
+          "label": "Siralim Wiki — Lost Construct (False God page)",
+          "detail": "Six body parts, per-part behaviors and strategy notes are transcribed from the individual False God page.",
           "evidence": "wiki",
           "confidence": "community",
-          "sourceRef": "Realm Death 64",
-          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+          "sourceRef": "Lost Construct",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Lost_Construct"
         }
       ],
       "unmodeled": [
-        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
-        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "False God base stats, level, traits and companion stats are not documented in structured data; waves are intentionally empty.",
+        "The six documented body parts and their behaviors/mechanics are recorded for reference only and are not simulated as ordinary wave enemies.",
         "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
       ],
-      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+      "notes": "Six-part False God profile: 6 documented body parts (names/behaviors in parts). Parts buff all other parts' Intelligence/Defense/Attack/Speed and grant minions; trivia notes its bounty claims Sorcery Orb but it drops the Death Orb. Profile only; no waves.",
+      "bodyPartCount": 6,
+      "parts": [
+        {
+          "name": "Shoulder of Lost Construct",
+          "behavior": "The shoulder increases the Intelligence of all the body parts. It also Casts spells on enemies."
+        },
+        {
+          "name": "Head of Lost Construct",
+          "behavior": "The head increases the Defense of all the body parts. It also deals damage to enemies based on its stats gained."
+        },
+        {
+          "name": "Shoulder of Lost Construct",
+          "behavior": "The shoulder increases the Intelligence of all the body parts. It also Casts spells on enemies."
+        },
+        {
+          "name": "Hand of Lost Construct",
+          "behavior": "This hand increases the Attack of all the body parts. It also Attacks enemies."
+        },
+        {
+          "name": "Body of Lost Construct",
+          "behavior": "The body increases the Speed of all the body parts. It also gives minions to all the body parts."
+        },
+        {
+          "name": "Hand of Lost Construct",
+          "behavior": "This hand increases the Attack of all the body parts. It also Attacks enemies."
+        }
+      ],
+      "mechanics": [
+        "Six parts: Shoulder ×2, Head, Hand ×2, Body.",
+        "Shoulders increase Intelligence of all body parts and cast spells on enemies.",
+        "Head increases Defense of all body parts and deals damage to enemies based on its stats gained.",
+        "Hands increase Attack of all body parts and attack enemies.",
+        "Body increases Speed of all body parts and gives minions to all body parts.",
+        "Trivia: the Guild bounty menu claims the Nether Orb of Sorcery, but fighting Lost Construct leaves behind the Nether Orb of Death."
+      ],
+      "strategy": "Destroy the body-part buffers (Shoulders/Head/Hands/Body) to stop cross-part stat scaling; the Body also grants minions.",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Lost_Construct"
     }
   ],
   "gateGods": [
@@ -2037,7 +2726,9 @@
       "traitName": "Reflection",
       "traitSummary": "When an enemy attacks or casts a spell on one of your creatures, would afflict them with a debuff, or would reduce their stats, they have a 50% chance to perform these actions on themselves instead.",
       "proxyClass": "Chaos",
-      "sourceRef": "4080"
+      "sourceRef": "4080",
+      "traitId": "gotg:reflection",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Aeolian",
@@ -2045,7 +2736,9 @@
       "traitName": "Wind Aegis",
       "traitSummary": "Your creatures are immune to damage that doesn't come from attacks or spells. Your creatures can only take damage from one class at a time. This class changes at the start of this god's turn.",
       "proxyClass": "Chaos",
-      "sourceRef": "Aeolian"
+      "sourceRef": "Aeolian",
+      "traitId": "gotg:wind-aegis",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Alexandria",
@@ -2053,7 +2746,9 @@
       "traitName": "Power Incarnate",
       "traitSummary": "At the start of your creatures' turns, they gain stats equal to 30% of each enemy's highest stat.",
       "proxyClass": "Chaos",
-      "sourceRef": "Alexandria"
+      "sourceRef": "Alexandria",
+      "traitId": "gotg:power-incarnate",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Anneltha",
@@ -2061,7 +2756,9 @@
       "traitName": "End of the World",
       "traitSummary": "At the start of this creature's turn, it kills the enemy's left-most living creature. Enemies cannot be resurrected.",
       "proxyClass": "Chaos",
-      "sourceRef": "Anneltha"
+      "sourceRef": "Anneltha",
+      "traitId": "gotg:end-of-the-world",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Apocranox",
@@ -2069,7 +2766,9 @@
       "traitName": "Enchanted Arrows",
       "traitSummary": "At the start and end of each creature's turn, this god Casts a random Arrow spell.",
       "proxyClass": "Chaos",
-      "sourceRef": "Apocranox"
+      "sourceRef": "Apocranox",
+      "traitId": "gotg:enchanted-arrows",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Ariamaki",
@@ -2077,7 +2776,9 @@
       "traitName": "Prestidigitation",
       "traitSummary": "At the start of battle and after your creatures take damage, they gain Invisible and Shelled. Enemies' Spell Gems consume all their Charges after they're cast.",
       "proxyClass": "Chaos",
-      "sourceRef": "Ariamaki"
+      "sourceRef": "Ariamaki",
+      "traitId": "gotg:prestidigitation",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Aurum",
@@ -2085,7 +2786,9 @@
       "traitName": "Gempocalypse",
       "traitSummary": "At the end of each enemy's turn, they take damage equal to 300% of their lowest stat.",
       "proxyClass": "Chaos",
-      "sourceRef": "Aurum"
+      "sourceRef": "Aurum",
+      "traitId": "gotg:gempocalypse",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Azural",
@@ -2093,7 +2796,9 @@
       "traitName": "Reckoning",
       "traitSummary": "Enemies deal 100% less damage, but deal 1% more damage for each buff they have.",
       "proxyClass": "Chaos",
-      "sourceRef": "Azural"
+      "sourceRef": "Azural",
+      "traitId": "gotg:reckoning",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Erebyss",
@@ -2101,7 +2806,9 @@
       "traitName": "Absence of Light",
       "traitSummary": "At the start of every other one of this god's turns, all enemies are killed.",
       "proxyClass": "Chaos",
-      "sourceRef": "Erebyss"
+      "sourceRef": "Erebyss",
+      "traitId": "gotg:absence-of-light",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Friden",
@@ -2109,7 +2816,9 @@
       "traitName": "Curse of the Deep",
       "traitSummary": "Your creatures always have Blighted. Your creatures are immune to all damage except for damage taken from Blighted.",
       "proxyClass": "Chaos",
-      "sourceRef": "Friden"
+      "sourceRef": "Friden",
+      "traitId": "gotg:curse-of-the-deep",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Genaros",
@@ -2117,7 +2826,9 @@
       "traitName": "Endless Onslaught",
       "traitSummary": "After your creatures attack or are attacked, they gain 20% Current and Maximum Health. Your creatures attack 3 additional times. Your creatures are immune to Scorned.",
       "proxyClass": "Chaos",
-      "sourceRef": "Genaros"
+      "sourceRef": "Genaros",
+      "traitId": "gotg:endless-onslaught",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Gonfurian",
@@ -2125,7 +2836,9 @@
       "traitName": "Sparring Partner",
       "traitSummary": "Enemies cannot cast spells. In addition, your creatures can only take damage while they're afflicted with at least 5 debuffs.",
       "proxyClass": "Chaos",
-      "sourceRef": "Gonfurian"
+      "sourceRef": "Gonfurian",
+      "traitId": "gotg:sparring-partner",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Lister",
@@ -2133,7 +2846,9 @@
       "traitName": "Loif En't Fair",
       "traitSummary": "Your creatures are immune to damage. All your enemies can do is try to survive the onslaught until your creatures are too tired to fight anymore.",
       "proxyClass": "Chaos",
-      "sourceRef": "Lister"
+      "sourceRef": "Lister",
+      "traitId": "gotg:loif-en-t-fair",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Meraxis",
@@ -2141,7 +2856,9 @@
       "traitName": "Eternal Peace",
       "traitSummary": "Your creatures always Defend. After your creatures take damage, they reflect 100% of the damage back to the enemy.",
       "proxyClass": "Chaos",
-      "sourceRef": "Meraxis"
+      "sourceRef": "Meraxis",
+      "traitId": "gotg:eternal-peace",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Mortem",
@@ -2149,7 +2866,9 @@
       "traitName": "Cycle of Death",
       "traitSummary": "Your creatures can take damage up to 1% of their Maximum Health at a time.",
       "proxyClass": "Chaos",
-      "sourceRef": "Mortem"
+      "sourceRef": "Mortem",
+      "traitId": "gotg:cycle-of-death",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Muse",
@@ -2157,7 +2876,9 @@
       "traitName": "Menagerie",
       "traitSummary": "Your creatures always have an army of minions. At the start of your creatures' turns, they cast Crucifixion on each enemy.",
       "proxyClass": "Chaos",
-      "sourceRef": "Muse"
+      "sourceRef": "Muse",
+      "traitId": "gotg:menagerie",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Perdition",
@@ -2165,7 +2886,9 @@
       "traitName": "Modern Misery",
       "traitSummary": "After your creatures attack, they deal 100% of this damage to all other enemies. Your creatures attack 2 additional times.",
       "proxyClass": "Chaos",
-      "sourceRef": "Perdition"
+      "sourceRef": "Perdition",
+      "traitId": "gotg:modern-misery",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Reclusa",
@@ -2173,7 +2896,9 @@
       "traitName": "Gambler's Fallacy",
       "traitSummary": "At the end of each enemy's turn, they have a 50% chance to be killed. At the end of each of your creatures' turns, they resurrect a random ally with 100% Health.",
       "proxyClass": "Chaos",
-      "sourceRef": "Reclusa"
+      "sourceRef": "Reclusa",
+      "traitId": "gotg:gambler-s-fallacy",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Regalis",
@@ -2181,7 +2906,9 @@
       "traitName": "Sucked Dry",
       "traitSummary": "Enemies are afflicted with a random debuff at the start and end of their turns. Enemies cannot be resistant to debuffs.",
       "proxyClass": "Chaos",
-      "sourceRef": "Regalis"
+      "sourceRef": "Regalis",
+      "traitId": "gotg:sucked-dry",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Shallan",
@@ -2189,7 +2916,9 @@
       "traitName": "Guardian of the Forest",
       "traitSummary": "Your creatures take 120% less damage, minus 1% for each time they've attacked or cast a spell in the current battle.",
       "proxyClass": "Chaos",
-      "sourceRef": "Shallan"
+      "sourceRef": "Shallan",
+      "traitId": "gotg:guardian-of-the-forest",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Surathli",
@@ -2197,7 +2926,9 @@
       "traitName": "Lightbringer",
       "traitSummary": "At the start of battle, your creatures gain Barrier, Shelled, Rebirth, and Invisible. Your creatures always have all other buffs.",
       "proxyClass": "Chaos",
-      "sourceRef": "Surathli"
+      "sourceRef": "Surathli",
+      "traitId": "gotg:lightbringer",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "T'mere M'rgo",
@@ -2205,7 +2936,9 @@
       "traitName": "Use Your Illusion",
       "traitSummary": "After an enemy manually casts a spell, each of your creatures cast that spell as well. After an enemy attacks, each of your creatures attack a random enemy as well.",
       "proxyClass": "Chaos",
-      "sourceRef": "T'mere M'rgo"
+      "sourceRef": "T'mere M'rgo",
+      "traitId": "gotg:use-your-illusion",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Tartarith",
@@ -2213,7 +2946,9 @@
       "traitName": "Scared !@#$less",
       "traitSummary": "Enemies can't manually attack or cast spells.",
       "proxyClass": "Chaos",
-      "sourceRef": "Tartarith"
+      "sourceRef": "Tartarith",
+      "traitId": "gotg:scared-less",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Tenebris",
@@ -2221,15 +2956,19 @@
       "traitName": "Cloak of Shadows",
       "traitSummary": "At the start of battle and at the start of this creature's turn, your creatures gain Invisible. While your creatures are Invisible, they are immune to damage.",
       "proxyClass": "Chaos",
-      "sourceRef": "Tenebris"
+      "sourceRef": "Tenebris",
+      "traitId": "gotg:cloak-of-shadows",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Torun",
       "realm": "Cutthroat Jungle",
       "traitName": "RUN MOTHER!@#$ER, RUN",
-      "traitSummary": "SAY HELLO TO MY LITTLE FRIENDS, !@#$FACE.",
+      "traitSummary": "SAY HELLO TO MY LITTLE FRIENDS, !@#$FACE. Translated from the language of unutterable curses: At the start of every creature's turn, Torun deals indirect damage to each of your creatures equal to 400% of their maximum Health.",
       "proxyClass": "Chaos",
-      "sourceRef": "Torun"
+      "sourceRef": "Torun",
+      "traitId": "gotg:run-mother-er-run",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Venedon",
@@ -2237,15 +2976,19 @@
       "traitName": "Die, Die, Die!",
       "traitSummary": "Your creatures attack and cast spells 5 additional times. This trait overrides effects that would change the amount of times they can attack or cast spells.",
       "proxyClass": "Chaos",
-      "sourceRef": "Venedon"
+      "sourceRef": "Venedon",
+      "traitId": "gotg:die-die-die",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Vertraag",
       "realm": "Eternity's End",
       "traitName": "Facade of Time",
-      "traitSummary": "Your enemies will eventually die of old age.",
+      "traitSummary": "Your enemies will eventually die of old age. \"Eventually\" is 3 turns. After Vertraag takes third turn, he kills your creatures. They can be resurrected, despite the old age thing. If your creatures managed to survive being killed by the cruel hands of time, Vertraag doesn't do that again and fights normally.",
       "proxyClass": "Chaos",
-      "sourceRef": "Vertraag"
+      "sourceRef": "Vertraag",
+      "traitId": "gotg:facade-of-time",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Vulcanar",
@@ -2253,7 +2996,9 @@
       "traitName": "Ultimate Ember",
       "traitSummary": "After this god is killed, it resurrects with 100% Health. In addition, this god deals 25% more damage and takes 10% less damage for each time it has resurrected. This trait activates a maximum of 5 times per battle.",
       "proxyClass": "Chaos",
-      "sourceRef": "Vulcanar"
+      "sourceRef": "Vulcanar",
+      "traitId": "gotg:ultimate-ember",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Yseros",
@@ -2261,7 +3006,9 @@
       "traitName": "Illusory Veil",
       "traitSummary": "After an enemy attacks, your creatures attack. After an enemy casts a spell, your creatures cast that spell.",
       "proxyClass": "Chaos",
-      "sourceRef": "Yseros"
+      "sourceRef": "Yseros",
+      "traitId": "gotg:illusory-veil",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     },
     {
       "god": "Zonte",
@@ -2269,7 +3016,9 @@
       "traitName": "Spellpocalypse",
       "traitSummary": "At the start of your creatures' turns, they cast 3 random, beneficial spells on themselves. At the start of enemies' turns, they cast 3 random, harmful spells on themselves.",
       "proxyClass": "Chaos",
-      "sourceRef": "Zonte"
+      "sourceRef": "Zonte",
+      "traitId": "gotg:spellpocalypse",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
     }
   ],
   "masterTeams": [
@@ -2453,7 +3202,7 @@
       "race": "Asura",
       "id": "master:asura",
       "name": "Master of Asuras",
-      "author": "Jin",
+      "author": "Apok",
       "creatures": [
         "Maniacal Ghoul",
         "Amphisbaena Arbitrator",
@@ -2463,7 +3212,8 @@
         "Asura Strangler"
       ],
       "aliases": [],
-      "misses": []
+      "misses": [],
+      "wikiAuthor": "Jin"
     },
     {
       "race": "Automaton",
@@ -2794,7 +3544,7 @@
       "race": "Construct",
       "id": "master:construct",
       "name": "Master of Constructs",
-      "author": "Construct Master, Monos",
+      "author": "Monos",
       "creatures": [
         "Magma Construct",
         "Heavenshield Construct",
@@ -2804,7 +3554,8 @@
         "Silverbone Construct"
       ],
       "aliases": [],
-      "misses": []
+      "misses": [],
+      "wikiAuthor": "Construct Master, Monos"
     },
     {
       "race": "Cruncher",
@@ -2874,7 +3625,7 @@
       "race": "Devil",
       "id": "master:devil",
       "name": "Master of Devils",
-      "author": "Aston",
+      "author": "Ashton",
       "creatures": [
         "Doom Devil",
         "Krampus",
@@ -2884,13 +3635,14 @@
         "Twisted Devil"
       ],
       "aliases": [],
-      "misses": []
+      "misses": [],
+      "wikiAuthor": "Aston"
     },
     {
       "race": "Diabolic Horde",
       "id": "master:diabolic-horde",
       "name": "Master of Diabolic Horde",
-      "author": "Darrius",
+      "author": "Woovie",
       "creatures": [
         "Diabolic Nemesis",
         "Diabolic Commander",
@@ -2900,13 +3652,14 @@
         "Diabolic Observer"
       ],
       "aliases": [],
-      "misses": []
+      "misses": [],
+      "wikiAuthor": "Darrius"
     },
     {
       "race": "Djinn",
       "id": "master:djinn",
       "name": "Master of Djinns",
-      "author": "Gowsin",
+      "author": "Connor",
       "creatures": [
         "Djinn Evoker",
         "Djinn Evoker",
@@ -2916,7 +3669,8 @@
         "Djinn Evoker"
       ],
       "aliases": [],
-      "misses": []
+      "misses": [],
+      "wikiAuthor": "Gowsin"
     },
     {
       "race": "Doom Fortress",
@@ -3146,7 +3900,7 @@
       "race": "Familiar",
       "id": "master:familiar",
       "name": "Master of Familiars",
-      "author": "Bayaz <!--I KNOW WHAT YOU ARE-->",
+      "author": "Bayaz",
       "creatures": [
         "Judge Familiar",
         "Arcane Familiar",
@@ -3242,7 +3996,7 @@
       "race": "Ghoul",
       "id": "master:ghoul",
       "name": "Master of Ghouls",
-      "author": "Glokta <!--tap, click, pain-->",
+      "author": "Glokta",
       "creatures": [
         "Hysteria Ghoul",
         "Frenzy Ghoul",
@@ -3290,7 +4044,7 @@
       "race": "Golem",
       "id": "master:golem",
       "name": "Master of Golems",
-      "author": "Labonte",
+      "author": "Orvus, Best Golemancer",
       "creatures": [
         "Pumking",
         "Gold Golem",
@@ -3300,7 +4054,8 @@
         "Regal Golem"
       ],
       "aliases": [],
-      "misses": []
+      "misses": [],
+      "wikiAuthor": "Labonte"
     },
     {
       "race": "Gorgon",
@@ -3530,7 +4285,7 @@
       "race": "Leper",
       "id": "master:leper",
       "name": "Master of Lepers",
-      "author": "Bid Ed",
+      "author": "Big Ed",
       "creatures": [
         "Tortured Leper",
         "Crazed Leper",
@@ -3540,7 +4295,8 @@
         "Leper Blightbringer"
       ],
       "aliases": [],
-      "misses": []
+      "misses": [],
+      "wikiAuthor": "Bid Ed"
     },
     {
       "race": "Lich",
@@ -4191,7 +4947,7 @@
       "race": "Shapeshifter",
       "id": "master:shapeshifter",
       "name": "Master of Shapeshifters",
-      "author": "Daemn",
+      "author": "Rensole",
       "creatures": [
         "Nature Shapeshifter",
         "Master Shapeshifter",
@@ -4201,7 +4957,8 @@
         "Chaos Shapeshifter"
       ],
       "aliases": [],
-      "misses": []
+      "misses": [],
+      "wikiAuthor": "Daemn"
     },
     {
       "race": "Sin",
@@ -4607,7 +5364,7 @@
       "race": "Voidlord",
       "id": "master:voidlord",
       "name": "Master of Voidlords",
-      "author": "Harro",
+      "author": "Shuulmoth",
       "creatures": [
         "Imperial Voidlord",
         "Subversive Voidlord",
@@ -4617,7 +5374,8 @@
         "Demonic Voidlord"
       ],
       "aliases": [],
-      "misses": []
+      "misses": [],
+      "wikiAuthor": "Harro"
     },
     {
       "race": "Vortex",
@@ -4703,7 +5461,7 @@
       "race": "Wight",
       "id": "master:wight",
       "name": "Master of Wights",
-      "author": "Shad",
+      "author": "Jawack",
       "creatures": [
         "Gravebane Wight",
         "Terror Wight",
@@ -4713,7 +5471,8 @@
         "Roofstalker Wight"
       ],
       "aliases": [],
-      "misses": []
+      "misses": [],
+      "wikiAuthor": "Shad"
     },
     {
       "race": "Wisp",
@@ -4820,6 +5579,23 @@
     ],
     "creaturesPerPack": 6,
     "maxDepthForGateCompanions": 240,
-    "selection": "Filter statted creatures with a realm acquisition claim for the realm and realmDepth <= targetDepth; sort by sha256(f\"{realm}|{depth}|{creatureId}\") and take the first 6 distinct creature IDs."
-  }
+    "selection": "Realm packs: filter statted creatures with a realm acquisition claim for the realm whose family/race is in the realm page's documented Roaming races (excluding object-only encounter races, Dumpling and Exotic; unknown-RD creatures with a realm claim are included). Sort by sha256(f\"{realm}|{depth}|{creatureId}\") and take the first 6 distinct creature IDs. Gate companions use the same Roaming-race pool without the depth cap (unknown-RD Underdwellers included); the 5 companions are a representative draw from the full pool via sha256(f\"{god}|d{difficulty}|{realm}|{creatureId}\").",
+    "roamingOnly": true,
+    "includeUnknownRealmDepth": true,
+    "excludedFamilies": [
+      "Dumpling",
+      "Exotic"
+    ],
+    "familyStacksAreDerivedSamples": true
+  },
+  "gateSpecialFoes": [
+    {
+      "name": "Caliban",
+      "traitId": "gotg:total-nightmare",
+      "traitName": "Total Nightmare",
+      "traitText": "At the start of enemies' turns, they attack themselves or Cast a damaging spell on themselves depending on if their Attack or Intelligence is higher.",
+      "note": "Caliban is an extra Gate of the Gods challenge, only fightable after defeating Lord Zantai for the fifth time; he is not one of the 30 Realm gods and is not required for specialization Ascension. Unlike his story fight, Caliban has swapped his Nether Orbs for a team of random creatures in the Gate; the fight still takes place in Sanctum Umbra.",
+      "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Gate_of_the_Gods"
+    }
+  ]
 }

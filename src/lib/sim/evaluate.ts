@@ -67,9 +67,12 @@ export interface QuickEvaluation {
 export function evaluateQuick(build: Build, data: AppData, index: DataIndexes, options: SimOptions, seedKey = 'atlas'): QuickEvaluation {
   const derived = deriveParty(build, data, index, options);
   const seed = `${seedKey}|${build.id}`;
-  const expected = simulate(derived, data, index, 'expected', seed).metrics;
-  const best = simulate(derived, data, index, 'best', seed).metrics;
-  const worst = simulate(derived, data, index, 'worst', seed).metrics;
+  // Lightweight mode skips log string formatting while keeping metrics numerically identical.
+  const quickOptions: SimOptions = derived.options.lightweight ? derived.options : { ...derived.options, lightweight: true };
+  const quickDerived: typeof derived = derived.options.lightweight ? derived : { ...derived, options: quickOptions };
+  const expected = simulate(quickDerived, data, index, 'expected', seed, true).metrics;
+  const best = simulate(quickDerived, data, index, 'best', seed, true).metrics;
+  const worst = simulate(quickDerived, data, index, 'worst', seed, true).metrics;
   return { expected, best, worst, coverage: derived.coverage, enemyCoverage: derived.enemyCoverage, derived };
 }
 

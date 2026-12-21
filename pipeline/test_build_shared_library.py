@@ -134,7 +134,6 @@ class SharedBuildBase(unittest.TestCase):
             "stage": "story",
             "rd": 60,
             "experimental": False,
-            "license": "cc-by-4.0",
             "reviewer": "IrulanSB",
             "reviewerNote": "Tested at RD 90",
             "reviewedAt": "2026-12-20T10:00:00Z",
@@ -180,6 +179,8 @@ class TestNormalizeRecord(SharedBuildBase):
         self.assertEqual(out["contentWarnings"], ["Contains bright spell effects."])
         self.assertEqual(out["reviewer"], "IrulanSB")
         self.assertEqual(out["reviewerNote"], "Tested at RD 90")
+        self.assertNotIn("license", out)
+        self.assertNotIn("License:", out["build"]["notes"])
         self.assertEqual(out["sourceUrl"], "https://example.com/posts/123")
         self.assertEqual(out["plannerUrl"], "https://berated-bert.github.io/siralim-planner/#abc")
         self.assertEqual(out["build"]["id"], f"shared-{SLUG}")
@@ -301,7 +302,6 @@ class TestNormalizeRecord(SharedBuildBase):
             (("rd",), 601, "rd"),
             (("rd",), True, "rd"),
             (("stage",), "endgame", "stage"),
-            (("license",), "mit", "license"),
             (("reviewedAt",), "not-a-date", "reviewedAt"),
             (("reviewedAt",), "2026-12-20T10:00:00Z" + "Z" * 30, "reviewedAt"),
             (("approvedAt",), "not-a-date", "approvedAt"),
@@ -371,6 +371,16 @@ class TestNormalizeRecord(SharedBuildBase):
 
         self.assert_rejected(add_missing_required, "missing required keys")
 
+        for key, value in (
+            ("license", "cc-by-4.0"),
+            ("licenseAccepted", True),
+            ("declarationAccepted", True),
+        ):
+            def add_legacy(rec, k=key, v=value):
+                rec[k] = v
+
+            self.assert_rejected(add_legacy, "unknown/private top-level")
+
 
 class TestShardPipeline(SharedBuildBase):
     def _copy_builder_data(self, tmp: Path) -> tuple[Path, Path]:
@@ -416,7 +426,8 @@ class TestShardPipeline(SharedBuildBase):
             self.assertEqual(meta_after_empty["generatedAt"], "2025-01-01T00:00:00.000Z")
             self.assertNotIn("communityBuilds", meta_after_empty["counts"])
             self.assertNotIn("communityBuilds", meta_after_empty["snapshotNotes"])
-            self.assertTrue(any(g.startswith("Shared builds: ") for g in meta_after_empty["gaps"]))
+            self.assertNotIn("license", meta_after_empty["snapshotNotes"]["sharedBuilds"].lower())
+            self.assertFalse(any(g.startswith("Shared builds: ") for g in meta_after_empty["gaps"]))
             # Re-running empty is byte-identical (no timestamp churn).
             code, _, err = self._run_main(data_dir, approved_dir)
             self.assertEqual(code, 0, err)
@@ -532,9 +543,10 @@ class TestValidatorDirectShardEdits(SharedBuildBase):
             for needle in ("at most 160", "unknown tag", "email", "html", "at most 10", "failed"):
                 self.assertIn(needle, combined)
 
-            # Private/unknown fields and short name are caught too.
+            # Private/unknown fields (including legacy license) and short name are caught too.
             bad2 = copy.deepcopy(out)
             bad2["contactEmail"] = "private@example.com"
+            bad2["license"] = "cc-by-4.0"
             bad2["name"] = "ab"
             bad2["buildName"] = f"{self.spec_name} — ab"
             bad2["build"]["name"] = bad2["buildName"]

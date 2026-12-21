@@ -1,10 +1,15 @@
 {
-"fetchedAt": "2026-12-19T23:15:07.641605+00:00",
+"fetchedAt": "2026-12-21T12:14:11.340733+00:00",
 "source": "https://siralimultimate.wiki.gg/api.php",
 "pageUrl": "https://siralimultimate.wiki.gg/wiki/{title}",
 "aliases": {
 "Apocalypse": "Apocalypse (spell)",
-"Concoction": "Concoction (spell)"
+"Concoction": "Concoction (spell)",
+"Colorwave (Chaos)": "Colorwave",
+"Colorwave (Death)": "Colorwave",
+"Colorwave (Life)": "Colorwave",
+"Colorwave (Nature)": "Colorwave",
+"Colorwave (Sorcery)": "Colorwave"
 },
 "pages": {
 "Absolute Corruption": {
@@ -368,24 +373,24 @@
 "wikitext": "{{Spell\n|Class=Sorcery\n|Charges=2\n|Source=Standard Spell (Backer)\n|Description=Your other creatures {{Cast}} one of their damaging spell gems.\n}}"
 },
 "Colorwave (Chaos)": {
-"title": "Colorwave (Chaos)",
-"wikitext": null
+"title": "Colorwave",
+"wikitext": "Colorwaves are spells with [[Spellweaver]] those has 5 versions, one for each classes.\n{{Spell\n|Class=Chaos\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Target takes a devastating amount of damage, plus 50% more damage for each Chaos Infusion you have.\n}}\n\n{{Spell\n|Class=Death\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Enemies are afflicted with 3 random [[debuffs]], plus 1 random debuff for each Death Infusion you have.\n}}\n\n{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures gain 5 random [[buffs]], plus 1 random buff for each Life Infusion you have.\n}}\n\n{{Spell\n|Class=Nature\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures gain a large amount of stats, plus 50% more stats for each Nature Infusion you have.\n}}\n\n{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures {{Cast}} one of their spells, plus 1 additional spell for each Sorcery Infusion you have.\n}}"
 },
 "Colorwave (Death)": {
-"title": "Colorwave (Death)",
-"wikitext": null
+"title": "Colorwave",
+"wikitext": "Colorwaves are spells with [[Spellweaver]] those has 5 versions, one for each classes.\n{{Spell\n|Class=Chaos\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Target takes a devastating amount of damage, plus 50% more damage for each Chaos Infusion you have.\n}}\n\n{{Spell\n|Class=Death\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Enemies are afflicted with 3 random [[debuffs]], plus 1 random debuff for each Death Infusion you have.\n}}\n\n{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures gain 5 random [[buffs]], plus 1 random buff for each Life Infusion you have.\n}}\n\n{{Spell\n|Class=Nature\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures gain a large amount of stats, plus 50% more stats for each Nature Infusion you have.\n}}\n\n{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures {{Cast}} one of their spells, plus 1 additional spell for each Sorcery Infusion you have.\n}}"
 },
 "Colorwave (Life)": {
-"title": "Colorwave (Life)",
-"wikitext": null
+"title": "Colorwave",
+"wikitext": "Colorwaves are spells with [[Spellweaver]] those has 5 versions, one for each classes.\n{{Spell\n|Class=Chaos\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Target takes a devastating amount of damage, plus 50% more damage for each Chaos Infusion you have.\n}}\n\n{{Spell\n|Class=Death\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Enemies are afflicted with 3 random [[debuffs]], plus 1 random debuff for each Death Infusion you have.\n}}\n\n{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures gain 5 random [[buffs]], plus 1 random buff for each Life Infusion you have.\n}}\n\n{{Spell\n|Class=Nature\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures gain a large amount of stats, plus 50% more stats for each Nature Infusion you have.\n}}\n\n{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures {{Cast}} one of their spells, plus 1 additional spell for each Sorcery Infusion you have.\n}}"
 },
 "Colorwave (Nature)": {
-"title": "Colorwave (Nature)",
-"wikitext": null
+"title": "Colorwave",
+"wikitext": "Colorwaves are spells with [[Spellweaver]] those has 5 versions, one for each classes.\n{{Spell\n|Class=Chaos\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Target takes a devastating amount of damage, plus 50% more damage for each Chaos Infusion you have.\n}}\n\n{{Spell\n|Class=Death\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Enemies are afflicted with 3 random [[debuffs]], plus 1 random debuff for each Death Infusion you have.\n}}\n\n{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures gain 5 random [[buffs]], plus 1 random buff for each Life Infusion you have.\n}}\n\n{{Spell\n|Class=Nature\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures gain a large amount of stats, plus 50% more stats for each Nature Infusion you have.\n}}\n\n{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures {{Cast}} one of their spells, plus 1 additional spell for each Sorcery Infusion you have.\n}}"
 },
 "Colorwave (Sorcery)": {
-"title": "Colorwave (Sorcery)",
-"wikitext": null
+"title": "Colorwave",
+"wikitext": "Colorwaves are spells with [[Spellweaver]] those has 5 versions, one for each classes.\n{{Spell\n|Class=Chaos\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Target takes a devastating amount of damage, plus 50% more damage for each Chaos Infusion you have.\n}}\n\n{{Spell\n|Class=Death\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Enemies are afflicted with 3 random [[debuffs]], plus 1 random debuff for each Death Infusion you have.\n}}\n\n{{Spell\n|Class=Life\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures gain 5 random [[buffs]], plus 1 random buff for each Life Infusion you have.\n}}\n\n{{Spell\n|Class=Nature\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures gain a large amount of stats, plus 50% more stats for each Nature Infusion you have.\n}}\n\n{{Spell\n|Class=Sorcery\n|Charges=1\n|Source=[[Spellweaver]]\n|Description=Your creatures {{Cast}} one of their spells, plus 1 additional spell for each Sorcery Infusion you have.\n}}"
 },
 "Comet": {
 "title": "Comet",

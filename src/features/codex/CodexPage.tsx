@@ -1,29 +1,43 @@
 /* Siralim Atlas — CodexPage
-   A searchable archive of the 2.0 snapshot: ten categories, each searchable through one shared
-   field, filterable with chips, deep-linkable with ?tab=<category>, and opening a shared detail
-   sheet with its source card attached. */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+   A searchable archive of the 2.0 snapshot: ten categories sharing one persistent query,
+   URL/deep-link state, per-tab filters and sort, pagination, favorites and a detail sheet. */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Anvil, Check, ChevronDown, Compass, Crown, Dna, Gem, Landmark, Layers, Medal,
-  RotateCcw, Search, SearchX, Sparkles, Swords, X,
+  Anvil, Check, ChevronDown, ChevronLeft, ChevronRight, Compass, Crown, Dna, Gem, Landmark,
+  Layers, Medal, RotateCcw, Search, SearchX, SlidersHorizontal, Sparkles, Star, Swords, X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { formatNumber } from '../../lib/format';
 import { Button, EmptyState } from '../../components/ui';
-import type { ArtifactMod, CardSet, Creature, GemProp, Perk, Relic, Spec, Spell, Trait } from '../../lib/types';
+import type {
+  ArtifactMod, CardSet, Creature, GemProp, Perk, Relic, Spec, Spell, Trait,
+} from '../../lib/types';
 import { CodexDetail } from './CodexDetail';
 import { CodexReference } from './CodexReference';
 import {
-  CardResults, CreatureResults, GemResults, MaterialResults, PerkResults, RelicResults, SpellResults, SpecResults, TraitResults,
+  CardResults, CreatureResults, GemResults, MaterialResults, PerkResults, RelicResults, SpellResults,
+  SpecResults, TraitResults, type ResultRow,
 } from './CodexResults';
 import {
-  CLASS_FILTERS, CODEX_TABS, PAGE_SIZE, allTokensMatch, claimsText, classCounts, filterReference, hasArtifactSlot,
-  isCodexTab, makeHaystack, matchesClass, queryTokens, referenceMatchTotal, referenceRowTotal, tagText,
-  type ClassFilter, type CodexTab, type DetailRef,
+  CREATURE_SORTS, CREATURE_SORT_LABELS, MATERIAL_FILTERS, PAGE_SIZE,
+  artifactModGroup, clampPage, classFilterLabel, compareText,
+  filterReference, hasArtifactSlot, isCodexTab, matchesClass, orderByRelevance, orderCreatures, orderTraits,
+  paginationRange, referenceMatchTotal, referenceRowTotal, visibleClassFilters, MATERIAL_GROUP_ORDER,
+  type ClassFilter, type CodexTab, type CreatureSort, type DetailRef, type FilteredReference,
+  type MaterialCat, type Scored,
 } from './codexUtils';
+import {
+  DEFAULT_PERK_SPEC, applyEntryParams, parseCodexUrl, writeCodexFilters,
+  type CodexUrlState, type CodexView, type SpecFilter,
+} from './codexUrl';
+import { buildCodexDocs, type CodexDocs } from './codexDocs';
+import {
+  createQueryMatcher, creatureHasStats, firstLetter, type PreparedDoc, type QueryMatcher,
+} from './codexSearch';
+import { useCodexPrefs, type RecentEntry } from './codexPrefs';
 import './codex.css';
 
 /* ------------------------------------------------------------------ */
@@ -39,19 +53,19 @@ interface TabMeta {
 const TAB_META: Record<CodexTab, TabMeta> = {
   creatures: {
     label: 'Creatures', icon: Swords,
-    placeholder: 'Search creatures by name, race, family, trait or material…',
+    placeholder: 'Search creatures by name, family, trait text, material or source…',
   },
   traits: {
     label: 'Traits', icon: Dna,
-    placeholder: 'Search traits by name, effect text, creature, class or tag…',
+    placeholder: 'Search traits by name, effect text, owner, family or tag…',
   },
   spells: {
     label: 'Spells', icon: Sparkles,
     placeholder: 'Search spells by name, effect text, class or tag…',
   },
   materials: {
-    label: 'Artifact materials', icon: Anvil,
-    placeholder: 'Search artifact materials by name, material or effect…',
+    label: 'Artifacts', icon: Anvil,
+    placeholder: 'Search artifact properties by name, slot, material or effect…',
   },
   gems: {
     label: 'Gem properties', icon: Gem,
@@ -79,13 +93,15 @@ const TAB_META: Record<CodexTab, TabMeta> = {
   },
 };
 
-const TAB_ORDER: readonly CodexTab[] = CODEX_TABS;
+const TAB_ORDER: readonly CodexTab[] = [
+  'creatures', 'traits', 'spells', 'materials', 'gems', 'relics', 'specs', 'perks', 'cards', 'reference',
+];
 
 const SHELF_TITLE: Record<Exclude<CodexTab, 'reference'>, string> = {
   creatures: 'The bestiary',
   traits: 'Trait archive',
   spells: 'Spell grimoire',
-  materials: 'Artifact materials',
+  materials: 'Artifact properties',
   gems: 'Gem properties',
   relics: 'Relics of the gods',
   specs: 'Specializations',
@@ -97,7 +113,7 @@ const NOUNS: Record<Exclude<CodexTab, 'reference'>, readonly [string, string]> =
   creatures: ['creature', 'creatures'],
   traits: ['trait', 'traits'],
   spells: ['spell', 'spells'],
-  materials: ['material', 'materials'],
+  materials: ['property', 'properties'],
   gems: ['gem property', 'gem properties'],
   relics: ['relic', 'relics'],
   specs: ['specialization', 'specializations'],
@@ -106,55 +122,376 @@ const NOUNS: Record<Exclude<CodexTab, 'reference'>, readonly [string, string]> =
 };
 
 /* ------------------------------------------------------------------ */
-/* Typed result sets                                                    */
+/* Pure-ish local helpers                                               */
 /* ------------------------------------------------------------------ */
 
-type Results =
-  | { tab: 'creatures'; items: Creature[]; total: number }
-  | { tab: 'traits'; items: Trait[]; total: number }
-  | { tab: 'spells'; items: Spell[]; total: number }
-  | { tab: 'materials'; items: ArtifactMod[]; total: number }
-  | { tab: 'gems'; items: GemProp[]; total: number }
-  | { tab: 'relics'; items: Relic[]; total: number }
-  | { tab: 'specs'; items: Spec[]; total: number }
-  | { tab: 'perks'; items: Perk[]; total: number }
-  | { tab: 'cards'; items: CardSet[]; total: number }
-  | { tab: 'reference'; items: never[]; total: number };
+type ScoredTab<T> = Scored<T>[];
 
-const PAGED_TABS: ReadonlySet<CodexTab> = new Set<CodexTab>(['creatures', 'traits', 'spells', 'perks', 'cards']);
+interface Facets {
+  creatureClass: Record<ClassFilter, number>;
+  creatureNew: number;
+  traitClass: Record<ClassFilter, number>;
+  traitNoStack: number;
+  traitArtifact: number;
+  spellClass: Record<ClassFilter, number>;
+  spellNew: number;
+  material: Record<MaterialCat, number>;
+  spec: Record<SpecFilter, number>;
+  perkSpecCounts: Record<string, number>;
+  perkAnoint: number;
+}
+
+interface TabData {
+  creatures: ScoredTab<Creature>;
+  traits: ScoredTab<Trait>;
+  spells: ScoredTab<Spell>;
+  materials: ScoredTab<ArtifactMod>;
+  gems: ScoredTab<GemProp>;
+  relics: ScoredTab<Relic>;
+  specs: ScoredTab<Spec>;
+  perks: ScoredTab<Perk>;
+  cards: ScoredTab<CardSet>;
+  reference: FilteredReference;
+  facets: Facets;
+}
+
+interface RecentTabIndex {
+  ids: string[];
+  rank: Map<string, number>;
+}
+type RecentsIndex = Record<string, RecentTabIndex | undefined>;
+
+function emptyClassCounts(): Record<ClassFilter, number> {
+  return { All: 0, Chaos: 0, Death: 0, Life: 0, Nature: 0, Sorcery: 0, Other: 0 };
+}
+
+function bumpClass(counts: Record<ClassFilter, number>, klass: string | null | undefined): void {
+  counts.All += 1;
+  const value = klass ?? '';
+  if (value === 'Chaos' || value === 'Death' || value === 'Life' || value === 'Nature' || value === 'Sorcery') {
+    counts[value] += 1;
+  } else {
+    counts.Other += 1;
+  }
+}
+
+function sortByRecency<T extends { id: string }>(
+  items: readonly T[],
+  index: RecentTabIndex | undefined,
+  fallback: (a: T, b: T) => number,
+): T[] {
+  if (!index) return [...items].sort(fallback);
+  return [...items].sort((a, b) => {
+    const ra = index.rank.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+    const rb = index.rank.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+    return ra !== rb ? ra - rb : fallback(a, b);
+  });
+}
+
+function compareSpecOrder(a: Spec, b: Spec): number {
+  const ka = a.isNew2_0 || a.isChallenge ? 0 : 1;
+  const kb = b.isNew2_0 || b.isChallenge ? 0 : 1;
+  if (ka !== kb) return ka - kb;
+  return compareText(a.name, b.name);
+}
+
+function compareMaterials(a: ArtifactMod, b: ArtifactMod): number {
+  const ga = MATERIAL_GROUP_ORDER[artifactModGroup(a)];
+  const gb = MATERIAL_GROUP_ORDER[artifactModGroup(b)];
+  if (ga !== gb) return ga - gb;
+  return compareText(a.name, b.name);
+}
+
+function orderedItemsForTab(
+  tabKey: CodexTab,
+  tabData: TabData,
+  sort: CreatureSort,
+  searching: boolean,
+  view: CodexView,
+  recentsByTab: RecentsIndex,
+): unknown[] {
+  switch (tabKey) {
+    case 'creatures':
+      if (view === 'recents') {
+        return sortByRecency(tabData.creatures.map((e) => e.item), recentsByTab.creatures, (a, b) => compareText(a.name, b.name));
+      }
+      return orderCreatures(tabData.creatures, sort, searching);
+    case 'traits':
+      if (view === 'recents') {
+        return sortByRecency(tabData.traits.map((e) => e.item), recentsByTab.traits, (a, b) => compareText(a.name, b.name));
+      }
+      return orderTraits(tabData.traits, searching);
+    case 'spells':
+      if (view === 'recents') {
+        return sortByRecency(tabData.spells.map((e) => e.item), recentsByTab.spells, (a, b) => compareText(a.name, b.name));
+      }
+      return orderByRelevance(tabData.spells, searching, (a, b) => compareText(a.name, b.name));
+    case 'materials':
+      if (view === 'recents') {
+        return sortByRecency(tabData.materials.map((e) => e.item), recentsByTab.materials, compareMaterials);
+      }
+      return orderByRelevance(tabData.materials, searching, compareMaterials);
+    case 'gems':
+      if (view === 'recents') {
+        return sortByRecency(tabData.gems.map((e) => e.item), recentsByTab.gems, (a, b) => compareText(a.name, b.name));
+      }
+      return orderByRelevance(tabData.gems, searching, (a, b) => compareText(a.name, b.name));
+    case 'relics':
+      if (view === 'recents') {
+        return sortByRecency(tabData.relics.map((e) => e.item), recentsByTab.relics, (a, b) => compareText(a.name, b.name));
+      }
+      return orderByRelevance(tabData.relics, searching, (a, b) => compareText(a.name, b.name));
+    case 'specs':
+      if (view === 'recents') {
+        return sortByRecency(tabData.specs.map((e) => e.item), recentsByTab.specs, compareSpecOrder);
+      }
+      return orderByRelevance(tabData.specs, searching, compareSpecOrder);
+    case 'perks':
+      if (view === 'recents') {
+        return sortByRecency(
+          tabData.perks.map((e) => e.item), recentsByTab.perks,
+          (a, b) => compareText(a.specName, b.specName) || compareText(a.name, b.name),
+        );
+      }
+      return orderByRelevance(
+        tabData.perks, searching,
+        (a, b) => compareText(a.specName, b.specName) || compareText(a.name, b.name),
+      );
+    case 'cards':
+      if (view === 'recents') {
+        return sortByRecency(tabData.cards.map((e) => e.item), recentsByTab.cards, (a, b) => compareText(a.family, b.family));
+      }
+      return orderByRelevance(tabData.cards, searching, (a, b) => compareText(a.family, b.family));
+    case 'reference':
+      return [];
+  }
+}
+
+function buildRecentsIndex(recents: readonly RecentEntry[]): RecentsIndex {
+  const out: RecentsIndex = {};
+  for (const entry of recents) {
+    let bucket = out[entry.tab];
+    if (!bucket) {
+      bucket = { ids: [], rank: new Map() };
+      out[entry.tab] = bucket;
+    }
+    if (!bucket.rank.has(entry.id)) {
+      bucket.rank.set(entry.id, bucket.ids.length);
+      bucket.ids.push(entry.id);
+    }
+  }
+  return out;
+}
 
 /* ------------------------------------------------------------------ */
 /* Page                                                                 */
 /* ------------------------------------------------------------------ */
 
 export function CodexPage() {
-  const { data } = useAppData();
+  const { data, index } = useAppData();
   const [searchParams, setSearchParams] = useSearchParams();
+  const state = useMemo(() => parseCodexUrl(searchParams), [searchParams]);
+  const {
+    tab, query, creatureClass, creatureNewOnly, traitClass, traitNoStack, traitArtifactOnly,
+    spellClass, spellNewOnly, materialCat, specFilter, perkSpec, perkAnointOnly, sort, view,
+    page: rawPage, entry: detail,
+  } = state;
 
-  const rawTab = searchParams.get('tab');
-  const tab: CodexTab = isCodexTab(rawTab) ? rawTab : 'creatures';
+  const prefs = useCodexPrefs();
+  const {
+    favorites, recents, density, isFavorite, toggleFavorite, recordRecent, setDensity,
+  } = prefs;
 
-  const [query, setQuery] = useState('');
-  const [visible, setVisible] = useState(PAGE_SIZE);
-  const [detail, setDetail] = useState<DetailRef | null>(null);
+  const [statlessOpen, setStatlessOpen] = useState(true);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [history, setHistory] = useState<DetailRef[]>([]);
-
-  const [creatureClass, setCreatureClass] = useState<ClassFilter>('All');
-  const [creatureNewOnly, setCreatureNewOnly] = useState(false);
-  const [traitClass, setTraitClass] = useState<ClassFilter>('All');
-  const [traitNoStack, setTraitNoStack] = useState(false);
-  const [traitArtifactOnly, setTraitArtifactOnly] = useState(false);
-  const [spellClass, setSpellClass] = useState<ClassFilter>('All');
-  const [materialCat, setMaterialCat] = useState<'all' | 'stat' | 'trick'>('all');
-  const [specFilter, setSpecFilter] = useState<'all' | 'new' | 'challenge' | 'starter'>('all');
-  const [perkSpec, setPerkSpec] = useState('all');
-  const [perkAnointOnly, setPerkAnointOnly] = useState(false);
 
   const searchRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const firstTabRun = useRef(true);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const indexbarRef = useRef<HTMLDivElement>(null);
+  const pendingScrollRef = useRef<string | null>(null);
+  const prevNavKeyRef = useRef<string | null>(null);
+  /* Optimistic URL params so two quick updates (tab click then typing) never read a stale location. */
+  const paramsRef = useRef<URLSearchParams>(new URLSearchParams(searchParams));
+  const syncedParamsRef = useRef(searchParams);
+  if (syncedParamsRef.current !== searchParams) {
+    syncedParamsRef.current = searchParams;
+    paramsRef.current = new URLSearchParams(searchParams);
+  }
 
-  /* Keep the active tab visible in the horizontally scrolling tab strip (deep links like ?tab=perks on phones). */
+  /* ---------------- derived docs & matcher ---------------- */
+
+  const docs = useMemo<CodexDocs>(() => buildCodexDocs(data, index), [data, index]);
+  const matcher = useMemo<QueryMatcher>(() => createQueryMatcher(query), [query]);
+  const searching = matcher.active;
+  const tokens = matcher.tokens;
+
+  const perkSpecNames = useMemo(
+    () => Array.from(new Set(data.perks.map((perk) => perk.specName).filter(Boolean)))
+      .sort((a, b) => compareText(a, b)),
+    [data.perks],
+  );
+  const effectivePerkSpec = perkSpec === DEFAULT_PERK_SPEC || perkSpecNames.includes(perkSpec)
+    ? perkSpec
+    : DEFAULT_PERK_SPEC;
+
+  const archiveCounts = useMemo<Record<CodexTab, number>>(() => ({
+    creatures: data.creatures.length,
+    traits: data.traits.length,
+    spells: data.spells.length,
+    materials: data.artifactMods.length,
+    gems: data.gemProps.length,
+    relics: data.relics.length,
+    specs: data.specs.length,
+    perks: data.perks.length,
+    cards: data.cards.length,
+    reference: referenceRowTotal(data.reference),
+  }), [data]);
+
+  /* ---------------- favorites / recents indexes ---------------- */
+
+  const favoriteSets = useMemo(() => {
+    const out: Record<string, Set<string>> = {};
+    for (const [key, ids] of Object.entries(favorites)) out[key] = new Set(ids);
+    return out;
+  }, [favorites]);
+  const emptySet = useMemo(() => new Set<string>(), []);
+  const favoriteSetFor = useCallback(
+    (tabKey: string): ReadonlySet<string> => favoriteSets[tabKey] ?? emptySet,
+    [favoriteSets, emptySet],
+  );
+  const recentsByTab = useMemo<RecentsIndex>(() => buildRecentsIndex(recents), [recents]);
+
+  const favoriteCounts = useMemo<Record<CodexTab, number>>(() => {
+    const count = (tabKey: Exclude<CodexTab, 'reference'>, map: Map<string, PreparedDoc>) => (
+      favoriteSets[tabKey] ? Array.from(favoriteSets[tabKey]).filter((id) => map.has(id)).length : 0
+    );
+    return {
+      creatures: count('creatures', docs.creatures),
+      traits: count('traits', docs.traits),
+      spells: count('spells', docs.spells),
+      materials: count('materials', docs.materials),
+      gems: count('gems', docs.gems),
+      relics: count('relics', docs.relics),
+      specs: count('specs', docs.specs),
+      perks: count('perks', docs.perks),
+      cards: count('cards', docs.cards),
+      reference: 0,
+    };
+  }, [favoriteSets, docs]);
+
+  /* ---------------- URL state helpers ---------------- */
+
+  const commitParams = useCallback((mutate: (next: URLSearchParams) => void, replace = true) => {
+    const next = new URLSearchParams(paramsRef.current);
+    mutate(next);
+    paramsRef.current = next;
+    setSearchParams(next, { replace });
+  }, [setSearchParams]);
+
+  const patchState = useCallback((
+    patch: Partial<CodexUrlState>,
+    opts?: { replace?: boolean; resetPage?: boolean },
+  ) => {
+    commitParams((next) => {
+      const current = parseCodexUrl(next);
+      const merged: CodexUrlState = { ...current, ...patch };
+      if (opts?.resetPage) merged.page = 1;
+      if (patch.tab !== undefined) next.set('tab', merged.tab);
+      writeCodexFilters(next, merged);
+      if ('entry' in patch) applyEntryParams(next, merged.entry);
+    }, opts?.replace ?? true);
+  }, [commitParams]);
+
+  const setFilter = useCallback((patch: Partial<CodexUrlState>) => {
+    patchState(patch, { resetPage: true });
+  }, [patchState]);
+
+  const resetFilters = useCallback(() => {
+    patchState({
+      creatureClass: 'All',
+      creatureNewOnly: false,
+      traitClass: 'All',
+      traitNoStack: false,
+      traitArtifactOnly: false,
+      spellClass: 'All',
+      spellNewOnly: false,
+      materialCat: 'all',
+      specFilter: 'all',
+      perkSpec: DEFAULT_PERK_SPEC,
+      perkAnointOnly: false,
+    }, { resetPage: true });
+  }, [patchState]);
+
+  const clearQuery = useCallback(() => {
+    patchState({ query: '' }, { resetPage: true });
+    searchRef.current?.focus();
+  }, [patchState]);
+
+  const clearSearchAndFilters = useCallback(() => {
+    patchState({
+      query: '',
+      creatureClass: 'All',
+      creatureNewOnly: false,
+      traitClass: 'All',
+      traitNoStack: false,
+      traitArtifactOnly: false,
+      spellClass: 'All',
+      spellNewOnly: false,
+      materialCat: 'all',
+      specFilter: 'all',
+      perkSpec: DEFAULT_PERK_SPEC,
+      perkAnointOnly: false,
+      view: 'all',
+    }, { resetPage: true });
+  }, [patchState]);
+
+  const selectTab = useCallback((nextTab: CodexTab) => {
+    setHistory([]);
+    patchState({ tab: nextTab, page: 1, entry: null }, { resetPage: true });
+  }, [patchState]);
+
+  /* ---------------- detail navigation ---------------- */
+
+  const openDetail = useCallback((ref: DetailRef) => {
+    setHistory([]);
+    commitParams((next) => applyEntryParams(next, ref), false);
+  }, [commitParams]);
+
+  const replaceDetail = useCallback((ref: DetailRef) => {
+    commitParams((next) => applyEntryParams(next, ref), true);
+  }, [commitParams]);
+
+  const closeDetail = useCallback(() => {
+    setHistory([]);
+    commitParams((next) => applyEntryParams(next, null), true);
+  }, [commitParams]);
+
+  const followDetail = useCallback((ref: DetailRef) => {
+    if (detail && detail.tab === ref.tab && detail.id === ref.id) return;
+    if (detail) setHistory((prev) => [...prev, detail]);
+    replaceDetail(ref);
+  }, [detail, replaceDetail]);
+
+  const backDetail = useCallback(() => {
+    if (!history.length) return;
+    const previous = history[history.length - 1];
+    replaceDetail(previous);
+    setHistory(history.slice(0, -1));
+  }, [history, replaceDetail]);
+
+  /* Clear follow history whenever the sheet is closed (including browser Back). */
+  useEffect(() => {
+    if (!detail && history.length > 0) setHistory([]);
+  }, [detail, history.length]);
+
+  useEffect(() => {
+    if (!detail || detail.tab === 'ingredients') return;
+    recordRecent(detail.tab, detail.id);
+  }, [detail, recordRecent]);
+
+  /* Keep the active tab visible in the scrolling tab strip (deep links like ?tab=perks on phones). */
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
       const el = tabRefs.current[TAB_ORDER.indexOf(tab)];
@@ -170,301 +507,499 @@ export function CodexPage() {
 
   /* Normalise an unknown ?tab= value to the default category. */
   useEffect(() => {
+    const rawTab = searchParams.get('tab');
     if (rawTab != null && !isCodexTab(rawTab)) {
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev);
-        next.set('tab', 'creatures');
-        return next;
-      }, { replace: true });
+      commitParams((next) => { next.set('tab', 'creatures'); }, true);
     }
-  }, [rawTab, setSearchParams]);
+  }, [searchParams, commitParams]);
 
-  /* ---------------- base data memo ---------------- */
+  useEffect(() => { setMoreOpen(false); }, [tab]);
 
-  const baseMaterials = useMemo<ArtifactMod[]>(
-    () => data.artifactMods.filter((mod) => mod.category === 'stat' || mod.category === 'trick'),
-    [data.artifactMods],
-  );
-
-  const tokens = useMemo(() => queryTokens(query), [query]);
-
-  const filteredRef = useMemo(
-    () => filterReference(data.reference, tokens),
-    [data.reference, tokens],
-  );
-
-  const perkSpecNames = useMemo(
-    () => Array.from(new Set(data.perks.map((perk) => perk.specName).filter(Boolean)))
-      .sort((a, b) => a.localeCompare(b)),
-    [data.perks],
-  );
-
-  const tabCounts = useMemo<Record<CodexTab, number>>(() => ({
-    creatures: data.creatures.length,
-    traits: data.traits.length,
-    spells: data.spells.length,
-    materials: baseMaterials.length,
-    gems: data.gemProps.length,
-    relics: data.relics.length,
-    specs: data.specs.length,
-    perks: data.perks.length,
-    cards: data.cards.length,
-    reference: referenceRowTotal(data.reference),
-  }), [data, baseMaterials]);
-
-  const sectionCounts = useMemo(() => ({
-    creatureClass: classCounts(data.creatures.map((creature) => creature.klass)),
-    traitClass: classCounts(data.traits.map((trait) => trait.class)),
-    spellClass: classCounts(data.spells.map((spell) => spell.klass)),
-    creatureNew: data.creatures.filter((creature) => creature.isNew2_0).length,
-    traitNoStack: data.traits.filter((trait) => trait.doesNotStack).length,
-    traitArtifact: data.traits.filter((trait) => hasArtifactSlot(trait.slots)).length,
-    matStat: baseMaterials.filter((mod) => mod.category === 'stat').length,
-    matTrick: baseMaterials.filter((mod) => mod.category === 'trick').length,
-    specNew: data.specs.filter((spec) => spec.isNew2_0).length,
-    specChallenge: data.specs.filter((spec) => spec.isChallenge).length,
-    specStarter: data.specs.filter((spec) => spec.starterAllowed).length,
-    perkAnoint: data.perks.filter((perk) => perk.anointmentEligible).length,
-  }), [data, baseMaterials]);
-
-  /* ---------------- reset behaviour ---------------- */
-
-  const resetFilters = useCallback(() => {
-    setCreatureClass('All');
-    setCreatureNewOnly(false);
-    setTraitClass('All');
-    setTraitNoStack(false);
-    setTraitArtifactOnly(false);
-    setSpellClass('All');
-    setMaterialCat('all');
-    setSpecFilter('all');
-    setPerkSpec('all');
-    setPerkAnointOnly(false);
+  /* Expose the index bar height so the sticky Reference jump nav sits directly under it. */
+  useEffect(() => {
+    const bar = indexbarRef.current;
+    const root = rootRef.current;
+    if (!bar || !root) return undefined;
+    const apply = () => root.style.setProperty('--codex-index-h', `${Math.round(bar.getBoundingClientRect().height)}px`);
+    apply();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', apply);
+      return () => window.removeEventListener('resize', apply);
+    }
+    const observer = new ResizeObserver(apply);
+    observer.observe(bar);
+    return () => observer.disconnect();
   }, []);
 
-  /* Switching category (including browser back/forward) clears search, filters, paging and detail. */
-  useLayoutEffect(() => {
-    setQuery('');
-    resetFilters();
-    setDetail(null);
-    setHistory([]);
-    setVisible(PAGE_SIZE);
-    if (!firstTabRun.current && typeof window !== 'undefined' && window.scrollY > 240) {
-      window.scrollTo({ top: 0, behavior: 'auto' });
-    }
-    firstTabRun.current = false;
-  }, [tab, resetFilters]);
+  /* ---------------- tab data: filtering, facets, counts ---------------- */
 
-  /* Any change to search or filters restarts the visible window at 60. */
-  const filterKey = [
+  const tabData = useMemo<TabData>(() => {
+    const scoreFor = (doc: PreparedDoc | undefined): number => {
+      if (!matcher.active) return 0;
+      return doc ? matcher.score(doc) : Number.POSITIVE_INFINITY;
+    };
+    const passesView = (tabKey: string, id: string): boolean => {
+      if (view === 'favorites') return favoriteSets[tabKey]?.has(id) ?? false;
+      if (view === 'recents') return recentsByTab[tabKey]?.rank.has(id) ?? false;
+      return true;
+    };
+
+    /* Creatures */
+    const baseCreatures: ScoredTab<Creature> = [];
+    for (const creature of data.creatures) {
+      if (!passesView('creatures', creature.id)) continue;
+      const score = scoreFor(docs.creatures.get(creature.id));
+      if (!Number.isFinite(score)) continue;
+      baseCreatures.push({ item: creature, score });
+    }
+    const creatureClassFacet = emptyClassCounts();
+    const creatureNew = baseCreatures.filter((entry) => (
+      (!creatureNewOnly || entry.item.isNew2_0) && entry.item.isNew2_0 && matchesClass(entry.item.klass, creatureClass)
+    )).length;
+    const creatures: ScoredTab<Creature> = [];
+    for (const entry of baseCreatures) {
+      if (creatureNewOnly && !entry.item.isNew2_0) continue;
+      bumpClass(creatureClassFacet, entry.item.klass);
+      if (!matchesClass(entry.item.klass, creatureClass)) continue;
+      creatures.push(entry);
+    }
+
+    /* Traits */
+    const baseTraits: ScoredTab<Trait> = [];
+    for (const trait of data.traits) {
+      if (!passesView('traits', trait.id)) continue;
+      const score = scoreFor(docs.traits.get(trait.id));
+      if (!Number.isFinite(score)) continue;
+      baseTraits.push({ item: trait, score });
+    }
+    const traitClassFacet = emptyClassCounts();
+    let traitNoStackFacet = 0;
+    let traitArtifact = 0;
+    const traits: ScoredTab<Trait> = [];
+    for (const entry of baseTraits) {
+      const trait = entry.item;
+      const classOk = matchesClass(trait.class, traitClass);
+      const artifactOk = !traitArtifactOnly || hasArtifactSlot(trait.slots);
+      // Facets apply every other active filter except the one they count.
+      if ((!traitNoStack || trait.doesNotStack) && artifactOk) bumpClass(traitClassFacet, trait.class);
+      if (classOk && artifactOk && trait.doesNotStack) traitNoStackFacet += 1;
+      if (classOk && (!traitNoStack || trait.doesNotStack) && hasArtifactSlot(trait.slots)) traitArtifact += 1;
+      if (!classOk || (traitNoStack && !trait.doesNotStack) || (traitArtifactOnly && !hasArtifactSlot(trait.slots))) continue;
+      traits.push(entry);
+    }
+
+    /* Spells */
+    const baseSpells: ScoredTab<Spell> = [];
+    for (const spell of data.spells) {
+      if (!passesView('spells', spell.id)) continue;
+      const score = scoreFor(docs.spells.get(spell.id));
+      if (!Number.isFinite(score)) continue;
+      baseSpells.push({ item: spell, score });
+    }
+    const spellClassFacet = emptyClassCounts();
+    let spellNew = 0;
+    const spells: ScoredTab<Spell> = [];
+    for (const entry of baseSpells) {
+      const spell = entry.item;
+      const classOk = matchesClass(spell.klass, spellClass);
+      if (!spellNewOnly || spell.isNew2_0) bumpClass(spellClassFacet, spell.klass);
+      if (classOk && spell.isNew2_0) spellNew += 1;
+      if (spellNewOnly && !spell.isNew2_0) continue;
+      if (!classOk) continue;
+      spells.push(entry);
+    }
+
+    /* Artifact properties */
+    const baseMaterials: ScoredTab<ArtifactMod> = [];
+    for (const mod of data.artifactMods) {
+      if (!passesView('materials', mod.id)) continue;
+      const score = scoreFor(docs.materials.get(mod.id));
+      if (!Number.isFinite(score)) continue;
+      baseMaterials.push({ item: mod, score });
+    }
+    const materialFacet: Record<MaterialCat, number> = { all: baseMaterials.length, stat: 0, trick: 0, slot: 0 };
+    const materials: ScoredTab<ArtifactMod> = [];
+    for (const entry of baseMaterials) {
+      const group = artifactModGroup(entry.item);
+      materialFacet[group] += 1;
+      if (materialCat !== 'all' && group !== materialCat) continue;
+      materials.push(entry);
+    }
+
+    /* Gem properties */
+    const gems: ScoredTab<GemProp> = [];
+    for (const gem of data.gemProps) {
+      if (!passesView('gems', gem.id)) continue;
+      const score = scoreFor(docs.gems.get(gem.id));
+      if (!Number.isFinite(score)) continue;
+      gems.push({ item: gem, score });
+    }
+
+    /* Relics */
+    const relics: ScoredTab<Relic> = [];
+    for (const relic of data.relics) {
+      if (!passesView('relics', relic.id)) continue;
+      const score = scoreFor(docs.relics.get(relic.id));
+      if (!Number.isFinite(score)) continue;
+      relics.push({ item: relic, score });
+    }
+
+    /* Specializations */
+    const baseSpecs: ScoredTab<Spec> = [];
+    for (const spec of data.specs) {
+      if (!passesView('specs', spec.id)) continue;
+      const score = scoreFor(docs.specs.get(spec.id));
+      if (!Number.isFinite(score)) continue;
+      baseSpecs.push({ item: spec, score });
+    }
+    const specFacet: Record<SpecFilter, number> = { all: baseSpecs.length, new: 0, challenge: 0, starter: 0 };
+    const specs: ScoredTab<Spec> = [];
+    for (const entry of baseSpecs) {
+      const spec = entry.item;
+      if (spec.isNew2_0) specFacet.new += 1;
+      if (spec.isChallenge) specFacet.challenge += 1;
+      if (spec.starterAllowed) specFacet.starter += 1;
+      if (specFilter === 'new' && !spec.isNew2_0) continue;
+      if (specFilter === 'challenge' && !spec.isChallenge) continue;
+      if (specFilter === 'starter' && !spec.starterAllowed) continue;
+      specs.push(entry);
+    }
+
+    /* Perks */
+    const basePerks: ScoredTab<Perk> = [];
+    for (const perk of data.perks) {
+      if (!passesView('perks', perk.id)) continue;
+      const score = scoreFor(docs.perks.get(perk.id));
+      if (!Number.isFinite(score)) continue;
+      basePerks.push({ item: perk, score });
+    }
+    const perkSpecCounts: Record<string, number> = {};
+    let perkAnoint = 0;
+    const perks: ScoredTab<Perk> = [];
+    for (const entry of basePerks) {
+      const perk = entry.item;
+      if (!perkAnointOnly || perk.anointmentEligible) {
+        perkSpecCounts[perk.specName] = (perkSpecCounts[perk.specName] ?? 0) + 1;
+      }
+      const specOk = effectivePerkSpec === DEFAULT_PERK_SPEC || perk.specName === effectivePerkSpec;
+      if (specOk && perk.anointmentEligible) perkAnoint += 1;
+      if (!specOk) continue;
+      if (perkAnointOnly && !perk.anointmentEligible) continue;
+      perks.push(entry);
+    }
+
+    /* Card sets */
+    const cards: ScoredTab<CardSet> = [];
+    for (const set of data.cards) {
+      if (!passesView('cards', set.id)) continue;
+      const score = scoreFor(docs.cards.get(set.id));
+      if (!Number.isFinite(score)) continue;
+      cards.push({ item: set, score });
+    }
+
+    return {
+      creatures,
+      traits,
+      spells,
+      materials,
+      gems,
+      relics,
+      specs,
+      perks,
+      cards,
+      reference: filterReference(data.reference, tokens),
+      facets: {
+        creatureClass: creatureClassFacet,
+        creatureNew,
+        traitClass: traitClassFacet,
+        traitNoStack: traitNoStackFacet,
+        traitArtifact,
+        spellClass: spellClassFacet,
+        spellNew,
+        material: materialFacet,
+        spec: specFacet,
+        perkSpecCounts,
+        perkAnoint,
+      },
+    };
+  }, [
+    data, docs, matcher, tokens, view, favoriteSets, recentsByTab,
+    creatureClass, creatureNewOnly, traitClass, traitNoStack, traitArtifactOnly,
+    spellClass, spellNewOnly, materialCat, specFilter, effectivePerkSpec, perkAnointOnly,
+  ]);
+
+  const tabCounts: Record<CodexTab, number> = useMemo(() => ({
+    creatures: tabData.creatures.length,
+    traits: tabData.traits.length,
+    spells: tabData.spells.length,
+    materials: tabData.materials.length,
+    gems: tabData.gems.length,
+    relics: tabData.relics.length,
+    specs: tabData.specs.length,
+    perks: tabData.perks.length,
+    cards: tabData.cards.length,
+    reference: referenceMatchTotal(tabData.reference),
+  }), [tabData]);
+
+  /* ---------------- ordering, statless group, pagination ---------------- */
+
+  const isReference = tab === 'reference';
+  const includeStatless = searching || view === 'recents' || statlessOpen;
+
+  const orderedRaw = useMemo(
+    () => orderedItemsForTab(tab, tabData, sort, searching, view, recentsByTab),
+    [tab, tabData, sort, searching, view, recentsByTab],
+  );
+
+  const statlessCount = useMemo(() => {
+    if (tab !== 'creatures') return 0;
+    return (orderedRaw as Creature[]).filter((creature) => !creatureHasStats(creature)).length;
+  }, [tab, orderedRaw]);
+
+  const activeItemsView = useMemo(() => {
+    if (tab === 'creatures' && !includeStatless) {
+      return (orderedRaw as Creature[]).filter(creatureHasStats) as unknown[];
+    }
+    return orderedRaw;
+  }, [tab, orderedRaw, includeStatless]);
+
+  const totalCount = activeItemsView.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const safePage = clampPage(rawPage, totalPages);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+  const pageItems = useMemo(
+    () => activeItemsView.slice(pageStart, pageStart + PAGE_SIZE),
+    [activeItemsView, pageStart],
+  );
+
+  /* Keep the URL page valid when data/filters shrink the list or a link has page=999. */
+  useEffect(() => {
+    if (rawPage !== safePage) patchState({ page: safePage });
+  }, [rawPage, safePage, patchState]);
+
+  const statlessHidden = tab === 'creatures' && !includeStatless ? statlessCount : 0;
+
+  const showStatlessGroup = useCallback(() => {
+    const stattedCount = (orderedRaw as Creature[]).filter(creatureHasStats).length;
+    setStatlessOpen(true);
+    const targetPage = Math.floor(stattedCount / PAGE_SIZE) + 1;
+    if (targetPage !== safePage) patchState({ page: targetPage });
+  }, [orderedRaw, safePage, patchState]);
+
+  /* ---------------- group rows ---------------- */
+
+  const creatureRows = useMemo<ResultRow<Creature>[]>(() => {
+    if (tab !== 'creatures') return [];
+    const items = pageItems as Creature[];
+    const rows: ResultRow<Creature>[] = [];
+    const canToggle = !searching && view !== 'recents';
+    let statlessHeaderAdded = false;
+    if (sort === 'family' && !searching && view !== 'recents') {
+      const familyCounts = new Map<string, number>();
+      for (const creature of orderedRaw as Creature[]) {
+        if (!creatureHasStats(creature)) continue;
+        const fam = creature.family || 'Family not documented';
+        familyCounts.set(fam, (familyCounts.get(fam) ?? 0) + 1);
+      }
+      let previousFamily: string | null = null;
+      for (let i = 0; i < items.length; i += 1) {
+        const creature = items[i];
+        const globalIndex = pageStart + i;
+        if (!creatureHasStats(creature)) {
+          if (!statlessHeaderAdded && includeStatless) {
+            rows.push({
+              type: 'statless',
+              key: `statless-head-${safePage}`,
+              label: 'No documented stats',
+              count: statlessCount,
+              note: 'Listed after creatures with documented stats',
+              onToggle: canToggle ? () => setStatlessOpen(false) : undefined,
+              toggleLabel: 'Hide no-stats',
+            });
+            statlessHeaderAdded = true;
+          }
+          rows.push({ type: 'item', key: creature.id, item: creature });
+          continue;
+        }
+        const fam = creature.family || 'Family not documented';
+        if (fam !== previousFamily) {
+          rows.push({
+            type: 'group',
+            key: `family-${fam}-${globalIndex}`,
+            label: `${fam} family`,
+            meta: `${formatNumber(familyCounts.get(fam) ?? 0)} ${(familyCounts.get(fam) ?? 0) === 1 ? 'creature' : 'creatures'}`,
+          });
+          previousFamily = fam;
+        }
+        rows.push({ type: 'item', key: creature.id, item: creature });
+      }
+      return rows;
+    }
+    if (items.length === 0) return rows;
+    for (let i = 0; i < items.length; i += 1) {
+      const creature = items[i];
+      const statless = !creatureHasStats(creature);
+      if (statless && !statlessHeaderAdded && includeStatless) {
+        rows.push({
+          type: 'statless',
+          key: `statless-head-${safePage}`,
+          label: 'No documented stats',
+          count: statlessCount,
+          note: 'Listed after creatures with documented stats',
+          onToggle: canToggle ? () => setStatlessOpen(false) : undefined,
+          toggleLabel: 'Hide no-stats',
+        });
+        statlessHeaderAdded = true;
+      }
+      rows.push({ type: 'item', key: creature.id, item: creature });
+    }
+    return rows;
+  }, [tab, pageItems, pageStart, safePage, sort, searching, view, orderedRaw, includeStatless, statlessCount]);
+
+  const traitRows = useMemo<ResultRow<Trait>[]>(() => {
+    if (tab !== 'traits') return [];
+    const items = pageItems as Trait[];
+    if (searching || view === 'recents') {
+      return items.map((item) => ({ type: 'item', key: item.id, item }));
+    }
+    const counts = new Map<string, number>();
+    for (const trait of orderedRaw as Trait[]) {
+      const fam = trait.family || 'Family not documented';
+      counts.set(fam, (counts.get(fam) ?? 0) + 1);
+    }
+    const rows: ResultRow<Trait>[] = [];
+    let previousFamily: string | null = null;
+    for (let i = 0; i < items.length; i += 1) {
+      const trait = items[i];
+      const fam = trait.family || 'Family not documented';
+      if (fam !== previousFamily) {
+        rows.push({
+          type: 'group',
+          key: `trait-family-${fam}-${pageStart + i}`,
+          label: `${fam} family`,
+          meta: `${formatNumber(counts.get(fam) ?? 0)} ${(counts.get(fam) ?? 0) === 1 ? 'trait' : 'traits'}`,
+        });
+        previousFamily = fam;
+      }
+      rows.push({ type: 'item', key: trait.id, item: trait });
+    }
+    return rows;
+  }, [tab, pageItems, pageStart, searching, view, orderedRaw]);
+
+  /* ---------------- A–Z name rail (creatures, name sort) ---------------- */
+
+  const azLetters = useMemo(() => {
+    if (tab !== 'creatures' || sort !== 'name' || searching || view === 'recents') return [];
+    const present = new Set((activeItemsView as Creature[]).map((creature) => firstLetter(creature.name)));
+    return [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('')].filter((letter) => present.has(letter));
+  }, [tab, sort, searching, view, activeItemsView]);
+
+  const scrollToLetterRow = useCallback((letter: string) => {
+    const el = document.querySelector<HTMLElement>(`.codex-creature-list .codex-creature-row[data-letter="${letter}"]`);
+    if (!el) return false;
+    const headerH = document.querySelector<HTMLElement>('.topbar')?.getBoundingClientRect().height ?? 46;
+    const barH = indexbarRef.current?.getBoundingClientRect().height ?? 76;
+    const top = el.getBoundingClientRect().top + window.scrollY - headerH - barH - 12;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
+    return true;
+  }, []);
+
+  const jumpToLetter = (letter: string) => {
+    const list = activeItemsView as Creature[];
+    const index = list.findIndex((creature) => firstLetter(creature.name) === letter);
+    if (index < 0) return;
+    const targetPage = Math.floor(index / PAGE_SIZE) + 1;
+    if (targetPage === safePage) {
+      window.requestAnimationFrame(() => scrollToLetterRow(letter));
+    } else {
+      pendingScrollRef.current = letter;
+      patchState({ page: targetPage });
+    }
+  };
+
+  /* ---------------- scroll reset on query/filter/sort/page change ---------------- */
+
+  const navKey = [
     tab, query, creatureClass, creatureNewOnly ? '1' : '0', traitClass, traitNoStack ? '1' : '0',
-    traitArtifactOnly ? '1' : '0', spellClass, materialCat, specFilter, perkSpec, perkAnointOnly ? '1' : '0',
+    traitArtifactOnly ? '1' : '0', spellClass, spellNewOnly ? '1' : '0', materialCat, specFilter,
+    effectivePerkSpec, perkAnointOnly ? '1' : '0', sort, view, safePage,
   ].join('\u0000');
 
-  /* Before paint, so a long list never flashes its old window when the query or a filter changes. */
-  useLayoutEffect(() => {
-    setVisible(PAGE_SIZE);
-  }, [filterKey]);
-
-  const selectTab = useCallback((nextTab: CodexTab) => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.set('tab', nextTab);
-      return next;
-    });
-  }, [setSearchParams]);
-
-  /* ---------------- detail sheet ---------------- */
-
-  const openDetail = useCallback((ref: DetailRef) => {
-    setDetail(ref);
-    setHistory([]);
-  }, []);
-
-  const followDetail = useCallback((ref: DetailRef) => {
-    if (!detail) {
-      setDetail(ref);
+  useEffect(() => {
+    const previous = prevNavKeyRef.current;
+    prevNavKeyRef.current = navKey;
+    if (previous === null || previous === navKey) return;
+    const pending = pendingScrollRef.current;
+    if (pending) {
+      pendingScrollRef.current = null;
+      window.requestAnimationFrame(() => {
+        if (!scrollToLetterRow(pending)) window.scrollTo({ top: 0, behavior: 'instant' });
+      });
       return;
     }
-    if (detail.tab === ref.tab && detail.id === ref.id) return;
-    setHistory((prev) => [...prev, detail]);
-    setDetail(ref);
-  }, [detail]);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [navKey, scrollToLetterRow]);
 
-  const closeDetail = useCallback(() => {
-    setDetail(null);
+  /* ---------------- detail sibling navigation ---------------- */
+
+  const detailOrderedIds = useMemo<string[] | null>(() => {
+    if (!detail || detail.tab === 'ingredients') return null;
+    let list: unknown[];
+    if (detail.tab === tab) {
+      list = activeItemsView;
+    } else {
+      list = orderedItemsForTab(detail.tab, tabData, sort, searching, view, recentsByTab);
+      if (detail.tab === 'creatures' && !(searching || view === 'recents' || statlessOpen)) {
+        list = (list as Creature[]).filter(creatureHasStats);
+      }
+    }
+    return (list as Array<{ id: string }>).map((item) => item.id);
+  }, [detail, tab, activeItemsView, tabData, sort, searching, view, recentsByTab, statlessOpen]);
+
+  const detailIndex = detail && detailOrderedIds ? detailOrderedIds.indexOf(detail.id) : -1;
+  const canPrev = detailIndex > 0;
+  const canNext = detailIndex >= 0 && !!detailOrderedIds && detailIndex < detailOrderedIds.length - 1;
+  const positionLabel = detail && detailIndex >= 0 && detailOrderedIds
+    ? `${formatNumber(detailIndex + 1)} / ${formatNumber(detailOrderedIds.length)}`
+    : null;
+
+  const goSibling = useCallback((delta: number) => {
+    if (!detail || detail.tab === 'ingredients' || !detailOrderedIds || detailIndex < 0) return;
+    const nextId = detailOrderedIds[detailIndex + delta];
+    if (!nextId) return;
     setHistory([]);
-  }, []);
+    replaceDetail({ tab: detail.tab, id: nextId });
+  }, [detail, detailOrderedIds, detailIndex, replaceDetail]);
 
-  const backDetail = useCallback(() => {
-    if (!history.length) return;
-    const previous = history[history.length - 1];
-    setHistory(history.slice(0, -1));
-    setDetail(previous);
-  }, [history]);
+  /* ---------------- keyboard shortcuts ---------------- */
 
-  /* "/" focuses the archive search, as long as the user is not already typing or reading a detail sheet. */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || detail) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
-      if (target) {
-        const tagName = target.tagName;
-        if (tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT' || target.isContentEditable) return;
+      const typing = !!target && (
+        target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
+        || target.tagName === 'SELECT' || target.isContentEditable
+      );
+      if (event.key === '/' && !detail && !typing) {
+        event.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
       }
-      event.preventDefault();
-      searchRef.current?.focus();
+      if (detail && !typing) {
+        if (event.key === '[' && canPrev) {
+          event.preventDefault();
+          goSibling(-1);
+        } else if (event.key === ']' && canNext) {
+          event.preventDefault();
+          goSibling(1);
+        }
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [detail]);
-
-  /* ---------------- filtering ---------------- */
-
-  const results = useMemo((): Results => {
-    switch (tab) {
-      case 'creatures': {
-        const searching = tokens.length > 0;
-        const items = data.creatures.filter((creature) => {
-          if (!matchesClass(creature.klass, creatureClass)) return false;
-          if (creatureNewOnly && !creature.isNew2_0) return false;
-          if (!searching) return true;
-          return allTokensMatch(
-            makeHaystack([
-              creature.name, creature.race, creature.family, creature.klass || 'other',
-              creature.traitName, creature.materialName, claimsText(creature.acquisition),
-            ]),
-            tokens,
-          );
-        });
-        return { tab, items, total: data.creatures.length };
-      }
-      case 'traits': {
-        const items = data.traits.filter((trait) => {
-          if (!matchesClass(trait.class, traitClass)) return false;
-          if (traitNoStack && !trait.doesNotStack) return false;
-          if (traitArtifactOnly && !hasArtifactSlot(trait.slots)) return false;
-          if (!tokens.length) return true;
-          return allTokensMatch(
-            makeHaystack([
-              trait.name, trait.text, trait.creature, trait.family, trait.class || 'any class',
-              trait.materialName, tagText(trait.tags),
-            ]),
-            tokens,
-          );
-        });
-        return { tab, items, total: data.traits.length };
-      }
-      case 'spells': {
-        const items = data.spells.filter((spell) => {
-          if (!matchesClass(spell.klass, spellClass)) return false;
-          if (!tokens.length) return true;
-          return allTokensMatch(
-            makeHaystack([spell.name, spell.text, spell.klass, tagText(spell.tags), claimsText(spell.acquisition)]),
-            tokens,
-          );
-        });
-        return { tab, items, total: data.spells.length };
-      }
-      case 'materials': {
-        const items = baseMaterials.filter((mod) => {
-          if (materialCat !== 'all' && mod.category !== materialCat) return false;
-          if (!tokens.length) return true;
-          const categoryText = mod.category === 'stat' ? 'stat material' : mod.category === 'trick' ? 'trick material' : `${mod.category} material`;
-          return allTokensMatch(
-            makeHaystack([mod.name, mod.text, mod.materialName, categoryText, mod.slotType, mod.stats.join(' ')]),
-            tokens,
-          );
-        });
-        return { tab, items, total: baseMaterials.length };
-      }
-      case 'gems': {
-        const items = data.gemProps.filter((gem) => {
-          if (!tokens.length) return true;
-          return allTokensMatch(makeHaystack([gem.name, gem.text, gem.materialName, gem.god]), tokens);
-        });
-        return { tab, items, total: data.gemProps.length };
-      }
-      case 'relics': {
-        const items = data.relics.filter((relic) => {
-          if (!tokens.length) return true;
-          return allTokensMatch(
-            makeHaystack([
-              relic.name, relic.title, relic.god, relic.statBonus,
-              relic.ranks.map((rank) => rank.text).join(' '),
-            ]),
-            tokens,
-          );
-        });
-        return { tab, items, total: data.relics.length };
-      }
-      case 'specs': {
-        const items = data.specs.filter((spec) => {
-          if (specFilter === 'new' && !spec.isNew2_0) return false;
-          if (specFilter === 'challenge' && !spec.isChallenge) return false;
-          if (specFilter === 'starter' && !spec.starterAllowed) return false;
-          if (!tokens.length) return true;
-          return allTokensMatch(
-            makeHaystack([spec.name, spec.abbreviation, spec.description, spec.unlockText]),
-            tokens,
-          );
-        });
-        return { tab, items, total: data.specs.length };
-      }
-      case 'perks': {
-        const items = data.perks.filter((perk) => {
-          if (perkSpec !== 'all' && perk.specName !== perkSpec) return false;
-          if (perkAnointOnly && !perk.anointmentEligible) return false;
-          if (!tokens.length) return true;
-          return allTokensMatch(
-            makeHaystack([perk.name, perk.text, perk.specName, tagText(perk.tags), claimsText(perk.acquisition)]),
-            tokens,
-          );
-        });
-        return { tab, items, total: data.perks.length };
-      }
-      case 'cards': {
-        const items = data.cards.filter((set) => {
-          if (!tokens.length) return true;
-          return allTokensMatch(
-            makeHaystack([set.family, set.tiers.map((tier) => tier.text).join(' ')]),
-            tokens,
-          );
-        });
-        return { tab, items, total: data.cards.length };
-      }
-      case 'reference':
-        return { tab, items: [], total: referenceRowTotal(data.reference) };
-    }
-  }, [
-    tab, data, baseMaterials, tokens, creatureClass, creatureNewOnly, traitClass, traitNoStack, traitArtifactOnly,
-    spellClass, materialCat, specFilter, perkSpec, perkAnointOnly,
-  ]);
-
-  const meta = TAB_META[tab];
-  const TabIcon = meta.icon;
-  const isReference = tab === 'reference';
-  const activeFilterCount = [
-    tab === 'creatures' && creatureClass !== 'All',
-    tab === 'creatures' && creatureNewOnly,
-    tab === 'traits' && traitClass !== 'All',
-    tab === 'traits' && traitNoStack,
-    tab === 'traits' && traitArtifactOnly,
-    tab === 'spells' && spellClass !== 'All',
-    tab === 'materials' && materialCat !== 'all',
-    tab === 'specs' && specFilter !== 'all',
-    tab === 'perks' && perkSpec !== 'all',
-    tab === 'perks' && perkAnointOnly,
-  ].filter(Boolean).length;
-  const filteredCount = isReference ? referenceMatchTotal(filteredRef) : results.items.length;
-  const paged = PAGED_TABS.has(tab);
-  const shownCount = paged ? Math.min(visible, filteredCount) : filteredCount;
-  const noun: readonly [string, string] = isReference ? ['entry', 'entries'] : NOUNS[tab];
-
-  const clearSearchAndFilters = () => {
-    setQuery('');
-    resetFilters();
-  };
+  }, [detail, canPrev, canNext, goSibling]);
 
   /* ---------------- tab keyboard navigation ---------------- */
 
@@ -486,117 +1021,181 @@ export function CodexPage() {
     el?.scrollIntoView({ block: 'nearest', inline: 'center' });
   };
 
-  /* ---------------- filter shelf rendering ---------------- */
+  /* ---------------- shelf filter rendering ---------------- */
 
   const chipClass = (active: boolean) => `chip codex-chip${active ? ' is-active' : ''}`;
 
   const renderClassChips = (
+    tabKey: CodexTab,
     counts: Record<ClassFilter, number>,
     value: ClassFilter,
     onChange: (next: ClassFilter) => void,
     label: string,
   ) => (
     <div className="codex-chipgroup" role="group" aria-label={label}>
-      {CLASS_FILTERS.map((filter) => (
+      {visibleClassFilters(counts, value, tabKey).map((filter) => (
         <button
           key={filter}
           type="button"
           className={chipClass(value === filter)}
           aria-pressed={value === filter}
-          title={filter === 'Other' ? 'Entries without one of the five classes' : undefined}
+          title={filter === 'Other'
+            ? (tabKey === 'traits' ? 'Traits usable by any class' : 'Entries without one of the five classes')
+            : undefined}
           onClick={() => onChange(filter)}
         >
-          {filter}
+          {classFilterLabel(tabKey, filter)}
           <span className="chip-count">{formatNumber(counts[filter])}</span>
         </button>
       ))}
     </div>
   );
 
+  const hasMoreFilters = tab === 'traits' || tab === 'specs' || tab === 'perks';
+  const moreActiveCount = (tab === 'traits' && traitArtifactOnly ? 1 : 0)
+    + (tab === 'specs' && specFilter === 'starter' ? 1 : 0)
+    + (tab === 'perks' && perkAnointOnly ? 1 : 0);
+
+  const renderMorePanel = (): ReactNode => {
+    if (!hasMoreFilters) return null;
+    return (
+      <div id="codex-more-panel" className="codex-more-panel" role="group" aria-label="Additional filters">
+        {tab === 'traits' && (
+          <button
+            type="button"
+            className={chipClass(traitArtifactOnly)}
+            aria-pressed={traitArtifactOnly}
+            onClick={() => setFilter({ traitArtifactOnly: !traitArtifactOnly })}
+          >
+            {traitArtifactOnly && <Check size={12} aria-hidden="true" />}
+            Can be Artifact trait
+            <span className="chip-count">{formatNumber(tabData.facets.traitArtifact)}</span>
+          </button>
+        )}
+        {tab === 'specs' && (
+          <button
+            type="button"
+            className={chipClass(specFilter === 'starter')}
+            aria-pressed={specFilter === 'starter'}
+            onClick={() => setFilter({ specFilter: specFilter === 'starter' ? 'all' : 'starter' })}
+          >
+            {specFilter === 'starter' && <Check size={12} aria-hidden="true" />}
+            Starter-eligible
+            <span className="chip-count">{formatNumber(tabData.facets.spec.starter)}</span>
+          </button>
+        )}
+        {tab === 'perks' && (
+          <button
+            type="button"
+            className={chipClass(perkAnointOnly)}
+            aria-pressed={perkAnointOnly}
+            onClick={() => setFilter({ perkAnointOnly: !perkAnointOnly })}
+          >
+            {perkAnointOnly && <Check size={12} aria-hidden="true" />}
+            Anointment-eligible only
+            <span className="chip-count">{formatNumber(tabData.facets.perkAnoint)}</span>
+          </button>
+        )}
+      </div>
+    );
+  };
+
   const renderFilters = (): ReactNode => {
+    const facets = tabData.facets;
     switch (tab) {
       case 'creatures':
         return (
           <>
-            {renderClassChips(sectionCounts.creatureClass, creatureClass, setCreatureClass, 'Filter creatures by class')}
+            {renderClassChips('creatures', facets.creatureClass, creatureClass, (next) => setFilter({ creatureClass: next }), 'Filter creatures by class')}
             <button
               type="button"
               className={chipClass(creatureNewOnly)}
               aria-pressed={creatureNewOnly}
-              onClick={() => setCreatureNewOnly((value) => !value)}
+              onClick={() => setFilter({ creatureNewOnly: !creatureNewOnly })}
             >
               {creatureNewOnly && <Check size={12} aria-hidden="true" />}
               New in 2.0
-              <span className="chip-count">{formatNumber(sectionCounts.creatureNew)}</span>
+              <span className="chip-count">{formatNumber(facets.creatureNew)}</span>
             </button>
+            <label className="codex-select-wrap">
+              <span className="codex-select-label">Sort</span>
+              <select
+                className="select codex-select"
+                value={sort}
+                aria-label="Sort creatures"
+                onChange={(event) => setFilter({ sort: event.target.value as CreatureSort })}
+              >
+                {CREATURE_SORTS.map((option) => (
+                  <option key={option} value={option}>{CREATURE_SORT_LABELS[option]}</option>
+                ))}
+              </select>
+            </label>
           </>
         );
 
       case 'traits':
         return (
           <>
-            {renderClassChips(sectionCounts.traitClass, traitClass, setTraitClass, 'Filter traits by class')}
+            {renderClassChips('traits', facets.traitClass, traitClass, (next) => setFilter({ traitClass: next }), 'Filter traits by class')}
             <button
               type="button"
               className={chipClass(traitNoStack)}
               aria-pressed={traitNoStack}
-              onClick={() => setTraitNoStack((value) => !value)}
+              onClick={() => setFilter({ traitNoStack: !traitNoStack })}
             >
               {traitNoStack && <Check size={12} aria-hidden="true" />}
-              No-stack only
-              <span className="chip-count">{formatNumber(sectionCounts.traitNoStack)}</span>
-            </button>
-            <button
-              type="button"
-              className={chipClass(traitArtifactOnly)}
-              aria-pressed={traitArtifactOnly}
-              onClick={() => setTraitArtifactOnly((value) => !value)}
-            >
-              {traitArtifactOnly && <Check size={12} aria-hidden="true" />}
-              Can be Artifact trait
-              <span className="chip-count">{formatNumber(sectionCounts.traitArtifact)}</span>
+              No-stack
+              <span className="chip-count">{formatNumber(facets.traitNoStack)}</span>
             </button>
           </>
         );
 
       case 'spells':
-        return renderClassChips(sectionCounts.spellClass, spellClass, setSpellClass, 'Filter spells by class');
-
-      case 'materials': {
-        const options: ReadonlyArray<{ key: 'all' | 'stat' | 'trick'; label: string; count: number }> = [
-          { key: 'all', label: 'All materials', count: baseMaterials.length },
-          { key: 'stat', label: 'Stat materials', count: sectionCounts.matStat },
-          { key: 'trick', label: 'Trick materials', count: sectionCounts.matTrick },
-        ];
         return (
           <>
-            <div className="codex-chipgroup" role="group" aria-label="Filter artifact materials by category">
-              {options.map((option) => (
+            {renderClassChips('spells', facets.spellClass, spellClass, (next) => setFilter({ spellClass: next }), 'Filter spells by class')}
+            <button
+              type="button"
+              className={chipClass(spellNewOnly)}
+              aria-pressed={spellNewOnly}
+              onClick={() => setFilter({ spellNewOnly: !spellNewOnly })}
+            >
+              {spellNewOnly && <Check size={12} aria-hidden="true" />}
+              New in 2.0
+              <span className="chip-count">{formatNumber(facets.spellNew)}</span>
+            </button>
+          </>
+        );
+
+      case 'materials':
+        return (
+          <>
+            <div className="codex-chipgroup" role="group" aria-label="Filter artifact properties by category">
+              {MATERIAL_FILTERS.map((option) => (
                 <button
                   key={option.key}
                   type="button"
                   className={chipClass(materialCat === option.key)}
                   aria-pressed={materialCat === option.key}
-                  onClick={() => setMaterialCat(option.key)}
+                  onClick={() => setFilter({ materialCat: option.key })}
                 >
                   {option.label}
-                  <span className="chip-count">{formatNumber(option.count)}</span>
+                  <span className="chip-count">{formatNumber(facets.material[option.key])}</span>
                 </button>
               ))}
             </div>
             <span className="codex-shelf-hint">
-              Trait slot and Spell slot materials (2) are documented with the Artifact rules.
+              Stat {formatNumber(facets.material.stat)} · Trick {formatNumber(facets.material.trick)} · Slot {formatNumber(facets.material.slot)} — slot properties explain the Trait and Spell slot rules.
             </span>
+            <Link to="/data" className="codex-shelf-link">Artifact rules</Link>
           </>
         );
-      }
 
       case 'specs': {
-        const options: ReadonlyArray<{ key: 'all' | 'new' | 'challenge' | 'starter'; label: string; count: number }> = [
-          { key: 'all', label: 'All specs', count: data.specs.length },
-          { key: 'new', label: 'New in 2.0', count: sectionCounts.specNew },
-          { key: 'challenge', label: 'Challenge', count: sectionCounts.specChallenge },
-          { key: 'starter', label: 'Starter-eligible', count: sectionCounts.specStarter },
+        const options: ReadonlyArray<{ key: SpecFilter; label: string }> = [
+          { key: 'all', label: 'All specs' },
+          { key: 'new', label: 'New in 2.0' },
+          { key: 'challenge', label: 'Challenge' },
         ];
         return (
           <div className="codex-chipgroup" role="group" aria-label="Filter specializations">
@@ -606,10 +1205,10 @@ export function CodexPage() {
                 type="button"
                 className={chipClass(specFilter === option.key)}
                 aria-pressed={specFilter === option.key}
-                onClick={() => setSpecFilter(option.key)}
+                onClick={() => setFilter({ specFilter: option.key })}
               >
                 {option.label}
-                <span className="chip-count">{formatNumber(option.count)}</span>
+                <span className="chip-count">{formatNumber(facets.spec[option.key])}</span>
               </button>
             ))}
           </div>
@@ -623,38 +1222,30 @@ export function CodexPage() {
               <span className="codex-select-label">Specialization</span>
               <select
                 className="select codex-select"
-                value={perkSpec}
+                value={effectivePerkSpec}
                 aria-label="Filter perks by specialization"
-                onChange={(event) => setPerkSpec(event.target.value)}
+                onChange={(event) => setFilter({ perkSpec: event.target.value })}
               >
-                <option value="all">All specs</option>
-                {perkSpecNames.map((name) => <option key={name} value={name}>{name}</option>)}
+                <option value={DEFAULT_PERK_SPEC}>All specs ({formatNumber(tabData.facets.perkSpecCounts ? Object.values(tabData.facets.perkSpecCounts).reduce((a, b) => a + b, 0) : 0)})</option>
+                {perkSpecNames.map((name) => (
+                  <option key={name} value={name}>{name} ({formatNumber(tabData.facets.perkSpecCounts[name] ?? 0)})</option>
+                ))}
               </select>
             </label>
-            <button
-              type="button"
-              className={chipClass(perkAnointOnly)}
-              aria-pressed={perkAnointOnly}
-              onClick={() => setPerkAnointOnly((value) => !value)}
-            >
-              {perkAnointOnly && <Check size={12} aria-hidden="true" />}
-              Anointment-eligible only
-              <span className="chip-count">{formatNumber(sectionCounts.perkAnoint)}</span>
-            </button>
           </>
         );
 
       case 'gems':
         return (
           <span className="codex-shelf-hint">
-            All {formatNumber(data.gemProps.length)} properties in the 2.0 snapshot, with the jewel material and god they come from.
+            All {formatNumber(archiveCounts.gems)} gem properties in the 2.0 snapshot, with the jewel material and god they come from.
           </span>
         );
 
       case 'relics':
         return (
           <span className="codex-shelf-hint">
-            Every Relic lists {data.rules.relicRules.perkRanks.length} rank effects, from rank {data.rules.relicRules.perkRanks[0]} to rank {data.rules.relicRules.perkRanks[data.rules.relicRules.perkRanks.length - 1]}.
+            Every relic lists {data.rules.relicRules.perkRanks.length} rank effects, from rank {data.rules.relicRules.perkRanks[0]} to rank {data.rules.relicRules.perkRanks[data.rules.relicRules.perkRanks.length - 1]}.
           </span>
         );
 
@@ -672,27 +1263,200 @@ export function CodexPage() {
 
   /* ---------------- result rendering ---------------- */
 
+  const isKnownCreature = useCallback(
+    (name: string) => index.creatureByName.has(name.trim().toLowerCase().replace(/\s+/g, ' ')),
+    [index],
+  );
+
   const renderResults = (): ReactNode => {
-    switch (results.tab) {
-      /* Paged categories render only the visible window; "Show more" grows `visible` by PAGE_SIZE. */
-      case 'creatures': return <CreatureResults items={results.items.slice(0, shownCount)} onOpen={openDetail} />;
-      case 'traits': return <TraitResults items={results.items.slice(0, shownCount)} onOpen={openDetail} />;
-      case 'spells': return <SpellResults items={results.items.slice(0, shownCount)} onOpen={openDetail} />;
-      case 'materials': return <MaterialResults items={results.items} onOpen={openDetail} />;
-      case 'gems': return <GemResults items={results.items} onOpen={openDetail} />;
-      case 'relics': return <RelicResults items={results.items} onOpen={openDetail} />;
-      case 'specs': return <SpecResults items={results.items} onOpen={openDetail} />;
-      case 'perks': return <PerkResults items={results.items.slice(0, shownCount)} onOpen={openDetail} />;
-      case 'cards': return <CardResults items={results.items.slice(0, shownCount)} onOpen={openDetail} />;
-      case 'reference': return null;
+    switch (tab) {
+      case 'creatures':
+        return <CreatureResults rows={creatureRows} tokens={tokens} favorites={favoriteSetFor('creatures')} onOpen={openDetail} />;
+      case 'traits':
+        return (
+          <TraitResults
+            rows={traitRows}
+            tokens={tokens}
+            favorites={favoriteSetFor('traits')}
+            onOpen={openDetail}
+            isKnownCreature={isKnownCreature}
+          />
+        );
+      case 'spells':
+        return <SpellResults items={pageItems as Spell[]} tokens={tokens} favorites={favoriteSetFor('spells')} onOpen={openDetail} />;
+      case 'materials':
+        return <MaterialResults items={pageItems as ArtifactMod[]} tokens={tokens} favorites={favoriteSetFor('materials')} onOpen={openDetail} />;
+      case 'gems':
+        return <GemResults items={pageItems as GemProp[]} tokens={tokens} favorites={favoriteSetFor('gems')} onOpen={openDetail} />;
+      case 'relics':
+        return <RelicResults items={pageItems as Relic[]} tokens={tokens} favorites={favoriteSetFor('relics')} onOpen={openDetail} />;
+      case 'specs':
+        return <SpecResults items={pageItems as Spec[]} tokens={tokens} favorites={favoriteSetFor('specs')} onOpen={openDetail} />;
+      case 'perks':
+        return <PerkResults items={pageItems as Perk[]} tokens={tokens} favorites={favoriteSetFor('perks')} onOpen={openDetail} />;
+      case 'cards':
+        return <CardResults items={pageItems as CardSet[]} tokens={tokens} favorites={favoriteSetFor('cards')} onOpen={openDetail} />;
+      case 'reference':
+        return null;
     }
   };
 
-  /* ---------------- render ---------------- */
+  const goToPage = (page: number) => {
+    if (page === safePage) return;
+    patchState({ page });
+  };
+
+  const renderPagination = (): ReactNode => {
+    if (isReference || totalCount === 0) return null;
+    const noun = NOUNS[tab];
+    if (totalPages <= 1) {
+      return (
+        <p className="codex-end">
+          End of list · all {formatNumber(totalCount)} {totalCount === 1 ? noun[0] : noun[1]}
+        </p>
+      );
+    }
+    const pages = paginationRange(safePage, totalPages);
+    return (
+      <nav className="codex-pagination" aria-label={`${TAB_META[tab].label} pages`}>
+        <button
+          type="button"
+          className="codex-page-btn codex-page-step"
+          onClick={() => goToPage(safePage - 1)}
+          disabled={safePage <= 1}
+          aria-label="Previous page"
+        >
+          <ChevronLeft size={15} aria-hidden="true" /><span>Prev</span>
+        </button>
+        <div className="codex-page-numbers">
+          {pages.map((page, position) => (
+            page === 'gap' ? (
+              <span className="codex-page-gap" key={`gap-${position}`} aria-hidden="true">…</span>
+            ) : (
+              <button
+                key={page}
+                type="button"
+                className={`codex-page-btn${page === safePage ? ' is-active' : ''}`}
+                aria-current={page === safePage ? 'page' : undefined}
+                aria-label={`Page ${page}`}
+                onClick={() => goToPage(page)}
+              >
+                {formatNumber(page)}
+              </button>
+            )
+          ))}
+        </div>
+        <button
+          type="button"
+          className="codex-page-btn codex-page-step"
+          onClick={() => goToPage(safePage + 1)}
+          disabled={safePage >= totalPages}
+          aria-label="Next page"
+        >
+          <span>Next</span><ChevronRight size={15} aria-hidden="true" />
+        </button>
+      </nav>
+    );
+  };
+
+  /* ---------------- empty state ---------------- */
+
+  const renderEmptyState = (): ReactNode => {
+    const trimmed = query.trim();
+    if (view === 'favorites') {
+      return (
+        <EmptyState
+          icon={<Star size={19} />}
+          title="No favorites in this category yet"
+          action={(
+            <Button variant="gold" onClick={() => setFilter({ view: 'all' })}>
+              Show all entries
+            </Button>
+          )}
+        >
+          {trimmed || activeFilterCount > 0
+            ? 'No favorites match the current search and filters.'
+            : 'Open any entry and choose Favorite to save it here for quick access.'}
+        </EmptyState>
+      );
+    }
+    if (view === 'recents') {
+      return (
+        <EmptyState
+          icon={<Star size={19} />}
+          title="Nothing opened recently in this category"
+          action={(
+            <Button variant="gold" onClick={() => setFilter({ view: 'all' })}>
+              Show all entries
+            </Button>
+          )}
+        >
+          {trimmed || activeFilterCount > 0
+            ? 'No recently opened entries match the current search and filters.'
+            : 'Opened entries are listed here, newest first.'}
+        </EmptyState>
+      );
+    }
+    const noun = tab === 'reference' ? ['entry', 'entries'] : NOUNS[tab];
+    return (
+      <EmptyState
+        icon={<SearchX size={19} />}
+        title="Nothing in the archive matches"
+        action={(
+          <Button variant="gold" onClick={clearSearchAndFilters}>
+            <RotateCcw size={14} aria-hidden="true" /> Clear search &amp; filters
+          </Button>
+        )}
+      >
+        {trimmed ? (
+          <>
+            No {noun[1]} match <strong>“{trimmed}”</strong> with the current filters.
+            Try a shorter phrase or another tab.
+          </>
+        ) : (
+          <>
+            No {noun[1]} match the current filters. Clear them to see the full archive again.
+          </>
+        )}
+      </EmptyState>
+    );
+  };
+
+  /* ---------------- derived render values ---------------- */
+
+  const meta = TAB_META[tab];
+  const TabIcon = meta.icon;
+  const activeFilterCount = [
+    tab === 'creatures' && creatureClass !== 'All',
+    tab === 'creatures' && creatureNewOnly,
+    tab === 'traits' && traitClass !== 'All',
+    tab === 'traits' && traitNoStack,
+    tab === 'traits' && traitArtifactOnly,
+    tab === 'spells' && spellClass !== 'All',
+    tab === 'spells' && spellNewOnly,
+    tab === 'materials' && materialCat !== 'all',
+    tab === 'specs' && specFilter !== 'all',
+    tab === 'perks' && effectivePerkSpec !== DEFAULT_PERK_SPEC,
+    tab === 'perks' && perkAnointOnly,
+  ].filter(Boolean).length;
+
+  const referenceMatched = referenceMatchTotal(tabData.reference);
+  const searchCount = isReference ? referenceMatched : totalCount;
+  const searchCountWord = isReference ? 'rows' : (searchCount === 1 ? 'result' : 'results');
+  const archiveTotal = archiveCounts[tab];
+  const noun = isReference ? ['entry', 'entries'] as const : NOUNS[tab];
+  const favoriteCount = tab === 'reference' ? 0 : favoriteCounts[tab];
+  const recentCount = tab === 'reference' ? 0 : (recentsByTab[tab]?.ids.length ?? 0);
+  const showAzRail = tab === 'creatures' && sort === 'name' && !searching && view !== 'recents' && azLetters.length > 1;
+  const compactFamily = tab === 'creatures' && sort === 'family' && !searching && view !== 'recents';
 
   return (
-    <div className="codex-page">
-      <div className="codex-indexbar">
+    <div
+      ref={rootRef}
+      className={`codex-page codex-root${density === 'compact' ? ' is-compact' : ''}`}
+      data-compact-family={compactFamily ? 'true' : undefined}
+    >
+      <div className="codex-indexbar" ref={indexbarRef}>
         <div className="page-wrap codex-indexbar-inner">
           <div className="codex-searchrow">
             <h1 className="codex-title">Codex</h1>
@@ -703,18 +1467,18 @@ export function CodexPage() {
                 id="codex-search"
                 type="search"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => patchState({ query: event.target.value }, { resetPage: true })}
                 placeholder={meta.placeholder}
                 aria-label={`Search ${meta.label}`}
                 autoComplete="off"
                 spellCheck={false}
                 enterKeyHint="search"
               />
-              {query ? (
+              {query.length > 0 ? (
                 <button
                   type="button"
                   className="search-clear codex-search-clear"
-                  onClick={() => { setQuery(''); searchRef.current?.focus(); }}
+                  onClick={clearQuery}
                   aria-label="Clear search"
                 >
                   <X size={13} aria-hidden="true" />
@@ -723,8 +1487,8 @@ export function CodexPage() {
                 <kbd className="kbd codex-search-kbd" aria-hidden="true" title="Press / to search">/</kbd>
               )}
               <span className="codex-search-count" aria-live="polite">
-                <b>{formatNumber(filteredCount)}</b>
-                <span className="codex-search-count-word"> {filteredCount === 1 ? 'result' : 'results'}</span>
+                <b>{formatNumber(searchCount)}</b>
+                <span className="codex-search-count-word"> {searchCountWord}</span>
               </span>
             </div>
           </div>
@@ -745,6 +1509,7 @@ export function CodexPage() {
                   aria-controls="codex-panel"
                   tabIndex={active ? 0 : -1}
                   className={`codex-tab${active ? ' is-active' : ''}`}
+                  aria-label={`${tabMeta.label}, ${formatNumber(tabCounts[key])} ${searching ? 'matches' : 'entries'}`}
                   onClick={() => { if (!active) selectTab(key); }}
                 >
                   <span className="codex-tab-label">
@@ -763,12 +1528,69 @@ export function CodexPage() {
         <div id="codex-panel" className="codex-panel" role="tabpanel" aria-labelledby={`codex-tab-${tab}`}>
           {!isReference && (
             <section className="codex-shelf" aria-label={`${meta.label} filters and result summary`}>
-              <h2 className="codex-shelf-title">
-                <TabIcon size={18} aria-hidden="true" />
-                {SHELF_TITLE[tab]}
-              </h2>
+              <div className="codex-shelf-head">
+                <h2 className="codex-shelf-title">
+                  <TabIcon size={16} aria-hidden="true" />
+                  {SHELF_TITLE[tab]}
+                </h2>
+                <div className="codex-shelf-tools">
+                  <div className="codex-viewtoggle" role="group" aria-label="Saved entry views">
+                    <button
+                      type="button"
+                      className={chipClass(view === 'all')}
+                      aria-pressed={view === 'all'}
+                      onClick={() => setFilter({ view: 'all' })}
+                    >
+                      All
+                    </button>
+                    <button
+                      type="button"
+                      className={chipClass(view === 'favorites')}
+                      aria-pressed={view === 'favorites'}
+                      onClick={() => setFilter({ view: 'favorites' })}
+                    >
+                      <Star size={11} aria-hidden="true" /> Favorites
+                      <span className="chip-count">{formatNumber(favoriteCount)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={chipClass(view === 'recents')}
+                      aria-pressed={view === 'recents'}
+                      onClick={() => setFilter({ view: 'recents' })}
+                    >
+                      Recent
+                      <span className="chip-count">{formatNumber(recentCount)}</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className={`chip codex-chip codex-density-btn${density === 'compact' ? ' is-active' : ''}`}
+                    aria-pressed={density === 'compact'}
+                    onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}
+                    title="Toggle row density"
+                  >
+                    <Layers size={11} aria-hidden="true" />
+                    {density === 'compact' ? 'Compact' : 'Comfortable'}
+                  </button>
+                </div>
+              </div>
+
               <div className="codex-shelf-filters">
                 {renderFilters()}
+                {hasMoreFilters && (
+                  <button
+                    type="button"
+                    className={chipClass(moreOpen || moreActiveCount > 0)}
+                    aria-expanded={moreOpen}
+                    aria-controls="codex-more-panel"
+                    onClick={() => setMoreOpen((value) => !value)}
+                  >
+                    <SlidersHorizontal size={12} aria-hidden="true" />
+                    More filters
+                    {moreActiveCount > 0 && <span className="chip-count">{moreActiveCount}</span>}
+                    <ChevronDown size={12} aria-hidden="true" className={moreOpen ? 'is-open' : undefined} />
+                  </button>
+                )}
                 {activeFilterCount > 0 && (
                   <button
                     type="button"
@@ -782,9 +1604,30 @@ export function CodexPage() {
                   </button>
                 )}
               </div>
+
+              {moreOpen && hasMoreFilters && renderMorePanel()}
+
               <div className="codex-shelf-summary">
-                Showing <b>{formatNumber(shownCount)}</b> of <b>{formatNumber(filteredCount)}</b>
-                {filteredCount !== results.total && <span> · {formatNumber(results.total)} in archive</span>}
+                {totalCount === 0 ? (
+                  <>No {noun[1]} match</>
+                ) : totalCount === 1 ? (
+                  <>Showing <b>1</b> {noun[0]}</>
+                ) : (
+                  <>
+                    Showing <b>{formatNumber(pageStart + 1)}–{formatNumber(pageStart + pageItems.length)}</b>
+                    {' '}of <b>{formatNumber(totalCount)}</b> {noun[1]}
+                  </>
+                )}
+                {totalCount !== archiveTotal && <span> · {formatNumber(archiveTotal)} in archive</span>}
+                {totalPages > 1 && <span> · Page {safePage} of {totalPages}</span>}
+                {statlessHidden > 0 && (
+                  <span className="codex-shelf-hidden">
+                    {' '}· {formatNumber(statlessHidden)} no-stats hidden{' '}
+                    <button type="button" className="codex-inline-link" onClick={showStatlessGroup}>
+                      Show no-stats
+                    </button>
+                  </span>
+                )}
               </div>
             </section>
           )}
@@ -793,55 +1636,31 @@ export function CodexPage() {
             {isReference ? (
               <CodexReference
                 data={data}
-                filtered={filteredRef}
+                filtered={tabData.reference}
                 query={query}
-                onClearSearch={() => setQuery('')}
+                onClearSearch={clearQuery}
               />
-            ) : filteredCount === 0 ? (
-              <EmptyState
-                icon={<SearchX size={19} />}
-                title="Nothing in the archive matches"
-                action={(
-                  <Button variant="gold" onClick={clearSearchAndFilters}>
-                    <RotateCcw size={14} aria-hidden="true" /> Clear search &amp; filters
-                  </Button>
-                )}
-              >
-                {query.trim() ? (
-                  <>
-                    No {noun[1]} match <strong>“{query.trim()}”</strong> with the current filters.
-                    Try a shorter phrase or another tab.
-                  </>
-                ) : (
-                  <>
-                    No {noun[1]} match the current filters. Clear them to see the full archive again.
-                  </>
-                )}
-              </EmptyState>
+            ) : totalCount === 0 ? (
+              renderEmptyState()
             ) : (
               <>
-                {renderResults()}
-                {paged && (
-                  filteredCount > shownCount ? (
-                    <div className="codex-more">
+                {showAzRail && (
+                  <nav className="codex-azrail" aria-label="Jump to creatures by name">
+                    {azLetters.map((letter) => (
                       <button
+                        key={letter}
                         type="button"
-                        className="btn btn-secondary codex-more-btn"
-                        onClick={() => setVisible((value) => value + PAGE_SIZE)}
+                        className="codex-azrail-btn"
+                        onClick={() => jumpToLetter(letter)}
+                        aria-label={`Jump to creatures starting with ${letter}`}
                       >
-                        Show {formatNumber(Math.min(PAGE_SIZE, filteredCount - shownCount))} more
-                        <ChevronDown size={15} aria-hidden="true" />
+                        {letter}
                       </button>
-                      <p className="codex-more-note">
-                        Showing {formatNumber(shownCount)} of {formatNumber(filteredCount)} {noun[1]} · {PAGE_SIZE} more per click
-                      </p>
-                    </div>
-                  ) : (
-                    <p className="codex-end">
-                      End of list · showing all {formatNumber(filteredCount)} {noun[1]}
-                    </p>
-                  )
+                    ))}
+                  </nav>
                 )}
+                {renderResults()}
+                {renderPagination()}
               </>
             )}
           </div>
@@ -851,9 +1670,16 @@ export function CodexPage() {
       <CodexDetail
         detail={detail}
         historyLength={history.length}
+        favorited={!!detail && isFavorite(detail.tab, detail.id)}
+        canPrev={canPrev}
+        canNext={canNext}
+        positionLabel={positionLabel}
         onClose={closeDetail}
         onBack={backDetail}
+        onPrev={() => goSibling(-1)}
+        onNext={() => goSibling(1)}
         onFollow={followDetail}
+        onToggleFavorite={(ref) => toggleFavorite(ref.tab, ref.id)}
       />
     </div>
   );

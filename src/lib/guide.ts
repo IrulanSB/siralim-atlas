@@ -212,7 +212,6 @@ export interface GuideOrigin {
   anointNotes?: string;
   relicNotes?: string;
   provenanceNote?: string;
-  license?: string;
   missing: string[];
 }
 
@@ -283,14 +282,14 @@ export function creatureWhere(claims: SourceClaim[]): string {
   const pool = nonStarter.length ? nonStarter : usable;
   if (!pool.length) {
     const unk = claims.find((c) => c.kind === 'unknown');
-    return unk ? 'No verified source yet' : 'Source not documented';
+    return unk ? 'No documented source yet' : 'Source not documented';
   }
   return joinLabels(pool.map(shortClaimLabel), 3);
 }
 
 function spellWhere(claims: SourceClaim[]): string {
   const usable = claims.filter((c) => c.confidence !== 'unknown');
-  if (!usable.length) return 'No verified source yet';
+  if (!usable.length) return 'No documented source yet';
   return joinLabels(usable.map(shortClaimLabel), 2);
 }
 
@@ -299,11 +298,25 @@ function traitMaterialWhere(claims: SourceClaim[]): string {
   const shop = claims.find((c) => c.kind === 'godShop');
   const unknown = claims.find((c) => c.kind === 'unknown');
   const special = claims.find((c) => c.kind === 'special');
-  if (mission) return 'Assassination Mission (Knowledge rank S)';
-  if (shop) return shortClaimLabel(shop);
-  if (unknown) return 'No verified material source (Rodian Mastery / special)';
+  const routes: string[] = [];
+  if (shop) {
+    const cost = shop.cost?.trim();
+    routes.push(`${shortClaimLabel(shop)}${cost ? ` (${cost})` : ''}`);
+  }
+  if (mission) routes.push('Assassination Mission (Knowledge rank S)');
+  if (routes.length) return routes.join(' · ');
+  if (unknown) return 'No documented material source (Rodian Mastery / special)';
   if (special) return shortClaimLabel(special);
   return 'Trait material — source not documented';
+}
+
+function gemPropFavorRank(prop: AppData['gemProps'][number]): number {
+  const value = prop.favorRank;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 4;
+}
+
+function gemPropFavorLabel(prop: AppData['gemProps'][number]): string {
+  return `Favor Rank ${gemPropFavorRank(prop)} · 1 Emblem in 2.0`;
 }
 
 /** Claims worth showing for a trait material (drops the innate/fusion/nether noise). */
@@ -610,6 +623,20 @@ export function buildAcquisitionGuide(
 
   if (plannedArtifacts.length) {
     const craftEach = data.rules.artifactCosts.craft;
+    const artRules = data.rules.artifactRules;
+    const statSlotTiers = data.rules.artifactSlots
+      .filter((r) => r.type === 'stat')
+      .map((r) => r.tier)
+      .sort((a, b) => a - b);
+    const socketableStatSlots = artRules.statSlotsSocketable ?? statSlotTiers.length;
+    const totalStatSlots = artRules.statSlotsTotal ?? ((artRules.innateStatSlot ?? 1) + socketableStatSlots);
+    const innateStatCopy = artRules.innateStatSlot === 1
+      ? 'Innate artifact stat'
+      : `${artRules.innateStatSlot} innate artifact stats`;
+    const slotUnlockCopy = [...data.rules.artifactSlots]
+      .sort((a, b) => a.tier - b.tier || a.id.localeCompare(b.id))
+      .map((r) => `${r.label} at ${r.tier}`)
+      .join(', ');
     const typesCount = new Map<string, number>();
     for (const e of plannedArtifacts) typesCount.set(e.typeName, (typesCount.get(e.typeName) ?? 0) + 1);
     addStep({
@@ -620,7 +647,8 @@ export function buildAcquisitionGuide(
       cost: `${nf(craftEach * plannedArtifacts.length)} Brimstone`,
       bullets: [
         `Types: ${[...typesCount.entries()].map(([name, n]) => `${name}${n > 1 ? ` ×${n}` : ''}`).join(', ')}.`,
-        'Artifact slots unlock at these tiers: Stat Slot I at tier 3, Trick Slot I at 5, Stat Slot II at 10, Trait Slot at 15, Trick Slot II at 25, Stat Slot III at 35, Spell Slot at 50. The post-50 extra upgrade opens the Nether Slot.',
+        `${innateStatCopy} + ${socketableStatSlots} socketed Stat Slots (tiers ${statSlotTiers.join(', ')}); the Codex's ${totalStatSlots} includes the innate stat.`,
+        `Unlock tiers: ${slotUnlockCopy}. The post-50 extra upgrade opens the Nether Slot.`,
       ],
       items: plannedArtifacts.map((e) => ({
         label: e.label,
@@ -920,11 +948,11 @@ export function buildAcquisitionGuide(
           phase,
           kind: 'gem-prop',
           title: `Add ${prop.name} to ${v.count} Spell Gem${v.count === 1 ? '' : 's'}`,
-          where: `${prop.materialName} jewel · ${prop.god} God Shop`,
+          where: `${prop.materialName} jewel · ${prop.god} God Shop — ${gemPropFavorLabel(prop)}`,
           gate: `Tier ${propTiers[pi]}`,
           bullets: [
             `${prop.name}: ${shortText(prop.text, 160)}`,
-            `Buy the ${prop.materialName} jewel at the ${prop.god} God Shop (1 Emblem in 2.0; Experiment Missions can also reward it), then apply it at Rhea the Enchanter.`,
+            `Buy the ${prop.materialName} jewel at the ${prop.god} God Shop (${gemPropFavorLabel(prop)}); Experiment Missions can also reward it. Then apply it at Rhea the Enchanter.`,
           ],
           items: v.gems.map((s) => ({ label: s, detail: prop.name })),
           claims: prop.acquisition ?? [],
@@ -1273,7 +1301,7 @@ export function buildAcquisitionGuide(
     if (!prop) continue;
     pushShop('Spell Gems', {
       id: `prop-${prop.id}`, name: `${prop.materialName} jewel — ${prop.name}`, qty: `×${pn.count}`,
-      where: `${prop.god} God Shop (1 Emblem in 2.0)`,
+      where: `${prop.god} God Shop — ${gemPropFavorLabel(prop)}`,
       note: `Adds ${prop.name} to ${pn.count} Spell Gem${pn.count === 1 ? '' : 's'} at Rhea the Enchanter`,
       claims: prop.acquisition ?? [], phase: 'story',
     });
@@ -1337,7 +1365,6 @@ export function buildAcquisitionGuide(
     anointNotes: shared.anointNotes ?? '',
     relicNotes: shared.relicNotes ?? '',
     provenanceNote: shared.provenanceNote ?? '',
-    license: shared.license,
     missing: Array.isArray(shared.extras?.missing) ? shared.extras.missing : [],
   } : {
     kind: 'custom',

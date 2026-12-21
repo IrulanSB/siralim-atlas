@@ -1,6 +1,36 @@
 import type { AppData, Build, Creature, DataIndexes, Trait } from '../types';
+import {
+  ARCHETYPE_BY_ID,
+  ARCHETYPE_DEFS,
+  ARCHETYPE_IDS,
+  archetypeCreatureIds,
+  archetypeReadiness,
+  archetypeReadinessFor,
+  archetypeTraitMatches,
+  creatureMatchesArchetype,
+  isArchetypeId,
+  type ArchetypeId,
+  type ArchetypeReadiness,
+} from './optimizerArchetypes';
 
-export type ThemeId = 'burning' | 'poison' | 'bleed' | 'frozen' | 'debuffs' | 'dodge' | 'barrier' | 'minions';
+export {
+  ARCHETYPE_BY_ID,
+  ARCHETYPE_DEFS,
+  ARCHETYPE_IDS,
+  archetypeCreatureIds,
+  archetypeReadiness,
+  archetypeReadinessFor,
+  archetypeTraitMatches,
+  creatureMatchesArchetype,
+  isArchetypeId,
+  type ArchetypeId,
+  type ArchetypeReadiness,
+};
+
+/** Legacy status themes (kept for existing pools/tests). */
+export type LegacyThemeId = 'burning' | 'poison' | 'bleed' | 'frozen' | 'debuffs' | 'dodge' | 'barrier' | 'minions';
+/** Every theme/archetype pool id usable after `theme:`. */
+export type ThemeId = LegacyThemeId | Exclude<ArchetypeId, 'dodge' | 'barrier' | 'minions'>;
 export type OriginId = 'godspawn' | 'exotic' | 'guild' | 'special';
 export type CandidateMode =
   | 'all'
@@ -18,14 +48,17 @@ export type CandidateMode =
 export interface PoolDef {
   id: CandidateMode;
   label: string;
-  group: 'general' | 'archetypes' | 'classes' | 'families' | 'origins' | 'custom';
+  group: 'general' | 'archetypes' | 'themes' | 'classes' | 'families' | 'origins' | 'custom';
   description: string;
   tags?: string[];
+  archetype?: ArchetypeId;
 }
 
-export const THEME_IDS: readonly ThemeId[] = [
+export const THEME_IDS: readonly LegacyThemeId[] = [
   'burning', 'poison', 'bleed', 'frozen', 'debuffs', 'dodge', 'barrier', 'minions',
 ];
+
+export const LEGACY_STATUS_THEME_IDS: readonly LegacyThemeId[] = ['burning', 'poison', 'bleed', 'frozen', 'debuffs'];
 
 export const ORIGIN_IDS: readonly OriginId[] = ['godspawn', 'exotic', 'guild', 'special'];
 
@@ -34,7 +67,7 @@ export const CLASS_NAMES: readonly string[] = ['Chaos', 'Death', 'Life', 'Nature
 /** All creature families with at least one statted creature in the current data snapshot, sorted alphabetically. */
 export const FAMILY_NAMES: readonly string[] = [
   'Abomination', 'Alemental', 'Amaranth', 'Amphisbaena', 'Angel', 'Animation', 'Animatus', 'Apis',
-  'Apocalypse', 'Arachnalisk', 'Arbiter', 'Aspect', 'Asura', 'Automaton', 'Banshee', 'Bard', 'Basilisk',
+  'Apocalypse', 'Arachnalisk', 'Arbiter', 'Aspect', 'Asura', 'Automaton', 'Avatar', 'Banshee', 'Bard', 'Basilisk',
   'Bat', 'Beacon', 'Brownie', 'Calumnier', 'Carbuncle', 'Carnage', 'Carver', 'Cataclysm', 'Centaur',
   'Cerberus', 'Cherub', 'Chimera', 'Clockwork', 'Clutcher', 'Cockatrice', 'Concoction', 'Construct',
   'Cruncher', 'Crusader', 'Demigod', 'Denizen', 'Devil', 'Diabolic Horde', 'Djinn', 'Doom Fortress',
@@ -55,7 +88,7 @@ export const FAMILY_NAMES: readonly string[] = [
   'Yeti',
 ];
 
-const THEME_DEFS: Record<ThemeId, { label: string; description: string; tags: string[] }> = {
+const THEME_DEFS: Record<LegacyThemeId, { label: string; description: string; tags: string[] }> = {
   burning: {
     label: 'Burning theme',
     description: 'Creatures whose innate trait mentions Burning, plus all Efreets and Master of Efreets.',
@@ -151,10 +184,18 @@ export const BUILTIN_POOLS: PoolDef[] = [
     description: "Creatures from the same classes as the current build's primaries and fusions.",
     tags: ['party', 'class', 'team'],
   },
-  ...THEME_IDS.map((theme): PoolDef => ({
+  ...ARCHETYPE_DEFS.map((def): PoolDef => ({
+    id: `theme:${def.id}`,
+    label: def.label,
+    group: 'archetypes',
+    description: def.description,
+    tags: ['archetype', def.id, ...def.tags],
+    archetype: def.id,
+  })),
+  ...LEGACY_STATUS_THEME_IDS.map((theme): PoolDef => ({
     id: `theme:${theme}`,
     label: THEME_DEFS[theme].label,
-    group: 'archetypes',
+    group: 'themes',
     description: THEME_DEFS[theme].description,
     tags: ['theme', theme, ...THEME_DEFS[theme].tags],
   })),
@@ -181,7 +222,12 @@ export const BUILTIN_POOLS: PoolDef[] = [
   })),
 ];
 
-const THEME_PATTERNS: Record<ThemeId, RegExp> = {
+const ALL_THEME_IDS = new Set<string>([
+  ...THEME_IDS,
+  ...ARCHETYPE_IDS,
+]);
+
+const THEME_PATTERNS: Record<LegacyThemeId, RegExp> = {
   burning: /burn|efreet/i,
   poison: /poison/i,
   bleed: /bleed/i,
@@ -192,8 +238,6 @@ const THEME_PATTERNS: Record<ThemeId, RegExp> = {
   barrier: /barrier/i,
   minions: /minion|summon/i,
 };
-
-const THEME_SET = new Set<string>(THEME_IDS);
 
 function normalizeKey(value: string | null | undefined): string {
   return (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -219,7 +263,9 @@ function buildUsedIds(build: Build): Set<string> {
   return ids;
 }
 
-function creatureMatchesTheme(c: Creature, theme: ThemeId, index: DataIndexes): boolean {
+export function creatureMatchesTheme(c: Creature, theme: ThemeId, index: DataIndexes): boolean {
+  // Archetype pools are tag-driven (IR + data tags + narrow text fallback).
+  if (isArchetypeId(theme)) return archetypeTraitMatches(innateTraitObject(c, index), theme);
   const trait = innateTrait(c, index);
   if (themeTraitMatches(trait, theme)) return true;
   if (theme === 'burning') {
@@ -229,9 +275,34 @@ function creatureMatchesTheme(c: Creature, theme: ThemeId, index: DataIndexes): 
   return false;
 }
 
+function innateTraitObject(c: Creature, index: DataIndexes): Trait | undefined {
+  if (c.traitId) {
+    const t = index.traitById.get(c.traitId);
+    if (t) return t;
+  }
+  if (c.traitName) {
+    return {
+      id: `inline:${c.id}:${c.traitName}`,
+      name: c.traitName,
+      text: '',
+      textConfidence: 'community',
+      class: c.klass,
+      family: c.family,
+      creature: c.name,
+      materialName: '',
+      materialId: '',
+      slots: [],
+      doesNotStack: false,
+      tags: {},
+      acquisition: [],
+    };
+  }
+  return undefined;
+}
+
 export function themeTraitMatches(trait: { name: string; text: string } | undefined, theme: ThemeId): boolean {
   if (!trait) return false;
-  const pattern = THEME_PATTERNS[theme];
+  const pattern = THEME_PATTERNS[theme as LegacyThemeId];
   if (!pattern) return false;
   return pattern.test(`${trait.name ?? ''} ${trait.text ?? ''}`);
 }
@@ -240,7 +311,7 @@ export function themeForMode(mode: CandidateMode): ThemeId | null {
   if (mode === 'efreet-burning') return 'burning';
   if (!mode.startsWith('theme:')) return null;
   const theme = mode.slice('theme:'.length);
-  return THEME_SET.has(theme) ? (theme as ThemeId) : null;
+  return ALL_THEME_IDS.has(theme) ? (theme as ThemeId) : null;
 }
 
 export function creatureUnlockRd(c: Creature): number {
@@ -417,7 +488,11 @@ export function poolTraitAllowed(
   const theme = themeForMode(args.mode);
   if (!theme) return true;
   if (args.requiredTraitIds?.includes(trait.id)) return true;
-  if (themeTraitMatches(trait, theme)) return true;
+  if (isArchetypeId(theme)) {
+    if (archetypeTraitMatches(trait, theme)) return true;
+  } else if (themeTraitMatches(trait, theme)) {
+    return true;
+  }
   if (theme === 'burning' && normalizeKey(trait.name) === 'master of efreets') return true;
 
   const ownerId = creatureIdFromName(trait.creature);

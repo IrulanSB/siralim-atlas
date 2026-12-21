@@ -1,25 +1,71 @@
-/* Result lists and grids for each Codex category. Every item is a single <button>
-   built from phrasing elements, so the whole card is one keyboard-reachable target. */
+/* Result lists and grids for each Codex category.
+   Every result item is one <button> built from phrasing elements so the whole row/card is a
+   single keyboard-reachable target; group headers are plain non-interactive elements. */
 import type { CSSProperties } from 'react';
-import { Anvil, ChevronRight, Compass, Gem, Medal } from 'lucide-react';
+import { Anvil, ChevronRight, Compass, Gem, Star } from 'lucide-react';
 import { ClassBadge, CreatureSprite } from '../../components/ui';
-import { SourceCount } from '../../components/SourceCard';
 import { classColor, formatNumber } from '../../lib/format';
 import type { ArtifactMod, CardSet, Creature, GemProp, Perk, Relic, Spec, Spell, Trait } from '../../lib/types';
-import { PerkBadges, SlotTags } from './CodexBits';
+import { creatureHasStats, firstLetter } from './codexSearch';
+import { CodexSourceCount, Highlight, PerkBadges, SlotTags } from './CodexBits';
 import {
-  hashHue, humanizeTag, perkRankLabel, specStamp, tierLabel,
-  type DetailRef,
+  artifactGroupLabel, artifactModGroup, artifactSlotLabel, formatTraitOwnerCell, hashHue, humanizeTag,
+  isDuplicateEffectText, perkRankLabel, specStamp, tierLabel, traitOwnerInfo,
+  type ArtifactGroup, type DetailRef,
 } from './codexUtils';
 
 export interface ResultListProps<T> {
   items: T[];
+  tokens: readonly string[];
+  favorites: ReadonlySet<string>;
   onOpen: (ref: DetailRef) => void;
 }
+
+export type ResultRow<T> =
+  | { type: 'group'; key: string; label: string; meta?: string }
+  | { type: 'statless'; key: string; label: string; count: number; note?: string; onToggle?: () => void; toggleLabel?: string }
+  | { type: 'item'; key: string; item: T };
 
 /** Small stagger used by the entrance animation; capped so long lists never crawl. */
 export function stagger(index: number): CSSProperties {
   return { '--i': Math.min(index, 11) } as CSSProperties;
+}
+
+function FavMark() {
+  return (
+    <span className="codex-fav-ind" title="Favorite">
+      <Star size={12} fill="currentColor" aria-hidden="true" />
+      <span className="sr-only">Favorite</span>
+    </span>
+  );
+}
+
+function GroupHead({ label, meta }: { label: string; meta?: string }) {
+  return (
+    <div className="codex-grouphead" role="presentation">
+      <span className="codex-grouphead-label">{label}</span>
+      {meta && <span className="codex-grouphead-meta">{meta}</span>}
+    </div>
+  );
+}
+
+function StatlessHead({
+  label, count, note, onToggle, toggleLabel,
+}: { label: string; count: number; note?: string; onToggle?: () => void; toggleLabel?: string }) {
+  return (
+    <div className="codex-grouphead is-statless" role="note">
+      <span className="codex-grouphead-label">
+        {label}
+        <span className="codex-grouphead-count">{formatNumber(count)}</span>
+      </span>
+      {note && <span className="codex-grouphead-meta">{note}</span>}
+      {onToggle && (
+        <button type="button" className="chip codex-chip codex-grouphead-toggle" onClick={onToggle}>
+          {toggleLabel ?? 'Hide'}
+        </button>
+      )}
+    </div>
+  );
 }
 
 const MINI_STATS: ReadonlyArray<{ key: 'health' | 'attack' | 'intelligence' | 'defense' | 'speed'; label: string }> = [
@@ -34,17 +80,43 @@ const MINI_STATS: ReadonlyArray<{ key: 'health' | 'attack' | 'intelligence' | 'd
 /* Creatures                                                            */
 /* ------------------------------------------------------------------ */
 
-export function CreatureResults({ items, onOpen }: ResultListProps<Creature>) {
+interface CreatureResultsProps {
+  rows: ResultRow<Creature>[];
+  tokens: readonly string[];
+  favorites: ReadonlySet<string>;
+  onOpen: (ref: DetailRef) => void;
+}
+
+export function CreatureResults({ rows, tokens, favorites, onOpen }: CreatureResultsProps) {
+  let itemIndex = 0;
   return (
     <div className="codex-list codex-creature-list">
-      {items.map((creature, index) => {
-        const stats = creature.hasStats ? creature.baseStats : null;
+      {rows.map((row) => {
+        if (row.type === 'group') return <GroupHead key={row.key} label={row.label} meta={row.meta} />;
+        if (row.type === 'statless') {
+          return (
+            <StatlessHead
+              key={row.key}
+              label={row.label}
+              count={row.count}
+              note={row.note}
+              onToggle={row.onToggle}
+              toggleLabel={row.toggleLabel}
+            />
+          );
+        }
+        const creature = row.item;
+        const index = itemIndex;
+        itemIndex += 1;
+        const stats = creatureHasStats(creature) ? creature.baseStats : null;
         const accent = creature.klass ? classColor(creature.klass) : 'var(--gold)';
+        const favorite = favorites.has(creature.id);
         return (
           <button
             key={creature.id}
             type="button"
-            className={`codex-row codex-creature-row${creature.isNew2_0 ? ' is-new' : ''}`}
+            data-letter={firstLetter(creature.name)}
+            className={`codex-row codex-creature-row${creature.isNew2_0 ? ' is-new' : ''}${stats ? '' : ' is-statless'}`}
             style={{ ...stagger(index), '--row-accent': accent } as CSSProperties}
             onClick={() => onOpen({ tab: 'creatures', id: creature.id })}
             aria-label={`Open creature entry for ${creature.name}`}
@@ -52,14 +124,19 @@ export function CreatureResults({ items, onOpen }: ResultListProps<Creature>) {
             <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="md" className="codex-creature-sprite" />
             <span className="codex-creature-main">
               <span className="codex-row-top">
-                <span className="codex-row-title">{creature.name}</span>
+                <span className="codex-row-title"><Highlight text={creature.name} tokens={tokens} /></span>
+                {favorite && <FavMark />}
                 {creature.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
-                {creature.klass ? <ClassBadge klass={creature.klass} /> : <span className="mini-tag">Unlisted class</span>}
+                {!stats && <span className="mini-tag mini-warn">No stats</span>}
+                {creature.klass
+                  ? <ClassBadge klass={creature.klass} />
+                  : <span className="mini-tag">Class not documented</span>}
               </span>
               <span className="codex-row-sub">
-                {creature.race}
-                <span className="codex-dot" aria-hidden="true">·</span>
-                {creature.family} family
+                <span><span className="codex-k">Family</span> <Highlight text={creature.family || 'Not documented'} tokens={tokens} /></span>
+                {creature.realmDepth != null && (
+                  <span><span className="codex-k">Depth</span> {creature.realmDepth}</span>
+                )}
               </span>
               {stats ? (
                 <span className="codex-mini-stats" role="group" aria-label="Base stats">
@@ -75,14 +152,14 @@ export function CreatureResults({ items, onOpen }: ResultListProps<Creature>) {
             <span className="codex-creature-side">
               <span className="codex-side-block">
                 <span className="codex-k">Innate trait</span>
-                <span className="codex-side-strong">{creature.traitName || '—'}</span>
+                <span className="codex-side-strong"><Highlight text={creature.traitName || 'Not documented'} tokens={tokens} /></span>
               </span>
               <span className="codex-side-block">
                 <span className="codex-k">Material</span>
-                <span className="codex-side-text">{creature.materialName || '—'}</span>
+                <span className="codex-side-text"><Highlight text={creature.materialName || 'No material recorded'} tokens={tokens} /></span>
               </span>
               <span className="codex-side-foot">
-                <SourceCount claims={creature.acquisition} />
+                <CodexSourceCount claims={creature.acquisition} />
                 <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
               </span>
             </span>
@@ -97,45 +174,62 @@ export function CreatureResults({ items, onOpen }: ResultListProps<Creature>) {
 /* Traits                                                               */
 /* ------------------------------------------------------------------ */
 
-export function TraitResults({ items, onOpen }: ResultListProps<Trait>) {
+interface TraitResultsProps {
+  rows: ResultRow<Trait>[];
+  tokens: readonly string[];
+  favorites: ReadonlySet<string>;
+  onOpen: (ref: DetailRef) => void;
+  isKnownCreature: (name: string) => boolean;
+}
+
+export function TraitResults({ rows, tokens, favorites, onOpen, isKnownCreature }: TraitResultsProps) {
+  let itemIndex = 0;
   return (
     <div className="codex-list">
-      {items.map((trait, index) => (
-        <button
-          key={trait.id}
-          type="button"
-          className="codex-row codex-trait-row"
-          style={{ ...stagger(index), '--row-accent': trait.class ? classColor(trait.class) : 'var(--faint)' } as CSSProperties}
-          onClick={() => onOpen({ tab: 'traits', id: trait.id })}
-          aria-label={`Open trait entry for ${trait.name}`}
-        >
-          <span className="codex-row-top">
-            <span className="codex-row-title">{trait.name}</span>
-            {trait.doesNotStack && <span className="mini-tag mini-red">No-stack</span>}
-            {trait.class ? <ClassBadge klass={trait.class} /> : <span className="mini-tag">Any class</span>}
-            <SlotTags slots={trait.slots} />
-          </span>
-          <span className="codex-row-text clamp-2">{trait.text}</span>
-          <span className="codex-row-foot">
-            {trait.creature && (
-              <span className="codex-meta-item">
-                <span className="codex-k">From</span>
-                {trait.creature}{trait.family ? ` · ${trait.family}` : ''}
-              </span>
-            )}
-            {trait.materialName && (
-              <span className="codex-meta-item">
-                <span className="codex-k">Material</span>
-                {trait.materialName}
-              </span>
-            )}
-            <span className="codex-row-foot-right">
-              <SourceCount claims={trait.acquisition} />
-              <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
+      {rows.map((row) => {
+        if (row.type === 'group') return <GroupHead key={row.key} label={row.label} meta={row.meta} />;
+        if (row.type === 'statless') return null;
+        const trait = row.item;
+        const index = itemIndex;
+        itemIndex += 1;
+        const owner = traitOwnerInfo(trait.creature, isKnownCreature);
+        const favorite = favorites.has(trait.id);
+        return (
+          <button
+            key={trait.id}
+            type="button"
+            className="codex-row codex-trait-row"
+            style={{ ...stagger(index), '--row-accent': trait.class ? classColor(trait.class) : 'var(--faint)' } as CSSProperties}
+            onClick={() => onOpen({ tab: 'traits', id: trait.id })}
+            aria-label={`Open trait entry for ${trait.name}`}
+          >
+            <span className="codex-row-top">
+              <span className="codex-row-title"><Highlight text={trait.name} tokens={tokens} /></span>
+              {favorite && <FavMark />}
+              {trait.doesNotStack && <span className="mini-tag mini-red">No-stack</span>}
+              {trait.class ? <ClassBadge klass={trait.class} /> : <span className="mini-tag">Any class</span>}
+              <SlotTags slots={trait.slots} />
             </span>
-          </span>
-        </button>
-      ))}
+            <span className="codex-row-text clamp-2"><Highlight text={trait.text} tokens={tokens} /></span>
+            <span className="codex-row-foot">
+              <span className="codex-meta-item">
+                <span className="codex-k">Owner</span>
+                <Highlight text={formatTraitOwnerCell(owner, trait.family)} tokens={tokens} />
+              </span>
+              {trait.materialName && (
+                <span className="codex-meta-item">
+                  <span className="codex-k">Material</span>
+                  <Highlight text={trait.materialName} tokens={tokens} />
+                </span>
+              )}
+              <span className="codex-row-foot-right">
+                <CodexSourceCount claims={trait.acquisition} />
+                <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
+              </span>
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -144,7 +238,7 @@ export function TraitResults({ items, onOpen }: ResultListProps<Trait>) {
 /* Spells                                                               */
 /* ------------------------------------------------------------------ */
 
-export function SpellResults({ items, onOpen }: ResultListProps<Spell>) {
+export function SpellResults({ items, tokens, favorites, onOpen }: ResultListProps<Spell>) {
   return (
     <div className="codex-list">
       {items.map((spell, index) => {
@@ -159,14 +253,15 @@ export function SpellResults({ items, onOpen }: ResultListProps<Spell>) {
             aria-label={`Open spell entry for ${spell.name}`}
           >
             <span className="codex-row-top">
-              <span className="codex-row-title">{spell.name}</span>
+              <span className="codex-row-title"><Highlight text={spell.name} tokens={tokens} /></span>
+              {favorites.has(spell.id) && <FavMark />}
               {spell.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
               <ClassBadge klass={spell.klass} />
               <span className={`codex-charges${spell.charges == null ? ' is-unknown' : ''}`}>
-                {spell.charges != null ? `${formatNumber(spell.charges)} charges` : 'Charges not documented'}
+                {spell.charges != null ? `${formatNumber(spell.charges)} charges` : 'Charges: Not documented'}
               </span>
             </span>
-            <span className="codex-row-text clamp-2">{spell.text}</span>
+            <span className="codex-row-text clamp-2"><Highlight text={spell.text} tokens={tokens} /></span>
             <span className="codex-row-foot">
               {verbs.length > 0 && (
                 <span className="codex-meta-item">
@@ -175,7 +270,7 @@ export function SpellResults({ items, onOpen }: ResultListProps<Spell>) {
                 </span>
               )}
               <span className="codex-row-foot-right">
-                <SourceCount claims={spell.acquisition} />
+                <CodexSourceCount claims={spell.acquisition} />
                 <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
               </span>
             </span>
@@ -187,37 +282,54 @@ export function SpellResults({ items, onOpen }: ResultListProps<Spell>) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Artifact materials                                                   */
+/* Artifact properties (materials tab)                                  */
 /* ------------------------------------------------------------------ */
 
-export function MaterialResults({ items, onOpen }: ResultListProps<ArtifactMod>) {
+const GROUP_TONE: Record<ArtifactGroup, string> = {
+  stat: 'mini-gold',
+  trick: 'mini-violet',
+  slot: 'mini-blue',
+};
+
+export function MaterialResults({ items, tokens, favorites, onOpen }: ResultListProps<ArtifactMod>) {
   return (
     <div className="codex-card-grid codex-mat-grid">
       {items.map((mod, index) => {
-        const isStat = mod.category === 'stat';
+        const group = artifactModGroup(mod);
         return (
           <button
             key={mod.id}
             type="button"
-            className={`codex-card codex-mat-card ${isStat ? 'is-stat' : 'is-trick'}`}
+            className={`codex-card codex-mat-card is-${group}`}
             style={stagger(index)}
             onClick={() => onOpen({ tab: 'materials', id: mod.id })}
-            aria-label={`Open artifact material ${mod.name}`}
+            aria-label={`Open artifact property ${mod.name}`}
           >
             <span className="codex-card-top">
-              <span className={`mini-tag ${isStat ? 'mini-gold' : 'mini-violet'}`}>{isStat ? 'Stat' : 'Trick'} material</span>
-              <span className="codex-card-kicker"><Anvil size={12} aria-hidden="true" />{mod.slotType} slot</span>
+              <span className={`mini-tag ${GROUP_TONE[group]}`}>{artifactGroupLabel(group)}</span>
+              <span className="codex-card-top-right">
+                {favorites.has(mod.id) && <FavMark />}
+                <span className="codex-card-kicker"><Anvil size={12} aria-hidden="true" />{artifactSlotLabel(mod)}</span>
+              </span>
             </span>
-            <span className="codex-card-title">{mod.name}</span>
-            <span className="codex-card-sub"><span className="codex-k">Material</span><b>{mod.materialName}</b></span>
-            <span className="codex-card-text">{mod.text}</span>
+            <span className="codex-card-title"><Highlight text={mod.name} tokens={tokens} /></span>
+            {group !== 'slot' && (
+              <span className="codex-card-sub">
+                <span className="codex-k">Material</span>
+                <b>{mod.materialName || 'Not documented'}</b>
+              </span>
+            )}
+            <span className="codex-card-text"><Highlight text={mod.text} tokens={tokens} /></span>
+            {group === 'slot' && (
+              <span className="codex-slot-note">Artifact slot rule — open for how this slot works and the Artifact rules.</span>
+            )}
             {mod.stats.length > 0 && (
               <span className="codex-inline-tags">
                 {mod.stats.map((stat) => <span className="mini-tag" key={stat}>{stat}</span>)}
               </span>
             )}
             <span className="codex-card-foot">
-              <SourceCount claims={mod.acquisition} />
+              <CodexSourceCount claims={mod.acquisition} />
               <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
             </span>
           </button>
@@ -231,7 +343,7 @@ export function MaterialResults({ items, onOpen }: ResultListProps<ArtifactMod>)
 /* Gem properties                                                       */
 /* ------------------------------------------------------------------ */
 
-export function GemResults({ items, onOpen }: ResultListProps<GemProp>) {
+export function GemResults({ items, tokens, favorites, onOpen }: ResultListProps<GemProp>) {
   return (
     <div className="codex-card-grid codex-gem-grid">
       {items.map((gem, index) => (
@@ -246,13 +358,18 @@ export function GemResults({ items, onOpen }: ResultListProps<GemProp>) {
           <span className="codex-card-top">
             <span className="codex-card-top-left">
               <span className="codex-gem-emblem" aria-hidden="true"><Gem size={14} /></span>
-              <span className="codex-gem-stone">{gem.materialName}{gem.god ? ` · ${gem.god}` : ''}</span>
+              <span className="codex-gem-stone">
+                {gem.materialName || 'Material not documented'}{gem.god ? ` · ${gem.god}` : ''}
+              </span>
             </span>
+            {favorites.has(gem.id) && <FavMark />}
           </span>
-          <span className="codex-card-title">{gem.name}</span>
-          <span className="codex-card-text">{gem.text}</span>
+          <span className="codex-card-title"><Highlight text={gem.name} tokens={tokens} /></span>
+          {!isDuplicateEffectText(gem.name, gem.text) && (
+            <span className="codex-card-text"><Highlight text={gem.text} tokens={tokens} /></span>
+          )}
           <span className="codex-card-foot">
-            <SourceCount claims={gem.acquisition} />
+            <CodexSourceCount claims={gem.acquisition} />
             <span className="codex-card-more">Where to get it <ChevronRight size={13} className="codex-chev" aria-hidden="true" /></span>
           </span>
         </button>
@@ -265,7 +382,19 @@ export function GemResults({ items, onOpen }: ResultListProps<GemProp>) {
 /* Relics                                                               */
 /* ------------------------------------------------------------------ */
 
-export function RelicResults({ items, onOpen }: ResultListProps<Relic>) {
+/** Pick first, middle and last rank so cards preview real effects instead of an identical ladder. */
+export function representativeRanks<T extends { rank: number }>(ranks: readonly T[]): T[] {
+  if (ranks.length <= 3) return [...ranks];
+  const picks = [ranks[0], ranks[Math.floor((ranks.length - 1) / 2)], ranks[ranks.length - 1]];
+  const seen = new Set<number>();
+  return picks.filter((rank) => {
+    if (seen.has(rank.rank)) return false;
+    seen.add(rank.rank);
+    return true;
+  });
+}
+
+export function RelicResults({ items, tokens, favorites, onOpen }: ResultListProps<Relic>) {
   return (
     <div className="codex-card-grid codex-relic-grid">
       {items.map((relic, index) => (
@@ -278,21 +407,30 @@ export function RelicResults({ items, onOpen }: ResultListProps<Relic>) {
           aria-label={`Open relic ${relic.name}`}
         >
           <span className="codex-card-top">
-            <span className="codex-relic-god">God · {relic.god}</span>
-            <span className="mini-tag mini-gold">{relic.statBonus} bonus</span>
+            <span className="codex-relic-god">God · {relic.god || 'Not documented'}</span>
+            <span className="codex-card-top-right">
+              {favorites.has(relic.id) && <FavMark />}
+              <span className="mini-tag mini-gold">{relic.statBonus || 'No bonus recorded'} bonus</span>
+            </span>
           </span>
-          <span className="codex-card-title">{relic.name}</span>
-          <span className="codex-relic-title">{relic.title}</span>
-          <span className="codex-relic-ladder" aria-hidden="true">
-            {Array.from({ length: 10 }).map((_, tick) => (
-              <i key={tick} style={{ height: `${4 + tick}px`, opacity: 0.32 + tick * 0.068 }} />
-            ))}
-          </span>
+          <span className="codex-card-title"><Highlight text={relic.name} tokens={tokens} /></span>
+          {relic.title && <span className="codex-relic-title"><Highlight text={relic.title} tokens={tokens} /></span>}
+          {relic.ranks.length > 0 && (
+            <span className="codex-relic-preview" aria-label="Representative rank effects">
+              {representativeRanks(relic.ranks).map((rank) => (
+                <span className="codex-relic-preview-row" key={rank.rank} title={rank.text}>
+                  <b>R{rank.rank}</b>
+                  <span className="clamp-2"><Highlight text={rank.text} tokens={tokens} /></span>
+                </span>
+              ))}
+            </span>
+          )}
           <span className="codex-relic-ranks-line">
-            {relic.ranks.length} rank effects{relic.ranks.length > 0 ? ` · ranks ${relic.ranks[0].rank}–${relic.ranks[relic.ranks.length - 1].rank}` : ''}
+            {relic.ranks.length} rank effects
+            {relic.ranks.length > 0 ? ` · ranks ${relic.ranks[0].rank}–${relic.ranks[relic.ranks.length - 1].rank}` : ''}
           </span>
           <span className="codex-card-foot">
-            <SourceCount claims={relic.acquisition} />
+            <CodexSourceCount claims={relic.acquisition} />
             <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
           </span>
         </button>
@@ -305,14 +443,10 @@ export function RelicResults({ items, onOpen }: ResultListProps<Relic>) {
 /* Specializations                                                      */
 /* ------------------------------------------------------------------ */
 
-export function SpecResults({ items, onOpen }: ResultListProps<Spec>) {
-  const ordered = [
-    ...items.filter((spec) => spec.isNew2_0 || spec.isChallenge),
-    ...items.filter((spec) => !spec.isNew2_0 && !spec.isChallenge),
-  ];
+export function SpecResults({ items, tokens, favorites, onOpen }: ResultListProps<Spec>) {
   return (
     <div className="codex-card-grid codex-spec-grid">
-      {ordered.map((spec, index) => (
+      {items.map((spec, index) => (
         <button
           key={spec.id}
           type="button"
@@ -324,7 +458,10 @@ export function SpecResults({ items, onOpen }: ResultListProps<Spec>) {
           <span className="codex-spec-head">
             <span className="codex-spec-stamp" aria-hidden="true">{specStamp(spec)}</span>
             <span className="codex-spec-headmain">
-              <span className="codex-card-title">{spec.name}</span>
+              <span className="codex-card-title">
+                <Highlight text={spec.name} tokens={tokens} />
+                {favorites.has(spec.id) && <FavMark />}
+              </span>
               <span className="codex-badges">
                 {spec.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
                 {spec.isChallenge && <span className="mini-tag mini-red">Challenge</span>}
@@ -332,11 +469,16 @@ export function SpecResults({ items, onOpen }: ResultListProps<Spec>) {
               </span>
             </span>
           </span>
-          <span className="codex-card-text clamp-3">{spec.description}</span>
+          <span className="codex-card-text clamp-3">
+            <Highlight text={spec.description} tokens={tokens} />
+          </span>
           <span className="codex-card-foot">
-            <span className="codex-foot-count"><Medal size={13} aria-hidden="true" />{spec.perkIds.length} {spec.perkIds.length === 1 ? 'perk' : 'perks'} in tree</span>
+            <span className="codex-foot-count">
+              <Compass size={13} aria-hidden="true" />
+              {spec.perkIds.length} {spec.perkIds.length === 1 ? 'perk' : 'perks'} in tree
+            </span>
             <span className="codex-card-foot-right">
-              <SourceCount claims={spec.unlock} />
+              <CodexSourceCount claims={spec.unlock} />
               <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
             </span>
           </span>
@@ -350,7 +492,7 @@ export function SpecResults({ items, onOpen }: ResultListProps<Spec>) {
 /* Perks                                                                */
 /* ------------------------------------------------------------------ */
 
-export function PerkResults({ items, onOpen }: ResultListProps<Perk>) {
+export function PerkResults({ items, tokens, favorites, onOpen }: ResultListProps<Perk>) {
   return (
     <div className="codex-list">
       {items.map((perk, index) => (
@@ -363,15 +505,16 @@ export function PerkResults({ items, onOpen }: ResultListProps<Perk>) {
           aria-label={`Open perk ${perk.name}`}
         >
           <span className="codex-row-top">
-            <span className="codex-row-title">{perk.name}</span>
+            <span className="codex-row-title"><Highlight text={perk.name} tokens={tokens} /></span>
+            {favorites.has(perk.id) && <FavMark />}
             <span className="mini-tag codex-cost">{perkRankLabel(perk)}</span>
             <PerkBadges perk={perk} />
           </span>
-          <span className="codex-row-text clamp-3">{perk.text}</span>
+          <span className="codex-row-text clamp-3"><Highlight text={perk.text} tokens={tokens} /></span>
           <span className="codex-row-foot">
             <span className="codex-spec-tag"><Compass size={12} aria-hidden="true" />{perk.specName}</span>
             <span className="codex-row-foot-right">
-              <SourceCount claims={perk.acquisition} />
+              <CodexSourceCount claims={perk.acquisition} />
               <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
             </span>
           </span>
@@ -385,7 +528,7 @@ export function PerkResults({ items, onOpen }: ResultListProps<Perk>) {
 /* Card sets                                                            */
 /* ------------------------------------------------------------------ */
 
-export function CardResults({ items, onOpen }: ResultListProps<CardSet>) {
+export function CardResults({ items, tokens, favorites, onOpen }: ResultListProps<CardSet>) {
   return (
     <div className="codex-card-grid codex-cardset-grid">
       {items.map((set, index) => (
@@ -398,27 +541,30 @@ export function CardResults({ items, onOpen }: ResultListProps<CardSet>) {
           aria-label={`Open card set ${set.family}`}
         >
           <span className="codex-cardset-head">
-            <span className="codex-cardset-eyebrow">Card set</span>
-            <span className="codex-card-title">{set.family}</span>
+            <span className="codex-cardset-eyebrow">
+              Card set
+              {favorites.has(set.id) && <FavMark />}
+            </span>
+            <span className="codex-card-title"><Highlight text={set.family} tokens={tokens} /></span>
           </span>
           <span className="codex-tiers">
             {set.tiers.map((tier) => (
               <span className="codex-tier" key={tier.tier}>
                 <span className="codex-tier-stamp" aria-hidden="true">
                   <b>{tier.required > 0 ? formatNumber(tier.required) : '—'}</b>
-                  <i>{tier.required > 0 ? 'cards' : 'unlisted'}</i>
+                  <i>{tier.required > 0 ? 'cards' : 'n/a'}</i>
                 </span>
                 <span className="codex-tier-body">
                   <span className="codex-tier-label">
-                    {tierLabel(tier.tier)}{tier.required > 0 ? ` · ${formatNumber(tier.required)} cards` : ' · count unlisted'}
+                    {tierLabel(tier.tier)}{tier.required > 0 ? ` · ${formatNumber(tier.required)} cards` : ' · count not documented'}
                   </span>
-                  <span className="codex-tier-text">{tier.text}</span>
+                  <span className="codex-tier-text"><Highlight text={tier.text} tokens={tokens} /></span>
                 </span>
               </span>
             ))}
           </span>
           <span className="codex-card-foot">
-            <SourceCount claims={set.acquisition} />
+            <CodexSourceCount claims={set.acquisition} />
             <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
           </span>
         </button>

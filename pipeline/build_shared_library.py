@@ -7,7 +7,7 @@ Reads ONLY:
 Never reads raw or pending submissions, data/community, or any private review data.
 
 Approval input schema (strict allowlist — unknown/private keys are rejected):
-  required: slug, name, license, reviewer, reviewedAt, approvedAt, publishedRevision, build
+  required: slug, name, reviewer, reviewedAt, approvedAt, publishedRevision, build
   at least one of: credit / author
   at least one of: description / summary
   optional: stage, rd, experimental, tags,
@@ -42,8 +42,6 @@ APPROVED = ROOT / "data" / "shared" / "approved"
 
 SCHEMA_VERSION = 1
 REVIEW_POLICY = "owner-approved-shared-builds"
-DEFAULT_LICENSE = "cc-by-4.0"
-ALLOWED_LICENSES = {DEFAULT_LICENSE}
 
 # Public-text, length and count limits shared with pipeline/approve_submission.py.
 TITLE_MIN, TITLE_MAX = 3, 70
@@ -103,13 +101,8 @@ SHARED_BUILDS_META_NOTE = (
     "Owner-approved shared builds compiled by pipeline/build_shared_library.py from "
     "data/shared/approved/*.json. Only records explicitly reviewed and approved by the owner are "
     "published; each record carries the public submitter credit, reviewer display name, review and "
-    "approval dates, license (CC BY 4.0 by default) and public provenance. Pending submissions and "
+    "approval dates and public provenance. Pending submissions and "
     "private contact details are never published. Builds are player submissions, not gameplay data."
-)
-SHARED_BUILDS_GAP = (
-    "Shared builds: the public Shared builds library contains only owner-approved submissions "
-    "validated against this snapshot; pending, unapproved or private submissions are never "
-    "published. No builds are published until the owner reviews and approves them."
 )
 DEFAULT_PROVENANCE_NOTE = "Submitted as an Atlas build packet; reviewed and approved by the owner."
 
@@ -126,7 +119,7 @@ SCRIPT_TEXT_RE = re.compile(r"\b(?:javascript|vbscript)\s*:", re.I)
 CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
-INPUT_REQUIRED = {"slug", "name", "license", "reviewer", "reviewedAt", "approvedAt", "publishedRevision", "build"}
+INPUT_REQUIRED = {"slug", "name", "reviewer", "reviewedAt", "approvedAt", "publishedRevision", "build"}
 INPUT_OPTIONAL = {
     "author", "credit", "description", "summary", "stage", "rd", "experimental", "tags",
     "whenToUse", "mandatory", "gate", "weakness", "setup", "anointNotes", "relicNotes",
@@ -401,15 +394,6 @@ def normalize_record(raw, filename_slug: str, ctx: Context, errors: list[str]):
         return None
     description = desc_text or summ_text
 
-    license_raw = raw.get("license")
-    if not isinstance(license_raw, str) or not license_raw.strip():
-        fail("license is required (e.g. cc-by-4.0)")
-        return None
-    license_id = license_raw.strip().lower()
-    if license_id not in ALLOWED_LICENSES:
-        fail(f"license must be one of {sorted(ALLOWED_LICENSES)} (CC BY 4.0 default)")
-        return None
-
     reviewer_raw = raw.get("reviewer")
     if not isinstance(reviewer_raw, str):
         fail("reviewer must be a string")
@@ -574,7 +558,7 @@ def normalize_record(raw, filename_slug: str, ctx: Context, errors: list[str]):
     else:
         provenance_note = DEFAULT_PROVENANCE_NOTE
 
-    build_res = normalize_build(raw.get("build"), slug, reviewer, credit, license_id, approved_at,
+    build_res = normalize_build(raw.get("build"), slug, reviewer, credit, approved_at,
                                 provenance_note, source_url, planner_url, ctx, fail)
     if build_res is None:
         return None
@@ -604,10 +588,7 @@ def normalize_record(raw, filename_slug: str, ctx: Context, errors: list[str]):
     record.update(strategy)
     if content_warnings:
         record["contentWarnings"] = content_warnings
-    record.update({
-        "license": license_id,
-        "reviewer": reviewer,
-    })
+    record["reviewer"] = reviewer
     if reviewer_note:
         record["reviewerNote"] = reviewer_note
     record.update({
@@ -638,7 +619,7 @@ def normalize_record(raw, filename_slug: str, ctx: Context, errors: list[str]):
     return record
 
 
-def normalize_build(raw, slug, reviewer, credit, license_id, approved_at, provenance_note,
+def normalize_build(raw, slug, reviewer, credit, approved_at, provenance_note,
                     source_url, planner_url, ctx: Context, fail):
     """Validate/normalize the canonical Build. Returns (specId, specName, build, extras) or None."""
     if not isinstance(raw, dict):
@@ -845,7 +826,6 @@ def normalize_build(raw, slug, reviewer, credit, license_id, approved_at, proven
         f"Approved shared build by {credit}.",
         f"Reviewed & approved by {reviewer} on {approved_at}.",
         provenance_note,
-        f"License: {license_id}.",
     ]
     if source_url:
         note_parts.append(f"Source: {source_url}")
@@ -1275,16 +1255,6 @@ def main() -> int:
     notes = meta.setdefault("snapshotNotes", {})
     notes.pop("communityBuilds", None)
     notes["sharedBuilds"] = SHARED_BUILDS_META_NOTE
-    gaps = []
-    for gap in meta.get("gaps", []):
-        text = str(gap)
-        if text.startswith("Shared builds: "):
-            continue
-        if "community build library" in text.lower() or "planner share links used for the community" in text.lower():
-            continue
-        gaps.append(gap)
-    gaps.append(SHARED_BUILDS_GAP)
-    meta["gaps"] = gaps
     save("meta", meta)
 
     print(f"shared builds written: {len(records)} (approved files scanned: {len(files)})")

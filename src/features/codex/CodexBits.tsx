@@ -1,9 +1,33 @@
 /* Small shared view pieces used by lists, detail sheets and reference tables. */
-import type { ReactNode } from 'react';
-import { CheckCircle2, Info, MapPin } from 'lucide-react';
-import { SourceCount, SourceList } from '../../components/SourceCard';
+import { Fragment, type ReactNode } from 'react';
+import { CheckCircle2, Info, Layers, MapPin } from 'lucide-react';
+import { SourceList } from '../../components/SourceCard';
+import { sourceLabel } from '../../lib/sourceLabels';
 import type { Perk, SourceClaim, Trait } from '../../lib/types';
-import { SLOT_LABELS, SLOT_LONG, humanizeTag, orderedSlots } from './codexUtils';
+import { highlightSegments } from './codexSearch';
+import {
+  SLOT_LABELS, SLOT_LONG, humanizeTag, orderedSlots, sourceSummary, splitSources,
+} from './codexUtils';
+
+/* ------------------------------------------------------------------ */
+/* Search highlighting                                                 */
+/* ------------------------------------------------------------------ */
+
+export function Highlight({ text, tokens }: { text: string; tokens: readonly string[] }) {
+  if (!text) return null;
+  if (!tokens.length) return <>{text}</>;
+  const segments = highlightSegments(text, tokens);
+  if (segments.length === 1 && !segments[0].match) return <>{text}</>;
+  return (
+    <>
+      {segments.map((segment, index) => (
+        segment.match
+          ? <mark className="codex-hl" key={index}>{segment.text}</mark>
+          : <Fragment key={index}>{segment.text}</Fragment>
+      ))}
+    </>
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* Trait slots                                                          */
@@ -50,15 +74,16 @@ export function PerkBadges({ perk, verbose = false }: { perk: Perk; verbose?: bo
 /* ------------------------------------------------------------------ */
 
 export function TextConfidence({ value }: { value: Trait['textConfidence'] }) {
+  const label = sourceLabel(value);
   return value === 'verified' ? (
     <span className="pill pill-green codex-conf-pill">
       <CheckCircle2 size={12} aria-hidden="true" />
-      Text verified from game files
+      {label} files
     </span>
   ) : (
     <span className="pill pill-gold codex-conf-pill">
       <Info size={12} aria-hidden="true" />
-      Wiki transcript
+      {label} transcript
     </span>
   );
 }
@@ -85,15 +110,55 @@ export function MetaCell({ label, value }: { label: string; value: ReactNode }) 
   );
 }
 
-export function SourceSection({ claims, label = 'Where to get it' }: { claims: SourceClaim[]; label?: string }) {
+/* ------------------------------------------------------------------ */
+/* Sources                                                              */
+/* ------------------------------------------------------------------ */
+
+/** Source count that keeps generic mechanics out of the "sources" tally. */
+export function CodexSourceCount({ claims }: { claims: SourceClaim[] }) {
+  const { primary, mechanics } = splitSources(claims);
+  const text = sourceSummary(claims);
+  const title = `Specific sources: ${primary.length} · Generic mechanics: ${mechanics.length}`;
+  return <span className="source-count" title={title}>{text}</span>;
+}
+
+/** "Where to get it" (specific sources) followed by "Also available via" (generic mechanics). */
+export function SourceGroups({ claims }: { claims: SourceClaim[] }) {
+  const { primary, mechanics } = splitSources(claims);
   return (
-    <section className="codex-detail-section codex-source-section">
-      <div className="codex-source-head">
-        <DetailLabel icon={<MapPin size={14} aria-hidden="true" />}>{label}</DetailLabel>
-        <SourceCount claims={claims} />
-      </div>
-      <SourceList claims={claims} />
-    </section>
+    <>
+      <section className="codex-detail-section codex-source-section">
+        <div className="codex-source-head">
+          <DetailLabel icon={<MapPin size={14} aria-hidden="true" />}>Where to get it</DetailLabel>
+          <span className="source-count">
+            {primary.length > 0 ? `${primary.length} source${primary.length === 1 ? '' : 's'}` : 'No direct source'}
+          </span>
+        </div>
+        {primary.length > 0 ? (
+          <SourceList claims={primary} />
+        ) : (
+          <p className="codex-note">
+            <Info size={14} aria-hidden="true" />
+            <span>
+              No specific acquisition is documented for this entry
+              {mechanics.length > 0 ? ' — it is only available through the methods below.' : ' in this snapshot.'}
+            </span>
+          </p>
+        )}
+      </section>
+      {mechanics.length > 0 && (
+        <section className="codex-detail-section codex-source-section">
+          <div className="codex-source-head">
+            <DetailLabel icon={<Layers size={14} aria-hidden="true" />}>Also available via</DetailLabel>
+            <span className="source-count">
+              {mechanics.length} generic method{mechanics.length === 1 ? '' : 's'}
+            </span>
+          </div>
+          <p className="codex-source-note">Generic acquisition mechanics, not a specific place or drop.</p>
+          <SourceList claims={mechanics} />
+        </section>
+      )}
+    </>
   );
 }
 

@@ -1,7 +1,7 @@
 // @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildAcquisitionGuide, GUIDE_PHASES, spellGatePhase, type BuildGuide } from './guide';
+import { buildAcquisitionGuide, creatureWhere, GUIDE_PHASES, spellGatePhase, type BuildGuide } from './guide';
 import { createEmptyBuild, createEmptySlot, makeEmptyGem, relicCostTotal, specPerks } from './build';
 import { buildIndexes } from './data';
 import type { AppData, Build, SharedBuildRecord } from './types';
@@ -55,7 +55,6 @@ function makeRecord(build: Build, overrides: Partial<SharedBuildRecord> = {}): S
     author: overrides.author ?? 'Submitter',
     credit: overrides.credit ?? 'Submitter Credit',
     description: overrides.description ?? 'A synthetic shared plan for guide tests.',
-    license: overrides.license ?? 'cc-by-4.0',
     reviewer: overrides.reviewer ?? 'Reviewer',
     reviewedAt: overrides.reviewedAt ?? '2026-12-01T00:00:00.000Z',
     approvedAt: overrides.approvedAt ?? '2026-12-02T00:00:00.000Z',
@@ -129,7 +128,6 @@ describe('acquisition guide on synthetic shared builds', () => {
       sourceUrl: 'https://example.test/shared-post',
       plannerUrl: 'https://berated-bert.github.io/siralim-planner/?b=abc',
       provenanceNote: 'Owner-approved provenance.',
-      license: 'cc-by-4.0',
       tags: ['endgame', 'combo'],
       extras: {
         fusionCount: 1, anointmentCount: 1, relicCount: 1, netherTraitCount: 0,
@@ -165,7 +163,6 @@ describe('acquisition guide on synthetic shared builds', () => {
       anointNotes: 'Anointment guidance.',
       relicNotes: 'Relic guidance.',
       provenanceNote: 'Owner-approved provenance.',
-      license: 'cc-by-4.0',
       missing: ['Cards', 'Spell Gems'],
     });
     expect('directoryUrl' in guide.origin).toBe(false);
@@ -376,6 +373,12 @@ describe('acquisition guide on synthetic shared builds', () => {
 
     // Authored Artifact plan produces the craft + tier ladder, and shopping records its Brimstone total.
     expect(steps.some((s) => s.kind === 'artifact-craft')).toBe(true);
+    const craftStep = steps.find((s) => s.kind === 'artifact-craft')!;
+    const craftCopy = (craftStep.bullets ?? []).join(' ');
+    expect(craftCopy).toContain('Innate artifact stat + 3 socketed Stat Slots (tiers 3, 10, 35)');
+    expect(craftCopy).toContain("the Codex's 4 includes the innate stat");
+    expect(craftCopy).toContain('Stat Slot I at 3');
+    expect(craftStep.bullets?.join(' ')).not.toMatch(/verified|official|patch notes/i);
     expect(steps.find((s) => s.kind === 'artifact-tier' && s.title.includes('tier 50'))?.phase).toBe('gate');
     expect(guide.totals.brimstone).toBeGreaterThan(0);
     expect(guide.shopping.find((g) => g.category === 'Artifacts')?.items[0]?.name).toMatch(/^Brimstone/);
@@ -411,5 +414,57 @@ describe('acquisition guide on synthetic shared builds', () => {
     const rows = shopItems(guide).filter((i) => i.name === guildSpell.name);
     expect(rows).toHaveLength(1);
     expect(rows[0].qty).toMatch(/1 Artifact Spell Slot \+ 2 Nether targets/);
+  });
+
+  it('shows both God Shop and Assassination Mission routes for trait materials and Favor Rank 4 for gem properties', () => {
+    const trait = data.traits.find((t) => t.id === 'trait:disturbance')!;
+    expect(trait.acquisition.some((c) => c.kind === 'godShop' && c.label === 'Aeolian God Shop')).toBe(true);
+    expect(trait.acquisition.some((c) => c.kind === 'mission')).toBe(true);
+    const prop = data.gemProps.find((g) => g.id === 'gemprop:cascading')!;
+    const build = createEmptyBuild(data.meta.snapshot, 'Trait shop + gem favor');
+    build.specializationId = 'spec:evoker';
+    build.party[0].creatureId = 'creature:vortex-observer';
+    build.party[0].artifact.typeId = 'sword';
+    build.party[0].artifact.tier = 50;
+    build.party[0].artifactTraitId = trait.id;
+    build.party[0].gems = [{ ...makeEmptyGem(), spellId: data.spells[0].id, tier: 15, propertyIds: [prop.id, null, null] }];
+    const guide = buildAcquisitionGuide(build, data, index);
+    const trainStep = allSteps(guide).find((s) => s.kind === 'artifact-trait')!;
+    expect(trainStep.where).toContain('Aeolian God Shop');
+    expect(trainStep.where).toContain('Favor Rank 3 · 10 Emblems');
+    expect(trainStep.where).toContain('Assassination Mission (Knowledge rank S)');
+    const shopRow = shopItems(guide).find((i) => i.name.startsWith('Observer Wind'))!;
+    expect(shopRow.where).toContain('Aeolian God Shop');
+    expect(shopRow.where).toContain('Assassination Mission');
+    const propStep = allSteps(guide).find((s) => s.kind === 'gem-prop')!;
+    expect(propStep.where).toContain('Favor Rank 4');
+    expect(propStep.where).toContain('Favor Rank 4 · 1 Emblem in 2.0');
+    expect((propStep.bullets ?? []).join(' ')).toContain('Favor Rank 4 · 1 Emblem in 2.0');
+    const propShop = shopItems(guide).find((i) => i.name.includes(prop.name))!;
+    expect(propShop.where).toContain('Favor Rank 4 · 1 Emblem in 2.0');
+  });
+
+  it('uses neutral documented wording for missing sources and never prints verified/official labels', () => {
+    expect(creatureWhere([{ kind: 'unknown', label: 'Unknown', evidence: 'none', confidence: 'unknown' }])).toBe('No documented source yet');
+    expect(creatureWhere([])).toBe('Source not documented');
+
+    const unknownTrait = data.traits.find((t) => {
+      const kinds = new Set(t.acquisition.map((c) => c.kind));
+      return !kinds.has('godShop') && !kinds.has('mission') && !kinds.has('special') && kinds.has('unknown');
+    });
+    expect(unknownTrait).toBeTruthy();
+    const build = createEmptyBuild(data.meta.snapshot, 'Unknown trait material wording');
+    build.specializationId = 'spec:evoker';
+    build.party[0].creatureId = 'creature:aegis-angel';
+    build.party[0].artifactTraitId = unknownTrait!.id;
+    const guide = buildAcquisitionGuide(build, data, index);
+    const traitStep = allSteps(guide).find((s) => s.kind === 'artifact-trait')!;
+    expect(traitStep.where).toContain('No documented material source');
+
+    const visible = JSON.stringify({
+      phases: guide.phases.map((p) => p.steps.map((s) => [s.title, s.where, s.cost, s.gate, s.bullets, s.items])),
+      shopping: guide.shopping.map((g) => g.items.map((i) => [i.name, i.where, i.cost, i.note])),
+    });
+    expect(visible).not.toMatch(/verified|official|patch[- ]?(?:notes?|2\.0)|thylacinestudios/i);
   });
 });

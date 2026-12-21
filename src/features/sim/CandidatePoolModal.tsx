@@ -1,64 +1,101 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Check, Search, X } from 'lucide-react';
+import { Check, Search, ShieldCheck, Star, X } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import {
+  ARCHETYPE_BY_ID,
+  ARCHETYPE_DEFS,
+  ARCHETYPE_IDS,
   BUILTIN_POOLS,
+  archetypeCreatureIds,
+  archetypeReadiness,
   creatureUnlockRd,
   resolveCandidatePool,
   themeForMode,
+  type ArchetypeId,
+  type ArchetypeReadiness,
   type CandidateMode,
   type PoolDef,
-  type ThemeId,
 } from '../../lib/sim/candidatePools';
-import type { Build, DataIndexes, Trait } from '../../lib/types';
+import {
+  GEAR_POLICIES,
+  LOCK_ROWS,
+  type GearPolicy,
+  type OptimizerConstraintsExtended,
+  type OptimizerLockKey,
+  type OptimizerSlotLocks,
+} from '../../lib/sim/optimizerTypes';
+import type { Build, DataIndexes } from '../../lib/types';
 import { Modal } from '../../components/ui';
 import './optimize.css';
 
-export interface OptimizerConstraints {
-  requiredCreatures: string[];
-  bannedCreatures: string[];
-  requiredTraits: string[];
-  bannedTraits: string[];
-}
+export type OptimizerConstraints = OptimizerConstraintsExtended;
 
-export interface CandidatePoolModalProps extends OptimizerConstraints {
+export interface CandidatePoolModalProps {
   open: boolean;
   build: Build;
   mode: CandidateMode;
   customPoolIds: string[];
   /** Hard max Realm Depth filter currently active (null = no hard filter). */
   hardMaxRd: number | null;
+  constraints: OptimizerConstraints;
+  locks: OptimizerSlotLocks;
+  gearPolicy: GearPolicy;
   onChangeMode: (mode: CandidateMode) => void;
   onChangeCustomPoolIds: (ids: string[]) => void;
   onChangeConstraints: (next: OptimizerConstraints) => void;
+  onChangeLocks: (next: OptimizerSlotLocks) => void;
+  onChangeGearPolicy: (policy: GearPolicy) => void;
   onClose: () => void;
+  initialTab?: 'pool' | 'constraints' | 'locks';
 }
 
-const THEME_SHORT: Record<ThemeId, string> = {
+const LEGACY_SHORT: Record<string, string> = {
   burning: 'Burning + Efreet',
   poison: 'Poison',
   bleed: 'Bleed',
   frozen: 'Frozen',
   debuffs: 'Debuffs',
-  dodge: 'Dodge',
-  barrier: 'Barrier',
-  minions: 'Minions',
 };
 
 const GROUP_DEFS: { group: Exclude<PoolDef['group'], 'custom'>; title: string }[] = [
   { group: 'general', title: 'General' },
   { group: 'archetypes', title: 'Archetypes' },
+  { group: 'themes', title: 'Status themes' },
   { group: 'classes', title: 'Classes' },
   { group: 'families', title: 'Families' },
   { group: 'origins', title: 'Origins' },
 ];
 
-const CONSTRAINT_GROUPS: { field: keyof OptimizerConstraints; title: string; kind: 'creature' | 'trait' }[] = [
+type ConstraintField = keyof OptimizerConstraintsExtended;
+
+interface ConstraintGroupDef {
+  field: ConstraintField;
+  title: string;
+  kind: 'creature' | 'trait' | 'spell' | 'artifact' | 'relic' | 'card' | 'guild' | 'perk' | 'archetype';
+}
+
+const CONSTRAINT_GROUPS: ConstraintGroupDef[] = [
   { field: 'requiredCreatures', title: 'Required creatures', kind: 'creature' },
   { field: 'bannedCreatures', title: 'Banned creatures', kind: 'creature' },
   { field: 'requiredTraits', title: 'Required traits', kind: 'trait' },
   { field: 'bannedTraits', title: 'Banned traits', kind: 'trait' },
+  { field: 'requiredSpells', title: 'Required spells', kind: 'spell' },
+  { field: 'bannedSpells', title: 'Banned spells', kind: 'spell' },
+  { field: 'requiredArtifactTypes', title: 'Required artifact types', kind: 'artifact' },
+  { field: 'bannedArtifactTypes', title: 'Banned artifact types', kind: 'artifact' },
+  { field: 'requiredRelics', title: 'Required relics', kind: 'relic' },
+  { field: 'bannedRelics', title: 'Banned relics', kind: 'relic' },
+  { field: 'requiredCards', title: 'Required cards', kind: 'card' },
+  { field: 'bannedCards', title: 'Banned cards', kind: 'card' },
+  { field: 'requiredGuilds', title: 'Required guilds', kind: 'guild' },
+  { field: 'bannedGuilds', title: 'Banned guilds', kind: 'guild' },
+  { field: 'requiredPerks', title: 'Required perks & anointments', kind: 'perk' },
+  { field: 'bannedPerks', title: 'Banned perks & anointments', kind: 'perk' },
+  { field: 'requiredArchetypes', title: 'Required archetypes', kind: 'archetype' },
+  { field: 'bannedArchetypes', title: 'Banned archetypes', kind: 'archetype' },
 ];
+
+const LIST_FIELDS: ConstraintField[] = CONSTRAINT_GROUPS.map((g) => g.field);
 
 function normKey(value: string | null | undefined): string {
   return (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -69,9 +106,9 @@ function normalizePoolMode(mode: CandidateMode): CandidateMode {
 }
 
 function displayPoolLabel(def: PoolDef): string {
-  if (def.group === 'archetypes') {
+  if (def.group === 'themes') {
     const theme = themeForMode(def.id);
-    if (theme) return THEME_SHORT[theme];
+    if (theme && LEGACY_SHORT[theme]) return LEGACY_SHORT[theme];
   }
   return def.label;
 }
@@ -101,59 +138,79 @@ function CandidatePoolModalInner({
   build,
   mode: rawMode,
   customPoolIds,
-  requiredCreatures,
-  bannedCreatures,
-  requiredTraits,
-  bannedTraits,
+  constraints,
+  locks,
+  gearPolicy,
   hardMaxRd,
   onChangeMode,
   onChangeCustomPoolIds,
   onChangeConstraints,
+  onChangeLocks,
+  onChangeGearPolicy,
   onClose,
+  initialTab = 'pool',
 }: CandidatePoolModalProps) {
   const { data, index } = useAppData();
   const mode = normalizePoolMode(rawMode);
-  const [tab, setTab] = useState<'pool' | 'constraints'>('pool');
+  const [tab, setTab] = useState<'pool' | 'constraints' | 'locks'>(initialTab);
   const [poolQuery, setPoolQuery] = useState('');
   const [customQuery, setCustomQuery] = useState('');
   const [customLimit, setCustomLimit] = useState(60);
   const [constraintQuery, setConstraintQuery] = useState('');
-  const [constraintKind, setConstraintKind] = useState<'all' | 'creature' | 'trait'>('all');
-  const [creatureLimit, setCreatureLimit] = useState(40);
-  const [traitLimit, setTraitLimit] = useState(40);
+  const [constraintKind, setConstraintKind] = useState<'all' | 'creature' | 'trait' | 'spell' | 'artifact' | 'relic' | 'card' | 'guild' | 'perk' | 'archetype'>('all');
+  const [resultLimit, setResultLimit] = useState(40);
   const baseId = useId();
 
   useEffect(() => { setCustomLimit(60); }, [customQuery]);
-  useEffect(() => { setCreatureLimit(40); setTraitLimit(40); }, [constraintQuery, constraintKind]);
+  useEffect(() => { setResultLimit(40); }, [constraintQuery, constraintKind]);
 
   const traitByName = useMemo(() => {
-    const m = new Map<string, Trait>();
-    for (const t of data.traits) m.set(normKey(t.name), t);
+    const m = new Map<string, string>();
+    for (const t of data.traits) m.set(normKey(t.name), t.id);
     return m;
   }, [data.traits]);
 
   const bannedCreatureIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const n of bannedCreatures) {
+    for (const n of constraints.bannedCreatures) {
       const c = index.creatureByName.get(normKey(n));
       if (c) ids.add(c.id);
     }
+    for (const aid of constraints.bannedArchetypes) {
+      if (ARCHETYPE_IDS.includes(aid as ArchetypeId)) {
+        for (const cid of archetypeCreatureIds(data, index, aid as ArchetypeId)) ids.add(cid);
+      }
+    }
     return ids;
-  }, [bannedCreatures, index]);
+  }, [constraints.bannedCreatures, constraints.bannedArchetypes, data, index]);
+
+  const requiredCreatureIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const n of constraints.requiredCreatures) {
+      const c = index.creatureByName.get(normKey(n));
+      if (c && !ids.includes(c.id)) ids.push(c.id);
+    }
+    return ids;
+  }, [constraints.requiredCreatures, index]);
+
+  const readinessList = useMemo(() => archetypeReadiness(data, index), [data, index]);
+  const readinessById = useMemo(() => {
+    const m = new Map<ArchetypeId, ArchetypeReadiness>();
+    for (const r of readinessList) m.set(r.id, r);
+    return m;
+  }, [readinessList]);
 
   /* ---------------------------------------------------------------------- */
   /* Pool counts (live: apply hard RD + banned filters)                      */
-  /* Built-in pools only depend on data/index/build/RD/banned, so custom     */
-  /* checklists and required-list edits never rescan all built-in pools.     */
   /* ---------------------------------------------------------------------- */
   const builtinPoolCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    const base = { data, index, build, hardMaxRd, bannedCreatureIds };
+    const base = { data, index, build, hardMaxRd, bannedCreatureIds, requiredCreatureIds };
     for (const def of BUILTIN_POOLS) {
       counts.set(def.id, resolveCandidatePool({ ...base, mode: def.id }).eligibleCount);
     }
     return counts;
-  }, [data, index, build, hardMaxRd, bannedCreatureIds]);
+  }, [data, index, build, hardMaxRd, bannedCreatureIds, requiredCreatureIds]);
 
   const customEligible = useMemo(() => resolveCandidatePool({
     data,
@@ -163,7 +220,8 @@ function CandidatePoolModalInner({
     customIds: customPoolIds,
     hardMaxRd,
     bannedCreatureIds,
-  }).eligibleCount, [data, index, build, customPoolIds, hardMaxRd, bannedCreatureIds]);
+    requiredCreatureIds,
+  }).eligibleCount, [data, index, build, customPoolIds, hardMaxRd, bannedCreatureIds, requiredCreatureIds]);
 
   const totalStatted = useMemo(
     () => data.creatures.reduce((n, c) => n + (c.baseStats ? 1 : 0), 0),
@@ -171,8 +229,11 @@ function CandidatePoolModalInner({
   );
 
   const activeEligible = mode === 'custom' ? customEligible : (builtinPoolCounts.get(mode) ?? 0);
-  const activeLabel = mode === 'custom' ? 'Custom pool' : (BUILTIN_POOLS.find((p) => p.id === mode)?.label ?? String(mode));
+  const activeDef = BUILTIN_POOLS.find((p) => p.id === mode);
+  const activeLabel = mode === 'custom' ? 'Custom pool' : (activeDef?.label ?? String(mode));
   const activeIsTheme = themeForMode(mode) != null;
+  const activeArchetype = mode.startsWith('theme:') ? (mode.slice('theme:'.length) as ArchetypeId) : null;
+  const activeArchetypeReady = activeArchetype ? readinessById.get(activeArchetype) : null;
 
   /* ---------------------------------------------------------------------- */
   /* Pool tab                                                                */
@@ -233,109 +294,158 @@ function CandidatePoolModalInner({
   /* ---------------------------------------------------------------------- */
   /* Constraints tab                                                         */
   /* ---------------------------------------------------------------------- */
-  const constraintTotal = requiredCreatures.length + bannedCreatures.length + requiredTraits.length + bannedTraits.length;
+  const constraintTotal = LIST_FIELDS.reduce((n, f) => n + ((constraints[f] as string[] | undefined)?.length ?? 0), 0);
 
-  const constraintsFor = (field: keyof OptimizerConstraints): string[] => {
-    switch (field) {
-      case 'requiredCreatures': return requiredCreatures;
-      case 'bannedCreatures': return bannedCreatures;
-      case 'requiredTraits': return requiredTraits;
-      case 'bannedTraits': return bannedTraits;
-    }
+  const setConstraintField = (field: ConstraintField, list: string[]) => {
+    onChangeConstraints({ ...constraints, [field]: list });
   };
 
-  const setConstraintField = (field: keyof OptimizerConstraints, list: string[]) => {
-    onChangeConstraints({
-      requiredCreatures: field === 'requiredCreatures' ? list : requiredCreatures,
-      bannedCreatures: field === 'bannedCreatures' ? list : bannedCreatures,
-      requiredTraits: field === 'requiredTraits' ? list : requiredTraits,
-      bannedTraits: field === 'bannedTraits' ? list : bannedTraits,
-    });
-  };
+  const constraintsFor = (field: ConstraintField): string[] => (constraints[field] as string[] | undefined) ?? [];
 
-  const removeConstraint = (field: keyof OptimizerConstraints, name: string) => {
+  const removeConstraint = (field: ConstraintField, name: string) => {
     const key = normKey(name);
     setConstraintField(field, constraintsFor(field).filter((x) => normKey(x) !== key));
   };
 
-  const toggleCreature = (name: string, target: 'required' | 'banned') => {
+  const toggleConstraint = (field: ConstraintField, name: string, target: 'required' | 'banned') => {
+    const opposite: ConstraintField = (target === 'required'
+      ? field.replace('required', 'banned')
+      : field.replace('banned', 'required')) as ConstraintField;
     const key = normKey(name);
-    const isReq = requiredCreatures.some((x) => normKey(x) === key);
-    const isBan = bannedCreatures.some((x) => normKey(x) === key);
-    if (target === 'required') {
-      if (isReq) {
-        setConstraintField('requiredCreatures', requiredCreatures.filter((x) => normKey(x) !== key));
-      } else {
-        onChangeConstraints({
-          requiredCreatures: [...requiredCreatures.filter((x) => normKey(x) !== key), name],
-          bannedCreatures: bannedCreatures.filter((x) => normKey(x) !== key),
-          requiredTraits,
-          bannedTraits,
-        });
-      }
-    } else if (isBan) {
-      setConstraintField('bannedCreatures', bannedCreatures.filter((x) => normKey(x) !== key));
-    } else {
-      onChangeConstraints({
-        requiredCreatures: requiredCreatures.filter((x) => normKey(x) !== key),
-        bannedCreatures: [...bannedCreatures.filter((x) => normKey(x) !== key), name],
-        requiredTraits,
-        bannedTraits,
-      });
+    const current = constraintsFor(field);
+    const has = current.some((x) => normKey(x) === key);
+    if (has) {
+      setConstraintField(field, current.filter((x) => normKey(x) !== key));
+      return;
     }
-  };
-
-  const toggleTrait = (name: string, target: 'required' | 'banned') => {
-    const key = normKey(name);
-    const isReq = requiredTraits.some((x) => normKey(x) === key);
-    const isBan = bannedTraits.some((x) => normKey(x) === key);
-    if (target === 'required') {
-      if (isReq) {
-        setConstraintField('requiredTraits', requiredTraits.filter((x) => normKey(x) !== key));
-      } else {
-        onChangeConstraints({
-          requiredCreatures,
-          bannedCreatures,
-          requiredTraits: [...requiredTraits.filter((x) => normKey(x) !== key), name],
-          bannedTraits: bannedTraits.filter((x) => normKey(x) !== key),
-        });
-      }
-    } else if (isBan) {
-      setConstraintField('bannedTraits', bannedTraits.filter((x) => normKey(x) !== key));
-    } else {
-      onChangeConstraints({
-        requiredCreatures,
-        bannedCreatures,
-        requiredTraits: requiredTraits.filter((x) => normKey(x) !== key),
-        bannedTraits: [...bannedTraits.filter((x) => normKey(x) !== key), name],
-      });
-    }
+    onChangeConstraints({
+      ...constraints,
+      [field]: [...current, name],
+      [opposite]: constraintsFor(opposite).filter((x) => normKey(x) !== key),
+    } as OptimizerConstraintsExtended);
   };
 
   const constraintQueryNorm = constraintQuery.trim().toLowerCase();
-  const creatureMatches = useMemo(() => {
-    if (constraintKind === 'trait') return [];
-    const terms = constraintQueryNorm ? constraintQueryNorm.split(/\s+/).filter(Boolean) : [];
-    if (terms.length === 0) return stattedCreatures;
-    return stattedCreatures.filter((c) => {
-      const hay = `${c.name} ${c.family} ${c.klass} ${c.traitName}`.toLowerCase();
-      return terms.every((t) => hay.includes(t));
-    });
-  }, [stattedCreatures, constraintQueryNorm, constraintKind]);
+  interface ConstraintItem {
+    name: string;
+    meta: string;
+    kind: Exclude<typeof constraintKind, 'all'>;
+    hay: string;
+    fields: { required: ConstraintField; banned: ConstraintField };
+    known: boolean;
+  }
+  const allConstraintItems = useMemo((): ConstraintItem[] => {
+    const items: ConstraintItem[] = [];
+    for (const c of stattedCreatures) {
+      items.push({
+        name: c.name, meta: `${c.family} · ${c.klass}${c.traitName ? ` · ${c.traitName}` : ''}`, kind: 'creature',
+        hay: `${c.name} ${c.family} ${c.klass} ${c.traitName}`.toLowerCase(),
+        fields: { required: 'requiredCreatures', banned: 'bannedCreatures' }, known: true,
+      });
+    }
+    const sortedTraits = [...data.traits].sort((a, b) => a.name.localeCompare(b.name));
+    for (const t of sortedTraits) {
+      items.push({
+        name: t.name, meta: `${t.creature || 'Unknown owner'}${t.class ? ` · ${t.class}` : ''}${t.family ? ` · ${t.family}` : ''}`, kind: 'trait',
+        hay: `${t.name} ${t.creature} ${t.class} ${t.family} ${t.text}`.toLowerCase(),
+        fields: { required: 'requiredTraits', banned: 'bannedTraits' }, known: true,
+      });
+    }
+    for (const s of [...data.spells].sort((a, b) => a.name.localeCompare(b.name))) {
+      items.push({
+        name: s.name, meta: `${s.klass} spell · ${s.charges ?? '—'} charges`, kind: 'spell',
+        hay: `${s.name} ${s.klass} ${s.text}`.toLowerCase(),
+        fields: { required: 'requiredSpells', banned: 'bannedSpells' }, known: true,
+      });
+    }
+    for (const t of data.rules.artifactTypes) {
+      items.push({
+        name: t.name, meta: `Artifact type · +${t.stat} · ${t.trigger} ${t.proc}%`, kind: 'artifact',
+        hay: `${t.name} ${t.id} artifact ${t.stat} ${t.trigger}`.toLowerCase(),
+        fields: { required: 'requiredArtifactTypes', banned: 'bannedArtifactTypes' }, known: true,
+      });
+    }
+    for (const r of [...data.relics].sort((a, b) => a.name.localeCompare(b.name))) {
+      items.push({
+        name: r.name, meta: `Relic · ${r.statBonus || 'utility'} · ${r.god}`, kind: 'relic',
+        hay: `${r.name} ${r.statBonus} ${r.god} relic`.toLowerCase(),
+        fields: { required: 'requiredRelics', banned: 'bannedRelics' }, known: true,
+      });
+    }
+    for (const c of [...data.cards].sort((a, b) => a.family.localeCompare(b.family))) {
+      items.push({
+        name: c.family, meta: `Card set · ${c.tiers.length} tiers`, kind: 'card',
+        hay: `${c.family} ${c.tiers.map((t) => t.text).join(' ')} cards`.toLowerCase(),
+        fields: { required: 'requiredCards', banned: 'bannedCards' }, known: true,
+      });
+    }
+    for (const g of data.reference.guilds) {
+      items.push({
+        name: g.name, meta: `Guild · ${g.bonuses.join('; ')}`, kind: 'guild',
+        hay: `${g.name} ${g.id} ${g.bonuses.join(' ')} guild`.toLowerCase(),
+        fields: { required: 'requiredGuilds', banned: 'bannedGuilds' }, known: true,
+      });
+    }
+    for (const p of data.perks.filter((x) => x.anointmentEligible || x.ranks > 0).sort((a, b) => a.name.localeCompare(b.name))) {
+      items.push({
+        name: p.name, meta: `${p.anointmentEligible ? 'Anointment-eligible' : 'Spec perk'} · ${p.specName || '—'}${p.ranks ? ` · ${p.ranks} ranks` : ''}`, kind: 'perk',
+        hay: `${p.name} ${p.specName} ${p.text} perk anointment`.toLowerCase(),
+        fields: { required: 'requiredPerks', banned: 'bannedPerks' }, known: true,
+      });
+    }
+    for (const def of ARCHETYPE_DEFS) {
+      items.push({
+        name: ARCHETYPE_BY_ID[def.id].label, meta: `Archetype · ${def.description}`, kind: 'archetype',
+        hay: `${def.id} ${def.label} ${def.description} ${def.tags.join(' ')} archetype`.toLowerCase(),
+        fields: { required: 'requiredArchetypes', banned: 'bannedArchetypes' }, known: true,
+      });
+    }
+    return items;
+  }, [data, stattedCreatures]);
 
-  const sortedTraits = useMemo(() => [...data.traits].sort((a, b) => a.name.localeCompare(b.name)), [data.traits]);
-  const traitMatches = useMemo(() => {
-    if (constraintKind === 'creature') return [];
+  const filteredConstraintItems = useMemo(() => {
     const terms = constraintQueryNorm ? constraintQueryNorm.split(/\s+/).filter(Boolean) : [];
-    if (terms.length === 0) return sortedTraits;
-    return sortedTraits.filter((t) => {
-      const hay = `${t.name} ${t.creature} ${t.class} ${t.family} ${t.text}`.toLowerCase();
-      return terms.every((term) => hay.includes(term));
+    return allConstraintItems.filter((item) => {
+      if (constraintKind !== 'all' && item.kind !== constraintKind) return false;
+      if (terms.length === 0) return true;
+      return terms.every((t) => `${item.hay} ${item.name} ${item.meta}`.toLowerCase().includes(t));
     });
-  }, [sortedTraits, constraintQueryNorm, constraintKind]);
+  }, [allConstraintItems, constraintQueryNorm, constraintKind]);
 
-  const tabId = (name: 'pool' | 'constraints') => `${baseId}-tab-${name}`;
+  const itemValue = (item: ConstraintItem): string => {
+    if (item.kind === 'archetype') {
+      const def = ARCHETYPE_DEFS.find((d) => d.label === item.name);
+      return def?.id ?? item.name;
+    }
+    return item.name;
+  };
+
+  const displayConstraintValue = (field: ConstraintField, name: string): string => {
+    const group = CONSTRAINT_GROUPS.find((g) => g.field === field);
+    if (group?.kind === 'archetype' && ARCHETYPE_BY_ID[name as ArchetypeId]) return ARCHETYPE_BY_ID[name as ArchetypeId].label;
+    return name;
+  };
+
+  const constraintKnown = (group: ConstraintGroupDef, name: string): boolean => {
+    const key = normKey(name);
+    switch (group.kind) {
+      case 'creature': return index.creatureByName.has(key);
+      case 'trait': return traitByName.has(key);
+      case 'spell': return data.spells.some((s) => normKey(s.name) === key);
+      case 'artifact': return data.rules.artifactTypes.some((t) => normKey(t.name) === key);
+      case 'relic': return data.relics.some((r) => normKey(r.name) === key);
+      case 'card': return data.cards.some((c) => normKey(c.family) === key);
+      case 'guild': return data.reference.guilds.some((g) => normKey(g.name) === key);
+      case 'perk': return data.perks.some((p) => normKey(p.name) === key);
+      case 'archetype': return ARCHETYPE_IDS.includes(name as ArchetypeId);
+    }
+  };
+
+  const tabId = (name: 'pool' | 'constraints' | 'locks') => `${baseId}-tab-${name}`;
   const panelId = `${baseId}-panel`;
+  const constraintsBadge = constraintTotal;
+  const lockCount = LOCK_ROWS.reduce((n, row) => n + (locks[row.key] ?? []).filter(Boolean).length, 0);
+  const gearPolicyLabel = GEAR_POLICIES.find((p) => p.id === gearPolicy)?.label ?? gearPolicy;
 
   const footer = (
     <div className="cnp-foot">
@@ -346,6 +456,10 @@ function CandidatePoolModalInner({
         </span>
         <span className="cnp-foot-sub">
           {constraintTotal > 0 ? `${constraintTotal} required/banned item${constraintTotal === 1 ? '' : 's'}` : 'No required/banned items'}
+          {' · '}
+          {lockCount > 0 ? `${lockCount} slot lock${lockCount === 1 ? '' : 's'}` : 'No slot locks'}
+          {' · '}
+          {gearPolicyLabel}
           {' · '}
           {hardMaxRd != null ? `Hard RD ≤ ${hardMaxRd}` : 'No hard RD filter'}
         </span>
@@ -360,14 +474,14 @@ function CandidatePoolModalInner({
     <Modal
       open
       onClose={onClose}
-      title="Creature pool & constraints"
-      subtitle="Choose which creatures the optimizer may use, and optionally require or ban specific creatures or traits. Changes apply immediately."
+      title="Creature pool, locks & rules"
+      subtitle="Choose which creatures the optimizer may use, require or ban items, and lock slots or gear. Changes apply immediately."
       size="xl"
       className="cnp-modal"
       bodyClassName="cnp-body"
       footer={footer}
     >
-      <div className="scn-tabs cnp-tabs" role="tablist" aria-label="Creature pool and constraints">
+      <div className="scn-tabs cnp-tabs" role="tablist" aria-label="Creature pool, locks and rules">
         <button
           type="button"
           role="tab"
@@ -377,7 +491,7 @@ function CandidatePoolModalInner({
           className={`scn-tab${tab === 'pool' ? ' is-active' : ''}`}
           onClick={() => setTab('pool')}
         >
-          Creature pool <span className="scn-tab-count">{activeEligible.toLocaleString('en-US')} eligible</span>
+          Pool <span className="scn-tab-count">{activeEligible.toLocaleString('en-US')} eligible</span>
         </button>
         <button
           type="button"
@@ -389,7 +503,19 @@ function CandidatePoolModalInner({
           onClick={() => setTab('constraints')}
         >
           Required &amp; banned
-          {constraintTotal > 0 && <span className="scn-tab-count cnp-tab-badge">{constraintTotal}</span>}
+          {constraintsBadge > 0 && <span className="scn-tab-count cnp-tab-badge">{constraintsBadge}</span>}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id={tabId('locks')}
+          aria-selected={tab === 'locks'}
+          aria-controls={panelId}
+          className={`scn-tab${tab === 'locks' ? ' is-active' : ''}`}
+          onClick={() => setTab('locks')}
+        >
+          Locks &amp; gear
+          {lockCount > 0 && <span className="scn-tab-count cnp-tab-badge">{lockCount}</span>}
         </button>
       </div>
 
@@ -402,16 +528,47 @@ function CandidatePoolModalInner({
               </span>
               <span className="cnp-active-filters">
                 {hardMaxRd != null && <span className="sim-pill">Hard RD ≤ {hardMaxRd}</span>}
-                {bannedCreatures.length > 0 && <span className="sim-pill is-bad">{bannedCreatures.length} banned creature{bannedCreatures.length === 1 ? '' : 's'}</span>}
-                {requiredCreatures.length > 0 && <span className="sim-pill is-good">{requiredCreatures.length} required creature{requiredCreatures.length === 1 ? '' : 's'}</span>}
+                {constraints.bannedCreatures.length > 0 && <span className="sim-pill is-bad">{constraints.bannedCreatures.length} banned creature{constraints.bannedCreatures.length === 1 ? '' : 's'}</span>}
+                {constraints.requiredCreatures.length > 0 && <span className="sim-pill is-good">{constraints.requiredCreatures.length} required creature{constraints.requiredCreatures.length === 1 ? '' : 's'}</span>}
+                {activeArchetypeReady && (
+                  <span className="sim-pill" title={`${activeArchetypeReady.candidates} matching creatures; clauses exact ${activeArchetypeReady.clauseExact}, approx ${activeArchetypeReady.clauseApprox}, unmodeled ${activeArchetypeReady.clauseUnmodeled}`}>
+                    {activeArchetypeReady.exactCandidates} exact · {activeArchetypeReady.approxCandidates} approx · {activeArchetypeReady.unmodeledCandidates} unmodeled
+                  </span>
+                )}
               </span>
             </div>
             <p className="cnp-note">
               {activeIsTheme
-                ? 'Theme pool: trait selection is scoped to this theme — Artifact Trait and Nether traits come from theme-matching traits and traits owned by pool creatures (required traits are always allowed).'
+                ? 'Theme pool: tag-driven from IR + data tags. Trait selection is scoped to this theme (required traits are always allowed).'
                 : 'Trait pool stays global: Artifact Trait and Nether traits are not limited to this creature pool.'}
               {' '}Counts reflect the hard RD filter and banned creatures; required creatures outside the pool are added by the optimizer.
             </p>
+
+            <section className="cnp-presets" aria-label="Archetype pool presets">
+              <h3 className="cnp-group-title">Archetype pools &amp; readiness <span className="cnp-group-count">{ARCHETYPE_IDS.length} tag-driven pools</span></h3>
+              <div className="cnp-preset-grid">
+                {ARCHETYPE_DEFS.map((def) => {
+                  const ready = readinessById.get(def.id);
+                  const selected = mode === `theme:${def.id}`;
+                  return (
+                    <button
+                      key={def.id}
+                      type="button"
+                      className={`cnp-preset${selected ? ' is-selected' : ''}`}
+                      aria-pressed={selected}
+                      title={ready ? `${ready.description}\nCandidates: ${ready.candidates}\nClauses: exact ${ready.clauseExact}, approx ${ready.clauseApprox}, unmodeled ${ready.clauseUnmodeled}` : def.description}
+                      onClick={() => selectMode(`theme:${def.id}` as CandidateMode)}
+                    >
+                      <span className="cnp-preset-name">{def.shortLabel}</span>
+                      <span className="cnp-preset-meta">
+                        {ready ? `${ready.candidates} cand · E${ready.exactCandidates}/A${ready.approxCandidates}/U${ready.unmodeledCandidates}` : '—'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
             <div className="search-field cnp-search">
               <Search size={15} aria-hidden="true" />
               <input
@@ -444,10 +601,12 @@ function CandidatePoolModalInner({
                     {defs.map((def) => {
                       const count = builtinPoolCounts.get(def.id) ?? 0;
                       const selected = mode === def.id;
-                      const isTheme = def.group === 'archetypes';
-                      const scopeTag = isTheme
-                        ? 'Theme trait pool'
-                        : (group === 'classes' || group === 'families' ? 'Global trait pool' : null);
+                      const isArchetype = def.group === 'archetypes';
+                      const isTheme = themeForMode(def.id) != null;
+                      const ready = def.archetype ? readinessById.get(def.archetype) : null;
+                      const scopeTag = isArchetype
+                        ? 'Tag-driven trait pool'
+                        : (isTheme ? 'Theme trait pool' : (group === 'classes' || group === 'families' ? 'Global trait pool' : null));
                       return (
                         <button
                           type="button"
@@ -464,6 +623,11 @@ function CandidatePoolModalInner({
                               {selected && <span className="cnp-selected-tag">Selected</span>}
                             </span>
                             <span className="cnp-row-desc">{def.description}</span>
+                            {ready && (
+                              <span className="cnp-readiness" title={`Clause coverage across ${ready.candidates} matching creatures: exact ${ready.clauseExact}, approx ${ready.clauseApprox}, unmodeled ${ready.clauseUnmodeled} (${ready.readinessPct}% modeled)`}>
+                                {ready.candidates} candidates · {ready.exactCandidates} exact / {ready.approxCandidates} approx / {ready.unmodeledCandidates} unmodeled creatures
+                              </span>
+                            )}
                           </span>
                           <span className={`cnp-count${count === 0 ? ' is-zero' : ''}`} title={`${count.toLocaleString('en-US')} eligible creatures`}>
                             {count.toLocaleString('en-US')}
@@ -476,7 +640,7 @@ function CandidatePoolModalInner({
               ))}
 
               {groups.length === 0 && !customMatches && (
-                <div className="cnp-empty">No pools match “{poolQuery}”. Try a family name, class or theme.</div>
+                <div className="cnp-empty">No pools match “{poolQuery}”. Try a family name, class, theme or archetype.</div>
               )}
 
               {customMatches && (
@@ -620,35 +784,34 @@ function CandidatePoolModalInner({
         {tab === 'constraints' && (
           <>
             <p className="cnp-note">
-              Required creatures are placed in the party even when outside the pool; banned creatures are excluded from the pool and fusion partners.
-              Required traits are placed in Artifact Trait or Nether slots when those moves are enabled; banned traits are excluded from trait selection.
-              An item can be required or banned — choosing one removes it from the other.
+              Required items are forced into the party/loadout; banned items are excluded from search. An item can be required or banned — choosing one removes it from the other.
+              Infeasible combinations return an explicit “No candidate satisfies requirements” state instead of a silent fallback.
             </p>
 
             <div className="cnp-active-groups">
               {CONSTRAINT_GROUPS.map(({ field, title, kind }) => {
                 const list = constraintsFor(field);
                 if (list.length === 0) return null;
+                const group = { field, title, kind };
                 return (
                   <div className="cnp-chip-group" key={field}>
                     <span className="cnp-chip-title">{title} <em>{list.length}</em></span>
                     <div className="cnp-chips">
                       {list.map((name) => {
-                        const known = kind === 'creature'
-                          ? index.creatureByName.has(normKey(name))
-                          : traitByName.has(normKey(name));
+                        const known = constraintKnown(group, name);
                         const tone = field.startsWith('banned') ? ' is-ban' : ' is-req';
+                        const label = displayConstraintValue(field, name);
                         return (
                           <span
                             className={`cnp-chip${tone}${known ? '' : ' is-unknown'}`}
                             key={name}
-                            title={known ? name : `“${name}” is not in the current data snapshot`}
+                            title={known ? label : `“${label}” is not in the current data snapshot`}
                           >
-                            <span className="cnp-chip-text">{name}{!known && <em> (not in data)</em>}</span>
+                            <span className="cnp-chip-text">{label}{!known && <em> (not in data)</em>}</span>
                             <button
                               type="button"
                               className="cnp-chip-x"
-                              aria-label={`Remove ${name} from ${title.toLowerCase()}`}
+                              aria-label={`Remove ${label} from ${title.toLowerCase()}`}
                               onClick={() => removeConstraint(field, name)}
                             >
                               <X size={11} aria-hidden="true" />
@@ -661,7 +824,7 @@ function CandidatePoolModalInner({
                 );
               })}
               {constraintTotal === 0 && (
-                <p className="cnp-empty-inline">No required or banned items yet — search below and click Require or Ban on any creature or trait.</p>
+                <p className="cnp-empty-inline">No required or banned items yet — search below and click Require or Ban on any creature, trait, spell, gear item, perk or archetype.</p>
               )}
             </div>
 
@@ -672,7 +835,7 @@ function CandidatePoolModalInner({
                   type="search"
                   value={constraintQuery}
                   onChange={(e) => setConstraintQuery(e.target.value)}
-                  placeholder="Search creatures or traits by name, family, class or text…"
+                  placeholder="Search creatures, traits, spells, gear or archetypes…"
                   aria-label="Search creatures or traits"
                   autoComplete="off"
                   spellCheck={false}
@@ -684,7 +847,10 @@ function CandidatePoolModalInner({
                 )}
               </div>
               <div className="chip-row cnp-kind-row" role="group" aria-label="Filter constraint search">
-                {(['all', 'creature', 'trait'] as const).map((k) => (
+                {([
+                  ['all', 'All'], ['creature', 'Creatures'], ['trait', 'Traits'], ['spell', 'Spells'], ['artifact', 'Artifacts'],
+                  ['relic', 'Relics'], ['card', 'Cards'], ['guild', 'Guilds'], ['perk', 'Perks'], ['archetype', 'Archetypes'],
+                ] as const).map(([k, label]) => (
                   <button
                     key={k}
                     type="button"
@@ -692,111 +858,151 @@ function CandidatePoolModalInner({
                     aria-pressed={constraintKind === k}
                     onClick={() => setConstraintKind(k)}
                   >
-                    {k === 'all' ? 'All' : k === 'creature' ? 'Creatures' : 'Traits'}
+                    {label}
                   </button>
                 ))}
               </div>
             </div>
 
-            {constraintKind !== 'trait' && (
-              <section className="cnp-cresults" aria-label="Creature constraints">
-                <h3 className="cnp-group-title">
-                  Creatures
-                  <span className="cnp-group-count">{creatureMatches.length} match{creatureMatches.length === 1 ? '' : 'es'}</span>
-                </h3>
-                {creatureMatches.slice(0, creatureLimit).map((c) => {
-                  const key = normKey(c.name);
-                  const isReq = requiredCreatures.some((x) => normKey(x) === key);
-                  const isBan = bannedCreatures.some((x) => normKey(x) === key);
-                  return (
-                    <div className={`cnp-cresult${isReq ? ' is-req' : isBan ? ' is-ban' : ''}`} key={c.id}>
-                      <div className="cnp-cresult-main">
-                        <strong>{c.name}</strong>
-                        <span>{c.family} · {c.klass}{c.traitName ? ` · ${c.traitName}` : ''}</span>
-                      </div>
-                      <div className="cnp-cresult-actions">
-                        <button
-                          type="button"
-                          className={`btn btn-sm cnp-toggle is-req${isReq ? ' is-on' : ''}`}
-                          aria-pressed={isReq}
-                          aria-label={`Require ${c.name}`}
-                          onClick={() => toggleCreature(c.name, 'required')}
-                        >
-                          Require
-                        </button>
-                        <button
-                          type="button"
-                          className={`btn btn-sm cnp-toggle is-ban${isBan ? ' is-on' : ''}`}
-                          aria-pressed={isBan}
-                          aria-label={`Ban ${c.name}`}
-                          onClick={() => toggleCreature(c.name, 'banned')}
-                        >
-                          Ban
-                        </button>
-                      </div>
+            <section className="cnp-cresults" aria-label="Constraint results">
+              <h3 className="cnp-group-title">
+                Results
+                <span className="cnp-group-count">{filteredConstraintItems.length} match{filteredConstraintItems.length === 1 ? '' : 'es'}</span>
+              </h3>
+              {filteredConstraintItems.slice(0, resultLimit).map((item, idx) => {
+                const value = itemValue(item);
+                const isReq = constraintsFor(item.fields.required).some((x) => normKey(x) === normKey(value));
+                const isBan = constraintsFor(item.fields.banned).some((x) => normKey(x) === normKey(value));
+                return (
+                  <div className={`cnp-cresult${isReq ? ' is-req' : isBan ? ' is-ban' : ''}`} key={`${item.kind}-${item.name}-${idx}`}>
+                    <div className="cnp-cresult-main">
+                      <strong>{item.name}</strong>
+                      <span>{item.meta}</span>
                     </div>
-                  );
-                })}
-                {creatureMatches.length === 0 && (
-                  <p className="cnp-empty-inline">No creatures match “{constraintQuery}”.</p>
-                )}
-                {creatureMatches.length > creatureLimit && (
-                  <button type="button" className="btn btn-sm cnp-more" onClick={() => setCreatureLimit((n) => n + 60)}>
-                    Show more creatures ({creatureMatches.length - creatureLimit} remaining)
-                  </button>
-                )}
-              </section>
-            )}
+                    <div className="cnp-cresult-actions">
+                      <button
+                        type="button"
+                        className={`btn btn-sm cnp-toggle is-req${isReq ? ' is-on' : ''}`}
+                        aria-pressed={isReq}
+                        aria-label={`Require ${item.name}`}
+                        onClick={() => toggleConstraint(item.fields.required, value, 'required')}
+                      >
+                        Require
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm cnp-toggle is-ban${isBan ? ' is-on' : ''}`}
+                        aria-pressed={isBan}
+                        aria-label={`Ban ${item.name}`}
+                        onClick={() => toggleConstraint(item.fields.banned, value, 'banned')}
+                      >
+                        Ban
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              {filteredConstraintItems.length === 0 && (
+                <p className="cnp-empty-inline">No items match “{constraintQuery}”.</p>
+              )}
+              {filteredConstraintItems.length > resultLimit && (
+                <button type="button" className="btn btn-sm cnp-more" onClick={() => setResultLimit((n) => n + 60)}>
+                  Show more ({filteredConstraintItems.length - resultLimit} remaining)
+                </button>
+              )}
+            </section>
+          </>
+        )}
 
-            {constraintKind !== 'creature' && (
-              <section className="cnp-cresults" aria-label="Trait constraints">
-                <h3 className="cnp-group-title">
-                  Traits
-                  <span className="cnp-group-count">{traitMatches.length} match{traitMatches.length === 1 ? '' : 'es'}</span>
-                </h3>
-                {traitMatches.slice(0, traitLimit).map((t) => {
-                  const key = normKey(t.name);
-                  const isReq = requiredTraits.some((x) => normKey(x) === key);
-                  const isBan = bannedTraits.some((x) => normKey(x) === key);
-                  return (
-                    <div className={`cnp-cresult${isReq ? ' is-req' : isBan ? ' is-ban' : ''}`} key={t.id}>
-                      <div className="cnp-cresult-main">
-                        <strong>{t.name}</strong>
-                        <span>{t.creature || 'Unknown owner'}{t.class ? ` · ${t.class}` : ''}{t.family ? ` · ${t.family}` : ''}</span>
-                      </div>
-                      <div className="cnp-cresult-actions">
-                        <button
-                          type="button"
-                          className={`btn btn-sm cnp-toggle is-req${isReq ? ' is-on' : ''}`}
-                          aria-pressed={isReq}
-                          aria-label={`Require ${t.name}`}
-                          onClick={() => toggleTrait(t.name, 'required')}
-                        >
-                          Require
-                        </button>
-                        <button
-                          type="button"
-                          className={`btn btn-sm cnp-toggle is-ban${isBan ? ' is-on' : ''}`}
-                          aria-pressed={isBan}
-                          aria-label={`Ban ${t.name}`}
-                          onClick={() => toggleTrait(t.name, 'banned')}
-                        >
-                          Ban
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-                {traitMatches.length === 0 && (
-                  <p className="cnp-empty-inline">No traits match “{constraintQuery}”.</p>
-                )}
-                {traitMatches.length > traitLimit && (
-                  <button type="button" className="btn btn-sm cnp-more" onClick={() => setTraitLimit((n) => n + 60)}>
-                    Show more traits ({traitMatches.length - traitLimit} remaining)
-                  </button>
-                )}
-              </section>
-            )}
+        {tab === 'locks' && (
+          <>
+            <section className="cnp-locks-intro">
+              <h3 className="cnp-group-title">Gear replacement policy</h3>
+              <div className="cnp-policy-grid" role="radiogroup" aria-label="Gear replacement policy">
+                {GEAR_POLICIES.map((p) => (
+                  <label key={p.id} className={`cnp-policy${gearPolicy === p.id ? ' is-selected' : ''}`}>
+                    <input
+                      type="radio"
+                      name="opt-gear-policy"
+                      checked={gearPolicy === p.id}
+                      onChange={() => onChangeGearPolicy(p.id)}
+                    />
+                    <span>
+                      <strong>{p.label}</strong>
+                      <em>{p.hint}</em>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </section>
+
+            <p className="cnp-note">
+              Per-slot locks pin a slot during search. <strong>Creature</strong> locks the primary, <strong>Fusion</strong> the partner,
+              <strong> Position</strong> prevents order swaps involving the slot, and <strong>Keep gear</strong> preserves artifact, gems, traits and relic on the slot.
+              Finer Artifact / Gems / Traits locks only lock that category. Disabled move toggles always preserve their gear regardless of policy.
+            </p>
+
+            <div className="cnp-locks-wrap">
+              <table className="cnp-locks-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Slot</th>
+                    <th scope="col">Creature + fusion</th>
+                    {LOCK_ROWS.map((row) => (
+                      <th scope="col" key={row.key} title={row.hint}>{row.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from({ length: 6 }, (_, i) => {
+                    const slot = build.party[i];
+                    const p = slot?.creatureId ? index.creatureById.get(slot.creatureId) : null;
+                    const f = slot?.fusionId ? index.creatureById.get(slot.fusionId) : null;
+                    return (
+                      <tr key={i}>
+                        <th scope="row" className="num">{i + 1}</th>
+                        <td className="cnp-lock-creature">
+                          <strong>{p?.name ?? '—'}</strong>
+                          <span>{f ? `+ ${f.name}` : 'no fusion'}</span>
+                        </td>
+                        {LOCK_ROWS.map((row) => {
+                          const checked = (locks[row.key] ?? [])[i] === true;
+                          return (
+                            <td key={row.key} className="cnp-lock-cell">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                aria-label={`Lock ${row.label} in slot ${i + 1}`}
+                                title={row.hint}
+                                onChange={(e) => {
+                                  const next: OptimizerSlotLocks = { ...locks };
+                                  const arr = Array.from({ length: 6 }, (_, idx) => (locks[row.key] ?? [])[idx] === true);
+                                  arr[i] = e.target.checked;
+                                  next[row.key as OptimizerLockKey] = arr;
+                                  onChangeLocks(next);
+                                }}
+                              />
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="cnp-locks-actions">
+              <button type="button" className="btn btn-sm" onClick={() => onChangeLocks({})} disabled={lockCount === 0}>
+                <ShieldCheck size={13} aria-hidden="true" /> Clear all slot locks
+              </button>
+              <span className="sim-muted">
+                {lockCount > 0 ? `${lockCount} lock${lockCount === 1 ? '' : 's'} active · pinned slots keep their current assignment.` : 'No slot locks active — every slot is searchable.'}
+              </span>
+            </div>
+            <p className="cnp-note">
+              <Star size={11} aria-hidden="true" /> Pinned results refer to saved candidates on the results table, not to search locks.
+            </p>
           </>
         )}
       </div>

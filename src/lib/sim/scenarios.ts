@@ -1,15 +1,15 @@
-import type { AppData, DataIndexes } from '../types';
+import type { AppData, DataIndexes, ScenarioDef as DataScenarioDef } from '../types';
 import { GATE_ALLY_LEVEL, gateEnemyLevel } from './assumptions';
 import { normalizeSimEncounter } from './settings';
 import type {
-  ResolvedScenario, ScenarioDef, ScenarioEnemySpec, ScenarioObjective, ScenariosData, SimEncounter, SimEnemyGem, SimOptions,
+  ResolvedScenario, ScenarioEnemySpec, ScenarioObjective, SimEncounter, SimEnemyGem, SimOptions,
 } from './types';
 import { DEFAULT_SIM_OPTIONS } from './types';
 
 const MAX_LEVEL = 100000;
 const MAX_REALM_DEPTH = 99999;
 
-export const SCENARIO_CATEGORY_LABELS: Record<ScenarioDef['category'], string> = {
+export const SCENARIO_CATEGORY_LABELS: Record<DataScenarioDef['category'], string> = {
   realm: 'Realm',
   story: 'Story',
   nether: 'Nether boss',
@@ -27,15 +27,15 @@ export const SCENARIO_KIND_LABELS: Record<ResolvedScenario['kind'], string> = {
   'fallback-dummy': 'Fallback dummy',
 };
 
-const CONFIDENCE_LABELS: Record<ScenarioDef['confidence'], string> = {
-  verified: 'Verified',
-  template: 'Template',
+const CONFIDENCE_LABELS: Record<DataScenarioDef['confidence'], string> = {
+  verified: 'Data-backed',
+  template: 'Wiki template',
   profile: 'Profile',
   derived: 'Derived',
-  proxy: 'Proxy',
+  proxy: 'Proxy template',
 };
 
-const STATS_POLICY_LABELS: Record<ScenarioDef['statsPolicy'], string> = {
+const STATS_POLICY_LABELS: Record<DataScenarioDef['statsPolicy'], string> = {
   'data-backed': 'Data-backed stats',
   mixed: 'Mixed stats',
   proxy: 'Proxy stats',
@@ -83,7 +83,7 @@ function cloneEnemySpec(raw: ScenarioEnemySpec): ScenarioEnemySpec {
   return spec;
 }
 
-function collectLibraryWaves(def: ScenarioDef): ScenarioEnemySpec[][] {
+function collectLibraryWaves(def: DataScenarioDef): ScenarioEnemySpec[][] {
   const waves: ScenarioEnemySpec[][] = [];
   const defWaves = Array.isArray(def.waves) ? def.waves : [];
   for (const wave of defWaves) {
@@ -106,6 +106,26 @@ function collectLibraryWaves(def: ScenarioDef): ScenarioEnemySpec[][] {
     if (enemies.length > 0) waves.push(enemies);
   }
   return waves;
+}
+
+function resolvedScenarioNotes(def: DataScenarioDef): string[] {
+  const notes = Array.isArray(def.unmodeled) ? def.unmodeled : [];
+  if (def.category !== 'gate') return [...notes];
+  const pct = def.gateModifiers?.indirectDamageReductionPct;
+  const traitLabel = def.traitName
+    ? `'${def.traitName}'${def.traitId ? ` (${def.traitId})` : ''}`
+    : 'The Gate challenge trait';
+  return notes.map((note) => {
+    if (/indirect (?:damage )?reduction|indirect DR/i.test(note) && /not (?:yet )?(?:simulated|consumed|modeled)/i.test(note)) {
+      return pct != null
+        ? `The wiki's global Gate modifier — a ${pct}% indirect damage reduction on all enemies — is applied to every Gate enemy in the simulation.`
+        : note;
+    }
+    if (/challenge trait/i.test(note) && /not simulated|documented but/i.test(note)) {
+      return `Gate challenge trait ${traitLabel} is attached to the Gate god proxy enemy and modeled via effect IR; any unmodeled clauses are reported in enemy coverage.`;
+    }
+    return note;
+  });
 }
 
 function dummyWavesCount(waves: ScenarioEnemySpec[][]): { waves: number; enemies: number } {
@@ -150,14 +170,14 @@ function findLibraryScenario(
   wantedId: string,
   data: AppData,
   index: DataIndexes,
-): ScenarioDef | undefined {
+): DataScenarioDef | undefined {
   if (!wantedId) return undefined;
-  const indexCarrier = index as unknown as { scenarioById?: Map<string, ScenarioDef> } | null | undefined;
+  const indexCarrier = index as unknown as { scenarioById?: Map<string, DataScenarioDef> } | null | undefined;
   const fromIndex = indexCarrier?.scenarioById && typeof indexCarrier.scenarioById.get === 'function'
     ? indexCarrier.scenarioById.get(wantedId)
     : undefined;
   if (fromIndex) return fromIndex;
-  const dataCarrier = data as unknown as { scenarios?: ScenariosData } | null | undefined;
+  const dataCarrier = data as unknown as { scenarios?: { scenarios?: DataScenarioDef[] } } | null | undefined;
   const list = dataCarrier?.scenarios?.scenarios;
   if (Array.isArray(list)) return list.find((s) => s && s.id === wantedId);
   return undefined;
@@ -272,7 +292,7 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
       category: def.category,
       group: def.group ?? null,
       realm: def.realm ?? null,
-      unmodeled: [...(def.unmodeled ?? [])],
+      unmodeled: resolvedScenarioNotes(def),
       scenarioDef: def,
       // Only profile-only definitions carry this marker; data-backed/mixed/proxy
       // entries with empty or malformed waves still fall back safely to the dummy
@@ -321,7 +341,15 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
 
     const warnings: string[] = [];
     if (def.statsPolicy === 'proxy') {
-      warnings.push(`Scenario "${def.name}" uses proxy enemy stats; enemy numbers are approximations.`);
+      if (def.category === 'gate' && (def.avatarBacked || def.gateModifiers || def.traitName || def.companionPoolSize != null)) {
+        const bits: string[] = [def.avatarBacked ? 'Avatar-backed god template' : 'Gate proxy template'];
+        if (def.companionPoolSize != null) bits.push(`companions are a representative sample from a ${def.companionPoolSize}-creature pool (no fixed companion roster)`);
+        if (def.gateModifiers?.indirectDamageReductionPct != null) bits.push(`${def.gateModifiers.indirectDamageReductionPct}% indirect DR applied to all enemies`);
+        if (def.traitName) bits.push(`challenge trait ${def.traitName} modeled on the Gate god proxy`);
+        warnings.push(`Scenario "${def.name}": ${bits.join('; ')}; enemy numbers are approximations.`);
+      } else {
+        warnings.push(`Scenario "${def.name}" uses proxy enemy stats; enemy numbers are approximations.`);
+      }
     } else if (def.statsPolicy === 'mixed') {
       warnings.push(`Scenario "${def.name}" mixes data-backed and proxy enemy stats; proxy enemies are approximations.`);
     }
@@ -342,7 +370,7 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
       realm: def.realm ?? null,
       description: def.description,
       warnings,
-      unmodeled: [...(def.unmodeled ?? [])],
+      unmodeled: resolvedScenarioNotes(def),
       tags: [...(def.tags ?? [])],
       scenarioDef: def,
     };

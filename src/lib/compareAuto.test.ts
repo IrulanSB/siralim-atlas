@@ -11,9 +11,14 @@ import {
   initialCompareSelection,
   loadComparePicks,
   normalizeCompareKeys,
+  orderSavedBuildsForCompare,
   parseCompareSearch,
+  recordCoverageCacheKey,
   resolveCompareEntries,
+  resolveCompareEntriesDetailed,
   saveComparePicks,
+  savedBuildCoverageCacheKey,
+  savedBuildKeysForCompare,
   serializeCompareSearch,
   storageKeyForCompare,
   suggestRelevantLibrary,
@@ -75,7 +80,6 @@ function makeRecord(build: Build, overrides: Partial<SharedBuildRecord> = {}): S
     author: overrides.author ?? 'Author',
     credit: overrides.credit ?? 'Author',
     description: overrides.description ?? '',
-    license: 'cc-by-4.0',
     reviewer: 'Reviewer',
     reviewedAt: '2026-01-01T00:00:00.000Z',
     approvedAt: '2026-01-01T00:00:00.000Z',
@@ -496,6 +500,143 @@ describe('resolveCompareEntries', () => {
     const all = resolveCompareEntries(fourKeys, [plain], libData, Infinity);
     expect(all.map((e) => e.key)).toEqual(fourKeys);
     expect(resolveCompareEntries(fourKeys, [plain], libData, 0)).toEqual([]);
+  });
+});
+
+describe('resolveCompareEntriesDetailed diagnostics', () => {
+  const libData = withLibrary([anchorRec, sameSpecRec, otherCleanRec, experimentalRec]);
+
+  it('reports localOnly saved keys and unavailable shared keys without throwing', () => {
+    const copy = savedCopyOf(anchorRec, 'build_copy');
+    const res = resolveCompareEntriesDetailed(
+      ['mine:build_missing', 'lib:shared:deleted-record', 'lib:community:old-key', `lib:${sameSpecRec.id}`, 'garbage', 'lib:'],
+      [copy],
+      libData,
+    );
+    expect(res.entries.map((e) => e.key)).toEqual([`lib:${sameSpecRec.id}`]);
+    expect(res.resolvedKeys).toEqual([`lib:${sameSpecRec.id}`]);
+    const byReason = (reason: string) => res.diagnostics.filter((d) => d.reason === reason);
+    expect(byReason('localOnly').map((d) => d.key)).toEqual(['mine:build_missing']);
+    expect(byReason('localOnly')[0].message).toMatch(/another device|deleted/i);
+    expect(byReason('unavailable').map((d) => d.key)).toEqual(['lib:shared:deleted-record', 'lib:community:old-key']);
+    expect(byReason('invalid').map((d) => d.key)).toEqual(['garbage', 'lib:']);
+    // Every diagnostic carries a non-empty human-readable recovery message.
+    expect(res.diagnostics.every((d) => typeof d.message === 'string' && d.message.length > 0)).toBe(true);
+  });
+
+  it('reports dedupedOrigin in both orders and duplicate keys', () => {
+    const copy = savedCopyOf(anchorRec, 'build_copy');
+    // Saved copy first → its shared origin is deduped.
+    const mineFirst = resolveCompareEntriesDetailed(
+      [`mine:${copy.id}`, `lib:${anchorRec.id}`, `mine:${copy.id}`],
+      [copy],
+      libData,
+    );
+    expect(mineFirst.entries.map((e) => e.key)).toEqual([`mine:${copy.id}`]);
+    expect(mineFirst.diagnostics.map((d) => d.reason)).toEqual(['dedupedOrigin', 'duplicate']);
+    expect(mineFirst.diagnostics[0].message).toMatch(/shared origin/i);
+    expect(mineFirst.diagnostics[0].name).toBe('Evoker Anchor');
+    expect(mineFirst.diagnostics[1].message).toMatch(/more than once/i);
+
+    // Shared record first → the saved copy is deduped.
+    const libFirst = resolveCompareEntriesDetailed(
+      [`lib:${anchorRec.id}`, `mine:${copy.id}`],
+      [copy],
+      libData,
+    );
+    expect(libFirst.entries.map((e) => e.key)).toEqual([`lib:${anchorRec.id}`]);
+    expect(libFirst.diagnostics).toHaveLength(1);
+    expect(libFirst.diagnostics[0].reason).toBe('dedupedOrigin');
+    expect(libFirst.diagnostics[0].name).toBe('Evoker Anchor (copy)');
+    expect(libFirst.diagnostics[0].message).toMatch(/shared origin/i);
+    expect(libFirst.diagnostics[0].message).toContain('Evoker Anchor');
+
+    // Two copies of the same origin remain distinct, no diagnostics.
+    const copy2 = savedCopyOf(anchorRec, 'build_copy2', '2026-05-02T00:00:00.000Z', 'Second copy');
+    const twoCopies = resolveCompareEntriesDetailed([`mine:${copy.id}`, `mine:${copy2.id}`], [copy, copy2], libData);
+    expect(twoCopies.entries.map((e) => e.key)).toEqual([`mine:${copy.id}`, `mine:${copy2.id}`]);
+    expect(twoCopies.diagnostics).toEqual([]);
+  });
+
+  it('reports valid picks beyond the Compare cap as limit diagnostics', () => {
+    const plain = savedBuild('build_extra', 'Extra saved', '2026-01-01T00:00:00.000Z');
+    const keys = [
+      `lib:${anchorRec.id}`,
+      `mine:${plain.id}`,
+      `lib:${sameSpecRec.id}`,
+      `lib:${otherCleanRec.id}`,
+    ];
+    const res = resolveCompareEntriesDetailed(keys, [plain], libData);
+    expect(res.entries.map((e) => e.key)).toEqual(keys.slice(0, 3));
+    expect(res.diagnostics).toHaveLength(1);
+    expect(res.diagnostics[0]).toMatchObject({ key: keys[3], reason: 'limit', name: 'Cleric Clean' });
+    expect(res.diagnostics[0].message).toMatch(/at most 3 builds/i);
+    // Infinity resolves everything with no limit diagnostic.
+    const all = resolveCompareEntriesDetailed(keys, [plain], libData, Infinity);
+    expect(all.entries).toHaveLength(4);
+    expect(all.diagnostics).toEqual([]);
+    // Malformed-only input resolves to nothing with invalid diagnostics.
+    const none = resolveCompareEntriesDetailed(['nope', ''], [], libData);
+    expect(none.entries).toEqual([]);
+    expect(none.diagnostics.every((d) => d.reason === 'invalid')).toBe(true);
+  });
+});
+
+describe('saved-build compare ordering + cache keys', () => {
+  it('orders saved builds deterministically and caps keys for Compare my saved builds', () => {
+    const builds = [
+      savedBuild('build_old', 'Old', '2026-01-01T00:00:00.000Z'),
+      savedBuild('build_new', 'Newest', '2026-04-01T00:00:00.000Z'),
+      savedBuild('build_mid', 'Middle', '2026-03-01T00:00:00.000Z'),
+      savedBuild('build_tie_b', 'Alpha', '2026-02-01T00:00:00.000Z'),
+      savedBuild('build_tie_a', 'Beta', '2026-02-01T00:00:00.000Z'),
+    ];
+    expect(orderSavedBuildsForCompare(builds).map((b) => b.id)).toEqual([
+      'build_new', 'build_mid', 'build_tie_b', 'build_tie_a', 'build_old',
+    ]);
+    expect(orderSavedBuildsForCompare([...builds].reverse()).map((b) => b.id)).toEqual(
+      orderSavedBuildsForCompare(builds).map((b) => b.id),
+    );
+    expect(savedBuildKeysForCompare(builds)).toEqual(['mine:build_new', 'mine:build_mid', 'mine:build_tie_b']);
+    expect(savedBuildKeysForCompare(builds, 2)).toEqual(['mine:build_new', 'mine:build_mid']);
+    expect(savedBuildKeysForCompare(builds, 99)).toHaveLength(5);
+    expect(savedBuildKeysForCompare(builds, 0)).toEqual([]);
+    expect(savedBuildKeysForCompare([])).toEqual([]);
+    expect(orderSavedBuildsForCompare(builds)).not.toBe(builds);
+    expect(builds[0].id).toBe('build_old');
+  });
+
+  it('invalidates saved-build coverage cache keys when updatedAt or content changes', () => {
+    const sig = 'sig1';
+    const base = savedBuild('build_cache', 'Cache', '2026-01-01T00:00:00.000Z');
+    const key1 = savedBuildCoverageCacheKey(sig, base);
+    expect(savedBuildCoverageCacheKey(sig, { ...base })).toBe(key1);
+    // Same id + content but newer updatedAt → new key.
+    const touched = { ...base, updatedAt: '2026-01-02T00:00:00.000Z' };
+    expect(savedBuildCoverageCacheKey(sig, touched)).not.toBe(key1);
+    // Same id + updatedAt but changed party → new key (content hash).
+    const edited = structuredClone(base);
+    edited.party[0].creatureId = 'creature:asura-blooddrinker';
+    expect(savedBuildCoverageCacheKey(sig, edited)).not.toBe(key1);
+    // Same id + updatedAt but changed anointment / artifact / notes-only.
+    const anointed = { ...base, anointments: ['perk:some'] };
+    expect(savedBuildCoverageCacheKey(sig, anointed)).not.toBe(key1);
+    const cosmetic = { ...base, name: 'Renamed', notes: 'cosmetic' };
+    expect(savedBuildCoverageCacheKey(sig, cosmetic)).toBe(key1);
+    // Options signature changes the key too.
+    expect(savedBuildCoverageCacheKey('sig2', base)).not.toBe(key1);
+    // Two saved builds with different origins/ids differ.
+    const otherId = { ...base, id: 'build_cache_2' };
+    expect(savedBuildCoverageCacheKey(sig, otherId)).not.toBe(key1);
+
+    const recKey = recordCoverageCacheKey(sig, anchorRec);
+    expect(recordCoverageCacheKey(sig, { ...anchorRec })).toBe(recKey);
+    expect(recordCoverageCacheKey(sig, { ...anchorRec, publishedRevision: 2 })).not.toBe(recKey);
+    expect(recordCoverageCacheKey(sig, { ...anchorRec, id: 'shared:other' })).not.toBe(recKey);
+    expect(recordCoverageCacheKey('sig2', anchorRec)).not.toBe(recKey);
+    const changedRec = { ...anchorRec, build: structuredClone(anchorRec.build) };
+    changedRec.build.party[1].creatureId = 'creature:asura-blooddrinker-2';
+    expect(recordCoverageCacheKey(sig, changedRec)).not.toBe(recKey);
   });
 });
 

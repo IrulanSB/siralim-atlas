@@ -24,7 +24,6 @@ Packet expectations (format v1):
     "submittedAt": "ISO-8601",
     "content": {
       "title", "credit", "stage", "rd", "tags", "summary", "strategy",
-      "license": "cc-by-4.0", "licenseAccepted": true, "declarationAccepted": true,
       "experimental"?, "plannerUrl"?, "sourceUrl"?, "build"
     },
     "clientChecks": { "preflight": {"errors", "warnings", "info"?, "creatures"}, "dataVersion" }
@@ -54,7 +53,6 @@ DEFAULT_REVIEWER = "IrulanSB"
 
 FORMAT = "siralim-atlas-submission"
 FORMAT_VERSION = 1
-LICENSE_ID = "cc-by-4.0"
 
 # Mirrors src/lib/submissions.ts and pipeline/build_shared_library.py
 STAGES = {
@@ -107,8 +105,7 @@ CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 PACKET_KEYS = {"format", "formatVersion", "submissionId", "submittedAt", "content", "clientChecks"}
 CONTENT_REQUIRED = {
-    "title", "credit", "stage", "rd", "tags", "summary", "strategy",
-    "license", "licenseAccepted", "declarationAccepted", "build",
+    "title", "credit", "stage", "rd", "tags", "summary", "strategy", "build",
 }
 CONTENT_OPTIONAL = {"experimental", "plannerUrl", "sourceUrl"}
 CLIENT_CHECKS_KEYS = {"preflight", "dataVersion"}
@@ -128,7 +125,7 @@ RELIC_ALLOWED = {"id", "relicId", "bearer", "rank"}
 
 # Approved-input allowlist (kept in sync with pipeline/build_shared_library.py; the
 # builder rejects unknown/private keys, so the approval script writes exactly this shape).
-INPUT_REQUIRED = {"slug", "name", "license", "reviewer", "reviewedAt", "approvedAt", "publishedRevision", "build"}
+INPUT_REQUIRED = {"slug", "name", "reviewer", "reviewedAt", "approvedAt", "publishedRevision", "build"}
 INPUT_OPTIONAL = {
     "author", "credit", "description", "summary", "stage", "rd", "experimental", "tags",
     "whenToUse", "mandatory", "gate", "weakness", "setup", "anointNotes", "relicNotes",
@@ -1075,15 +1072,6 @@ def validate_packet(packet: Any, atlas: AtlasData, raw_size: int | None = None) 
                 if tag not in TAGS_SET:
                     errors.append(f"content.tags contains unknown tag {tag!r}.")
 
-    if "license" in content:
-        lic = content.get("license")
-        if not isinstance(lic, str) or lic.strip().lower() != LICENSE_ID:
-            errors.append(f"content.license must be {LICENSE_ID!r} (CC BY 4.0).")
-    if content.get("licenseAccepted") is not True:
-        errors.append("content.licenseAccepted must be true (CC BY 4.0 credit and license permission).")
-    if content.get("declarationAccepted") is not True:
-        errors.append("content.declarationAccepted must be true (ownership/credit declaration).")
-
     if "experimental" in content and not isinstance(content.get("experimental"), bool):
         errors.append("content.experimental must be a boolean when present.")
 
@@ -1237,7 +1225,6 @@ def build_approved_record(
         "rd": content.get("rd"),
         "experimental": bool(content.get("experimental", False)),
         "tags": list(content["tags"]),
-        "license": LICENSE_ID,
         "reviewer": reviewer.strip(),
         "reviewedAt": approved_at,
         "approvedAt": approved_at,

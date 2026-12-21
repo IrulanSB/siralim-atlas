@@ -1,6 +1,6 @@
-/* Pure helpers for the Codex: tab parsing, search matching, tag wording and reference filtering. */
+/* Pure helpers for the Codex: tabs, classes, wording, sorting, sources, paging and reference data. */
 import { formatNumber } from '../../lib/format';
-import type { DataIndexes, Perk, ReferenceData, Spec, SourceClaim } from '../../lib/types';
+import type { ArtifactMod, Creature, DataIndexes, Perk, ReferenceData, SourceClaim, Spec, Trait } from '../../lib/types';
 
 export const CODEX_TABS = [
   'creatures', 'traits', 'spells', 'materials', 'gems', 'relics', 'specs', 'perks', 'cards', 'reference',
@@ -11,37 +11,22 @@ export function isCodexTab(value: string | null | undefined): value is CodexTab 
   return value != null && (CODEX_TABS as readonly string[]).includes(value);
 }
 
-export type DetailTab = Exclude<CodexTab, 'reference'>;
+/** Tabs that hold detail entries (reference is its own table view). */
+export type CodexDataTab = Exclude<CodexTab, 'reference'>;
+/** `ingredients` is the trait-material detail opened from material links. */
+export type DetailTab = CodexDataTab | 'ingredients';
+export const DETAIL_TABS: readonly DetailTab[] = [...CODEX_TABS.filter((tab): tab is CodexDataTab => tab !== 'reference'), 'ingredients'];
+
+export function isDetailTab(value: string | null | undefined): value is DetailTab {
+  return value != null && (DETAIL_TABS as readonly string[]).includes(value);
+}
+
 export interface DetailRef {
   tab: DetailTab;
   id: string;
 }
 
-export const PAGE_SIZE = 60;
-
-/* ------------------------------------------------------------------ */
-/* Search                                                              */
-/* ------------------------------------------------------------------ */
-
-export function queryTokens(query: string): string[] {
-  return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-}
-
-/** Build one lower-cased search blob from any number of optional fields. */
-export function makeHaystack(parts: ReadonlyArray<string | null | undefined>): string {
-  return parts
-    .filter((part): part is string => typeof part === 'string' && part.length > 0)
-    .join('\n')
-    .toLowerCase();
-}
-
-/** Every search token must appear in the haystack (AND semantics). */
-export function allTokensMatch(haystack: string, tokens: readonly string[]): boolean {
-  for (const token of tokens) {
-    if (!haystack.includes(token)) return false;
-  }
-  return true;
-}
+export const PAGE_SIZE = 30;
 
 export function tagText(tags: Record<string, string[]> | null | undefined): string {
   if (!tags) return '';
@@ -51,6 +36,21 @@ export function tagText(tags: Record<string, string[]> | null | undefined): stri
 export function claimsText(claims: readonly SourceClaim[] | null | undefined): string {
   if (!claims?.length) return '';
   return claims.map((claim) => `${claim.label} ${claim.kind}`).join(' ');
+}
+
+/** Lower-cased field blob used by the reference tables (which filter row-by-row). */
+export function makeHaystack(parts: ReadonlyArray<string | null | undefined>): string {
+  return parts
+    .filter((part): part is string => typeof part === 'string' && part.length > 0)
+    .join('\n')
+    .toLowerCase();
+}
+
+export function allTokensMatch(haystack: string, tokens: readonly string[]): boolean {
+  for (const token of tokens) {
+    if (!haystack.includes(token)) return false;
+  }
+  return true;
 }
 
 /* ------------------------------------------------------------------ */
@@ -80,6 +80,28 @@ export function classCounts(values: ReadonlyArray<string | null | undefined>): R
     }
   }
   return counts;
+}
+
+/** Traits without one of the five classes are "Any class"; other tabs simply omit a zero "Other". */
+export function isAnyClassFilter(tab: CodexTab): boolean {
+  return tab === 'traits' || tab === 'perks';
+}
+
+export function classFilterLabel(tab: CodexTab, filter: ClassFilter): string {
+  return filter === 'Other' && isAnyClassFilter(tab) ? 'Any class' : filter;
+}
+
+export function visibleClassFilters(
+  counts: Record<ClassFilter, number>,
+  active: ClassFilter,
+  tab: CodexTab,
+): ClassFilter[] {
+  return CLASS_FILTERS.filter((filter) => (
+    filter === 'All'
+    || filter === active
+    || counts[filter] > 0
+    || (filter === 'Other' && isAnyClassFilter(tab))
+  ));
 }
 
 /* ------------------------------------------------------------------ */
@@ -117,6 +139,32 @@ export function hashHue(input: string): number {
   return hash;
 }
 
+export function formatTraitOwnerCell(owner: TraitOwnerInfo, family: string | null | undefined): string {
+  const familyText = family ? ` · ${family} family` : '';
+  return `${owner.label}${familyText}`;
+}
+
+export interface TraitOwnerInfo {
+  kind: 'creature' | 'mastery' | 'backer' | 'material' | 'special' | 'missing';
+  label: string;
+}
+
+/** Trait `creature` values include non-creature owners such as "Mastery Trait" and boss names. */
+export function traitOwnerInfo(
+  owner: string | null | undefined,
+  isCreature: (name: string) => boolean,
+): TraitOwnerInfo {
+  const value = (owner ?? '').trim();
+  if (!value) return { kind: 'missing', label: 'Owner not documented' };
+  if (value === 'Mastery Trait') return { kind: 'mastery', label: 'Mastery trait' };
+  if (value === 'Backer Trait') return { kind: 'backer', label: 'Backer trait' };
+  if (/ material$/i.test(value)) {
+    return { kind: 'material', label: `${value.replace(/\s+material$/i, '')} material` };
+  }
+  if (isCreature(value)) return { kind: 'creature', label: `Innate trait of ${value}` };
+  return { kind: 'special', label: `Special trait · ${value}` };
+}
+
 /* ------------------------------------------------------------------ */
 /* Trait slots                                                         */
 /* ------------------------------------------------------------------ */
@@ -150,8 +198,15 @@ export function hasArtifactSlot(slots: readonly string[] | null | undefined): bo
 /* Perks, specs, cards                                                 */
 /* ------------------------------------------------------------------ */
 
+/** "1 rank · 100 cost" / "3 ranks · 100 cost each". */
 export function perkRankLabel(perk: Pick<Perk, 'ranks' | 'costPerRank'>): string {
-  return `${formatNumber(perk.ranks)} ${perk.ranks === 1 ? 'rank' : 'ranks'} × ${formatNumber(perk.costPerRank)}`;
+  const ranks = formatNumber(perk.ranks);
+  const cost = formatNumber(perk.costPerRank);
+  return `${ranks} ${perk.ranks === 1 ? 'rank' : 'ranks'} · ${cost} cost${perk.ranks > 1 ? ' each' : ''}`;
+}
+
+export function perkFullCost(perk: Pick<Perk, 'ranks' | 'costPerRank'>): number {
+  return perk.ranks * perk.costPerRank;
 }
 
 /** Two-letter archive stamp for a specialization. New 2.0 specs have no printed abbreviation. */
@@ -175,6 +230,283 @@ export function orderedSpecPerks(spec: Pick<Spec, 'perkIds'>, index: DataIndexes
 export function chunk<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Sorting                                                             */
+/* ------------------------------------------------------------------ */
+
+export const CREATURE_SORTS = [
+  'family', 'name', 'total', 'health', 'attack', 'intelligence', 'defense', 'speed', 'depth',
+] as const;
+export type CreatureSort = (typeof CREATURE_SORTS)[number];
+
+export const CREATURE_SORT_LABELS: Record<CreatureSort, string> = {
+  family: 'Family A–Z',
+  name: 'Name A–Z',
+  total: 'Total stats ↓',
+  health: 'Health ↓',
+  attack: 'Attack ↓',
+  intelligence: 'Intelligence ↓',
+  defense: 'Defense ↓',
+  speed: 'Speed ↓',
+  depth: 'Realm depth ↑',
+};
+
+export function isCreatureSort(value: string | null | undefined): value is CreatureSort {
+  return value != null && (CREATURE_SORTS as readonly string[]).includes(value);
+}
+
+export function compareText(a: string | null | undefined, b: string | null | undefined): number {
+  return (a ?? '').localeCompare(b ?? '', 'en', { sensitivity: 'base', numeric: true });
+}
+
+export interface Scored<T> {
+  item: T;
+  score: number;
+}
+
+function hasCreatureStats(creature: Creature): boolean {
+  return !!creature.hasStats && !!creature.baseStats;
+}
+
+export function compareCreatureSort(a: Creature, b: Creature, sort: CreatureSort): number {
+  const sa = a.hasStats && a.baseStats ? a.baseStats : null;
+  const sb = b.hasStats && b.baseStats ? b.baseStats : null;
+  switch (sort) {
+    case 'family': {
+      const fam = compareText(a.family, b.family);
+      return fam !== 0 ? fam : compareText(a.name, b.name);
+    }
+    case 'name':
+      return compareText(a.name, b.name);
+    case 'total':
+      return (sb?.total ?? -Infinity) - (sa?.total ?? -Infinity) || compareText(a.name, b.name);
+    case 'health':
+    case 'attack':
+    case 'intelligence':
+    case 'defense':
+    case 'speed':
+      return ((sb?.[sort] ?? -Infinity) - (sa?.[sort] ?? -Infinity)) || compareText(a.name, b.name);
+    case 'depth': {
+      const da = a.realmDepth ?? Number.POSITIVE_INFINITY;
+      const db = b.realmDepth ?? Number.POSITIVE_INFINITY;
+      if (da !== db) return da - db;
+      return compareText(a.name, b.name);
+    }
+  }
+}
+
+/** Creatures always list documented stats first; statless entries are grouped at the end. */
+export function orderCreatures(entries: readonly Scored<Creature>[], sort: CreatureSort, searching: boolean): Creature[] {
+  const statted: Scored<Creature>[] = [];
+  const statless: Scored<Creature>[] = [];
+  for (const entry of entries) {
+    if (hasCreatureStats(entry.item)) statted.push(entry);
+    else statless.push(entry);
+  }
+  statted.sort((a, b) => {
+    if (searching && a.score !== b.score) return a.score - b.score;
+    return compareCreatureSort(a.item, b.item, sort);
+  });
+  statless.sort((a, b) => {
+    if (searching && a.score !== b.score) return a.score - b.score;
+    const fam = compareText(a.item.family, b.item.family);
+    return fam !== 0 ? fam : compareText(a.item.name, b.item.name);
+  });
+  return [...statted.map((entry) => entry.item), ...statless.map((entry) => entry.item)];
+}
+
+/** Traits default to Family A–Z; searching flattens into relevance order. */
+export function orderTraits(entries: readonly Scored<Trait>[], searching: boolean): Trait[] {
+  const list = [...entries];
+  list.sort((a, b) => {
+    if (searching && a.score !== b.score) return a.score - b.score;
+    const fam = compareText(a.item.family, b.item.family);
+    if (fam !== 0) return fam;
+    return compareText(a.item.name, b.item.name);
+  });
+  return list.map((entry) => entry.item);
+}
+
+export function orderByRelevance<T>(
+  entries: readonly Scored<T>[],
+  searching: boolean,
+  compare: (a: T, b: T) => number,
+): T[] {
+  const list = [...entries];
+  list.sort((a, b) => {
+    if (searching && a.score !== b.score) return a.score - b.score;
+    return compare(a.item, b.item);
+  });
+  return list.map((entry) => entry.item);
+}
+
+/* ------------------------------------------------------------------ */
+/* Artifact properties                                                 */
+/* ------------------------------------------------------------------ */
+
+export type ArtifactGroup = 'stat' | 'trick' | 'slot';
+export type MaterialCat = 'all' | ArtifactGroup;
+
+export const MATERIAL_FILTERS: ReadonlyArray<{ key: MaterialCat; label: string }> = [
+  { key: 'all', label: 'All properties' },
+  { key: 'stat', label: 'Stat' },
+  { key: 'trick', label: 'Trick' },
+  { key: 'slot', label: 'Slot' },
+];
+
+export function artifactModGroup(mod: Pick<ArtifactMod, 'category'>): ArtifactGroup {
+  if (mod.category === 'stat') return 'stat';
+  if (mod.category === 'trick') return 'trick';
+  return 'slot';
+}
+
+export function artifactGroupLabel(group: ArtifactGroup): string {
+  return group === 'stat' ? 'Stat property' : group === 'trick' ? 'Trick property' : 'Slot property';
+}
+
+export function artifactSlotLabel(mod: Pick<ArtifactMod, 'slotType'>): string {
+  switch (mod.slotType) {
+    case 'trait': return 'Trait slot';
+    case 'spell': return 'Spell slot';
+    case 'stat': return 'Stat slot';
+    case 'trick': return 'Trick slot';
+    default: return `${titleWords(mod.slotType)} slot`;
+  }
+}
+
+export const MATERIAL_GROUP_ORDER: Record<ArtifactGroup, number> = { stat: 0, trick: 1, slot: 2 };
+
+/* ------------------------------------------------------------------ */
+/* Source grouping                                                     */
+/* ------------------------------------------------------------------ */
+
+/** Generic acquisition mechanics that apply to every entry of a kind, not a specific place to get it. */
+const MECHANIC_KINDS = new Set(['fusion', 'nether', 'traitSlot', 'anointment', 'slot']);
+
+export function isMechanicClaim(claim: SourceClaim): boolean {
+  return MECHANIC_KINDS.has(claim.kind);
+}
+
+export function splitSources(claims: readonly SourceClaim[] | null | undefined): {
+  primary: SourceClaim[];
+  mechanics: SourceClaim[];
+} {
+  const primary: SourceClaim[] = [];
+  const mechanics: SourceClaim[] = [];
+  for (const claim of claims ?? []) {
+    if (isMechanicClaim(claim)) mechanics.push(claim);
+    else primary.push(claim);
+  }
+  return { primary, mechanics };
+}
+
+/** Some gem properties have effect text identical to their name; showing it twice is noise. */
+export function isDuplicateEffectText(name: string, text: string | null | undefined): boolean {
+  const normalizedText = (text ?? '').trim().toLowerCase();
+  return normalizedText.length > 0 && normalizedText === name.trim().toLowerCase();
+}
+
+/** Short source sentence for list rows: generic mechanics are not counted as specific sources. */
+export function sourceSummary(claims: readonly SourceClaim[] | null | undefined): string {
+  const { primary, mechanics } = splitSources(claims);
+  if (primary.length > 0) {
+    const base = `${primary.length} source${primary.length === 1 ? '' : 's'}`;
+    return mechanics.length > 0 ? `${base} · +${mechanics.length} method${mechanics.length === 1 ? '' : 's'}` : base;
+  }
+  if (mechanics.length > 0) {
+    return `${mechanics.length} method${mechanics.length === 1 ? '' : 's'} · no direct source`;
+  }
+  return 'Not documented';
+}
+
+/* ------------------------------------------------------------------ */
+/* Creature stat averages                                              */
+/* ------------------------------------------------------------------ */
+
+export interface StatAverages {
+  health: number;
+  attack: number;
+  intelligence: number;
+  defense: number;
+  speed: number;
+  total: number;
+  count: number;
+}
+
+const STAT_KEYS = ['health', 'attack', 'intelligence', 'defense', 'speed', 'total'] as const;
+
+function emptyAverages(): StatAverages {
+  return { health: 0, attack: 0, intelligence: 0, defense: 0, speed: 0, total: 0, count: 0 };
+}
+
+/** Average base stats by class (plus overall) across creatures with documented stats. */
+export function classStatAverages(creatures: readonly Creature[]): {
+  byClass: Record<string, StatAverages>;
+  overall: StatAverages | null;
+} {
+  const sums = new Map<string, StatAverages>();
+  const overall = emptyAverages();
+  for (const creature of creatures) {
+    if (!creature.hasStats || !creature.baseStats) continue;
+    const klass = creature.klass || 'Other';
+    let bucket = sums.get(klass);
+    if (!bucket) {
+      bucket = emptyAverages();
+      sums.set(klass, bucket);
+    }
+    for (const key of STAT_KEYS) {
+      const value = creature.baseStats[key];
+      bucket[key] += value;
+      overall[key] += value;
+    }
+    bucket.count += 1;
+    overall.count += 1;
+  }
+  const finish = (bucket: StatAverages): StatAverages => {
+    if (bucket.count === 0) return bucket;
+    for (const key of STAT_KEYS) bucket[key] = bucket[key] / bucket.count;
+    return bucket;
+  };
+  const byClass: Record<string, StatAverages> = {};
+  for (const [klass, bucket] of sums) byClass[klass] = finish(bucket);
+  return { byClass, overall: overall.count > 0 ? finish(overall) : null };
+}
+
+/* ------------------------------------------------------------------ */
+/* Pagination                                                          */
+/* ------------------------------------------------------------------ */
+
+export function clampPage(page: number, totalPages: number): number {
+  if (!Number.isFinite(page) || page < 1) return 1;
+  return Math.min(Math.floor(page), Math.max(1, totalPages));
+}
+
+/** 1 … 4 5 6 … 12 style page list with single gaps collapsed. */
+export function paginationRange(current: number, totalPages: number, siblings = 1): Array<number | 'gap'> {
+  const total = Math.max(1, Math.floor(totalPages));
+  const active = clampPage(current, total);
+  const pages = new Set<number>([1, total]);
+  for (let page = active - siblings; page <= active + siblings; page += 1) {
+    if (page >= 1 && page <= total) pages.add(page);
+  }
+  if (active <= 2) {
+    for (let page = 2; page <= Math.min(total, 3); page += 1) pages.add(page);
+  }
+  if (active >= total - 1) {
+    for (let page = Math.max(1, total - 2); page < total; page += 1) pages.add(page);
+  }
+  const sorted = Array.from(pages).sort((a, b) => a - b);
+  const out: Array<number | 'gap'> = [];
+  let previous = 0;
+  for (const page of sorted) {
+    if (previous > 0 && page - previous === 2) out.push(previous + 1);
+    else if (previous > 0 && page - previous > 2) out.push('gap');
+    out.push(page);
+    previous = page;
+  }
   return out;
 }
 
@@ -247,6 +579,20 @@ export function referenceRowTotal(reference: ReferenceData): number {
     + reference.falseGods.length + reference.statuses.length + reference.minions.length
     + reference.realmProperties.length + reference.nemesisModifiers.length + reference.favorRanks.length
   );
+}
+
+export function referenceSectionCounts(reference: ReferenceData): Record<RefSectionKey, number> {
+  return {
+    gods: reference.godsAndRealms.length,
+    avatars: reference.avatars.length,
+    guilds: reference.guilds.length,
+    falseGods: reference.falseGods.length,
+    statuses: reference.statuses.length,
+    minions: reference.minions.length,
+    realmProperties: reference.realmProperties.length,
+    nemesis: reference.nemesisModifiers.length,
+    favor: reference.favorRanks.length,
+  };
 }
 
 export function referenceMatchTotal(filtered: FilteredReference): number {

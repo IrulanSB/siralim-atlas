@@ -1,43 +1,40 @@
 import type { ArtifactMod, GemProp, Perk, Relic, Spell, Trait } from '../types';
 import { CLASS_PRIMARY_STAT, SIM_CONSTANTS, SPELL_TIERS, type SpellTier } from './assumptions';
 import type { StatKey } from './types';
+import type { CoverageTier, EffectIR, EffectIRSummary } from './ir';
+import { collectEffectAssumptionIds, summarizeEffectIR } from './ir';
+import { STATUS_IDS, STATUS_REGISTRY, normalizeStatusId, type StatusId } from './statusRegistry';
+import { extractStatuses } from './effectLexicon';
+import {
+  parseArtifactModIR,
+  parseCardTierIR,
+  parseGemPropIR,
+  parsePerkIR,
+  parseRelicIR,
+  parseSpellIR,
+  parseTraitIR,
+} from './effectParser';
+import { actionSummary } from './parsers/shared';
 
-export type SimStatus =
-  | 'burning' | 'poisoned' | 'bleeding' | 'weak' | 'vulnerable' | 'berserk'
-  | 'scorned' | 'silenced' | 'frozen' | 'cursed' | 'blind' | 'disarmed' | 'confused'
-  | 'sleeping' | 'snared' | 'stone' | 'immune' | 'invisible' | 'defensive' | 'agile'
-  | 'arcane' | 'barrier' | 'blighted' | 'bomb' | 'feared' | 'inverted' | 'leeching'
-  | 'mania' | 'mending' | 'proficient' | 'protected' | 'rebirth' | 'repelling'
-  | 'savage' | 'shelled' | 'splashing' | 'taunting' | 'warded';
+/** All 38 statuses from statusRegistry (kept as a type alias for compatibility). */
+export type SimStatus = StatusId;
 
-export const STATUS_NAMES: Record<string, SimStatus> = {
-  burning: 'burning', poisoned: 'poisoned', bleeding: 'bleeding', weak: 'weak', vulnerable: 'vulnerable',
-  berserk: 'berserk', scorned: 'scorned', silenced: 'silenced', frozen: 'frozen', cursed: 'cursed',
-  blind: 'blind', blinded: 'blind', disarmed: 'disarmed', confused: 'confused', sleeping: 'sleeping',
-  snared: 'snared', stone: 'stone', immune: 'immune', invisible: 'invisible', defensive: 'defensive',
-  agile: 'agile', arcane: 'arcane', barrier: 'barrier', blighted: 'blighted', bomb: 'bomb', feared: 'feared',
-  inverted: 'inverted', leeching: 'leeching', mania: 'mania', mending: 'mending', proficient: 'proficient',
-  protected: 'protected', rebirth: 'rebirth', repelling: 'repelling', savage: 'savage', shelled: 'shelled',
-  splashing: 'splashing', taunting: 'taunting', warded: 'warded',
-};
+export const STATUS_NAMES: Record<string, SimStatus> = (() => {
+  const out: Record<string, SimStatus> = {};
+  for (const id of STATUS_IDS) {
+    out[id] = id;
+    out[STATUS_REGISTRY[id].name.toLowerCase()] = id;
+  }
+  out.blinded = 'blind';
+  return out;
+})();
 
-/** Statuses the engine simulates numerically. Others may be recorded but carry no modeled effect. */
-export const MODELED_STATUSES = new Set<SimStatus>([
-  'burning', 'poisoned', 'bleeding', 'weak', 'vulnerable', 'berserk', 'scorned', 'silenced', 'frozen', 'disarmed',
-]);
-
-const STATUS_WORD_RE = /^(Burning|Poisoned|Bleeding|Weak|Vulnerable|Berserk|Scorned|Silenced|Frozen|Cursed|Blind|Blinded|Disarmed|Confused|Sleeping|Snared|Stone|Immune|Invisible|Defensive|Agile|Arcane|Barrier|Blighted|Bomb|Feared|Inverted|Leeching|Mania|Mending|Proficient|Protected|Rebirth|Repelling|Savage|Shelled|Splashing|Taunting|Warded)$/i;
+/** Statuses the engine models numerically. All 38 registry statuses are implemented. */
+export const MODELED_STATUSES = new Set<SimStatus>([...STATUS_IDS]);
 
 export function statusesFromList(text: string): SimStatus[] {
-  const out: SimStatus[] = [];
-  // Status names are capitalized in the game text; match against the known list without touching ordinary words.
-  const re = /(?:^|[^A-Za-z])(Burning|Poisoned|Bleeding|Weak|Vulnerable|Berserk|Scorned|Silenced|Frozen|Cursed|Blind|Blinded|Disarmed|Confused|Sleeping|Snared|Stone|Immune|Invisible|Defensive|Agile|Arcane|Barrier|Blighted|Bomb|Feared|Inverted|Leeching|Mania|Mending|Proficient|Protected|Rebirth|Repelling|Savage|Shelled|Splashing|Taunting|Warded)(?=$|[^A-Za-z])/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    const s = STATUS_NAMES[m[1].toLowerCase()];
-    if (s && !out.includes(s)) out.push(s);
-  }
-  return out;
+  // All 38 statuses/aliases from statusRegistry are recognized; nothing is silently filtered.
+  return extractStatuses(text);
 }
 
 export interface DealtMods {
@@ -85,6 +82,18 @@ export interface BasePassiveModel {
   canaChance: number;
   extraAttacksPerFusionMatch: number;
   conditionAllRace?: string;
+  /** Full clause-level EffectIR built from the new parser. */
+  ir?: EffectIR;
+  /** Clause-level coverage summary for the IR above. */
+  coverage?: EffectIRSummary;
+  /** Overall effect tier (exact only when every clause is exact; unmodeled when no executable clause). */
+  tier?: CoverageTier;
+  /** Mechanic tags derived from clauses/actions/conditions and curated tags. */
+  tags?: string[];
+  /** Original text of clauses that could not be executed (utility/no-op/unsupported). */
+  unmodeledParts?: string[];
+  /** Assumption ids backing approx clauses. */
+  assumptionIds?: string[];
 }
 
 function newBasePassive(name: string): BasePassiveModel {
@@ -95,12 +104,108 @@ function newBasePassive(name: string): BasePassiveModel {
     indirectTakenLessPct: 0, alwaysStrong: false, attackIntBlend: 0, spellClassPct: {}, offClassSpellPct: 0,
     artifactStatBoostPct: 0, divineFormPct: 0, personalityBonus: false, intPerGemClass: [], canaChance: 0,
     extraAttacksPerFusionMatch: 0,
+    tags: [], unmodeledParts: [], assumptionIds: [],
   };
 }
 
 function addRule(model: BasePassiveModel | SpellModel, rule: string): void {
   model.modeled = true;
   if (!model.rules.includes(rule)) model.rules.push(rule);
+}
+
+/** Human-readable rule line for an IR clause (used to enrich legacy model.rules). */
+function irClauseRuleLine(clause: EffectIR['clauses'][number]): string {
+  const actionText = clause.actions.filter((a) => a.type !== 'doNothing').map((a) => actionSummary(a)).join(', ');
+  if (!actionText) return '';
+  const trigger = clause.trigger && clause.trigger !== 'passive' ? `${clause.trigger}: ` : '';
+  const cond = clause.conditions.length
+    ? ` (${clause.conditions.map((c) => {
+        if ('status' in c && typeof c.status === 'string') return `${c.type === 'targetHasStatus' ? 'target ' : ''}${c.status}${'negate' in c && c.negate ? ' off' : ''}`;
+        return c.type;
+      }).join(' & ')})`
+    : '';
+  const chance = clause.chance != null ? ` ${Math.round(clause.chance * 100)}%` : '';
+  return `${trigger}${actionText}${cond}${chance}`.trim();
+}
+
+export function irRuleLines(ir: EffectIR | undefined): string[] {
+  if (!ir) return [];
+  const out: string[] = [];
+  for (const clause of ir.clauses) {
+    const line = irClauseRuleLine(clause);
+    if (line && !out.includes(line)) out.push(line);
+  }
+  return out;
+}
+
+/** Attach IR/coverage/tier/tags/assumption fields and derive `modeled`/`rules`/`ignored` from IR. */
+export function attachIr<T extends { modeled: boolean; rules: string[]; ignored?: string }>(model: T, ir: EffectIR): T {
+  const coverage = summarizeEffectIR(ir);
+  const target = model as T & {
+    ir?: EffectIR;
+    coverage?: EffectIRSummary;
+    tier?: CoverageTier;
+    tags?: string[];
+    assumptionIds?: string[];
+    unmodeledParts?: string[];
+  };
+  target.ir = ir;
+  target.coverage = coverage;
+  target.tier = coverage.tier;
+  target.tags = coverage.tags;
+  target.assumptionIds = coverage.assumptionIds;
+  const unmodeledParts = ir.clauses
+    .filter((c) => c.tier === 'unmodeled' || !c.actions.some((a) => a.type !== 'doNothing'))
+    .map((c) => c.text)
+    .filter(Boolean);
+  target.unmodeledParts = unmodeledParts;
+  for (const line of irRuleLines(ir)) {
+    if (!model.rules.includes(line)) model.rules.push(line);
+  }
+  // modeled means at least one executable exact/approx clause (IR contract).
+  model.modeled = coverage.modeled;
+  model.ignored = unmodeledParts.length
+    ? summarizeIgnoredText(unmodeledParts.join(' '))
+    : coverage.modeled
+      ? undefined
+      : summarizeIgnoredText(ir.text ?? '');
+  return model;
+}
+
+/** Mechanic tags for any effect model (IR-aware). */
+export function effectTagsOf(model: { tags?: string[]; ir?: EffectIR; coverage?: { tags?: string[] } }): string[] {
+  if (model.tags && model.tags.length) return [...model.tags];
+  if (model.coverage?.tags?.length) return [...model.coverage.tags];
+  if (model.ir) return summarizeEffectIR(model.ir).tags;
+  return [];
+}
+
+/** Assumption ids referenced by a model's IR clauses (deduped). */
+export function modelAssumptionIds(model: { assumptionIds?: string[]; ir?: EffectIR; coverage?: { assumptionIds?: string[] } }): string[] {
+  if (model.assumptionIds) return [...model.assumptionIds];
+  if (model.coverage?.assumptionIds) return [...model.coverage.assumptionIds];
+  if (model.ir) return collectEffectAssumptionIds(model.ir);
+  return [];
+}
+
+export function clauseCountsOf(model: { coverage?: EffectIRSummary | { totalClauses: number; exact: number; approx: number; unmodeled: number }; ir?: EffectIR }): {
+  total: number;
+  exact: number;
+  approx: number;
+  unmodeled: number;
+} {
+  const c = model.coverage ?? (model.ir ? summarizeEffectIR(model.ir) : null);
+  if (!c) return { total: 0, exact: 0, approx: 0, unmodeled: 0 };
+  return { total: c.totalClauses, exact: c.exact, approx: c.approx, unmodeled: c.unmodeled };
+}
+
+export function modelIR(model: { ir?: EffectIR }): EffectIR | undefined {
+  return model.ir;
+}
+
+export function modelCoverageOf(model: { coverage?: EffectIRSummary; ir?: EffectIR }): EffectIRSummary | undefined {
+  if (model.coverage) return model.coverage;
+  return model.ir ? summarizeEffectIR(model.ir) : undefined;
 }
 
 function addStatPct(model: BasePassiveModel, stat: StatKey, pct: number): void {
@@ -201,15 +306,14 @@ function legacyParseGenericPassives(model: BasePassiveModel, rawText: string): v
   m = text.match(/enemies always have ([A-Za-z, and]+)/i);
   if (m) {
     const sts = statusesFromList(m[1]);
-    const modeledSts = sts.filter((s) => MODELED_STATUSES.has(s));
-    if (modeledSts.length) {
-      model.startEnemyStatuses.push(...modeledSts);
-      addRule(model, `enemies always have ${modeledSts.join(', ')}`);
+    if (sts.length) {
+      model.startEnemyStatuses.push(...sts);
+      addRule(model, `enemies always have ${sts.join(', ')}`);
     }
   }
   m = text.match(/(?:your creatures|allies) always have ([A-Za-z, and]+)/i);
   if (m) {
-    const sts = statusesFromList(m[1]).filter((s) => MODELED_STATUSES.has(s));
+    const sts = statusesFromList(m[1]);
     if (sts.length) {
       model.startAlliesStatuses.push(...sts);
       addRule(model, `allies always have ${sts.join(', ')}`);
@@ -222,7 +326,7 @@ function legacyParseGenericPassives(model: BasePassiveModel, rawText: string): v
     /after this creature attacks,? (?:it )?afflicts? ([^.;]+?)\./gi,
   ]) {
     while ((m = re.exec(text)) !== null) {
-      const sts = statusesFromList(m[1]).filter((s) => MODELED_STATUSES.has(s));
+      const sts = statusesFromList(m[1]);
       if (sts.length && !model.attackAppliesStatuses.some((x) => sts.includes(x))) {
         model.attackAppliesStatuses.push(...sts);
         addRule(model, `attacks afflict target with ${sts.join(', ')}`);
@@ -238,7 +342,7 @@ function legacyParseGenericPassives(model: BasePassiveModel, rawText: string): v
     while ((pm = re.exec(text)) !== null) {
       const chance = pm[2] !== undefined ? Number(pm[1]) / 100 : 1;
       const statusText = pm[2] !== undefined ? pm[2] : pm[1];
-      const sts = statusesFromList(statusText).filter((s) => MODELED_STATUSES.has(s));
+      const sts = statusesFromList(statusText);
       if (sts.length) {
         for (const s of sts) {
           model.periodicEnemyStatuses.push({ status: s, chance });
@@ -269,7 +373,7 @@ function parseGenericPassives(model: BasePassiveModel, rawText: string): void {
   // "Enemies always have X" / "Your creatures always have X".
   m = text.match(/enemies always have ([A-Za-z, and]+)/i);
   if (m) {
-    const sts = statusesFromList(m[1]).filter((s) => MODELED_STATUSES.has(s));
+    const sts = statusesFromList(m[1]);
     if (sts.length) {
       model.startEnemyStatuses.push(...sts);
       addRule(model, `enemies always have ${sts.join(', ')}`);
@@ -277,7 +381,7 @@ function parseGenericPassives(model: BasePassiveModel, rawText: string): void {
   }
   m = text.match(/(?:your creatures|allies) always have ([A-Za-z, and]+)/i);
   if (m) {
-    const sts = statusesFromList(m[1]).filter((s) => MODELED_STATUSES.has(s));
+    const sts = statusesFromList(m[1]);
     if (sts.length) {
       model.startAlliesStatuses.push(...sts);
       addRule(model, `allies always have ${sts.join(', ')}`);
@@ -290,7 +394,7 @@ function parseGenericPassives(model: BasePassiveModel, rawText: string): void {
     /attacks? (?:deal|deals) \d+% more damage and afflict the target with ([^.;]+)/gi,
   ]) {
     while ((m = re.exec(text)) !== null) {
-      const sts = statusesFromList(m[1]).filter((s) => MODELED_STATUSES.has(s));
+      const sts = statusesFromList(m[1]);
       if (sts.length && !model.attackAppliesStatuses.some((x) => sts.includes(x))) {
         model.attackAppliesStatuses.push(...sts);
         addRule(model, `attacks afflict target with ${sts.join(', ')}`);
@@ -307,7 +411,7 @@ function parseGenericPassives(model: BasePassiveModel, rawText: string): void {
     while ((pm = re.exec(text)) !== null) {
       const chance = pm[2] !== undefined ? Number(pm[1]) / 100 : 1;
       const statusText = pm[2] !== undefined ? pm[2] : pm[1];
-      const sts = statusesFromList(statusText).filter((s) => MODELED_STATUSES.has(s));
+      const sts = statusesFromList(statusText);
       if (sts.length) {
         for (const s of sts) {
           model.periodicEnemyStatuses.push({ status: s, chance });
@@ -412,9 +516,10 @@ function parseGenericPassives(model: BasePassiveModel, rawText: string): void {
   m = text.match(/your creatures'? spell gems that summon minions do not consume (?:any )?charges/i);
   if (m) addRule(model, 'summoning Spell Gems keep charges (no numeric damage change)');
 
+  // Utility/no-op text is NOT modeled: IR classification marks it unmodeled with a reason.
+  // Do not call utilityRule/addRule here (legacy utilityRule falsely counted utility as modeled).
   if (!model.modeled) {
-    const util = utilityRule(text);
-    if (util) addRule(model, util);
+    // Unmodeled legacy text is summarized on the model by attachIr from the parsed EffectIR.
   }
 
   // Unconditional sentences only.
@@ -533,6 +638,44 @@ export interface TraitModel extends BasePassiveModel {
   /** Non-numeric team effects the engine tracks (e.g. prevents stat loss) are left unmodeled. */
 }
 
+/** Mirror IR clause statuses into legacy passive status fields without dropping any status. */
+function syncLegacyStatusFields(model: BasePassiveModel, ir: EffectIR): void {
+  const addUnique = (list: SimStatus[], status: SimStatus) => {
+    if (!list.includes(status)) list.push(status);
+  };
+  for (const clause of ir.clauses) {
+    for (const action of clause.actions) {
+      const target = action.targetOverride ?? clause.target;
+      if (action.type === 'applyStatus') {
+        const status = action.status;
+        if (clause.trigger === 'battle_start' || /\balways\b/i.test(clause.text)) {
+          if (target.kind === 'allEnemies' || target.kind === 'randomEnemy' || (target.kind === 'primaryTarget' && /\benem/i.test(clause.text))) {
+            addUnique(model.startEnemyStatuses, status);
+          } else if (target.kind === 'allAllies' || target.kind === 'self' || target.kind === 'adjacentAllies' || target.kind === 'randomAlly') {
+            addUnique(model.startAlliesStatuses, status);
+          }
+        }
+        if (clause.trigger === 'after_attack' || /\battacks?\b[^.]*\bafflict/i.test(clause.text)) {
+          addUnique(model.attackAppliesStatuses, status);
+        }
+        if (clause.trigger === 'turn_start' && (target.kind === 'allEnemies' || target.kind === 'randomEnemy')) {
+          const chance = action.chance ?? clause.chance ?? 1;
+          if (!model.periodicEnemyStatuses.some((p) => p.status === status && Math.abs(p.chance - chance) < 1e-6)) {
+            model.periodicEnemyStatuses.push({ status, chance });
+          }
+        }
+      }
+      if (action.type === 'modifyRule' && action.rule === 'damageTaken' && action.status && action.value != null && action.value < 0) {
+        const scope = action.scope ?? 'self';
+        if (scope === 'self' || scope === 'allies' || scope === 'allCreatures') {
+          const less = Math.min(0.95, Math.abs(action.value));
+          model.statusTakenLess[action.status] = 1 - (1 - (model.statusTakenLess[action.status] ?? 0)) * (1 - less);
+        }
+      }
+    }
+  }
+}
+
 function buildTraitModel(trait: Trait): TraitModel {
   const model: TraitModel = {
     ...newBasePassive(trait.name),
@@ -612,7 +755,9 @@ function buildTraitModel(trait: Trait): TraitModel {
     addRule(model, 'allies take 90% less damage from Burning, Poisoned, Bleeding and Bomb');
   }
 
-  if (!model.modeled) model.ignored = summarizeIgnoredText(text);
+  const ir = parseTraitIR(trait);
+  syncLegacyStatusFields(model, ir);
+  attachIr(model, ir);
   return model;
 }
 
@@ -690,7 +835,9 @@ function buildPerkModel(perk: Perk, rank: number): PerkModel {
     addRule(model, `same-race stat bonus (approximated as one same-race ally, rank ${rank})`);
   }
 
-  if (!model.modeled) model.ignored = summarizeIgnoredText(text);
+  const ir = parsePerkIR(perk, rank);
+  syncLegacyStatusFields(model, ir);
+  attachIr(model, ir);
   return model;
 }
 
@@ -719,6 +866,12 @@ export interface SpellModel {
   razeTurns?: number;
   conflagrationPct?: number;
   pyromancerBurningSpell?: boolean;
+  ir?: EffectIR;
+  coverage?: EffectIRSummary;
+  tier?: CoverageTier;
+  tags?: string[];
+  unmodeledParts?: string[];
+  assumptionIds?: string[];
 }
 
 function tierFromWord(word: string): SpellTier {
@@ -728,6 +881,7 @@ function tierFromWord(word: string): SpellTier {
 
 function buildSpellModel(spell: Spell): SpellModel {
   const text = (spell.text || '').replace(/\s+/g, ' ').trim();
+  const ir = parseSpellIR(spell);
   const model: SpellModel = {
     name: spell.name, klass: spell.klass, charges: spell.charges ?? null, text,
     modeled: false, rules: [], damage: null, applies: [],
@@ -757,6 +911,25 @@ function buildSpellModel(spell: Spell): SpellModel {
   if (/^target is afflicted with/i.test(text)) {
     const tail = text.replace(/^target is afflicted with/i, '');
     for (const s of statusesFromList(tail)) if (!model.applies.includes(s)) model.applies.push(s);
+  }
+  // Mirror every status application in the IR (gain/afflict/always etc; all 38 statuses, no filtering).
+  for (const clause of ir.clauses) {
+    for (const action of clause.actions) {
+      if (action.type === 'applyStatus') {
+        if (!model.applies.includes(action.status)) model.applies.push(action.status);
+      } else if (action.type === 'grantBarrier') {
+        if (!model.applies.includes('barrier')) model.applies.push('barrier');
+      }
+    }
+  }
+  // Derive damage shape from IR spell damage clauses when legacy regex missed it.
+  if (!model.damage) {
+    const dmg = ir.clauses.flatMap((c) => c.actions).find((a): a is Extract<typeof a, { type: 'dealDamage' }> => a.type === 'dealDamage' && a.damageKind === 'spell');
+    if (dmg) {
+      const tier = SPELL_TIERS.find((t) => Math.abs(t.potency - dmg.amount.value) < 0.001) ?? SPELL_TIERS[0];
+      const targets: SpellTargets = dmg.targetOverride?.kind === 'allEnemies' ? 'all' : 'single';
+      model.damage = { tier, targets };
+    }
   }
 
   // Named interactions for the Burning spell package (and Chain Lightning for a representative shared build).
@@ -817,11 +990,11 @@ function buildSpellModel(spell: Spell): SpellModel {
   // Any spell whose text applies Burning counts as Burning-interacting for Pyromancer's Immolation/Kindle.
   if (model.applies.includes('burning')) model.pyromancerBurningSpell = true;
 
-  if (model.damage || model.applies.some((s) => MODELED_STATUSES.has(s)) || (model.rules.length > 0)) {
+  if (model.damage || model.applies.length > 0 || model.rules.length > 0) {
     model.modeled = true;
     if (model.applies.length) addRule(model, `applies ${model.applies.join(', ')}`);
   }
-  if (!model.modeled) model.ignored = summarizeIgnoredText(text);
+  attachIr(model, ir);
   return model;
 }
 
@@ -837,6 +1010,12 @@ export interface ArtifactModModel {
   takenLessPct: number;
   classStrengthPct: number;
   ignored?: string;
+  ir?: EffectIR;
+  coverage?: EffectIRSummary;
+  tier?: CoverageTier;
+  tags?: string[];
+  unmodeledParts?: string[];
+  assumptionIds?: string[];
 }
 
 function buildArtifactModModel(mod: ArtifactMod): ArtifactModModel {
@@ -867,6 +1046,7 @@ function buildArtifactModModel(mod: ArtifactMod): ArtifactModModel {
     }
   }
   if (!out.modeled) out.ignored = `${mod.category} modifier: ${mod.text}`;
+  attachIr(out, parseArtifactModIR(mod));
   return out;
 }
 
@@ -878,6 +1058,12 @@ export interface GemPropModel {
   extraTarget?: boolean;
   classSwap?: string;
   ignored?: string;
+  ir?: EffectIR;
+  coverage?: EffectIRSummary;
+  tier?: CoverageTier;
+  tags?: string[];
+  unmodeledParts?: string[];
+  assumptionIds?: string[];
 }
 
 function buildGemPropModel(prop: GemProp): GemPropModel {
@@ -893,6 +1079,7 @@ function buildGemPropModel(prop: GemProp): GemPropModel {
     out.classSwap = name.slice('Class Swap: '.length); out.modeled = true; out.rules.push(`allows ${out.classSwap} spells (legality only)`);
   }
   if (!out.modeled) out.ignored = `gem property: ${prop.text || name}`;
+  attachIr(out, parseGemPropIR(prop));
   return out;
 }
 
@@ -902,6 +1089,12 @@ export interface RelicModel {
   statBonus?: StatKey;
   rank: number;
   ignored?: string;
+  ir?: EffectIR;
+  coverage?: EffectIRSummary;
+  tier?: CoverageTier;
+  tags?: string[];
+  unmodeledParts?: string[];
+  assumptionIds?: string[];
 }
 
 function buildRelicModel(relic: Relic, rank: number): RelicModel {
@@ -912,9 +1105,12 @@ function buildRelicModel(relic: Relic, rank: number): RelicModel {
     out.modeled = true;
     out.rules.push(`+${(SIM_CONSTANTS.relicStatPctPerRank * rank * 100).toFixed(1)}% ${stat} (0.1%/rank)`);
   }
-  const unlocked = (relic.ranks || []).filter((r) => r.rank <= rank && r.text.trim());
-  if (unlocked.length) {
-    out.ignored = `${unlocked.length} rank passive${unlocked.length === 1 ? '' : 's'} not in the modeled set`;
+  const ir = parseRelicIR(relic, rank);
+  attachIr(out, ir);
+  // The relic stat bonus is itself a modeled passive primitive even when no rank line is unlocked.
+  if (stat) {
+    out.modeled = true;
+    if (!out.tier || out.tier === 'unmodeled') out.tier = 'exact';
   }
   return out;
 }
@@ -925,12 +1121,35 @@ export function summarizeIgnoredText(text: string): string {
   return t.length > 110 ? `${t.slice(0, 107)}...` : t;
 }
 
-/** Generic parser for card tier effects; returns modeled passive lines. */
-function buildGenericText(name: string, text: string): { modeled: boolean; rules: string[]; ignored?: string; passive: BasePassiveModel } {
+/** Generic parser for card tier effects; returns modeled passive lines plus full IR. */
+function buildGenericText(name: string, text: string): {
+  modeled: boolean;
+  rules: string[];
+  ignored?: string;
+  passive: BasePassiveModel;
+  ir?: EffectIR;
+  coverage?: EffectIRSummary;
+  tier?: CoverageTier;
+  tags?: string[];
+  unmodeledParts?: string[];
+  assumptionIds?: string[];
+} {
   const model = newBasePassive(name);
   parseGenericPassives(model, text);
-  if (model.modeled) return { modeled: true, rules: model.rules, passive: model };
-  return { modeled: false, rules: [], ignored: summarizeIgnoredText(text), passive: model };
+  const ir = parseCardTierIR(name, text);
+  attachIr(model, ir);
+  return {
+    modeled: model.modeled,
+    rules: model.rules,
+    ignored: model.ignored,
+    passive: model,
+    ir,
+    coverage: model.coverage,
+    tier: model.tier,
+    tags: model.tags,
+    unmodeledParts: model.unmodeledParts,
+    assumptionIds: model.assumptionIds,
+  };
 }
 
 export { CLASS_PRIMARY_STAT };

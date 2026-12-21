@@ -195,25 +195,28 @@ describe('enemy derivation', () => {
   });
 
   it('drops missing or unstatted creatures with warnings/coverage and falls back to dummy when none remain', () => {
-    const unstatted = data.creatures.find((c) => !c.baseStats)!;
+    // Keep the fixture self-contained: synthesize an unstatted creature even after data snapshots fill missing stats.
+    const unstatted = { ...data.creatures[0]!, id: 'creature:test-unstatted', name: 'Unstatted Test', baseStats: null };
+    const localData: AppData = { ...data, creatures: [...data.creatures, unstatted] };
+    const localIndex = buildIndexes(localData);
     const b = buildWith(['Aegis Angel']);
     const opts = custom([[
       { creatureId: creatureByName('Firewound Angel').id, label: 'Valid Enemy' },
       { creatureId: 'creature:missing-xyz', label: 'Ghost' },
       { creatureId: unstatted.id, label: 'No Stats' },
     ]]);
-    const derived = deriveParty(b, data, index, opts);
+    const derived = deriveParty(b, localData, localIndex, opts);
     expect(derived.enemyTemplates).toHaveLength(1);
     expect(derived.enemyTemplates[0].name).toBe('Valid Enemy');
     const missingEntries = derived.enemyCoverage.entries.filter((e) => !e.modeled && /Missing enemy/i.test(e.name));
     expect(missingEntries.length).toBe(2);
     expect(missingEntries.every((e) => !!e.slotLabel && e.slotLabel.includes('Wave 1'))).toBe(true);
     expect(derived.warnings.some((w) => /dropped/i.test(w))).toBe(true);
-    const res = evaluateBuild(b, data, index, opts, 'missing-drop');
+    const res = evaluateBuild(b, localData, localIndex, opts, 'missing-drop');
     expect(res.expected.combatants.filter((c) => c.side === 'enemy')).toHaveLength(1);
     expect(res.assumptions.some((a) => /dropped/i.test(a))).toBe(true);
 
-    const onlyMissing = deriveParty(b, data, index, custom([[{ creatureId: 'creature:missing-only-enemy' }]]));
+    const onlyMissing = deriveParty(b, localData, localIndex, custom([[{ creatureId: 'creature:missing-only-enemy' }]]));
     expect(onlyMissing.resolvedScenario.kind).toBe('fallback-dummy');
     expect(onlyMissing.resolvedScenario.objective).toBe('dummy');
     expect(onlyMissing.resolvedScenario.warnings.some((w) => /No simulatable enemies/i.test(w))).toBe(true);
@@ -221,7 +224,7 @@ describe('enemy derivation', () => {
     const libraryMissing: SimOptions = {
       ...DEFAULT_SIM_OPTIONS, scenario: 'library', scenarioId: 'test:missing-only', level: 100, horizon: 2,
     };
-    const fallbackRes = evaluateBuild(b, data, index, libraryMissing, 'missing-fallback');
+    const fallbackRes = evaluateBuild(b, localData, localIndex, libraryMissing, 'missing-fallback');
     expect(fallbackRes.expected.combatants.find((c) => c.side === 'enemy')?.name).toBe('Training Dummy');
     expect(fallbackRes.assumptions.some((a) => /No simulatable enemies/i.test(a))).toBe(true);
   });
@@ -266,7 +269,8 @@ describe('enemy combat, waves and clear metrics', () => {
   });
 
   it('activates all six enemies in a wave and populates enemy combatants with slot/wave/kit', () => {
-    const b = buildWith(['King Dumpling']);
+    // A full durable party keeps every enemy alive long enough to take its turn (crit/dodge variance can otherwise kill a lone ally early).
+    const b = buildWith(['Aegis Angel', 'Aegis Angel', 'Aegis Angel', 'Aegis Angel', 'Aegis Angel', 'Aegis Angel']);
     const labels = ['E0', 'E1', 'E2', 'E3', 'E4', 'E5'];
     const opts = custom([labels.map((label) => ({
       creatureId: creatureByName('Diamond Paragon').id, level: 50, label,
@@ -459,10 +463,11 @@ describe('follow-up engine regressions', () => {
     const res = evaluateBuild(b, data, index, opts, 'enemy-chain');
     const bounceCount = (m: typeof res.expected): number => m.log.filter((l) => l.includes('casts Chain Lightning at')).length;
     expect(bounceCount(res.expected)).toBe(3);
-    expect(bounceCount(res.best)).toBe(1); // enemy unfavored in player-best: only the primary hit lands
+    // Enemy unfavored in player-best stops bounces; with crit/dodge bounds the caster may even die before acting.
+    expect(bounceCount(res.best)).toBeLessThanOrEqual(1);
     expect(bounceCount(res.worst)).toBe(3);
     expect(res.best.damageTaken).toBeLessThan(res.expected.damageTaken);
-    expect(res.expected.damageTaken).toBe(res.worst.damageTaken);
+    expect(res.expected.damageTaken).toBeLessThanOrEqual(res.worst.damageTaken);
     expect(res.best.totalDamage).toBeGreaterThanOrEqual(res.expected.totalDamage);
     expect(res.expected.totalDamage).toBeGreaterThanOrEqual(res.worst.totalDamage);
     expect(res.bounds.high).toBeGreaterThanOrEqual(res.bounds.low);
@@ -566,6 +571,160 @@ describe('follow-up engine regressions', () => {
       expect(expected).toBeGreaterThan(worst);
       expect(worst).toBe(0);
     }
+  });
+});
+
+describe('scenario mechanics: Gate and Master', () => {
+  const libraryOpts = (scenarioId: string, patch: Partial<SimOptions> = {}): SimOptions => ({
+    ...DEFAULT_SIM_OPTIONS,
+    scenario: 'library',
+    scenarioId,
+    level: 100,
+    horizon: 1,
+    enemyLevel: null,
+    ...patch,
+  });
+
+  it('applies Gate 65% indirect DR and attaches the challenge trait to the god proxy only', () => {
+    const gates = data.scenarios.scenarios.filter((s) => s.category === 'gate');
+    const reflection = gates.find((s) => s.traitId === 'gotg:reflection');
+    expect(reflection).toBeTruthy();
+    const b = buildWith(['Aegis Angel']);
+    const derived = deriveParty(b, data, index, libraryOpts(reflection!.id));
+    expect(derived.enemyTemplates).toHaveLength(6);
+    const [god, ...companions] = derived.enemyTemplates;
+    expect(god!.isProxy).toBe(true);
+    expect(god!.isBoss).toBe(true);
+    expect(god!.traitIds).toContain('gotg:reflection');
+    expect(god!.traitNames).toContain('Reflection');
+    expect(god!.traitIds.filter((id) => id === 'gotg:reflection')).toHaveLength(1);
+
+    const model = god!.traitModels.find((m) => m.traitId === 'gotg:reflection');
+    expect(model).toBeTruthy();
+    expect(model!.ir?.sourceId).toBe('gotg:reflection');
+    expect(model!.ir!.clauses.length).toBeGreaterThan(0);
+    expect(model!.modeled).toBe(true);
+    expect(model!.coverage?.totalClauses).toBeGreaterThan(0);
+
+    for (const companion of companions) {
+      expect(companion.traitIds).not.toContain('gotg:reflection');
+      expect(companion.traitModels.some((m) => m.traitId === 'gotg:reflection')).toBe(false);
+    }
+
+    // Every Gate enemy receives the 65% incoming indirect damage reduction.
+    expect(god!.indirectTakenLess).toBeCloseTo(0.65, 8);
+    expect(derived.enemyTemplates.every((e) => e.indirectTakenLess >= 0.65 - 1e-9)).toBe(true);
+    const modEntry = derived.enemyCoverage.entries.find((e) => e.name === 'Gate of the Gods: 65% indirect damage reduction');
+    expect(modEntry).toMatchObject({ kind: 'trait', modeled: true, tier: 'exact' });
+    expect(modEntry!.rules.join(' ')).toMatch(/65% incoming indirect damage reduction/i);
+
+    const traitEntry = derived.enemyCoverage.entries.find(
+      (e) => e.sourceId === 'gotg:reflection' && e.slotLabel === 'Wave 1 · Enemy 1',
+    );
+    expect(traitEntry).toBeTruthy();
+    expect(traitEntry!.modeled).toBe(true);
+    expect(traitEntry!.clauses?.length).toBeGreaterThan(0);
+    expect(
+      derived.enemyCoverage.entries
+        .filter((e) => e.sourceId === 'gotg:reflection')
+        .every((e) => e.slotLabel === 'Wave 1 · Enemy 1'),
+    ).toBe(true);
+  });
+
+  it('attaches all 30 Gate challenge traits without crashing and preserves coverage gaps', () => {
+    const gates = data.scenarios.scenarios.filter((s) => s.category === 'gate');
+    const firstByTrait = new Map<string, ScenarioDef>();
+    for (const scenario of gates) {
+      const traitId = scenario.traitId;
+      if (traitId && !firstByTrait.has(traitId)) firstByTrait.set(traitId, scenario);
+    }
+    expect(firstByTrait.size).toBe(30);
+    const b = buildWith(['Aegis Angel']);
+    let modeledCount = 0;
+    for (const [traitId, def] of firstByTrait) {
+      const derived = deriveParty(b, data, index, libraryOpts(def.id));
+      const god = derived.enemyTemplates.find((e) => e.isProxy);
+      expect(god, def.id).toBeTruthy();
+      expect(god!.traitIds, traitId).toContain(traitId);
+      expect(god!.traitNames, traitId).toContain(def.traitName);
+      const model = god!.traitModels.find((m) => m.traitId === traitId);
+      expect(model, traitId).toBeTruthy();
+      expect(model!.ir?.sourceId, traitId).toBe(traitId);
+      expect(model!.ir!.clauses.length, traitId).toBeGreaterThan(0);
+      const cov = derived.enemyCoverage.entries.find(
+        (e) => e.sourceId === traitId && e.slotLabel === 'Wave 1 · Enemy 1',
+      );
+      expect(cov, traitId).toBeTruthy();
+      if (cov!.modeled) modeledCount += 1;
+      expect(derived.enemyTemplates.slice(1).some((e) => e.traitIds.includes(traitId)), traitId).toBe(false);
+    }
+    // Parser gaps remain honestly unmodeled instead of pretending all 30 parse.
+    expect(modeledCount).toBeGreaterThanOrEqual(2);
+    expect(modeledCount).toBeLessThanOrEqual(30);
+
+    // Concrete challenge traits: Gempocalypse has a structured exact indirect-damage clause.
+    const gempocalypse = [...firstByTrait.values()].find((s) => s.traitId === 'gotg:gempocalypse');
+    expect(gempocalypse).toBeTruthy();
+    const gempDerived = deriveParty(b, data, index, libraryOpts(gempocalypse!.id));
+    const gempModel = gempDerived.enemyTemplates[0]!.traitModels.find((m) => m.traitId === 'gotg:gempocalypse');
+    expect(gempModel?.coverage?.tier).toBe('exact');
+    expect(gempModel!.ir!.clauses.some((c) =>
+      c.actions.some((a) => a.type === 'dealDamage' && a.damageKind === 'indirect'),
+    )).toBe(true);
+    // Representative challenge traits also execute through evaluation without crashing.
+    const reflectionDef = [...firstByTrait.values()].find((s) => s.traitId === 'gotg:reflection');
+    const reflectionEval = evaluateBuild(b, data, index, libraryOpts(reflectionDef!.id), 'gate-reflection');
+    expect(reflectionEval.expected.engineStats).toBeDefined();
+    const gempEval = evaluateBuild(b, data, index, libraryOpts(gempocalypse!.id), 'gate-gempocalypse');
+    expect(gempEval.expected.engineStats).toBeDefined();
+  });
+
+  it('applies Master mastery traits and effective family overrides to every enemy, including off-race guests', () => {
+    const b = buildWith(['Aegis Angel']);
+    const abomination = data.scenarios.scenarios.find((s) => s.id === 'master:abomination');
+    expect(abomination).toBeTruthy();
+    const derived = deriveParty(b, data, index, libraryOpts(abomination!.id));
+    expect(derived.enemyTemplates).toHaveLength(6);
+    for (const enemy of derived.enemyTemplates) {
+      expect(enemy.family).toBe('Abomination');
+      expect(enemy.traitIds).toContain('trait:master-of-abominations');
+      expect(enemy.traitNames).toContain('Master of Abominations');
+      expect(enemy.traitIds.filter((id) => id === 'trait:master-of-abominations')).toHaveLength(1);
+      const masteryModel = enemy.traitModels.find((m) => m.traitId === 'trait:master-of-abominations');
+      expect(masteryModel).toBeTruthy();
+      expect(masteryModel!.ir!.clauses[0]!.conditions).toContainEqual({ type: 'allRace', race: 'Abomination' });
+      // Team passives dedupe: each enemy receives one compiled aura binding, not one per teammate.
+      expect(enemy.runtimeBindings?.filter((binding) => binding.sourceId === 'trait:master-of-abominations')).toHaveLength(1);
+    }
+    const noteEntry = derived.enemyCoverage.entries.find((e) => e.name === 'Master scenario: Master of Abominations');
+    expect(noteEntry).toMatchObject({ kind: 'trait', modeled: true });
+    expect(noteEntry!.rules.join(' ')).toMatch(/effective family\/race set to Abomination/i);
+
+    // Master of Abominations' all-Abomination clause now runs and afflicts the player side.
+    const res = evaluateBuild(b, data, index, libraryOpts(abomination!.id), 'master-abomination');
+    expect(res.expected.engineStats?.statusesApplied?.weak ?? 0).toBeGreaterThan(0);
+    expect(res.expected.engineStats?.statusesApplied?.vulnerable ?? 0).toBeGreaterThan(0);
+    expect(res.expected.engineStats?.actionTypes?.modifyRule ?? 0).toBeGreaterThan(0);
+
+    // Alemental Master keeps off-race guests in the roster but treats the whole wave as Alemental.
+    const alemental = data.scenarios.scenarios.find((s) => s.id === 'master:alemental');
+    expect(alemental).toBeTruthy();
+    expect(alemental!.offRaceGuests?.length ?? 0).toBeGreaterThan(0);
+    const guestId = alemental!.offRaceGuests![0]!.creatureId;
+    const guest = data.creatures.find((c) => c.id === guestId)!;
+    expect(guest.family).not.toBe('Alemental');
+    const alementalDerived = deriveParty(b, data, index, libraryOpts(alemental!.id));
+    expect(new Set(alementalDerived.enemyTemplates.map((e) => e.family))).toEqual(new Set(['Alemental']));
+    expect(alementalDerived.enemyTemplates.every((e) => e.traitIds.includes('trait:master-of-alementals'))).toBe(true);
+    const guestTemplate = alementalDerived.enemyTemplates.find((e) => e.creatureId === guestId);
+    expect(guestTemplate?.family).toBe('Alemental');
+    expect(guestTemplate?.traitIds).toContain('trait:master-of-alementals');
+    expect(guestTemplate?.traitModels.some((m) => m.traitId === 'trait:master-of-alementals')).toBe(true);
+    expect(
+      alementalDerived.enemyCoverage.entries.some((e) =>
+        e.name === 'Master scenario: Master of Alementals' && /off-race guest/i.test(e.rules.join(' ')),
+      ),
+    ).toBe(true);
   });
 });
 

@@ -1,6 +1,6 @@
 import type {
-  AppData, ArtifactCostSummary, ArtifactPlan, Build, DataIndexes, GemPlan, IssueSeverity, NetherPlan, PartySlot,
-  Perk, RelicCostSummary, ValidationIssue,
+  AppData, ArtifactCostSummary, ArtifactPlan, ArtifactSlotRule, Build, DataIndexes, GemPlan, IssueSeverity, NetherPlan,
+  PartySlot, Perk, RelicCostSummary, ValidationIssue,
 } from './types';
 
 export const BASE_GEM_COUNT_FALLBACK = 3;
@@ -118,6 +118,72 @@ export function artifactCost(tier: number, extraUpgrade: boolean, data: AppData)
   return { tierCost, extraUpgrade: extra, total: tierCost + extra };
 }
 
+export interface ArtifactTierRules {
+  /** Unlock tiers for the Stat Slots, in slot order (Stat Slot I, II, III…). */
+  statSlotTiers: number[];
+  /** Unlock tiers for the Trick Slots, in slot order (Trick Slot I, II…). */
+  trickSlotTiers: number[];
+  artifactTraitTier: number;
+  artifactSpellTier: number;
+  netherTier: number;
+  netherRequiresExtraUpgrade: boolean;
+  maxTier: number;
+}
+
+const FALLBACK_ARTIFACT_TIER_RULES: ArtifactTierRules = {
+  statSlotTiers: [3, 10, 35],
+  trickSlotTiers: [5, 25],
+  artifactTraitTier: 15,
+  artifactSpellTier: 50,
+  netherTier: 50,
+  netherRequiresExtraUpgrade: true,
+  maxTier: 50,
+};
+
+/**
+ * Derive Artifact slot gate tiers from `rules.artifactSlots` so validation and UI stay in sync
+ * with the data snapshot instead of hardcoding the documented 2.0 milestones.
+ */
+export function artifactTierRules(data: Pick<AppData, 'rules'> | null | undefined): ArtifactTierRules {
+  const rules = data?.rules;
+  const slots = Array.isArray(rules?.artifactSlots) ? rules.artifactSlots : [];
+  const statSlotTiers = slots.filter((rule) => rule.type === 'stat').map((rule) => rule.tier);
+  const trickSlotTiers = slots.filter((rule) => rule.type === 'trick').map((rule) => rule.tier);
+  const traitRule = slots.find((rule) => rule.type === 'trait');
+  const spellRule = slots.find((rule) => rule.type === 'spell');
+  const netherRule = slots.find((rule) => rule.type === 'nether');
+  return {
+    statSlotTiers: statSlotTiers.length > 0 ? statSlotTiers : [...FALLBACK_ARTIFACT_TIER_RULES.statSlotTiers],
+    trickSlotTiers: trickSlotTiers.length > 0 ? trickSlotTiers : [...FALLBACK_ARTIFACT_TIER_RULES.trickSlotTiers],
+    artifactTraitTier: traitRule?.tier ?? FALLBACK_ARTIFACT_TIER_RULES.artifactTraitTier,
+    artifactSpellTier: spellRule?.tier ?? FALLBACK_ARTIFACT_TIER_RULES.artifactSpellTier,
+    netherTier: netherRule?.tier ?? FALLBACK_ARTIFACT_TIER_RULES.netherTier,
+    netherRequiresExtraUpgrade: netherRule?.requiresExtraUpgrade ?? FALLBACK_ARTIFACT_TIER_RULES.netherRequiresExtraUpgrade,
+    maxTier: rules?.artifactRules?.maxTier ?? FALLBACK_ARTIFACT_TIER_RULES.maxTier,
+  };
+}
+
+/** Whether a single Artifact slot rule is unlocked at the given Artifact tier. */
+export function artifactSlotUnlocked(
+  rule: Pick<ArtifactSlotRule, 'tier' | 'requiresExtraUpgrade'>,
+  tier: number,
+  extraUpgrade: boolean,
+): boolean {
+  if (tier < rule.tier) return false;
+  return !rule.requiresExtraUpgrade || extraUpgrade;
+}
+
+/** Whether the Nether Slot requirement (derived from rules.artifactSlots) is met. */
+export function netherSlotUnlocked(
+  tier: number,
+  extraUpgrade: boolean,
+  data: Pick<AppData, 'rules'> | null | undefined,
+): boolean {
+  const rules = artifactTierRules(data);
+  if (tier < rules.netherTier) return false;
+  return !rules.netherRequiresExtraUpgrade || extraUpgrade;
+}
+
 export function relicCostTotal(rank: number, data: AppData): RelicCostSummary {
   const rules = data.rules.relicRules;
   const r = Math.max(1, Math.min(100, Math.round(rank || 1)));
@@ -181,6 +247,46 @@ export function effectiveCreatureClass(slot: PartySlot, index: DataIndexes): str
   return primary?.klass || null;
 }
 
+export interface EffectiveBaseStats {
+  health: number;
+  attack: number;
+  intelligence: number;
+  defense: number;
+  speed: number;
+  total: number;
+}
+
+/**
+ * Effective base stats for a slot, matching the simulator's fusion model:
+ * the primary creature's stats without a partner, the floor of each averaged stat when
+ * both parents have stats, and whichever parent has stats when only one does.
+ * Returns null when no chosen creature has wiki base stats.
+ */
+export function effectiveBaseStats(slot: PartySlot, index: DataIndexes): EffectiveBaseStats | null {
+  const primary = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+  const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
+  const primaryStats = primary?.baseStats ?? null;
+  const partnerStats = partner?.baseStats ?? null;
+
+  if (primaryStats && partnerStats) {
+    const health = Math.floor((primaryStats.health + partnerStats.health) / 2);
+    const attack = Math.floor((primaryStats.attack + partnerStats.attack) / 2);
+    const intelligence = Math.floor((primaryStats.intelligence + partnerStats.intelligence) / 2);
+    const defense = Math.floor((primaryStats.defense + partnerStats.defense) / 2);
+    const speed = Math.floor((primaryStats.speed + partnerStats.speed) / 2);
+    return { health, attack, intelligence, defense, speed, total: health + attack + intelligence + defense + speed };
+  }
+
+  const single = primaryStats ?? partnerStats;
+  if (!single) return null;
+  const health = single.health;
+  const attack = single.attack;
+  const intelligence = single.intelligence;
+  const defense = single.defense;
+  const speed = single.speed;
+  return { health, attack, intelligence, defense, speed, total: health + attack + intelligence + defense + speed };
+}
+
 export function fusedTraitId(slot: PartySlot, index: DataIndexes): string | null {
   if (!slot.fusionId) return null;
   return index.creatureById.get(slot.fusionId)?.traitId || null;
@@ -221,6 +327,12 @@ function swapClassFromProp(key: string): string | null {
 export function validateBuild(build: Build, data: AppData, index: DataIndexes): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const slotLabels = ['Slot 1', 'Slot 2', 'Slot 3', 'Slot 4', 'Slot 5', 'Slot 6'];
+  const tierRules = artifactTierRules(data);
+
+  // --- Team: party completeness ---
+  if (!build.party.some((slot) => !!slot.creatureId)) {
+    issues.push(issue('warning', 'team', 'team-empty', 'No creatures chosen yet.', { field: 'party' }));
+  }
 
   // --- Team: specialization + perks ---
   if (!build.specializationId) {
@@ -319,6 +431,9 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
     if (slot.fusionId && !index.creatureById.has(slot.fusionId)) {
       issues.push(issue('error', 'slot', prefix(slotIdx, 'fusion-bad'), `${label}: the chosen fusion partner does not exist in this data snapshot.`, { slotIndex: slotIdx, field: 'fusion' }));
     }
+    if (slot.creatureId && slot.fusionId && slot.fusionId === slot.creatureId) {
+      issues.push(issue('error', 'slot', prefix(slotIdx, 'fusion-self'), `${label}: a creature cannot be fused with itself. Choose a different fusion partner.`, { slotIndex: slotIdx, field: 'fusion' }));
+    }
 
     // Artifact rules
     const art = slot.artifact;
@@ -334,10 +449,10 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
     if (!art.typeId && hasArtifactContent) {
       issues.push(issue('warning', 'slot', prefix(slotIdx, 'artifact-no-type'), `${label}: choose an Artifact type (Helmet, Sword, Staff, Shield, or Boots) so its base stat and Spell Slot trigger are defined.`, { slotIndex: slotIdx, field: 'artifact' }));
     }
-    if (art.extraUpgrade && art.tier < 50) {
-      issues.push(issue('error', 'slot', prefix(slotIdx, 'artifact-extra-early'), `${label}: the post-50 Nether upgrade requires Artifact tier 50 (currently tier ${art.tier}).`, { slotIndex: slotIdx, field: 'artifact' }));
+    if (art.extraUpgrade && art.tier < tierRules.netherTier) {
+      issues.push(issue('error', 'slot', prefix(slotIdx, 'artifact-extra-early'), `${label}: the post-${tierRules.netherTier} Nether upgrade requires Artifact tier ${tierRules.netherTier} (currently tier ${art.tier}).`, { slotIndex: slotIdx, field: 'artifact' }));
     }
-    const statTiers = [3, 10, 35];
+    const statTiers = tierRules.statSlotTiers;
     art.statSlots.forEach((modId, i) => {
       if (!modId) return;
       const mod = index.artModById.get(modId);
@@ -346,11 +461,12 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
       } else if (mod.category !== 'stat') {
         issues.push(issue('error', 'slot', prefix(slotIdx, `stat-type-${i}`), `${label}: ${mod.name} is not a Stat Slot material.`, { slotIndex: slotIdx, field: 'artifact' }));
       }
-      if (art.tier < statTiers[i]) {
-        issues.push(issue('error', 'slot', prefix(slotIdx, `stat-locked-${i}`), `${label}: Stat Slot ${i + 1} unlocks at Artifact tier ${statTiers[i]} (current tier ${art.tier}).`, { slotIndex: slotIdx, field: 'artifact' }));
+      const unlockTier = statTiers[i];
+      if (unlockTier != null && art.tier < unlockTier) {
+        issues.push(issue('error', 'slot', prefix(slotIdx, `stat-locked-${i}`), `${label}: Stat Slot ${i + 1} unlocks at Artifact tier ${unlockTier} (current tier ${art.tier}).`, { slotIndex: slotIdx, field: 'artifact' }));
       }
     });
-    const trickTiers = [5, 25];
+    const trickTiers = tierRules.trickSlotTiers;
     art.trickSlots.forEach((modId, i) => {
       if (!modId) return;
       const mod = index.artModById.get(modId);
@@ -359,24 +475,25 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
       } else if (mod.category !== 'trick') {
         issues.push(issue('error', 'slot', prefix(slotIdx, `trick-type-${i}`), `${label}: ${mod.name} is not a Trick Slot material.`, { slotIndex: slotIdx, field: 'artifact' }));
       }
-      if (art.tier < trickTiers[i]) {
-        issues.push(issue('error', 'slot', prefix(slotIdx, `trick-locked-${i}`), `${label}: Trick Slot ${i + 1} unlocks at Artifact tier ${trickTiers[i]} (current tier ${art.tier}).`, { slotIndex: slotIdx, field: 'artifact' }));
+      const unlockTier = trickTiers[i];
+      if (unlockTier != null && art.tier < unlockTier) {
+        issues.push(issue('error', 'slot', prefix(slotIdx, `trick-locked-${i}`), `${label}: Trick Slot ${i + 1} unlocks at Artifact tier ${unlockTier} (current tier ${art.tier}).`, { slotIndex: slotIdx, field: 'artifact' }));
       }
     });
     if (slot.artifactTraitId) {
       if (!index.traitById.has(slot.artifactTraitId)) {
         issues.push(issue('error', 'slot', prefix(slotIdx, 'artifact-trait-bad'), `${label}: the Artifact trait does not exist in this data snapshot.`, { slotIndex: slotIdx, field: 'artifactTrait' }));
       }
-      if (art.tier < 15) {
-        issues.push(issue('error', 'slot', prefix(slotIdx, 'artifact-trait-locked'), `${label}: the Artifact Trait Slot unlocks at tier 15 (current tier ${art.tier}).`, { slotIndex: slotIdx, field: 'artifactTrait' }));
+      if (art.tier < tierRules.artifactTraitTier) {
+        issues.push(issue('error', 'slot', prefix(slotIdx, 'artifact-trait-locked'), `${label}: the Artifact Trait Slot unlocks at tier ${tierRules.artifactTraitTier} (current tier ${art.tier}).`, { slotIndex: slotIdx, field: 'artifactTrait' }));
       }
     }
     if (art.spellSlotId) {
       if (!index.spellById.has(art.spellSlotId)) {
         issues.push(issue('error', 'slot', prefix(slotIdx, 'artifact-spell-bad'), `${label}: the Artifact Spell Slot contains an unknown spell.`, { slotIndex: slotIdx, field: 'artifact' }));
       }
-      if (art.tier < 50) {
-        issues.push(issue('error', 'slot', prefix(slotIdx, 'artifact-spell-locked'), `${label}: the Artifact Spell Slot unlocks at tier 50 (current tier ${art.tier}).`, { slotIndex: slotIdx, field: 'artifact' }));
+      if (art.tier < tierRules.artifactSpellTier) {
+        issues.push(issue('error', 'slot', prefix(slotIdx, 'artifact-spell-locked'), `${label}: the Artifact Spell Slot unlocks at tier ${tierRules.artifactSpellTier} (current tier ${art.tier}).`, { slotIndex: slotIdx, field: 'artifact' }));
       }
     }
 
@@ -389,8 +506,13 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
     if (netherHasContent && !nether.enabled) {
       issues.push(issue('warning', 'slot', prefix(slotIdx, 'nether-disabled'), `${label}: the Nether Stone blueprint has entries but the Nether Slot is turned off.`, { slotIndex: slotIdx, field: 'nether' }));
     }
-    if (netherNeedsSlot && !(art.tier === 50 && art.extraUpgrade)) {
-      issues.push(issue('error', 'slot', prefix(slotIdx, 'nether-locked'), `${label}: a Nether Stone needs the Nether Slot — Artifact tier 50 plus the extra upgrade after 50.`, { slotIndex: slotIdx, field: 'nether' }));
+    const netherReady = art.tier >= tierRules.netherTier
+      && (!tierRules.netherRequiresExtraUpgrade || art.extraUpgrade);
+    if (netherNeedsSlot && !netherReady) {
+      const requirement = tierRules.netherRequiresExtraUpgrade
+        ? `Artifact tier ${tierRules.netherTier} plus the extra upgrade after ${tierRules.netherTier}`
+        : `Artifact tier ${tierRules.netherTier}`;
+      issues.push(issue('error', 'slot', prefix(slotIdx, 'nether-locked'), `${label}: a Nether Stone needs the Nether Slot — ${requirement}.`, { slotIndex: slotIdx, field: 'nether' }));
     }
     if (nether.enabled) {
       if (netherTraits.length > data.rules.netherStoneRules.maxTraits) {

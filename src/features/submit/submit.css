@@ -39,7 +39,6 @@
   font-size: 10.5px; font-weight: 600; line-height: 1.55; white-space: nowrap; color: var(--gold-bright);
   background: rgba(215, 178, 106, 0.1); border: 1px solid rgba(215, 178, 106, 0.3);
 }
-.submit-page .lib-role { font-size: 11px; color: var(--faint); }
 .submit-page .submit-exp-tag {
   display: inline-flex; align-items: center; padding: 0 5px; border-radius: 3px; font-size: 10.5px;
   font-weight: 650; line-height: 1.55; white-space: nowrap; color: #e6c283;
@@ -57,7 +56,7 @@
 .submit-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
 .submit-main { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .submit-main:focus { outline: none; }
-.submit-field, .submit-license-box, .submit-build-preview, .submit-rail, #submit-tags, .submit-main, .submit-panel {
+.submit-field, .submit-build-preview, .submit-rail, #submit-tags, .submit-main, .submit-panel {
   scroll-margin-top: calc(var(--header-h) + 14px);
 }
 #submit-tags:focus { outline: none; box-shadow: 0 0 0 1px rgba(215, 178, 106, 0.45); border-radius: var(--radius-sm); }
@@ -114,7 +113,6 @@
 .submit-build-alert > svg { flex: none; margin-top: 1px; }
 .submit-build-alert p { margin-top: 2px; font-size: 11.5px; }
 .submit-build-alert.is-ok { border-color: rgba(110, 201, 139, 0.32); background: rgba(110, 201, 139, 0.08); color: #a5e2b8; }
-.submit-build-alert.is-ok p { color: var(--ink-soft); }
 .submit-build-alert.is-bad { border-color: rgba(238, 129, 122, 0.4); background: rgba(238, 129, 122, 0.08); color: #f4a8a2; }
 .submit-build-alert.is-bad p { color: var(--ink-soft); }
 .submit-build-none { padding: 2px 0; }
@@ -126,16 +124,10 @@
 .submit-issue-list.is-warning { color: #e6c283; }
 .submit-issue-list.is-info { color: var(--muted); }
 
-/* Step 2 — metadata checks + license */
+/* Step 2 — metadata checks */
 .submit-check { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.45; color: var(--ink-soft); cursor: pointer; }
 .submit-check input { flex: none; margin-top: 1px; }
 .submit-check strong { color: var(--ink); }
-.submit-license-box { border: 1px solid rgba(215, 178, 106, 0.3); border-radius: var(--radius-sm); background: rgba(215, 178, 106, 0.05); padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; }
-.submit-license-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--gold-bright); }
-.submit-license-head svg { flex: none; }
-.submit-license-head strong { color: var(--gold-bright); }
-.submit-license-link { margin-left: auto; font-size: 11px; display: inline-flex; align-items: center; gap: 3px; color: var(--gold-bright); }
-.submit-license-copy { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
 
 /* Step 3 — preview */
 .submit-preview-head { flex-wrap: wrap; align-items: flex-start; }
@@ -307,7 +299,6 @@
 @media (max-width: 420px) {
   .submit-page .build-party-chip { max-width: 100%; }
   .submit-source-tab { padding: 6px 8px; font-size: 12px; }
-  .submit-license-link { margin-left: 0; }
   .submit-confirm-actions { flex-direction: column; align-items: stretch; }
   .submit-review-link-row .btn { width: 100%; }
   .submit-receipt-actions .btn { flex: 1 1 45%; }

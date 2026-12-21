@@ -1,14 +1,14 @@
 import { useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import {
-  AlertTriangle, BookOpen, Check, ChevronDown, Footprints, HardHat, Hammer, Info, Lock, Plus, Shield, Sparkles, Sword, Swords,
-  Trash2, Wand2, X,
+  AlertTriangle, BookOpen, Check, CheckCircle2, ChevronDown, Footprints, HardHat, Hammer, Info, Lock, Plus, Shield, Sparkles, Sword, Swords,
+  Trash2, Wand2, X, XCircle,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type {
-  AppData, ArtifactPlan, ArtifactSlotRule, DataIndexes, PartySlot,
+  AppData, ArtifactPlan, ArtifactSlotRule, DataIndexes, PartySlot, ValidationIssue,
 } from '../../lib/types';
-import { artifactCost, makeEmptyArtifact } from '../../lib/build';
+import { artifactCost, artifactSlotUnlocked, artifactTierRules, makeEmptyArtifact, netherSlotUnlocked } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
 import { Stepper } from '../../components/ui';
 import { Card } from './Card';
@@ -23,12 +23,44 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   boots: Footprints,
 };
 
-/** Artifact tiers gate on the documented 50; keep this literal to match the validator. */
-const NETHER_TIER = 50;
-
 function clampTier(tier: number, maxTier: number): number {
   const n = Number.isFinite(tier) ? Math.round(tier) : 1;
   return Math.max(1, Math.min(maxTier, n));
+}
+
+/** Data-driven Stat Slot explanation: one innate stat + the socketable slots unlocked by the rules tiers. */
+function artifactStatSlotExplanation(data: AppData): string {
+  const ar = data.rules.artifactRules;
+  const tiers = data.rules.artifactSlots
+    .filter((rule) => rule.type === 'stat')
+    .map((rule) => rule.tier)
+    .sort((a, b) => a - b);
+  if (tiers.length > 0 && ar.statSlotsSocketable != null && ar.statSlotsTotal != null) {
+    return `Innate artifact stat + ${ar.statSlotsSocketable} socketed Stat Slots (tiers ${tiers.join(', ')}); the Codex's ${ar.statSlotsTotal} includes the innate stat.`;
+  }
+  return ar.statSlotExplanation?.trim()
+    || 'Innate artifact stat plus socketed Stat Slots; the Codex total includes the innate stat.';
+}
+
+/** Per-card issue count / clean tick shown in the Artifact header. */
+function SectionIssues({ issues }: { issues?: ValidationIssue[] }) {
+  if (!issues) return null;
+  const errors = issues.filter((i) => i.severity === 'error').length;
+  const warnings = issues.filter((i) => i.severity === 'warning').length;
+  if (errors === 0 && warnings === 0) {
+    return (
+      <span className="wb-card-issues is-ok" title="No issues in the Artifact section">
+        <CheckCircle2 size={14} aria-hidden="true" />
+        <span className="sr-only">No issues in the Artifact section</span>
+      </span>
+    );
+  }
+  return (
+    <span className="wb-card-issues" title={`${errors} error${errors === 1 ? '' : 's'}, ${warnings} warning${warnings === 1 ? '' : 's'} in the Artifact section`}>
+      {errors > 0 && <span className="wb-card-issue is-error"><XCircle size={13} aria-hidden="true" />{errors}</span>}
+      {warnings > 0 && <span className="wb-card-issue is-warn"><AlertTriangle size={13} aria-hidden="true" />{warnings}</span>}
+    </span>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -56,12 +88,18 @@ interface ArtSlotRowProps {
   onChoose?: () => void;
   onClear?: () => void;
   warningText?: string;
+  /** Optional DOM anchor for Checks "Go to …" jumps (e.g. artifactTrait). */
+  anchor?: string;
   children: ReactNode;
 }
 
-function ArtSlotRow({ rule, locked, hasValue, chooseLabel, onChoose, onClear, warningText, children }: ArtSlotRowProps) {
+function ArtSlotRow({ rule, locked, hasValue, chooseLabel, onChoose, onClear, warningText, anchor, children }: ArtSlotRowProps) {
   return (
-    <div className={`wb-artslot ${locked ? 'is-locked' : 'is-open'}${hasValue ? ' has-value' : ''}${locked && hasValue ? ' is-warn' : ''}`}>
+    <div
+      className={`wb-artslot ${locked ? 'is-locked' : 'is-open'}${hasValue ? ' has-value' : ''}${locked && hasValue ? ' is-warn' : ''}`}
+      data-wb-anchor={anchor}
+      data-slot-type={rule.type}
+    >
       <div className="wb-artslot-rail">
         <span className="wb-artslot-label">{rule.label}</span>
         <span className={`wb-state ${locked ? 'is-locked' : 'is-open'}`}>
@@ -212,10 +250,11 @@ function NetherBlueprint({ slot, slotIndex, data, index, patch, openPicker, open
   const art = slot.artifact;
   const nether = slot.nether;
   const rules = data.rules.netherStoneRules;
-  const maxTier = data.rules.artifactRules.maxTier;
+  const tierRules = artifactTierRules(data);
+  const maxTier = tierRules.maxTier;
   const tier = clampTier(art.tier, maxTier);
-  const canPlan = tier >= NETHER_TIER && art.extraUpgrade;
-  const toggleDisabled = !nether.enabled && !canPlan;
+  const unlocked = netherSlotUnlocked(tier, art.extraUpgrade, data);
+  const requirement = `Artifact tier ${tierRules.netherTier}${tierRules.netherRequiresExtraUpgrade ? ' + post-50 upgrade' : ''}`;
 
   const maxTraits = Math.max(1, Math.min(3, rules.maxTraits || 3));
   const maxSpells = Math.max(1, Math.min(3, rules.maxSpells || 3));
@@ -228,6 +267,7 @@ function NetherBlueprint({ slot, slotIndex, data, index, patch, openPicker, open
   const patchNether = (updater: (n: PartySlot['nether']) => PartySlot['nether']) => {
     patch((s) => ({ ...s, nether: updater(s.nether) }));
   };
+  // Planning ahead is allowed: the blueprint can be turned on while locked (Checks flags it until unlocked).
   const setEnabled = (enabled: boolean) => patchNether((n) => ({ ...n, enabled }));
   const setRarity = (raw: string) => {
     const n = raw.trim() === '' ? 0 : Number(raw);
@@ -244,44 +284,44 @@ function NetherBlueprint({ slot, slotIndex, data, index, patch, openPicker, open
   return (
     <div
       ref={scrollRef}
-      className={`wb-nether${nether.enabled ? ' is-on' : ''}${canPlan ? '' : ' is-locked'}`}
+      data-wb-anchor="nether"
+      className={`wb-nether${nether.enabled ? ' is-on' : ''}${unlocked ? '' : ' is-locked'}`}
     >
       <div className="wb-nether-head">
         <div className="wb-nether-heading">
           <span className="wb-nether-icon" aria-hidden="true"><Sparkles size={17} /></span>
           <div>
             <h4 className="wb-subhead">Nether Stone blueprint</h4>
-            <p className="wb-nether-sub">Nether Slot · Artifact tier 50 + post-50 upgrade</p>
+            <p className="wb-nether-sub">Nether Slot · {requirement}</p>
           </div>
         </div>
-        <span className={`wb-state ${canPlan ? 'is-open' : 'is-locked'}`}>
-          {canPlan ? <Check size={11} aria-hidden="true" /> : <Lock size={11} aria-hidden="true" />}
-          {canPlan ? 'Nether Slot open' : 'Locked'}
+        <span className={`wb-state ${unlocked ? 'is-open' : 'is-locked'}`}>
+          {unlocked ? <Check size={11} aria-hidden="true" /> : <Lock size={11} aria-hidden="true" />}
+          {unlocked ? 'Nether Slot open' : 'Locked'}
         </span>
       </div>
 
-      <label className={`wb-toggle wb-toggle-nether${toggleDisabled ? ' is-disabled' : ''}`}>
+      <label className="wb-toggle wb-toggle-nether">
         <input
           type="checkbox"
           checked={nether.enabled}
-          disabled={toggleDisabled}
           onChange={(e) => setEnabled(e.target.checked)}
         />
         <span className="wb-toggle-box" aria-hidden="true"><Check size={13} /></span>
         <span className="wb-toggle-text">
           <span className="wb-toggle-title">Plan a Nether Stone</span>
           <span className="wb-toggle-sub">
-            {canPlan
-              ? `Record the random rolls to aim for: up to ${maxTraits} traits, ${maxSpells} spells, extra Spell Gem slots and a rarity budget.`
-              : `Set the Artifact to tier 50 and turn on the post-50 upgrade to unlock this slot (currently tier ${tier}${art.extraUpgrade ? ', upgrade on' : ', upgrade off'}).`}
+            Record the random rolls to aim for: up to {maxTraits} traits, {maxSpells} spells, extra Spell Gem slots and a rarity budget.
           </span>
         </span>
       </label>
 
-      {nether.enabled && !canPlan ? (
-        <p className="wb-hint is-warn" role="status">
-          <AlertTriangle size={13} aria-hidden="true" />
-          The blueprint is on, but the Nether Slot needs Artifact tier 50 plus the post-50 upgrade. Raise the tier or turn the upgrade on — Checks reports this. Entries are kept.
+      {!unlocked ? (
+        <p className={`wb-hint${nether.enabled ? ' is-warn' : ''}`} role={nether.enabled ? 'status' : undefined}>
+          {nether.enabled ? <AlertTriangle size={13} aria-hidden="true" /> : <Lock size={13} aria-hidden="true" />}
+          {nether.enabled
+            ? `Blueprint on while locked — needs ${requirement}. Checks flags this; entries are kept.`
+            : `Nether Slot locked — needs ${requirement}. Planning ahead is still allowed.`}
         </p>
       ) : null}
 
@@ -386,18 +426,12 @@ function NetherBlueprint({ slot, slotIndex, data, index, patch, openPicker, open
             </label>
           </div>
         </div>
-      ) : canPlan ? (
+      ) : unlocked ? (
         <p className="wb-nether-idle">
           <Info size={13} aria-hidden="true" />
           The Nether Slot is open. Turn on &ldquo;Plan a Nether Stone&rdquo; to record the random rolls to aim for.
         </p>
-      ) : (
-        <p className="wb-nether-idle">
-          <Lock size={13} aria-hidden="true" />
-          The Nether Slot unlocks at Artifact tier 50 with the post-50 upgrade (+{formatNumber(data.rules.artifactCosts.extraUpgrade)} Brimstone).
-          Lowering the tier later keeps the blueprint and flags it in Checks.
-        </p>
-      )}
+      ) : null}
 
       <details className="wb-details wb-nether-faq">
         <summary>
@@ -424,20 +458,28 @@ export interface ArtifactEditorProps {
   patch: (updater: (slot: PartySlot) => PartySlot) => void;
   openPicker: OpenPicker;
   openSources: OpenSources;
+  /** Issues already filtered to this slot (drives the header count / tick). */
+  issues?: ValidationIssue[];
+  onOpenChecks?: () => void;
 }
 
-export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker, openSources }: ArtifactEditorProps) {
+export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker, openSources, issues, onOpenChecks }: ArtifactEditorProps) {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const netherRef = useRef<HTMLDivElement>(null);
 
   const art = slot.artifact;
   const rules = data.rules;
-  const maxTier = rules.artifactRules.maxTier;
+  const statSlotCopy = artifactStatSlotExplanation(data);
+  const tierRules = artifactTierRules(data);
+  const maxTier = tierRules.maxTier;
+  const netherTier = tierRules.netherTier;
   const tier = clampTier(art.tier, maxTier);
   const artType = art.typeId ? index.artifactTypeById.get(art.typeId) ?? null : null;
   const extraCost = rules.artifactCosts.extraUpgrade;
   const cost = artifactCost(tier, art.extraUpgrade, data);
-  const canAddExtra = tier >= NETHER_TIER;
+  const canAddExtra = tier >= netherTier;
+  const netherUnlocked = netherSlotUnlocked(tier, art.extraUpgrade, data);
+  const netherRequirement = `Artifact tier ${netherTier}${tierRules.netherRequiresExtraUpgrade ? ' + post-50 upgrade' : ''}`;
 
   const hasContent = !!art.typeId || art.tier > 1 || art.extraUpgrade || art.spellSlotId != null
     || art.statSlots.some(Boolean) || art.trickSlots.some(Boolean) || slot.artifactTraitId != null;
@@ -466,12 +508,23 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
   const milestoneTiers = Array.from(new Set(
     rules.artifactSlots.filter((r) => r.type !== 'nether').map((r) => r.tier),
   )).sort((a, b) => a - b);
+  // Milestone preset chips: 1, every slot unlock tier, and Max — deduped and sorted.
+  const presetTiers = Array.from(new Set([1, ...milestoneTiers, maxTier]))
+    .filter((t) => t >= 1 && t <= maxTier)
+    .sort((a, b) => a - b);
+  const tierLabel = (t: number) => `T${t}${t === maxTier ? ' · Max' : ''}`;
+  const tierUnlockHint = (t: number): string => {
+    const names = rules.artifactSlots.filter((r) => t >= r.tier).map((r) => r.label);
+    const next = rules.artifactSlots.find((r) => r.type !== 'nether' && r.tier > t);
+    if (names.length === 0) return next ? `Tier ${t} — next unlock: ${next.label} at tier ${next.tier}` : `Tier ${t}`;
+    return `Tier ${t} — ${names.join(', ')}${next ? ` · next: ${next.label} at tier ${next.tier}` : ''}`;
+  };
   const pct = ((tier - 1) / Math.max(1, maxTier - 1)) * 100;
-  const nextUnlock = rules.artifactSlots.find((r) => r.type !== 'nether' && r.tier > tier);
+  const nextUnlock = rules.artifactSlots.find((r) => r.type !== 'nether' && !artifactSlotUnlocked(r, tier, art.extraUpgrade));
   const tierHelper = nextUnlock
     ? `Next: ${nextUnlock.label} at tier ${nextUnlock.tier}`
-    : (art.extraUpgrade ? 'Every slot is unlocked.' : 'Tier 50 + post-50 upgrade unlocks the Nether Slot.');
-  const unlockedSlots = rules.artifactSlots.filter((r) => (r.requiresExtraUpgrade ? tier >= NETHER_TIER && art.extraUpgrade : tier >= r.tier));
+    : (netherUnlocked ? 'Every slot is unlocked.' : `Nether Slot: ${netherRequirement}`);
+  const unlockedSlots = rules.artifactSlots.filter((r) => artifactSlotUnlocked(r, tier, art.extraUpgrade));
   const firstSlot = rules.artifactSlots.find((r) => r.type !== 'nether');
 
   // --- slot rows ---
@@ -481,7 +534,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
   let statCursor = 0;
   let trickCursor = 0;
   const slotRows: ReactNode[] = rules.artifactSlots.map((rule) => {
-    const locked = rule.requiresExtraUpgrade ? !(tier >= NETHER_TIER && art.extraUpgrade) : tier < rule.tier;
+    const locked = !artifactSlotUnlocked(rule, tier, art.extraUpgrade);
 
     if (rule.type === 'stat') {
       const i = statCursor;
@@ -498,7 +551,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           chooseLabel="Choose"
           onChoose={choose}
           onClear={() => setStat(i, null)}
-          warningText={locked && valueId ? `Chosen while locked: ${rule.label} opens at Artifact tier ${rule.tier}. Raise the tier or clear this slot — Checks flags it.` : undefined}
+          warningText={locked && valueId ? `Planned while locked (opens at tier ${rule.tier}). Checks flags it.` : undefined}
         >
           {valueId && mod ? (
             <Picked
@@ -531,7 +584,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           chooseLabel="Choose"
           onChoose={choose}
           onClear={() => setTrick(i, null)}
-          warningText={locked && valueId ? `Chosen while locked: ${rule.label} opens at Artifact tier ${rule.tier}. Raise the tier or clear this slot — Checks flags it.` : undefined}
+          warningText={locked && valueId ? `Planned while locked (opens at tier ${rule.tier}). Checks flags it.` : undefined}
         >
           {valueId && mod ? (
             <Picked
@@ -544,7 +597,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
             <Picked name="Unknown material" sub="Not in this data snapshot" />
           ) : (
             <div className="wb-picked-empty">
-              No trick material planned.{i === 0 ? ' Trick Slot II opens at tier 25.' : ''}
+              No trick material planned.
             </div>
           )}
         </ArtSlotRow>
@@ -564,7 +617,8 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           chooseLabel="Choose"
           onChoose={choose}
           onClear={() => setArtifactTrait(null)}
-          warningText={locked && valueId ? `Chosen while locked: the Artifact Trait Slot opens at tier ${rule.tier}. Raise the tier or clear it — Checks flags it.` : undefined}
+          anchor="artifactTrait"
+          warningText={locked && valueId ? `Planned while locked (opens at tier ${rule.tier}). Checks flags it.` : undefined}
         >
           {valueId && trait ? (
             <Picked
@@ -597,7 +651,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           chooseLabel="Choose"
           onChoose={choose}
           onClear={() => setArtifactSpell(null)}
-          warningText={locked && valueId ? `Chosen while locked: the Artifact Spell Slot opens at tier ${rule.tier}. Raise the tier or clear it — Checks flags it.` : undefined}
+          warningText={locked && valueId ? `Planned while locked (opens at tier ${rule.tier}). Checks flags it.` : undefined}
         >
           {valueId && spell ? (
             <Picked
@@ -627,7 +681,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
         locked={locked}
         hasValue={nether.enabled}
         chooseLabel=""
-        warningText={nether.enabled && locked ? 'The Nether Stone blueprint is on, but the Nether Slot needs Artifact tier 50 plus the post-50 upgrade. Checks reports this.' : undefined}
+        warningText={nether.enabled && locked ? `Blueprint on while locked — needs ${netherRequirement}. Checks flags it.` : undefined}
       >
         {nether.enabled ? (
           <>
@@ -641,7 +695,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           </>
         ) : (
           <div className="wb-picked-empty">
-            {locked ? 'No Nether Stone planned. The Nether Slot unlocks at tier 50 with the post-50 upgrade.' : 'No Nether Stone planned — use the blueprint below to record one.'}
+            {locked ? 'No Nether Stone planned — planning is allowed before the slot unlocks.' : 'No Nether Stone planned — use the blueprint below to record one.'}
           </div>
         )}
         <div className="wb-artslot-jump">
@@ -654,7 +708,15 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
   });
 
   return (
-    <Card step="04" eyebrow="Artifact" title="Artifact">
+    <Card
+      step="04"
+      eyebrow="Artifact"
+      title={(
+        <span className="wb-title-with-issues">
+          Artifact <SectionIssues issues={issues} />
+        </span>
+      )}
+    >
       {/* --- Type --- */}
       <div className="wb-art-head">
         <h4 className="wb-subhead"><Hammer size={14} aria-hidden="true" /> Artifact type</h4>
@@ -749,6 +811,20 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
             <Stepper value={tier} min={1} max={maxTier} onChange={setTier} ariaLabel="Artifact tier" />
             <span className="wb-tier-helper">{tierHelper}</span>
           </div>
+          <div className="wb-tier-presets" role="group" aria-label="Artifact tier presets">
+            {presetTiers.map((t) => (
+              <button
+                key={t}
+                type="button"
+                className={`chip wb-preset-chip${tier === t ? ' is-active' : ''}`}
+                aria-pressed={tier === t}
+                title={tierUnlockHint(t)}
+                onClick={() => setTier(t)}
+              >
+                {tierLabel(t)}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="wb-cost" role="group" aria-label="Artifact Brimstone cost">
@@ -770,7 +846,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
             <p className="wb-cost-note">
               {canAddExtra
                 ? `Add the post-50 upgrade for +${formatNumber(extraCost)} Brimstone.`
-                : `The post-50 upgrade adds ${formatNumber(extraCost)} Brimstone at tier 50.`}
+                : `The post-50 upgrade adds ${formatNumber(extraCost)} Brimstone at tier ${netherTier}.`}
             </p>
           ) : null}
         </div>
@@ -788,7 +864,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
         <span className="wb-toggle-text">
           <span className="wb-toggle-title">Post-50 upgrade — unlock the Nether Slot</span>
           <span className="wb-toggle-sub">
-            +{formatNumber(extraCost)} Brimstone{canAddExtra ? ' · does not raise the tier' : ' · Set tier to 50 to enable'}
+            +{formatNumber(extraCost)} Brimstone{canAddExtra ? ' · does not raise the tier' : ` · set tier to ${netherTier} to enable`}
           </span>
         </span>
       </label>
@@ -796,7 +872,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
       {art.extraUpgrade && !canAddExtra ? (
         <p className="wb-hint is-warn" role="status">
           <AlertTriangle size={13} aria-hidden="true" />
-          The post-50 upgrade is on, but the Artifact is tier {tier}. Raise the Artifact to tier 50 or turn the upgrade off — Checks reports this as an error. Nothing was cleared automatically.
+          Upgrade on while the Artifact is tier {tier} — raise it to tier {netherTier} or turn the upgrade off. Checks flags this; nothing was cleared.
         </p>
       ) : null}
 
@@ -823,6 +899,10 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
         <h4 className="wb-subhead"><Sparkles size={14} aria-hidden="true" /> Artifact slots</h4>
         <span className="wb-state is-neutral">{rules.artifactSlots.length} slots · {unlockedSlots.length} open</span>
       </div>
+      <p className="wb-footnote">
+        <Info size={13} aria-hidden="true" />
+        <span>{statSlotCopy}</span>
+      </p>
       <div className="wb-artslots">{slotRows}</div>
       <p className="wb-footnote">
         <Info size={13} aria-hidden="true" />

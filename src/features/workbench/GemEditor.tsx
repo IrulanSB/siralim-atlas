@@ -1,5 +1,5 @@
-import { AlertTriangle, BookOpen, Gem, Info, Lock, Plus, Search, X } from 'lucide-react';
-import type { AppData, DataIndexes, GemPlan, PartySlot } from '../../lib/types';
+import { AlertTriangle, BookOpen, CheckCircle2, Copy, Gem, Info, Lock, Plus, RotateCcw, Search, X, XCircle } from 'lucide-react';
+import type { AppData, DataIndexes, GemPlan, PartySlot, ValidationIssue } from '../../lib/types';
 import { defaultGemSlots, extraGemSlots, gemSlotCount, propSlotsForTier } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
 import { ClassDot, Stepper } from '../../components/ui';
@@ -11,6 +11,27 @@ const FALLBACK_PROPERTY_TIERS = [5, 10, 15];
 
 function isUnknownMaterial(name: string | null | undefined): boolean {
   return !name || /not documented/i.test(name);
+}
+
+/** Per-card issue count / clean tick shown in the Spell Gems header. */
+function SectionIssues({ issues }: { issues?: ValidationIssue[] }) {
+  if (!issues) return null;
+  const errors = issues.filter((i) => i.severity === 'error').length;
+  const warnings = issues.filter((i) => i.severity === 'warning').length;
+  if (errors === 0 && warnings === 0) {
+    return (
+      <span className="wb-card-issues is-ok" title="No issues in the Spell Gems section">
+        <CheckCircle2 size={14} aria-hidden="true" />
+        <span className="sr-only">No issues in the Spell Gems section</span>
+      </span>
+    );
+  }
+  return (
+    <span className="wb-card-issues" title={`${errors} error${errors === 1 ? '' : 's'}, ${warnings} warning${warnings === 1 ? '' : 's'} in the Spell Gems section`}>
+      {errors > 0 && <span className="wb-card-issue is-error"><XCircle size={13} aria-hidden="true" />{errors}</span>}
+      {warnings > 0 && <span className="wb-card-issue is-warn"><AlertTriangle size={13} aria-hidden="true" />{warnings}</span>}
+    </span>
+  );
 }
 
 interface GemCardProps {
@@ -25,12 +46,14 @@ interface GemCardProps {
   onSpell: (gi: number, spellId: string | null) => void;
   onTier: (gi: number, tier: number) => void;
   onProp: (gi: number, propIndex: number, propId: string | null) => void;
+  onDuplicate?: (gi: number) => void;
+  onReset?: (gi: number) => void;
   openPicker: OpenPicker;
   openSources: OpenSources;
 }
 
 function GemCard({
-  gem, gi, totalSlots, slotIndex, creatureName, data, index, propertyTiers, onSpell, onTier, onProp, openPicker, openSources,
+  gem, gi, totalSlots, slotIndex, creatureName, data, index, propertyTiers, onSpell, onTier, onProp, onDuplicate, onReset, openPicker, openSources,
 }: GemCardProps) {
   const maxTier = data.rules.spellGemRules.maxTier || 15;
   const tier = Math.max(1, Math.min(maxTier, Math.round(gem.tier || 1)));
@@ -38,13 +61,40 @@ function GemCard({
   const spell = gem.spellId ? index.spellById.get(gem.spellId) ?? null : null;
   const milestone = (i: number) => propertyTiers[i] ?? FALLBACK_PROPERTY_TIERS[i] ?? (i + 1) * 5;
   const hasValue = !!gem.spellId;
+  // Gem tier presets: 1 plus each property-unlock tier, capped at maxTier, deduped + sorted.
+  const tierPresets = Array.from(new Set([1, ...propertyTiers.filter((t) => t <= maxTier), maxTier]))
+    .filter((t) => t >= 1 && t <= maxTier)
+    .sort((a, b) => a - b);
 
   return (
-    <article className={`wb-gem${hasValue ? ' has-spell' : ' is-empty'}`}>
+    <article className={`wb-gem${hasValue ? ' has-spell' : ' is-empty'}`} data-gem-index={gi}>
       <header className="wb-gem-head">
         <span className="wb-gem-no"><Gem size={13} aria-hidden="true" /> Gem {gi + 1}</span>
         <span className="wb-gem-meta">
           Slot {gi + 1} of {totalSlots}{spell ? ` · ${spell.name}` : ''}
+        </span>
+        <span className="wb-gem-head-actions">
+          {onDuplicate ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm wb-gem-act"
+              onClick={() => onDuplicate(gi)}
+              title="Add a copy of this gem as the next Spell Gem; past the slot count, Checks flags the overflow"
+            >
+              <Copy size={13} aria-hidden="true" /> Duplicate
+            </button>
+          ) : null}
+          {onReset ? (
+            <button
+              type="button"
+              className="icon-btn wb-iconbtn-sm wb-clear-btn"
+              onClick={() => onReset(gi)}
+              aria-label={`Reset Gem ${gi + 1}`}
+              title="Reset this gem (clear spell, tier and properties)"
+            >
+              <RotateCcw size={14} aria-hidden="true" />
+            </button>
+          ) : null}
         </span>
       </header>
 
@@ -117,12 +167,26 @@ function GemCard({
                 ariaLabel={`Gem ${gi + 1} tier`}
               />
             </div>
+            <div className="wb-gemtier-presets" role="group" aria-label={`Gem ${gi + 1} tier presets`}>
+              {tierPresets.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className={`chip wb-preset-chip${tier === t ? ' is-active' : ''}`}
+                  aria-pressed={tier === t}
+                  title={`Tier ${t}${t > 1 ? ` — ${propSlotsForTier(t)} of 3 property slots open` : ' — no property slots yet'}`}
+                  onClick={() => onTier(gi, t)}
+                >
+                  T{t}
+                </button>
+              ))}
+            </div>
             <p className={`wb-gemtier-status${openProps === 0 ? ' is-none' : ''}`}>
               <strong>Tier {tier}</strong>
               {' → '}
               {openProps === 0
                 ? `no property slots open yet (first at tier ${milestone(0)})`
-                : `${openProps} of 3 property slot${openProps === 1 ? '' : 's'} open`}
+                : `${openProps} of 3 property slots open`}
             </p>
           </div>
         </div>
@@ -247,12 +311,24 @@ export interface GemEditorProps {
   patch: (updater: (slot: PartySlot) => PartySlot) => void;
   openPicker: OpenPicker;
   openSources: OpenSources;
+  /** Issues already filtered to this slot (drives the header count / tick). */
+  issues?: ValidationIssue[];
+  onOpenChecks?: () => void;
+  /** Duplicate a gem into the next free Spell Gem slot (respects the slot count). */
+  onDuplicateGem?: (gi: number) => void;
+  /** Reset a single gem to an empty tier-1 gem. */
+  onResetGem?: (gi: number) => void;
+  /** Reset every gem in this slot to empty tier-1 gems. */
+  onResetGems?: () => void;
 }
 
-export function GemEditor({ slot, slotIndex, data, index, patch, openPicker, openSources }: GemEditorProps) {
+export function GemEditor({
+  slot, slotIndex, data, index, patch, openPicker, openSources, issues, onOpenChecks, onDuplicateGem, onResetGem, onResetGems,
+}: GemEditorProps) {
   const rules = data.rules.spellGemRules;
   const maxTier = rules.maxTier || 15;
   const propertyTiers = rules.propertyTiers && rules.propertyTiers.length ? rules.propertyTiers : FALLBACK_PROPERTY_TIERS;
+  const anyGemDirty = slot.gems.some((g) => !!g.spellId || (g.tier || 1) > 1 || g.propertyIds.some(Boolean));
 
   // Slot-count breakdown: base + "Spell Gem Slots" trick materials + Nether Stone.
   const base = defaultGemSlots(data);
@@ -289,11 +365,28 @@ export function GemEditor({ slot, slotIndex, data, index, patch, openPicker, ope
     <Card
       step="05"
       eyebrow="Spell Gems"
-      title="Spell Gems"
-      actions={(
-        <span className="pill pill-gold wb-gem-pill">
-          <Gem size={12} aria-hidden="true" /> {filled}/{gems.length} socketed
+      title={(
+        <span className="wb-title-with-issues">
+          Spell Gems <SectionIssues issues={issues} />
         </span>
+      )}
+      actions={(
+        <>
+          {onResetGems ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm wb-gem-resetall"
+              onClick={onResetGems}
+              disabled={!anyGemDirty}
+              title="Clear every spell, property and tier in this slot's Spell Gems"
+            >
+              <RotateCcw size={13} aria-hidden="true" /> Reset gems
+            </button>
+          ) : null}
+          <span className="pill pill-gold wb-gem-pill">
+            <Gem size={12} aria-hidden="true" /> {filled}/{gems.length} socketed
+          </span>
+        </>
       )}
     >
       <p className="wb-gems-explain">
@@ -332,6 +425,8 @@ export function GemEditor({ slot, slotIndex, data, index, patch, openPicker, ope
             onSpell={setSpell}
             onTier={setTier}
             onProp={setProp}
+            onDuplicate={onDuplicateGem}
+            onReset={onResetGem}
             openPicker={openPicker}
             openSources={openSources}
           />

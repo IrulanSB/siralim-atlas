@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { AlertTriangle, CheckCircle2, Gem, ScrollText, XCircle } from 'lucide-react';
 import type { AppData, Build, DataIndexes, ValidationIssue } from '../../lib/types';
-import { activePerkPoints, gemSlotCount } from '../../lib/build';
+import { activePerkPoints, effectiveCreatureClass, gemSlotCount } from '../../lib/build';
 import { ClassBadge, CreatureSprite } from '../../components/ui';
 import type { ActiveSlot } from './types';
 
@@ -16,7 +16,7 @@ interface PartyNavProps {
   onSelectTeam: () => void;
 }
 
-function countIssues(issues: ValidationIssue[], predicate: (issue: ValidationIssue) => boolean): { errors: number; warnings: number } {
+export function countIssues(issues: ValidationIssue[], predicate: (issue: ValidationIssue) => boolean): { errors: number; warnings: number } {
   let errors = 0;
   let warnings = 0;
   for (const issue of issues) {
@@ -27,7 +27,7 @@ function countIssues(issues: ValidationIssue[], predicate: (issue: ValidationIss
   return { errors, warnings };
 }
 
-function IssueBadge({ errors, warnings, ok = false }: { errors: number; warnings: number; ok?: boolean }) {
+export function IssueBadge({ errors, warnings, ok = false }: { errors: number; warnings: number; ok?: boolean }) {
   if (errors > 0) {
     return (
       <span className="wb-issue wb-issue-error" title={`${errors} error${errors === 1 ? '' : 's'} in this slot`}>
@@ -123,8 +123,8 @@ export function PartyNav({ variant, build, activeSlot, issues, data, index, onSe
         {build.party.map((slot, idx) => {
           const number = String(idx + 1).padStart(2, '0');
           const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
-          const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
-          const displayKlass = fusion?.klass || creature?.klass || '';
+          // The secondary (fusion) partner determines the creature's effective class.
+          const displayKlass = effectiveCreatureClass(slot, index) ?? '';
           const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
           const totalGems = gemSlotCount(slot, data, index);
           const filledGems = slot.gems.filter((g) => !!g.spellId).length;
@@ -135,6 +135,7 @@ export function PartyNav({ variant, build, activeSlot, issues, data, index, onSe
               key={slot.id}
               type="button"
               className={`wb-slot${selected ? ' is-active' : ''}${creature ? '' : ' is-empty'}`}
+              data-slot-index={idx}
               aria-pressed={selected}
               onClick={() => onSelectSlot(idx)}
               title={creature ? `Slot ${number}: ${creature.name}` : `Slot ${number}: empty`}

@@ -68,7 +68,11 @@ describe('simulator model assumptions', () => {
     expect(analyzeTrait(trait('Thaumaturgy')).intPerGemClass[0]).toEqual({ klass: 'Sorcery', pct: 0.07 });
     expect(analyzeTrait(trait('Valiant Heart')).extraAttacksPerFusionMatch).toBe(1);
     expect(analyzeTrait(trait('Metaphysics')).offClassSpellPct).toBe(0.75);
-    expect(analyzeTrait(trait('Negative Noise')).modeled).toBe(false);
+    // Conditional traits are covered via approx IR without being misread as unconditional numeric bonuses.
+    const negativeNoise = analyzeTrait(trait('Negative Noise'));
+    expect(negativeNoise.dealtPct.attack).toBe(0);
+    expect(negativeNoise.takenLessPct).toBe(0);
+    expect(negativeNoise.modeled).toBe(true);
   });
 
   it('does not misread conditional text as unconditional bonuses', () => {
@@ -78,13 +82,14 @@ describe('simulator model assumptions', () => {
     expect(analyzePerk(enduring, 1).extraAttacks).toBe(1);
     const titanic = data.perks.find((p) => p.name === 'Titanic Rage')!;
     expect(analyzePerk(titanic, 1).dealtPct.attack).toBe(0);
-    expect(analyzePerk(titanic, 1).modeled).toBe(false);
+    // Conditional/utility text may be approximated in IR but must not become an unconditional numeric bonus.
+    expect(analyzePerk(titanic, 1).takenLessPct).toBe(0);
     const maniac = data.cards.find((c) => c.family === 'Maniac')!;
-    expect(analyzeGenericText('Maniac', maniac.tiers[0].text).modeled).toBe(false);
+    expect(analyzeGenericText('Maniac', maniac.tiers[0].text).passive.dealtPct.attack).toBe(0);
     const automaton = data.cards.find((c) => c.family === 'Automaton')!;
-    expect(analyzeGenericText('Automaton', automaton.tiers[0].text).modeled).toBe(false);
+    expect(analyzeGenericText('Automaton', automaton.tiers[0].text).passive.dealtPct.attack).toBe(0);
     const angel = data.cards.find((c) => c.family === 'Angel')!;
-    expect(analyzeGenericText('Angel', angel.tiers[0].text).modeled).toBe(false);
+    expect(analyzeGenericText('Angel', angel.tiers[0].text).passive.dealtPct.attack).toBe(0);
     expect(analyzeGenericText('Amaranth', 'Your creatures have 5% more defense.').modeled).toBe(true);
   });
 

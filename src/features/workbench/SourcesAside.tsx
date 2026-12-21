@@ -12,6 +12,13 @@ import { buildSlotSourceEntries } from './sources';
 import type { ActiveSlot, AsideTab, SourceFocus } from './types';
 
 type CheckFilter = 'all' | IssueSeverity;
+type ScopeFilter = 'all' | 'this-slot' | 'team';
+
+export interface IssueQuickAction {
+  id: string;
+  label: string;
+  primary?: boolean;
+}
 
 export interface SourcesAsideProps {
   asideRef: RefObject<HTMLElement | null>;
@@ -24,8 +31,19 @@ export interface SourcesAsideProps {
   sourceFocus: SourceFocus | null;
   onClearFocus: () => void;
   issues: ValidationIssue[];
-  onGoToSlot: (slotIndex: number) => void;
-  onGoToTeam: () => void;
+  /** Select the issue's slot/team and scroll + highlight the exact section. */
+  onGoToIssue: (issue: ValidationIssue) => void;
+  /** Unambiguous fixes offered next to an issue (raise tier, clear fusion, …). */
+  issueQuickActions?: (issue: ValidationIssue) => IssueQuickAction[];
+  onIssueQuickAction?: (issue: ValidationIssue, actionId: string) => void;
+  /** Section-aware label for the main jump button (e.g. "Go to Artifact"). */
+  issueGoLabel?: (issue: ValidationIssue) => string;
+}
+
+function issueTag(issue: ValidationIssue): string {
+  if (issue.scope === 'slot' && issue.slotIndex != null) return `Slot ${String(issue.slotIndex + 1).padStart(2, '0')}`;
+  if (issue.scope === 'team') return 'Team & rules';
+  return 'Build';
 }
 
 /**
@@ -33,15 +51,15 @@ export interface SourcesAsideProps {
  * (or a focused item), and the live legality check list.
  */
 export function SourcesAside({
-  asideRef, build, data, index, activeSlot, tab, onTabChange, sourceFocus, onClearFocus, issues, onGoToSlot, onGoToTeam,
+  asideRef, build, data, index, activeSlot, tab, onTabChange, sourceFocus, onClearFocus, issues,
+  onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
 }: SourcesAsideProps) {
   const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
   const [filter, setFilter] = useState<CheckFilter>('all');
+  const [scope, setScope] = useState<ScopeFilter>('all');
   const bodyRef = useRef<HTMLDivElement>(null);
 
   const sum = useMemo(() => summarizeIssues(issues), [issues]);
-  const sorted = useMemo(() => [...issues].sort((a, b) => issuePriority(a.severity) - issuePriority(b.severity)), [issues]);
-  const shown = filter === 'all' ? sorted : sorted.filter((issue) => issue.severity === filter);
 
   const slotIndex = typeof activeSlot === 'number' ? activeSlot : null;
   const slot = slotIndex != null ? build.party[slotIndex] ?? null : null;
@@ -49,6 +67,37 @@ export function SourcesAside({
   // Hide the Sources tab entirely when there is nothing to source (empty slot / Team & rules).
   const sourcesAvailable = !!sourceFocus || entries.length > 0;
   const activeTab: AsideTab = tab === 'sources' && sourcesAvailable ? 'sources' : 'checks';
+
+  // Scope counts follow the currently active slot ("This slot") and all non-slot issues ("Team").
+  const scopeCounts = useMemo(() => {
+    let thisSlot = 0;
+    let team = 0;
+    for (const issue of issues) {
+      if (issue.scope === 'slot') {
+        if (slotIndex != null && issue.slotIndex === slotIndex) thisSlot += 1;
+      } else {
+        team += 1;
+      }
+    }
+    return { all: issues.length, thisSlot, team };
+  }, [issues, slotIndex]);
+
+  const scopedIssues = useMemo(() => {
+    if (scope === 'team') return issues.filter((i) => i.scope !== 'slot');
+    if (scope === 'this-slot' && slotIndex != null) return issues.filter((i) => i.scope === 'slot' && i.slotIndex === slotIndex);
+    return issues;
+  }, [issues, scope, slotIndex]);
+  const scopedSum = useMemo(() => summarizeIssues(scopedIssues), [scopedIssues]);
+  const sorted = useMemo(
+    () => [...scopedIssues].sort((a, b) => issuePriority(a.severity) - issuePriority(b.severity)),
+    [scopedIssues],
+  );
+  const shown = filter === 'all' ? sorted : sorted.filter((issue) => issue.severity === filter);
+
+  // A slot filter is meaningless while the Team panel is open.
+  useEffect(() => {
+    if (slotIndex == null) setScope((prev) => (prev === 'this-slot' ? 'all' : prev));
+  }, [slotIndex]);
 
   // Each slot starts with the first groups open; open/closed overrides live in openMap.
   useEffect(() => { setOpenMap({}); }, [slotIndex]);
@@ -64,6 +113,11 @@ export function SourcesAside({
   };
   const expandAll = () => setOpenMap(Object.fromEntries(entries.map((e) => [e.key, true])));
   const collapseAll = () => setOpenMap(Object.fromEntries(entries.map((e) => [e.key, false])));
+
+  const resetCheckFilters = () => {
+    setFilter('all');
+    setScope('all');
+  };
 
   const countClass = sum.error > 0 ? ' is-error' : sum.warning > 0 ? ' is-warn' : ' is-ok';
 
@@ -161,7 +215,7 @@ export function SourcesAside({
   // Checks tab
   // -------------------------------------------------------------------------
   const checksView = (
-    <>
+    <div className="wb-checks-card">
       <div className="wb-check-summary" aria-label="Issue counts">
         <div className={`wb-check-stat ${sum.error > 0 ? 'is-error' : 'is-zero'}`}>
           <XCircle size={16} aria-hidden="true" />
@@ -177,18 +231,37 @@ export function SourcesAside({
         </div>
       </div>
 
+      <div className="chip-row wb-check-filters wb-scope-filters" role="group" aria-label="Filter checks by scope">
+        <button type="button" className={`chip${scope === 'all' ? ' is-active' : ''}`} aria-pressed={scope === 'all'} onClick={() => setScope('all')}>
+          All <span className="chip-count">{scopeCounts.all}</span>
+        </button>
+        <button
+          type="button"
+          className={`chip${scope === 'this-slot' ? ' is-active' : ''}`}
+          aria-pressed={scope === 'this-slot'}
+          disabled={slotIndex == null}
+          title={slotIndex == null ? 'Open a slot to filter checks to it' : `Only Slot ${String(slotIndex + 1).padStart(2, '0')}`}
+          onClick={() => setScope('this-slot')}
+        >
+          This slot <span className="chip-count">{scopeCounts.thisSlot}</span>
+        </button>
+        <button type="button" className={`chip${scope === 'team' ? ' is-active' : ''}`} aria-pressed={scope === 'team'} onClick={() => setScope('team')}>
+          Team <span className="chip-count">{scopeCounts.team}</span>
+        </button>
+      </div>
+
       <div className="chip-row wb-check-filters" role="group" aria-label="Filter checks by severity">
         <button type="button" className={`chip${filter === 'all' ? ' is-active' : ''}`} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
-          All <span className="chip-count">{issues.length}</span>
+          All <span className="chip-count">{sorted.length}</span>
         </button>
         <button type="button" className={`chip wb-chip-error${filter === 'error' ? ' is-active' : ''}`} aria-pressed={filter === 'error'} onClick={() => setFilter('error')}>
-          Errors <span className="chip-count">{sum.error}</span>
+          Errors <span className="chip-count">{scopedSum.error}</span>
         </button>
         <button type="button" className={`chip wb-chip-warn${filter === 'warning' ? ' is-active' : ''}`} aria-pressed={filter === 'warning'} onClick={() => setFilter('warning')}>
-          Warnings <span className="chip-count">{sum.warning}</span>
+          Warnings <span className="chip-count">{scopedSum.warning}</span>
         </button>
         <button type="button" className={`chip wb-chip-info${filter === 'info' ? ' is-active' : ''}`} aria-pressed={filter === 'info'} onClick={() => setFilter('info')}>
-          Info <span className="chip-count">{sum.info}</span>
+          Info <span className="chip-count">{scopedSum.info}</span>
         </button>
       </div>
 
@@ -199,37 +272,51 @@ export function SourcesAside({
       ) : shown.length === 0 ? (
         <div className="wb-checks-none">
           <p>No issues match this filter.</p>
-          <button type="button" className="link-btn" onClick={() => setFilter('all')}>Show all {issues.length} issues</button>
+          <button type="button" className="link-btn" onClick={resetCheckFilters}>Show all {issues.length} issues</button>
         </div>
       ) : (
         <ul className="wb-issue-list">
           {shown.map((issue) => {
             const si = issue.slotIndex;
+            const quick = issueQuickActions?.(issue) ?? [];
+            const goLabel = issueGoLabel
+              ? issueGoLabel(issue)
+              : issue.scope === 'slot' && si != null
+                ? `Go to Slot ${String(si + 1).padStart(2, '0')}`
+                : issue.scope === 'team' ? 'Go to team' : 'Go to build';
             return (
-              <li key={issue.id} className={`wb-issuecard is-${issue.severity}`}>
+              <li key={issue.id} data-issue-id={issue.id} className={`wb-issuecard is-${issue.severity}`}>
                 <span className="wb-issuecard-icon" aria-hidden="true">
                   {issue.severity === 'error' ? <XCircle size={15} /> : issue.severity === 'warning' ? <AlertTriangle size={15} /> : <Info size={15} />}
                 </span>
                 <div className="wb-issuecard-body">
                   <div className="wb-issuecard-top">
-                    <span className="wb-issuecard-tag">
-                      {issue.scope === 'slot' && si != null
-                        ? `Slot ${String(si + 1).padStart(2, '0')}`
-                        : issue.scope === 'team' ? 'Team & rules' : 'Build'}
-                    </span>
+                    <span className="wb-issuecard-tag">{issueTag(issue)}</span>
                     <span className="wb-issuecard-sev">{issue.severity}</span>
                   </div>
-                  <p className="wb-issuecard-msg">{issue.message}</p>
-                  {issue.scope === 'slot' && si != null ? (
-                    <button type="button" className="btn btn-ghost btn-sm wb-issuecard-go" onClick={() => onGoToSlot(si)}>
-                      Go to slot <ArrowRight size={13} aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="wb-issuecard-msg wb-issuecard-jump"
+                    onClick={() => onGoToIssue(issue)}
+                    title="Jump to this section"
+                  >
+                    {issue.message}
+                  </button>
+                  <div className="wb-issuecard-actions">
+                    <button type="button" className="btn btn-ghost btn-sm wb-issuecard-go" onClick={() => onGoToIssue(issue)}>
+                      {goLabel} <ArrowRight size={13} aria-hidden="true" />
                     </button>
-                  ) : null}
-                  {issue.scope === 'team' ? (
-                    <button type="button" className="btn btn-ghost btn-sm wb-issuecard-go" onClick={onGoToTeam}>
-                      Go to team <ArrowRight size={13} aria-hidden="true" />
-                    </button>
-                  ) : null}
+                    {quick.map((action) => (
+                      <button
+                        key={action.id}
+                        type="button"
+                        className={`btn btn-sm wb-quickfix${action.primary ? ' btn-secondary' : ' btn-ghost'}`}
+                        onClick={() => onIssueQuickAction?.(issue, action.id)}
+                      >
+                        {action.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </li>
             );
@@ -244,7 +331,7 @@ export function SourcesAside({
           the <Link to="/data">Data &amp; sources</Link> page.
         </p>
       </div>
-    </>
+    </div>
   );
 
   return (

@@ -14,6 +14,67 @@
 .numbers-scenario-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .numbers-scenario-detail { color: var(--muted); font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
 .numbers-scenario-strip .scn-notices { gap: 3px; }
+.numbers-scenario-warn {
+  display: flex; align-items: flex-start; gap: 5px; margin: 0;
+  font-size: 11px; color: var(--gold-bright); line-height: 1.4; overflow-wrap: anywhere; min-width: 0;
+}
+.numbers-scenario-warn svg { flex: none; margin-top: 1px; color: var(--warning); }
+
+/* Plan checks / legality */
+.numbers-checks {
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel);
+  padding: 6px 9px; margin: 0 0 10px; font-size: 11px; line-height: 1.4; min-width: 0; overflow-wrap: anywhere;
+}
+.numbers-checks.is-ok { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.numbers-checks.is-ok svg { color: var(--success); flex: none; }
+.numbers-checks.is-error { border-left: 2px solid var(--danger); }
+.numbers-checks-head { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; color: var(--ink-soft); }
+.numbers-checks-head svg { color: var(--warning); flex: none; }
+.numbers-checks.is-error .numbers-checks-head svg { color: var(--danger); }
+.numbers-checks-list {
+  margin: 4px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px;
+  color: var(--muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere;
+}
+.numbers-checks-details summary { cursor: pointer; color: var(--muted); font-size: 11px; margin-top: 4px; }
+
+/* Coverage tiers / clause detail */
+.numbers-cov-body { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.numbers-cov-tiers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; min-width: 0; }
+.numbers-cov-tier {
+  border: 1px solid var(--border); border-radius: 4px; background: var(--bg-elevated);
+  padding: 5px 7px; display: flex; flex-direction: column; gap: 1px; min-width: 0;
+}
+.numbers-cov-tier-label {
+  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted);
+}
+.numbers-cov-tier strong { font-family: var(--font-mono); font-size: 14px; color: var(--ink); line-height: 1.2; }
+.numbers-cov-tier-sub { font-size: 10px; color: var(--faint); overflow-wrap: anywhere; }
+.numbers-cov-tier.is-exact { border-color: rgba(110, 201, 139, 0.35); }
+.numbers-cov-tier.is-exact strong { color: var(--success); }
+.numbers-cov-tier.is-approx { border-color: rgba(224, 177, 95, 0.4); }
+.numbers-cov-tier.is-approx strong { color: var(--gold-bright); }
+.numbers-cov-tier.is-unmodeled { border-color: rgba(168, 145, 224, 0.35); }
+.numbers-cov-tier.is-unmodeled strong { color: #c9b8f2; }
+.numbers-cov-legend { margin: 0; font-size: 10.5px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+.numbers-cov-grid { margin-top: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.numbers-cov-grid h3:first-child { margin-top: 0; }
+.numbers-cov-assumptions {
+  display: block; margin-top: 2px; font-family: var(--font-mono); font-size: 10px; color: var(--faint); overflow-wrap: anywhere;
+}
+.numbers-cov-approx { display: block; margin-top: 2px; font-size: 10.5px; color: var(--muted); overflow-wrap: anywhere; }
+.numbers-cov-assumption-ids { margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
+.numbers-cov-assumption-ids code {
+  font-family: var(--font-mono); font-size: 9.5px; line-height: 1.5; padding: 1px 4px;
+  border: 1px solid var(--border); border-radius: 3px; background: var(--bg-elevated);
+  color: var(--ink-soft); overflow-wrap: anywhere;
+}
+.numbers-scenario-notes {
+  border: 1px solid var(--border); border-radius: 4px; background: var(--bg-elevated);
+  padding: 6px 8px; min-width: 0;
+}
+.numbers-scenario-notes h3 { margin-top: 0; }
+.numbers-coverage-details .sim-cov-list li,
+.numbers-enemy-coverage .sim-cov-list li { overflow-wrap: anywhere; }
 
 /* Collapsible scenario & settings: inline/open on desktop, compact toggle on mobile. */
 .numbers-settings-details { min-width: 0; margin: 0; }
@@ -133,6 +194,10 @@
 }
 
 @media (max-width: 560px) {
+  .numbers-cov-tiers { gap: 4px; }
+  .numbers-cov-tier { padding: 4px 5px; }
+  .numbers-cov-tier strong { font-size: 12.5px; }
+  .numbers-checks { padding: 5px 7px; }
   .numbers-breakdown .sim-bar-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px; column-gap: 8px; }
   .numbers-breakdown .sim-bar-label { grid-column: 1; grid-row: 1; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
   .numbers-breakdown .sim-bar-val { grid-column: 2; grid-row: 1; }

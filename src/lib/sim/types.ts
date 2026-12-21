@@ -1,3 +1,7 @@
+import type { ClauseCoverage, CoverageTier, EffectCoverage } from './ir';
+
+export type { ClauseCoverage, CoverageTier, EffectCoverage } from './ir';
+
 export type StatKey = 'health' | 'attack' | 'intelligence' | 'defense' | 'speed';
 export type DamageKind = 'attack' | 'spell' | 'indirect';
 export type RngMode = 'expected' | 'best' | 'worst';
@@ -33,6 +37,17 @@ export interface ScenarioWave {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type ScenarioProvenanceClaim = Record<string, any>;
 
+export interface ScenarioGateModifiers {
+  indirectDamageReductionPct?: number;
+}
+
+export interface ScenarioOffRaceGuest {
+  creatureId: string;
+  name: string;
+  family?: string;
+  count: number;
+}
+
 export interface ScenarioDef {
   id: string;
   name: string;
@@ -53,10 +68,35 @@ export interface ScenarioDef {
   provenance?: ScenarioProvenanceClaim[];
   unmodeled?: string[];
   notes?: string;
+  /* Documented profile / scenario fields carried by the data layer. */
+  traitName?: string;
+  traitId?: string;
+  traitText?: string;
+  gateModifiers?: ScenarioGateModifiers;
+  companionPool?: string[];
+  companionPoolSize?: number;
+  companionSample?: string[];
+  masterName?: string;
+  masteryTraitId?: string;
+  masteryTraitName?: string;
+  duplicateCreatureIds?: string[];
+  offRaceGuests?: ScenarioOffRaceGuest[];
+  raceChangeTraitIds?: string[];
+  avatarBacked?: boolean;
+  avatarCreatureId?: string;
+  avatarName?: string;
+  avatarClass?: string;
+  ultimateSpell?: string;
 }
 
 export interface ScenariosData {
-  meta: { snapshot: string; ruleset: string; gameBuildId: string; counts: Record<string, number> };
+  meta: {
+    snapshot: string;
+    ruleset: string;
+    gameBuildId: string;
+    counts: Record<string, number>;
+    gateModifiers?: ScenarioGateModifiers;
+  };
   scenarios: ScenarioDef[];
   notes?: string[];
 }
@@ -108,6 +148,8 @@ export interface SimOptions {
   enemyLevel: number | null;
   /** Custom encounter builder payload used when `scenario === 'custom'`. */
   encounter: SimEncounter | null;
+  /** Lightweight evaluation mode (optimizer): skips log/coverage-detail string overhead where safe. */
+  lightweight?: boolean;
 }
 
 export const DEFAULT_SIM_OPTIONS: SimOptions = {
@@ -152,6 +194,12 @@ export interface ResolvedScenario {
 export type EffectKind =
   | 'trait' | 'perk' | 'relic' | 'card' | 'guild' | 'gem-prop' | 'artifact-mod' | 'artifact-type' | 'spell' | 'fusion';
 
+export interface CoverageTierCounts {
+  exact: number;
+  approx: number;
+  unmodeled: number;
+}
+
 export interface CoverageEntry {
   kind: EffectKind;
   name: string;
@@ -161,6 +209,18 @@ export interface CoverageEntry {
   rules: string[];
   /** Why it is unmodeled / what was ignored. */
   ignored?: string;
+  /** Three-way classification for the full-coverage rebuild (optional until derive/UI switch to IR). */
+  tier?: CoverageTier;
+  /** Clause-level IR coverage rows (exact/approx/unmodeled per parsed clause). */
+  clauses?: ClauseCoverage[];
+  /** Effect-level IR summary for this entry, when available. */
+  effectCoverage?: EffectCoverage;
+  /** Assumption ids backing approx clauses/effect in this entry. */
+  assumptionIds?: string[];
+  /** Unmodeled clause/utility descriptions preserved alongside legacy `ignored`. */
+  unmodeledParts?: string[];
+  /** Optional source id linking this coverage entry to its EffectIR sourceId. */
+  sourceId?: string;
 }
 
 export interface CoverageSummary {
@@ -170,6 +230,22 @@ export interface CoverageSummary {
   entries: CoverageEntry[];
   /** Unmodeled effect names grouped for compact display. */
   ignored: string[];
+  /** Optional three-way counts for the full-coverage rebuild (clause-level when clauses are present). */
+  exact?: number;
+  approx?: number;
+  unmodeled?: number;
+  /** Clause-level rollup derived from entries[].clauses when present. */
+  clauses?: CoverageTierCounts;
+  /** Effect-level three-way counts from entries[].tier (falling back to modeled boolean). */
+  tierCounts?: CoverageTierCounts;
+  /** Clause-level percentage of exact clauses (0-100); approx/unmodeled are never counted as exact. */
+  exactPct?: number;
+  /** Clause-level percentage of executed clauses (exact + approx, 0-100). */
+  modeledPct?: number;
+  /** Clause-level percentage of approx clauses (0-100). */
+  approxPct?: number;
+  /** Optional alias of tierCounts for consumers that group counts by tier. */
+  byTier?: CoverageTierCounts;
 }
 
 export interface BoundaryMetrics {
@@ -218,6 +294,22 @@ export interface SimMetrics {
   clearTurns?: number | null;
   /** Total enemy target HP across the resolved encounter, when applicable. */
   encounterHp?: number;
+  /** Full-engine diagnostics (optional; never required by existing consumers). */
+  statusApplications?: number;
+  statusTicks?: number;
+  triggersFired?: number;
+  minionsSummoned?: number;
+  resurrections?: number;
+  dodges?: number;
+  crits?: number;
+  limitNotices?: string[];
+  /** Action/status/trigger usage counters for tests/diagnostics. */
+  engineStats?: {
+    actionTypes: Record<string, number>;
+    statusesApplied: Record<string, number>;
+    triggers: Record<string, number>;
+    damageByKind: Record<DamageKind, number>;
+  };
 }
 
 export interface CombatantSummary {

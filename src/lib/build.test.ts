@@ -2,9 +2,10 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  BASE_GEM_COUNT_FALLBACK, activePerkPoints, anointmentCap, artifactCost, createEmptyBuild, createEmptySlot,
-  defaultGemSlots, effectiveCreatureClass, extraGemSlots, fusedTraitId, gemSlotCount, isRoyalPerkActive, issuePriority, makeEmptyArtifact,
-  makeEmptyGem, makeEmptyNether, normalizeBuildGems, primaryTraitId, propSlotsForTier, relicCostTotal, specPerks,
+  BASE_GEM_COUNT_FALLBACK, activePerkPoints, anointmentCap, artifactCost, artifactSlotUnlocked, artifactTierRules,
+  createEmptyBuild, createEmptySlot, defaultGemSlots, effectiveBaseStats, effectiveCreatureClass, extraGemSlots,
+  fusedTraitId, gemSlotCount, isRoyalPerkActive, issuePriority, makeEmptyArtifact, makeEmptyGem, makeEmptyNether,
+  netherSlotUnlocked, normalizeBuildGems, primaryTraitId, propSlotsForTier, relicCostTotal, specPerks,
   summarizeIssues, syncGemSlots, traitRefsForSlot, validateBuild,
 } from './build';
 import { buildIndexes } from './data';
@@ -98,6 +99,7 @@ const ELIGIBLE_ANNOINTMENTS = data.perks.filter((p) => p.anointmentEligible).map
 function legalBuild(): Build {
   const b = createEmptyBuild(data.meta.snapshot, 'Test build');
   b.specializationId = 'spec:cleric';
+  b.party[0].creatureId = LIFE_CREATURE;
   return b;
 }
 
@@ -737,18 +739,29 @@ describe('trait helpers', () => {
 // validateBuild - baseline + samples
 // ===========================================================================
 describe('validateBuild: baseline', () => {
-  it('empty build yields no errors/warnings, only the missing-specialization info', () => {
+  it('empty build warns that no creatures are chosen and notes the missing specialization', () => {
     const b = createEmptyBuild(data.meta.snapshot);
     const issues = run(b);
     expect(errorsOf(issues)).toEqual([]);
-    expect(warningsOf(issues)).toEqual([]);
-    expect(issues).toHaveLength(1);
-    expect(issues[0]).toMatchObject({ id: 'team-no-spec', severity: 'info', scope: 'team', field: 'specialization' });
-    expect(summarizeIssues(issues)).toEqual({ error: 0, warning: 0, info: 1 });
+    expect(warningsOf(issues)).toHaveLength(1);
+    expect(issues).toHaveLength(2);
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'team-empty', severity: 'warning', scope: 'team', field: 'party', message: 'No creatures chosen yet.' }),
+      expect.objectContaining({ id: 'team-no-spec', severity: 'info', scope: 'team', field: 'specialization' }),
+    ]));
+    expect(summarizeIssues(issues)).toEqual({ error: 0, warning: 1, info: 1 });
   });
 
-  it('a legal build with a specialization produces no issues at all', () => {
+  it('a legal build with a specialization and a creature produces no issues at all', () => {
     expect(run(legalBuild())).toEqual([]);
+  });
+
+  it('clears the empty-party warning as soon as one creature is chosen', () => {
+    const b = createEmptyBuild(data.meta.snapshot);
+    b.specializationId = 'spec:cleric';
+    expect(warningsOf(run(b)).map((i) => i.id)).toEqual(['team-empty']);
+    b.party[2].creatureId = LIFE_CREATURE;
+    expect(run(b)).toEqual([]);
   });
 
   it('flags unknown specialization ids', () => {
@@ -763,6 +776,31 @@ describe('validateBuild: baseline', () => {
       s.fusionId = 'creature:also-nope';
     });
     expect(errorIds(b)).toEqual(['slot-1-creature-bad', 'slot-1-fusion-bad']);
+  });
+
+  it('flags self-fusion as an error on the fusion field', () => {
+    const b = buildWithSlot((s) => {
+      s.creatureId = LIFE_CREATURE;
+      s.fusionId = LIFE_CREATURE;
+    });
+    const issues = run(b);
+    const self = issues.find((i) => i.id === 'slot-1-fusion-self');
+    expect(self).toBeTruthy();
+    expect(self).toMatchObject({ severity: 'error', scope: 'slot', slotIndex: 0, field: 'fusion' });
+    expect(self!.message).toContain('cannot be fused with itself');
+    expect(errorsOf(issues).map((i) => i.id)).toEqual(['slot-1-fusion-self']);
+  });
+
+  it('allows the same fusion partner species across different slots', () => {
+    const b = legalBuild();
+    b.party[0].creatureId = LIFE_CREATURE;
+    b.party[0].fusionId = FUSION_CREATURE;
+    b.party[1].creatureId = CHAOS_CREATURE;
+    b.party[1].fusionId = FUSION_CREATURE;
+    // Two identical species in separate slots (same primary and partner) is also allowed.
+    b.party[2].creatureId = LIFE_CREATURE;
+    b.party[2].fusionId = FUSION_CREATURE;
+    expect(run(b)).toEqual([]);
   });
 });
 
@@ -1221,10 +1259,12 @@ describe('validateBuild: spell gems', () => {
 
   it('does not apply the class check when no creature is selected or when classes match', () => {
     const noCreature = buildWithSlot((s) => {
+      s.creatureId = null;
       s.artifact.typeId = 'shield';
       s.gems = [gem({ spellId: CHAOS_BOLT, tier: 1 })];
     });
-    expect(run(noCreature)).toEqual([]);
+    expect(errorsOf(run(noCreature))).toEqual([]);
+    expect(warningsOf(run(noCreature)).map((i) => i.id)).toEqual(['team-empty']);
 
     const matching = lifeSlotWithGems([gem({ spellId: HEALING, tier: 1 })]);
     expect(run(matching)).toEqual([]);
@@ -1622,7 +1662,7 @@ describe('summarizeIssues / issuePriority', () => {
     const b = createEmptyBuild(data.meta.snapshot);
     b.relics = [{ id: 'r1', relicId: 'relic:arbiter', bearer: null, rank: 5 }];
     const summary = summarizeIssues(run(b));
-    expect(summary).toEqual({ error: 0, warning: 1, info: 1 });
+    expect(summary).toEqual({ error: 0, warning: 2, info: 1 });
   });
 
   it('issuePriority orders errors before warnings before info', () => {
@@ -1676,5 +1716,227 @@ describe('fusion class inheritance', () => {
     const plainWrong = classIssues(plain);
     expect(plainWrong).toHaveLength(1);
     expect(plainWrong[0].message).toMatch(/Aegis Angel is Life/);
+  });
+});
+
+describe('effectiveBaseStats', () => {
+  type BaseStats = { health: number; attack: number; intelligence: number; defense: number; speed: number; total: number };
+  const makeStats = (health: number, attack: number, intelligence: number, defense: number, speed: number): BaseStats => ({
+    health, attack, intelligence, defense, speed, total: health + attack + intelligence + defense + speed,
+  });
+
+  function withCreatures(entries: Record<string, BaseStats | null>): DataIndexes {
+    const cloned = new Map(index.creatureById);
+    for (const [id, stats] of Object.entries(entries)) {
+      const template = cloned.get(LIFE_CREATURE)!;
+      cloned.set(id, { ...template, id, name: id, baseStats: stats });
+    }
+    return { ...index, creatureById: cloned };
+  }
+
+  it('returns null when no creature is chosen or no base stats exist', () => {
+    expect(effectiveBaseStats(createEmptySlot(), index)).toBeNull();
+    const noStatsIndex = withCreatures({
+      'creature:no-stats-a': null,
+      'creature:no-stats-b': null,
+    });
+    const slot = createEmptySlot();
+    slot.creatureId = 'creature:no-stats-a';
+    expect(effectiveBaseStats(slot, noStatsIndex)).toBeNull();
+    slot.fusionId = 'creature:no-stats-b';
+    expect(effectiveBaseStats(slot, noStatsIndex)).toBeNull();
+  });
+
+  it('uses the primary creature base stats without a fusion partner', () => {
+    const primary = index.creatureById.get(LIFE_CREATURE)!.baseStats!;
+    const slot = createEmptySlot();
+    slot.creatureId = LIFE_CREATURE;
+    const stats = effectiveBaseStats(slot, index);
+    expect(stats).toEqual({
+      health: primary.health,
+      attack: primary.attack,
+      intelligence: primary.intelligence,
+      defense: primary.defense,
+      speed: primary.speed,
+      total: primary.health + primary.attack + primary.intelligence + primary.defense + primary.speed,
+    });
+  });
+
+  it('floors each averaged stat when both parents have base stats', () => {
+    const customIndex = withCreatures({
+      'creature:odd-a': makeStats(5, 9, 11, 13, 15),
+      'creature:odd-b': makeStats(4, 8, 12, 12, 16),
+    });
+    const slot = createEmptySlot();
+    slot.creatureId = 'creature:odd-a';
+    slot.fusionId = 'creature:odd-b';
+    // 4.5 -> 4, 8.5 -> 8, 11.5 -> 11, 12.5 -> 12, 15.5 -> 15 (floor, not round).
+    expect(effectiveBaseStats(slot, customIndex)).toEqual({
+      health: 4, attack: 8, intelligence: 11, defense: 12, speed: 15, total: 50,
+    });
+  });
+
+  it('matches the simulator average for real creature pairs', () => {
+    const primary = index.creatureById.get(LIFE_CREATURE)!.baseStats!;
+    const partner = index.creatureById.get(FUSION_CREATURE)!.baseStats!;
+    const slot = createEmptySlot();
+    slot.creatureId = LIFE_CREATURE;
+    slot.fusionId = FUSION_CREATURE;
+    const expectedHealth = Math.floor((primary.health + partner.health) / 2);
+    const expectedAttack = Math.floor((primary.attack + partner.attack) / 2);
+    const expectedInt = Math.floor((primary.intelligence + partner.intelligence) / 2);
+    const expectedDef = Math.floor((primary.defense + partner.defense) / 2);
+    const expectedSpeed = Math.floor((primary.speed + partner.speed) / 2);
+    expect(effectiveBaseStats(slot, index)).toEqual({
+      health: expectedHealth,
+      attack: expectedAttack,
+      intelligence: expectedInt,
+      defense: expectedDef,
+      speed: expectedSpeed,
+      total: expectedHealth + expectedAttack + expectedInt + expectedDef + expectedSpeed,
+    });
+  });
+
+  it('falls back to whichever parent has base stats (asymmetric missing stats)', () => {
+    const statsA = makeStats(30, 20, 15, 10, 5);
+    const statsB = makeStats(12, 8, 6, 4, 2);
+    const customIndex = withCreatures({
+      'creature:only-a': statsA,
+      'creature:missing-a': null,
+      'creature:only-b': statsB,
+      'creature:missing-b': null,
+    });
+
+    const missingPartner = createEmptySlot();
+    missingPartner.creatureId = 'creature:only-a';
+    missingPartner.fusionId = 'creature:missing-b';
+    expect(effectiveBaseStats(missingPartner, customIndex)).toEqual({ ...statsA });
+
+    const missingPrimary = createEmptySlot();
+    missingPrimary.creatureId = 'creature:missing-a';
+    missingPrimary.fusionId = 'creature:only-b';
+    expect(effectiveBaseStats(missingPrimary, customIndex)).toEqual({ ...statsB });
+
+    const unknownPartner = createEmptySlot();
+    unknownPartner.creatureId = 'creature:only-a';
+    unknownPartner.fusionId = 'creature:does-not-exist';
+    expect(effectiveBaseStats(unknownPartner, customIndex)).toEqual({ ...statsA });
+
+    const partnerOnly = createEmptySlot();
+    partnerOnly.fusionId = 'creature:only-b';
+    expect(effectiveBaseStats(partnerOnly, customIndex)).toEqual({ ...statsB });
+  });
+});
+
+describe('data-driven artifact tier rules', () => {
+  it('derives the documented 2.0 tiers from rules.artifactSlots', () => {
+    const rules = artifactTierRules(data);
+    expect(rules.statSlotTiers).toEqual([3, 10, 35]);
+    expect(rules.trickSlotTiers).toEqual([5, 25]);
+    expect(rules.artifactTraitTier).toBe(15);
+    expect(rules.artifactSpellTier).toBe(50);
+    expect(rules.netherTier).toBe(50);
+    expect(rules.netherRequiresExtraUpgrade).toBe(true);
+    expect(rules.maxTier).toBe(data.rules.artifactRules.maxTier);
+    expect(artifactSlotUnlocked({ tier: 15, requiresExtraUpgrade: false }, 15, false)).toBe(true);
+    expect(artifactSlotUnlocked({ tier: 15, requiresExtraUpgrade: false }, 14, false)).toBe(false);
+    expect(artifactSlotUnlocked({ tier: 50, requiresExtraUpgrade: true }, 50, false)).toBe(false);
+    expect(artifactSlotUnlocked({ tier: 50, requiresExtraUpgrade: true }, 50, true)).toBe(true);
+    expect(netherSlotUnlocked(49, true, data)).toBe(false);
+    expect(netherSlotUnlocked(50, false, data)).toBe(false);
+    expect(netherSlotUnlocked(50, true, data)).toBe(true);
+  });
+
+  it('uses customized artifactSlots tiers for validation instead of hardcoded numbers', () => {
+    const customSlots = [
+      { id: 'stat1', type: 'stat' as const, label: 'Stat Slot I', tier: 2 },
+      { id: 'trick1', type: 'trick' as const, label: 'Trick Slot I', tier: 4 },
+      { id: 'stat2', type: 'stat' as const, label: 'Stat Slot II', tier: 8 },
+      { id: 'trait', type: 'trait' as const, label: 'Trait Slot', tier: 9 },
+      { id: 'trick2', type: 'trick' as const, label: 'Trick Slot II', tier: 12 },
+      { id: 'stat3', type: 'stat' as const, label: 'Stat Slot III', tier: 20 },
+      { id: 'spell', type: 'spell' as const, label: 'Spell Slot', tier: 30 },
+      { id: 'nether', type: 'nether' as const, label: 'Nether Slot', tier: 40, requiresExtraUpgrade: true },
+    ];
+    const custom: AppData = { ...data, rules: { ...data.rules, artifactSlots: customSlots } };
+    expect(artifactTierRules(custom)).toMatchObject({
+      statSlotTiers: [2, 8, 20],
+      trickSlotTiers: [4, 12],
+      artifactTraitTier: 9,
+      artifactSpellTier: 30,
+      netherTier: 40,
+      netherRequiresExtraUpgrade: true,
+    });
+
+    const traitLocked = buildWithSlot((s) => {
+      s.artifact.typeId = 'shield';
+      s.artifact.tier = 8;
+      s.artifactTraitId = LORD_TRAIT;
+    });
+    expect(validateBuild(traitLocked, custom, index).map((i) => i.id)).toEqual(['slot-1-artifact-trait-locked']);
+    traitLocked.party[0].artifact.tier = 9;
+    expect(validateBuild(traitLocked, custom, index)).toEqual([]);
+
+    const spellLocked = buildWithSlot((s) => {
+      s.artifact.typeId = 'shield';
+      s.artifact.tier = 29;
+      s.artifact.spellSlotId = HEALING;
+    });
+    expect(validateBuild(spellLocked, custom, index).map((i) => i.id)).toEqual(['slot-1-artifact-spell-locked']);
+    spellLocked.party[0].artifact.tier = 30;
+    expect(validateBuild(spellLocked, custom, index)).toEqual([]);
+
+    const traitAndSpell = buildWithSlot((s) => {
+      s.artifact.typeId = 'shield';
+      s.artifact.tier = 30;
+      s.artifactTraitId = LORD_TRAIT;
+      s.artifact.spellSlotId = HEALING;
+    });
+    expect(validateBuild(traitAndSpell, custom, index)).toEqual([]);
+
+    const stat3Locked = buildWithSlot((s) => {
+      s.artifact.typeId = 'shield';
+      s.artifact.tier = 19;
+      s.artifact.statSlots[2] = STAT_MOD;
+    });
+    expect(validateBuild(stat3Locked, custom, index).map((i) => i.id)).toEqual(['slot-1-stat-locked-2']);
+
+    const trick2Locked = buildWithSlot((s) => {
+      s.artifact.typeId = 'shield';
+      s.artifact.tier = 11;
+      s.artifact.trickSlots[1] = TRICK_MOD;
+    });
+    expect(validateBuild(trick2Locked, custom, index).map((i) => i.id)).toEqual(['slot-1-trick-locked-1']);
+
+    const netherAt39 = buildWithSlot((s) => {
+      s.artifact.typeId = 'shield';
+      s.artifact.tier = 39;
+      s.artifact.extraUpgrade = true;
+      s.nether.enabled = true;
+    });
+    expect(validateBuild(netherAt39, custom, index).map((i) => i.id).sort()).toEqual(['slot-1-artifact-extra-early', 'slot-1-nether-locked']);
+
+    const netherAt40 = buildWithSlot((s) => {
+      s.artifact.typeId = 'shield';
+      s.artifact.tier = 40;
+      s.artifact.extraUpgrade = true;
+      s.nether.enabled = true;
+    });
+    expect(validateBuild(netherAt40, custom, index)).toEqual([]);
+  });
+
+  it('honours a nether rule that does not require the extra upgrade', () => {
+    const noExtraSlots = data.rules.artifactSlots.map((rule) => (
+      rule.type === 'nether' ? { ...rule, tier: 40, requiresExtraUpgrade: false } : rule
+    ));
+    const custom: AppData = { ...data, rules: { ...data.rules, artifactSlots: noExtraSlots } };
+    expect(artifactTierRules(custom).netherRequiresExtraUpgrade).toBe(false);
+    expect(netherSlotUnlocked(40, false, custom)).toBe(true);
+    const unlocked = buildWithSlot((s) => {
+      s.artifact.typeId = 'shield';
+      s.artifact.tier = 40;
+      s.nether.enabled = true;
+    });
+    expect(validateBuild(unlocked, custom, index)).toEqual([]);
   });
 });

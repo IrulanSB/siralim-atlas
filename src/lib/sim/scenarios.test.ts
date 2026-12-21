@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { AppData, DataIndexes } from '../types';
+import type { AppData, DataIndexes, ScenarioDef } from '../types';
 import {
   resolveSimScenario, scenarioObjective, scenarioSummary, describeScenario,
 } from './scenarios';
-import { DEFAULT_SIM_OPTIONS, type ScenarioDef, type ScenarioEnemySpec, type ScenariosData, type SimOptions } from './types';
+import { DEFAULT_SIM_OPTIONS, type ScenarioEnemySpec, type ScenariosData, type SimOptions } from './types';
 
 const META: ScenariosData['meta'] = {
   snapshot: 'test-snapshot',
@@ -618,6 +618,62 @@ describe('resolveSimScenario', () => {
     }
   });
 
+  it('uses documented Gate profile fields in warnings without stale proxy wording', () => {
+    const enriched = makeDef({
+      id: 'gate:enriched',
+      name: '4080 — Enriched Gate',
+      category: 'gate',
+      difficulty: 3,
+      allyLevel: 100,
+      enemyLevel: null,
+      statsPolicy: 'proxy',
+      confidence: 'template',
+      avatarBacked: true,
+      avatarCreatureId: 'creature:4080',
+      avatarName: '4080',
+      avatarClass: 'Chaos',
+      avatarBaseStats: { health: 38, attack: 18, intelligence: 18, defense: 18, speed: 18 },
+      ultimateSpell: 'Heat Beam',
+      traitId: 'gotg:reflection',
+      traitName: 'Reflection',
+      traitText: 'Reflects harmful actions sometimes.',
+      gateModifiers: { indirectDamageReductionPct: 65 },
+      companionPoolSize: 32,
+      companionSample: ['creature:a'],
+      unmodeled: [
+        "Gate challenge trait 'Reflection' (gotg:reflection) and other god-specific mechanics are documented but not simulated.",
+        "The wiki's global Gate modifier — a 65% indirect damage reduction on all enemies — is recorded in gateModifiers.indirectDamageReductionPct but is not yet consumed by the engine.",
+        'Companions are a representative draw from pool from the god realm\'s Roaming-race pool, not the game\'s exact random 5-creature roll.',
+      ],
+    });
+    const enrichedData = makeData([enriched]);
+    const enrichedIndex = makeIndex([enriched]);
+    const res = resolveSimScenario(
+      opts({ scenario: 'library', scenarioId: 'gate:enriched', level: 250 }),
+      enrichedData,
+      enrichedIndex,
+    );
+    expect(res).toMatchObject({
+      kind: 'library', category: 'gate', allyLevel: 100, enemyLevel: 200, confidence: 'template', statsPolicy: 'proxy',
+    });
+    expect(res.warnings).toHaveLength(1);
+    expect(res.warnings[0]).toContain('Avatar-backed god template');
+    expect(res.warnings[0]).toContain('representative sample from a 32-creature pool');
+    expect(res.warnings[0]).toContain('65% indirect DR');
+    expect(res.warnings[0]).toContain('Reflection');
+    expect(res.warnings[0]).toMatch(/applied|modeled/i);
+    expect(res.warnings[0]).not.toMatch(/not simulated/i);
+    expect(res.warnings[0]).not.toMatch(/verified|official/i);
+    expect(res.unmodeled.join(' ')).not.toMatch(/not simulated|not yet consumed/i);
+    expect(res.unmodeled.join(' ')).toMatch(/applied to every Gate enemy/i);
+    expect(res.unmodeled.join(' ')).toMatch(/modeled via effect IR/i);
+    expect(res.unmodeled.some((note) => /representative draw from pool/i.test(note))).toBe(true);
+    const summary = describeScenario(res);
+    expect(summary.badges).toContain('Wiki template');
+    expect(summary.badges).toContain('Proxy stats');
+    expect(summary.badges.join(' ')).not.toMatch(/verified|official/i);
+  });
+
   it('handles unknown runtime scenario values defensively', () => {
     const res = resolveSimScenario(opts({ scenario: 'bogus' as SimOptions['scenario'] }), data, index);
     expect(res).toMatchObject({ id: 'fallback-dummy', kind: 'fallback-dummy', objective: 'dummy', waves: [] });
@@ -662,7 +718,7 @@ describe('scenario helpers', () => {
     expect(library.badges).toContain('Library');
     expect(library.badges).toContain('Gate of the Gods');
     expect(library.badges).toContain('Clear · damage capped at HP');
-    expect(library.badges).toContain('Proxy');
+    expect(library.badges).toContain('Proxy template');
     expect(library.badges).toContain('Proxy stats');
     expect(library.badges).toContain('1 warning');
 
@@ -672,8 +728,14 @@ describe('scenario helpers', () => {
     expect(realm.detail).toContain('2 waves / 3 enemies');
     expect(realm.detail).toContain('Ally Lv 100 vs enemy Lv 250');
     expect(realm.detail).toContain('RD 45');
-    expect(realm.badges).toContain('Verified');
+    expect(realm.badges).toContain('Data-backed');
     expect(realm.badges).toContain('Data-backed stats');
+    expect(realm.badges.join(' ')).not.toMatch(/verified|official/i);
+
+    const template = scenarioSummary(opts({ scenario: 'library', scenarioId: 'falsegod:mixed' }), data, index);
+    expect(template.badges).toContain('Wiki template');
+    expect(template.badges).toContain('Mixed stats');
+    expect(template.badges.join(' ')).not.toMatch(/verified|official/i);
 
     const custom = scenarioSummary(
       opts({

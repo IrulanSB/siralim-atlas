@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { AppData, DataIndexes, PickerItem, SourceClaim } from '../../lib/types';
+import { creatureThemeIds, creatureThemeTokens, gemPropFamily, gemPropFamilyRank } from '../../lib/pickerUtils';
 
 /** Searchable text built from an item's source claims: kinds, labels, locations and costs. */
 function claimSearch(claims: SourceClaim[] | undefined): string {
@@ -32,6 +33,8 @@ export function usePickerItemSets(data: AppData, index: DataIndexes): PickerItem
       const badges: NonNullable<PickerItem['badges']> = [];
       if (c.isNew2_0) badges.push({ label: '2.0', tone: 'gold' });
       if (!c.hasStats || !c.baseStats) badges.push({ label: 'No stats', tone: 'neutral' });
+      // Theme tokens power the picker's archetype dropdown without re-scanning trait text.
+      const themes = creatureThemeIds(`${c.traitName ?? ''} ${trait?.text ?? ''}`, c);
       return {
         id: c.id,
         title: c.name,
@@ -40,7 +43,7 @@ export function usePickerItemSets(data: AppData, index: DataIndexes): PickerItem
         badges: badges.length ? badges : undefined,
         accent: c.klass || undefined,
         group: c.klass || 'Other',
-        searchText: `${c.traitName} ${trait?.materialName ?? c.materialName} ${c.family} ${c.race} ${c.isNew2_0 ? '2.0 new' : ''} ${claimSearch(c.acquisition)}`,
+        searchText: `${c.traitName} ${trait?.materialName ?? c.materialName} ${c.family} ${c.race} ${c.isNew2_0 ? '2.0 new' : ''} ${claimSearch(c.acquisition)} ${creatureThemeTokens(themes)}`,
       };
     });
 
@@ -91,15 +94,26 @@ export function usePickerItemSets(data: AppData, index: DataIndexes): PickerItem
       }
     }
 
-    const gemProps: PickerItem[] = data.gemProps.map((p) => ({
-      id: p.id,
-      title: p.name,
-      subtitle: p.materialName || 'Material not documented',
-      description: p.text,
-      meta: p.god || undefined,
-      badges: isUnknownMaterial(p.materialName) ? [{ label: 'Unknown', tone: 'neutral' }] : undefined,
-      searchText: `${p.materialName} ${p.god} ${p.key} ${claimSearch(p.acquisition)}`,
-    }));
+    // Gem properties: grouped into families so the 28 rows stay scannable and the
+    // jewel/god + effect text travel with every row (names alone are ambiguous).
+    const gemProps: PickerItem[] = [...data.gemProps]
+      .map((p) => ({ prop: p, family: gemPropFamily(p) }))
+      .sort((a, b) => gemPropFamilyRank(a.family) - gemPropFamilyRank(b.family)
+        || a.prop.name.localeCompare(b.prop.name)
+        || a.prop.id.localeCompare(b.prop.id))
+      .map(({ prop: p, family }) => {
+        const jewel = isUnknownMaterial(p.materialName) ? 'Jewel not documented' : p.materialName;
+        const god = p.god ? `God: ${p.god}` : 'God not documented';
+        return {
+          id: p.id,
+          title: p.name,
+          subtitle: `Jewel: ${jewel} · ${god}`,
+          description: p.text || p.name,
+          badges: isUnknownMaterial(p.materialName) ? [{ label: 'Unknown jewel', tone: 'neutral' }] : undefined,
+          group: family,
+          searchText: `${p.materialName} ${p.god} ${p.key} ${family} ${claimSearch(p.acquisition)}`,
+        };
+      });
 
     return { creatures, traits, spells, statMods, trickMods, gemProps };
   }, [data, index]);

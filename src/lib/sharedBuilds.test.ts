@@ -71,7 +71,6 @@ const record: SharedBuildRecord = {
   author: 'Submitter',
   credit: 'Submitter Credit',
   description: 'Synthetic shared build fixture.',
-  license: 'cc-by-4.0',
   reviewer: 'Reviewer',
   reviewedAt: '2026-12-01T00:00:00.000Z',
   approvedAt: '2026-12-02T00:00:00.000Z',
