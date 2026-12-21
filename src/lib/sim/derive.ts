@@ -7,7 +7,10 @@ import {
   type ArtifactModModel, type BasePassiveModel, type DealtMods, type GemPropModel, type PerkModel, type RelicModel,
   type SimStatus, type SpellModel, type TraitModel,
 } from './effects';
-import type { CoverageEntry, CoverageSummary, SimOptions, StatBlock, StatKey } from './types';
+import type {
+  CoverageEntry, CoverageSummary, ResolvedScenario, ScenarioEnemySpec, SimOptions, StatBlock, StatKey,
+} from './types';
+import { resolveSimScenario } from './scenarios';
 
 export interface GemRuntime {
   gemIndex: number;
@@ -28,6 +31,8 @@ export interface ArtifactTriggerRuntime {
 
 export interface FighterRuntime {
   side: 'ally' | 'enemy';
+  /** Stable per-battle identity used to resolve status sources across waves. */
+  uid: string;
   slot: number | null;
   name: string;
   creatureId: string | null;
@@ -71,9 +76,38 @@ export interface PartyPassive {
   model: BasePassiveModel;
 }
 
+export interface EnemyRuntime extends FighterRuntime {
+  side: 'enemy';
+  /** Stable identity (wave + slot based). */
+  uid: string;
+  wave: number;
+  waveLabel: string;
+  /** 0-based position within its wave. */
+  enemyIndex: number;
+  isBoss: boolean;
+  isProxy: boolean;
+  level: number;
+  label?: string;
+  spec: ScenarioEnemySpec;
+}
+
+export interface EnemyWaveRuntime {
+  wave: number;
+  label: string;
+  enemies: EnemyRuntime[];
+}
+
 export interface DerivedParty {
   options: SimOptions;
+  /** Resolved scenario (levels, objective, warnings, unmodeled notes). */
+  resolvedScenario: ResolvedScenario;
   allies: FighterRuntime[];
+  /** Derived enemy wave templates for library/custom scenarios (empty for dummy/legacy presets). */
+  enemyWaves: EnemyWaveRuntime[];
+  /** Flattened enemy templates, in wave/slot order. */
+  enemyTemplates: EnemyRuntime[];
+  /** Enemy-only coverage (kept separate from player coverage/optimizer scoring). */
+  enemyCoverage: CoverageSummary;
   /** Party-wide passive sources: team-wide traits, perks, parsed card effects. */
   partyPassives: PartyPassive[];
   perkModels: { perk: Perk; model: PerkModel; rank: number }[];
@@ -199,10 +233,373 @@ const STAT_WORD: Record<string, StatKey> = {
   health: 'health', attack: 'attack', intelligence: 'intelligence', defense: 'defense', speed: 'speed',
 };
 
+/* -------------------------------------------------------------------------- */
+/* Enemy derivation                                                           */
+/* -------------------------------------------------------------------------- */
+
+interface EnemyDerivation {
+  waves: EnemyWaveRuntime[];
+  templates: EnemyRuntime[];
+  coverage: CoverageSummary;
+  warnings: string[];
+}
+
+interface EnemyWorking {
+  spec: ScenarioEnemySpec;
+  name: string;
+  family: string;
+  klass: string;
+  rawBase: StatBlock;
+  isBoss: boolean;
+  isProxy: boolean;
+  level: number;
+  statScale: number;
+  enemyIndex: number;
+  traitIds: string[];
+  traitModels: TraitModel[];
+  traitNames: string[];
+  gemModels: GemRuntime[];
+  spellGemNames: string[];
+  fusionId: string | null;
+}
+
+const enemyDerivationCache = new WeakMap<object, Map<string, EnemyDerivation>>();
+
+function enemyScenarioKey(resolved: ResolvedScenario): string {
+  return JSON.stringify({
+    kind: resolved.kind,
+    id: resolved.id,
+    enemyLevel: resolved.enemyLevel,
+    waves: resolved.waves,
+  });
+}
+
+function clampEnemyLevel(v: unknown, fallback: number): number {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  if (!Number.isFinite(n)) return Math.max(1, Math.min(100000, Math.round(fallback)));
+  return Math.max(1, Math.min(100000, Math.round(n)));
+}
+
+function clampStatScale(v: unknown): number {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  if (!Number.isFinite(n) || n <= 0) return 1;
+  return Math.max(0.01, Math.min(100, n));
+}
+
+function emptyDerivation(): EnemyDerivation {
+  return { waves: [], templates: [], coverage: summarizeCoverage([]), warnings: [] };
+}
+
+function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): EnemyDerivation {
+  const entries: CoverageEntry[] = [];
+  const warnings: string[] = [];
+  const cov = (kind: CoverageEntry['kind'], name: string, modeled: boolean, rules: string[], ignored?: string, slotLabel?: string) => {
+    entries.push({ kind, name, modeled, rules, ignored, slotLabel });
+  };
+  const wavesOut: EnemyWaveRuntime[] = [];
+  const templates: EnemyRuntime[] = [];
+  const resolvedWaves = Array.isArray(resolved.waves) ? resolved.waves : [];
+
+  for (let w = 0; w < resolvedWaves.length; w += 1) {
+    const specs = Array.isArray(resolvedWaves[w]) ? resolvedWaves[w] : [];
+    const waveNumber = w + 1;
+    const waveLabel = `Wave ${waveNumber}`;
+    const working: EnemyWorking[] = [];
+
+    for (let sIdx = 0; sIdx < specs.length; sIdx += 1) {
+      const spec = specs[sIdx];
+      if (!spec || typeof spec !== 'object') continue;
+      const enemyNumber = sIdx + 1;
+      const slotLabel = `${waveLabel} · Enemy ${enemyNumber}`;
+      const rawLevel = spec.level;
+      const level = rawLevel != null ? clampEnemyLevel(rawLevel, resolved.enemyLevel) : Math.max(1, Math.min(100000, Math.round(resolved.enemyLevel)));
+      const statScale = clampStatScale(spec.statScale);
+      const isBoss = spec.isBoss === true;
+      const isProxy = !!spec.proxyStats;
+      const fusionId = typeof spec.fusionId === 'string' && spec.fusionId.trim() ? spec.fusionId.trim() : null;
+
+      let primary: Creature | undefined;
+      let partner: Creature | undefined;
+      let name: string;
+      let family: string;
+      let klass: string;
+      let rawBase: StatBlock;
+
+      if (isProxy) {
+        const ps = spec.proxyStats!;
+        rawBase = {
+          health: Number.isFinite(Number(ps.health)) ? Math.max(0, Number(ps.health)) : 0,
+          attack: Number.isFinite(Number(ps.attack)) ? Math.max(0, Number(ps.attack)) : 0,
+          intelligence: Number.isFinite(Number(ps.intelligence)) ? Math.max(0, Number(ps.intelligence)) : 0,
+          defense: Number.isFinite(Number(ps.defense)) ? Math.max(0, Number(ps.defense)) : 0,
+          speed: Number.isFinite(Number(ps.speed)) ? Math.max(0, Number(ps.speed)) : 0,
+        };
+        primary = spec.creatureId ? index.creatureById.get(spec.creatureId) : undefined;
+        partner = fusionId ? index.creatureById.get(fusionId) : undefined;
+        klass = typeof spec.proxyClass === 'string' && spec.proxyClass.trim() ? spec.proxyClass.trim() : 'Chaos';
+        name = (typeof spec.label === 'string' && spec.label.trim()) || primary?.name || `Enemy ${enemyNumber}`;
+        family = primary?.family || primary?.race || '';
+        cov('fusion', `Proxy stats: ${name}`, false, [
+          `Proxy base stats used (health ${rawBase.health}, attack ${rawBase.attack}, intelligence ${rawBase.intelligence}, defense ${rawBase.defense}, speed ${rawBase.speed}), scaled at enemy level ${level} as class ${klass}.`,
+          'Proxy/god stats are approximations and are not verified wiki creature stats.',
+        ], 'Proxy enemy stats are approximations, not data-backed wiki stats.', slotLabel);
+        warnings.push(`${slotLabel} (${name}): proxy enemy stats are approximations, not verified wiki data.`);
+      } else {
+        primary = spec.creatureId ? index.creatureById.get(spec.creatureId) : undefined;
+        if (!primary) {
+          cov('fusion', `Missing enemy: ${spec.creatureId ?? '(no creature)'}`, false, [],
+            'Creature id missing/not found in the data snapshot; enemy dropped (no average stat line substituted).', slotLabel);
+          warnings.push(`${slotLabel}: missing creature ${spec.creatureId ?? '(none)'} (not found); enemy dropped.`);
+          continue;
+        }
+        const sA = statsFromCreature(primary);
+        if (!sA) {
+          cov('fusion', `Missing enemy stats: ${primary.name}`, false, [],
+            'Creature has missing wiki base stats; enemy dropped (no average stat line substituted).', slotLabel);
+          warnings.push(`${slotLabel}: missing base stats for ${primary.name}; enemy dropped.`);
+          continue;
+        }
+        let raw = sA;
+        if (fusionId) {
+          partner = index.creatureById.get(fusionId);
+          const sB = statsFromCreature(partner ?? null);
+          if (!partner || !sB) {
+            cov('fusion', `Missing fusion partner: ${fusionId} (${primary.name})`, false, [],
+              'Fusion partner is missing or has missing wiki base stats; enemy dropped (no substituted average).', slotLabel);
+            warnings.push(`${slotLabel}: missing fusion partner ${fusionId} for ${primary.name} (or missing base stats); enemy dropped.`);
+            continue;
+          }
+          raw = avgStats(sA, sB);
+        }
+        klass = partner?.klass || primary.klass || '';
+        name = (typeof spec.label === 'string' && spec.label.trim()) || primary.name;
+        family = primary.family || primary.race || '';
+        rawBase = raw;
+      }
+
+      const traitModels: TraitModel[] = [];
+      const traitIds: string[] = [];
+      const traitNames: string[] = [];
+      const seenTraits = new Set<string>();
+      const addTraitById = (traitId: string | null | undefined, sourceLabel: string, note?: string) => {
+        if (!traitId || seenTraits.has(traitId)) return;
+        const trait = index.traitById.get(traitId);
+        if (!trait) {
+          seenTraits.add(traitId);
+          cov('trait', `${name}: ${sourceLabel} trait ${traitId} not found`, false, [],
+            `Unknown trait id ${traitId}; ignored for this enemy.`, slotLabel);
+          warnings.push(`${slotLabel} (${name}): unknown trait id ${traitId}; ignored.`);
+          return;
+        }
+        seenTraits.add(traitId);
+        const model = analyzeTrait(trait);
+        traitModels.push(model);
+        traitIds.push(trait.id);
+        traitNames.push(trait.name);
+        const rules = note ? [...model.rules, note] : model.rules;
+        cov('trait', `${name}: ${trait.name}`, model.modeled, rules, model.ignored, slotLabel);
+      };
+
+      addTraitById(primary?.traitId, 'Innate');
+      if (partner) addTraitById(partner.traitId, 'Fused');
+      for (const tid of spec.traitIds ?? []) addTraitById(tid, 'Extra');
+
+      // Spell Gems: only explicit enemy spec gems; class mismatch is allowed (class modifier uses spell class).
+      const gemModels: GemRuntime[] = [];
+      const spellGemNames: string[] = [];
+      const rawGems = Array.isArray(spec.gems) ? spec.gems : [];
+      for (let gi = 0; gi < rawGems.length; gi += 1) {
+        const gem = rawGems[gi];
+        if (!gem || typeof gem !== 'object' || typeof gem.spellId !== 'string' || !gem.spellId) continue;
+        const rawTier = Number(gem.tier);
+        let tierClamped = false;
+        let tier = Number.isFinite(rawTier) ? Math.round(rawTier) : 1;
+        if (!Number.isFinite(rawTier) || tier < 1 || tier > 15) {
+          tier = Number.isFinite(tier) ? Math.max(1, Math.min(15, tier)) : 1;
+          tierClamped = true;
+        }
+        const spell = index.spellById.get(gem.spellId);
+        if (!spell) {
+          cov('spell', `${name}: Gem ${gi + 1} unknown spell ${gem.spellId}`, false, [],
+            `Unknown spell id ${gem.spellId}; gem ignored.`, slotLabel);
+          warnings.push(`${slotLabel} (${name}): unknown spell gem id ${gem.spellId}; ignored.`);
+          continue;
+        }
+        const props: GemPropModel[] = [];
+        const propNames: string[] = [];
+        for (const pid of (gem.propertyIds ?? []).filter(Boolean) as string[]) {
+          const prop: GemProp | undefined = index.gemPropById.get(pid);
+          if (!prop) {
+            cov('gem-prop', `${name}: Gem ${gi + 1} unknown property ${pid}`, false, [],
+              `Unknown gem property id ${pid}; ignored.`, slotLabel);
+            warnings.push(`${slotLabel} (${name}): unknown gem property id ${pid}; ignored.`);
+            continue;
+          }
+          const pm = analyzeGemProp(prop);
+          props.push(pm);
+          propNames.push(prop.name);
+          cov('gem-prop', `${name}: Gem ${gi + 1} property: ${prop.name}`, pm.modeled, pm.rules, pm.ignored, slotLabel);
+        }
+        const sm = analyzeSpell(spell);
+        const rules = [...sm.rules];
+        if (tierClamped) rules.push(`Tier clamped to ${tier} (valid range 1..15)`);
+        if (spell.klass && klass && spell.klass !== klass) {
+          rules.push(`Off-class enemy gem allowed; damage uses the spell's ${spell.klass} class`);
+        }
+        const gemIndex = gemModels.length;
+        gemModels.push({ gemIndex, spell, model: sm, tier, props, propNames });
+        spellGemNames.push(spell.name);
+        cov('spell', `${name}: Gem ${gi + 1}: ${spell.name} (tier ${tier})`, sm.modeled, rules, sm.ignored, slotLabel);
+      }
+
+      working.push({
+        spec, name, family, klass, rawBase, isBoss, isProxy, level, statScale, enemyIndex: sIdx,
+        traitIds, traitModels, traitNames, gemModels, spellGemNames, fusionId,
+      });
+    }
+
+    if (working.length === 0) continue;
+    const waveIndex = wavesOut.length;
+    const effectiveWaveLabel = `Wave ${waveNumber}`;
+
+    // Enemy-side team-wide passives are scoped to the wave that owns them.
+    const teamPassives: BasePassiveModel[] = [];
+    for (const w of working) for (const m of w.traitModels) if (m.teamWide) teamPassives.push(m);
+    const classGemCounts: Record<string, number> = {};
+    for (const w of working) for (const g of w.gemModels) classGemCounts[g.spell.klass] = (classGemCounts[g.spell.klass] ?? 0) + 1;
+    const allWaveFamily = (race: string) => working.length > 0 && working.every((w) => w.family.toLowerCase() === race.trim().toLowerCase());
+    const enemies: EnemyRuntime[] = [];
+
+    for (const w of working) {
+      const statPct: Partial<Record<StatKey, number>> = {};
+      const dealt: DealtMods = { attack: 0, spell: 0, indirect: 0 };
+      const takenLess: number[] = [];
+      const statusLess: Partial<Record<SimStatus, number>> = {};
+      const classStrength: Record<string, number> = {};
+      let extraAttacks = 0;
+      let barrierPct = 0;
+      let spellPotency = 0;
+      const attackApplies: SimStatus[] = [];
+      let indirectTakenLess = 0;
+      let alwaysStrong = false;
+      let attackIntBlend = 0;
+      const spellClassPct: Record<string, number> = {};
+      let offClassSpellPct = 0;
+      let canaChance = 0;
+      let extraAttacksPerFusionMatch = 0;
+
+      const addPassive = (m: BasePassiveModel) => {
+        if (m.conditionAllRace && !allWaveFamily(m.conditionAllRace)) return;
+        addStatPct(statPct, m.statPct);
+        addDealt(dealt, m.dealtPct);
+        combineLess(takenLess, m.takenLessPct);
+        mergeStatusLess(statusLess, m.statusTakenLess);
+        extraAttacks += m.extraAttacks;
+        barrierPct += m.barrierPct;
+        spellPotency += m.spellPotencyPct;
+        for (const s of m.attackAppliesStatuses) if (!attackApplies.includes(s)) attackApplies.push(s);
+        indirectTakenLess = 1 - (1 - indirectTakenLess) * (1 - Math.min(0.95, m.indirectTakenLessPct));
+        if (m.alwaysStrong) alwaysStrong = true;
+        if (m.attackIntBlend > attackIntBlend) attackIntBlend = m.attackIntBlend;
+        for (const [k, v] of Object.entries(m.spellClassPct)) spellClassPct[k] = (spellClassPct[k] ?? 0) + (v ?? 0);
+        offClassSpellPct += m.offClassSpellPct;
+        canaChance = Math.max(canaChance, m.canaChance);
+        extraAttacksPerFusionMatch += m.extraAttacksPerFusionMatch;
+        if (m.divineFormPct > 0 && w.fusionId) {
+          const primaryStat = CLASS_PRIMARY_STAT[w.klass] ?? 'attack';
+          addStatPct(statPct, { [primaryStat]: m.divineFormPct } as Partial<Record<StatKey, number>>);
+        }
+        for (const ip of m.intPerGemClass) {
+          const count = classGemCounts[ip.klass] ?? 0;
+          if (count > 0) addStatPct(statPct, { intelligence: count * ip.pct });
+        }
+      };
+      for (const m of w.traitModels) if (!m.teamWide) addPassive(m);
+      for (const m of teamPassives) addPassive(m);
+
+      if (extraAttacksPerFusionMatch > 0 && w.fusionId) {
+        const same = working.filter((o) => o !== w && o.fusionId === w.fusionId).length;
+        extraAttacks += Math.min(6, extraAttacksPerFusionMatch * same);
+      }
+
+      const scaled = scaleBaseStats(w.rawBase, w.level, w.klass, false);
+      const boss = w.isBoss ? { health: 25, attack: 1.25, intelligence: 1.25, defense: 1.15, speed: 0.9 } : { health: 1, attack: 1, intelligence: 1, defense: 1, speed: 1 };
+      const safeStat = (v: number, min: number): number => (Number.isFinite(v) ? Math.max(min, Math.round(v)) : min);
+      const stats: StatBlock = {
+        health: safeStat(scaled.health * (1 + (statPct.health ?? 0)) * w.statScale * boss.health, 1),
+        attack: safeStat(scaled.attack * (1 + (statPct.attack ?? 0)) * w.statScale * boss.attack, 1),
+        intelligence: safeStat(scaled.intelligence * (1 + (statPct.intelligence ?? 0)) * w.statScale * boss.intelligence, 1),
+        defense: safeStat(scaled.defense * (1 + (statPct.defense ?? 0)) * w.statScale * boss.defense, 0),
+        speed: safeStat(scaled.speed * (1 + (statPct.speed ?? 0)) * w.statScale * boss.speed, 1),
+      };
+      const uid = `enemy:w${waveIndex}:s${w.enemyIndex}:${w.spec.creatureId ?? (w.isProxy ? 'proxy' : 'none')}`;
+      const enemy: EnemyRuntime = {
+        side: 'enemy', uid, slot: w.enemyIndex, name: w.name, creatureId: w.spec.creatureId ?? null, family: w.family, klass: w.klass,
+        stats, baseStats: w.rawBase, maxHp: stats.health, traitIds: w.traitIds, traitModels: w.traitModels, gemModels: w.gemModels,
+        artifactType: null, artifactTrigger: null, artifactLabel: null, relicLabel: null,
+        dealtPct: dealt, takenLessList: takenLess, statusTakenLess: statusLess,
+        extraAttacks: Math.min(6, extraAttacks), barrierPct: Math.min(10, barrierPct), spellPotencyPct: Math.min(10, spellPotency),
+        attackAppliesStatuses: attackApplies, classStrength, indirectTakenLess, alwaysStrong, attackIntBlend,
+        spellClassPct, offClassSpellPct, canaChance, missingStats: false,
+        traitNames: w.traitNames, spellGemNames: w.spellGemNames,
+        wave: waveIndex, waveLabel: effectiveWaveLabel, enemyIndex: w.enemyIndex, isBoss: w.isBoss, isProxy: w.isProxy,
+        level: w.level, label: w.name, spec: w.spec,
+      };
+      enemies.push(enemy);
+      templates.push(enemy);
+    }
+    wavesOut.push({ wave: waveIndex, label: effectiveWaveLabel, enemies });
+  }
+
+  return {
+    waves: wavesOut,
+    templates,
+    coverage: summarizeCoverage(entries),
+    warnings,
+  };
+}
+
+function deriveEnemyForcesCached(resolved: ResolvedScenario, data: AppData, index: DataIndexes): EnemyDerivation {
+  if (resolved.kind !== 'library' && resolved.kind !== 'custom') return emptyDerivation();
+  if (!Array.isArray(resolved.waves) || resolved.waves.length === 0) return emptyDerivation();
+  const key = enemyScenarioKey(resolved);
+  let perData = enemyDerivationCache.get(data as object);
+  if (!perData) {
+    perData = new Map<string, EnemyDerivation>();
+    enemyDerivationCache.set(data as object, perData);
+  }
+  const cached = perData.get(key);
+  if (cached) return cached;
+  const derived = deriveEnemyForces(resolved, index);
+  perData.set(key, derived);
+  return derived;
+}
+
 export function deriveParty(build: Build, data: AppData, index: DataIndexes, options: SimOptions): DerivedParty {
   const entries: CoverageEntry[] = [];
   const warnings: string[] = [];
   const avgBase = averageBaseStats(data);
+  let resolvedScenario = resolveSimScenario(options, data, index);
+  let enemyDerivation = deriveEnemyForcesCached(resolvedScenario, data, index);
+  if ((resolvedScenario.kind === 'library' || resolvedScenario.kind === 'custom') && enemyDerivation.waves.length === 0) {
+    const fallbackWarning = `No simulatable enemies could be derived for "${resolvedScenario.name}"; using the training dummy instead.`;
+    resolvedScenario = {
+      ...resolvedScenario,
+      kind: 'fallback-dummy',
+      objective: 'dummy',
+      enemyLevel: resolvedScenario.allyLevel,
+      warnings: [...resolvedScenario.warnings, fallbackWarning],
+      profileOnly: resolvedScenario.profileOnly,
+    };
+    enemyDerivation = {
+      waves: [],
+      templates: [],
+      coverage: enemyDerivation.coverage,
+      warnings: enemyDerivation.warnings,
+    };
+    warnings.push(fallbackWarning);
+  }
+  warnings.push(...enemyDerivation.warnings);
 
   const cov = (kind: CoverageEntry['kind'], name: string, modeled: boolean, rules: string[], ignored?: string, slotLabel?: string) => {
     entries.push({ kind, name, modeled, rules, ignored, slotLabel });
@@ -460,7 +857,7 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
     });
 
     const runtimeBase: WorkingFighter['runtime'] = {
-      side: 'ally', slot: i, name: primary.name, creatureId: primary.id, family: primary.family || primary.race || '',
+      side: 'ally', uid: `ally:${i}:${primary.id}`, slot: i, name: primary.name, creatureId: primary.id, family: primary.family || primary.race || '',
       klass, baseStats: raw, maxHp: 1, traitIds, traitModels, gemModels, artifactType, artifactTrigger,
       artifactLabel, relicLabel, missingStats, traitNames, spellGemNames,
       fused: !!partner, fusionId: slot.fusionId ?? null,
@@ -540,7 +937,7 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
 
     // Artifact stat slots duplicate add? baseStatPct already included gear stat slots; don't add again.
     // Trait/perk statPct from passives were added via addPassive. Base stat scaling below.
-    const scaled = scaleBaseStats(w.rawBase, options.level, w.runtime.klass, options.baseline.personality);
+    const scaled = scaleBaseStats(w.rawBase, resolvedScenario.allyLevel, w.runtime.klass, options.baseline.personality);
     const stats: StatBlock = {
       health: scaled.health * (1 + (statPct.health ?? 0)),
       attack: scaled.attack * (1 + (statPct.attack ?? 0)),
@@ -602,7 +999,11 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
 
   return {
     options,
+    resolvedScenario,
     allies,
+    enemyWaves: enemyDerivation.waves,
+    enemyTemplates: enemyDerivation.templates,
+    enemyCoverage: enemyDerivation.coverage,
     partyPassives,
     perkModels,
     coverage: summarizeCoverage(entries),

@@ -17,6 +17,7 @@ const data: AppData = {
   spells: readShard('spells'), specs: readShard('specs'), perks: readShard('perks'), relics: readShard('relics'),
   cards: readShard('cards'), artifactMods: readShard('artifactMods'), gemProps: readShard('gemProps'),
   reference: readShard('reference'), rules: readShard('rules'), communityBuilds: readShard('communityBuilds'),
+  scenarios: readShard('scenarios'),
 };
 const index = buildIndexes(data);
 const creature = (name: string) => {
@@ -39,7 +40,7 @@ function baseRequest(build: Build): OptimizerRequest {
     sim: { ...DEFAULT_SIM_OPTIONS, level: 100, horizon: 5, scenario: 'dummy', gearMode: 'max' },
     goals: { ...DEFAULT_GOALS },
     acquisition: { hardMaxRd: null, softCost: false },
-    moves: { fusions: true, order: true, traits: true, gems: true, artifacts: true, relics: true, perks: true, cards: true },
+    moves: { roster: true, fusions: true, order: true, traits: true, gems: true, artifacts: true, relics: true, perks: true, cards: true },
     specMode: 'lock',
     candidateMode: 'efreet-burning',
     requiredCreatureNames: [],
@@ -60,6 +61,8 @@ describe('optimizer', () => {
     expect(result.evaluatedCreatures).toBe(1329);
     expect(result.judged).toBeGreaterThan(50);
     expect(result.best.metrics.expectedDamage).toBeGreaterThan(result.baseline.expectedDamage);
+    expect(result.best.metrics.expectedDamage).toBeLessThan(1e12);
+    expect(result.best.metrics.bestDamage).toBeLessThan(1e12);
     expect(result.best.metrics.coveragePct).toBeGreaterThanOrEqual(75);
     expect(result.best.changes.length).toBeGreaterThan(0);
     expect(result.best.build.party.filter((s) => s.creatureId).length).toBe(6);
@@ -93,7 +96,7 @@ describe('optimizer', () => {
     const build = efreetBuild();
     const req = baseRequest(build);
     req.candidateMode = 'build';
-    req.moves = { fusions: false, order: false, traits: true, gems: false, artifacts: true, relics: false, perks: false, cards: false };
+    req.moves = { roster: true, fusions: false, order: false, traits: true, gems: false, artifacts: true, relics: false, perks: false, cards: false };
     req.requiredTraitNames = ['Smolder'];
     req.bannedCreatureNames = ['Volcanic Efreet'];
     req.timeBudgetMs = 2500;

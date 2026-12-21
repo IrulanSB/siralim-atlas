@@ -30,6 +30,7 @@ const data: AppData = {
   reference: readShard<AppData['reference']>('reference'),
   rules: readShard<AppData['rules']>('rules'),
   communityBuilds: readShard<AppData['communityBuilds']>('communityBuilds'),
+  scenarios: readShard<AppData['scenarios']>('scenarios'),
 };
 const index: DataIndexes = buildIndexes(data);
 

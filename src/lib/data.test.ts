@@ -1,7 +1,8 @@
 // @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { AppData, SourceClaim } from './types';
+import type { AppData, ScenarioDef, SourceClaim } from './types';
+import { buildIndexes } from './sim/dataCore';
 
 function readShard<T>(name: string): T {
   const url = new URL(`../../public/data/${name}.json`, import.meta.url);
@@ -23,9 +24,10 @@ const data: AppData = {
   reference: readShard<AppData['reference']>('reference'),
   rules: readShard<AppData['rules']>('rules'),
   communityBuilds: readShard<AppData['communityBuilds']>('communityBuilds'),
+  scenarios: readShard<AppData['scenarios']>('scenarios'),
 };
 
-const { meta, creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules } = data;
+const { meta, creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, scenarios } = data;
 
 type EntityWithClaims = { id: string; acquisition?: SourceClaim[]; unlock?: SourceClaim[] };
 const ENTITY_LISTS: Array<[string, EntityWithClaims[]]> = [
@@ -49,12 +51,18 @@ function claimsOf(entity: EntityWithClaims): SourceClaim[] {
 // Shards and meta counts
 // ===========================================================================
 describe('shard loading and meta counts', () => {
-  it('loads all 14 shards with the expected shapes', () => {
+  it('loads all 15 shards with the expected shapes', () => {
     expect(meta.name).toBe('Siralim Atlas');
     expect(meta.ruleset).toBe('Siralim Ultimate 2.0');
     expect(meta.snapshot).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(Array.isArray(meta.gaps)).toBe(true);
     expect(data.communityBuilds.builds.length).toBe(meta.counts.communityBuilds);
+    expect(Array.isArray(scenarios.scenarios)).toBe(true);
+    expect(scenarios.scenarios.length).toBe(meta.counts.scenarios);
+    expect(scenarios.meta.snapshot).toBe(meta.snapshot);
+    expect(scenarios.meta.ruleset).toBe(meta.ruleset);
+    expect(scenarios.meta.gameBuildId).toBe(meta.steamBuildId);
+    expect(scenarios.scenarios.length).toBeGreaterThan(0);
     for (const [name, list] of ENTITY_LISTS) {
       expect(Array.isArray(list), name).toBe(true);
       expect(list.length, name).toBeGreaterThan(0);
@@ -89,6 +97,7 @@ describe('shard loading and meta counts', () => {
       statuses: reference.statuses.length,
       minions: reference.minions.length,
       communityBuilds: data.communityBuilds.builds.length,
+      scenarios: scenarios.scenarios.length,
     };
     expect(Object.keys(actual).sort()).toEqual(Object.keys(meta.counts).sort());
     for (const [key, count] of Object.entries(actual)) {
@@ -123,7 +132,7 @@ describe('shard loading and meta counts', () => {
 
   it('coverage numbers in meta.coverage match the actual acquisition claims', () => {
     const coverageKeys = Object.keys(meta.coverage).sort();
-    expect(coverageKeys).toEqual(ENTITY_LISTS.map(([name]) => name).sort());
+    expect(coverageKeys).toEqual([...ENTITY_LISTS.map(([name]) => name), 'scenarios'].sort());
     for (const [name, list] of ENTITY_LISTS) {
       let total = 0;
       let sourced = 0;
@@ -142,6 +151,14 @@ describe('shard loading and meta counts', () => {
     // Derived coverage totals should add up to the shard sizes.
     expect(meta.coverage.spells.total).toBe(spells.length);
     expect(meta.coverage.creatures.total).toBe(creatures.length);
+    const scenarioSourced = scenarios.scenarios.filter((s) =>
+      (s.provenance ?? []).some((c) => c.confidence !== 'unknown' && c.evidence !== 'none' && c.evidence.trim().length > 0),
+    ).length;
+    expect(meta.coverage.scenarios).toEqual({
+      total: scenarios.scenarios.length,
+      sourced: scenarioSourced,
+      unknownOnly: scenarios.scenarios.length - scenarioSourced,
+    });
     // Rodian Mastery / Backer / special boss traits and trait materials without a documented standard wiki source stay Unknown.
     expect(meta.coverage.materials).toEqual({ total: materials.length, sourced: materials.length - 417, unknownOnly: 417 });
   });
@@ -453,6 +470,326 @@ describe('referential integrity', () => {
 });
 
 // ===========================================================================
+// Scenario library
+// ===========================================================================
+describe('scenario library', () => {
+  const list = scenarios.scenarios;
+  const byCat = (cat: ScenarioDef['category']) => list.filter((s) => s.category === cat);
+  const creatureById = new Map(creatures.map((c) => [c.id, c]));
+  const traitIds = new Set(traits.map((t) => t.id));
+  const spellIds = new Set(spells.map((s) => s.id));
+  const gemPropIds = new Set(gemProps.map((g) => g.id));
+  const realmNames = new Set(reference.godsAndRealms.map((g) => g.realm));
+  const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+  it('scenario meta and category counts match the approved scope', () => {
+    expect(scenarios.meta.snapshot).toBe(meta.snapshot);
+    expect(scenarios.meta.ruleset).toBe(meta.ruleset);
+    expect(scenarios.meta.gameBuildId).toBe(meta.steamBuildId);
+    expect(scenarios.meta.counts).toEqual({
+      total: 708, realm: 116, story: 21, nether: 105, gate: 300, master: 156, falsegod: 10,
+    });
+    expect(list).toHaveLength(708);
+    for (const cat of ['realm', 'story', 'nether', 'gate', 'master', 'falsegod'] as const) {
+      expect(byCat(cat).length, cat).toBe(scenarios.meta.counts[cat]);
+    }
+    expect(meta.counts.scenarios).toBe(708);
+    expect(meta.coverage.scenarios.total).toBe(708);
+    expect(meta.snapshotNotes.scenarios).toBeTruthy();
+    expect(meta.gaps.some((g) => g.startsWith('Scenarios:'))).toBe(true);
+    expect(scenarios.notes && scenarios.notes.length).toBeGreaterThan(0);
+  });
+
+  it('has unique ids, valid contract fields, resolved enemy references and well-formed provenance', () => {
+    expect(new Set(list.map((s) => s.id)).size).toBe(list.length);
+    const categories = new Set(['realm', 'story', 'nether', 'gate', 'master', 'falsegod']);
+    const confidences = new Set(['verified', 'template', 'profile', 'derived', 'proxy']);
+    const policies = new Set(['data-backed', 'mixed', 'proxy', 'profile-only']);
+    const evidenceSet = new Set(['game-files', 'patch-2.0', 'wiki', 'derived']);
+    const provConfidences = new Set(['verified', 'official', 'community', 'profile', 'template', 'derived', 'proxy']);
+    for (const s of list) {
+      expect(s.id.trim(), s.id).not.toBe('');
+      expect(s.name.trim(), s.id).not.toBe('');
+      expect(s.description.trim(), s.id).not.toBe('');
+      expect(categories.has(s.category), s.id).toBe(true);
+      expect(confidences.has(s.confidence), s.id).toBe(true);
+      expect(policies.has(s.statsPolicy), s.id).toBe(true);
+      expect(s.objective, s.id).toBe('clear');
+      expect(Array.isArray(s.waves), s.id).toBe(true);
+      expect(s.waves.length, s.id).toBeLessThanOrEqual(10);
+      if (s.statsPolicy === 'profile-only') expect(s.waves, s.id).toEqual([]);
+      expect(s.provenance?.length, s.id).toBeGreaterThan(0);
+      for (const c of s.provenance ?? []) {
+        expect(c.kind.trim(), s.id).not.toBe('');
+        expect(c.label.trim(), s.id).not.toBe('');
+        expect(evidenceSet.has(c.evidence), `${s.id}: evidence ${c.evidence}`).toBe(true);
+        expect(provConfidences.has(c.confidence), `${s.id}: confidence ${c.confidence}`).toBe(true);
+        if (c.sourceUrl) {
+          expect(c.sourceUrl, s.id).toMatch(/^https:\/\//);
+          const host = new URL(c.sourceUrl).hostname;
+          expect(['siralimultimate.wiki.gg', 'wikiwiki.jp'], `${s.id}: ${host}`).toContain(host);
+        }
+      }
+      for (const wave of s.waves) {
+        expect(wave.enemies.length, s.id).toBeLessThanOrEqual(6);
+        for (const [idx, e] of wave.enemies.entries()) {
+          if (e.creatureId === null) {
+            expect(s.category, s.id).toBe('gate');
+            expect(idx, s.id).toBe(0);
+            expect(e.label, s.id).toBe('Gate god proxy (stats assumed)');
+            expect(e.isBoss, s.id).toBe(true);
+            expect(e.proxyClass, s.id).toBe('Chaos');
+            expect(e.proxyStats, s.id).toBeTruthy();
+            continue;
+          }
+          const c = creatureById.get(e.creatureId);
+          expect(c, `${s.id} enemy ${idx}: ${e.creatureId}`).toBeTruthy();
+          expect(c?.hasStats, `${s.id}: ${e.creatureId}`).toBe(true);
+          expect(c?.baseStats, `${s.id}: ${e.creatureId}`).toBeTruthy();
+          if (e.fusionId) expect(creatureById.has(e.fusionId), `${s.id}: fusion ${e.fusionId}`).toBe(true);
+          for (const tid of e.traitIds ?? []) expect(traitIds.has(tid), `${s.id}: trait ${tid}`).toBe(true);
+          for (const g of e.gems ?? []) {
+            expect(spellIds.has(g.spellId), `${s.id}: spell ${g.spellId}`).toBe(true);
+            expect(Number.isInteger(g.tier), s.id).toBe(true);
+            expect(g.tier, s.id).toBeGreaterThanOrEqual(1);
+            expect(g.tier, s.id).toBeLessThanOrEqual(15);
+            for (const pid of g.propertyIds ?? []) expect(gemPropIds.has(pid), `${s.id}: prop ${pid}`).toBe(true);
+          }
+        }
+      }
+    }
+    const blob = JSON.stringify(scenarios);
+    expect(blob).not.toMatch(/rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium/i);
+    expect(blob.includes('\uFFFD')).toBe(false);
+  });
+
+  it('profile-only story, Nether and False God entries carry no invented enemy waves', () => {
+    const story = byCat('story');
+    expect(story).toHaveLength(21);
+    for (const s of story) {
+      expect(s.confidence, s.id).toBe('profile');
+      expect(s.statsPolicy, s.id).toBe('profile-only');
+      expect(s.waves, s.id).toEqual([]);
+      expect(s.unmodeled?.length, s.id).toBeGreaterThan(0);
+      expect(realmNames.has(s.realm ?? ''), s.id).toBe(true);
+      expect(s.realmDepth, s.id).toBeGreaterThanOrEqual(3);
+      expect(s.realmDepth, s.id).toBeLessThanOrEqual(64);
+    }
+    expect(story.map((s) => s.realmDepth).sort((a, b) => a! - b!)).toContain(3);
+    expect(story.map((s) => s.realmDepth).sort((a, b) => a! - b!)).toContain(64);
+    const storyById = new Map(story.map((s) => [s.id, s]));
+    expect(storyById.get('story:meraxis-trial')?.realmDepth).toBe(18);
+    expect(storyById.get('story:caliban-final')?.realmDepth).toBe(64);
+    expect(storyById.get('story:vitja-gemlings')?.name).toMatch(/Vitja/);
+
+    const nether = byCat('nether');
+    expect(nether).toHaveLength(105);
+    const netherBases = new Map<string, ScenarioDef[]>();
+    for (const s of nether) {
+      expect(s.confidence, s.id).toBe('profile');
+      expect(s.statsPolicy, s.id).toBe('profile-only');
+      expect(s.waves, s.id).toEqual([]);
+      expect(s.unmodeled?.length, s.id).toBeGreaterThan(0);
+      const m = /^nether:([a-z0-9-]+):t([123])$/.exec(s.id);
+      expect(m, s.id).toBeTruthy();
+      expect(s.tier, s.id).toBe(Number(m![2]));
+      const entries = netherBases.get(m![1]) ?? [];
+      entries.push(s);
+      netherBases.set(m![1], entries);
+    }
+    expect(netherBases.size).toBe(35);
+    let bossIndex = 0;
+    for (const [key, entries] of netherBases) {
+      const sorted = [...entries].sort((a, b) => a.tier! - b.tier!);
+      expect(sorted.map((s) => s.tier), key).toEqual([1, 2, 3]);
+      expect(sorted.map((s) => s.realmDepth), key).toEqual([70 + 5 * bossIndex, 245 + 5 * bossIndex, 420 + 5 * bossIndex]);
+      for (const s of sorted) expect(s.description, s.id).toMatch(/trait:/i);
+      bossIndex += 1;
+    }
+    expect(nether[0].id).toBe('nether:kiichi:t1');
+    expect(nether[0].realmDepth).toBe(70);
+    expect(nether[nether.length - 1].id).toBe('nether:inner-darkness:t3');
+    expect(nether[nether.length - 1].realmDepth).toBe(590);
+
+    const falsegods = byCat('falsegod');
+    expect(falsegods).toHaveLength(10);
+    expect(new Set(falsegods.map((s) => s.name))).toEqual(new Set(reference.falseGods.map((f) => f.name)));
+    for (const s of falsegods) {
+      expect(s.confidence, s.id).toBe('profile');
+      expect(s.statsPolicy, s.id).toBe('profile-only');
+      expect(s.waves, s.id).toEqual([]);
+      expect(s.notes?.toLowerCase(), s.id).toContain('six-part');
+      expect(s.unmodeled?.some((u) => /six-part/i.test(u)), s.id).toBe(true);
+    }
+  });
+
+  it('Rodian Creature Masters cover 156 fixed six-creature templates of real creatures', () => {
+    const masters = byCat('master');
+    expect(masters).toHaveLength(156);
+    expect(new Set(masters.map((m) => m.name)).size).toBe(156);
+    for (const s of masters) {
+      expect(s.name.startsWith('Master of '), s.id).toBe(true);
+      expect(s.group, s.id).toBe(s.name);
+      expect(s.confidence, s.id).toBe('template');
+      expect(s.statsPolicy, s.id).toBe('data-backed');
+      expect(s.waves, s.id).toHaveLength(1);
+      expect(s.waves[0].enemies, s.id).toHaveLength(6);
+      for (const e of s.waves[0].enemies) {
+        expect(typeof e.creatureId, s.id).toBe('string');
+        const c = creatureById.get(e.creatureId!);
+        expect(c?.hasStats, `${s.id}: ${e.creatureId}`).toBe(true);
+        expect(c?.baseStats, `${s.id}: ${e.creatureId}`).toBeTruthy();
+      }
+      expect(s.notes ?? '', s.id).toMatch(/resolved to real creature IDs/i);
+      expect(s.provenance?.some((c) => c.kind === 'wiki-team' && c.confidence === 'community')).toBe(true);
+    }
+    const concoction = masters.find((m) => m.id === 'master:concoction');
+    expect(concoction?.name).toBe('Master of Concoctions');
+    expect(concoction?.waves[0].enemies[0].creatureId).toBe('creature:gloopdiator');
+    expect(concoction?.notes).toMatch(/Gloopidator.*Gloopdiator/);
+    const manticore = masters.find((m) => m.id === 'master:manticore');
+    expect(manticore?.waves[0].enemies[1].creatureId).toBe('creature:manticore-conqueror');
+    expect(manticore?.notes).toMatch(/Conquerer.*Conqueror/);
+    // Intentional duplicate creature IDs in the wiki team table are allowed for Masters (33 teams).
+    const duplicateTeams = masters.filter((m) => {
+      const ids = m.waves[0].enemies.map((e) => e.creatureId);
+      return new Set(ids).size < ids.length;
+    });
+    expect(duplicateTeams).toHaveLength(33);
+    for (const s of duplicateTeams) {
+      expect(s.notes?.toLowerCase(), s.id).toContain('intentional duplicate');
+      expect(s.statsPolicy, s.id).toBe('data-backed');
+      expect(s.confidence, s.id).toBe('template');
+    }
+    expect(scenarios.notes?.some((n) => /intentional duplicate/i.test(n))).toBe(true);
+  });
+
+  it('Gate of the Gods covers 30 gods x 10 difficulties with exact levels and labelled proxy gods', () => {
+    const gate = byCat('gate');
+    expect(gate).toHaveLength(300);
+    const levels = [100, 150, 200, 250, 300, 400, 500, 700, 1000, 1500];
+    const statted = creatures.filter((c) => c.baseStats);
+    const keys = ['health', 'attack', 'intelligence', 'defense', 'speed'] as const;
+    const avg = Object.fromEntries(keys.map((k) => [k, statted.reduce((n, c) => n + (c.baseStats?.[k] ?? 0), 0) / statted.length])) as Record<(typeof keys)[number], number>;
+    const seen = new Set<string>();
+    for (const s of gate) {
+      const godRealm = reference.godsAndRealms.find((g) => s.group === `${g.god} — ${g.realm}`);
+      expect(godRealm, s.id).toBeTruthy();
+      expect(s.realm, s.id).toBe(godRealm!.realm);
+      expect(s.realmDepth, s.id).toBe(240);
+      expect(s.confidence, s.id).toBe('template');
+      expect(s.statsPolicy, s.id).toBe('proxy');
+      expect(s.allyLevel, s.id).toBe(100);
+      const d = s.difficulty!;
+      expect(d, s.id).toBeGreaterThanOrEqual(1);
+      expect(d, s.id).toBeLessThanOrEqual(10);
+      expect(s.enemyLevel, s.id).toBe(levels[d - 1]);
+      expect(s.id, s.id).toBe(`gate:${slug(godRealm!.god)}:d${d}`);
+      seen.add(`${godRealm!.god}|${d}`);
+      expect(s.tags, s.id).toContain('gate');
+      expect(s.tags, s.id).toContain('gotg');
+      expect(s.waves, s.id).toHaveLength(1);
+      expect(s.waves[0].enemies, s.id).toHaveLength(6);
+      const [proxy, ...rest] = s.waves[0].enemies;
+      expect(proxy.creatureId, s.id).toBeNull();
+      expect(proxy.isBoss, s.id).toBe(true);
+      expect(proxy.label, s.id).toBe('Gate god proxy (stats assumed)');
+      expect(proxy.proxyClass, s.id).toBe('Chaos');
+      for (const k of keys) {
+        expect(Math.abs((proxy.proxyStats?.[k] ?? 0) - avg[k]), `${s.id}:${k}`).toBeLessThan(1e-4);
+      }
+      const companionIds = rest.map((e) => e.creatureId!);
+      expect(new Set(companionIds).size, s.id).toBe(5);
+      for (const cid of companionIds) {
+        const c = creatureById.get(cid);
+        expect(c?.hasStats, `${s.id}:${cid}`).toBe(true);
+        expect(c?.realmDepth, `${s.id}:${cid}`).not.toBeNull();
+        expect(c!.realmDepth!, `${s.id}:${cid}`).toBeLessThanOrEqual(240);
+        expect(c!.acquisition.some((a) => a.kind === 'realm' && a.location === s.realm), `${s.id}:${cid}`).toBe(true);
+      }
+      expect(s.unmodeled?.some((u) => /not simulated/i.test(u)), s.id).toBe(true);
+      expect(s.provenance?.some((c) => c.kind === 'wiki-gate-god' && c.sourceUrl?.includes('Gate_of_the_Gods')), s.id).toBe(true);
+      const disclosure = [
+        s.description, s.notes ?? '', ...(s.unmodeled ?? []),
+        ...(s.provenance ?? []).map((c) => `${c.label} ${c.detail ?? ''}`),
+      ].join(' ').toLowerCase();
+      expect(disclosure, s.id).toContain('benchmark boss multipliers');
+      expect(disclosure, s.id).toContain('health x25');
+      expect(disclosure, s.id).toContain('attack x1.25');
+      expect(disclosure, s.id).toContain('intelligence x1.25');
+      expect(disclosure, s.id).toContain('defense x1.15');
+      expect(disclosure, s.id).toContain('speed x0.9');
+      expect(disclosure, s.id).toContain('nether orbs');
+      expect(disclosure, s.id).toContain('unmodeled');
+      const proxyProv = s.provenance?.find((c) => c.kind === 'proxy-stats');
+      expect(proxyProv?.detail?.toLowerCase(), s.id).toContain('benchmark boss multipliers');
+      expect(s.unmodeled?.join(' ').toLowerCase(), s.id).toContain('average base stats');
+    }
+    expect(seen.size).toBe(300);
+  });
+
+  it('realm family six-stacks and representative packs use legal data-backed real creatures', () => {
+    const realm = byCat('realm');
+    expect(realm).toHaveLength(116);
+    const families = realm.filter((s) => s.id.startsWith('realm:family:'));
+    expect(new Set(families.map((s) => s.id))).toEqual(new Set([
+      'realm:family:luckmantria', 'realm:family:unicorn', 'realm:family:wyvern',
+      'realm:family:pit-wraith', 'realm:family:arachnalisk',
+    ]));
+    for (const s of families) {
+      expect(['verified', 'derived']).toContain(s.confidence);
+      expect(s.statsPolicy, s.id).toBe('data-backed');
+      expect(s.waves, s.id).toHaveLength(1);
+      const ids = s.waves[0].enemies.map((e) => e.creatureId!);
+      expect(ids, s.id).toHaveLength(6);
+      expect(new Set(ids).size, s.id).toBe(6);
+      for (const cid of ids) {
+        const c = creatureById.get(cid);
+        expect(c?.hasStats, `${s.id}:${cid}`).toBe(true);
+        expect(c?.baseStats, `${s.id}:${cid}`).toBeTruthy();
+      }
+    }
+    const packs = realm.filter((s) => s.id.startsWith('realm:pack:'));
+    expect(packs).toHaveLength(111);
+    const packsByRealm = new Map<string, number>();
+    for (const s of packs) {
+      expect(s.confidence, s.id).toBe('derived');
+      expect(s.statsPolicy, s.id).toBe('data-backed');
+      expect(s.name.toLowerCase(), s.id).toContain('representative pack');
+      expect(realmNames.has(s.realm ?? ''), s.id).toBe(true);
+      expect(s.id, s.id).toBe(`realm:pack:${slug(s.realm!)}:rd${s.realmDepth}`);
+      expect(s.tags, s.id).toContain(`realm:${slug(s.realm!)}`);
+      expect(s.tags, s.id).toContain(`depth:${s.realmDepth}`);
+      expect(s.waves, s.id).toHaveLength(1);
+      const ids = s.waves[0].enemies.map((e) => e.creatureId!);
+      expect(ids, s.id).toHaveLength(6);
+      expect(new Set(ids).size, s.id).toBe(6);
+      for (const cid of ids) {
+        const c = creatureById.get(cid);
+        expect(c?.hasStats, `${s.id}:${cid}`).toBe(true);
+        expect(c?.baseStats, `${s.id}:${cid}`).toBeTruthy();
+        expect(c?.realmDepth, `${s.id}:${cid}`).not.toBeNull();
+        expect(c!.realmDepth!, `${s.id}:${cid}`).toBeLessThanOrEqual(s.realmDepth!);
+        expect(c!.acquisition.some((a) => a.kind === 'realm' && a.location === s.realm), `${s.id}:${cid}`).toBe(true);
+      }
+      packsByRealm.set(s.realm!, (packsByRealm.get(s.realm!) ?? 0) + 1);
+    }
+    expect(packsByRealm.size).toBe(30);
+    for (const r of realmNames) {
+      const n = packsByRealm.get(r) ?? 0;
+      expect(n, r).toBeGreaterThanOrEqual(3);
+      expect(n, r).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it('buildIndexes exposes every scenario by id', () => {
+    const indexes = buildIndexes(data);
+    expect(indexes.scenarioById.size).toBe(list.length);
+    for (const s of list) expect(indexes.scenarioById.get(s.id)).toBe(s);
+  });
+});
+
+// ===========================================================================
 // Uniqueness, text quality, rules integrity
 // ===========================================================================
 describe('uniqueness and text quality', () => {
@@ -495,7 +832,7 @@ describe('uniqueness and text quality', () => {
 
   it('contains no replacement-character (mojibake) text in any shard', () => {
     const shards: Record<string, unknown> = {
-      meta, creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules,
+      meta, creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, scenarios,
     };
     const hits: string[] = [];
     const scan = (value: unknown, path: string, root: string) => {
@@ -682,7 +1019,7 @@ describe('rules.json integrity', () => {
     const forbidden = /rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium/i;
     const shards = {
       meta: { counts: meta.counts, coverage: meta.coverage, gaps: meta.gaps, snapshotNotes: meta.snapshotNotes, sourceRegistry: meta.sourceRegistry },
-      creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules,
+      creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, scenarios,
     };
     for (const [name, shard] of Object.entries(shards)) {
       const match = JSON.stringify(shard).match(forbidden);

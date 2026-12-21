@@ -23,6 +23,12 @@ function PlaybookRedirect() {
   return <Navigate to={`/build/${id}/playbook`} replace />;
 }
 
+/** Keyed Compare wrapper so picks/state never bleed between /compare and /build/:id/compare (or between builds). */
+function CompareRoute() {
+  const { id } = useParams<{ id?: string }>();
+  return <ComparePage key={id ? `build:${id}` : 'global'} />;
+}
+
 function BrandMark() {
   return (
     <span className="brand-mark" aria-hidden="true">
@@ -125,10 +131,10 @@ function RoutedApp() {
           <Route path="/build/:id/numbers" element={<NumbersPage />} />
           <Route path="/build/:id/optimize" element={<OptimizePage />} />
           <Route path="/build/:id/playbook" element={<PlaybookPage />} />
-          <Route path="/build/:id/compare" element={<ComparePage />} />
+          <Route path="/build/:id/compare" element={<CompareRoute />} />
           <Route path="/build/:id/plan" element={<PlaybookRedirect />} />
           <Route path="/build/:id/guide" element={<PlaybookRedirect />} />
-          <Route path="/compare" element={<ComparePage />} />
+          <Route path="/compare" element={<CompareRoute />} />
           <Route path="/codex" element={<CodexPage />} />
           <Route path="/data" element={<DataPage />} />
           <Route path="/import/:code" element={<HomePage />} />

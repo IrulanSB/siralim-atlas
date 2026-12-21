@@ -5,6 +5,20 @@ import { simulate } from './engine';
 import type { CoverageSummary, RngMode, SimMetrics, SimOptions, SimResult } from './types';
 import { DEFAULT_SIM_OPTIONS } from './types';
 
+function buildAssumptions(derived: ReturnType<typeof deriveParty>): string[] {
+  const out: string[] = [...ASSUMPTION_LINES];
+  const seen = new Set<string>(out);
+  const add = (line: string) => {
+    if (!line || seen.has(line)) return;
+    seen.add(line);
+    out.push(line);
+  };
+  for (const w of derived.resolvedScenario?.warnings ?? []) add(`Warning: ${w}`);
+  for (const w of derived.warnings) add(`Warning: ${w}`);
+  for (const u of derived.resolvedScenario?.unmodeled ?? []) add(`Unmodeled: ${u}`);
+  return out;
+}
+
 export function evaluateBuild(
   build: Build,
   data: AppData,
@@ -14,34 +28,29 @@ export function evaluateBuild(
   rngs: RngMode[] = ['expected', 'best', 'worst'],
 ): SimResult {
   const derived = deriveParty(build, data, index, options);
-  const run = (rng: RngMode): SimMetrics => {
-    if (!rngs.includes(rng)) {
-      // Optimizer only needs expected; recompute cheap bounds if a caller explicitly asks for others.
-      return simulate(derived, data, index, rng, `${seedKey}|${build.id}`).metrics;
-    }
-    return simulate(derived, data, index, rng, `${seedKey}|${build.id}`).metrics;
-  };
+  const run = (rng: RngMode): SimMetrics => simulate(derived, data, index, rng, `${seedKey}|${build.id}`).metrics;
   const expected = run('expected');
   const best = rngs.includes('best') ? run('best') : expected;
   const worst = rngs.includes('worst') ? run('worst') : expected;
-  const assumptions = [...ASSUMPTION_LINES, ...derived.warnings.map((w) => `Warning: ${w}`)];
+  const assumptions = buildAssumptions(derived);
   return {
     expected,
     best,
     worst,
     bounds: { low: worst.totalDamage, high: best.totalDamage },
     coverage: derived.coverage,
+    enemyCoverage: derived.enemyCoverage,
     assumptions,
     options,
   };
 }
 
 export function evaluateExpected(build: Build, data: AppData, index: DataIndexes, options: SimOptions, seedKey = 'atlas'): {
-  metrics: SimMetrics; coverage: CoverageSummary; derived: ReturnType<typeof deriveParty>;
+  metrics: SimMetrics; coverage: CoverageSummary; enemyCoverage: CoverageSummary; derived: ReturnType<typeof deriveParty>;
 } {
   const derived = deriveParty(build, data, index, options);
   const metrics = simulate(derived, data, index, 'expected', `${seedKey}|${build.id}`).metrics;
-  return { metrics, coverage: derived.coverage, derived };
+  return { metrics, coverage: derived.coverage, enemyCoverage: derived.enemyCoverage, derived };
 }
 
 export interface QuickEvaluation {
@@ -49,6 +58,8 @@ export interface QuickEvaluation {
   best: SimMetrics;
   worst: SimMetrics;
   coverage: CoverageSummary;
+  /** Enemy-only coverage (never mixed into player coverage/optimizer coverage scoring). */
+  enemyCoverage: CoverageSummary;
   derived: ReturnType<typeof deriveParty>;
 }
 
@@ -59,7 +70,7 @@ export function evaluateQuick(build: Build, data: AppData, index: DataIndexes, o
   const expected = simulate(derived, data, index, 'expected', seed).metrics;
   const best = simulate(derived, data, index, 'best', seed).metrics;
   const worst = simulate(derived, data, index, 'worst', seed).metrics;
-  return { expected, best, worst, coverage: derived.coverage, derived };
+  return { expected, best, worst, coverage: derived.coverage, enemyCoverage: derived.enemyCoverage, derived };
 }
 
 export function consistencyPct(result: Pick<SimResult, 'expected' | 'best' | 'worst'>): number {

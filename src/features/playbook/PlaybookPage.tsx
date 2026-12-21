@@ -15,8 +15,11 @@ import {
   PLAYBOOK_SECTIONS, normalizeSections, readBuildSections, readGlobalSections, readPlaybookProgress, resetPlaybookProgress,
   saveBuildSections, saveGlobalSections, togglePlaybookProgress, type PlaybookProgress, type PlaybookSectionId,
 } from '../../lib/playbookStore';
+import { ASSUMPTION_LINES } from '../../lib/sim/assumptions';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
+import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { loadSimOptions } from '../../lib/sim/settings';
+import type { CombatantSummary, PerTurnMetrics } from '../../lib/sim/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { CompactSourceItem, PartySlotCard, TeamRulesSection } from './PlaybookSheets';
 import { EmptyState, Modal } from '../../components/ui';
@@ -25,6 +28,66 @@ import '../plan/plan.css';
 import './playbook.css';
 
 interface PlaybookPageDef { key: string; kind: string; label: string; node: ReactNode; }
+
+const PLAYBOOK_ASSUMPTION_LINES = ASSUMPTION_LINES.filter((line) => (
+  /Scenario enemies|Enemy Spell Gems and traits|Gate of the Gods|Realm Depth|Non-dummy scenarios|Burning potency|Custom encounters/i.test(line)
+));
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState<boolean>(() => (
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(query).matches
+      : false
+  ));
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(query);
+    const update = () => setMatches(mq.matches);
+    update();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', update);
+      return () => mq.removeEventListener('change', update);
+    }
+    return undefined;
+  }, [query]);
+  return matches;
+}
+
+function playbookTurnWaves(perTurn: PerTurnMetrics[], combatants: CombatantSummary[], wavesTotal: number): (number | null)[] {
+  if (perTurn.length === 0) return [];
+  if (wavesTotal <= 1) return perTurn.map(() => (wavesTotal === 1 ? 1 : null));
+  const waveHp: number[] = Array.from({ length: wavesTotal }, () => 0);
+  for (const c of combatants) {
+    if (c.side !== 'enemy') continue;
+    const runtime = c as CombatantSummary & { wave?: number; uid?: string };
+    let wave = typeof runtime.wave === 'number' && Number.isFinite(runtime.wave) ? runtime.wave : null;
+    if (wave == null && runtime.uid) {
+      const m = /^enemy:w(\d+):/.exec(runtime.uid);
+      if (m) wave = Number(m[1]);
+    }
+    const w = wave ?? 0;
+    if (w >= 0 && w < waveHp.length) waveHp[w] += Math.max(0, c.maxHp);
+  }
+  const total = waveHp.reduce((sum, hp) => sum + hp, 0);
+  if (total <= 0 || waveHp.some((hp) => hp <= 0)) return perTurn.map(() => null);
+  const cumulative: number[] = [];
+  let acc = 0;
+  for (const hp of waveHp) {
+    acc += hp;
+    cumulative.push(acc);
+  }
+  const eps = total * 0.0015;
+  let prevSpent = 0;
+  return perTurn.map((pt, i) => {
+    const frac = Math.max(0, Math.min(100, pt.enemyHpRemainingPct)) / 100;
+    const spent = (1 - frac) * total;
+    let wave = 1;
+    while (wave < wavesTotal && spent > cumulative[wave - 1] + eps) wave += 1;
+    if (wave < wavesTotal && spent <= cumulative[wave - 1] + eps && prevSpent >= cumulative[wave - 1] - eps && i > 0) wave += 1;
+    prevSpent = spent;
+    return wave;
+  });
+}
 
 function downloadJson(build: ReturnType<typeof useBuild>) {
   if (!build) return;
@@ -93,7 +156,15 @@ export function PlaybookPage() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [markdownOpen, setMarkdownOpen] = useState(false);
   const [markdownText, setMarkdownText] = useState('');
+  const isMobileViewport = useMediaQuery('(max-width: 720px)');
+  const [optionsOpen, setOptionsOpen] = useState<boolean>(() => (
+    !(typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 720px)').matches)
+  ));
   const generatedAt = useMemo(() => new Date().toISOString(), [id]);
+
+  useEffect(() => {
+    setOptionsOpen(!isMobileViewport);
+  }, [isMobileViewport]);
 
   useEffect(() => {
     if (!build) return;
@@ -111,6 +182,7 @@ export function PlaybookPage() {
   const stepSet = useMemo(() => new Set(progress.steps), [progress.steps]);
   const shopSet = useMemo(() => new Set(progress.shop), [progress.shop]);
   const simOptions = useMemo(() => loadSimOptions(), []);
+  const simResolved = useMemo(() => resolveSimScenario(simOptions, data, index), [simOptions, data, index]);
   const simResult = useMemo(() => {
     if (!build || !sections.includes('numbers')) return null;
     try { return evaluateBuild(build, data, index, simOptions, 'playbook'); } catch { return null; }
@@ -652,54 +724,184 @@ export function PlaybookPage() {
   if (selectedSet.has('numbers')) {
     if (simResult && simResult.expected.combatants.some((c) => c.side === 'ally')) {
       const e = simResult.expected;
+      const isClear = e.waves != null || e.clearTurns != null;
+      const effectiveResolved = isClear || simResolved.objective !== 'clear'
+        ? simResolved
+        : { ...simResolved, kind: 'fallback-dummy' as const, objective: 'dummy' as const };
+      const summary = describeScenario(effectiveResolved);
+      const wavesTotal = isClear ? (e.waves ?? 1) : 0;
+      const wavesCleared = isClear ? (e.wavesCleared ?? (e.clearTurns != null ? wavesTotal : 0)) : 0;
+      const clearTurns = e.clearTurns ?? e.ttkTurns;
+      const encounterHp = e.encounterHp ?? e.targetHp;
+      const waveNums = isClear && wavesTotal > 1 ? playbookTurnWaves(e.perTurn, e.combatants, wavesTotal) : [];
       const rows = e.breakdown.slice(0, 8);
-      pages.push({
-        key: 'numbers', kind: 'numbers', label: 'Simulator summary',
-        node: (
-          <>
-            <div className="plan-page-heading">
-              <div className="plan-kicker">Section · Simulator</div>
-              <h2>Simulator summary</h2>
-              <p>
-                {simOptions.scenario === 'dummy' ? 'Training dummy' : simOptions.scenario === 'realm' ? 'Realm pack (6 benchmark enemies)' : 'Benchmark boss'} ·
-                level {formatNumber(simOptions.level)} · {simOptions.horizon} turns · {simOptions.gearMode === 'max' ? 'max gear' : 'benchmark gear'} · neutral baselines unless toggled in Numbers.
-              </p>
-            </div>
-            <div className="pb-metrics">
+      const enemyCov = simResult.enemyCoverage;
+      const scenarioWarnings = [...new Set([
+        ...simResolved.warnings,
+        ...simResult.assumptions
+          .filter((line) => line.startsWith('Warning: '))
+          .map((line) => line.slice('Warning: '.length).trim())
+          .filter(Boolean),
+      ])];
+      const scenarioUnmodeled = simResolved.unmodeled ?? [];
+      const hasEnemyCoverage = !!enemyCov && (enemyCov.total > 0 || enemyCov.ignored.length > 0);
+      // Estimate printed height (px at A4 width); split coverage/assumptions onto a second sheet when the
+      // combined summary would crowd the fixed 297mm page (e.g. 20-turn multi-wave runs).
+      const summaryWeight =
+        70 + 90 // heading + metric tiles
+        + (isClear ? 30 : 0)
+        + (rows.length > 0 ? 25 + rows.length * 16 : 0)
+        + 35 + e.perTurn.length * 18 // turn table
+        + (simResult.coverage.ignored.length > 0 ? 25 : 0)
+        + (hasEnemyCoverage ? 35 : 0)
+        + (scenarioWarnings.length > 0 ? 60 : 0)
+        + (scenarioUnmodeled.length > 0 ? 60 : 0)
+        + 200 + 25; // assumptions list + closing note
+      const splitNumbersSheet = summaryWeight > 900;
+
+      const heading = (
+        <div className="plan-page-heading">
+          <div className="plan-kicker">Section · Simulator</div>
+          <h2>Simulator summary</h2>
+          <p>
+            {summary.label} — {summary.detail}. Objective: {isClear
+              ? `clear all ${wavesTotal} wave${wavesTotal === 1 ? '' : 's'} (damage capped at enemy HP)`
+              : 'training dummy (no enemy turns)'} ·
+            {` ${simOptions.horizon} turns · ${simOptions.gearMode === 'max' ? 'max gear' : 'benchmark gear'} · neutral baselines unless toggled in Numbers.`}
+          </p>
+        </div>
+      );
+      const metricsBlock = (
+        <div className="pb-metrics">
+          {isClear ? (
+            <>
+              <div>
+                <span>Damage to clear</span>
+                <strong>{formatDamage(e.totalDamage)}</strong>
+                <em>{formatDamage(simResult.worst.totalDamage)} – {formatDamage(simResult.best.totalDamage)} bounds · target HP {formatDamage(e.targetHp)} / total {formatDamage(encounterHp)}</em>
+              </div>
+              <div>
+                <span>Turns to clear</span>
+                <strong>{clearTurns != null ? `${clearTurns} turn${clearTurns === 1 ? '' : 's'}` : 'Not cleared in horizon'}</strong>
+                <em>{wavesCleared}/{wavesTotal} wave{wavesTotal === 1 ? '' : 's'} cleared · {formatNumber(e.enemyHpRemainingPct)}% enemy HP left</em>
+              </div>
+            </>
+          ) : (
+            <>
               <div><span>Expected damage</span><strong>{formatDamage(e.totalDamage)}</strong><em>{formatDamage(simResult.worst.totalDamage)} – {formatDamage(simResult.best.totalDamage)} bounds</em></div>
               <div><span>Time to kill</span><strong>{e.ttkTurns != null ? `${e.ttkTurns} turn${e.ttkTurns === 1 ? '' : 's'}` : 'Not in horizon'}</strong><em>target HP {formatDamage(e.targetHp)}</em></div>
-              <div><span>Team HP left</span><strong>{e.teamHpRemainingPct}%</strong><em>took {formatDamage(e.damageTaken)} · {e.deaths} deaths</em></div>
-              <div><span>Consistency</span><strong>{Math.round((simResult.worst.totalDamage / Math.max(1, e.totalDamage)) * 100)}%</strong><em>floor vs expected</em></div>
-              <div><span>Modeled coverage</span><strong>{simResult.coverage.pct}%</strong><em>{simResult.coverage.modeled}/{simResult.coverage.total} effects</em></div>
-            </div>
-            <table className="plan-overview-table pb-num-table">
-              <thead><tr><th>Turn</th><th>Damage</th><th>Damage taken</th><th>Enemy HP</th><th>Team HP</th></tr></thead>
-              <tbody>
-                {e.perTurn.map((pt) => (
-                  <tr key={pt.turn}><td>{pt.turn}</td><td>{formatNumber(pt.damage)}</td><td>{formatNumber(pt.damageTaken)}</td><td>{pt.enemyHpRemainingPct}%</td><td>{pt.teamHpRemainingPct}%</td></tr>
-                ))}
-              </tbody>
-            </table>
-            {rows.length > 0 && (
-              <>
-                <h3 className="pb-subhead">Damage by source</h3>
-                <div className="pb-breakdown">
-                  {rows.map((b) => (
-                    <div key={b.source}><span>{b.source}</span><em>{formatDamage(b.amount)} · {b.pct}%</em></div>
-                  ))}
-                </div>
-              </>
-            )}
-            {simResult.coverage.ignored.length > 0 && (
-              <p className="pb-cov-note"><strong>Unmodeled effects:</strong> {simResult.coverage.ignored.join(', ')}.</p>
-            )}
+            </>
+          )}
+          <div><span>Team HP left</span><strong>{e.teamHpRemainingPct}%</strong><em>took {formatDamage(e.damageTaken)} · {e.deaths} deaths</em></div>
+          <div><span>Consistency</span><strong>{Math.round((simResult.worst.totalDamage / Math.max(1, e.totalDamage)) * 100)}%</strong><em>floor vs expected</em></div>
+          <div><span>Modeled coverage</span><strong>{simResult.coverage.pct}%</strong><em>{simResult.coverage.modeled}/{simResult.coverage.total} effects</em></div>
+        </div>
+      );
+      const turnsTable = (
+        <table className="plan-overview-table pb-num-table">
+          <thead>
+            <tr>
+              <th>Turn</th>
+              {wavesTotal > 1 && <th>Wave</th>}
+              <th>Damage</th><th>Damage taken</th><th>Enemy HP</th><th>Team HP</th>
+            </tr>
+          </thead>
+          <tbody>
+            {e.perTurn.map((pt, idx) => (
+              <tr key={pt.turn}>
+                <td>{pt.turn}</td>
+                {wavesTotal > 1 && <td>{waveNums[idx] != null ? `Wave ${waveNums[idx]}` : '—'}</td>}
+                <td>{formatNumber(pt.damage)}</td><td>{formatNumber(pt.damageTaken)}</td><td>{pt.enemyHpRemainingPct}%</td><td>{pt.teamHpRemainingPct}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+      const breakdownBlock = rows.length > 0 ? (
+        <>
+          <h3 className="pb-subhead">Damage by source</h3>
+          <div className="pb-breakdown">
+            {rows.map((b) => (
+              <div key={b.source}><span>{b.source}</span><em>{formatDamage(b.amount)} · {b.pct}%</em></div>
+            ))}
+          </div>
+        </>
+      ) : null;
+      const appendix = (
+        <>
+          {simResult.coverage.ignored.length > 0 && (
             <p className="pb-cov-note">
-              Deterministic model using Siralim Wiki combat formulas and documented assumptions; full formula notes, coverage rules and the turn log are on the Numbers tab.
+              <strong>Unmodeled build effects:</strong> {simResult.coverage.ignored.slice(0, 10).join(', ')}
+              {simResult.coverage.ignored.length > 10 ? ` (+${simResult.coverage.ignored.length - 10} more)` : ''}.
             </p>
+          )}
+          {hasEnemyCoverage && enemyCov && (
+            <p className="pb-cov-note">
+              <strong>Enemy coverage:</strong> {enemyCov.pct}% modeled ({enemyCov.modeled}/{enemyCov.total})
+              {enemyCov.ignored.length > 0 ? ` · unmodeled: ${enemyCov.ignored.slice(0, 6).join(', ')}${enemyCov.ignored.length > 6 ? ` +${enemyCov.ignored.length - 6} more` : ''}` : ''}.
+            </p>
+          )}
+          {scenarioWarnings.length > 0 && (
+            <p className="pb-cov-note">
+              <strong>Scenario warnings:</strong> {scenarioWarnings.slice(0, 3).join(' · ')}
+              {scenarioWarnings.length > 3 ? ` (+${scenarioWarnings.length - 3} more)` : ''}.
+            </p>
+          )}
+          {scenarioUnmodeled.length > 0 && (
+            <p className="pb-cov-note">
+              <strong>Scenario unmodeled notes:</strong> {scenarioUnmodeled.slice(0, 4).join(' · ')}
+              {scenarioUnmodeled.length > 4 ? ` (+${scenarioUnmodeled.length - 4} more)` : ''}.
+            </p>
+          )}
+          <h3 className="pb-subhead">Modeled formulas &amp; assumptions</h3>
+          <ul className="pb-assumptions">
+            {PLAYBOOK_ASSUMPTION_LINES.map((line) => <li key={line}>{line}</li>)}
+          </ul>
+          <p className="pb-cov-note">
+            Deterministic model using Siralim Wiki combat formulas and documented assumptions; full formula notes, coverage rules and the turn log are on the Numbers tab.
+          </p>
+        </>
+      );
+      const clearEndNote = isClear ? (
+        <p className="pb-cov-note">
+          Fights end when all {wavesTotal} wave{wavesTotal === 1 ? '' : 's'} are cleared; unused turns count as zero and damage credit is capped at enemy HP.
+        </p>
+      ) : null;
+
+      pages.push({
+        key: 'numbers', kind: 'numbers', label: splitNumbersSheet ? 'Simulator summary (1/2)' : 'Simulator summary',
+        node: (
+          <>
+            {heading}
+            {metricsBlock}
+            {turnsTable}
+            {clearEndNote}
+            {breakdownBlock}
+            {!splitNumbersSheet && appendix}
           </>
         ),
       });
-      counts.numbers = 1;
+      if (splitNumbersSheet) {
+        pages.push({
+          key: 'numbers-2', kind: 'numbers', label: 'Simulator summary (2/2) · coverage & assumptions',
+          node: (
+            <>
+              <div className="plan-page-heading">
+                <div className="plan-kicker">Section · Simulator (continued)</div>
+                <h2>Coverage &amp; assumptions</h2>
+                <p>
+                  {summary.label} — {summary.detail}
+                  {isClear ? ` · ${wavesCleared}/${wavesTotal} waves cleared · ${formatNumber(e.enemyHpRemainingPct)}% enemy HP left` : ''}
+                </p>
+              </div>
+              {appendix}
+            </>
+          ),
+        });
+        counts.numbers = 2;
+      } else {
+        counts.numbers = 1;
+      }
     }
   }
 
@@ -758,53 +960,67 @@ export function PlaybookPage() {
         </main>
 
         <aside className="pb-options" aria-label="Playbook sheet options">
-          <div className="pb-options-inner">
-            <div className="pb-options-head">
-              <div>
-                <div className="pb-options-eyebrow">Sheet options</div>
-                <strong className="pb-options-count">{totalPages} A4 page{totalPages === 1 ? '' : 's'}</strong>
+          <details
+            className="pb-options-details"
+            open={optionsOpen}
+            onToggle={(ev) => {
+              const next = ev.currentTarget.open;
+              if (next !== optionsOpen) setOptionsOpen(next);
+            }}
+          >
+            <summary className="pb-options-summary">
+              <span className="pb-options-summary-title">Sheet options · {PLAYBOOK_SECTIONS.length} sections</span>
+              <span className="pb-options-summary-meta">{sections.length} on · {totalPages} A4 page{totalPages === 1 ? '' : 's'}</span>
+              <span className="pb-options-summary-chevron" aria-hidden="true">▾</span>
+            </summary>
+            <div className="pb-options-inner">
+              <div className="pb-options-head">
+                <div>
+                  <div className="pb-options-eyebrow">Sheet options</div>
+                  <strong className="pb-options-count">{totalPages} A4 page{totalPages === 1 ? '' : 's'}</strong>
+                </div>
+                <span className="pb-options-size">210 × 297 mm</span>
               </div>
-              <span className="pb-options-size">210 × 297 mm</span>
-            </div>
-            <p className="pb-options-note">
-              Tick the parts to include. The preview and page count update immediately; printing emits one numbered A4 sheet per page.
-            </p>
-            <div className="pb-options-list" role="group" aria-label="Sections to include">
-              {PLAYBOOK_SECTIONS.map((s) => {
-                const checked = selectedSet.has(s.id);
-                const count = pageCountFor(s.id);
-                const empty = checked && count === 0;
-                return (
-                  <label className={`pb-option${checked ? ' is-on' : ''}`} key={s.id} title={s.hint}>
-                    <input type="checkbox" checked={checked} onChange={() => toggleSection(s.id)} />
-                    <span className="pb-option-text">
-                      <strong>{s.label}</strong>
-                      <em>{s.hint}</em>
-                    </span>
-                    {checked && <span className={`pb-option-pages${empty ? ' is-empty' : ''}`}>{empty ? 'empty' : `${count}p`}</span>}
-                  </label>
-                );
-              })}
-            </div>
-            <div className="pb-options-actions">
-              <button type="button" className="btn btn-sm" onClick={saveAsGlobalDefault} title="Save this section selection as the default for other builds">
-                <Save size={13} aria-hidden="true" /> Save as global default
-              </button>
-              <button type="button" className="btn btn-sm" onClick={useGlobalDefault} disabled={!selection.isOverride} title="Clear this build’s override and use the global default">
-                <RotateCcw size={13} aria-hidden="true" /> Use global default
-              </button>
-              <span className="pb-options-state">{selection.isOverride ? 'This build has its own override saved locally.' : 'Using your global default.'}</span>
-            </div>
-            <div className="pb-options-progress">
-              <div>
-                <strong>{stepSet.size}</strong> route step{stepSet.size === 1 ? '' : 's'} · <strong>{shopSet.size}</strong> shopping item{shopSet.size === 1 ? '' : 's'} checked
+              <p className="pb-options-note">
+                Tick the parts to include. The preview and page count update immediately; printing emits one numbered A4 sheet per page.
+              </p>
+              <div className="pb-options-list" role="group" aria-label="Sections to include">
+                {PLAYBOOK_SECTIONS.map((s) => {
+                  const checked = selectedSet.has(s.id);
+                  const count = pageCountFor(s.id);
+                  const empty = checked && count === 0;
+                  return (
+                    <label className={`pb-option${checked ? ' is-on' : ''}`} key={s.id} title={s.hint}>
+                      <input type="checkbox" checked={checked} onChange={() => toggleSection(s.id)} />
+                      <span className="pb-option-text">
+                        <strong>{s.label}</strong>
+                        <em>{s.hint}</em>
+                      </span>
+                      {checked && <span className={`pb-option-pages${empty ? ' is-empty' : ''}`}>{empty ? 'empty' : `${count}p`}</span>}
+                    </label>
+                  );
+                })}
               </div>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={resetProgress} disabled={progress.steps.length === 0 && progress.shop.length === 0}>
-                <RotateCcw size={13} aria-hidden="true" /> Reset check-offs
-              </button>
+              <div className="pb-options-actions">
+                <button type="button" className="btn btn-sm" onClick={saveAsGlobalDefault} title="Save this section selection as the default for other builds">
+                  <Save size={13} aria-hidden="true" /> Save as global default
+                </button>
+                <button type="button" className="btn btn-sm" onClick={useGlobalDefault} disabled={!selection.isOverride} title="Clear this build’s override and use the global default">
+                  <RotateCcw size={13} aria-hidden="true" /> Use global default
+                </button>
+                <span className="pb-options-state">{selection.isOverride ? 'This build has its own override saved locally.' : 'Using your global default.'}</span>
+              </div>
+              <div className="pb-options-progress">
+                <div>
+                  <strong>{stepSet.size}</strong> route step{stepSet.size === 1 ? '' : 's'} · <strong>{shopSet.size}</strong> shopping item{shopSet.size === 1 ? '' : 's'} checked
+                </div>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={resetProgress} disabled={progress.steps.length === 0 && progress.shop.length === 0}>
+                  <RotateCcw size={13} aria-hidden="true" /> Reset check-offs
+                </button>
+              </div>
+              <p className="pb-options-note">Check-offs save in this browser per build. Printed checkboxes stay blank so the paper sheet is reusable.</p>
             </div>
-            <p className="pb-options-note">Check-offs save in this browser per build. Printed checkboxes stay blank so the paper sheet is reusable.</p>
-          </div>
+          </details>
         </aside>
       </div>
 

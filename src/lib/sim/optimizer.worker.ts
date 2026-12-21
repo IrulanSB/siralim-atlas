@@ -20,6 +20,7 @@ ctx.onmessage = (ev) => {
         const data = await loadAppData(msg.baseUrl);
         cached = { data, index: buildIndexes(data) };
       }
+      // The request object (including customPoolIds) is structured-cloned by postMessage and passed through intact.
       const result = runOptimization(msg.request, cached.data, cached.index, (progress) => {
         ctx.postMessage({ type: 'progress', progress });
       });

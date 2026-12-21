@@ -15,6 +15,7 @@ const data: AppData = {
   spells: readShard('spells'), specs: readShard('specs'), perks: readShard('perks'), relics: readShard('relics'),
   cards: readShard('cards'), artifactMods: readShard('artifactMods'), gemProps: readShard('gemProps'),
   reference: readShard('reference'), rules: readShard('rules'), communityBuilds: readShard('communityBuilds'),
+  scenarios: readShard('scenarios'),
 };
 const index = buildIndexes(data);
 

@@ -1,0 +1,1017 @@
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import {
+  AlertTriangle, Check, ChevronDown, Info, Lock, Pencil, Search, X,
+} from 'lucide-react';
+import { useAppData } from '../../lib/data';
+import { gateEnemyLevel } from '../../lib/sim/assumptions';
+import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
+import { normalizeSimEncounter } from '../../lib/sim/settings';
+import type {
+  ResolvedScenario, ScenarioDef, ScenariosData, SimEncounter, SimOptions,
+} from '../../lib/sim/types';
+import type { AppData, DataIndexes } from '../../lib/types';
+import { Modal } from '../../components/ui';
+import { EncounterBuilder, cloneEncounterForBuilder, countEncounterValid } from './EncounterBuilder';
+import './sim.css';
+
+/* ---------------------------------------------------------------------------
+ * Labels, tones and data helpers
+ * ------------------------------------------------------------------------- */
+export type SimBadgeTone = 'neutral' | 'good' | 'info' | 'warn' | 'bad' | 'violet' | 'gold';
+
+const CATEGORY_ORDER: ScenarioDef['category'][] = ['realm', 'story', 'nether', 'gate', 'master', 'falsegod'];
+
+const PICKER_CATEGORY_LABELS: Record<ScenarioDef['category'], string> = {
+  realm: 'Realm packs',
+  story: 'Story',
+  nether: 'Nether',
+  gate: 'Gate of the Gods',
+  master: 'Rodian Masters',
+  falsegod: 'False Gods',
+};
+
+const CONFIDENCE_LABELS: Record<ScenarioDef['confidence'], string> = {
+  verified: 'Verified',
+  template: 'Template',
+  profile: 'Profile',
+  derived: 'Derived',
+  proxy: 'Proxy',
+};
+
+const STATS_POLICY_LABELS: Record<ScenarioDef['statsPolicy'], string> = {
+  'data-backed': 'Data-backed stats',
+  mixed: 'Mixed stats',
+  proxy: 'Proxy stats',
+  'profile-only': 'Profile only',
+};
+
+function categoryOf(def: ScenarioDef): ScenarioDef['category'] | null {
+  return (CATEGORY_ORDER as string[]).includes(def.category) ? def.category : null;
+}
+
+function confidenceTone(confidence: ScenarioDef['confidence']): SimBadgeTone {
+  switch (confidence) {
+    case 'verified': return 'good';
+    case 'template': return 'info';
+    case 'derived': return 'info';
+    case 'profile': return 'violet';
+    case 'proxy': return 'warn';
+    default: return 'neutral';
+  }
+}
+
+function statsPolicyTone(policy: ScenarioDef['statsPolicy']): SimBadgeTone {
+  switch (policy) {
+    case 'data-backed': return 'good';
+    case 'mixed': return 'warn';
+    case 'proxy': return 'warn';
+    case 'profile-only': return 'violet';
+    default: return 'neutral';
+  }
+}
+
+export function badgeToneFor(label: string): SimBadgeTone {
+  const l = label.toLowerCase();
+  if (l.includes('above your current rd')) return 'warn';
+  if (l === 'verified' || l === 'data-backed stats') return 'good';
+  if (l === 'template' || l === 'derived') return 'info';
+  if (l === 'mixed stats') return 'warn';
+  if (l === 'profile' || l === 'profile only') return 'violet';
+  if (l === 'proxy' || l === 'proxy stats' || l.includes('warning') || l.includes('fallback') || l.includes('override')) return 'warn';
+  if (l.includes('clear')) return 'gold';
+  if (l === 'dummy' || l === 'no enemy turns') return 'neutral';
+  return 'neutral';
+}
+
+/** Read the scenario library defensively so a missing/empty shard never crashes the UI. */
+export function getScenarioLibrary(data: AppData | null | undefined): ScenarioDef[] {
+  const carrier = data as unknown as { scenarios?: ScenariosData | ScenarioDef[] | null } | null | undefined;
+  const raw = carrier?.scenarios;
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) list = raw;
+  else if (raw && typeof raw === 'object' && Array.isArray((raw as ScenariosData).scenarios)) list = (raw as ScenariosData).scenarios;
+  return list.filter((d): d is ScenarioDef => (
+    !!d && typeof d === 'object' && typeof (d as ScenarioDef).id === 'string' && typeof (d as ScenarioDef).name === 'string'
+  ));
+}
+
+export function scenarioDefHasWaves(def: ScenarioDef): boolean {
+  return Array.isArray(def.waves) && def.waves.some((w) => !!w && Array.isArray(w.enemies) && w.enemies.length > 0);
+}
+
+/** Profile-only entries and entries without modeled waves stay readable but cannot be simulated. */
+export function scenarioDefBlockedReason(def: ScenarioDef): string | null {
+  if (def.statsPolicy === 'profile-only') return 'Profile only — no verified enemy stats';
+  if (!scenarioDefHasWaves(def)) return 'Profile only — no modeled enemy waves';
+  return null;
+}
+
+export function scenarioDefSelectable(def: ScenarioDef): boolean {
+  return scenarioDefBlockedReason(def) == null;
+}
+
+export function scenarioGateTag(resolved: ResolvedScenario): string | null {
+  if (resolved.category !== 'gate') return null;
+  const d = resolved.scenarioDef?.difficulty;
+  return d != null ? `Gate D${d}` : 'Gate of the Gods';
+}
+
+/** Ally/enemy level line that keeps Gate's fixed ally level and difficulty label visible. */
+export function scenarioLevelLine(resolved: ResolvedScenario, options?: Pick<SimOptions, 'enemyLevel'>): string {
+  if (resolved.kind === 'dummy') return `Lv ${resolved.allyLevel}`;
+  if (resolved.kind === 'fallback-dummy') return `Lv ${resolved.allyLevel} · fallback dummy`;
+  const gate = resolved.category === 'gate'
+    ? ` (${resolved.scenarioDef?.difficulty != null ? `Gate D${resolved.scenarioDef.difficulty}` : 'Gate'})`
+    : '';
+  const override = options?.enemyLevel != null ? ' · enemy Lv override' : '';
+  return `Ally Lv ${resolved.allyLevel} · Enemy Lv ${resolved.enemyLevel}${gate}${override}`;
+}
+
+export const SCENARIO_ABOVE_RD_LABEL = 'Above your current RD';
+
+export interface ScenarioRdTag {
+  text: string;
+  warn: boolean;
+  title: string;
+  /** True when the selected library scenario's depth metadata exceeds options.realmDepth. */
+  above: boolean;
+  libraryRd: number | null;
+  currentRd: number;
+}
+
+/**
+ * Realm Depth is availability/depth metadata only: it never scales enemy level and never blocks a
+ * scenario. When a library scenario's depth is above the current RD field, surface a clear warning.
+ */
+export function scenarioRdTag(
+  resolved: ResolvedScenario,
+  options: Pick<SimOptions, 'realmDepth'>,
+): ScenarioRdTag | null {
+  if (resolved.kind === 'dummy') return null;
+  const currentRd = options.realmDepth;
+  const def = resolved.scenarioDef;
+  if (resolved.kind === 'library' && def && def.realmDepth != null) {
+    const listed = def.realmDepth;
+    const unlock = (def.tags ?? []).some((t) => t.startsWith('unlock-rd:'));
+    if (listed > currentRd) {
+      return {
+        text: SCENARIO_ABOVE_RD_LABEL,
+        warn: true,
+        above: true,
+        libraryRd: listed,
+        currentRd,
+        title: `Scenario depth RD ${listed} is above your current Realm Depth (${currentRd}). You can still select and simulate it; Realm Depth is metadata and never scales enemy level.`,
+      };
+    }
+    return {
+      text: unlock ? `unlocks at RD ${listed}` : `listed at RD ${listed}`,
+      warn: false,
+      above: false,
+      libraryRd: listed,
+      currentRd,
+      title: unlock
+        ? `Unlocks at RD ${listed}. Realm Depth is metadata and never scales enemy level.`
+        : `Scenario depth metadata is RD ${listed}. Realm Depth never scales enemy level.`,
+    };
+  }
+  if (resolved.kind === 'fallback-dummy') {
+    return {
+      text: 'fallback', warn: true, above: false, libraryRd: null, currentRd,
+      title: 'The selected scenario fell back to the training dummy.',
+    };
+  }
+  return {
+    text: 'labels only',
+    warn: false,
+    above: false,
+    libraryRd: null,
+    currentRd,
+    title: 'Realm Depth is metadata only for custom and legacy scenarios; it never converts into an enemy level.',
+  };
+}
+
+/** Clear warning when a library scenario's depth metadata is above the current Realm Depth field. */
+export function scenarioAboveRdWarning(
+  resolved: ResolvedScenario,
+  options: Pick<SimOptions, 'realmDepth'>,
+): string | null {
+  const tag = scenarioRdTag(resolved, options);
+  if (!tag?.above || tag.libraryRd == null) return null;
+  return `Above your current RD — scenario depth RD ${tag.libraryRd} is higher than your Realm Depth (${tag.currentRd}); still simulatable, and RD never scales enemy level.`;
+}
+
+/** Concise, honest warning lines (RD depth, proxy / template / fallback) for a resolved scenario. */
+export function scenarioNoticeLines(resolved: ResolvedScenario, options?: Pick<SimOptions, 'realmDepth'>): string[] {
+  const lines: string[] = [];
+  const add = (line: string | null) => { if (line && !lines.includes(line)) lines.push(line); };
+  if (options) add(scenarioAboveRdWarning(resolved, options));
+  if (resolved.category === 'gate') add('Proxy god stats · god challenge trait unmodeled');
+  else if (resolved.statsPolicy === 'proxy') add('Proxy enemy stats — numbers are approximations');
+  else if (resolved.statsPolicy === 'mixed') add('Mixed data-backed and proxy stats — proxy enemies are approximations');
+  for (const warning of resolved.warnings) {
+    if (resolved.category === 'gate' && /uses proxy enemy stats/i.test(warning)) continue;
+    add(warning);
+  }
+  return lines;
+}
+
+/* ---------------------------------------------------------------------------
+ * Small shared display pieces
+ * ------------------------------------------------------------------------- */
+export function ScenarioBadges({ badges, className = '' }: { badges: string[]; className?: string }) {
+  if (badges.length === 0) return null;
+  return (
+    <span className={`scn-badges ${className}`}>
+      {badges.map((b) => (
+        <span key={b} className={`sim-badge is-${badgeToneFor(b)}`}>{b}</span>
+      ))}
+    </span>
+  );
+}
+
+export function ScenarioNotices({
+  resolved, options, showUnmodeled = true, className = '',
+}: {
+  resolved: ResolvedScenario;
+  /** When provided, adds the "Above your current RD" depth warning. */
+  options?: Pick<SimOptions, 'realmDepth'>;
+  showUnmodeled?: boolean;
+  className?: string;
+}) {
+  const lines = scenarioNoticeLines(resolved, options);
+  const unmodeled = resolved.unmodeled ?? [];
+  if (lines.length === 0 && (!showUnmodeled || unmodeled.length === 0)) return null;
+  return (
+    <div className={`scn-notices ${className}`}>
+      {lines.map((line, i) => (
+        <div className="scn-notice" key={i}>
+          <AlertTriangle size={12} aria-hidden="true" />
+          <span>{line}</span>
+        </div>
+      ))}
+      {showUnmodeled && unmodeled.length > 0 && (
+        <details className="scn-unmodeled">
+          <summary>Unmodeled notes ({unmodeled.length})</summary>
+          <ul>
+            {unmodeled.map((note, i) => <li key={i}>{note}</li>)}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * ScenarioPickerModal
+ * ------------------------------------------------------------------------- */
+export interface ScenarioPickerModalProps {
+  open: boolean;
+  options: SimOptions;
+  onApply: (next: SimOptions) => void;
+  onClose: () => void;
+}
+
+export function ScenarioPickerModal({ open, options, onApply, onClose }: ScenarioPickerModalProps) {
+  if (!open) return null;
+  return <ScenarioPickerInner options={options} onApply={onApply} onClose={onClose} />;
+}
+
+type PickerTab = 'presets' | 'library' | 'custom';
+type PresetId = 'dummy' | 'realm' | 'boss';
+type CategoryFilter = 'all' | ScenarioDef['category'];
+
+const PAGE_SIZE = 40;
+const ALL = '__all__';
+
+const PRESET_DEFS: { id: PresetId; name: string; sub: string; desc: string; tag: string }[] = [
+  {
+    id: 'dummy',
+    name: 'Training dummy',
+    sub: 'No enemy turns · default',
+    desc: 'Measures raw damage output over the turn horizon against a configurable or benchmark dummy. Enemy level and Realm Depth are not used.',
+    tag: 'Default',
+  },
+  {
+    id: 'realm',
+    name: 'Realm pack (6 benchmark enemies)',
+    sub: 'Legacy preset · 1 wave · 6 synthetic enemies',
+    desc: 'Legacy realm preset: six synthetic enemies at the averaged realm stat line. For real creature packs use Scenario library → Realm packs.',
+    tag: 'Legacy',
+  },
+  {
+    id: 'boss',
+    name: 'Benchmark boss (1 benchmark enemy)',
+    sub: 'Legacy preset · 1 wave · 1 synthetic enemy',
+    desc: 'Legacy benchmark boss: averaged base stats with benchmark boss multipliers (25× HP, 1.25× Atk/Int, 1.15× Def, 0.9× Spd). For real bosses and Rodian Masters browse the Scenario library.',
+    tag: 'Legacy',
+  },
+];
+
+function gateGroupKey(def: ScenarioDef, useGroup: boolean): string {
+  const group = def.group?.trim();
+  const realm = def.realm?.trim();
+  if (useGroup && group) return group;
+  return realm || group || 'Other';
+}
+
+interface ScenarioPickerInnerProps {
+  options: SimOptions;
+  onApply: (next: SimOptions) => void;
+  onClose: () => void;
+}
+
+function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerProps) {
+  const { data, index } = useAppData();
+  const defs = useMemo(() => getScenarioLibrary(data), [data]);
+
+  const allGateDefs = useMemo(() => defs.filter((d) => d.category === 'gate'), [defs]);
+  const gateUseGroup = useMemo(() => {
+    const groups = new Set(allGateDefs.map((d) => d.group?.trim()).filter(Boolean));
+    const realms = new Set(allGateDefs.map((d) => d.realm?.trim()).filter(Boolean));
+    if (groups.size > 1) return true;
+    if (groups.size === 0 && realms.size > 0) return false;
+    return groups.size > 0 && realms.size === 0;
+  }, [allGateDefs]);
+  const gateGroups = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const d of allGateDefs) {
+      const key = gateGroupKey(d, gateUseGroup);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [allGateDefs, gateUseGroup]);
+  const gateDiffs = useMemo(() => {
+    const values = new Set<number>();
+    for (const d of allGateDefs) {
+      if (d.difficulty != null && Number.isFinite(d.difficulty)) values.add(Math.round(d.difficulty));
+    }
+    return [...values].sort((a, b) => a - b);
+  }, [allGateDefs]);
+
+  const initialDef = options.scenario === 'library' && options.scenarioId
+    ? defs.find((d) => d.id === options.scenarioId)
+    : undefined;
+  const initialCategory: CategoryFilter = initialDef && categoryOf(initialDef) ? categoryOf(initialDef)! : 'all';
+  const initialGateGroup = initialDef && initialDef.category === 'gate' ? gateGroupKey(initialDef, gateUseGroup) : ALL;
+  const initialGateDiff = initialDef && initialDef.category === 'gate' && initialDef.difficulty != null ? String(initialDef.difficulty) : ALL;
+
+  const [tab, setTab] = useState<PickerTab>(
+    options.scenario === 'custom' ? 'custom' : options.scenario === 'library' ? 'library' : 'presets',
+  );
+  const [preset, setPreset] = useState<PresetId | null>(
+    options.scenario === 'dummy' || options.scenario === 'realm' || options.scenario === 'boss' ? options.scenario : null,
+  );
+  const [libraryId, setLibraryId] = useState<string | null>(
+    options.scenario === 'library' ? options.scenarioId : null,
+  );
+  const [encounter, setEncounter] = useState<SimEncounter>(() => (
+    cloneEncounterForBuilder(options.scenario === 'custom' ? options.encounter : null)
+  ));
+
+  const [category, setCategory] = useState<CategoryFilter>(initialCategory);
+  const [query, setQuery] = useState('');
+  const [gateGroup, setGateGroup] = useState<string>(initialGateGroup);
+  const [gateDiff, setGateDiff] = useState<string>(initialGateDiff);
+  const [limit, setLimit] = useState(PAGE_SIZE);
+
+  const panelId = useId();
+  const tabId = (name: PickerTab) => `${panelId}-tab-${name}`;
+
+  const libraryDef = useMemo(
+    () => (libraryId ? defs.find((d) => d.id === libraryId) ?? null : null),
+    [libraryId, defs],
+  );
+  const normalizedCustom = useMemo(
+    () => (tab === 'custom' ? normalizeSimEncounter(encounter) : null),
+    [tab, encounter],
+  );
+
+  const draftOptions = useMemo<SimOptions | null>(() => {
+    if (tab === 'presets') {
+      return preset ? { ...options, scenario: preset, scenarioId: null, encounter: null } : null;
+    }
+    if (tab === 'library') {
+      return libraryId ? { ...options, scenario: 'library', scenarioId: libraryId, encounter: null } : null;
+    }
+    return normalizedCustom ? { ...options, scenario: 'custom', encounter: normalizedCustom, scenarioId: null } : null;
+  }, [tab, preset, libraryId, normalizedCustom, options]);
+
+  const draftResolved = useMemo(
+    () => (draftOptions ? resolveSimScenario(draftOptions, data, index) : null),
+    [draftOptions, data, index],
+  );
+  const draftSummary = useMemo(() => (draftResolved ? describeScenario(draftResolved) : null), [draftResolved]);
+
+  const canApply = tab === 'presets'
+    ? preset != null
+    : tab === 'library'
+      ? !!(libraryDef && scenarioDefSelectable(libraryDef))
+      : normalizedCustom != null;
+
+  const filteredDefs = useMemo(() => {
+    const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const list = defs.filter((def) => {
+      if (category !== 'all' && def.category !== category) return false;
+      if (category === 'gate') {
+        if (gateGroup !== ALL && gateGroupKey(def, gateUseGroup) !== gateGroup) return false;
+        if (gateDiff !== ALL && String(def.difficulty ?? '') !== gateDiff) return false;
+      }
+      if (terms.length > 0) {
+        const hay = `${def.name} ${def.realm ?? ''} ${def.group ?? ''} ${(def.tags ?? []).join(' ')} ${def.id} ${PICKER_CATEGORY_LABELS[def.category] ?? ''}`.toLowerCase();
+        if (!terms.every((t) => hay.includes(t))) return false;
+      }
+      return true;
+    });
+    const catRank = (c: ScenarioDef['category']) => {
+      const i = CATEGORY_ORDER.indexOf(c);
+      return i < 0 ? 99 : i;
+    };
+    return list.slice().sort((a, b) => {
+      if (category === 'all') {
+        const c = catRank(a.category) - catRank(b.category);
+        if (c !== 0) return c;
+      }
+      if (a.category === 'gate' && b.category === 'gate') {
+        const g = gateGroupKey(a, gateUseGroup).localeCompare(gateGroupKey(b, gateUseGroup));
+        if (g !== 0) return g;
+        const d = (a.difficulty ?? 0) - (b.difficulty ?? 0);
+        if (d !== 0) return d;
+      }
+      const ra = a.realmDepth ?? Number.MAX_SAFE_INTEGER;
+      const rb = b.realmDepth ?? Number.MAX_SAFE_INTEGER;
+      if (ra !== rb) return ra - rb;
+      return a.name.localeCompare(b.name);
+    });
+  }, [defs, category, query, gateGroup, gateDiff, gateUseGroup]);
+
+  useEffect(() => {
+    setLimit(PAGE_SIZE);
+  }, [category, query, gateGroup, gateDiff, tab]);
+
+  // Keep the currently selected library card visible when its list is opened or filtered.
+  useEffect(() => {
+    if (!libraryId) return;
+    const idx = filteredDefs.findIndex((d) => d.id === libraryId);
+    if (idx >= limit) setLimit(idx + 10);
+  }, [filteredDefs, libraryId, limit]);
+
+  const allBlocked = filteredDefs.length > 0 && filteredDefs.every((d) => !scenarioDefSelectable(d));
+  const gateFiltersActive = gateGroup !== ALL || gateDiff !== ALL;
+  const hasActiveFilters = [query.trim() !== '', category !== 'all', gateFiltersActive && category === 'gate'].some(Boolean);
+
+  const clearFilters = () => {
+    setQuery('');
+    setCategory('all');
+    setGateGroup(ALL);
+    setGateDiff(ALL);
+  };
+
+  const apply = () => {
+    if (!canApply || !draftOptions) return;
+    onApply(draftOptions);
+    onClose();
+  };
+
+  const switchTab = (next: PickerTab) => setTab(next);
+
+  const gateTag = draftResolved ? scenarioGateTag(draftResolved) : null;
+  const draftOverride = draftOptions?.enemyLevel != null && draftResolved && draftResolved.kind !== 'dummy' && draftResolved.kind !== 'fallback-dummy';
+  const draftRdTag = draftResolved && draftOptions ? scenarioRdTag(draftResolved, draftOptions) : null;
+  const draftBadges = draftSummary
+    ? [...draftSummary.badges, ...(draftRdTag?.above ? [SCENARIO_ABOVE_RD_LABEL] : [])]
+    : [];
+
+  const footer = (
+    <div className="scn-foot">
+      {draftResolved && draftSummary ? (
+        <div className="scn-foot-preview" title={draftResolved.warnings.join(' ') || draftSummary.detail}>
+          <span className="scn-foot-label">{draftSummary.label}</span>
+          <span className="scn-foot-detail">
+            {draftSummary.detail}
+            {gateTag ? ` · ${gateTag}` : ''}
+            {draftOverride ? ' · enemy Lv override' : ''}
+          </span>
+          <ScenarioBadges badges={draftBadges} />
+          {draftRdTag?.above && draftRdTag.libraryRd != null && (
+            <span className="scn-foot-warn">
+              <AlertTriangle size={12} aria-hidden="true" />
+              <span>
+                Above your current RD: scenario depth RD {draftRdTag.libraryRd} is higher than your Realm Depth ({draftRdTag.currentRd}); still simulatable, and RD never scales enemy level.
+              </span>
+            </span>
+          )}
+          {draftResolved.kind === 'fallback-dummy' && (
+            <span className="scn-foot-warn">
+              <AlertTriangle size={12} aria-hidden="true" />
+              <span>{draftResolved.warnings[0] ?? 'Falls back to the training dummy.'}</span>
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="scn-foot-preview is-empty">
+          {tab === 'custom'
+            ? 'Add at least one enemy with a creature to apply this custom encounter.'
+            : tab === 'library' && libraryId && !libraryDef
+              ? 'Selected library scenario was not found — choose another scenario.'
+              : libraryDef && !scenarioDefSelectable(libraryDef)
+                ? scenarioDefBlockedReason(libraryDef) ?? 'This scenario cannot be simulated.'
+                : 'Select a scenario to apply.'}
+        </div>
+      )}
+      <div className="scn-foot-actions">
+        <button type="button" className="btn btn-sm" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-sm btn-primary" onClick={apply} disabled={!canApply}>Apply scenario</button>
+      </div>
+    </div>
+  );
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Scenario"
+      subtitle="Pick the enemy encounter to simulate. Level, enemy level override and Realm Depth stay in the simulator settings."
+      size="xl"
+      className={`scn-modal scn-modal-${tab}`}
+      bodyClassName="scn-modal-body"
+      footer={footer}
+    >
+      <div className="scn-tabs" role="tablist" aria-label="Scenario source">
+        <button
+          type="button"
+          role="tab"
+          id={tabId('presets')}
+          aria-selected={tab === 'presets'}
+          aria-controls={panelId}
+          className={`scn-tab${tab === 'presets' ? ' is-active' : ''}`}
+          onClick={() => switchTab('presets')}
+        >
+          Quick presets
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id={tabId('library')}
+          aria-selected={tab === 'library'}
+          aria-controls={panelId}
+          className={`scn-tab${tab === 'library' ? ' is-active' : ''}`}
+          onClick={() => switchTab('library')}
+        >
+          Scenario library <span className="scn-tab-count">{defs.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id={tabId('custom')}
+          aria-selected={tab === 'custom'}
+          aria-controls={panelId}
+          className={`scn-tab${tab === 'custom' ? ' is-active' : ''}`}
+          onClick={() => switchTab('custom')}
+        >
+          Custom encounter
+        </button>
+      </div>
+
+      <div className="scn-panel" id={panelId} role="tabpanel" aria-labelledby={tabId(tab)}>
+        {tab === 'presets' && (
+          <>
+            <p className="scn-panel-note">Quick presets keep the original benchmark targets. For real creatures and bosses, open the Scenario library.</p>
+            <div className="scn-presets" role="group" aria-label="Quick scenario presets">
+              {PRESET_DEFS.map((p) => {
+                const selected = preset === p.id;
+                return (
+                  <button
+                    type="button"
+                    key={p.id}
+                    className={`scn-preset-card${selected ? ' is-selected' : ''}`}
+                    aria-pressed={selected}
+                    onClick={() => setPreset(p.id)}
+                  >
+                    <span className="scn-preset-head">
+                      <span className="scn-preset-name">{p.name}</span>
+                      <span className="scn-preset-tags">
+                        <span className={`sim-badge is-${p.tag === 'Default' ? 'gold' : 'neutral'}`}>{p.tag}</span>
+                        {selected && <span className="scn-selected-tag"><Check size={12} aria-hidden="true" /> Selected</span>}
+                      </span>
+                    </span>
+                    <span className="scn-preset-sub">{p.sub}</span>
+                    <span className="scn-preset-desc">{p.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {tab === 'library' && (defs.length === 0 ? (
+          <div className="scn-empty-panel">
+            <div className="scn-empty-icon"><Info size={18} aria-hidden="true" /></div>
+            <h3>Scenario library isn’t loaded</h3>
+            <p>
+              This data snapshot has no scenario library shard, so only the quick presets and the Custom encounter builder are available.
+              Any saved library selection falls back to the training dummy with a warning.
+            </p>
+            <button type="button" className="btn btn-sm btn-gold" onClick={() => switchTab('presets')}>Use quick presets</button>
+          </div>
+        ) : (
+          <div className="scn-lib">
+            <div className="scn-lib-controls">
+              <div className="search-field scn-search">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search by name, realm, god or tag…"
+                  aria-label="Search scenario library"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                {query && (
+                  <button type="button" className="search-clear" onClick={() => setQuery('')} aria-label="Clear scenario search">
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              <div className="chip-row scn-cat-row" role="tablist" aria-label="Scenario categories">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={category === 'all'}
+                  className={`chip${category === 'all' ? ' is-active' : ''}`}
+                  onClick={() => setCategory('all')}
+                >
+                  All <span className="chip-count">{defs.length}</span>
+                </button>
+                {CATEGORY_ORDER.map((cat) => {
+                  const count = defs.filter((d) => d.category === cat).length;
+                  if (count === 0) return null;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      role="tab"
+                      aria-selected={category === cat}
+                      className={`chip${category === cat ? ' is-active' : ''}`}
+                      onClick={() => setCategory(cat)}
+                    >
+                      {PICKER_CATEGORY_LABELS[cat]} <span className="chip-count">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {category === 'gate' && gateGroups.length > 0 && (
+                <div className="scn-gate-controls">
+                  <label className="scn-control">
+                    <span>God / realm</span>
+                    <select
+                      className="select select-sm"
+                      value={gateGroup}
+                      onChange={(e) => setGateGroup(e.target.value)}
+                      aria-label="Filter Gate of the Gods by god or realm"
+                    >
+                      <option value={ALL}>All gods / realms ({allGateDefs.length})</option>
+                      {gateGroups.map(([g, n]) => <option key={g} value={g}>{g} ({n})</option>)}
+                    </select>
+                  </label>
+                  <label className="scn-control">
+                    <span>Difficulty</span>
+                    <select
+                      className="select select-sm"
+                      value={gateDiff}
+                      onChange={(e) => setGateDiff(e.target.value)}
+                      aria-label="Filter Gate of the Gods by difficulty"
+                    >
+                      <option value={ALL}>All difficulties</option>
+                      {gateDiffs.map((d) => (
+                        <option key={d} value={String(d)}>D{d} · Enemy Lv {gateEnemyLevel(d)}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
+
+              <div className="scn-lib-status">
+                <span>
+                  {filteredDefs.length} scenario{filteredDefs.length === 1 ? '' : 's'}
+                  {category === 'gate' && gateGroup !== ALL ? ` · ${gateGroup}` : ''}
+                </span>
+                {category === 'gate' && (
+                  <span className="scn-lib-hint">{gateGroups.length} god{gateGroups.length === 1 ? '' : 's'} × D1–D10 — filter by god/realm or difficulty to narrow.</span>
+                )}
+                {hasActiveFilters && (
+                  <button type="button" className="link-btn scn-clear-filters" onClick={clearFilters}>Clear filters</button>
+                )}
+              </div>
+            </div>
+
+            {allBlocked && (
+              <div className="scn-lib-note">
+                <Lock size={12} aria-hidden="true" />
+                <span>Profile-only category: these entries are reference profiles without verified enemy stats and cannot be selected for simulation.</span>
+              </div>
+            )}
+
+            <div className="scn-list">
+              {filteredDefs.length === 0 && (
+                <div className="scn-empty">No scenarios match these filters. Try a different search or clear the filters.</div>
+              )}
+              {filteredDefs.slice(0, limit).map((def) => (
+                <ScenarioCard
+                  key={def.id}
+                  def={def}
+                  selected={libraryId === def.id}
+                  onSelect={() => setLibraryId(def.id)}
+                  index={index}
+                  currentRd={options.realmDepth}
+                />
+              ))}
+              {filteredDefs.length > limit && (
+                <button type="button" className="btn btn-sm scn-more-btn" onClick={() => setLimit((n) => n + PAGE_SIZE)}>
+                  Show {Math.min(60, filteredDefs.length - limit)} more ({filteredDefs.length - limit} remaining)
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+
+        {tab === 'custom' && (
+          <>
+            <p className="scn-panel-note">
+              Build your own encounter from real statted creatures. Enemies use the simulator's enemy level unless you set a per-enemy override.
+            </p>
+            <EncounterBuilder value={encounter} onChange={setEncounter} />
+            <p className="scn-panel-note scn-custom-summary">
+              {countEncounterValid(encounter).validEnemies > 0
+                ? `${countEncounterValid(encounter).validWaves} wave${countEncounterValid(encounter).validWaves === 1 ? '' : 's'} · ${countEncounterValid(encounter).validEnemies} enem${countEncounterValid(encounter).validEnemies === 1 ? 'y' : 'ies'} ready to apply.`
+                : 'Add at least one creature to Apply. Empty slots and rows without a spell are ignored.'}
+            </p>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * ScenarioCard
+ * ------------------------------------------------------------------------- */
+function ScenarioCard({
+  def, selected, onSelect, index, currentRd,
+}: {
+  def: ScenarioDef;
+  selected: boolean;
+  onSelect: () => void;
+  index: DataIndexes;
+  currentRd: number;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const blocked = scenarioDefBlockedReason(def);
+  const category = categoryOf(def);
+  const confidenceLabel = CONFIDENCE_LABELS[def.confidence] ?? def.confidence;
+  const statsPolicyLabel = STATS_POLICY_LABELS[def.statsPolicy] ?? def.statsPolicy;
+  const rdAbove = def.realmDepth != null && def.realmDepth > currentRd;
+
+  const meta: string[] = [];
+  if (category) meta.push(PICKER_CATEGORY_LABELS[category]);
+  const group = def.group?.trim();
+  const realm = def.realm?.trim();
+  if (group && group !== def.name && !(realm && group.includes(realm))) meta.push(group);
+  if (realm && !(group && group.includes(realm))) meta.push(realm);
+  if (def.realmDepth != null) meta.push(`RD ${def.realmDepth}`);
+  if (def.tier != null) meta.push(`Tier ${def.tier}`);
+  if (def.category === 'gate') {
+    const d = def.difficulty ?? 1;
+    meta.push(`D${d} · Enemy Lv ${def.enemyLevel ?? gateEnemyLevel(d)}`);
+  } else if (def.difficulty != null) {
+    meta.push(`D${def.difficulty}`);
+  } else if (def.enemyLevel != null && def.allyLevel != null && def.allyLevel !== def.enemyLevel) {
+    meta.push(`Ally Lv ${def.allyLevel} · Enemy Lv ${def.enemyLevel}`);
+  } else if (def.enemyLevel != null) {
+    meta.push(`Enemy Lv ${def.enemyLevel}`);
+  } else if (def.allyLevel != null) {
+    meta.push(`Lv ${def.allyLevel}`);
+  }
+
+  const policyNote = def.category === 'gate'
+    ? 'Proxy god stats · god challenge trait unmodeled'
+    : def.statsPolicy === 'proxy'
+      ? 'Proxy enemy stats · approximations'
+      : def.statsPolicy === 'mixed'
+        ? 'Mixed stats · proxy enemies are approximations'
+        : null;
+
+  const unmodeled = def.unmodeled ?? [];
+  const tags = def.tags ?? [];
+  const waves = Array.isArray(def.waves) ? def.waves : [];
+
+  const content = (
+    <>
+      <span className="scn-card-head">
+        <span className="scn-card-name">{def.name}</span>
+        <span className="scn-card-state">
+          {selected && <span className="scn-selected-tag"><Check size={12} aria-hidden="true" /> Selected</span>}
+          {blocked && !selected && <span className="sim-badge is-violet">Profile only</span>}
+        </span>
+      </span>
+      <span className="scn-card-badges">
+        <span className={`sim-badge is-${confidenceTone(def.confidence)}`}>{confidenceLabel}</span>
+        <span className={`sim-badge is-${statsPolicyTone(def.statsPolicy)}`}>{statsPolicyLabel}</span>
+        {rdAbove && (
+          <span
+            className="sim-badge is-warn"
+            title={`Scenario depth RD ${def.realmDepth} is above your current Realm Depth (${currentRd}). Still selectable; RD never scales enemy level.`}
+          >
+            {SCENARIO_ABOVE_RD_LABEL}
+          </span>
+        )}
+      </span>
+      {meta.length > 0 && <span className="scn-card-meta">{meta.join(' · ')}</span>}
+      {def.description && <span className="scn-card-desc">{def.description}</span>}
+      {blocked && (
+        <span className="scn-card-blocked">
+          <Lock size={12} aria-hidden="true" />
+          <span>{blocked}</span>
+        </span>
+      )}
+      {!blocked && policyNote && (
+        <span className="scn-card-warn">
+          <AlertTriangle size={12} aria-hidden="true" />
+          <span>{policyNote}</span>
+        </span>
+      )}
+    </>
+  );
+
+  return (
+    <article className={`scn-card${selected ? ' is-selected' : ''}${blocked ? ' is-blocked' : ''}${policyNote ? ' has-warn' : ''}`}>
+      <div className="scn-card-row">
+        {blocked ? (
+          <div className="scn-card-select is-blocked" aria-disabled="true">{content}</div>
+        ) : (
+          <button
+            type="button"
+            className="scn-card-select"
+            aria-pressed={selected}
+            aria-label={`Select ${def.name}${meta.length > 0 ? ` — ${meta.join(', ')}` : ''}`}
+            onClick={onSelect}
+          >
+            {content}
+          </button>
+        )}
+        <button
+          type="button"
+          className="scn-card-details-btn"
+          aria-expanded={expanded}
+          aria-label={`${expanded ? 'Hide' : 'Show'} details for ${def.name}`}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? 'Hide' : 'Details'}
+          <ChevronDown size={13} aria-hidden="true" className={expanded ? 'is-open' : ''} />
+        </button>
+      </div>
+      {expanded && (
+        <div className="scn-card-extra">
+          {def.description && <p className="scn-card-longdesc">{def.description}</p>}
+          {waves.length > 0 && (
+            <div className="scn-card-extra-block">
+              <span className="scn-card-extra-label">Encounter enemies</span>
+              {waves.map((wave, wi) => (
+                <div className="scn-card-wave" key={wi}>
+                  <em>Wave {wi + 1}:</em>{' '}
+                  {(wave?.enemies ?? []).map((enemy) => {
+                    const name = enemy.creatureId
+                      ? index.creatureById.get(enemy.creatureId)?.name ?? enemy.creatureId
+                      : enemy.label ?? (enemy.proxyStats ? 'Proxy enemy' : 'Empty slot');
+                    const bits = [name];
+                    if (enemy.isBoss) bits.push('boss');
+                    if (enemy.level != null) bits.push(`Lv ${enemy.level}`);
+                    if (enemy.fusionId) bits.push(`fused with ${index.creatureById.get(enemy.fusionId)?.name ?? enemy.fusionId}`);
+                    if (enemy.proxyStats) bits.push('proxy stats');
+                    return bits.join(' · ');
+                  }).join(', ') || 'No enemies'}
+                </div>
+              ))}
+            </div>
+          )}
+          {unmodeled.length > 0 && (
+            <div className="scn-card-extra-block">
+              <span className="scn-card-extra-label">Unmodeled notes ({unmodeled.length})</span>
+              <ul className="scn-card-unmodeled">
+                {unmodeled.map((note, i) => <li key={i}>{note}</li>)}
+              </ul>
+            </div>
+          )}
+          {def.notes && <p className="scn-card-note">{def.notes}</p>}
+          {tags.length > 0 && (
+            <div className="scn-card-tags">
+              {tags.map((t) => <span key={t} className="scn-tag">#{t}</span>)}
+            </div>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * ScenarioSummaryButton
+ * ------------------------------------------------------------------------- */
+export interface ScenarioSummaryButtonProps {
+  options: SimOptions;
+  onChange: (next: SimOptions) => void;
+  /** `field` is the compact form-style trigger; `card` is a run-bar target card. */
+  variant?: 'field' | 'card';
+  className?: string;
+  /** Field variant only: hides the detail line and badges compactly. */
+  compact?: boolean;
+  /** Card variant only: when false the card is static (no Change button). */
+  showEdit?: boolean;
+}
+
+export function ScenarioSummaryButton({
+  options, onChange, variant = 'field', className = '', compact = false, showEdit = true,
+}: ScenarioSummaryButtonProps) {
+  const { data, index } = useAppData();
+  const [open, setOpen] = useState(false);
+  const resolved = useMemo(() => resolveSimScenario(options, data, index), [options, data, index]);
+  const summary = useMemo(() => describeScenario(resolved), [resolved]);
+  const levelLine = scenarioLevelLine(resolved, options);
+  const rdTag = scenarioRdTag(resolved, options);
+  const notices = scenarioNoticeLines(resolved, options);
+  const displayBadges = rdTag?.above ? [...summary.badges, SCENARIO_ABOVE_RD_LABEL] : summary.badges;
+  const unmodeledCount = resolved.unmodeled?.length ?? 0;
+
+  let trigger: ReactNode;
+  if (variant === 'card') {
+    const body = (
+      <>
+        <span className="scn-card-trigger-body">
+          <span className="scn-trigger-eyebrow">Scenario target</span>
+          <span className="scn-trigger-title">{summary.label}</span>
+          <span className="scn-trigger-level">{levelLine}</span>
+          <span className="scn-trigger-detail">{summary.detail}</span>
+          <ScenarioBadges badges={displayBadges} />
+          {notices.slice(0, 2).map((line, i) => (
+            <span className="scn-trigger-warn" key={i}>
+              <AlertTriangle size={12} aria-hidden="true" />
+              <span>{line}</span>
+            </span>
+          ))}
+          {unmodeledCount > 0 && (
+            <span className="scn-trigger-unmodeled">
+              {unmodeledCount} unmodeled note{unmodeledCount === 1 ? '' : 's'} — open to review
+            </span>
+          )}
+        </span>
+        {showEdit && <span className="scn-card-edit"><Pencil size={12} aria-hidden="true" /> Change</span>}
+      </>
+    );
+    const cardClass = `scn-card-trigger${resolved.kind === 'fallback-dummy' ? ' is-warn' : ''} ${className}`;
+    trigger = showEdit ? (
+      <button
+        type="button"
+        className={cardClass}
+        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+        aria-label={`Scenario target: ${summary.label}. ${levelLine}. Change scenario`}
+      >
+        {body}
+      </button>
+    ) : (
+      <div className={`${cardClass} is-static`}>{body}</div>
+    );
+  } else {
+    trigger = (
+      <button
+        type="button"
+        className={`scn-trigger-field${compact ? ' is-compact' : ''} ${className}`}
+        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+        aria-label={`Scenario: ${summary.label}. ${summary.detail}. Change scenario`}
+      >
+        <span className="scn-trigger-field-head">
+          <span className="scn-trigger-eyebrow">Scenario</span>
+          <span className="scn-trigger-change"><Pencil size={11} aria-hidden="true" /> Change</span>
+        </span>
+        <span className="scn-trigger-field-label">{summary.label}</span>
+        {!compact && <span className="scn-trigger-field-detail">{summary.detail}</span>}
+        <span className="scn-trigger-badges"><ScenarioBadges badges={displayBadges} /></span>
+      </button>
+    );
+  }
+
+  return (
+    <>
+      {trigger}
+      <ScenarioPickerModal
+        open={open}
+        options={options}
+        onApply={onChange}
+        onClose={() => setOpen(false)}
+      />
+    </>
+  );
+}

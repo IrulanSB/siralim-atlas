@@ -1,8 +1,65 @@
 export type StatKey = 'health' | 'attack' | 'intelligence' | 'defense' | 'speed';
 export type DamageKind = 'attack' | 'spell' | 'indirect';
 export type RngMode = 'expected' | 'best' | 'worst';
-export type SimScenario = 'dummy' | 'realm' | 'boss';
+export type SimScenario = 'dummy' | 'realm' | 'boss' | 'library' | 'custom';
 export type GearMode = 'max' | 'benchmark';
+
+// ---------------------------------------------------------------------------
+// Scenario library contract
+//
+// These interfaces mirror the scenario data contract owned by `src/lib/types.ts`.
+// They are declared here as a local structural fallback so the simulator
+// foundation compiles independently while the data layer is being wired up.
+// ---------------------------------------------------------------------------
+export interface ScenarioEnemySpec {
+  creatureId: string | null;
+  fusionId?: string | null;
+  traitIds?: string[];
+  gems?: { spellId: string; tier: number; propertyIds?: string[] }[];
+  level?: number | null;
+  statScale?: number;
+  isBoss?: boolean;
+  label?: string;
+  proxyStats?: { health: number; attack: number; intelligence: number; defense: number; speed: number } | null;
+  proxyClass?: string | null;
+}
+
+export interface ScenarioWave {
+  label?: string;
+  enemies: ScenarioEnemySpec[];
+}
+
+/** Intentionally permissive: provenance claim fields are defined with the data layer. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type ScenarioProvenanceClaim = Record<string, any>;
+
+export interface ScenarioDef {
+  id: string;
+  name: string;
+  category: 'realm' | 'story' | 'nether' | 'gate' | 'master' | 'falsegod';
+  group?: string;
+  realm?: string | null;
+  realmDepth?: number | null;
+  tier?: number | null;
+  difficulty?: number | null;
+  description: string;
+  confidence: 'verified' | 'template' | 'profile' | 'derived' | 'proxy';
+  statsPolicy: 'data-backed' | 'mixed' | 'proxy' | 'profile-only';
+  objective: 'clear';
+  allyLevel?: number | null;
+  enemyLevel?: number | null;
+  waves: ScenarioWave[];
+  tags?: string[];
+  provenance?: ScenarioProvenanceClaim[];
+  unmodeled?: string[];
+  notes?: string;
+}
+
+export interface ScenariosData {
+  meta: { snapshot: string; ruleset: string; gameBuildId: string; counts: Record<string, number> };
+  scenarios: ScenarioDef[];
+  notes?: string[];
+}
 
 export interface StatBlock {
   health: number;
@@ -19,6 +76,20 @@ export interface BaselineOptions {
   personality: boolean;
 }
 
+export interface SimEnemyGem {
+  spellId: string;
+  tier: number;
+  propertyIds?: string[];
+}
+
+/** Scenario enemy spec used by the engine (compatible alias of ScenarioEnemySpec). */
+export type SimEnemy = ScenarioEnemySpec;
+
+export interface SimEncounter {
+  waves: ScenarioEnemySpec[][];
+  label?: string;
+}
+
 export interface SimOptions {
   level: number;
   horizon: number;
@@ -29,6 +100,14 @@ export interface SimOptions {
     hp: number | null;
     defense: number | null;
   };
+  /** ScenarioDef id used when `scenario === 'library'`. */
+  scenarioId: string | null;
+  /** Realm Depth metadata/label only; never converted into or used to scale an enemy level. */
+  realmDepth: number;
+  /** Explicit enemy level override for clear-focused scenarios. */
+  enemyLevel: number | null;
+  /** Custom encounter builder payload used when `scenario === 'custom'`. */
+  encounter: SimEncounter | null;
 }
 
 export const DEFAULT_SIM_OPTIONS: SimOptions = {
@@ -38,7 +117,37 @@ export const DEFAULT_SIM_OPTIONS: SimOptions = {
   gearMode: 'benchmark',
   baseline: { guildBonuses: false, mastery: false, knowledge: false, personality: false },
   dummy: { hp: null, defense: null },
+  scenarioId: null,
+  realmDepth: 1,
+  enemyLevel: null,
+  encounter: null,
 };
+
+export type ScenarioObjective = 'dummy' | 'clear';
+export type ScenarioKind = 'dummy' | 'legacy-realm' | 'legacy-boss' | 'library' | 'custom' | 'fallback-dummy';
+
+export interface ResolvedScenario {
+  id: string;
+  name: string;
+  kind: ScenarioKind;
+  objective: ScenarioObjective;
+  allyLevel: number;
+  enemyLevel: number;
+  realmDepth: number;
+  waves: ScenarioEnemySpec[][];
+  statsPolicy: ScenarioDef['statsPolicy'] | null;
+  confidence: ScenarioDef['confidence'] | null;
+  category?: ScenarioDef['category'];
+  group?: string | null;
+  realm?: string | null;
+  description?: string;
+  warnings: string[];
+  unmodeled: string[];
+  tags: string[];
+  legacyPreset?: 'realm' | 'boss';
+  profileOnly?: boolean;
+  scenarioDef?: ScenarioDef;
+}
 
 export type EffectKind =
   | 'trait' | 'perk' | 'relic' | 'card' | 'guild' | 'gem-prop' | 'artifact-mod' | 'artifact-type' | 'spell' | 'fusion';
@@ -99,6 +208,12 @@ export interface SimMetrics {
   breakdown: ContributionRow[];
   log: string[];
   combatants: CombatantSummary[];
+  /** Clear-focused scenario metrics (optional; legacy metrics remain valid). */
+  waves?: number;
+  wavesCleared?: number;
+  clearTurns?: number | null;
+  /** Total enemy target HP across the resolved encounter, when applicable. */
+  encounterHp?: number;
 }
 
 export interface CombatantSummary {
@@ -121,6 +236,8 @@ export interface SimResult {
   worst: SimMetrics;
   bounds: { low: number; high: number };
   coverage: CoverageSummary;
+  /** Coverage of modeled enemy effects in a non-dummy scenario. */
+  enemyCoverage?: CoverageSummary;
   assumptions: string[];
   options: SimOptions;
 }
@@ -148,13 +265,24 @@ export type AcquisitionMode = {
   softCost: boolean;
 };
 
-export type CandidateMode = 'all' | 'build' | 'efreet-burning';
+export type CandidateMode =
+  | 'all'
+  | 'build'
+  | 'party-family'
+  | 'party-class'
+  | 'efreet-burning'
+  | 'custom'
+  | `theme:${string}`
+  | `class:${string}`
+  | `family:${string}`
+  | `origin:${string}`;
 
 export type OptimizerMove =
-  | 'fusions' | 'order' | 'traits' | 'gems' | 'artifacts' | 'relics' | 'perks' | 'cards';
+  | 'roster' | 'fusions' | 'order' | 'traits' | 'gems' | 'artifacts' | 'relics' | 'perks' | 'cards';
 
 export const OPTIMIZER_MOVES: { id: OptimizerMove; label: string; hint: string }[] = [
-  { id: 'fusions', label: 'Fusion mapping', hint: 'Which creatures are the six primaries and which partner fuses into each (innate/fused trait + inherited class).' },
+  { id: 'roster', label: 'Replace creatures', hint: 'Which six creatures fill the party (primary parents); fusion partners are chosen separately.' },
+  { id: 'fusions', label: 'Fusion partners', hint: 'Which partner fuses into each primary creature (innate/fused trait + inherited class).' },
   { id: 'order', label: 'Party order', hint: 'Slot order 1-6 for positional perks and triggers.' },
   { id: 'traits', label: 'Trait placement', hint: 'Artifact Trait Slots and Nether Stone targets (innate and fused traits come from creatures/fusions).' },
   { id: 'gems', label: 'Spell Gems', hint: 'Class-legal spells, gem tiers (5/10/15) and property jewels per gem.' },
@@ -173,6 +301,8 @@ export interface OptimizerRequest {
   moves: Record<OptimizerMove, boolean>;
   specMode: 'lock' | 'choose';
   candidateMode: CandidateMode;
+  /** Explicit creature ids for `candidateMode === 'custom'` (resolved by the UI/pool picker). */
+  customPoolIds?: string[];
   requiredCreatureNames: string[];
   bannedCreatureNames: string[];
   requiredTraitNames: string[];
@@ -196,6 +326,10 @@ export interface OptimizerCandidateResult {
     coveragePct: number;
     speedScore: number;
     acquisitionCost: number | null;
+    /** Clear-focused objective metadata, when the optimizer evaluates a non-dummy scenario. */
+    objective?: ScenarioObjective;
+    clearTurns?: number | null;
+    targetHp?: number;
   };
   breakdown?: { source: string; kind: string; amount: number; pct: number }[];
   log?: string[];
@@ -212,6 +346,10 @@ export interface OptimizerProgress {
 export interface OptimizerResult {
   judged: number;
   evaluatedCreatures: number;
+  /** Size of the resolved candidate pool used by the search (creatures with base stats, after filters and required additions). */
+  poolSize?: number;
+  /** Number of creatures kept in the primary/roster shortlist. */
+  shortlistSize?: number;
   specMode: 'lock' | 'choose';
   chosenSpecName: string | null;
   best: OptimizerCandidateResult;
@@ -224,6 +362,9 @@ export interface OptimizerResult {
     speedScore: number;
     acquisitionCost: number | null;
     label: string;
+    objective?: ScenarioObjective;
+    targetHp?: number;
+    clearTurns?: number | null;
   };
   notes: string[];
   elapsedMs: number;

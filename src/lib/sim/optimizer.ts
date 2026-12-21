@@ -3,13 +3,21 @@ import { anointmentCap, artifactCost, relicCostTotal, specPerks } from '../build
 import { SIM_CONSTANTS, SPELL_TIERS } from './assumptions';
 import { analyzeGenericText, analyzePerk, analyzeSpell, analyzeTrait, type PerkModel, type SpellModel, type TraitModel } from './effects';
 import { evaluateQuick, type QuickEvaluation } from './evaluate';
+import {
+  poolTraitAllowed, resolveCandidatePool, type CandidateMode as PoolCandidateMode,
+} from './candidatePools';
+import { resolveSimScenario } from './scenarios';
 import type {
-  CoverageSummary, GoalWeights, OptimizerCandidateResult, OptimizerProgress, OptimizerRequest, OptimizerResult, SimMetrics,
+  GoalWeights, OptimizerCandidateResult, OptimizerMove, OptimizerProgress, OptimizerRequest,
+  OptimizerResult, ResolvedScenario, ScenarioObjective, SimMetrics,
 } from './types';
 
 const MAX_PARTY = 6;
 const CANDIDATE_SHORTLIST_ALL = 56;
-const CANDIDATE_SHORTLIST_POOL = 32;
+const CANDIDATE_SHORTLIST_POOL_MAX = 48;
+const PARTNER_SHORTLIST_ALL = 48;
+const PARTNER_SHORTLIST_POOL_MAX = 48;
+const ROSTER_TRIES_ALL = 26;
 const SPELL_POOL_PER_CLASS = 10;
 const TRAIT_POOL = 64;
 const PERK_POOL = 14;
@@ -25,6 +33,8 @@ interface EvalRecord {
   quick: QuickEvaluation;
   cost: number;
   summary: OptimizerCandidateResult['metrics'];
+  /** True when the build violates required/banned creature or trait constraints. */
+  violates: boolean;
 }
 
 interface Ctx {
@@ -39,8 +49,15 @@ interface Ctx {
   startTime: number;
   deadline: number;
   timedOut: boolean;
+  scenario: ResolvedScenario;
+  objective: ScenarioObjective;
   shortlist: Creature[];
+  partnerShortlist: Creature[];
   poolIds: Set<string>;
+  poolLabel: string;
+  poolSize: number;
+  poolEligible: number;
+  skippedNoStats: number;
   allCreatureCount: number;
   traitPool: Trait[];
   traitScore: Map<string, number>;
@@ -58,6 +75,11 @@ interface Ctx {
   progress?: (p: OptimizerProgress) => void;
 }
 
+interface SearchState {
+  working: Build;
+  current: EvalRecord;
+}
+
 function deepClone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
@@ -66,9 +88,30 @@ function normalizeKey(s: string): string {
   return s.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-function weightedGoalTotal(w: GoalWeights): number {
-  return Math.max(0, w.damage) + Math.max(0, w.ttk) + Math.max(0, w.survivability)
-    + Math.max(0, w.consistency) + Math.max(0, w.speed) + Math.max(0, w.acquisition);
+function moveEnabled(ctx: Ctx, move: OptimizerMove): boolean {
+  // Default all moves on for callers that predate the `roster` flag (the UI fills the full map).
+  const moves = ctx.req.moves as Partial<Record<OptimizerMove, boolean>>;
+  return moves[move] !== false;
+}
+
+function addNote(ctx: Ctx, note: string): void {
+  if (!ctx.notes.includes(note)) ctx.notes.push(note);
+}
+
+function creatureHasBannedInnateTrait(ctx: Ctx, c: Creature | null | undefined): boolean {
+  if (!c || !c.traitId) return false;
+  return ctx.bannedTraitIds.has(c.traitId);
+}
+
+function creatureIdHasBannedInnateTrait(ctx: Ctx, id: string | null | undefined): boolean {
+  if (!id) return false;
+  return creatureHasBannedInnateTrait(ctx, ctx.index.creatureById.get(id));
+}
+
+function shouldAcceptCandidate(rec: EvalRecord, current: EvalRecord): boolean {
+  if (rec.violates) return false;
+  if (current.violates) return true;
+  return rec.score > current.score + 1e-9;
 }
 
 function continueSearch(ctx: Ctx): boolean {
@@ -109,18 +152,22 @@ function normalizeParty(build: Build): void {
     if (!Array.isArray(s.artifact.trickSlots) || s.artifact.trickSlots.length !== 2) s.artifact.trickSlots = [null, null];
     if (!s.nether) s.nether = { enabled: false, rarity: 0, traitIds: [null, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' };
     if (!Array.isArray(s.nether.traitIds) || s.nether.traitIds.length !== 3) s.nether.traitIds = [null, null, null];
+    if (!Array.isArray(s.nether.spellIds)) s.nether.spellIds = [null, null, null];
+    if (typeof s.nether.extraGemSlots !== 'number') s.nether.extraGemSlots = 0;
+    if (typeof s.nether.rarity !== 'number') s.nether.rarity = 0;
     if (!s.gems) s.gems = [];
   });
 }
 
-function buildSignature(build: Build): string {
+export function buildSignature(build: Build): string {
   const obj = {
     spec: build.specializationId,
+    asc: !!build.ascensionAllSpecs,
     party: (build.party || []).map((s) => ({
       c: s.creatureId, f: s.fusionId,
       a: s.artifact ? { t: s.artifact.typeId, tr: s.artifact.tier, e: s.artifact.extraUpgrade, ss: s.artifact.statSlots, ts: s.artifact.trickSlots, sp: s.artifact.spellSlotId } : null,
       at: s.artifactTraitId,
-      n: s.nether ? { e: s.nether.enabled, t: s.nether.traitIds } : null,
+      n: s.nether ? { e: s.nether.enabled, r: s.nether.rarity ?? 0, t: s.nether.traitIds ?? [null, null, null], s: s.nether.spellIds ?? [null, null, null], x: s.nether.extraGemSlots ?? 0 } : null,
       g: (s.gems || []).map((g) => [g.spellId, g.tier, g.propertyIds]),
     })),
     r: (build.relics || []).map((r) => [r.relicId, r.bearer, r.rank]),
@@ -145,24 +192,6 @@ function roleStat(slot: PartySlot, index: DataIndexes): 'intelligence' | 'attack
   const intel = ((baseA?.intelligence ?? 0) + (baseB?.intelligence ?? 0)) / (baseB ? 2 : 1);
   const attack = ((baseA?.attack ?? 0) + (baseB?.attack ?? 0)) / (baseB ? 2 : 1);
   return intel >= attack ? 'intelligence' : 'attack';
-}
-
-function creatureUnlockRd(c: Creature): number {
-  let rd = 999;
-  for (const cl of c.acquisition || []) {
-    const k = cl.kind;
-    let v = 999;
-    if (k === 'starter') v = 0;
-    else if (k === 'realm') v = typeof c.realmDepth === 'number' ? c.realmDepth : 1;
-    else if (k === 'exotic' || k === 'stardust') v = 30;
-    else if (k === 'gotg') v = 240;
-    else if (k === 'guild' || k === 'special') v = 415;
-    else if (k === 'unknown') v = 999;
-    else v = typeof c.realmDepth === 'number' ? c.realmDepth : 240;
-    if (v < rd) rd = v;
-  }
-  if (typeof c.realmDepth === 'number') rd = Math.min(rd, c.realmDepth);
-  return rd;
 }
 
 function estimateAcquisitionCost(build: Build, data: AppData): number {
@@ -190,14 +219,63 @@ function estimateAcquisitionCost(build: Build, data: AppData): number {
 /* Heuristics for pre-ranking candidates                                      */
 /* -------------------------------------------------------------------------- */
 
+const STATUS_WEIGHT: Record<string, number> = {
+  burning: 60, poisoned: 35, bleeding: 18, weak: 12, vulnerable: 24, berserk: 8, scorned: 14,
+  silenced: 8, frozen: 16, disarmed: 6, cursed: 5, blind: 5, confused: 5, sleeping: 5, snared: 5,
+  stone: 5, invisible: 4, defensive: 8, agile: 6, arcane: 4, barrier: 8, blighted: 4,
+  bomb: 8, feared: 4, inverted: 4, leeching: 4, mania: 4, mending: 8, proficient: 6, protected: 6,
+  rebirth: 6, repelling: 4, savage: 4, shelled: 6, splashing: 4, taunting: 6, warded: 6,
+};
+
+const START_STATUS_WEIGHT: Record<string, number> = {
+  burning: 120, poisoned: 70, bleeding: 25, weak: 25, vulnerable: 45, frozen: 30, berserk: 12,
+  scorned: 20, silenced: 15, disarmed: 12, cursed: 10, blind: 10, confused: 10, sleeping: 10,
+  snared: 10, stone: 10, taunting: 8,
+};
+
+const ALLY_STATUS_WEIGHT: Record<string, number> = {
+  burning: 0, poisoned: 0, bleeding: 0, weak: 0, vulnerable: 0, berserk: 6, scorned: 0,
+  defensive: 8, agile: 6, barrier: 8, proficient: 6, protected: 6, mending: 8, savage: 6,
+  shelled: 6, warded: 6, leeching: 4, arcane: 4,
+};
+
+function statusesScore(list: readonly string[] | undefined, weights: Record<string, number>): number {
+  if (!list) return 0;
+  let s = 0;
+  for (const st of list) s += weights[st] ?? 0;
+  return s;
+}
+
 function traitHeuristic(m: TraitModel): number {
   let s = 0;
-  s += (m.dealtPct.attack + m.dealtPct.spell + m.dealtPct.indirect) * 120;
+  // BasePassiveModel: every modeled numeric/triggered field is included so high-impact partners
+  // (e.g. Bloodline's alwaysStrong team effect) rank into the partner shortlist.
+  s += (m.dealtPct.attack + m.dealtPct.spell + m.dealtPct.indirect) * 130;
   for (const v of Object.values(m.statPct)) s += (v ?? 0) * 60;
-  s += m.takenLessPct * 50;
-  s += m.extraAttacks * 160;
-  s += m.spellPotencyPct * 100;
+  s += m.takenLessPct * 55;
+  for (const v of Object.values(m.statusTakenLess ?? {})) s += (v ?? 0) * 30;
+  s += (m.indirectTakenLessPct ?? 0) * 30;
+  s += m.extraAttacks * 170;
+  s += m.spellPotencyPct * 110;
   s += m.barrierPct * 20;
+  s += (m.attackIntBlend ?? 0) * 90;
+  for (const v of Object.values(m.spellClassPct ?? {})) s += (v ?? 0) * 95;
+  s += (m.offClassSpellPct ?? 0) * 90;
+  s += (m.artifactStatBoostPct ?? 0) * 70;
+  if (m.personalityBonus) s += 5;
+  s += (m.divineFormPct ?? 0) * 110;
+  for (const ip of m.intPerGemClass ?? []) s += ip.pct * 240;
+  s += (m.canaChance ?? 0) * 200;
+  s += (m.extraAttacksPerFusionMatch ?? 0) * 220;
+  if (m.conditionAllRace) s += 15;
+  if (m.alwaysStrong) s += 420;
+  s += statusesScore(m.attackAppliesStatuses, STATUS_WEIGHT);
+  s += statusesScore(m.startEnemyStatuses, START_STATUS_WEIGHT);
+  s += statusesScore(m.startAlliesStatuses, ALLY_STATUS_WEIGHT);
+  for (const p of m.periodicEnemyStatuses ?? []) {
+    s += (p.chance ?? 0) * (START_STATUS_WEIGHT[p.status] ?? STATUS_WEIGHT[p.status] ?? 0) * 0.9;
+  }
+  // TraitModel specifics.
   if (m.ashesToAshes) s += 120;
   if (m.smolder) s += 150;
   s += (m.livingFlamePct ?? 0) * 400;
@@ -213,7 +291,11 @@ function traitHeuristic(m: TraitModel): number {
   s += (m.burningPotencyOnCastPct ?? 0) * 150;
   s += (m.burningPotencyOnAttackPct ?? 0) * 70;
   s += (m.enemyBurningTakenMorePct ?? 0) * 80;
-  if (m.teamWide) s += 25;
+  if (m.burningImmuneAllies) s += 40;
+  if (m.inFlamesHeal) s += 25;
+  if (m.teamWide) {
+    s = s * 1.25 + 25;
+  }
   return Math.max(0, s);
 }
 
@@ -264,6 +346,26 @@ function genericPassiveScore(model: { dealtPct: { attack: number; spell: number;
   return s;
 }
 
+function creatureHeuristic(c: Creature, index: DataIndexes): number {
+  const s = c.baseStats;
+  if (!s) return -1e9;
+  const trait = index.traitById.get(c.traitId);
+  const tm = trait ? analyzeTrait(trait) : null;
+  const base = Math.max(s.intelligence, s.attack) * 1.0 + (s.health + s.defense + s.speed) * 0.35;
+  const tscore = tm ? traitHeuristic(tm) * 1.25 : 0;
+  return base + tscore;
+}
+
+function partnerHeuristic(c: Creature, index: DataIndexes): number {
+  const s = c.baseStats;
+  if (!s) return -1e9;
+  const trait = index.traitById.get(c.traitId);
+  const tm = trait ? analyzeTrait(trait) : null;
+  const base = Math.max(s.intelligence, s.attack) * 0.75 + (s.health + s.defense + s.speed) * 0.26;
+  const tscore = tm ? traitHeuristic(tm) * 1.55 : 0;
+  return base + tscore;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Context setup                                                              */
 /* -------------------------------------------------------------------------- */
@@ -272,10 +374,13 @@ function buildContext(req: OptimizerRequest, data: AppData, index: DataIndexes, 
   const gear: Gear = req.sim.gearMode === 'max'
     ? { ...SIM_CONSTANTS.maxGear }
     : { ...SIM_CONSTANTS.benchmarkGear };
+  const scenario = resolveSimScenario(req.sim, data, index);
   const ctx: Ctx = {
     req, data, index, gear, baseline: null, cache: new Map(), archive: [], judged: 0,
     startTime: start, deadline: start + Math.max(500, req.timeBudgetMs), timedOut: false,
-    shortlist: [], poolIds: new Set(), allCreatureCount: 0, traitPool: [], traitScore: new Map(),
+    scenario, objective: scenario.objective,
+    shortlist: [], partnerShortlist: [], poolIds: new Set(), poolLabel: 'All creatures', poolSize: 0, poolEligible: 0,
+    skippedNoStats: 0, allCreatureCount: 0, traitPool: [], traitScore: new Map(),
     topSpellsByClass: new Map(), topSpellsAll: [], topPerks: [], topCards: [], relicsByStat: new Map(), allRelics: [],
     notes: [], requiredCreatureIds: [], bannedCreatureIds: new Set(), requiredTraitIds: [], bannedTraitIds: new Set(), progress,
   };
@@ -285,23 +390,38 @@ function buildContext(req: OptimizerRequest, data: AppData, index: DataIndexes, 
   const byName = index.creatureByName;
   for (const name of req.requiredCreatureNames || []) {
     const c = byName.get(normalizeKey(name));
-    if (c) ctx.requiredCreatureIds.push(c.id);
-    else if (name.trim()) ctx.notes.push(`Required creature not found: ${name}`);
+    if (c) {
+      if (!c.baseStats) addNote(ctx, `Required creature has no wiki base stats and cannot be simulated: ${name}`);
+      else if (!ctx.requiredCreatureIds.includes(c.id)) ctx.requiredCreatureIds.push(c.id);
+    } else if (name.trim()) addNote(ctx, `Required creature not found: ${name}`);
   }
   for (const name of req.bannedCreatureNames || []) {
     const c = byName.get(normalizeKey(name));
     if (c) ctx.bannedCreatureIds.add(c.id);
-    else if (name.trim()) ctx.notes.push(`Banned creature not found: ${name}`);
+    else if (name.trim()) addNote(ctx, `Banned creature not found: ${name}`);
+  }
+  for (const rid of ctx.requiredCreatureIds) {
+    if (ctx.bannedCreatureIds.has(rid)) {
+      const c = index.creatureById.get(rid);
+      addNote(ctx, `Required creature ${c?.name ?? rid} is also banned and cannot be included.`);
+    }
   }
   for (const name of req.requiredTraitNames || []) {
     const t = data.traits.find((x) => normalizeKey(x.name) === normalizeKey(name));
-    if (t) ctx.requiredTraitIds.push(t.id);
-    else if (name.trim()) ctx.notes.push(`Required trait not found: ${name}`);
+    if (t && !ctx.requiredTraitIds.includes(t.id)) ctx.requiredTraitIds.push(t.id);
+    else if (name.trim() && !t) addNote(ctx, `Required trait not found: ${name}`);
   }
   for (const name of req.bannedTraitNames || []) {
     const t = data.traits.find((x) => normalizeKey(x.name) === normalizeKey(name));
     if (t) ctx.bannedTraitIds.add(t.id);
-    else if (name.trim()) ctx.notes.push(`Banned trait not found: ${name}`);
+    else if (name.trim()) addNote(ctx, `Banned trait not found: ${name}`);
+  }
+  for (const rid of ctx.requiredCreatureIds) {
+    const c = index.creatureById.get(rid);
+    if (creatureHasBannedInnateTrait(ctx, c)) {
+      const trait = c?.traitId ? index.traitById.get(c.traitId) : null;
+      addNote(ctx, `Required creature ${c?.name ?? rid} has banned innate/fused trait ${trait?.name ?? c?.traitId} and cannot satisfy both constraints.`);
+    }
   }
 
   // Relics
@@ -356,72 +476,107 @@ function buildContext(req: OptimizerRequest, data: AppData, index: DataIndexes, 
   }
   ctx.topCards = cardList.sort((a, b) => b.score - a.score || a.card.family.localeCompare(b.card.family)).slice(0, CARD_POOL);
 
-  // Candidate creature pool.
-  const hardRd = req.acquisition.hardMaxRd;
-  const allWithStats = data.creatures.filter((c) => c.baseStats && !ctx.bannedCreatureIds.has(c.id)
-    && (hardRd == null || creatureUnlockRd(c) <= hardRd));
-  ctx.allCreatureCount = data.creatures.filter((c) => c.baseStats).length;
+  // Candidate creature pool resolved through the shared candidatePools module.
+  const poolMode = req.candidateMode as PoolCandidateMode;
+  const pool = resolveCandidatePool({
+    data,
+    index,
+    build: req.build,
+    mode: poolMode,
+    customIds: req.customPoolIds,
+    hardMaxRd: req.acquisition.hardMaxRd,
+    bannedCreatureIds: ctx.bannedCreatureIds,
+    requiredCreatureIds: ctx.requiredCreatureIds,
+  });
+  ctx.allCreatureCount = pool.totalCount;
+  ctx.poolLabel = pool.poolLabel;
+  ctx.poolSize = pool.creatures.length;
+  ctx.poolEligible = pool.eligibleCount;
+  ctx.skippedNoStats = pool.skippedNoStats;
+  ctx.poolIds = new Set(pool.creatures.map((c) => c.id));
+  if (req.candidateMode === 'custom' && (!req.customPoolIds || req.customPoolIds.length === 0)) {
+    addNote(ctx, 'Custom pool has no creature IDs; only required creatures can be used.');
+  }
 
-  const inPool = (c: Creature): boolean => {
-    if (req.candidateMode === 'build') {
-      const used = new Set<string>();
-      for (const s of req.build.party) { if (s.creatureId) used.add(s.creatureId); if (s.fusionId) used.add(s.fusionId); }
-      return used.has(c.id) || ctx.requiredCreatureIds.includes(c.id);
-    }
-    if (req.candidateMode === 'efreet-burning') {
-      if (ctx.requiredCreatureIds.includes(c.id)) return true;
-      const isEfreet = /efreet/i.test(c.family) || /efreet/i.test(c.name) || /efreet/i.test(c.race || '');
-      const trait = index.traitById.get(c.traitId);
-      const burning = !!trait && /burning/i.test(trait.text);
-      return isEfreet || burning;
-    }
+  const mode = req.candidateMode;
+  const isAll = mode === 'all';
+  const isBuild = mode === 'build';
+  const poolLen = pool.creatures.length;
+  const shortlistLimit = isAll
+    ? CANDIDATE_SHORTLIST_ALL
+    : isBuild
+      ? Math.max(poolLen, 16)
+      : poolLen <= 32
+        ? poolLen
+        : CANDIDATE_SHORTLIST_POOL_MAX;
+
+  const scored = pool.creatures.map((c) => ({ c, s: creatureHeuristic(c, index) }))
+    .sort((a, b) => b.s - a.s || a.c.name.localeCompare(b.c.name));
+  const short: Creature[] = [];
+  const addShort = (c: Creature, allowOverflow = false) => {
+    if (creatureHasBannedInnateTrait(ctx, c)) return false;
+    if (!allowOverflow && short.length >= shortlistLimit) return false;
+    if (short.some((x) => x.id === c.id)) return false;
+    short.push(c);
     return true;
   };
-
-  const pool = allWithStats.filter(inPool);
-  for (const c of pool) ctx.poolIds.add(c.id);
-
-  // Efreet golden pool also allows any creature whose trait text has Burning (even if family Efreet).
-  const requiredInPool = ctx.requiredCreatureIds
-    .map((id) => index.creatureById.get(id))
-    .filter((c): c is Creature => !!c && !!c.baseStats && !ctx.bannedCreatureIds.has(c.id)
-      && (hardRd == null || creatureUnlockRd(c) <= hardRd));
-  const poolAll = [...pool];
-  for (const c of requiredInPool) if (!poolAll.some((p) => p.id === c.id)) poolAll.push(c);
-
-  const scored = poolAll.map((c) => ({ c, s: creatureHeuristic(c, index) }))
-    .sort((a, b) => b.s - a.s || a.c.name.localeCompare(b.c.name));
-  const limit = req.candidateMode === 'all' ? CANDIDATE_SHORTLIST_ALL : req.candidateMode === 'efreet-burning' ? CANDIDATE_SHORTLIST_POOL : Math.max(8, req.candidateMode === 'build' ? 16 : CANDIDATE_SHORTLIST_POOL);
-  const short: Creature[] = [];
-  // Required creatures first, then top scored.
+  // Required creatures first (already force-added to the pool by resolveCandidatePool).
   for (const id of ctx.requiredCreatureIds) {
     const c = index.creatureById.get(id);
-    if (c && c.baseStats && !short.some((x) => x.id === c.id) && !ctx.bannedCreatureIds.has(c.id) && (hardRd == null || creatureUnlockRd(c) <= hardRd)) short.push(c);
+    if (c && ctx.poolIds.has(c.id) && !ctx.bannedCreatureIds.has(c.id)) addShort(c, true);
   }
-  // Keep every Efreet candidate in the Efreet test shortlist so fusion ordering can explore all seven.
-  if (req.candidateMode === 'efreet-burning') {
+  // Keep every Efreet from a burning-themed pool reachable for fusion/primary ordering (legacy test pool contract).
+  if (pool.theme === 'burning') {
     for (const { c } of scored) {
-      if (/efreet/i.test(c.family) || /efreet/i.test(c.name)) {
-        if (!short.some((x) => x.id === c.id) && short.length < limit + 7) short.push(c);
-      }
+      if (/efreet/i.test(c.family) || /efreet/i.test(c.name)) addShort(c, true);
     }
   }
   for (const { c } of scored) {
-    if (short.length >= limit) break;
-    if (!short.some((x) => x.id === c.id)) short.push(c);
+    if (short.length >= shortlistLimit) break;
+    addShort(c);
   }
   ctx.shortlist = short;
 
-  // Trait pool (used for Artifact Trait & Nether targets).
-  const poolCreatureIds = new Set(poolAll.map((c) => c.id));
+  // Partner shortlist: separate ranking focused on fused trait value plus average-friendly stats.
+  const partnerLimit = isAll
+    ? PARTNER_SHORTLIST_ALL
+    : isBuild
+      ? Math.max(poolLen, 16)
+      : poolLen <= 32
+        ? poolLen
+        : PARTNER_SHORTLIST_POOL_MAX;
+  const partnerRanked = pool.creatures.map((c) => ({ c, s: partnerHeuristic(c, index) }))
+    .sort((a, b) => b.s - a.s || a.c.name.localeCompare(b.c.name));
+  const partners: Creature[] = [];
+  const addPartner = (c: Creature) => {
+    if (ctx.bannedCreatureIds.has(c.id) || creatureHasBannedInnateTrait(ctx, c)) return;
+    if (!partners.some((x) => x.id === c.id)) partners.push(c);
+  };
+  for (const id of ctx.requiredCreatureIds) {
+    const c = index.creatureById.get(id);
+    if (c && ctx.poolIds.has(c.id) && !ctx.bannedCreatureIds.has(c.id)) addPartner(c);
+  }
+  for (const slot of req.build.party) {
+    if (!slot.fusionId || !ctx.poolIds.has(slot.fusionId)) continue;
+    const c = index.creatureById.get(slot.fusionId);
+    if (c && !ctx.bannedCreatureIds.has(c.id)) addPartner(c);
+  }
+  for (const { c } of partnerRanked) {
+    if (partners.length >= Math.max(partnerLimit, ctx.requiredCreatureIds.length)) break;
+    addPartner(c);
+  }
+  ctx.partnerShortlist = partners;
+
+  // Trait pool (Artifact Trait & Nether targets). Theme pools scope traits with poolTraitAllowed;
+  // non-theme pools keep the global top trait pool; required traits are force-added.
   const traitCandidates: Trait[] = [];
   for (const t of data.traits) {
     if (ctx.bannedTraitIds.has(t.id)) continue;
-    if (req.candidateMode === 'efreet-burning') {
-      const ownerInPool = poolAll.some((c) => c.traitId === t.id);
-      const burning = /burning|efreet/i.test(t.text);
-      if (!ownerInPool && !burning && normalizeKey(t.name) !== 'master of efreets') continue;
-    }
+    if (!poolTraitAllowed(t, {
+      mode: poolMode,
+      poolCreatureIds: ctx.poolIds,
+      requiredTraitIds: ctx.requiredTraitIds,
+    })) continue;
     const m = analyzeTrait(t);
     const score = traitHeuristic(m);
     if (score <= 0 && !ctx.requiredTraitIds.includes(t.id)) continue;
@@ -429,26 +584,19 @@ function buildContext(req: OptimizerRequest, data: AppData, index: DataIndexes, 
     traitCandidates.push(t);
   }
   for (const rid of ctx.requiredTraitIds) {
-    const t = index.traitById.get(rid);
-    if (t && !traitCandidates.some((x) => x.id === t.id) && !ctx.bannedTraitIds.has(t.id)) {
-      ctx.traitScore.set(t.id, 1000);
-      traitCandidates.push(t);
+    if (ctx.bannedTraitIds.has(rid)) continue;
+    let t = traitCandidates.find((x) => x.id === rid);
+    if (!t) {
+      t = index.traitById.get(rid);
+      if (t) traitCandidates.push(t);
     }
+    if (t) ctx.traitScore.set(t.id, 1000);
   }
-  ctx.traitPool = traitCandidates.sort((a, b) => (ctx.traitScore.get(b.id) ?? 0) - (ctx.traitScore.get(a.id) ?? 0) || a.name.localeCompare(b.name)).slice(0, TRAIT_POOL);
-  void poolCreatureIds;
+  ctx.traitPool = traitCandidates
+    .sort((a, b) => (ctx.traitScore.get(b.id) ?? 0) - (ctx.traitScore.get(a.id) ?? 0) || a.name.localeCompare(b.name))
+    .slice(0, TRAIT_POOL);
 
   return ctx;
-}
-
-function creatureHeuristic(c: Creature, index: DataIndexes): number {
-  const s = c.baseStats;
-  if (!s) return -1e9;
-  const trait = index.traitById.get(c.traitId);
-  const tm = trait ? analyzeTrait(trait) : null;
-  const base = Math.max(s.intelligence, s.attack) * 1.0 + (s.health + s.defense + s.speed) * 0.35;
-  const tscore = tm ? traitHeuristic(tm) * 1.25 : 0;
-  return base + tscore;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -490,7 +638,9 @@ function fillGems(build: Build, ctx: Ctx): void {
   for (const slot of build.party) {
     if (!slotFilled(slot)) continue;
     const klass = effectiveClass(slot, ctx.index);
-    const spells = (ctx.topSpellsByClass.get(klass) ?? []).filter((sp) => analyzeSpell(sp).damage != null).slice(0, 3);
+    // Use the broadest modeled class pool (damage + Burning/status interaction spells) so a
+    // class-changing fusion partner is evaluated with sensible gems instead of a narrow 3-spell slice.
+    const spells = (ctx.topSpellsByClass.get(klass) ?? []).slice(0, 3);
     slot.gems = [0, 1, 2].map((gi) => {
       const sp = spells[gi];
       if (!sp) return { spellId: null, tier: 1, propertyIds: [null, null, null] as (string | null)[] };
@@ -536,6 +686,7 @@ function fillTraits(build: Build, ctx: Ctx): void {
     if (partner?.traitId) exclude.add(partner.traitId);
   }
   for (const t of ctx.traitPool) if (ctx.bannedTraitIds.has(t.id)) exclude.add(t.id);
+  for (const bid of ctx.bannedTraitIds) exclude.add(bid);
 
   // Required traits take precedence.
   const required = ctx.requiredTraitIds.filter((id) => !ctx.bannedTraitIds.has(id));
@@ -567,7 +718,8 @@ function fillTraits(build: Build, ctx: Ctx): void {
       nether.enabled = true;
       nether.rarity = nether.rarity || 0;
       nether.traitIds = [null, null, null];
-      nether.spellIds = [null, null, null];
+      // Nether spell targets are user data (never modified by trait optimization); preserve them.
+      nether.spellIds = Array.isArray(nether.spellIds) ? [...nether.spellIds] : [null, null, null];
       nether.extraGemSlots = nether.extraGemSlots || 0;
       slot.nether = nether;
       for (let ni = 0; ni < 3; ni += 1) {
@@ -586,14 +738,14 @@ function fillTraits(build: Build, ctx: Ctx): void {
     } else if (slot.nether) {
       slot.nether.enabled = false;
       slot.nether.traitIds = [null, null, null];
-      slot.nether.spellIds = [null, null, null];
+      // Preserve slot.nether.spellIds (user data) while disabling trait-target optimization.
     }
   }
   // If required traits could not be placed (e.g., no available slots), report once.
   for (const rt of required) {
     if (!traitAlreadyInParty(build, rt, ctx)) {
       const t = ctx.index.traitById.get(rt);
-      ctx.notes.push(`Required trait could not be placed: ${t?.name ?? rt}`);
+      addNote(ctx, `Required trait could not be placed: ${t?.name ?? rt}`);
     }
   }
 }
@@ -672,12 +824,12 @@ function fillCardsGuilds(build: Build, ctx: Ctx): void {
 
 function prepareBuild(build: Build, ctx: Ctx): Build {
   normalizeParty(build);
-  if (ctx.req.moves.artifacts) fillArtifacts(build, ctx);
-  if (ctx.req.moves.gems) fillGems(build, ctx);
-  if (ctx.req.moves.traits) fillTraits(build, ctx);
-  if (ctx.req.moves.relics) fillRelics(build, ctx);
-  if (ctx.req.moves.perks) fillPerks(build, ctx);
-  if (ctx.req.moves.cards) fillCardsGuilds(build, ctx);
+  if (moveEnabled(ctx, 'artifacts')) fillArtifacts(build, ctx);
+  if (moveEnabled(ctx, 'gems')) fillGems(build, ctx);
+  if (moveEnabled(ctx, 'traits')) fillTraits(build, ctx);
+  if (moveEnabled(ctx, 'relics')) fillRelics(build, ctx);
+  if (moveEnabled(ctx, 'perks')) fillPerks(build, ctx);
+  if (moveEnabled(ctx, 'cards')) fillCardsGuilds(build, ctx);
   return build;
 }
 
@@ -693,27 +845,42 @@ function speedScoreOf(metrics: SimMetrics): number {
   return avg * (firstAlly ? 1.05 : 1);
 }
 
-function ttkValue(metrics: SimMetrics, horizon: number): number {
-  if (metrics.ttkTurns == null) return 0;
-  return Math.max(0, (horizon + 1 - metrics.ttkTurns) / Math.max(1, horizon));
+function ttkValueFrom(turns: number | null, horizon: number): number {
+  if (turns == null) return 0;
+  return Math.max(0, (horizon + 1 - turns) / Math.max(1, horizon));
 }
 
-function coverageOf(quick: QuickEvaluation): CoverageSummary { return quick.coverage; }
+function ttkValue(metrics: SimMetrics, horizon: number): number {
+  return ttkValueFrom(metrics.ttkTurns, horizon);
+}
 
-function summarizeRecordMetrics(quick: QuickEvaluation, cost: number | null): OptimizerCandidateResult['metrics'] {
-  const worst = quick.worst.totalDamage;
-  const expected = quick.expected.totalDamage;
-  const consistency = expected > 0 ? Math.max(0, Math.min(100, Math.round((worst / expected) * 100))) : 0;
+function clearTurnsOf(metrics: SimMetrics): number | null {
+  return metrics.clearTurns ?? metrics.ttkTurns ?? null;
+}
+
+function summarizeRecordMetrics(ctx: Ctx, quick: QuickEvaluation, cost: number | null): OptimizerCandidateResult['metrics'] {
+  const expected = quick.expected;
+  const targetHp = Math.max(1, expected.targetHp || expected.encounterHp || 1);
+  const isClear = ctx.objective === 'clear';
+  const capDamage = (v: number): number => (isClear ? Math.min(Math.max(0, v), targetHp) : v);
+  const expectedDamage = capDamage(expected.totalDamage);
+  const bestDamage = capDamage(quick.best.totalDamage);
+  const worst = capDamage(quick.worst.totalDamage);
+  const consistency = expectedDamage > 0 ? Math.max(0, Math.min(100, Math.round((worst / expectedDamage) * 100))) : 0;
+  const clearTurns = isClear ? clearTurnsOf(expected) : (expected.clearTurns ?? null);
   return {
-    expectedDamage: expected,
-    bestDamage: quick.best.totalDamage,
+    expectedDamage,
+    bestDamage,
     worstDamage: worst,
-    ttkTurns: quick.expected.ttkTurns,
-    survivabilityPct: quick.expected.teamHpRemainingPct,
+    ttkTurns: isClear ? clearTurnsOf(expected) : expected.ttkTurns,
+    survivabilityPct: expected.teamHpRemainingPct,
     consistencyPct: consistency,
     coveragePct: quick.coverage.pct,
-    speedScore: Math.round(speedScoreOf(quick.expected) * 10) / 10,
+    speedScore: Math.round(speedScoreOf(expected) * 10) / 10,
     acquisitionCost: cost,
+    objective: ctx.objective,
+    clearTurns,
+    targetHp,
   };
 }
 
@@ -725,6 +892,39 @@ function computeScore(ctx: Ctx, quick: QuickEvaluation, cost: number | null): nu
   const horizon = ctx.req.sim.horizon;
   const capRatio = (v: number) => Math.max(0, Math.min(3, v));
   let score = 0.05 * quick.coverage.pct;
+
+  if (ctx.objective === 'clear') {
+    // Clear-focused scoring: damage is credited as progress through enemy HP (capped at 1),
+    // clear turns are weighted strongly, and survivability is measured on an absolute scale.
+    const targetHp = Math.max(1, cm.targetHp || cm.encounterHp || 1);
+    const damageProgress = Math.max(0, Math.min(1, cm.totalDamage / targetHp));
+    const clearTurns = clearTurnsOf(cm);
+    if (w.damage > 0) {
+      score += w.damage * damageProgress;
+    }
+    if (w.ttk > 0) {
+      score += w.ttk * ttkValueFrom(clearTurns, horizon);
+    }
+    if (w.survivability > 0) {
+      score += w.survivability * capRatio(cm.teamHpRemainingPct / 100);
+    }
+    if (w.consistency > 0) {
+      const cc = cm.totalDamage > 0 ? Math.min(1, quick.worst.totalDamage / cm.totalDamage) : 0;
+      score += w.consistency * capRatio(cc);
+    }
+    if (w.speed > 0) {
+      const baselineSpeed = bm ? speedScoreOf(bm) : 1;
+      score += w.speed * capRatio(speedScoreOf(cm) / Math.max(1, baselineSpeed));
+    }
+    if (w.acquisition > 0 && ctx.req.acquisition.softCost && cost != null) {
+      const baselineCost = ctx.baseline?.cost ?? 0;
+      const denom = baselineCost > 0 ? baselineCost : Math.max(1, cost);
+      score += w.acquisition * capRatio(denom / Math.max(1, cost));
+    }
+    return Math.round(score * 1000) / 1000;
+  }
+
+  // Dummy objective: keep the original ratio-vs-baseline scoring unchanged.
   if (w.damage > 0) {
     // Damage is the primary continuous axis; do not cap it (ratio vs the starting build).
     score += w.damage * (cm.totalDamage / Math.max(1, bm?.totalDamage ?? 1));
@@ -762,19 +962,25 @@ function evaluateBuildCtx(ctx: Ctx, build: Build, assess = true): EvalRecord {
   ctx.judged += 1;
   const cost = ctx.req.acquisition.softCost || (ctx.req.goals.acquisition > 0) ? estimateAcquisitionCost(build, ctx.data) : null;
   const score = assess ? computeScore(ctx, quick, cost) : 0;
+  const violates = violatesConstraints(build, ctx);
   const record: EvalRecord = {
     build: deepClone(build), sig, score, coveragePct: quick.coverage.pct, quick, cost: cost ?? 0,
-    summary: summarizeRecordMetrics(quick, cost),
+    summary: summarizeRecordMetrics(ctx, quick, cost), violates,
   };
   ctx.cache.set(sig, record);
+  if (violates) return record; // violating builds are never archived
   // Keep the best-scoring variant per distinct core (specialization + roster + fusion mapping) for meaningful alternatives.
   const ck = coreKey(record.build);
   const existingIdx = ctx.archive.findIndex((r) => coreKey(r.build) === ck);
   if (existingIdx >= 0) {
-    const old = ctx.archive[existingIdx];
-    const better = record.score > old.score + 1e-9
-      || (Math.abs(record.score - old.score) <= 1e-9 && record.quick.expected.totalDamage >= old.quick.expected.totalDamage);
-    if (better) ctx.archive.splice(existingIdx, 1, record);
+    if (ctx.archive[existingIdx].violates) {
+      ctx.archive.splice(existingIdx, 1, record);
+    } else {
+      const old = ctx.archive[existingIdx];
+      const better = record.score > old.score + 1e-9
+        || (Math.abs(record.score - old.score) <= 1e-9 && record.quick.expected.totalDamage >= old.quick.expected.totalDamage);
+      if (better) ctx.archive.splice(existingIdx, 1, record);
+    }
   } else {
     ctx.archive.push(record);
   }
@@ -807,64 +1013,303 @@ function scoreBaseline(ctx: Ctx, original: Build): EvalRecord {
 /* Team selection helpers                                                     */
 /* -------------------------------------------------------------------------- */
 
-function setPartyCreatures(build: Build, primaries: (string | null)[]): void {
+/** Clear a fusion that would be a nonsensical self-fusion, a banned creature, or a banned innate/fused trait. */
+function cleanFusionId(ctx: Ctx, fusionId: string | null | undefined, primaryId: string | null): string | null {
+  if (!fusionId || !primaryId) return null;
+  if (fusionId === primaryId) return null;
+  if (ctx.bannedCreatureIds.has(fusionId)) return null;
+  if (creatureIdHasBannedInnateTrait(ctx, fusionId)) return null;
+  if (moveEnabled(ctx, 'fusions')) {
+    // While fusions may change, only partners inside the resolved candidate pool (or required) are kept/searched.
+    if (!ctx.poolIds.has(fusionId)) return null;
+    const fc = ctx.index.creatureById.get(fusionId);
+    if (!fc || !fc.baseStats) return null;
+  }
+  return fusionId;
+}
+
+/**
+ * Apply primary creature ids to a build while preserving fusion partners by creature identity
+ * (not just slot index) and carrying a replaced slot's partner forward unless it would self-fuse.
+ * Species duplicates are allowed freely; only self-fusion within one slot is disallowed.
+ */
+function applyPrimaries(build: Build, primaries: (string | null)[], ctx: Ctx): void {
   normalizeParty(build);
   const prev = build.party;
-  build.party = [];
+  const consumed = new Set<number>();
+  const matchedFusion: (string | null)[] = new Array(MAX_PARTY).fill(null);
+  const matched = new Array<boolean>(MAX_PARTY).fill(false);
+
+  // Pass 1: preserve fusions by creature identity (exact slot first, then any unconsumed old slot with the same primary).
+  for (let i = 0; i < MAX_PARTY; i += 1) {
+    const primaryId = primaries[i] ?? null;
+    if (!primaryId) continue;
+    if (!consumed.has(i) && prev[i] && prev[i].creatureId === primaryId) {
+      matchedFusion[i] = prev[i].fusionId ?? null;
+      matched[i] = true;
+      consumed.add(i);
+      continue;
+    }
+    let found = -1;
+    for (let j = 0; j < MAX_PARTY; j += 1) {
+      if (!consumed.has(j) && prev[j]?.creatureId === primaryId) { found = j; break; }
+    }
+    if (found >= 0) {
+      matchedFusion[i] = prev[found].fusionId ?? null;
+      matched[i] = true;
+      consumed.add(found);
+    }
+  }
+
+  // Pass 2: replaced primaries carry the old slot's partner as the starting fusion.
+  const next: PartySlot[] = [];
   for (let i = 0; i < MAX_PARTY; i += 1) {
     const base = prev[i] ?? emptySlot(i);
-    const id = primaries[i] ?? null;
-    const same = base.creatureId === id;
-    build.party.push({
+    const primaryId = primaries[i] ?? null;
+    let fusionId: string | null = matched[i] ? matchedFusion[i] : null;
+    if (primaryId && !matched[i] && prev[i] && !consumed.has(i)) {
+      fusionId = prev[i].fusionId ?? null;
+      consumed.add(i);
+    }
+    fusionId = cleanFusionId(ctx, fusionId, primaryId);
+    next.push({
       ...emptySlot(i),
       ...base,
       id: base.id || `slot_opt_${i}`,
-      creatureId: id,
-      fusionId: same ? base.fusionId : null,
-      artifactTraitId: null,
-      nether: { enabled: false, rarity: 0, traitIds: [null, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' },
+      creatureId: primaryId,
+      fusionId,
+      artifactTraitId: moveEnabled(ctx, 'traits') ? null : base.artifactTraitId,
+      nether: moveEnabled(ctx, 'traits')
+        ? {
+          enabled: false,
+          rarity: base.nether?.rarity ?? 0,
+          traitIds: [null, null, null],
+          spellIds: Array.isArray(base.nether?.spellIds) ? [...base.nether.spellIds] : [null, null, null],
+          extraGemSlots: base.nether?.extraGemSlots ?? 0,
+          note: base.nether?.note ?? '',
+        }
+        : base.nether,
       notes: base.notes ?? '',
     });
   }
+  build.party = next;
 }
 
-function initialPrimaries(build: Build, ctx: Ctx): string[] {
-  const banned = ctx.bannedCreatureIds;
-  const hardRd = ctx.req.acquisition.hardMaxRd;
-  const allowedCreature = (id: string): boolean => {
-    if (banned.has(id)) return false;
-    const c = ctx.index.creatureById.get(id);
-    if (!c || !c.baseStats) return false;
-    return hardRd == null || creatureUnlockRd(c) <= hardRd;
-  };
-  if (ctx.req.candidateMode === 'build' || !ctx.req.moves.fusions) {
-    const current = build.party.map((s) => s.creatureId).filter((id): id is string => !!id && allowedCreature(id));
-    const chosen = current.slice(0, MAX_PARTY);
-    // Fill missing slots if fusions move is enabled and we have fewer than six.
-    if (ctx.req.moves.fusions) {
-      for (const c of ctx.shortlist) {
-        if (chosen.length >= MAX_PARTY) break;
-        if (!chosen.includes(c.id)) chosen.push(c.id);
-      }
-      while (chosen.length < MAX_PARTY) chosen.push(chosen[chosen.length % Math.max(1, chosen.length)] ?? ctx.shortlist[0]?.id ?? '');
-    }
-    return chosen.filter(Boolean);
+function initialPrimaries(build: Build, ctx: Ctx): (string | null)[] {
+  const current = build.party.map((s) => s.creatureId ?? null).slice(0, MAX_PARTY);
+  while (current.length < MAX_PARTY) current.push(null);
+  if (!moveEnabled(ctx, 'roster')) {
+    // Lock current primaries exactly; partners can still be selected later if fusions move.
+    return current;
   }
-  // New team from shortlist: required first, then heuristic ranking.
-  const chosen: string[] = [];
-  for (const id of ctx.requiredCreatureIds) {
-    if (!allowedCreature(id)) continue;
-    if (chosen.length < MAX_PARTY && !chosen.includes(id) && ctx.shortlist.some((c) => c.id === id)) chosen.push(id);
+  const allowed = (id: string | null): id is string => {
+    if (!id) return false;
+    if (ctx.bannedCreatureIds.has(id)) return false;
+    if (!ctx.poolIds.has(id)) return false;
+    if (creatureIdHasBannedInnateTrait(ctx, id)) return false;
+    const c = ctx.index.creatureById.get(id);
+    return !!c && !!c.baseStats;
+  };
+  const chosen: (string | null)[] = [];
+  const pushDistinct = (id: string | null) => {
+    if (chosen.length >= MAX_PARTY) return;
+    if (!allowed(id)) return;
+    if (chosen.includes(id)) return;
+    chosen.push(id);
+  };
+  // Required creatures not already in the party are placed first.
+  const placeFirst = ctx.requiredCreatureIds.filter((rid) => allowed(rid) && !current.includes(rid));
+  for (const rid of placeFirst) pushDistinct(rid);
+  // Keep current primaries, including intentional duplicate species, with their fusions preserved by identity.
+  for (const id of current) {
+    if (chosen.length >= MAX_PARTY) break;
+    if (!allowed(id)) continue;
+    chosen.push(id);
+  }
+  // Fill from the ranked shortlist (distinct first, then duplicates are allowed freely).
+  for (const c of ctx.shortlist) {
+    if (chosen.length >= MAX_PARTY) break;
+    pushDistinct(c.id);
   }
   for (const c of ctx.shortlist) {
     if (chosen.length >= MAX_PARTY) break;
-    if (!chosen.includes(c.id)) chosen.push(c.id);
+    if (!allowed(c.id)) continue;
+    chosen.push(c.id);
   }
-  // If shortlist has fewer than 6 creatures, allow duplicates from the pool.
-  while (chosen.length < MAX_PARTY && ctx.shortlist.length > 0) {
-    chosen.push(ctx.shortlist[chosen.length % ctx.shortlist.length].id);
+  while (chosen.length < MAX_PARTY) chosen.push(null);
+  return chosen;
+}
+
+function ensureRequiredCreatures(build: Build, ctx: Ctx): void {
+  const present = (id: string): boolean => build.party.some((s) => s.creatureId === id || s.fusionId === id);
+  const missing = ctx.requiredCreatureIds.filter((id) => !ctx.bannedCreatureIds.has(id) && !present(id));
+  for (const rid of missing) {
+    const c = ctx.index.creatureById.get(rid);
+    if (!c || !c.baseStats) {
+      addNote(ctx, `Required creature cannot be placed (missing wiki base stats): ${c?.name ?? rid}`);
+      continue;
+    }
+    if (!ctx.poolIds.has(rid)) {
+      addNote(ctx, `Required creature ${c.name} is outside the current pool/filters and could not be placed.`);
+      continue;
+    }
+    if (present(rid)) continue;
+    if (moveEnabled(ctx, 'roster')) {
+      const primaries = build.party.map((s) => s.creatureId ?? null);
+      let slotIdx = -1;
+      for (let i = MAX_PARTY - 1; i >= 0; i -= 1) {
+        const id = primaries[i];
+        if (id && ctx.requiredCreatureIds.includes(id)) continue;
+        slotIdx = i;
+        break;
+      }
+      if (slotIdx < 0) {
+        addNote(ctx, `Required creature ${c.name} could not fit as a primary (all slots required or locked).`);
+        continue;
+      }
+      primaries[slotIdx] = rid;
+      applyPrimaries(build, primaries, ctx);
+    } else if (moveEnabled(ctx, 'fusions')) {
+      let placed = false;
+      for (let i = 0; i < MAX_PARTY; i += 1) {
+        const slot = build.party[i];
+        if (!slot.creatureId || slot.creatureId === rid) continue;
+        if (slot.fusionId && ctx.requiredCreatureIds.includes(slot.fusionId) && slot.fusionId !== rid) {
+          const count = build.party.reduce((n, s) => n + (s.creatureId === slot.fusionId ? 1 : 0) + (s.fusionId === slot.fusionId ? 1 : 0), 0);
+          if (count <= 1) continue;
+        }
+        slot.fusionId = rid;
+        placed = true;
+        break;
+      }
+      if (!placed) addNote(ctx, `Required creature ${c.name} could not be placed as a fusion partner.`);
+    } else {
+      addNote(ctx, `Required creature ${c.name} could not be placed because roster and fusion moves are disabled.`);
+    }
   }
-  return chosen.slice(0, MAX_PARTY);
+}
+
+function seedFusions(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'fusions') || ctx.partnerShortlist.length === 0) return false;
+  const makeSeed = (replaceExisting: boolean): Build | null => {
+    const cand = deepClone(state.working);
+    let changed = false;
+    for (const slot of cand.party) {
+      if (!slot.creatureId) continue;
+      if (!replaceExisting && slot.fusionId) continue;
+      const pick = ctx.partnerShortlist.find((p) => p.id !== slot.creatureId && !ctx.bannedCreatureIds.has(p.id));
+      if (!pick) continue;
+      if (slot.fusionId !== pick.id) changed = true;
+      slot.fusionId = pick.id;
+    }
+    return changed ? cand : null;
+  };
+  const seeds = [makeSeed(false), makeSeed(true)].filter((b): b is Build => !!b);
+  let improved = false;
+  for (const cand of seeds) {
+    if (!continueSearch(ctx)) break;
+    prepareBuild(cand, ctx);
+    if (violatesConstraints(cand, ctx)) continue;
+    const rec = evaluateBuildCtx(ctx, cand);
+    if (shouldAcceptCandidate(rec, state.current)) {
+      state.working = deepClone(rec.build);
+      state.current = rec;
+      improved = true;
+    }
+  }
+  return improved;
+}
+
+function wouldRemoveOnlyRequiredPartner(ctx: Ctx, build: Build, slotIndex: number, nextPartner: string | null): boolean {
+  const currentPartner = build.party[slotIndex]?.fusionId ?? null;
+  if (!currentPartner || !ctx.requiredCreatureIds.includes(currentPartner)) return false;
+  if (nextPartner === currentPartner) return false;
+  if (nextPartner && ctx.requiredCreatureIds.includes(nextPartner)) return false;
+  let occurrences = 0;
+  for (const s of build.party) {
+    if (s.creatureId === currentPartner) occurrences += 1;
+    if (s.fusionId === currentPartner) occurrences += 1;
+  }
+  return occurrences <= 1;
+}
+
+function rosterSweep(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'roster')) return false;
+  if (ctx.shortlist.length === 0) return false;
+  const tries = ctx.req.candidateMode === 'all' ? ctx.shortlist.slice(0, ROSTER_TRIES_ALL) : ctx.shortlist;
+  let improved = false;
+  for (let i = 0; i < MAX_PARTY; i += 1) {
+    if (!continueSearch(ctx)) break;
+    const currentId = state.working.party[i].creatureId ?? null;
+    if (currentId && ctx.requiredCreatureIds.includes(currentId)) continue;
+    const slotPartner = state.working.party[i].fusionId ?? null;
+    let bestRec = state.current;
+    let bestId = currentId;
+    for (const c of tries) {
+      if (!continueSearch(ctx)) break;
+      if (c.id === currentId) continue;
+      if (ctx.bannedCreatureIds.has(c.id)) continue;
+      if (!c.baseStats) continue;
+      if (creatureHasBannedInnateTrait(ctx, c)) continue;
+      if (!moveEnabled(ctx, 'fusions') && slotPartner && slotPartner === c.id) continue; // preserve locked partner; no self-fusion
+      const cand = deepClone(state.working);
+      const slot = cand.party[i];
+      const oldFusion = slot.fusionId ?? null;
+      slot.creatureId = c.id;
+      // Keep fusions by identity through primary swaps: carry the slot's partner unless it would self-fuse.
+      slot.fusionId = oldFusion && oldFusion !== c.id ? oldFusion : null;
+      prepareBuild(cand, ctx);
+      if (violatesConstraints(cand, ctx)) continue;
+      const rec = evaluateBuildCtx(ctx, cand);
+      if (shouldAcceptCandidate(rec, bestRec)) { bestRec = rec; bestId = c.id; }
+    }
+    if (bestId !== (state.working.party[i].creatureId ?? null) && bestRec !== state.current) {
+      state.working = deepClone(bestRec.build);
+      state.current = bestRec;
+      improved = true;
+    }
+  }
+  return improved;
+}
+
+function fusionSweep(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'fusions')) return false;
+  let improved = false;
+  for (let i = 0; i < MAX_PARTY; i += 1) {
+    if (!continueSearch(ctx)) break;
+    const slot = state.working.party[i];
+    const primaryId = slot.creatureId;
+    if (!primaryId) continue;
+    const currentPartner = slot.fusionId ?? null;
+    let bestRec = state.current;
+    let bestPartner = currentPartner;
+    const consider = (nextPartner: string | null) => {
+      if (!continueSearch(ctx)) return;
+      if (wouldRemoveOnlyRequiredPartner(ctx, state.working, i, nextPartner)) return;
+      const cand = deepClone(state.working);
+      cand.party[i].fusionId = nextPartner;
+      prepareBuild(cand, ctx);
+      if (violatesConstraints(cand, ctx)) return;
+      const rec = evaluateBuildCtx(ctx, cand);
+      if (shouldAcceptCandidate(rec, bestRec)) { bestRec = rec; bestPartner = nextPartner; }
+    };
+    // Option: no fusion (unless that would drop the only copy of a required creature).
+    if (currentPartner !== null) consider(null);
+    for (const c of ctx.partnerShortlist) {
+      if (!continueSearch(ctx)) break;
+      if (c.id === primaryId) continue; // skip nonsensical self-fusion within one slot; duplicates across slots are allowed
+      if (ctx.bannedCreatureIds.has(c.id)) continue;
+      if (creatureHasBannedInnateTrait(ctx, c)) continue;
+      if (c.id === currentPartner) continue;
+      consider(c.id);
+    }
+    if (bestPartner !== (state.working.party[i].fusionId ?? null) && bestRec !== state.current) {
+      state.working = deepClone(bestRec.build);
+      state.current = bestRec;
+      improved = true;
+    }
+  }
+  return improved;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -875,137 +1320,74 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
   const start = Date.now();
   const ctx = buildContext(req, data, index, start, onProgress);
   const log = (phase: string, pct: number, detail?: string) => emit(ctx, phase, pct, detail);
-  if (ctx.allCreatureCount < data.creatures.length) {
-    ctx.notes.push(`${data.creatures.length - ctx.allCreatureCount} of ${data.creatures.length} creatures have no wiki base stats and cannot be simulated; ${ctx.allCreatureCount} were scored.`);
+
+  if (ctx.skippedNoStats > 0) {
+    ctx.notes.push(`${ctx.skippedNoStats} of ${data.creatures.length} creatures have no wiki base stats and cannot be simulated; ${ctx.allCreatureCount} were scored.`);
+  }
+  ctx.notes.push(`Candidate pool: ${ctx.poolLabel} — ${ctx.poolEligible} eligible, ${ctx.poolSize} in pool (${ctx.shortlist.length} primary shortlist, ${ctx.partnerShortlist.length} partner shortlist); ${ctx.skippedNoStats} of ${data.creatures.length} creatures skipped for missing wiki base stats.`);
+  if (ctx.objective === 'clear') {
+    ctx.notes.push(`Objective: clear (${ctx.scenario.name}) — damage is credited as progress through enemy HP (capped), clear turns and surviving team HP are scored.`);
+  } else {
+    ctx.notes.push(`Objective: dummy (${ctx.scenario.name}) — no enemy turns; damage is scored relative to the starting build.`);
   }
 
-  log('Scoring candidate pools', 3, `${ctx.shortlist.length} shortlist from ${ctx.poolIds.size} eligible creatures (all ${ctx.allCreatureCount} with stats scanned)`);
+  log('Scoring candidate pools', 3, `${ctx.shortlist.length} shortlist / ${ctx.partnerShortlist.length} partners from ${ctx.poolLabel} (${ctx.poolEligible} eligible, ${ctx.allCreatureCount} statted)`);
 
   // ---- Baseline from the original build ----
   const original = deepClone(req.build);
   normalizeParty(original);
   const baseline = scoreBaseline(ctx, original);
 
-  // ---- Initial party ----
+  // ---- Initial party (preserves current primaries/fusions when possible, honours moves.roster) ----
   let working = deepClone(original);
   const primaries = initialPrimaries(working, ctx);
-  setPartyCreatures(working, primaries);
+  applyPrimaries(working, primaries, ctx);
+  ensureRequiredCreatures(working, ctx);
   prepareBuild(working, ctx);
-
   let current = evaluateBuildCtx(ctx, working);
-  const teamPool = ctx.shortlist;
+  const state: SearchState = { working: deepClone(current.build), current };
 
-  // Ensure required creatures are present (best effort).
-  const missingRequired = ctx.requiredCreatureIds.filter((id) => !ctx.bannedCreatureIds.has(id) && !working.party.some((s) => s.creatureId === id || s.fusionId === id));
-  if (missingRequired.length && ctx.req.moves.fusions) {
-    for (const rid of missingRequired) {
-      const c = index.creatureById.get(rid);
-      if (!c) continue;
-      let replaced = false;
-      for (let i = 0; i < working.party.length; i += 1) {
-        if (!ctx.requiredCreatureIds.includes(working.party[i].creatureId ?? '')) {
-          working.party[i] = { ...emptySlot(i), ...working.party[i], creatureId: rid, fusionId: null, artifactTraitId: null };
-          replaced = true;
-          break;
-        }
-      }
-      if (!replaced) ctx.notes.push(`Required creature ${c.name} could not fit (party full)`);
-    }
-    prepareBuild(working, ctx);
-    current = evaluateBuildCtx(ctx, working);
+  // ---- Seed fused configurations before local search ----
+  if (moveEnabled(ctx, 'fusions')) {
+    seedFusions(ctx, state);
   }
 
-  // ---- Primary creatures local search (beam-like swaps) ----
-  log('Searching creature roster', 10, `shortlist ${teamPool.length}`);
-  if (ctx.req.moves.fusions && teamPool.length > 0) {
-    const tries = teamPool.slice(0, ctx.req.candidateMode === 'all' ? 26 : teamPool.length);
-    for (let pass = 0; pass < (ctx.req.candidateMode === 'all' ? 2 : 2); pass += 1) {
-      let improved = false;
-      for (let i = 0; i < MAX_PARTY; i += 1) {
-        if (!continueSearch(ctx)) break;
-        const currentId = working.party[i].creatureId;
-        if (currentId && ctx.requiredCreatureIds.includes(currentId)) continue; // locked required creature
-        const used = new Set(working.party.map((s) => s.creatureId).filter(Boolean) as string[]);
-        used.delete(currentId ?? '');
-        let bestRec = current;
-        let bestId = currentId;
-        for (const c of tries) {
-          if (used.has(c.id)) continue;
-          if (ctx.bannedCreatureIds.has(c.id)) continue;
-          const cand = deepClone(working);
-          cand.party[i] = { ...emptySlot(i), ...cand.party[i], creatureId: c.id, fusionId: null, artifactTraitId: null };
-          prepareBuild(cand, ctx);
-          const rec = evaluateBuildCtx(ctx, cand);
-          if (rec.score > bestRec.score + 1e-9) { bestRec = rec; bestId = c.id; }
-        }
-        if (bestId !== currentId && bestRec !== current) {
-          working = deepClone(bestRec.build);
-          current = bestRec;
-          improved = true;
-        }
+  // ---- Interleaved roster <-> fusion passes ----
+  log('Searching creature roster', 10, `shortlist ${ctx.shortlist.length} from ${ctx.poolLabel} (${ctx.poolSize} in pool)`);
+  log('Searching fusions', 16, `partners ${ctx.partnerShortlist.length} from ${ctx.poolLabel}`);
+  if (moveEnabled(ctx, 'roster') || moveEnabled(ctx, 'fusions')) {
+    for (let round = 0; round < 2; round += 1) {
+      if (!continueSearch(ctx)) break;
+      let roundImproved = false;
+      if (moveEnabled(ctx, 'roster')) {
+        if (rosterSweep(ctx, state)) roundImproved = true;
       }
-      if (!improved) break;
-    }
-  }
-
-  // ---- Fusion partner search ----
-  log('Searching fusions', 22);
-  if (ctx.req.moves.fusions) {
-    const partners = ctx.shortlist.slice(0, ctx.req.candidateMode === 'all' ? 18 : teamPool.length);
-    for (let pass = 0; pass < 2; pass += 1) {
-      let improved = false;
-      for (let i = 0; i < MAX_PARTY; i += 1) {
-        if (!continueSearch(ctx)) break;
-        if (!working.party[i].creatureId) continue;
-        const primaryId = working.party[i].creatureId;
-        let bestRec = current;
-        let bestPartner: string | null = working.party[i].fusionId ?? null;
-        // Option: no fusion
-        {
-          const cand = deepClone(working);
-          cand.party[i].fusionId = null;
-          prepareBuild(cand, ctx);
-          const rec = evaluateBuildCtx(ctx, cand);
-          if (rec.score > bestRec.score + 1e-9) { bestRec = rec; bestPartner = null; }
-        }
-        for (const c of partners) {
-          if (!continueSearch(ctx)) break;
-          if (c.id === primaryId) continue;
-          if (ctx.bannedCreatureIds.has(c.id)) continue;
-          // Keep fusion partners unique across the party so optimization does not rely on owning many copies of one species.
-          if (working.party.some((s, sj) => sj !== i && s.fusionId === c.id)) continue;
-          const cand = deepClone(working);
-          cand.party[i].fusionId = c.id;
-          prepareBuild(cand, ctx);
-          const rec = evaluateBuildCtx(ctx, cand);
-          if (rec.score > bestRec.score + 1e-9) { bestRec = rec; bestPartner = c.id; }
-        }
-        if (bestPartner !== (working.party[i].fusionId ?? null) && bestRec !== current) {
-          working = deepClone(bestRec.build);
-          current = bestRec;
-          improved = true;
-        }
+      if (!continueSearch(ctx)) break;
+      if (moveEnabled(ctx, 'fusions')) {
+        if (fusionSweep(ctx, state)) roundImproved = true;
       }
-      if (!improved) break;
+      if (!roundImproved) break;
     }
   }
 
   // ---- Party order search ----
   log('Searching party order', 36);
-  if (ctx.req.moves.order) {
+  if (moveEnabled(ctx, 'order')) {
     for (let pass = 0; pass < 2; pass += 1) {
       let improved = false;
       for (let a = 0; a < MAX_PARTY; a += 1) {
+        if (!continueSearch(ctx)) break;
         for (let b = a + 1; b < MAX_PARTY; b += 1) {
           if (!continueSearch(ctx)) break;
-          if (!working.party[a].creatureId && !working.party[b].creatureId) continue;
-          const cand = deepClone(working);
+          if (!state.working.party[a].creatureId && !state.working.party[b].creatureId) continue;
+          const cand = deepClone(state.working);
           const tmp = cand.party[a]; cand.party[a] = cand.party[b]; cand.party[b] = tmp;
           prepareBuild(cand, ctx);
+          if (violatesConstraints(cand, ctx)) continue;
           const rec = evaluateBuildCtx(ctx, cand);
-          if (rec.score > current.score + 1e-9) {
-            working = deepClone(rec.build);
-            current = rec;
+          if (shouldAcceptCandidate(rec, state.current)) {
+            state.working = deepClone(rec.build);
+            state.current = rec;
             improved = true;
           }
         }
@@ -1016,42 +1398,44 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
 
   // ---- Specialization selection ----
   log('Checking specializations', 46);
-  if (ctx.req.specMode === 'choose') {
-    let bestSpec: EvalRecord = current;
+  if (req.specMode === 'choose') {
+    let bestSpec: EvalRecord = state.current;
     for (const spec of data.specs) {
       if (!continueSearch(ctx)) break;
-      const cand = deepClone(working);
+      const cand = deepClone(state.working);
       cand.specializationId = spec.id;
       cand.perkRanks = {};
       cand.anointments = [];
       // Only perks change here; keep all other optimized pieces intact.
-      if (ctx.req.moves.perks) fillPerks(cand, ctx);
+      if (moveEnabled(ctx, 'perks')) fillPerks(cand, ctx);
       const rec = evaluateBuildCtx(ctx, cand);
-      if (rec.score > bestSpec.score + 1e-9) bestSpec = rec;
+      if (shouldAcceptCandidate(rec, bestSpec)) bestSpec = rec;
     }
-    if (bestSpec !== current) {
-      working = deepClone(bestSpec.build);
-      current = bestSpec;
+    if (bestSpec !== state.current) {
+      state.working = deepClone(bestSpec.build);
+      state.current = bestSpec;
     }
-  } else if (!working.specializationId) {
+  } else if (!state.working.specializationId) {
     // locked "any spec" build: keep no spec, but anointments auto-fill still works.
   }
 
   // ---- Trait placement local search (Artifact Trait Slot) ----
   log('Searching trait placement', 55);
-  if (ctx.req.moves.traits && ctx.traitPool.length > 0) {
+  if (moveEnabled(ctx, 'traits') && ctx.traitPool.length > 0) {
     const candidates = ctx.traitPool.slice(0, 14);
     for (let i = 0; i < MAX_PARTY; i += 1) {
       if (!continueSearch(ctx)) break;
-      if (!working.party[i].creatureId) continue;
-      if (working.party[i].artifact.tier < 15) continue;
-      let bestRec = current;
-      let bestTrait = working.party[i].artifactTraitId ?? null;
+      if (!state.working.party[i].creatureId) continue;
+      if (state.working.party[i].artifact.tier < 15) continue;
+      let bestRec = state.current;
+      let bestTrait = state.working.party[i].artifactTraitId ?? null;
       for (const t of candidates) {
+        if (!continueSearch(ctx)) break;
         if (ctx.bannedTraitIds.has(t.id)) continue;
+        if (t.id === (state.working.party[i].artifactTraitId ?? null)) continue;
         // Avoid swapping to a trait already active on another creature/artifact.
         const others = new Set<string>();
-        working.party.forEach((s, si) => {
+        state.working.party.forEach((s, si) => {
           const p = s.creatureId ? index.creatureById.get(s.creatureId) : null;
           const fp = s.fusionId ? index.creatureById.get(s.fusionId) : null;
           if (p?.traitId) others.add(p.traitId);
@@ -1065,43 +1449,46 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
           if (s.nether?.enabled) for (const nt of s.nether.traitIds || []) if (nt) others.add(nt);
         });
         if (others.has(t.id)) continue;
-        const cand = deepClone(working);
+        const cand = deepClone(state.working);
         cand.party[i].artifactTraitId = t.id;
+        // Never replace a required trait (or otherwise violate constraints) during local trait swaps.
+        if (violatesConstraints(cand, ctx)) continue;
         const rec = evaluateBuildCtx(ctx, cand);
-        if (rec.score > bestRec.score + 1e-9) { bestRec = rec; bestTrait = t.id; }
+        if (shouldAcceptCandidate(rec, bestRec)) { bestRec = rec; bestTrait = t.id; }
       }
-      if (bestTrait !== (working.party[i].artifactTraitId ?? null) && bestRec !== current) {
-        working = deepClone(bestRec.build);
-        current = bestRec;
+      if (bestTrait !== (state.working.party[i].artifactTraitId ?? null) && bestRec !== state.current) {
+        state.working = deepClone(bestRec.build);
+        state.current = bestRec;
       }
     }
   }
 
   // ---- Spell Gem local search ----
   log('Searching Spell Gems', 64);
-  if (ctx.req.moves.gems) {
+  if (moveEnabled(ctx, 'gems')) {
     for (let i = 0; i < MAX_PARTY; i += 1) {
       if (!continueSearch(ctx)) break;
-      if (!working.party[i].creatureId) continue;
-      const klass = effectiveClass(working.party[i], index);
-      const pool = (ctx.topSpellsByClass.get(klass) ?? []).filter((sp) => analyzeSpell(sp).damage != null).slice(0, 6);
+      if (!state.working.party[i].creatureId) continue;
+      const klass = effectiveClass(state.working.party[i], index);
+      const pool = (ctx.topSpellsByClass.get(klass) ?? []).slice(0, 6);
       for (let gi = 0; gi < 3; gi += 1) {
         if (!continueSearch(ctx)) break;
-        let bestRec = current;
-        let bestSpell = working.party[i].gems[gi]?.spellId ?? null;
+        let bestRec = state.current;
+        let bestSpell = state.working.party[i].gems[gi]?.spellId ?? null;
         for (const sp of pool) {
-          const cand = deepClone(working);
+          if (!continueSearch(ctx)) break;
+          const cand = deepClone(state.working);
           if (!cand.party[i].gems[gi]) cand.party[i].gems[gi] = { spellId: null, tier: 1, propertyIds: [null, null, null] };
           // A creature cannot equip duplicate copies of the same spell.
           const dup = cand.party[i].gems.some((g, gj) => gj !== gi && g.spellId === sp.id);
           if (dup) continue;
           cand.party[i].gems[gi].spellId = sp.id;
           const rec = evaluateBuildCtx(ctx, cand);
-          if (rec.score > bestRec.score + 1e-9) { bestRec = rec; bestSpell = sp.id; }
+          if (shouldAcceptCandidate(rec, bestRec)) { bestRec = rec; bestSpell = sp.id; }
         }
-        if (bestSpell !== (working.party[i].gems[gi]?.spellId ?? null) && bestRec !== current) {
-          working = deepClone(bestRec.build);
-          current = bestRec;
+        if (bestSpell !== (state.working.party[i].gems[gi]?.spellId ?? null) && bestRec !== state.current) {
+          state.working = deepClone(bestRec.build);
+          state.current = bestRec;
         }
       }
     }
@@ -1109,56 +1496,59 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
 
   // ---- Artifact type local search ----
   log('Searching Artifacts', 73);
-  if (ctx.req.moves.artifacts) {
+  if (moveEnabled(ctx, 'artifacts')) {
     const types = ['helmet', 'sword', 'staff', 'shield', 'boots'];
     for (let i = 0; i < MAX_PARTY; i += 1) {
       if (!continueSearch(ctx)) break;
-      if (!working.party[i].creatureId) continue;
-      let bestRec = current;
-      let bestType = working.party[i].artifact.typeId ?? null;
+      if (!state.working.party[i].creatureId) continue;
+      let bestRec = state.current;
+      let bestType = state.working.party[i].artifact.typeId ?? null;
       for (const typeId of types) {
-        if (typeId === working.party[i].artifact.typeId) continue;
-        const cand = deepClone(working);
+        if (!continueSearch(ctx)) break;
+        if (typeId === state.working.party[i].artifact.typeId) continue;
+        const cand = deepClone(state.working);
         cand.party[i].artifact.typeId = typeId;
         const rec = evaluateBuildCtx(ctx, cand);
-        if (rec.score > bestRec.score + 1e-9) { bestRec = rec; bestType = typeId; }
+        if (shouldAcceptCandidate(rec, bestRec)) { bestRec = rec; bestType = typeId; }
       }
-      if (bestType !== (working.party[i].artifact.typeId ?? null) && bestRec !== current) {
-        working = deepClone(bestRec.build);
-        current = bestRec;
+      if (bestType !== (state.working.party[i].artifact.typeId ?? null) && bestRec !== state.current) {
+        state.working = deepClone(bestRec.build);
+        state.current = bestRec;
       }
     }
   }
 
   // ---- Anointments local search ----
   log('Searching Anointments', 82);
-  if (ctx.req.moves.perks && ctx.topPerks.length > 0) {
-    const hardRd = ctx.req.acquisition.hardMaxRd;
+  if (moveEnabled(ctx, 'perks') && ctx.topPerks.length > 0) {
+    const hardRd = req.acquisition.hardMaxRd;
     if (hardRd == null || hardRd >= 415) {
-      const cap = Math.max(0, anointmentCap(working, data));
-      const ownedPerks = new Set(Object.keys(working.perkRanks || {}));
+      const cap = Math.max(0, anointmentCap(state.working, data));
+      const ownedPerks = new Set(Object.keys(state.working.perkRanks || {}));
       const candidates = ctx.topPerks.filter((p) => !ownedPerks.has(p.id));
       for (let pass = 0; pass < 2; pass += 1) {
+        if (!continueSearch(ctx)) break;
         let improved = false;
         const slots = Math.min(cap, 5);
         for (let ai = 0; ai < slots; ai += 1) {
           if (!continueSearch(ctx)) break;
-          let bestRec = current;
-          let bestAnoint = working.anointments[ai] ?? null;
-          const others = new Set(working.anointments.filter((_, idx) => idx !== ai));
+          let bestRec = state.current;
+          let bestAnoint = state.working.anointments[ai] ?? null;
+          const others = new Set(state.working.anointments.filter((_, idx) => idx !== ai));
           for (const p of candidates) {
+            if (!continueSearch(ctx)) break;
             if (others.has(p.id)) continue;
-            const cand = deepClone(working);
+            const cand = deepClone(state.working);
             const next = [...(cand.anointments || [])];
             while (next.length < slots) next.push(p.id);
             next[ai] = p.id;
             cand.anointments = next.slice(0, cap);
             const rec = evaluateBuildCtx(ctx, cand);
-            if (rec.score > bestRec.score + 1e-9) { bestRec = rec; bestAnoint = p.id; }
+            if (shouldAcceptCandidate(rec, bestRec)) { bestRec = rec; bestAnoint = p.id; }
           }
-          if (bestAnoint !== (working.anointments[ai] ?? null) && bestRec !== current) {
-            working = deepClone(bestRec.build);
-            current = bestRec;
+          if (bestAnoint !== (state.working.anointments[ai] ?? null) && bestRec !== state.current) {
+            state.working = deepClone(bestRec.build);
+            state.current = bestRec;
             improved = true;
           }
         }
@@ -1167,22 +1557,40 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
     }
   }
 
+  // ---- Refinement after gear/trait/perk/anointment search ----
+  log('Refining roster & fusions', 88, `partners ${ctx.partnerShortlist.length} · shortlist ${ctx.shortlist.length}`);
+  if (continueSearch(ctx) && moveEnabled(ctx, 'fusions')) {
+    fusionSweep(ctx, state);
+  }
+  if (continueSearch(ctx) && moveEnabled(ctx, 'roster')) {
+    const rosterChanged = rosterSweep(ctx, state);
+    if (rosterChanged && continueSearch(ctx) && moveEnabled(ctx, 'fusions')) {
+      fusionSweep(ctx, state);
+    }
+  }
+
   log('Ranking results', 92);
-  if (ctx.timedOut) ctx.notes.push(`Time budget (${Math.round(req.timeBudgetMs / 100) / 10}s) reached; returning the best results found so far.`);
+  if (ctx.timedOut) {
+    addNote(ctx, `Time budget (${Math.round(req.timeBudgetMs / 100) / 10}s) reached; returning the best results found so far.`);
+  }
 
   // Build final candidate list: only builds that satisfy required/banned constraints; baseline can win only if it does too.
-  const baselineFitsConstraints = !violatesConstraints(original, ctx);
-  const candidates = ctx.archive.filter((r) => !violatesConstraints(r.build, ctx));
+  const baselineFitsConstraints = !baseline.violates;
+  const candidates = ctx.archive.filter((r) => !r.violates);
   const topCandidate = candidates[0];
   let bestRecord: EvalRecord;
   if (candidates.length > 0) {
     bestRecord = baselineFitsConstraints && baseline.score > topCandidate.score + 1e-9 ? baseline : topCandidate;
+  } else if (baselineFitsConstraints) {
+    bestRecord = baseline;
   } else {
-    // No archived build satisfies every constraint (for example a required trait could not be placed).
-    // Still return the best-scoring attempt and keep the explanation in notes; never silently keep a banned creature if avoidable.
-    bestRecord = baselineFitsConstraints ? baseline : (ctx.archive[0] ?? baseline);
+    // No build satisfies every required/banned constraint (for example a required trait could not be placed).
+    // Return the best available attempt with an explicit note instead of silently violating; violating candidates were
+    // never archived, so if any valid candidate had been found it would be chosen above.
+    addNote(ctx, 'No candidate satisfies all required/banned constraints; returning the current build as the best available attempt. Enable the needed moves or adjust the constraints.');
+    bestRecord = baseline;
   }
-  const records = candidates.length > 0 ? [...candidates] : [...ctx.archive];
+  const records = candidates.length > 0 ? [...candidates] : [bestRecord];
   if (!records.some((r) => r.sig === bestRecord.sig)) records.unshift(bestRecord);
 
   const chosenSpec = bestRecord.build.specializationId ? index.specById.get(bestRecord.build.specializationId) ?? null : null;
@@ -1192,7 +1600,7 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
       rank,
       score: rec.score,
       label: candidateLabel(rec, ctx),
-      summary: candidateSummary(rec, ctx, original),
+      summary: candidateSummary(rec, ctx),
       metrics: rec.summary,
       build: deepClone(rec.build),
       changes: describeChanges(original, rec.build, ctx),
@@ -1233,6 +1641,8 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
   return {
     judged: ctx.judged,
     evaluatedCreatures: ctx.allCreatureCount,
+    poolSize: ctx.poolSize,
+    shortlistSize: ctx.shortlist.length,
     specMode: req.specMode,
     chosenSpecName: chosenSpec?.name ?? null,
     best: bestCandidate,
@@ -1245,6 +1655,9 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
       speedScore: baseline.summary.speedScore,
       acquisitionCost: baseline.summary.acquisitionCost,
       label: baselineLabel(original, ctx),
+      objective: baseline.summary.objective,
+      targetHp: baseline.summary.targetHp,
+      clearTurns: baseline.summary.clearTurns,
     },
     notes: ctx.notes,
     elapsedMs,
@@ -1275,6 +1688,7 @@ function violatesConstraints(build: Build, ctx: Ctx): boolean {
   for (const bt of ctx.bannedTraitIds) {
     for (const s of build.party) {
       if (s.artifactTraitId === bt) return true;
+      if (s.nether?.enabled) for (const nt of s.nether.traitIds || []) if (nt === bt) return true;
       const p = s.creatureId ? ctx.index.creatureById.get(s.creatureId) : null;
       const fp = s.fusionId ? ctx.index.creatureById.get(s.fusionId) : null;
       if (p?.traitId === bt || fp?.traitId === bt) return true;
@@ -1289,7 +1703,13 @@ function candidateLabel(rec: EvalRecord, ctx: Ctx): string {
     const f = s.fusionId ? ctx.index.creatureById.get(s.fusionId)?.name : '';
     return p ? (f ? `${p} + ${f}` : p) : '';
   }).filter(Boolean);
-  return names.slice(0, 3).join(' / ') + (names.length > 3 ? ` +${names.length - 3}` : '');
+  const base = names.slice(0, 3).join(' / ') + (names.length > 3 ? ` +${names.length - 3}` : '');
+  if (ctx.objective === 'clear') {
+    const ct = rec.summary.clearTurns;
+    const clearText = ct != null ? `clear ${ct}t` : 'no clear';
+    return base ? `${base} · ${clearText}` : clearText;
+  }
+  return base;
 }
 
 function baselineLabel(build: Build, ctx: Ctx): string {
@@ -1297,11 +1717,15 @@ function baselineLabel(build: Build, ctx: Ctx): string {
   return `${build.name || 'Current build'}${spec ? ` (${spec})` : ''}`;
 }
 
-function candidateSummary(rec: EvalRecord, ctx: Ctx, original: Build): string {
+function candidateSummary(rec: EvalRecord, ctx: Ctx): string {
   const m = rec.summary;
+  if (ctx.objective === 'clear') {
+    const clearText = m.clearTurns != null
+      ? `clears in ${m.clearTurns} turn${m.clearTurns === 1 ? '' : 's'}`
+      : `does not clear in ${ctx.req.sim.horizon} turns`;
+    return `${m.expectedDamage.toLocaleString('en-US')} damage vs ${m.targetHp?.toLocaleString('en-US') ?? '?'} enemy HP (${clearText}); ${m.survivabilityPct}% team HP left; ${m.coveragePct}% effects modeled.`;
+  }
   const ttk = m.ttkTurns != null ? `kills in ${m.ttkTurns} turn${m.ttkTurns === 1 ? '' : 's'}` : 'does not kill in horizon';
-  const delta = original.id === rec.build.id ? '' : '';
-  void delta;
   return `${m.expectedDamage.toLocaleString('en-US')} damage over ${ctx.req.sim.horizon} turns (${ttk}); ${m.survivabilityPct}% team HP left; ${m.coveragePct}% effects modeled.`;
 }
 
@@ -1313,23 +1737,35 @@ function describeChanges(original: Build, result: Build, ctx: Ctx): string[] {
   if (JSON.stringify(origOrder) !== JSON.stringify(resOrder)) {
     out.push(`Party: ${resOrder.filter(Boolean).map((id) => nameOf(id)).join(', ') || 'empty'}`);
   }
-  const fusionSig = (b: Build) => JSON.stringify(b.party.map((s) => [s.creatureId, s.fusionId]));
-  const origFusions = new Map<string, string | null>(original.party.filter((s) => s.creatureId).map((s) => [s.creatureId!, s.fusionId ?? null]));
-  const resFusions = new Map<string, string | null>(result.party.filter((s) => s.creatureId).map((s) => [s.creatureId!, s.fusionId ?? null]));
-  let fusionChanged = false;
-  for (const [cid, fid] of resFusions) if ((origFusions.get(cid) ?? null) !== (fid ?? null)) fusionChanged = true;
-  for (const [cid, fid] of origFusions) if (!resFusions.has(cid) && fid) fusionChanged = true;
-  void fusionSig;
-  if (fusionChanged) {
-    out.push('Fusions: ' + result.party.filter((s) => s.creatureId && s.fusionId).map((s) => `${nameOf(s.creatureId)} + ${nameOf(s.fusionId)}`).join(', '));
+  // Compare fusion mappings as slot pairs sorted as a multiset so duplicate species/partners are handled correctly.
+  const fusionPairList = (b: Build) => b.party
+    .filter((s) => s.creatureId && s.fusionId)
+    .map((s) => `${s.creatureId}=>${s.fusionId}`)
+    .sort();
+  if (JSON.stringify(fusionPairList(original)) !== JSON.stringify(fusionPairList(result))) {
+    const resultFused = result.party.filter((s) => s.creatureId && s.fusionId);
+    if (resultFused.length === 0) {
+      out.push('Fusions: removed (all creatures unfused)');
+    } else {
+      out.push('Fusions: ' + resultFused.map((s) => `${nameOf(s.creatureId)} + ${nameOf(s.fusionId)}`).join(', '));
+    }
   }
   if ((original.specializationId ?? null) !== (result.specializationId ?? null)) {
     out.push(`Specialization: ${result.specializationId ? ctx.index.specById.get(result.specializationId)?.name ?? result.specializationId : 'none'}`);
   }
-  const gemsStr = (b: Build) => b.party.map((s) => (s.gems || []).map((g) => `${g.spellId ?? ''}:${g.tier}`).join(',')).join(' | ');
+  const gemsStr = (b: Build) => b.party.map((s) => (s.gems || []).map((g) => `${g.spellId ?? ''}:${g.tier}:${(g.propertyIds || []).filter(Boolean).join('+')}`).join(',')).join(' | ');
   if (gemsStr(original) !== gemsStr(result)) {
     const names = result.party.flatMap((s) => (s.gems || []).map((g) => (g.spellId ? ctx.index.spellById.get(g.spellId)?.name : null)).filter(Boolean)) as string[];
-    out.push(`Spell Gems: ${[...new Set(names)].slice(0, 8).join(', ') || 'updated'}`);
+    const propNames = result.party.flatMap((s) => (s.gems || []).flatMap((g) => (g.propertyIds || []).filter(Boolean).map((pid) => ctx.index.gemPropById.get(pid!)?.name ?? pid))) as string[];
+    const parts: string[] = [];
+    if (names.length) parts.push([...new Set(names)].slice(0, 8).join(', '));
+    if (propNames.length) parts.push(`properties: ${[...new Set(propNames)].slice(0, 6).join(', ')}`);
+    out.push(`Spell Gems: ${parts.join(' · ') || 'updated'}`);
+  }
+  const netherSpellStr = (b: Build) => b.party.map((s) => (s.nether?.spellIds || []).map((id) => id ?? '').join(',')).join(' | ');
+  if (netherSpellStr(original) !== netherSpellStr(result)) {
+    const spellNames = result.party.flatMap((s) => (s.nether?.spellIds || []).filter(Boolean).map((id) => ctx.index.spellById.get(id!)?.name ?? id));
+    out.push(`Nether spells: ${[...new Set(spellNames)].slice(0, 6).join(', ') || 'none'}`);
   }
   const artStr = (b: Build) => b.party.map((s) => `${s.artifact.typeId}:${s.artifact.tier}:${s.artifact.extraUpgrade ? 'x' : ''}:${s.artifact.statSlots.join(',')}:${s.artifact.trickSlots.join(',')}:${s.artifact.spellSlotId ?? ''}`).join(' | ');
   if (artStr(original) !== artStr(result)) out.push(`Artifacts: ${result.party.filter((s) => s.creatureId && s.artifact.typeId).map((s) => `${s.artifact.typeId} T${s.artifact.tier}${s.artifact.extraUpgrade ? '+' : ''}`).slice(0, 3).join(', ')}${result.party.length > 3 ? '…' : ''}`);

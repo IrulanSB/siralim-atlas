@@ -274,6 +274,62 @@ export interface ReferenceData {
   favorRanks: { rank: number | null; favorNeeded: number | null; totalFavor: number | null }[];
 }
 
+export interface ScenarioEnemySpec {
+  creatureId: string | null;
+  fusionId?: string | null;
+  traitIds?: string[];
+  gems?: { spellId: string; tier: number; propertyIds?: string[] }[];
+  level?: number | null;
+  statScale?: number;
+  isBoss?: boolean;
+  label?: string;
+  proxyStats?: { health: number; attack: number; intelligence: number; defense: number; speed: number } | null;
+  proxyClass?: string | null;
+}
+
+export interface ScenarioWave {
+  label?: string;
+  enemies: ScenarioEnemySpec[];
+}
+
+export interface ScenarioProvenanceClaim {
+  kind: string;
+  label: string;
+  detail?: string;
+  evidence: string;
+  confidence: string;
+  sourceRef?: string;
+  sourceUrl?: string;
+}
+
+export interface ScenarioDef {
+  id: string;
+  name: string;
+  category: 'realm' | 'story' | 'nether' | 'gate' | 'master' | 'falsegod';
+  group?: string;
+  realm?: string | null;
+  realmDepth?: number | null;
+  tier?: number | null;
+  difficulty?: number | null;
+  description: string;
+  confidence: 'verified' | 'template' | 'profile' | 'derived' | 'proxy';
+  statsPolicy: 'data-backed' | 'mixed' | 'proxy' | 'profile-only';
+  objective: 'clear';
+  allyLevel?: number | null;
+  enemyLevel?: number | null;
+  waves: ScenarioWave[];
+  tags?: string[];
+  provenance?: ScenarioProvenanceClaim[];
+  unmodeled?: string[];
+  notes?: string;
+}
+
+export interface ScenariosData {
+  meta: { snapshot: string; ruleset: string; gameBuildId: string; counts: Record<string, number>; notes?: string[] };
+  scenarios: ScenarioDef[];
+  notes?: string[];
+}
+
 export interface Coverage {
   total: number;
   sourced: number;
@@ -384,6 +440,7 @@ export interface AppData {
   reference: ReferenceData;
   rules: RulesData;
   communityBuilds: CommunityBuildLibrary;
+  scenarios: ScenariosData;
 }
 
 export interface DataIndexes {
@@ -401,6 +458,7 @@ export interface DataIndexes {
   artModById: Map<string, ArtifactMod>;
   gemPropById: Map<string, GemProp>;
   artifactTypeById: Map<string, ArtifactType>;
+  scenarioById: Map<string, ScenarioDef>;
 }
 
 // ---------------------------------------------------------------------------

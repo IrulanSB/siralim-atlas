@@ -54,7 +54,28 @@ export const SIM_CONSTANTS = {
   /** Gear mode benchmark assumes mid-game tier 25 artifacts / tier 10 gems / rank 25 relics; max assumes tier 50 + extra. */
   benchmarkGear: { artifactTier: 25, gemTier: 10, relicRank: 25, extraUpgrade: false },
   maxGear: { artifactTier: 50, gemTier: 15, relicRank: 100, extraUpgrade: true },
+  /** Assumption cap on multiplicative Burning potency stacking in one battle (keeps repeated boosts finite). */
+  burningPotencyMultiplierCap: 1000,
+  /** Wiki Gate of the Gods: party creatures are always scaled to level 100. */
+  gateAllyLevel: 100,
+  /** Wiki Gate of the Gods: enemy level by difficulty 1..10. */
+  gateEnemyLevelByDifficulty: {
+    1: 100, 2: 150, 3: 200, 4: 250, 5: 300, 6: 400, 7: 500, 8: 700, 9: 1000, 10: 1500,
+  } as Record<number, number>,
 } as const;
+
+/** Gate of the Gods allies are always scaled to this level. */
+export const GATE_ALLY_LEVEL = SIM_CONSTANTS.gateAllyLevel;
+
+/** Gate of the Gods enemy level table (wiki): Difficulty 1..10 -> enemy level. */
+export const GATE_ENEMY_LEVEL_TABLE: Record<number, number> = { ...SIM_CONSTANTS.gateEnemyLevelByDifficulty };
+
+/** Clamp a Gate difficulty to 1..10 and return the fixed enemy level from the wiki table. */
+export function gateEnemyLevel(difficulty: number | null | undefined): number {
+  const n = typeof difficulty === 'number' && Number.isFinite(difficulty) ? Math.round(difficulty) : 1;
+  const clamped = Math.max(1, Math.min(10, n));
+  return GATE_ENEMY_LEVEL_TABLE[clamped] ?? 100;
+}
 
 /** Spell potency tiers from the wiki Spell Gems table (% of Intelligence), with the Combat page's +10% base note applied. */
 export const SPELL_TIERS = [
@@ -85,7 +106,14 @@ export const ASSUMPTION_LINES: string[] = [
   'Artifact magnitudes that are not printed in game text are transparent assumptions: +15% of the type stat at tier 50, +10% of a stat per matching Stat Slot material, and a small modeled set of Trick modifiers (attack/spell +20%, damage reduction 15%, class strength 25%).',
   'Relic stat bonus is +0.1% per rank; Guild bonuses are about 0.1% per rank cycling across the three guild lines (rank 50 assumed when the toggle is on).',
   'Baselines (Guild bonuses, maxed Mastery, Knowledge rank C, optimal Personality) are OFF by default so numbers stay comparable; turn them on to reflect an account-wide maxed setup.',
-  'Scenarios: a training dummy has no turns and uses your configured or benchmark stats; preset realm enemies use the average wiki stat line at the chosen level and a simple attack policy.',
+  'Training dummy has no enemy turns and uses your configured or benchmark stats; legacy realm and boss presets keep their averaged synthetic stat profiles (now with clear-focused scoring).',
+  'Scenario enemies (library and custom encounters) use real creature wiki base stats, class and neutral personality scaled at the chosen enemy level (level x base stat x 30%), with per-enemy level/stat-scale overrides applied where present.',
+  'Enemy Spell Gems and traits are modeled where the rule engine supports them; unsupported enemy traits, spells and passives are listed in the scenario unmodeled notes and the enemy coverage summary instead of being silently added.',
+  'Gate of the Gods fights scale your party to level 100 and use the wiki Difficulty 1-10 enemy level table (100, 150, 200, 250, 300, 400, 500, 700, 1000, 1500); god stats that are not data-backed are explicitly labeled as proxy approximations.',
+  'Realm Depth records and labels depth/availability metadata only; it is never converted into or used to scale enemy level. Library selection warns when the chosen RD is below the entry\'s listed RD but does not filter it out. Enemy level is explicit (scenario fixed level or your override).',
+  'Non-dummy scenarios score clearing the encounter: damage credit is capped at enemy HP, and clear turns (TTK/clear-turn) plus surviving team HP carry the differences between candidates.',
+  'Burning potency multiplicative boosts compound during a battle but are capped at 1000x (documented assumption) so repeated stacking stays finite.',
+  'Custom encounters run through the same engine with real creatures and optional fusion, traits, gems and level overrides; scenarios marked profile-only or with no simulatable waves fall back to the training dummy with a warning.',
   'Turn policy: each creature automatically picks the highest estimated immediate-value action (attack, a modeled damaging Spell Gem, or Defend/Provoke when that triggers a modeled effect).',
   'Effects the rule engine does not model are never silently added: they are listed on the Numbers page and the modeled coverage percentage is shown on every result.',
 ];

@@ -1,10 +1,10 @@
 import type {
-  AppData, ArtifactMod, ArtifactType, CardSet, Creature, DataIndexes, GemProp, Material, Perk, Relic, SourceClaim, Spec, Spell, Trait,
+  AppData, ArtifactMod, ArtifactType, CardSet, Creature, DataIndexes, GemProp, Material, Perk, Relic, ScenarioDef, SourceClaim, Spec, Spell, Trait,
 } from '../types';
 
 const SHARDS = [
   'meta', 'creatures', 'traits', 'materials', 'spells', 'specs', 'perks', 'relics',
-  'cards', 'artifactMods', 'gemProps', 'reference', 'rules', 'communityBuilds',
+  'cards', 'artifactMods', 'gemProps', 'reference', 'rules', 'communityBuilds', 'scenarios',
 ] as const;
 
 function normKey(s: string): string {
@@ -46,6 +46,7 @@ export function buildIndexes(data: AppData): DataIndexes {
     artModById: new Map<string, ArtifactMod>(data.artifactMods.map((x) => [x.id, x])),
     gemPropById: new Map<string, GemProp>(data.gemProps.map((x) => [x.id, x])),
     artifactTypeById,
+    scenarioById: new Map<string, ScenarioDef>(data.scenarios.scenarios.map((x) => [x.id, x])),
   };
 }
 

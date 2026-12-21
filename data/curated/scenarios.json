@@ -1,0 +1,4825 @@
+{
+  "meta": {
+    "snapshot": "2026-12-19",
+    "ruleset": "Siralim Ultimate 2.0",
+    "notes": [
+      "Curated scenario source for pipeline/build_scenarios.py. The builder is fully offline and reads only this file plus public/data/creatures.json, traits.json, spells.json, gemProps.json, reference.json and meta.json.",
+      "Rodian Master teams were transcribed from the Siralim Wiki Rodian Creature Masters page (community-maintained table, itself sourced from Aster's Steam guide) on 2026-12-20. Two wiki spelling errors were resolved to canonical creature names (Gloopidator -> Gloopdiator; Manticore Conquerer -> Manticore Conqueror). All 156 teams resolve to real creature IDs with base stats. 33 teams intentionally repeat one or more creature IDs exactly as printed in the wiki table; duplicate creature IDs are allowed and preserved for Master team waves (unlike realm family stacks and representative packs, which require six distinct creatures).",
+      "Nether Boss trait names and tier descriptions were transcribed from the Siralim Wiki Nether Bosses page on 2026-12-20. Tier depths follow the wiki order (Tier 1: 70+5*i, Tier 2: 245+5*i, Tier 3: 420+5*i).",
+      "Gate god traits and the Difficulty 1-10 enemy level table come from the Siralim Wiki Gate of the Gods page; god-to-realm mapping comes from reference.json. God stats are not documented, so Gate scenarios use a clearly labelled proxy whose base stats are the average base stats of all statted creatures, proxy class Chaos, followed by 5 deterministic real creatures from the god's realm. The proxy enemy is marked isBoss=true, so the engine scales the proxy base stats at the enemy level (level x base x 30% neutral personality) and then applies benchmark boss multipliers: health x25, attack x1.25, intelligence x1.25, defense x1.15, speed x0.9. Gate god challenge trait, Nether Orbs and other god-specific mechanics are unmodeled and disclosed in every Gate scenario's description, provenance, notes and unmodeled list.",
+      "Story boss realms/depths come from the Siralim Ultimate JP Wiki walkthrough (Realm 1~30 and Realm 31~63, accessed 2026-12-20) and boss names from the installed 2.0 game strings. Boss stats and companions are not documented; story scenarios carry no waves.",
+      "False God lore comes from installed 2.0 game strings; bounty costs/specializations/inscriptions from the wiki Guilds table and reference.json; the six-part boss structure note comes from the JP Wiki final-boss walkthrough.",
+      "Family stacks and realm packs are derived from real creature IDs and base stats in public/data/creatures.json. Realm representative packs are deterministic roster samples, not exact encounters."
+    ]
+  },
+  "familyStacks": [
+    {
+      "id": "realm:family:luckmantria",
+      "name": "Luckmantria Family Six-Stack",
+      "group": "Luckmantria Family",
+      "realm": "Gambler's Hive",
+      "realmDepth": 75,
+      "family": "Luckmantria",
+      "creatures": [
+        "Ace Luckmantria",
+        "Club Luckmantria",
+        "Diamond Luckmantria",
+        "Heart Luckmantria",
+        "Joker Luckmantria",
+        "Spade Luckmantria"
+      ],
+      "confidence": "verified",
+      "description": "Exact six-variant Luckmantria family stack: Ace, Club, Diamond, Heart, Joker and Spade Luckmantria. Every enemy is a real statted creature from the verified creature catalog; all six variants are documented wild in Gambler's Hive.",
+      "tags": [
+        "realm",
+        "family-stack",
+        "race:luckmantria",
+        "realm:gamblers-hive",
+        "depth:75"
+      ],
+      "provenance": [
+        {
+          "kind": "creature-catalog",
+          "label": "Siralim Atlas creature catalog — Luckmantria variants",
+          "detail": "All six Luckmantria variants exist as statted creatures with base stats and wild realm acquisition claims in Gambler's Hive.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Luckmantria",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Creatures"
+        },
+        {
+          "kind": "family-roster",
+          "label": "Complete Luckmantria family (6 of 6 variants)",
+          "detail": "No family variant is omitted; variant names are Ace, Club, Diamond, Heart, Joker and Spade.",
+          "evidence": "derived",
+          "confidence": "derived",
+          "sourceRef": "creatures.json"
+        }
+      ],
+      "unmodeled": [
+        "Family stack composition is a catalog grouping of all six real variants, not a documented fixed encounter table.",
+        "Enemy levels, traits, gems and realm modifiers are not specified by this scenario."
+      ],
+      "notes": "All six enemies are distinct real creature IDs with base stats. Realm Depth shown is the highest variant min-depth (Joker Luckmantria, 75)."
+    },
+    {
+      "id": "realm:family:unicorn",
+      "name": "Unicorn Family Six-Stack",
+      "group": "Unicorn Family",
+      "realm": "Azure Dream",
+      "realmDepth": 90,
+      "family": "Unicorn",
+      "creatures": [
+        "Unicorn Consecrator",
+        "Unicorn Firewalker",
+        "Unicorn Holycaster",
+        "Unicorn Stormbringer",
+        "Unicorn Thundercracker",
+        "Unicorn Vivifier"
+      ],
+      "confidence": "derived",
+      "description": "Six Unicorn-prefixed variants: Consecrator, Firewalker, Holycaster, Stormbringer, Thundercracker and Vivifier. Every enemy is a real statted creature documented wild in Azure Dream.",
+      "tags": [
+        "realm",
+        "family-stack",
+        "race:unicorn",
+        "realm:azure-dream",
+        "depth:90"
+      ],
+      "provenance": [
+        {
+          "kind": "creature-catalog",
+          "label": "Siralim Atlas creature catalog — Unicorn variants",
+          "detail": "All six Unicorn-prefixed variants exist as statted creatures with base stats and wild realm acquisition claims in Azure Dream.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Unicorn",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Creatures"
+        },
+        {
+          "kind": "family-roster",
+          "label": "Unicorn family selection (6 of 7 family entries)",
+          "detail": "The creature catalog also lists Pegasus in the Unicorn race/family; Pegasus is not one of the six Unicorn-prefixed variants, so it is excluded.",
+          "evidence": "derived",
+          "confidence": "derived",
+          "sourceRef": "creatures.json"
+        }
+      ],
+      "unmodeled": [
+        "Selection of the six Unicorn-prefixed variants (excluding Pegasus) is a deterministic roster grouping, not a fixed encounter table.",
+        "Enemy levels, traits, gems and realm modifiers are not specified by this scenario."
+      ],
+      "notes": "Six real creature IDs with base stats; Pegasus shares the Unicorn family in the catalog but is not a Unicorn-prefixed variant."
+    },
+    {
+      "id": "realm:family:wyvern",
+      "name": "Wyvern Family Six-Stack",
+      "group": "Wyvern Family",
+      "realm": "Faraway Enclave",
+      "realmDepth": 75,
+      "family": "Wyvern",
+      "creatures": [
+        "Wyvern Airslayer",
+        "Wyvern Daybreaker",
+        "Wyvern Skystalker",
+        "Wyvern Sonicscreecher",
+        "Wyvern Toxicfang",
+        "Wyvern Windrider"
+      ],
+      "confidence": "verified",
+      "description": "Exact six-variant Wyvern family stack: Airslayer, Daybreaker, Skystalker, Sonicscreecher, Toxicfang and Windrider. Every enemy is a real statted creature documented wild in Faraway Enclave.",
+      "tags": [
+        "realm",
+        "family-stack",
+        "race:wyvern",
+        "realm:faraway-enclave",
+        "depth:75"
+      ],
+      "provenance": [
+        {
+          "kind": "creature-catalog",
+          "label": "Siralim Atlas creature catalog — Wyvern variants",
+          "detail": "All six Wyvern family variants exist as statted creatures with base stats and wild realm acquisition claims in Faraway Enclave.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Wyvern",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Creatures"
+        },
+        {
+          "kind": "family-roster",
+          "label": "Complete Wyvern family (6 of 6 variants)",
+          "detail": "The Wyvern family contains exactly these six statted variants.",
+          "evidence": "derived",
+          "confidence": "derived",
+          "sourceRef": "creatures.json"
+        }
+      ],
+      "unmodeled": [
+        "Family stack composition is a catalog grouping of all six real variants, not a documented fixed encounter table.",
+        "Enemy levels, traits, gems and realm modifiers are not specified by this scenario."
+      ],
+      "notes": "Six distinct real creature IDs with base stats. This exact six-creature Wyvern team also appears in the wiki Rodian Master table for Therron, Master of Wyverns."
+    },
+    {
+      "id": "realm:family:pit-wraith",
+      "name": "Pit Wraith Family Six-Stack",
+      "group": "Pit Wraith Family",
+      "realm": "Where the Dead Ships Dwell",
+      "realmDepth": 75,
+      "family": "Pit Wraith",
+      "creatures": [
+        "Pit Wraith Dominator",
+        "Pit Wraith Liberator",
+        "Pit Wraith Lord",
+        "Pit Wraith Obliterator",
+        "Pit Wraith Overmind",
+        "Pit Wraith Redeemer"
+      ],
+      "confidence": "derived",
+      "description": "Six Pit Wraith variants: Dominator, Liberator, Lord, Obliterator, Overmind and Redeemer. Every enemy is a real statted creature documented wild in Where the Dead Ships Dwell.",
+      "tags": [
+        "realm",
+        "family-stack",
+        "race:pit-wraith",
+        "realm:where-the-dead-ships-dwell",
+        "depth:75"
+      ],
+      "provenance": [
+        {
+          "kind": "creature-catalog",
+          "label": "Siralim Atlas creature catalog — Pit Wraith variants",
+          "detail": "All six chosen Pit Wraith variants exist as statted creatures with base stats and wild realm acquisition claims in Where the Dead Ships Dwell.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Pit Wraith",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Creatures"
+        },
+        {
+          "kind": "family-roster",
+          "label": "Pit Wraith family selection (6 of 7 variants)",
+          "detail": "The family has seven statted variants; this stack excludes the highest-depth variant (Pit Wraith Tormenter, RD 90), matching the six-creature Pit Wraith team in the wiki Rodian Master table.",
+          "evidence": "derived",
+          "confidence": "derived",
+          "sourceRef": "creatures.json"
+        }
+      ],
+      "unmodeled": [
+        "Selecting six of seven Pit Wraith variants (excluding Tormenter) is a deterministic roster grouping constrained by the six-enemy wave cap; it is not a fixed encounter table.",
+        "Enemy levels, traits, gems and realm modifiers are not specified by this scenario."
+      ],
+      "notes": "Six distinct real creature IDs with base stats; Pit Wraith Tormenter (RD 90) is excluded by the deterministic lowest-depth six selection."
+    },
+    {
+      "id": "realm:family:arachnalisk",
+      "name": "Arachnalisk Family Six-Stack",
+      "group": "Arachnalisk Family",
+      "realm": "Arachnid Nest",
+      "realmDepth": 75,
+      "family": "Arachnalisk",
+      "creatures": [
+        "Canopy Arachnalisk",
+        "Dragonlair Arachnalisk",
+        "Spitting Arachnalisk",
+        "Goliath Arachnalisk",
+        "Woolly Arachnalisk",
+        "Ancient Arachnalisk"
+      ],
+      "confidence": "derived",
+      "description": "Six Arachnalisk variants: Canopy, Dragonlair, Spitting, Goliath, Woolly and Ancient Arachnalisk. Every enemy is a real statted creature documented wild in Arachnid Nest.",
+      "tags": [
+        "realm",
+        "family-stack",
+        "race:arachnalisk",
+        "realm:arachnid-nest",
+        "depth:75"
+      ],
+      "provenance": [
+        {
+          "kind": "creature-catalog",
+          "label": "Siralim Atlas creature catalog — Arachnalisk variants",
+          "detail": "All six chosen Arachnalisk variants exist as statted creatures with base stats and wild realm acquisition claims in Arachnid Nest.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Arachnalisk",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Creatures"
+        },
+        {
+          "kind": "family-roster",
+          "label": "Arachnalisk family selection (6 of 8 variants)",
+          "detail": "The family has eight statted variants. The six lowest-depth wild variants are selected; Creeping Arachnalisk (RD 90) and Razorweb Arachnalisk (RD 415, no wild realm claim) are excluded by the deterministic selection.",
+          "evidence": "derived",
+          "confidence": "derived",
+          "sourceRef": "creatures.json"
+        }
+      ],
+      "unmodeled": [
+        "Selecting six of eight Arachnalisk variants is a deterministic roster grouping constrained by the six-enemy wave cap; it is not a fixed encounter table.",
+        "Enemy levels, traits, gems and realm modifiers are not specified by this scenario."
+      ],
+      "notes": "Six distinct real creature IDs with base stats; Creeping (RD 90) and Razorweb (RD 415, no wild realm claim) are excluded."
+    }
+  ],
+  "storyBosses": [
+    {
+      "id": "story:kiichi",
+      "name": "Kiichi",
+      "realm": "Blood Grove",
+      "realmDepth": 3,
+      "description": "Story boss at Realm Depth 3 in the Blood Grove. Apocranox asks you to track down and tame Kiichi, an Eft, to help search for the Ultimate Nether Orb; she fights when cornered.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:3",
+        "realm:blood-grove"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Kiichi",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 3 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 3 in Blood Grove.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth1~3 Blood Grove",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:myrtle",
+      "name": "Myrtle",
+      "realm": "Frostbite Caverns",
+      "realmDepth": 6,
+      "description": "Story boss at Realm Depth 6 in Frostbite Caverns. Azural asks you to stop a giant Cruncher called Myrtle that has eaten his construction stockpile; defeating her unlocks Projects.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:6",
+        "realm:frostbite-caverns"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Myrtle",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 6 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 6 in Frostbite Caverns.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth4~6 Frostbite Caverns",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:loid",
+      "name": "Loid",
+      "realm": "Caustic Reactor",
+      "realmDepth": 9,
+      "description": "Story boss at Realm Depth 9 in Caustic Reactor. Venedon sends you after Loid, a Maniac who stole the Fusion tools; defeating him unlocks Fusion.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:9",
+        "realm:caustic-reactor"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Loid",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 9 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 9 in Caustic Reactor.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth7~9 Caustic Reactor",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:giran",
+      "name": "Giran",
+      "realm": "Titan's Wound",
+      "realmDepth": 12,
+      "description": "Story boss at Realm Depth 12 in Titan's Wound. Giran ambushes you while you search for Hebron and Damaos.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:12",
+        "realm:titans-wound"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Giran",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 12 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 12 in Titan's Wound.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth10~12 Titan's Wound",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:vlora",
+      "name": "Vlora",
+      "realm": "Path of the Damned",
+      "realmDepth": 15,
+      "description": "Story boss at Realm Depth 15 in Path of the Damned. Vlora guards the Death Orb and fights dirty after her crying trick fails.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:15",
+        "realm:path-of-the-damned"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Vlora",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 15 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 15 in Path of the Damned.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth13~15 Path of the Damned",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:meraxis-trial",
+      "name": "Aspects of Meraxis (Meraxis Trial)",
+      "realm": "The Swamplands",
+      "realmDepth": 18,
+      "description": "Story trial at Realm Depth 18 in The Swamplands. Meraxis conjures six Aspects — Genggai, Shijian, Donji, Chuntian, Xiatian and Qiuji — to test whether you are worthy of the Nature Orb.",
+      "tags": [
+        "story",
+        "boss",
+        "trial",
+        "rd:18",
+        "realm:the-swamplands",
+        "aspects"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Aspects of Meraxis (Meraxis Trial)",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 18 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 18 in The Swamplands.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth16~18 The Swamplands",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry.",
+        "Six conjured Aspect bosses (Genggai, Shijian, Donji, Chuntian, Xiatian, Qiuji) are named in the installed 2.0 game strings; their enemy composition and stats are not documented in structured data."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:xyrxzys",
+      "name": "Xyrxzys",
+      "realm": "Refuge of the Magi",
+      "realmDepth": 21,
+      "description": "Story boss at Realm Depth 21 in Refuge of the Magi. Xyrxzys is a Soulflayer using the Sorcery Orb to enslave Zonte; defeat him to free the God of Wisdom.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:21",
+        "realm:refuge-of-the-magi",
+        "soulflayer"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Xyrxzys",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 21 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 21 in Refuge of the Magi.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth19~21 Refuge of the Magi",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:spoonor",
+      "name": "Spoonor",
+      "realm": "Great Pandemonium",
+      "realmDepth": 24,
+      "description": "Story boss at Realm Depth 24 in Great Pandemonium. Vulcanar points you to Spoonor, who refuses to hand over the Chaos Orb.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:24",
+        "realm:great-pandemonium"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Spoonor",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 24 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 24 in Great Pandemonium.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth22~24 Great Pandemonium",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:qila",
+      "name": "Qila",
+      "realm": "Azure Dream",
+      "realmDepth": 27,
+      "description": "Story boss at Realm Depth 27 in Azure Dream. Qila, Surathli's guardian, tests you in battle for the Life Orb.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:27",
+        "realm:azure-dream"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Qila",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 27 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 27 in Azure Dream.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth25~27 Azure Dream",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:vitja-gemlings",
+      "name": "Vitja & Gemlings",
+      "realm": "Temple of Lies",
+      "realmDepth": 30,
+      "description": "Story boss at Realm Depth 30 in Temple of Lies. Aurum sends you to destroy Vitja and her animated Gemling army so their hearts can awaken the five Lesser Nether Orbs.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:30",
+        "realm:temple-of-lies",
+        "gemlings"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Vitja & Gemlings",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 30 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 30 in Temple of Lies.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth28~30 Temple of Lies",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%201~30"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry.",
+        "The walkthrough notes the story fight escorts Vitja with Gemlings (animated Spell Gems); exact Gemling identities and counts are not stored in structured data."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:imp-impington",
+      "name": "Imp Impington",
+      "realm": "Cutthroat Jungle",
+      "realmDepth": 33,
+      "description": "Story boss at Realm Depth 33 in Cutthroat Jungle. Imp Impington ambushes the party with his usual unintelligible battle cries; defeating him unlocks Realm Instability.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:33",
+        "realm:cutthroat-jungle"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Imp Impington",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 33 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 33 in Cutthroat Jungle.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth31~33 Cutthroat Jungle",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:etta",
+      "name": "Etta",
+      "realm": "Arachnid Nest",
+      "realmDepth": 36,
+      "description": "Story boss at Realm Depth 36 in Arachnid Nest. Etta lures the party closer before attacking; defeating her unlocks the Gambling Dwarves project.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:36",
+        "realm:arachnid-nest"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Etta",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 36 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 36 in Arachnid Nest.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth34~36 Arachnid Nest",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:lucius",
+      "name": "Lucius, King of Nex",
+      "realm": "Eternity's End",
+      "realmDepth": 39,
+      "description": "Story boss at Realm Depth 39 in Eternity's End. Lucius, King of Nex, fights you over the Ultimate Nether Orb while Caliban intervenes in the confrontation; defeating him unlocks the Goblet of Trials and Refinery.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:39",
+        "realm:eternitys-end",
+        "king-of-nex"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Lucius, King of Nex",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 39 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 39 in Eternity's End.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth37~39 Eternity's End",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:tellur",
+      "name": "Tellur",
+      "realm": "Where the Dead Ships Dwell",
+      "realmDepth": 42,
+      "description": "Story boss at Realm Depth 42 in Where the Dead Ships Dwell. Tellur returns promising a quick and painless kill after your previous escape.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:42",
+        "realm:where-the-dead-ships-dwell"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Tellur",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 42 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 42 in Where the Dead Ships Dwell.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth40~42 Where the Dead Ships Dwell",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:imp-impington-prime",
+      "name": "Imp Impington Prime",
+      "realm": "Faraway Enclave",
+      "realmDepth": 45,
+      "description": "Story boss at Realm Depth 45 in Faraway Enclave. Imp Impington Prime is Imp Impington's empowered second form; defeating him unlocks a third simultaneous Project slot.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:45",
+        "realm:faraway-enclave"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Imp Impington Prime",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 45 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 45 in Faraway Enclave.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth43~45 Faraway Enclave",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:ramses",
+      "name": "Ramses",
+      "realm": "The Barrens",
+      "realmDepth": 48,
+      "description": "Story boss at Realm Depth 48 in The Barrens. Ramses offers a wish for a correct riddle answer; interrupting him starts the fight. Defeating him unlocks Rodian Creature Masters.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:48",
+        "realm:the-barrens"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Ramses",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 48 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 48 in The Barrens.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth46~48 The Barrens",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:kraynaks",
+      "name": "Kraynaks",
+      "realm": "Unsullied Meadows",
+      "realmDepth": 51,
+      "description": "Story boss at Realm Depth 51 in Unsullied Meadows. Kraynaks ambushes the party with a surprise attack.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:51",
+        "realm:unsullied-meadows"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Kraynaks",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 51 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 51 in Unsullied Meadows.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth49~51 Unsullied Meadows",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:inner-darkness",
+      "name": "Inner Darkness (Shadows)",
+      "realm": "Bastion of the Void",
+      "realmDepth": 54,
+      "description": "Story boss at Realm Depth 54 in Bastion of the Void. The game's 'defeat your inner demons' fight, labelled Inner Darkness / Shadows.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:54",
+        "realm:bastion-of-the-void"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Inner Darkness (Shadows)",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 54 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 54 in Bastion of the Void.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth52~54 Bastion of the Void",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:tartarith",
+      "name": "Tartarith",
+      "realm": "Torture Chamber",
+      "realmDepth": 57,
+      "description": "Story boss at Realm Depth 57 in the Torture Chamber. Tartarith, God of Dungeons, confronts the party during the rescue in the Torture Chamber.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:57",
+        "realm:torture-chamber"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Tartarith",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 57 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 57 in Torture Chamber.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth55~57 Torture Chamber",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:lucius-caliban-rd60",
+      "name": "Lucius / Caliban (RD 60)",
+      "realm": "Kingdom of Heretics",
+      "realmDepth": 60,
+      "description": "Story confrontation at Realm Depth 60 in Kingdom of Heretics involving Lucius and Caliban.",
+      "tags": [
+        "story",
+        "boss",
+        "rd:60",
+        "realm:kingdom-of-heretics"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Lucius / Caliban (RD 60)",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 60 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 60 in Kingdom of Heretics.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Depth58~60 Kingdom of Heretics",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry.",
+        "The RD 60 story sequence involves Lucius/Caliban; exact enemy roster and phase structure are not stored in structured data."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    },
+    {
+      "id": "story:caliban-final",
+      "name": "Caliban (Final Boss)",
+      "realm": "Sanctum Umbra",
+      "realmDepth": 64,
+      "description": "Final boss of the main storyline at Realm Depth 64. Caliban's finale is a two-stage battle: first Caliban in an Avatar-like form with five Nether Orb companions, then a single six-part boss whose torso revives until the other parts are destroyed.",
+      "tags": [
+        "story",
+        "boss",
+        "final",
+        "rd:64",
+        "realm:sanctum-umbra",
+        "multi-phase"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-name",
+          "label": "Name present in installed 2.0 game strings — Caliban (Final Boss)",
+          "detail": "The boss/encounter name is present in the installed 2.0 game string tables; dialogue and role are paraphrased from the story walkthrough.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "misc.json / bosses.json / items.json"
+        },
+        {
+          "kind": "story-walkthrough",
+          "label": "Story realm and Realm Depth 64 — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "Community walkthrough places the encounter at Realm Depth 64 in Sanctum Umbra.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Death 64",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "Boss base stats, level, traits and fixed companions are not documented in structured data; no enemy wave is invented.",
+        "The encounter mechanics are not simulated; this scenario is a profile-only reference entry.",
+        "The final Caliban battle has two stages (Avatar-form Caliban plus five Nether Orbs, then a six-part boss with limited revivals); the multi-part encounter is not simulated as ordinary wave enemies."
+      ],
+      "notes": "Profile-only story boss. Reference for encounter context; no waves."
+    }
+  ],
+  "netherBosses": [
+    {
+      "key": "kiichi",
+      "name": "Kiichi",
+      "traitName": "Cornered",
+      "traitTexts": [
+        "Enemies always have Bleeding. After an enemy takes damage from this debuff, all other enemies take the same amount of damage.",
+        "Enemies always have Bleeding. After an enemy takes damage from this debuff, all other enemies take the same amount of damage. Enemies' Bleeding damage is based on its highest stat instead of Health.",
+        "Enemies always have Bleeding. After an enemy takes damage from this debuff, all other enemies take the same amount of damage. Enemies' Bleeding damage is based on its highest stat instead of Health. Enemies take damage from Bleeding 1 additional time."
+      ],
+      "sourceRef": "Kiichi"
+    },
+    {
+      "key": "blacksmith-ianne",
+      "name": "Blacksmith Ianne",
+      "traitName": "Blink of an Eye",
+      "traitTexts": [
+        "This creature takes 5% less damage for each time it took damage in the current battle. Maximum of 95% damage reduction.",
+        "Your creatures take 10% less damage for each time they took damage in the current battle. Maximum of 95% damage reduction.",
+        "Your creatures take 10% less damage for each time they took damage in the current battle. Maximum of 95% damage reduction. After this creature takes damage from an attack or spell, it gains Shelled."
+      ],
+      "sourceRef": "Blacksmith Ianne"
+    },
+    {
+      "key": "ceaseless-gladiator",
+      "name": "Ceaseless Gladiator",
+      "traitName": "Undying",
+      "traitTexts": [
+        "After this creature takes damage, it gains Shelled. This creature intercepts all damage dealt to its allies.",
+        "After your creatures take damage, they gain Shelled. This creature intercepts all damage dealt to its allies. This creature starts battles with Rebirth.",
+        "After your creatures take damage, they gain Shelled. This creature intercepts all damage dealt to its allies. Your creatures start battles with Rebirth."
+      ],
+      "sourceRef": "Ceaseless Gladiator"
+    },
+    {
+      "key": "myrtle",
+      "name": "Myrtle",
+      "traitName": "Ravenous",
+      "traitTexts": [
+        "After a creature is killed, this creature gains 50% of their stats.",
+        "After a creature is killed, this creature gains 50% of their stats. This creature is immune to damage while its allies are alive.",
+        "After a creature is killed, this creature gains 100% of their stats. This creature is immune to damage while its allies are alive."
+      ],
+      "sourceRef": "Myrtle"
+    },
+    {
+      "key": "nerlyx",
+      "name": "Nerlyx",
+      "traitName": "Evil Eye",
+      "traitTexts": [
+        "At the end of this creature's turn, it locks on to an enemy creature. At the start of its turn, it deals damage equal to 10,000% of its Attack to the creature it locked on to, or 300% if the creature is Defending.",
+        "At the end of this creature's turn, it locks on to two enemy creatures. At the start of its turn, it deals damage equal to 10,000% of its Attack to the creatures it locked on to, or 300% if the creature is Defending.",
+        "At the end of this creature's turn, it locks on to an enemy creature. At the start of its turn, it deals damage equal to 10,000% of its Attack to the creature it locked on to."
+      ],
+      "sourceRef": "Nerlyx"
+    },
+    {
+      "key": "king-andrick",
+      "name": "King Andrick",
+      "traitName": "Walking the Fallen",
+      "traitTexts": [
+        "At the start of battle, this creature and its allies gain Conquest, Deathminion, Famine and War. At the start of this creature's turn, it casts Rapture.",
+        "At the start of battle, this creature and its allies gain all minions. At the start of this creature's turn, it casts Rapture.",
+        "This creature and its allies always have all minions. At the start of this creature's turn, it casts Rapture."
+      ],
+      "sourceRef": "King Andrick"
+    },
+    {
+      "key": "loid",
+      "name": "Loid",
+      "traitName": "Pumpkin Pie Haircutted Freak",
+      "traitTexts": [
+        "After an enemy attacks, they are afflicted with Scorned. After an enemy casts a spell, they are afflicted with Silenced.",
+        "After an enemy attacks, they are afflicted with Scorned and lose 35% Attack. After an enemy casts a spell, they are afflicted with Silenced and lose 35% Intelligence.",
+        "After an enemy attacks, they are afflicted with Scorned and lose 35% Attack. after an enemy casts a spell, they are afflicted with Silenced and lose 35% Intelligence. Enemies can have both Scorned and Silenced at the same time."
+      ],
+      "sourceRef": "Loid"
+    },
+    {
+      "key": "zenpang",
+      "name": "Zenpang",
+      "traitName": "Slice 'n Dice",
+      "traitTexts": [
+        "At the start and end of each enemy's turn, this creature attacks. This creature deals 25% more damage for each time it attacked in the current battle.",
+        "At the start and end of each enemy's turn, this creature attacks 2 times. This creature deals 25% more damage for each time it attacked in the current battle.",
+        "At the start and end of each enemy's turn, this creature attacks 3 times. This creature deals 25% more damage for each time it attacked in the current battle."
+      ],
+      "sourceRef": "Zenpang"
+    },
+    {
+      "key": "phobos",
+      "name": "Phobos",
+      "traitName": "Mirror Blades",
+      "traitTexts": [
+        "After this creature takes damage from an attack or spell, all other creatures with this trait attack the enemy who afflicted that damage.",
+        "After this creature takes damage from an attack or spell, all other creatures with this trait attack the enemy who afflicted that damage. This attack always deals critical damage and cannot be dodged.",
+        "After this creature takes damage from an attack or spell, all other creatures with this trait attack the enemy who afflicted that damage 3 times. These attacks always deal critical damage and cannot be dodged."
+      ],
+      "sourceRef": "Phobos"
+    },
+    {
+      "key": "giran",
+      "name": "Giran",
+      "traitName": "Lifeblood",
+      "traitTexts": [
+        "This creature has additional stats equal to 50% of your other creatures' stats.",
+        "This creature has additional stats equal to 50% of all other creatures' stats.",
+        "This creature has additional stats equal to 100% of all other creatures' stats."
+      ],
+      "sourceRef": "Giran"
+    },
+    {
+      "key": "chroma",
+      "name": "Chroma",
+      "traitName": "Rainbow Shield",
+      "traitTexts": [
+        "Your creatures only take damage from one class at a time. At the start of this creature's turn, the class changes.",
+        "Your creatures only take damage from one class at a time and are immune to debuffs. At the start of this creature's turn, the class changes.",
+        "Your creatures only take damage from one class at a time, are immune to debuffs, and are immune to indirect damage. At the start of this creature's turn, the class changes."
+      ],
+      "sourceRef": "Chroma"
+    },
+    {
+      "key": "flubris",
+      "name": "Flubris",
+      "traitName": "Unjustified Expectations",
+      "traitTexts": [
+        "At the start of this creature's turn, it transforms into a different type of Slime. Each type of Slime is immune to damage from attacks, spells, or both.",
+        "At the start of this creature's turn, it transforms into a different type of Slime. Each type of Slime is immune to damage from attacks, spells, or both. This creature is immune to indirect damage.",
+        "At the start of this creature's turn, it transforms into a different type of Slime. Each type of Slime is immune to damage from attacks, spells, or both. This creature is immune to indirect damage."
+      ],
+      "sourceRef": "Flubris"
+    },
+    {
+      "key": "vlora",
+      "name": "Vlora",
+      "traitName": "Shadowstep",
+      "traitTexts": [
+        "At the end of each enemy's turn, this creature is moved to the top of the Timeline.",
+        "At the end of each enemy's turn, this creature is moved to the top of the Timeline. After this creature is moved to the top of the Timeline, enemies take damage equal to 15% of its highest stat.",
+        "At the end of each enemy's turn, this creature is moved to the top of the Timeline. After this creature is moved to the top of the Timeline, enemies take damage equal to 15% of its highest stat and one of your other creatures is moved to the top of the Timeline as well."
+      ],
+      "sourceRef": "Vlora"
+    },
+    {
+      "key": "sarea",
+      "name": "Sarea",
+      "traitName": "Coercion",
+      "traitTexts": [
+        "At the start of this creature's turn, it forces an enemy to attack one of its allies. At the end of its turn, it forces an ally to cast a spell.",
+        "At the start of this creature's turn, it forces an enemy to attack one of its allies 2 times. At the end of its turn, it forces an ally to cast a spell 2 times.",
+        "At the start of this creature's turn, it forces an enemy to attack one of its allies 3 times. At the end of its turn, it forces an ally to cast a spell 3 times."
+      ],
+      "sourceRef": "Sarea"
+    },
+    {
+      "key": "shackler",
+      "name": "Shackler",
+      "traitName": "Shackler's Revenge",
+      "traitTexts": [
+        "This creature is immune to damage from attacks and spells. In addition, this creature is resistant to debuffs.",
+        "Your creatures are immune to damage from attacks and spells. In addition, your creatures are resistant to debuffs.",
+        "Your creatures are immune to damage from attacks and spells. In addition, your creatures are resistant to debuffs. At the start of this creature's turn, it removes a random debuff from its allies."
+      ],
+      "sourceRef": "Shackler"
+    },
+    {
+      "key": "furness",
+      "name": "Furness",
+      "traitName": "Happy Hour",
+      "traitTexts": [
+        "This creature has access to all Booze Spells.",
+        "Your creatures have access to all Booze Spells.",
+        "Your creatures have access to all Booze Spells and they have double the normal chance for them to be cast."
+      ],
+      "sourceRef": "Furness"
+    },
+    {
+      "key": "aspect-of-meraxis",
+      "name": "Aspect of Meraxis",
+      "traitName": "Peace Be Upon You",
+      "traitTexts": [
+        "Your creatures are immune to damage that doesn't come from attacks or spells. After your creatures are damaged, the enemy takes damage equal to 30% of the damage dealt. Your creatures always Defend. This trait persists even after this creature is dead.",
+        "Your creatures are immune to damage that doesn't come from attacks or spells. After your creatures are damaged, the enemy takes damage equal to 30% of the damage dealt. This trait persists even after this creature is dead.",
+        "Your creatures are immune to damage that doesn't come from attacks or spells. After your creatures are damaged, the enemy takes damage equal to 30% of the damage dealt. Your creatures always deal critical damage. This trait persists even after this creature is dead."
+      ],
+      "sourceRef": "Aspect of Meraxis"
+    },
+    {
+      "key": "vext",
+      "name": "Vext",
+      "traitName": "Rite of Passage",
+      "traitTexts": [
+        "At the start of this creature's turn, it steals 5% Attack, Intelligence, Defense, and Speed from each enemy.",
+        "At the start of this creature's turn, it steals 10% Attack, Intelligence, Defense, and Speed from each enemy. It shares 50% of these stats with its allies.",
+        "At the start of this creature's turn, it steals 20% Attack, Intelligence, Defense, and Speed from each enemy. It shares 50% of these stats with its allies."
+      ],
+      "sourceRef": "Vext"
+    },
+    {
+      "key": "xyrxzys",
+      "name": "Xyrxzys",
+      "traitName": "One-Track Mind",
+      "traitTexts": [
+        "After an enemy takes an action, they must take that same action for the rest of the battle.",
+        "After an enemy takes an action, they must take that same action for the rest of the battle. Enemies can attack a maximum of 1 time per turn.",
+        "After an enemy takes an action, they must take that same action for the rest of the battle. Enemies can attack and cast a maximum of 1 time per turn."
+      ],
+      "sourceRef": "Xyrxzys"
+    },
+    {
+      "key": "katarina",
+      "name": "Katarina",
+      "traitName": "Night Terrors",
+      "traitTexts": [
+        "After your creatures take damage, they become Invisible and gain Shelled.",
+        "After your creatures take damage, they become Invisible and gain Shelled, Mending, and Repelling.",
+        "After your creatures take damage, they become Invisible and gain Shelled, Mending, and Repelling, and a Barrier that absorbs damage equal to 30% of their Defense."
+      ],
+      "sourceRef": "Katarina"
+    },
+    {
+      "key": "medierra",
+      "name": "Medierra",
+      "traitName": "Apnea",
+      "traitTexts": [
+        "After your creatures attack, this creature attacks the enemy as well. When your creatures cast a spell, this creature casts that spell as well.",
+        "After your creatures attack, this creature attacks the enemy 2 times as well. When your creatures cast a spell, this creature casts that spell 2 times as well.",
+        "After your creatures attack, this creature attacks the enemy 3 times as well. When your creatures cast a spell, this creature casts that spell 3 times as well."
+      ],
+      "sourceRef": "Medierra"
+    },
+    {
+      "key": "spoonor",
+      "name": "Spoonor",
+      "traitName": "Cesspool",
+      "traitTexts": [
+        "Enemies always have Poisoned. At the start of this creature's turn, the potency of the enemies' Poisoned debuff increases by 50%.",
+        "Enemies always have Poisoned and Burning. At the start of this creature's turn, the potency of the enemies' Poisoned and Burning debuffs increases by 50%.",
+        "Enemies always have Poisoned, Burning and Bleeding. At the start of this creature's turn, the potency of the enemies' Poisoned and Burning debuffs increases by 50%."
+      ],
+      "sourceRef": "Spoonor"
+    },
+    {
+      "key": "deathwalker",
+      "name": "Deathwalker",
+      "traitName": "Inherit the Earth",
+      "traitTexts": [
+        "All creatures always have Scorned. This debuff switches back and forth with Silenced at the start of this creature's turn.",
+        "Enemies always have Scorned. This debuff switches back and forth with Silenced at the start of this creature's turn.",
+        "Enemies always have Scorned. This debuff switches back and forth with Silenced at the start of this creature's turn. Enemies can only attack and cast spells 1 time per turn."
+      ],
+      "sourceRef": "Deathwalker"
+    },
+    {
+      "key": "qila",
+      "name": "Qila",
+      "traitName": "Protective Wing",
+      "traitTexts": [
+        "At the start of battle and at the start of your creatures' turns, they gain a Barrier that absorbs damage equal to 100% of their Maximum Health.",
+        "At the start of battle and at the start of your creatures' turns, they gain a Barrier that absorbs damage equal to 100% of their Maximum Health. After your creatures Barrier buffs are destroyed, they gain Shelled.",
+        "At the start of battle and at the start of your creatures' turns, they gain a Barrier that absorbs damage equal to 100% of their Maximum Health. After your creatures Barrier buffs are destroyed, they gain Shelled. Your creatures always have Mending and Leeching."
+      ],
+      "sourceRef": "Qila"
+    },
+    {
+      "key": "scylla-charybdis",
+      "name": "Scylla & Charybdis",
+      "traitName": "Torn Betwixt",
+      "traitTexts": [
+        "After this creature is killed, its partner gains 200% of its stats.",
+        "After this creature is killed, its partner gains 300% of its stats. In addition, while this creature's partner is dead, it deals 200% more damage.",
+        "After this creature is killed, its partner gains 500% of its stats. In addition, while this creature's partner is dead, it deals 200% more damage and takes 80% less damage."
+      ],
+      "sourceRef": "Scylla & Charybdis"
+    },
+    {
+      "key": "vitja",
+      "name": "Vitja",
+      "traitName": "Gemsplosion",
+      "traitTexts": [
+        "After one of your creatures is killed, they cast 5 random spells. This creature is immune to damage while its allies are alive.",
+        "After one of your creatures is killed, they cast 5 powerful spells. This creature is immune to damage while its allies are alive.",
+        "After one of your creatures is killed, they cast 10 powerful spells. This creature is immune to damage while its allies are alive."
+      ],
+      "sourceRef": "Vitja"
+    },
+    {
+      "key": "imp-impington",
+      "name": "Imp Impington",
+      "traitName": "Angry Army",
+      "traitTexts": [
+        "Your creatures take two turns at a time.",
+        "Your creatures take two turns at a time. Your creatures attack and cast spells 5 additional times.",
+        "Your creatures take two turns at a time. Your creatures attack and cast spells 5 additional times. At the start of your creatures' turns, they gain a random minion."
+      ],
+      "sourceRef": "Imp Impington"
+    },
+    {
+      "key": "judgment-and-mercy",
+      "name": "Judgment and Mercy",
+      "traitName": "Sacrilege / Boneyard",
+      "traitTexts": [
+        "At the start of Judgment's turn, it sets all enemies' Health to 20%. This creature starts battles at the top of the Timeline. | At the start of Mercy's turn, it kills enemies that are below 5% Health. This creature starts battles at the bottom of the Timeline.",
+        "At the start of Judgment's turn, it sets all enemies' Health to 10%. This creature starts battles at the top of the Timeline. | At the start of Mercy's turn, it kills enemies that are below 20% Health. This creature starts battles at the bottom of the Timeline.",
+        "At the start of Judgment's turn, it sets all enemies' Health to 5%. This creature starts battles at the top of the Timeline. | At the start of Mercy's turn, it kills enemies that are below 35% Health. This creature starts battles at the bottom of the Timeline."
+      ],
+      "sourceRef": "Judgment and Mercy"
+    },
+    {
+      "key": "etta",
+      "name": "Etta",
+      "traitName": "Tantalizing Temptation",
+      "traitTexts": [
+        "At the start of each enemy's turn, this creature forces them to attack one of their allies.",
+        "At the start of each enemy's turn, this creature forces them to deal damage to one of their allies equal to 50% of their highest stat.",
+        "At the start of each enemy's turn, this creature forces them to deal damage to one of their allies equal to 100% of their highest stat."
+      ],
+      "sourceRef": "Etta"
+    },
+    {
+      "key": "tellur",
+      "name": "Tellur",
+      "traitName": "Fragile Immortality",
+      "traitTexts": [
+        "Your creatures can only take damage equal to 15% (5% if it's this creature) of their Maximum Health at a time.",
+        "Your creatures can only take damage equal to 10% (5% if it's this creature) of their Maximum Health at a time. Your creatures deal 10% more damage for each time they've been damaged in the current battle.",
+        "Your creatures can only take damage equal to 5% of their Maximum Health at a time. Your creatures deal 20% more damage for each time they've been damaged in the current battle."
+      ],
+      "sourceRef": "Tellur"
+    },
+    {
+      "key": "noetherian",
+      "name": "Noetherian",
+      "traitName": "Bouquet",
+      "traitTexts": [
+        "At the end of this creature's turn, it grants 3 allies a Barrier. At the start of this creature's turn, it shatters your creatures' Barrier buffs, dealing damage to enemies equal to 300% of the Barrier's absorption.",
+        "At the end of this creature's turn, it grants your creatures a Barrier. At the start of this creature's turn, it shatters your creatures' Barrier buffs, dealing damage to enemies equal to 300% of the Barrier's absorption.",
+        "At the end of this creature's turn, it grants your creatures a Barrier and Shelled. At the start of this creature's turn, it shatters your creatures' Barrier buffs, dealing damage to enemies equal to 300% of the Barrier's absorption."
+      ],
+      "sourceRef": "Noetherian"
+    },
+    {
+      "key": "ramses",
+      "name": "Ramses",
+      "traitName": "Curse of the Barrens",
+      "traitTexts": [
+        "Enemies always have Cursed. At the start of each enemy's turn, they attack this creature. After this creature takes damage, it recovers 15% Health.",
+        "Enemies always have Cursed. At the start of each enemy's turn, they attack one of their allies. After this creature takes damage, it recovers 15% Health.",
+        "Enemies always have Cursed. At the start of each enemy's turn, they attack 3 of their allies. After this creature takes damage, it recovers 15% Health."
+      ],
+      "sourceRef": "Ramses"
+    },
+    {
+      "key": "kraynaks",
+      "name": "Kraynaks",
+      "traitName": "Who Am I? None of your Business",
+      "traitTexts": [
+        "After this creature is killed, it transforms into one of the enemy creatures.",
+        "After this creature is killed, it transforms into one of the enemy creatures and gains a random trait that belongs to that creature's race.",
+        "After this creature is killed, it transforms into one of the enemy creatures and gains a random trait that belongs to that creature's race. (Also, the fight is against SIX KRAYNAKS. SIX OF THEM.)"
+      ],
+      "sourceRef": "Kraynaks"
+    },
+    {
+      "key": "cyhra",
+      "name": "Cyhra",
+      "traitName": "Dark Clarity",
+      "traitTexts": [
+        "This creature can only take damage, lose stats, or be afflicted with debuffs while its allies are all dead.",
+        "This creature can only take damage, lose stats, or be afflicted with debuffs while its allies are all dead. At the end of this creature's turn, it resurrects 3 allies.",
+        "This creature can only take damage, lose stats, or be afflicted with debuffs while its allies are all dead. At the end of this creature's turn, it resurrects its allies."
+      ],
+      "sourceRef": "Cyhra"
+    },
+    {
+      "key": "inner-darkness",
+      "name": "Inner Darkness",
+      "traitName": "Shadows Converge",
+      "traitTexts": [
+        "After your creatures take damage during their turn, this creature deals the same amount of damage to a random enemy.",
+        "After your creatures take damage during their turn, this creature deals the same amount of damage to a random enemy. After your creatures attack, they deal 100% of this damage to all other enemies. category:game Mechanics",
+        "After your creatures take damage during their turn, this creature deals the same amount of damage to a random enemy. After your creatures attack, they deal 100% of this damage to all other enemies. category:game Mechanics"
+      ],
+      "sourceRef": "Inner Darkness"
+    }
+  ],
+  "falseGods": [
+    {
+      "id": "falsegod:saint-althea",
+      "name": "Saint Althea",
+      "description": "Saint Althea was once a devoted follower of Surathli until she was corrupted by the Nether Orb of Life. Now she struggles to maintain her sanity as the Nether Orb forces her to ascend to godhood against her will. Guild bounty cost: 50 Yellow Amber, 100 Murky Amber. Anointment specializations: Cleric, Fanatic, Paladin, Shadowbringer, Mermaid. Inscriptions: Prosperity, Plague, Saint's Touch, Ill Fate, Depression.",
+      "bountyCost": "50 Yellow Amber, 100 Murky Amber",
+      "specs": [
+        "Cleric",
+        "Fanatic",
+        "Paladin",
+        "Shadowbringer",
+        "Mermaid"
+      ],
+      "inscriptions": [
+        "Prosperity",
+        "Plague",
+        "Saint's Touch",
+        "Ill Fate",
+        "Depression"
+      ],
+      "tags": [
+        "falsegod",
+        "guilds",
+        "multi-part-boss",
+        "unlock-rd:415"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-lore",
+          "label": "Installed 2.0 game strings — False God lore (Saint Althea)",
+          "detail": "False God name and lore text come from the installed 2.0 game strings.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "L_D_WBOSS_LORE_SAINTALTHEA"
+        },
+        {
+          "kind": "wiki-falsegod",
+          "label": "Siralim Wiki — Guilds / False Gods table (Saint Althea)",
+          "detail": "Bounty cost, Anointment specializations and inscription list come from the wiki Guilds table.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Saint Althea",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
+        },
+        {
+          "kind": "multi-part-note",
+          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Death 64",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
+        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
+      ],
+      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+    },
+    {
+      "id": "falsegod:nebodar",
+      "name": "Nebodar",
+      "description": "Nebodar the Dragon King was thought to be a myth told among children in Rodia. Reports show he has acquired the Nether Orb of Chaos and seeks to use it to bring destruction to the world. Guild bounty cost: 50 Red Amber, 100 Glossy Amber. Anointment specializations: Hell Knight, Pyromancer, Gladiator. Inscriptions: Devastation, Controlled Burn, Frustration, Flameheart, Kindle.",
+      "bountyCost": "50 Red Amber, 100 Glossy Amber",
+      "specs": [
+        "Hell Knight",
+        "Pyromancer",
+        "Gladiator"
+      ],
+      "inscriptions": [
+        "Devastation",
+        "Controlled Burn",
+        "Frustration",
+        "Flameheart",
+        "Kindle"
+      ],
+      "tags": [
+        "falsegod",
+        "guilds",
+        "multi-part-boss",
+        "unlock-rd:415"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-lore",
+          "label": "Installed 2.0 game strings — False God lore (Nebodar)",
+          "detail": "False God name and lore text come from the installed 2.0 game strings.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "L_D_WBOSS_LORE_NEBODAR"
+        },
+        {
+          "kind": "wiki-falsegod",
+          "label": "Siralim Wiki — Guilds / False Gods table (Nebodar)",
+          "detail": "Bounty cost, Anointment specializations and inscription list come from the wiki Guilds table.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Nebodar",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
+        },
+        {
+          "kind": "multi-part-note",
+          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Death 64",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
+        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
+      ],
+      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+    },
+    {
+      "id": "falsegod:jotun",
+      "name": "Jotun",
+      "description": "Jotun, the last of his kind, sought to resurrect his people with the Nether Orb of Nature. Instead of reawakening his clan, the orb roused an insatiable bloodlust in him. Guild bounty cost: 50 Green Amber, 100 Pale Amber. Anointment specializations: Monk, Warden, Witch Doctor, Brewmaster. Inscriptions: Spirit Bond, Might of the Jotun, Overcharge, Ruse, Ruin.",
+      "bountyCost": "50 Green Amber, 100 Pale Amber",
+      "specs": [
+        "Monk",
+        "Warden",
+        "Witch Doctor",
+        "Brewmaster"
+      ],
+      "inscriptions": [
+        "Spirit Bond",
+        "Might of the Jotun",
+        "Overcharge",
+        "Ruse",
+        "Ruin"
+      ],
+      "tags": [
+        "falsegod",
+        "guilds",
+        "multi-part-boss",
+        "unlock-rd:415"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-lore",
+          "label": "Installed 2.0 game strings — False God lore (Jotun)",
+          "detail": "False God name and lore text come from the installed 2.0 game strings.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "L_D_WBOSS_LORE_JOTUNIR"
+        },
+        {
+          "kind": "wiki-falsegod",
+          "label": "Siralim Wiki — Guilds / False Gods table (Jotun)",
+          "detail": "Bounty cost, Anointment specializations and inscription list come from the wiki Guilds table.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Jotun",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
+        },
+        {
+          "kind": "multi-part-note",
+          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Death 64",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
+        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
+      ],
+      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+    },
+    {
+      "id": "falsegod:hydranox",
+      "name": "Hydranox",
+      "description": "Hydranox once lived deep in the oceans of Rodia before stumbling upon the Nether Orb of Sorcery. The orb transformed Hydranox into a massive, sentient menace that now stalks the earth in search of prey. Guild bounty cost: 50 Purple Amber, 100 Bold Amber. Anointment specializations: Astrologer, Animator, Doombringer, Spellweaver, Toxicologist. Inscriptions: Replicate, Dream, Mutagen, Hypertrophy, Acid Breath.",
+      "bountyCost": "50 Purple Amber, 100 Bold Amber",
+      "specs": [
+        "Astrologer",
+        "Animator",
+        "Doombringer",
+        "Spellweaver",
+        "Toxicologist"
+      ],
+      "inscriptions": [
+        "Replicate",
+        "Dream",
+        "Mutagen",
+        "Hypertrophy",
+        "Acid Breath"
+      ],
+      "tags": [
+        "falsegod",
+        "guilds",
+        "multi-part-boss",
+        "unlock-rd:415"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-lore",
+          "label": "Installed 2.0 game strings — False God lore (Hydranox)",
+          "detail": "False God name and lore text come from the installed 2.0 game strings.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "L_D_WBOSS_LORE_HYDRANOX"
+        },
+        {
+          "kind": "wiki-falsegod",
+          "label": "Siralim Wiki — Guilds / False Gods table (Hydranox)",
+          "detail": "Bounty cost, Anointment specializations and inscription list come from the wiki Guilds table.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Hydranox",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
+        },
+        {
+          "kind": "multi-part-note",
+          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Death 64",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
+        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
+      ],
+      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+    },
+    {
+      "id": "falsegod:loid-prime",
+      "name": "Loid Prime",
+      "description": "Tired of being picked on by the ruler of the castle, Loid sought out the Nether Orb of Death and transformed himself into a much larger and even less appealing version of his former self. Guild bounty cost: 50 Blue Amber, 100 Bright Amber. Anointment specializations: Defiler, Necromancer, Reaver, Mime. Inscriptions: Ultimate Odor, Mouthbreathe, Pustule, Clogged Pores, Loveless.",
+      "bountyCost": "50 Blue Amber, 100 Bright Amber",
+      "specs": [
+        "Defiler",
+        "Necromancer",
+        "Reaver",
+        "Mime"
+      ],
+      "inscriptions": [
+        "Ultimate Odor",
+        "Mouthbreathe",
+        "Pustule",
+        "Clogged Pores",
+        "Loveless"
+      ],
+      "tags": [
+        "falsegod",
+        "guilds",
+        "multi-part-boss",
+        "unlock-rd:415"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-lore",
+          "label": "Installed 2.0 game strings — False God lore (Loid Prime)",
+          "detail": "False God name and lore text come from the installed 2.0 game strings.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "L_D_WBOSS_LORE_LOIDPRIME"
+        },
+        {
+          "kind": "wiki-falsegod",
+          "label": "Siralim Wiki — Guilds / False Gods table (Loid Prime)",
+          "detail": "Bounty cost, Anointment specializations and inscription list come from the wiki Guilds table.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Loid Prime",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
+        },
+        {
+          "kind": "multi-part-note",
+          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Death 64",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
+        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
+      ],
+      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+    },
+    {
+      "id": "falsegod:imp-impington-reborn",
+      "name": "Imp Impington Reborn",
+      "description": "After suffering countless defeats, Imp Impington obtained the Nether Orb of Nature and used it to ascend to godhood and exact revenge on his archnemesis. Guild bounty cost: 50 Green Amber, 100 Smoky Amber. Anointment specializations: Druid, Tribalist, Windrunner, Deprived, Grovetender. Inscriptions: Laser Beam, Brethren, Call Help, Ha Ho Ha, Hoo Hay Hell.",
+      "bountyCost": "50 Green Amber, 100 Smoky Amber",
+      "specs": [
+        "Druid",
+        "Tribalist",
+        "Windrunner",
+        "Deprived",
+        "Grovetender"
+      ],
+      "inscriptions": [
+        "Laser Beam",
+        "Brethren",
+        "Call Help",
+        "Ha Ho Ha",
+        "Hoo Hay Hell"
+      ],
+      "tags": [
+        "falsegod",
+        "guilds",
+        "multi-part-boss",
+        "unlock-rd:415"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-lore",
+          "label": "Installed 2.0 game strings — False God lore (Imp Impington Reborn)",
+          "detail": "False God name and lore text come from the installed 2.0 game strings.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "L_D_WBOSS_LORE_IMPIMPINGTON"
+        },
+        {
+          "kind": "wiki-falsegod",
+          "label": "Siralim Wiki — Guilds / False Gods table (Imp Impington Reborn)",
+          "detail": "Bounty cost, Anointment specializations and inscription list come from the wiki Guilds table.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Imp Impington Reborn",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
+        },
+        {
+          "kind": "multi-part-note",
+          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Death 64",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
+        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
+      ],
+      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+    },
+    {
+      "id": "falsegod:the-ancestor",
+      "name": "The Ancestor",
+      "description": "The Ancestor's origins are unknown. This False God used the Nether Orb of Life to ascend to godhood and wanders the plains of Rodia in search of devoted followers. Guild bounty cost: 50 Yellow Amber, 100 Sparkling Amber. Anointment specializations: Bloodmage, Inquisitor, Purgatorian. Inscriptions: Aggravate, Revelation, Warning, Stonewall, Feign Death.",
+      "bountyCost": "50 Yellow Amber, 100 Sparkling Amber",
+      "specs": [
+        "Bloodmage",
+        "Inquisitor",
+        "Purgatorian"
+      ],
+      "inscriptions": [
+        "Aggravate",
+        "Revelation",
+        "Warning",
+        "Stonewall",
+        "Feign Death"
+      ],
+      "tags": [
+        "falsegod",
+        "guilds",
+        "multi-part-boss",
+        "unlock-rd:415"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-lore",
+          "label": "Installed 2.0 game strings — False God lore (The Ancestor)",
+          "detail": "False God name and lore text come from the installed 2.0 game strings.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "L_D_WBOSS_LORE_THEANCESTOR"
+        },
+        {
+          "kind": "wiki-falsegod",
+          "label": "Siralim Wiki — Guilds / False Gods table (The Ancestor)",
+          "detail": "Bounty cost, Anointment specializations and inscription list come from the wiki Guilds table.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "The Ancestor",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
+        },
+        {
+          "kind": "multi-part-note",
+          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Death 64",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
+        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
+      ],
+      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+    },
+    {
+      "id": "falsegod:caliban-the-unredeemed",
+      "name": "Caliban the Unredeemed",
+      "description": "Though Caliban suffered defeat, he can never be truly killed. The lingering effects of the Nether Orbs granted him power beyond imagining and everlasting immortality; he returns as Caliban the Unredeemed. Guild bounty cost: 50 Red Amber, 100 Shiny Amber. Anointment specializations: Evoker, Trickster, Demonologist, Pariah. Inscriptions: Chaos Orb, Death Orb, Life Orb, Nature Orb, Sorcery Orb.",
+      "bountyCost": "50 Red Amber, 100 Shiny Amber",
+      "specs": [
+        "Evoker",
+        "Trickster",
+        "Demonologist",
+        "Pariah"
+      ],
+      "inscriptions": [
+        "Chaos Orb",
+        "Death Orb",
+        "Life Orb",
+        "Nature Orb",
+        "Sorcery Orb"
+      ],
+      "tags": [
+        "falsegod",
+        "guilds",
+        "multi-part-boss",
+        "unlock-rd:415"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-lore",
+          "label": "Installed 2.0 game strings — False God lore (Caliban the Unredeemed)",
+          "detail": "False God name and lore text come from the installed 2.0 game strings.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "L_D_WBOSS_LORE_CALIBAN"
+        },
+        {
+          "kind": "wiki-falsegod",
+          "label": "Siralim Wiki — Guilds / False Gods table (Caliban the Unredeemed)",
+          "detail": "Bounty cost, Anointment specializations and inscription list come from the wiki Guilds table.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Caliban the Unredeemed",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
+        },
+        {
+          "kind": "multi-part-note",
+          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Death 64",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
+        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
+      ],
+      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+    },
+    {
+      "id": "falsegod:mindwurm",
+      "name": "Mindwurm",
+      "description": "The Mindwurm is a menacing foe who traveled to Rodia from another dimension to obtain the Nether Orb of Sorcery and uses it to manipulate foes into fighting each other. Guild bounty cost: 50 Purple Amber, 100 Rose Amber. Anointment specializations: Cabalist, Dreamshade, Sorcerer, Graveborn, Mesmerist. Inscriptions: Subterfuge, Insincerity, Friendly Fire, Brightwave.",
+      "bountyCost": "50 Purple Amber, 100 Rose Amber",
+      "specs": [
+        "Cabalist",
+        "Dreamshade",
+        "Sorcerer",
+        "Graveborn",
+        "Mesmerist"
+      ],
+      "inscriptions": [
+        "Subterfuge",
+        "Insincerity",
+        "Friendly Fire",
+        "Brightwave"
+      ],
+      "tags": [
+        "falsegod",
+        "guilds",
+        "multi-part-boss",
+        "unlock-rd:415"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-lore",
+          "label": "Installed 2.0 game strings — False God lore (Mindwurm)",
+          "detail": "False God name and lore text come from the installed 2.0 game strings.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "L_D_WBOSS_LORE_MINDWURM"
+        },
+        {
+          "kind": "wiki-falsegod",
+          "label": "Siralim Wiki — Guilds / False Gods table (Mindwurm)",
+          "detail": "Bounty cost, Anointment specializations and inscription list come from the wiki Guilds table.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Mindwurm",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
+        },
+        {
+          "kind": "multi-part-note",
+          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Death 64",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
+        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
+      ],
+      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+    },
+    {
+      "id": "falsegod:lost-construct",
+      "name": "Lost Construct",
+      "description": "The Lost Construct is a failed prototype created by Zonte, discarded as a disappointment and thought lost forever. Contact with the Nether Orb of Sorcery let it ascend and seek revenge. Guild bounty cost: 50 Blue Amber, 100 Deep Amber. Anointment specializations: Rune Knight, Siegemaster, Engineer, Antiquarian. Inscriptions: Memento of Speed, Memento of Attack, Memento of Intelligence, Memento of Defense, Fracking Strike, Overheat.",
+      "bountyCost": "50 Blue Amber, 100 Deep Amber",
+      "specs": [
+        "Rune Knight",
+        "Siegemaster",
+        "Engineer",
+        "Antiquarian"
+      ],
+      "inscriptions": [
+        "Memento of Speed",
+        "Memento of Attack",
+        "Memento of Intelligence",
+        "Memento of Defense",
+        "Fracking Strike",
+        "Overheat"
+      ],
+      "tags": [
+        "falsegod",
+        "guilds",
+        "multi-part-boss",
+        "unlock-rd:415"
+      ],
+      "provenance": [
+        {
+          "kind": "game-files-lore",
+          "label": "Installed 2.0 game strings — False God lore (Lost Construct)",
+          "detail": "False God name and lore text come from the installed 2.0 game strings.",
+          "evidence": "game-files",
+          "confidence": "verified",
+          "sourceRef": "L_D_WBOSS_LORE_LOSTCONSTRUCT"
+        },
+        {
+          "kind": "wiki-falsegod",
+          "label": "Siralim Wiki — Guilds / False Gods table (Lost Construct)",
+          "detail": "Bounty cost, Anointment specializations and inscription list come from the wiki Guilds table.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Lost Construct",
+          "sourceUrl": "https://siralimultimate.wiki.gg/wiki/Guilds"
+        },
+        {
+          "kind": "multi-part-note",
+          "label": "False God six-part boss note — Siralim Ultimate JP Wiki walkthrough",
+          "detail": "False God fights are single multi-part bosses with six body parts; the torso only takes damage after the other parts are destroyed and revives up to twice. This mirrors the final Caliban fight.",
+          "evidence": "wiki",
+          "confidence": "community",
+          "sourceRef": "Realm Death 64",
+          "sourceUrl": "https://wikiwiki.jp/siralim_ult/Realm%2031~63"
+        }
+      ],
+      "unmodeled": [
+        "False God base stats, level, traits and abilities are not documented in structured data; waves are intentionally empty.",
+        "The six-part boss structure (six body parts, torso gating, up to two revivals) and Guild bounty rune empowerment are not simulated as ordinary wave enemies.",
+        "Trait materials and specific Anointment pools awarded on defeat are not modeled here."
+      ],
+      "notes": "Six-part boss note: False God encounters use a single multi-part boss with six body parts (not six ordinary creatures). Only the torso is vulnerable after the other parts are destroyed, and the torso can revive up to two times. Profile only; no waves."
+    }
+  ],
+  "gateGods": [
+    {
+      "god": "4080",
+      "realm": "Forgotten Lab",
+      "traitName": "Reflection",
+      "traitSummary": "When an enemy attacks or casts a spell on one of your creatures, would afflict them with a debuff, or would reduce their stats, they have a 50% chance to perform these actions on themselves instead.",
+      "proxyClass": "Chaos",
+      "sourceRef": "4080"
+    },
+    {
+      "god": "Aeolian",
+      "realm": "Unsullied Meadows",
+      "traitName": "Wind Aegis",
+      "traitSummary": "Your creatures are immune to damage that doesn't come from attacks or spells. Your creatures can only take damage from one class at a time. This class changes at the start of this god's turn.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Aeolian"
+    },
+    {
+      "god": "Alexandria",
+      "realm": "Damarel",
+      "traitName": "Power Incarnate",
+      "traitSummary": "At the start of your creatures' turns, they gain stats equal to 30% of each enemy's highest stat.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Alexandria"
+    },
+    {
+      "god": "Anneltha",
+      "realm": "Forbidden Depths",
+      "traitName": "End of the World",
+      "traitSummary": "At the start of this creature's turn, it kills the enemy's left-most living creature. Enemies cannot be resurrected.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Anneltha"
+    },
+    {
+      "god": "Apocranox",
+      "realm": "Blood Grove",
+      "traitName": "Enchanted Arrows",
+      "traitSummary": "At the start and end of each creature's turn, this god Casts a random Arrow spell.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Apocranox"
+    },
+    {
+      "god": "Ariamaki",
+      "realm": "Land of Breath and Balance",
+      "traitName": "Prestidigitation",
+      "traitSummary": "At the start of battle and after your creatures take damage, they gain Invisible and Shelled. Enemies' Spell Gems consume all their Charges after they're cast.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Ariamaki"
+    },
+    {
+      "god": "Aurum",
+      "realm": "Temple of Lies",
+      "traitName": "Gempocalypse",
+      "traitSummary": "At the end of each enemy's turn, they take damage equal to 300% of their lowest stat.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Aurum"
+    },
+    {
+      "god": "Azural",
+      "realm": "Frostbite Caverns",
+      "traitName": "Reckoning",
+      "traitSummary": "Enemies deal 100% less damage, but deal 1% more damage for each buff they have.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Azural"
+    },
+    {
+      "god": "Erebyss",
+      "realm": "Path of the Damned",
+      "traitName": "Absence of Light",
+      "traitSummary": "At the start of every other one of this god's turns, all enemies are killed.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Erebyss"
+    },
+    {
+      "god": "Friden",
+      "realm": "Where the Dead Ships Dwell",
+      "traitName": "Curse of the Deep",
+      "traitSummary": "Your creatures always have Blighted. Your creatures are immune to all damage except for damage taken from Blighted.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Friden"
+    },
+    {
+      "god": "Genaros",
+      "realm": "Overgrown Temple",
+      "traitName": "Endless Onslaught",
+      "traitSummary": "After your creatures attack or are attacked, they gain 20% Current and Maximum Health. Your creatures attack 3 additional times. Your creatures are immune to Scorned.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Genaros"
+    },
+    {
+      "god": "Gonfurian",
+      "realm": "Kingdom of Heretics",
+      "traitName": "Sparring Partner",
+      "traitSummary": "Enemies cannot cast spells. In addition, your creatures can only take damage while they're afflicted with at least 5 debuffs.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Gonfurian"
+    },
+    {
+      "god": "Lister",
+      "realm": "Faraway Enclave",
+      "traitName": "Loif En't Fair",
+      "traitSummary": "Your creatures are immune to damage. All your enemies can do is try to survive the onslaught until your creatures are too tired to fight anymore.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Lister"
+    },
+    {
+      "god": "Meraxis",
+      "realm": "The Swamplands",
+      "traitName": "Eternal Peace",
+      "traitSummary": "Your creatures always Defend. After your creatures take damage, they reflect 100% of the damage back to the enemy.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Meraxis"
+    },
+    {
+      "god": "Mortem",
+      "realm": "Titan's Wound",
+      "traitName": "Cycle of Death",
+      "traitSummary": "Your creatures can take damage up to 1% of their Maximum Health at a time.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Mortem"
+    },
+    {
+      "god": "Muse",
+      "realm": "Astral Gallery",
+      "traitName": "Menagerie",
+      "traitSummary": "Your creatures always have an army of minions. At the start of your creatures' turns, they cast Crucifixion on each enemy.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Muse"
+    },
+    {
+      "god": "Perdition",
+      "realm": "Sanctum Umbra",
+      "traitName": "Modern Misery",
+      "traitSummary": "After your creatures attack, they deal 100% of this damage to all other enemies. Your creatures attack 2 additional times.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Perdition"
+    },
+    {
+      "god": "Reclusa",
+      "realm": "Gambler's Hive",
+      "traitName": "Gambler's Fallacy",
+      "traitSummary": "At the end of each enemy's turn, they have a 50% chance to be killed. At the end of each of your creatures' turns, they resurrect a random ally with 100% Health.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Reclusa"
+    },
+    {
+      "god": "Regalis",
+      "realm": "Arachnid Nest",
+      "traitName": "Sucked Dry",
+      "traitSummary": "Enemies are afflicted with a random debuff at the start and end of their turns. Enemies cannot be resistant to debuffs.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Regalis"
+    },
+    {
+      "god": "Shallan",
+      "realm": "Fae Lands",
+      "traitName": "Guardian of the Forest",
+      "traitSummary": "Your creatures take 120% less damage, minus 1% for each time they've attacked or cast a spell in the current battle.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Shallan"
+    },
+    {
+      "god": "Surathli",
+      "realm": "Azure Dream",
+      "traitName": "Lightbringer",
+      "traitSummary": "At the start of battle, your creatures gain Barrier, Shelled, Rebirth, and Invisible. Your creatures always have all other buffs.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Surathli"
+    },
+    {
+      "god": "T'mere M'rgo",
+      "realm": "Amalgam Gardens",
+      "traitName": "Use Your Illusion",
+      "traitSummary": "After an enemy manually casts a spell, each of your creatures cast that spell as well. After an enemy attacks, each of your creatures attack a random enemy as well.",
+      "proxyClass": "Chaos",
+      "sourceRef": "T'mere M'rgo"
+    },
+    {
+      "god": "Tartarith",
+      "realm": "Torture Chamber",
+      "traitName": "Scared !@#$less",
+      "traitSummary": "Enemies can't manually attack or cast spells.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Tartarith"
+    },
+    {
+      "god": "Tenebris",
+      "realm": "Bastion of the Void",
+      "traitName": "Cloak of Shadows",
+      "traitSummary": "At the start of battle and at the start of this creature's turn, your creatures gain Invisible. While your creatures are Invisible, they are immune to damage.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Tenebris"
+    },
+    {
+      "god": "Torun",
+      "realm": "Cutthroat Jungle",
+      "traitName": "RUN MOTHER!@#$ER, RUN",
+      "traitSummary": "SAY HELLO TO MY LITTLE FRIENDS, !@#$FACE.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Torun"
+    },
+    {
+      "god": "Venedon",
+      "realm": "Caustic Reactor",
+      "traitName": "Die, Die, Die!",
+      "traitSummary": "Your creatures attack and cast spells 5 additional times. This trait overrides effects that would change the amount of times they can attack or cast spells.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Venedon"
+    },
+    {
+      "god": "Vertraag",
+      "realm": "Eternity's End",
+      "traitName": "Facade of Time",
+      "traitSummary": "Your enemies will eventually die of old age.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Vertraag"
+    },
+    {
+      "god": "Vulcanar",
+      "realm": "Great Pandemonium",
+      "traitName": "Ultimate Ember",
+      "traitSummary": "After this god is killed, it resurrects with 100% Health. In addition, this god deals 25% more damage and takes 10% less damage for each time it has resurrected. This trait activates a maximum of 5 times per battle.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Vulcanar"
+    },
+    {
+      "god": "Yseros",
+      "realm": "The Barrens",
+      "traitName": "Illusory Veil",
+      "traitSummary": "After an enemy attacks, your creatures attack. After an enemy casts a spell, your creatures cast that spell.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Yseros"
+    },
+    {
+      "god": "Zonte",
+      "realm": "Refuge of the Magi",
+      "traitName": "Spellpocalypse",
+      "traitSummary": "At the start of your creatures' turns, they cast 3 random, beneficial spells on themselves. At the start of enemies' turns, they cast 3 random, harmful spells on themselves.",
+      "proxyClass": "Chaos",
+      "sourceRef": "Zonte"
+    }
+  ],
+  "masterTeams": [
+    {
+      "race": "Abomination",
+      "id": "master:abomination",
+      "name": "Master of Abominations",
+      "author": "Gilbert",
+      "creatures": [
+        "Abomination Volatile",
+        "Flesh Abomination",
+        "Abomination Volatile",
+        "Wandering Abomination",
+        "Gore Abomination",
+        "Wandering Abomination"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Alemental",
+      "id": "master:alemental",
+      "name": "Master of Alementals",
+      "author": "Furnace, Brother of Furness",
+      "creatures": [
+        "Pit Wraith Redeemer",
+        "Winter Aspect",
+        "Leper Blightbringer",
+        "Vulperry",
+        "Whiskull",
+        "Woodka"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Amaranth",
+      "id": "master:amaranth",
+      "name": "Master of Amaranths",
+      "author": "Jerex",
+      "creatures": [
+        "Raven Guardian",
+        "Planetary Amaranth",
+        "Mountain Priest",
+        "Lost Amaranth",
+        "Nexus Amaranth",
+        "Stardust Amaranth"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Amphisbaena",
+      "id": "master:amphisbaena",
+      "name": "Master of Amphisbaenas",
+      "author": "Leftrin",
+      "creatures": [
+        "Aja Birku",
+        "Aja Birku",
+        "Aja Birku",
+        "Amphisbaena Chef",
+        "Amphisbaena Arbitrator",
+        "Amphisbaena Prospector"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Angel",
+      "id": "master:angel",
+      "name": "Master of Angels",
+      "author": "Engelin",
+      "creatures": [
+        "Imperial Angel",
+        "Dryad Vindicator",
+        "Doomblight Angel",
+        "Icewound Angel",
+        "Firewound Angel",
+        "Goldblight Angel"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Animation",
+      "id": "master:animation",
+      "name": "Master of Animations",
+      "author": "Obert",
+      "creatures": [
+        "Hand Animation",
+        "Feet Animation",
+        "Lip Animation",
+        "Ear Animation",
+        "Brain Animation",
+        "Eye Animation"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Apis",
+      "id": "master:apis",
+      "name": "Master of Apises",
+      "author": "Hashir",
+      "creatures": [
+        "Apis Charger",
+        "Apis Protector",
+        "Apis Charger",
+        "Apis Defender",
+        "Apis Protector",
+        "Minotaur Behemoth"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Apocalypse",
+      "id": "master:apocalypse",
+      "name": "Master of Apocalypses",
+      "author": "Gregnan",
+      "creatures": [
+        "Aaxer Apocalypse",
+        "Gorum Apocalypse",
+        "Corox Apocalypse",
+        "Zarox Apocalypse",
+        "Inox Apocalypse",
+        "Agor Apocalypse"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Arachnalisk",
+      "id": "master:arachnalisk",
+      "name": "Master of Arachnalisks",
+      "author": "Jimeous",
+      "creatures": [
+        "Woolly Arachnalisk",
+        "Ancient Arachnalisk",
+        "Goliath Arachnalisk",
+        "Dragonlair Arachnalisk",
+        "Ancient Arachnalisk",
+        "Spitting Arachnalisk"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Arbiter",
+      "id": "master:arbiter",
+      "name": "Master of Arbiters",
+      "author": "Clovis",
+      "creatures": [
+        "Moving Arbiter",
+        "Living Arbiter",
+        "Thinking Arbiter",
+        "Feeling Arbiter",
+        "Breathing Arbiter",
+        "Final Arbiter"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Aspect",
+      "id": "master:aspect",
+      "name": "Master of Aspects",
+      "author": "Tao",
+      "creatures": [
+        "Aspect of Seasons",
+        "Summer Aspect",
+        "Aspect of Seasons",
+        "Winter Aspect",
+        "Autumn Aspect",
+        "Springtime Aspect"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Asura",
+      "id": "master:asura",
+      "name": "Master of Asuras",
+      "author": "Jin",
+      "creatures": [
+        "Maniacal Ghoul",
+        "Amphisbaena Arbitrator",
+        "Phase Rogue",
+        "Asura Blooddrinker",
+        "Asura Bonebreaker",
+        "Asura Strangler"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Automaton",
+      "id": "master:automaton",
+      "name": "Master of Automatons",
+      "author": "Marcus",
+      "creatures": [
+        "Luxury Automaton",
+        "Plague Alchemist",
+        "Decrepit Automaton",
+        "Arcane Automaton",
+        "Ancient Automaton",
+        "Cursed Automaton"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Banshee",
+      "id": "master:banshee",
+      "name": "Master of Banshees",
+      "author": "Shai",
+      "creatures": [
+        "Tormented Banshee",
+        "Abyss Banshee",
+        "Urhul Tremor",
+        "Valentine Banshee",
+        "Valentine Banshee",
+        "Valentine Banshee"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Bard",
+      "id": "master:bard",
+      "name": "Master of Bards",
+      "author": "Fitz",
+      "creatures": [
+        "Bard Trovatore",
+        "Bard Versifier",
+        "Bard Poet",
+        "Bard Balladeer",
+        "Bard Minstrel",
+        "Bard Jongleur"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Basilisk",
+      "id": "master:basilisk",
+      "name": "Master of Basilisks",
+      "author": "Searle",
+      "creatures": [
+        "Stomping Basilisk",
+        "Crashing Basilisk",
+        "Roaring Basilisk",
+        "Ethereal Basilisk",
+        "Dormant Basilisk",
+        "Lurking Basilisk"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Bat",
+      "id": "master:bat",
+      "name": "Master of Bats",
+      "author": "Batley",
+      "creatures": [
+        "Death Bat",
+        "Mutated Vampire Bat",
+        "Death Bat",
+        "Crypt Bat",
+        "Crypt Bat",
+        "Crypt Bat"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Beacon",
+      "id": "master:beacon",
+      "name": "Master of Beacons",
+      "author": "Pepi",
+      "creatures": [
+        "Pellucid Beacon",
+        "Luna Beacon",
+        "Rosy Beacon",
+        "Deathshead Beacon",
+        "Atlas Beacon",
+        "Lappet Beacon"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Brownie",
+      "id": "master:brownie",
+      "name": "Master of Brownies",
+      "author": "Buster",
+      "creatures": [
+        "Brownie Brute",
+        "Brownie Enforcer",
+        "Amphisbaena Arbitrator",
+        "Brownie Trickster",
+        "Brownie Mauler",
+        "Brownie Captain"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Calumnier",
+      "id": "master:calumnier",
+      "name": "Master of Calumniers",
+      "author": "Lysandre",
+      "creatures": [
+        "Calumnier Partycrasher",
+        "Calumnier Fop",
+        "Calumnier Socialite",
+        "Calumnier Bete",
+        "Calumnier Belle",
+        "Calumnier Dandy"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Carbuncle",
+      "id": "master:carbuncle",
+      "name": "Master of Carbuncles",
+      "author": "Uncle Carb",
+      "creatures": [
+        "Onyx Carbuncle",
+        "Emerald Carbuncle",
+        "Aquamarine Carbuncle",
+        "Sapphire Carbuncle",
+        "Ruby Carbuncle",
+        "Topaz Carbuncle"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Carnage",
+      "id": "master:carnage",
+      "name": "Master of Carnages",
+      "author": "Carnagor",
+      "creatures": [
+        "Carnage Tormenter",
+        "Carnage Antagonizer",
+        "Carnage Destructor",
+        "Rotten Carnage",
+        "Fallen Carnage",
+        "Shadow Carnage"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Carver",
+      "id": "master:carver",
+      "name": "Master of Carvers",
+      "author": "Dice",
+      "creatures": [
+        "Demented Carver",
+        "Carver Heartseeker",
+        "Demented Carver",
+        "Demented Carver",
+        "Demented Carver",
+        "Demented Carver"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Cataclysm",
+      "id": "master:cataclysm",
+      "name": "Master of Cataclysms",
+      "author": "Veydris",
+      "creatures": [
+        "Terra Cataclysm",
+        "Storm Cataclysm",
+        "Glacial Cataclysm",
+        "Volcanic Cataclysm",
+        "Sky Cataclysm",
+        "Oceanic Cataclysm"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Centaur",
+      "id": "master:centaur",
+      "name": "Master of Centaurs",
+      "author": "Shun",
+      "creatures": [
+        "Centaur Wrangler",
+        "Centaur Duelist",
+        "Pit Wraith Redeemer",
+        "Centaur Chaser",
+        "Centaur Chaser",
+        "Centaur Chaser"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Cerberus",
+      "id": "master:cerberus",
+      "name": "Master of Cerberuses",
+      "author": "Yash",
+      "creatures": [
+        "Cerberus Banelord",
+        "Cerberus Gatewatcher",
+        "Cerberus Banelord",
+        "Ashmouth Cerberus",
+        "Caustic Cerberus",
+        "Cerberus Hellguard"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Cherub",
+      "id": "master:cherub",
+      "name": "Master of Cherubs",
+      "author": "Claas",
+      "creatures": [
+        "Chandra Cherub",
+        "Vipina Cherub",
+        "Nisha Cherub",
+        "Surya Cherub",
+        "Bhasa Cherub",
+        "Preta Cherub"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Chimera",
+      "id": "master:chimera",
+      "name": "Master of Chimeras",
+      "author": "Bekhud",
+      "creatures": [
+        "Valor Chimera",
+        "Undying Chimera",
+        "Wylder Chimera",
+        "Blessed Chimera",
+        "Arcana Chimera",
+        "Draco Chimera"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Clockwork",
+      "id": "master:clockwork",
+      "name": "Master of Clockworks",
+      "author": "Aizur",
+      "creatures": [
+        "Siege Clockwork",
+        "Industrial Clockwork",
+        "War Clockwork",
+        "Experimental Clockwork",
+        "Battle Clockwork",
+        "Foghorn Clockwork"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Clutcher",
+      "id": "master:clutcher",
+      "name": "Master of Clutchers",
+      "author": "Gringer",
+      "creatures": [
+        "Flamegrip Clutcher",
+        "Doom Clutcher",
+        "Venomous Clutcher",
+        "Necrotic Clutcher",
+        "Necrotic Clutcher",
+        "Necrotic Clutcher"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Cockatrice",
+      "id": "master:cockatrice",
+      "name": "Master of Cockatrices",
+      "author": "Imba",
+      "creatures": [
+        "Contagious Cockatrice",
+        "Clamorous Cockatrice",
+        "Clawing Cockatrice",
+        "Razorfoot Griffon",
+        "Griffon Archer",
+        "Assault Griffon"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Concoction",
+      "id": "master:concoction",
+      "name": "Master of Concoctions",
+      "author": "Milmind",
+      "creatures": [
+        "Gloopdiator",
+        "Mystery Mucus",
+        "Sludgechemist",
+        "Blobbarian",
+        "Swordslime",
+        "Blobbarian"
+      ],
+      "aliases": [
+        {
+          "wikiName": "Gloopidator",
+          "resolvedName": "Gloopdiator"
+        }
+      ],
+      "misses": []
+    },
+    {
+      "race": "Construct",
+      "id": "master:construct",
+      "name": "Master of Constructs",
+      "author": "Construct Master, Monos",
+      "creatures": [
+        "Magma Construct",
+        "Heavenshield Construct",
+        "Bloodmail Construct",
+        "Willow Construct",
+        "Heavenshield Construct",
+        "Silverbone Construct"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Cruncher",
+      "id": "master:cruncher",
+      "name": "Master of Crunchers",
+      "author": "Dimos",
+      "creatures": [
+        "Frostbite Cruncher",
+        "Elder Cruncher",
+        "Frostbite Cruncher",
+        "Jewel Cruncher",
+        "Frostbite Cruncher",
+        "Possessed Cruncher"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Crusader",
+      "id": "master:crusader",
+      "name": "Master of Crusaders",
+      "author": "Orlik",
+      "creatures": [
+        "Amphisbaena Prospector",
+        "Sun Crusader",
+        "Dryad Keeper",
+        "Dusk Crusader",
+        "Holy Crusader",
+        "Mist Crusader"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Demigod",
+      "id": "master:demigod",
+      "name": "Master of Demigods",
+      "author": "Raylen",
+      "creatures": [
+        "Fearsome Gargantuan",
+        "Immortal King",
+        "Vicious Wolpertinger",
+        "Celestial Idol",
+        "Timeless Master",
+        "Omnipotent Deity"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Denizen",
+      "id": "master:denizen",
+      "name": "Master of Denizens",
+      "author": "Havelock",
+      "creatures": [
+        "Pearlescent Denizen",
+        "Operatic Denizen",
+        "Tipsy Denizen",
+        "Elegant Denizen",
+        "Denizen Gemini",
+        "Melodic Denizen"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Devil",
+      "id": "master:devil",
+      "name": "Master of Devils",
+      "author": "Aston",
+      "creatures": [
+        "Doom Devil",
+        "Krampus",
+        "Skull Devil",
+        "Cinder Devil",
+        "Stone Devil",
+        "Twisted Devil"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Diabolic Horde",
+      "id": "master:diabolic-horde",
+      "name": "Master of Diabolic Horde",
+      "author": "Darrius",
+      "creatures": [
+        "Diabolic Nemesis",
+        "Diabolic Commander",
+        "Diabolic Rebel",
+        "Diabolic Spectator",
+        "Diabolic Watchman",
+        "Diabolic Observer"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Djinn",
+      "id": "master:djinn",
+      "name": "Master of Djinns",
+      "author": "Gowsin",
+      "creatures": [
+        "Djinn Evoker",
+        "Djinn Evoker",
+        "Djinn Evoker",
+        "Djinn Evoker",
+        "Djinn Evoker",
+        "Djinn Evoker"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Doom Fortress",
+      "id": "master:doom-fortress",
+      "name": "Master of Doom Fortresses",
+      "author": "Malleville",
+      "creatures": [
+        "Bastion",
+        "Crypt",
+        "Mouth of Hell",
+        "Necropolis",
+        "Stronghold",
+        "Alcazar"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Doomguard",
+      "id": "master:doomguard",
+      "name": "Master of Doomguards",
+      "author": "Thesauram",
+      "creatures": [
+        "Abaddon Guard",
+        "Infernal Guard",
+        "Perdition Guard",
+        "Chaos Guard",
+        "Infernal Guard",
+        "Death Guard"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Dragon",
+      "id": "master:dragon",
+      "name": "Master of Dragons",
+      "author": "Niklas",
+      "creatures": [
+        "Dragon Revenant",
+        "Dragon Guardian",
+        "Dragon Queen",
+        "Dragon Soldier",
+        "Dragon Scout",
+        "Dragon Sentinel"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Dryad",
+      "id": "master:dryad",
+      "name": "Master of Dryads",
+      "author": "Ryd",
+      "creatures": [
+        "Revenant Cabalist",
+        "Revenant Cabalist",
+        "Revenant Cabalist",
+        "Dryad Keeper",
+        "Dryad Proliferator",
+        "Dryad Warden"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Dumpling",
+      "id": "master:dumpling",
+      "name": "Master of Dumplings",
+      "author": "Gelotte",
+      "creatures": [
+        "Vegetable Dumpling",
+        "King Dumpling",
+        "Omelette",
+        "Melon",
+        "Dumpling",
+        "Squash"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Effigy",
+      "id": "master:effigy",
+      "name": "Master of Effigies",
+      "author": "Gideon",
+      "creatures": [
+        "Noble Effigy",
+        "Dancing Effigy",
+        "Healing Effigy",
+        "Falconer Effigy",
+        "Cursed Effigy",
+        "Knight Effigy"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Efreet",
+      "id": "master:efreet",
+      "name": "Master of Efreets",
+      "author": "Histor",
+      "creatures": [
+        "Ashbone Efreet",
+        "Flametongue Efreet",
+        "Frostfire Efreet",
+        "Magma Golem",
+        "Wildfire Efreet",
+        "Volcanic Efreet"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Eft",
+      "id": "master:eft",
+      "name": "Master of Efts",
+      "author": "Heafy",
+      "creatures": [
+        "Eft Howler",
+        "Eft Scavenger",
+        "Bloody Eft",
+        "Eft Climber",
+        "Eft Stalker",
+        "Eft Elder"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Eggxotic",
+      "id": "master:eggxotic",
+      "name": "Master of Eggxotics",
+      "author": "Yolkina",
+      "creatures": [
+        "Romulette",
+        "Egg-Drop Sleuth",
+        "Eggs Benedictator",
+        "Scorched Egg",
+        "Egg Over Breezy",
+        "Brambled Egg"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Electropod",
+      "id": "master:electropod",
+      "name": "Master of Electropods",
+      "author": "Gren",
+      "creatures": [
+        "Electropod Scorpion",
+        "Electropod Mantis",
+        "Electropod Spider",
+        "Electropod Beetle",
+        "Electropod Ant",
+        "Electropod Fly"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Elementasaur",
+      "id": "master:elementasaur",
+      "name": "Master of Elementasaurs",
+      "author": "Ryzon",
+      "creatures": [
+        "Vinosaurus",
+        "Veliceoraptor",
+        "Windactyl",
+        "Thunder-Rex",
+        "Brockiosaurus",
+        "Triflaratops"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Elf",
+      "id": "master:elf",
+      "name": "Master of Elves",
+      "author": "Jesper",
+      "creatures": [
+        "Elf Mystic",
+        "Elf Monk",
+        "Elf Rogue",
+        "Elf Barbarian",
+        "Elf Huntsman",
+        "Elf Cleric"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Ent",
+      "id": "master:ent",
+      "name": "Master of Ents",
+      "author": "Birch",
+      "creatures": [
+        "Koloss Doombringer",
+        "Frozen Spirit",
+        "Exalted Spirit",
+        "Elder Ent",
+        "Hemlock Ent",
+        "Ebony Ent"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Fae",
+      "id": "master:fae",
+      "name": "Master of Fae",
+      "author": "Sylphe",
+      "creatures": [
+        "Rhododendron Fae",
+        "Polygala Fae",
+        "Roseaea Fae",
+        "Hydrangea Fae",
+        "Asclepias Fae",
+        "Helianthus Fae"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Familiar",
+      "id": "master:familiar",
+      "name": "Master of Familiars",
+      "author": "Bayaz <!--I KNOW WHAT YOU ARE-->",
+      "creatures": [
+        "Judge Familiar",
+        "Arcane Familiar",
+        "Djinn Pyromancer",
+        "Palace Familiar",
+        "Elemental Familiar",
+        "Flood Familiar"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Fiend",
+      "id": "master:fiend",
+      "name": "Master of Fiends",
+      "author": "Arner",
+      "creatures": [
+        "Berserker Fiend",
+        "Annihilator Fiend",
+        "Berserker Fiend",
+        "Mauler Fiend",
+        "Thrasher Fiend",
+        "Destroyer Fiend"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Forsaken",
+      "id": "master:forsaken",
+      "name": "Master of Forsaken",
+      "author": "Savine",
+      "creatures": [
+        "Forsaken Seacrawler",
+        "Forsaken Bonescraper",
+        "Forsaken Seacrawler",
+        "Forsaken Rotmongerer",
+        "Forsaken Swampdweller",
+        "Forsaken Spinewhipper"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Gargantuan",
+      "id": "master:gargantuan",
+      "name": "Master of Gargantuans",
+      "author": "Drust",
+      "creatures": [
+        "Sturdy Gargantuan",
+        "Gruesome Gargantuan",
+        "Sturdy Gargantuan",
+        "Fearsome Gargantuan",
+        "Monstrous Gargantuan",
+        "Daunting Gargantuan"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Gargoyle",
+      "id": "master:gargoyle",
+      "name": "Master of Gargoyles",
+      "author": "Goliath",
+      "creatures": [
+        "Sunclaw Gargoyle",
+        "Bloodfang Gargoyle",
+        "Darkeye Gargoyle",
+        "Dusktail Gargoyle",
+        "Goretongue Gargoyle",
+        "Nightwing Gargoyle"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Gemling",
+      "id": "master:gemling",
+      "name": "Master of Gemlings",
+      "author": "Queuebert",
+      "creatures": [
+        "Eternaldew Gemling",
+        "Stillfire Gemling",
+        "Crystaldune Gemling",
+        "Rockmoss Gemling",
+        "Whitestar Gemling",
+        "Nightvelvet Gemling"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Ghoul",
+      "id": "master:ghoul",
+      "name": "Master of Ghouls",
+      "author": "Glokta <!--tap, click, pain-->",
+      "creatures": [
+        "Hysteria Ghoul",
+        "Frenzy Ghoul",
+        "Festering Ghoul",
+        "Delirious Ghoul",
+        "Rapturous Ghoul",
+        "Maniacal Ghoul"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Giant",
+      "id": "master:giant",
+      "name": "Master of Giants",
+      "author": "Gorst",
+      "creatures": [
+        "Colossal Giant",
+        "Cosmic Giant",
+        "Giant Mangler",
+        "Wall Giant",
+        "Sand Giant",
+        "Tower Giant"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Godspawn",
+      "id": "master:godspawn",
+      "name": "Master of Godspawn",
+      "author": "Lucius, King of Nex",
+      "creatures": [
+        "Ottum",
+        "Emlai",
+        "Yllor",
+        "Aja Birku",
+        "Ugat",
+        "Mumu"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Golem",
+      "id": "master:golem",
+      "name": "Master of Golems",
+      "author": "Labonte",
+      "creatures": [
+        "Pumking",
+        "Gold Golem",
+        "Iron Golem",
+        "Moss Golem",
+        "Magma Golem",
+        "Regal Golem"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Gorgon",
+      "id": "master:gorgon",
+      "name": "Master of Gorgons",
+      "author": "Zola",
+      "creatures": [
+        "Gorgon Witch",
+        "Medusa",
+        "Gorgon Gazer",
+        "Unhinged Gorgon",
+        "Deranged Gorgon",
+        "Gorgon Sorceress"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Griffon",
+      "id": "master:griffon",
+      "name": "Master of Griffons",
+      "author": "Gryffindor",
+      "creatures": [
+        "Griffon Screecher",
+        "Griffon Archer",
+        "Griffon Divebomber",
+        "Assault Griffon",
+        "Silverclaw Griffon",
+        "Razorfoot Griffon"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Grimoire",
+      "id": "master:grimoire",
+      "name": "Master of Grimoires",
+      "author": "Lake",
+      "creatures": [
+        "Necro Grimoire",
+        "Ancient Grimoire",
+        "Necro Grimoire",
+        "Necro Grimoire",
+        "Necro Grimoire",
+        "Necro Grimoire"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Harpy",
+      "id": "master:harpy",
+      "name": "Master of Harpies",
+      "author": "Jerky",
+      "creatures": [
+        "Harpy Queen",
+        "Harpy Eyegouger",
+        "Harpy Torturer",
+        "Harpy Screamer",
+        "Harpy Hag",
+        "Harpy Pillager"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Hemomancer",
+      "id": "master:hemomancer",
+      "name": "Master of Hemomancers",
+      "author": "Luv",
+      "creatures": [
+        "Hemomancer Donor",
+        "Hemomancer Lord",
+        "Hemomancer Devourer",
+        "Mutant Hemomancer",
+        "Lunar Hemomancer",
+        "Hemomancer Seer"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Hound",
+      "id": "master:hound",
+      "name": "Master of Hounds",
+      "author": "Bourbon",
+      "creatures": [
+        "Hell Hound",
+        "Dread Hound",
+        "Terror Hound",
+        "Horror Hound",
+        "Blood Hound",
+        "Panic Hound"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Hunter",
+      "id": "master:hunter",
+      "name": "Master of Hunters",
+      "author": "Joe",
+      "creatures": [
+        "Heretic Hunter",
+        "Faith Hunter",
+        "Hunter Director",
+        "Silent Hunter",
+        "Servant Hunter",
+        "Moon Hunter"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Imler",
+      "id": "master:imler",
+      "name": "Master of Imlers",
+      "author": "Rathik",
+      "creatures": [
+        "Diamond Imling",
+        "Putrid Imling",
+        "Mithril Imler",
+        "Redstone Imler",
+        "Sandstone Imler",
+        "Iron Imler"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Imling",
+      "id": "master:imling",
+      "name": "Master of Imlings",
+      "author": "Tad",
+      "creatures": [
+        "Iron Imler",
+        "Tainted Imling",
+        "Diamond Imling",
+        "Mithril Imler",
+        "Tainted Imling",
+        "Leda Imling"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Imp",
+      "id": "master:imp",
+      "name": "Master of Imps",
+      "author": "Doctor Feelgood",
+      "creatures": [
+        "Corox Apocalypse",
+        "Imp Necromancer",
+        "Imp Incarnate",
+        "Imp Shaman",
+        "Imp Sacrificer",
+        "Imp Ritualist"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Inquisitor",
+      "id": "master:inquisitor",
+      "name": "Master of Inquisitors",
+      "author": "Ridley",
+      "creatures": [
+        "Exiled Satyr",
+        "Inquisitor Weaver",
+        "Spry Satyr",
+        "Watchful Inquisitor",
+        "Inquisitor Egglayer",
+        "Infernal Inquisitor"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Koloss",
+      "id": "master:koloss",
+      "name": "Master of Kolosses",
+      "author": "Umbri",
+      "creatures": [
+        "Alcazar",
+        "Night Koloss",
+        "Alcazar",
+        "Bestial Koloss",
+        "Night Koloss",
+        "Koloss Doombringer"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Kraken",
+      "id": "master:kraken",
+      "name": "Master of Krakens",
+      "author": "Wim",
+      "creatures": [
+        "Kraken Shipbreaker",
+        "Ironside Kraken",
+        "Unblinking Kraken",
+        "Kraken Hundredhand",
+        "Abyssal Kraken",
+        "Inkjet Kraken"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Leech",
+      "id": "master:leech",
+      "name": "Master of Leeches",
+      "author": "Vesh",
+      "creatures": [
+        "Toxic Leech",
+        "Leech Devourer",
+        "Moon Leech",
+        "Oculum Leech",
+        "Oozing Leech",
+        "Leech Digger"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Leper",
+      "id": "master:leper",
+      "name": "Master of Lepers",
+      "author": "Bid Ed",
+      "creatures": [
+        "Tortured Leper",
+        "Crazed Leper",
+        "Leper Plaguespreader",
+        "Leper Defiler",
+        "Leper Defiler",
+        "Leper Blightbringer"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Lich",
+      "id": "master:lich",
+      "name": "Master of Liches",
+      "author": "The Reverend",
+      "creatures": [
+        "Lich King",
+        "Lich Overseer",
+        "Inquisitor Countess",
+        "Lich Shadowcaster",
+        "Lich Priest",
+        "Lich Hellcaster"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Lucanian",
+      "id": "master:lucanian",
+      "name": "Master of Lucanians",
+      "author": "Myxus",
+      "creatures": [
+        "Lucanian Soulbinder",
+        "Lucanian Illuminator",
+        "Lucanian Windrider",
+        "Lucanian Armiger",
+        "Lucanian Archunter",
+        "Lucanian Aspectal"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Luckmantria",
+      "id": "master:luckmantria",
+      "name": "Master of Luckmantrias",
+      "author": "Vuth",
+      "creatures": [
+        "Joker Luckmantria",
+        "Heart Luckmantria",
+        "Spade Luckmantria",
+        "Club Luckmantria",
+        "Ace Luckmantria",
+        "Diamond Luckmantria"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Maniac",
+      "id": "master:maniac",
+      "name": "Master of Maniacs",
+      "author": "Loid's Dad",
+      "creatures": [
+        "Maniac Huntsman",
+        "Maniac Builder",
+        "Maniac Mutant",
+        "Maniac Warrior",
+        "Armored Maniac",
+        "Maniac Chief"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Manticore",
+      "id": "master:manticore",
+      "name": "Master of Manticores",
+      "author": "Reyson",
+      "creatures": [
+        "Manticore Decimator",
+        "Manticore Conqueror",
+        "Prowling Manticore",
+        "Sawback Manticore",
+        "Flailing Manticore",
+        "Crimson Manticore"
+      ],
+      "aliases": [
+        {
+          "wikiName": "Manticore Conquerer",
+          "resolvedName": "Manticore Conqueror"
+        }
+      ],
+      "misses": []
+    },
+    {
+      "race": "Marionette",
+      "id": "master:marionette",
+      "name": "Master of Marionettes",
+      "author": "Phantril",
+      "creatures": [
+        "Marionette Harlequin",
+        "Marionette Evangelist",
+        "Marionette Hypnotist",
+        "Marionette Charlatan",
+        "Marionette Ballerina",
+        "Marionette Demoiselle"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Masochist",
+      "id": "master:masochist",
+      "name": "Master of Masochists",
+      "author": "Sceledrus",
+      "creatures": [
+        "Macabre Masochist",
+        "Sadomasochist",
+        "Sanguine Masochist",
+        "Lurid Masochist",
+        "Masochist Witch",
+        "Favored Masochist"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Mimic",
+      "id": "master:mimic",
+      "name": "Master of Mimics",
+      "author": "Humanoid Kraynaks",
+      "creatures": [
+        "Mimic",
+        "Mimic",
+        "Mimic",
+        "Mimic",
+        "Mimic",
+        "Mimic"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Minotaur",
+      "id": "master:minotaur",
+      "name": "Master of Minotaurs",
+      "author": "Ogron",
+      "creatures": [
+        "Minotaur Juggernaut",
+        "Minotaur Battlemaster",
+        "Minotaur Behemoth",
+        "Minotaur Earthshaker",
+        "Minotaur Warrior",
+        "Minotaur Skullcrusher"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Mireling",
+      "id": "master:mireling",
+      "name": "Master of Mirelings",
+      "author": "Glauca",
+      "creatures": [
+        "Mireling Striker",
+        "Mireling Spellscatterer",
+        "Mireling Arbitrator",
+        "Mireling Corruptor",
+        "Kaleido-toad",
+        "Mireling Dart Frog"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Mite",
+      "id": "master:mite",
+      "name": "Master of Mites",
+      "author": "Aliphar",
+      "creatures": [
+        "Noxious Smog",
+        "Mite Skirmisher",
+        "Magma Golem",
+        "Mite Gravedigger",
+        "Mite Interloper",
+        "Mite Plaguespreader"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Modron",
+      "id": "master:modron",
+      "name": "Master of Modrons",
+      "author": "Sotvis",
+      "creatures": [
+        "Sentry Bot",
+        "Wizard's Defender",
+        "Bio Bot",
+        "Junkyard Bot",
+        "Brave Little Bot",
+        "Wizard's Companion"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Mummy",
+      "id": "master:mummy",
+      "name": "Master of Mummies",
+      "author": "Ixeor",
+      "creatures": [
+        "Nightmare Mummy",
+        "Doom Mummy",
+        "Mummy Lord",
+        "Scourge Mummy",
+        "Gimp Mummy",
+        "Creep Mummy"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Mythicant",
+      "id": "master:mythicant",
+      "name": "Master of Mythicants",
+      "author": "Gir",
+      "creatures": [
+        "Mythicant Erdhe",
+        "Mythicant Palmira",
+        "Mythicant Calti",
+        "Mythicant Pryderis",
+        "Mythicant Solis",
+        "Mythicant Populi"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Nephilim",
+      "id": "master:nephilim",
+      "name": "Master of Nephilim",
+      "author": "Diablo",
+      "creatures": [
+        "Nephilim Skirmisher",
+        "Nephilim Shieldbearer",
+        "Nephilim Sorcerer",
+        "Nephilim Lord",
+        "Nephilim Cleric",
+        "Nephilim Scion"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Nihilist",
+      "id": "master:nihilist",
+      "name": "Master of Nihilists",
+      "author": "Honas",
+      "creatures": [
+        "Nihilist Seeker",
+        "Nihilist Sealer",
+        "Nihilist Summoner",
+        "Nihilist Paralyzer",
+        "Nihilist Ender",
+        "Nihilist Protector"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Nix",
+      "id": "master:nix",
+      "name": "Master of Nixes",
+      "author": "Ferra",
+      "creatures": [
+        "Nix Informer",
+        "Nix Guardian",
+        "Nix Imposter",
+        "Nix Shadowjumper",
+        "Nix Guardian",
+        "Nix Creeper"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Occultist",
+      "id": "master:occultist",
+      "name": "Master of Occultists",
+      "author": "Potrix",
+      "creatures": [
+        "Mirage Occultist",
+        "Zealot Occultist",
+        "Occultist Spellbinder",
+        "Raptor Occultist",
+        "Spider Occultist",
+        "Disciple Occultist"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Ophan",
+      "id": "master:ophan",
+      "name": "Master of Ophans",
+      "author": "Izor",
+      "creatures": [
+        "Burhua Ophan",
+        "Geylian Ophan",
+        "Mitida Ophan",
+        "Enim Ophan",
+        "Narklin Ophan",
+        "Irantha Ophan"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Ossein",
+      "id": "master:ossein",
+      "name": "Master of Osseins",
+      "author": "Graft",
+      "creatures": [
+        "Augmented Ossein",
+        "Scourge Ossein",
+        "Ossein Defender",
+        "Bloody Ossein",
+        "Dusk Ossein",
+        "Igneous Ossein"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Paragon",
+      "id": "master:paragon",
+      "name": "Master of Paragons",
+      "author": "Unaxx",
+      "creatures": [
+        "Ruby Paragon",
+        "Sapphire Paragon",
+        "Opal Paragon",
+        "Diamond Paragon",
+        "Emerald Paragon",
+        "Topaz Paragon"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Phase Warrior",
+      "id": "master:phase-warrior",
+      "name": "Master of Phase Warriors",
+      "author": "Ewyn",
+      "creatures": [
+        "Phase Executioner",
+        "Phase Paladin",
+        "Phase Champion",
+        "Phase Knight",
+        "Phase Spellblade",
+        "Phase Marauder"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Phoenix",
+      "id": "master:phoenix",
+      "name": "Master of Phoenixes",
+      "author": "Dazzess",
+      "creatures": [
+        "Unicorn Vivifier",
+        "Royal Phoenix",
+        "Unicorn Vivifier",
+        "Thunderstruck Phoenix",
+        "Volatile Phoenix",
+        "Frost Phoenix"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Pilwiz",
+      "id": "master:pilwiz",
+      "name": "Master of Pilwizes",
+      "author": "Slash",
+      "creatures": [
+        "Pilwiz Peasant",
+        "Pilwiz Guardian",
+        "Pilwiz Peasant",
+        "Flamehook Pilwiz",
+        "Darkscythe Pilwiz",
+        "Pilwiz Slasher"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Pit Worm",
+      "id": "master:pit-worm",
+      "name": "Master of Pit Worms",
+      "author": "Zinud",
+      "creatures": [
+        "Pit Worm Harbinger",
+        "Accursed Pit Worm",
+        "Vicious Pit Worm",
+        "Spitting Pit Worm",
+        "Pit Worm Tunneler",
+        "Pit Worm Gladiator"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Pit Wraith",
+      "id": "master:pit-wraith",
+      "name": "Master of Pit Wraiths",
+      "author": "Brithyr",
+      "creatures": [
+        "Pit Wraith Overmind",
+        "Pit Wraith Lord",
+        "Pit Wraith Obliterator",
+        "Pit Wraith Dominator",
+        "Pit Wraith Redeemer",
+        "Pit Wraith Liberator"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Plague Doctor",
+      "id": "master:plague-doctor",
+      "name": "Master of Plague Doctors",
+      "author": "Doctor Negative",
+      "creatures": [
+        "Pit Wraith Redeemer",
+        "Plague Quack",
+        "Transient Spectre",
+        "Plague Herbalist",
+        "Plague Scholar",
+        "Plague Alchemist"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Priest",
+      "id": "master:priest",
+      "name": "Master of Priests",
+      "author": "Father Daddson",
+      "creatures": [
+        "Priest of Light",
+        "Mountain Priest",
+        "Priest Vizier",
+        "Water Priest",
+        "Forest Priest",
+        "Fire Priest"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Raven",
+      "id": "master:raven",
+      "name": "Master of Ravens",
+      "author": "Dyvys",
+      "creatures": [
+        "Raven Lord",
+        "Raven Bloodmage",
+        "Aja Birku",
+        "Raven Defiler",
+        "Raven Acolyte",
+        "Raven Batmaster"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Reaper",
+      "id": "master:reaper",
+      "name": "Master of Reapers",
+      "author": "Brindrid",
+      "creatures": [
+        "Cursed Reaper",
+        "Shadow Reaper",
+        "Incursion Reaper",
+        "Bone Reaper",
+        "Blood Reaper",
+        "Soul Reaper"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Revenant",
+      "id": "master:revenant",
+      "name": "Master of Revenants",
+      "author": "Brashen",
+      "creatures": [
+        "Revenant Cabalist",
+        "Revenant Sealord",
+        "Revenant Cabalist",
+        "Revenant Captain",
+        "Revenant Soldier",
+        "Revenant King"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Rift Dancer",
+      "id": "master:rift-dancer",
+      "name": "Master of Rift Dancers",
+      "author": "Zarveo",
+      "creatures": [
+        "Winter Aspect",
+        "Revenant Cabalist",
+        "Mite Gravedigger",
+        "Nadin Rift Dancer",
+        "Inaer Rift Dancer",
+        "Aen Rift Dancer"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Robodomi",
+      "id": "master:robodomi",
+      "name": "Master of Robodomis",
+      "author": "Machinist K-42",
+      "creatures": [
+        "Mechto",
+        "Klyptar",
+        "Zyphra",
+        "Blipzor",
+        "Zarnox",
+        "Grivix"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Salamander",
+      "id": "master:salamander",
+      "name": "Master of Salamanders",
+      "author": "Jaytir",
+      "creatures": [
+        "Earth Salamander",
+        "Wind Salamander",
+        "Fire Salamander",
+        "Thunder Salamander",
+        "Ice Salamander",
+        "Water Salamander"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Sanctus",
+      "id": "master:sanctus",
+      "name": "Master of Sanctuses",
+      "author": "Edo",
+      "creatures": [
+        "Patientias Sanctus",
+        "Temperantias Sanctus",
+        "Industrias Sanctus",
+        "Castitas Sanctus",
+        "Humilitas Sanctus",
+        "Humanitas Sanctus"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Satyr",
+      "id": "master:satyr",
+      "name": "Master of Satyrs",
+      "author": "Henrick",
+      "creatures": [
+        "Satyr Squire",
+        "Satyr Dominator",
+        "Satyr Guardian",
+        "Spry Satyr",
+        "Exiled Satyr",
+        "Satyr Rammer"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Sea Shambler",
+      "id": "master:sea-shambler",
+      "name": "Master of Sea Shamblers",
+      "author": "Stark",
+      "creatures": [
+        "Lugubrious Shambler",
+        "Shambler Juggernaut",
+        "Shambler Recruiter",
+        "Shambler Rescuer",
+        "Amorphous Shambler",
+        "Innocent Shambler"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Seraph",
+      "id": "master:seraph",
+      "name": "Master of Seraphs",
+      "author": "Irinth",
+      "creatures": [
+        "Neralim Seraph",
+        "Siralim Seraph",
+        "Nex Seraph",
+        "Undolim Seraph",
+        "Vanelin Seraph",
+        "Andolin Seraph"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Shade",
+      "id": "master:shade",
+      "name": "Master of Shades",
+      "author": "Mort",
+      "creatures": [
+        "Hoar Shade",
+        "Gateway Shade",
+        "Whispering Shade",
+        "Evernight Shade",
+        "Dungeon Shade",
+        "Drifting Shade"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Shadow",
+      "id": "master:shadow",
+      "name": "Master of Shadows",
+      "author": "Roland",
+      "creatures": [
+        "Shadow Moth",
+        "Shadow Zealot",
+        "Shadow Cobra",
+        "Shadow Juggernaut",
+        "Shadow Demon",
+        "Shadow Wolf"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Shapeshifter",
+      "id": "master:shapeshifter",
+      "name": "Master of Shapeshifters",
+      "author": "Daemn",
+      "creatures": [
+        "Nature Shapeshifter",
+        "Master Shapeshifter",
+        "Shapeshifter Novice",
+        "Death Shapeshifter",
+        "Life Shapeshifter",
+        "Chaos Shapeshifter"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Sin",
+      "id": "master:sin",
+      "name": "Master of Sins",
+      "author": "Damien",
+      "creatures": [
+        "Acedia Sin",
+        "Gula Sin",
+        "Ira Sin",
+        "Luxuria Sin",
+        "Superbia Sin",
+        "Invidia Sin"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Siren",
+      "id": "master:siren",
+      "name": "Master of Sirens",
+      "author": "Anders",
+      "creatures": [
+        "Siren Ascendant",
+        "Siren Soothsayer",
+        "Siren Purifier",
+        "Siren Coercer",
+        "Siren Oracle",
+        "Siren Beguiler"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Skeleton",
+      "id": "master:skeleton",
+      "name": "Master of Skeletons",
+      "author": "Axl",
+      "creatures": [
+        "Skeleton Mortarman",
+        "Skeleton Marksman",
+        "Skeleton Gunslinger",
+        "Skeleton Triggerman",
+        "Skeleton Sniper",
+        "Skeleton Cannoneer"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Slime",
+      "id": "master:slime",
+      "name": "Master of Slimes",
+      "author": "Slippy",
+      "creatures": [
+        "Ectoplasmic Slime",
+        "Paranormal Slime",
+        "Blood Slime",
+        "Mercurial Slime",
+        "Glutinous Slime",
+        "Bile Slime"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Smith",
+      "id": "master:smith",
+      "name": "Master of Smiths",
+      "author": "Olof",
+      "creatures": [
+        "Pestilence Crafter",
+        "Death Crafter",
+        "Hammer Lord",
+        "Crystal Smith",
+        "Brim Smith",
+        "Disease Crafter"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Smog",
+      "id": "master:smog",
+      "name": "Master of Smogs",
+      "author": "Menos",
+      "creatures": [
+        "Smog Lord",
+        "Noxious Smog",
+        "Pestilent Smog",
+        "Scourge Smog",
+        "Noxious Smog",
+        "Cancerous Smog"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Snaptrap",
+      "id": "master:snaptrap",
+      "name": "Master of Snaptraps",
+      "author": "Torne",
+      "creatures": [
+        "Sticky Snaptrap",
+        "Parasitic Snaptrap",
+        "Wizened Snaptrap",
+        "Battrap",
+        "Alluring Snaptrap",
+        "Snaptrap Cultivar"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Soulflayer",
+      "id": "master:soulflayer",
+      "name": "Master of Soulflayers",
+      "author": "Echtrois",
+      "creatures": [
+        "Soulflayer Prober",
+        "Soulflayer Dreamcaster",
+        "Soulflayer Overlord",
+        "Soulflayer Depriver",
+        "Soulflayer Peacemaker",
+        "Soulflayer Drone"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Spacecat",
+      "id": "master:spacecat",
+      "name": "Master of Spacecats",
+      "author": "Felindra",
+      "creatures": [
+        "Furious Spacecat",
+        "Astral Spacecat",
+        "Ancient Spacecat",
+        "Gold Spacecat",
+        "Peculiar Spacecat",
+        "Black Spacecat"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Sparktail",
+      "id": "master:sparktail",
+      "name": "Master of Sparktails",
+      "author": "Phan",
+      "creatures": [
+        "Sparktail Searcher",
+        "Sparktail Professor",
+        "Sparktail Student",
+        "Sparktail Engineer",
+        "Sparktail Courier",
+        "Sparktail Officer"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Spectre",
+      "id": "master:spectre",
+      "name": "Master of Spectres",
+      "author": "Remane",
+      "creatures": [
+        "Nightveil Spectre",
+        "Entropic Spectre",
+        "Doomsday Spectre",
+        "Transient Spectre",
+        "Abyssal Spectre",
+        "Dread Spectre"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Spelljuggler",
+      "id": "master:spelljuggler",
+      "name": "Master of Spelljugglers",
+      "author": "Trisand",
+      "creatures": [
+        "Spelljuggler Opportunist",
+        "Spelljuggler Instructor",
+        "Spelljuggler Trapezist",
+        "Spelljuggler Connoisseur",
+        "Spelljuggler Bedazzler",
+        "Spelljuggler Conservator"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Spellmane",
+      "id": "master:spellmane",
+      "name": "Master of Spellmanes",
+      "author": "Vindeliar",
+      "creatures": [
+        "Dryskin Spellmane",
+        "Venomskin Spellmane",
+        "Cloudskin Spellmane",
+        "Ashskin Spellmane",
+        "Rimeskin Spellmane",
+        "Voltskin Spellmane"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Sphinx",
+      "id": "master:sphinx",
+      "name": "Master of Sphinxes",
+      "author": "Leonault",
+      "creatures": [
+        "Sphinx Healer",
+        "Sphinx Ordainer",
+        "Sphinx Elder",
+        "Sphinx Avenger",
+        "Sphinx Justicar",
+        "Sphinx Zealot"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Spirit",
+      "id": "master:spirit",
+      "name": "Master of Spirits",
+      "author": "Muse",
+      "creatures": [
+        "Clairvoyant Spirit",
+        "Ancient Spirit",
+        "Priest of Light",
+        "Frozen Spirit",
+        "Willow Spirit",
+        "Exalted Spirit"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Stag",
+      "id": "master:stag",
+      "name": "Master of Stags",
+      "author": "Folo",
+      "creatures": [
+        "Stag Royal",
+        "Stag Idol",
+        "Stag Spirit",
+        "Stag Celestial",
+        "Stag Overseer",
+        "Stag Guardian"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Storm",
+      "id": "master:storm",
+      "name": "Master of Storms",
+      "author": "Stromblad",
+      "creatures": [
+        "Hurricane",
+        "Cyclone",
+        "Storm Lord",
+        "Raving Storm",
+        "Red Storm",
+        "Thunder Storm"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Toxdweller",
+      "id": "master:toxdweller",
+      "name": "Master of Toxdwellers",
+      "author": "Aener",
+      "creatures": [
+        "Toxdweller Bloodbather",
+        "Toxdweller Mutant",
+        "Toxdweller Decoy",
+        "Toxdweller Parasite",
+        "Toxdweller Slasher",
+        "Toxdweller Infector"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Tremor",
+      "id": "master:tremor",
+      "name": "Master of Tremors",
+      "author": "Delice",
+      "creatures": [
+        "Ahnok Tremor",
+        "Quamar Tremor",
+        "Gorlum Tremor",
+        "Ahnkol Tremor",
+        "Urhul Tremor",
+        "Quarnok Tremor"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Troll",
+      "id": "master:troll",
+      "name": "Master of Trolls",
+      "author": "Karm",
+      "creatures": [
+        "Troll King",
+        "Troll King",
+        "Troll King",
+        "Troll Arsonist",
+        "Troll Arsonist",
+        "Troll Arsonist"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Underdweller",
+      "id": "master:underdweller",
+      "name": "Master of Underdwellers",
+      "author": "Xypher",
+      "creatures": [
+        "Underdweller Ritesmaster",
+        "Underdweller Ripper",
+        "Underdweller Rot-thief",
+        "Underdweller Hexblade",
+        "Underdweller Fearmonger",
+        "Underdweller Mischiefmaker"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Unguided",
+      "id": "master:unguided",
+      "name": "Master of Unguided",
+      "author": "Sjunnesson",
+      "creatures": [
+        "Unguided Desecrator",
+        "Unguided Sadist",
+        "Unguided Judge",
+        "Unguided Agnostic",
+        "Unguided Heathen",
+        "Unguided Psychic"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Unicorn",
+      "id": "master:unicorn",
+      "name": "Master of Unicorns",
+      "author": "Vitali",
+      "creatures": [
+        "Emerald Paragon",
+        "Unicorn Holycaster",
+        "Mite Gravedigger",
+        "Unicorn Vivifier",
+        "Pegasus",
+        "Unicorn Vivifier"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Uralos",
+      "id": "master:uralos",
+      "name": "Master of Uraloses",
+      "author": "Chum",
+      "creatures": [
+        "Uralos Spellslinger",
+        "Uralos Spearmaster",
+        "Uralos Trickster",
+        "Uralos Knight",
+        "Uralos Healer",
+        "Uralos Savage"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Valkyrie",
+      "id": "master:valkyrie",
+      "name": "Master of Valkyries",
+      "author": "Althea",
+      "creatures": [
+        "Valkyrie Shieldmaiden",
+        "Valkyrie Queen",
+        "Valkyrie Knight",
+        "Valkyrie Scout",
+        "Valkyrie Scout",
+        "Valkyrie Scout"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Voidlord",
+      "id": "master:voidlord",
+      "name": "Master of Voidlords",
+      "author": "Harro",
+      "creatures": [
+        "Imperial Voidlord",
+        "Subversive Voidlord",
+        "Angelic Voidlord",
+        "Feral Voidlord",
+        "Vampiric Voidlord",
+        "Demonic Voidlord"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Vortex",
+      "id": "master:vortex",
+      "name": "Master of Vortexes",
+      "author": "Breeze",
+      "creatures": [
+        "Consuming Vortex",
+        "Sulfuric Vortex",
+        "Untamed Vortex",
+        "Psychic Vortex",
+        "Mana Vortex",
+        "Cerebral Vortex"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Vulpes",
+      "id": "master:vulpes",
+      "name": "Master of Vulpeses",
+      "author": "Benedict",
+      "creatures": [
+        "Cosmos Vulpes",
+        "Terra Vulpes",
+        "Lost Vulpes",
+        "Decaying Vulpes",
+        "Skyward Vulpes",
+        "Spirit Vulpes"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Warhog",
+      "id": "master:warhog",
+      "name": "Master of Warhogs",
+      "author": "Zotar",
+      "creatures": [
+        "Oozing Warhog",
+        "Mystic Warhog",
+        "Plated Warhog",
+        "Barbed Warhog",
+        "Accursed Warhog",
+        "Dire Warhog"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Waspid",
+      "id": "master:waspid",
+      "name": "Master of Waspids",
+      "author": "Auran",
+      "creatures": [
+        "Waspid Guardian",
+        "Waspid Infiltrator",
+        "Waspid Hiveleader",
+        "Waspid Soldier",
+        "Waspid Worker",
+        "Waspid Slicer"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Watcher",
+      "id": "master:watcher",
+      "name": "Master of Watchers",
+      "author": "Seuzan",
+      "creatures": [
+        "Hell Watcher",
+        "Roost Watcher",
+        "Rift Watcher",
+        "Glade Watcher",
+        "Coast Watcher",
+        "Sky Watcher"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Wight",
+      "id": "master:wight",
+      "name": "Master of Wights",
+      "author": "Shad",
+      "creatures": [
+        "Gravebane Wight",
+        "Terror Wight",
+        "Frostbite Wight",
+        "Reclusive Wight",
+        "Dread Wight",
+        "Roofstalker Wight"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Wisp",
+      "id": "master:wisp",
+      "name": "Master of Wisps",
+      "author": "Verdun",
+      "creatures": [
+        "Wisp Seer",
+        "Scheming Wisp",
+        "Wisp Watcher",
+        "Dancing Wisp",
+        "Abyssal Wisp",
+        "Laughing Wisp"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Wolpertinger",
+      "id": "master:wolpertinger",
+      "name": "Master of Wolpertingers",
+      "author": "Nimet",
+      "creatures": [
+        "Viridian Wolpertinger",
+        "Volcanic Wolpertinger",
+        "Vampiric Wolpertinger",
+        "Vile Wolpertinger",
+        "Vicious Wolpertinger",
+        "Volatile Wolpertinger"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Wyvern",
+      "id": "master:wyvern",
+      "name": "Master of Wyverns",
+      "author": "Therron",
+      "creatures": [
+        "Wyvern Daybreaker",
+        "Wyvern Airslayer",
+        "Wyvern Toxicfang",
+        "Wyvern Windrider",
+        "Wyvern Sonicscreecher",
+        "Wyvern Skystalker"
+      ],
+      "aliases": [],
+      "misses": []
+    },
+    {
+      "race": "Yeti",
+      "id": "master:yeti",
+      "name": "Master of Yetis",
+      "author": "Bjorn",
+      "creatures": [
+        "Snowsting Yeti",
+        "Coldslam Yeti",
+        "Rimefist Yeti",
+        "Icemane Yeti",
+        "Frostbite Yeti",
+        "Chillbreeze Yeti"
+      ],
+      "aliases": [],
+      "misses": []
+    }
+  ],
+  "realmPackRules": {
+    "storyStartByRealm": {
+      "Blood Grove": 1,
+      "Frostbite Caverns": 4,
+      "Caustic Reactor": 7,
+      "Titan's Wound": 10,
+      "Path of the Damned": 13,
+      "The Swamplands": 16,
+      "Refuge of the Magi": 19,
+      "Great Pandemonium": 22,
+      "Azure Dream": 25,
+      "Temple of Lies": 28,
+      "Cutthroat Jungle": 31,
+      "Arachnid Nest": 34,
+      "Eternity's End": 37,
+      "Where the Dead Ships Dwell": 40,
+      "Faraway Enclave": 43,
+      "The Barrens": 46,
+      "Unsullied Meadows": 49,
+      "Bastion of the Void": 52,
+      "Torture Chamber": 55,
+      "Kingdom of Heretics": 58,
+      "Sanctum Umbra": 61,
+      "Forgotten Lab": 64,
+      "Damarel": 64,
+      "Forbidden Depths": 64,
+      "Land of Breath and Balance": 64,
+      "Overgrown Temple": 64,
+      "Astral Gallery": 64,
+      "Gambler's Hive": 64,
+      "Fae Lands": 64,
+      "Amalgam Gardens": 64
+    },
+    "milestoneDepths": [
+      64,
+      240,
+      415
+    ],
+    "creaturesPerPack": 6,
+    "maxDepthForGateCompanions": 240,
+    "selection": "Filter statted creatures with a realm acquisition claim for the realm and realmDepth <= targetDepth; sort by sha256(f\"{realm}|{depth}|{creatureId}\") and take the first 6 distinct creature IDs."
+  }
+}

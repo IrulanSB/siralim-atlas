@@ -1,8 +1,19 @@
-import type { BaselineOptions, GearMode, SimOptions, SimScenario } from './types';
+import type {
+  BaselineOptions, GearMode, ScenarioEnemySpec, SimEncounter, SimEnemyGem, SimOptions, SimScenario,
+} from './types';
 import { DEFAULT_SIM_OPTIONS } from './types';
 import type { StorageLike } from '../playbookStore';
 
-export const SIM_OPTIONS_KEY = 'atlas.sim.options.v1';
+export const SIM_OPTIONS_KEY = 'atlas.sim.options.v2';
+export const LEGACY_SIM_OPTIONS_KEY = 'atlas.sim.options.v1';
+
+export const MAX_ENCOUNTER_WAVES = 10;
+export const MAX_ENCOUNTER_ENEMIES_PER_WAVE = 6;
+export const MAX_ENEMY_TRAITS = 6;
+export const MAX_ENEMY_GEMS = 6;
+export const MAX_GEM_PROPERTIES = 3;
+
+const SIM_SCENARIOS: readonly SimScenario[] = ['dummy', 'realm', 'boss', 'library', 'custom'];
 
 function defaultStorage(): StorageLike | null {
   try {
@@ -19,15 +30,143 @@ function asFiniteNumber(v: unknown, fallback: number, min: number, max: number):
   return Math.max(min, Math.min(max, n));
 }
 
+function clampNumber(v: unknown, fallback: number, min: number, max: number): number {
+  return asFiniteNumber(v, fallback, min, max);
+}
+
+function clampInt(v: unknown, fallback: number, min: number, max: number): number {
+  return Math.round(asFiniteNumber(v, fallback, min, max));
+}
+
+function trimString(v: unknown, maxLen = 200): string | null {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  if (!s) return null;
+  return s.length > maxLen ? s.slice(0, maxLen) : s;
+}
+
+function normalizeOptionalLevel(v: unknown): number | null {
+  if (v == null) return null;
+  if (typeof v === 'string' && v.trim() === '') return null;
+  if (typeof v !== 'number' && typeof v !== 'string') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(1, Math.min(100000, Math.round(n)));
+}
+
+function sanitizeStringList(v: unknown, max: number, itemMaxLen = 200): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of v) {
+    if (out.length >= max) break;
+    const s = trimString(raw, itemMaxLen);
+    if (!s || seen.has(s)) continue;
+    seen.add(s);
+    out.push(s);
+  }
+  return out;
+}
+
+function sanitizeGems(v: unknown): SimEnemyGem[] {
+  if (!Array.isArray(v)) return [];
+  const out: SimEnemyGem[] = [];
+  for (const raw of v) {
+    if (out.length >= MAX_ENEMY_GEMS) break;
+    if (!raw || typeof raw !== 'object') continue;
+    const g = raw as { spellId?: unknown; tier?: unknown; propertyIds?: unknown };
+    const spellId = trimString(g.spellId, 200);
+    if (!spellId) continue;
+    const tier = clampInt(g.tier, 1, 1, 15);
+    const propIds = sanitizeStringList(g.propertyIds, MAX_GEM_PROPERTIES, 200);
+    const gem: SimEnemyGem = { spellId, tier };
+    if (propIds.length) gem.propertyIds = propIds;
+    out.push(gem);
+  }
+  return out;
+}
+
+function sanitizeProxyStats(v: unknown): ScenarioEnemySpec['proxyStats'] | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const p = v as Record<string, unknown>;
+  const keys = ['health', 'attack', 'intelligence', 'defense', 'speed'] as const;
+  const out: { health: number; attack: number; intelligence: number; defense: number; speed: number } = {
+    health: 0, attack: 0, intelligence: 0, defense: 0, speed: 0,
+  };
+  for (const k of keys) {
+    const n = typeof p[k] === 'number' ? p[k] as number : typeof p[k] === 'string' ? Number(p[k]) : NaN;
+    if (!Number.isFinite(n)) return undefined;
+    out[k] = Math.max(0, Math.min(1e15, n));
+  }
+  return out;
+}
+
+function sanitizeEnemy(raw: unknown): ScenarioEnemySpec | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const creatureId = trimString(o.creatureId, 200);
+  if (!creatureId) return null;
+
+  const spec: ScenarioEnemySpec = {
+    creatureId,
+    fusionId: trimString(o.fusionId, 200),
+    traitIds: sanitizeStringList(o.traitIds, MAX_ENEMY_TRAITS, 200),
+    gems: sanitizeGems(o.gems),
+    level: normalizeOptionalLevel(o.level),
+    statScale: clampNumber(o.statScale, 1, 0.01, 100),
+    isBoss: o.isBoss === true,
+  };
+  const label = trimString(o.label, 120);
+  if (label) spec.label = label;
+  const proxyStats = sanitizeProxyStats(o.proxyStats);
+  if (proxyStats) spec.proxyStats = proxyStats;
+  const proxyClass = trimString(o.proxyClass, 60);
+  if (proxyClass) spec.proxyClass = proxyClass;
+  return spec;
+}
+
+/** Sanitize a custom-builder encounter payload. Returns null when no usable enemy remains. */
+export function normalizeSimEncounter(input: unknown): SimEncounter | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as { waves?: unknown; label?: unknown };
+  if (!Array.isArray(raw.waves)) return null;
+
+  const waves: ScenarioEnemySpec[][] = [];
+  for (const rawWave of raw.waves.slice(0, MAX_ENCOUNTER_WAVES)) {
+    let rawEnemies: unknown;
+    if (Array.isArray(rawWave)) {
+      rawEnemies = rawWave;
+    } else if (rawWave && typeof rawWave === 'object') {
+      rawEnemies = (rawWave as { enemies?: unknown }).enemies;
+    } else {
+      continue;
+    }
+    if (!Array.isArray(rawEnemies)) continue;
+    const enemies: ScenarioEnemySpec[] = [];
+    for (const rawEnemy of rawEnemies) {
+      if (enemies.length >= MAX_ENCOUNTER_ENEMIES_PER_WAVE) break;
+      const enemy = sanitizeEnemy(rawEnemy);
+      if (enemy) enemies.push(enemy);
+    }
+    if (enemies.length > 0) waves.push(enemies);
+  }
+  if (waves.length === 0) return null;
+
+  const label = trimString(raw.label, 120);
+  return label ? { label, waves } : { waves };
+}
+
 export function normalizeSimOptions(input: unknown): SimOptions {
   const obj = (input && typeof input === 'object' ? input : {}) as Partial<SimOptions>;
   const baselineIn = (obj.baseline && typeof obj.baseline === 'object' ? obj.baseline : {}) as Partial<BaselineOptions>;
   const dummyIn = (obj.dummy && typeof obj.dummy === 'object' ? obj.dummy : {}) as Partial<SimOptions['dummy']>;
-  const scenario: SimScenario = obj.scenario === 'realm' || obj.scenario === 'boss' ? obj.scenario : 'dummy';
+  const scenario: SimScenario = SIM_SCENARIOS.includes(obj.scenario as SimScenario)
+    ? (obj.scenario as SimScenario)
+    : 'dummy';
   const gearMode: GearMode = obj.gearMode === 'max' ? 'max' : 'benchmark';
   return {
-    level: Math.round(asFiniteNumber(obj.level, DEFAULT_SIM_OPTIONS.level, 1, 100000)),
-    horizon: Math.round(asFiniteNumber(obj.horizon, DEFAULT_SIM_OPTIONS.horizon, 1, 20)),
+    level: clampInt(obj.level, DEFAULT_SIM_OPTIONS.level, 1, 100000),
+    horizon: clampInt(obj.horizon, DEFAULT_SIM_OPTIONS.horizon, 1, 20),
     scenario,
     gearMode,
     baseline: {
@@ -40,15 +179,35 @@ export function normalizeSimOptions(input: unknown): SimOptions {
       hp: dummyIn.hp == null ? null : Math.round(asFiniteNumber(dummyIn.hp, 1000, 1, 1_000_000_000)),
       defense: dummyIn.defense == null ? null : Math.round(asFiniteNumber(dummyIn.defense, 0, 0, 1_000_000_000)),
     },
+    scenarioId: trimString(obj.scenarioId, 200),
+    realmDepth: clampInt(obj.realmDepth, DEFAULT_SIM_OPTIONS.realmDepth, 1, 99999),
+    enemyLevel: normalizeOptionalLevel(obj.enemyLevel),
+    encounter: normalizeSimEncounter(obj.encounter),
   };
+}
+
+function readStoredJson(storage: StorageLike, key: string): unknown | undefined {
+  const raw = storage.getItem(key);
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 export function loadSimOptions(storage: StorageLike | null = defaultStorage()): SimOptions {
   if (!storage) return normalizeSimOptions(DEFAULT_SIM_OPTIONS);
   try {
-    const raw = storage.getItem(SIM_OPTIONS_KEY);
-    if (!raw) return normalizeSimOptions(DEFAULT_SIM_OPTIONS);
-    return normalizeSimOptions(JSON.parse(raw));
+    const v2 = readStoredJson(storage, SIM_OPTIONS_KEY);
+    if (v2 !== undefined && v2 !== null && typeof v2 === 'object' && !Array.isArray(v2)) {
+      return normalizeSimOptions(v2);
+    }
+    const v1 = readStoredJson(storage, LEGACY_SIM_OPTIONS_KEY);
+    if (v1 !== undefined && v1 !== null && typeof v1 === 'object' && !Array.isArray(v1)) {
+      return normalizeSimOptions(v1);
+    }
+    return normalizeSimOptions(DEFAULT_SIM_OPTIONS);
   } catch {
     return normalizeSimOptions(DEFAULT_SIM_OPTIONS);
   }
@@ -56,5 +215,9 @@ export function loadSimOptions(storage: StorageLike | null = defaultStorage()): 
 
 export function saveSimOptions(options: SimOptions, storage: StorageLike | null = defaultStorage()): void {
   if (!storage) return;
-  try { storage.setItem(SIM_OPTIONS_KEY, JSON.stringify(normalizeSimOptions(options))); } catch { /* ignore quota */ }
+  try {
+    storage.setItem(SIM_OPTIONS_KEY, JSON.stringify(normalizeSimOptions(options)));
+  } catch {
+    /* ignore quota */
+  }
 }
