@@ -272,7 +272,7 @@ function NetherBlueprint({ slot, slotIndex, data, index, patch, openPicker, open
           <span className="wb-toggle-title">Plan a Nether Stone</span>
           <span className="wb-toggle-sub">
             {canPlan
-              ? `Record the random rolls you are aiming for: up to ${maxTraits} traits, ${maxSpells} spells, extra Spell Gem slots and a rarity budget.`
+              ? `Record the random rolls to aim for: up to ${maxTraits} traits, ${maxSpells} spells, extra Spell Gem slots and a rarity budget.`
               : `Set the Artifact to tier 50 and turn on the post-50 upgrade to unlock this slot (currently tier ${tier}${art.extraUpgrade ? ', upgrade on' : ', upgrade off'}).`}
           </span>
         </span>
@@ -281,7 +281,7 @@ function NetherBlueprint({ slot, slotIndex, data, index, patch, openPicker, open
       {nether.enabled && !canPlan ? (
         <p className="wb-hint is-warn" role="status">
           <AlertTriangle size={13} aria-hidden="true" />
-          The blueprint is on, but the Nether Slot needs Artifact tier 50 plus the post-50 upgrade. Raise the tier or turn the upgrade on — Checks reports this. Your entries are kept.
+          The blueprint is on, but the Nether Slot needs Artifact tier 50 plus the post-50 upgrade. Raise the tier or turn the upgrade on — Checks reports this. Entries are kept.
         </p>
       ) : null}
 
@@ -305,12 +305,12 @@ function NetherBlueprint({ slot, slotIndex, data, index, patch, openPicker, open
             <p className="wb-nether-estimate">
               {listCost > 0 ? (
                 <>
-                  Community rarity estimate for the listed rolls: <strong>{formatNumber(listCost)}</strong>{' '}
+                  Estimated rarity cost for the listed rolls: <strong>{formatNumber(listCost)}</strong>{' '}
                   ({chosenTraits} trait roll{chosenTraits === 1 ? '' : 's'} × {formatNumber(rules.traitRarityCost)} + {chosenSpells} spell roll{chosenSpells === 1 ? '' : 's'} × {formatNumber(rules.spellRarityCost)}).
                   A budget guide, not a guarantee.
                 </>
               ) : (
-                <>Rarity is the stone&rsquo;s budget for its random rolls. Trait and spell costs are community estimates, not guarantees.</>
+                <>Rarity is the stone&rsquo;s budget for its random rolls. Trait and spell costs are estimates, not guarantees.</>
               )}
             </p>
           </div>
@@ -389,13 +389,13 @@ function NetherBlueprint({ slot, slotIndex, data, index, patch, openPicker, open
       ) : canPlan ? (
         <p className="wb-nether-idle">
           <Info size={13} aria-hidden="true" />
-          The Nether Slot is open. Turn on &ldquo;Plan a Nether Stone&rdquo; to record the random rolls you are aiming for.
+          The Nether Slot is open. Turn on &ldquo;Plan a Nether Stone&rdquo; to record the random rolls to aim for.
         </p>
       ) : (
         <p className="wb-nether-idle">
           <Lock size={13} aria-hidden="true" />
           The Nether Slot unlocks at Artifact tier 50 with the post-50 upgrade (+{formatNumber(data.rules.artifactCosts.extraUpgrade)} Brimstone).
-          Lowering the tier later keeps your blueprint and flags it in Checks.
+          Lowering the tier later keeps the blueprint and flags it in Checks.
         </p>
       )}
 
@@ -706,7 +706,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
         <span className={artType ? undefined : 'muted'}>
           {artType
             ? artType.note
-            : 'Choose a type to set the Artifact’s base stat and when its Spell Slot fires. You can plan slots first — Checks will remind you to pick a type.'}
+            : 'Choose a type to set the Artifact’s base stat and when its Spell Slot fires. Plan slots first — Checks will flag a missing type.'}
         </span>
       </p>
 
@@ -826,7 +826,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
       <div className="wb-artslots">{slotRows}</div>
       <p className="wb-footnote">
         <Info size={13} aria-hidden="true" />
-        <span>{rules.artifactRules.unsocketing} Lowering the tier never clears a slot — it stays visible with a warning until you clear it or raise the tier again.</span>
+        <span>{rules.artifactRules.unsocketing} Lowering the tier never clears a slot — it stays visible with a warning until it is cleared or the tier is raised again.</span>
       </p>
 
       {/* --- Nether blueprint --- */}

@@ -306,8 +306,8 @@ export function NumbersPage() {
   if (!build) {
     return (
       <div className="sim-page">
-        <EmptyState icon={<BarChart3 size={20} />} title="This build isn’t in your library" action={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} /> Back to builds</Link>}>
-          It may have been deleted, or it was saved in another browser.
+        <EmptyState icon={<BarChart3 size={20} />} title="Build not found" action={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Back to Saved builds</Link>}>
+          This build isn’t in Saved builds. It may have been removed, or saved on another device.
         </EmptyState>
       </div>
     );
@@ -494,7 +494,7 @@ export function NumbersPage() {
 
                 <h3>By source</h3>
                 {e.breakdown.length === 0 ? (
-                  <p className="sim-panel-note">No modeled damage was dealt. Check the coverage list below for unmodeled effects.</p>
+                  <p className="sim-panel-note">No modeled damage was dealt; unmodeled effects are listed in the coverage section below.</p>
                 ) : (
                   <>
                     <div className="numbers-breakdown">

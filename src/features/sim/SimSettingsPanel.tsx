@@ -67,7 +67,7 @@ export function SimSettingsPanel({ options, onChange, compact = false, showScena
       ? `Explicit override active at enemy Lv ${fmt(resolved.enemyLevel)}${enemyFixed ? ` (scenario default is Lv ${fmt(enemyAuto)}${gateTag ? ` for ${gateTag}` : ''}).` : '.'} Leave blank to restore the default.`
       : enemyFixed
         ? `Using scenario-fixed enemy Lv ${fmt(resolved.enemyLevel)}${gateTag ? ` (${gateTag}; allies are fixed at Lv ${fmt(resolved.allyLevel)})` : ''}. Enter a number to override.`
-        : `Enemy level follows your Level (Lv ${fmt(resolved.enemyLevel)}). Enter a number to override.`;
+        : `Enemy level follows the scenario Level (Lv ${fmt(resolved.enemyLevel)}). Enter a number to override.`;
   const rdHelper = rdTag?.title
     ?? 'Realm Depth is metadata only: it never scales enemy level or blocks a scenario.';
 

@@ -371,58 +371,74 @@ export interface MetaData {
 }
 
 // ---------------------------------------------------------------------------
-// Community build library (decoded from public Siralim Planner links)
+// Shared builds (owner-approved public submissions only)
 // ---------------------------------------------------------------------------
-export interface CommunityBuildExtras {
+export interface SharedBuildExtras {
   fusionCount: number;
   anointmentCount: number;
   relicCount: number;
   netherTraitCount: number;
   artifactTraitCount: number;
   creatureCount: number;
-  /** Pieces the Siralim Planner link format does not encode. */
   missing: string[];
 }
 
-export interface CommunityBuildRecord {
-  /** Stable id, e.g. "community:chain-lightning-evoker". */
+export interface SharedBuildRecord {
+  /** Stable id, e.g. "shared:chain-lightning-evoker". */
   id: string;
   slug: string;
+  /** Packet reference id for local receipts. */
+  submissionId?: string | null;
+  /** Public title. */
   name: string;
-  /** Build name used when a copy is added to My builds, e.g. "Evoker — Chain Lightning Evoker". */
+  /** Build name used when a copy is added to Saved builds, e.g. "Evoker — Chain Lightning Evoker". */
   buildName: string;
-  specName: string | null;
   specId: string | null;
+  specName: string | null;
   anySpec: boolean;
-  author: string;
-  credit: string;
-  stage: string;
+  stage: 'story' | 'post-story' | 'gotg' | 'guilds' | 'unknown';
   stageLabel: string;
   rd: number | null;
   experimental: boolean;
-  confidence: '2.0' | '2.0-era' | 'legacy';
-  confidenceLabel: string;
+  tags: string[];
+  /** Public submitter credit name. */
+  author: string;
+  credit: string;
   description: string;
-  mandatory: string;
-  gate: string;
-  weakness: string;
-  setup: string;
-  anointNotes: string;
-  relicNotes: string;
-  creaturesText: string;
-  sourceLabel: string;
-  sourceUrl: string;
-  plannerUrl: string;
-  directoryUrl: string;
-  /** Where the post/thread was found and when (harvest provenance), or the directory note. */
-  provenanceNote?: string;
+  whenToUse?: string;
+  mandatory?: string;
+  gate?: string;
+  weakness?: string;
+  setup?: string;
+  anointNotes?: string;
+  relicNotes?: string;
+  contentWarnings?: string[];
+  /** License id, e.g. "cc-by-4.0". */
+  license: string;
+  /** Reviewer display name, e.g. "IrulanSB". */
+  reviewer: string;
+  reviewerNote?: string;
+  reviewedAt: string;
+  approvedAt: string;
+  publishedRevision: number;
+  /** Optional source post/video. */
+  sourceUrl?: string | null;
+  /** Optional provenance planner link. */
+  plannerUrl?: string | null;
+  provenanceNote: string;
   build: Build;
-  extras: CommunityBuildExtras;
+  extras: SharedBuildExtras;
 }
 
-export interface CommunityBuildLibrary {
-  meta: { generatedAt: string; count: number; planner: string; directory: string; note: string };
-  builds: CommunityBuildRecord[];
+export interface SharedBuildLibrary {
+  meta: {
+    schemaVersion: number;
+    generatedAt: string;
+    count: number;
+    reviewPolicy: string;
+    note: string;
+  };
+  builds: SharedBuildRecord[];
 }
 
 export interface AppData {
@@ -439,7 +455,7 @@ export interface AppData {
   gemProps: GemProp[];
   reference: ReferenceData;
   rules: RulesData;
-  communityBuilds: CommunityBuildLibrary;
+  sharedBuilds: SharedBuildLibrary;
   scenarios: ScenariosData;
 }
 
@@ -458,6 +474,7 @@ export interface DataIndexes {
   artModById: Map<string, ArtifactMod>;
   gemPropById: Map<string, GemProp>;
   artifactTypeById: Map<string, ArtifactType>;
+  sharedBuildById?: Map<string, SharedBuildRecord>;
   scenarioById: Map<string, ScenarioDef>;
 }
 
@@ -514,8 +531,8 @@ export interface Build {
   updatedAt: string;
   dataVersion: string;
   isSample?: boolean;
-  /** Community build this copy was made from; drives its origin links and guide header. */
-  originCommunityId?: string;
+  /** Approved shared build this copy was made from; drives its origin links and guide header. */
+  originSharedId?: string;
   notes: string;
   specializationId: string | null;
   party: PartySlot[];

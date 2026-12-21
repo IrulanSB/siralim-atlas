@@ -170,7 +170,7 @@ export function PartyNav({ variant, build, activeSlot, issues, data, index, onSe
       </div>
 
       {rail && (
-        <p className="wb-party-foot">Pick a slot to edit it. Every change saves to this browser as you go.</p>
+        <p className="wb-party-foot">Pick a slot to edit it. Changes save automatically on this device.</p>
       )}
     </nav>
   );

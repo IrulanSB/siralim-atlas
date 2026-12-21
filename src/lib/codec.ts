@@ -2,11 +2,20 @@ import LZString from 'lz-string';
 import type { Build } from './types';
 import { createEmptyBuild, makeEmptyArtifact, makeEmptyGem, makeEmptyNether, syncGemSlots } from './build';
 import type { AppData, DataIndexes } from './types';
+import {
+  migrateLegacyBuild,
+  normalizeOriginSharedId,
+  stripLegacyCommunityNotes,
+} from './buildMigration';
+
+export { migrateLegacyBuild, normalizeOriginSharedId, stripLegacyCommunityNotes } from './buildMigration';
 
 export const SHARE_PREFIX = 'SA1';
 
 export function encodeBuild(build: Build): string {
-  const { isSample: _isSample, ...rest } = build;
+  // Share codes always carry the normalized build (legacy community origins/notes stripped).
+  const normalized = migrateLegacyBuild(build) ?? build;
+  const { isSample: _isSample, ...rest } = normalized;
   return SHARE_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify(rest));
 }
 
@@ -96,14 +105,16 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
     return slot;
   });
   const iso = new Date().toISOString();
+  const hadLegacyOrigin = 'originCommunityId' in obj || 'originPresetId' in obj;
+  const originSharedId = normalizeOriginSharedId(obj.originSharedId);
   const build: Build = {
     ...base,
     name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim().slice(0, 120) : 'Imported build',
     createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : iso,
     updatedAt: iso,
     dataVersion: base.dataVersion,
-    originCommunityId: typeof obj.originCommunityId === 'string' ? obj.originCommunityId : undefined,
-    notes: typeof obj.notes === 'string' ? obj.notes : '',
+    ...(originSharedId ? { originSharedId } : {}),
+    notes: stripLegacyCommunityNotes(typeof obj.notes === 'string' ? obj.notes : '', { aggressive: hadLegacyOrigin }),
     specializationId: typeof obj.specializationId === 'string' ? obj.specializationId : null,
     party,
     perkRanks: isObject(obj.perkRanks) ? Object.fromEntries(Object.entries(obj.perkRanks).filter(([, v]) => typeof v === 'number')) as Record<string, number> : {},

@@ -355,7 +355,7 @@ export function TeamPanel({ build }: { build: Build }) {
             <div className="eyebrow">02 · Perk tree</div>
             <h2 id="team-perks-title" className="team-section-title">Perks{spec ? ` — ${spec.name}` : ''}</h2>
             <p className="team-section-help">
-              Perk ranks for the chosen specialization only. Points are earned from Realm Quests and shared across specializations; the planner tracks spend, not how many you own.
+              Perk ranks for the chosen specialization only. Points are earned from Realm Quests and shared across specializations. Atlas tracks total spend, but does not track unspent perk points.
             </p>
           </div>
           <div className="team-section-meta">
@@ -428,7 +428,7 @@ export function TeamPanel({ build }: { build: Build }) {
           )}
           <p className="team-helpbox">
             <Info size={14} aria-hidden="true" />
-            <span>{data.rules.teamRules.perkPointRule} Ranks in other specializations are kept when you switch.</span>
+            <span>{data.rules.teamRules.perkPointRule} Ranks in other specializations are kept when switching.</span>
           </p>
         </div>
       </section>
@@ -440,7 +440,7 @@ export function TeamPanel({ build }: { build: Build }) {
             <div className="eyebrow">03 · Borrowed perks</div>
             <h2 id="team-anoint-title" className="team-section-title">Anointments</h2>
             <p className="team-section-help">
-              Equip eligible perks from any specialization. Anointment use does not require the specialization that owns the perk.
+              Equip eligible perks from any specialization. Anointment use does not require the specialization that grants the perk.
             </p>
           </div>
           <div className="team-section-meta">
@@ -712,7 +712,7 @@ export function TeamPanel({ build }: { build: Build }) {
             <div className="eyebrow">05 · Account bonuses</div>
             <h2 id="team-cards-title" className="team-section-title">Card targets</h2>
             <p className="team-section-help">
-              Track how many cards you need for a family&apos;s account-wide set bonuses. Pick a target tier; reached tiers are highlighted.
+              Track how many cards are needed for a family&apos;s account-wide set bonuses. Pick a target tier; reached tiers are highlighted.
             </p>
           </div>
           <div className="team-section-meta">
@@ -893,7 +893,7 @@ export function TeamPanel({ build }: { build: Build }) {
             <p>
               <ExternalLink size={14} aria-hidden="true" />
               <span>
-                Reference: <a href={GUILD_WIKI_URL} target="_blank" rel="noreferrer noopener">Siralim Ultimate Wiki — Guilds (community)</a>
+                Reference: <a href={GUILD_WIKI_URL} target="_blank" rel="noreferrer noopener">Siralim Ultimate Wiki — Guilds</a>
               </span>
             </p>
           </div>

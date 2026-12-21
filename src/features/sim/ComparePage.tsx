@@ -1,30 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, CheckCircle2, ExternalLink, Info, Plus, RotateCcw, Scale, Search, Sparkles, Trophy, X,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, CheckCircle2, ExternalLink, Info, Plus, RotateCcw, Scale, Search, ShieldCheck, Sparkles, Trophy, Upload, X,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds } from '../../lib/store';
 import {
-  communityEntry,
+  defaultSharedAnchors,
   formatCompareKey,
   initialCompareSelection,
   loadComparePicks,
   myBuildEntry,
+  parseCompareKey,
   parseCompareSearch,
   resolveCompareEntries,
   saveComparePicks,
   serializeCompareSearch,
+  sharedEntry,
   suggestRelevantLibrary,
   type CompareEntry,
   type LibrarySuggestion,
 } from '../../lib/compare';
+import { sharedBuildById, sharedBuildsOf, sharedOriginOf, sharedSpecLabel } from '../../lib/sharedBuilds';
 import { deriveParty } from '../../lib/sim/derive';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
 import { loadSimOptions, saveSimOptions } from '../../lib/sim/settings';
 import type { SimOptions, SimResult } from '../../lib/sim/types';
-import type { AppData, Build, CommunityBuildRecord, DataIndexes, PartySlot, RelicPlan } from '../../lib/types';
+import type { AppData, Build, DataIndexes, PartySlot, RelicPlan, SharedBuildRecord } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
 import { EmptyState, Modal } from '../../components/ui';
@@ -89,7 +92,7 @@ function deriveCoveragePct(build: Build, data: AppData, index: DataIndexes, opti
 }
 
 function recordCoveragePct(
-  record: CommunityBuildRecord,
+  record: SharedBuildRecord,
   data: AppData,
   index: DataIndexes,
   options: SimOptions,
@@ -103,10 +106,25 @@ function recordCoveragePct(
   return pct;
 }
 
+function buildCoveragePct(
+  build: Build,
+  data: AppData,
+  index: DataIndexes,
+  options: SimOptions,
+  sig: string,
+  cache: Map<string, number | null>,
+): number | null {
+  const key = `${sig}|b:${build.id}`;
+  if (cache.has(key)) return cache.get(key) ?? null;
+  const pct = deriveCoveragePct(build, data, index, options);
+  cache.set(key, pct);
+  return pct;
+}
+
 /**
  * Build a bounded modeled-coverage map for the anchor + its top base-similarity
- * candidates (plus any currently selected library records). Ranked coverage is
- * memoized per data index / options signature so re-renders stay cheap.
+ * candidates (plus any currently selected entries). Ranked coverage is memoized
+ * per data index / options signature so re-renders stay cheap.
  */
 function computeCoverageMap(
   anchorBuild: Build | null,
@@ -123,8 +141,9 @@ function computeCoverageMap(
   const anchorPct = deriveCoveragePct(anchorBuild, data, index, options);
   if (anchorPct != null) {
     map[anchorBuild.id] = anchorPct;
-    // The helper looks up the anchor's origin record id first; point it at the live anchor coverage.
-    if (anchorBuild.originCommunityId) map[anchorBuild.originCommunityId] = anchorPct;
+    const origin = sharedOriginOf(data, anchorBuild);
+    const originId = origin?.id ?? anchorBuild.originSharedId;
+    if (originId) map[originId] = anchorPct;
   }
 
   const base = suggestRelevantLibrary(anchorBuild, data, index, COVERAGE_SHORTLIST, { preferCoverage: false });
@@ -133,9 +152,18 @@ function computeCoverageMap(
     if (pct != null) map[suggestion.record.id] = pct;
   }
   for (const entry of extraEntries) {
-    if (!entry.record) continue;
-    const pct = recordCoveragePct(entry.record, data, index, options, sig, cache);
-    if (pct != null) map[entry.record.id] = pct;
+    if (entry.record) {
+      const pct = recordCoveragePct(entry.record, data, index, options, sig, cache);
+      if (pct != null) map[entry.record.id] = pct;
+    } else {
+      const pct = buildCoveragePct(entry.build, data, index, options, sig, cache);
+      if (pct != null) {
+        map[entry.build.id] = pct;
+        const origin = sharedOriginOf(data, entry.build);
+        const originId = origin?.id ?? entry.build.originSharedId;
+        if (originId) map[originId] = pct;
+      }
+    }
   }
   return map;
 }
@@ -162,6 +190,7 @@ interface InitialPicksArgs extends RoutePickArgs {
  * Resolve raw persisted keys (`b=` / sessionStorage) against the live store.
  * Per-build routes always keep the fixed anchor in slot 1; global routes keep the
  * helper's order and dedupe. Returns null when no key resolves to a live entry.
+ * Retired `lib:` keys from the old collection resolve to nothing and are dropped here.
  */
 function normalizeKeysForRoute(rawKeys: string[], args: RoutePickArgs): string[] | null {
   if (rawKeys.length === 0) return null;
@@ -178,13 +207,15 @@ function normalizeKeysForRoute(rawKeys: string[], args: RoutePickArgs): string[]
   return resolved.length > 0 ? resolved.map((entry) => entry.key) : null;
 }
 
-/** Smart auto-fill: per-build route uses the fixed anchor; global uses latest My build or a default community anchor. */
-function autoFillPicks(args: Pick<InitialPicksArgs, 'id' | 'anchorBuild' | 'builds' | 'data' | 'index' | 'options'>): {
-  keys: string[];
-  autoKeys: string[];
-} {
+/**
+ * Auto-fill handled entirely by initialCompareSelection:
+ * - empty shared collection: explicit anchor first, then latest updated saved builds;
+ * - shared collection present: explicit anchor -> latest saved -> default shared anchor,
+ *   then relevant shared suggestions only.
+ */
+function autoFillPicks(args: Pick<InitialPicksArgs, 'id' | 'anchorBuild' | 'builds' | 'data' | 'index' | 'options'>): string[] {
   const { id, anchorBuild, builds, data, index, options } = args;
-  if (id && !anchorBuild) return { keys: [], autoKeys: [] };
+  if (id && !anchorBuild) return [];
   const bootstrapAnchor = id
     ? anchorBuild
     : initialCompareSelection({ myBuilds: builds, data, index, limit: 1 }).entries[0]?.build ?? null;
@@ -198,23 +229,19 @@ function autoFillPicks(args: Pick<InitialPicksArgs, 'id' | 'anchorBuild' | 'buil
     coverageByRecord,
     preferCoverage: true,
   });
-  return {
-    keys: selection.entries.map((entry) => entry.key),
-    autoKeys: selection.entries.slice(1).map((entry) => entry.key),
-  };
+  return selection.entries.map((entry) => entry.key);
 }
 
-function resolveInitialPicks(args: InitialPicksArgs): { keys: string[]; autoKeys: string[] } {
+function resolveInitialPicks(args: InitialPicksArgs): string[] {
   const { id, scope, anchorBuild, builds, data, index, search, options } = args;
-  if (id && !anchorBuild) return { keys: [], autoKeys: [] };
+  if (id && !anchorBuild) return [];
   const routeArgs: RoutePickArgs = { id, anchorBuild, builds, data };
 
   const fromUrl = normalizeKeysForRoute(parseCompareSearch(search), routeArgs);
-  // Persisted/URL picks were not auto-filled this session, so they get generic source labels.
-  if (fromUrl) return { keys: fromUrl, autoKeys: [] };
+  if (fromUrl) return fromUrl;
 
   const fromSession = normalizeKeysForRoute(loadComparePicks(scope), routeArgs);
-  if (fromSession) return { keys: fromSession, autoKeys: [] };
+  if (fromSession) return fromSession;
 
   return autoFillPicks({ id, anchorBuild, builds, data, index, options });
 }
@@ -242,23 +269,87 @@ function specNameForBuild(build: Build, index: DataIndexes): string {
   return index.specById.get(build.specializationId)?.name ?? build.specializationId;
 }
 
-function confidenceBadge(rec: CommunityBuildRecord): { text: string; tone: 'good' | 'warn' | 'legacy'; title: string } {
-  if (rec.confidence === '2.0') return { text: '2.0 era', tone: 'good', title: rec.confidenceLabel };
-  if (rec.confidence === '2.0-era') return { text: '2.0 beta era', tone: 'warn', title: rec.confidenceLabel };
-  return { text: 'Pre-2.0 era', tone: 'legacy', title: rec.confidenceLabel };
+function sharedAuthorName(rec: SharedBuildRecord): string {
+  return rec.author?.trim() || rec.credit?.trim() || 'Unknown submitter';
 }
 
-function libraryMeta(rec: CommunityBuildRecord): string {
-  const bits: string[] = [rec.specName ?? 'Any specialization', `by ${rec.author}`];
-  if (rec.stageLabel) bits.push(rec.stageLabel);
-  if (rec.rd != null && !/RD\s*\d/i.test(rec.stageLabel || '')) bits.push(`RD ${rec.rd}`);
+function sharedReviewerName(rec: SharedBuildRecord): string {
+  return rec.reviewer?.trim() || 'reviewer';
+}
+
+function sharedMeta(rec: SharedBuildRecord): string {
+  const bits: string[] = [sharedSpecLabel(rec), `Submitted by ${sharedAuthorName(rec)}`];
+  if (rec.stageLabel?.trim()) bits.push(rec.stageLabel.trim());
+  if (rec.rd != null && Number.isFinite(rec.rd)) bits.push(`Tested RD ${rec.rd}`);
   return bits.join(' · ');
 }
 
-function myMeta(entry: CompareEntry, index: DataIndexes): string {
-  const bits: string[] = [specNameForBuild(entry.build, index), `${creatureCount(entry.build)}/6 creatures`];
-  if (entry.build.originCommunityId) bits.push('copied from community library');
+function savedMetaForBuild(build: Build, index: DataIndexes, data: AppData): string {
+  const bits: string[] = [specNameForBuild(build, index), `${creatureCount(build)}/6 creatures`];
+  if (sharedOriginOf(data, build)) bits.push('Based on a shared build');
   return bits.join(' · ');
+}
+
+function savedMeta(entry: CompareEntry, index: DataIndexes, data: AppData): string {
+  return savedMetaForBuild(entry.build, index, data);
+}
+
+function safeExternalUrl(url: string | null | undefined): string | null {
+  const clean = typeof url === 'string' ? url.trim() : '';
+  return /^https?:\/\//i.test(clean) ? clean : null;
+}
+
+function SharedLinks({ record, className = 'compare-shared-links' }: { record: SharedBuildRecord; className?: string }) {
+  const sourceUrl = safeExternalUrl(record.sourceUrl);
+  const plannerUrl = safeExternalUrl(record.plannerUrl);
+  if (!sourceUrl && !plannerUrl) return null;
+  return (
+    <span className={className}>
+      {sourceUrl && (
+        <a href={sourceUrl} target="_blank" rel="noreferrer noopener">Source <ExternalLink size={10} aria-hidden="true" /></a>
+      )}
+      {plannerUrl && (
+        <a href={plannerUrl} target="_blank" rel="noreferrer noopener">Planner link <ExternalLink size={10} aria-hidden="true" /></a>
+      )}
+    </span>
+  );
+}
+
+function sharedSearchText(rec: SharedBuildRecord, index: DataIndexes): string {
+  const creatureNames: string[] = [];
+  for (const slot of rec.build?.party ?? []) {
+    if (slot?.creatureId) creatureNames.push(index.creatureById.get(slot.creatureId)?.name ?? slot.creatureId);
+    if (slot?.fusionId) creatureNames.push(index.creatureById.get(slot.fusionId)?.name ?? slot.fusionId);
+  }
+  return [
+    rec.name,
+    rec.buildName,
+    rec.author,
+    rec.credit,
+    sharedSpecLabel(rec),
+    rec.stageLabel,
+    Array.isArray(rec.tags) ? rec.tags.join(' ') : '',
+    creatureNames.join(' '),
+  ].join(' ').toLowerCase();
+}
+
+function savedSearchText(build: Build, index: DataIndexes): string {
+  const creatureNames: string[] = [];
+  for (const slot of build.party ?? []) {
+    if (slot?.creatureId) creatureNames.push(index.creatureById.get(slot.creatureId)?.name ?? slot.creatureId);
+    if (slot?.fusionId) creatureNames.push(index.creatureById.get(slot.fusionId)?.name ?? slot.fusionId);
+  }
+  return [build.name, specNameForBuild(build, index), creatureNames.join(' '), build.notes ?? ''].join(' ').toLowerCase();
+}
+
+function originIdForBuild(data: AppData, build: Build): string | null {
+  const origin = sharedOriginOf(data, build);
+  return origin?.id ?? build.originSharedId ?? null;
+}
+
+function originIdForEntry(data: AppData, entry: CompareEntry): string | null {
+  if (entry.record?.id) return entry.record.id;
+  return originIdForBuild(data, entry.build);
 }
 
 function coverageShort(result: SimResult): string {
@@ -279,10 +370,7 @@ function cardReasons(
   if (suggestion) for (const reason of suggestion.reasons) push(reason);
   const rec = entry.record;
   if (rec) {
-    if (rec.confidence === '2.0') push('2.0 · high confidence');
-    else if (rec.confidence === '2.0-era') push('2.0-era · medium confidence');
-    else push('Pre-2.0 era link');
-    if (rec.experimental) push('experimental link');
+    if (rec.experimental && !out.some((reason) => /experimental/i.test(reason))) push('Submitter flagged experimental');
     if (coveragePct != null && !out.some((reason) => /coverage/i.test(reason))) {
       push(`${coveragePct}% modeled coverage`);
     }
@@ -410,6 +498,7 @@ export function ComparePage() {
   const anchorBuild = useBuild(id);
   const isBuildRoute = !!id;
   const scope = id ? `build:${id}` : 'global';
+  const sharedRecords = useMemo(() => sharedBuildsOf(data), [data]);
 
   const [options, setOptions] = useState<SimOptions>(() => loadSimOptions());
   const setSim = (next: SimOptions) => { setOptions(next); saveSimOptions(next); };
@@ -424,17 +513,16 @@ export function ComparePage() {
     search: location.search,
     options,
   }));
-  const [picks, setPicks] = useState<string[]>(initial.keys);
-  // Persisted/URL picks start with no auto-filled labels (source badges show Community / My build).
-  const [autoKeys, setAutoKeys] = useState<Set<string>>(() => new Set(initial.autoKeys));
+  const [picks, setPicks] = useState<string[]>(initial);
   const picksRef = useRef(picks);
   picksRef.current = picks;
-  // Tracks the last URL search string we observed or wrote so our own replace navigations never loop back.
+  // Tracks the last URL search string observed or written so replace navigations never loop back.
   const lastObservedSearchRef = useRef(location.search);
 
   const [picker, setPicker] = useState<PickerState | null>(null);
   const [pickerTab, setPickerTab] = useState<PickTab>('suggested');
   const [libQuery, setLibQuery] = useState('');
+  const [myQuery, setMyQuery] = useState('');
   const [libSpec, setLibSpec] = useState('all');
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -452,6 +540,10 @@ export function ComparePage() {
 
   const defaultAnchorEntry = useMemo<CompareEntry | null>(() => {
     if (isBuildRoute) return anchorBuild ? myBuildEntry(anchorBuild) : null;
+    if (builds.length === 0) {
+      const [anchor] = defaultSharedAnchors(data, index, 1);
+      return anchor ? sharedEntry(anchor) : null;
+    }
     return initialCompareSelection({ myBuilds: builds, data, index, limit: 1 }).entries[0] ?? null;
   }, [isBuildRoute, anchorBuild, builds, data, index]);
 
@@ -470,6 +562,8 @@ export function ComparePage() {
     });
   }, [anchorEntry, defaultAnchorEntry, data, index, coverageMap]);
 
+  const hasSharedSuggestions = sharedRecords.length > 0 && suggestions.length > 0;
+
   const suggestionByKey = useMemo(() => {
     const map = new Map<string, LibrarySuggestion>();
     for (const suggestion of suggestions) {
@@ -479,7 +573,7 @@ export function ComparePage() {
   }, [suggestions]);
 
   // React to external location.search changes on the same mounted route (history, shared links, manual URL edits).
-  // Our own persistence writes update lastObservedSearchRef first, so this effect only sees outside changes.
+  // Persistence writes update lastObservedSearchRef first, so this effect only sees outside changes.
   useEffect(() => {
     if (location.search === lastObservedSearchRef.current) return;
     lastObservedSearchRef.current = location.search;
@@ -489,7 +583,6 @@ export function ComparePage() {
     const currentKeys = resolveCompareEntries(picksRef.current, builds, data, MAX_COMPARE).map((entry) => entry.key);
     const urlRaw = parseCompareSearch(location.search);
     let nextKeys: string[] | null = null;
-    let labelMode: 'manual' | 'auto' = 'manual';
 
     if (urlRaw.length > 0) nextKeys = normalizeKeysForRoute(urlRaw, routeArgs);
     if (!nextKeys) {
@@ -501,15 +594,13 @@ export function ComparePage() {
         // Query cleared on the same route (e.g. top-nav Compare click): keep current picks and restore `b=`.
         nextKeys = currentKeys;
       } else {
-        nextKeys = autoFillPicks({ id, anchorBuild, builds, data, index, options }).keys;
-        labelMode = 'auto';
+        nextKeys = autoFillPicks({ id, anchorBuild, builds, data, index, options });
       }
     }
 
     const nextCanonical = resolveCompareEntries(nextKeys, builds, data, MAX_COMPARE).map((entry) => entry.key);
     if (nextCanonical.join('\u001f') !== currentKeys.join('\u001f')) {
       setPicks(nextCanonical);
-      setAutoKeys(labelMode === 'auto' ? new Set(nextCanonical.slice(1)) : new Set());
       setPicker(null);
       saveComparePicks(scope, nextCanonical);
     }
@@ -565,60 +656,86 @@ export function ComparePage() {
   const scenario = useMemo(() => describeScenario(resolvedScenario), [resolvedScenario]);
   const isClear = resolvedScenario.objective === 'clear';
 
-  const library = data.communityBuilds?.builds ?? [];
   const specList = useMemo(
-    () => [...new Set(library.map((rec) => rec.specName ?? 'Any specialization'))].sort((a, b) => a.localeCompare(b)),
-    [library],
+    () => [...new Set(sharedRecords.map((rec) => sharedSpecLabel(rec)))].sort((a, b) => a.localeCompare(b)),
+    [sharedRecords],
   );
 
   const selectedKeys = useMemo(() => new Set(entries.map((entry) => entry.key)), [entries]);
 
-  const canPlace = (key: string, replacingIndex: number | null): boolean => {
-    const currentKeys = entries.map((entry) => entry.key);
-    let nextKeys: string[];
-    if (replacingIndex != null) {
-      if (replacingIndex < 0 || replacingIndex >= currentKeys.length) return false;
-      nextKeys = currentKeys.map((k, i) => (i === replacingIndex ? key : k));
-    } else {
-      if (currentKeys.length >= MAX_COMPARE) return false;
-      nextKeys = [...currentKeys, key];
+  const canResetPicks = useMemo(() => {
+    if (sharedRecords.length === 0) {
+      const selection = initialCompareSelection({
+        anchor: isBuildRoute ? anchorBuild : undefined,
+        myBuilds: builds,
+        data,
+        index,
+        limit: MAX_COMPARE,
+      });
+      return selection.entries.length > 1;
     }
-    const resolved = resolveCompareEntries(nextKeys, builds, data, Infinity);
-    return resolved.length === nextKeys.length && resolved.some((entry) => entry.key === key);
-  };
+    return suggestions.length > 0;
+  }, [sharedRecords.length, isBuildRoute, anchorBuild, builds, data, index, suggestions.length]);
 
-  /** Same selection rules as canPlace, plus an explicit reason so picker rows can render disabled instead of vanishing. */
+  /** Selection rules + an explicit reason so picker rows render disabled instead of vanishing. */
   const availabilityFor = (key: string, replacingIndex: number | null): { ok: true } | { ok: false; reason: string } => {
-    if (selectedKeys.has(key)) {
-      const selected = entries.find((entry) => entry.key === key);
-      return { ok: false, reason: `Already in comparison${selected ? ` · ${selected.name}` : ''}` };
+    const selected = entries.find((entry) => entry.key === key);
+    if (selected) return { ok: false, reason: `Already in comparison${selected.name ? ` · ${selected.name}` : ''}` };
+    const parsed = parseCompareKey(key);
+    if (!parsed) return { ok: false, reason: 'Unavailable build' };
+
+    const source: 'mine' | 'library' = parsed.source;
+    const baseEntries = replacingIndex != null ? entries.filter((_, i) => i !== replacingIndex) : entries;
+    let candidateOriginId: string | null = null;
+    if (source === 'library') {
+      const rec = sharedBuildById(data, parsed.id);
+      candidateOriginId = rec?.id ?? null;
+    } else {
+      const build = builds.find((item) => item.id === parsed.id);
+      candidateOriginId = build ? originIdForBuild(data, build) : null;
     }
-    if (canPlace(key, replacingIndex)) return { ok: true };
-    if (key.startsWith('lib:')) {
-      const recordId = key.slice(key.indexOf(':') + 1);
-      const mine = entries.find((entry) => entry.source === 'mine' && entry.build.originCommunityId === recordId);
-      if (mine) return { ok: false, reason: `Already included via saved copy${mine.name ? ` · ${mine.name}` : ''}` };
-    } else if (key.startsWith('mine:')) {
-      const buildId = key.slice(key.indexOf(':') + 1);
-      const build = builds.find((item) => item.id === buildId);
-      const originId = build?.originCommunityId;
-      if (originId) {
-        const libraryEntry = entries.find((entry) => entry.source === 'library' && entry.record?.id === originId);
-        if (libraryEntry) {
-          return { ok: false, reason: `Already included via community build${libraryEntry.name ? ` · ${libraryEntry.name}` : ''}` };
-        }
+
+    if (candidateOriginId) {
+      const conflict = baseEntries.find(
+        (entry) => entry.source !== source && originIdForEntry(data, entry) === candidateOriginId,
+      );
+      if (conflict) {
+        return {
+          ok: false,
+          reason: source === 'library'
+            ? `Already included via saved build${conflict.name ? ` · ${conflict.name}` : ''}`
+            : `Already included via shared build${conflict.name ? ` · ${conflict.name}` : ''}`,
+        };
       }
     }
-    if (replacingIndex == null && entries.length >= MAX_COMPARE) {
-      return { ok: false, reason: `Compare already holds ${MAX_COMPARE} builds` };
+
+    const candidateKey = formatCompareKey(source, parsed.id);
+    let nextKeys: string[];
+    if (replacingIndex != null) {
+      if (replacingIndex < 0 || replacingIndex >= entries.length) return { ok: false, reason: 'Unavailable slot' };
+      nextKeys = entries.map((entry, i) => (i === replacingIndex ? candidateKey : entry.key));
+    } else {
+      if (entries.length >= MAX_COMPARE) return { ok: false, reason: `Compare already holds ${MAX_COMPARE} builds` };
+      nextKeys = [...entries.map((entry) => entry.key), candidateKey];
     }
+    const resolved = resolveCompareEntries(nextKeys, builds, data, Infinity);
+    if (resolved.length === nextKeys.length && resolved.some((entry) => entry.key === candidateKey)) return { ok: true };
     return { ok: false, reason: 'Already included in comparison' };
   };
 
   const openPicker = (next: PickerState) => {
     setLibQuery('');
+    setMyQuery('');
     setLibSpec('all');
-    setPickerTab('suggested');
+    const targetIndex = next.mode === 'swap' ? next.index : null;
+    let tab: PickTab = 'mine';
+    if (sharedRecords.length > 0) {
+      const hasAvailableSuggestion = suggestions.some(
+        (suggestion) => availabilityFor(formatCompareKey('library', suggestion.record.id), targetIndex).ok,
+      );
+      tab = hasAvailableSuggestion ? 'suggested' : 'library';
+    }
+    setPickerTab(tab);
     setPicker(next);
   };
 
@@ -633,22 +750,16 @@ export function ComparePage() {
       const current = resolveCompareEntries(prev, builds, data, MAX_COMPARE);
       return current.filter((item) => item.key !== entry.key).map((item) => item.key);
     });
-    setAutoKeys((prev) => {
-      const next = new Set(prev);
-      next.delete(entry.key);
-      return next;
-    });
     setNotice(`Removed ${entry.name}.`);
   };
 
-  const pickCandidate = (entry: CompareEntry, fromSuggested: boolean) => {
+  const pickCandidate = (entry: CompareEntry) => {
     const replacingIndex = picker?.mode === 'swap' ? picker.index : null;
     const availability = availabilityFor(entry.key, replacingIndex);
     if (!availability.ok) {
       setNotice(availability.reason);
       return;
     }
-    const replacedKey = replacingIndex != null ? entries[replacingIndex]?.key ?? null : null;
     setPicks((prev) => {
       const current = resolveCompareEntries(prev, builds, data, MAX_COMPARE);
       let nextKeys: string[];
@@ -660,13 +771,6 @@ export function ComparePage() {
       }
       return resolveCompareEntries(nextKeys, builds, data, MAX_COMPARE).map((item) => item.key);
     });
-    setAutoKeys((prev) => {
-      const next = new Set(prev);
-      if (replacedKey) next.delete(replacedKey);
-      if (fromSuggested) next.add(entry.key);
-      else next.delete(entry.key);
-      return next;
-    });
     setNotice(replacingIndex != null ? `Swapped in ${entry.name}.` : `Added ${entry.name}.`);
     setPicker(null);
   };
@@ -674,56 +778,74 @@ export function ComparePage() {
   const applyAutoFill = (keepAnchor: boolean) => {
     if (isBuildRoute && !anchorBuild) return;
     let nextKeys: string[] = [];
-    if (isBuildRoute && anchorBuild) {
+
+    const fillWithAnchor = (anchor: CompareEntry): string[] => {
+      const cov = computeCoverageMap(anchor.build, entries, data, index, options);
+      if (anchor.source === 'mine') {
+        const selection = initialCompareSelection({
+          anchor: anchor.build,
+          myBuilds: builds,
+          data,
+          index,
+          limit: MAX_COMPARE,
+          coverageByRecord: cov,
+          preferCoverage: true,
+        });
+        return selection.entries.map((entry) => entry.key);
+      }
+      const hasCleanLibrary = sharedRecords.some((record) => !record.experimental);
+      const more = suggestRelevantLibrary(anchor.build, data, index, MAX_COMPARE - 1, {
+        coverageByRecord: cov,
+        preferCoverage: true,
+        excludeKeys: [anchor.key],
+        excludeSharedIds: anchor.record?.id ? [anchor.record.id] : undefined,
+      }).filter((suggestion) => !hasCleanLibrary || !suggestion.record.experimental);
+      return [anchor.key, ...more.map((suggestion) => formatCompareKey('library', suggestion.record.id))];
+    };
+
+    if (keepAnchor && anchorEntry) {
+      nextKeys = fillWithAnchor(anchorEntry);
+    } else if (isBuildRoute && anchorBuild) {
+      const cov = computeCoverageMap(anchorBuild, [], data, index, options);
       const selection = initialCompareSelection({
         anchor: anchorBuild,
         myBuilds: builds,
         data,
         index,
         limit: MAX_COMPARE,
-        coverageByRecord: coverageMap,
+        coverageByRecord: cov,
         preferCoverage: true,
       });
       nextKeys = selection.entries.map((entry) => entry.key);
-    } else if (keepAnchor && anchorEntry) {
-      if (anchorEntry.source === 'mine') {
-        const selection = initialCompareSelection({
-          anchor: anchorEntry.build,
-          myBuilds: builds,
-          data,
-          index,
-          limit: MAX_COMPARE,
-          coverageByRecord: coverageMap,
-          preferCoverage: true,
-        });
-        nextKeys = selection.entries.map((entry) => entry.key);
-      } else {
-        const more = suggestRelevantLibrary(anchorEntry.build, data, index, MAX_COMPARE - 1, {
-          coverageByRecord: coverageMap,
-          preferCoverage: true,
-          excludeKeys: [anchorEntry.key],
-          excludeCommunityIds: anchorEntry.record?.id ? [anchorEntry.record.id] : undefined,
-        });
-        nextKeys = [anchorEntry.key, ...more.map((suggestion) => formatCompareKey('library', suggestion.record.id))];
-      }
     } else {
-      const coverage = computeCoverageMap(defaultAnchorEntry?.build ?? null, [], data, index, options);
+      const bootstrapAnchor = initialCompareSelection({ myBuilds: builds, data, index, limit: 1 }).entries[0]?.build ?? null;
+      const cov = computeCoverageMap(bootstrapAnchor, [], data, index, options);
       const selection = initialCompareSelection({
         myBuilds: builds,
         data,
         index,
         limit: MAX_COMPARE,
-        coverageByRecord: coverage,
+        coverageByRecord: cov,
         preferCoverage: true,
       });
       nextKeys = selection.entries.map((entry) => entry.key);
     }
+
     const canonical = resolveCompareEntries(nextKeys, builds, data, MAX_COMPARE).map((entry) => entry.key);
     setPicks(canonical);
-    setAutoKeys(new Set(canonical.slice(1)));
-    setNotice(canonical.length > 0
-      ? (keepAnchor ? 'Kept the starting build and refreshed guardrail picks.' : 'Picks reset to auto-filled defaults.')
-      : 'No builds available to auto-fill.');
+    let message: string;
+    if (keepAnchor) {
+      message = canonical.length > 1
+        ? 'Kept the starting build and chose relevant higher-coverage shared builds.'
+        : 'No other relevant shared builds to add.';
+    } else if (canonical.length === 0) {
+      message = 'No builds available to auto-fill.';
+    } else if (sharedRecords.length > 0) {
+      message = 'Picks reset to auto-filled defaults.';
+    } else {
+      message = 'Picks reset to the latest saved builds.';
+    }
+    setNotice(message);
   };
 
   // -----------------------------------------------------------------------
@@ -734,15 +856,15 @@ export function ComparePage() {
       <div className="sim-page compare-missing-anchor">
         <EmptyState
           icon={<Scale size={20} />}
-          title="This build isn’t in your library"
+          title="Build not found"
           action={(
             <div className="compare-empty-actions">
               <Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Builds</Link>
-              <Link to="/compare" className="btn">Global Compare</Link>
+              <Link to="/compare" className="btn">Compare</Link>
             </div>
           )}
         >
-          It may have been deleted, or it was saved in another browser. Pick another saved build from Builds, or compare community builds on Global Compare.
+          This build isn't in Saved builds. It may have been removed, or saved on another device.
         </EmptyState>
       </div>
     );
@@ -925,15 +1047,13 @@ export function ComparePage() {
   const knownCoverage = coverageValues.filter((item) => item.pct != null) as { entry: CompareEntry; pct: number }[];
   const coverageDiffers = knownCoverage.length >= 2
     && Math.max(...knownCoverage.map((item) => item.pct)) - Math.min(...knownCoverage.map((item) => item.pct)) >= 1;
-  const hasPre20 = entries.some((entry) => entry.record && entry.record.confidence !== '2.0');
-  const hasExperimental = entries.some((entry) => entry.record?.experimental);
-  const showCaution = entries.length > 0 && (coverageDiffers || hasPre20 || hasExperimental);
+  const showCaution = coverageDiffers;
 
   // -----------------------------------------------------------------------
   // Picker modal data
   // -----------------------------------------------------------------------
   const pickerTargetIndex = picker?.mode === 'swap' ? picker.index : null;
-  const pickerVerb = picker?.mode === 'swap' ? 'Swap' : 'Add';
+  const pickerVerb = picker?.mode === 'swap' ? 'Swap' : 'Add build';
   const pickerTitle = picker?.mode === 'swap'
     ? (picker.index === 0 ? 'Swap starting build' : `Swap build in slot ${picker.index + 1}`)
     : 'Add build to compare';
@@ -945,31 +1065,73 @@ export function ComparePage() {
   const availableSuggestionRows = suggestionRows.filter((row) => row.availability.ok);
   const blockedSuggestionRows = suggestionRows.filter((row) => !row.availability.ok);
   const orderedSuggestionRows = [...availableSuggestionRows, ...blockedSuggestionRows];
+  const showSuggestedTab = availableSuggestionRows.length > 0;
+  const showSharedTab = sharedRecords.length > 0;
+  const activeTab: PickTab = pickerTab === 'suggested' && !showSuggestedTab
+    ? (showSharedTab ? 'library' : 'mine')
+    : pickerTab === 'library' && !showSharedTab
+      ? 'mine'
+      : pickerTab;
 
   const q = libQuery.trim().toLowerCase();
-  const libraryRows = library
+  const sharedRows = sharedRecords
     .map((rec) => {
       const key = formatCompareKey('library', rec.id);
       return { rec, key, availability: availabilityFor(key, pickerTargetIndex) };
     })
     .filter(({ rec }) => {
-      const spec = rec.specName ?? 'Any specialization';
-      if (libSpec !== 'all' && spec !== libSpec) return false;
+      if (libSpec !== 'all' && sharedSpecLabel(rec) !== libSpec) return false;
       if (!q) return true;
-      return `${rec.name} ${rec.buildName} ${rec.author} ${spec} ${rec.stageLabel} ${rec.description} ${rec.confidenceLabel}`.toLowerCase().includes(q);
+      return sharedSearchText(rec, index).includes(q);
     });
-  const shownLibraryRows = libraryRows.slice(0, MAX_LIBRARY_ROWS);
-  const libraryBlockedCount = libraryRows.filter((row) => !row.availability.ok).length;
+  const shownSharedRows = sharedRows.slice(0, MAX_LIBRARY_ROWS);
+  const sharedBlockedCount = sharedRows.filter((row) => !row.availability.ok).length;
 
   const myRows = builds
     .map((build) => {
       const key = formatCompareKey('mine', build.id);
       return { build, key, availability: availabilityFor(key, pickerTargetIndex) };
     })
-    .sort((a, b) => (b.build.updatedAt || '').localeCompare(a.build.updatedAt || ''));
-  const availableMyRows = myRows.filter((row) => row.availability.ok);
-  const blockedMyRows = myRows.filter((row) => !row.availability.ok);
+    .sort((a, b) => (b.build.updatedAt || '').localeCompare(a.build.updatedAt || '')
+      || (b.build.createdAt || '').localeCompare(a.build.createdAt || '')
+      || (a.build.name || '').localeCompare(b.build.name || '')
+      || (a.build.id || '').localeCompare(b.build.id || ''));
+  const myQ = myQuery.trim().toLowerCase();
+  const filteredMyRows = myRows.filter(({ build }) => !myQ || savedSearchText(build, index).includes(myQ));
+  const availableMyRows = filteredMyRows.filter((row) => row.availability.ok);
+  const blockedMyRows = filteredMyRows.filter((row) => !row.availability.ok);
   const orderedMyRows = [...availableMyRows, ...blockedMyRows];
+
+  const emptyLibrary = sharedRecords.length === 0;
+  const nothingAtAll = builds.length === 0 && emptyLibrary;
+  const hasSharedEntries = entries.some((entry) => entry.source === 'library');
+  const addSub = emptyLibrary
+    ? 'Choose from saved builds'
+    : suggestions.length > 0
+      ? 'Suggested, shared builds or saved builds'
+      : 'Shared builds or saved builds';
+  const heroCopy = nothingAtAll
+    ? `Compare up to ${MAX_COMPARE} builds side by side on the same simulator and assumptions. Nothing to compare yet — create a build, import a build, or submit a build to get started.`
+    : emptyLibrary
+      ? builds.length > 1
+        ? `Up to ${MAX_COMPARE} builds side by side, auto-filled with the most recently updated saved builds. Swap or add any saved build.`
+        : `Up to ${MAX_COMPARE} builds side by side. Add another saved build or create a new one to compare.`
+      : hasSharedSuggestions
+        ? `Up to ${MAX_COMPARE} builds side by side, auto-filled with relevant shared builds — same specialization, creatures, traits and modeled coverage first, with experimental builds skipped when clean ones exist. Swap or add any build from suggestions, shared builds or saved builds.`
+        : builds.length === 0
+          ? `Up to ${MAX_COMPARE} builds side by side, starting from a default shared anchor. Browse shared builds or saved builds to add more.`
+          : `Up to ${MAX_COMPARE} builds side by side. Browse shared builds or saved builds to add to the comparison.`;
+  const pickerSubtitle = (() => {
+    if (picker?.mode === 'swap' && picker.index === 0) return 'Pick a new starting build for this comparison.';
+    const sources: string[] = [];
+    if (showSuggestedTab) sources.push('suggested shared builds');
+    if (showSharedTab) sources.push('shared builds');
+    sources.push('saved builds');
+    const phrase = sources.length === 1
+      ? sources[0]
+      : `${sources.slice(0, -1).join(', ')} or ${sources[sources.length - 1]}`;
+    return `Compare holds up to ${MAX_COMPARE} builds. Choose from ${phrase}.`;
+  })();
 
   return (
     <div className="compare-page">
@@ -986,7 +1148,7 @@ export function ComparePage() {
             <Link to="/" className="btn btn-sm btn-ghost"><ArrowLeft size={14} aria-hidden="true" /> Builds</Link>
             <span className="compare-topbar-title">Compare</span>
             <span className="compare-topbar-note">
-              Up to {MAX_COMPARE} builds · {builds.length} My build{builds.length === 1 ? '' : 's'} + {library.length} community build{library.length === 1 ? '' : 's'}
+              Up to {MAX_COMPARE} builds · {builds.length} saved + {sharedRecords.length} shared
             </span>
           </div>
         </header>
@@ -996,10 +1158,7 @@ export function ComparePage() {
           <div>
             <div className="eyebrow">Compare · same simulator, same assumptions</div>
             <h1>{isBuildRoute && anchorBuild ? `Compare ${anchorBuild.name || 'build'}` : 'Compare builds'}</h1>
-            <p>
-              Three-slot comparison auto-filled with relevant community builds (2.0 / high confidence / higher modeled coverage first, then shared
-              specialization, creatures and traits). Swap or add any build from suggestions, the community library or My builds.
-            </p>
+            <p>{heroCopy}</p>
           </div>
           <div className="sim-head-actions">
             {!isBuildRoute && (
@@ -1017,15 +1176,21 @@ export function ComparePage() {
               <span className="compare-tray-count">{entries.length}/{MAX_COMPARE} selected</span>
             </div>
             <div className="compare-tray-actions">
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => applyAutoFill(false)}
-                title="Re-run smart auto-fill (2.0 / high-confidence / higher modeled coverage first)"
-                aria-label="Reset picks and auto-fill suggested builds"
-              >
-                <RotateCcw size={13} aria-hidden="true" /> Reset picks
-              </button>
+              {canResetPicks && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => applyAutoFill(false)}
+                  title={emptyLibrary
+                    ? 'Reset picks and auto-fill the most recently updated saved builds'
+                    : 'Reset picks and auto-fill relevant shared builds'}
+                  aria-label={emptyLibrary
+                    ? 'Reset picks and auto-fill saved builds'
+                    : 'Reset picks and auto-fill suggested shared builds'}
+                >
+                  <RotateCcw size={13} aria-hidden="true" /> Reset picks
+                </button>
+              )}
             </div>
           </div>
 
@@ -1041,13 +1206,11 @@ export function ComparePage() {
               const covValue = coveragePct != null && Number.isFinite(coveragePct) ? coveragePct : null;
               const suggestion = suggestionByKey.get(entry.key);
               const reasons = cardReasons(entry, suggestion, covValue);
-              const conf = rec ? confidenceBadge(rec) : null;
+              const reviewer = rec ? sharedReviewerName(rec) : '';
               const sourceBadge = entry.source === 'mine'
-                ? { text: 'My build', cls: 'is-mine' }
-                : autoKeys.has(entry.key)
-                  ? { text: 'Auto-suggested', cls: 'is-auto' }
-                  : { text: 'Community', cls: 'is-community' };
-              const meta = rec ? libraryMeta(rec) : myMeta(entry, index);
+                ? { text: 'Saved build', cls: 'is-mine' }
+                : { text: 'Shared build', cls: 'is-shared' };
+              const meta = rec ? sharedMeta(rec) : savedMeta(entry, index, data);
               return (
                 <article
                   className={`compare-chip is-slot-${i}${isAnchorSlot ? ' is-anchor' : ''}${state?.error ? ' is-error' : ''}`}
@@ -1057,10 +1220,18 @@ export function ComparePage() {
                   <div className="compare-chip-head">
                     <div className="compare-badges">
                       {isAnchorSlot && <span className="compare-badge is-anchor">Starting build</span>}
-                      {!isAnchorSlot && <span className={`compare-badge ${sourceBadge.cls}`}>{sourceBadge.text}</span>}
-                      {isAnchorSlot && <span className={`compare-badge ${sourceBadge.cls}`}>{sourceBadge.text}</span>}
-                      {conf && <span className={`compare-badge is-conf-${conf.tone}`} title={conf.title}>{conf.text}</span>}
-                      {rec?.experimental && <span className="compare-badge is-conf-legacy" title="Author flagged this build experimental">Experimental</span>}
+                      <span className={`compare-badge ${sourceBadge.cls}`}>{sourceBadge.text}</span>
+                      {rec && (
+                        <span
+                          className="compare-badge is-approved"
+                          title={`Approved build · Reviewed & approved by ${reviewer}`}
+                        >
+                          <ShieldCheck size={11} aria-hidden="true" /> Approved build
+                        </span>
+                      )}
+                      {rec?.experimental && (
+                        <span className="compare-badge is-experimental" title="Submitter flagged experimental">Experimental</span>
+                      )}
                     </div>
                     <div className="compare-chip-actions">
                       {!fixedAnchor && (
@@ -1090,6 +1261,9 @@ export function ComparePage() {
                   <div className="compare-chip-body">
                     <strong className="compare-chip-title">{entry.name}</strong>
                     <span className="compare-chip-meta">{meta}</span>
+                    {rec && (
+                      <span className="compare-chip-review">Reviewed &amp; approved by {reviewer}</span>
+                    )}
                     {state?.error && (
                       <span className="compare-chip-warn is-error"><AlertTriangle size={11} aria-hidden="true" /> Evaluation error — see column note</span>
                     )}
@@ -1104,16 +1278,17 @@ export function ComparePage() {
                         {reasons.map((reason) => <span className="compare-reason" key={reason}>{reason}</span>)}
                       </div>
                     )}
-                    <div className="compare-chip-links">
-                      {rec ? (
-                        <>
-                          <a href={rec.sourceUrl} target="_blank" rel="noreferrer noopener">Original post <ExternalLink size={10} aria-hidden="true" /></a>
-                          <a href={rec.plannerUrl} target="_blank" rel="noreferrer noopener">Planner link <ExternalLink size={10} aria-hidden="true" /></a>
-                        </>
-                      ) : (
+                    {rec ? (
+                      (safeExternalUrl(rec.sourceUrl) || safeExternalUrl(rec.plannerUrl)) && (
+                        <div className="compare-chip-links">
+                          <SharedLinks record={rec} />
+                        </div>
+                      )
+                    ) : (
+                      <div className="compare-chip-links">
                         <Link to={`/build/${entry.build.id}`}>Edit build</Link>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 </article>
               );
@@ -1127,7 +1302,7 @@ export function ComparePage() {
               >
                 <Plus size={16} aria-hidden="true" />
                 <span className="compare-add-title">Add build</span>
-                <span className="compare-add-sub">Suggested, community library or My builds</span>
+                <span className="compare-add-sub">{addSub}</span>
               </button>
             ) : (
               Array.from({ length: Math.max(0, MAX_COMPARE - entries.length) }).map((_, k) => {
@@ -1142,7 +1317,7 @@ export function ComparePage() {
                   >
                     <Plus size={16} aria-hidden="true" />
                     <span className="compare-add-title">Add build</span>
-                    <span className="compare-add-sub">Suggested, community library or My builds</span>
+                    <span className="compare-add-sub">{addSub}</span>
                   </button>
                 );
               })
@@ -1164,20 +1339,17 @@ export function ComparePage() {
                 ))}
               </div>
               <span>
-                {coverageDiffers ? 'Coverage differs between these builds. ' : ''}
-                {hasPre20 ? 'Pre-2.0 / legacy community links are included. ' : ''}
-                {hasExperimental ? 'Experimental community links are included. ' : ''}
-                Raw damage and healing totals may not be like-for-like when coverage, confidence eras or experimental assumptions differ.
+                Coverage differs between these builds. Raw damage and healing totals may not be like-for-like when modeled coverage differs.
               </span>
             </div>
-            {entries.length > 0 && (
+            {hasSharedSuggestions && (
               <button
                 type="button"
                 className="btn btn-sm btn-gold compare-prefer-btn"
                 onClick={() => applyAutoFill(true)}
-                title="Keep the starting build and replace the other slots with 2.0 / high-confidence / higher-coverage suggestions"
+                title="Keep the starting build and fill the other slots with relevant shared builds with higher modeled coverage"
               >
-                <Sparkles size={12} aria-hidden="true" /> Prefer 2.0 / high coverage
+                <Sparkles size={12} aria-hidden="true" /> Prefer higher coverage
               </button>
             )}
           </div>
@@ -1198,27 +1370,47 @@ export function ComparePage() {
 
         {entries.length === 0 ? (
           <div className="sim-empty">
-            <EmptyState
-              icon={<Scale size={20} />}
-              title="No builds selected yet"
-              action={(
-                <div className="compare-empty-actions">
-                  <button type="button" className="btn btn-primary" onClick={() => applyAutoFill(false)}>
-                    <Sparkles size={14} aria-hidden="true" /> Auto-fill picks
-                  </button>
-                  <button type="button" className="btn" onClick={() => openPicker({ mode: 'add' })}>
-                    <Plus size={14} aria-hidden="true" /> Add build
-                  </button>
-                  <button type="button" className="btn" onClick={openNewBuild}>
-                    New build
-                  </button>
-                </div>
-              )}
-            >
-              {library.length > 0 || builds.length > 0
-                ? 'Auto-fill picks a starting build and relevant community builds, or add one yourself.'
-                : 'No saved builds or community library records are available yet. Create a build to start comparing.'}
-            </EmptyState>
+            {nothingAtAll ? (
+              <EmptyState
+                icon={<Scale size={20} />}
+                title="Nothing to compare yet"
+                action={(
+                  <div className="compare-empty-actions">
+                    <button type="button" className="btn btn-primary" onClick={openNewBuild}>
+                      <Plus size={14} aria-hidden="true" /> Create build
+                    </button>
+                    <Link to="/?import=1" className="btn"><Upload size={14} aria-hidden="true" /> Import build</Link>
+                    <Link to="/submit" className="btn">Submit a build</Link>
+                  </div>
+                )}
+              >
+                No saved or shared builds are available yet. Create a build, import a build file or share code, or submit a build for review.
+              </EmptyState>
+            ) : (
+              <EmptyState
+                icon={<Scale size={20} />}
+                title="No builds selected yet"
+                action={(
+                  <div className="compare-empty-actions">
+                    <button type="button" className="btn btn-primary" onClick={() => applyAutoFill(false)}>
+                      <Sparkles size={14} aria-hidden="true" /> Auto-fill picks
+                    </button>
+                    <button type="button" className="btn" onClick={() => openPicker({ mode: 'add' })}>
+                      <Plus size={14} aria-hidden="true" /> Add build
+                    </button>
+                    <button type="button" className="btn" onClick={openNewBuild}>
+                      New build
+                    </button>
+                  </div>
+                )}
+              >
+                {emptyLibrary
+                  ? builds.length > 1
+                    ? 'Auto-fill picks the most recently updated saved builds, or add a build manually.'
+                    : 'Auto-fill picks the saved build, or add a build manually.'
+                  : 'Auto-fill picks a starting build and relevant shared builds, or add a build manually.'}
+              </EmptyState>
+            )}
           </div>
         ) : (
           <>
@@ -1253,8 +1445,7 @@ export function ComparePage() {
                           <th scope="col" key={entry.key}>
                             <div className="compare-th-name">{entry.name}</div>
                             <span className="compare-th-sub">
-                              {entry.source === 'library' ? 'Community build' : 'My build'}
-                              {entry.record ? ` · ${confidenceBadge(entry.record).text}` : ''}
+                              {entry.source === 'library' ? 'Shared build' : 'Saved build'}
                               {entries.length >= 2 && comparableMetrics > 0 ? ` · ${wins[i]} win${wins[i] === 1 ? '' : 's'}` : ''}
                             </span>
                             {state?.error && (
@@ -1434,16 +1625,16 @@ export function ComparePage() {
                   </tbody>
                 </table>
               </div>
-              <p className="sim-panel-note compare-planner-note">
-                <Info size={12} aria-hidden="true" /> Community builds come from Siralim Planner links, which do not encode Artifact type/tier, Spell Gems,
-                Cards or Specialization perks — those blanks are expected, not evaluation failures.
+              <p className="sim-panel-note compare-party-note">
+                <Info size={12} aria-hidden="true" /> {hasSharedEntries ? 'Shared builds follow the submitted plan; ' : ''}Optional fields left blank — such as
+                Artifact type/tier, Spell Gems, Cards or specialization perks — show as empty and produce lower modeled coverage rather than invented values.
               </p>
             </section>
 
             <p className="sim-panel-note compare-foot">
               <Info size={13} aria-hidden="true" /> Numbers come from the same deterministic simulator and options for every column. Open a build's Numbers
-              tab for the full coverage list, per-effect rules, assumptions and turn log; community builds with missing Artifact types, gems or perk ranks show a
-              lower modeled coverage and fewer simulated parts rather than invented ones.
+              tab for the full coverage list, per-effect rules, assumptions and turn log; builds with missing Artifact types, gems or perk ranks show lower
+              modeled coverage and fewer simulated parts rather than invented ones.
             </p>
           </>
         )}
@@ -1453,9 +1644,7 @@ export function ComparePage() {
         open={picker !== null}
         onClose={() => setPicker(null)}
         title={pickerTitle}
-        subtitle={picker?.mode === 'swap' && picker.index === 0
-          ? 'Pick a new starting build for this comparison.'
-          : 'Compare holds up to 3 builds. Choose from relevant suggestions, the community library or your saved builds.'}
+        subtitle={pickerSubtitle}
         size="md"
         className="compare-picker-modal"
         bodyClassName="compare-picker-body"
@@ -1467,46 +1656,50 @@ export function ComparePage() {
         )}
       >
         <div className="compare-picker-tabs" role="tablist" aria-label="Add a build to compare">
+          {showSuggestedTab && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'suggested'}
+              className={`compare-picker-tab${activeTab === 'suggested' ? ' is-active' : ''}`}
+              onClick={() => setPickerTab('suggested')}
+            >
+              <Trophy size={14} aria-hidden="true" /> Suggested <span className="compare-tab-count">({availableSuggestionRows.length})</span>
+            </button>
+          )}
+          {showSharedTab && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'library'}
+              className={`compare-picker-tab${activeTab === 'library' ? ' is-active' : ''}`}
+              onClick={() => setPickerTab('library')}
+            >
+              <Search size={14} aria-hidden="true" /> Shared builds <span className="compare-tab-count">({sharedRecords.length})</span>
+            </button>
+          )}
           <button
             type="button"
             role="tab"
-            aria-selected={pickerTab === 'suggested'}
-            className={`compare-picker-tab${pickerTab === 'suggested' ? ' is-active' : ''}`}
-            onClick={() => setPickerTab('suggested')}
-          >
-            <Trophy size={14} aria-hidden="true" /> Suggested <span className="compare-tab-count">({availableSuggestionRows.length})</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={pickerTab === 'library'}
-            className={`compare-picker-tab${pickerTab === 'library' ? ' is-active' : ''}`}
-            onClick={() => setPickerTab('library')}
-          >
-            <Search size={14} aria-hidden="true" /> Community library <span className="compare-tab-count">({library.length})</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={pickerTab === 'mine'}
-            className={`compare-picker-tab${pickerTab === 'mine' ? ' is-active' : ''}`}
+            aria-selected={activeTab === 'mine'}
+            className={`compare-picker-tab${activeTab === 'mine' ? ' is-active' : ''}`}
             onClick={() => setPickerTab('mine')}
           >
-            <Plus size={14} aria-hidden="true" /> My builds <span className="compare-tab-count">({availableMyRows.length})</span>
+            <Plus size={14} aria-hidden="true" /> Saved builds <span className="compare-tab-count">({builds.length})</span>
           </button>
         </div>
 
-        {pickerTab === 'library' && (
+        {activeTab === 'library' && (
           <div className="compare-picker-controls">
             <div className="compare-lib-filters">
               <div className="search-field">
                 <Search size={13} aria-hidden="true" />
                 <input
                   type="search"
-                  placeholder="Search name, author, description…"
+                  placeholder="Search shared builds, submitters, tags, creatures…"
                   value={libQuery}
                   onChange={(e) => setLibQuery(e.target.value)}
-                  aria-label="Search community library"
+                  aria-label="Search shared builds"
                   autoFocus
                 />
               </div>
@@ -1514,106 +1707,131 @@ export function ComparePage() {
                 className="select select-sm"
                 value={libSpec}
                 onChange={(e) => setLibSpec(e.target.value)}
-                aria-label="Filter library by specialization"
+                aria-label="Filter shared builds by specialization"
               >
                 <option value="all">All specializations</option>
                 {specList.map((spec) => <option value={spec} key={spec}>{spec}</option>)}
               </select>
             </div>
             <div className="compare-picker-count">
-              {libraryRows.length} matching build{libraryRows.length === 1 ? '' : 's'}
-              {libraryBlockedCount > 0 ? ` · ${libraryBlockedCount} already included` : ''}
-              {libraryRows.length > shownLibraryRows.length ? ` · showing first ${shownLibraryRows.length}, refine search to narrow` : ''}
+              {sharedRows.length} matching shared build{sharedRows.length === 1 ? '' : 's'}
+              {sharedBlockedCount > 0 ? ` · ${sharedBlockedCount} already included` : ''}
+              {sharedRows.length > shownSharedRows.length ? ` · showing first ${shownSharedRows.length}, refine search to narrow` : ''}
             </div>
           </div>
         )}
 
+        {activeTab === 'mine' && (
+          <div className="compare-picker-controls">
+            <div className="compare-lib-filters">
+              <div className="search-field">
+                <Search size={13} aria-hidden="true" />
+                <input
+                  type="search"
+                  placeholder="Search saved builds, specializations, creatures…"
+                  value={myQuery}
+                  onChange={(e) => setMyQuery(e.target.value)}
+                  aria-label="Search saved builds"
+                  autoFocus
+                />
+              </div>
+            </div>
+            {myRows.length > 0 && (
+              <div className="compare-picker-count">
+                {filteredMyRows.length} matching saved build{filteredMyRows.length === 1 ? '' : 's'}
+                {blockedMyRows.length > 0 ? ` · ${blockedMyRows.length} already included` : ''}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="compare-picker-list">
-          {pickerTab === 'suggested' && (
+          {activeTab === 'suggested' && (
             orderedSuggestionRows.length === 0 ? (
-              <p className="compare-picker-empty">
-                {!anchorEntry
-                  ? 'Pick a starting build first — choose from Community library or My builds.'
-                  : 'No more relevant community builds found for this starting build. Try the Community library tab.'}
-              </p>
+              <p className="compare-picker-empty">No relevant shared builds found for this starting build.</p>
             ) : (
-              <>
-                {availableSuggestionRows.length === 0 && (
-                  <p className="compare-picker-inline-note">
-                    No more selectable suggestions for this starting build — already-included relevant builds are shown below.
-                  </p>
-                )}
-                {orderedSuggestionRows.map(({ suggestion, availability }) => {
-                  const rec = suggestion.record;
-                  const conf = confidenceBadge(rec);
-                  const reason = availability.ok ? null : availability.reason;
-                  return (
-                    <div className={`compare-picker-row compare-suggest-row${availability.ok ? '' : ' is-disabled'}`} key={rec.id}>
-                      <div className="compare-picker-main">
-                        <div className="compare-picker-title-row">
-                          <strong className="compare-picker-title">{rec.name}</strong>
-                          <span className={`compare-badge is-conf-${conf.tone}`} title={conf.title}>{conf.text}</span>
-                        </div>
-                        <span className="compare-picker-meta">{libraryMeta(rec)}</span>
-                        {reason && (
-                          <span className="compare-picker-disabled-reason">
-                            <Info size={12} aria-hidden="true" /> {reason}
-                          </span>
-                        )}
-                        <span className="compare-reasons">
-                          {suggestion.reasons.map((item) => <span className="compare-reason" key={item}>{item}</span>)}
+              orderedSuggestionRows.map(({ suggestion, availability }) => {
+                const rec = suggestion.record;
+                const reason = availability.ok ? null : availability.reason;
+                const reviewer = sharedReviewerName(rec);
+                return (
+                  <div className={`compare-picker-row compare-suggest-row${availability.ok ? '' : ' is-disabled'}`} key={rec.id}>
+                    <div className="compare-picker-main">
+                      <div className="compare-picker-title-row">
+                        <strong className="compare-picker-title">{rec.name}</strong>
+                        <span className="compare-badge is-approved" title={`Approved build · Reviewed & approved by ${reviewer}`}>
+                          <ShieldCheck size={11} aria-hidden="true" /> Approved build
                         </span>
+                        {rec.experimental && (
+                          <span className="compare-badge is-experimental" title="Submitter flagged experimental">Experimental</span>
+                        )}
                       </div>
-                      {availability.ok ? (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-gold"
-                          onClick={() => pickCandidate(communityEntry(rec), true)}
-                          aria-label={`${pickerVerb} ${rec.name}`}
-                        >
-                          <Plus size={13} aria-hidden="true" /> {pickerVerb}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled
-                          aria-label={`${rec.name}: ${reason ?? 'Already included'}`}
-                          title={reason ?? undefined}
-                        >
-                          <CheckCircle2 size={13} aria-hidden="true" /> In compare
-                        </button>
+                      <span className="compare-picker-meta">{sharedMeta(rec)}</span>
+                      <SharedLinks record={rec} className="compare-picker-links" />
+                      {reason && (
+                        <span className="compare-picker-disabled-reason">
+                          <Info size={12} aria-hidden="true" /> {reason}
+                        </span>
                       )}
+                      <span className="compare-reasons">
+                        {suggestion.reasons.map((item) => <span className="compare-reason" key={item}>{item}</span>)}
+                      </span>
                     </div>
-                  );
-                })}
-              </>
+                    {availability.ok ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-gold"
+                        onClick={() => pickCandidate(sharedEntry(rec))}
+                        aria-label={`${pickerVerb} ${rec.name}`}
+                      >
+                        <Plus size={13} aria-hidden="true" /> {pickerVerb}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled
+                        aria-label={`${rec.name}: ${reason ?? 'Already included'}`}
+                        title={reason ?? undefined}
+                      >
+                        <CheckCircle2 size={13} aria-hidden="true" /> In compare
+                      </button>
+                    )}
+                  </div>
+                );
+              })
             )
           )}
 
-          {pickerTab === 'library' && (
-            shownLibraryRows.length === 0 ? (
-              <p className="compare-picker-empty">No community builds match that search or filter.</p>
-            ) : shownLibraryRows.map(({ rec, availability }) => {
-              const conf = confidenceBadge(rec);
+          {activeTab === 'library' && (
+            shownSharedRows.length === 0 ? (
+              <p className="compare-picker-empty">No shared builds match that search or filter.</p>
+            ) : shownSharedRows.map(({ rec, availability }) => {
               const reason = availability.ok ? null : availability.reason;
+              const reviewer = sharedReviewerName(rec);
+              const missing = rec.extras?.missing ?? [];
               return (
-                <div className={`compare-picker-row compare-lib-row${availability.ok ? '' : ' is-disabled'}`} key={rec.id}>
+                <div className={`compare-picker-row compare-lib-row compare-shared-row${availability.ok ? '' : ' is-disabled'}`} key={rec.id}>
                   <div className="compare-picker-main">
                     <div className="compare-picker-title-row">
                       <strong className="compare-picker-title">{rec.name}</strong>
-                      <span className={`compare-badge is-conf-${conf.tone}`} title={conf.title}>{conf.text}</span>
-                      {rec.experimental && <span className="compare-badge is-conf-legacy">Experimental</span>}
+                      <span className="compare-badge is-approved" title={`Approved build · Reviewed & approved by ${reviewer}`}>
+                        <ShieldCheck size={11} aria-hidden="true" /> Approved build
+                      </span>
+                      {rec.experimental && (
+                        <span className="compare-badge is-experimental" title="Submitter flagged experimental">Experimental</span>
+                      )}
                     </div>
-                    <span className="compare-picker-meta">{libraryMeta(rec)}</span>
+                    <span className="compare-picker-meta">{sharedMeta(rec)}</span>
+                    <SharedLinks record={rec} className="compare-picker-links" />
                     {reason && (
                       <span className="compare-picker-disabled-reason">
                         <Info size={12} aria-hidden="true" /> {reason}
                       </span>
                     )}
-                    {rec.extras?.missing?.length > 0 && (
+                    {missing.length > 0 && (
                       <span className="compare-picker-meta compare-picker-missing">
-                        Planner link omits: {rec.extras.missing.join(', ')}
+                        Not specified: {missing.join(', ')}
                       </span>
                     )}
                   </div>
@@ -1621,7 +1839,7 @@ export function ComparePage() {
                     <button
                       type="button"
                       className="btn btn-sm"
-                      onClick={() => pickCandidate(communityEntry(rec), false)}
+                      onClick={() => pickCandidate(sharedEntry(rec))}
                       aria-label={`${pickerVerb} ${rec.name}`}
                     >
                       <Plus size={13} aria-hidden="true" /> {pickerVerb}
@@ -1642,12 +1860,17 @@ export function ComparePage() {
             })
           )}
 
-          {pickerTab === 'mine' && (
+          {activeTab === 'mine' && (
             myRows.length === 0 ? (
               <div className="compare-picker-empty">
-                <p>No other saved builds in this browser that can join this comparison.</p>
-                <button type="button" className="btn btn-sm" onClick={openNewBuild}>New build</button>
+                <p>No saved builds yet.</p>
+                <div className="compare-empty-actions">
+                  <button type="button" className="btn btn-sm" onClick={openNewBuild}>New build</button>
+                  <Link to="/?import=1" className="btn btn-sm" onClick={() => setPicker(null)}>Import build</Link>
+                </div>
               </div>
+            ) : filteredMyRows.length === 0 ? (
+              <p className="compare-picker-empty">No saved builds match that search.</p>
             ) : (
               <>
                 {availableMyRows.length === 0 && (
@@ -1659,13 +1882,10 @@ export function ComparePage() {
                   const reason = availability.ok ? null : availability.reason;
                   const name = build.name || 'Untitled build';
                   return (
-                    <div className={`compare-picker-row${availability.ok ? '' : ' is-disabled'}`} key={build.id}>
+                    <div className={`compare-picker-row compare-mine-row${availability.ok ? '' : ' is-disabled'}`} key={build.id}>
                       <div className="compare-picker-main">
                         <strong className="compare-picker-title">{name}</strong>
-                        <span className="compare-picker-meta">
-                          {specNameForBuild(build, index)} · {creatureCount(build)}/6 creatures
-                          {build.originCommunityId ? ' · copied from community library' : ''}
-                        </span>
+                        <span className="compare-picker-meta">{savedMetaForBuild(build, index, data)}</span>
                         {reason && (
                           <span className="compare-picker-disabled-reason">
                             <Info size={12} aria-hidden="true" /> {reason}
@@ -1676,7 +1896,7 @@ export function ComparePage() {
                         <button
                           type="button"
                           className="btn btn-sm"
-                          onClick={() => pickCandidate(myBuildEntry(build), false)}
+                          onClick={() => pickCandidate(myBuildEntry(build))}
                           aria-label={`${pickerVerb} ${name}`}
                         >
                           <Plus size={13} aria-hidden="true" /> {pickerVerb}

@@ -23,11 +23,11 @@ const data: AppData = {
   gemProps: readShard<AppData['gemProps']>('gemProps'),
   reference: readShard<AppData['reference']>('reference'),
   rules: readShard<AppData['rules']>('rules'),
-  communityBuilds: readShard<AppData['communityBuilds']>('communityBuilds'),
+  sharedBuilds: readShard<AppData['sharedBuilds']>('sharedBuilds'),
   scenarios: readShard<AppData['scenarios']>('scenarios'),
 };
 
-const { meta, creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, scenarios } = data;
+const { meta, creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, sharedBuilds, scenarios } = data;
 
 type EntityWithClaims = { id: string; acquisition?: SourceClaim[]; unlock?: SourceClaim[] };
 const ENTITY_LISTS: Array<[string, EntityWithClaims[]]> = [
@@ -56,7 +56,7 @@ describe('shard loading and meta counts', () => {
     expect(meta.ruleset).toBe('Siralim Ultimate 2.0');
     expect(meta.snapshot).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(Array.isArray(meta.gaps)).toBe(true);
-    expect(data.communityBuilds.builds.length).toBe(meta.counts.communityBuilds);
+    expect(sharedBuilds.builds.length).toBe(meta.counts.sharedBuilds);
     expect(Array.isArray(scenarios.scenarios)).toBe(true);
     expect(scenarios.scenarios.length).toBe(meta.counts.scenarios);
     expect(scenarios.meta.snapshot).toBe(meta.snapshot);
@@ -96,7 +96,7 @@ describe('shard loading and meta counts', () => {
       avatars: reference.avatars.length,
       statuses: reference.statuses.length,
       minions: reference.minions.length,
-      communityBuilds: data.communityBuilds.builds.length,
+      sharedBuilds: sharedBuilds.builds.length,
       scenarios: scenarios.scenarios.length,
     };
     expect(Object.keys(actual).sort()).toEqual(Object.keys(meta.counts).sort());
@@ -790,6 +790,136 @@ describe('scenario library', () => {
 });
 
 // ===========================================================================
+// Shared builds library (owner-approved public records only)
+// ===========================================================================
+describe('shared builds library', () => {
+  const RECORD_KEYS = new Set([
+    'id', 'slug', 'submissionId', 'name', 'buildName', 'specId', 'specName', 'anySpec', 'stage',
+    'stageLabel', 'rd', 'experimental', 'tags', 'author', 'credit', 'description', 'whenToUse',
+    'mandatory', 'gate', 'weakness', 'setup', 'anointNotes', 'relicNotes', 'contentWarnings',
+    'license', 'reviewer', 'reviewerNote', 'reviewedAt', 'approvedAt', 'publishedRevision',
+    'sourceUrl', 'plannerUrl', 'provenanceNote', 'build', 'extras',
+  ]);
+  const STRATEGY_KEYS = ['whenToUse', 'mandatory', 'gate', 'weakness', 'setup', 'anointNotes', 'relicNotes'] as const;
+  const TAGS = new Set([
+    'beginner-friendly', 'budget', 'no-relics', 'endgame', 'boss-killer', 'speed-farm',
+    'auto-battler', 'tanky', 'glass-cannon', 'combo', 'low-apm', 'high-apm', 'realm-push',
+    'experimental', 'thematic',
+  ]);
+  const TEXT_SAFETY = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]|<\s*\/?\s*[a-zA-Z!?][^>]*>|(?:javascript|vbscript)\s*:|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
+
+  it('starts empty with the approved-build shard schema and matching meta ledger', () => {
+    expect(Object.keys(sharedBuilds).sort()).toEqual(['builds', 'meta']);
+    expect(Object.keys(sharedBuilds.meta).sort()).toEqual(['count', 'generatedAt', 'note', 'reviewPolicy', 'schemaVersion']);
+    expect(sharedBuilds.meta.schemaVersion).toBe(1);
+    expect(sharedBuilds.meta.reviewPolicy).toBe('owner-approved-shared-builds');
+    expect(sharedBuilds.meta.note.trim().length).toBeGreaterThan(0);
+    expect(sharedBuilds.meta.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(sharedBuilds.builds).toEqual([]);
+    expect(sharedBuilds.meta.count).toBe(0);
+    expect(sharedBuilds.builds.length).toBe(meta.counts.sharedBuilds);
+    expect(meta.counts.sharedBuilds).toBe(0);
+    expect(meta.snapshotNotes.sharedBuilds).toBeTruthy();
+    expect(meta.gaps.some((g) => g.startsWith('Shared builds: '))).toBe(true);
+
+    // No legacy community-build keys, data files or gaps remain in the ledger.
+    expect('communityBuilds' in meta.counts).toBe(false);
+    expect('communityBuilds' in meta.snapshotNotes).toBe(false);
+    expect(meta.gaps.some((g) => /community build library|planner share links used for the community/i.test(g))).toBe(false);
+    const root = new URL('../../', import.meta.url);
+    expect(fs.existsSync(new URL('public/data/communityBuilds.json', root))).toBe(false);
+    expect(fs.existsSync(new URL('data/community', root))).toBe(false);
+  });
+
+  it('only contains approved public record shapes with unique ids/slugs', () => {
+    const ids = new Set<string>();
+    const slugs = new Set<string>();
+    const allowedStages = new Set(['story', 'post-story', 'gotg', 'guilds', 'unknown']);
+    const forbidden = /rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium/i;
+    const legacy = /originCommunityId|communityBuilds|build_community_library|data\/community|community:/;
+    expect(JSON.stringify(sharedBuilds)).not.toMatch(forbidden);
+    expect(JSON.stringify(sharedBuilds)).not.toMatch(legacy);
+    expect(JSON.stringify(sharedBuilds)).not.toMatch(TEXT_SAFETY);
+    for (const b of sharedBuilds.builds) {
+      expect(Object.keys(b).filter((k) => !RECORD_KEYS.has(k)), b.id).toEqual([]);
+      expect(ids.has(b.id), b.id).toBe(false);
+      expect(slugs.has(b.slug), b.slug).toBe(false);
+      ids.add(b.id);
+      slugs.add(b.slug);
+      expect(b.id).toBe(`shared:${b.slug}`);
+      expect(b.slug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+      expect(b.slug.length).toBeLessThanOrEqual(80);
+      expect(b.name.trim().length, b.id).toBeGreaterThanOrEqual(3);
+      expect(b.name.length, b.id).toBeLessThanOrEqual(70);
+      expect(b.description.trim().length, b.id).toBeGreaterThanOrEqual(20);
+      expect(b.description.length, b.id).toBeLessThanOrEqual(160);
+      expect(b.author.trim().length, b.id).toBeGreaterThanOrEqual(2);
+      expect(b.author.length, b.id).toBeLessThanOrEqual(60);
+      expect(b.credit).toBe(b.author);
+      expect(b.license).toBe('cc-by-4.0');
+      expect(b.reviewer.trim().length, b.id).toBeGreaterThanOrEqual(1);
+      expect(b.reviewer.length, b.id).toBeLessThanOrEqual(60);
+      expect(b.provenanceNote.length, b.id).toBeLessThanOrEqual(500);
+      expect(b.tags.length, b.id).toBeLessThanOrEqual(4);
+      expect(new Set(b.tags).size, b.id).toBe(b.tags.length);
+      for (const tag of b.tags) expect(TAGS.has(tag), `${b.id}: tag ${tag}`).toBe(true);
+      if ('reviewerNote' in b) expect(b.reviewerNote!.length, b.id).toBeLessThanOrEqual(1000);
+      if ('submissionId' in b && b.submissionId != null) expect(b.submissionId.length, b.id).toBeLessThanOrEqual(120);
+      if ('contentWarnings' in b) {
+        expect(b.contentWarnings!.length, b.id).toBeGreaterThanOrEqual(1);
+        expect(b.contentWarnings!.length, b.id).toBeLessThanOrEqual(10);
+        for (const w of b.contentWarnings!) expect(w.length, b.id).toBeLessThanOrEqual(200);
+      }
+      expect(b.publishedRevision).toBeGreaterThanOrEqual(1);
+      expect(Number.isNaN(Date.parse(b.reviewedAt)), b.id).toBe(false);
+      expect(Number.isNaN(Date.parse(b.approvedAt)), b.id).toBe(false);
+      expect(Date.parse(b.approvedAt), b.id).toBeGreaterThanOrEqual(Date.parse(b.reviewedAt));
+      expect(b.provenanceNote.trim().length).toBeGreaterThan(0);
+      expect(allowedStages.has(b.stage), b.id).toBe(true);
+      expect(b.anySpec, b.id).toBe(b.specId === null);
+      expect(b.buildName, b.id).toBe(`${b.specName ?? 'Any spec'} — ${b.name}`);
+      expect(b.build.id, b.id).toBe(`shared-${b.slug}`);
+      expect(b.build.name, b.id).toBe(b.buildName);
+      expect(b.build.dataVersion, b.id).toBe(meta.snapshot);
+      expect(b.build.party, b.id).toHaveLength(6);
+      expect(b.build.notes, b.id).toMatch(/Approved shared build/);
+      expect(b.build.notes, b.id).toMatch(/Reviewed & approved by/);
+      expect(b.build.notes.length, b.id).toBeLessThanOrEqual(2000);
+      for (const [i, slot] of b.build.party.entries()) {
+        expect(slot.id, b.id).toBe(`ssl-${b.slug}-${i + 1}`);
+        expect(typeof slot.creatureId, `${b.id} slot ${i + 1}`).toBe('string');
+        expect(slot.notes.length, `${b.id} slot ${i + 1}`).toBeLessThanOrEqual(500);
+        expect(slot.nether.note.length, `${b.id} slot ${i + 1}`).toBeLessThanOrEqual(500);
+      }
+      for (const [i, relic] of b.build.relics.entries()) expect(relic.id, b.id).toBe(`srl-${b.slug}-${i + 1}`);
+      for (const key of STRATEGY_KEYS) {
+        if (key in b) {
+          expect(typeof b[key], `${b.id}:${key}`).toBe('string');
+          expect(b[key]!.length, `${b.id}:${key}`).toBeLessThanOrEqual(4000);
+          if (key === 'setup') expect(b[key]!.length, `${b.id}:setup`).toBeGreaterThanOrEqual(80);
+        }
+      }
+      if (b.sourceUrl) expect(b.sourceUrl, b.id).toMatch(/^https:\/\//);
+      if (b.plannerUrl) expect(b.plannerUrl, b.id).toMatch(/^https:\/\/berated-bert\.github\.io\/siralim-planner\//);
+      const e = b.extras;
+      expect(e.creatureCount, b.id).toBe(6);
+      expect(e.fusionCount, b.id).toBe(b.build.party.filter((s) => s.fusionId).length);
+      expect(e.anointmentCount, b.id).toBe(b.build.anointments.length);
+      expect(e.relicCount, b.id).toBe(b.build.relics.filter((r) => r.relicId).length);
+      expect(e.netherTraitCount, b.id).toBe(b.build.party.reduce((n, s) => n + s.nether.traitIds.filter(Boolean).length, 0));
+      expect(e.artifactTraitCount, b.id).toBe(b.build.party.filter((s) => s.artifactTraitId).length);
+      expect(Array.isArray(e.missing), b.id).toBe(true);
+    }
+  });
+
+  it('buildIndexes exposes every shared build by id', () => {
+    const indexes = buildIndexes(data);
+    expect(indexes.sharedBuildById?.size).toBe(sharedBuilds.builds.length);
+    for (const b of sharedBuilds.builds) expect(indexes.sharedBuildById?.get(b.id)).toBe(b);
+  });
+});
+
+// ===========================================================================
 // Uniqueness, text quality, rules integrity
 // ===========================================================================
 describe('uniqueness and text quality', () => {
@@ -832,7 +962,7 @@ describe('uniqueness and text quality', () => {
 
   it('contains no replacement-character (mojibake) text in any shard', () => {
     const shards: Record<string, unknown> = {
-      meta, creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, scenarios,
+      meta, creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, sharedBuilds, scenarios,
     };
     const hits: string[] = [];
     const scan = (value: unknown, path: string, root: string) => {
@@ -907,6 +1037,9 @@ describe('rules.json integrity', () => {
     expect(rules.netherStoneRules.maxTraits).toBe(3);
     expect(rules.netherStoneRules.maxSpells).toBe(3);
     expect(rules.netherStoneRules.estimatedMaxSpellSlots).toBe(8);
+    const netherNotes = rules.netherStoneRules.notes.join(' ');
+    expect(netherNotes).toContain('Trait and spell rarity costs are estimates, not guarantees.');
+    expect(netherNotes).not.toMatch(/community/i);
 
     expect(rules.relicRules.unlockCostPiety).toBe(25000);
     expect(rules.relicRules.maxPerkRank).toBe(100);
@@ -1000,6 +1133,8 @@ describe('rules.json integrity', () => {
     expect(rules.sourceRegistry.map((s) => s.id)).toEqual(meta.sourceRegistry.map((s) => s.id));
     expect(meta.sourceRegistry.every((s) => s.id && s.label && s.kind)).toBe(true);
     expect(meta.sourceRegistry.map((s) => s.id).sort()).toEqual(['game-files', 'patch-2.0', 'wiki']);
+    expect(meta.sourceRegistry.find((s) => s.id === 'wiki')?.kind).toBe('wiki');
+    expect(rules.sourceRegistry.find((s) => s.id === 'wiki')?.kind).toBe('wiki');
   });
 
   it('only game-files, patch-2.0 and wiki evidence remain in any shard', () => {
@@ -1015,11 +1150,11 @@ describe('rules.json integrity', () => {
       }
     }
     expect(hits.slice(0, 20)).toEqual([]);
-    // No gameplay shard mentions the removed community data providers (builds are kept separately in communityBuilds).
+    // No shard mentions the removed community data providers (approved shared builds live in sharedBuilds).
     const forbidden = /rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium/i;
     const shards = {
       meta: { counts: meta.counts, coverage: meta.coverage, gaps: meta.gaps, snapshotNotes: meta.snapshotNotes, sourceRegistry: meta.sourceRegistry },
-      creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, scenarios,
+      creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, sharedBuilds, scenarios,
     };
     for (const [name, shard] of Object.entries(shards)) {
       const match = JSON.stringify(shard).match(forbidden);

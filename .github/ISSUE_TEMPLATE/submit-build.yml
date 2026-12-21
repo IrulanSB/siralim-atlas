@@ -1,0 +1,72 @@
+name: Submit a build to Shared builds
+description: Submit an Atlas build packet for owner review. Approved builds are published manually in the Shared builds library.
+title: "[Build submission] "
+labels: ["submission", "status:pending"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing a Siralim Ultimate 2.0 build with Atlas!
+
+        **How this works**
+        1. In Atlas, open your build and use **Submit to Shared builds** to copy its **submission packet JSON** (`format: "siralim-atlas-submission"`, `formatVersion: 1`). Paste it unchanged below — it carries the full build plus optional `plannerUrl`/`sourceUrl` provenance links.
+        2. Confirm the declarations. Your public credit name should be the name you want shown on the published build — never include private contact details, emails or other personal information in this issue or packet.
+        3. The owner reviews submissions in the comments, may suggest changes or ask questions, and updates labels (for example `status:pending`, `status:needs-changes`, `status:approved` / `status:declined`).
+        4. Approved builds are published **manually** in the public **Shared builds** library with an **Approved build** badge, "Reviewed & approved by &lt;reviewer&gt;", review/approval dates, an optional reviewer note, and the public credit name. Nothing is published automatically, and pending or declined submissions never enter the public data.
+
+        By submitting, you confirm the build is yours or you have permission to share it, and that approved builds may be published under **CC BY 4.0** with your public credit name. The submission packet is the source of truth; optional `plannerUrl`/`sourceUrl` links are provenance only.
+  - type: textarea
+    id: submission_packet
+    attributes:
+      label: Submission packet (JSON)
+      description: Paste the full submission packet JSON copied from Atlas (do not rewrite or omit fields). The packet has top-level keys format ("siralim-atlas-submission"), formatVersion (1), submissionId (e.g. "sub_..."), submittedAt (ISO-8601), content (title, credit, stage, rd, tags, summary, strategy, license "cc-by-4.0", licenseAccepted, declarationAccepted, optional experimental/plannerUrl/sourceUrl, and the complete build) and clientChecks (preflight counts + dataVersion). Do not include private contact information.
+      placeholder: |
+        {
+          "format": "siralim-atlas-submission",
+          "formatVersion": 1,
+          "submissionId": "sub_...",
+          "submittedAt": "2026-12-20T12:00:00.000Z",
+          "content": {
+            "title": "...",
+            "credit": "...",
+            "stage": "post-story",
+            "rd": 90,
+            "tags": [],
+            "summary": "...",
+            "strategy": "...",
+            "license": "cc-by-4.0",
+            "licenseAccepted": true,
+            "declarationAccepted": true,
+            "experimental": false,
+            "build": {}
+          },
+          "clientChecks": {
+            "preflight": { "errors": 0, "warnings": 0, "info": 0, "creatures": 6 },
+            "dataVersion": "2026-12-19"
+          }
+        }
+      render: json
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Declarations
+      description: All boxes are required before the owner reviews this submission.
+      options:
+        - label: "I built this myself or have permission from the creator to submit it, and the packet accurately describes the build."
+          required: true
+        - label: "I confirm this build may be published in the Shared builds library under CC BY 4.0 with the public credit name in the packet."
+          required: true
+        - label: "I understand this issue and packet are public for review, and that approved builds are published manually with an Approved build badge after owner review."
+          required: true
+        - label: "I have not included private contact details, emails, addresses or other personal information in this issue or packet."
+          required: true
+  - type: textarea
+    id: review_thread_notes
+    attributes:
+      label: Additional context for the reviewer (optional)
+      description: Optional notes about provenance, changes, or earlier review discussion. Do not include private contact information.
+      placeholder: Optional
+    validations:
+      required: false

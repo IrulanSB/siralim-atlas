@@ -166,7 +166,7 @@ export function Picker({
         })}
         {hasMore && (
           <div className="picker-more">
-            Showing the first {maxRender} of {filtered.length}. Refine your search to see the rest.
+            Showing the first {maxRender} of {filtered.length}. Refine the search to see the rest.
           </div>
         )}
       </div>

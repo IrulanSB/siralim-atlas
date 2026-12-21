@@ -1,4 +1,9 @@
-import type { AppData, Build, CommunityBuildRecord, DataIndexes } from './types';
+import type { AppData, Build, DataIndexes, SharedBuildRecord } from './types';
+import {
+  sharedBuildEntry,
+  sharedBuildsOf,
+  sharedOriginOf,
+} from './sharedBuilds';
 
 export interface CompareEntry {
   key: string;
@@ -6,40 +11,35 @@ export interface CompareEntry {
   name: string;
   subtitle: string;
   build: Build;
-  record?: CommunityBuildRecord;
+  record?: SharedBuildRecord;
 }
 
 export interface LibrarySuggestion {
-  record: CommunityBuildRecord;
+  record: SharedBuildRecord;
   score: number;
   reasons: string[];
 }
 
-export function communityEntry(record: CommunityBuildRecord): CompareEntry {
-  const build: Build = { ...record.build, name: record.name, originCommunityId: record.id };
-  return {
-    key: `lib:${record.id}`,
-    source: 'library',
-    name: record.name,
-    subtitle: `${record.specName ?? 'Any specialization'} · by ${record.author}${record.rd != null ? ` · RD ${record.rd}` : ''}`,
-    build,
-    record,
-  };
+/** CompareEntry for an owner-approved shared build library record. */
+export function sharedEntry(record: SharedBuildRecord): CompareEntry {
+  return sharedBuildEntry(record);
 }
+
+export { sharedBuildEntry };
 
 export function myBuildEntry(build: Build): CompareEntry {
   return {
     key: `mine:${build.id}`,
     source: 'mine',
     name: build.name || 'Untitled build',
-    subtitle: 'My build · saved in this browser',
+    subtitle: 'Saved build · Saved on this device',
     build,
   };
 }
 
-function partyTraitIds(build: Build, index: DataIndexes): Set<string> {
+function partyTraitIds(build: Build | null | undefined, index: DataIndexes): Set<string> {
   const out = new Set<string>();
-  for (const slot of build.party || []) {
+  for (const slot of build?.party || []) {
     const p = slot.creatureId ? index.creatureById.get(slot.creatureId) : null;
     const f = slot.fusionId ? index.creatureById.get(slot.fusionId) : null;
     if (p?.traitId) out.add(p.traitId);
@@ -50,9 +50,9 @@ function partyTraitIds(build: Build, index: DataIndexes): Set<string> {
   return out;
 }
 
-function partyCreatureIds(build: Build): Set<string> {
+function partyCreatureIds(build: Build | null | undefined): Set<string> {
   const out = new Set<string>();
-  for (const slot of build.party || []) {
+  for (const slot of build?.party || []) {
     if (slot.creatureId) out.add(slot.creatureId);
     if (slot.fusionId) out.add(slot.fusionId);
   }
@@ -63,12 +63,15 @@ function partyCreatureIds(build: Build): Set<string> {
 // Compare key + persistence helpers
 // ---------------------------------------------------------------------------
 
-/** A compare key is either `mine:<buildId>` or `lib:<communityRecordId>`. */
+/**
+ * A compare key is either `mine:<savedBuildId>` or `lib:<sharedRecordId>`.
+ * Shared record ids may themselves contain colons (e.g. `lib:shared:sample-build`).
+ */
 export type CompareKeyParsed =
   | { source: 'mine'; id: string }
   | { source: 'library'; id: string };
 
-/** Parse a compare key such as `mine:build_1` or `lib:community:chain-lightning-evoker`. */
+/** Parse a compare key such as `mine:build_1` or `lib:shared:sample-build`. */
 export function parseCompareKey(raw: unknown): CompareKeyParsed | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
@@ -195,7 +198,7 @@ export function parseCompareSearch(search: string): string[] {
 }
 
 /**
- * Encode compare picks as `?b=mine:<id>,lib:<id>` (or '' when there are no valid keys).
+ * Encode compare picks as `?b=mine:<id>,lib:<recordId>` (or '' when there are no valid keys).
  * Colons/commas inside ids are percent-encoded so ids round-trip safely.
  */
 export function serializeCompareSearch(keys: string[]): string {
@@ -204,7 +207,7 @@ export function serializeCompareSearch(keys: string[]): string {
   const encoded = normalized.map((key) => {
     const parsed = parseCompareKey(key)!;
     const prefix = parsed.source === 'mine' ? 'mine' : 'lib';
-    // Keep ':' readable inside ids (e.g. community:chain-lightning-evoker) while escaping delimiters like ','.
+    // Keep ':' readable inside ids (e.g. shared:sample-build) while escaping delimiters like ','.
     return `${prefix}:${encodeURIComponent(parsed.id).replace(/%3A/gi, ':')}`;
   });
   return `?b=${encoded.join(',')}`;
@@ -273,15 +276,15 @@ export type CompareCoverageMap = Record<string, number> | ReadonlyMap<string, nu
 
 export interface SuggestRelevantOptions {
   /** Optional modeled-coverage callback returning a 0-100 percentage (or null when unknown). */
-  coverageOf?: (record: CommunityBuildRecord) => number | null | undefined;
-  /** Optional modeled-coverage map keyed by community record id (0-100). */
+  coverageOf?: (record: SharedBuildRecord) => number | null | undefined;
+  /** Optional modeled-coverage map keyed by shared record id (0-100). */
   coverageByRecord?: CompareCoverageMap;
-  /** Set false to rank on confidence + similarity alone. Defaults to true. */
+  /** Set false to rank on similarity alone. Defaults to true. */
   preferCoverage?: boolean;
   /** Compare keys already picked (`lib:<id>`); matching library records are skipped. */
   excludeKeys?: Iterable<string>;
-  /** Community record ids to skip (used to keep a copied My build's origin out of suggestions). */
-  excludeCommunityIds?: Iterable<string>;
+  /** Shared record ids to skip (used to keep a copied saved build's origin out of suggestions). */
+  excludeSharedIds?: Iterable<string>;
 }
 
 function finiteNumberOrNull(value: unknown): number | null {
@@ -297,7 +300,7 @@ function lookupCoverageMap(map: CompareCoverageMap | undefined, id: string | nul
   return Object.prototype.hasOwnProperty.call(record, id) ? finiteNumberOrNull(record[id]) : null;
 }
 
-function coverageForRecord(record: CommunityBuildRecord, options?: SuggestRelevantOptions): number | null {
+function coverageForRecord(record: SharedBuildRecord, options?: SuggestRelevantOptions): number | null {
   if (!options) return null;
   const fromMap = lookupCoverageMap(options.coverageByRecord, record.id);
   if (fromMap != null) return fromMap;
@@ -309,29 +312,49 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function originRecordFor(anchor: Build, data: AppData): CommunityBuildRecord | null {
-  if (!anchor.originCommunityId) return null;
-  return (data.communityBuilds?.builds ?? []).find((b) => b.id === anchor.originCommunityId) ?? null;
+function originRecordFor(anchor: Build, data: AppData): SharedBuildRecord | null {
+  return sharedOriginOf(data, anchor);
 }
 
-function compareRecordNames(a: CommunityBuildRecord, b: CommunityBuildRecord): number {
-  return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+function compareRecordNames(a: SharedBuildRecord, b: SharedBuildRecord): number {
+  return String(a.name ?? '').localeCompare(String(b.name ?? '')) || String(a.id ?? '').localeCompare(String(b.id ?? ''));
+}
+
+function recordMatchesSharedIds(record: SharedBuildRecord, ids: Set<string>): boolean {
+  return ids.has(record.id) || (!!record.build?.id && ids.has(record.build.id)) || (!!record.slug && ids.has(record.slug));
+}
+
+function safeCount(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function normalizedTags(tags: unknown): string[] {
+  if (!Array.isArray(tags)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const tag of tags) {
+    if (typeof tag !== 'string') continue;
+    const clean = tag.trim().toLowerCase();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
 }
 
 /**
- * Relevant community builds for an anchor build: same specialization, shared creatures/traits/fusions,
- * and similar author-stated stage / Realm Depth. Deterministic ranking for the Compare view.
+ * Relevant shared builds for an anchor build: same specialization, shared creatures/traits/fusions,
+ * shared tags, similar stage / tested Realm Depth, and modeled coverage.
  *
- * Ranking formula (scores are rounded to 0.1 only after the positive check):
+ * Ranking (scores rounded to 0.1 only after the positive check):
  *   Similarity: same spec +50 (any-spec +8); shared creatures +9 each; shared traits +4 each (cap +24);
- *     same stage +12 and RD proximity up to +10 when the anchor has a community origin;
- *     encoded-extras proxy up to +4 (min(4, (anointments + relics + artifact traits) / 4)).
- *   Guardrails (applied before similarity decides close calls):
- *     confidence: 2.0 +28, 2.0-era +12, legacy +0; experimental builds -45.
+ *     when the anchor has a shared origin: same stage +12, RD proximity up to +10 (similar when <=25),
+ *     shared tags +3 each (cap +9); encoded-extras completeness proxy up to +4.
+ *   Guardrails:
+ *     experimental -45 (flagged with an explicit 'experimental' reason whenever included).
  *     modeled coverage (when coverageOf / coverageByRecord is supplied and preferCoverage !== false):
  *       with anchor coverage known: clamp((candidate - anchor) * 0.35, -14, +20);
  *       with anchor coverage unknown: clamp((candidate - 60) * 0.30, -9, +15).
- *     The extras proxy is the built-in fallback when no caller coverage is provided.
  *   Only builds with a positive final score are returned; ties break by name then stable id.
  */
 export function suggestRelevantLibrary(
@@ -344,38 +367,44 @@ export function suggestRelevantLibrary(
   const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 5;
   if (max === 0) return [];
 
-  const library = data.communityBuilds?.builds ?? [];
+  const library = sharedBuildsOf(data);
+  if (library.length === 0) return [];
   const anchorOrigin = originRecordFor(anchor, data);
   const anchorCreatures = partyCreatureIds(anchor);
   const anchorTraits = partyTraitIds(anchor, index);
   const anchorSpec = anchor.specializationId ? index.specById.get(anchor.specializationId)?.id ?? null : null;
+  const anchorTags = normalizedTags(anchorOrigin?.tags);
 
   const excludeKeys = new Set<string>();
   for (const key of options.excludeKeys ?? []) {
     const normalized = normalizeCompareKey(key);
     if (normalized) excludeKeys.add(normalized);
   }
-  const excludeCommunityIds = new Set<string>();
-  for (const id of options.excludeCommunityIds ?? []) {
-    if (typeof id === 'string' && id) excludeCommunityIds.add(id);
+  const excludeSharedIds = new Set<string>();
+  for (const id of options.excludeSharedIds ?? []) {
+    if (typeof id === 'string' && id.trim()) excludeSharedIds.add(id.trim());
   }
-  if (anchor.originCommunityId) excludeCommunityIds.add(anchor.originCommunityId);
-  if (anchorOrigin) excludeCommunityIds.add(anchorOrigin.id);
+  if (anchor.originSharedId) excludeSharedIds.add(anchor.originSharedId);
+  if (anchorOrigin) excludeSharedIds.add(anchorOrigin.id);
 
   const preferCoverage = options.preferCoverage !== false;
   let anchorCoverage: number | null = null;
   if (preferCoverage) {
     if (anchorOrigin) anchorCoverage = coverageForRecord(anchorOrigin, options);
-    if (anchorCoverage == null && anchor.originCommunityId) {
-      anchorCoverage = lookupCoverageMap(options.coverageByRecord, anchor.originCommunityId);
+    if (anchorCoverage == null && anchor.originSharedId) {
+      anchorCoverage = lookupCoverageMap(options.coverageByRecord, anchor.originSharedId);
     }
     if (anchorCoverage == null) anchorCoverage = lookupCoverageMap(options.coverageByRecord, anchor.id);
   }
 
   const scored: LibrarySuggestion[] = [];
+  const seenRecords = new Set<string>();
   for (const record of library) {
+    if (!record || typeof record !== 'object') continue;
+    if (seenRecords.has(record.id)) continue;
+    seenRecords.add(record.id);
     if (anchorOrigin && record.id === anchorOrigin.id) continue;
-    if (excludeCommunityIds.has(record.id)) continue;
+    if (recordMatchesSharedIds(record, excludeSharedIds)) continue;
     if (excludeKeys.has(formatCompareKey('library', record.id))) continue;
 
     let score = 0;
@@ -384,9 +413,11 @@ export function suggestRelevantLibrary(
     // Specialization match (similarity)
     if (anchorSpec && record.specId === anchorSpec) {
       score += 50;
-      reasons.push(`same specialization (${record.specName})`);
+      const specName = record.specName ?? index.specById.get(anchorSpec)?.name ?? 'same spec';
+      reasons.push(`same specialization (${specName})`);
     } else if (record.anySpec) {
       score += 8;
+      reasons.push('any-specialization build');
     }
 
     // Shared creatures / fusions (similarity)
@@ -417,33 +448,32 @@ export function suggestRelevantLibrary(
       reasons.push(`shares traits: ${sharedTraits.slice(0, 2).join(', ')}`);
     }
 
-    // Similar author-stated stage / RD (similarity; only meaningful when the anchor came from the library)
+    // Similar submitter-stated stage / RD / tags (only meaningful when the anchor came from the shared collection)
     if (anchorOrigin) {
       if (anchorOrigin.stage === record.stage && record.stage !== 'unknown') {
         score += 12;
-        reasons.push(`same stage (${record.stageLabel})`);
+        reasons.push(`same stage (${record.stageLabel || record.stage})`);
       }
       if (anchorOrigin.rd != null && record.rd != null) {
         const diff = Math.abs(anchorOrigin.rd - record.rd);
         score += Math.max(0, 10 - Math.min(10, diff / 20));
         if (diff <= 25) reasons.push('similar tested Realm Depth');
       }
+      const recordTags = normalizedTags(record.tags);
+      const sharedTags = anchorTags.filter((tag) => recordTags.includes(tag));
+      if (sharedTags.length > 0) {
+        score += Math.min(9, sharedTags.length * 3);
+        reasons.push(`shared tags: ${sharedTags.slice(0, 3).join(', ')}`);
+      }
     }
 
     // Encoded-extras completeness proxy (also the fallback when no modeled coverage is supplied)
-    const enc = (record.extras?.anointmentCount ?? 0) + (record.extras?.relicCount ?? 0) + (record.extras?.artifactTraitCount ?? 0);
+    const extras = record.extras ?? ({} as SharedBuildRecord['extras']);
+    const enc = safeCount(extras.anointmentCount) + safeCount(extras.relicCount) + safeCount(extras.artifactTraitCount);
     score += Math.min(4, enc / 4);
 
-    // Guardrail: current-era / confidence tier before similarity decides the order.
-    if (record.confidence === '2.0') {
-      score += 28;
-      reasons.push('2.0 · high confidence');
-    } else if (record.confidence === '2.0-era') {
-      score += 12;
-      reasons.push('2.0-era · medium confidence');
-    }
+    // Guardrail: experimental builds stay well below clean builds and always say so.
     if (record.experimental) {
-      // Experimental entries are flagged theorycraft; keep them well below clean builds and always say so.
       score -= 45;
       reasons.push('experimental');
     }
@@ -464,9 +494,7 @@ export function suggestRelevantLibrary(
     }
 
     if (score <= 0) continue;
-    if (reasons.length === 0) {
-      reasons.push(record.anySpec ? 'any-specialization build' : 'community library build');
-    }
+    if (reasons.length === 0) reasons.push(enc > 0 ? 'complete build plan' : 'shared build');
     scored.push({ record, score: Math.round(score * 10) / 10, reasons });
   }
 
@@ -478,22 +506,15 @@ export function suggestRelevantLibrary(
 // Defaults + initial selection
 // ---------------------------------------------------------------------------
 
-function defaultAnchorTier(record: CommunityBuildRecord): number {
-  if (record.confidence === '2.0' && !record.experimental) return 0;
-  if (record.confidence === '2.0-era' && !record.experimental) return 1;
-  if (!record.experimental) return 2;
-  return 3;
-}
-
 function boundedCount(value: unknown, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(max, value));
 }
 
-function defaultAnchorQuality(record: CommunityBuildRecord, index: DataIndexes): number {
-  const extras = record.extras ?? ({} as CommunityBuildRecord['extras']);
+function defaultAnchorQuality(record: SharedBuildRecord, index: DataIndexes): number {
+  const extras = record.extras ?? ({} as SharedBuildRecord['extras']);
   let score = 0;
-  // Clean, complete imports make better starting points for side-by-side comparison.
+  // Clean, complete builds make better starting points for side-by-side comparison.
   score += boundedCount(extras.creatureCount, 6) * 2;
   score += boundedCount(extras.fusionCount, 6);
   score += boundedCount(extras.anointmentCount, 5) * 2;
@@ -502,15 +523,9 @@ function defaultAnchorQuality(record: CommunityBuildRecord, index: DataIndexes):
   score += boundedCount(extras.netherTraitCount, 3);
   score -= boundedCount(Array.isArray(extras.missing) ? extras.missing.length : 0, 4) * 2;
 
-  // Specific matches are more useful defaults than generic any-specialization threads.
+  // Specific matches are more useful defaults than generic any-specialization builds.
   const specKnown = !!record.specId && !!index?.specById?.has(record.specId);
   if (!record.anySpec && specKnown) score += 8;
-
-  // Prefer named build guides over question/comment threads.
-  const name = record.name || '';
-  if (/[:(]|—|–/.test(name) && !/^(comment build|what'?s the best|help|need |question|why |working on|stuck|should my|build destroyed)/i.test(name)) {
-    score += 3;
-  }
   if (record.rd != null) score += 1;
   if (record.stage && record.stage !== 'unknown') score += 1;
 
@@ -525,35 +540,30 @@ function defaultAnchorQuality(record: CommunityBuildRecord, index: DataIndexes):
 }
 
 /**
- * Pick clean default community anchors for global /compare when the user has no saved builds.
- * Prefers 2.0 non-experimental records with complete extras and valid references, then 2.0-era,
- * then other non-experimental. Experimental builds are excluded whenever any non-experimental
- * community build exists, and used only when the library has no non-experimental candidates at all.
+ * Pick clean default shared anchors for global /compare when the user has no saved builds.
+ * Prefers non-experimental approved builds with complete extras and valid references;
+ * experimental builds are excluded whenever any non-experimental build exists, and used only
+ * when the library has no non-experimental candidates at all.
  * Deterministic; diversifies specializations when n > 1 and enough distinct specs exist.
  * Never throws on empty/broken data.
  */
-export function defaultCommunityAnchors(data: AppData, index: DataIndexes, n = 1): CommunityBuildRecord[] {
+export function defaultSharedAnchors(data: AppData, index: DataIndexes, n = 1): SharedBuildRecord[] {
   const want = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 1;
   if (want === 0) return [];
-  const library = data.communityBuilds?.builds ?? [];
+  const library = sharedBuildsOf(data);
   if (library.length === 0) return [];
 
   // Never mix experimental theorycraft into clean defaults while any non-experimental build exists.
   const clean = library.filter((record) => !record.experimental);
   const pool = clean.length > 0 ? clean : library;
 
-  const ranked: CommunityBuildRecord[] = [];
-  for (let tier = 0; tier <= 3; tier += 1) {
-    const group = pool
-      .filter((record) => defaultAnchorTier(record) === tier)
-      .map((record) => ({ record, score: defaultAnchorQuality(record, index) }))
-      .sort((a, b) => b.score - a.score || compareRecordNames(a.record, b.record))
-      .map((entry) => entry.record);
-    ranked.push(...group);
-  }
+  const ranked = pool
+    .map((record) => ({ record, score: defaultAnchorQuality(record, index) }))
+    .sort((a, b) => b.score - a.score || compareRecordNames(a.record, b.record))
+    .map((entry) => entry.record);
   if (ranked.length === 0) return [];
 
-  const picked: CommunityBuildRecord[] = [];
+  const picked: SharedBuildRecord[] = [];
   const used = new Set<string>();
   const usedSpecs = new Set<string>();
   // First pass favors distinct specs; second pass fills any remaining slots.
@@ -574,15 +584,15 @@ export function defaultCommunityAnchors(data: AppData, index: DataIndexes, n = 1
 }
 
 export interface InitialCompareSelectionArgs {
-  /** Per-build Compare anchor (saved My build). Takes precedence over myBuilds. */
+  /** Per-build Compare anchor (saved build). Takes precedence over myBuilds. */
   anchor?: Build | null;
-  /** Saved My builds; when no anchor is passed the most recently updated build becomes the anchor. */
+  /** Saved builds; used as fallback picks when Shared builds is empty, or as the anchor when non-empty. */
   myBuilds?: Build[];
   data: AppData;
   index: DataIndexes;
   /** Maximum entries including the anchor. Defaults to 3 and is clamped to 1..3 (Compare max). */
   limit?: number;
-  coverageOf?: (record: CommunityBuildRecord) => number | null | undefined;
+  coverageOf?: (record: SharedBuildRecord) => number | null | undefined;
   coverageByRecord?: CompareCoverageMap;
   preferCoverage?: boolean;
 }
@@ -592,43 +602,70 @@ export interface InitialCompareSelection {
   anchorKey: string | null;
 }
 
+function compareSavedBuilds(a: Build, b: Build): number {
+  return (b.updatedAt || '').localeCompare(a.updatedAt || '')
+    || (b.createdAt || '').localeCompare(a.createdAt || '')
+    || (a.name || '').localeCompare(b.name || '')
+    || (a.id || '').localeCompare(b.id || '');
+}
+
+function sortedMyBuilds(builds: Build[]): Build[] {
+  return [...builds].sort(compareSavedBuilds);
+}
+
 function latestMyBuild(builds: Build[]): Build | null {
   if (builds.length === 0) return null;
-  const sorted = [...builds].sort((a, b) =>
-    (b.updatedAt || '').localeCompare(a.updatedAt || '') ||
-    (b.createdAt || '').localeCompare(a.createdAt || '') ||
-    (a.name || '').localeCompare(b.name || '') ||
-    (a.id || '').localeCompare(b.id || ''),
-  );
-  return sorted[0] ?? null;
+  return sortedMyBuilds(builds)[0] ?? null;
 }
 
 /**
  * Initial Compare selection (pure, deterministic):
+ *
+ * When the shared library is empty:
+ *   - explicit anchor first when supplied, then up to `limit` saved builds sorted by
+ *     updatedAt/createdAt/name/id (deterministic); without an anchor just the saved builds.
+ *   - returns `{ entries: [], anchorKey: null }` when there are no saved builds either.
+ *
+ * When the shared library has builds:
  *   1. explicit anchor when supplied (per-build Compare route);
- *   2. else the most recently updated saved My build (global /compare);
- *   3. else a clean default community anchor (global /compare with no saved builds).
- * Then fills remaining slots (up to limit, default 3 = anchor + 2) with relevant community
- * suggestions. Other My builds are deliberately never auto-filled: the user can add them from
- * the My builds picker, and auto-comparing the user's own builds would silently crowd out
- * relevant community reference points. A My build anchor's origin library record is never
- * suggested alongside it.
+ *   2. else the most recently updated saved build (global /compare);
+ *   3. else a clean default shared anchor (global /compare with no saved builds).
+ * Remaining slots are filled with relevant shared suggestions (never other saved builds).
+ * A saved anchor's shared origin record is never suggested alongside it.
  */
 export function initialCompareSelection(args: InitialCompareSelectionArgs): InitialCompareSelection {
   const { data, index } = args;
   const rawLimit = args.limit == null ? 3 : Number.isFinite(args.limit) ? Math.floor(args.limit) : 3;
   const limit = Math.max(1, Math.min(3, rawLimit));
+  const myBuilds = args.myBuilds ?? [];
+  const library = sharedBuildsOf(data);
+
+  if (library.length === 0) {
+    const entries: CompareEntry[] = [];
+    const seenKeys = new Set<string>();
+    const addSaved = (build: Build) => {
+      if (entries.length >= limit) return;
+      const key = formatCompareKey('mine', build.id);
+      if (!key || seenKeys.has(key)) return;
+      seenKeys.add(key);
+      entries.push(myBuildEntry(build));
+    };
+    if (args.anchor) addSaved(args.anchor);
+    for (const build of sortedMyBuilds(myBuilds)) addSaved(build);
+    if (entries.length === 0) return { entries: [], anchorKey: null };
+    return { entries, anchorKey: entries[0].key };
+  }
 
   let anchorEntry: CompareEntry | null = null;
   if (args.anchor) {
     anchorEntry = myBuildEntry(args.anchor);
   } else {
-    const latest = latestMyBuild(args.myBuilds ?? []);
+    const latest = latestMyBuild(myBuilds);
     if (latest) anchorEntry = myBuildEntry(latest);
   }
   if (!anchorEntry) {
-    const [defaultAnchor] = defaultCommunityAnchors(data, index, 1);
-    if (defaultAnchor) anchorEntry = communityEntry(defaultAnchor);
+    const [defaultAnchor] = defaultSharedAnchors(data, index, 1);
+    if (defaultAnchor) anchorEntry = sharedEntry(defaultAnchor);
   }
   if (!anchorEntry) return { entries: [], anchorKey: null };
 
@@ -636,39 +673,42 @@ export function initialCompareSelection(args: InitialCompareSelectionArgs): Init
   if (entries.length >= limit) return { entries, anchorKey: anchorEntry.key };
 
   const usedKeys = new Set(entries.map((entry) => normalizeCompareKey(entry.key) ?? entry.key));
-  const usedCommunityIds = new Set<string>();
+  const usedSharedIds = new Set<string>();
   for (const entry of entries) {
-    if (entry.record?.id) usedCommunityIds.add(entry.record.id);
-    if (entry.build.originCommunityId) usedCommunityIds.add(entry.build.originCommunityId);
+    if (entry.record?.id) usedSharedIds.add(entry.record.id);
+    if (entry.build.originSharedId) usedSharedIds.add(entry.build.originSharedId);
   }
 
-  const suggestions = suggestRelevantLibrary(anchorEntry.build, data, index, limit - entries.length, {
+  // Ask for every candidate so experimental builds filtered below cannot crowd out clean ones.
+  const suggestions = suggestRelevantLibrary(anchorEntry.build, data, index, library.length, {
     coverageOf: args.coverageOf,
     coverageByRecord: args.coverageByRecord,
     preferCoverage: args.preferCoverage,
     excludeKeys: usedKeys,
-    excludeCommunityIds: usedCommunityIds,
+    excludeSharedIds: usedSharedIds,
   });
+  const hasCleanLibrary = library.some((record) => !record.experimental);
 
   for (const suggestion of suggestions) {
     if (entries.length >= limit) break;
-    const id = suggestion.record.id;
-    if (usedCommunityIds.has(id)) continue;
-    const key = formatCompareKey('library', id);
+    const record = suggestion.record;
+    // Never auto-fill an experimental build while any clean shared build exists.
+    if (hasCleanLibrary && record.experimental) continue;
+    if (usedSharedIds.has(record.id)) continue;
+    const key = formatCompareKey('library', record.id);
     if (!key || usedKeys.has(key)) continue;
-    const entry = communityEntry(suggestion.record);
-    entries.push(entry);
+    entries.push(sharedEntry(record));
     usedKeys.add(key);
-    usedCommunityIds.add(id);
+    usedSharedIds.add(record.id);
   }
   return { entries, anchorKey: anchorEntry.key };
 }
 
 /**
- * Resolve persisted compare keys to live entries against current data. Missing/deleted builds
- * and malformed keys are skipped. A My build and its origin library record are never both emitted:
- * whichever appears first in the key list wins. Defaults to Compare's max of 3 entries; pass
- * Infinity to resolve every valid key.
+ * Resolve persisted compare keys to live entries against current data. Missing/deleted builds,
+ * malformed keys and retired `lib:community:*` keys are skipped. A saved build and its shared origin
+ * record are never both emitted: whichever appears first in the key list wins.
+ * Defaults to Compare's max of 3 entries; pass Infinity to resolve every valid key.
  */
 export function resolveCompareEntries(
   keys: string[],
@@ -678,11 +718,16 @@ export function resolveCompareEntries(
 ): CompareEntry[] {
   const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : limit === Infinity ? Infinity : 3;
   if (max === 0) return [];
-  const library = data.communityBuilds?.builds ?? [];
+  const library = sharedBuildsOf(data);
   const builds = myBuilds ?? [];
+  const buildsById = new Map<string, Build>();
+  for (const build of builds) if (build && typeof build.id === 'string') buildsById.set(build.id, build);
+  const libraryById = new Map<string, SharedBuildRecord>();
+  for (const record of library) if (record && typeof record.id === 'string') libraryById.set(record.id, record);
+
   const entries: CompareEntry[] = [];
   const seenKeys = new Set<string>();
-  const selectedLibraryIds = new Set<string>();
+  const selectedSharedIds = new Set<string>();
   const selectedOriginIds = new Set<string>();
 
   for (const raw of normalizeCompareKeys(keys)) {
@@ -690,25 +735,27 @@ export function resolveCompareEntries(
     const parsed = parseCompareKey(raw);
     if (!parsed) continue;
     if (parsed.source === 'mine') {
-      const build = builds.find((b) => b.id === parsed.id);
+      const build = buildsById.get(parsed.id);
       if (!build) continue;
       const key = formatCompareKey('mine', build.id);
       if (seenKeys.has(key)) continue;
-      // Its origin library record was already selected; do not add the copy on top of it.
-      if (build.originCommunityId && selectedLibraryIds.has(build.originCommunityId)) continue;
+      // Resolve origin through the live library so originSharedId aliases canonicalize.
+      const originRecord = sharedOriginOf(data, build);
+      const originId = originRecord?.id ?? build.originSharedId ?? null;
+      if (originId && selectedSharedIds.has(originId)) continue;
       seenKeys.add(key);
-      if (build.originCommunityId) selectedOriginIds.add(build.originCommunityId);
+      if (originId) selectedOriginIds.add(originId);
       entries.push(myBuildEntry(build));
     } else {
-      const record = library.find((r) => r.id === parsed.id);
+      const record = libraryById.get(parsed.id);
       if (!record) continue;
       const key = formatCompareKey('library', record.id);
       if (seenKeys.has(key)) continue;
-      // A selected My build already represents this community origin.
-      if (selectedLibraryIds.has(record.id) || selectedOriginIds.has(record.id)) continue;
+      // A selected saved build already represents this shared origin.
+      if (selectedSharedIds.has(record.id) || selectedOriginIds.has(record.id)) continue;
       seenKeys.add(key);
-      selectedLibraryIds.add(record.id);
-      entries.push(communityEntry(record));
+      selectedSharedIds.add(record.id);
+      entries.push(sharedEntry(record));
     }
   }
   return entries;

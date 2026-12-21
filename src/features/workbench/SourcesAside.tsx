@@ -91,7 +91,7 @@ export function SourcesAside({
         <span className="wb-aside-hint-icon" aria-hidden="true"><BookOpen size={20} /></span>
         <h3>Team sources live next to each choice</h3>
         <p>
-          Specializations, perks, Anointments, Relics, cards and guild targets show their own source cards inside
+          Specializations, perks, Anointments, Relics, cards and guild targets show source cards inside
           Team &amp; rules. Switch to Checks to see whether the current setup is legal.
         </p>
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => onTabChange('checks')}>

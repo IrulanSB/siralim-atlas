@@ -16,7 +16,7 @@ export const PLAYBOOK_SECTIONS: PlaybookSectionDef[] = [
   { id: 'route', label: 'Acquisition route', hint: 'Compact phased checklist of every step, where to get it and what it costs.', defaultOn: true },
   { id: 'shopping', label: 'Shopping list', hint: 'Aggregated quantities, costs and places to buy everything the build needs.', defaultOn: true },
   { id: 'sources', label: 'Sources & evidence', hint: 'Compact source claims for every selected item (one canonical list per item).', defaultOn: true },
-  { id: 'notes', label: 'Build notes & author setup', hint: 'Your notes plus the community author description, mandatory pieces, setup and weaknesses.', defaultOn: false },
+  { id: 'notes', label: 'Build notes & setup', hint: 'Build notes plus shared-build summary, setup, gate notes, weaknesses and source credit.', defaultOn: false },
   { id: 'numbers', label: 'Simulator summary', hint: 'Modeled damage, survivability, consistency, coverage and assumptions from the Numbers tab.', defaultOn: false },
 ];
 

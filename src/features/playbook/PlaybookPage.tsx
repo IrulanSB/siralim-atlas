@@ -2,13 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Check, CheckCircle2, Copy, Download, FileText, ListChecks, Printer, RotateCcw, Save, Share2,
+  ArrowLeft, Check, CheckCircle2, Copy, Download, FileText, ListChecks, Printer, RotateCcw, Save, Share2, ShieldCheck,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild } from '../../lib/store';
 import { summarizeIssues, validateBuild } from '../../lib/build';
-import { buildAcquisitionGuide, type GuidePhaseMeta, type GuideStep } from '../../lib/guide';
-import { COMMUNITY_DIRECTORY_LABEL, COMMUNITY_DIRECTORY_URL, communityOriginOf } from '../../lib/community';
+import { buildAcquisitionGuide, type GuideOrigin, type GuidePhaseMeta, type GuideStep } from '../../lib/guide';
 import { buildShareUrl, encodeBuild } from '../../lib/codec';
 import { buildToMarkdown, collectSourceItems, downloadBuildJson, slotIsEmpty, type SourceItem } from '../plan/export';
 import {
@@ -28,6 +27,25 @@ import '../plan/plan.css';
 import './playbook.css';
 
 interface PlaybookPageDef { key: string; kind: string; label: string; node: ReactNode; }
+
+function formatLicenseLabel(license: string | undefined): string {
+  if (!license) return '';
+  const normalized = license.trim().toLowerCase();
+  if (normalized === 'cc-by-4.0') return 'CC BY 4.0';
+  if (normalized === 'cc-by-sa-4.0') return 'CC BY-SA 4.0';
+  if (normalized === 'cc0-1.0') return 'CC0 1.0';
+  return license.trim();
+}
+
+function sharedOriginAttribution(origin: GuideOrigin): string {
+  const credit = origin.credit?.trim() || origin.author?.trim() || 'Unknown submitter';
+  const reviewer = origin.reviewer?.trim();
+  const date = origin.approvedAt || origin.reviewedAt;
+  const reviewed = reviewer
+    ? `Reviewed & approved by ${reviewer}${date ? ` (${formatDate(date)})` : ''}`
+    : `Reviewed & approved${date ? ` (${formatDate(date)})` : ''}`;
+  return `Shared build "${origin.name || 'Untitled build'}" by ${credit} · ${reviewed}`;
+}
 
 const PLAYBOOK_ASSUMPTION_LINES = ASSUMPTION_LINES.filter((line) => (
   /Scenario enemies|Enemy Spell Gems and traits|Gate of the Gods|Realm Depth|Non-dummy scenarios|Burning potency|Custom encounters/i.test(line)
@@ -188,8 +206,7 @@ export function PlaybookPage() {
     try { return evaluateBuild(build, data, index, simOptions, 'playbook'); } catch { return null; }
   }, [build, data, index, sections, simOptions]);
 
-  const origin = useMemo(() => (build ? communityOriginOf(data, build) : null), [build, data]);
-  const guide = useMemo(() => (build ? buildAcquisitionGuide(build, data, index, { community: origin }) : null), [build, data, index, origin]);
+  const guide = useMemo(() => (build ? buildAcquisitionGuide(build, data, index) : null), [build, data, index]);
   const issues = useMemo(() => (build ? validateBuild(build, data, index) : []), [build, data, index]);
   const groupedIssues = useMemo(() => groupIssues(issues), [issues]);
   const sources = useMemo(() => (build ? collectSourceItems(build, data, index) : null), [build, data, index]);
@@ -202,15 +219,18 @@ export function PlaybookPage() {
         <div className="sim-page" style={{ paddingTop: 18 }}>
           <EmptyState
             icon={<FileText size={20} />}
-            title="This build isn’t in your library"
+            title="Build not found"
             action={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Back to builds</Link>}
           >
-            It may have been deleted, or it was saved in another browser. Builds save locally — import the share link, share code or exported file from the home page.
+            This build isn’t in Saved builds. It may have been removed, or saved on another device.
           </EmptyState>
         </div>
       </div>
     );
   }
+
+  const origin = guide.origin;
+  const isSharedOrigin = origin.kind === 'shared';
 
   const toggleSection = (sid: PlaybookSectionId) => {
     const next = sections.includes(sid) ? sections.filter((x) => x !== sid) : [...sections, sid];
@@ -222,7 +242,7 @@ export function PlaybookPage() {
     const global = readGlobalSections();
     setSelection({ sections: global, isOverride: false });
     saveBuildSections(build.id, null);
-    setNotice('Using your saved global default for this build.');
+    setNotice('Using the global default for this build.');
   };
   const saveAsGlobalDefault = () => {
     saveGlobalSections(sections);
@@ -276,7 +296,16 @@ export function PlaybookPage() {
               ) : (
                 <span className="plan-pill-muted">Any specialization</span>
               )}
-              {origin && <span className="plan-pill-muted">Community · {origin.stageLabel}</span>}
+              {isSharedOrigin && (
+                <>
+                  <span className="plan-pill-muted">Shared build{origin.stageLabel ? ` · ${origin.stageLabel}` : ''}</span>
+                  {origin.approvedAt && (
+                    <span className="approved-badge" title="Reviewed and approved by the site owner">
+                      <ShieldCheck size={11} aria-hidden="true" /> Approved build
+                    </span>
+                  )}
+                </>
+              )}
               <span className="plan-pill-muted">Generated {formatDate(generatedAt)}</span>
             </div>
             <div className={`plan-legality ${hasErrors ? 'is-error' : hasWarnings ? 'is-warn' : 'is-ok'}`}>
@@ -298,23 +327,41 @@ export function PlaybookPage() {
               )}
             </div>
             <p className="plan-disclaimer">This sheet checks legality and sourcing with the simulator assumptions listed on the Numbers tab. It is a planning model, not a combat simulation of every in-game interaction.</p>
-            {origin ? (
-              <p className="plan-origin">
-                <strong>Where this build comes from:</strong> community build “{origin.name}” by {origin.author} ({origin.sourceLabel}
-                {origin.rd != null ? `, mentioned RD ${origin.rd}` : ''}; {origin.confidenceLabel}).{' '}
-                <a href={origin.sourceUrl} target="_blank" rel="noreferrer noopener">Original post</a> ·{' '}
-                <a href={origin.plannerUrl} target="_blank" rel="noreferrer noopener">Siralim Planner link</a> ·{' '}
-                <a href={origin.directoryUrl} target="_blank" rel="noreferrer noopener">Community Build Directory</a>
-              </p>
-            ) : (
-              <p className="plan-origin"><strong>Where this build comes from:</strong> your build, using gameplay data from the installed 2.0 game files and the Siralim Wiki. <a href={COMMUNITY_DIRECTORY_URL} target="_blank" rel="noreferrer noopener">{COMMUNITY_DIRECTORY_LABEL}</a></p>
-            )}
-            {origin?.description && (
+            {isSharedOrigin ? (
               <>
-                <div className="plan-head-notes">
-                  <span className="plan-label">Author&apos;s summary</span>
-                  <p>{origin.description}</p>
-                </div>
+                <p className="plan-origin">
+                  <strong>Where this build comes from:</strong> {sharedOriginAttribution(origin)}.
+                  {origin.license ? <> License: {formatLicenseLabel(origin.license)}.</> : null}
+                  {(origin.sourceUrl || origin.plannerUrl) && (
+                    <>
+                      {' '}
+                      {origin.sourceUrl && <a href={origin.sourceUrl} target="_blank" rel="noreferrer noopener">Source</a>}
+                      {origin.sourceUrl && origin.plannerUrl && ' · '}
+                      {origin.plannerUrl && <a href={origin.plannerUrl} target="_blank" rel="noreferrer noopener">Planner link</a>}
+                    </>
+                  )}
+                </p>
+                {origin.reviewerNote?.trim() && (
+                  <p className="plan-origin"><strong>Reviewer note:</strong> {origin.reviewerNote}</p>
+                )}
+              </>
+            ) : (
+              <p className="plan-origin"><strong>Where this build comes from:</strong> Saved build, using gameplay data from the installed 2.0 game files and the Siralim Wiki.</p>
+            )}
+            {isSharedOrigin && (origin.description || origin.whenToUse || origin.mandatory) && (
+              <>
+                {origin.description && (
+                  <div className="plan-head-notes">
+                    <span className="plan-label">Summary</span>
+                    <p>{origin.description}</p>
+                  </div>
+                )}
+                {origin.whenToUse && (
+                  <div className="plan-head-notes">
+                    <span className="plan-label">When to use</span>
+                    <p>{origin.whenToUse}</p>
+                  </div>
+                )}
                 {origin.mandatory && (
                   <div className="plan-head-notes">
                     <span className="plan-label">Mandatory pieces</span>
@@ -482,7 +529,7 @@ export function PlaybookPage() {
             <div className="plan-page-heading">
               <div className="plan-kicker">Section · Acquisition route{buckets.length > 1 ? ` · page ${bi + 1} of ${buckets.length}` : ''}</div>
               <h2>Acquisition route</h2>
-              <p>Work top to bottom; tick steps on screen as you go. Printed boxes are blank for paper tracking. Steps use the categories, Realm Depth gates and sources from the 2.0 game data and wiki.</p>
+              <p>Follow in order; tick steps on screen as progress is made. Printed boxes are blank for paper tracking. Steps use the categories, Realm Depth gates and sources from the 2.0 game data and wiki.</p>
             </div>
             {blocks.map((block, bxi) => (
               <div className="pb-route-block" key={`${block.phaseId}-${bxi}`}>
@@ -678,40 +725,59 @@ export function PlaybookPage() {
   /* ------------------------------ Notes page -------------------------------- */
   if (selectedSet.has('notes')) {
     const notes = build.notes.trim();
-    const communityBits = origin ? [
-      { label: 'Author description', text: origin.description },
+    const sharedBits = isSharedOrigin ? [
+      { label: 'Summary', text: origin.description },
+      { label: 'When to use', text: origin.whenToUse },
       { label: 'Mandatory pieces', text: origin.mandatory },
-      { label: 'Author setup & guide notes', text: origin.setup },
-      { label: 'Acquisition / gate notes', text: origin.gate },
+      { label: 'Unlock / gate notes', text: origin.gate },
       { label: 'Weaknesses', text: origin.weakness },
-      { label: 'Provenance', text: origin.provenanceNote },
+      { label: 'Setup & piloting', text: origin.setup },
+      { label: 'Anointment notes', text: origin.anointNotes },
+      { label: 'Relic notes', text: origin.relicNotes },
     ].filter((x) => (x.text ?? '').trim()) : [];
-    if (notes || communityBits.length > 0) {
+    if (notes || sharedBits.length > 0 || isSharedOrigin) {
       pages.push({
-        key: 'notes', kind: 'notes', label: 'Build notes & author setup',
+        key: 'notes', kind: 'notes', label: 'Build notes & setup',
         node: (
           <>
             <div className="plan-page-heading">
               <div className="plan-kicker">Section · Notes</div>
-              <h2>Build notes &amp; author setup</h2>
-              <p>Your notes for this build plus the original author&apos;s description and setup details.</p>
+              <h2>Build notes &amp; setup</h2>
+              <p>{isSharedOrigin
+                ? 'Notes saved with this build plus setup notes supplied with the shared build.'
+                : 'Notes saved with this build.'}</p>
             </div>
             {notes && (
               <div className="pb-note-block">
-                <h3>Your notes</h3>
+                <h3>Build notes</h3>
                 <p>{notes}</p>
               </div>
             )}
-            {communityBits.map((b) => (
+            {sharedBits.map((b) => (
               <div className="pb-note-block" key={b.label}>
                 <h3>{b.label}</h3>
                 <p>{b.text}</p>
               </div>
             ))}
-            {origin && (
-              <p className="plan-origin">
-                <strong>Source:</strong> <a href={origin.sourceUrl} target="_blank" rel="noreferrer noopener">{origin.sourceLabel}</a> by {origin.author} · <a href={origin.plannerUrl} target="_blank" rel="noreferrer noopener">planner link</a>
-              </p>
+            {isSharedOrigin && (
+              <div className="pb-note-block">
+                <h3>Source / credit</h3>
+                <p>
+                  {sharedOriginAttribution(origin)}.
+                  {origin.license ? ` License: ${formatLicenseLabel(origin.license)}.` : ''}
+                </p>
+                {origin.reviewerNote?.trim() && (
+                  <p><strong>Reviewer note:</strong> {origin.reviewerNote}</p>
+                )}
+                {origin.provenanceNote?.trim() && <p>{origin.provenanceNote}</p>}
+                {(origin.sourceUrl || origin.plannerUrl) && (
+                  <p>
+                    {origin.sourceUrl && <a href={origin.sourceUrl} target="_blank" rel="noreferrer noopener">Source</a>}
+                    {origin.sourceUrl && origin.plannerUrl && ' · '}
+                    {origin.plannerUrl && <a href={origin.plannerUrl} target="_blank" rel="noreferrer noopener">Planner link</a>}
+                  </p>
+                )}
+              </div>
             )}
           </>
         ),
@@ -1008,7 +1074,7 @@ export function PlaybookPage() {
                 <button type="button" className="btn btn-sm" onClick={useGlobalDefault} disabled={!selection.isOverride} title="Clear this build’s override and use the global default">
                   <RotateCcw size={13} aria-hidden="true" /> Use global default
                 </button>
-                <span className="pb-options-state">{selection.isOverride ? 'This build has its own override saved locally.' : 'Using your global default.'}</span>
+                <span className="pb-options-state">{selection.isOverride ? 'This build uses custom sheet options.' : 'Using the global default for this build.'}</span>
               </div>
               <div className="pb-options-progress">
                 <div>
@@ -1018,13 +1084,13 @@ export function PlaybookPage() {
                   <RotateCcw size={13} aria-hidden="true" /> Reset check-offs
                 </button>
               </div>
-              <p className="pb-options-note">Check-offs save in this browser per build. Printed checkboxes stay blank so the paper sheet is reusable.</p>
+              <p className="pb-options-note">Check-offs save on this device per build. Printed checkboxes stay blank so paper sheets are reusable.</p>
             </div>
           </details>
         </aside>
       </div>
 
-      <Modal open={shareOpen} onClose={() => setShareOpen(false)} title="Share this build" subtitle="Builds stay in this browser. A link, code or exported file moves one to another device." size="md">
+      <Modal open={shareOpen} onClose={() => setShareOpen(false)} title="Share this build" subtitle="Saved builds stay on this device. A link, code, or exported file moves a build to another device." size="md">
         <div className="pb-share">
           <label className="pb-share-field">
             <span>Share link</span>

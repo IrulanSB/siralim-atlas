@@ -1,12 +1,12 @@
 // @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { AppData, Build, CommunityBuildRecord } from './types';
+import type { AppData, Build, SharedBuildRecord } from './types';
 import { buildIndexes } from './sim/dataCore';
+import { createEmptyBuild } from './build';
 import {
   clearComparePicks,
-  communityEntry,
-  defaultCommunityAnchors,
+  defaultSharedAnchors,
   formatCompareKey,
   initialCompareSelection,
   loadComparePicks,
@@ -25,46 +25,162 @@ function readShard<T>(name: string): T {
   return JSON.parse(fs.readFileSync(url, 'utf8')) as T;
 }
 
-function readOptionalShard<T>(name: string, fallback: T): T {
-  try {
-    return readShard<T>(name);
-  } catch {
-    return fallback;
-  }
+const data: AppData = {
+  meta: readShard<AppData['meta']>('meta'),
+  creatures: readShard<AppData['creatures']>('creatures'),
+  traits: readShard<AppData['traits']>('traits'),
+  materials: readShard<AppData['materials']>('materials'),
+  spells: readShard<AppData['spells']>('spells'),
+  specs: readShard<AppData['specs']>('specs'),
+  perks: readShard<AppData['perks']>('perks'),
+  relics: readShard<AppData['relics']>('relics'),
+  cards: readShard<AppData['cards']>('cards'),
+  artifactMods: readShard<AppData['artifactMods']>('artifactMods'),
+  gemProps: readShard<AppData['gemProps']>('gemProps'),
+  reference: readShard<AppData['reference']>('reference'),
+  rules: readShard<AppData['rules']>('rules'),
+  sharedBuilds: readShard<AppData['sharedBuilds']>('sharedBuilds'),
+  scenarios: readShard<AppData['scenarios']>('scenarios'),
+};
+const index = buildIndexes(data);
+
+let syntheticSeq = 0;
+const EMPTY_EXTRAS = {
+  fusionCount: 0, anointmentCount: 0, relicCount: 0, netherTraitCount: 0, artifactTraitCount: 0, creatureCount: 0, missing: [],
+};
+const FULL_EXTRAS = {
+  fusionCount: 1, anointmentCount: 5, relicCount: 2, netherTraitCount: 1, artifactTraitCount: 1, creatureCount: 3, missing: [],
+};
+
+function makeRecord(build: Build, overrides: Partial<SharedBuildRecord> = {}): SharedBuildRecord {
+  const slug = overrides.slug ?? `synthetic-${syntheticSeq++}`;
+  const id = overrides.id ?? `shared:${slug}`;
+  const specId = overrides.specId !== undefined ? overrides.specId : build.specializationId;
+  const spec = specId ? index.specById.get(specId) : null;
+  const name = overrides.name ?? `Synthetic ${slug}`;
+  return {
+    id,
+    slug,
+    submissionId: null,
+    name,
+    buildName: overrides.buildName ?? `${spec?.name ?? 'Any spec'} — ${name}`,
+    specId,
+    specName: overrides.specName !== undefined ? overrides.specName : spec?.name ?? null,
+    anySpec: overrides.anySpec ?? !specId,
+    stage: overrides.stage ?? 'story',
+    stageLabel: overrides.stageLabel ?? 'Story · RD 1–64',
+    rd: overrides.rd ?? null,
+    experimental: overrides.experimental ?? false,
+    tags: overrides.tags ?? [],
+    author: overrides.author ?? 'Author',
+    credit: overrides.credit ?? 'Author',
+    description: overrides.description ?? '',
+    license: 'cc-by-4.0',
+    reviewer: 'Reviewer',
+    reviewedAt: '2026-01-01T00:00:00.000Z',
+    approvedAt: '2026-01-01T00:00:00.000Z',
+    publishedRevision: 1,
+    provenanceNote: '',
+    build,
+    extras: overrides.extras ?? EMPTY_EXTRAS,
+    ...overrides,
+  };
 }
 
-const data = {
-  meta: readShard('meta'),
-  creatures: readShard('creatures'),
-  traits: readShard('traits'),
-  materials: readShard('materials'),
-  spells: readShard('spells'),
-  specs: readShard('specs'),
-  perks: readShard('perks'),
-  relics: readShard('relics'),
-  cards: readShard('cards'),
-  artifactMods: readShard('artifactMods'),
-  gemProps: readShard('gemProps'),
-  reference: readShard('reference'),
-  rules: readShard('rules'),
-  communityBuilds: readShard('communityBuilds'),
-  // The data pipeline is adding the scenarios shard; pick it up when present without breaking before it lands.
-  scenarios: readOptionalShard('scenarios', []),
-} as unknown as AppData;
-const index = buildIndexes(data);
-const library = data.communityBuilds.builds;
-const anchorRecord = library.find((b) => b.name === 'Chain Lightning Evoker')!;
-const westrahRecord = library.find((b) => b.id === 'community:never-battle-occultist-evoker')!;
-const legacyTopRecord = library.find((b) => b.id === 'community:h-26d1273745')!;
+function withLibrary(builds: SharedBuildRecord[]): AppData {
+  return {
+    ...data,
+    sharedBuilds: {
+      ...data.sharedBuilds,
+      meta: { ...data.sharedBuilds.meta, count: builds.length },
+      builds,
+    },
+  };
+}
 
-function savedCopyOf(record: CommunityBuildRecord, id: string, updatedAt = '2026-05-01T00:00:00.000Z', name?: string): Build {
+function makeFixtureBuild(name: string, specId: string = 'spec:evoker'): Build {
+  const b = createEmptyBuild(data.meta.snapshot, name);
+  b.specializationId = specId;
+  b.party[0].creatureId = 'creature:aegis-angel';
+  b.party[0].fusionId = 'creature:diamond-paragon';
+  b.party[1].creatureId = 'creature:asura-blooddrinker';
+  return b;
+}
+
+const anchorRec = makeRecord(makeFixtureBuild('Evoker — Anchor'), {
+  id: 'shared:evoker-anchor',
+  slug: 'evoker-anchor',
+  name: 'Evoker Anchor',
+  specId: 'spec:evoker',
+  specName: 'Evoker',
+  stage: 'guilds',
+  stageLabel: 'Guilds · RD 415+',
+  rd: 420,
+  tags: ['boss-killer', 'endgame'],
+  author: 'Anchor Author',
+  extras: FULL_EXTRAS,
+});
+
+const sameSpecRec = makeRecord(makeFixtureBuild('Evoker — Same'), {
+  id: 'shared:evoker-same',
+  slug: 'evoker-same',
+  name: 'Evoker Same',
+  specId: 'spec:evoker',
+  specName: 'Evoker',
+  stage: 'guilds',
+  stageLabel: 'Guilds · RD 415+',
+  rd: 430,
+  tags: ['boss-killer', 'endgame'],
+  author: 'Same Author',
+  extras: { ...FULL_EXTRAS, relicCount: 1, anointmentCount: 2 },
+});
+
+const otherCleanRec = makeRecord(makeFixtureBuild('Cleric — Clean', 'spec:cleric'), {
+  id: 'shared:cleric-clean',
+  slug: 'cleric-clean',
+  name: 'Cleric Clean',
+  specId: 'spec:cleric',
+  specName: 'Cleric',
+  stage: 'story',
+  stageLabel: 'Story · RD 1–64',
+  rd: 40,
+  tags: ['beginner-friendly'],
+  author: 'Cleric Author',
+  extras: { ...EMPTY_EXTRAS, fusionCount: 1, creatureCount: 3 },
+});
+
+const experimentalRec = makeRecord(makeFixtureBuild('Evoker — Experimental'), {
+  id: 'shared:evoker-experimental',
+  slug: 'evoker-experimental',
+  name: 'Evoker Experimental',
+  specId: 'spec:evoker',
+  specName: 'Evoker',
+  stage: 'guilds',
+  stageLabel: 'Guilds · RD 415+',
+  rd: 420,
+  tags: ['boss-killer', 'endgame'],
+  experimental: true,
+  author: 'Exp Author',
+  extras: FULL_EXTRAS,
+});
+
+function savedBuild(id: string, name: string, updatedAt: string, options: { originSharedId?: string; createdAt?: string } = {}): Build {
+  const b = makeFixtureBuild(name);
+  b.id = id;
+  b.createdAt = options.createdAt ?? updatedAt;
+  b.updatedAt = updatedAt;
+  if (options.originSharedId) b.originSharedId = options.originSharedId;
+  return b;
+}
+
+function savedCopyOf(record: SharedBuildRecord, id: string, updatedAt = '2026-05-01T00:00:00.000Z', name?: string): Build {
   return {
     ...record.build,
     id,
     name: name ?? `${record.name} (copy)`,
     createdAt: updatedAt,
     updatedAt,
-    originCommunityId: record.id,
+    originSharedId: record.id,
   };
 }
 
@@ -78,376 +194,318 @@ function memoryStorage(): CompareStorage & { dump: () => Record<string, string> 
   };
 }
 
-describe('compare auto-fill', () => {
-  it('initialCompareSelection with an anchor fills anchor + two relevant library builds and excludes origin', () => {
-    const anchor = savedCopyOf(anchorRecord, 'build_anchor', '2026-06-01T00:00:00.000Z', 'Chain Lightning Evoker');
-    const result = initialCompareSelection({ anchor, data, index });
+describe('compare auto-fill with an empty shared library', () => {
+  const emptyData = withLibrary([]);
+
+  it('auto-fills saved builds up to 3, most recently updated first, deterministically', () => {
+    const saved = [
+      savedBuild('build_old', 'Old', '2026-01-01T00:00:00.000Z'),
+      savedBuild('build_new', 'Newest', '2026-04-01T00:00:00.000Z'),
+      savedBuild('build_mid', 'Middle', '2026-03-01T00:00:00.000Z'),
+      savedBuild('build_tie_b', 'Alpha', '2026-02-01T00:00:00.000Z'),
+      savedBuild('build_tie_a', 'Beta', '2026-02-01T00:00:00.000Z'),
+    ];
+    const result = initialCompareSelection({ myBuilds: saved, data: emptyData, index });
+    expect(result.entries.map((e) => e.key)).toEqual(['mine:build_new', 'mine:build_mid', 'mine:build_tie_b']);
+    expect(result.entries.every((e) => e.source === 'mine')).toBe(true);
+    expect(result.anchorKey).toBe('mine:build_new');
+    expect(initialCompareSelection({ myBuilds: [...saved].reverse(), data: emptyData, index }).entries.map((e) => e.key))
+      .toEqual(result.entries.map((e) => e.key));
+
+    const two = initialCompareSelection({ myBuilds: saved, data: emptyData, index, limit: 2 });
+    expect(two.entries.map((e) => e.key)).toEqual(['mine:build_new', 'mine:build_mid']);
+    expect(two.anchorKey).toBe('mine:build_new');
+
+    // createdAt then name/id break ties when updatedAt matches.
+    const tieCreated = [
+      savedBuild('build_a', 'Alpha', '2026-02-01T00:00:00.000Z', { createdAt: '2026-01-01T00:00:00.000Z' }),
+      savedBuild('build_b', 'Zeta', '2026-02-01T00:00:00.000Z', { createdAt: '2026-02-01T00:00:00.000Z' }),
+    ];
+    expect(initialCompareSelection({ myBuilds: tieCreated, data: emptyData, index }).anchorKey).toBe('mine:build_b');
+  });
+
+  it('returns empty when neither saved builds nor shared builds exist', () => {
+    expect(initialCompareSelection({ data: emptyData, index })).toEqual({ entries: [], anchorKey: null });
+    expect(initialCompareSelection({ myBuilds: [], data: emptyData, index })).toEqual({ entries: [], anchorKey: null });
+    expect(initialCompareSelection({ anchor: null, myBuilds: [], data: emptyData, index })).toEqual({ entries: [], anchorKey: null });
+  });
+
+  it('puts an explicit anchor first and fills remaining slots with other saved builds when the library is empty', () => {
+    const anchor = savedBuild('build_anchor', 'Explicit Anchor', '2025-12-01T00:00:00.000Z');
+    const saved = [
+      savedBuild('build_old', 'Old', '2026-01-01T00:00:00.000Z'),
+      savedBuild('build_new', 'Newest', '2026-04-01T00:00:00.000Z'),
+      savedBuild('build_mid', 'Middle', '2026-03-01T00:00:00.000Z'),
+      anchor,
+    ];
+    const result = initialCompareSelection({ anchor, myBuilds: saved, data: emptyData, index });
+    expect(result.anchorKey).toBe('mine:build_anchor');
+    expect(result.entries.map((e) => e.key)).toEqual(['mine:build_anchor', 'mine:build_new', 'mine:build_mid']);
+    expect(result.entries.every((e) => e.source === 'mine')).toBe(true);
+
+    const onlyAnchor = initialCompareSelection({ anchor, data: emptyData, index });
+    expect(onlyAnchor.entries.map((e) => e.key)).toEqual(['mine:build_anchor']);
+    expect(onlyAnchor.anchorKey).toBe('mine:build_anchor');
+
+    const limitOne = initialCompareSelection({ anchor, myBuilds: saved, data: emptyData, index, limit: 1 });
+    expect(limitOne.entries.map((e) => e.key)).toEqual(['mine:build_anchor']);
+  });
+});
+
+describe('compare auto-fill with shared builds', () => {
+  const libData = withLibrary([anchorRec, sameSpecRec, otherCleanRec, experimentalRec]);
+
+  it('uses an explicit anchor first, fills with relevant shared suggestions and never other saved builds', () => {
+    const anchor = savedCopyOf(anchorRec, 'build_anchor', '2025-12-01T00:00:00.000Z', 'Anchor Copy');
+    const latestSaved = savedBuild('build_latest', 'Latest Saved', '2026-04-01T00:00:00.000Z');
+    const otherSaved = savedBuild('build_other', 'Other Saved', '2026-03-01T00:00:00.000Z');
+    const result = initialCompareSelection({ anchor, myBuilds: [otherSaved, anchor, latestSaved], data: libData, index });
 
     expect(result.anchorKey).toBe('mine:build_anchor');
     expect(result.entries[0].key).toBe('mine:build_anchor');
     expect(result.entries).toHaveLength(3);
-    expect(new Set(result.entries.map((e) => e.key)).size).toBe(3);
-    expect(result.entries[0].source).toBe('mine');
-    expect(result.entries[0].build.id).toBe('build_anchor');
     expect(result.entries.slice(1).every((e) => e.source === 'library')).toBe(true);
-    // The copied My build's origin library record must never appear alongside it.
-    expect(result.entries.some((e) => e.record?.id === anchorRecord.id)).toBe(false);
-    expect(result.entries.some((e) => e.key === `lib:${anchorRecord.id}`)).toBe(false);
-    // Suggestions are relevant: same spec or any-spec, and positive records.
-    for (const entry of result.entries.slice(1)) {
-      expect(entry.record).toBeTruthy();
-      expect(entry.record!.specId === anchorRecord.specId || entry.record!.anySpec).toBe(true);
-    }
+    expect(result.entries.some((e) => e.key === 'mine:build_latest' || e.key === 'mine:build_other')).toBe(false);
+    expect(result.entries.some((e) => e.record?.id === anchorRec.id)).toBe(false);
+    expect(result.entries.some((e) => e.record?.id === experimentalRec.id)).toBe(false);
+    expect(result.entries.slice(1).every((e) => !e.record?.experimental)).toBe(true);
+    expect(new Set(result.entries.map((e) => e.key)).size).toBe(3);
+    // Same spec suggestion comes first.
+    expect(result.entries[1].record?.id).toBe(sameSpecRec.id);
+    expect(result.entries[1].build.originSharedId).toBe(sameSpecRec.id);
 
-    const fewer = initialCompareSelection({ anchor, data, index, limit: 2 });
-    expect(fewer.entries).toHaveLength(2);
-    expect(fewer.entries[0].key).toBe('mine:build_anchor');
-    expect(fewer.anchorKey).toBe('mine:build_anchor');
+    const limitTwo = initialCompareSelection({ anchor, myBuilds: [latestSaved], data: libData, index, limit: 2 });
+    expect(limitTwo.entries.map((e) => e.key)).toEqual(['mine:build_anchor', `lib:${sameSpecRec.id}`]);
   });
 
-  it('returns just the anchor when no positive relevant suggestions exist', () => {
-    const anchor = savedCopyOf(anchorRecord, 'build_anchor');
-    const emptyData = { ...data, communityBuilds: { ...data.communityBuilds, builds: [] } } as AppData;
-    const empty = initialCompareSelection({ anchor, data: emptyData, index });
-    expect(empty.entries.map((e) => e.key)).toEqual(['mine:build_anchor']);
-    expect(empty.anchorKey).toBe('mine:build_anchor');
-
-    // Non-empty library with only a zero-signal unrelated legacy record still yields no filler.
-    const unrelated: CommunityBuildRecord = {
-      ...westrahRecord,
-      id: 'community:unrelated-legacy',
-      slug: 'unrelated-legacy',
-      name: 'Unrelated legacy build',
-      specId: null,
-      specName: null,
-      anySpec: false,
-      confidence: 'legacy',
-      experimental: false,
-      stage: 'unknown',
-      stageLabel: 'Stage not stated',
-      rd: null,
-      extras: { fusionCount: 0, anointmentCount: 0, relicCount: 0, netherTraitCount: 0, artifactTraitCount: 0, creatureCount: 0, missing: [] },
-      build: { ...westrahRecord.build, party: [], specializationId: null },
-    };
-    const sparseData = { ...data, communityBuilds: { ...data.communityBuilds, builds: [unrelated] } } as AppData;
-    const sparse = initialCompareSelection({ anchor, data: sparseData, index });
-    expect(sparse.entries.map((e) => e.key)).toEqual(['mine:build_anchor']);
-  });
-
-  it('guardrail prefers 2.0/confidence and higher modeled coverage over pure similarity', () => {
-    const copy = { ...anchorRecord.build, originCommunityId: anchorRecord.id };
-
-    // Without coverage data: confidence guardrail puts the 2.0 Evoker above the pre-2.0 link
-    // that pure similarity (same spec + one shared creature/trait + same stage/RD) ranked higher.
-    const base = suggestRelevantLibrary(copy, data, index, 6);
-    const baseIds = base.map((s) => s.record.id);
-    expect(baseIds).toContain(westrahRecord.id);
-    expect(baseIds).toContain(legacyTopRecord.id);
-    const baseWestrah = base.find((s) => s.record.id === westrahRecord.id)!;
-    const baseLegacy = base.find((s) => s.record.id === legacyTopRecord.id)!;
-    expect(baseWestrah.reasons).toContain('2.0 · high confidence');
-    expect(baseWestrah.reasons.some((r) => /coverage/i.test(r))).toBe(false);
-    expect(baseWestrah.score).toBeGreaterThan(baseLegacy.score);
-    expect(baseIds.indexOf(westrahRecord.id)).toBeLessThan(baseIds.indexOf(legacyTopRecord.id));
-    const baseScores = base.map((s) => s.score);
-    expect(baseScores).toEqual([...baseScores].sort((a, b) => b - a));
-
-    // With modeled coverage: high-coverage 2.0 relevant build outranks lower-coverage legacy link.
-    const coverageByRecord: Record<string, number> = {
-      [anchorRecord.id]: 60,
-      [westrahRecord.id]: 92,
-      [legacyTopRecord.id]: 35,
-    };
-    const withCoverage = suggestRelevantLibrary(copy, data, index, 6, { coverageByRecord });
-    const covWestrah = withCoverage.find((s) => s.record.id === westrahRecord.id)!;
-    const covLegacy = withCoverage.find((s) => s.record.id === legacyTopRecord.id)!;
-    expect(covWestrah.reasons).toContain('higher modeled coverage');
-    expect(covWestrah.score).toBeGreaterThan(baseWestrah.score);
-    expect(covLegacy.score).toBeLessThan(baseLegacy.score);
-    const withCoverageIds = withCoverage.map((s) => s.record.id);
-    expect(withCoverageIds.indexOf(westrahRecord.id)).toBeLessThan(withCoverageIds.indexOf(legacyTopRecord.id));
-
-    // Callback form matches the map form.
-    const coverageOf = (record: CommunityBuildRecord) => coverageByRecord[record.id] ?? null;
-    const withCallback = suggestRelevantLibrary(copy, data, index, 6, { coverageOf });
-    expect(withCallback.map((s) => [s.record.id, s.score, s.reasons])).toEqual(
-      withCoverage.map((s) => [s.record.id, s.score, s.reasons]),
-    );
-
-    // Coverage genuinely factors in: very low coverage on the 2.0 build lets the high-coverage legacy link overtake it.
-    const lowCoverageMap = {
-      [anchorRecord.id]: 60,
-      [westrahRecord.id]: 30,
-      [legacyTopRecord.id]: 95,
-    };
-    const lowCov = suggestRelevantLibrary(copy, data, index, 6, { coverageByRecord: lowCoverageMap });
-    const lowWestrah = lowCov.find((s) => s.record.id === westrahRecord.id)!;
-    const highLegacy = lowCov.find((s) => s.record.id === legacyTopRecord.id)!;
-    expect(lowWestrah.score).toBeLessThan(baseWestrah.score);
-    expect(highLegacy.score).toBeGreaterThan(baseLegacy.score);
-    expect(highLegacy.score).toBeGreaterThan(lowWestrah.score);
-
-    // preferCoverage: false restores confidence-only ranking.
-    const noCoveragePref = suggestRelevantLibrary(copy, data, index, 6, { coverageByRecord: lowCoverageMap, preferCoverage: false });
-    expect(noCoveragePref.find((s) => s.record.id === westrahRecord.id)!.score).toBe(baseWestrah.score);
-    expect(noCoveragePref.find((s) => s.record.id === westrahRecord.id)!.score).toBeGreaterThan(
-      noCoveragePref.find((s) => s.record.id === legacyTopRecord.id)!.score,
-    );
-  });
-
-  it('penalizes experimental suggestions and labels them whenever they are included', () => {
-    const belphegorRecord = library.find((r) => r.id === 'community:belphegor-leaving-demonologist')!;
-    const defaultAnchor = defaultCommunityAnchors(data, index, 1)[0];
-    const defaultAnchorBuild = communityEntry(defaultAnchor).build;
-
-    // Same relevance signals, only the experimental flag differs: clean must rank first and experimental must say so.
-    const cleanClone: CommunityBuildRecord = { ...belphegorRecord, id: 'community:clean-clone', slug: 'clean-clone', experimental: false };
-    const expClone: CommunityBuildRecord = { ...belphegorRecord, id: 'community:exp-clone', slug: 'exp-clone', experimental: true };
-    const cloneData = { ...data, communityBuilds: { ...data.communityBuilds, builds: [cleanClone, expClone] } } as AppData;
-    const cloned = suggestRelevantLibrary(defaultAnchorBuild, cloneData, index, 4);
-    expect(cloned.map((s) => s.record.id)).toEqual(['community:clean-clone', 'community:exp-clone']);
-    const [cleanSuggestion, expSuggestion] = cloned;
-    expect(cleanSuggestion.score).toBeGreaterThan(expSuggestion.score);
-    expect(cleanSuggestion.reasons).not.toContain('experimental');
-    expect(expSuggestion.reasons).toContain('experimental');
-    expect(expSuggestion.reasons).toContain('2.0 · high confidence');
-    expect(expSuggestion.score).toBeGreaterThan(0);
-
-    // Even a much higher modeled-coverage score does not let the flagged experimental clone beat the clean one.
-    const clonedWithCoverage = suggestRelevantLibrary(defaultAnchorBuild, cloneData, index, 4, {
-      coverageByRecord: {
-        [defaultAnchor.id]: 70,
-        'community:clean-clone': 45,
-        'community:exp-clone': 96,
-      },
-    });
-    expect(clonedWithCoverage.map((s) => s.record.id)).toEqual(['community:clean-clone', 'community:exp-clone']);
-
-    // Fresh-global defaults: the default picker and its two auto-filled suggestions stay clean.
-    const fresh = initialCompareSelection({ data, index });
-    expect(fresh.entries).toHaveLength(3);
-    expect(fresh.entries.every((entry) => !entry.record?.experimental)).toBe(true);
-    const freshSuggestions = suggestRelevantLibrary(defaultAnchorBuild, data, index, 6);
-    expect(freshSuggestions.length).toBeGreaterThanOrEqual(2);
-    expect(freshSuggestions.some((s) => s.record.experimental)).toBe(false);
-    expect(freshSuggestions.every((s) => s.record.confidence === '2.0')).toBe(true);
-
-    // When an experimental build still makes a longer suggestion list, it carries an explicit warning and lower score.
-    const longer = suggestRelevantLibrary(defaultAnchorBuild, data, index, 80);
-    const belphegor = longer.find((s) => s.record.id === belphegorRecord.id);
-    expect(belphegor).toBeTruthy();
-    expect(belphegor!.reasons).toContain('experimental');
-    expect(belphegor!.score).toBeLessThan(freshSuggestions[0].score);
-    for (const s of longer.filter((x) => x.record.experimental)) {
-      expect(s.reasons).toContain('experimental');
-    }
-  });
-
-  it('keeps the existing suggestion contract and supports exclusions', () => {
-    const copy = { ...anchorRecord.build, originCommunityId: anchorRecord.id };
-    const suggestions = suggestRelevantLibrary(copy, data, index, 6);
-    expect(suggestions.length).toBeGreaterThan(0);
-    expect(suggestions.length).toBeLessThanOrEqual(6);
-    expect(suggestions.some((s) => s.record.id === anchorRecord.id)).toBe(false);
-    for (const s of suggestions) {
-      expect(s.score).toBeGreaterThan(0);
-      expect(s.reasons.length).toBeGreaterThan(0);
-      expect(s.reasons.every((r) => typeof r === 'string' && r.length > 0)).toBe(true);
-    }
-    const scores = suggestions.map((s) => s.score);
-    expect(scores).toEqual([...scores].sort((a, b) => b - a));
-    // Deterministic repeat call.
-    expect(suggestRelevantLibrary(copy, data, index, 6).map((s) => [s.record.id, s.score, s.reasons])).toEqual(
-      suggestions.map((s) => [s.record.id, s.score, s.reasons]),
-    );
-
-    // Default limit remains 5.
-    const defaultLimit = suggestRelevantLibrary(copy, data, index);
-    expect(defaultLimit.length).toBeGreaterThan(0);
-    expect(defaultLimit.length).toBeLessThanOrEqual(5);
-
-    // Exclusions by community id and compare key.
-    const [first, second] = suggestions;
-    const filtered = suggestRelevantLibrary(copy, data, index, 6, {
-      excludeCommunityIds: [first.record.id],
-      excludeKeys: [formatCompareKey('library', second.record.id)],
-    });
-    expect(filtered.some((s) => s.record.id === first.record.id || s.record.id === second.record.id)).toBe(false);
-    expect(filtered.length).toBeGreaterThan(0);
-
-    // Custom build with no community origin still gets same-spec suggestions.
-    const custom = { ...anchorRecord.build, originCommunityId: undefined };
-    const customSuggestions = suggestRelevantLibrary(custom, data, index, 4);
-    expect(customSuggestions.length).toBeGreaterThan(0);
-    expect(customSuggestions.some((s) => s.record.specId === anchorRecord.specId && s.reasons.some((r) => r.startsWith('same specialization')))).toBe(true);
-  });
-
-  it('global defaults use the latest saved My build as anchor and do not auto-fill other My builds', () => {
-    const older = savedCopyOf(anchorRecord, 'build_older', '2026-01-01T00:00:00.000Z', 'Older saved');
-    const latest: Build = {
-      ...anchorRecord.build,
-      id: 'build_latest',
-      name: 'Latest saved',
-      createdAt: '2026-02-01T00:00:00.000Z',
-      updatedAt: '2026-04-01T00:00:00.000Z',
-      originCommunityId: anchorRecord.id,
-    };
-    const other: Build = {
-      ...westrahRecord.build,
-      id: 'build_other',
-      name: 'Other saved',
-      createdAt: '2026-03-01T00:00:00.000Z',
-      updatedAt: '2026-03-01T00:00:00.000Z',
-      originCommunityId: westrahRecord.id,
-    };
-    const result = initialCompareSelection({ myBuilds: [older, other, latest], data, index });
-
+  it('uses the latest saved build as anchor when no explicit anchor is given', () => {
+    const older = savedCopyOf(anchorRec, 'build_older', '2026-01-01T00:00:00.000Z', 'Older saved');
+    const latest = savedBuild('build_latest', 'Latest saved', '2026-04-01T00:00:00.000Z');
+    const other = savedBuild('build_other', 'Other saved', '2026-03-01T00:00:00.000Z');
+    const result = initialCompareSelection({ myBuilds: [older, other, latest], data: libData, index });
     expect(result.anchorKey).toBe('mine:build_latest');
     expect(result.entries[0].key).toBe('mine:build_latest');
     expect(result.entries).toHaveLength(3);
     expect(result.entries.slice(1).every((e) => e.source === 'library')).toBe(true);
     expect(result.entries.some((e) => e.key === 'mine:build_older' || e.key === 'mine:build_other')).toBe(false);
-    expect(result.entries.some((e) => e.record?.id === anchorRecord.id)).toBe(false);
     expect(new Set(result.entries.map((e) => e.key)).size).toBe(3);
 
-    // Same updatedAt: deterministic tie-break by name then id regardless of input order.
-    const alpha: Build = { ...older, id: 'build_b', name: 'Alpha' };
-    const beta: Build = { ...older, id: 'build_a', name: 'Beta' };
-    expect(initialCompareSelection({ myBuilds: [beta, alpha], data, index }).anchorKey).toBe('mine:build_b');
-    expect(initialCompareSelection({ myBuilds: [alpha, beta], data, index }).anchorKey).toBe('mine:build_b');
+    // Deterministic tie-break by name then id regardless of input order.
+    const alpha = savedBuild('build_b', 'Alpha', '2026-04-01T00:00:00.000Z');
+    const beta = savedBuild('build_a', 'Beta', '2026-04-01T00:00:00.000Z');
+    expect(initialCompareSelection({ myBuilds: [beta, alpha], data: libData, index }).anchorKey).toBe('mine:build_b');
+    expect(initialCompareSelection({ myBuilds: [alpha, beta], data: libData, index }).anchorKey).toBe('mine:build_b');
   });
 
-  it('global defaults without saved builds pick a valid community anchor plus two relevant suggestions', () => {
-    const omitted = initialCompareSelection({ data, index });
-    const empty = initialCompareSelection({ myBuilds: [], data, index });
-    const defaults = defaultCommunityAnchors(data, index, 1);
+  it('picks a clean default shared anchor and relevant suggestions when there are no saved builds', () => {
+    const omitted = initialCompareSelection({ data: libData, index });
+    const empty = initialCompareSelection({ myBuilds: [], data: libData, index });
+    const defaults = defaultSharedAnchors(libData, index, 1);
     expect(defaults).toHaveLength(1);
-    expect(defaults.every((record) => !record.experimental)).toBe(true);
+    expect(defaults[0].experimental).toBe(false);
+    expect(defaults[0].id).toBe(anchorRec.id);
 
     expect(omitted.entries).toHaveLength(3);
     expect(omitted.entries[0].source).toBe('library');
-    expect(omitted.entries.every((entry) => !entry.record?.experimental)).toBe(true);
+    expect(omitted.entries[0].key).toBe(`lib:${defaults[0].id}`);
     expect(omitted.anchorKey).toBe(omitted.entries[0].key);
-    expect(omitted.anchorKey).toBe(`lib:${defaults[0].id}`);
+    expect(omitted.entries.every((e) => !e.record?.experimental)).toBe(true);
     expect(omitted.entries.map((e) => e.key)).toEqual(empty.entries.map((e) => e.key));
     expect(new Set(omitted.entries.map((e) => e.key)).size).toBe(3);
     expect(omitted.entries.slice(1).every((e) => e.source === 'library')).toBe(true);
     expect(omitted.entries.some((e) => e.record?.id === defaults[0].id && e !== omitted.entries[0])).toBe(false);
 
-    // The default anchor is clean and valid against the current data/index.
-    const defaultAnchor = defaults[0];
-    expect(defaultAnchor.confidence).toBe('2.0');
-    expect(defaultAnchor.experimental).toBe(false);
-    expect(defaultAnchor.specId).toBeTruthy();
-    expect(index.specById.has(defaultAnchor.specId!)).toBe(true);
-    expect(defaultAnchor.anySpec).toBe(false);
-    expect(defaultAnchor.extras.creatureCount).toBeGreaterThanOrEqual(1);
-    expect(defaultAnchor.build.party.some((s) => s.creatureId && index.creatureById.has(s.creatureId))).toBe(true);
-    expect(defaultAnchor.id).not.toBe('community:belphegor-leaving-demonologist');
-
-    // Default suggestions are clean, relevant and not the anchor itself.
-    const expectedSuggestions = suggestRelevantLibrary(communityEntry(defaultAnchor).build, data, index, 2);
-    expect(expectedSuggestions).toHaveLength(2);
-    for (const [i, entry] of omitted.entries.slice(1).entries()) {
-      expect(entry.record).toBe(expectedSuggestions[i].record);
-      expect(entry.record!.id).not.toBe(defaultAnchor.id);
-      expect(entry.record!.experimental).toBe(false);
-      expect(entry.record!.confidence).toBe('2.0');
-      expect(expectedSuggestions[i].reasons.length).toBeGreaterThan(0);
-    }
-    expect(expectedSuggestions.flatMap((s) => s.reasons).join(' | ')).toMatch(/same specialization|shares |same stage|any-specialization/i);
+    const expectedSuggestions = suggestRelevantLibrary(omitted.entries[0].build, libData, index, libData.sharedBuilds.builds.length)
+      .filter((s) => !s.record.experimental)
+      .slice(0, 2);
+    expect(expectedSuggestions.map((s) => s.record.id)).toEqual(omitted.entries.slice(1).map((e) => e.record?.id));
+    expect(expectedSuggestions.flatMap((s) => s.reasons).length).toBeGreaterThan(0);
   });
 
-  it('defaultCommunityAnchors is deterministic, diverse and safe on sparse/empty data', () => {
-    const a = defaultCommunityAnchors(data, index, 3);
-    const b = defaultCommunityAnchors(data, index, 3);
+  it('passes coverage preferences through to auto-fill', () => {
+    const highRec = makeRecord(makeFixtureBuild('Evoker — High'), {
+      ...sameSpecRec, id: 'shared:evoker-high', slug: 'evoker-high', name: 'Evoker High',
+    });
+    const lowRec = makeRecord(makeFixtureBuild('Evoker — Low'), {
+      ...sameSpecRec, id: 'shared:evoker-low', slug: 'evoker-low', name: 'Evoker Low',
+    });
+    const covData = withLibrary([anchorRec, highRec, lowRec, experimentalRec]);
+    const anchor = savedCopyOf(anchorRec, 'build_anchor');
+    const coverageByRecord: Record<string, number> = {
+      [anchorRec.id]: 60,
+      [highRec.id]: 95,
+      [lowRec.id]: 30,
+      [experimentalRec.id]: 99,
+    };
+    const result = initialCompareSelection({ anchor, data: covData, index, coverageByRecord });
+    expect(result.entries.map((e) => e.record?.id ?? e.key)).toEqual([
+      'mine:build_anchor',
+      highRec.id,
+      lowRec.id,
+    ]);
+    expect(result.entries.some((e) => e.record?.id === experimentalRec.id)).toBe(false);
+  });
+
+  it('allows experimental defaults only when the whole shared library is experimental', () => {
+    const expData = withLibrary([experimentalRec]);
+    const selected = initialCompareSelection({ data: expData, index });
+    expect(selected.entries.length).toBeGreaterThanOrEqual(1);
+    expect(selected.entries[0].source).toBe('library');
+    expect(selected.entries[0].record?.experimental).toBe(true);
+    expect(selected.anchorKey).toBe(`lib:${experimentalRec.id}`);
+  });
+});
+
+describe('defaultSharedAnchors', () => {
+  const evokerTop = makeRecord(makeFixtureBuild('Evoker — Top'), {
+    id: 'shared:top-evoker', slug: 'top-evoker', name: 'Top Evoker',
+    stage: 'guilds', stageLabel: 'Guilds · RD 415+', rd: 420, tags: ['endgame'],
+    sourceUrl: 'https://example.test/top', plannerUrl: 'https://berated-bert.github.io/siralim-planner/?b=top',
+    extras: FULL_EXTRAS,
+  });
+  const evokerSecond = makeRecord(makeFixtureBuild('Evoker — Second'), {
+    id: 'shared:second-evoker', slug: 'second-evoker', name: 'Second Evoker',
+    stage: 'post-story', stageLabel: 'Post-story · RD 65+', rd: 90,
+    extras: { ...EMPTY_EXTRAS, fusionCount: 1, creatureCount: 3 },
+  });
+  const clericMid = makeRecord(makeFixtureBuild('Cleric — Mid', 'spec:cleric'), {
+    id: 'shared:mid-cleric', slug: 'mid-cleric', name: 'Mid Cleric',
+    specId: 'spec:cleric', specName: 'Cleric',
+    stage: 'story', stageLabel: 'Story · RD 1–64', rd: 25, tags: ['beginner-friendly'],
+    extras: { ...FULL_EXTRAS, anointmentCount: 2, relicCount: 1, artifactTraitCount: 0, netherTraitCount: 0 },
+  });
+  const animatorLower = makeRecord(makeFixtureBuild('Animator — Lower', 'spec:animator'), {
+    id: 'shared:lower-animator', slug: 'lower-animator', name: 'Lower Animator',
+    specId: 'spec:animator', specName: 'Animator',
+    stage: 'story', stageLabel: 'Story · RD 1–64', rd: 45,
+    extras: { ...EMPTY_EXTRAS, fusionCount: 1, creatureCount: 3 },
+  });
+  const experimentalTop = makeRecord(makeFixtureBuild('Experimental — Top'), {
+    id: 'shared:experimental-top', slug: 'experimental-top', name: 'Experimental Top',
+    stage: 'guilds', stageLabel: 'Guilds · RD 415+', rd: 500, tags: ['boss-killer'],
+    experimental: true,
+    sourceUrl: 'https://example.test/exp', plannerUrl: 'https://berated-bert.github.io/siralim-planner/?b=exp',
+    extras: { ...FULL_EXTRAS, anointmentCount: 5, relicCount: 6, artifactTraitCount: 6 },
+  });
+
+  it('is deterministic, spec-diverse, prefers clean complete builds and excludes experimental while clean exists', () => {
+    const mixed = withLibrary([animatorLower, clericMid, experimentalTop, evokerSecond, evokerTop]);
+    const a = defaultSharedAnchors(mixed, index, 3);
+    const b = defaultSharedAnchors(mixed, index, 3);
     expect(a.map((r) => r.id)).toEqual(b.map((r) => r.id));
     expect(a).toHaveLength(3);
     expect(new Set(a.map((r) => r.id)).size).toBe(3);
     expect(new Set(a.map((r) => r.specId ?? '__any__')).size).toBeGreaterThan(1);
-    expect(a.every((r) => r.confidence === '2.0' && !r.experimental)).toBe(true);
-    expect(defaultCommunityAnchors(data, index, 0)).toEqual([]);
+    expect(a.every((r) => !r.experimental)).toBe(true);
+    expect(a[0].id).toBe(evokerTop.id);
 
-    // Experimental builds never fill default slots while any non-experimental candidate exists.
-    const belphegorRecord = library.find((r) => r.id === 'community:belphegor-leaving-demonologist')!;
-    const mixedData = {
-      ...data,
-      communityBuilds: {
-        ...data.communityBuilds,
-        builds: [belphegorRecord, anchorRecord, westrahRecord],
-      },
-    } as AppData;
-    expect(defaultCommunityAnchors(mixedData, index, 3).map((r) => r.id).sort()).toEqual([anchorRecord.id, westrahRecord.id].sort());
-    expect(defaultCommunityAnchors(mixedData, index, 3).some((r) => r.experimental)).toBe(false);
-    expect(defaultCommunityAnchors(mixedData, index, 5)).toHaveLength(2);
-    expect(defaultCommunityAnchors(mixedData, index, 5).some((r) => r.experimental)).toBe(false);
-
-    // Empty library: no crash, no selection.
-    const emptyLibrary = { ...data, communityBuilds: { ...data.communityBuilds, builds: [] } } as AppData;
-    expect(defaultCommunityAnchors(emptyLibrary, index, 2)).toEqual([]);
-    expect(initialCompareSelection({ data: emptyLibrary, index })).toEqual({ entries: [], anchorKey: null });
-
-    // Experimental-only fallback still returns something rather than crashing.
-    const experimentalOnly = {
-      ...data,
-      communityBuilds: {
-        ...data.communityBuilds,
-        builds: [{ ...westrahRecord, experimental: true }],
-      },
-    } as AppData;
-    expect(defaultCommunityAnchors(experimentalOnly, index, 1).map((r) => r.id)).toEqual([westrahRecord.id]);
-
-    // Broken/missing extras and party data must not throw.
-    const brokenRecord = {
-      ...westrahRecord,
-      id: 'community:broken',
-      extras: undefined,
-      build: { ...westrahRecord.build, party: undefined },
-    } as unknown as CommunityBuildRecord;
-    const brokenData = { ...data, communityBuilds: { ...data.communityBuilds, builds: [brokenRecord] } } as AppData;
-    expect(() => defaultCommunityAnchors(brokenData, index, 2)).not.toThrow();
-    expect(defaultCommunityAnchors(brokenData, index, 2).map((r) => r.id)).toEqual(['community:broken']);
+    // When requesting more than the clean count, experimental entries are still not mixed in.
+    expect(defaultSharedAnchors(mixed, index, 5).every((r) => !r.experimental)).toBe(true);
+    expect(defaultSharedAnchors(mixed, index, 5)).toHaveLength(4);
+    expect(defaultSharedAnchors(mixed, index, 0)).toEqual([]);
   });
 
-  it('resolveCompareEntries resolves live entries, skips missing keys and dedupes copied origins', () => {
-    const copy = savedCopyOf(anchorRecord, 'build_copy');
-    const otherBuild = { ...westrahRecord.build, id: 'build_other', name: 'Other saved' };
+  it('handles empty, all-experimental and broken records safely', () => {
+    const empty = withLibrary([]);
+    expect(defaultSharedAnchors(empty, index, 2)).toEqual([]);
+    expect(initialCompareSelection({ data: empty, index })).toEqual({ entries: [], anchorKey: null });
+
+    const allExperimental = withLibrary([experimentalTop]);
+    expect(defaultSharedAnchors(allExperimental, index, 1).map((r) => r.id)).toEqual([experimentalTop.id]);
+
+    const broken = {
+      ...clericMid,
+      id: 'shared:broken',
+      slug: 'broken',
+      extras: undefined,
+      build: { ...clericMid.build, party: undefined },
+    } as unknown as SharedBuildRecord;
+    const brokenData = withLibrary([broken]);
+    expect(() => defaultSharedAnchors(brokenData, index, 2)).not.toThrow();
+    expect(defaultSharedAnchors(brokenData, index, 2).map((r) => r.id)).toEqual(['shared:broken']);
+  });
+});
+
+describe('resolveCompareEntries', () => {
+  const libData = withLibrary([anchorRec, sameSpecRec, otherCleanRec, experimentalRec]);
+
+  it('resolves live Saved and shared entries, skips missing keys and old lib:community keys', () => {
+    const copy = savedCopyOf(anchorRec, 'build_copy');
+    const otherBuild = savedBuild('build_other', 'Other saved', '2026-02-01T00:00:00.000Z');
     const live = resolveCompareEntries(
-      ['mine:build_copy', 'lib:missing', `lib:${westrahRecord.id}`, 'garbage', 'mine:deleted'],
+      [
+        'mine:build_copy',
+        'lib:missing',
+        'lib:community:chain-lightning-evoker',
+        'lib:shared:deleted-record',
+        'garbage',
+        'mine:deleted',
+        `lib:${otherCleanRec.id}`,
+      ],
       [copy, otherBuild],
-      data,
+      libData,
     );
-    expect(live.map((e) => e.key)).toEqual(['mine:build_copy', `lib:${westrahRecord.id}`]);
+    expect(live.map((e) => e.key)).toEqual(['mine:build_copy', `lib:${otherCleanRec.id}`]);
     expect(live[0].source).toBe('mine');
     expect(live[1].source).toBe('library');
-    expect(live[1].record).toBe(westrahRecord);
+    expect(live[1].record).toBe(otherCleanRec);
 
-    // A My copy and its origin library record are never both emitted; first occurrence wins.
-    const mineFirst = resolveCompareEntries([`mine:${copy.id}`, `lib:${anchorRecord.id}`], [copy], data);
-    expect(mineFirst.map((e) => e.key)).toEqual([`mine:${copy.id}`]);
-    const libFirst = resolveCompareEntries([`lib:${anchorRecord.id}`, `mine:${copy.id}`], [copy], data);
-    expect(libFirst.map((e) => e.key)).toEqual([`lib:${anchorRecord.id}`]);
-    expect(libFirst[0].record?.id).toBe(anchorRecord.id);
-
-    // Two My copies of the same origin are still distinct My builds; only the library origin conflicts.
-    const copy2: Build = { ...copy, id: 'build_copy2', name: 'Second copy' };
-    expect(resolveCompareEntries(['mine:build_copy', 'mine:build_copy2'], [copy, copy2], data).map((e) => e.key)).toEqual([
-      'mine:build_copy',
-      'mine:build_copy2',
-    ]);
-
-    // Default cap is Compare's max of 3; Infinity resolves every valid key.
-    const fourKeys = [`lib:${anchorRecord.id}`, `lib:${westrahRecord.id}`, 'mine:build_copy2', `lib:${legacyTopRecord.id}`];
-    const capped = resolveCompareEntries(fourKeys, [copy2], data);
-    expect(capped).toHaveLength(3);
-    const all = resolveCompareEntries(fourKeys, [], data, Infinity);
-    expect(all.map((e) => e.key)).toEqual([`lib:${anchorRecord.id}`, `lib:${westrahRecord.id}`, `lib:${legacyTopRecord.id}`]);
+    // Old stored picks are ignored gracefully.
+    expect(resolveCompareEntries(['lib:community:old-build', 'lib:community:another'], [copy], libData)).toEqual([]);
+    const storage = memoryStorage();
+    saveComparePicks('legacy', ['lib:community:old-build', 'mine:deleted'], storage);
+    expect(resolveCompareEntries(loadComparePicks('legacy', storage), [copy], libData)).toEqual([]);
   });
 
+  it('dedupes a saved copy and its originSharedId shared record; first occurrence wins', () => {
+    const copy = savedCopyOf(anchorRec, 'build_copy');
+    const mineFirst = resolveCompareEntries([`mine:${copy.id}`, `lib:${anchorRec.id}`], [copy], libData);
+    expect(mineFirst.map((e) => e.key)).toEqual([`mine:${copy.id}`]);
+
+    const libFirst = resolveCompareEntries([`lib:${anchorRec.id}`, `mine:${copy.id}`], [copy], libData);
+    expect(libFirst.map((e) => e.key)).toEqual([`lib:${anchorRec.id}`]);
+    expect(libFirst[0].record).toBe(anchorRec);
+
+    // originSharedId aliases (build id / slug) canonicalize to the same shared origin.
+    const aliasCopy: Build = { ...copy, id: 'build_alias', originSharedId: anchorRec.build.id };
+    expect(resolveCompareEntries([`mine:${aliasCopy.id}`, `lib:${anchorRec.id}`], [aliasCopy], libData).map((e) => e.key))
+      .toEqual(['mine:build_alias']);
+    expect(resolveCompareEntries([`lib:${anchorRec.id}`, `mine:${aliasCopy.id}`], [aliasCopy], libData).map((e) => e.key))
+      .toEqual([`lib:${anchorRec.id}`]);
+    const slugCopy: Build = { ...copy, id: 'build_slug', originSharedId: anchorRec.slug };
+    expect(resolveCompareEntries([`lib:${anchorRec.id}`, `mine:${slugCopy.id}`], [slugCopy], libData).map((e) => e.key))
+      .toEqual([`lib:${anchorRec.id}`]);
+
+    // Two copies of the same origin remain distinct Saved builds.
+    const copy2: Build = { ...copy, id: 'build_copy2', name: 'Second copy' };
+    expect(resolveCompareEntries(['mine:build_copy', 'mine:build_copy2'], [copy, copy2], libData).map((e) => e.key))
+      .toEqual(['mine:build_copy', 'mine:build_copy2']);
+  });
+
+  it('caps at 3 by default and resolves every valid key with Infinity', () => {
+    const plain = savedBuild('build_extra', 'Extra saved', '2026-01-01T00:00:00.000Z');
+    const fourKeys = [
+      `lib:${anchorRec.id}`,
+      `mine:${plain.id}`,
+      `lib:${sameSpecRec.id}`,
+      `lib:${otherCleanRec.id}`,
+    ];
+    const capped = resolveCompareEntries(fourKeys, [plain], libData);
+    expect(capped).toHaveLength(3);
+    expect(capped.map((e) => e.key)).toEqual(fourKeys.slice(0, 3));
+    const all = resolveCompareEntries(fourKeys, [plain], libData, Infinity);
+    expect(all.map((e) => e.key)).toEqual(fourKeys);
+    expect(resolveCompareEntries(fourKeys, [plain], libData, 0)).toEqual([]);
+  });
+});
+
+describe('compare URL and session helpers', () => {
+  const libData = withLibrary([anchorRec, sameSpecRec]);
+
   it('parses and serializes compare picks in URL query/hash forms robustly', () => {
-    const keys = ['mine:build_1', `lib:${anchorRecord.id}`, `lib:${westrahRecord.id}`];
+    const keys = ['mine:build_1', `lib:${anchorRec.id}`, `lib:${sameSpecRec.id}`];
     const serialized = serializeCompareSearch(keys);
-    expect(serialized).toBe(`?b=mine:build_1,lib:${anchorRecord.id},lib:${westrahRecord.id}`);
+    expect(serialized).toBe('?b=mine:build_1,lib:shared:evoker-anchor,lib:shared:evoker-same');
     expect(parseCompareSearch(serialized)).toEqual(keys);
     expect(parseCompareSearch(serialized.slice(1))).toEqual(keys);
     expect(parseCompareSearch(`#/compare${serialized}`)).toEqual(keys);
@@ -461,33 +519,35 @@ describe('compare auto-fill', () => {
     expect(parseCompareSearch(`?${encoded}`)).toEqual(keys);
 
     // Malformed/unsupported keys are dropped, duplicates collapsed, order preserved.
-    expect(parseCompareSearch('?b=mine:ok,lib:,nope:x,lib:ok2,mine:ok,garbage&other=1')).toEqual(['mine:ok', 'lib:ok2']);
+    expect(parseCompareSearch('?b=mine:ok,lib:,nope:x,lib:shared:ok2,mine:ok,garbage&other=1'))
+      .toEqual(['mine:ok', 'lib:shared:ok2']);
     expect(parseCompareSearch('')).toEqual([]);
     expect(parseCompareSearch('?b=')).toEqual([]);
     expect(serializeCompareSearch([])).toBe('');
     expect(serializeCompareSearch(['garbage', 'lib:'])).toBe('');
     expect(normalizeCompareKeys(['mine:a', 'mine:a', 'bad:x', 'lib:b'])).toEqual(['mine:a', 'lib:b']);
+    // Old community keys still parse as legacy lib ids but simply do not resolve against shared data.
+    expect(parseCompareSearch('?b=lib:community:old')).toEqual(['lib:community:old']);
+    expect(resolveCompareEntries(parseCompareSearch('?b=lib:community:old'), [], libData)).toEqual([]);
 
     // Ids containing URL delimiters round-trip safely.
-    const weird = ['mine:id,with,commas', 'lib:id:with:colons', 'lib:with%percent'];
+    const weird = ['mine:id,with,commas', 'lib:shared:id:with:colons', 'lib:with%percent'];
     expect(parseCompareSearch(serializeCompareSearch(weird))).toEqual(weird);
-    // Serialization normalizes/dedupes its input.
     expect(serializeCompareSearch(['mine:a', 'mine:a', 'lib:b'])).toBe('?b=mine:a,lib:b');
   });
 
   it('sessionStorage helpers round-trip scoped picks and degrade gracefully when storage is unavailable', () => {
     const storage = memoryStorage();
-    const keys = ['mine:build_1', `lib:${anchorRecord.id}`];
+    const keys = ['mine:build_1', `lib:${anchorRec.id}`];
     saveComparePicks('global', keys, storage);
     expect(storage.dump()[storageKeyForCompare('global')]).toBe(JSON.stringify(keys));
     expect(loadComparePicks('global', storage)).toEqual(keys);
     expect(loadComparePicks('build:other', storage)).toEqual([]);
 
-    saveComparePicks('build:other', [`lib:${westrahRecord.id}`], storage);
-    expect(loadComparePicks('build:other', storage)).toEqual([`lib:${westrahRecord.id}`]);
+    saveComparePicks('build:other', [`lib:${sameSpecRec.id}`], storage);
+    expect(loadComparePicks('build:other', storage)).toEqual([`lib:${sameSpecRec.id}`]);
     expect(loadComparePicks('global', storage)).toEqual(keys);
 
-    // Saves are normalized/deduped and invalid entries are dropped.
     saveComparePicks('build:norm', ['mine:a', 'mine:a', 'bad:x', 'lib:'], storage);
     expect(loadComparePicks('build:norm', storage)).toEqual(['mine:a']);
     clearComparePicks('global', storage);

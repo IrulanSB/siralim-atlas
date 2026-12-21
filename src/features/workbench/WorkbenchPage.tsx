@@ -366,8 +366,7 @@ export function WorkbenchPage() {
               </Link>
             )}
           >
-            This build isn’t in this browser’s library. It may have been deleted, or the link was opened on another
-            device — builds are saved locally and never synced.
+            This build isn’t in Saved builds. It may have been removed, or saved on another device.
           </EmptyState>
         </div>
       </div>
@@ -425,8 +424,8 @@ export function WorkbenchPage() {
             <span>{spec ? spec.name : 'No specialization yet'}</span>
           </button>
 
-          <span className="wb-saved" title="Every change saves to this browser automatically.">
-            <CheckCircle2 size={13} aria-hidden="true" /><span className="wb-saved-text">Saved locally</span>
+          <span className="wb-saved" title="Changes save automatically on this device.">
+            <CheckCircle2 size={13} aria-hidden="true" /><span className="wb-saved-text">Saved on this device</span>
           </span>
 
           <div className="wb-head-checks" role="group" aria-label="Legality check summary">

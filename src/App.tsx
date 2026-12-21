@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { HashRouter, NavLink, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
-import { BookOpen, Database, Hammer, Library, Scale } from 'lucide-react';
+import { BookOpen, Database, Hammer, Library, Scale, Send } from 'lucide-react';
 import { DataProvider, useAppData } from './lib/data';
 import { BuildsProvider } from './lib/store';
 import { HomePage } from './features/home/HomePage';
@@ -11,6 +11,7 @@ import { NumbersPage } from './features/sim/NumbersPage';
 import { OptimizePage } from './features/sim/OptimizePage';
 import { ComparePage } from './features/sim/ComparePage';
 import { CodexPage } from './features/codex/CodexPage';
+import { SubmitPage } from './features/submit/SubmitPage';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -66,6 +67,9 @@ function Topbar() {
           <NavLink to="/data" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
             <Database size={15} /> <span>Data</span>
           </NavLink>
+          <NavLink to="/submit" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
+            <Send size={15} /> <span>Submit</span>
+          </NavLink>
         </nav>
         <div className="topbar-meta">
           <span className="snapshot-pill" title={`Data snapshot ${data.meta.snapshot} · Steam build ${data.meta.steamBuildId}`}>
@@ -110,7 +114,7 @@ function ShellFooter() {
         </div>
         <div className="footer-meta">
           <span>Data snapshot <strong>{data.meta.snapshot}</strong> · game build <strong>{data.meta.steamBuildId || 'unknown'}</strong></span>
-          <span>No accounts. No tracking. Saves stay in this browser.</span>
+          <span>No accounts. No tracking. Saved builds stay on this device.</span>
         </div>
       </div>
     </footer>
@@ -137,6 +141,7 @@ function RoutedApp() {
           <Route path="/compare" element={<CompareRoute />} />
           <Route path="/codex" element={<CodexPage />} />
           <Route path="/data" element={<DataPage />} />
+          <Route path="/submit" element={<SubmitPage />} />
           <Route path="/import/:code" element={<HomePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

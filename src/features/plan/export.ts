@@ -16,9 +16,9 @@ import {
 } from '../../lib/build';
 import { CONFIDENCE_LABEL, EVIDENCE_KINDS, formatDateTime, titleCase } from '../../lib/format';
 
-/** Community reference for Guild structure (no per-record source claims exist in the data). */
+/** Wiki reference for Guild structure (no per-record source claims exist in the data). */
 export const GUILD_WIKI_URL = 'https://siralimultimate.wiki.gg/wiki/Guilds';
-export const GUILD_WIKI_LABEL = 'Siralim Ultimate Wiki — Guilds (community)';
+export const GUILD_WIKI_LABEL = 'Siralim Ultimate Wiki — Guilds';
 
 const SNAPSHOT_UNKNOWN = 'No source recorded for this item in the 2.0 snapshot.';
 
@@ -83,7 +83,7 @@ export function dedupeClaims(claims: SourceClaim[] | null | undefined): SourceCl
   return out;
 }
 
-/** Community attribution claim for Guild targets (the data has no `acquisition` array for Guilds). */
+/** Wiki attribution claim for Guild targets (the data has no `acquisition` array for Guilds). */
 export function guildWikiClaim(guild: Guild, data: AppData): SourceClaim {
   return {
     kind: 'guild',
@@ -257,7 +257,7 @@ function collectTeamSourceItems(build: Build, data: AppData, index: DataIndexes)
     else push(`cardset-missing:${cid}`, `Card set — unknown entry (target Tier ${roman(tier)})`, []);
   }
 
-  // Guild targets (community wiki attribution; no acquisition array exists)
+  // Guild targets (wiki attribution; no acquisition array exists)
   for (const [gid, rank] of Object.entries(build.guildTargets)) {
     if (!rank) continue;
     const guild = data.reference.guilds.find((g) => g.id === gid);

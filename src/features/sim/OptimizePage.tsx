@@ -10,8 +10,8 @@ import { resolveCandidatePool, type CandidateMode } from '../../lib/sim/candidat
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
 import {
-  DEFAULT_GOALS, OPTIMIZER_MOVES,
-  type GoalWeights, type OptimizerCandidateResult, type OptimizerMove, type OptimizerProgress,
+  DEFAULT_GOALS, FUSION_POLICIES, OPTIMIZER_MOVES,
+  type FusionPolicy, type GoalWeights, type OptimizerCandidateResult, type OptimizerMove, type OptimizerProgress,
   type OptimizerRequest, type OptimizerResult, type OptimizerWorkerMessage, type ScenarioObjective, type SimOptions,
 } from '../../lib/sim/types';
 import type { Build } from '../../lib/types';
@@ -52,6 +52,7 @@ interface ResultSnapshot {
   result: OptimizerResult;
   request: OptimizerRequest;
   requestKey: string;
+  fusionPolicy: FusionPolicy;
   presetLabel: string;
   movesSummary: string;
   poolLabel: string;
@@ -73,6 +74,11 @@ function fmtPct(n: number): string {
 function fmtScore(n: number): string {
   if (!Number.isFinite(n)) return '—';
   return Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+}
+
+function fusionPolicyLabel(policy: FusionPolicy | string | null | undefined): string {
+  const id = policy ?? 'prefer';
+  return FUSION_POLICIES.find((p) => p.id === id)?.label ?? 'Prefer fusions';
 }
 
 function uniqueName(base: string, existing: string[]): string {
@@ -148,6 +154,7 @@ function requestSignature(req: OptimizerRequest): string {
     acquisition: req.acquisition,
     moves: req.moves,
     specMode: req.specMode,
+    fusionPolicy: req.fusionPolicy ?? 'prefer',
     candidateMode: req.candidateMode,
     customPoolIds: req.candidateMode === 'custom' ? [...(req.customPoolIds ?? [])].sort() : [],
     requiredCreatureNames: [...req.requiredCreatureNames].sort(),
@@ -168,10 +175,10 @@ export function OptimizePage() {
         <div className="sim-page">
           <EmptyState
             icon={<FlaskConical size={20} />}
-            title="This build isn’t in your library"
-            action={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} /> Back to builds</Link>}
+            title="Build not found"
+            action={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} /> Back to Saved builds</Link>}
           >
-            It may have been deleted, or it was saved in another browser.
+            This build isn’t in Saved builds. It may have been removed, or saved on another device.
           </EmptyState>
         </div>
       </div>
@@ -190,6 +197,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const [goals, setGoals] = useState<GoalWeights>(() => ({ ...DEFAULT_GOALS }));
   const [preset, setPreset] = useState('balanced');
   const [moves, setMoves] = useState<Record<OptimizerMove, boolean>>({ ...ALL_MOVES_ON });
+  const [fusionPolicy, setFusionPolicy] = useState<FusionPolicy>('prefer');
   const [candidateMode, setCandidateMode] = useState<CandidateMode>('all');
   const [customPoolIds, setCustomPoolIds] = useState<string[]>([]);
   const [specMode, setSpecMode] = useState<'lock' | 'choose'>('lock');
@@ -347,6 +355,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     acquisition: { hardMaxRd: hardRdFilter, softCost },
     moves: { ...moves },
     specMode,
+    fusionPolicy,
     candidateMode,
     customPoolIds: candidateMode === 'custom' ? [...customPoolIds] : [],
     requiredCreatureNames: [...requiredCreatures],
@@ -439,7 +448,15 @@ function OptimizeWorkspace({ build }: { build: Build }) {
         if (msg.type === 'progress') {
           setProgress(msg.progress);
         } else if (msg.type === 'done') {
-          setSnapshot({ result: msg.result, request: req, requestKey: reqKey, presetLabel, movesSummary, poolLabel });
+          setSnapshot({
+            result: msg.result,
+            request: req,
+            requestKey: reqKey,
+            fusionPolicy: req.fusionPolicy ?? 'prefer',
+            presetLabel,
+            movesSummary,
+            poolLabel,
+          });
           setSelected(msg.result.best);
           setProgress({ phase: 'Done', pct: 100 });
           setRunning(false);
@@ -498,6 +515,9 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     const b = snapshot.result.baseline;
     const candObjective: ScenarioObjective = candidate.metrics.objective ?? b.objective ?? snapScenario.objective;
     const candIsClear = candObjective === 'clear';
+    const candFilled = candidate.build.party.filter((s) => !!s.creatureId).length;
+    const candFused = candidate.build.party.filter((s) => !!s.creatureId && !!s.fusionId).length;
+    const policyText = fusionPolicyLabel(snapshot.fusionPolicy);
     const turns = candidate.metrics.clearTurns ?? candidate.metrics.ttkTurns;
     const baseTurns = b.clearTurns ?? b.ttkTurns;
     const horizon = snapshotSim.horizon;
@@ -505,12 +525,12 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     const turnsText = turns != null ? `${turns} turn${turns === 1 ? '' : 's'}` : `not within ${horizonText}`;
     const baseTurnsText = baseTurns != null ? `${baseTurns} turn${baseTurns === 1 ? '' : 's'}` : `not within ${horizonText}`;
     const resultLine = candIsClear
-      ? `Result: score ${fmtScore(candidate.score)} (weighted vs current) · ${formatDamage(candidate.metrics.expectedDamage)} damage to clear (enemy target HP ${formatDamage(candidate.metrics.targetHp ?? b.targetHp ?? 0)}) · turns to clear ${turnsText} (current: ${baseTurnsText}, ${formatDamage(b.expectedDamage)} damage) · coverage ${fmtPct(candidate.metrics.coveragePct)}%`
-      : `Result: score ${fmtScore(candidate.score)} (weighted vs current) · ${formatDamage(candidate.metrics.expectedDamage)} expected damage over ${horizonText} (current: ${formatDamage(b.expectedDamage)}) · time to kill ${turnsText} (current: ${baseTurnsText}) · coverage ${fmtPct(candidate.metrics.coveragePct)}%`;
+      ? `Result: score ${fmtScore(candidate.score)} (weighted vs current) · ${formatDamage(candidate.metrics.expectedDamage)} damage to clear (enemy target HP ${formatDamage(candidate.metrics.targetHp ?? b.targetHp ?? 0)}) · turns to clear ${turnsText} (current: ${baseTurnsText}, ${formatDamage(b.expectedDamage)} damage) · fusions ${candFused}/${candFilled} · coverage ${fmtPct(candidate.metrics.coveragePct)}%`
+      : `Result: score ${fmtScore(candidate.score)} (weighted vs current) · ${formatDamage(candidate.metrics.expectedDamage)} expected damage over ${horizonText} (current: ${formatDamage(b.expectedDamage)}) · time to kill ${turnsText} (current: ${baseTurnsText}) · fusions ${candFused}/${candFilled} · coverage ${fmtPct(candidate.metrics.coveragePct)}%`;
     const notesBlock = [
-      `Optimized copy from “${sourceName}” — original build untouched.`,
+      `Optimized build from “${sourceName}” — original build untouched.`,
       `Numbers settings: snapshot simulator settings (${horizonText} · ${snapSummary.label}${snapReq.acquisition.hardMaxRd != null ? ` · hard RD ≤ ${snapReq.acquisition.hardMaxRd}` : ''}) were applied so Numbers opens with the same settings this result was computed under.`,
-      `Goals: ${snapshot.presetLabel} · weights damage ${snapReq.goals.damage}, TTK/clear ${snapReq.goals.ttk}, survivability ${snapReq.goals.survivability}, consistency ${snapReq.goals.consistency}, speed ${snapReq.goals.speed}, acquisition ${snapReq.goals.acquisition} · moves: ${snapshot.movesSummary}`,
+      `Goals: ${snapshot.presetLabel} · weights damage ${snapReq.goals.damage}, TTK/clear ${snapReq.goals.ttk}, survivability ${snapReq.goals.survivability}, consistency ${snapReq.goals.consistency}, speed ${snapReq.goals.speed}, acquisition ${snapReq.goals.acquisition} · moves: ${snapshot.movesSummary} · fusion policy: ${policyText}`,
       `Scenario: ${snapSummary.label} — ${snapSummary.detail} · pool: ${snapshot.poolLabel}${snapReq.acquisition.hardMaxRd != null ? ` (hard RD ≤ ${snapReq.acquisition.hardMaxRd})` : ''} · specialization: ${snapshot.result.chosenSpecName ?? 'Any'}`,
       resultLine,
     ].join('\n');
@@ -526,7 +546,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     // when the live settings had since drifted (stale result).
     saveSimOptions(snapshotSim);
     navigate(`/build/${created.id}/numbers`, {
-      state: { notice: `Saved “${created.name}” to My builds (${horizonText} snapshot settings) — Numbers opened with the snapshot settings; original untouched.` },
+      state: { notice: `Saved “${created.name}” to Saved builds (${horizonText} snapshot settings · ${policyText}) — Numbers opened with the snapshot settings; original untouched.` },
     });
   };
 
@@ -651,6 +671,29 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                 <SimSettingsPanel options={sim} onChange={setSimOptions} compact showScenario={false} />
               </section>
 
+              <section className="opt-section opt-fusion-policy">
+                <h2>Fusion policy</h2>
+                <label className="sim-field">
+                  <span>Policy</span>
+                  <select
+                    className="select select-sm"
+                    aria-label="Fusion policy"
+                    value={fusionPolicy}
+                    onChange={(e) => setFusionPolicy(e.target.value as FusionPolicy)}
+                  >
+                    {FUSION_POLICIES.map((p) => (
+                      <option key={p.id} value={p.id}>{p.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <p className="sim-panel-note" style={{ marginTop: 5 }}>
+                  {FUSION_POLICIES.find((p) => p.id === fusionPolicy)?.hint}
+                </p>
+                {!moves.fusions && (
+                  <p className="sim-panel-note">Fusion partners move is off — no new partners are searched; policy gating still applies to existing fusion pairs.</p>
+                )}
+              </section>
+
               <section className="opt-section">
                 <h2>Goal preset &amp; weights</h2>
                 <div className="opt-preset-row" role="group" aria-label="Goal presets">
@@ -764,7 +807,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                   onClick={() => {
                     const el = railScrollRef.current;
                     if (!el) return;
-                    el.scrollBy({ top: Math.max(140, el.clientHeight * 0.55), behavior: 'smooth' });
+                    el.scrollBy({ top: Math.max(180, Math.round(el.clientHeight * 0.8)), behavior: 'smooth' });
                   }}
                 >
                   More settings below ▾
@@ -796,15 +839,16 @@ function OptimizeWorkspace({ build }: { build: Build }) {
             {!snap && !running && (
               <div className="opt-placeholder">
                 <EmptyState icon={<FlaskConical size={22} />} title="Run the optimizer to see ranked alternatives">
-                  Pick a target encounter and creature pool in the run bar above, choose goals and what may change, then press <strong>Run optimizer</strong>.
-                  Nothing is written to My builds until you press “Save as new build”; the current build stays untouched.
+                  Pick a target encounter and creature pool in the run bar above, choose goals, fusion policy and what may change, then press <strong>Run optimizer</strong>.
+                  Nothing is added to Saved builds until “Save as new build” is pressed; the current build stays unchanged.
                 </EmptyState>
                 <div className="opt-explain">
                   <h3>What the optimizer searches</h3>
                   <ul>
-                    <li><strong>Target objective</strong> — Training Dummy scores raw damage over the horizon; real encounters are clear-focused, capping damage at enemy HP and scoring clear turns and surviving team HP.</li>
+                    <li><strong>Target objective</strong> — Training Dummy scores raw damage over the horizon; real encounters are clear-focused, capping displayed damage at enemy HP while scoring clear turns, raw/overkill margin and surviving team HP.</li>
                     <li><strong>Creature pool</strong> — General pools, 8 archetype themes, classes, all families, origins or a custom checklist. Counts update live with the hard RD filter and banned creatures; required creatures are always added.</li>
-                    <li><strong>Replace creatures vs fusion partners</strong> — “Replace creatures” changes who fills the six party slots; “Fusion partners” chooses each primary’s partner separately (innate + fused traits, inherited class). Duplicate species are allowed across slots.</li>
+                    <li><strong>Replace creatures vs fusion partners</strong> — “Replace creatures” changes which creatures fill the six party slots; “Fusion partners” chooses each primary’s partner separately (innate + fused traits, inherited class). Duplicate species are allowed across slots.</li>
+                    <li><strong>Fusion policy</strong> — Prefer fusions (default) adds a small near-tie bonus for fused slots and preserved pairs; Any (pure score) ranks by corrected objective score only; Require all slots fused demands a legal partner when feasible (best-effort fallback warns); Preserve existing fusions keeps every current non-null pair.</li>
                     <li><strong>Trait placement</strong> — Artifact Trait Slot and Nether Stone targets. Theme pools scope the trait pool to the theme; other pools keep the trait pool global.</li>
                     <li><strong>Spell Gems &amp; Artifacts</strong> — Class-legal damaging spells with gem tiers and modeled property jewels; artifact type, tier, stat/trick slots and Artifact Spell Slot.</li>
                     <li><strong>Relics, Perks, Anointments, Cards &amp; Guilds</strong> — Distinct stat-matched relics, specialization perks, up to five eligible Anointments, modeled card sets (tier 3) and a matching Guild rank 50. Hard RD skips relics below 65 and anointments/guilds below 415.</li>
@@ -932,6 +976,8 @@ function ResultPanel({
   const baseline = result.baseline;
   const snapSim = request.sim;
   const horizon = snapSim.horizon;
+  const snapshotPolicy: FusionPolicy = snapshot.fusionPolicy ?? result.fusionPolicy ?? request.fusionPolicy ?? 'prefer';
+  const policyLabel = fusionPolicyLabel(snapshotPolicy);
 
   const scenario = useMemo(() => resolveSimScenario(snapSim, data, index), [snapSim, data, index]);
   const summary = useMemo(() => describeScenario(scenario), [scenario]);
@@ -997,7 +1043,16 @@ function ResultPanel({
   };
 
   const damageDelta = pctDelta(view.metrics.expectedDamage, baseline.expectedDamage);
-  const damageHint = `${isClear ? `enemy target HP ${formatDamage(targetHp)} · ` : ''}current ${formatDamage(baseline.expectedDamage)}${damageDelta ? ` (${damageDelta})` : ''} · range ${formatDamage(view.metrics.worstDamage)}–${formatDamage(view.metrics.bestDamage)}`;
+  const rawDamage = view.metrics.rawDamage;
+  const overkillDamage = view.metrics.overkillDamage
+    ?? (typeof rawDamage === 'number' ? Math.max(0, rawDamage - view.metrics.expectedDamage) : 0);
+  const rawHint = isClear && typeof rawDamage === 'number' && Number.isFinite(rawDamage) && rawDamage > view.metrics.expectedDamage + 0.5
+    ? ` · raw ${formatDamage(rawDamage)} incl. overkill ${formatDamage(overkillDamage)} (scored)`
+    : '';
+  const damageHint = `${isClear ? `enemy target HP ${formatDamage(targetHp)} · ` : ''}current ${formatDamage(baseline.expectedDamage)}${damageDelta ? ` (${damageDelta})` : ''} · range ${formatDamage(view.metrics.worstDamage)}–${formatDamage(view.metrics.bestDamage)}${rawHint}`;
+  const objectiveScore = view.metrics.objectiveScore;
+  const policyAdjusted = typeof objectiveScore === 'number' && Number.isFinite(objectiveScore) && Math.abs(view.score - objectiveScore) > 0.005;
+  const scoreHint = `weighted by selected goal weights vs the current build · spec: ${result.chosenSpecName ?? 'Any'}${policyAdjusted ? ` · policy-adjusted (objective ${fmtScore(objectiveScore)})` : ''}`;
 
   const turnsHintBase = `current ${turnsValueText(baselineTurns, isClear)}`;
   let turnsDelta = '';
@@ -1024,7 +1079,7 @@ function ResultPanel({
     : '';
   const covHint = `current ${fmtPct(baseline.coveragePct)}%${covDeltaText} · ${coverage.modeled}/${coverage.total} effects modeled`;
 
-  const staleSummary = `${summary.label} · ${horizon} turn${horizon === 1 ? '' : 's'} · ${isClear ? 'clear' : 'dummy'} objective · ${poolInfo.poolLabel}`;
+  const staleSummary = `${summary.label} · ${horizon} turn${horizon === 1 ? '' : 's'} · ${isClear ? 'clear' : 'dummy'} objective · ${poolInfo.poolLabel} · ${policyLabel}`;
   const poolEligible = poolInfo.eligibleCount;
   const poolIncluded = result.poolSize ?? poolInfo.creatures.length;
   const poolRequiredAdded = Math.max(0, poolIncluded - poolEligible);
@@ -1033,6 +1088,42 @@ function ResultPanel({
   const partySlots = view.build.party
     .map((slot, i) => ({ slot, i }))
     .filter((x) => !!x.slot.creatureId);
+  const selectedFilled = partySlots.length;
+  const selectedFused = partySlots.filter(({ slot }) => !!slot.fusionId).length;
+  const bestSlots = result.best.build.party.filter((s) => !!s.creatureId);
+  const bestFilled = bestSlots.length;
+  const bestFused = result.best.metrics.fusedCount ?? bestSlots.filter((s) => !!s.fusionId).length;
+  const fusionsMoveOn = request.moves?.fusions !== false;
+  const resultNotesText = result.notes.join('\n');
+  const requireAllFallback = snapshotPolicy === 'require-all' && /require-all could not be satisfied/i.test(resultNotesText);
+  const preserveFallback = snapshotPolicy === 'preserve-existing' && /preserve-existing could not keep/i.test(resultNotesText);
+  let policyNotice: { tone: 'good' | 'warn'; text: string } | null = null;
+  if (requireAllFallback || (snapshotPolicy === 'require-all' && bestFilled > 0 && bestFused < bestFilled)) {
+    policyNotice = {
+      tone: 'warn',
+      text: `Fusion policy Require all slots fused could not be satisfied — ${bestFused}/${bestFilled} filled slots have a fusion partner; returning the best-effort build (see optimizer notes).`,
+    };
+  } else if (preserveFallback) {
+    policyNotice = {
+      tone: 'warn',
+      text: 'Fusion policy Preserve existing fusions could not keep every original fusion pair under these constraints — returning the best available attempt (see optimizer notes).',
+    };
+  } else if (fusionsMoveOn && bestFused === 0) {
+    policyNotice = {
+      tone: 'warn',
+      text: `No fusion partners in this result — policy ${policyLabel} selected an unfused build scoring higher (or no legal partner was available); see optimizer notes.`,
+    };
+  } else if (snapshotPolicy === 'require-all') {
+    policyNotice = {
+      tone: 'good',
+      text: `Fusion policy Require all slots fused — satisfied (${bestFused}/${bestFilled} filled slots fused).`,
+    };
+  } else if (snapshotPolicy === 'preserve-existing') {
+    policyNotice = {
+      tone: 'good',
+      text: `Fusion policy Preserve existing fusions — existing pairs preserved (${bestFused}/${bestFilled} filled slots fused).`,
+    };
+  }
 
   const anointments = (view.build.anointments || [])
     .map((pid) => index.perkById.get(pid)?.name ?? pid)
@@ -1064,6 +1155,15 @@ function ResultPanel({
         </div>
       )}
 
+      {policyNotice && (
+        <div className={`opt-policy-note is-${policyNotice.tone}`} role="status">
+          {policyNotice.tone === 'warn'
+            ? <AlertTriangle size={14} aria-hidden="true" />
+            : <CheckCircle2 size={14} aria-hidden="true" />}
+          <span>{policyNotice.text}</span>
+        </div>
+      )}
+
       <div className="opt-result-head">
         <div className="opt-result-target">
           <span className="scn-trigger-eyebrow">Showing results for</span>
@@ -1072,12 +1172,13 @@ function ResultPanel({
         <div className="opt-result-pills">
           <span className={`sim-pill${isClear ? ' is-good' : ''}`}>{isClear ? 'Clear objective' : 'Dummy objective'}</span>
           <span className="sim-pill">Pool: {poolInfo.poolLabel}</span>
+          <span className="sim-pill">Fusion: {policyLabel}</span>
           {request.acquisition.hardMaxRd != null && <span className="sim-pill">Hard RD ≤ {request.acquisition.hardMaxRd}</span>}
           <span className="sim-pill">Spec: {result.chosenSpecName ?? 'Any'}</span>
         </div>
         <p className="opt-result-line">
           {isClear
-            ? `Damage is capped at enemy HP (${formatDamage(targetHp)} across the encounter); clear turns and surviving team HP drive the score.`
+            ? `Damage is capped at enemy HP (${formatDamage(targetHp)} across the encounter); scoring also credits continuous raw/overkill quality beyond the cap, clear turns and surviving team HP.`
             : `Training dummy with no enemy turns; raw damage over ${horizon} turn${horizon === 1 ? '' : 's'} is scored relative to the current build.`}
         </p>
       </div>
@@ -1111,7 +1212,7 @@ function ResultPanel({
         <div className="sim-stat">
           <span className="label">Weighted score</span>
           <span className="value">{fmtScore(view.score)}</span>
-          <span className="hint">weighted by your goal weights vs the current build · spec: {result.chosenSpecName ?? 'Any'}</span>
+          <span className="hint">{scoreHint}</span>
         </div>
       </div>
 
@@ -1123,27 +1224,28 @@ function ResultPanel({
           {poolRequiredAdded > 0 ? ` (${fmtInt(poolEligible)} eligible + ${fmtInt(poolRequiredAdded)} required)` : ''}
           {result.shortlistSize != null ? ` · ${result.shortlistSize} shortlist` : ''}
         </span>
+        <span title="Fused primary slots in the selected candidate"><strong>{selectedFused}/{selectedFilled || 6}</strong> fused · {policyLabel}</span>
         <span><strong>{(result.elapsedMs / 1000).toFixed(1)}s</strong> elapsed</span>
       </div>
 
       <div className="opt-actions-row">
         <button type="button" className="btn btn-primary" onClick={() => onSave(view)}>
-          <Save size={14} aria-hidden="true" /> {isNoChange ? 'Save copy anyway' : 'Save as new build'}
+          <Save size={14} aria-hidden="true" /> {isNoChange ? 'Save separate build anyway' : 'Save as new build'}
         </button>
         <button type="button" className="btn" onClick={() => onExport(view)}>
           <Download size={14} aria-hidden="true" /> Export JSON
         </button>
         {stale && (
-          <span className="opt-actions-note">Result is stale — saving and exporting use the snapshot settings above, not your changed settings.</span>
+          <span className="opt-actions-note">Result is stale — saving and exporting use the snapshot settings above, not the changed settings.</span>
         )}
       </div>
 
       <section className={`sim-panel opt-why${isNoChange ? ' is-nochange' : ''}`}>
         {isNoChange ? (
           <>
-            <h2 className="opt-why-positive"><CheckCircle2 size={16} aria-hidden="true" /> Your current build already wins under these goals</h2>
+            <h2 className="opt-why-positive"><CheckCircle2 size={16} aria-hidden="true" /> The current build already wins under these goals</h2>
             <p className="sim-panel-note">
-              No legal change in the searched pool improves the weighted score under the snapshot goals and constraints. Saving creates a separate copy; your current build stays untouched.
+              No legal change in the searched pool improves the weighted score under the snapshot goals and constraints. Saving creates a separate build; the starting build stays unchanged.
             </p>
           </>
         ) : (
@@ -1181,7 +1283,7 @@ function ResultPanel({
 
         {partySlots.length > 0 && (
           <>
-            <h3>Resulting party — {view.label}</h3>
+            <h3>Resulting party — {view.label} ({selectedFused}/{selectedFilled} fused)</h3>
             <div className="sim-table-wrap">
               <table className="sim-table opt-party">
                 <thead>
@@ -1257,7 +1359,7 @@ function ResultPanel({
         <h2>Ranked alternatives &amp; Pareto trade-offs</h2>
         <p className="sim-panel-note">
           Top results by weighted score. <span className="sim-pill is-good">Pareto</span> marks candidates not dominated on damage, time-to-kill, survivability, consistency and speed.
-          The baseline row is your current build evaluated with the same snapshot simulator settings.
+          The baseline row is the current build evaluated with the same snapshot simulator settings.
         </p>
         <div className="sim-table-wrap">
           <table className="sim-table opt-alts">
@@ -1375,7 +1477,7 @@ function ResultPanel({
       <div className="opt-notes">
         <Info size={14} aria-hidden="true" />
         <p>
-          Suggestions are never applied automatically. “Save as new build” creates a separate copy in My builds; the build you started from stays unchanged.
+          Suggestions are never applied automatically. “Save as new build” creates a separate build in Saved builds; the starting build stays unchanged.
           Validated legal: Artifact tiers, gem classes, Anointment caps, trait duplicates and Relic uniqueness are respected.
         </p>
       </div>

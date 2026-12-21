@@ -1,0 +1,824 @@
+// @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
+import fs from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  ATLAS_REPO, MAX_RECEIPTS, RECEIPTS_STORAGE_KEY, SUBMISSION_FORMAT, SUBMISSION_FORMAT_VERSION, SUBMISSION_LICENSE,
+  SUBMISSION_LIMITS, SUBMISSION_TAGS, addReceipt, buildSubmissionPacket, canonicalizeBuildForSubmission, checkIssueUrl,
+  checkPlannerUrl, checkPublicUrl, emptySubmissionDraft, findApprovedSharedBuildForReceipts, formatPacketForIssue, formatPacketJson,
+  githubIssueUrl, isSubmissionId, loadDraftMeta, loadReceipts, makeSubmissionId, packetByteLength, receiptFromPacket,
+  receiptStatus, removeReceipt, resolveSubmissionSource, saveDraftMeta, saveReceipt, saveReceipts, sharedBuildsList,
+  sharedBuildViewHref, slugHintFor, slugifySubmission, updateReceipt, validateSubmissionDraft,
+  type ReceiptStorage, type SharedBuildLike, type SubmissionDraft, type SubmissionPacket, type SubmissionReceipt,
+} from './submissions';
+import { createEmptyBuild, validateBuild } from './build';
+import { encodeBuild } from './codec';
+import { buildIndexes } from './data';
+import type { AppData, Build, DataIndexes } from './types';
+
+function readShard<T>(name: string): T {
+  const url = new URL(`../../public/data/${name}.json`, import.meta.url);
+  return JSON.parse(fs.readFileSync(url, 'utf8')) as T;
+}
+
+const data: AppData = {
+  meta: readShard<AppData['meta']>('meta'),
+  creatures: readShard<AppData['creatures']>('creatures'),
+  traits: readShard<AppData['traits']>('traits'),
+  materials: readShard<AppData['materials']>('materials'),
+  spells: readShard<AppData['spells']>('spells'),
+  specs: readShard<AppData['specs']>('specs'),
+  perks: readShard<AppData['perks']>('perks'),
+  relics: readShard<AppData['relics']>('relics'),
+  cards: readShard<AppData['cards']>('cards'),
+  artifactMods: readShard<AppData['artifactMods']>('artifactMods'),
+  gemProps: readShard<AppData['gemProps']>('gemProps'),
+  reference: readShard<AppData['reference']>('reference'),
+  rules: readShard<AppData['rules']>('rules'),
+  sharedBuilds: readShard<AppData['sharedBuilds']>('sharedBuilds'),
+  scenarios: readShard<AppData['scenarios']>('scenarios'),
+};
+const index: DataIndexes = buildIndexes(data);
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+function sixCreatureBuild(name = 'Cleric Angel Wall'): Build {
+  const b = createEmptyBuild(data.meta.snapshot, name);
+  b.specializationId = 'spec:cleric';
+  data.creatures.slice(0, 6).forEach((c, i) => { b.party[i].creatureId = c.id; });
+  return b;
+}
+
+function warningBuild(): Build {
+  const b = sixCreatureBuild('Cleric Warning Build');
+  b.party[0].artifact.tier = 2; // content without type -> warning, no error
+  return b;
+}
+
+function illegalBuild(): Build {
+  const b = sixCreatureBuild('Illegal Artifact Tier');
+  b.party[0].artifact.typeId = 'shield';
+  b.party[0].artifact.tier = 0; // error: artifact tier out of range
+  return b;
+}
+
+const STRATEGY = 'Open with the Cleric shield buffs, keep the party topped up, and let the fused attackers grind down each realm boss while protecting the healer.';
+
+function validDraft(overrides: Partial<SubmissionDraft> = {}): SubmissionDraft {
+  return {
+    ...emptySubmissionDraft(),
+    build: sixCreatureBuild(),
+    title: 'Cleric Angel Wall',
+    credit: 'Test Player',
+    stage: 'story',
+    rd: '60',
+    tags: ['beginner-friendly', 'tanky'],
+    summary: 'A sturdy Life party that keeps the team alive through story realms.',
+    strategy: STRATEGY,
+    plannerUrl: 'https://berated-bert.github.io/siralim-planner/#abc',
+    sourceUrl: 'https://example.com/posts/123',
+    experimental: false,
+    declarationAccepted: true,
+    licenseAccepted: true,
+    ...overrides,
+  };
+}
+
+interface MemoryStorage extends ReceiptStorage {
+  data: Record<string, string>;
+}
+
+function memoryStorage(initial: Record<string, string> = {}): MemoryStorage {
+  const store: MemoryStorage = {
+    data: { ...initial },
+    getItem(key: string) { return Object.prototype.hasOwnProperty.call(store.data, key) ? store.data[key] : null; },
+    setItem(key: string, value: string) { store.data[key] = String(value); },
+  };
+  return store;
+}
+
+const FIXED_NOW = new Date('2026-12-20T12:34:56.000Z');
+
+// ===========================================================================
+// Fixture sanity
+// ===========================================================================
+describe('fixtures', () => {
+  it('ships a legal six-creature build and a warning-only build', () => {
+    const legal = validateBuild(sixCreatureBuild(), data, index);
+    expect(legal.filter((i) => i.severity !== 'info')).toEqual([]);
+    const warned = validateBuild(warningBuild(), data, index);
+    expect(warned.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(warned.some((i) => i.severity === 'warning' && i.id === 'slot-1-artifact-no-type')).toBe(true);
+    const bad = validateBuild(illegalBuild(), data, index);
+    expect(bad.some((i) => i.severity === 'error' && i.id === 'slot-1-artifact-tier')).toBe(true);
+  });
+});
+
+// ===========================================================================
+// Packet validation and building
+// ===========================================================================
+describe('validateSubmissionDraft / buildSubmissionPacket', () => {
+  it('accepts a complete legal draft and builds a format-versioned packet', () => {
+    const draft = validDraft();
+    const pre = validateSubmissionDraft(draft, data, index);
+    expect(pre.ok).toBe(true);
+    expect(pre.blockers).toEqual([]);
+    expect(pre.fieldErrors).toEqual({});
+    expect(pre.errorCount).toBe(0);
+    expect(pre.warningCount).toBe(0);
+    expect(pre.creatures).toBe(6);
+
+    const res = buildSubmissionPacket(draft, data, index, { now: FIXED_NOW, submissionId: 'sub_testfixed0001' });
+    expect(res.ok).toBe(true);
+    const packet = res.packet!;
+    expect(packet.format).toBe(SUBMISSION_FORMAT);
+    expect(packet.formatVersion).toBe(SUBMISSION_FORMAT_VERSION);
+    expect(packet.submissionId).toBe('sub_testfixed0001');
+    expect(packet.submittedAt).toBe('2026-12-20T12:34:56.000Z');
+    expect(packet.content.title).toBe('Cleric Angel Wall');
+    expect(packet.content.credit).toBe('Test Player');
+    expect(packet.content.stage).toBe('story');
+    expect(packet.content.rd).toBe(60);
+    expect(packet.content.tags).toEqual(['beginner-friendly', 'tanky']);
+    expect(packet.content.license).toBe(SUBMISSION_LICENSE);
+    expect(packet.content.licenseAccepted).toBe(true);
+    expect(packet.content.declarationAccepted).toBe(true);
+    expect(packet.content.experimental).toBe(false);
+    expect(packet.content.plannerUrl).toBe('https://berated-bert.github.io/siralim-planner/#abc');
+    expect(packet.content.sourceUrl).toBe('https://example.com/posts/123');
+    expect(packet.content.build.party).toHaveLength(6);
+    expect(packet.content.build.party.every((s) => !!s.creatureId)).toBe(true);
+    expect(packet.clientChecks).toEqual({
+      preflight: { errors: 0, warnings: 0, info: 0, creatures: 6 },
+      dataVersion: data.meta.snapshot,
+    });
+    // JSON round trip
+    expect(JSON.parse(formatPacketJson(packet))).toEqual(packet);
+  });
+
+  it('allows warnings and records the warning count without blocking', () => {
+    const draft = validDraft({ build: warningBuild() });
+    const pre = validateSubmissionDraft(draft, data, index);
+    expect(pre.ok).toBe(true);
+    expect(pre.errorCount).toBe(0);
+    expect(pre.warningCount).toBe(1);
+    expect(pre.blockers).toEqual([]);
+    const res = buildSubmissionPacket(draft, data, index, { now: FIXED_NOW, submissionId: 'sub_warn000001' });
+    expect(res.ok).toBe(true);
+    expect(res.packet!.clientChecks.preflight.warnings).toBe(1);
+    expect(res.packet!.clientChecks.preflight.errors).toBe(0);
+  });
+
+  it('is deterministic for fixed now/submissionId and generates distinct ids otherwise', () => {
+    const draft = validDraft();
+    const opts = { now: FIXED_NOW, submissionId: 'sub_fixed000001' };
+    const a = buildSubmissionPacket(draft, data, index, opts);
+    const b = buildSubmissionPacket(draft, data, index, opts);
+    expect(a.packet).toEqual(b.packet);
+    expect(formatPacketJson(a.packet!)).toBe(formatPacketJson(b.packet!));
+
+    const id1 = makeSubmissionId(FIXED_NOW.getTime(), () => 0.123456);
+    const id2 = makeSubmissionId(FIXED_NOW.getTime(), () => 0.987654);
+    expect(id1).toBe(makeSubmissionId(FIXED_NOW.getTime(), () => 0.123456));
+    expect(id1).not.toBe(id2);
+    expect(isSubmissionId(id1)).toBe(true);
+    expect(isSubmissionId(id2)).toBe(true);
+    const generated = buildSubmissionPacket(draft, data, index, { now: FIXED_NOW });
+    expect(isSubmissionId(generated.packet!.submissionId)).toBe(true);
+  });
+
+  it('blocks missing builds, fewer than six creatures, and legality errors', () => {
+    const noBuild = validateSubmissionDraft(validDraft({ build: null }), data, index);
+    expect(noBuild.ok).toBe(false);
+    expect(noBuild.fieldErrors.build).toMatch(/Choose a saved build/);
+
+    const five = sixCreatureBuild();
+    five.party[5].creatureId = null;
+    const fiveRes = validateSubmissionDraft(validDraft({ build: five }), data, index);
+    expect(fiveRes.ok).toBe(false);
+    expect(fiveRes.creatures).toBe(5);
+    expect(fiveRes.blockers.some((b) => /5 of 6 creatures/.test(b.message))).toBe(true);
+    expect(fiveRes.errorCount).toBe(0); // validateBuild itself does not flag empty slots
+
+    const bad = validateSubmissionDraft(validDraft({ build: illegalBuild() }), data, index);
+    expect(bad.ok).toBe(false);
+    expect(bad.errorCount).toBeGreaterThan(0);
+    expect(bad.fieldErrors.build).toMatch(/legality error/);
+    expect(bad.blockers.some((b) => /Artifact tier/.test(b.message))).toBe(true);
+    const packetRes = buildSubmissionPacket(validDraft({ build: illegalBuild() }), data, index, { now: FIXED_NOW });
+    expect(packetRes.ok).toBe(false);
+    expect(packetRes.packet).toBeNull();
+  });
+
+  it('treats an empty specialization as an allowed any-spec build', () => {
+    const anySpec = sixCreatureBuild();
+    anySpec.specializationId = null;
+    const res = validateSubmissionDraft(validDraft({ build: anySpec }), data, index);
+    expect(res.ok).toBe(true);
+    expect(res.errorCount).toBe(0);
+    expect(res.infoCount).toBe(1);
+  });
+
+  it('enforces title, credit, summary and strategy length bounds and single-line title/credit', () => {
+    const cases: [Partial<SubmissionDraft>, string, RegExp][] = [
+      [{ title: 'ab' }, 'title', /at least 3/],
+      [{ title: 'x'.repeat(71) }, 'title', /at most 70/],
+      [{ title: 'Line\nBreak' }, 'title', /single line/],
+      [{ credit: 'x' }, 'credit', /at least 2/],
+      [{ credit: 'x'.repeat(61) }, 'credit', /at most 60/],
+      [{ credit: 'Line\nBreak' }, 'credit', /single line/],
+      [{ summary: 'too short' }, 'summary', /at least 20/],
+      [{ summary: 'x'.repeat(161) }, 'summary', /at most 160/],
+      [{ strategy: 'too short' }, 'strategy', /at least 80/],
+      [{ strategy: 'x'.repeat(4001) }, 'strategy', /at most 4000/],
+      [{ title: '   ' }, 'title', /required/],
+    ];
+    for (const [override, field, re] of cases) {
+      const res = validateSubmissionDraft(validDraft(override), data, index);
+      expect(res.ok, JSON.stringify(override).slice(0, 80)).toBe(false);
+      expect(res.fieldErrors[field as keyof typeof res.fieldErrors], `${field}: ${JSON.stringify(res.fieldErrors)}`).toMatch(re);
+    }
+    // Boundary values are accepted.
+    expect(validateSubmissionDraft(validDraft({ title: 'abc' }), data, index).ok).toBe(true);
+    expect(validateSubmissionDraft(validDraft({ title: 'x'.repeat(70) }), data, index).ok).toBe(true);
+    expect(validateSubmissionDraft(validDraft({ credit: 'ab' }), data, index).ok).toBe(true);
+    expect(validateSubmissionDraft(validDraft({ credit: 'x'.repeat(60) }), data, index).ok).toBe(true);
+    expect(validateSubmissionDraft(validDraft({ summary: 'x'.repeat(20) }), data, index).ok).toBe(true);
+    expect(validateSubmissionDraft(validDraft({ summary: 'x'.repeat(160) }), data, index).ok).toBe(true);
+    expect(validateSubmissionDraft(validDraft({ strategy: 'x'.repeat(80) }), data, index).ok).toBe(true);
+    expect(validateSubmissionDraft(validDraft({ strategy: 'x'.repeat(4000) }), data, index).ok).toBe(true);
+  });
+
+  it('validates stage and optional Realm Depth', () => {
+    expect(validateSubmissionDraft(validDraft({ stage: '' }), data, index).fieldErrors.stage).toBeTruthy();
+    expect(validateSubmissionDraft(validDraft({ stage: 'unknown' as never }), data, index).fieldErrors.stage).toBeTruthy();
+    for (const stage of ['story', 'post-story', 'gotg', 'guilds'] as const) {
+      expect(validateSubmissionDraft(validDraft({ stage }), data, index).ok, stage).toBe(true);
+    }
+    expect(validateSubmissionDraft(validDraft({ rd: '' }), data, index).ok).toBe(true);
+    expect(validateSubmissionDraft(validDraft({ rd: '1' }), data, index).ok).toBe(true);
+    expect(validateSubmissionDraft(validDraft({ rd: '600' }), data, index).ok).toBe(true);
+    for (const rd of ['0', '601', '-5', '1.5', 'abc', '1e2', ' 60 ']) {
+      const res = validateSubmissionDraft(validDraft({ rd }), data, index);
+      if (rd === ' 60 ') expect(res.ok).toBe(true);
+      else expect(res.fieldErrors.rd, rd).toBeTruthy();
+    }
+    const blankRd = buildSubmissionPacket(validDraft({ rd: '' }), data, index, { now: FIXED_NOW, submissionId: 'sub_nord000001' });
+    expect(blankRd.packet!.content.rd).toBeNull();
+  });
+
+  it('caps tags at four from the fixed vocabulary and rejects unknown/duplicate tags', () => {
+    expect(SUBMISSION_TAGS.length).toBeGreaterThanOrEqual(10);
+    expect(validateSubmissionDraft(validDraft({ tags: [...SUBMISSION_TAGS].slice(0, 4) }), data, index).ok).toBe(true);
+    const five = validateSubmissionDraft(validDraft({ tags: [...SUBMISSION_TAGS].slice(0, 5) }), data, index);
+    expect(five.ok).toBe(false);
+    expect(five.fieldErrors.tags).toMatch(/at most 4/);
+    expect(validateSubmissionDraft(validDraft({ tags: ['not-a-tag'] }), data, index).fieldErrors.tags).toMatch(/Unknown tag/);
+    expect(validateSubmissionDraft(validDraft({ tags: ['tanky', 'tanky'] }), data, index).fieldErrors.tags).toMatch(/more than once/);
+    expect(validateSubmissionDraft(validDraft({ tags: [] }), data, index).ok).toBe(true);
+  });
+
+  it('validates optional provenance URLs with CLI-aligned https, public-host and planner allowlist rules', () => {
+    // Optional/blank is allowed for both provenance fields.
+    expect(validateSubmissionDraft(validDraft({ plannerUrl: '', sourceUrl: '' }), data, index).ok).toBe(true);
+
+    // Source URL: any public https URL (normalized by URL parsing).
+    for (const url of [
+      'https://example.com/guide',
+      'https://berated-bert.github.io/siralim-planner/#not-source',
+      'https://fcbayern.example/guide',
+      'https://fdic.example/guide',
+    ]) {
+      expect(validateSubmissionDraft(validDraft({ sourceUrl: url }), data, index).ok, url).toBe(true);
+    }
+
+    // Planner URL: https://berated-bert.github.io/siralim-planner… only.
+    for (const url of [
+      'https://berated-bert.github.io/siralim-planner',
+      'https://berated-bert.github.io/siralim-planner/#x',
+      'https://berated-bert.github.io/siralim-planner/?x=1',
+    ]) {
+      expect(validateSubmissionDraft(validDraft({ plannerUrl: url }), data, index).ok, url).toBe(true);
+      expect(checkPlannerUrl(url).ok, url).toBe(true);
+    }
+
+    const badCommon = [
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'ftp://example.com/file',
+      'file:///c:/secret.txt',
+      'http://example.com/guide',
+      'http://berated-bert.github.io/siralim-planner/',
+      'http://[::1]/guide',
+      'https://localhost/guide',
+      'http://127.0.0.1:8080/x',
+      'https://192.168.1.5/x',
+      'https://10.0.0.2/x',
+      'https://[::1]/x',
+      'https://[fc00::1]/x',
+      'https://[2001:db8::1]/x',
+      'https://[::ffff:127.0.0.1]/x',
+      'https://user:pass@example.com/x',
+      'https://example.com/<script>alert(1)</script>',
+      'https://example.com/<!--comment-->',
+      'https://example.com/contact?email=a@b.com',
+      'https://example.com/Compendium',
+      'https://example.com/rover-api/x',
+      'not a url',
+      'https://' + 'a'.repeat(600) + '.com/',
+      'https://example.com/' + 'x'.repeat(600),
+      'https://internal/x',
+      'https://printer.local/x',
+    ];
+    for (const url of badCommon) {
+      const src = validateSubmissionDraft(validDraft({ sourceUrl: url }), data, index);
+      expect(src.ok, `sourceUrl should reject ${url}`).toBe(false);
+      expect(src.fieldErrors.sourceUrl, `sourceUrl error for ${url}`).toBeTruthy();
+      const pl = validateSubmissionDraft(validDraft({ plannerUrl: url }), data, index);
+      expect(pl.ok, `plannerUrl should reject ${url}`).toBe(false);
+      expect(pl.fieldErrors.plannerUrl, `plannerUrl error for ${url}`).toBeTruthy();
+      expect(checkPublicUrl(url).ok, url).toBe(false);
+    }
+
+    // Other public https URLs are valid provenance sources but not Planner links.
+    for (const url of [
+      'https://example.com/siralim-planner/',
+      'https://berated-bert.github.io/other',
+      'https://berated-bert.github.io/siralim-planner-extra',
+      'https://www.berated-bert.github.io/siralim-planner/',
+      'https://berated-bert.github.io.evil.example/siralim-planner/',
+    ]) {
+      expect(validateSubmissionDraft(validDraft({ sourceUrl: url }), data, index).ok, url).toBe(true);
+      const pl = validateSubmissionDraft(validDraft({ plannerUrl: url }), data, index);
+      expect(pl.ok, `plannerUrl should reject ${url}`).toBe(false);
+      expect(pl.fieldErrors.plannerUrl, url).toBeTruthy();
+      expect(checkPlannerUrl(url).ok, url).toBe(false);
+    }
+    expect(validateSubmissionDraft(validDraft({ sourceUrl: 'http://example.com/guide' }), data, index).fieldErrors.sourceUrl).toMatch(/https/);
+    expect(validateSubmissionDraft(validDraft({ plannerUrl: 'https://example.com/siralim-planner/' }), data, index).fieldErrors.plannerUrl).toMatch(/berated-bert\.github\.io/);
+
+    const ok = checkPublicUrl('https://example.com/a?b=1#c');
+    expect(ok).toEqual({ ok: true, url: 'https://example.com/a?b=1#c' });
+    expect(checkPublicUrl('http://example.com/a?b=1#c').error).toMatch(/https/);
+  });
+
+  it('requires the declaration and CC BY 4.0 license checkboxes', () => {
+    const noDecl = validateSubmissionDraft(validDraft({ declarationAccepted: false }), data, index);
+    expect(noDecl.ok).toBe(false);
+    expect(noDecl.fieldErrors.declaration).toBeTruthy();
+    const noLicense = validateSubmissionDraft(validDraft({ licenseAccepted: false }), data, index);
+    expect(noLicense.ok).toBe(false);
+    expect(noLicense.fieldErrors.license).toBeTruthy();
+    const both = validateSubmissionDraft(validDraft({ declarationAccepted: false, licenseAccepted: false }), data, index);
+    expect(both.blockers.filter((b) => b.field === 'declaration' || b.field === 'license')).toHaveLength(2);
+  });
+
+  it('rejects personal contact details and HTML/script in public fields and build notes', () => {
+    expect(validateSubmissionDraft(validDraft({ summary: 'Contact me at player@example.com for the full Cleric setup.' }), data, index).fieldErrors.summary).toMatch(/email/);
+    expect(validateSubmissionDraft(validDraft({ credit: 'Player <b>name</b>' }), data, index).fieldErrors.credit).toMatch(/HTML/);
+    expect(validateSubmissionDraft(validDraft({ strategy: `${STRATEGY} <script>alert(1)</script>` }), data, index).fieldErrors.strategy).toMatch(/HTML/);
+    expect(validateSubmissionDraft(validDraft({ strategy: `${STRATEGY} javascript:alert(1)` }), data, index).fieldErrors.strategy).toMatch(/HTML|script/);
+    expect(validateSubmissionDraft(validDraft({ credit: 'mail me: someone@example.org' }), data, index).fieldErrors.credit).toMatch(/email/);
+
+    const noted = sixCreatureBuild();
+    noted.notes = 'DM me on discord: someone@example.com';
+    const res = validateSubmissionDraft(validDraft({ build: noted }), data, index);
+    expect(res.ok).toBe(false);
+    expect(res.blockers.some((b) => /Build notes.*email/.test(b.message))).toBe(true);
+
+    const slotNoted = sixCreatureBuild();
+    slotNoted.party[2].notes = '<img src=x onerror=alert(1)>';
+    expect(validateSubmissionDraft(validDraft({ build: slotNoted }), data, index).ok).toBe(false);
+  });
+
+  it('keeps packet content to the public allowlist and strips unknown/private build fields', () => {
+    const build = sixCreatureBuild();
+    const rawBuild = build as unknown as Record<string, unknown>;
+    rawBuild.email = 'private@example.com';
+    rawBuild.discord = 'private#0001';
+    rawBuild.isSample = true;
+    rawBuild.originCommunityId = 'community:old';
+    (build.party[0] as unknown as Record<string, unknown>).privateNote = 'secret';
+    const draft = validDraft({ build }) as unknown as Record<string, unknown>;
+    draft.email = 'private@example.com';
+    draft.discordHandle = 'secret';
+    const res = buildSubmissionPacket(draft as unknown as SubmissionDraft, data, index, { now: FIXED_NOW, submissionId: 'sub_allow000001' });
+    expect(res.ok).toBe(true);
+    const packet = res.packet!;
+    expect(Object.keys(packet).sort()).toEqual(['clientChecks', 'content', 'format', 'formatVersion', 'submissionId', 'submittedAt']);
+    expect(Object.keys(packet.content).sort()).toEqual([
+      'build', 'credit', 'declarationAccepted', 'experimental', 'license', 'licenseAccepted', 'plannerUrl', 'rd', 'sourceUrl',
+      'stage', 'strategy', 'summary', 'tags', 'title',
+    ]);
+    expect(Object.keys(packet.content.build).sort()).toEqual([
+      'anointments', 'ascensionAllSpecs', 'cardTargets', 'createdAt', 'dataVersion', 'guildTargets', 'id', 'name', 'notes', 'party',
+      'perkRanks', 'relics', 'specializationId', 'updatedAt',
+    ]);
+    expect(Object.keys(packet.content.build.party[0]).sort()).toEqual([
+      'artifact', 'artifactTraitId', 'creatureId', 'fusionId', 'gems', 'id', 'nether', 'notes',
+    ]);
+    const json = formatPacketJson(packet);
+    expect(json).not.toContain('private@example.com');
+    expect(json).not.toContain('privateNote');
+    expect(json).not.toContain('originCommunityId');
+    expect(json).not.toContain('isSample');
+    expect(json).not.toContain('discordHandle');
+    expect(Object.keys(packet.clientChecks).sort()).toEqual(['dataVersion', 'preflight']);
+    expect(Object.keys(packet.clientChecks.preflight).sort()).toEqual(['creatures', 'errors', 'info', 'warnings']);
+  });
+
+  it('omits optional URLs when blank and canonicalizes build structure', () => {
+    const res = buildSubmissionPacket(validDraft({ plannerUrl: '', sourceUrl: '' }), data, index, { now: FIXED_NOW, submissionId: 'sub_nourl00001' });
+    expect(res.ok).toBe(true);
+    expect('plannerUrl' in res.packet!.content).toBe(false);
+    expect('sourceUrl' in res.packet!.content).toBe(false);
+
+    const b = sixCreatureBuild();
+    b.party = b.party.slice(0, 2); // short party gets padded to 6
+    const canonical = canonicalizeBuildForSubmission(b);
+    expect(canonical.party).toHaveLength(6);
+    expect(canonical.party[5].gems).toEqual([]);
+    expect(canonical.party[5].artifact.statSlots).toEqual([null, null, null]);
+    expect(canonical.party[5].nether.traitIds).toEqual([null, null, null]);
+    // canonicalizer never mutates the input
+    expect(b.party).toHaveLength(2);
+  });
+
+  it('measures packet bytes as compact UTF-8 JSON (matching the approval CLI)', () => {
+    expect(JSON.stringify({ a: 1, b: 'é' })).toBe('{"a":1,"b":"é"}');
+    expect(JSON.stringify({ a: 1, b: [2, 3], c: { d: 'x' } })).toBe('{"a":1,"b":[2,3],"c":{"d":"x"}}');
+    expect(packetByteLength('{"a":1}')).toBe(7);
+    expect(packetByteLength('é')).toBe(2);
+    const res = buildSubmissionPacket(validDraft(), data, index, { now: FIXED_NOW, submissionId: 'sub_compact0001' });
+    const compact = JSON.stringify(res.packet);
+    expect(compact).not.toContain('\n');
+    expect(packetByteLength(compact)).toBe(new TextEncoder().encode(compact).length);
+    // Non-ASCII characters count as UTF-8 bytes rather than code points.
+    expect(packetByteLength('é')).toBeGreaterThan(Array.from('é').length);
+  });
+
+  it('rejects oversized packets with a size blocker', () => {
+    const big = sixCreatureBuild('Oversized build');
+    const longId = 'x'.repeat(SUBMISSION_LIMITS.idMax);
+    big.notes = 'n'.repeat(SUBMISSION_LIMITS.notesMax);
+    for (let i = 0; i < SUBMISSION_LIMITS.maxPerkRanks; i += 1) {
+      big.perkRanks[`${String(i).padStart(4, '0')}${longId}`] = 1;
+    }
+    for (let i = 0; i < SUBMISSION_LIMITS.maxCardTargets; i += 1) {
+      big.cardTargets[`${String(i).padStart(4, '0')}${longId}`] = 1;
+    }
+    for (let i = 0; i < SUBMISSION_LIMITS.maxGuildTargets; i += 1) {
+      big.guildTargets[`${String(i).padStart(4, '0')}${longId}`] = 1;
+    }
+    for (let i = 0; i < SUBMISSION_LIMITS.maxAnointments; i += 1) {
+      big.anointments.push(`${String(i).padStart(4, '0')}${longId}`);
+    }
+    big.party.forEach((slot) => {
+      slot.notes = 'n'.repeat(SUBMISSION_LIMITS.slotNotesMax);
+      slot.nether.note = 'm'.repeat(SUBMISSION_LIMITS.slotNotesMax);
+      slot.gems = Array.from({ length: SUBMISSION_LIMITS.maxGems }, () => ({
+        spellId: longId,
+        tier: 1,
+        propertyIds: [longId, longId, longId],
+      }));
+    });
+    for (let i = 0; i < SUBMISSION_LIMITS.maxRelics; i += 1) {
+      big.relics.push({ id: longId, relicId: longId, bearer: i % 6, rank: 1 });
+    }
+    const res = validateSubmissionDraft(validDraft({ build: big }), data, index);
+    expect(res.ok).toBe(false);
+    expect(res.fieldErrors.size).toMatch(/too large/);
+    expect(res.blockers.some((b) => b.field === 'size')).toBe(true);
+    const built = buildSubmissionPacket(validDraft({ build: big }), data, index, { now: FIXED_NOW, submissionId: 'sub_big0000001' });
+    expect(built.ok).toBe(false);
+    expect(built.packet).toBeNull();
+
+    // Sanity: a normal packet is far below the cap.
+    const normal = buildSubmissionPacket(validDraft(), data, index, { now: FIXED_NOW, submissionId: 'sub_small00001' });
+    expect(packetByteLength(formatPacketJson(normal.packet!))).toBeLessThan(SUBMISSION_LIMITS.packetMaxBytes);
+  });
+});
+
+// ===========================================================================
+// Source resolution (saved share code / link / JSON; Planner links are provenance only)
+// ===========================================================================
+describe('resolveSubmissionSource', () => {
+  const build = sixCreatureBuild('Resolved Build');
+
+  it('decodes a raw Atlas share code, share link, and JSON export', () => {
+    const code = encodeBuild(build);
+    const fromCode = resolveSubmissionSource(code, data, index);
+    expect(fromCode.error).toBeUndefined();
+    expect(fromCode.kind).toBe('share-code');
+    expect(fromCode.build?.party.map((s) => s.creatureId)).toEqual(build.party.map((s) => s.creatureId));
+
+    const fromLink = resolveSubmissionSource(`https://atlas.example/#/import/${code}`, data, index);
+    expect(fromLink.error).toBeUndefined();
+    expect(fromLink.kind).toBe('share-link');
+    expect(fromLink.build?.party).toHaveLength(6);
+
+    const fromQuery = resolveSubmissionSource(`https://atlas.example/app/?code=${encodeURIComponent(code)}#/build/x`, data, index);
+    expect(fromQuery.error).toBeUndefined();
+    expect(fromQuery.kind).toBe('share-link');
+    expect(fromQuery.build?.specializationId).toBe('spec:cleric');
+
+    const fromJson = resolveSubmissionSource(JSON.stringify(build), data, index);
+    expect(fromJson.error).toBeUndefined();
+    expect(fromJson.kind).toBe('json');
+    expect(fromJson.build?.name).toBe('Resolved Build');
+    expect(fromJson.build?.party.map((s) => s.creatureId)).toEqual(build.party.map((s) => s.creatureId));
+  });
+
+  it('rejects empty, malformed, generic and Siralim Planner links with helpful errors', () => {
+    expect(resolveSubmissionSource('', data, index)).toMatchObject({ build: null, kind: 'unknown' });
+    expect(resolveSubmissionSource('  \n', data, index).error).toBeTruthy();
+    expect(resolveSubmissionSource('not a build', data, index).error).toBeTruthy();
+    expect(resolveSubmissionSource('{bad json', data, index).error).toBeTruthy();
+    const planner = resolveSubmissionSource('https://berated-bert.github.io/siralim-planner/#abc', data, index);
+    expect(planner.build).toBeNull();
+    expect(planner.error).toMatch(/Planner link field/);
+    const generic = resolveSubmissionSource('https://example.com/not-atlas', data, index);
+    expect(generic.build).toBeNull();
+    expect(generic.error).toMatch(/not an Atlas share link/);
+  });
+});
+
+// ===========================================================================
+// Issue URL and packet formatting
+// ===========================================================================
+describe('GitHub issue helpers', () => {
+  it('builds the submit-build.yml issue form URL with optional title and repo override', () => {
+    expect(ATLAS_REPO).toBe('IrulanSB/siralim-atlas');
+    expect(githubIssueUrl()).toBe('https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml');
+    expect(githubIssueUrl(ATLAS_REPO, 'Cleric Angel Wall')).toBe(
+      'https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml&title=Cleric%20Angel%20Wall',
+    );
+    expect(githubIssueUrl('Owner/Repo', '[Build submission] Test')).toContain('https://github.com/Owner/Repo/issues/new?template=submit-build.yml&title=');
+  });
+
+  it('formats a fenced JSON block for issue comments while packet copy stays plain JSON', () => {
+    const res = buildSubmissionPacket(validDraft(), data, index, { now: FIXED_NOW, submissionId: 'sub_fence00001' });
+    const packet = res.packet!;
+    const fenced = formatPacketForIssue(packet);
+    expect(fenced.startsWith('```json\n')).toBe(true);
+    expect(fenced.endsWith('\n```')).toBe(true);
+    const inner = fenced.slice('```json\n'.length, -'\n```'.length);
+    expect(JSON.parse(inner)).toEqual(packet);
+    expect(JSON.parse(formatPacketJson(packet))).toEqual(packet);
+  });
+});
+
+// ===========================================================================
+// Slug helpers
+// ===========================================================================
+describe('slug helpers', () => {
+  it('slugifies ASCII, collapses separators and caps length', () => {
+    expect(slugifySubmission('Cleric Angel Wall!')).toBe('cleric-angel-wall');
+    expect(slugifySubmission('  Ünïcode — Crème Brûlée  ')).toBe('unicode-creme-brulee');
+    expect(slugifySubmission('---')).toBe('');
+    expect(slugifySubmission('a'.repeat(100)).length).toBe(64);
+    expect(slugifySubmission('word '.repeat(30).trim()).length).toBeLessThanOrEqual(64);
+    expect(slugifySubmission('word '.repeat(30).trim()).endsWith('-')).toBe(false);
+  });
+
+  it('builds a spec-prefixed slug hint, falling back to shared-build', () => {
+    expect(slugHintFor('Cleric Angel Wall', 'Cleric')).toBe('cleric-cleric-angel-wall');
+    expect(slugHintFor('Any Build Title', null)).toBe('any-build-title');
+    expect(slugHintFor('Any Build Title', 'Any specialization')).toBe('any-build-title');
+    expect(slugHintFor('!!!', null)).toBe('shared-build');
+  });
+});
+
+// ===========================================================================
+// Local receipts
+// ===========================================================================
+describe('local submission receipts', () => {
+  const receipt: SubmissionReceipt = {
+    id: 'sub_receipt0001',
+    title: 'Cleric Angel Wall',
+    slugHint: 'cleric-cleric-angel-wall',
+    buildId: 'build_123',
+    createdAt: '2026-12-20T12:34:56.000Z',
+    status: 'in-review',
+  };
+
+  it('loads empty when no storage exists, and handles SSR/null storage', () => {
+    expect(loadReceipts(null)).toEqual([]);
+    expect(loadReceipts(memoryStorage())).toEqual([]);
+    // Default storage in Node has no window.localStorage; must not throw.
+    expect(() => loadReceipts()).not.toThrow();
+    expect(loadReceipts()).toEqual([]);
+  });
+
+  it('adds, saves, loads and updates receipts with newest first', () => {
+    const storage = memoryStorage();
+    expect(addReceipt(receipt, storage)).toEqual([receipt]);
+    expect(loadReceipts(storage)).toEqual([receipt]);
+    expect(storage.data[RECEIPTS_STORAGE_KEY]).toBeTruthy();
+
+    const second: SubmissionReceipt = { ...receipt, id: 'sub_receipt0002', title: 'Second Build', createdAt: '2026-12-21T00:00:00.000Z' };
+    expect(addReceipt(second, storage).map((r) => r.id)).toEqual(['sub_receipt0002', 'sub_receipt0001']);
+
+    // Same id replaces in place rather than duplicating or reordering.
+    expect(saveReceipt({ ...receipt, title: 'Cleric Angel Wall v2' }, storage).map((r) => r.id)).toEqual(['sub_receipt0002', 'sub_receipt0001']);
+    expect(loadReceipts(storage)[1].title).toBe('Cleric Angel Wall v2');
+
+    const issueUrl = 'https://github.com/IrulanSB/siralim-atlas/issues/42';
+    const updated = updateReceipt('sub_receipt0001', { issueUrl, status: 'in-review' }, storage);
+    expect(updated.find((r) => r.id === 'sub_receipt0001')?.issueUrl).toBe(issueUrl);
+    expect(loadReceipts(storage).find((r) => r.id === 'sub_receipt0001')?.issueUrl).toBe(issueUrl);
+
+    // Updating an unknown id leaves the list intact.
+    expect(updateReceipt('sub_missing0001', { status: 'approved' }, storage)).toEqual(loadReceipts(storage));
+
+    expect(removeReceipt('sub_receipt0002', storage).map((r) => r.id)).toEqual(['sub_receipt0001']);
+    expect(saveReceipts([], storage)).toEqual([]);
+    expect(loadReceipts(storage)).toEqual([]);
+  });
+
+  it('survives malformed or hostile localStorage contents and filters unknown fields', () => {
+    for (const raw of ['{not json', 'null', '"hello"', '42', '{"id":"sub_x"}', '[]']) {
+      const storage = memoryStorage({ [RECEIPTS_STORAGE_KEY]: raw });
+      expect(loadReceipts(storage), raw).toEqual([]);
+    }
+    const mixed = JSON.stringify([
+      null,
+      'junk',
+      { id: '', title: 'x', createdAt: 'now' },
+      { id: 'sub_good000001', title: 'Good One', slugHint: 'good-one', createdAt: '2026-01-01T00:00:00.000Z', email: 'private@example.com', issueUrl: 'javascript:alert(1)' },
+      { id: 'sub_good000001', title: 'Duplicate id', slugHint: 'dup', createdAt: '2026-01-01T00:00:00.000Z' },
+      { id: 'sub_badurl0001', title: 'Bad URL', createdAt: '2026-01-01T00:00:00.000Z', issueUrl: 'http://localhost/x' },
+      { id: 'sub_offrepo0001', title: 'Off Repo URL', createdAt: '2026-01-01T00:00:00.000Z', issueUrl: 'https://github.com/Other/repo/issues/42' },
+    ]);
+    const storage = memoryStorage({ [RECEIPTS_STORAGE_KEY]: mixed });
+    const loaded = loadReceipts(storage);
+    expect(loaded).toHaveLength(3);
+    expect(loaded[0].id).toBe('sub_good000001');
+    expect(loaded[0].slugHint).toBe('good-one');
+    expect('email' in loaded[0]).toBe(false);
+    expect('issueUrl' in loaded[0]).toBe(false);
+    expect(loaded[1].id).toBe('sub_badurl0001');
+    expect('issueUrl' in loaded[1]).toBe(false);
+    expect(loaded[2].id).toBe('sub_offrepo0001');
+    expect('issueUrl' in loaded[2]).toBe(false);
+
+    // saveReceipts normalizes/rejects invalid entries too.
+    expect(saveReceipts([{ id: '', title: '', slugHint: '', createdAt: '' }, receipt], storage)).toEqual([receipt]);
+  });
+
+  it('does not crash when storage throws on read/write', () => {
+    const throwing: ReceiptStorage = {
+      getItem() { throw new Error('blocked'); },
+      setItem() { throw new Error('quota'); },
+    };
+    expect(loadReceipts(throwing)).toEqual([]);
+    expect(addReceipt(receipt, throwing)).toEqual([receipt]);
+    expect(updateReceipt(receipt.id, { issueUrl: 'https://github.com/IrulanSB/siralim-atlas/issues/1' }, throwing)).toEqual([]);
+    expect(removeReceipt(receipt.id, throwing)).toEqual([]);
+  });
+
+  it('caps receipt count and returns normalized lists', () => {
+    const storage = memoryStorage();
+    const many = Array.from({ length: MAX_RECEIPTS + 5 }, (_, i) => ({
+      ...receipt,
+      id: `sub_cap${String(i).padStart(8, '0')}`,
+      title: `Build ${i}`,
+    }));
+    const saved = saveReceipts(many, storage);
+    expect(saved).toHaveLength(MAX_RECEIPTS);
+    expect(loadReceipts(storage)).toHaveLength(MAX_RECEIPTS);
+  });
+
+  it('derives a receipt from a packet and validates GitHub review-thread URLs', () => {
+    const res = buildSubmissionPacket(validDraft(), data, index, { now: FIXED_NOW, submissionId: 'sub_packet00001' });
+    const r = receiptFromPacket(res.packet!, { buildId: 'build_abc', slugHint: 'cleric-angel-wall' });
+    expect(r).toEqual({
+      id: 'sub_packet00001',
+      title: 'Cleric Angel Wall',
+      slugHint: 'cleric-angel-wall',
+      createdAt: '2026-12-20T12:34:56.000Z',
+      status: 'in-review',
+      buildId: 'build_abc',
+    });
+    const noHint = receiptFromPacket(res.packet!, { issueUrl: 'https://github.com/IrulanSB/siralim-atlas/issues/7' });
+    expect(noHint.slugHint).toBe('cleric-angel-wall');
+    expect(noHint.issueUrl).toBe('https://github.com/IrulanSB/siralim-atlas/issues/7');
+    const rejectedIssue = receiptFromPacket(res.packet!, { issueUrl: 'http://github.com/IrulanSB/siralim-atlas/issues/7' });
+    expect('issueUrl' in rejectedIssue).toBe(false);
+
+    expect(checkIssueUrl('https://github.com/IrulanSB/siralim-atlas/issues/42').url).toBe('https://github.com/IrulanSB/siralim-atlas/issues/42');
+    expect(checkIssueUrl('https://www.github.com/IrulanSB/siralim-atlas/issues/7/?x=1#issuecomment-2').ok).toBe(true);
+    expect(checkIssueUrl('https://github.com/irulansb/siralim-atlas/issues/9').ok).toBe(true);
+    for (const bad of [
+      'http://github.com/IrulanSB/siralim-atlas/issues/42',
+      'https://example.com/thread',
+      'https://github.com/Other/repo/issues/42',
+      'https://github.com/IrulanSB/siralim-atlas/pull/3',
+      'https://github.com/IrulanSB/siralim-atlas/issues/new',
+      'https://github.com/IrulanSB/siralim-atlas/issues/42/extra',
+      'https://github.com/IrulanSB/siralim-atlas/issues/',
+      'https://github.com/IrulanSB/siralim-atlas/issues',
+      'javascript:alert(1)',
+      'http://localhost/issue',
+    ]) {
+      const resCheck = checkIssueUrl(bad);
+      expect(resCheck.ok, bad).toBe(false);
+      expect(resCheck.error, bad).toBeTruthy();
+    }
+  });
+
+  it('drops persisted issue URLs that are not https GitHub issues on the Atlas repo', () => {
+    const rows = [
+      { id: 'sub_http0000001', issueUrl: 'http://github.com/IrulanSB/siralim-atlas/issues/42' },
+      { id: 'sub_evil0000001', issueUrl: 'https://evil.example/IrulanSB/siralim-atlas/issues/42' },
+      { id: 'sub_other000001', issueUrl: 'https://github.com/Other/repo/issues/42' },
+      { id: 'sub_pull000001', issueUrl: 'https://github.com/IrulanSB/siralim-atlas/pull/42' },
+      { id: 'sub_valid000001', issueUrl: 'https://github.com/IrulanSB/siralim-atlas/issues/42/' },
+    ].map((r) => ({ title: `Receipt ${r.id}`, createdAt: '2026-01-01T00:00:00.000Z', ...r }));
+    const storage = memoryStorage({ [RECEIPTS_STORAGE_KEY]: JSON.stringify(rows) });
+    const loaded = loadReceipts(storage);
+    expect(loaded).toHaveLength(5);
+    for (const r of loaded.slice(0, 4)) expect('issueUrl' in r, r.id).toBe(false);
+    expect(loaded[4].issueUrl).toBe('https://github.com/IrulanSB/siralim-atlas/issues/42/');
+
+    // Persisted updates also reject/drop invalid thread URLs.
+    const updated = updateReceipt('sub_valid000001', { issueUrl: 'https://github.com/Other/repo/issues/42' }, storage);
+    const updatedRow = updated.find((r) => r.id === 'sub_valid000001');
+    expect(updatedRow && 'issueUrl' in updatedRow).toBe(false);
+  });
+});
+
+// ===========================================================================
+// Shared library matching
+// ===========================================================================
+describe('approved shared build matching', () => {
+  const receipts: SubmissionReceipt[] = [
+    { id: 'sub_approved0001', title: 'Approved Build', slugHint: 'approved-build', createdAt: '2026-12-20T10:00:00.000Z' },
+    { id: 'sub_pending00001', title: 'Pending Build', slugHint: 'pending-build', createdAt: '2026-12-20T11:00:00.000Z' },
+  ];
+  const shared: SharedBuildLike[] = [
+    { id: 'shared:approved-build', slug: 'approved-build', name: 'Approved Build', submissionId: 'sub_approved0001' },
+    { id: 'shared:other-build', slug: 'other-build', name: 'Other Build', submissionId: 'sub_other0000001' },
+    { id: 'shared:legacy-build', slug: 'legacy-build', name: 'Legacy Build' },
+  ];
+
+  it('matches receipts strictly by submissionId', () => {
+    const map = findApprovedSharedBuildForReceipts(receipts, shared);
+    expect(map.size).toBe(1);
+    expect(map.get('sub_approved0001')?.slug).toBe('approved-build');
+    expect(map.has('sub_pending00001')).toBe(false);
+    expect(receiptStatus(receipts[0], shared)).toBe('approved');
+    expect(receiptStatus(receipts[1], shared)).toBe('in-review');
+    expect(receiptStatus({ id: 'sub_other0000001' }, shared)).toBe('approved');
+    expect(findApprovedSharedBuildForReceipts(receipts, null).size).toBe(0);
+    // Matching is by submission id, never by title/slug.
+    expect(receiptStatus({ id: 'shared:approved-build' }, shared)).toBe('in-review');
+  });
+
+  it('reads shared builds defensively from AppData-like objects', () => {
+    expect(sharedBuildsList(data).length).toBeGreaterThanOrEqual(0);
+    expect(sharedBuildsList({ sharedBuilds: { builds: shared } })).toEqual(shared);
+    expect(sharedBuildsList({ sharedBuilds: { builds: [null, { id: 5 }, ...shared] } })).toEqual(shared);
+    expect(sharedBuildsList({})).toEqual([]);
+    expect(sharedBuildsList(null)).toEqual([]);
+    expect(sharedBuildsList({ sharedBuilds: { builds: 'bad' } })).toEqual([]);
+    expect(sharedBuildViewHref(shared[0])).toBe('#/?shared=approved-build');
+    expect(sharedBuildViewHref({ id: 'shared:no-slug-field' })).toBe('#/?shared=no-slug-field');
+  });
+});
+
+// ===========================================================================
+// Draft metadata persistence
+// ===========================================================================
+describe('local draft metadata', () => {
+  it('saves and restores non-build metadata, ignoring junk', () => {
+    const storage = memoryStorage();
+    const meta = { ...validDraft(), build: undefined } as unknown as Omit<SubmissionDraft, 'build'>;
+    delete (meta as unknown as Record<string, unknown>).build;
+    saveDraftMeta(meta, storage);
+    const restored = loadDraftMeta(storage);
+    expect(restored.credit).toBe('Test Player');
+    expect(restored.title).toBe('Cleric Angel Wall');
+    expect(restored.stage).toBe('story');
+    expect(restored.rd).toBe('60');
+    expect(restored.tags).toEqual(['beginner-friendly', 'tanky']);
+    expect(restored.summary).toBe(meta.summary);
+    expect(restored.strategy).toBe(STRATEGY);
+    expect(restored.plannerUrl).toBe(meta.plannerUrl);
+    expect(restored.sourceUrl).toBe(meta.sourceUrl);
+    // Declarations and license acceptance must be confirmed fresh on every submission.
+    expect('declarationAccepted' in restored).toBe(false);
+    expect('licenseAccepted' in restored).toBe(false);
+    expect('build' in restored).toBe(false);
+    const storedRaw = JSON.parse(storage.data['siralim-atlas.submit-draft.v1']) as Record<string, unknown>;
+    expect(storedRaw.declarationAccepted).toBe(false);
+    expect(storedRaw.licenseAccepted).toBe(false);
+
+    const bad = memoryStorage({ 'siralim-atlas.submit-draft.v1': '{"credit": 42, "stage": "nonsense", "tags": ["tanky", "evil", 3], "rd": 5}' });
+    expect(loadDraftMeta(bad)).toEqual({ tags: ['tanky'] });
+    expect(loadDraftMeta(memoryStorage({ 'siralim-atlas.submit-draft.v1': '{"credit": "ignored?"}' })).credit).toBe('ignored?');
+    expect(loadDraftMeta(memoryStorage({ 'siralim-atlas.submit-draft.v1': 'garbage' }))).toEqual({});
+    expect(loadDraftMeta(null)).toEqual({});
+    expect(() => saveDraftMeta(meta, null)).not.toThrow();
+  });
+});

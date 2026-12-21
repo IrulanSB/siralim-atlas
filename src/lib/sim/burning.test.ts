@@ -25,7 +25,7 @@ const data: AppData = {
   meta: readShard('meta'), creatures: readShard('creatures'), traits: readShard('traits'), materials: readShard('materials'),
   spells: readShard('spells'), specs: readShard('specs'), perks: readShard('perks'), relics: readShard('relics'),
   cards: readShard('cards'), artifactMods: readShard('artifactMods'), gemProps: readShard('gemProps'),
-  reference: readShard('reference'), rules: readShard('rules'), communityBuilds: readShard('communityBuilds'),
+  reference: readShard('reference'), rules: readShard('rules'), sharedBuilds: readShard('sharedBuilds'),
   ...(scenarios ? { scenarios } : { scenarios: { meta: { snapshot: 'test', ruleset: 'Siralim Ultimate', gameBuildId: 'test', counts: {} }, scenarios: [], notes: [] } }),
 };
 const index = buildIndexes(data);

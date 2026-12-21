@@ -25,7 +25,7 @@
 .conf-card p { color: var(--muted); font-size: 12.5px; line-height: 1.55; margin-top: 8px; }
 .conf-card-verified { border-color: rgba(132, 183, 141, 0.24); }
 .conf-card-official { border-color: rgba(127, 169, 199, 0.24); }
-.conf-card-community { border-color: rgba(217, 170, 99, 0.22); }
+.conf-card-wiki { border-color: rgba(217, 170, 99, 0.22); }
 .data-callout { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding: 13px 15px; border-radius: 11px; border: 1px solid var(--border); background: rgba(201, 170, 112, 0.055); color: var(--ink-soft); font-size: 13px; line-height: 1.6; }
 .data-callout svg { color: var(--gold); flex: none; margin-top: 2px; }
 .data-callout.is-quiet { background: rgba(238, 233, 223, 0.025); }
@@ -60,7 +60,7 @@
 .registry-kind { font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; background: rgba(238, 233, 223, 0.07); color: var(--muted); }
 .registry-verified { background: rgba(132, 183, 141, 0.12); color: #a9d7b1; }
 .registry-official { background: rgba(127, 169, 199, 0.12); color: #a6cbe4; }
-.registry-community { background: rgba(217, 170, 99, 0.12); color: #e0bc80; }
+.registry-wiki { background: rgba(217, 170, 99, 0.12); color: #e0bc80; }
 .registry-head code { font-family: var(--font-mono); font-size: 10px; color: var(--faint); }
 .registry-card h3 { font-size: 14px; font-weight: 650; line-height: 1.4; }
 .registry-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 11.5px; color: var(--gold); }

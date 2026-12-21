@@ -239,7 +239,7 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
   // --- Team: anointments ---
   const cap = anointmentCap(build, data);
   if (build.anointments.length > cap) {
-    issues.push(issue('error', 'team', 'anointments-cap', `You have ${build.anointments.length} Anointments equipped, but the cap for this setup is ${cap}.`, { field: 'anointments' }));
+    issues.push(issue('error', 'team', 'anointments-cap', `${build.anointments.length} Anointments equipped, but the cap for this setup is ${cap}.`, { field: 'anointments' }));
   }
   const seenAnoint = new Set<string>();
   for (const pid of build.anointments) {
@@ -271,7 +271,7 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
       issues.push(issue('warning', 'team', `relic-rank-${rp.id}`, `${relic.name}: ranks above 100 only add stat bonus; rank ${rp.rank} is outside the 1–100 perk range.`, { field: `relic:${rp.id}` }));
     }
     if (relicIdsSeen.has(rp.relicId)) {
-      issues.push(issue('error', 'team', `relic-dup-${rp.id}`, `${relic.name} is attuned more than once. The same Relic cannot be attuned to two creatures in your party.`, { field: `relic:${rp.id}` }));
+      issues.push(issue('error', 'team', `relic-dup-${rp.id}`, `${relic.name} is attuned more than once. The same Relic cannot be attuned to two creatures in the party.`, { field: `relic:${rp.id}` }));
     }
     relicIdsSeen.add(rp.relicId);
     if (rp.bearer == null) {
@@ -491,7 +491,7 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
           const classNote = fusionName
             ? `${creature.name} fused with ${fusionName} takes ${fusionName}'s class (${creatureClass})`
             : `${creature.name} is ${creatureClass}`;
-          issues.push(issue('warning', 'slot', prefix(slotIdx, `gem-class-${gi}`), `${label}: ${spell.name} is ${gemClass}, but ${classNote}. By default a creature can only equip its own class's gems — use a Class Swap property, relic, or trait if this is intentional.`, { slotIndex: slotIdx, field: 'gems' }));
+          issues.push(issue('warning', 'slot', prefix(slotIdx, `gem-class-${gi}`), `${label}: ${spell.name} is ${gemClass}, but ${classNote}. By default a creature can only equip its class's gems — use a Class Swap property, relic, or trait if this is intentional.`, { slotIndex: slotIdx, field: 'gems' }));
         }
       }
     });

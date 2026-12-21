@@ -1,20 +1,26 @@
 import { Link } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowRight, BookOpen, CheckCircle2, Database, ExternalLink, FileCheck2, Info, Layers, ShieldCheck, Sparkles,
+  AlertTriangle, BookOpen, CheckCircle2, Database, ExternalLink, FileCheck2, Info, Layers, ShieldCheck, Sparkles,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
-import { COMMUNITY_DIRECTORY_LABEL, COMMUNITY_DIRECTORY_URL, COMMUNITY_STAGE_FILTERS } from '../../lib/community';
 import { ConfidenceBadge, EmptyState } from '../../components/ui';
-import { CONFIDENCE_HELP, formatDateTime, formatNumber, pluralize } from '../../lib/format';
+import { CONFIDENCE_HELP, CONFIDENCE_LABEL, formatDateTime, formatNumber } from '../../lib/format';
 import type { Confidence } from '../../lib/types';
 import './data.css';
 
 const COVERAGE_LABELS: Record<string, string> = {
   creatures: 'Creatures', traits: 'Traits', materials: 'Trait materials', spells: 'Spells', specs: 'Specializations',
   perks: 'Perks', relics: 'Relics', cards: 'Card sets', artifactMods: 'Artifact materials', gemProps: 'Spell Gem properties',
+  scenarios: 'Scenarios',
 };
 
-const CONFIDENCES: Confidence[] = ['verified', 'official', 'community', 'unknown'];
+const CONFIDENCES = Object.keys(CONFIDENCE_LABEL) as Confidence[];
+
+const SOURCE_KIND_LABELS: Record<string, string> = {
+  verified: 'Verified',
+  official: 'Official',
+  wiki: 'Wiki',
+};
 
 export function DataPage() {
   const { data } = useAppData();
@@ -35,16 +41,8 @@ export function DataPage() {
   ];
   const verifiedTexts = verifyRows.reduce((n, [, v]) => n + v, 0);
   const totalTexts = verifyRows.reduce((n, [, , t]) => n + t, 0);
-  const communityBuilds = data.communityBuilds.builds;
-  const stageCounts = [
-    ...COMMUNITY_STAGE_FILTERS.map((s) => ({ label: s.label, count: communityBuilds.filter((b) => b.stage === s.id).length })),
-    { label: 'Stage not stated', count: communityBuilds.filter((b) => b.stage === 'unknown').length },
-  ];
-  const confCounts = [
-    { label: '2.0', count: communityBuilds.filter((b) => b.confidence === '2.0').length },
-    { label: '2.0 beta era', count: communityBuilds.filter((b) => b.confidence === '2.0-era').length },
-    { label: 'Pre-2.0', count: communityBuilds.filter((b) => b.confidence === 'legacy').length },
-  ];
+  const sharedBuilds = data.sharedBuilds.builds;
+  const sharedBuildMeta = data.sharedBuilds.meta;
 
   return (
     <div className="data-page">
@@ -52,7 +50,7 @@ export function DataPage() {
         <header className="page-head">
           <div>
             <div className="eyebrow">Data ledger · snapshot {meta.snapshot}</div>
-            <h1>What this planner knows, and how it knows it.</h1>
+            <h1>What Siralim Atlas knows, and how it knows it.</h1>
             <p>Every claim in Siralim Atlas carries a confidence level. This page shows the exact 2.0 snapshot, how many records have a source, every known gap, and where each piece of evidence came from. Unknown fields stay unknown.</p>
           </div>
           <div className="data-head-actions">
@@ -71,17 +69,18 @@ export function DataPage() {
           </div>
           <div className="data-stat-grid">
             <div className="data-stat"><span className="eyebrow">Ruleset</span><strong>2.0 only</strong><span className="muted">No 1.x toggle</span></div>
-            <div className="data-stat"><span className="eyebrow">Game build</span><strong>{meta.steamBuildId || '20548371'}</strong><span className="muted">Extracted from your install</span></div>
+            <div className="data-stat"><span className="eyebrow">Game build</span><strong>{meta.steamBuildId || '20548371'}</strong><span className="muted">Extracted from the installed game</span></div>
             <div className="data-stat"><span className="eyebrow">Creatures</span><strong>{formatNumber(meta.counts.creatures)}</strong><span className="muted">{meta.counts.creaturesNew2_0} new in 2.0 · {meta.counts.creaturesWithStats} with base stats</span></div>
-            <div className="data-stat"><span className="eyebrow">Texts verified in game files</span><strong>{formatNumber(verifiedTexts)} / {formatNumber(totalTexts)}</strong><span className="muted">{Math.round((verifiedTexts / Math.max(1, totalTexts)) * 100)}% of planner texts matched to local 2.0 strings (build {meta.steamBuildId || '20548371'})</span></div>
-            <div className="data-stat"><span className="eyebrow">Community builds</span><strong>{formatNumber(communityBuilds.length)}</strong><span className="muted">decoded from public Siralim Planner share links</span></div>
+            <div className="data-stat"><span className="eyebrow">Texts verified in game files</span><strong>{formatNumber(verifiedTexts)} / {formatNumber(totalTexts)}</strong><span className="muted">{Math.round((verifiedTexts / Math.max(1, totalTexts)) * 100)}% of extracted texts matched to installed 2.0 strings (build {meta.steamBuildId || '20548371'})</span></div>
+            <div className="data-stat"><span className="eyebrow">Scenarios</span><strong>{formatNumber(meta.counts.scenarios ?? data.scenarios.scenarios.length)}</strong><span className="muted">encounter library entries in the snapshot</span></div>
+            <div className="data-stat"><span className="eyebrow">Shared builds</span><strong>{formatNumber(sharedBuilds.length)}</strong><span className="muted">owner-approved submissions only</span></div>
           </div>
         </section>
 
         <section className="data-section data-verify" aria-label="Game-file text verification">
           <div className="data-section-head">
             <div>
-              <h2>Matched against your installed 2.0 game files</h2>
+              <h2>Matched against the installed 2.0 game files</h2>
               <p className="section-sub">Every name and effect below was resolved from the English strings of Steam build {meta.steamBuildId || '20548371'} (localization/*.csv, captured {meta.gameCapturedAt ? formatDateTime(meta.gameCapturedAt) : meta.snapshot}). Only text that actually matched a game string is counted.</p>
             </div>
             <span className="pill pill-green">{formatNumber(verifiedTexts)} / {formatNumber(totalTexts)} verified</span>
@@ -110,7 +109,7 @@ export function DataPage() {
           </div>
           <div className="conf-grid">
             {CONFIDENCES.map((c) => (
-              <div className={`conf-card conf-card-${c}`} key={c}>
+              <div className={`conf-card conf-card-${CONFIDENCE_LABEL[c].toLowerCase()}`} key={c}>
                 <ConfidenceBadge confidence={c} />
                 <p>{CONFIDENCE_HELP[c]}</p>
               </div>
@@ -118,7 +117,7 @@ export function DataPage() {
           </div>
           <div className="data-callout">
             <Info size={16} />
-            <p><strong>Never invented.</strong> When no source records where an item comes from, the planner shows an Unknown source card and lists the item below. Artifact percentages, Nether Stone odds and damage numbers are not modelled at all — this is a loadout and sourcing sheet, not a combat calculator.</p>
+            <p><strong>Never invented.</strong> When no source records where an item comes from, Siralim Atlas shows an Unknown source card and lists the item below. Simulator numbers are modeled estimates built from the documented formulas and assumptions on the Numbers tab; unmodeled effects stay listed as gaps instead of being guessed.</p>
           </div>
         </section>
 
@@ -179,7 +178,7 @@ export function DataPage() {
             </article>
             <article className="rule-card">
               <div className="rule-card-head"><Sparkles size={17} /><h3>Spell Gems</h3></div>
-              <p>Default 3 gems per creature, own class only, no duplicate spells. Gems cap at tier 15; property slots open at tiers 5, 10 and 15. The planner warns when a pick breaks a default rule so you can note the override.</p>
+              <p>Default 3 gems per creature, own class only, no duplicate spells. Gems cap at tier 15; property slots open at tiers 5, 10 and 15. The workbench warns when a pick breaks a default rule so overrides can be noted.</p>
               <p className="rule-note">Artifact Spell Slot: {rules.artifactRules.artifactSpellSlot}</p>
             </article>
             <article className="rule-card">
@@ -194,7 +193,7 @@ export function DataPage() {
             </article>
             <article className="rule-card">
               <div className="rule-card-head"><Database size={17} /><h3>Nether Stones</h3></div>
-              <p>Random rolls, not fixed items. Hard caps: up to {rules.netherStoneRules.maxTraits} traits and {rules.netherStoneRules.maxSpells} spells. The planner records a target blueprint (rarity number, planned traits/spells, extra gem slots 0–8) and warns outside stated caps.</p>
+              <p>Random rolls, not fixed items. Hard caps: up to {rules.netherStoneRules.maxTraits} traits and {rules.netherStoneRules.maxSpells} spells. The workbench records a target blueprint (rarity number, planned traits/spells, extra gem slots 0–8) and warns outside stated caps.</p>
               <p className="rule-note">All Nether Stone notes, including Zantai's merchant and 2.0 Nether Synthesis, are shown on the blueprint panel.</p>
             </article>
             <article className="rule-card">
@@ -213,52 +212,49 @@ export function DataPage() {
             </div>
           </div>
           <div className="source-registry">
-            {rules.sourceRegistry.map((s) => (
-              <article className="registry-card" key={s.id}>
-                <div className="registry-head">
-                  <span className={`registry-kind registry-${s.kind}`}>{s.kind}</span>
-                  <code>{s.id}</code>
-                </div>
-                <h3>{s.label}</h3>
-                {s.url ? <a href={s.url} target="_blank" rel="noreferrer noopener" className="registry-link">{s.url.replace(/^https?:\/\//, '').split('/')[0]} <ExternalLink size={12} /></a> : <span className="registry-link is-local">Local filesystem · extracted snapshot committed with the project</span>}
-              </article>
-            ))}
+            {rules.sourceRegistry.map((s) => {
+              const kindLabel = SOURCE_KIND_LABELS[s.kind];
+              return (
+                <article className="registry-card" key={s.id}>
+                  <div className="registry-head">
+                    <span className={`registry-kind registry-${kindLabel ? s.kind : 'other'}`}>{kindLabel ?? 'Source'}</span>
+                    <code>{s.id}</code>
+                  </div>
+                  <h3>{s.label}</h3>
+                  {s.url ? <a href={s.url} target="_blank" rel="noreferrer noopener" className="registry-link">{s.url.replace(/^https?:\/\//, '').split('/')[0]} <ExternalLink size={12} /></a> : <span className="registry-link is-local">Bundled snapshot · committed with the project</span>}
+                </article>
+              );
+            })}
           </div>
         </section>
 
         <section className="data-section">
           <div className="data-section-head">
             <div>
-              <div className="eyebrow">Community build library</div>
-              <h2>{formatNumber(communityBuilds.length)} real player builds, decoded — not generated</h2>
+              <div className="eyebrow">Shared builds</div>
+              <h2>{formatNumber(sharedBuilds.length)} approved shared {sharedBuilds.length === 1 ? 'build' : 'builds'}</h2>
               <p className="section-sub">
-                Gameplay data on this site comes only from the installed 2.0 game files and the Siralim Wiki. The build library is separate: every entry is a player-published Siralim Planner share link, decoded into creatures, fusions, traits, Nether Stone targets, Anointments and Relics exactly as encoded in the link. Nothing was generated or filled in.
+                Shared builds are player-submitted loadouts published only after owner review and validation against the current snapshot. Each published record keeps its public submitter credit, reviewer, review and approval dates, license and provenance.
               </p>
             </div>
           </div>
-          <div className="ledger-grid">
+          {sharedBuilds.length === 0 && (
+            <div className="data-callout">
+              <Info size={16} />
+              <p>No shared builds approved yet — owner reviews submissions before publication.</p>
+            </div>
+          )}
+          <div className="ledger-grid" style={sharedBuilds.length === 0 ? { marginTop: 12 } : undefined}>
             <div className="ledger-card">
-              <h3>By source era (author-flagged confidence)</h3>
-              <div className="table-tags">
-                {confCounts.map((c) => <span className="table-tag" key={c.label}>{c.label} <em>{formatNumber(c.count)}</em></span>)}
-              </div>
-              <p className="muted small" style={{ marginTop: 10 }}>An era is inferred from the source post date, tests and whether Anointments (a 2.0 feature) are encoded. It is a flag for you to judge, not a guarantee that a pre-2.0 build still works in 2.0.</p>
+              <h3>Review policy</h3>
+              <p className="muted small">Review policy: <code>{sharedBuildMeta.reviewPolicy}</code></p>
+              <p className="muted small" style={{ marginTop: 8 }}>{sharedBuildMeta.note}</p>
             </div>
             <div className="ledger-card">
-              <h3>By stage stated in the source post</h3>
-              <div className="table-tags">
-                {stageCounts.map((s) => <span className="table-tag" key={s.label}>{s.label} <em>{formatNumber(s.count)}</em></span>)}
-              </div>
-              <p className="muted small" style={{ marginTop: 10 }}>
-                Stage and Realm Depth come from what the author wrote; most posts do not state one. Sources include the{' '}
-                <a href={COMMUNITY_DIRECTORY_URL} target="_blank" rel="noreferrer noopener">{COMMUNITY_DIRECTORY_LABEL}</a>{' '}
-                and public Reddit, Steam Community, Something Awful, YouTube and wiki posts.
-              </p>
+              <h3>Approved-only publication</h3>
+              <p className="muted small">Only submissions explicitly reviewed and approved enter Shared builds. Pending, unapproved and private submissions are never published. Shared builds are player submissions, not gameplay data.</p>
+              <p className="faint small" style={{ marginTop: 10 }}>Published builds: {formatNumber(sharedBuilds.length)} · ledger count {formatNumber(sharedBuildMeta.count)} · updated {formatDateTime(sharedBuildMeta.generatedAt)}.</p>
             </div>
-          </div>
-          <div className="data-callout is-quiet">
-            <Info size={16} />
-            <p><strong>What planner links do not encode:</strong> Artifact type, tier and materials, Spell Gems, cards, scrolls, personalities, Realm Instability and specialization perk ranks. Those fields stay empty on every community build and are listed as soft warnings or notes — read the author&apos;s original guide (linked on each build) for the full plan.</p>
           </div>
         </section>
 
@@ -266,7 +262,7 @@ export function DataPage() {
           <div className="data-section-head">
             <div>
               <div className="eyebrow">Snapshot ledger</div>
-              <h2>2026-12-19 · build {meta.steamBuildId || '20548371'}</h2>
+              <h2>{meta.snapshot} · build {meta.steamBuildId || '20548371'}</h2>
               <p className="section-sub">Generated {formatDateTime(meta.generatedAt)} from committed snapshots. Rebuilding the dataset reads only these snapshots — no live lookups at runtime.</p>
             </div>
           </div>
@@ -279,7 +275,7 @@ export function DataPage() {
             </div>
             <div className="ledger-card">
               <h3>In-game string tables captured</h3>
-              <p className="muted small">English gameplay strings extracted from the installed build's <code>localization/*.csv</code> files. Text confidence is assigned only when a record's name and description both match a captured string.</p>
+              <p className="muted small">English gameplay strings extracted from the installed build&apos;s <code>localization/*.csv</code> files. Text confidence is assigned only when a record&apos;s name and description both match a captured string.</p>
               <div className="table-tags">
                 {gameTables.map(([name, t]) => <span className="table-tag" key={name}>{name} <em>{formatNumber(t.entries)}</em></span>)}
               </div>
@@ -288,7 +284,7 @@ export function DataPage() {
           </div>
           <div className="data-callout is-quiet">
             <Info size={16} />
-            <p>Counts in this ledger are generated from the data shards. If a number looks wrong, the pipeline is the source of truth: re-run <code>python pipeline/fetch_wiki.py &amp;&amp; python pipeline/wiki_refresh.py &amp;&amp; python pipeline/build_community_library.py</code> after refreshing a snapshot. No claim in the planner is fetched live from the internet.</p>
+            <p>Counts in this ledger are generated from the 15 data shards. If a number looks wrong, the pipeline is the source of truth: re-run <code>npm run data</code> (<code>python pipeline/wiki_refresh.py &amp;&amp; python pipeline/build_scenarios.py &amp;&amp; python pipeline/build_shared_library.py &amp;&amp; python pipeline/validate_data.py</code>) after refreshing a snapshot. No claim in Siralim Atlas is fetched live from the internet.</p>
           </div>
         </section>
 

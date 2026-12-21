@@ -19,6 +19,8 @@ import './sim.css';
  * ------------------------------------------------------------------------- */
 export type SimBadgeTone = 'neutral' | 'good' | 'info' | 'warn' | 'bad' | 'violet' | 'gold';
 
+export const SCENARIO_ABOVE_RD_LABEL = 'Above selected RD';
+
 const CATEGORY_ORDER: ScenarioDef['category'][] = ['realm', 'story', 'nether', 'gate', 'master', 'falsegod'];
 
 const PICKER_CATEGORY_LABELS: Record<ScenarioDef['category'], string> = {
@@ -72,7 +74,7 @@ function statsPolicyTone(policy: ScenarioDef['statsPolicy']): SimBadgeTone {
 
 export function badgeToneFor(label: string): SimBadgeTone {
   const l = label.toLowerCase();
-  if (l.includes('above your current rd')) return 'warn';
+  if (l === SCENARIO_ABOVE_RD_LABEL.toLowerCase()) return 'warn';
   if (l === 'verified' || l === 'data-backed stats') return 'good';
   if (l === 'template' || l === 'derived') return 'info';
   if (l === 'mixed stats') return 'warn';
@@ -127,8 +129,6 @@ export function scenarioLevelLine(resolved: ResolvedScenario, options?: Pick<Sim
   return `Ally Lv ${resolved.allyLevel} · Enemy Lv ${resolved.enemyLevel}${gate}${override}`;
 }
 
-export const SCENARIO_ABOVE_RD_LABEL = 'Above your current RD';
-
 export interface ScenarioRdTag {
   text: string;
   warn: boolean;
@@ -160,7 +160,7 @@ export function scenarioRdTag(
         above: true,
         libraryRd: listed,
         currentRd,
-        title: `Scenario depth RD ${listed} is above your current Realm Depth (${currentRd}). You can still select and simulate it; Realm Depth is metadata and never scales enemy level.`,
+        title: `Scenario depth RD ${listed} is above the current Realm Depth (${currentRd}). It can still be selected and simulated; Realm Depth is metadata and never scales enemy level.`,
       };
     }
     return {
@@ -197,7 +197,7 @@ export function scenarioAboveRdWarning(
 ): string | null {
   const tag = scenarioRdTag(resolved, options);
   if (!tag?.above || tag.libraryRd == null) return null;
-  return `Above your current RD — scenario depth RD ${tag.libraryRd} is higher than your Realm Depth (${tag.currentRd}); still simulatable, and RD never scales enemy level.`;
+  return `Above selected RD — scenario depth RD ${tag.libraryRd} is higher than the current Realm Depth (${tag.currentRd}); still simulatable, and RD never scales enemy level.`;
 }
 
 /** Concise, honest warning lines (RD depth, proxy / template / fallback) for a resolved scenario. */
@@ -233,7 +233,7 @@ export function ScenarioNotices({
   resolved, options, showUnmodeled = true, className = '',
 }: {
   resolved: ResolvedScenario;
-  /** When provided, adds the "Above your current RD" depth warning. */
+  /** When provided, adds the "Above selected RD" depth warning. */
   options?: Pick<SimOptions, 'realmDepth'>;
   showUnmodeled?: boolean;
   className?: string;
@@ -496,7 +496,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
             <span className="scn-foot-warn">
               <AlertTriangle size={12} aria-hidden="true" />
               <span>
-                Above your current RD: scenario depth RD {draftRdTag.libraryRd} is higher than your Realm Depth ({draftRdTag.currentRd}); still simulatable, and RD never scales enemy level.
+                Above selected RD: scenario depth RD {draftRdTag.libraryRd} is higher than the current Realm Depth ({draftRdTag.currentRd}); still simulatable, and RD never scales enemy level.
               </span>
             </span>
           )}
@@ -740,7 +740,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
         {tab === 'custom' && (
           <>
             <p className="scn-panel-note">
-              Build your own encounter from real statted creatures. Enemies use the simulator's enemy level unless you set a per-enemy override.
+              Build an encounter from real statted creatures. Enemies use the simulator's enemy level unless a per-enemy override is set.
             </p>
             <EncounterBuilder value={encounter} onChange={setEncounter} />
             <p className="scn-panel-note scn-custom-summary">
@@ -822,7 +822,7 @@ function ScenarioCard({
         {rdAbove && (
           <span
             className="sim-badge is-warn"
-            title={`Scenario depth RD ${def.realmDepth} is above your current Realm Depth (${currentRd}). Still selectable; RD never scales enemy level.`}
+            title={`Scenario depth RD ${def.realmDepth} is above the current Realm Depth (${currentRd}). Still selectable; RD never scales enemy level.`}
           >
             {SCENARIO_ABOVE_RD_LABEL}
           </span>

@@ -1,5 +1,5 @@
 import type { AppData, Build, CardSet, Creature, DataIndexes, PartySlot, Perk, Relic, Spell, Trait } from '../types';
-import { anointmentCap, artifactCost, relicCostTotal, specPerks } from '../build';
+import { anointmentCap, artifactCost, propSlotsForTier, relicCostTotal, specPerks } from '../build';
 import { SIM_CONSTANTS, SPELL_TIERS } from './assumptions';
 import { analyzeGenericText, analyzePerk, analyzeSpell, analyzeTrait, type PerkModel, type SpellModel, type TraitModel } from './effects';
 import { evaluateQuick, type QuickEvaluation } from './evaluate';
@@ -8,7 +8,7 @@ import {
 } from './candidatePools';
 import { resolveSimScenario } from './scenarios';
 import type {
-  GoalWeights, OptimizerCandidateResult, OptimizerMove, OptimizerProgress, OptimizerRequest,
+  FusionPolicy, GoalWeights, OptimizerCandidateResult, OptimizerMove, OptimizerProgress, OptimizerRequest,
   OptimizerResult, ResolvedScenario, ScenarioObjective, SimMetrics,
 } from './types';
 
@@ -22,6 +22,31 @@ const SPELL_POOL_PER_CLASS = 10;
 const TRAIT_POOL = 64;
 const PERK_POOL = 14;
 const CARD_POOL = 8;
+const ARCHIVE_LIMIT = 32;
+
+/** Tunable, documented fusion-policy scoring coefficients (added to the corrected objective score). */
+export const FUSION_POLICY_COEFFICIENTS = {
+  /** 'prefer': added per filled primary slot that has a legal fusion partner. */
+  preferPerFusedSlot: 0.05,
+  /** 'prefer': added per original non-null fusion pair kept intact (tolerance before replacing existing fusions). */
+  preferPerPreservedExistingPair: 0.05,
+  /** 'require-all': penalty per filled slot still missing a fusion while evaluating best-effort candidates. */
+  requireAllMissingSlotPenalty: 0.15,
+} as const;
+
+/** Clear-objective saturation guards / continuous quality weights (documented in assumptions + result notes). */
+export const CLEAR_SCORE_COEFFICIENTS = {
+  /** Fraction of the damage weight available as overkill/raw-damage quality beyond the clear cap. */
+  overkillWeight: 0.15,
+  /** Continuous log overkill quality: min(cap, log2(1 + overkill / targetHp)); cap 16 ~ 65,535x target HP overkill. */
+  overkillQualityCap: 16,
+  /** Canonical speed reference = sim.level * speedReferencePerLevel; absolute, never request-baseline relative. */
+  speedReferencePerLevel: 10,
+  /** Absolute speed quality = min(3, log2(1 + speed / canonicalRef)). */
+  speedQualityCap: 3,
+} as const;
+
+const DEFAULT_FUSION_POLICY: FusionPolicy = 'prefer';
 
 type Gear = { artifactTier: number; gemTier: number; relicRank: number; extraUpgrade: boolean };
 
@@ -29,12 +54,20 @@ interface EvalRecord {
   build: Build;
   sig: string;
   score: number;
+  /** Corrected objective score before fusion-policy preference terms. */
+  objectiveScore: number;
   coveragePct: number;
   quick: QuickEvaluation;
   cost: number;
   summary: OptimizerCandidateResult['metrics'];
   /** True when the build violates required/banned creature or trait constraints. */
   violates: boolean;
+  /** Policy gate: require-all satisfaction or preserve-existing pair preservation (always true for any/prefer). */
+  policySatisfied: boolean;
+  fusedCount: number;
+  preservedExistingPairs: number;
+  /** Expected raw (uncapped) damage used by tie-breaks. */
+  rawDamage: number;
 }
 
 interface Ctx {
@@ -51,8 +84,13 @@ interface Ctx {
   timedOut: boolean;
   scenario: ResolvedScenario;
   objective: ScenarioObjective;
+  fusionPolicy: FusionPolicy;
+  /** Original non-null fusion pairs (valid/legal under banned/self constraints) keyed by primary=>partner counts. */
+  existingFusionPairCounts: Map<string, number>;
+  existingFusionPairs: { primaryId: string; partnerId: string }[];
   shortlist: Creature[];
   partnerShortlist: Creature[];
+  partnerCategoryLists: Map<string, Creature[]>;
   poolIds: Set<string>;
   poolLabel: string;
   poolSize: number;
@@ -108,10 +146,19 @@ function creatureIdHasBannedInnateTrait(ctx: Ctx, id: string | null | undefined)
   return creatureHasBannedInnateTrait(ctx, ctx.index.creatureById.get(id));
 }
 
-function shouldAcceptCandidate(rec: EvalRecord, current: EvalRecord): boolean {
+function shouldAcceptCandidate(ctx: Ctx, rec: EvalRecord, current: EvalRecord): boolean {
   if (rec.violates) return false;
   if (current.violates) return true;
-  return rec.score > current.score + 1e-9;
+  // preserve-existing is a hard constraint: never accept a challenger that drops/replaces an existing fusion pair.
+  if (ctx.fusionPolicy === 'preserve-existing') {
+    if (!rec.policySatisfied) return false;
+    if (!current.policySatisfied) return true;
+  }
+  // require-all: any policy-satisfying build beats an unsatisfied one, and a satisfied incumbent is never downgraded.
+  if (ctx.fusionPolicy === 'require-all' && rec.policySatisfied !== current.policySatisfied) {
+    return rec.policySatisfied;
+  }
+  return compareRecords(rec, current, ctx) < 0;
 }
 
 function continueSearch(ctx: Ctx): boolean {
@@ -192,6 +239,118 @@ function roleStat(slot: PartySlot, index: DataIndexes): 'intelligence' | 'attack
   const intel = ((baseA?.intelligence ?? 0) + (baseB?.intelligence ?? 0)) / (baseB ? 2 : 1);
   const attack = ((baseA?.attack ?? 0) + (baseB?.attack ?? 0)) / (baseB ? 2 : 1);
   return intel >= attack ? 'intelligence' : 'attack';
+}
+
+function rawDamageOf(m: SimMetrics): number {
+  return Math.max(0, m.rawDamage ?? m.totalDamage);
+}
+
+function overkillDamageOf(m: SimMetrics, targetHp?: number): number {
+  const hp = Math.max(1, targetHp ?? m.targetHp ?? m.encounterHp ?? 1);
+  if (typeof m.overkillDamage === 'number') return Math.max(0, m.overkillDamage);
+  return Math.max(0, rawDamageOf(m) - hp);
+}
+
+function fusionPairKey(primaryId: string, partnerId: string): string {
+  return `${primaryId}=>${partnerId}`;
+}
+
+interface FusionStats {
+  filledCount: number;
+  fusedCount: number;
+  preservedExistingPairs: number;
+  policySatisfied: boolean;
+}
+
+/** Compute fusion count, original-pair preservation and policy satisfaction for a build. */
+function fusionStats(ctx: Ctx, build: Build): FusionStats {
+  const pairCounts = new Map<string, number>();
+  let filledCount = 0;
+  let fusedCount = 0;
+  for (const slot of build.party || []) {
+    if (!slot.creatureId) continue;
+    filledCount += 1;
+    if (slot.fusionId) {
+      fusedCount += 1;
+      const key = fusionPairKey(slot.creatureId, slot.fusionId);
+      pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
+    }
+  }
+  let preservedExistingPairs = 0;
+  for (const [key, need] of ctx.existingFusionPairCounts) {
+    preservedExistingPairs += Math.min(need, pairCounts.get(key) ?? 0);
+  }
+  let policySatisfied = true;
+  if (ctx.fusionPolicy === 'require-all') {
+    policySatisfied = filledCount === 0 || fusedCount === filledCount;
+  } else if (ctx.fusionPolicy === 'preserve-existing') {
+    for (const [key, need] of ctx.existingFusionPairCounts) {
+      if ((pairCounts.get(key) ?? 0) < need) { policySatisfied = false; break; }
+    }
+  }
+  return { filledCount, fusedCount, preservedExistingPairs, policySatisfied };
+}
+
+/** Policy preference term added to the corrected objective score (documented coefficients above). */
+function policyBonusFor(ctx: Ctx, stats: FusionStats): number {
+  const c = FUSION_POLICY_COEFFICIENTS;
+  if (ctx.fusionPolicy === 'prefer') {
+    return stats.fusedCount * c.preferPerFusedSlot + stats.preservedExistingPairs * c.preferPerPreservedExistingPair;
+  }
+  if (ctx.fusionPolicy === 'require-all') {
+    return -(stats.filledCount - stats.fusedCount) * c.requireAllMissingSlotPenalty;
+  }
+  return 0;
+}
+
+function roundScore(v: number): number {
+  return Math.round(v * 1e6) / 1e6;
+}
+
+/**
+ * Deterministic total order for candidate selection/archive sorting (negative means `a` is better):
+ * policy gate -> score (includes prefer/require-all policy terms) -> fusion policy tie-break ->
+ * raw/uncapped damage -> overkill/clear margin -> lower clear turns -> survivability -> consistency -> signature.
+ */
+function compareRecords(a: EvalRecord, b: EvalRecord, ctx: Ctx): number {
+  const gate = ctx.fusionPolicy === 'require-all' || ctx.fusionPolicy === 'preserve-existing';
+  if (gate && a.policySatisfied !== b.policySatisfied) return a.policySatisfied ? -1 : 1;
+  if (a.score > b.score + 1e-9) return -1;
+  if (b.score > a.score + 1e-9) return 1;
+  if (ctx.fusionPolicy !== 'any') {
+    if (a.fusedCount !== b.fusedCount) return b.fusedCount - a.fusedCount;
+    if (ctx.fusionPolicy === 'prefer' && a.preservedExistingPairs !== b.preservedExistingPairs) {
+      return b.preservedExistingPairs - a.preservedExistingPairs;
+    }
+  }
+  if (Math.abs(a.rawDamage - b.rawDamage) > 1e-9) return b.rawDamage - a.rawDamage;
+  if (ctx.objective === 'clear') {
+    const ta = clearTurnsOf(a.quick.expected);
+    const tb = clearTurnsOf(b.quick.expected);
+    if (ta !== tb) {
+      if (ta == null) return 1;
+      if (tb == null) return -1;
+      return ta - tb;
+    }
+    const oa = overkillDamageOf(a.quick.expected);
+    const ob = overkillDamageOf(b.quick.expected);
+    if (Math.abs(oa - ob) > 1e-9) return ob - oa;
+  } else {
+    const ta = a.quick.expected.ttkTurns;
+    const tb = b.quick.expected.ttkTurns;
+    if (ta !== tb) {
+      if (ta == null) return 1;
+      if (tb == null) return -1;
+      return ta - tb;
+    }
+  }
+  if (Math.abs(a.quick.expected.teamHpRemainingPct - b.quick.expected.teamHpRemainingPct) > 1e-9) {
+    return b.quick.expected.teamHpRemainingPct - a.quick.expected.teamHpRemainingPct;
+  }
+  const ca = a.summary.consistencyPct;
+  const cb = b.summary.consistencyPct;
+  if (ca !== cb) return cb - ca;
+  return a.sig.localeCompare(b.sig);
 }
 
 function estimateAcquisitionCost(build: Build, data: AppData): number {
@@ -375,16 +534,25 @@ function buildContext(req: OptimizerRequest, data: AppData, index: DataIndexes, 
     ? { ...SIM_CONSTANTS.maxGear }
     : { ...SIM_CONSTANTS.benchmarkGear };
   const scenario = resolveSimScenario(req.sim, data, index);
+  const requestedPolicy = req.fusionPolicy;
+  const fusionPolicy: FusionPolicy = requestedPolicy === 'any' || requestedPolicy === 'prefer'
+    || requestedPolicy === 'require-all' || requestedPolicy === 'preserve-existing'
+    ? requestedPolicy
+    : DEFAULT_FUSION_POLICY;
   const ctx: Ctx = {
     req, data, index, gear, baseline: null, cache: new Map(), archive: [], judged: 0,
     startTime: start, deadline: start + Math.max(500, req.timeBudgetMs), timedOut: false,
-    scenario, objective: scenario.objective,
-    shortlist: [], partnerShortlist: [], poolIds: new Set(), poolLabel: 'All creatures', poolSize: 0, poolEligible: 0,
+    scenario, objective: scenario.objective, fusionPolicy,
+    existingFusionPairCounts: new Map(), existingFusionPairs: [],
+    shortlist: [], partnerShortlist: [], partnerCategoryLists: new Map(), poolIds: new Set(), poolLabel: 'All creatures', poolSize: 0, poolEligible: 0,
     skippedNoStats: 0, allCreatureCount: 0, traitPool: [], traitScore: new Map(),
     topSpellsByClass: new Map(), topSpellsAll: [], topPerks: [], topCards: [], relicsByStat: new Map(), allRelics: [],
     notes: [], requiredCreatureIds: [], bannedCreatureIds: new Set(), requiredTraitIds: [], bannedTraitIds: new Set(), progress,
   };
   normalizeParty(req.build);
+  if (requestedPolicy && requestedPolicy !== fusionPolicy) {
+    addNote(ctx, `Unknown fusion policy "${String(requestedPolicy)}"; using default "${DEFAULT_FUSION_POLICY}".`);
+  }
 
   // Required / banned names -> ids
   const byName = index.creatureByName;
@@ -422,6 +590,19 @@ function buildContext(req: OptimizerRequest, data: AppData, index: DataIndexes, 
       const trait = c?.traitId ? index.traitById.get(c.traitId) : null;
       addNote(ctx, `Required creature ${c?.name ?? rid} has banned innate/fused trait ${trait?.name ?? c?.traitId} and cannot satisfy both constraints.`);
     }
+  }
+
+  // Existing non-null fusion pairs captured from the original build: kept eligible even when the partner is
+  // outside the selected candidate pool, and used by prefer (bonus) / preserve-existing (hard constraint).
+  for (const slot of req.build.party) {
+    if (!slot.creatureId || !slot.fusionId) continue;
+    if (slot.creatureId === slot.fusionId) continue;
+    if (ctx.bannedCreatureIds.has(slot.fusionId)) continue;
+    if (creatureIdHasBannedInnateTrait(ctx, slot.fusionId)) continue;
+    if (!index.creatureById.has(slot.fusionId)) continue;
+    ctx.existingFusionPairs.push({ primaryId: slot.creatureId, partnerId: slot.fusionId });
+    const key = fusionPairKey(slot.creatureId, slot.fusionId);
+    ctx.existingFusionPairCounts.set(key, (ctx.existingFusionPairCounts.get(key) ?? 0) + 1);
   }
 
   // Relics
@@ -537,7 +718,9 @@ function buildContext(req: OptimizerRequest, data: AppData, index: DataIndexes, 
   }
   ctx.shortlist = short;
 
-  // Partner shortlist: separate ranking focused on fused trait value plus average-friendly stats.
+  // Partner shortlist: overall ranking plus explicit diversity slots by trait dimension (teamwide, Cana,
+  // extra attacks, offense) so seeds/sweeps see partners beyond the raw stat/trait total. Existing fusion
+  // partners are always eligible even when they are outside the selected candidate pool.
   const partnerLimit = isAll
     ? PARTNER_SHORTLIST_ALL
     : isBuild
@@ -545,25 +728,79 @@ function buildContext(req: OptimizerRequest, data: AppData, index: DataIndexes, 
       : poolLen <= 32
         ? poolLen
         : PARTNER_SHORTLIST_POOL_MAX;
-  const partnerRanked = pool.creatures.map((c) => ({ c, s: partnerHeuristic(c, index) }))
-    .sort((a, b) => b.s - a.s || a.c.name.localeCompare(b.c.name));
+  const partnerAnalyzed = pool.creatures.map((c) => {
+    const tr = c.traitId ? index.traitById.get(c.traitId) : null;
+    const tm = tr ? analyzeTrait(tr) : null;
+    return { c, s: partnerHeuristic(c, index), tm };
+  });
+  const partnerRanked = [...partnerAnalyzed].sort((a, b) => b.s - a.s || a.c.name.localeCompare(b.c.name));
   const partners: Creature[] = [];
   const addPartner = (c: Creature) => {
+    if (!c) return;
     if (ctx.bannedCreatureIds.has(c.id) || creatureHasBannedInnateTrait(ctx, c)) return;
-    if (!partners.some((x) => x.id === c.id)) partners.push(c);
+    if (partners.some((x) => x.id === c.id)) return;
+    partners.push(c);
   };
+  // Required creatures and all existing fusion partners (in-pool or off-pool) are protected entries.
   for (const id of ctx.requiredCreatureIds) {
     const c = index.creatureById.get(id);
     if (c && ctx.poolIds.has(c.id) && !ctx.bannedCreatureIds.has(c.id)) addPartner(c);
   }
   for (const slot of req.build.party) {
-    if (!slot.fusionId || !ctx.poolIds.has(slot.fusionId)) continue;
+    if (!slot.fusionId) continue;
     const c = index.creatureById.get(slot.fusionId);
-    if (c && !ctx.bannedCreatureIds.has(c.id)) addPartner(c);
+    if (c) addPartner(c);
   }
+  const protectedPartnerCount = partners.length;
+  const partnerCapacity = Math.max(partnerLimit, protectedPartnerCount);
+  const legalAnalyzed = partnerAnalyzed.filter((x) => !ctx.bannedCreatureIds.has(x.c.id) && !creatureHasBannedInnateTrait(ctx, x.c));
+  const categoryDefs: { id: string; score: (x: typeof partnerAnalyzed[number]) => number }[] = [
+    { id: 'trait', score: (x) => (x.tm ? traitHeuristic(x.tm) : 0) },
+    { id: 'teamwide', score: (x) => (x.tm?.teamWide ? traitHeuristic(x.tm) + 120 : 0) },
+    { id: 'cana', score: (x) => (x.tm ? (x.tm.canaChance ?? 0) * 1000 + (x.tm.extraAttacksPerFusionMatch ?? 0) * 500 : 0) },
+    { id: 'extra-attacks', score: (x) => (x.tm ? (x.tm.extraAttacks ?? 0) * 900 + (x.tm.extraAttacksPerFusionMatch ?? 0) * 1100 : 0) },
+    {
+      id: 'offense',
+      score: (x) => {
+        const tm = x.tm;
+        if (!tm) return 0;
+        return (tm.dealtPct.attack + tm.dealtPct.spell + tm.dealtPct.indirect) * 600
+          + tm.spellPotencyPct * 500 + (tm.attackIntBlend ?? 0) * 400 + tm.extraAttacks * 250;
+      },
+    },
+  ];
+  const categoryReps: Creature[] = [];
+  for (const def of categoryDefs) {
+    const picks = legalAnalyzed
+      .map((x) => ({ c: x.c, score: def.score(x) }))
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score || a.c.name.localeCompare(b.c.name))
+      .slice(0, 2)
+      .map((x) => x.c);
+    ctx.partnerCategoryLists.set(def.id, picks);
+    for (const c of picks) if (!categoryReps.some((x) => x.id === c.id)) categoryReps.push(c);
+  }
+  // Fill with the overall ranking first so seeds/sweeps start from the strongest general partners.
   for (const { c } of partnerRanked) {
-    if (partners.length >= Math.max(partnerLimit, ctx.requiredCreatureIds.length)) break;
+    if (partners.length >= partnerCapacity) break;
     addPartner(c);
+  }
+  // Inject category representatives by replacing the lowest-ranked non-protected tail entries, keeping
+  // the shortlist size capped while guaranteeing teamwide/Cana/extra-attack/offense/trait diversity.
+  let replaceIdx = partners.length - 1;
+  for (const c of categoryReps) {
+    if (partners.some((x) => x.id === c.id)) continue;
+    if (partners.length < partnerCapacity) {
+      addPartner(c);
+    } else if (replaceIdx >= protectedPartnerCount) {
+      while (replaceIdx >= protectedPartnerCount && partners[replaceIdx] && categoryReps.some((rep) => rep.id === partners[replaceIdx].id)) {
+        replaceIdx -= 1;
+      }
+      if (replaceIdx >= protectedPartnerCount) {
+        partners[replaceIdx] = c;
+        replaceIdx -= 1;
+      }
+    }
   }
   ctx.partnerShortlist = partners;
 
@@ -607,47 +844,221 @@ const STAT_MOD_ID: Record<string, string> = {
   health: 'artmod:health', attack: 'artmod:attack', intelligence: 'artmod:intelligence', defense: 'artmod:defense', speed: 'artmod:speed',
 };
 
-function fillArtifacts(build: Build, ctx: Ctx): void {
+const GEM_DEFAULT_PROP_IDS = ['gemprop:increaseddamage', 'gemprop:defensepenetration', 'gemprop:castsonextraenemy'];
+
+function artifactEmpty(art: PartySlot['artifact']): boolean {
+  return !art.typeId && (art.tier || 1) <= 1 && !art.extraUpgrade && art.spellSlotId == null
+    && !(art.statSlots || []).some(Boolean) && !(art.trickSlots || []).some(Boolean);
+}
+
+function fillArtifactSlot(slot: PartySlot, ctx: Ctx): void {
   const tier = ctx.gear.artifactTier;
   const extra = ctx.gear.extraUpgrade;
+  const role = roleStat(slot, ctx.index);
+  const typeId = role === 'intelligence' ? 'staff' : 'sword';
+  slot.artifact.typeId = typeId;
+  slot.artifact.tier = tier;
+  slot.artifact.extraUpgrade = extra;
+  const unlockedStats: number[] = [];
+  if (tier >= 3) unlockedStats.push(0);
+  if (tier >= 10) unlockedStats.push(1);
+  if (tier >= 35) unlockedStats.push(2);
+  const statSlots: (string | null)[] = [null, null, null];
+  const primaryMod = STAT_MOD_ID[role] ?? 'artmod:intelligence';
+  for (const si of unlockedStats) statSlots[si] = primaryMod;
+  slot.artifact.statSlots = statSlots;
+  const trickSlots: (string | null)[] = [null, null];
+  if (tier >= 5) trickSlots[0] = role === 'intelligence' ? 'artmod:spellpotency' : 'artmod:attackdamage';
+  if (tier >= 25) trickSlots[1] = 'artmod:damagereduction';
+  slot.artifact.trickSlots = trickSlots;
+  slot.artifact.spellSlotId = tier >= 50 ? (ctx.topSpellsAll[0]?.id ?? null) : null;
+}
+
+/** Preserve an incumbent artifact when legal; only repair locked/unknown fields or fill an empty slot. */
+function ensureArtifactSlot(slot: PartySlot, ctx: Ctx): void {
+  if (!slotFilled(slot)) return;
+  const art = slot.artifact;
+  normalizeArtifactShape(art);
+  const type = art.typeId ? ctx.index.artifactTypeById.get(art.typeId) : null;
+  if (!type || artifactEmpty(art)) {
+    fillArtifactSlot(slot, ctx);
+    return;
+  }
+  const maxTier = ctx.data.rules.artifactRules.maxTier;
+  art.tier = Math.max(1, Math.min(maxTier, Math.round(art.tier || 1)));
+  if (art.extraUpgrade && art.tier < 50) art.extraUpgrade = false;
+  if (art.tier < 50) art.spellSlotId = null;
+  else if (art.spellSlotId && !ctx.index.spellById.has(art.spellSlotId)) art.spellSlotId = null;
+  const statTiers = [3, 10, 35];
+  art.statSlots = art.statSlots.map((modId, i) => {
+    if (!modId) return null;
+    const mod = ctx.index.artModById.get(modId);
+    if (!mod || mod.category !== 'stat' || art.tier < statTiers[i]) return null;
+    return modId;
+  }) as [string | null, string | null, string | null];
+  const trickTiers = [5, 25];
+  art.trickSlots = art.trickSlots.map((modId, i) => {
+    if (!modId) return null;
+    const mod = ctx.index.artModById.get(modId);
+    if (!mod || mod.category !== 'trick' || art.tier < trickTiers[i]) return null;
+    return modId;
+  }) as [string | null, string | null];
+}
+
+function normalizeArtifactShape(art: PartySlot['artifact']): void {
+  if (!art) return;
+  if (!Array.isArray(art.statSlots) || art.statSlots.length !== 3) art.statSlots = [null, null, null];
+  if (!Array.isArray(art.trickSlots) || art.trickSlots.length !== 2) art.trickSlots = [null, null];
+}
+
+/** Initial auto-fill: reset enabled artifacts to the configured gear target (tier, stat/trick slots, spell). */
+function fillArtifactsInitial(build: Build, ctx: Ctx): void {
   for (const slot of build.party) {
     if (!slotFilled(slot)) continue;
-    const role = roleStat(slot, ctx.index);
-    const typeId = role === 'intelligence' ? 'staff' : 'sword';
-    slot.artifact.typeId = typeId;
-    slot.artifact.tier = tier;
-    slot.artifact.extraUpgrade = extra;
-    const unlockedStats: number[] = [];
-    if (tier >= 3) unlockedStats.push(0);
-    if (tier >= 10) unlockedStats.push(1);
-    if (tier >= 35) unlockedStats.push(2);
-    slot.artifact.statSlots = [null, null, null];
-    const primaryMod = STAT_MOD_ID[role] ?? 'artmod:intelligence';
-    for (const si of unlockedStats) slot.artifact.statSlots[si] = primaryMod;
-    slot.artifact.trickSlots = [null, null];
-    if (tier >= 5) slot.artifact.trickSlots[0] = role === 'intelligence' ? 'artmod:spellpotency' : 'artmod:attackdamage';
-    if (tier >= 25) slot.artifact.trickSlots[1] = 'artmod:damagereduction';
-    slot.artifact.spellSlotId = tier >= 50 ? (ctx.topSpellsAll[0]?.id ?? null) : null;
+    fillArtifactSlot(slot, ctx);
   }
 }
 
-function fillGems(build: Build, ctx: Ctx): void {
-  const tier = ctx.gear.gemTier;
-  const propCount = tier >= 15 ? 3 : tier >= 10 ? 2 : tier >= 5 ? 1 : 0;
-  const propIds = ['gemprop:increaseddamage', 'gemprop:defensepenetration', 'gemprop:castsonextraenemy'];
+/** Structural repair: preserve incumbent legal artifacts and only fill/repair what is missing or invalid. */
+function fillArtifacts(build: Build, ctx: Ctx): void {
   for (const slot of build.party) {
     if (!slotFilled(slot)) continue;
-    const klass = effectiveClass(slot, ctx.index);
-    // Use the broadest modeled class pool (damage + Burning/status interaction spells) so a
-    // class-changing fusion partner is evaluated with sensible gems instead of a narrow 3-spell slice.
-    const spells = (ctx.topSpellsByClass.get(klass) ?? []).slice(0, 3);
-    slot.gems = [0, 1, 2].map((gi) => {
-      const sp = spells[gi];
-      if (!sp) return { spellId: null, tier: 1, propertyIds: [null, null, null] as (string | null)[] };
-      const props: (string | null)[] = [null, null, null];
-      for (let pi = 0; pi < propCount && pi < 3; pi += 1) props[pi] = propIds[pi] ?? null;
-      return { spellId: sp.id, tier, propertyIds: props };
-    });
+    ensureArtifactSlot(slot, ctx);
+  }
+}
+
+function gemSpellClass(gem: { spellId: string | null; propertyIds: (string | null)[] }, ctx: Ctx): string | null {
+  const spell = gem.spellId ? ctx.index.spellById.get(gem.spellId) : null;
+  if (!spell) return null;
+  let swapped: string | null = null;
+  for (const pid of gem.propertyIds || []) {
+    if (!pid) continue;
+    const prop = ctx.index.gemPropById.get(pid);
+    if (!prop) continue;
+    switch (prop.key) {
+      case 'SWAPCHAOS': swapped = 'Chaos'; break;
+      case 'SWAPDEATH': swapped = 'Death'; break;
+      case 'SWAPLIFE': swapped = 'Life'; break;
+      case 'SWAPSORCERY':
+      case 'SWAPSWAPSORCERY': swapped = 'Sorcery'; break;
+      case 'SWAPNATURE': swapped = 'Nature'; break;
+      default: break;
+    }
+  }
+  return swapped ?? spell.klass ?? null;
+}
+
+function defaultGemProperties(ctx: Ctx, tier: number): (string | null)[] {
+  const allowed = propSlotsForTier(tier);
+  const props: (string | null)[] = [null, null, null];
+  for (let pi = 0; pi < allowed && pi < 3; pi += 1) props[pi] = GEM_DEFAULT_PROP_IDS[pi] ?? null;
+  return props;
+}
+
+/** Auto-fill an empty/new Spell Gem slot (default class spells + properties). */
+function fillGemSlot(slot: PartySlot, ctx: Ctx): void {
+  const tier = ctx.gear.gemTier;
+  const klass = effectiveClass(slot, ctx.index);
+  const spells = (ctx.topSpellsByClass.get(klass) ?? []).slice(0, 3);
+  slot.gems = [0, 1, 2].map((gi) => {
+    const sp = spells[gi];
+    if (!sp) return { spellId: null, tier: 1, propertyIds: [null, null, null] as (string | null)[] };
+    return { spellId: sp.id, tier, propertyIds: defaultGemProperties(ctx, tier) };
+  });
+}
+
+/**
+ * Preserve incumbent gems where legal. Repair only:
+ * - empty/new slots (fill defaults),
+ * - missing property jewels for the gem tier (e.g. user stripped properties),
+ * - class-mismatched spells after a primary/fusion effective-class change (keep tier/properties and spell slot order),
+ * - duplicate spell copies within a slot.
+ */
+function ensureGemSlot(slot: PartySlot, ctx: Ctx): void {
+  if (!slotFilled(slot)) return;
+  if (!Array.isArray(slot.gems) || slot.gems.length === 0) {
+    fillGemSlot(slot, ctx);
+    return;
+  }
+  normalizePartyGemsShape(slot);
+  if (slot.gems.every((g) => !g.spellId)) {
+    fillGemSlot(slot, ctx);
+    return;
+  }
+  const klass = effectiveClass(slot, ctx.index);
+  const classSpells = ctx.topSpellsByClass.get(klass) ?? [];
+  const usedSpells = new Set<string>();
+  for (let gi = 0; gi < slot.gems.length; gi += 1) {
+    const gem = slot.gems[gi];
+    if (!gem) continue;
+    if (!Number.isFinite(gem.tier)) gem.tier = 1;
+    gem.tier = Math.max(1, Math.min(ctx.data.rules.spellGemRules.maxTier, Math.round(gem.tier || 1)));
+    if (!Array.isArray(gem.propertyIds)) gem.propertyIds = [null, null, null];
+    while (gem.propertyIds.length < 3) gem.propertyIds.push(null);
+    if (gem.propertyIds.length > 3) gem.propertyIds = gem.propertyIds.slice(0, 3);
+    const allowedProps = propSlotsForTier(gem.tier);
+    const existingProps = gem.propertyIds.filter(Boolean) as string[];
+    if (gem.spellId && existingProps.length === 0 && allowedProps > 0) {
+      // Fill missing jewel selections (all-null property arrays) without touching existing jewels.
+      const defaults = defaultGemProperties(ctx, gem.tier);
+      for (let pi = 0; pi < allowedProps && pi < 3; pi += 1) {
+        if (!gem.propertyIds[pi]) gem.propertyIds[pi] = defaults[pi] ?? null;
+      }
+    }
+    for (let pi = allowedProps; pi < 3; pi += 1) gem.propertyIds[pi] = null;
+    // Clear duplicate/unknown properties deterministically (keeps first).
+    const seenProps = new Set<string>();
+    for (let pi = 0; pi < 3; pi += 1) {
+      const pid = gem.propertyIds[pi];
+      if (!pid) continue;
+      if (!ctx.index.gemPropById.has(pid) || seenProps.has(pid)) gem.propertyIds[pi] = null;
+      else seenProps.add(pid);
+    }
+    if (!gem.spellId) continue;
+    const spell = ctx.index.spellById.get(gem.spellId);
+    if (!spell) {
+      gem.spellId = null;
+      continue;
+    }
+    const mismatch = klass && gemSpellClass(gem, ctx) !== klass;
+    const duplicate = usedSpells.has(gem.spellId);
+    if (mismatch || duplicate) {
+      const replacement = classSpells.find((sp) => !usedSpells.has(sp.id));
+      if (replacement && (mismatch || replacement.id !== gem.spellId)) {
+        gem.spellId = replacement.id;
+      } else if (duplicate) {
+        gem.spellId = null;
+      }
+    }
+    if (gem.spellId) usedSpells.add(gem.spellId);
+  }
+  if (slot.gems.every((g) => !g.spellId)) fillGemSlot(slot, ctx);
+}
+
+function normalizePartyGemsShape(slot: PartySlot): void {
+  for (let gi = 0; gi < slot.gems.length; gi += 1) {
+    const g = slot.gems[gi];
+    if (!g) slot.gems[gi] = { spellId: null, tier: 1, propertyIds: [null, null, null] };
+    else {
+      if (!Array.isArray(g.propertyIds)) g.propertyIds = [null, null, null];
+      if (typeof g.tier !== 'number') g.tier = 1;
+    }
+  }
+}
+
+/** Initial auto-fill: reset enabled gems to configured tier/properties and class spells. */
+function fillGemsInitial(build: Build, ctx: Ctx): void {
+  for (const slot of build.party) {
+    if (!slotFilled(slot)) continue;
+    fillGemSlot(slot, ctx);
+  }
+}
+
+/** Structural repair: preserve incumbent legal gems and only fill/repair missing or class-mismatched entries. */
+function fillGems(build: Build, ctx: Ctx): void {
+  for (const slot of build.party) {
+    if (!slotFilled(slot)) continue;
+    ensureGemSlot(slot, ctx);
   }
 }
 
@@ -675,82 +1086,147 @@ function nextBestTrait(build: Build, ctx: Ctx, exclude: Set<string>): Trait | nu
   return null;
 }
 
-function fillTraits(build: Build, ctx: Ctx): void {
-  const exclude = new Set<string>();
-  // Reserve creature traits (innate/fused) so we do not duplicate them in artifact/nether slots.
+function traitPresentInParty(build: Build, traitId: string, ctx: Ctx): boolean {
   for (const slot of build.party) {
     if (!slotFilled(slot)) continue;
     const primary = ctx.index.creatureById.get(slot.creatureId!);
-    if (primary?.traitId) exclude.add(primary.traitId);
+    if (primary?.traitId === traitId) return true;
     const partner = slot.fusionId ? ctx.index.creatureById.get(slot.fusionId) : null;
-    if (partner?.traitId) exclude.add(partner.traitId);
+    if (partner?.traitId === traitId) return true;
+    if (slot.artifactTraitId === traitId) return true;
+    if (slot.nether?.enabled && (slot.nether.traitIds || []).includes(traitId)) return true;
   }
-  for (const t of ctx.traitPool) if (ctx.bannedTraitIds.has(t.id)) exclude.add(t.id);
-  for (const bid of ctx.bannedTraitIds) exclude.add(bid);
+  return false;
+}
 
-  // Required traits take precedence.
-  const required = ctx.requiredTraitIds.filter((id) => !ctx.bannedTraitIds.has(id));
+type TraitTarget =
+  | { slot: PartySlot; kind: 'artifact' }
+  | { slot: PartySlot; kind: 'nether'; index: number };
+
+function assignTraitTarget(target: TraitTarget, traitId: string): void {
+  if (target.kind === 'artifact') target.slot.artifactTraitId = traitId;
+  else target.slot.nether.traitIds[target.index] = traitId;
+}
+
+function freeTraitTargets(build: Build): TraitTarget[] {
+  const out: TraitTarget[] = [];
   for (const slot of build.party) {
     if (!slotFilled(slot)) continue;
-    const artifact = slot.artifact;
-    // Artifact Trait Slot
-    if (artifact.tier >= 15) {
-      let pick: string | null = null;
-      for (const rt of required) {
-        if (!exclude.has(rt)) { pick = rt; break; }
-      }
-      if (!pick) {
-        const t = nextBestTrait(build, ctx, exclude);
-        pick = t?.id ?? null;
-      }
-      if (pick) {
-        slot.artifactTraitId = pick;
-        exclude.add(pick);
-      } else {
-        slot.artifactTraitId = null;
-      }
-    } else {
-      slot.artifactTraitId = null;
-    }
-    // Nether Slot targets (only with extra upgrade)
-    if (artifact.tier >= 50 && artifact.extraUpgrade) {
-      const nether = slot.nether || { enabled: false, rarity: 0, traitIds: [null, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' };
-      nether.enabled = true;
-      nether.rarity = nether.rarity || 0;
-      nether.traitIds = [null, null, null];
-      // Nether spell targets are user data (never modified by trait optimization); preserve them.
-      nether.spellIds = Array.isArray(nether.spellIds) ? [...nether.spellIds] : [null, null, null];
-      nether.extraGemSlots = nether.extraGemSlots || 0;
-      slot.nether = nether;
+    if (slot.artifact.tier >= 15 && !slot.artifactTraitId) out.push({ slot, kind: 'artifact' });
+    if (slot.artifact.tier >= 50 && slot.artifact.extraUpgrade && slot.nether?.enabled) {
       for (let ni = 0; ni < 3; ni += 1) {
-        let pick: string | null = null;
-        for (const rt of required) {
-          if (!exclude.has(rt)) { pick = rt; break; }
-        }
-        if (!pick) {
-          const t = nextBestTrait(build, ctx, exclude);
-          pick = t?.id ?? null;
-        }
-        if (!pick) break;
-        nether.traitIds[ni] = pick;
-        exclude.add(pick);
+        if (!slot.nether.traitIds[ni]) out.push({ slot, kind: 'nether', index: ni });
       }
-    } else if (slot.nether) {
-      slot.nether.enabled = false;
-      slot.nether.traitIds = [null, null, null];
-      // Preserve slot.nether.spellIds (user data) while disabling trait-target optimization.
     }
   }
-  // If required traits could not be placed (e.g., no available slots), report once.
+  return out;
+}
+
+function replaceableTraitTargets(build: Build, protectedTraits: Set<string>): TraitTarget[] {
+  const out: TraitTarget[] = [];
+  for (const slot of build.party) {
+    if (!slotFilled(slot)) continue;
+    if (slot.artifactTraitId && !protectedTraits.has(slot.artifactTraitId)) out.push({ slot, kind: 'artifact' });
+    if (slot.artifact.tier >= 50 && slot.artifact.extraUpgrade && slot.nether?.enabled) {
+      for (let ni = 0; ni < 3; ni += 1) {
+        const tid = slot.nether.traitIds[ni];
+        if (tid && !protectedTraits.has(tid)) out.push({ slot, kind: 'nether', index: ni });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Preserve incumbent Artifact Trait / Nether trait choices when legal and fill missing/empty slots
+ * (initial auto-fill, newly filled roster slots, or structurally invalid choices). Required traits
+ * are ensured first (free slot first, then replacing a non-required trait) so structural challengers
+ * can never silently drop them. Nether spellIds are user data and are never touched.
+ */
+function fillTraits(build: Build, ctx: Ctx): void {
+  const required = ctx.requiredTraitIds.filter((id) => !ctx.bannedTraitIds.has(id));
+  const requiredSet = new Set(required);
+
+  for (const slot of build.party) {
+    if (!slot) continue;
+    normalizePartySlotGear(slot);
+    if (!slotFilled(slot)) continue;
+    const art = slot.artifact;
+    if (art.tier < 15) {
+      slot.artifactTraitId = null;
+    } else if (slot.artifactTraitId && (ctx.bannedTraitIds.has(slot.artifactTraitId) || !ctx.index.traitById.has(slot.artifactTraitId))) {
+      slot.artifactTraitId = null;
+    }
+    const nether = slot.nether;
+    if (art.tier >= 50 && art.extraUpgrade) {
+      nether.enabled = true;
+      nether.rarity = nether.rarity || 0;
+      nether.extraGemSlots = nether.extraGemSlots || 0;
+      nether.traitIds = nether.traitIds.map((tid) => (
+        tid && !ctx.bannedTraitIds.has(tid) && ctx.index.traitById.has(tid) ? tid : null
+      ));
+    } else {
+      nether.enabled = false;
+      nether.traitIds = [null, null, null];
+    }
+  }
+
+  // Required traits first: place into a free slot, else replace a non-required trait.
   for (const rt of required) {
-    if (!traitAlreadyInParty(build, rt, ctx)) {
-      const t = ctx.index.traitById.get(rt);
-      addNote(ctx, `Required trait could not be placed: ${t?.name ?? rt}`);
+    if (traitPresentInParty(build, rt, ctx)) continue;
+    const free = freeTraitTargets(build);
+    if (free.length > 0) {
+      assignTraitTarget(free[0], rt);
+      continue;
+    }
+    const replaceable = replaceableTraitTargets(build, requiredSet);
+    if (replaceable.length > 0) {
+      assignTraitTarget(replaceable[0], rt);
+      continue;
+    }
+    const t = ctx.index.traitById.get(rt);
+    addNote(ctx, `Required trait could not be placed: ${t?.name ?? rt}`);
+  }
+
+  // Fill remaining empty artifact/nether trait slots from the ranked trait pool (skipping conflicts).
+  const emptyExclude = new Set<string>();
+  for (const slot of build.party) {
+    if (!slotFilled(slot)) continue;
+    const art = slot.artifact;
+    if (art.tier >= 15 && !slot.artifactTraitId) {
+      const t = nextBestTrait(build, ctx, emptyExclude);
+      if (t) slot.artifactTraitId = t.id;
+    }
+    if (art.tier >= 50 && art.extraUpgrade) {
+      const nether = slot.nether;
+      for (let ni = 0; ni < 3; ni += 1) {
+        if (nether.traitIds[ni]) continue;
+        const t = nextBestTrait(build, ctx, emptyExclude);
+        if (!t) break;
+        nether.traitIds[ni] = t.id;
+      }
     }
   }
 }
 
-function fillRelics(build: Build, ctx: Ctx): void {
+function normalizePartySlotGear(slot: PartySlot): void {
+  normalizeArtifactShape(slot.artifact);
+  if (!slot.nether) slot.nether = { enabled: false, rarity: 0, traitIds: [null, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' };
+  if (!Array.isArray(slot.nether.traitIds) || slot.nether.traitIds.length !== 3) {
+    const cur = Array.isArray(slot.nether.traitIds) ? slot.nether.traitIds : [];
+    slot.nether.traitIds = [cur[0] ?? null, cur[1] ?? null, cur[2] ?? null];
+  }
+  if (!Array.isArray(slot.nether.spellIds)) slot.nether.spellIds = [null, null, null];
+  if (!Array.isArray(slot.gems)) slot.gems = [];
+}
+
+function sanitizeRelicsHardRd(build: Build, ctx: Ctx): void {
+  const hardRd = ctx.req.acquisition.hardMaxRd;
+  if (hardRd != null && hardRd < 65) build.relics = [];
+}
+
+/** Initial auto-fill: reset enabled relics to the role-matched target relic at the configured rank. */
+function fillRelicsInitial(build: Build, ctx: Ctx): void {
   build.relics = [];
   const hardRd = ctx.req.acquisition.hardMaxRd;
   if (hardRd != null && hardRd < 65) return;
@@ -771,6 +1247,81 @@ function fillRelics(build: Build, ctx: Ctx): void {
   }
 }
 
+/** Structural repair: preserve incumbent legal relics and fill missing bearer slots at target rank. */
+function fillRelics(build: Build, ctx: Ctx): void {
+  const hardRd = ctx.req.acquisition.hardMaxRd;
+  if (hardRd != null && hardRd < 65) { build.relics = []; return; }
+  const existing = Array.isArray(build.relics) ? build.relics : [];
+  const usedRelics = new Set<string>();
+  const usedBearers = new Set<number>();
+  const kept: typeof build.relics = [];
+  for (const r of existing) {
+    if (!r || !r.relicId) continue;
+    if (!ctx.index.relicById.has(r.relicId)) continue;
+    if (usedRelics.has(r.relicId)) continue;
+    if (typeof r.bearer !== 'number' || r.bearer < 0 || r.bearer >= MAX_PARTY || usedBearers.has(r.bearer)) continue;
+    const rank = Math.max(1, Math.min(100, Math.round(r.rank || 1)));
+    usedRelics.add(r.relicId);
+    usedBearers.add(r.bearer);
+    kept.push({ ...r, rank });
+  }
+  const usedIds = new Set(kept.map((r) => r.id));
+  for (let i = 0; i < build.party.length; i += 1) {
+    const slot = build.party[i];
+    if (!slotFilled(slot) || usedBearers.has(i)) continue;
+    const role = roleStat(slot, ctx.index);
+    const statName = role === 'intelligence' ? 'Intelligence' : 'Attack';
+    let pool = (ctx.relicsByStat.get(statName) ?? []).filter((r) => !usedRelics.has(r.id));
+    if (pool.length === 0) pool = ctx.allRelics.filter((r) => !usedRelics.has(r.id));
+    const relic = pool[0];
+    if (!relic) break;
+    let rid = `relic_opt_${i}`;
+    let suffix = 1;
+    while (usedIds.has(rid)) { rid = `relic_opt_${i}_${suffix}`; suffix += 1; }
+    usedRelics.add(relic.id);
+    usedBearers.add(i);
+    usedIds.add(rid);
+    kept.push({ id: rid, relicId: relic.id, bearer: i, rank: ctx.gear.relicRank });
+  }
+  build.relics = kept;
+}
+
+/**
+ * Repair perk/anointment legality and hard-RD availability in place:
+ * unknown perks removed, ranks clamped to the perk max, anointments deduped/eligible/capped,
+ * and anointments cleared when acquisition.hardMaxRd < 415.
+ */
+function sanitizePerks(build: Build, ctx: Ctx): void {
+  const ranks = (build.perkRanks && typeof build.perkRanks === 'object')
+    ? build.perkRanks as Record<string, number>
+    : {};
+  for (const pid of Object.keys(ranks)) {
+    const perk = ctx.index.perkById.get(pid);
+    if (!perk) { delete ranks[pid]; continue; }
+    const raw = Number(ranks[pid]);
+    if (!Number.isFinite(raw) || raw < 0) { delete ranks[pid]; continue; }
+    if (raw === 0) { ranks[pid] = 0; continue; }
+    const maxRank = Math.max(1, perk.ranks || 1);
+    ranks[pid] = Math.max(1, Math.min(maxRank, Math.round(raw)));
+  }
+  build.perkRanks = ranks;
+  const hardRd = ctx.req.acquisition.hardMaxRd;
+  if (hardRd != null && hardRd < 415) { build.anointments = []; return; }
+  const rawAnoints = Array.isArray(build.anointments) ? build.anointments : [];
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const pid of rawAnoints) {
+    if (typeof pid !== 'string' || !pid || seen.has(pid)) continue;
+    const perk = ctx.index.perkById.get(pid);
+    if (!perk || !perk.anointmentEligible) continue;
+    seen.add(pid);
+    unique.push(pid);
+  }
+  const cap = Math.max(0, anointmentCap(build, ctx.data));
+  build.anointments = unique.slice(0, cap);
+}
+
+/** Reset spec perks/anointments to the optimizer's ranked auto-fill (initial auto-fill and spec switches). */
 function fillPerks(build: Build, ctx: Ctx): void {
   build.perkRanks = {};
   const spec = build.specializationId ? ctx.index.specById.get(build.specializationId) ?? null : null;
@@ -786,7 +1337,11 @@ function fillPerks(build: Build, ctx: Ctx): void {
     }
   }
   const hardRd = ctx.req.acquisition.hardMaxRd;
-  if (hardRd != null && hardRd < 415) { build.anointments = []; return; }
+  if (hardRd != null && hardRd < 415) {
+    build.anointments = [];
+    sanitizePerks(build, ctx);
+    return;
+  }
   build.anointments = [];
   const cap = Math.max(0, anointmentCap(build, ctx.data));
   for (const p of ctx.topPerks) {
@@ -795,6 +1350,14 @@ function fillPerks(build: Build, ctx: Ctx): void {
     if (build.anointments.includes(p.id)) continue;
     build.anointments.push(p.id);
   }
+  sanitizePerks(build, ctx);
+}
+
+function ensurePerks(build: Build, ctx: Ctx): void {
+  sanitizePerks(build, ctx);
+  const hasPerks = Object.keys(build.perkRanks || {}).length > 0 || (build.anointments || []).length > 0;
+  if (!hasPerks) fillPerks(build, ctx);
+  sanitizePerks(build, ctx);
 }
 
 function fillCardsGuilds(build: Build, ctx: Ctx): void {
@@ -822,15 +1385,103 @@ function fillCardsGuilds(build: Build, ctx: Ctx): void {
   build.guildTargets[guildId] = 50;
 }
 
-function prepareBuild(build: Build, ctx: Ctx): Build {
+/** Repair card/guild target legality and hard-RD availability in place. */
+function sanitizeCardsGuilds(build: Build, ctx: Ctx): void {
+  const cards = (build.cardTargets && typeof build.cardTargets === 'object')
+    ? build.cardTargets as Record<string, number>
+    : {};
+  for (const cid of Object.keys(cards)) {
+    const card = ctx.index.cardById.get(cid);
+    if (!card) { delete cards[cid]; continue; }
+    const raw = Number(cards[cid]);
+    if (!Number.isFinite(raw) || raw < 0) { delete cards[cid]; continue; }
+    if (raw === 0) { cards[cid] = 0; continue; }
+    const maxTier = Math.max(1, card.tiers.length || 1);
+    cards[cid] = Math.max(1, Math.min(maxTier, Math.round(raw)));
+  }
+  build.cardTargets = cards;
+  const guilds = (build.guildTargets && typeof build.guildTargets === 'object')
+    ? build.guildTargets as Record<string, number>
+    : {};
+  const hardRd = ctx.req.acquisition.hardMaxRd;
+  if (hardRd != null && hardRd < 415) { build.guildTargets = {}; return; }
+  for (const gid of Object.keys(guilds)) {
+    if (!ctx.data.reference.guilds.some((g) => g.id === gid)) { delete guilds[gid]; continue; }
+    const raw = Number(guilds[gid]);
+    if (!Number.isFinite(raw) || raw < 0) { delete guilds[gid]; continue; }
+    if (raw === 0) { guilds[gid] = 0; continue; }
+    guilds[gid] = Math.max(1, Math.min(50, Math.round(raw)));
+  }
+  build.guildTargets = guilds;
+}
+
+function ensureCardsGuilds(build: Build, ctx: Ctx): void {
+  sanitizeCardsGuilds(build, ctx);
+  const hasCards = Object.keys(build.cardTargets || {}).length > 0;
+  const hasGuilds = Object.keys(build.guildTargets || {}).length > 0;
+  if (!hasCards && !hasGuilds) fillCardsGuilds(build, ctx);
+  sanitizeCardsGuilds(build, ctx);
+}
+
+/** Legality/availability sanitization applied even when the matching gear move is disabled. */
+function sanitizeBuildLegality(build: Build, ctx: Ctx): void {
+  sanitizePerks(build, ctx);
+  sanitizeCardsGuilds(build, ctx);
+  sanitizeRelicsHardRd(build, ctx);
+}
+
+/**
+ * Shared gear ensure/repair pass with explicit modes:
+ * - initial: auto-fill/upgrade enabled gear to configured targets (tier/rank/properties/cards/guilds)
+ *   while preserving disabled gear categories;
+ * - repair: preserve incumbent optimized gear and repair only invalid/missing structural pieces.
+ */
+function ensureBuildGear(build: Build, ctx: Ctx, mode: 'initial' | 'repair'): Build {
   normalizeParty(build);
-  if (moveEnabled(ctx, 'artifacts')) fillArtifacts(build, ctx);
-  if (moveEnabled(ctx, 'gems')) fillGems(build, ctx);
-  if (moveEnabled(ctx, 'traits')) fillTraits(build, ctx);
-  if (moveEnabled(ctx, 'relics')) fillRelics(build, ctx);
-  if (moveEnabled(ctx, 'perks')) fillPerks(build, ctx);
-  if (moveEnabled(ctx, 'cards')) fillCardsGuilds(build, ctx);
+  for (const slot of build.party) {
+    if (slot.creatureId && slot.fusionId) {
+      slot.fusionId = cleanFusionId(ctx, slot.fusionId, slot.creatureId);
+    }
+  }
+  if (mode === 'initial') {
+    if (moveEnabled(ctx, 'artifacts')) fillArtifactsInitial(build, ctx);
+    if (moveEnabled(ctx, 'gems')) fillGemsInitial(build, ctx);
+    if (moveEnabled(ctx, 'traits')) fillTraits(build, ctx);
+    if (moveEnabled(ctx, 'relics')) fillRelicsInitial(build, ctx);
+    else sanitizeRelicsHardRd(build, ctx);
+    if (moveEnabled(ctx, 'perks')) ensurePerks(build, ctx);
+    sanitizePerks(build, ctx);
+    if (moveEnabled(ctx, 'cards')) fillCardsGuilds(build, ctx);
+    sanitizeCardsGuilds(build, ctx);
+  } else {
+    if (moveEnabled(ctx, 'artifacts')) fillArtifacts(build, ctx);
+    if (moveEnabled(ctx, 'gems')) fillGems(build, ctx);
+    if (moveEnabled(ctx, 'traits')) fillTraits(build, ctx);
+    if (moveEnabled(ctx, 'relics')) fillRelics(build, ctx);
+    else sanitizeRelicsHardRd(build, ctx);
+    if (moveEnabled(ctx, 'perks')) ensurePerks(build, ctx);
+    sanitizePerks(build, ctx);
+    if (moveEnabled(ctx, 'cards')) ensureCardsGuilds(build, ctx);
+    sanitizeCardsGuilds(build, ctx);
+  }
   return build;
+}
+
+/**
+ * Initial auto-fill: builds legal optimized gear choices from an empty or unoptimized build,
+ * upgrading enabled categories to configured targets (tier/rank/properties/cards/guilds).
+ */
+function prepareBuild(build: Build, ctx: Ctx): Build {
+  return ensureBuildGear(build, ctx, 'initial');
+}
+
+/**
+ * Structural candidate repair (roster/fusion/order/seeding): never resets optimized incumbent gear.
+ * Keeps legal artifacts/gems/traits/relics/perks/cards intact and repairs only what the structural
+ * change invalidated (class-mismatched gems, empty new slot gear, required/banned traits, self-fusion).
+ */
+function repairBuild(build: Build, ctx: Ctx): Build {
+  return ensureBuildGear(build, ctx, 'repair');
 }
 
 /* -------------------------------------------------------------------------- */
@@ -881,10 +1532,36 @@ function summarizeRecordMetrics(ctx: Ctx, quick: QuickEvaluation, cost: number |
     objective: ctx.objective,
     clearTurns,
     targetHp,
+    rawDamage: rawDamageOf(expected),
+    overkillDamage: overkillDamageOf(expected, targetHp),
   };
 }
 
-function computeScore(ctx: Ctx, quick: QuickEvaluation, cost: number | null): number {
+/** Absolute, request-baseline-independent speed quality (log2 against a level-based canonical reference). */
+function speedQuality(ctx: Ctx, metrics: SimMetrics): number {
+  const canonicalRef = Math.max(1, (ctx.req.sim.level || 100) * CLEAR_SCORE_COEFFICIENTS.speedReferencePerLevel);
+  const speed = speedScoreOf(metrics);
+  if (speed <= 0) return 0;
+  return Math.max(0, Math.min(
+    CLEAR_SCORE_COEFFICIENTS.speedQualityCap,
+    Math.log2(1 + speed / canonicalRef),
+  ));
+}
+
+/**
+ * Corrected objective score before fusion-policy preferences.
+ *
+ * Clear objective: coverage (0.05 * pct) + damage weight * [clear progress capped at 1
+ * + 0.15 * overkill quality], where overkill quality = min(16, log2(1 + overkill/targetHp))
+ * (continuous log reward through ~65,535x target HP overkill); clear-turn value = (horizon + 1 - clearTurns)/horizon;
+ * survivability = team HP remaining / 100; consistency = worst/expected capped-damage ratio;
+ * speed = absolute log2(1 + speedScore / (level * 10)) capped at 3; acquisition unchanged.
+ * The displayed expectedDamage stays capped at enemy HP; raw/overkill only drive scoring.
+ *
+ * Dummy objective: preserves the original ratio-vs-baseline damage/ttk/survivability/consistency
+ * scoring; speed uses the same absolute reference-independent quality as clear.
+ */
+function computeObjectiveScore(ctx: Ctx, quick: QuickEvaluation, cost: number | null): number {
   const w = ctx.req.goals;
   const base = ctx.baseline?.quick;
   const bm = base?.expected;
@@ -894,13 +1571,19 @@ function computeScore(ctx: Ctx, quick: QuickEvaluation, cost: number | null): nu
   let score = 0.05 * quick.coverage.pct;
 
   if (ctx.objective === 'clear') {
-    // Clear-focused scoring: damage is credited as progress through enemy HP (capped at 1),
-    // clear turns are weighted strongly, and survivability is measured on an absolute scale.
     const targetHp = Math.max(1, cm.targetHp || cm.encounterHp || 1);
-    const damageProgress = Math.max(0, Math.min(1, cm.totalDamage / targetHp));
+    const credited = Math.max(0, cm.totalDamage);
+    const clearProgress = Math.max(0, Math.min(1, credited / targetHp));
+    const raw = rawDamageOf(cm);
+    const overkill = overkillDamageOf(cm, targetHp);
+    const overkillRatio = targetHp > 0 ? overkill / targetHp : 0;
+    const overkillQuality = overkillRatio > 0
+      ? Math.min(CLEAR_SCORE_COEFFICIENTS.overkillQualityCap, Math.log2(1 + overkillRatio))
+      : 0;
     const clearTurns = clearTurnsOf(cm);
     if (w.damage > 0) {
-      score += w.damage * damageProgress;
+      // Continuous quality beyond the binary clear cap: clear progress + raw/overkill margin.
+      score += w.damage * (clearProgress + CLEAR_SCORE_COEFFICIENTS.overkillWeight * overkillQuality);
     }
     if (w.ttk > 0) {
       score += w.ttk * ttkValueFrom(clearTurns, horizon);
@@ -913,18 +1596,17 @@ function computeScore(ctx: Ctx, quick: QuickEvaluation, cost: number | null): nu
       score += w.consistency * capRatio(cc);
     }
     if (w.speed > 0) {
-      const baselineSpeed = bm ? speedScoreOf(bm) : 1;
-      score += w.speed * capRatio(speedScoreOf(cm) / Math.max(1, baselineSpeed));
+      score += w.speed * speedQuality(ctx, cm);
     }
     if (w.acquisition > 0 && ctx.req.acquisition.softCost && cost != null) {
       const baselineCost = ctx.baseline?.cost ?? 0;
       const denom = baselineCost > 0 ? baselineCost : Math.max(1, cost);
       score += w.acquisition * capRatio(denom / Math.max(1, cost));
     }
-    return Math.round(score * 1000) / 1000;
+    return score;
   }
 
-  // Dummy objective: keep the original ratio-vs-baseline scoring unchanged.
+  // Dummy objective: original ratio-vs-baseline scoring (speed made absolute/reference-independent).
   if (w.damage > 0) {
     // Damage is the primary continuous axis; do not cap it (ratio vs the starting build).
     score += w.damage * (cm.totalDamage / Math.max(1, bm?.totalDamage ?? 1));
@@ -944,14 +1626,60 @@ function computeScore(ctx: Ctx, quick: QuickEvaluation, cost: number | null): nu
     score += w.consistency * capRatio(cc / Math.max(1, bc));
   }
   if (w.speed > 0) {
-    score += w.speed * capRatio(speedScoreOf(cm) / Math.max(1, bm ? speedScoreOf(bm) : 1));
+    score += w.speed * speedQuality(ctx, cm);
   }
   if (w.acquisition > 0 && ctx.req.acquisition.softCost && cost != null) {
     const baselineCost = ctx.baseline?.cost ?? 0;
     const denom = baselineCost > 0 ? baselineCost : Math.max(1, cost);
     score += w.acquisition * capRatio(denom / Math.max(1, cost));
   }
-  return Math.round(score * 1000) / 1000;
+  return score;
+}
+
+function applyRecordScores(ctx: Ctx, record: EvalRecord): void {
+  const stats = fusionStats(ctx, record.build);
+  record.fusedCount = stats.fusedCount;
+  record.preservedExistingPairs = stats.preservedExistingPairs;
+  record.policySatisfied = stats.policySatisfied;
+  record.rawDamage = rawDamageOf(record.quick.expected);
+  const objective = computeObjectiveScore(ctx, record.quick, record.cost);
+  record.objectiveScore = roundScore(objective);
+  record.score = roundScore(objective + policyBonusFor(ctx, stats));
+  record.summary.objectiveScore = record.objectiveScore;
+  record.summary.fusedCount = record.fusedCount;
+}
+
+function trimArchive(ctx: Ctx): void {
+  if (ctx.archive.length <= ARCHIVE_LIMIT) return;
+  const all = ctx.archive;
+  const keep = all.slice(0, ARCHIVE_LIMIT);
+  // Reserve diversity: never let the 32-item cap or signature sorting hide fused/unfused alternatives.
+  const hasFused = keep.some((r) => r.fusedCount > 0);
+  const hasUnfused = keep.some((r) => r.fusedCount === 0);
+  if (!hasFused) {
+    const alt = all.slice(ARCHIVE_LIMIT).find((r) => r.fusedCount > 0);
+    if (alt) keep[keep.length - 1] = alt;
+  }
+  if (!hasUnfused) {
+    const alt = all.slice(ARCHIVE_LIMIT).find((r) => r.fusedCount === 0);
+    if (alt) keep[keep.length >= 2 ? keep.length - 2 : keep.length - 1] = alt;
+  }
+  keep.sort((a, b) => compareRecords(a, b, ctx));
+  ctx.archive = keep;
+}
+
+function insertArchive(ctx: Ctx, record: EvalRecord): void {
+  const ck = coreKey(record.build);
+  const existingIdx = ctx.archive.findIndex((r) => coreKey(r.build) === ck);
+  if (existingIdx >= 0) {
+    if (compareRecords(record, ctx.archive[existingIdx], ctx) < 0) {
+      ctx.archive[existingIdx] = record;
+    }
+  } else {
+    ctx.archive.push(record);
+  }
+  ctx.archive.sort((a, b) => compareRecords(a, b, ctx));
+  trimArchive(ctx);
 }
 
 function evaluateBuildCtx(ctx: Ctx, build: Build, assess = true): EvalRecord {
@@ -961,31 +1689,24 @@ function evaluateBuildCtx(ctx: Ctx, build: Build, assess = true): EvalRecord {
   const quick = evaluateQuick(build, ctx.data, ctx.index, ctx.req.sim, 'optimizer');
   ctx.judged += 1;
   const cost = ctx.req.acquisition.softCost || (ctx.req.goals.acquisition > 0) ? estimateAcquisitionCost(build, ctx.data) : null;
-  const score = assess ? computeScore(ctx, quick, cost) : 0;
   const violates = violatesConstraints(build, ctx);
+  const stats = fusionStats(ctx, build);
   const record: EvalRecord = {
-    build: deepClone(build), sig, score, coveragePct: quick.coverage.pct, quick, cost: cost ?? 0,
+    build: deepClone(build), sig, score: 0, objectiveScore: 0, coveragePct: quick.coverage.pct, quick, cost: cost ?? 0,
     summary: summarizeRecordMetrics(ctx, quick, cost), violates,
+    policySatisfied: stats.policySatisfied,
+    fusedCount: stats.fusedCount,
+    preservedExistingPairs: stats.preservedExistingPairs,
+    rawDamage: rawDamageOf(quick.expected),
   };
+  if (assess) applyRecordScores(ctx, record);
+  else {
+    record.summary.objectiveScore = 0;
+    record.summary.fusedCount = stats.fusedCount;
+  }
   ctx.cache.set(sig, record);
   if (violates) return record; // violating builds are never archived
-  // Keep the best-scoring variant per distinct core (specialization + roster + fusion mapping) for meaningful alternatives.
-  const ck = coreKey(record.build);
-  const existingIdx = ctx.archive.findIndex((r) => coreKey(r.build) === ck);
-  if (existingIdx >= 0) {
-    if (ctx.archive[existingIdx].violates) {
-      ctx.archive.splice(existingIdx, 1, record);
-    } else {
-      const old = ctx.archive[existingIdx];
-      const better = record.score > old.score + 1e-9
-        || (Math.abs(record.score - old.score) <= 1e-9 && record.quick.expected.totalDamage >= old.quick.expected.totalDamage);
-      if (better) ctx.archive.splice(existingIdx, 1, record);
-    }
-  } else {
-    ctx.archive.push(record);
-  }
-  ctx.archive.sort((a, b) => b.score - a.score || b.quick.expected.totalDamage - a.quick.expected.totalDamage || a.sig.localeCompare(b.sig));
-  if (ctx.archive.length > 32) ctx.archive.length = 32;
+  insertArchive(ctx, record);
   return record;
 }
 
@@ -999,13 +1720,14 @@ function coreKey(build: Build): string {
 function scoreBaseline(ctx: Ctx, original: Build): EvalRecord {
   const rec = evaluateBuildCtx(ctx, original, false);
   ctx.baseline = rec;
-  rec.score = computeScore(ctx, rec.quick, rec.cost);
-  // Recompute archived candidate scores with baseline normalization.
+  applyRecordScores(ctx, rec);
+  // Recompute archived candidate scores with baseline normalization (dummy objective only).
   for (const r of ctx.archive) {
     if (r.sig === rec.sig) continue;
-    r.score = computeScore(ctx, r.quick, r.cost);
+    applyRecordScores(ctx, r);
   }
-  ctx.archive.sort((a, b) => b.score - a.score || b.quick.expected.totalDamage - a.quick.expected.totalDamage || a.sig.localeCompare(b.sig));
+  ctx.archive.sort((a, b) => compareRecords(a, b, ctx));
+  trimArchive(ctx);
   return rec;
 }
 
@@ -1013,18 +1735,17 @@ function scoreBaseline(ctx: Ctx, original: Build): EvalRecord {
 /* Team selection helpers                                                     */
 /* -------------------------------------------------------------------------- */
 
-/** Clear a fusion that would be a nonsensical self-fusion, a banned creature, or a banned innate/fused trait. */
+/**
+ * Clear a fusion that would be a nonsensical self-fusion, a banned creature, or a banned innate/fused trait.
+ * Pool membership is deliberately NOT a validity rule: the selected pool only adds search candidates; existing
+ * fusion partners outside the pool stay eligible and are never stripped just because they are off-pool.
+ */
 function cleanFusionId(ctx: Ctx, fusionId: string | null | undefined, primaryId: string | null): string | null {
   if (!fusionId || !primaryId) return null;
   if (fusionId === primaryId) return null;
+  if (!ctx.index.creatureById.has(fusionId)) return null;
   if (ctx.bannedCreatureIds.has(fusionId)) return null;
   if (creatureIdHasBannedInnateTrait(ctx, fusionId)) return null;
-  if (moveEnabled(ctx, 'fusions')) {
-    // While fusions may change, only partners inside the resolved candidate pool (or required) are kept/searched.
-    if (!ctx.poolIds.has(fusionId)) return null;
-    const fc = ctx.index.creatureById.get(fusionId);
-    if (!fc || !fc.baseStats) return null;
-  }
   return fusionId;
 }
 
@@ -1078,16 +1799,11 @@ function applyPrimaries(build: Build, primaries: (string | null)[], ctx: Ctx): v
       id: base.id || `slot_opt_${i}`,
       creatureId: primaryId,
       fusionId,
-      artifactTraitId: moveEnabled(ctx, 'traits') ? null : base.artifactTraitId,
-      nether: moveEnabled(ctx, 'traits')
-        ? {
-          enabled: false,
-          rarity: base.nether?.rarity ?? 0,
-          traitIds: [null, null, null],
-          spellIds: Array.isArray(base.nether?.spellIds) ? [...base.nether.spellIds] : [null, null, null],
-          extraGemSlots: base.nether?.extraGemSlots ?? 0,
-          note: base.nether?.note ?? '',
-        }
+      // Gear (including trait choices and nether spell targets) is preserved here; gear repair/fill
+      // happens in ensureBuildGear so a primary/fusion change never wipes optimized incumbent choices.
+      artifactTraitId: base.artifactTraitId,
+      nether: base.nether
+        ? { ...base.nether, spellIds: Array.isArray(base.nether.spellIds) ? [...base.nether.spellIds] : [null, null, null] }
         : base.nether,
       notes: base.notes ?? '',
     });
@@ -1160,6 +1876,8 @@ function ensureRequiredCreatures(build: Build, ctx: Ctx): void {
       for (let i = MAX_PARTY - 1; i >= 0; i -= 1) {
         const id = primaries[i];
         if (id && ctx.requiredCreatureIds.includes(id)) continue;
+        // With fusions locked, never replace a primary with its own locked partner (would self-fuse/null it).
+        if (!moveEnabled(ctx, 'fusions') && build.party[i]?.fusionId === rid) continue;
         slotIdx = i;
         break;
       }
@@ -1189,29 +1907,100 @@ function ensureRequiredCreatures(build: Build, ctx: Ctx): void {
   }
 }
 
-function seedFusions(ctx: Ctx, state: SearchState): boolean {
-  if (!moveEnabled(ctx, 'fusions') || ctx.partnerShortlist.length === 0) return false;
-  const makeSeed = (replaceExisting: boolean): Build | null => {
-    const cand = deepClone(state.working);
-    let changed = false;
-    for (const slot of cand.party) {
-      if (!slot.creatureId) continue;
-      if (!replaceExisting && slot.fusionId) continue;
-      const pick = ctx.partnerShortlist.find((p) => p.id !== slot.creatureId && !ctx.bannedCreatureIds.has(p.id));
-      if (!pick) continue;
-      if (slot.fusionId !== pick.id) changed = true;
-      slot.fusionId = pick.id;
+function partnerLegalForSlot(ctx: Ctx, slot: PartySlot, partnerId: string | null | undefined): boolean {
+  if (!partnerId || !slot.creatureId) return false;
+  if (partnerId === slot.creatureId) return false;
+  if (ctx.bannedCreatureIds.has(partnerId)) return false;
+  if (creatureIdHasBannedInnateTrait(ctx, partnerId)) return false;
+  const c = ctx.index.creatureById.get(partnerId);
+  return !!c;
+}
+
+function slotHasProtectedExistingPair(ctx: Ctx, slot: PartySlot): boolean {
+  if (ctx.fusionPolicy !== 'preserve-existing') return false;
+  if (!slot.creatureId || !slot.fusionId) return false;
+  return ctx.existingFusionPairCounts.has(fusionPairKey(slot.creatureId, slot.fusionId));
+}
+
+/** Diverse deterministic fusion seeds (preserve-existing fill, all-top, per-slot rotated, category mix, unfused). */
+function buildFusionSeeds(ctx: Ctx, baseBuild: Build): Build[] {
+  if (!moveEnabled(ctx, 'fusions') || ctx.partnerShortlist.length === 0) return [];
+  const seeds: Build[] = [];
+  const seenFusionShape = new Set<string>();
+  const shapeKey = (b: Build) => JSON.stringify(b.party.map((s) => [s.creatureId ?? null, s.fusionId ?? null]));
+  const pushSeed = (cand: Build | null) => {
+    if (!cand) return;
+    const key = shapeKey(cand);
+    if (seenFusionShape.has(key)) return;
+    seenFusionShape.add(key);
+    seeds.push(cand);
+  };
+  const topLegalPartner = (slot: PartySlot, offset = 0): Creature | null => {
+    const list = ctx.partnerShortlist;
+    if (list.length === 0) return null;
+    for (let step = 0; step < list.length; step += 1) {
+      const p = list[(offset + step) % list.length];
+      if (partnerLegalForSlot(ctx, slot, p.id)) return p;
     }
+    return null;
+  };
+  const makeSeed = (
+    label: string,
+    picker: (slot: PartySlot, slotIndex: number) => string | null | undefined,
+  ): Build | null => {
+    const cand = deepClone(baseBuild);
+    let changed = false;
+    for (let i = 0; i < cand.party.length; i += 1) {
+      const slot = cand.party[i];
+      if (!slot.creatureId) continue;
+      if (slotHasProtectedExistingPair(ctx, slot)) continue;
+      const next = picker(slot, i);
+      if (next === undefined) continue;
+      if (next !== null && !partnerLegalForSlot(ctx, slot, next)) continue;
+      if (slot.fusionId !== next) changed = true;
+      slot.fusionId = next;
+    }
+    void label;
     return changed ? cand : null;
   };
-  const seeds = [makeSeed(false), makeSeed(true)].filter((b): b is Build => !!b);
+
+  // 1) Keep existing fusions and fuse every previously unfused filled slot with the top legal partner.
+  pushSeed(makeSeed('preserve-fill', (slot) => (slot.fusionId ? undefined : topLegalPartner(slot)?.id ?? undefined)));
+  // 2) All slots use the overall top legal partner #1 (replaces existing unless preserve-existing).
+  if (ctx.fusionPolicy !== 'preserve-existing') {
+    pushSeed(makeSeed('all-top', (slot) => topLegalPartner(slot)?.id ?? undefined));
+  }
+  // 3) Per-slot top partners rotated through the shortlist so slots get distinct high-ranked partners.
+  pushSeed(makeSeed('per-slot-top', (slot, i) => topLegalPartner(slot, i)?.id ?? undefined));
+  // 4) Mixed category partners: teamwide / Cana / extra attacks / offense / trait representatives per slot.
+  const categoryOrder = ['teamwide', 'cana', 'extra-attacks', 'offense', 'trait'];
+  pushSeed(makeSeed('category-mix', (slot, i) => {
+    for (let ci = 0; ci < categoryOrder.length; ci += 1) {
+      const cat = categoryOrder[(i + ci) % categoryOrder.length];
+      const picks = ctx.partnerCategoryLists.get(cat) ?? [];
+      for (const p of picks) {
+        if (partnerLegalForSlot(ctx, slot, p.id)) return p.id;
+      }
+    }
+    return topLegalPartner(slot, i)?.id ?? undefined;
+  }));
+  // 5) Explicitly unfused alternative (not meaningful for preserve-existing which must keep pairs).
+  if (ctx.fusionPolicy !== 'preserve-existing' && ctx.fusionPolicy !== 'require-all') {
+    pushSeed(makeSeed('unfused', (slot) => (slot.fusionId ? null : undefined)));
+  }
+  return seeds;
+}
+
+function seedFusions(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'fusions') || ctx.partnerShortlist.length === 0) return false;
+  const seeds = buildFusionSeeds(ctx, state.working);
   let improved = false;
   for (const cand of seeds) {
     if (!continueSearch(ctx)) break;
-    prepareBuild(cand, ctx);
+    repairBuild(cand, ctx);
     if (violatesConstraints(cand, ctx)) continue;
     const rec = evaluateBuildCtx(ctx, cand);
-    if (shouldAcceptCandidate(rec, state.current)) {
+    if (shouldAcceptCandidate(ctx, rec, state.current)) {
       state.working = deepClone(rec.build);
       state.current = rec;
       improved = true;
@@ -1243,6 +2032,10 @@ function rosterSweep(ctx: Ctx, state: SearchState): boolean {
     const currentId = state.working.party[i].creatureId ?? null;
     if (currentId && ctx.requiredCreatureIds.includes(currentId)) continue;
     const slotPartner = state.working.party[i].fusionId ?? null;
+    // preserve-existing: never replace a primary whose existing fusion pair must be kept.
+    if (slotHasProtectedExistingPair(ctx, state.working.party[i])) continue;
+    if (slotPartner && ctx.fusionPolicy === 'preserve-existing'
+      && ctx.existingFusionPairCounts.has(fusionPairKey(currentId ?? '', slotPartner))) continue;
     let bestRec = state.current;
     let bestId = currentId;
     for (const c of tries) {
@@ -1251,17 +2044,19 @@ function rosterSweep(ctx: Ctx, state: SearchState): boolean {
       if (ctx.bannedCreatureIds.has(c.id)) continue;
       if (!c.baseStats) continue;
       if (creatureHasBannedInnateTrait(ctx, c)) continue;
-      if (!moveEnabled(ctx, 'fusions') && slotPartner && slotPartner === c.id) continue; // preserve locked partner; no self-fusion
+      // With fusions locked, a new primary equal to the slot's locked partner would self-fuse and null the
+      // partner; skip that candidate safely instead of dropping the existing fusion.
+      if (!moveEnabled(ctx, 'fusions') && slotPartner && slotPartner === c.id) continue;
       const cand = deepClone(state.working);
       const slot = cand.party[i];
       const oldFusion = slot.fusionId ?? null;
       slot.creatureId = c.id;
       // Keep fusions by identity through primary swaps: carry the slot's partner unless it would self-fuse.
       slot.fusionId = oldFusion && oldFusion !== c.id ? oldFusion : null;
-      prepareBuild(cand, ctx);
+      repairBuild(cand, ctx);
       if (violatesConstraints(cand, ctx)) continue;
       const rec = evaluateBuildCtx(ctx, cand);
-      if (shouldAcceptCandidate(rec, bestRec)) { bestRec = rec; bestId = c.id; }
+      if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestId = c.id; }
     }
     if (bestId !== (state.working.party[i].creatureId ?? null) && bestRec !== state.current) {
       state.working = deepClone(bestRec.build);
@@ -1280,7 +2075,12 @@ function fusionSweep(ctx: Ctx, state: SearchState): boolean {
     const slot = state.working.party[i];
     const primaryId = slot.creatureId;
     if (!primaryId) continue;
+    if (slotHasProtectedExistingPair(ctx, slot)) continue;
     const currentPartner = slot.fusionId ?? null;
+    const existingPairsForPrimary = ctx.fusionPolicy === 'preserve-existing'
+      ? ctx.existingFusionPairCounts.has(fusionPairKey(primaryId, currentPartner ?? ''))
+      : false;
+    if (existingPairsForPrimary) continue;
     let bestRec = state.current;
     let bestPartner = currentPartner;
     const consider = (nextPartner: string | null) => {
@@ -1288,13 +2088,13 @@ function fusionSweep(ctx: Ctx, state: SearchState): boolean {
       if (wouldRemoveOnlyRequiredPartner(ctx, state.working, i, nextPartner)) return;
       const cand = deepClone(state.working);
       cand.party[i].fusionId = nextPartner;
-      prepareBuild(cand, ctx);
+      repairBuild(cand, ctx);
       if (violatesConstraints(cand, ctx)) return;
       const rec = evaluateBuildCtx(ctx, cand);
-      if (shouldAcceptCandidate(rec, bestRec)) { bestRec = rec; bestPartner = nextPartner; }
+      if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestPartner = nextPartner; }
     };
-    // Option: no fusion (unless that would drop the only copy of a required creature).
-    if (currentPartner !== null) consider(null);
+    // Option: no fusion (unless that would drop the only copy of a required creature or require-all demands fusion).
+    if (currentPartner !== null && ctx.fusionPolicy !== 'require-all') consider(null);
     for (const c of ctx.partnerShortlist) {
       if (!continueSearch(ctx)) break;
       if (c.id === primaryId) continue; // skip nonsensical self-fusion within one slot; duplicates across slots are allowed
@@ -1312,6 +2112,365 @@ function fusionSweep(ctx: Ctx, state: SearchState): boolean {
   return improved;
 }
 
+/**
+ * Joint (primary, partner) slot moves: explores pairs together so a structurally fused improvement that
+ * neither a roster-only nor a fusion-only move can reach still escapes the single-slot trap.
+ */
+function jointSweep(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'roster') || !moveEnabled(ctx, 'fusions')) return false;
+  if (ctx.shortlist.length === 0 || ctx.partnerShortlist.length === 0) return false;
+  const primaryPool = ctx.req.candidateMode === 'all' ? ctx.shortlist.slice(0, 6) : ctx.shortlist.slice(0, 8);
+  const partnerPool = ctx.partnerShortlist.slice(0, 10);
+  let improved = false;
+  for (let i = 0; i < MAX_PARTY; i += 1) {
+    if (!continueSearch(ctx)) break;
+    const slot = state.working.party[i];
+    const curPrimary = slot.creatureId ?? null;
+    const curPartner = slot.fusionId ?? null;
+    if (!curPrimary) continue;
+    if (slotHasProtectedExistingPair(ctx, slot)) continue;
+    const canChangePrimary = !ctx.requiredCreatureIds.includes(curPrimary);
+    const primaryOptions: string[] = [curPrimary];
+    if (canChangePrimary) {
+      for (const c of primaryPool) {
+        if (primaryOptions.length >= 6) break;
+        if (c.id === curPrimary) continue;
+        if (ctx.bannedCreatureIds.has(c.id) || !c.baseStats || creatureHasBannedInnateTrait(ctx, c)) continue;
+        if (!primaryOptions.includes(c.id)) primaryOptions.push(c.id);
+      }
+    }
+    let bestRec = state.current;
+    let bestPrimary = curPrimary;
+    let bestPartner = curPartner;
+    const considerPair = (nextPrimary: string, nextPartner: string | null) => {
+      if (!continueSearch(ctx)) return;
+      if (nextPrimary === curPrimary && nextPartner === curPartner) return;
+      if (!partnerLegalForSlot(ctx, { ...slot, creatureId: nextPrimary }, nextPartner)) {
+        if (nextPartner !== null) return;
+      }
+      if (wouldRemoveOnlyRequiredPartner(ctx, state.working, i, nextPartner)) return;
+      const cand = deepClone(state.working);
+      cand.party[i].creatureId = nextPrimary;
+      cand.party[i].fusionId = nextPartner;
+      repairBuild(cand, ctx);
+      if (violatesConstraints(cand, ctx)) return;
+      const rec = evaluateBuildCtx(ctx, cand);
+      if (shouldAcceptCandidate(ctx, rec, bestRec)) {
+        bestRec = rec;
+        bestPrimary = nextPrimary;
+        bestPartner = nextPartner;
+      }
+    };
+    for (const pid of primaryOptions) {
+      if (!continueSearch(ctx)) break;
+      const tempSlot: PartySlot = { ...slot, creatureId: pid };
+      const partnerOptions: (string | null)[] = [];
+      if (curPartner && curPartner !== pid && partnerLegalForSlot(ctx, tempSlot, curPartner)) {
+        partnerOptions.push(curPartner);
+      }
+      for (const p of partnerPool) {
+        if (partnerOptions.length >= 3) break;
+        if (p.id === pid || partnerOptions.includes(p.id)) continue;
+        if (!partnerLegalForSlot(ctx, tempSlot, p.id)) continue;
+        partnerOptions.push(p.id);
+      }
+      if (ctx.fusionPolicy !== 'require-all' && !partnerOptions.includes(null)) partnerOptions.push(null);
+      for (const partnerId of partnerOptions) {
+        if (!continueSearch(ctx)) break;
+        considerPair(pid, partnerId);
+      }
+    }
+    if ((bestPrimary !== curPrimary || bestPartner !== curPartner) && bestRec !== state.current) {
+      state.working = deepClone(bestRec.build);
+      state.current = bestRec;
+      improved = true;
+    }
+  }
+  return improved;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Local search helpers                                                       */
+/* -------------------------------------------------------------------------- */
+
+function searchTraits(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'traits') || ctx.traitPool.length === 0) return false;
+  let any = false;
+  const candidates = ctx.traitPool.slice(0, 14);
+  for (let i = 0; i < MAX_PARTY; i += 1) {
+    if (!continueSearch(ctx)) break;
+    if (!state.working.party[i].creatureId) continue;
+    if (state.working.party[i].artifact.tier < 15) continue;
+    let bestRec = state.current;
+    let bestTrait = state.working.party[i].artifactTraitId ?? null;
+    for (const t of candidates) {
+      if (!continueSearch(ctx)) break;
+      if (ctx.bannedTraitIds.has(t.id)) continue;
+      if (t.id === (state.working.party[i].artifactTraitId ?? null)) continue;
+      // Avoid swapping to a trait already active on another creature/artifact.
+      const others = new Set<string>();
+      state.working.party.forEach((s, si) => {
+        const p = s.creatureId ? ctx.index.creatureById.get(s.creatureId) : null;
+        const fp = s.fusionId ? ctx.index.creatureById.get(s.fusionId) : null;
+        if (p?.traitId) others.add(p.traitId);
+        if (fp?.traitId) others.add(fp.traitId);
+        if (si === i) {
+          // Own nether targets must not duplicate the new Artifact Trait either.
+          if (s.nether?.enabled) for (const nt of s.nether.traitIds || []) if (nt) others.add(nt);
+          return;
+        }
+        if (s.artifactTraitId) others.add(s.artifactTraitId);
+        if (s.nether?.enabled) for (const nt of s.nether.traitIds || []) if (nt) others.add(nt);
+      });
+      if (others.has(t.id)) continue;
+      const cand = deepClone(state.working);
+      cand.party[i].artifactTraitId = t.id;
+      // Never replace a required trait (or otherwise violate constraints) during local trait swaps.
+      if (violatesConstraints(cand, ctx)) continue;
+      const rec = evaluateBuildCtx(ctx, cand);
+      if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestTrait = t.id; }
+    }
+    if (bestTrait !== (state.working.party[i].artifactTraitId ?? null) && bestRec !== state.current) {
+      state.working = deepClone(bestRec.build);
+      state.current = bestRec;
+      any = true;
+    }
+  }
+  return any;
+}
+
+function searchGems(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'gems')) return false;
+  let any = false;
+  for (let i = 0; i < MAX_PARTY; i += 1) {
+    if (!continueSearch(ctx)) break;
+    if (!state.working.party[i].creatureId) continue;
+    const klass = effectiveClass(state.working.party[i], ctx.index);
+    const pool = (ctx.topSpellsByClass.get(klass) ?? []).slice(0, 6);
+    for (let gi = 0; gi < 3; gi += 1) {
+      if (!continueSearch(ctx)) break;
+      let bestRec = state.current;
+      let bestSpell = state.working.party[i].gems[gi]?.spellId ?? null;
+      for (const sp of pool) {
+        if (!continueSearch(ctx)) break;
+        const cand = deepClone(state.working);
+        if (!cand.party[i].gems[gi]) cand.party[i].gems[gi] = { spellId: null, tier: 1, propertyIds: [null, null, null] };
+        // A creature cannot equip duplicate copies of the same spell.
+        const dup = cand.party[i].gems.some((g, gj) => gj !== gi && g.spellId === sp.id);
+        if (dup) continue;
+        cand.party[i].gems[gi].spellId = sp.id;
+        const rec = evaluateBuildCtx(ctx, cand);
+        if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestSpell = sp.id; }
+      }
+      if (bestSpell !== (state.working.party[i].gems[gi]?.spellId ?? null) && bestRec !== state.current) {
+        state.working = deepClone(bestRec.build);
+        state.current = bestRec;
+        any = true;
+      }
+    }
+  }
+  return any;
+}
+
+function searchArtifacts(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'artifacts')) return false;
+  const types = ['helmet', 'sword', 'staff', 'shield', 'boots'];
+  let any = false;
+  for (let i = 0; i < MAX_PARTY; i += 1) {
+    if (!continueSearch(ctx)) break;
+    if (!state.working.party[i].creatureId) continue;
+    let bestRec = state.current;
+    let bestType = state.working.party[i].artifact.typeId ?? null;
+    for (const typeId of types) {
+      if (!continueSearch(ctx)) break;
+      if (typeId === state.working.party[i].artifact.typeId) continue;
+      const cand = deepClone(state.working);
+      cand.party[i].artifact.typeId = typeId;
+      const rec = evaluateBuildCtx(ctx, cand);
+      if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestType = typeId; }
+    }
+    if (bestType !== (state.working.party[i].artifact.typeId ?? null) && bestRec !== state.current) {
+      state.working = deepClone(bestRec.build);
+      state.current = bestRec;
+      any = true;
+    }
+  }
+  return any;
+}
+
+function uniqueLegalAnointments(ctx: Ctx, build: Build): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const pid of build.anointments || []) {
+    if (typeof pid !== 'string' || !pid || seen.has(pid)) continue;
+    const perk = ctx.index.perkById.get(pid);
+    if (!perk || !perk.anointmentEligible) continue;
+    seen.add(pid);
+    out.push(pid);
+  }
+  return out;
+}
+
+function searchAnointments(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'perks') || ctx.topPerks.length === 0) return false;
+  const hardRd = ctx.req.acquisition.hardMaxRd;
+  if (hardRd != null && hardRd < 415) return false;
+  const cap = Math.max(0, anointmentCap(state.working, ctx.data));
+  const ownedPerks = new Set(Object.keys(state.working.perkRanks || {}));
+  const candidates = ctx.topPerks.filter((p) => !ownedPerks.has(p.id));
+  let any = false;
+  for (let pass = 0; pass < 2; pass += 1) {
+    if (!continueSearch(ctx)) break;
+    let improved = false;
+    const slots = Math.min(cap, 5);
+    for (let ai = 0; ai < slots; ai += 1) {
+      if (!continueSearch(ctx)) break;
+      const baseList = uniqueLegalAnointments(ctx, state.working).slice(0, cap);
+      const currentAt = baseList[ai] ?? null;
+      let bestRec = state.current;
+      const others = new Set(baseList.filter((_, idx) => idx !== ai));
+      for (const p of candidates) {
+        if (!continueSearch(ctx)) break;
+        if (others.has(p.id) || p.id === currentAt) continue;
+        const cand = deepClone(state.working);
+        const next = [...baseList];
+        if (ai < next.length) next[ai] = p.id;
+        else next.push(p.id);
+        // Keep a unique list compacted up to the anointment cap.
+        const deduped: string[] = [];
+        for (const pid of next) if (!deduped.includes(pid)) deduped.push(pid);
+        cand.anointments = deduped.slice(0, cap);
+        if (!cand.anointments.includes(p.id)) continue;
+        const rec = evaluateBuildCtx(ctx, cand);
+        if (shouldAcceptCandidate(ctx, rec, bestRec)) bestRec = rec;
+      }
+      if (bestRec !== state.current) {
+        state.working = deepClone(bestRec.build);
+        state.current = bestRec;
+        improved = true;
+        any = true;
+      }
+    }
+    if (!improved) break;
+  }
+  return any;
+}
+
+function searchOrder(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'order')) return false;
+  let any = false;
+  for (let pass = 0; pass < 2; pass += 1) {
+    let improved = false;
+    for (let a = 0; a < MAX_PARTY; a += 1) {
+      if (!continueSearch(ctx)) break;
+      for (let b = a + 1; b < MAX_PARTY; b += 1) {
+        if (!continueSearch(ctx)) break;
+        if (!state.working.party[a].creatureId && !state.working.party[b].creatureId) continue;
+        const cand = deepClone(state.working);
+        const tmp = cand.party[a]; cand.party[a] = cand.party[b]; cand.party[b] = tmp;
+        // Relic bearers follow their creature's gear when slots swap.
+        for (const r of cand.relics || []) {
+          if (r.bearer === a) r.bearer = b;
+          else if (r.bearer === b) r.bearer = a;
+        }
+        repairBuild(cand, ctx);
+        if (violatesConstraints(cand, ctx)) continue;
+        const rec = evaluateBuildCtx(ctx, cand);
+        if (shouldAcceptCandidate(ctx, rec, state.current)) {
+          state.working = deepClone(rec.build);
+          state.current = rec;
+          improved = true;
+          any = true;
+        }
+      }
+    }
+    if (!improved) break;
+  }
+  return any;
+}
+
+function specCandidateRecord(ctx: Ctx, state: SearchState, specId: string): EvalRecord {
+  const cand = deepClone(state.working);
+  cand.specializationId = specId;
+  cand.perkRanks = {};
+  cand.anointments = [];
+  // Only perks change here; keep all optimized gear/structure intact.
+  if (moveEnabled(ctx, 'perks')) fillPerks(cand, ctx);
+  return evaluateBuildCtx(ctx, cand);
+}
+
+/** Evaluate every specialization against the current build; apply the best and return top ranked spec ids. */
+function chooseBestSpecification(ctx: Ctx, state: SearchState): string[] {
+  const records: EvalRecord[] = [];
+  for (const spec of ctx.data.specs) {
+    if (!continueSearch(ctx)) break;
+    records.push(specCandidateRecord(ctx, state, spec.id));
+  }
+  records.sort((a, b) => compareRecords(a, b, ctx));
+  let bestRec = state.current;
+  for (const rec of records) {
+    if (shouldAcceptCandidate(ctx, rec, bestRec)) bestRec = rec;
+  }
+  if (bestRec !== state.current) {
+    state.working = deepClone(bestRec.build);
+    state.current = bestRec;
+  }
+  const ids: string[] = [];
+  for (const rec of records) {
+    const id = rec.build.specializationId;
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids.slice(0, 8);
+}
+
+/** Revisit top specializations on the optimized structure; if the spec changes, re-run structural search + gear refinement. */
+function revisitSpecifications(ctx: Ctx, state: SearchState, topSpecIds: string[]): void {
+  if (topSpecIds.length === 0) return;
+  let bestRec = state.current;
+  for (const specId of topSpecIds) {
+    if (!continueSearch(ctx)) break;
+    if (!ctx.index.specById.has(specId)) continue;
+    const rec = specCandidateRecord(ctx, state, specId);
+    if (shouldAcceptCandidate(ctx, rec, bestRec)) bestRec = rec;
+  }
+  if (bestRec === state.current) return;
+  state.working = deepClone(bestRec.build);
+  state.current = bestRec;
+  // Spec switch can change which roster/fusion/trait package is best: re-search structurally within budget.
+  if (moveEnabled(ctx, 'roster') || moveEnabled(ctx, 'fusions')) {
+    let changed = false;
+    if (continueSearch(ctx) && moveEnabled(ctx, 'fusions') && fusionSweep(ctx, state)) changed = true;
+    if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && rosterSweep(ctx, state)) changed = true;
+    if (continueSearch(ctx) && moveEnabled(ctx, 'fusions') && fusionSweep(ctx, state)) changed = true;
+    if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && moveEnabled(ctx, 'fusions') && jointSweep(ctx, state)) changed = true;
+    if (changed) refineGearAfterStructure(ctx, state);
+  }
+}
+
+function refineGearAfterStructure(ctx: Ctx, state: SearchState): void {
+  if (!continueSearch(ctx)) return;
+  if (moveEnabled(ctx, 'traits')) searchTraits(ctx, state);
+  if (continueSearch(ctx) && moveEnabled(ctx, 'gems')) searchGems(ctx, state);
+  if (continueSearch(ctx) && moveEnabled(ctx, 'artifacts')) searchArtifacts(ctx, state);
+  if (continueSearch(ctx) && moveEnabled(ctx, 'perks')) searchAnointments(ctx, state);
+}
+
+/** Gear-preserving post-gear structural refinement pass (roster/fusion/joint). */
+function structuralRefinePass(ctx: Ctx, state: SearchState): boolean {
+  let changed = false;
+  if (moveEnabled(ctx, 'fusions') && fusionSweep(ctx, state)) changed = true;
+  if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && rosterSweep(ctx, state)) changed = true;
+  if (continueSearch(ctx) && moveEnabled(ctx, 'fusions') && fusionSweep(ctx, state)) changed = true;
+  if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && moveEnabled(ctx, 'fusions') && jointSweep(ctx, state)) changed = true;
+  return changed;
+}
+
+function fusionPolicyNote(): string {
+  const c = FUSION_POLICY_COEFFICIENTS;
+  const s = CLEAR_SCORE_COEFFICIENTS;
+  return `Fusion policy: any = pure corrected score; prefer (default) = +${c.preferPerFusedSlot} per fused slot and +${c.preferPerPreservedExistingPair} per preserved existing fusion pair (near-tie preference); require-all = every filled slot must be fused when feasible (-${c.requireAllMissingSlotPenalty} per unfilled slot while searching, fallback warns); preserve-existing = existing non-null fusion pairs are kept (previously unfused slots may still be fused). Existing fusion partners remain eligible even when outside the candidate pool. Clear scoring uses displayed capped damage plus continuous overkill quality (weight ${s.overkillWeight} x min(${s.overkillQualityCap}, log2(1 + overkill/targetHp))), clear turns, absolute speed min(${s.speedQualityCap}, log2(1 + speed/(level*${s.speedReferencePerLevel}))), survivability, consistency and coverage.`;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Main optimizer                                                             */
 /* -------------------------------------------------------------------------- */
@@ -1326,16 +2485,19 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
   }
   ctx.notes.push(`Candidate pool: ${ctx.poolLabel} — ${ctx.poolEligible} eligible, ${ctx.poolSize} in pool (${ctx.shortlist.length} primary shortlist, ${ctx.partnerShortlist.length} partner shortlist); ${ctx.skippedNoStats} of ${data.creatures.length} creatures skipped for missing wiki base stats.`);
   if (ctx.objective === 'clear') {
-    ctx.notes.push(`Objective: clear (${ctx.scenario.name}) — damage is credited as progress through enemy HP (capped), clear turns and surviving team HP are scored.`);
+    ctx.notes.push(`Objective: clear (${ctx.scenario.name}) — displayed damage is capped at enemy HP; scoring uses clear progress plus continuous raw/overkill quality, clear turns, absolute speed (canonical level-based reference), survivability, consistency and coverage.`);
   } else {
-    ctx.notes.push(`Objective: dummy (${ctx.scenario.name}) — no enemy turns; damage is scored relative to the starting build.`);
+    ctx.notes.push(`Objective: dummy (${ctx.scenario.name}) — no enemy turns; damage is scored relative to the starting build with absolute speed quality.`);
   }
+  ctx.notes.push(fusionPolicyNote());
 
   log('Scoring candidate pools', 3, `${ctx.shortlist.length} shortlist / ${ctx.partnerShortlist.length} partners from ${ctx.poolLabel} (${ctx.poolEligible} eligible, ${ctx.allCreatureCount} statted)`);
 
   // ---- Baseline from the original build ----
   const original = deepClone(req.build);
   normalizeParty(original);
+  // Legality/availability repairs apply even when the matching gear move is disabled.
+  sanitizeBuildLegality(original, ctx);
   const baseline = scoreBaseline(ctx, original);
 
   // ---- Initial party (preserves current primaries/fusions when possible, honours moves.roster) ----
@@ -1347,12 +2509,19 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
   let current = evaluateBuildCtx(ctx, working);
   const state: SearchState = { working: deepClone(current.build), current };
 
-  // ---- Seed fused configurations before local search ----
+  // ---- Specialization selection (early, so structural search runs under the chosen spec) ----
+  let topSpecIds: string[] = [];
+  if (req.specMode === 'choose') {
+    log('Checking specializations', 7);
+    topSpecIds = chooseBestSpecification(ctx, state);
+  }
+
+  // ---- Diverse multi-start fusion seeds before local search ----
   if (moveEnabled(ctx, 'fusions')) {
     seedFusions(ctx, state);
   }
 
-  // ---- Interleaved roster <-> fusion passes ----
+  // ---- Interleaved roster <-> fusion passes + one joint structural move pass ----
   log('Searching creature roster', 10, `shortlist ${ctx.shortlist.length} from ${ctx.poolLabel} (${ctx.poolSize} in pool)`);
   log('Searching fusions', 16, `partners ${ctx.partnerShortlist.length} from ${ctx.poolLabel}`);
   if (moveEnabled(ctx, 'roster') || moveEnabled(ctx, 'fusions')) {
@@ -1368,205 +2537,48 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
       }
       if (!roundImproved) break;
     }
+    if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && moveEnabled(ctx, 'fusions')) {
+      jointSweep(ctx, state);
+    }
   }
 
   // ---- Party order search ----
   log('Searching party order', 36);
-  if (moveEnabled(ctx, 'order')) {
-    for (let pass = 0; pass < 2; pass += 1) {
-      let improved = false;
-      for (let a = 0; a < MAX_PARTY; a += 1) {
-        if (!continueSearch(ctx)) break;
-        for (let b = a + 1; b < MAX_PARTY; b += 1) {
-          if (!continueSearch(ctx)) break;
-          if (!state.working.party[a].creatureId && !state.working.party[b].creatureId) continue;
-          const cand = deepClone(state.working);
-          const tmp = cand.party[a]; cand.party[a] = cand.party[b]; cand.party[b] = tmp;
-          prepareBuild(cand, ctx);
-          if (violatesConstraints(cand, ctx)) continue;
-          const rec = evaluateBuildCtx(ctx, cand);
-          if (shouldAcceptCandidate(rec, state.current)) {
-            state.working = deepClone(rec.build);
-            state.current = rec;
-            improved = true;
-          }
-        }
-      }
-      if (!improved) break;
-    }
-  }
-
-  // ---- Specialization selection ----
-  log('Checking specializations', 46);
-  if (req.specMode === 'choose') {
-    let bestSpec: EvalRecord = state.current;
-    for (const spec of data.specs) {
-      if (!continueSearch(ctx)) break;
-      const cand = deepClone(state.working);
-      cand.specializationId = spec.id;
-      cand.perkRanks = {};
-      cand.anointments = [];
-      // Only perks change here; keep all other optimized pieces intact.
-      if (moveEnabled(ctx, 'perks')) fillPerks(cand, ctx);
-      const rec = evaluateBuildCtx(ctx, cand);
-      if (shouldAcceptCandidate(rec, bestSpec)) bestSpec = rec;
-    }
-    if (bestSpec !== state.current) {
-      state.working = deepClone(bestSpec.build);
-      state.current = bestSpec;
-    }
-  } else if (!state.working.specializationId) {
-    // locked "any spec" build: keep no spec, but anointments auto-fill still works.
-  }
+  searchOrder(ctx, state);
 
   // ---- Trait placement local search (Artifact Trait Slot) ----
   log('Searching trait placement', 55);
-  if (moveEnabled(ctx, 'traits') && ctx.traitPool.length > 0) {
-    const candidates = ctx.traitPool.slice(0, 14);
-    for (let i = 0; i < MAX_PARTY; i += 1) {
-      if (!continueSearch(ctx)) break;
-      if (!state.working.party[i].creatureId) continue;
-      if (state.working.party[i].artifact.tier < 15) continue;
-      let bestRec = state.current;
-      let bestTrait = state.working.party[i].artifactTraitId ?? null;
-      for (const t of candidates) {
-        if (!continueSearch(ctx)) break;
-        if (ctx.bannedTraitIds.has(t.id)) continue;
-        if (t.id === (state.working.party[i].artifactTraitId ?? null)) continue;
-        // Avoid swapping to a trait already active on another creature/artifact.
-        const others = new Set<string>();
-        state.working.party.forEach((s, si) => {
-          const p = s.creatureId ? index.creatureById.get(s.creatureId) : null;
-          const fp = s.fusionId ? index.creatureById.get(s.fusionId) : null;
-          if (p?.traitId) others.add(p.traitId);
-          if (fp?.traitId) others.add(fp.traitId);
-          if (si === i) {
-            // Own nether targets must not duplicate the new Artifact Trait either.
-            if (s.nether?.enabled) for (const nt of s.nether.traitIds || []) if (nt) others.add(nt);
-            return;
-          }
-          if (s.artifactTraitId) others.add(s.artifactTraitId);
-          if (s.nether?.enabled) for (const nt of s.nether.traitIds || []) if (nt) others.add(nt);
-        });
-        if (others.has(t.id)) continue;
-        const cand = deepClone(state.working);
-        cand.party[i].artifactTraitId = t.id;
-        // Never replace a required trait (or otherwise violate constraints) during local trait swaps.
-        if (violatesConstraints(cand, ctx)) continue;
-        const rec = evaluateBuildCtx(ctx, cand);
-        if (shouldAcceptCandidate(rec, bestRec)) { bestRec = rec; bestTrait = t.id; }
-      }
-      if (bestTrait !== (state.working.party[i].artifactTraitId ?? null) && bestRec !== state.current) {
-        state.working = deepClone(bestRec.build);
-        state.current = bestRec;
-      }
-    }
-  }
+  searchTraits(ctx, state);
 
   // ---- Spell Gem local search ----
   log('Searching Spell Gems', 64);
-  if (moveEnabled(ctx, 'gems')) {
-    for (let i = 0; i < MAX_PARTY; i += 1) {
-      if (!continueSearch(ctx)) break;
-      if (!state.working.party[i].creatureId) continue;
-      const klass = effectiveClass(state.working.party[i], index);
-      const pool = (ctx.topSpellsByClass.get(klass) ?? []).slice(0, 6);
-      for (let gi = 0; gi < 3; gi += 1) {
-        if (!continueSearch(ctx)) break;
-        let bestRec = state.current;
-        let bestSpell = state.working.party[i].gems[gi]?.spellId ?? null;
-        for (const sp of pool) {
-          if (!continueSearch(ctx)) break;
-          const cand = deepClone(state.working);
-          if (!cand.party[i].gems[gi]) cand.party[i].gems[gi] = { spellId: null, tier: 1, propertyIds: [null, null, null] };
-          // A creature cannot equip duplicate copies of the same spell.
-          const dup = cand.party[i].gems.some((g, gj) => gj !== gi && g.spellId === sp.id);
-          if (dup) continue;
-          cand.party[i].gems[gi].spellId = sp.id;
-          const rec = evaluateBuildCtx(ctx, cand);
-          if (shouldAcceptCandidate(rec, bestRec)) { bestRec = rec; bestSpell = sp.id; }
-        }
-        if (bestSpell !== (state.working.party[i].gems[gi]?.spellId ?? null) && bestRec !== state.current) {
-          state.working = deepClone(bestRec.build);
-          state.current = bestRec;
-        }
-      }
-    }
-  }
+  searchGems(ctx, state);
 
   // ---- Artifact type local search ----
   log('Searching Artifacts', 73);
-  if (moveEnabled(ctx, 'artifacts')) {
-    const types = ['helmet', 'sword', 'staff', 'shield', 'boots'];
-    for (let i = 0; i < MAX_PARTY; i += 1) {
-      if (!continueSearch(ctx)) break;
-      if (!state.working.party[i].creatureId) continue;
-      let bestRec = state.current;
-      let bestType = state.working.party[i].artifact.typeId ?? null;
-      for (const typeId of types) {
-        if (!continueSearch(ctx)) break;
-        if (typeId === state.working.party[i].artifact.typeId) continue;
-        const cand = deepClone(state.working);
-        cand.party[i].artifact.typeId = typeId;
-        const rec = evaluateBuildCtx(ctx, cand);
-        if (shouldAcceptCandidate(rec, bestRec)) { bestRec = rec; bestType = typeId; }
-      }
-      if (bestType !== (state.working.party[i].artifact.typeId ?? null) && bestRec !== state.current) {
-        state.working = deepClone(bestRec.build);
-        state.current = bestRec;
-      }
-    }
-  }
+  searchArtifacts(ctx, state);
 
   // ---- Anointments local search ----
   log('Searching Anointments', 82);
-  if (moveEnabled(ctx, 'perks') && ctx.topPerks.length > 0) {
-    const hardRd = req.acquisition.hardMaxRd;
-    if (hardRd == null || hardRd >= 415) {
-      const cap = Math.max(0, anointmentCap(state.working, data));
-      const ownedPerks = new Set(Object.keys(state.working.perkRanks || {}));
-      const candidates = ctx.topPerks.filter((p) => !ownedPerks.has(p.id));
-      for (let pass = 0; pass < 2; pass += 1) {
-        if (!continueSearch(ctx)) break;
-        let improved = false;
-        const slots = Math.min(cap, 5);
-        for (let ai = 0; ai < slots; ai += 1) {
-          if (!continueSearch(ctx)) break;
-          let bestRec = state.current;
-          let bestAnoint = state.working.anointments[ai] ?? null;
-          const others = new Set(state.working.anointments.filter((_, idx) => idx !== ai));
-          for (const p of candidates) {
-            if (!continueSearch(ctx)) break;
-            if (others.has(p.id)) continue;
-            const cand = deepClone(state.working);
-            const next = [...(cand.anointments || [])];
-            while (next.length < slots) next.push(p.id);
-            next[ai] = p.id;
-            cand.anointments = next.slice(0, cap);
-            const rec = evaluateBuildCtx(ctx, cand);
-            if (shouldAcceptCandidate(rec, bestRec)) { bestRec = rec; bestAnoint = p.id; }
-          }
-          if (bestAnoint !== (state.working.anointments[ai] ?? null) && bestRec !== state.current) {
-            state.working = deepClone(bestRec.build);
-            state.current = bestRec;
-            improved = true;
-          }
-        }
-        if (!improved) break;
-      }
+  searchAnointments(ctx, state);
+
+  // ---- Post-gear structural refinement using gear-preserving evaluation + local gear repair/optimization ----
+  log('Refining roster & fusions', 88, `partners ${ctx.partnerShortlist.length} · shortlist ${ctx.shortlist.length}`);
+  if (moveEnabled(ctx, 'roster') || moveEnabled(ctx, 'fusions')) {
+    for (let pass = 0; pass < 2; pass += 1) {
+      if (!continueSearch(ctx)) break;
+      const changed = structuralRefinePass(ctx, state);
+      if (!changed) break;
+      refineGearAfterStructure(ctx, state);
     }
   }
 
-  // ---- Refinement after gear/trait/perk/anointment search ----
-  log('Refining roster & fusions', 88, `partners ${ctx.partnerShortlist.length} · shortlist ${ctx.shortlist.length}`);
-  if (continueSearch(ctx) && moveEnabled(ctx, 'fusions')) {
-    fusionSweep(ctx, state);
-  }
-  if (continueSearch(ctx) && moveEnabled(ctx, 'roster')) {
-    const rosterChanged = rosterSweep(ctx, state);
-    if (rosterChanged && continueSearch(ctx) && moveEnabled(ctx, 'fusions')) {
-      fusionSweep(ctx, state);
-    }
+  // ---- Revisit top specializations on the optimized structure ----
+  if (req.specMode === 'choose') {
+    log('Revisiting specializations', 90);
+    revisitSpecifications(ctx, state, topSpecIds);
+  } else if (!state.working.specializationId) {
+    // locked "any spec" build: keep no spec, but anointments auto-fill still works.
   }
 
   log('Ranking results', 92);
@@ -1574,13 +2586,25 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
     addNote(ctx, `Time budget (${Math.round(req.timeBudgetMs / 100) / 10}s) reached; returning the best results found so far.`);
   }
 
-  // Build final candidate list: only builds that satisfy required/banned constraints; baseline can win only if it does too.
+  // Build final candidate list: only builds that satisfy required/banned constraints; policy gate applied.
   const baselineFitsConstraints = !baseline.violates;
-  const candidates = ctx.archive.filter((r) => !r.violates);
-  const topCandidate = candidates[0];
+  let pool = ctx.archive.filter((r) => !r.violates);
+  if (baselineFitsConstraints && !pool.some((r) => r.sig === baseline.sig)) pool.push(baseline);
+  const usePolicyGate = ctx.fusionPolicy === 'require-all' || ctx.fusionPolicy === 'preserve-existing';
+  if (usePolicyGate && pool.length > 0) {
+    const satisfied = pool.filter((r) => r.policySatisfied);
+    if (satisfied.length > 0) {
+      pool = satisfied;
+    } else if (ctx.fusionPolicy === 'require-all') {
+      addNote(ctx, 'Fusion policy require-all could not be satisfied with legal fusion partners for every filled slot; returning the best-effort build. Enable more creatures or adjust constraints.');
+    } else {
+      addNote(ctx, 'Fusion policy preserve-existing could not keep every original fusion pair under the current constraints; returning the best available attempt.');
+    }
+  }
   let bestRecord: EvalRecord;
-  if (candidates.length > 0) {
-    bestRecord = baselineFitsConstraints && baseline.score > topCandidate.score + 1e-9 ? baseline : topCandidate;
+  if (pool.length > 0) {
+    pool.sort((a, b) => compareRecords(a, b, ctx));
+    bestRecord = pool[0];
   } else if (baselineFitsConstraints) {
     bestRecord = baseline;
   } else {
@@ -1590,8 +2614,9 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
     addNote(ctx, 'No candidate satisfies all required/banned constraints; returning the current build as the best available attempt. Enable the needed moves or adjust the constraints.');
     bestRecord = baseline;
   }
-  const records = candidates.length > 0 ? [...candidates] : [bestRecord];
-  if (!records.some((r) => r.sig === bestRecord.sig)) records.unshift(bestRecord);
+  const records = pool.length > 0 ? [...pool] : [bestRecord];
+  if (!records.some((r) => r.sig === bestRecord.sig)) records.push(bestRecord);
+  records.sort((a, b) => compareRecords(a, b, ctx));
 
   const chosenSpec = bestRecord.build.specializationId ? index.specById.get(bestRecord.build.specializationId) ?? null : null;
 
@@ -1612,7 +2637,7 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
     return candidate;
   };
 
-  // Alternatives: top distinct cores by score, plus Pareto-optimal cores.
+  // Alternatives: top distinct cores by score/comparator, plus Pareto-optimal cores; keep fused/unfused diversity.
   const distinct: EvalRecord[] = [];
   const seen = new Set<string>();
   const pushDistinct = (rec: EvalRecord | undefined) => {
@@ -1622,7 +2647,7 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
   };
   pushDistinct(bestRecord);
   // Pareto-optimal cores come first so the table shows the trade-off frontier; then fill with the top remaining cores.
-  const frontier = paretoFrontier(records, req.goals);
+  const frontier = paretoFrontier(records, req.goals, ctx);
   for (const r of frontier) {
     if (distinct.length >= 10) break;
     pushDistinct(r);
@@ -1631,6 +2656,24 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
     if (distinct.length >= 10) break;
     pushDistinct(r);
   }
+  // Ensure alternatives retain at least one fused and one unfused core when both exist in the candidate pool.
+  const ensureFusionCategory = (wantFused: boolean) => {
+    if (distinct.some((r) => (r.fusedCount > 0) === wantFused)) return;
+    const alt = records.find((r) => (r.fusedCount > 0) === wantFused && !seen.has(r.sig));
+    if (!alt) return;
+    if (distinct.length < 10) {
+      pushDistinct(alt);
+    } else {
+      const replaceIdx = distinct.length - 1;
+      if (distinct[replaceIdx] !== bestRecord) {
+        seen.delete(distinct[replaceIdx].sig);
+        distinct[replaceIdx] = alt;
+        seen.add(alt.sig);
+      }
+    }
+  };
+  ensureFusionCategory(true);
+  ensureFusionCategory(false);
 
   const bestCandidate = toCandidate(bestRecord, 1, true);
   const alternatives = distinct.slice(1, 10).map((r, idx) => toCandidate(r, idx + 2, false));
@@ -1645,6 +2688,7 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
     shortlistSize: ctx.shortlist.length,
     specMode: req.specMode,
     chosenSpecName: chosenSpec?.name ?? null,
+    fusionPolicy: ctx.fusionPolicy,
     best: bestCandidate,
     alternatives,
     baseline: {
@@ -1658,6 +2702,8 @@ export function runOptimization(req: OptimizerRequest, data: AppData, index: Dat
       objective: baseline.summary.objective,
       targetHp: baseline.summary.targetHp,
       clearTurns: baseline.summary.clearTurns,
+      rawDamage: baseline.summary.rawDamage,
+      overkillDamage: baseline.summary.overkillDamage,
     },
     notes: ctx.notes,
     elapsedMs,
@@ -1794,7 +2840,7 @@ function describeChanges(original: Build, result: Build, ctx: Ctx): string[] {
   return out;
 }
 
-function paretoFrontier(records: EvalRecord[], goals: GoalWeights): EvalRecord[] {
+function paretoFrontier(records: EvalRecord[], goals: GoalWeights, ctx: Ctx): EvalRecord[] {
   const useDamage = goals.damage > 0;
   const useTtk = goals.ttk > 0;
   const useSurv = goals.survivability > 0;
@@ -1824,5 +2870,5 @@ function paretoFrontier(records: EvalRecord[], goals: GoalWeights): EvalRecord[]
   for (const r of records) {
     if (!records.some((o) => o !== r && dominates(o, r))) frontier.push(r);
   }
-  return frontier.sort((a, b) => b.score - a.score || b.quick.expected.totalDamage - a.quick.expected.totalDamage);
+  return frontier.sort((a, b) => compareRecords(a, b, ctx));
 }

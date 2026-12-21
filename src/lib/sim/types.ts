@@ -194,6 +194,10 @@ export interface ContributionRow {
 export interface SimMetrics {
   rng: RngMode;
   totalDamage: number;
+  /** Uncapped damage dealt to enemies before the clear-scoring remaining-HP cap (post-Barrier; set on every run). */
+  rawDamage?: number;
+  /** Damage credited beyond an enemy's remaining HP in clear-scoring scenarios (rawDamage - totalDamage contribution). */
+  overkillDamage?: number;
   damagePerTurn: number[];
   perTurn: PerTurnMetrics[];
   ttkTurns: number | null;
@@ -280,6 +284,25 @@ export type CandidateMode =
 export type OptimizerMove =
   | 'roster' | 'fusions' | 'order' | 'traits' | 'gems' | 'artifacts' | 'relics' | 'perks' | 'cards';
 
+/**
+ * How the optimizer treats fusions when selecting the winning candidate.
+ * - any: pure corrected objective score; fusion search still runs, no artificial preference.
+ * - prefer (default): small per-fused-slot and preserved-existing-pair bonus so fused builds win near-ties
+ *   and existing fusions are not dropped for tiny score differences.
+ * - require-all: every filled primary slot must have a fusion partner when legally possible; otherwise
+ *   a best-effort build is returned with a warning note.
+ * - preserve-existing: existing non-null fusion pairs are a hard constraint (never unfused/replaced);
+ *   previously unfused filled slots may be fused.
+ */
+export type FusionPolicy = 'any' | 'prefer' | 'require-all' | 'preserve-existing';
+
+export const FUSION_POLICIES: { id: FusionPolicy; label: string; hint: string }[] = [
+  { id: 'prefer', label: 'Prefer fusions', hint: 'Default: corrected score plus a small per-fused-slot bonus and preserved-existing-pair bonus so fused builds win near-ties.' },
+  { id: 'any', label: 'Any (pure score)', hint: 'Use the corrected objective score only; fusion search still runs and improves builds with no artificial fusion preference.' },
+  { id: 'require-all', label: 'Require all slots fused', hint: 'Every filled primary slot must have a legal fusion partner when feasible; falls back best-effort with a warning note.' },
+  { id: 'preserve-existing', label: 'Preserve existing fusions', hint: 'Keep every existing non-null fusion pair; previously unfused slots may still be fused.' },
+];
+
 export const OPTIMIZER_MOVES: { id: OptimizerMove; label: string; hint: string }[] = [
   { id: 'roster', label: 'Replace creatures', hint: 'Which six creatures fill the party (primary parents); fusion partners are chosen separately.' },
   { id: 'fusions', label: 'Fusion partners', hint: 'Which partner fuses into each primary creature (innate/fused trait + inherited class).' },
@@ -301,6 +324,8 @@ export interface OptimizerRequest {
   moves: Record<OptimizerMove, boolean>;
   specMode: 'lock' | 'choose';
   candidateMode: CandidateMode;
+  /** Fusion selection/scoring policy; defaults to 'prefer' when omitted. */
+  fusionPolicy?: FusionPolicy;
   /** Explicit creature ids for `candidateMode === 'custom'` (resolved by the UI/pool picker). */
   customPoolIds?: string[];
   requiredCreatureNames: string[];
@@ -330,6 +355,13 @@ export interface OptimizerCandidateResult {
     objective?: ScenarioObjective;
     clearTurns?: number | null;
     targetHp?: number;
+    /** Uncapped damage (fallback: expectedDamage); scored internally for clear quality beyond the cap. */
+    rawDamage?: number;
+    overkillDamage?: number;
+    /** Objective score before fusion-policy preference terms (score is the selected policy score). */
+    objectiveScore?: number;
+    /** Number of filled primary slots with a fusion partner. */
+    fusedCount?: number;
   };
   breakdown?: { source: string; kind: string; amount: number; pct: number }[];
   log?: string[];
@@ -352,6 +384,8 @@ export interface OptimizerResult {
   shortlistSize?: number;
   specMode: 'lock' | 'choose';
   chosenSpecName: string | null;
+  /** Fusion policy actually applied to this result (defaults to 'prefer'). */
+  fusionPolicy?: FusionPolicy;
   best: OptimizerCandidateResult;
   alternatives: OptimizerCandidateResult[];
   baseline: {
@@ -365,6 +399,8 @@ export interface OptimizerResult {
     objective?: ScenarioObjective;
     targetHp?: number;
     clearTurns?: number | null;
+    rawDamage?: number;
+    overkillDamage?: number;
   };
   notes: string[];
   elapsedMs: number;

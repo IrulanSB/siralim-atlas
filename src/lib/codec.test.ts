@@ -26,7 +26,7 @@ const data: AppData = {
   gemProps: readShard<AppData['gemProps']>('gemProps'),
   reference: readShard<AppData['reference']>('reference'),
   rules: readShard<AppData['rules']>('rules'),
-  communityBuilds: readShard<AppData['communityBuilds']>('communityBuilds'),
+  sharedBuilds: readShard<AppData['sharedBuilds']>('sharedBuilds'),
   scenarios: readShard<AppData['scenarios']>('scenarios'),
 };
 const index: DataIndexes = buildIndexes(data);
@@ -139,7 +139,7 @@ afterEach(() => {
 
 describe('encodeBuild', () => {
   it('prefixes share codes with SA1 and strips a legacy isSample flag without mutating the build', () => {
-    const flagged: Build = { ...data.communityBuilds.builds[0].build, isSample: true };
+    const flagged: Build = { ...populatedBuild(), isSample: true };
     const code = encodeBuild(flagged);
     expect(code.startsWith(SHARE_PREFIX)).toBe(true);
     expect(SHARE_PREFIX).toBe('SA1');
@@ -215,28 +215,72 @@ describe('decodeBuild round-trips', () => {
     expect(coreOf(res.build!)).toEqual(coreOf(original));
   });
 
-  it('round-trips every community build and keeps the origin community id', () => {
-    const builds = data.communityBuilds.builds;
-    expect(builds.length).toBe(334);
-    for (const cb of builds) {
-      const original: Build = { ...cb.build, originCommunityId: cb.id };
-      const res = decodeBuild(encodeBuild(original), data, index);
-      expect(res.error, cb.name).toBeUndefined();
-      const decoded = res.build!;
-      expect('isSample' in decoded, cb.name).toBe(false);
-      expect(decoded.originCommunityId, cb.name).toBe(cb.id);
-      // decodeBuild trims and caps build names at 120 characters for safety.
-      expect(coreOf(decoded), cb.name).toEqual({ ...coreOf(original), name: original.name.trim().slice(0, 120) });
-      const issues = validateBuild(decoded, data, index);
-      expect(issues.filter((i) => i.severity === 'error'), cb.name).toEqual([]);
-    }
+  it('sanitizes legacy community fields/notes on encode and decode while preserving valid originSharedId', () => {
+    const legacyNote = [
+      'This older planner link lists more Anointments than the 2.0 base cap of 5; only the first five are kept — swap them in the workbench.',
+      'Community build by Westrah (Gamer of Passion - Siralim Ultimate Community Build Directory).',
+      'Gate of the Gods · RD 240+ · tested at Realm Depth 245 · 2.0 era · high confidence.',
+      'Mandatory: Keep an Occultist in the first slot.',
+      'Source: the Siralim Planner link encodes the specialization, creatures + fusions + traits, Nether traits, Anointments and Relics only. Artifact types/tiers/materials, Spell Gems, cards, scrolls and specialization perks are not in the link — fill them in the workbench and read the author\'s guide for those details.',
+      'Planner link: https://berated-bert.github.io/siralim-planner/?b=abc&s=EV',
+    ].join(' ');
+    const original = populatedBuild();
+    original.notes = `${legacyNote} My own note kept here.`;
+    original.originSharedId = 'shared:gate-evoker';
+    const legacyRaw = { ...original, originCommunityId: 'community:never-battle-occultist-evoker', originPresetId: 'old-preset' };
+
+    // Raw JSON decode strips dead legacy fields and generated boilerplate, keeping user notes.
+    const fromJson = decodeBuild(JSON.stringify(legacyRaw), data, index).build!;
+    expect('originCommunityId' in fromJson).toBe(false);
+    expect('originPresetId' in fromJson).toBe(false);
+    expect(fromJson.originSharedId).toBe('shared:gate-evoker');
+    expect(fromJson.notes).toBe('My own note kept here.');
+    expect(fromJson.party[0].creatureId).toBe('creature:aegis-angel');
+    expect(fromJson.party[0].fusionId).toBe('creature:diamond-paragon');
+
+    // encodeBuild normalizes too (does not mutate input, never emits legacy fields/boilerplate).
+    const code = encodeBuild(legacyRaw as Build);
+    expect(original.originSharedId).toBe('shared:gate-evoker');
+    expect(original.notes).toContain('Community build by');
+    const decoded = decodeBuild(code, data, index).build!;
+    expect('originCommunityId' in decoded).toBe(false);
+    expect('originPresetId' in decoded).toBe(false);
+    expect(decoded.originSharedId).toBe('shared:gate-evoker');
+    expect(decoded.notes).toBe('My own note kept here.');
+    const payload = JSON.parse(LZString.decompressFromEncodedURIComponent(code.slice(SHARE_PREFIX.length))!);
+    expect(payload.originCommunityId).toBeUndefined();
+    expect(payload.notes).toBe('My own note kept here.');
+
+    // A manually built old share code (pre-migration payload) decodes cleanly too.
+    const oldPayload = { ...populatedBuild(), originCommunityId: 'community:old-copy', notes: `${legacyNote}  User notes.\n\n\nMore user notes.` };
+    const oldCode = SHARE_PREFIX + LZString.compressToEncodedURIComponent(JSON.stringify(oldPayload));
+    const fromOldCode = decodeBuild(oldCode, data, index);
+    expect(fromOldCode.error).toBeUndefined();
+    expect('originCommunityId' in fromOldCode.build!).toBe(false);
+    expect(fromOldCode.build!.originSharedId).toBeUndefined();
+    expect(fromOldCode.build!.notes).toBe('User notes.\n\nMore user notes.');
   });
 
-  it('drops a legacy originPresetId and resolves an old community origin from originCommunityId', () => {
-    const cb = data.communityBuilds.builds.find((b) => b.name === 'Chain Lightning Evoker')!;
-    const decoded = decodedCore(JSON.stringify({ ...cb.build, originPresetId: 'evoker-old', originCommunityId: cb.id })).decoded;
-    expect('originPresetId' in decoded).toBe(false);
-    expect(decoded.originCommunityId).toBe(cb.id);
+  it('keeps only valid new originSharedId values and safely ignores malformed legacy fields', () => {
+    const raw = {
+      ...populatedBuild(),
+      originSharedId: '  shared:valid-build  ',
+      originCommunityId: 42,
+      originPresetId: { bad: true },
+      notes: null,
+    };
+    const res = decodeBuild(JSON.stringify(raw), data, index);
+    expect(res.error).toBeUndefined();
+    expect(res.build!.originSharedId).toBe('shared:valid-build');
+    expect('originCommunityId' in res.build!).toBe(false);
+    expect('originPresetId' in res.build!).toBe(false);
+    expect(res.build!.notes).toBe('');
+
+    for (const bad of ['', '   ', 'bad id', 'x'.repeat(300), 123, null, {}, []]) {
+      const b = decodeBuild(JSON.stringify({ ...populatedBuild(), originSharedId: bad })).build!;
+      expect('originSharedId' in b).toBe(false);
+      expect(b.originSharedId).toBeUndefined();
+    }
   });
 
   it('preserves unicode text, empty slots, and all six party slots', () => {
@@ -265,7 +309,7 @@ describe('decodeBuild input formats', () => {
   });
 
   it('decodes a raw JSON export that contains a legacy isSample flag', () => {
-    const preset = data.communityBuilds.builds[0].build;
+    const preset = populatedBuild();
     const raw = JSON.stringify({ ...preset, isSample: true });
     const { decoded } = decodedCore(raw);
     expect('isSample' in decoded).toBe(false);

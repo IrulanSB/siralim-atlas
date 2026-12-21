@@ -417,7 +417,7 @@ def spell_claims(name: str, source_raw: str, page_url: str) -> list[dict]:
                 tile = f"{god} God Shop"
                 out.append(claim(
                     "godShop", tile,
-                    f"Craft {name} Gems at Rhea the Enchanter once you buy the inscription at the {tile} (Favor Rank {rank}).",
+                    f"Craft {name} Gems at Rhea the Enchanter using the inscription from the {tile} (Favor Rank {rank}).",
                     page_url, location=tile, cost=f"Favor Rank {rank}", prerequisites=f"Reach Favor Rank {rank} with {god}",
                 ))
                 continue
@@ -543,7 +543,7 @@ def refresh_traits_and_materials(traits: list[dict], materials: list[dict], crea
             creatures_by_material.setdefault(c["materialId"], []).append(c)
 
     fusion_rule = (
-        "Fuse a creature with this creature as the secondary parent into your primary creature. "
+        "Fuse this creature as the secondary parent into a primary creature. "
         "The partner's innate trait becomes the Fused trait."
     )
     mission_detail = (
@@ -572,6 +572,8 @@ def refresh_traits_and_materials(traits: list[dict], materials: list[dict], crea
         if old_fusion or owners:
             if not old_fusion:
                 old_fusion = {"kind": "fusion", "label": "Fused trait", "detail": fusion_rule, "evidence": "game-files", "confidence": "verified"}
+            else:
+                old_fusion = {**old_fusion, "detail": fusion_rule}
             claims.append(old_fusion)
         # trait slot material (game-files)
         if material_name:
@@ -665,7 +667,7 @@ def main() -> int:
 
     data = {name: load(name) for name in [
         "meta", "creatures", "traits", "materials", "spells", "specs", "perks", "relics", "cards",
-        "artifactMods", "gemProps", "reference", "rules", "communityBuilds",
+        "artifactMods", "gemProps", "reference", "rules",
     ]}
 
     old_creatures = data["creatures"]
@@ -742,7 +744,7 @@ def main() -> int:
     notes = []
     for n in reference.get("falseGodNotes", []):
         if "Inscriptions column" in n:
-            notes.append("The Inscriptions column comes from the Siralim Wiki Guilds table; where the wiki table is incomplete, treat the inscription list as partial and check the in-game Guild screen.")
+            notes.append("The Inscriptions column comes from the Siralim Wiki Guilds table; where the wiki table is incomplete, the inscription lists are partial and the in-game Guild screen should be checked.")
         elif n.startswith("Sources: Siralim Ultimate Wiki") or "Rover" in n:
             notes.append("Sources: Siralim Ultimate Wiki \u2014 Guilds, official 2.0 patch notes (runes/portal changes).")
         else:
@@ -750,7 +752,7 @@ def main() -> int:
     reference["falseGodNotes"] = notes
     reference["godsAndRealmsNote"] = (
         "God-to-realm mapping and the Avatar table come from the Siralim Wiki god, realm and Avatar pages plus the installed 2.0 game files. "
-        "Use the in-game Teleportation Shrine to confirm current 2.0 realm assignments."
+        "Current 2.0 realm assignments can be confirmed at the in-game Teleportation Shrine."
     )
     reference["avatars"] = reference.get("avatars", [])
 
@@ -765,10 +767,19 @@ def main() -> int:
         "wikiSpellGems": "Siralim Wiki (wiki.gg) Spell Gems page (property jewels and their God Shops).",
         "wikiCards": "Siralim Wiki (wiki.gg) Cards table — 2.0 card-set collection counts for all 155 sets.",
         "curated": "data/curated/*.json — rule summaries curated from the game and the Siralim Wiki, with evidence noted per fact.",
-        "communityBuilds": "Player-published Siralim Planner links (Gamer of Passion Build Directory, Reddit, Steam Community, Something Awful, YouTube and wiki posts) decoded into build records. They are player builds, not gameplay data: Artifact types/modifiers, Spell Gems, cards, scrolls, personalities and perk ranks are not part of the planner link format and stay empty.",
+        "sharedBuilds": "Owner-approved shared builds compiled by pipeline/build_shared_library.py from data/shared/approved/*.json. Only records explicitly reviewed and approved by the owner are published; each record carries the public submitter credit, reviewer display name, review and approval dates, license (CC BY 4.0 by default) and public provenance. Pending submissions and private contact details are never published. Builds are player submissions, not gameplay data.",
     }
+    shared_path = DATA / "sharedBuilds.json"
+    shared_count = 0
+    if shared_path.exists():
+        try:
+            shared_count = len(json.loads(shared_path.read_text(encoding="utf-8")).get("builds") or [])
+        except (OSError, ValueError):
+            shared_count = 0
+    old_counts = dict(meta.get("counts", {}))
+    old_counts.pop("communityBuilds", None)
     meta["counts"] = {
-        **meta.get("counts", {}),
+        **old_counts,
         "creatures": len(creatures),
         "traits": len(traits),
         "materials": len(materials),
@@ -780,7 +791,7 @@ def main() -> int:
         "artifactMods": len(artifact_mods),
         "gemProps": len(gem_props),
         "creaturesWithStats": sum(1 for c in creatures if c.get("hasStats")),
-        "communityBuilds": len(data["communityBuilds"]["builds"]),
+        "sharedBuilds": shared_count,
     }
     meta["coverage"] = {
         "creatures": coverage(creatures), "traits": coverage(traits), "materials": coverage(materials, ignore_kinds=("traitSlot",)),
@@ -795,7 +806,7 @@ def main() -> int:
         "Card-set collection counts use the wiki's 2.0 Cards table (covers all 155 sets) and are enforced with the game's 2.0 card-effect text.",
         "Some Artifact trait materials (Rodian Mastery, Backer and special boss traits) have no documented standard source on the wiki; they are flagged Unknown.",
         "Spell Gem property Favor tiers are not listed on the wiki Spell Gems table; only the jewel, its God Shop and the 2.0 1-Emblem price change are recorded.",
-        "The Siralim Planner share links used for the community build library encode only traits, Nether traits, specialization, Anointments and Relics. Artifacts, Spell Gems, cards, scrolls and personalities are not part of the link format and are left unplanned unless the author's guide lists them.",
+        "Shared builds: the public Shared builds library contains only owner-approved submissions validated against this snapshot; pending, unapproved or private submissions are never published. No builds are published until the owner reviews and approves them.",
     ]
 
     # 8. Save

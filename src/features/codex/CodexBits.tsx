@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { CheckCircle2, Info, MapPin } from 'lucide-react';
 import { SourceCount, SourceList } from '../../components/SourceCard';
-import type { Perk, SourceClaim } from '../../lib/types';
+import type { Perk, SourceClaim, Trait } from '../../lib/types';
 import { SLOT_LABELS, SLOT_LONG, humanizeTag, orderedSlots } from './codexUtils';
 
 /* ------------------------------------------------------------------ */
@@ -49,7 +49,7 @@ export function PerkBadges({ perk, verbose = false }: { perk: Perk; verbose?: bo
 /* Text provenance                                                      */
 /* ------------------------------------------------------------------ */
 
-export function TextConfidence({ value }: { value: 'verified' | 'community' }) {
+export function TextConfidence({ value }: { value: Trait['textConfidence'] }) {
   return value === 'verified' ? (
     <span className="pill pill-green codex-conf-pill">
       <CheckCircle2 size={12} aria-hidden="true" />
@@ -58,7 +58,7 @@ export function TextConfidence({ value }: { value: 'verified' | 'community' }) {
   ) : (
     <span className="pill pill-gold codex-conf-pill">
       <Info size={12} aria-hidden="true" />
-      Community transcript
+      Wiki transcript
     </span>
   );
 }

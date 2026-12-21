@@ -55,6 +55,10 @@ export interface BasePassiveModel {
   modeled: boolean;
   rules: string[];
   ignored?: string;
+  /** Trait id when this model was built from a Trait (used for non-stacking deduplication). */
+  traitId?: string;
+  /** True when duplicate copies of this effect must not stack (Trait.doesNotStack). */
+  doesNotStack: boolean;
   /** True when the text says "your creatures" / "allies" so the passive applies to the whole party. */
   teamWide: boolean;
   statPct: Partial<Record<StatKey, number>>;
@@ -85,7 +89,7 @@ export interface BasePassiveModel {
 
 function newBasePassive(name: string): BasePassiveModel {
   return {
-    name, modeled: false, rules: [], teamWide: false, statPct: {}, dealtPct: emptyDealt(), takenLessPct: 0, statusTakenLess: {},
+    name, modeled: false, rules: [], doesNotStack: false, teamWide: false, statPct: {}, dealtPct: emptyDealt(), takenLessPct: 0, statusTakenLess: {},
     extraAttacks: 0, barrierPct: 0, spellPotencyPct: 0, attackAppliesStatuses: [], startEnemyStatuses: [],
     startAlliesStatuses: [], periodicEnemyStatuses: [],
     indirectTakenLessPct: 0, alwaysStrong: false, attackIntBlend: 0, spellClassPct: {}, offClassSpellPct: 0,
@@ -500,13 +504,14 @@ function utilityRule(text: string): string | null {
   if (/cannot be (?:reduced|lowered)/i.test(text)) return 'stat-floor protection (no numeric damage change)';
   if (/top of the Timeline/i.test(text)) return 'turn-order priority (approximated as no damage change)';
   if (/resurrect(?:ed|s)?\b/i.test(text)) return 'revive/resurrection utility (approximated as no damage change)';
-  if (/ethereal spell gems/i.test(text)) return 'Ethereal-only effect (planner gems are permanent; no numeric change)';
+  if (/ethereal spell gems/i.test(text)) return 'Ethereal-only effect (modeled gems are permanent; no numeric change)';
   if (/races? (?:of the last \d+ creatures )?(?:are|is) changed|race of the last \d+ creatures/i.test(text)) return 'race-change utility (approximated as no numeric change)';
   return null;
 }
 
 /** Trait-specific rules layered on top of the generic passives. */
 export interface TraitModel extends BasePassiveModel {
+  traitId: string;
   species?: string;
   ashesToAshes?: boolean;
   smolder?: boolean;
@@ -529,7 +534,12 @@ export interface TraitModel extends BasePassiveModel {
 }
 
 function buildTraitModel(trait: Trait): TraitModel {
-  const model: TraitModel = { ...newBasePassive(trait.name), species: trait.creature || undefined };
+  const model: TraitModel = {
+    ...newBasePassive(trait.name),
+    traitId: trait.id,
+    doesNotStack: trait.doesNotStack === true,
+    species: trait.creature || undefined,
+  };
   const text = (trait.text || '').replace(/\s+/g, ' ').trim();
   parseGenericPassives(model, text);
 
@@ -749,7 +759,7 @@ function buildSpellModel(spell: Spell): SpellModel {
     for (const s of statusesFromList(tail)) if (!model.applies.includes(s)) model.applies.push(s);
   }
 
-  // Named interactions for the Burning spell package (and Chain Lightning for a representative community build).
+  // Named interactions for the Burning spell package (and Chain Lightning for a representative shared build).
   if (name === 'inferno') {
     model.extendBurning = 1;
     model.boostBurningPotency = 1.0;

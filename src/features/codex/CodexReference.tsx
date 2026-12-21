@@ -348,10 +348,9 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
         <Info size={16} aria-hidden="true" />
         <div>
           <p>
-            <strong>Where these tables come from.</strong> Reference tables are compiled from community
-            sheets and the Siralim Ultimate Wiki, then reconciled with the installed 2.0 build and official
-            patch notes where possible. Community sources can lag behind live patches, so confirm exact
-            numbers in game.
+            <strong>Where these tables come from.</strong> Reference tables are compiled from the Siralim
+            Ultimate Wiki and installed 2.0 game data, then reconciled with official 2.0 patch notes where
+            possible. Wiki pages can lag behind live patches, so confirm exact numbers in the game.
           </p>
           <div className="codex-ref-links">
             <a href={wikiUrl} target="_blank" rel="noreferrer noopener">

@@ -7,11 +7,11 @@
  * costs). Nothing here is saved or shared; it is a view over a build.
  */
 import type {
-  AppData, Build, CardSet, CommunityBuildRecord, Creature, DataIndexes, Guild, PartySlot, Perk, Relic,
-  SourceClaim, Spec, Spell, Trait,
+  AppData, Build, CardSet, Creature, DataIndexes, Guild, PartySlot, Perk, Relic,
+  SharedBuildRecord, SourceClaim, Spec, Spell, Trait,
 } from './types';
 import { artifactCost, relicCostTotal, specPerks } from './build';
-import { COMMUNITY_DIRECTORY_URL, communityBuildById } from './community';
+import { sharedBuildById } from './sharedBuilds';
 
 /* --------------------------------------------------------------------------
    Phases
@@ -190,22 +190,29 @@ export interface GuideTotals {
 export interface GuideLink { label: string; url: string; }
 
 export interface GuideOrigin {
-  kind: 'community' | 'custom';
-  /** Community build display name. */
+  kind: 'shared' | 'custom';
+  /** Shared build display name. */
   name?: string;
   author?: string;
-  sourceLabel?: string;
+  credit?: string;
+  reviewer?: string;
+  reviewedAt?: string;
+  reviewerNote?: string;
+  approvedAt?: string;
   sourceUrl?: string;
   plannerUrl?: string;
-  directoryUrl: string;
   stageLabel?: string;
   rd?: number | null;
-  confidenceLabel?: string;
   description?: string;
   mandatory?: string;
   setup?: string;
   gate?: string;
   weakness?: string;
+  whenToUse?: string;
+  anointNotes?: string;
+  relicNotes?: string;
+  provenanceNote?: string;
+  license?: string;
   missing: string[];
 }
 
@@ -213,6 +220,8 @@ export interface BuildGuide {
   phases: { meta: GuidePhaseMeta; steps: GuideStep[] }[];
   shopping: ShoppingGroup[];
   totals: GuideTotals;
+  origin: GuideOrigin;
+  /** Backward-compatible alias for `origin`. */
   community: GuideOrigin;
   links: GuideLink[];
   spec: Spec | null;
@@ -323,7 +332,7 @@ function specWhere(spec: Spec): string {
 function guildClaim(guild: Guild, data: AppData): SourceClaim {
   return {
     kind: 'guild',
-    label: 'Siralim Ultimate Wiki — Guilds (community)',
+    label: 'Siralim Ultimate Wiki — Guilds',
     detail: `${guild.name}: ${guild.bonuses.join(', ')}. Currency: ${guild.currency}. ${data.reference.guildNotes}`,
     evidence: 'wiki',
     confidence: 'community',
@@ -408,14 +417,23 @@ function linkLabelFromUrl(url: string): string {
 /* --------------------------------------------------------------------------
    Main builder
    -------------------------------------------------------------------------- */
+export interface BuildGuideOptions {
+  /** Shared library record for this build when known; defaults to looking up build.originSharedId. */
+  shared?: SharedBuildRecord | null;
+  /** Alias for `shared`. */
+  origin?: SharedBuildRecord | null;
+  /** Backward-compatible alias for `shared`. */
+  community?: SharedBuildRecord | null;
+}
+
 export function buildAcquisitionGuide(
   build: Build,
   data: AppData,
   index: DataIndexes,
-  opts: { community?: CommunityBuildRecord | null } = {},
+  opts: BuildGuideOptions = {},
 ): BuildGuide {
-  const community = opts.community ?? communityBuildById(data, build.originCommunityId);
-  const depthHint = community ? stageToHint(community.stage) : null;
+  const shared = opts.shared ?? opts.origin ?? opts.community ?? sharedBuildById(data, build.originSharedId);
+  const depthHint = shared ? stageToHint(shared.stage) : null;
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
 
   const phaseSteps = new Map<GuidePhaseId, GuideStep[]>();
@@ -477,7 +495,7 @@ export function buildAcquisitionGuide(
       where: specWhere(spec),
       bullets: [
         ...reqClaims.map((c) => shortText(c.detail ?? c.label, 220)),
-        'If you started as another specialization, complete the Everett project at the Wardrobe to switch.',
+        'If another specialization was chosen at New Game, complete the Everett project at the Wardrobe to switch.',
       ],
       claims: spec.unlock ?? [],
     });
@@ -602,7 +620,7 @@ export function buildAcquisitionGuide(
       cost: `${nf(craftEach * plannedArtifacts.length)} Brimstone`,
       bullets: [
         `Types: ${[...typesCount.entries()].map(([name, n]) => `${name}${n > 1 ? ` ×${n}` : ''}`).join(', ')}.`,
-        'Artifact slots open as you upgrade: Stat Slot I at tier 3, Trick Slot I at 5, Stat Slot II at 10, Trait Slot at 15, Trick Slot II at 25, Stat Slot III at 35, Spell Slot at 50. The post-50 extra upgrade opens the Nether Slot.',
+        'Artifact slots unlock at these tiers: Stat Slot I at tier 3, Trick Slot I at 5, Stat Slot II at 10, Trait Slot at 15, Trick Slot II at 25, Stat Slot III at 35, Spell Slot at 50. The post-50 extra upgrade opens the Nether Slot.',
       ],
       items: plannedArtifacts.map((e) => ({
         label: e.label,
@@ -685,7 +703,7 @@ export function buildAcquisitionGuide(
     });
   }
   // Trait materials apply to every planned Artifact Trait Slot, even when the rest of the Artifact plan is empty
-  // (community planner links encode the trait but not the Artifact type/tier).
+  // (shared build planner links encode the trait but not the Artifact type/tier).
   for (const { slot, i } of slotIndexes) {
     if (!slot.artifactTraitId) continue;
     const trait = index.traitById.get(slot.artifactTraitId);
@@ -1297,26 +1315,32 @@ export function buildAcquisitionGuide(
   };
 
   /* --- Origin + external links --- */
-  const origin: GuideOrigin = community ? {
-    kind: 'community',
-    name: community.name,
-    author: community.author,
-    sourceLabel: community.sourceLabel,
-    sourceUrl: community.sourceUrl,
-    plannerUrl: community.plannerUrl,
-    directoryUrl: community.directoryUrl || COMMUNITY_DIRECTORY_URL,
-    stageLabel: community.stageLabel,
-    rd: community.rd,
-    confidenceLabel: community.confidenceLabel,
-    description: community.description,
-    mandatory: community.mandatory,
-    setup: community.setup,
-    gate: community.gate,
-    weakness: community.weakness,
-    missing: community.extras.missing,
+  const origin: GuideOrigin = shared ? {
+    kind: 'shared',
+    name: shared.name,
+    author: shared.author,
+    credit: shared.credit,
+    reviewer: shared.reviewer,
+    reviewedAt: shared.reviewedAt,
+    reviewerNote: shared.reviewerNote ?? '',
+    approvedAt: shared.approvedAt,
+    sourceUrl: shared.sourceUrl ?? undefined,
+    plannerUrl: shared.plannerUrl ?? undefined,
+    stageLabel: shared.stageLabel,
+    rd: shared.rd,
+    description: shared.description ?? '',
+    mandatory: shared.mandatory ?? '',
+    setup: shared.setup ?? '',
+    gate: shared.gate ?? '',
+    weakness: shared.weakness ?? '',
+    whenToUse: shared.whenToUse ?? '',
+    anointNotes: shared.anointNotes ?? '',
+    relicNotes: shared.relicNotes ?? '',
+    provenanceNote: shared.provenanceNote ?? '',
+    license: shared.license,
+    missing: Array.isArray(shared.extras?.missing) ? shared.extras.missing : [],
   } : {
     kind: 'custom',
-    directoryUrl: COMMUNITY_DIRECTORY_URL,
     missing: [],
   };
 
@@ -1337,7 +1361,7 @@ export function buildAcquisitionGuide(
 
   const empty = phases.length === 0 && shopping.length === 0;
 
-  return { phases, shopping, totals, community: origin, links, spec, empty };
+  return { phases, shopping, totals, origin, community: origin, links, spec, empty };
 }
 
 interface CreatureNeed {

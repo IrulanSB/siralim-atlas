@@ -4,7 +4,7 @@
     "ruleset": "Siralim Ultimate 2.0",
     "notes": [
       "Curated scenario source for pipeline/build_scenarios.py. The builder is fully offline and reads only this file plus public/data/creatures.json, traits.json, spells.json, gemProps.json, reference.json and meta.json.",
-      "Rodian Master teams were transcribed from the Siralim Wiki Rodian Creature Masters page (community-maintained table, itself sourced from Aster's Steam guide) on 2026-12-20. Two wiki spelling errors were resolved to canonical creature names (Gloopidator -> Gloopdiator; Manticore Conquerer -> Manticore Conqueror). All 156 teams resolve to real creature IDs with base stats. 33 teams intentionally repeat one or more creature IDs exactly as printed in the wiki table; duplicate creature IDs are allowed and preserved for Master team waves (unlike realm family stacks and representative packs, which require six distinct creatures).",
+      "Rodian Master teams were transcribed from the Siralim Wiki Rodian Creature Masters page (legacy wiki table, itself sourced from Aster's Steam guide) on 2026-12-20. Two wiki spelling errors were resolved to canonical creature names (Gloopidator -> Gloopdiator; Manticore Conquerer -> Manticore Conqueror). All 156 teams resolve to real creature IDs with base stats. 33 teams intentionally repeat one or more creature IDs exactly as printed in the wiki table; duplicate creature IDs are allowed and preserved for Master team waves (unlike realm family stacks and representative packs, which require six distinct creatures).",
       "Nether Boss trait names and tier descriptions were transcribed from the Siralim Wiki Nether Bosses page on 2026-12-20. Tier depths follow the wiki order (Tier 1: 70+5*i, Tier 2: 245+5*i, Tier 3: 420+5*i).",
       "Gate god traits and the Difficulty 1-10 enemy level table come from the Siralim Wiki Gate of the Gods page; god-to-realm mapping comes from reference.json. God stats are not documented, so Gate scenarios use a clearly labelled proxy whose base stats are the average base stats of all statted creatures, proxy class Chaos, followed by 5 deterministic real creatures from the god's realm. The proxy enemy is marked isBoss=true, so the engine scales the proxy base stats at the enemy level (level x base x 30% neutral personality) and then applies benchmark boss multipliers: health x25, attack x1.25, intelligence x1.25, defense x1.15, speed x0.9. Gate god challenge trait, Nether Orbs and other god-specific mechanics are unmodeled and disclosed in every Gate scenario's description, provenance, notes and unmodeled list.",
       "Story boss realms/depths come from the Siralim Ultimate JP Wiki walkthrough (Realm 1~30 and Realm 31~63, accessed 2026-12-20) and boss names from the installed 2.0 game strings. Boss stats and companions are not documented; story scenarios carry no waves.",
@@ -265,7 +265,7 @@
       "name": "Kiichi",
       "realm": "Blood Grove",
       "realmDepth": 3,
-      "description": "Story boss at Realm Depth 3 in the Blood Grove. Apocranox asks you to track down and tame Kiichi, an Eft, to help search for the Ultimate Nether Orb; she fights when cornered.",
+      "description": "Story boss at Realm Depth 3 in the Blood Grove. Apocranox asks the player to track down and tame Kiichi, an Eft, to help search for the Ultimate Nether Orb; she fights when cornered.",
       "tags": [
         "story",
         "boss",
@@ -284,7 +284,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 3 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 3 in Blood Grove.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 3 in Blood Grove.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth1~3 Blood Grove",
@@ -302,7 +302,7 @@
       "name": "Myrtle",
       "realm": "Frostbite Caverns",
       "realmDepth": 6,
-      "description": "Story boss at Realm Depth 6 in Frostbite Caverns. Azural asks you to stop a giant Cruncher called Myrtle that has eaten his construction stockpile; defeating her unlocks Projects.",
+      "description": "Story boss at Realm Depth 6 in Frostbite Caverns. Azural asks the player to stop a giant Cruncher called Myrtle that has eaten his construction stockpile; defeating her unlocks Projects.",
       "tags": [
         "story",
         "boss",
@@ -321,7 +321,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 6 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 6 in Frostbite Caverns.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 6 in Frostbite Caverns.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth4~6 Frostbite Caverns",
@@ -339,7 +339,7 @@
       "name": "Loid",
       "realm": "Caustic Reactor",
       "realmDepth": 9,
-      "description": "Story boss at Realm Depth 9 in Caustic Reactor. Venedon sends you after Loid, a Maniac who stole the Fusion tools; defeating him unlocks Fusion.",
+      "description": "Story boss at Realm Depth 9 in Caustic Reactor. Venedon sends the player after Loid, a Maniac who stole the Fusion tools; defeating him unlocks Fusion.",
       "tags": [
         "story",
         "boss",
@@ -358,7 +358,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 9 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 9 in Caustic Reactor.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 9 in Caustic Reactor.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth7~9 Caustic Reactor",
@@ -376,7 +376,7 @@
       "name": "Giran",
       "realm": "Titan's Wound",
       "realmDepth": 12,
-      "description": "Story boss at Realm Depth 12 in Titan's Wound. Giran ambushes you while you search for Hebron and Damaos.",
+      "description": "Story boss at Realm Depth 12 in Titan's Wound. Giran ambushes the player while searching for Hebron and Damaos.",
       "tags": [
         "story",
         "boss",
@@ -395,7 +395,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 12 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 12 in Titan's Wound.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 12 in Titan's Wound.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth10~12 Titan's Wound",
@@ -432,7 +432,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 15 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 15 in Path of the Damned.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 15 in Path of the Damned.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth13~15 Path of the Damned",
@@ -450,7 +450,7 @@
       "name": "Aspects of Meraxis (Meraxis Trial)",
       "realm": "The Swamplands",
       "realmDepth": 18,
-      "description": "Story trial at Realm Depth 18 in The Swamplands. Meraxis conjures six Aspects — Genggai, Shijian, Donji, Chuntian, Xiatian and Qiuji — to test whether you are worthy of the Nature Orb.",
+      "description": "Story trial at Realm Depth 18 in The Swamplands. Meraxis conjures six Aspects — Genggai, Shijian, Donji, Chuntian, Xiatian and Qiuji — to test whether the player is worthy of the Nature Orb.",
       "tags": [
         "story",
         "boss",
@@ -471,7 +471,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 18 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 18 in The Swamplands.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 18 in The Swamplands.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth16~18 The Swamplands",
@@ -510,7 +510,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 21 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 21 in Refuge of the Magi.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 21 in Refuge of the Magi.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth19~21 Refuge of the Magi",
@@ -528,7 +528,7 @@
       "name": "Spoonor",
       "realm": "Great Pandemonium",
       "realmDepth": 24,
-      "description": "Story boss at Realm Depth 24 in Great Pandemonium. Vulcanar points you to Spoonor, who refuses to hand over the Chaos Orb.",
+      "description": "Story boss at Realm Depth 24 in Great Pandemonium. Vulcanar points the player to Spoonor, who refuses to hand over the Chaos Orb.",
       "tags": [
         "story",
         "boss",
@@ -547,7 +547,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 24 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 24 in Great Pandemonium.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 24 in Great Pandemonium.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth22~24 Great Pandemonium",
@@ -565,7 +565,7 @@
       "name": "Qila",
       "realm": "Azure Dream",
       "realmDepth": 27,
-      "description": "Story boss at Realm Depth 27 in Azure Dream. Qila, Surathli's guardian, tests you in battle for the Life Orb.",
+      "description": "Story boss at Realm Depth 27 in Azure Dream. Qila, Surathli's guardian, tests the player in battle for the Life Orb.",
       "tags": [
         "story",
         "boss",
@@ -584,7 +584,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 27 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 27 in Azure Dream.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 27 in Azure Dream.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth25~27 Azure Dream",
@@ -602,7 +602,7 @@
       "name": "Vitja & Gemlings",
       "realm": "Temple of Lies",
       "realmDepth": 30,
-      "description": "Story boss at Realm Depth 30 in Temple of Lies. Aurum sends you to destroy Vitja and her animated Gemling army so their hearts can awaken the five Lesser Nether Orbs.",
+      "description": "Story boss at Realm Depth 30 in Temple of Lies. Aurum sends the player to destroy Vitja and her animated Gemling army so their hearts can awaken the five Lesser Nether Orbs.",
       "tags": [
         "story",
         "boss",
@@ -622,7 +622,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 30 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 30 in Temple of Lies.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 30 in Temple of Lies.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth28~30 Temple of Lies",
@@ -660,7 +660,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 33 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 33 in Cutthroat Jungle.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 33 in Cutthroat Jungle.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth31~33 Cutthroat Jungle",
@@ -697,7 +697,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 36 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 36 in Arachnid Nest.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 36 in Arachnid Nest.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth34~36 Arachnid Nest",
@@ -715,7 +715,7 @@
       "name": "Lucius, King of Nex",
       "realm": "Eternity's End",
       "realmDepth": 39,
-      "description": "Story boss at Realm Depth 39 in Eternity's End. Lucius, King of Nex, fights you over the Ultimate Nether Orb while Caliban intervenes in the confrontation; defeating him unlocks the Goblet of Trials and Refinery.",
+      "description": "Story boss at Realm Depth 39 in Eternity's End. Lucius, King of Nex, fights the player over the Ultimate Nether Orb while Caliban intervenes in the confrontation; defeating him unlocks the Goblet of Trials and Refinery.",
       "tags": [
         "story",
         "boss",
@@ -735,7 +735,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 39 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 39 in Eternity's End.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 39 in Eternity's End.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth37~39 Eternity's End",
@@ -753,7 +753,7 @@
       "name": "Tellur",
       "realm": "Where the Dead Ships Dwell",
       "realmDepth": 42,
-      "description": "Story boss at Realm Depth 42 in Where the Dead Ships Dwell. Tellur returns promising a quick and painless kill after your previous escape.",
+      "description": "Story boss at Realm Depth 42 in Where the Dead Ships Dwell. Tellur returns promising a quick and painless kill after the player's previous escape.",
       "tags": [
         "story",
         "boss",
@@ -772,7 +772,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 42 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 42 in Where the Dead Ships Dwell.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 42 in Where the Dead Ships Dwell.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth40~42 Where the Dead Ships Dwell",
@@ -809,7 +809,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 45 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 45 in Faraway Enclave.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 45 in Faraway Enclave.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth43~45 Faraway Enclave",
@@ -846,7 +846,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 48 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 48 in The Barrens.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 48 in The Barrens.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth46~48 The Barrens",
@@ -883,7 +883,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 51 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 51 in Unsullied Meadows.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 51 in Unsullied Meadows.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth49~51 Unsullied Meadows",
@@ -920,7 +920,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 54 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 54 in Bastion of the Void.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 54 in Bastion of the Void.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth52~54 Bastion of the Void",
@@ -957,7 +957,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 57 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 57 in Torture Chamber.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 57 in Torture Chamber.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth55~57 Torture Chamber",
@@ -994,7 +994,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 60 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 60 in Kingdom of Heretics.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 60 in Kingdom of Heretics.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Depth58~60 Kingdom of Heretics",
@@ -1034,7 +1034,7 @@
         {
           "kind": "story-walkthrough",
           "label": "Story realm and Realm Depth 64 — Siralim Ultimate JP Wiki walkthrough",
-          "detail": "Community walkthrough places the encounter at Realm Depth 64 in Sanctum Umbra.",
+          "detail": "Wiki walkthrough places the encounter at Realm Depth 64 in Sanctum Umbra.",
           "evidence": "wiki",
           "confidence": "community",
           "sourceRef": "Realm Death 64",

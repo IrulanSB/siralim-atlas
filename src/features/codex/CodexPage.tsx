@@ -585,7 +585,7 @@ export function CodexPage() {
               ))}
             </div>
             <span className="codex-shelf-hint">
-              Trait slot and Spell slot materials (2) are documented with the planner&rsquo;s Artifact rules.
+              Trait slot and Spell slot materials (2) are documented with the Artifact rules.
             </span>
           </>
         );

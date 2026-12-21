@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { Build } from './types';
 import { useAppData } from './data';
 import { createEmptyBuild, normalizeBuildGems } from './build';
+import { migrateLegacyBuild, migrateStoredBuilds } from './buildMigration';
 
 const STORAGE_KEY = 'siralim-atlas.builds.v1';
 
@@ -17,12 +18,11 @@ interface BuildsContextValue {
 
 const BuildsContext = createContext<BuildsContextValue | null>(null);
 
-function loadStored(): Build[] | null {
+function loadStoredRaw(): unknown {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as Build[]) : null;
+    return JSON.parse(raw);
   } catch {
     return null;
   }
@@ -38,22 +38,27 @@ function saveStored(builds: Build[]): void {
 
 export function BuildsProvider({ children }: { children: React.ReactNode }) {
   const { data, index } = useAppData();
+  const initialMigration = useRef(false);
   const [builds, setBuilds] = useState<Build[]>(() => {
-    const stored = loadStored();
-    if (!stored) return [];
-    // The old auto-seeded "sample" builds are retired; drop them from existing local libraries.
-    // Normalize gem arrays to the current data snapshot without touching names/ids.
-    return stored
-      .filter((b) => !b.isSample)
-      .map((b) => normalizeBuildGems(b, data, index));
+    const stored = loadStoredRaw();
+    if (stored === null) return [];
+    // One-time migration of the persisted library: drop retired sample builds, strip dead
+    // community origins/generated notes (keeping user notes) and normalize gem arrays.
+    const migrated = migrateStoredBuilds(stored);
+    try {
+      initialMigration.current = JSON.stringify(migrated) !== JSON.stringify(stored);
+    } catch {
+      initialMigration.current = true;
+    }
+    return migrated.map((b) => normalizeBuildGems(b, data, index));
   });
   const firstPersist = useRef(true);
   useEffect(() => {
-    // Only write after mount; the initializer already persisted or loaded.
+    // Only write after mount; persist the one-time migration result right away.
     if (firstPersist.current) {
       firstPersist.current = false;
-      const stored = loadStored();
-      if (stored === null) saveStored(builds);
+      const stored = loadStoredRaw();
+      if (stored === null || initialMigration.current) saveStored(builds);
       return;
     }
     saveStored(builds);
@@ -74,13 +79,14 @@ export function BuildsProvider({ children }: { children: React.ReactNode }) {
 
   const importBuild = useCallback((build: Build) => {
     const now = new Date().toISOString();
+    const source = migrateLegacyBuild(build) ?? build;
     const copy: Build = {
-      ...build,
+      ...source,
       id: `build_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`,
-      createdAt: build.createdAt || now,
+      createdAt: source.createdAt || now,
       updatedAt: now,
       isSample: undefined,
-      party: build.party.map((s) => ({ ...s, id: `slot_${Math.random().toString(36).slice(2, 9)}` })),
+      party: source.party.map((s) => ({ ...s, id: `slot_${Math.random().toString(36).slice(2, 9)}` })),
     };
     const normalized = normalizeBuildGems(copy, data, index);
     setBuilds((prev) => [normalized, ...prev]);
@@ -104,8 +110,9 @@ export function BuildsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const duplicateBuild = useCallback((id: string) => {
-    const source = builds.find((b) => b.id === id);
-    if (!source) return null;
+    const found = builds.find((b) => b.id === id);
+    if (!found) return null;
+    const source = migrateLegacyBuild(found) ?? found;
     const now = new Date().toISOString();
     const copy: Build = {
       ...source,

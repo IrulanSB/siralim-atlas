@@ -498,7 +498,7 @@ export function SlotEditor({
           {!artTraitUnlocked ? (
             <p className="wb-hint is-warn">
               <Lock size={13} aria-hidden="true" />
-              Unlocks at Artifact tier 15 (currently tier {artTier}). You can plan the trait now — Checks flags it until the tier is raised.
+              Unlocks at Artifact tier 15 (currently tier {artTier}). The trait can be planned now — Checks flags it until the tier is raised.
             </p>
           ) : null}
         </div>
@@ -539,7 +539,7 @@ export function SlotEditor({
         />
         <p className="wb-footnote">
           <Info size={13} aria-hidden="true" />
-          <span>Saved locally with this build. Notes are for you — Checks does not read them.</span>
+          <span>Saved with this build. Notes are not read by Checks.</span>
         </p>
       </Card>
     </div>

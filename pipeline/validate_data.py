@@ -1,11 +1,13 @@
 """Validate the generated public/data shards. Exits non-zero on hard failures."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
 import sys
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -40,7 +42,7 @@ cards = load("cards.json")
 artifact_mods = load("artifactMods.json")
 gem_props = load("gemProps.json")
 reference = load("reference.json")
-community = load("communityBuilds.json")
+shared_shard = load("sharedBuilds.json")
 scenarios_shard = load("scenarios.json")
 
 shards = {
@@ -175,18 +177,847 @@ if tier_costs[50] + rules["artifactCosts"]["extraUpgrade"] != rules["artifactCos
 if len(rules["artifactCosts"]["tierUpgrade"]) != 49:
     err("artifactCosts: expected 49 tier upgrades")
 
-# Community build library (player builds; not part of the record coverage ledger).
-cbuilds = community.get("builds") or []
-if len(cbuilds) != meta["counts"].get("communityBuilds"):
-    err(f"communityBuilds: count {len(cbuilds)} != meta {meta['counts'].get('communityBuilds')}")
-cb_ids = [b.get("id") for b in cbuilds]
-if len(set(cb_ids)) != len(cb_ids):
-    err("communityBuilds: duplicate ids")
-for b in cbuilds:
-    if not b.get("plannerUrl", "").startswith("https://"):
-        err(f"communityBuilds:{b.get('id')}: missing plannerUrl")
-    if not isinstance(b.get("build"), dict) or len(b["build"].get("party", [])) != 6:
-        err(f"communityBuilds:{b.get('id')}: build must have six party slots")
+# ---------------------------------------------------------------------------
+# Shared builds library shard (public/data/sharedBuilds.json)
+# Owner-approved public records only; empty is valid.
+# ---------------------------------------------------------------------------
+SHARED_SCHEMA_VERSION = 1
+SHARED_REVIEW_POLICY = "owner-approved-shared-builds"
+SHARED_STAGES = ("story", "post-story", "gotg", "guilds", "unknown")
+SHARED_STAGE_LABELS = {
+    "story": "Story · RD 1–64",
+    "post-story": "Post-story · RD 65+",
+    "gotg": "Gate of the Gods · RD 240+",
+    "guilds": "Guilds · RD 415+",
+    "unknown": "Stage not stated",
+}
+SHARED_LICENSES = {"cc-by-4.0"}
+SHARED_TITLE_MIN, SHARED_TITLE_MAX = 3, 70
+SHARED_CREDIT_MIN, SHARED_CREDIT_MAX = 2, 60
+SHARED_SUMMARY_MIN, SHARED_SUMMARY_MAX = 20, 160
+SHARED_STRATEGY_MIN, SHARED_STRATEGY_MAX = 80, 4000
+SHARED_OPTIONAL_STRATEGY_MAX = 4000
+SHARED_RD_MIN, SHARED_RD_MAX = 1, 600
+SHARED_TAGS_MAX = 4
+SHARED_URL_MAX = 500
+SHARED_BUILD_NAME_MAX = 120
+SHARED_NOTES_MAX = 2000
+SHARED_SLOT_NOTES_MAX = 500
+SHARED_ID_MAX = 120
+SHARED_MAX_REVIEWER = 60
+SHARED_MAX_REVIEWER_NOTE = 1000
+SHARED_MAX_PROVENANCE_NOTE = 500
+SHARED_MAX_CONTENT_WARNINGS = 10
+SHARED_CONTENT_WARNING_MAX = 200
+SHARED_MAX_ISO_LEN = 40
+SHARED_SUBMISSION_TAGS = (
+    "beginner-friendly", "budget", "no-relics", "endgame", "boss-killer", "speed-farm",
+    "auto-battler", "tanky", "glass-cannon", "combo", "low-apm", "high-apm", "realm-push",
+    "experimental", "thematic",
+)
+SHARED_TAGS_SET = set(SHARED_SUBMISSION_TAGS)
+SHARED_REQUIRED_FIELDS = {
+    "id", "slug", "name", "buildName", "specId", "specName", "anySpec", "stage", "stageLabel",
+    "rd", "experimental", "tags", "author", "credit", "description", "license", "reviewer",
+    "reviewedAt", "approvedAt", "publishedRevision", "provenanceNote", "build", "extras",
+}
+SHARED_OPTIONAL_FIELDS = {
+    "submissionId", "whenToUse", "mandatory", "gate", "weakness", "setup", "anointNotes",
+    "relicNotes", "contentWarnings", "reviewerNote", "sourceUrl", "plannerUrl",
+}
+SHARED_FIELDS = SHARED_REQUIRED_FIELDS | SHARED_OPTIONAL_FIELDS
+SHARED_STRATEGY_FIELDS = ("whenToUse", "mandatory", "gate", "weakness", "setup", "anointNotes", "relicNotes")
+SHARED_BUILD_FIELDS = {
+    "id", "name", "createdAt", "updatedAt", "dataVersion", "notes", "specializationId", "party",
+    "perkRanks", "anointments", "ascensionAllSpecs", "relics", "cardTargets", "guildTargets",
+}
+SHARED_SLOT_FIELDS = {"id", "creatureId", "fusionId", "artifact", "artifactTraitId", "nether", "gems", "notes"}
+SHARED_ARTIFACT_FIELDS = {"typeId", "tier", "extraUpgrade", "statSlots", "trickSlots", "spellSlotId"}
+SHARED_NETHER_FIELDS = {"enabled", "rarity", "traitIds", "spellIds", "extraGemSlots", "note"}
+SHARED_GEM_FIELDS = {"spellId", "tier", "propertyIds"}
+SHARED_RELIC_FIELDS = {"id", "relicId", "bearer", "rank"}
+SHARED_EXTRAS_FIELDS = {
+    "fusionCount", "anointmentCount", "relicCount", "netherTraitCount", "artifactTraitCount",
+    "creatureCount", "missing",
+}
+SHARED_MISSING_VALUES = {"Artifacts", "Spell Gems", "Specialization perks", "Cards"}
+SHARED_FORBIDDEN_RE = re.compile(
+    r"rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium",
+    re.I,
+)
+SHARED_LEGACY_RE = re.compile(r"originCommunityId|communityBuilds|build_community_library|data/community|community:")
+SHARED_EMAIL_RE = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I)
+SHARED_HTML_TAG_RE = re.compile(r"<\s*/?\s*[a-zA-Z!?][^>]*>")
+SHARED_SCRIPT_TEXT_RE = re.compile(r"\b(?:javascript|vbscript)\s*:", re.I)
+SHARED_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def shared_is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def shared_parse_iso(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    raw = value.strip()
+    if raw.endswith("Z") or raw.endswith("z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def shared_nonempty_str(v) -> bool:
+    return isinstance(v, str) and bool(v.strip())
+
+
+def shared_normalize_text(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def shared_text_problem(text: str) -> str | None:
+    if SHARED_CONTROL_RE.search(text):
+        return "contains unsupported control characters"
+    if SHARED_HTML_TAG_RE.search(text) or SHARED_SCRIPT_TEXT_RE.search(text):
+        return "contains HTML or script markup; plain text only"
+    if SHARED_EMAIL_RE.search(text):
+        return "contains an email address; remove personal contact details"
+    return None
+
+
+def check_shared_public_text(owner: str, label: str, value, *, min_len: int = 0, max_len: int,
+                             single_line: bool = False, required: bool = True) -> str:
+    if not isinstance(value, str):
+        err(f"sharedBuilds:{owner}: {label} must be a string")
+        return ""
+    text = shared_normalize_text(value)
+    if not text:
+        if required:
+            err(f"sharedBuilds:{owner}: {label} is required")
+        return ""
+    if single_line and "\n" in text:
+        err(f"sharedBuilds:{owner}: {label} must be a single line")
+    n = len(text)
+    if n < min_len:
+        err(f"sharedBuilds:{owner}: {label} must be at least {min_len} characters (currently {n})")
+    elif n > max_len:
+        err(f"sharedBuilds:{owner}: {label} must be at most {max_len} characters (currently {n})")
+    problem = shared_text_problem(text)
+    if problem:
+        err(f"sharedBuilds:{owner}: {label} {problem}")
+    return text
+
+
+def shared_prop_slots_for_tier(tier: int) -> int:
+    if tier >= 15:
+        return 3
+    if tier >= 10:
+        return 2
+    if tier >= 5:
+        return 1
+    return 0
+
+
+def check_shared_url(owner: str, field: str, url, *, planner: bool):
+    if url is None:
+        return
+    if not isinstance(url, str) or not url.strip():
+        err(f"sharedBuilds:{owner}: {field} must be a non-empty https URL or null")
+        return
+    url = url.strip()
+    if len(url) > SHARED_URL_MAX:
+        err(f"sharedBuilds:{owner}: {field} must be at most {SHARED_URL_MAX} characters")
+        return
+    problem = shared_text_problem(url)
+    if problem:
+        err(f"sharedBuilds:{owner}: {field} {problem}")
+        return
+    parsed = urlparse(url)
+    if parsed.scheme != "https":
+        err(f"sharedBuilds:{owner}: {field} must use https")
+    if parsed.username or parsed.password:
+        err(f"sharedBuilds:{owner}: {field} must not contain credentials")
+    host = (parsed.hostname or "").lower()
+    if not host:
+        err(f"sharedBuilds:{owner}: {field} missing host")
+        return
+    if (
+        host == "localhost"
+        or host.endswith(".localhost")
+        or host.endswith(".local")
+        or host.endswith(".internal")
+    ):
+        err(f"sharedBuilds:{owner}: {field} must be a public host")
+    try:
+        ip = ipaddress.ip_address(host.strip("[]"))
+        if not ip.is_global:
+            err(f"sharedBuilds:{owner}: {field} must be a public host")
+    except ValueError:
+        if "." not in host:
+            err(f"sharedBuilds:{owner}: {field} must be a public host")
+    if SHARED_FORBIDDEN_RE.search(url):
+        err(f"sharedBuilds:{owner}: {field} references a forbidden provider")
+    if planner:
+        if host != "berated-bert.github.io" or not (
+            parsed.path == "/siralim-planner" or parsed.path.startswith("/siralim-planner/")
+        ):
+            err(f"sharedBuilds:{owner}: {field} must be a berated-bert.github.io/siralim-planner/ link")
+
+
+shared_spec_by_id = {s["id"]: s for s in specs}
+shared_perk_by_id = {p["id"]: p for p in perks}
+shared_relic_by_id = {r["id"]: r for r in relics}
+shared_card_by_id = {c["id"]: c for c in cards}
+shared_guild_ids = {g["id"] for g in reference.get("guilds", [])}
+shared_creature_ids = {c["id"] for c in creatures}
+shared_trait_ids = {t["id"] for t in traits}
+shared_spell_ids = {s["id"] for s in spells}
+shared_gem_prop_ids = {g["id"] for g in gem_props}
+shared_art_mod_by_id = {m["id"]: m for m in artifact_mods}
+shared_artifact_type_ids = {t["id"] for t in rules["artifactTypes"]}
+shared_max_tier = rules["artifactRules"]["maxTier"]
+shared_slot_rules = rules["artifactSlots"]
+shared_stat_tiers = [s["tier"] for s in shared_slot_rules if s.get("type") == "stat"]
+shared_trick_tiers = [s["tier"] for s in shared_slot_rules if s.get("type") == "trick"]
+shared_trait_tier = next((s["tier"] for s in shared_slot_rules if s.get("type") == "trait"), 15)
+shared_spell_tier = next((s["tier"] for s in shared_slot_rules if s.get("type") == "spell"), 50)
+shared_nether_tier = next((s["tier"] for s in shared_slot_rules if s.get("type") == "nether"), 50)
+shared_nether_needs_extra = next(
+    (bool(s.get("requiresExtraUpgrade")) for s in shared_slot_rules if s.get("type") == "nether"), True
+)
+shared_default_gem_slots = rules["spellGemRules"]["defaultSlots"]
+shared_max_gem_tier = rules["spellGemRules"]["maxTier"]
+shared_max_nether_traits = rules["netherStoneRules"]["maxTraits"]
+shared_max_nether_spells = rules["netherStoneRules"]["maxSpells"]
+shared_max_nether_extra_gems = rules["netherStoneRules"].get("estimatedMaxSpellSlots", 8)
+shared_anoint_base_cap = rules["anointmentRules"]["baseCap"]
+shared_royal_rules = rules["anointmentRules"].get("royal", {})
+shared_highborn = next(
+    (p for p in perks if p.get("specName") == "Royal" and p.get("name") == "Highborn"), None
+)
+shared_master_of_all = next(
+    (p for p in perks if p.get("specName") == "Royal" and p.get("name") == "Master of All"), None
+)
+
+
+def shared_anointment_cap(spec_id, perk_ranks: dict, ascension_all: bool) -> int:
+    cap = shared_anoint_base_cap
+    spec = shared_spec_by_id.get(spec_id) if spec_id else None
+    if spec and spec.get("name") == "Royal":
+        if shared_highborn and perk_ranks.get(shared_highborn["id"], 0) > 0:
+            cap += shared_royal_rules.get(
+                "highbornAscensionExtra" if ascension_all else "highbornExtra", 0
+            )
+        if shared_master_of_all and perk_ranks.get(shared_master_of_all["id"], 0) > 0:
+            cap += shared_royal_rules.get("masterOfAllExtra", 0)
+    return cap
+
+
+def validate_shared_build(owner: str, slug: str, build, record_extras):
+    """Validate a canonical approved Build and return its recomputed extras (or None)."""
+    if not isinstance(build, dict):
+        err(f"sharedBuilds:{owner}: build must be an object")
+        return None
+    extra_keys = set(build.keys()) - SHARED_BUILD_FIELDS
+    if extra_keys:
+        err(f"sharedBuilds:{owner}: build unexpected keys {sorted(extra_keys)}")
+    missing_keys = SHARED_BUILD_FIELDS - set(build.keys())
+    if missing_keys:
+        err(f"sharedBuilds:{owner}: build missing keys {sorted(missing_keys)}")
+        return None
+    if build.get("id") != f"shared-{slug}":
+        err(f"sharedBuilds:{owner}: build.id must be shared-{slug}")
+    if not shared_nonempty_str(build.get("name")):
+        err(f"sharedBuilds:{owner}: build.name empty")
+    for field in ("createdAt", "updatedAt"):
+        raw_date = build.get(field)
+        if (
+            not isinstance(raw_date, str)
+            or len(raw_date.strip()) > SHARED_MAX_ISO_LEN
+            or shared_parse_iso(raw_date) is None
+        ):
+            err(f"sharedBuilds:{owner}: build.{field} must be ISO (at most {SHARED_MAX_ISO_LEN} characters)")
+    if build.get("dataVersion") != meta.get("snapshot"):
+        err(f"sharedBuilds:{owner}: build.dataVersion {build.get('dataVersion')!r} != snapshot {meta.get('snapshot')!r}")
+    check_shared_public_text(f"{owner} build", "notes", build.get("notes"), min_len=1,
+                             max_len=SHARED_NOTES_MAX, required=True)
+    spec_id = build.get("specializationId")
+    if spec_id is not None and spec_id not in shared_spec_by_id:
+        err(f"sharedBuilds:{owner}: build.specializationId unresolved {spec_id!r}")
+
+    party = build.get("party")
+    if not isinstance(party, list) or len(party) != 6:
+        err(f"sharedBuilds:{owner}: build.party must have exactly 6 slots")
+        party = []
+    for i, slot in enumerate(party):
+        slot_owner = f"{owner}: party[{i + 1}]"
+        if not isinstance(slot, dict):
+            err(f"sharedBuilds:{slot_owner}: slot must be an object")
+            continue
+        extra = set(slot.keys()) - SHARED_SLOT_FIELDS
+        if extra:
+            err(f"sharedBuilds:{slot_owner}: unexpected keys {sorted(extra)}")
+        missing = SHARED_SLOT_FIELDS - set(slot.keys())
+        if missing:
+            err(f"sharedBuilds:{slot_owner}: missing keys {sorted(missing)}")
+            continue
+        if slot.get("id") != f"ssl-{slug}-{i + 1}":
+            err(f"sharedBuilds:{slot_owner}: id must be ssl-{slug}-{i + 1}")
+        cid = slot.get("creatureId")
+        if cid not in shared_creature_ids:
+            err(f"sharedBuilds:{slot_owner}: unresolved creatureId {cid!r}")
+        fusion = slot.get("fusionId")
+        if fusion is not None and fusion not in shared_creature_ids:
+            err(f"sharedBuilds:{slot_owner}: unresolved fusionId {fusion!r}")
+        trait_id = slot.get("artifactTraitId")
+        if trait_id is not None and trait_id not in shared_trait_ids:
+            err(f"sharedBuilds:{slot_owner}: unresolved artifactTraitId {trait_id!r}")
+
+        artifact = slot.get("artifact")
+        tier = 1
+        extra_upgrade = False
+        trick_slots = []
+        if not isinstance(artifact, dict):
+            err(f"sharedBuilds:{slot_owner}: artifact must be an object")
+        else:
+            extra = set(artifact.keys()) - SHARED_ARTIFACT_FIELDS
+            if extra:
+                err(f"sharedBuilds:{slot_owner}: artifact unexpected keys {sorted(extra)}")
+            missing = SHARED_ARTIFACT_FIELDS - set(artifact.keys())
+            if missing:
+                err(f"sharedBuilds:{slot_owner}: artifact missing keys {sorted(missing)}")
+            type_id = artifact.get("typeId")
+            if type_id is not None and type_id not in shared_artifact_type_ids:
+                err(f"sharedBuilds:{slot_owner}: artifact.typeId unresolved {type_id!r}")
+            tier = artifact.get("tier")
+            if not shared_is_int(tier) or not (1 <= tier <= shared_max_tier):
+                err(f"sharedBuilds:{slot_owner}: artifact.tier must be 1..{shared_max_tier}")
+                tier = 1
+            extra_upgrade = artifact.get("extraUpgrade")
+            if not isinstance(extra_upgrade, bool):
+                err(f"sharedBuilds:{slot_owner}: artifact.extraUpgrade must be bool")
+                extra_upgrade = False
+            if extra_upgrade and tier < shared_max_tier:
+                err(f"sharedBuilds:{slot_owner}: artifact.extraUpgrade requires tier {shared_max_tier}")
+            stat_slots = artifact.get("statSlots")
+            if not isinstance(stat_slots, list) or len(stat_slots) != len(shared_stat_tiers):
+                err(f"sharedBuilds:{slot_owner}: artifact.statSlots must have {len(shared_stat_tiers)} entries")
+                stat_slots = []
+            for si, mod_id in enumerate(stat_slots):
+                if mod_id is None:
+                    continue
+                if mod_id not in shared_art_mod_by_id:
+                    err(f"sharedBuilds:{slot_owner}: statSlots[{si + 1}] unresolved {mod_id!r}")
+                    continue
+                if shared_art_mod_by_id[mod_id].get("category") != "stat":
+                    err(f"sharedBuilds:{slot_owner}: statSlots[{si + 1}] is not a stat material")
+                if si < len(shared_stat_tiers) and tier < shared_stat_tiers[si]:
+                    err(f"sharedBuilds:{slot_owner}: statSlots[{si + 1}] locked until tier {shared_stat_tiers[si]}")
+            trick_slots = artifact.get("trickSlots")
+            if not isinstance(trick_slots, list) or len(trick_slots) != len(shared_trick_tiers):
+                err(f"sharedBuilds:{slot_owner}: artifact.trickSlots must have {len(shared_trick_tiers)} entries")
+                trick_slots = []
+            for ti, mod_id in enumerate(trick_slots):
+                if mod_id is None:
+                    continue
+                if mod_id not in shared_art_mod_by_id:
+                    err(f"sharedBuilds:{slot_owner}: trickSlots[{ti + 1}] unresolved {mod_id!r}")
+                    continue
+                if shared_art_mod_by_id[mod_id].get("category") != "trick":
+                    err(f"sharedBuilds:{slot_owner}: trickSlots[{ti + 1}] is not a trick material")
+                if ti < len(shared_trick_tiers) and tier < shared_trick_tiers[ti]:
+                    err(f"sharedBuilds:{slot_owner}: trickSlots[{ti + 1}] locked until tier {shared_trick_tiers[ti]}")
+            spell_slot_id = artifact.get("spellSlotId")
+            if spell_slot_id is not None:
+                if spell_slot_id not in shared_spell_ids:
+                    err(f"sharedBuilds:{slot_owner}: artifact.spellSlotId unresolved {spell_slot_id!r}")
+                if isinstance(tier, int) and tier < shared_spell_tier:
+                    err(f"sharedBuilds:{slot_owner}: artifact.spellSlotId locked until tier {shared_spell_tier}")
+        if trait_id and isinstance(tier, int) and tier < shared_trait_tier:
+            err(f"sharedBuilds:{slot_owner}: artifactTraitId locked until tier {shared_trait_tier}")
+
+        nether = slot.get("nether")
+        nether_enabled = False
+        nether_extra_slots = 0
+        if not isinstance(nether, dict):
+            err(f"sharedBuilds:{slot_owner}: nether must be an object")
+        else:
+            extra = set(nether.keys()) - SHARED_NETHER_FIELDS
+            if extra:
+                err(f"sharedBuilds:{slot_owner}: nether unexpected keys {sorted(extra)}")
+            missing = SHARED_NETHER_FIELDS - set(nether.keys())
+            if missing:
+                err(f"sharedBuilds:{slot_owner}: nether missing keys {sorted(missing)}")
+            nether_enabled = nether.get("enabled")
+            if not isinstance(nether_enabled, bool):
+                err(f"sharedBuilds:{slot_owner}: nether.enabled must be bool")
+                nether_enabled = False
+            rarity = nether.get("rarity")
+            if not shared_is_int(rarity) or rarity < 0:
+                err(f"sharedBuilds:{slot_owner}: nether.rarity must be >= 0")
+            nether_trait_ids = nether.get("traitIds")
+            if not isinstance(nether_trait_ids, list) or len(nether_trait_ids) != shared_max_nether_traits:
+                err(f"sharedBuilds:{slot_owner}: nether.traitIds must have {shared_max_nether_traits} entries")
+                nether_trait_ids = []
+            for ni, nid in enumerate(nether_trait_ids):
+                if nid is not None and nid not in shared_trait_ids:
+                    err(f"sharedBuilds:{slot_owner}: nether.traitIds[{ni + 1}] unresolved {nid!r}")
+            nether_spell_ids = nether.get("spellIds")
+            if not isinstance(nether_spell_ids, list) or len(nether_spell_ids) != shared_max_nether_spells:
+                err(f"sharedBuilds:{slot_owner}: nether.spellIds must have {shared_max_nether_spells} entries")
+                nether_spell_ids = []
+            for ni, nid in enumerate(nether_spell_ids):
+                if nid is not None and nid not in shared_spell_ids:
+                    err(f"sharedBuilds:{slot_owner}: nether.spellIds[{ni + 1}] unresolved {nid!r}")
+            nether_extra_slots = nether.get("extraGemSlots")
+            if not shared_is_int(nether_extra_slots) or not (0 <= nether_extra_slots <= shared_max_nether_extra_gems):
+                err(f"sharedBuilds:{slot_owner}: nether.extraGemSlots must be 0..{shared_max_nether_extra_gems}")
+                nether_extra_slots = 0
+            check_shared_public_text(slot_owner, "nether.note", nether.get("note"), min_len=0,
+                                     max_len=SHARED_SLOT_NOTES_MAX, required=False)
+            nether_has_content = (
+                any(x for x in nether_trait_ids) or any(x for x in nether_spell_ids) or nether_extra_slots > 0
+            )
+            if (nether_enabled or nether_has_content) and not (
+                tier == shared_nether_tier and (extra_upgrade or not shared_nether_needs_extra)
+            ):
+                err(f"sharedBuilds:{slot_owner}: Nether Stone requires artifact tier {shared_nether_tier} plus extra upgrade")
+
+        gems = slot.get("gems")
+        allowed_gems = shared_default_gem_slots
+        if isinstance(trick_slots, list):
+            for mod_id in trick_slots:
+                if mod_id and shared_art_mod_by_id.get(mod_id, {}).get("key") == "SPELLGEMSLOTS":
+                    allowed_gems += 1
+        if nether_enabled:
+            allowed_gems += nether_extra_slots
+        if not isinstance(gems, list):
+            err(f"sharedBuilds:{slot_owner}: gems must be a list")
+        else:
+            if len(gems) > allowed_gems:
+                err(f"sharedBuilds:{slot_owner}: {len(gems)} gems exceeds {allowed_gems} slots")
+            if len(gems) < shared_default_gem_slots:
+                err(f"sharedBuilds:{slot_owner}: gems must include at least {shared_default_gem_slots} slots")
+            for gi, gem in enumerate(gems):
+                gem_owner = f"{slot_owner}: gems[{gi + 1}]"
+                if not isinstance(gem, dict):
+                    err(f"sharedBuilds:{gem_owner}: gem must be an object")
+                    continue
+                extra = set(gem.keys()) - SHARED_GEM_FIELDS
+                if extra:
+                    err(f"sharedBuilds:{gem_owner}: unexpected keys {sorted(extra)}")
+                missing = SHARED_GEM_FIELDS - set(gem.keys())
+                if missing:
+                    err(f"sharedBuilds:{gem_owner}: missing keys {sorted(missing)}")
+                    continue
+                spell_id = gem.get("spellId")
+                if spell_id is not None and spell_id not in shared_spell_ids:
+                    err(f"sharedBuilds:{gem_owner}: unresolved spellId {spell_id!r}")
+                gem_tier = gem.get("tier")
+                if not shared_is_int(gem_tier) or not (1 <= gem_tier <= shared_max_gem_tier):
+                    err(f"sharedBuilds:{gem_owner}: tier must be 1..{shared_max_gem_tier}")
+                    gem_tier = 1
+                props = gem.get("propertyIds")
+                if not isinstance(props, list) or len(props) != 3:
+                    err(f"sharedBuilds:{gem_owner}: propertyIds must have 3 entries")
+                    props = []
+                seen_props = set()
+                filled = 0
+                for pi, prop_id in enumerate(props):
+                    if prop_id is None:
+                        continue
+                    if prop_id not in shared_gem_prop_ids:
+                        err(f"sharedBuilds:{gem_owner}: propertyIds[{pi + 1}] unresolved {prop_id!r}")
+                        continue
+                    if prop_id in seen_props:
+                        err(f"sharedBuilds:{gem_owner}: duplicate property {prop_id}")
+                    seen_props.add(prop_id)
+                    filled += 1
+                if filled > shared_prop_slots_for_tier(gem_tier):
+                    err(f"sharedBuilds:{gem_owner}: tier {gem_tier} allows {shared_prop_slots_for_tier(gem_tier)} properties")
+        check_shared_public_text(slot_owner, "notes", slot.get("notes"), min_len=0,
+                                 max_len=SHARED_SLOT_NOTES_MAX, required=False)
+
+    perk_ranks = build.get("perkRanks")
+    if not isinstance(perk_ranks, dict):
+        err(f"sharedBuilds:{owner}: build.perkRanks must be an object")
+        perk_ranks = {}
+    else:
+        for pid, rank in perk_ranks.items():
+            if pid not in shared_perk_by_id:
+                err(f"sharedBuilds:{owner}: perkRanks unresolved perk {pid!r}")
+                continue
+            if not shared_is_int(rank) or not (0 <= rank <= shared_perk_by_id[pid]["ranks"]):
+                err(f"sharedBuilds:{owner}: perkRanks[{pid}] out of range 0..{shared_perk_by_id[pid]['ranks']}")
+
+    anointments = build.get("anointments")
+    if not isinstance(anointments, list) or any(not isinstance(x, str) for x in anointments):
+        err(f"sharedBuilds:{owner}: build.anointments must be a list of perk ids")
+        anointments = []
+    else:
+        seen_anoints = set()
+        for pid in anointments:
+            if pid not in shared_perk_by_id:
+                err(f"sharedBuilds:{owner}: anointments unknown perk {pid!r}")
+                continue
+            if pid in seen_anoints:
+                err(f"sharedBuilds:{owner}: anointments duplicate {pid}")
+            seen_anoints.add(pid)
+            if not shared_perk_by_id[pid].get("anointmentEligible"):
+                err(f"sharedBuilds:{owner}: anointments ineligible perk {pid!r}")
+    ascension_all = build.get("ascensionAllSpecs")
+    if not isinstance(ascension_all, bool):
+        err(f"sharedBuilds:{owner}: ascensionAllSpecs must be bool")
+        ascension_all = False
+    cap = shared_anointment_cap(spec_id, perk_ranks if isinstance(perk_ranks, dict) else {}, ascension_all)
+    if isinstance(anointments, list) and len(anointments) > cap:
+        err(f"sharedBuilds:{owner}: {len(anointments)} anointments exceed cap {cap}")
+
+    relics = build.get("relics")
+    seen_relic_ids = set()
+    seen_bearers = set()
+    relics_ok = True
+    if not isinstance(relics, list):
+        err(f"sharedBuilds:{owner}: build.relics must be a list")
+        relics = []
+        relics_ok = False
+    else:
+        for i, relic in enumerate(relics):
+            rel_owner = f"{owner}: relics[{i + 1}]"
+            if not isinstance(relic, dict):
+                err(f"sharedBuilds:{rel_owner}: relic must be an object")
+                relics_ok = False
+                continue
+            extra = set(relic.keys()) - SHARED_RELIC_FIELDS
+            if extra:
+                err(f"sharedBuilds:{rel_owner}: unexpected keys {sorted(extra)}")
+                relics_ok = False
+            missing = SHARED_RELIC_FIELDS - set(relic.keys())
+            if missing:
+                err(f"sharedBuilds:{rel_owner}: missing keys {sorted(missing)}")
+                relics_ok = False
+                continue
+            if relic.get("id") != f"srl-{slug}-{i + 1}":
+                err(f"sharedBuilds:{rel_owner}: id must be srl-{slug}-{i + 1}")
+            rid = relic.get("relicId")
+            if rid is not None:
+                if rid not in shared_relic_by_id:
+                    err(f"sharedBuilds:{rel_owner}: unresolved relicId {rid!r}")
+                if rid in seen_relic_ids:
+                    err(f"sharedBuilds:{rel_owner}: duplicate relicId {rid!r}")
+                seen_relic_ids.add(rid)
+            bearer = relic.get("bearer")
+            if bearer is not None:
+                if not shared_is_int(bearer) or not (0 <= bearer <= 5):
+                    err(f"sharedBuilds:{rel_owner}: bearer must be null or 0..5")
+                else:
+                    if bearer in seen_bearers:
+                        err(f"sharedBuilds:{rel_owner}: duplicate bearer slot {bearer}")
+                    seen_bearers.add(bearer)
+            rank = relic.get("rank")
+            if not shared_is_int(rank) or not (1 <= rank <= 100):
+                err(f"sharedBuilds:{rel_owner}: rank must be 1..100")
+
+    card_targets = build.get("cardTargets")
+    if not isinstance(card_targets, dict):
+        err(f"sharedBuilds:{owner}: build.cardTargets must be an object")
+        card_targets = {}
+    else:
+        for cid, target in card_targets.items():
+            if cid not in shared_card_by_id:
+                err(f"sharedBuilds:{owner}: cardTargets unresolved card set {cid!r}")
+                continue
+            max_tier = len(shared_card_by_id[cid].get("tiers", [])) or 3
+            if not shared_is_int(target) or not (0 <= target <= max_tier):
+                err(f"sharedBuilds:{owner}: cardTargets[{cid}] out of range 0..{max_tier}")
+
+    guild_targets = build.get("guildTargets")
+    if not isinstance(guild_targets, dict):
+        err(f"sharedBuilds:{owner}: build.guildTargets must be an object")
+        guild_targets = {}
+    else:
+        for gid, rank in guild_targets.items():
+            if gid not in shared_guild_ids:
+                err(f"sharedBuilds:{owner}: guildTargets unresolved guild {gid!r}")
+            if not shared_is_int(rank) or not (0 <= rank <= 50):
+                err(f"sharedBuilds:{owner}: guildTargets[{gid}] out of range 0..50")
+
+    if not isinstance(record_extras, dict):
+        err(f"sharedBuilds:{owner}: extras must be an object")
+        return None
+    extra = set(record_extras.keys()) - SHARED_EXTRAS_FIELDS
+    if extra:
+        err(f"sharedBuilds:{owner}: extras unexpected keys {sorted(extra)}")
+    missing = SHARED_EXTRAS_FIELDS - set(record_extras.keys())
+    if missing:
+        err(f"sharedBuilds:{owner}: extras missing keys {sorted(missing)}")
+        return None
+    for field in SHARED_EXTRAS_FIELDS - {"missing"}:
+        if not shared_is_int(record_extras.get(field)) or record_extras.get(field) < 0:
+            err(f"sharedBuilds:{owner}: extras.{field} must be a non-negative integer")
+    missing_list = record_extras.get("missing")
+    if not isinstance(missing_list, list) or any(not isinstance(x, str) or x not in SHARED_MISSING_VALUES for x in missing_list):
+        err(f"sharedBuilds:{owner}: extras.missing must be a list of known missing-piece labels")
+        missing_list = []
+
+    if party and len(party) == 6 and all(isinstance(s, dict) and isinstance(s.get("artifact"), dict) and isinstance(s.get("nether"), dict) and isinstance(s.get("gems"), list) for s in party):
+        fusion_count = sum(1 for s in party if s.get("fusionId"))
+        nether_trait_count = sum(
+            1 for s in party for t in (s.get("nether", {}).get("traitIds") or []) if t
+        )
+        artifact_trait_count = sum(1 for s in party if s.get("artifactTraitId"))
+        creature_count = sum(1 for s in party if s.get("creatureId"))
+        relic_count = sum(1 for r in relics if isinstance(r, dict) and r.get("relicId"))
+        has_artifact = any(
+            s["artifact"].get("typeId")
+            or (isinstance(s["artifact"].get("tier"), int) and s["artifact"].get("tier", 1) > 1)
+            or s["artifact"].get("extraUpgrade")
+            or s["artifact"].get("spellSlotId")
+            or any(s["artifact"].get("statSlots") or [])
+            or any(s["artifact"].get("trickSlots") or [])
+            or s.get("artifactTraitId")
+            for s in party
+        )
+        has_gems = any(g.get("spellId") for s in party for g in s["gems"] if isinstance(g, dict))
+        expected_missing = []
+        if not has_artifact:
+            expected_missing.append("Artifacts")
+        if not has_gems:
+            expected_missing.append("Spell Gems")
+        if not perk_ranks:
+            expected_missing.append("Specialization perks")
+        if not any(card_targets.values()):
+            expected_missing.append("Cards")
+        expected = {
+            "fusionCount": fusion_count,
+            "anointmentCount": len(anointments) if isinstance(anointments, list) else 0,
+            "relicCount": relic_count,
+            "netherTraitCount": nether_trait_count,
+            "artifactTraitCount": artifact_trait_count,
+            "creatureCount": creature_count,
+            "missing": expected_missing,
+        }
+        if record_extras != expected:
+            err(f"sharedBuilds:{owner}: extras {record_extras!r} mismatch recomputed {expected!r}")
+        return expected
+    return None
+
+
+# Shared shard shape + meta ledger checks
+sb_meta_ok = True
+sb_builds = []
+if not isinstance(shared_shard, dict):
+    err("sharedBuilds: top-level must be an object")
+    sb_meta_ok = False
+else:
+    extra = set(shared_shard.keys()) - {"meta", "builds"}
+    if extra:
+        err(f"sharedBuilds: unexpected top-level keys {sorted(extra)}")
+    sb_meta = shared_shard.get("meta")
+    if not isinstance(sb_meta, dict):
+        err("sharedBuilds: missing meta object")
+        sb_meta = {}
+        sb_meta_ok = False
+    else:
+        extra = set(sb_meta.keys()) - {"schemaVersion", "generatedAt", "count", "reviewPolicy", "note"}
+        if extra:
+            err(f"sharedBuilds: unexpected meta keys {sorted(extra)}")
+            sb_meta_ok = False
+        missing = {"schemaVersion", "generatedAt", "count", "reviewPolicy", "note"} - set(sb_meta.keys())
+        if missing:
+            err(f"sharedBuilds: meta missing keys {sorted(missing)}")
+            sb_meta_ok = False
+        if sb_meta.get("schemaVersion") != SHARED_SCHEMA_VERSION:
+            err(f"sharedBuilds: schemaVersion {sb_meta.get('schemaVersion')!r} != {SHARED_SCHEMA_VERSION}")
+            sb_meta_ok = False
+        if sb_meta.get("reviewPolicy") != SHARED_REVIEW_POLICY:
+            err(f"sharedBuilds: reviewPolicy {sb_meta.get('reviewPolicy')!r} != {SHARED_REVIEW_POLICY!r}")
+            sb_meta_ok = False
+        if not shared_nonempty_str(sb_meta.get("note")):
+            err("sharedBuilds: meta.note must be a non-empty string")
+            sb_meta_ok = False
+        if shared_parse_iso(sb_meta.get("generatedAt")) is None:
+            err("sharedBuilds: meta.generatedAt must be an ISO date/datetime")
+            sb_meta_ok = False
+        if not shared_is_int(sb_meta.get("count")):
+            err("sharedBuilds: meta.count must be an integer")
+            sb_meta_ok = False
+    builds_raw = shared_shard.get("builds")
+    if not isinstance(builds_raw, list):
+        err("sharedBuilds: builds must be a list")
+        sb_meta_ok = False
+    else:
+        sb_builds = builds_raw
+    if isinstance(sb_meta, dict) and sb_meta.get("count") != len(sb_builds):
+        err(f"sharedBuilds: meta.count {sb_meta.get('count')!r} != actual {len(sb_builds)}")
+
+if meta.get("counts", {}).get("sharedBuilds") != len(sb_builds):
+    err(f"meta.counts.sharedBuilds {meta.get('counts', {}).get('sharedBuilds')!r} != {len(sb_builds)}")
+if "communityBuilds" in meta.get("counts", {}):
+    err("meta.counts: legacy communityBuilds key must be removed")
+if "communityBuilds" in (meta.get("snapshotNotes") or {}):
+    err("meta.snapshotNotes: legacy communityBuilds note must be removed")
+if not shared_nonempty_str((meta.get("snapshotNotes") or {}).get("sharedBuilds")):
+    err("meta.snapshotNotes missing sharedBuilds note")
+if not any(str(g).startswith("Shared builds: ") for g in meta.get("gaps", [])):
+    err("meta.gaps missing Shared builds entry")
+for gap in meta.get("gaps", []):
+    gap_l = str(gap).lower()
+    if "community build library" in gap_l or "planner share links used for the community" in gap_l:
+        err("meta.gaps still contains a removed community build library gap")
+if (DATA / "communityBuilds.json").exists():
+    err("legacy public/data/communityBuilds.json must be removed")
+if (ROOT / "data" / "community").exists():
+    err("legacy data/community directory must be removed")
+
+sb_ids = [b.get("id") for b in sb_builds if isinstance(b, dict)]
+if len(set(sb_ids)) != len(sb_ids):
+    err("sharedBuilds: duplicate ids")
+sb_slugs = [b.get("slug") for b in sb_builds if isinstance(b, dict)]
+if len(set(sb_slugs)) != len(sb_slugs):
+    err("sharedBuilds: duplicate slugs")
+
+for b in sb_builds:
+    if not isinstance(b, dict):
+        err("sharedBuilds: entry is not an object")
+        continue
+    owner = str(b.get("id", "?"))
+    extra = set(b.keys()) - SHARED_FIELDS
+    if extra:
+        err(f"sharedBuilds:{owner}: unexpected/private fields {sorted(extra)}")
+    missing = SHARED_REQUIRED_FIELDS - set(b.keys())
+    if missing:
+        err(f"sharedBuilds:{owner}: missing required fields {sorted(missing)}")
+        continue
+    slug = b.get("slug")
+    if not isinstance(slug, str) or not re.match(r"^[a-z0-9]+(?:-[a-z0-9]+)*$", slug) or len(slug) > 80:
+        err(f"sharedBuilds:{owner}: slug must be lowercase kebab-case (at most 80 characters)")
+        slug = ""
+    if b.get("id") != f"shared:{slug}":
+        err(f"sharedBuilds:{owner}: id must be shared:{slug}")
+    check_shared_public_text(owner, "name", b.get("name"), min_len=SHARED_TITLE_MIN,
+                             max_len=SHARED_TITLE_MAX, single_line=True, required=True)
+    check_shared_public_text(owner, "buildName", b.get("buildName"), min_len=1,
+                             max_len=SHARED_BUILD_NAME_MAX, single_line=True, required=True)
+    spec_id = b.get("specId")
+    spec_name = b.get("specName")
+    if spec_id is not None:
+        if spec_id not in shared_spec_by_id:
+            err(f"sharedBuilds:{owner}: specId unresolved {spec_id!r}")
+        else:
+            if spec_name != shared_spec_by_id[spec_id]["name"]:
+                err(f"sharedBuilds:{owner}: specName {spec_name!r} != {shared_spec_by_id[spec_id]['name']!r}")
+    elif spec_name is not None:
+        err(f"sharedBuilds:{owner}: specName must be null when specId is null")
+    any_spec = b.get("anySpec")
+    if not isinstance(any_spec, bool) or any_spec != (spec_id is None):
+        err(f"sharedBuilds:{owner}: anySpec must be boolean and match specId")
+    expected_build_name = f"{spec_name if spec_id else 'Any spec'} — {b.get('name')}"
+    if b.get("buildName") != expected_build_name:
+        err(f"sharedBuilds:{owner}: buildName must be {expected_build_name!r}")
+    stage = b.get("stage")
+    if stage not in SHARED_STAGES:
+        err(f"sharedBuilds:{owner}: invalid stage {stage!r}")
+    elif b.get("stageLabel") != SHARED_STAGE_LABELS[stage]:
+        err(f"sharedBuilds:{owner}: stageLabel {b.get('stageLabel')!r} != {SHARED_STAGE_LABELS[stage]!r}")
+    rd = b.get("rd")
+    if rd is not None and (not shared_is_int(rd) or not (SHARED_RD_MIN <= rd <= SHARED_RD_MAX)):
+        err(f"sharedBuilds:{owner}: rd must be null or an integer {SHARED_RD_MIN}..{SHARED_RD_MAX}")
+    if not isinstance(b.get("experimental"), bool):
+        err(f"sharedBuilds:{owner}: experimental must be bool")
+    tags = b.get("tags")
+    if not isinstance(tags, list):
+        err(f"sharedBuilds:{owner}: tags must be a list of tag strings")
+    else:
+        if len(tags) > SHARED_TAGS_MAX:
+            err(f"sharedBuilds:{owner}: tags must have at most {SHARED_TAGS_MAX} tags (got {len(tags)})")
+        if any(not isinstance(t, str) for t in tags):
+            err(f"sharedBuilds:{owner}: tags must contain non-empty strings")
+        else:
+            if len(set(tags)) != len(tags):
+                err(f"sharedBuilds:{owner}: tags must not repeat a tag")
+            for t in tags:
+                if not t.strip():
+                    err(f"sharedBuilds:{owner}: tags must contain non-empty strings")
+                elif t not in SHARED_TAGS_SET:
+                    err(f"sharedBuilds:{owner}: tags contains unknown tag {t!r}")
+    check_shared_public_text(owner, "credit", b.get("credit"), min_len=SHARED_CREDIT_MIN,
+                             max_len=SHARED_CREDIT_MAX, single_line=True, required=True)
+    check_shared_public_text(owner, "author", b.get("author"), min_len=SHARED_CREDIT_MIN,
+                             max_len=SHARED_CREDIT_MAX, single_line=True, required=True)
+    if b.get("author") != b.get("credit"):
+        err(f"sharedBuilds:{owner}: author and credit must be the public credit name")
+    check_shared_public_text(owner, "description", b.get("description"), min_len=SHARED_SUMMARY_MIN,
+                             max_len=SHARED_SUMMARY_MAX, required=True)
+    for field in SHARED_STRATEGY_FIELDS:
+        if field in b:
+            min_len = SHARED_STRATEGY_MIN if field == "setup" else 1
+            max_len = SHARED_STRATEGY_MAX if field == "setup" else SHARED_OPTIONAL_STRATEGY_MAX
+            check_shared_public_text(owner, field, b.get(field), min_len=min_len,
+                                     max_len=max_len, required=True)
+    if "contentWarnings" in b:
+        cw = b.get("contentWarnings")
+        if not isinstance(cw, list) or not cw or len(cw) > SHARED_MAX_CONTENT_WARNINGS:
+            err(f"sharedBuilds:{owner}: contentWarnings must be a non-empty list of at most {SHARED_MAX_CONTENT_WARNINGS} strings")
+        else:
+            for i, item in enumerate(cw):
+                check_shared_public_text(owner, f"contentWarnings[{i + 1}]", item, min_len=1,
+                                         max_len=SHARED_CONTENT_WARNING_MAX, required=True)
+    check_shared_public_text(owner, "reviewer", b.get("reviewer"), min_len=1,
+                             max_len=SHARED_MAX_REVIEWER, required=True)
+    if "reviewerNote" in b:
+        check_shared_public_text(owner, "reviewerNote", b.get("reviewerNote"), min_len=1,
+                                 max_len=SHARED_MAX_REVIEWER_NOTE, required=True)
+    check_shared_public_text(owner, "provenanceNote", b.get("provenanceNote"), min_len=1,
+                             max_len=SHARED_MAX_PROVENANCE_NOTE, required=True)
+    if b.get("license") not in SHARED_LICENSES:
+        err(f"sharedBuilds:{owner}: license {b.get('license')!r} must be one of {sorted(SHARED_LICENSES)}")
+    reviewed_raw = b.get("reviewedAt")
+    approved_raw = b.get("approvedAt")
+    if (
+        not isinstance(reviewed_raw, str)
+        or len(reviewed_raw.strip()) > SHARED_MAX_ISO_LEN
+        or shared_parse_iso(reviewed_raw) is None
+    ):
+        err(f"sharedBuilds:{owner}: reviewedAt must be ISO (at most {SHARED_MAX_ISO_LEN} characters)")
+    if (
+        not isinstance(approved_raw, str)
+        or len(approved_raw.strip()) > SHARED_MAX_ISO_LEN
+        or shared_parse_iso(approved_raw) is None
+    ):
+        err(f"sharedBuilds:{owner}: approvedAt must be ISO (at most {SHARED_MAX_ISO_LEN} characters)")
+    reviewed_dt = shared_parse_iso(reviewed_raw)
+    approved_dt = shared_parse_iso(approved_raw)
+    if reviewed_dt is not None and approved_dt is not None and approved_dt < reviewed_dt:
+        err(f"sharedBuilds:{owner}: approvedAt must not be earlier than reviewedAt")
+    if not shared_is_int(b.get("publishedRevision")) or b.get("publishedRevision") < 1:
+        err(f"sharedBuilds:{owner}: publishedRevision must be an integer >= 1")
+    if "submissionId" in b and b.get("submissionId") is not None:
+        check_shared_public_text(owner, "submissionId", b.get("submissionId"), min_len=1,
+                                 max_len=SHARED_ID_MAX, single_line=True, required=True)
+    check_shared_url(owner, "sourceUrl", b.get("sourceUrl"), planner=False)
+    check_shared_url(owner, "plannerUrl", b.get("plannerUrl"), planner=True)
+    build = b.get("build")
+    expected_extras = validate_shared_build(owner, slug, build, b.get("extras"))
+    if isinstance(build, dict) and isinstance(expected_extras, dict):
+        if build.get("specializationId") != spec_id:
+            err(f"sharedBuilds:{owner}: build.specializationId != specId")
+        if build.get("name") != b.get("buildName"):
+            err(f"sharedBuilds:{owner}: build.name != buildName")
+
+shared_blob = json.dumps(shared_shard, ensure_ascii=False)
+match = SHARED_FORBIDDEN_RE.search(shared_blob)
+if match:
+    err(f"sharedBuilds: forbidden provider mention {match.group(0)!r}")
+match = SHARED_LEGACY_RE.search(shared_blob)
+if match:
+    err(f"sharedBuilds: legacy community-library reference {match.group(0)!r}")
+if "\ufffd" in shared_blob:
+    err("sharedBuilds: replacement character present")
 
 # ---------------------------------------------------------------------------
 # Scenario library shard (public/data/scenarios.json)
@@ -696,7 +1527,7 @@ else:
     if "\ufffd" in scan_blob:
         err("scenarios: replacement character present")
 
-print(f"Validated {sum(len(v) for v in shards.values())} records across {len(shards)} shards + {len(cbuilds)} community builds + {len(scenario_list)} scenarios.")
+print(f"Validated {sum(len(v) for v in shards.values())} records across {len(shards)} shards + {len(sb_builds)} shared builds + {len(scenario_list)} scenarios.")
 print(f"Counts: " + ", ".join(f"{k}={len(v)}" for k, v in shards.items()))
 if WARNINGS:
     print("Warnings:")

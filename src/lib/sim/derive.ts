@@ -463,8 +463,20 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes): Enem
     const effectiveWaveLabel = `Wave ${waveNumber}`;
 
     // Enemy-side team-wide passives are scoped to the wave that owns them.
+    // Non-stacking team-wide traits apply at most once per wave, even if multiple enemies carry the trait.
     const teamPassives: BasePassiveModel[] = [];
-    for (const w of working) for (const m of w.traitModels) if (m.teamWide) teamPassives.push(m);
+    const seenWaveNoStackTraitIds = new Set<string>();
+    for (const w of working) {
+      for (const m of w.traitModels) {
+        if (!m.teamWide) continue;
+        if (m.doesNotStack) {
+          const key = m.traitId ?? m.name;
+          if (seenWaveNoStackTraitIds.has(key)) continue;
+          seenWaveNoStackTraitIds.add(key);
+        }
+        teamPassives.push(m);
+      }
+    }
     const classGemCounts: Record<string, number> = {};
     for (const w of working) for (const g of w.gemModels) classGemCounts[g.spell.klass] = (classGemCounts[g.spell.klass] ?? 0) + 1;
     const allWaveFamily = (race: string) => working.length > 0 && working.every((w) => w.family.toLowerCase() === race.trim().toLowerCase());
@@ -683,6 +695,8 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
   // ---- Slots ----
   const artifactStatBoostFactor = 1 + Math.max(0, ...perkModels.map((p) => p.model.artifactStatBoostPct));
   const working: WorkingFighter[] = [];
+  /** Trait ids whose party-wide non-stacking passive has already been applied once for the party. */
+  const partyNoStackTraitIds = new Set<string>();
   const slotList = (build.party ?? []).map((slot, i) => ({ slot, i })).filter(({ slot }) => !!slot.creatureId);
 
   for (const { slot, i } of slotList) {
@@ -714,19 +728,46 @@ export function deriveParty(build: Build, data: AppData, index: DataIndexes, opt
     const traitIds: string[] = [];
     const traitNames: string[] = [];
     const ownPassives: BasePassiveModel[] = [];
+    /** Non-stacking trait ids already present on this creature (innate/fused/artifact/nether). */
+    const slotNoStackTraitIds = new Set<string>();
 
     const addTrait = (trait: Trait | undefined, sourceLabel: string, note?: string) => {
       if (!trait) return;
       const model = analyzeTrait(trait);
-      traitModels.push(model);
-      traitIds.push(trait.id);
-      traitNames.push(trait.name);
-      if (model.teamWide) partyPassives.push({ source: `Trait: ${model.name} (${sourceLabel})`, ownerSlot: i, model });
-      else ownPassives.push(model);
+      const noStackKey = model.doesNotStack ? (model.traitId ?? model.name) : null;
+      let duplicateOnCreature = false;
+      let duplicatePartyWide = false;
+      if (noStackKey != null) {
+        if (slotNoStackTraitIds.has(noStackKey)) {
+          duplicateOnCreature = true;
+        } else {
+          slotNoStackTraitIds.add(noStackKey);
+          if (model.teamWide) {
+            if (partyNoStackTraitIds.has(noStackKey)) duplicatePartyWide = true;
+            else partyNoStackTraitIds.add(noStackKey);
+          }
+        }
+      }
+      if (!duplicateOnCreature) {
+        traitModels.push(model);
+        traitIds.push(trait.id);
+        traitNames.push(trait.name);
+        if (model.teamWide) {
+          if (!duplicatePartyWide) {
+            partyPassives.push({ source: `Trait: ${model.name} (${sourceLabel})`, ownerSlot: i, model });
+          }
+        } else {
+          ownPassives.push(model);
+        }
+      }
       cov('trait', `${sourceLabel}: ${trait.name}`, model.modeled, model.rules, model.ignored ?? (model.ignored ? undefined : undefined), slotLabel);
-      if (note) {
+      const extraRules: string[] = [];
+      if (note) extraRules.push(note);
+      if (duplicateOnCreature) extraRules.push('Duplicate copy on the same creature ignored (does not stack)');
+      else if (duplicatePartyWide) extraRules.push('Duplicate party-wide copy ignored (does not stack; applied once per party)');
+      if (extraRules.length > 0) {
         const last = entries[entries.length - 1];
-        last.rules = [...last.rules, note];
+        last.rules = [...last.rules, ...extraRules];
       }
     };
 

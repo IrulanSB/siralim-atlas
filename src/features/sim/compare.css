@@ -44,12 +44,17 @@
   letter-spacing: 0.03em; line-height: 1.6; white-space: nowrap;
 }
 .compare-badge.is-anchor { color: var(--gold-bright); border-color: rgba(215, 178, 106, 0.55); background: var(--gold-dim); }
-.compare-badge.is-auto { color: #a9d1f2; border-color: rgba(111, 179, 232, 0.36); background: rgba(111, 179, 232, 0.1); }
 .compare-badge.is-mine { color: #c9b8f2; border-color: rgba(168, 145, 224, 0.38); background: rgba(168, 145, 224, 0.1); }
-.compare-badge.is-community { color: var(--ink-soft); border-color: var(--border-strong); background: var(--bg-elevated); }
-.compare-badge.is-conf-good { color: #a5e2b8; border-color: rgba(110, 201, 139, 0.34); background: rgba(110, 201, 139, 0.1); }
-.compare-badge.is-conf-warn { color: var(--gold-bright); border-color: rgba(224, 177, 95, 0.4); background: rgba(224, 177, 95, 0.1); }
-.compare-badge.is-conf-legacy { color: #f4b0a9; border-color: rgba(238, 129, 122, 0.36); background: rgba(238, 129, 122, 0.08); }
+.compare-badge.is-shared { color: var(--ink-soft); border-color: var(--border-strong); background: var(--bg-elevated); }
+.compare-badge.is-approved {
+  color: var(--gold-bright); border-color: rgba(215, 178, 106, 0.45); background: var(--gold-dim);
+  gap: 4px; padding: 1px 6px; line-height: 1.55;
+}
+.compare-badge.is-approved svg { flex: none; }
+.compare-badge.is-experimental {
+  color: #e6c283; border-color: rgba(224, 177, 95, 0.28); background: rgba(224, 177, 95, 0.1);
+  font-weight: 650; line-height: 1.55;
+}
 
 .compare-chip-actions { display: flex; align-items: center; gap: 2px; flex: none; }
 .compare-swap-btn { padding: 2px 6px; font-size: 10.5px; gap: 3px; min-height: 24px; }
@@ -58,11 +63,15 @@
 .compare-chip-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 auto; }
 .compare-chip-title { font-size: 12.5px; font-weight: 650; color: var(--ink); line-height: 1.28; overflow-wrap: anywhere; }
 .compare-chip-meta { font-size: 10.5px; color: var(--muted); line-height: 1.38; overflow-wrap: anywhere; }
+.compare-chip-review { font-size: 10px; color: var(--ink-soft); line-height: 1.38; overflow-wrap: anywhere; }
 .compare-chip-warn { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 10.5px; font-weight: 600; color: var(--warning); line-height: 1.35; }
 .compare-chip-warn.is-error { color: var(--danger); }
 .compare-chip-warn a { color: var(--gold-bright); text-decoration: underline; }
-.compare-chip-links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 2px; }
+.compare-chip-links { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 2px; min-width: 0; }
+.compare-chip-links > span { display: inline-flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .compare-chip-links a { font-size: 10.5px; color: var(--gold-bright); display: inline-flex; align-items: center; gap: 2px; }
+.compare-shared-links, .compare-picker-links { display: inline-flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.compare-picker-links a { font-size: 10.5px; color: var(--gold-bright); display: inline-flex; align-items: center; gap: 2px; }
 
 .compare-reasons { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
 .compare-reason {
@@ -187,8 +196,8 @@
 .compare-slot-gems { display: inline; }
 .compare-empty-slot { color: var(--faint); font-style: italic; font-size: 10.5px; }
 
-.compare-planner-note { display: flex; align-items: flex-start; gap: 5px; margin: 7px 0 0; }
-.compare-planner-note svg { flex: none; margin-top: 2px; }
+.compare-party-note { display: flex; align-items: flex-start; gap: 5px; margin: 7px 0 0; }
+.compare-party-note svg { flex: none; margin-top: 2px; }
 .compare-foot { margin-top: 10px; display: flex; align-items: flex-start; gap: 5px; }
 .compare-foot svg { flex: none; margin-top: 2px; }
 

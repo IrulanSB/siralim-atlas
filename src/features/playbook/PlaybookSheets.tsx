@@ -21,7 +21,6 @@ import {
   validateBuild,
 } from '../../lib/build';
 import { buildShareUrl, encodeBuild } from '../../lib/codec';
-import { COMMUNITY_DIRECTORY_LABEL, COMMUNITY_DIRECTORY_URL, communityOriginOf, confidenceShort } from '../../lib/community';
 import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { ClassBadge, CreatureSprite, EmptyState, Modal } from '../../components/ui';
 import { SourceList } from '../../components/SourceCard';
@@ -29,6 +28,7 @@ import {
   buildToMarkdown,
   collectSourceItems,
   downloadBuildJson,
+  GUILD_WIKI_LABEL,
   GUILD_WIKI_URL,
   roman,
   slotIsEmpty,
@@ -785,7 +785,7 @@ export function TeamRulesSection({ build, data, index, part = 'all' }: { build: 
           </div>
         )}
         <p className="plan-rule-note">
-          Guild reference: <a href={GUILD_WIKI_URL} target="_blank" rel="noreferrer noopener">Siralim Ultimate Wiki — Guilds (community)</a>
+          Guild reference: <a href={GUILD_WIKI_URL} target="_blank" rel="noreferrer noopener">{GUILD_WIKI_LABEL}</a>
         </p>
       </div>
 
@@ -815,7 +815,7 @@ function SourcesSection({ sources }: { sources: BuildSourceGroups }) {
           <div className="plan-kicker">Section 3</div>
           <h2 id="plan-sources-title">Sources</h2>
           <p className="plan-section-sub">
-            Every selected piece and where it comes from in the 2.0 snapshot. Community claims are marked Community; items with no recorded source say Unknown rather than guessing.
+            Every selected piece and where it comes from in the 2.0 snapshot. Wiki-sourced claims are marked Wiki; items with no recorded source say Unknown rather than guessing.
           </p>
         </div>
       </div>

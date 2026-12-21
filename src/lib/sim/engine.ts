@@ -284,6 +284,8 @@ class Battle {
   private perTurn: PerTurnMetrics[] = [];
   private log: LogEntry[] = [];
   private damageTakenTotal = 0;
+  private rawDamageTotal = 0;
+  private overkillDamageTotal = 0;
   private healingTotal = 0;
   private deaths = 0;
   private hotStreakMult = 1;
@@ -544,14 +546,25 @@ class Battle {
     return Math.max(0, Math.round(afterDef));
   }
 
-  private recordDamage(source: string, kind: ContributionRow['kind'], amount: number, targetSide: 'enemy' | 'ally'): void {
-    if (amount <= 0) return;
+  private recordDamage(
+    source: string,
+    kind: ContributionRow['kind'],
+    amount: number,
+    targetSide: 'enemy' | 'ally',
+    rawAmount = 0,
+    overkillAmount = 0,
+  ): void {
     if (targetSide === 'enemy') {
-      this.damagePerTurn[this.turn - 1] = (this.damagePerTurn[this.turn - 1] ?? 0) + amount;
-      const cur = this.breakdown.get(source) ?? { source, kind, amount: 0 };
-      cur.amount += amount;
-      this.breakdown.set(source, cur);
-    } else {
+      if (amount > 0) {
+        this.damagePerTurn[this.turn - 1] = (this.damagePerTurn[this.turn - 1] ?? 0) + amount;
+        const cur = this.breakdown.get(source) ?? { source, kind, amount: 0 };
+        cur.amount += amount;
+        this.breakdown.set(source, cur);
+      }
+      // Uncapped enemy damage tracking (post-Barrier; see applyDamage). Kept separate from totalDamage/breakdown.
+      if (rawAmount > 0) this.rawDamageTotal += rawAmount;
+      if (overkillAmount > 0) this.overkillDamageTotal += overkillAmount;
+    } else if (amount > 0) {
       this.damageTakenTotal += amount;
       this.damageTakenPerTurn[this.turn - 1] = (this.damageTakenPerTurn[this.turn - 1] ?? 0) + amount;
     }
@@ -571,11 +584,16 @@ class Battle {
       }
     }
     // Clear-focused scoring: enemy damage credit is capped at remaining target HP (no overkill credit).
-    const credited = this.clearObjective && target.side === 'enemy' && !target.isDummy
+    // rawDamage tracks the full post-Barrier damage of each enemy hit before that HP floor (including overkill);
+    // Barrier-absorbed damage is excluded, matching totalDamage, which only credits damage that reaches HP.
+    const enemyTarget = target.side === 'enemy';
+    const credited = this.clearObjective && enemyTarget && !target.isDummy
       ? Math.min(dmg, Math.max(0, hpBefore))
       : dmg;
+    const rawDmg = enemyTarget ? dmg : 0;
+    const overkill = enemyTarget ? Math.max(0, dmg - credited) : 0;
     target.hp = Math.max(0, hpBefore - dmg);
-    this.recordDamage(sourceName, kind, credited, target.side);
+    this.recordDamage(sourceName, kind, credited, target.side, rawDmg, overkill);
     if (!opts.silent) {
       this.addLog(this.turn, opts.attacker?.name ?? sourceName, `${opts.action ?? 'deals'} ${fmtNum(credited)} to ${target.name}`, { target: target.name, amount: credited, note: sourceName !== (opts.attacker?.name ?? '') && sourceName ? sourceName : undefined, side: target.side === 'ally' ? 'enemy' : 'ally' });
     }
@@ -1213,7 +1231,7 @@ class Battle {
       }
       const dmg = this.attackDamage(attacker, target);
       const dealt = this.applyDamage(target, dmg, 'Attack', 'attack', { attacker, action: attacks > 1 ? `attacks (${a + 1}/${attacks})` : 'attacks' });
-      // On-attack triggers require actual health damage (wiki On-Attack Triggers); our applyDamage returns dealt after barrier.
+      // On-attack triggers require actual health damage (wiki On-Attack Triggers); applyDamage returns dealt after barrier.
       if (dealt > 0) {
         this.triggerAttackAftermath(attacker, target);
         // Sword artifact: 25% chance to cast after attacking (enemies have no artifacts).
@@ -1762,6 +1780,8 @@ class Battle {
     return {
       rng: this.rngMode,
       totalDamage,
+      rawDamage: this.rawDamageTotal,
+      overkillDamage: this.overkillDamageTotal,
       damagePerTurn: this.damagePerTurn,
       perTurn: this.perTurn,
       ttkTurns: ttk,

@@ -21,7 +21,7 @@ What is generated:
           the proxy uses average statted-creature base stats scaled at enemy level and is marked isBoss=true,
           so the engine applies benchmark boss multipliers: health x25, attack x1.25, intelligence x1.25,
           defense x1.15, speed x0.9. God challenge trait/orbs/mechanics are unmodeled and disclosed per scenario.)
-  - master: 156 Rodian Creature Master teams (legacy/community wiki table -> confidence 'template';
+  - master: 156 Rodian Creature Master teams (legacy wiki table -> confidence 'template';
           33 teams intentionally repeat creature IDs as printed in the wiki table - allowed and documented)
   - falsegod: 10 profile-only False God profiles (no waves, six-part boss note)
 """
@@ -399,7 +399,7 @@ def main() -> int:
             })
 
     # ------------------------------------------------------------------
-    # Rodian Creature Masters (156 fixed teams, legacy/community template)
+    # Rodian Creature Masters (156 fixed teams, legacy wiki template)
     # ------------------------------------------------------------------
     master_aliases: list[str] = []
     master_duplicate_teams = 0
@@ -436,7 +436,7 @@ def main() -> int:
             "realmDepth": 49,
             "description": (
                 f"Rodian Creature Master{author_bit} fields a six-creature {race} team from the Siralim Wiki's "
-                "community-maintained Rodian Creature Masters table (legacy/community template, not verified against "
+                "Rodian Creature Masters table (legacy wiki template, not verified against "
                 "2.0 game files; Masters appear from RD 49 and Realm Instability can fuse them in game)."
             ),
             "confidence": "template",
@@ -450,7 +450,7 @@ def main() -> int:
                 {
                     "kind": "wiki-team",
                     "label": f"Siralim Wiki — Rodian Creature Masters: {race}{(' (' + author + ')') if author else ''}",
-                    "detail": "Community-maintained table (wiki credits Aster's Steam guide) with the wiki's caveat that teams/names may have changed; treated as a legacy/community template.",
+                    "detail": "Wiki table (credits Aster's Steam guide) with the wiki's caveat that teams/names may have changed; treated as a legacy wiki template.",
                     "evidence": "wiki",
                     "confidence": "community",
                     "sourceRef": race,
@@ -459,7 +459,7 @@ def main() -> int:
                 {
                     "kind": "unlock-depth",
                     "label": "Rodian Creature Masters unlock — Realm Depth 49+",
-                    "detail": "Wiki: after beating the boss at Realm Depth 48, Masters can appear at your highest-ever Realm Depth.",
+                    "detail": "Wiki: after beating the boss at Realm Depth 48, Masters can appear at the highest-ever Realm Depth reached.",
                     "evidence": "wiki",
                     "confidence": "community",
                     "sourceRef": "Rodian Creature Masters — introduction",
@@ -467,10 +467,10 @@ def main() -> int:
                 },
             ],
             "unmodeled": [
-                "Team composition is a community/legacy table; enemy levels, traits, gems and stat scaling are unspecified.",
+                "Team composition is a legacy wiki table; enemy levels, traits, gems and stat scaling are unspecified.",
                 "Realm Instability fusions are not modeled in this fixed template.",
             ],
-            "notes": "Template for a legacy/community wiki team; all six names resolved to real creature IDs with base stats." + alias_note + duplicate_note,
+            "notes": "Template for a legacy wiki team; all six names resolved to real creature IDs with base stats." + alias_note + duplicate_note,
         })
 
     # ------------------------------------------------------------------
@@ -514,7 +514,7 @@ def main() -> int:
         f"Counts: {counts['total']} scenarios — realm {counts['realm']} ({family_count} family six-stacks + {pack_count} representative packs), story {story_count}, nether {nether_count}, gate {gate_count}, master {master_count}, falsegod {falsegod_count}.",
         "Profile-only scenarios (story, Nether, False Gods) intentionally have zero waves because boss base stats, levels and fixed companions are not documented in structured data.",
         f"Gate of the Gods scenarios use a clearly labelled proxy god: base stats = average base stats of {statted_count} statted creatures, scaled at enemy level and then multiplied by the benchmark boss multipliers applied to isBoss=true ({PROXY_BOSS_MULTIPLIERS}); proxy class Chaos. Enemies 2-6 are five deterministic real realm creatures. God challenge trait, Nether Orbs and other god-specific mechanics are recorded/flagged but not simulated.",
-        f"Rodian Master teams resolve 156/156 to real creature IDs; wiki spelling aliases resolved: {'; '.join(master_aliases)}. No unresolved names remain. The wiki table is treated as a legacy/community template (confidence 'template'), not verified 2.0 game data.",
+        f"Rodian Master teams resolve 156/156 to real creature IDs; wiki spelling aliases resolved: {'; '.join(master_aliases)}. No unresolved names remain. The wiki table is treated as a legacy wiki template (confidence 'template'), not verified 2.0 game data.",
         f"Intentional duplicate creature IDs in Rodian Master waves are allowed and documented: {master_duplicate_teams} of {master_count} teams repeat one or more creature IDs exactly as listed in the wiki table (unlike realm family stacks and representative packs, which require six distinct creatures).",
         "Realm representative packs and family stacks are roster-derived from real statted creatures; they are not exact game encounter tables.",
         "Provenance claims cite only installed 2.0 game strings, the Siralim Wiki (wiki.gg), the Siralim Ultimate JP Wiki story walkthrough, or explicit derivation from the atlas catalogs.",
@@ -527,7 +527,7 @@ def main() -> int:
             "counts": counts,
             "notes": [
                 "Scenario library compiled from data/curated/scenarios.json and public/data catalogs; fully offline.",
-                "Confidence labels: verified = complete family/roster backed by real creature data; derived = deterministic roster selection/sample; template = legacy/community fixed team or Gate difficulty template; proxy = assumed proxy stats; profile = profile-only entry with no invented enemy data.",
+                "Confidence labels: verified = complete family/roster backed by real creature data; derived = deterministic roster selection/sample; template = legacy wiki fixed team or Gate difficulty template; proxy = assumed proxy stats; profile = profile-only entry with no invented enemy data.",
                 f"statsPolicy labels: data-backed = real creature IDs with wiki base stats; proxy = Gate god proxy (average statted-creature base stats scaled at enemy level plus benchmark isBoss boss multipliers: {PROXY_BOSS_MULTIPLIERS}) plus real realm creatures; profile-only = no waves.",
                 "Intentional duplicate creature IDs in Rodian Master waves are allowed and documented per team; realm family stacks and representative packs require six distinct creatures.",
             ],
@@ -555,7 +555,7 @@ def main() -> int:
     }
     meta.setdefault("snapshotNotes", {})["scenarios"] = (
         "data/curated/scenarios.json compiled by pipeline/build_scenarios.py — real family six-stacks and realm "
-        "representative packs, 156 Siralim Wiki Rodian Master teams (legacy/community template; 33 preserve intentional "
+        "representative packs, 156 Siralim Wiki Rodian Master teams (legacy wiki template; 33 preserve intentional "
         "duplicate creature IDs from the wiki table), 21 story boss profiles, 105 Nether Boss profiles, 300 Gate of the "
         "Gods template/proxy encounters (wiki trait + difficulty level table; proxy god base stats = average statted-creature "
         "base stats scaled at enemy level, then benchmark isBoss boss multipliers: health x25, attack x1.25, intelligence x1.25, "
@@ -565,7 +565,7 @@ def main() -> int:
     scenario_gaps = [
         "Scenarios: Story bosses, Nether Bosses and False Gods have no documented base stats, levels, traits or fixed companions in structured data; their scenarios are profile-only (no waves) and the simulator falls back to the training dummy with a warning.",
         f"Scenarios: Gate of the Gods god stats/classes are not documented; the god is a clearly labelled proxy using the average base stats of statted creatures (proxy class Chaos), scaled at enemy level and then multiplied by the benchmark boss multipliers for isBoss=true ({PROXY_BOSS_MULTIPLIERS}), plus five deterministic real realm creatures. The god's unique challenge trait, Nether Orbs and other mechanics are recorded/flagged but not simulated.",
-        f"Scenarios: Rodian Creature Master teams come from the Siralim Wiki's community/legacy table (sourced from a Steam guide); two spelling errors were resolved to canonical creature names, and teams/fusions may differ in 2.0 or under Realm Instability. Labeled confidence 'template'. {master_duplicate_teams} of {master_count} teams intentionally repeat creature IDs as listed in the wiki table; duplicates are preserved and allowed in Master waves.",
+        f"Scenarios: Rodian Creature Master teams come from the Siralim Wiki's legacy wiki table (sourced from Aster's Steam guide); two spelling errors were resolved to canonical creature names, and teams/fusions may differ in 2.0 or under Realm Instability. Labeled confidence 'template'. {master_duplicate_teams} of {master_count} teams intentionally repeat creature IDs as listed in the wiki table; duplicates are preserved and allowed in Master waves.",
         "Scenarios: Realm representative packs and family stacks are deterministic roster-derived samples of real statted creatures, not exact game encounter tables; enemy levels, traits, gems, fusions and realm modifiers are not specified.",
         "Scenarios: Gate companion creatures are sampled deterministically from the god's realm pool (realmDepth <= 240) rather than reproducing the game's random 5-creature roll; Nether Boss and story multi-part mechanics are not simulated.",
     ]

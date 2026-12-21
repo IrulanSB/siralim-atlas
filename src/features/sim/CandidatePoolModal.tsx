@@ -499,7 +499,7 @@ function CandidatePoolModalInner({
                         {mode === 'custom' && <span className="cnp-selected-tag">Selected</span>}
                       </span>
                       <span className="cnp-row-desc">
-                        Pick any creatures with base stats from the checklist. Starts from your current build when empty; required creatures are added even if outside the pool.
+                        Pick any creatures with base stats from the checklist. Starts from the current build when empty; required creatures are added even if outside the pool.
                       </span>
                     </span>
                     <span className={`cnp-count${customEligible === 0 ? ' is-zero' : ''}`} title={`${customEligible.toLocaleString('en-US')} eligible creatures`}>

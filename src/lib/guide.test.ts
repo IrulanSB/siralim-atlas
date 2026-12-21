@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { buildAcquisitionGuide, GUIDE_PHASES, spellGatePhase, type BuildGuide } from './guide';
 import { createEmptyBuild, createEmptySlot, makeEmptyGem, relicCostTotal, specPerks } from './build';
 import { buildIndexes } from './data';
-import type { AppData, CommunityBuildRecord } from './types';
+import type { AppData, Build, SharedBuildRecord } from './types';
 
 function readShard<T>(name: string): T {
   const url = new URL(`../../public/data/${name}.json`, import.meta.url);
@@ -25,17 +25,10 @@ const data: AppData = {
   gemProps: readShard<AppData['gemProps']>('gemProps'),
   reference: readShard<AppData['reference']>('reference'),
   rules: readShard<AppData['rules']>('rules'),
-  communityBuilds: readShard<AppData['communityBuilds']>('communityBuilds'),
+  sharedBuilds: readShard<AppData['sharedBuilds']>('sharedBuilds'),
   scenarios: readShard<AppData['scenarios']>('scenarios'),
 };
 const index = buildIndexes(data);
-const library = data.communityBuilds.builds;
-const named = (name: string): CommunityBuildRecord => {
-  const found = library.find((b) => b.name === name);
-  if (!found) throw new Error(`Community build not found: ${name}`);
-  return found;
-};
-const guideFor = (b: CommunityBuildRecord) => buildAcquisitionGuide(b.build, data, index, { community: b });
 
 const phaseOrder = GUIDE_PHASES.map((p) => p.id);
 const shopItems = (guide: BuildGuide) => guide.shopping.flatMap((g) => g.items);
@@ -43,167 +36,306 @@ const allSteps = (guide: BuildGuide) => guide.phases.flatMap((p) => p.steps);
 const namesIn = (guide: BuildGuide, category: string) =>
   (guide.shopping.find((g) => g.category === category)?.items ?? []).map((i) => i.name);
 
-describe('acquisition guide on the community library', () => {
-  it('builds a non-empty, well-ordered route and shopping list for all 334 community builds', () => {
-    expect(library.length).toBe(334);
-    for (const cb of library) {
-      const guide = guideFor(cb);
-      expect(guide.empty, cb.name).toBe(false);
-      expect(guide.spec?.name ?? null, cb.name).toBe(cb.specName);
-      // Community origin keeps the author, links and the "not encoded" list intact.
-      expect(guide.community.kind, cb.name).toBe('community');
-      expect(guide.community.author, cb.name).toBe(cb.author);
-      expect(guide.community.stageLabel, cb.name).toBe(cb.stageLabel);
-      expect(guide.community.sourceUrl, cb.name).toBe(cb.sourceUrl);
-      expect(guide.community.plannerUrl, cb.name).toBe(cb.plannerUrl);
-      expect(guide.community.missing, cb.name).toEqual(cb.extras.missing);
-      expect(guide.community.directoryUrl).toMatch(/^https:\/\//);
-      // Phases appear in fixed order and every step carries its own phase id.
-      const order = guide.phases.map((ph) => phaseOrder.indexOf(ph.meta.id));
-      expect(order, cb.name).toEqual([...order].sort((a, b) => a - b));
-      for (const ph of guide.phases) {
-        expect(ph.steps.length, `${cb.name} · ${ph.meta.title}`).toBeGreaterThan(0);
-        for (const s of ph.steps) {
-          expect(s.phase, `${cb.name} · ${s.title}`).toBe(ph.meta.id);
-          expect(s.title.length, cb.name).toBeGreaterThan(3);
-          expect(Array.isArray(s.claims), `${cb.name} · ${s.title}`).toBe(true);
-        }
-      }
-      // Every creature (primaries + fusion partners) is in the shopping list with the right copy count.
-      const creatureItems = guide.shopping.find((g) => g.category === 'Creatures')?.items ?? [];
-      const expectedCounts = new Map<string, number>();
-      const add = (name: string | undefined) => { if (name) expectedCounts.set(name, (expectedCounts.get(name) ?? 0) + 1); };
-      for (const slot of cb.build.party) {
-        if (!slot.creatureId) continue;
-        add(index.creatureById.get(slot.creatureId)?.name);
-        add(slot.fusionId ? index.creatureById.get(slot.fusionId)?.name : undefined);
-      }
-      expect(creatureItems.length, cb.name).toBe(expectedCounts.size);
-      for (const item of creatureItems) {
-        expect(item.qty, `${cb.name} · ${item.name}`).toBe(`×${expectedCounts.get(item.name)}`);
-        expect(item.claims.length, `${cb.name} · ${item.name} claims`).toBeGreaterThan(0);
-      }
-      // Totals agree with the build rules.
-      const piety = cb.build.relics.reduce((sum, r) => sum + (r.relicId ? relicCostTotal(r.rank, data).total : 0), 0);
-      expect(guide.totals.piety, cb.name).toBe(piety);
-      const perkPts = specPerks(cb.build, data).reduce((sum, perk) => sum + (cb.build.perkRanks[perk.id] ?? 0) * perk.costPerRank, 0);
-      expect(guide.totals.perkPoints, cb.name).toBe(perkPts);
-      expect(guide.totals.fusions, cb.name).toBe(cb.build.party.filter((s) => s.creatureId && s.fusionId).length);
-      expect(guide.totals.anointments, cb.name).toBe(cb.build.anointments.length);
-      expect(guide.totals.relics, cb.name).toBe(cb.build.relics.filter((r) => r.relicId && index.relicById.has(r.relicId)).length);
-      // Planner links never encode Artifact types or mods, so community builds carry no invented Artifact crafting cost.
-      expect(guide.totals.brimstone, cb.name).toBe(0);
-      expect(allSteps(guide).some((s) => s.kind === 'artifact-craft'), cb.name).toBe(false);
-      // Reference links are wiki pages or evidence URLs carried by claims.
-      for (const l of guide.links) expect(l.url).toMatch(/^https:\/\//);
-    }
-  });
+function makeRecord(build: Build, overrides: Partial<SharedBuildRecord> = {}): SharedBuildRecord {
+  const slug = overrides.slug ?? 'synthetic-guide-build';
+  return {
+    id: overrides.id ?? `shared:${slug}`,
+    slug,
+    submissionId: null,
+    name: overrides.name ?? 'Synthetic shared build',
+    buildName: overrides.buildName ?? 'Evoker — Synthetic shared build',
+    specId: overrides.specId !== undefined ? overrides.specId : build.specializationId,
+    specName: overrides.specName !== undefined ? overrides.specName : 'Evoker',
+    anySpec: overrides.anySpec ?? false,
+    stage: overrides.stage ?? 'story',
+    stageLabel: overrides.stageLabel ?? 'Story · RD 1–64',
+    rd: overrides.rd ?? null,
+    experimental: overrides.experimental ?? false,
+    tags: overrides.tags ?? [],
+    author: overrides.author ?? 'Submitter',
+    credit: overrides.credit ?? 'Submitter Credit',
+    description: overrides.description ?? 'A synthetic shared plan for guide tests.',
+    license: overrides.license ?? 'cc-by-4.0',
+    reviewer: overrides.reviewer ?? 'Reviewer',
+    reviewedAt: overrides.reviewedAt ?? '2026-12-01T00:00:00.000Z',
+    approvedAt: overrides.approvedAt ?? '2026-12-02T00:00:00.000Z',
+    publishedRevision: overrides.publishedRevision ?? 1,
+    provenanceNote: overrides.provenanceNote ?? 'Synthetic provenance note',
+    build,
+    extras: overrides.extras ?? {
+      fusionCount: 0, anointmentCount: 0, relicCount: 0, netherTraitCount: 0, artifactTraitCount: 0, creatureCount: 0, missing: [],
+    },
+    ...overrides,
+  };
+}
 
-  it('walks Evoker — Chain Lightning Evoker (Guilds era, five Anointments, Artifact traits only)', () => {
-    const cb = named('Chain Lightning Evoker');
-    const guide = guideFor(cb);
-    expect(cb.stage).toBe('guilds');
-    const steps = allSteps(guide);
-    expect(guide.totals).toMatchObject({
-      brimstone: 0, piety: 0, relics: 0, anointments: 5, fusions: 6, creatures: 12, creatureCopies: 12,
+function dataWithShared(...records: SharedBuildRecord[]): AppData {
+  return {
+    ...data,
+    sharedBuilds: {
+      ...data.sharedBuilds,
+      builds: records,
+      meta: { ...data.sharedBuilds.meta, count: records.length },
+    },
+  };
+}
+
+function sampleBuild(specId = 'spec:evoker'): Build {
+  const build = createEmptyBuild(data.meta.snapshot, 'Guide fixture build');
+  build.specializationId = specId;
+  return build;
+}
+
+function setPartyCreatures(build: Build, creatureIds: string[]): void {
+  creatureIds.slice(0, 6).forEach((creatureId, i) => {
+    build.party[i].creatureId = creatureId;
+  });
+}
+
+describe('acquisition guide on synthetic shared builds', () => {
+  it('maps every shared record field onto GuideOrigin and supports originSharedId lookup', () => {
+    const build = sampleBuild();
+    build.party[0].creatureId = 'creature:aegis-angel';
+    build.party[0].fusionId = 'creature:diamond-paragon';
+    build.relics = [{ id: 'r1', relicId: 'relic:arbiter', bearer: 0, rank: 10 }];
+    build.anointments = ['perk:astrologer:ascendant'];
+    build.cardTargets = { [data.cards[0].id]: 1 };
+    build.guildTargets = { [data.reference.guilds[0].id]: 5 };
+
+    const record = makeRecord(build, {
+      id: 'shared:gate-evoker',
+      slug: 'gate-evoker',
+      name: 'Gate Evoker',
+      buildName: 'Evoker — Gate Evoker',
+      specId: 'spec:evoker',
+      specName: 'Evoker',
+      stage: 'guilds',
+      stageLabel: 'Guilds · RD 415+',
+      rd: 420,
+      author: 'Author Name',
+      credit: 'Credit Name',
+      reviewer: 'Reviewer Name',
+      reviewedAt: '2026-11-01T10:00:00.000Z',
+      reviewerNote: 'Validated against snapshot.',
+      approvedAt: '2026-11-02T11:00:00.000Z',
+      description: 'Shared description.',
+      mandatory: 'Mandatory setup text.',
+      gate: 'Gate / acquisition notes.',
+      weakness: 'Weakness notes.',
+      setup: 'Setup notes.',
+      whenToUse: 'When to use notes.',
+      anointNotes: 'Anointment guidance.',
+      relicNotes: 'Relic guidance.',
+      sourceUrl: 'https://example.test/shared-post',
+      plannerUrl: 'https://berated-bert.github.io/siralim-planner/?b=abc',
+      provenanceNote: 'Owner-approved provenance.',
+      license: 'cc-by-4.0',
+      tags: ['endgame', 'combo'],
+      extras: {
+        fusionCount: 1, anointmentCount: 1, relicCount: 1, netherTraitCount: 0,
+        artifactTraitCount: 0, creatureCount: 1, missing: ['Cards', 'Spell Gems'],
+      },
     });
-    // Spec unlock first, then artifact-trait material steps from the encoded Artifact traits.
-    expect(steps[0].kind).toBe('spec');
-    expect(steps[0].title).toBe('Unlock the Evoker specialization');
-    const traitSteps = steps.filter((s) => s.kind === 'artifact-trait');
-    expect(traitSteps).toHaveLength(6);
-    expect(traitSteps.every((s) => s.phase === 'campaign')).toBe(true);
-    expect(traitSteps.every((s) => s.title.startsWith('Socket trait material'))).toBe(true);
-    // Every slot is fused, and no Artifact craft/tier steps are invented from the synthetic planner tiers.
-    expect(steps.filter((s) => s.kind === 'fusion')).toHaveLength(6);
-    expect(steps.some((s) => s.kind === 'artifact-tier')).toBe(false);
-    // All five Anointments are Guilds-phase False God bounties.
-    const anoints = steps.filter((s) => s.kind === 'anointment');
-    expect(anoints).toHaveLength(5);
-    expect(anoints.every((s) => s.phase === 'guilds')).toBe(true);
-    expect(namesIn(guide, 'Traits & materials')).toHaveLength(6);
-    expect(guide.shopping.find((g) => g.category === 'Perks & Anointments')?.items ?? []).toHaveLength(5);
-    // No Relics/Cards/Guild targets encoded in this link.
-    expect(namesIn(guide, 'Relics')).toEqual([]);
-    expect(namesIn(guide, 'Cards')).toEqual([]);
-    expect(namesIn(guide, 'Guild')).toEqual([]);
-    expect(guide.phases.some((p) => p.meta.id === 'ascension')).toBe(false);
+    build.originSharedId = record.id;
+    const sharedData = dataWithShared(record);
+
+    const guide = buildAcquisitionGuide(build, sharedData, index);
+    expect(guide.empty).toBe(false);
+    expect(guide.origin.kind).toBe('shared');
+    expect(guide.community).toBe(guide.origin);
+    expect(guide.origin).toMatchObject({
+      kind: 'shared',
+      name: 'Gate Evoker',
+      author: 'Author Name',
+      credit: 'Credit Name',
+      reviewer: 'Reviewer Name',
+      reviewedAt: '2026-11-01T10:00:00.000Z',
+      reviewerNote: 'Validated against snapshot.',
+      approvedAt: '2026-11-02T11:00:00.000Z',
+      sourceUrl: 'https://example.test/shared-post',
+      plannerUrl: 'https://berated-bert.github.io/siralim-planner/?b=abc',
+      stageLabel: 'Guilds · RD 415+',
+      rd: 420,
+      description: 'Shared description.',
+      mandatory: 'Mandatory setup text.',
+      gate: 'Gate / acquisition notes.',
+      weakness: 'Weakness notes.',
+      setup: 'Setup notes.',
+      whenToUse: 'When to use notes.',
+      anointNotes: 'Anointment guidance.',
+      relicNotes: 'Relic guidance.',
+      provenanceNote: 'Owner-approved provenance.',
+      license: 'cc-by-4.0',
+      missing: ['Cards', 'Spell Gems'],
+    });
+    expect('directoryUrl' in guide.origin).toBe(false);
+    expect('confidenceLabel' in guide.origin).toBe(false);
+    expect('sourceLabel' in guide.origin).toBe(false);
+
+    // Explicit opts are accepted as aliases of shared lookup.
+    const explicit = buildAcquisitionGuide(build, data, index, { shared: record });
+    expect(explicit.origin).toEqual(guide.origin);
+    expect(buildAcquisitionGuide(build, data, index, { origin: record }).origin).toEqual(guide.origin);
+
+    // Core guide output still aggregates the synthetic build pieces.
+    expect(guide.phases.map((p) => p.meta.id)).toEqual(['unlock', 'story', 'campaign', 'poststory', 'guilds']);
+    expect(guide.totals.relics).toBe(1);
+    expect(guide.totals.piety).toBe(relicCostTotal(10, data).total);
+    expect(guide.totals.anointments).toBe(1);
+    expect(guide.totals.guildTargets).toBe(1);
+    expect(guide.totals.creatures).toBe(2);
+    expect(guide.totals.fusions).toBe(1);
+    expect(guide.totals.cards).toBe(data.cards[0].tiers.find((t) => t.tier === 1)?.required ?? 0);
+    expect(guide.totals.cards).toBeGreaterThan(0);
+    expect(namesIn(guide, 'Relics')).toHaveLength(1);
+    expect(namesIn(guide, 'Guild')).toHaveLength(1);
+    const guildStep = allSteps(guide).find((s) => s.kind === 'guild');
+    expect(guildStep?.claims[0]?.label).toBe('Siralim Ultimate Wiki — Guilds');
+    expect(namesIn(guide, 'Cards')).toHaveLength(1);
+    expect(namesIn(guide, 'Perks & Anointments')).toHaveLength(1);
+    for (const l of guide.links) expect(l.url).toMatch(/^https:\/\//);
   });
 
-  it('walks Evoker — Never Battle, Never Lose (Gate of the Gods era, six Relics at rank 1)', () => {
-    const cb = named('Never Battle, Never Lose (Occultist Evoker)');
-    const guide = guideFor(cb);
-    expect(cb.stage).toBe('gotg');
-    const steps = allSteps(guide);
-    expect(guide.totals.relics).toBe(6);
-    expect(guide.totals.piety).toBe(6 * relicCostTotal(1, data).total);
-    const relicSteps = steps.filter((s) => s.kind === 'relic');
-    expect(relicSteps).toHaveLength(6);
-    expect(relicSteps.every((s) => s.title.startsWith('Unlock Relic '))).toBe(true);
-    expect(relicSteps.every((s) => s.phase === 'poststory')).toBe(true);
-    expect(steps.some((s) => s.title.startsWith('Rank '))).toBe(false);
-    // Avatar creatures in the party land in the Gate phase with a Gate chip.
-    const shallan = steps.find((s) => s.title === 'Get Shallan');
-    expect(shallan).toBeTruthy();
-    expect(shallan!.phase).toBe('gate');
-    expect(shallan!.gate).toBe('Gate of the Gods');
-    // Creature totalling: 6 primaries + 4 distinct fusion partners (Skyward Vulpes and Akara each appear twice).
-    expect(guide.totals.creatures).toBe(10);
-    expect(guide.totals.creatureCopies).toBe(12);
-    expect(namesIn(guide, 'Relics')).toHaveLength(6);
+  it('defaults optional strategy fields to empty strings on shared records', () => {
+    const build = sampleBuild();
+    build.party[0].creatureId = 'creature:aegis-angel';
+    const record = makeRecord(build, {
+      id: 'shared:bare-fields',
+      slug: 'bare-fields',
+      description: '',
+      extras: { fusionCount: 0, anointmentCount: 0, relicCount: 0, netherTraitCount: 0, artifactTraitCount: 0, creatureCount: 1, missing: [] },
+    });
+    build.originSharedId = record.id;
+    const guide = buildAcquisitionGuide(build, dataWithShared(record), index);
+    expect(guide.origin.kind).toBe('shared');
+    for (const field of ['description', 'mandatory', 'setup', 'gate', 'weakness', 'whenToUse', 'anointNotes', 'relicNotes', 'reviewerNote'] as const) {
+      expect(guide.origin[field], field).toBe('');
+    }
+    expect(guide.origin.sourceUrl).toBeUndefined();
+    expect(guide.origin.plannerUrl).toBeUndefined();
+    expect(guide.origin.missing).toEqual([]);
   });
 
-  it('walks Animator — Animator: Provoke Stack (Post-story era, partial Artifact traits, no Anointments or Relics)', () => {
-    const cb = named('Animator: Provoke Stack');
-    const guide = guideFor(cb);
-    expect(cb.stage).toBe('post-story');
-    const steps = allSteps(guide);
-    expect(guide.totals).toMatchObject({ brimstone: 0, piety: 0, relics: 0, anointments: 0, fusions: 5, creatures: 11 });
-    expect(steps.filter((s) => s.kind === 'artifact-trait')).toHaveLength(2);
-    expect(steps.filter((s) => s.kind === 'gem')).toHaveLength(0);
-    expect(namesIn(guide, 'Relics')).toEqual([]);
-    expect(namesIn(guide, 'Spell Gems')).toEqual([]);
+  it('uses custom origins for empty builds, custom builds and missing/legacy origins', () => {
+    const empty = buildAcquisitionGuide(createEmptyBuild(data.meta.snapshot, 'Empty'), data, index);
+    expect(empty.empty).toBe(true);
+    expect(empty.phases).toEqual([]);
+    expect(empty.shopping).toEqual([]);
+    expect(empty.totals.brimstone).toBe(0);
+    expect(empty.origin.kind).toBe('custom');
+    expect(empty.origin.missing).toEqual([]);
+    expect('directoryUrl' in empty.origin).toBe(false);
+    expect(empty.community).toBe(empty.origin);
+    expect(empty.origin.author).toBeUndefined();
+
+    const custom = sampleBuild();
+    custom.party[0].creatureId = 'creature:aegis-angel';
+    const cg = buildAcquisitionGuide(custom, data, index);
+    expect(cg.empty).toBe(false);
+    expect(cg.origin.kind).toBe('custom');
+    expect(cg.origin.author).toBeUndefined();
+    expect(namesIn(cg, 'Creatures').length).toBeGreaterThanOrEqual(1);
+
+    // Legacy saved copy: old originCommunityId is ignored; generated notes do not break the guide.
+    const legacy = {
+      ...custom,
+      originCommunityId: 'community:legacy-copy',
+      notes: 'Community build by Someone (Directory). Story · RD 1–64 · 2.0 era · high confidence. My note.',
+    } as unknown as Build;
+    const lg = buildAcquisitionGuide(legacy, data, index);
+    expect(lg.origin.kind).toBe('custom');
+    expect(lg.empty).toBe(false);
+
+    // A dangling originSharedId falls back to a custom origin.
+    const dangling: Build = { ...custom, originSharedId: 'shared:not-published' };
+    expect(buildAcquisitionGuide(dangling, dataWithShared(makeRecord(sampleBuild())), index).origin.kind).toBe('custom');
   });
 
-  it('honours phase gates for creatures and spells across every community build', () => {
-    for (const cb of library) {
-      const guide = guideFor(cb);
-      for (const ph of guide.phases) {
-        for (const s of ph.steps) {
-          if (s.kind === 'creature') {
-            const name = s.title.replace(/^Get /, '').replace(/ ×\d+$/, '').toLowerCase();
-            const c = index.creatureByName.get(name);
-            if (!c) continue;
-            const kinds = new Set(c.acquisition.map((a) => a.kind));
-            if (kinds.has('starter')) expect(s.phase, `${cb.name} · ${s.title}`).toBe('unlock');
-            if (kinds.has('guild') && !kinds.has('starter')) expect(s.phase, `${cb.name} · ${s.title}`).toBe('guilds');
-            if (kinds.has('gotg')) expect(s.phase, `${cb.name} · ${s.title}`).toBe('gate');
-            // RD chips never contradict the phase band.
-            const m = s.gate?.match(/^RD (\d+)\+$/);
-            if (m) {
-              const rd = Number(m[1]);
-              if (s.phase === 'story') expect(rd, `${cb.name} · ${s.title}`).toBeLessThanOrEqual(25);
-              if (s.phase === 'campaign') expect(rd, `${cb.name} · ${s.title}`).toBeLessThanOrEqual(64);
-              if (s.phase === 'poststory') expect(rd, `${cb.name} · ${s.title}`).toBeLessThanOrEqual(239);
-              if (s.phase === 'gate') expect(rd, `${cb.name} · ${s.title}`).toBeLessThanOrEqual(414);
-              if (s.phase === 'guilds') expect(rd, `${cb.name} · ${s.title}`).toBeGreaterThanOrEqual(415);
-            }
-          }
-        }
-      }
-      // Creatures whose source is a Guild or the Gate never appear before that phase.
-      const earlyCreatureSteps = guide.phases
-        .filter((ph) => phaseOrder.indexOf(ph.meta.id) < phaseOrder.indexOf('guilds'))
-        .flatMap((ph) => ph.steps.filter((s) => s.kind === 'creature'));
-      for (const s of earlyCreatureSteps) {
-        const c = index.creatureByName.get(s.title.replace(/^Get /, '').replace(/ ×\d+$/, '').toLowerCase());
-        if (!c) continue;
-        expect(c.acquisition.some((cl) => cl.kind === 'guild'), `${cb.name} · ${s.title}`).toBe(false);
+  it('walks a full synthetic shared build deterministically with phase ordering and shopping totals', () => {
+    const build = sampleBuild('spec:animator');
+    const creatures = data.creatures.filter((c) => c.acquisition.length > 0).slice(0, 12);
+    for (let i = 0; i < 6; i += 1) {
+      build.party[i].creatureId = creatures[i].id;
+      build.party[i].fusionId = creatures[i + 6].id;
+    }
+    build.relics = [
+      { id: 'rel_1', relicId: data.relics[0].id, bearer: 0, rank: 1 },
+      { id: 'rel_2', relicId: data.relics[1].id, bearer: 1, rank: 5 },
+    ];
+    build.anointments = data.perks.filter((p) => p.anointmentEligible).slice(0, 2).map((p) => p.id);
+    const record = makeRecord(build, {
+      id: 'shared:full-synthetic',
+      slug: 'full-synthetic',
+      name: 'Full synthetic relay',
+      specId: 'spec:animator',
+      specName: 'Animator',
+      stage: 'post-story',
+      stageLabel: 'Post-story · RD 65+',
+      rd: 90,
+      extras: {
+        fusionCount: 6, anointmentCount: 2, relicCount: 2, netherTraitCount: 0,
+        artifactTraitCount: 0, creatureCount: 6, missing: ['Cards', 'Specialization perks'],
+      },
+    });
+    const sharedData = dataWithShared(record);
+    const guide = buildAcquisitionGuide(build, sharedData, index);
+    const again = buildAcquisitionGuide(build, sharedData, index);
+    expect(guide.origin).toEqual(again.origin);
+    expect(guide.totals).toEqual(again.totals);
+    expect(guide.empty).toBe(false);
+    expect(guide.spec?.name).toBe('Animator');
+
+    // Phases appear in fixed order and every step carries its own phase id.
+    const order = guide.phases.map((ph) => phaseOrder.indexOf(ph.meta.id));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    for (const ph of guide.phases) {
+      expect(ph.steps.length).toBeGreaterThan(0);
+      for (const s of ph.steps) {
+        expect(s.phase).toBe(ph.meta.id);
+        expect(s.title.length).toBeGreaterThan(3);
+        expect(Array.isArray(s.claims)).toBe(true);
       }
     }
+
+    // Every creature (primaries + fusion partners) appears once in shopping with the right copy count.
+    const expectedCounts = new Map<string, number>();
+    for (const slot of build.party) {
+      if (!slot.creatureId) continue;
+      const primary = index.creatureById.get(slot.creatureId)!;
+      expectedCounts.set(primary.name, (expectedCounts.get(primary.name) ?? 0) + 1);
+      if (slot.fusionId) {
+        const partner = index.creatureById.get(slot.fusionId)!;
+        expectedCounts.set(partner.name, (expectedCounts.get(partner.name) ?? 0) + 1);
+      }
+    }
+    const creatureItems = guide.shopping.find((g) => g.category === 'Creatures')?.items ?? [];
+    expect(creatureItems).toHaveLength(expectedCounts.size);
+    for (const item of creatureItems) {
+      expect(item.qty).toBe(`×${expectedCounts.get(item.name)}`);
+      expect(item.claims.length).toBeGreaterThan(0);
+    }
+
+    const piety = build.relics.reduce((sum, r) => sum + (r.relicId ? relicCostTotal(r.rank, data).total : 0), 0);
+    expect(guide.totals).toMatchObject({
+      brimstone: 0,
+      piety,
+      relics: 2,
+      anointments: 2,
+      fusions: 6,
+      creatures: expectedCounts.size,
+      creatureCopies: 12,
+    });
+    const perkPts = specPerks(build, data).reduce((sum, perk) => sum + (build.perkRanks[perk.id] ?? 0) * perk.costPerRank, 0);
+    expect(guide.totals.perkPoints).toBe(perkPts);
+    expect(allSteps(guide).some((s) => s.kind === 'artifact-craft')).toBe(false);
+    expect(namesIn(guide, 'Relics')).toHaveLength(2);
+    expect(namesIn(guide, 'Perks & Anointments')).toHaveLength(2);
+    expect(guide.shopping.every((g) => g.items.length > 0)).toBe(true);
+    const keys = shopItems(guide).map((i) => `${i.name}|${i.qty}`);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it('gates Spell Gems and gem properties by when the spell is actually obtainable', () => {
+  it('gates creatures, Spell Gems and gem properties by when they are actually obtainable', () => {
     const guildSpell = data.spells.find((s) => s.acquisition.length > 0 && s.acquisition.every((c) => c.kind === 'guild' || c.kind === 'falseGod'));
     const avatarSpell = data.spells.find((s) => s.acquisition.length > 0 && s.acquisition.every((c) => c.kind === 'special' && /^Avatar of\b/i.test(c.label)));
     const storySpell = data.spells.find((s) => spellGatePhase(s) === 'story' && s.acquisition.length > 0);
@@ -215,9 +347,9 @@ describe('acquisition guide on the community library', () => {
 
     const props = data.gemProps.slice(0, 3).map((p) => p.id);
     const build = createEmptyBuild(data.meta.snapshot, 'Gem gate test');
-    const source = named('Chain Lightning Evoker').build;
     build.specializationId = 'spec:evoker';
-    build.party = source.party.map((slot, i) => ({ ...slot }));
+    build.party[0].creatureId = 'creature:aegis-angel';
+    build.party[1].creatureId = 'creature:asura-blooddrinker';
     build.party[0].gems = [
       { ...makeEmptyGem(), spellId: guildSpell!.id, tier: 15, propertyIds: [props[0], props[1], props[2]] },
       { ...makeEmptyGem(), spellId: avatarSpell!.id, tier: 10, propertyIds: [props[0], props[1], null] },
@@ -242,64 +374,33 @@ describe('acquisition guide on the community library', () => {
     // Story spell: craft and its first property stay in the story phase.
     expect(stepsOf('gem', `${storySpell!.name} Spell Gem`).map((s) => s.phase)).toEqual(['story']);
 
-    // Authored Artifact plan produces the craft + tier ladder, and the shopping list records its Brimstone total.
+    // Authored Artifact plan produces the craft + tier ladder, and shopping records its Brimstone total.
     expect(steps.some((s) => s.kind === 'artifact-craft')).toBe(true);
     expect(steps.find((s) => s.kind === 'artifact-tier' && s.title.includes('tier 50'))?.phase).toBe('gate');
     expect(guide.totals.brimstone).toBeGreaterThan(0);
     expect(guide.shopping.find((g) => g.category === 'Artifacts')?.items[0]?.name).toMatch(/^Brimstone/);
-  });
 
-  it('handles empty, Any-spec and custom builds without inventing a specialization or source', () => {
-    const empty = buildAcquisitionGuide(createEmptyBuild(data.meta.snapshot, 'Empty'), data, index);
-    expect(empty.empty).toBe(true);
-    expect(empty.phases).toEqual([]);
-    expect(empty.shopping).toEqual([]);
-    expect(empty.totals.brimstone).toBe(0);
-    expect(empty.community.kind).toBe('custom');
-    expect(empty.community.missing).toEqual([]);
-    expect(empty.community.directoryUrl).toMatch(/^https:\/\//);
-
-    // Any-spec community builds have no specialization and therefore no Unlock step.
-    const anySpec = library.filter((b) => b.anySpec);
-    expect(anySpec.length).toBeGreaterThan(0);
-    for (const cb of anySpec) {
-      const guide = guideFor(cb);
-      expect(guide.spec, cb.name).toBeNull();
-      expect(allSteps(guide).some((s) => s.kind === 'spec'), cb.name).toBe(false);
-      expect(guide.community.author).toBe(cb.author);
-    }
-
-    // A custom copy that drops originCommunityId is treated as the user's own build.
-    const source = named('Chain Lightning Evoker');
-    const custom = {
-      ...source.build,
-      name: 'Custom half build',
-      originCommunityId: undefined,
-      party: source.build.party.map((s, i) => (i === 0 ? s : { ...createEmptySlot(), id: s.id })),
-      relics: [],
-      anointments: [],
-    };
-    const cg = buildAcquisitionGuide(custom, data, index);
-    expect(cg.empty).toBe(false);
-    expect(cg.community.kind).toBe('custom');
-    expect(cg.community.author).toBeUndefined();
-    expect(namesIn(cg, 'Creatures').length).toBeGreaterThanOrEqual(1);
-    expect(namesIn(cg, 'Creatures').length).toBeLessThanOrEqual(2);
+    // Creature source gates: starter -> unlock, Guild creature -> guilds, Gate creature -> gate.
+    const starterCreature = data.creatures.find((c) => c.acquisition.some((a) => a.kind === 'starter'));
+    const guildCreature = data.creatures.find((c) => c.acquisition.some((a) => a.kind === 'guild') && !c.acquisition.some((a) => a.kind === 'starter'));
+    const gateCreature = data.creatures.find((c) => c.acquisition.some((a) => a.kind === 'gotg'));
+    expect(starterCreature).toBeTruthy();
+    expect(guildCreature).toBeTruthy();
+    expect(gateCreature).toBeTruthy();
+    const creatureBuild = createEmptyBuild(data.meta.snapshot, 'Creature gates');
+    creatureBuild.specializationId = 'spec:evoker';
+    setPartyCreatures(creatureBuild, [starterCreature!.id, guildCreature!.id, gateCreature!.id]);
+    const creatureSteps = allSteps(buildAcquisitionGuide(creatureBuild, data, index)).filter((s) => s.kind === 'creature');
+    expect(creatureSteps.find((s) => s.title.startsWith(`Get ${starterCreature!.name}`))?.phase).toBe('unlock');
+    expect(creatureSteps.find((s) => s.title.startsWith(`Get ${guildCreature!.name}`))?.phase).toBe('guilds');
+    expect(creatureSteps.find((s) => s.title.startsWith(`Get ${gateCreature!.name}`))?.phase).toBe('gate');
   });
 
   it('aggregates shopping entries by piece and keeps a single row per spell or trait material', () => {
-    for (const cb of library) {
-      const guide = guideFor(cb);
-      const items = shopItems(guide);
-      const keys = items.map((i) => `${i.name}|${i.qty}`);
-      expect(new Set(keys).size, cb.name).toBe(items.length);
-      const creatureItems = guide.shopping.find((g) => g.category === 'Creatures')?.items ?? [];
-      for (const item of creatureItems) expect(item.qty, `${cb.name} · ${item.name}`).toMatch(/^×\d+$/);
-    }
-    // A spell present in two slots' Nether Stones and one Artifact Spell Slot still gets one aggregated row.
     const build = createEmptyBuild(data.meta.snapshot, 'Aggregate test');
     build.specializationId = 'spec:evoker';
-    build.party = named('Chain Lightning Evoker').build.party.map((slot) => ({ ...slot }));
+    build.party[0].creatureId = 'creature:aegis-angel';
+    build.party[1].creatureId = 'creature:asura-blooddrinker';
     const guildSpell = data.spells.find((s) => spellGatePhase(s) === 'guilds')!;
     build.party[0].artifact.typeId = 'sword';
     build.party[0].artifact.tier = 50;

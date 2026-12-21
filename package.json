@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "smoke": "node scripts/smoke.mjs",
-    "data": "python pipeline/wiki_refresh.py && python pipeline/build_community_library.py && python pipeline/build_scenarios.py && python pipeline/validate_data.py",
+    "data": "python pipeline/wiki_refresh.py && python pipeline/build_scenarios.py && python pipeline/build_shared_library.py && python pipeline/validate_data.py",
     "snapshot": "python pipeline/capture_snapshot.py",
     "wiki": "python pipeline/fetch_wiki.py"
   },
