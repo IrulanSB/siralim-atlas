@@ -4674,15 +4674,21 @@ try {
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(650);
     assert(await page.evaluate(() => !!navigator.serviceWorker.controller), 'service worker controls the page after reload');
-    const readCaches = async () => page.evaluate(async () => {
+    const siteBasePath = new URL(BASE).pathname.endsWith('/') ? new URL(BASE).pathname : `${new URL(BASE).pathname}/`;
+    const readCaches = async () => page.evaluate(async (basePath) => {
+      const normalize = (u) => {
+        const p = new URL(u).pathname;
+        if (basePath !== '/' && p.startsWith(basePath)) return `/${p.slice(basePath.length)}`;
+        return p;
+      };
       const out = [];
       for (const name of await caches.keys()) {
         const cache = await caches.open(name);
         const keys = await cache.keys();
-        out.push({ name, urls: keys.map((r) => new URL(r.url).pathname) });
+        out.push({ name, urls: keys.map((r) => normalize(r.url)) });
       }
       return out;
-    });
+    }, siteBasePath);
     const initialCaches = await readCaches();
     const precache = initialCaches.find((c) => c.name.startsWith('workbox-precache-v2-'));
     assert(!!precache, `precache cache exists: ${initialCaches.map((c) => c.name).join(', ')}`);
