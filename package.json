@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Siralim Ultimate 2.0 build planner and sourcing companion",
+  "description": "Siralim Ultimate 2.0 build planner, Playbook printer, modeled combat simulator/optimizer and sourcing companion",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

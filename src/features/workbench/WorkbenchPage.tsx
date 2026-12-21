@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds } from '../../lib/store';
+import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { propSlotsForTier, summarizeIssues, syncGemSlots, validateBuild } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
 import type { AppData, Build, DataIndexes, PartySlot, PickerItem } from '../../lib/types';
@@ -388,6 +389,7 @@ export function WorkbenchPage() {
 
   return (
     <div className="wb" ref={rootRef}>
+      <BuildWorkspaceNav build={build} />
       <h1 className="sr-only">{build.name} — build workbench</h1>
       <header className="wb-head" ref={headRef}>
         <div className="wb-head-inner">
@@ -456,14 +458,6 @@ export function WorkbenchPage() {
             </button>
           </div>
 
-          <div className="wb-head-actions">
-            <Link to={`/build/${build.id}/plan`} className="btn wb-plan-btn" title="Printable plan sheet: full loadout, sources, share and export">
-              Plan sheet <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-            <Link to={`/build/${build.id}/guide`} className="btn btn-gold wb-plan-btn" title="Acquisition guide: what to get, where, what it costs and in what order">
-              <ListChecks size={15} aria-hidden="true" /> Acquisition guide
-            </Link>
-          </div>
         </div>
       </header>
 

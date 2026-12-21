@@ -1,19 +1,26 @@
 import { useEffect } from 'react';
-import { HashRouter, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { BookOpen, Database, Hammer, Library } from 'lucide-react';
+import { HashRouter, NavLink, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { BookOpen, Database, Hammer, Library, Scale } from 'lucide-react';
 import { DataProvider, useAppData } from './lib/data';
 import { BuildsProvider } from './lib/store';
 import { HomePage } from './features/home/HomePage';
 import { DataPage } from './features/data/DataPage';
 import { WorkbenchPage } from './features/workbench/WorkbenchPage';
-import { PlanSheetPage } from './features/plan/PlanSheetPage';
-import { GuidePage } from './features/guide/GuidePage';
+import { PlaybookPage } from './features/playbook/PlaybookPage';
+import { NumbersPage } from './features/sim/NumbersPage';
+import { OptimizePage } from './features/sim/OptimizePage';
+import { ComparePage } from './features/sim/ComparePage';
 import { CodexPage } from './features/codex/CodexPage';
 
 function ScrollToTop() {
   const { pathname } = useLocation();
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'auto' }); }, [pathname]);
   return null;
+}
+
+function PlaybookRedirect() {
+  const { id } = useParams<{ id: string }>();
+  return <Navigate to={`/build/${id}/playbook`} replace />;
 }
 
 function BrandMark() {
@@ -44,6 +51,9 @@ function Topbar() {
           <NavLink to="/" end className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
             <Hammer size={15} /> <span>Builds</span>
           </NavLink>
+          <NavLink to="/compare" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
+            <Scale size={15} /> <span>Compare</span>
+          </NavLink>
           <NavLink to="/codex" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
             <Library size={15} /> <span>Codex</span>
           </NavLink>
@@ -65,13 +75,16 @@ function MobileNav() {
   return (
     <nav className="mobile-nav" aria-label="Primary mobile">
       <NavLink to="/" end className={({ isActive }) => `mobile-nav-link${isActive ? ' is-active' : ''}`}>
-        <Hammer size={19} /><span>Builds</span>
+        <Hammer size={18} /><span>Builds</span>
+      </NavLink>
+      <NavLink to="/compare" className={({ isActive }) => `mobile-nav-link${isActive ? ' is-active' : ''}`}>
+        <Scale size={18} /><span>Compare</span>
       </NavLink>
       <NavLink to="/codex" className={({ isActive }) => `mobile-nav-link${isActive ? ' is-active' : ''}`}>
-        <Library size={19} /><span>Codex</span>
+        <Library size={18} /><span>Codex</span>
       </NavLink>
       <NavLink to="/data" className={({ isActive }) => `mobile-nav-link${isActive ? ' is-active' : ''}`}>
-        <Database size={19} /><span>Data</span>
+        <Database size={18} /><span>Data</span>
       </NavLink>
     </nav>
   );
@@ -109,8 +122,13 @@ function RoutedApp() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/build/:id" element={<WorkbenchPage />} />
-          <Route path="/build/:id/plan" element={<PlanSheetPage />} />
-          <Route path="/build/:id/guide" element={<GuidePage />} />
+          <Route path="/build/:id/numbers" element={<NumbersPage />} />
+          <Route path="/build/:id/optimize" element={<OptimizePage />} />
+          <Route path="/build/:id/playbook" element={<PlaybookPage />} />
+          <Route path="/build/:id/compare" element={<ComparePage />} />
+          <Route path="/build/:id/plan" element={<PlaybookRedirect />} />
+          <Route path="/build/:id/guide" element={<PlaybookRedirect />} />
+          <Route path="/compare" element={<ComparePage />} />
           <Route path="/codex" element={<CodexPage />} />
           <Route path="/data" element={<DataPage />} />
           <Route path="/import/:code" element={<HomePage />} />

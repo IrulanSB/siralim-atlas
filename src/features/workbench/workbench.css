@@ -1822,3 +1822,14 @@
   .wb-empty-ring { animation: none; }
   .wb-type:hover { transform: none; }
 }
+
+/* Build workspace tab bar sits above the workbench header. */
+.wb .wb-head { top: calc(var(--header-h, 64px) + 38px); }
+.wb { --wb-sticky-top: calc(var(--header-h, 64px) + var(--wb-head) + 38px + 12px); }
+@media (max-width: 720px) {
+  .wb .wb-head { top: var(--header-h, 44px); }
+  .wb { --wb-sticky-top: calc(var(--header-h, 44px) + var(--wb-head) + 12px); }
+}
+@media print {
+  .wb .wb-head { display: none !important; }
+}

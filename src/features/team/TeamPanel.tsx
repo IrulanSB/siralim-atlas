@@ -907,7 +907,7 @@ export function TeamPanel({ build }: { build: Build }) {
             <div className="eyebrow">07 · Strategy scratchpad</div>
             <h2 id="team-notes-title" className="team-section-title">Build notes</h2>
             <p className="team-section-help">
-              Notes stay with the build and print on the plan sheet. Use them for turn order, swap reminders, or why a pick bends a default rule.
+              Notes stay with the build and print in the Playbook. Use them for turn order, swap reminders, or why a pick bends a default rule.
             </p>
           </div>
           <div className="team-section-meta">

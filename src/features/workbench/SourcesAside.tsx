@@ -46,6 +46,9 @@ export function SourcesAside({
   const slotIndex = typeof activeSlot === 'number' ? activeSlot : null;
   const slot = slotIndex != null ? build.party[slotIndex] ?? null : null;
   const entries = useMemo(() => (slot ? buildSlotSourceEntries(slot, data, index) : []), [slot, data, index]);
+  // Hide the Sources tab entirely when there is nothing to source (empty slot / Team & rules).
+  const sourcesAvailable = !!sourceFocus || entries.length > 0;
+  const activeTab: AsideTab = tab === 'sources' && sourcesAvailable ? 'sources' : 'checks';
 
   // Each slot starts with the first groups open; open/closed overrides live in openMap.
   useEffect(() => { setOpenMap({}); }, [slotIndex]);
@@ -191,7 +194,7 @@ export function SourcesAside({
 
       {issues.length === 0 ? (
         <EmptyState icon={<CheckCircle2 size={20} />} title="No legality issues">
-          Every chosen piece matches the documented 2.0 sheet rules. This says nothing about combat strength — see the note below.
+          Every chosen piece matches the documented 2.0 sheet rules. Combat numbers are modeled separately on the Numbers tab — see the note below.
         </EmptyState>
       ) : shown.length === 0 ? (
         <div className="wb-checks-none">
@@ -237,7 +240,7 @@ export function SourcesAside({
       <div className="wb-checks-note">
         <Info size={14} aria-hidden="true" />
         <p>
-          Checks cover legality and cited sheet rules only — not combat strength or damage. Rule footnotes live on
+          Checks cover legality and sourcing only. Combat numbers live on the build&apos;s <strong>Numbers</strong> tab; rule footnotes live on
           the <Link to="/data">Data &amp; sources</Link> page.
         </p>
       </div>
@@ -247,24 +250,26 @@ export function SourcesAside({
   return (
     <aside ref={asideRef} className="wb-aside wb-scroll-anchor" aria-label="Sources and checks">
       <div className="wb-tabs" role="tablist" aria-label="Sources and checks">
-        <button
-          type="button"
-          role="tab"
-          id="wb-tab-sources"
-          aria-selected={tab === 'sources'}
-          aria-controls="wb-tabpanel"
-          className={`wb-tab${tab === 'sources' ? ' is-active' : ''}`}
-          onClick={() => onTabChange('sources')}
-        >
-          <BookOpen size={15} aria-hidden="true" /> Sources
-        </button>
+        {sourcesAvailable && (
+          <button
+            type="button"
+            role="tab"
+            id="wb-tab-sources"
+            aria-selected={activeTab === 'sources'}
+            aria-controls="wb-tabpanel"
+            className={`wb-tab${activeTab === 'sources' ? ' is-active' : ''}`}
+            onClick={() => onTabChange('sources')}
+          >
+            <BookOpen size={15} aria-hidden="true" /> Sources
+          </button>
+        )}
         <button
           type="button"
           role="tab"
           id="wb-tab-checks"
-          aria-selected={tab === 'checks'}
+          aria-selected={activeTab === 'checks'}
           aria-controls="wb-tabpanel"
-          className={`wb-tab${tab === 'checks' ? ' is-active' : ''}`}
+          className={`wb-tab${activeTab === 'checks' ? ' is-active' : ''}`}
           onClick={() => onTabChange('checks')}
         >
           <ShieldCheck size={15} aria-hidden="true" /> Checks
@@ -278,9 +283,9 @@ export function SourcesAside({
         className="wb-aside-body"
         id="wb-tabpanel"
         role="tabpanel"
-        aria-labelledby={tab === 'sources' ? 'wb-tab-sources' : 'wb-tab-checks'}
+        aria-labelledby={activeTab === 'sources' ? 'wb-tab-sources' : 'wb-tab-checks'}
       >
-        {tab === 'sources' ? sourcesView : checksView}
+        {activeTab === 'sources' ? sourcesView : checksView}
       </div>
     </aside>
   );

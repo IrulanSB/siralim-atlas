@@ -1,0 +1,630 @@
+import type { AppData, ArtifactMod, ArtifactType, Build, CardSet, Creature, DataIndexes, GemProp, PartySlot, Perk, Relic, Spell, Trait } from '../types';
+import { specPerks } from '../build';
+import { CLASS_PRIMARY_STAT, SIM_CONSTANTS } from './assumptions';
+import {
+  analyzeArtifactMod, analyzeGemProp, analyzeGenericText, analyzePerk, analyzeRelic, analyzeSpell, analyzeTrait,
+  MODELED_STATUSES, summarizeIgnoredText,
+  type ArtifactModModel, type BasePassiveModel, type DealtMods, type GemPropModel, type PerkModel, type RelicModel,
+  type SimStatus, type SpellModel, type TraitModel,
+} from './effects';
+import type { CoverageEntry, CoverageSummary, SimOptions, StatBlock, StatKey } from './types';
+
+export interface GemRuntime {
+  gemIndex: number;
+  spell: Spell;
+  model: SpellModel;
+  tier: number;
+  props: GemPropModel[];
+  propNames: string[];
+}
+
+export interface ArtifactTriggerRuntime {
+  source: string;
+  trigger: string; // Attack | Cast | Defend | Provoke | Start of turn
+  proc: number; // 0..1
+  spell: Spell;
+  model: SpellModel;
+}
+
+export interface FighterRuntime {
+  side: 'ally' | 'enemy';
+  slot: number | null;
+  name: string;
+  creatureId: string | null;
+  family: string;
+  klass: string;
+  /** Final non-temporary stats after level, personality, gear and passive stat modifiers. */
+  stats: StatBlock;
+  baseStats: StatBlock;
+  maxHp: number;
+  traitIds: string[];
+  traitModels: TraitModel[];
+  gemModels: GemRuntime[];
+  artifactType: ArtifactType | null;
+  artifactTrigger: ArtifactTriggerRuntime | null;
+  artifactLabel: string | null;
+  relicLabel: string | null;
+  /** Effective combat modifiers after party-wide passives and gear. */
+  dealtPct: DealtMods;
+  takenLessList: number[];
+  statusTakenLess: Partial<Record<SimStatus, number>>;
+  extraAttacks: number;
+  barrierPct: number;
+  spellPotencyPct: number;
+  attackAppliesStatuses: SimStatus[];
+  classStrength: Record<string, number>;
+  indirectTakenLess: number;
+  alwaysStrong: boolean;
+  attackIntBlend: number;
+  spellClassPct: Record<string, number>;
+  offClassSpellPct: number;
+  canaChance: number;
+  missingStats: boolean;
+  /** For reporting. */
+  traitNames: string[];
+  spellGemNames: string[];
+}
+
+export interface PartyPassive {
+  source: string;
+  ownerSlot: number | null;
+  model: BasePassiveModel;
+}
+
+export interface DerivedParty {
+  options: SimOptions;
+  allies: FighterRuntime[];
+  /** Party-wide passive sources: team-wide traits, perks, parsed card effects. */
+  partyPassives: PartyPassive[];
+  perkModels: { perk: Perk; model: PerkModel; rank: number }[];
+  coverage: CoverageSummary;
+  /** Average base stat line of all creatures with wiki stats (for preset enemies/dummy benchmarks). */
+  avgBase: StatBlock;
+  warnings: string[];
+}
+
+export function summarizeCoverage(entries: CoverageEntry[]): CoverageSummary {
+  const modeled = entries.filter((e) => e.modeled).length;
+  const total = entries.length;
+  const ignoredSet = new Set<string>();
+  for (const e of entries) if (!e.modeled) ignoredSet.add(e.name);
+  return {
+    total,
+    modeled,
+    pct: total ? Math.round((modeled / total) * 100) : 100,
+    entries,
+    ignored: [...ignoredSet],
+  };
+}
+
+export function averageBaseStats(data: AppData): StatBlock {
+  const withStats = data.creatures.filter((c) => c.baseStats);
+  const sum: StatBlock = { health: 0, attack: 0, intelligence: 0, defense: 0, speed: 0 };
+  for (const c of withStats) {
+    const s = c.baseStats!;
+    sum.health += s.health; sum.attack += s.attack; sum.intelligence += s.intelligence; sum.defense += s.defense; sum.speed += s.speed;
+  }
+  const n = Math.max(1, withStats.length);
+  return {
+    health: sum.health / n, attack: sum.attack / n, intelligence: sum.intelligence / n,
+    defense: sum.defense / n, speed: sum.speed / n,
+  };
+}
+
+export function scaleBaseStats(base: StatBlock, level: number, klass: string, optimalPersonality: boolean): StatBlock {
+  const primary = CLASS_PRIMARY_STAT[klass] ?? 'attack';
+  let penalty: StatKey | null = null;
+  if (optimalPersonality) {
+    const order: StatKey[] = ['health', 'attack', 'intelligence', 'defense', 'speed'];
+    let lowest: StatKey = order.find((k) => k !== primary) ?? 'defense';
+    for (const k of order) {
+      if (k === primary) continue;
+      if (base[k] < base[lowest]) lowest = k;
+    }
+    penalty = lowest;
+  }
+  const multFor = (k: StatKey): number => {
+    if (!optimalPersonality) return SIM_CONSTANTS.personalityNeutral;
+    if (k === primary) return SIM_CONSTANTS.personalityBoost;
+    if (k === penalty) return SIM_CONSTANTS.personalityPenalty;
+    return SIM_CONSTANTS.personalityNeutral;
+  };
+  return {
+    health: level * base.health * multFor('health'),
+    attack: level * base.attack * multFor('attack'),
+    intelligence: level * base.intelligence * multFor('intelligence'),
+    defense: level * base.defense * multFor('defense'),
+    speed: level * base.speed * multFor('speed'),
+  };
+}
+
+function addStatPct(target: Partial<Record<StatKey, number>>, source: Partial<Record<StatKey, number>>): void {
+  for (const k of Object.keys(source) as StatKey[]) {
+    target[k] = (target[k] ?? 0) + (source[k] ?? 0);
+  }
+}
+
+function addDealt(target: DealtMods, src: DealtMods): void {
+  target.attack += src.attack; target.spell += src.spell; target.indirect += src.indirect;
+}
+
+function combineLess(list: number[], value: number): void {
+  if (value > 0) list.push(Math.min(0.9, value));
+}
+
+function mergeStatusLess(target: Partial<Record<SimStatus, number>>, source: Partial<Record<SimStatus, number>>, factor = 1): void {
+  for (const key of Object.keys(source) as SimStatus[]) {
+    const v = Math.min(0.95, (source[key] ?? 0) * factor);
+    if (v <= 0) continue;
+    target[key] = 1 - (1 - (target[key] ?? 0)) * (1 - v);
+  }
+}
+
+interface WorkingFighter {
+  runtime: Omit<FighterRuntime, 'stats' | 'dealtPct' | 'takenLessList' | 'statusTakenLess' | 'extraAttacks' | 'barrierPct' | 'spellPotencyPct' | 'attackAppliesStatuses' | 'classStrength' | 'indirectTakenLess' | 'alwaysStrong' | 'attackIntBlend' | 'spellClassPct' | 'offClassSpellPct' | 'canaChance'> & { fused: boolean; fusionId: string | null };
+  rawBase: StatBlock;
+  baseStatPct: Partial<Record<StatKey, number>>;
+  ownPassives: BasePassiveModel[];
+  ownDealt: DealtMods;
+  ownTakenLess: number[];
+  ownStatusLess: Partial<Record<SimStatus, number>>;
+  ownClassStrength: Record<string, number>;
+  ownExtraAttacks: number;
+  ownBarrierPct: number;
+  ownSpellPotencyPct: number;
+  ownAttackApplies: SimStatus[];
+}
+
+function emptyRaw(): StatBlock {
+  return { health: 0, attack: 0, intelligence: 0, defense: 0, speed: 0 };
+}
+
+function statsFromCreature(c: Creature | null): StatBlock | null {
+  if (!c?.baseStats) return null;
+  const s = c.baseStats;
+  return { health: s.health, attack: s.attack, intelligence: s.intelligence, defense: s.defense, speed: s.speed };
+}
+
+function avgStats(a: StatBlock, b: StatBlock): StatBlock {
+  return {
+    health: Math.floor((a.health + b.health) / 2),
+    attack: Math.floor((a.attack + b.attack) / 2),
+    intelligence: Math.floor((a.intelligence + b.intelligence) / 2),
+    defense: Math.floor((a.defense + b.defense) / 2),
+    speed: Math.floor((a.speed + b.speed) / 2),
+  };
+}
+
+const STAT_WORD: Record<string, StatKey> = {
+  health: 'health', attack: 'attack', intelligence: 'intelligence', defense: 'defense', speed: 'speed',
+};
+
+export function deriveParty(build: Build, data: AppData, index: DataIndexes, options: SimOptions): DerivedParty {
+  const entries: CoverageEntry[] = [];
+  const warnings: string[] = [];
+  const avgBase = averageBaseStats(data);
+
+  const cov = (kind: CoverageEntry['kind'], name: string, modeled: boolean, rules: string[], ignored?: string, slotLabel?: string) => {
+    entries.push({ kind, name, modeled, rules, ignored, slotLabel });
+  };
+
+  // ---- Active perks: active specialization's bought perks + Anointments ----
+  const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
+  const perkModels: { perk: Perk; model: PerkModel; rank: number }[] = [];
+  const seenPerkIds = new Set<string>();
+  if (spec) {
+    for (const p of specPerks(build, data)) {
+      const rank = build.perkRanks?.[p.id] ?? 0;
+      if (rank > 0) {
+        const model = analyzePerk(p, rank);
+        perkModels.push({ perk: p, model, rank });
+        seenPerkIds.add(p.id);
+        cov('perk', `${p.name}${rank > 1 ? ` (rank ${rank})` : ''}`, model.modeled, model.rules, model.ignored);
+      }
+    }
+  }
+  for (const pid of build.anointments ?? []) {
+    if (seenPerkIds.has(pid)) continue;
+    const p = index.perkById.get(pid);
+    if (!p) continue;
+    const model = analyzePerk(p, 1);
+    perkModels.push({ perk: p, model, rank: 1 });
+    seenPerkIds.add(pid);
+    cov('perk', `${p.name} (Anointment)`, model.modeled, model.rules, model.ignored);
+  }
+
+  // Party-wide generic passives (team-wide traits + perks + parsed card effects).
+  const partyPassives: PartyPassive[] = [];
+  for (const pm of perkModels) {
+    partyPassives.push({ source: `Perk: ${pm.perk.name}`, ownerSlot: null, model: pm.model });
+  }
+
+  // ---- Cards (generic parsed tier effects) ----
+  for (const [cardId, tierRaw] of Object.entries(build.cardTargets ?? {})) {
+    const tier = Math.min(3, Math.max(1, tierRaw || 0));
+    if (!tier) continue;
+    const card: CardSet | undefined = index.cardById.get(cardId);
+    if (!card) continue;
+    const lines: string[] = [];
+    const parsedRules: string[] = [];
+    let unparsed = 0;
+    for (const t of card.tiers.filter((x) => x.tier <= tier)) {
+      const res = analyzeGenericText(`${card.family} Tier ${t.tier}`, t.text);
+      if (res.modeled) {
+        parsedRules.push(...res.rules.map((r) => `T${t.tier}: ${r}`));
+        partyPassives.push({ source: `Cards: ${card.family} T${t.tier}`, ownerSlot: null, model: res.passive });
+      } else {
+        unparsed += 1;
+        lines.push(t.text);
+      }
+    }
+    cov('card', `${card.family} cards (Tier ${tier})`, parsedRules.length > 0, parsedRules,
+      unparsed ? `${unparsed} of ${tier} tier effect line${unparsed === 1 ? '' : 's'} not modeled: ${summarizeIgnoredText(lines.join(' | '))}` : undefined);
+  }
+
+  // ---- Guild targets (combat bonus applied only when the Guild baseline toggle is ON) ----
+  const guildBonuses: { name: string; rank: number; bonusPerLine: number; lines: string[] }[] = [];
+  for (const [gid, rankRaw] of Object.entries(build.guildTargets ?? {})) {
+    const rank = Math.max(0, Math.min(50, rankRaw || 0));
+    if (!rank) continue;
+    const guild = data.reference.guilds.find((g) => g.id === gid);
+    const bonusPerLine = SIM_CONSTANTS.guildBonusPerRankPerLine * rank;
+    const mapped: string[] = [];
+    const ignored: string[] = [];
+    for (const line of guild?.bonuses ?? []) {
+      if (/attack damage/i.test(line)) mapped.push(`+${(bonusPerLine * 100).toFixed(2)}% attack damage`);
+      else if (/spell damage/i.test(line)) mapped.push(`+${(bonusPerLine * 100).toFixed(2)}% spell damage`);
+      else if (/less\)?\s*attack\/spell damage taken|less.*damage taken/i.test(line)) mapped.push(`${(bonusPerLine * 100).toFixed(2)}% less damage taken`);
+      else if (/critical|minion|healing|reduction effects|stat boost/i.test(line)) ignored.push(line);
+      else mapped.push(`${line} (assumed +${(bonusPerLine * 100).toFixed(2)}% damage)`);
+    }
+    guildBonuses.push({ name: guild?.name ?? gid, rank, bonusPerLine, lines: mapped });
+    cov('guild', `${guild?.name ?? gid} rank ${rank}`, mapped.length > 0, mapped,
+      ignored.length ? `Not numerically modeled: ${ignored.join(', ')}. Applies only when the Guild baseline toggle is on.` : undefined);
+  }
+
+  // ---- Slots ----
+  const artifactStatBoostFactor = 1 + Math.max(0, ...perkModels.map((p) => p.model.artifactStatBoostPct));
+  const working: WorkingFighter[] = [];
+  const slotList = (build.party ?? []).map((slot, i) => ({ slot, i })).filter(({ slot }) => !!slot.creatureId);
+
+  for (const { slot, i } of slotList) {
+    const slotLabel = `Slot ${i + 1}`;
+    const primary = index.creatureById.get(slot.creatureId!);
+    if (!primary) {
+      warnings.push(`${slotLabel}: unknown creature id ${slot.creatureId}`);
+      continue;
+    }
+    const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
+    const klass = partner?.klass || primary.klass || '';
+    const sA = statsFromCreature(primary);
+    const sB = statsFromCreature(partner);
+    let raw = sA ?? emptyRaw();
+    let missingStats = !sA;
+    if (partner) {
+      if (sA && sB) raw = avgStats(sA, sB);
+      else if (!sA && sB) raw = sB;
+      if (!sB) {
+        missingStats = true;
+        cov('fusion', `${partner.name} (${slotLabel}) has no wiki base stats`, false, [], 'Partner base stats missing: primary stats used; fusion stat average not modeled.');
+      }
+    }
+    if (!sA) {
+      cov('fusion', `${primary.name} (${slotLabel}) has no wiki base stats`, false, [], 'Creature has no wiki stat infobox; simulator uses zero base stats for this slot.');
+    }
+
+    const traitModels: TraitModel[] = [];
+    const traitIds: string[] = [];
+    const traitNames: string[] = [];
+    const ownPassives: BasePassiveModel[] = [];
+
+    const addTrait = (trait: Trait | undefined, sourceLabel: string, note?: string) => {
+      if (!trait) return;
+      const model = analyzeTrait(trait);
+      traitModels.push(model);
+      traitIds.push(trait.id);
+      traitNames.push(trait.name);
+      if (model.teamWide) partyPassives.push({ source: `Trait: ${model.name} (${sourceLabel})`, ownerSlot: i, model });
+      else ownPassives.push(model);
+      cov('trait', `${sourceLabel}: ${trait.name}`, model.modeled, model.rules, model.ignored ?? (model.ignored ? undefined : undefined), slotLabel);
+      if (note) {
+        const last = entries[entries.length - 1];
+        last.rules = [...last.rules, note];
+      }
+    };
+
+    // Innate and fused traits
+    addTrait(primary.traitId ? index.traitById.get(primary.traitId) : undefined, primary.name);
+    if (partner) addTrait(partner.traitId ? index.traitById.get(partner.traitId) : undefined, `${primary.name} + ${partner.name} (Fused)`);
+
+    // Artifact trait slot
+    if (slot.artifactTraitId) {
+      const t = index.traitById.get(slot.artifactTraitId);
+      if (t) addTrait(t, `Artifact Trait (${primary.name})`, 'Artifact Trait Slot');
+      else cov('trait', `${slotLabel}: Artifact trait`, false, [], `Unknown trait id ${slot.artifactTraitId}`);
+    }
+
+    // Nether Stone target traits (optimistic: assumes the desired rolls)
+    const netherTraitIds = slot.nether?.enabled ? (slot.nether.traitIds ?? []).filter(Boolean) as string[] : [];
+    for (const tid of netherTraitIds) {
+      const t = index.traitById.get(tid);
+      if (t) addTrait(t, `Nether target (${primary.name})`, 'Nether target: assumes the desired Nether Stone roll');
+    }
+    const netherSpellIds = slot.nether?.enabled ? (slot.nether.spellIds ?? []).filter(Boolean) as string[] : [];
+    for (const sid of netherSpellIds) {
+      const sp = index.spellById.get(sid);
+      if (sp) cov('spell', `Nether target spell: ${sp.name} (${slotLabel})`, false, [], 'Nether spell targets are rolled randomly and not simulated as castable.');
+    }
+
+    // Artifact gear
+    let artifactType: ArtifactType | null = null;
+    let artifactTrigger: ArtifactTriggerRuntime | null = null;
+    let artifactLabel: string | null = null;
+    const artifact = slot.artifact;
+    const statPct: Partial<Record<StatKey, number>> = {};
+    const gearDealt: DealtMods = { attack: 0, spell: 0, indirect: 0 };
+    const gearTakenLess: number[] = [];
+    const gearClassStrength: Record<string, number> = {};
+    const art = artifact;
+    if (art) {
+      const type = art.typeId ? index.artifactTypeById.get(art.typeId) ?? null : null;
+      if (type) {
+        artifactType = type;
+        const tierFactor = Math.min(1, Math.max(0, art.tier) / 50);
+        const statKey = STAT_WORD[type.stat.toLowerCase()];
+        if (statKey) {
+          const pct = SIM_CONSTANTS.artifactTypeStatPctAt50 * tierFactor;
+          statPct[statKey] = (statPct[statKey] ?? 0) + pct;
+        }
+        artifactLabel = `${type.name} T${art.tier}${art.extraUpgrade ? '+' : ''}`;
+        const spellId = art.spellSlotId;
+        const spell = spellId ? index.spellById.get(spellId) : undefined;
+        if (spell) {
+          const sm = analyzeSpell(spell);
+          artifactTrigger = { source: `Spell Slot (${spell.name})`, trigger: type.trigger, proc: Math.min(1, type.proc / 100), spell, model: sm };
+          cov('spell', `Artifact Spell Slot: ${spell.name} (${slotLabel})`, sm.modeled, sm.rules, sm.ignored);
+        }
+        cov('artifact-type', `${type.name} (${slotLabel})`, true, [
+          `${type.trigger} trigger: ${type.proc}% chance to cast the Artifact Spell Slot spell`,
+          `+${(SIM_CONSTANTS.artifactTypeStatPctAt50 * tierFactor * 100).toFixed(1)}% ${type.stat} (assumed stat magnitude at tier ${art.tier})`,
+        ]);
+      } else if (art.typeId && !type) {
+        cov('artifact-type', `${slotLabel}: unknown Artifact type ${art.typeId}`, false, [], 'Unknown Artifact type id.');
+      }
+      // Stat slots
+      (art.statSlots ?? []).forEach((modId, si) => {
+        if (!modId) return;
+        const mod = index.artModById.get(modId);
+        if (!mod) return;
+        const mm = analyzeArtifactMod(mod);
+        const boosted: Partial<Record<StatKey, number>> = {};
+        for (const [k, v] of Object.entries(mm.statPct) as [StatKey, number][]) boosted[k] = (v ?? 0) * artifactStatBoostFactor;
+        addStatPct(statPct, boosted);
+        addDealt(gearDealt, mm.dealtPct);
+        combineLess(gearTakenLess, mm.takenLessPct);
+        cov('artifact-mod', `${slotLabel} Stat Slot ${si + 1}: ${mod.name}`, mm.modeled, mm.rules, mm.ignored);
+      });
+      // Trick slots
+      (art.trickSlots ?? []).forEach((modId, ti) => {
+        if (!modId) return;
+        const mod = index.artModById.get(modId);
+        if (!mod) return;
+        const mm = analyzeArtifactMod(mod);
+        addDealt(gearDealt, mm.dealtPct);
+        combineLess(gearTakenLess, mm.takenLessPct);
+        if (mm.classStrengthPct > 0) {
+          const cls = /^(.+) Strength$/.exec(mod.name)?.[1];
+          if (cls) gearClassStrength[cls] = (gearClassStrength[cls] ?? 0) + mm.classStrengthPct;
+        }
+        cov('artifact-mod', `${slotLabel} Trick Slot ${ti + 1}: ${mod.name}`, mm.modeled, mm.rules, mm.ignored);
+      });
+      // Nether spells note handled above; artifact spell alone was already covered.
+    }
+
+    // Relics (per slot bearer)
+    let relicLabel: string | null = null;
+    const relicsForSlot = (build.relics ?? []).filter((r) => r.bearer === i && r.relicId);
+    for (const rp of relicsForSlot) {
+      const relic: Relic | undefined = index.relicById.get(rp.relicId!);
+      if (!relic) continue;
+      const rank = Math.max(1, Math.min(100, rp.rank || 1));
+      const rm = analyzeRelic(relic, rank);
+      if (rm.statBonus) {
+        const pct = SIM_CONSTANTS.relicStatPctPerRank * rank;
+        statPct[rm.statBonus] = (statPct[rm.statBonus] ?? 0) + pct;
+      }
+      cov('relic', `${relic.name} (rank ${rank}, ${slotLabel})`, rm.modeled, rm.rules, rm.ignored);
+      relicLabel = relicLabel ? `${relicLabel}, ${relic.name}` : relic.name;
+    }
+
+    // Spell Gems
+    const gemModels: GemRuntime[] = [];
+    const spellGemNames: string[] = [];
+    (slot.gems ?? []).forEach((gem, gi) => {
+      const propNames = (gem.propertyIds ?? []).filter(Boolean).map((pid) => index.gemPropById.get(pid!)?.name ?? '').filter(Boolean);
+      const props: GemPropModel[] = [];
+      for (const pid of (gem.propertyIds ?? []).filter(Boolean) as string[]) {
+        const prop: GemProp | undefined = index.gemPropById.get(pid);
+        if (!prop) continue;
+        const pm = analyzeGemProp(prop);
+        props.push(pm);
+        cov('gem-prop', `Gem ${gi + 1} property: ${prop.name} (${slotLabel})`, pm.modeled, pm.rules, pm.ignored);
+      }
+      if (!gem.spellId) return;
+      const spell = index.spellById.get(gem.spellId);
+      if (!spell) return;
+      const sm = analyzeSpell(spell);
+      gemModels.push({ gemIndex: gi, spell, model: sm, tier: gem.tier || 1, props, propNames });
+      spellGemNames.push(spell.name);
+      cov('spell', `${slotLabel} Gem ${gi + 1}: ${spell.name} (tier ${gem.tier || 1})`, sm.modeled, sm.rules, sm.ignored);
+    });
+
+    const runtimeBase: WorkingFighter['runtime'] = {
+      side: 'ally', slot: i, name: primary.name, creatureId: primary.id, family: primary.family || primary.race || '',
+      klass, baseStats: raw, maxHp: 1, traitIds, traitModels, gemModels, artifactType, artifactTrigger,
+      artifactLabel, relicLabel, missingStats, traitNames, spellGemNames,
+      fused: !!partner, fusionId: slot.fusionId ?? null,
+    };
+    working.push({
+      runtime: runtimeBase, rawBase: raw, baseStatPct: statPct, ownPassives, ownDealt: gearDealt, ownTakenLess: gearTakenLess,
+      ownStatusLess: {}, ownClassStrength: gearClassStrength, ownExtraAttacks: 0, ownBarrierPct: 0, ownSpellPotencyPct: 0,
+      ownAttackApplies: [],
+    });
+  }
+
+  // ---- Precompute Efreet count for Master of Efreets ----
+  const efreetCount = working.filter((w) => w.runtime.family.toLowerCase() === 'efreet').length;
+
+  // ---- Aggregate party-wide passives into each fighter ----
+  const classGemCounts: Record<string, number> = {};
+  for (const w of working) for (const g of w.runtime.gemModels) classGemCounts[g.spell.klass] = (classGemCounts[g.spell.klass] ?? 0) + 1;
+  const allPartyFamily = (race: string) => working.length > 0 && working.every((w) => w.runtime.family.toLowerCase() === race.trim().toLowerCase());
+  const allies: FighterRuntime[] = [];
+  for (const w of working) {
+    const statPct: Partial<Record<StatKey, number>> = { ...w.baseStatPct };
+
+    const dealt: DealtMods = { attack: w.ownDealt.attack, spell: w.ownDealt.spell, indirect: w.ownDealt.indirect };
+    const takenLess: number[] = [...w.ownTakenLess];
+    const statusLess: Partial<Record<SimStatus, number>> = { ...w.ownStatusLess };
+    const classStrength: Record<string, number> = { ...w.ownClassStrength };
+    let extraAttacks = w.ownExtraAttacks;
+    let barrierPct = w.ownBarrierPct;
+    let spellPotency = w.ownSpellPotencyPct;
+    const attackApplies: SimStatus[] = [...w.ownAttackApplies];
+    let indirectTakenLess = 0;
+    let alwaysStrong = false;
+    let attackIntBlend = 0;
+    const spellClassPct: Record<string, number> = {};
+    let offClassSpellPct = 0;
+    let canaChance = 0;
+    let extraAttacksPerFusionMatch = 0;
+
+    // Own non-team-wide passives (traits analyzed onto this fighter).
+    const addPassive = (m: BasePassiveModel) => {
+      if (m.conditionAllRace && !allPartyFamily(m.conditionAllRace)) return;
+      addStatPct(statPct, m.statPct);
+      addDealt(dealt, m.dealtPct);
+      combineLess(takenLess, m.takenLessPct);
+      mergeStatusLess(statusLess, m.statusTakenLess);
+      extraAttacks += m.extraAttacks;
+      barrierPct += m.barrierPct;
+      spellPotency += m.spellPotencyPct;
+      for (const s of m.attackAppliesStatuses) if (!attackApplies.includes(s)) attackApplies.push(s);
+      indirectTakenLess = 1 - (1 - indirectTakenLess) * (1 - Math.min(0.95, m.indirectTakenLessPct));
+      if (m.alwaysStrong) alwaysStrong = true;
+      if (m.attackIntBlend > attackIntBlend) attackIntBlend = m.attackIntBlend;
+      for (const [k, v] of Object.entries(m.spellClassPct)) spellClassPct[k] = (spellClassPct[k] ?? 0) + (v ?? 0);
+      offClassSpellPct += m.offClassSpellPct;
+      canaChance = Math.max(canaChance, m.canaChance);
+      extraAttacksPerFusionMatch += m.extraAttacksPerFusionMatch;
+      if (m.divineFormPct > 0 && w.runtime.fused) {
+        const primaryStat = CLASS_PRIMARY_STAT[w.runtime.klass] ?? 'attack';
+        addStatPct(statPct, { [primaryStat]: m.divineFormPct } as Partial<Record<StatKey, number>>);
+      }
+      for (const ip of m.intPerGemClass) {
+        const count = classGemCounts[ip.klass] ?? 0;
+        if (count > 0) addStatPct(statPct, { intelligence: count * ip.pct });
+      }
+    };
+    for (const m of w.ownPassives) addPassive(m);
+    for (const pp of partyPassives) addPassive(pp.model);
+
+    // Shared secondary-Fusion bonus (e.g. Valiant Heart).
+    if (extraAttacksPerFusionMatch > 0 && w.runtime.fusionId) {
+      const same = working.filter((o) => o !== w && o.runtime.fusionId === w.runtime.fusionId).length;
+      extraAttacks += Math.min(6, extraAttacksPerFusionMatch * same);
+    }
+
+    // Master of Efreets (Burning potency per Efreet) is read by the engine through traitModels; count stored on party.
+    void efreetCount;
+
+    // Artifact stat slots duplicate add? baseStatPct already included gear stat slots; don't add again.
+    // Trait/perk statPct from passives were added via addPassive. Base stat scaling below.
+    const scaled = scaleBaseStats(w.rawBase, options.level, w.runtime.klass, options.baseline.personality);
+    const stats: StatBlock = {
+      health: scaled.health * (1 + (statPct.health ?? 0)),
+      attack: scaled.attack * (1 + (statPct.attack ?? 0)),
+      intelligence: scaled.intelligence * (1 + (statPct.intelligence ?? 0)),
+      defense: scaled.defense * (1 + (statPct.defense ?? 0)),
+      speed: scaled.speed * (1 + (statPct.speed ?? 0)),
+    };
+    stats.health = Math.max(1, Math.round(stats.health));
+    stats.attack = Math.max(1, Math.round(stats.attack));
+    stats.intelligence = Math.max(1, Math.round(stats.intelligence));
+    stats.defense = Math.max(0, Math.round(stats.defense));
+    stats.speed = Math.max(1, Math.round(stats.speed));
+
+    // Baselines + guild bonuses.
+    if (options.baseline.knowledge) {
+      dealt.attack += SIM_CONSTANTS.knowledgePct;
+      dealt.spell += SIM_CONSTANTS.knowledgePct;
+      dealt.indirect += SIM_CONSTANTS.knowledgePct;
+      combineLess(takenLess, SIM_CONSTANTS.knowledgePct);
+    }
+    if (options.baseline.mastery) {
+      const m = SIM_CONSTANTS.maxMastery / 100;
+      dealt.attack += m; dealt.spell += m; dealt.indirect += m;
+      combineLess(takenLess, m);
+    }
+    if (options.baseline.guildBonuses) {
+      for (const gb of guildBonuses) {
+        for (const line of gb.lines) {
+          if (/attack damage/i.test(line)) dealt.attack += gb.bonusPerLine;
+          else if (/spell damage/i.test(line)) dealt.spell += gb.bonusPerLine;
+          else if (/less damage taken/i.test(line)) combineLess(takenLess, gb.bonusPerLine);
+          else dealt.attack += gb.bonusPerLine;
+        }
+      }
+    }
+
+    const maxHp = stats.health;
+    allies.push({
+      ...w.runtime,
+      stats,
+      baseStats: w.rawBase,
+      maxHp,
+      dealtPct: dealt,
+      takenLessList: takenLess,
+      statusTakenLess: statusLess,
+      extraAttacks: Math.min(6, extraAttacks),
+      barrierPct: Math.min(10, barrierPct),
+      spellPotencyPct: Math.min(10, spellPotency),
+      attackAppliesStatuses: attackApplies,
+      classStrength,
+      indirectTakenLess,
+      alwaysStrong,
+      attackIntBlend,
+      spellClassPct,
+      offClassSpellPct,
+      canaChance,
+    });
+  }
+
+  return {
+    options,
+    allies,
+    partyPassives,
+    perkModels,
+    coverage: summarizeCoverage(entries),
+    avgBase,
+    warnings,
+  };
+}
+
+/** Helper for optimizer/UI: total active Burn-related effects on a party (used in descriptions). */
+export function describeCoverageForSlot(coverage: CoverageSummary, slotLabel: string): CoverageEntry[] {
+  return coverage.entries.filter((e) => e.slotLabel === slotLabel);
+}
+
+export function artifactModForStat(index: DataIndexes, stat: StatKey): ArtifactMod | null {
+  return index.artModById.get(`artmod:${stat}`) ?? null;
+}
+
+export function spellModelOf(index: DataIndexes, spellId: string | null | undefined): SpellModel | null {
+  if (!spellId) return null;
+  const spell = index.spellById.get(spellId);
+  return spell ? analyzeSpell(spell) : null;
+}
+
+export type { ArtifactModModel, GemPropModel, PerkModel, RelicModel, SpellModel, TraitModel, BasePassiveModel };
+export { MODELED_STATUSES };

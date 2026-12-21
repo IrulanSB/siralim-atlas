@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowRight, BookOpen, CheckCircle2, ChevronRight, Copy, Download, ExternalLink, FileJson,
+  AlertTriangle, ArrowRight, BarChart3, BookOpen, CheckCircle2, ChevronRight, Copy, Download, ExternalLink, FileJson,
   FileText, Layers, ListChecks, Plus, Search, Trash2, Upload, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
@@ -143,14 +143,14 @@ export function HomePage() {
     return `${base} (${n})`;
   };
 
-  const copyCommunityBuild = (b: CommunityBuildRecord, mode: 'workbench' | 'guide' | 'add' = 'workbench') => {
+  const copyCommunityBuild = (b: CommunityBuildRecord, mode: 'workbench' | 'playbook' | 'add' = 'workbench') => {
     // Keep the origin community id so the copy remembers its author, source links and planner link.
     const created = importBuild({ ...b.build, name: uniqueBuildName(b.buildName), originCommunityId: b.id });
     setDetail(null);
     if (mode === 'workbench') {
       navigate(`/build/${created.id}`);
-    } else if (mode === 'guide') {
-      navigate(`/build/${created.id}/guide`);
+    } else if (mode === 'playbook') {
+      navigate(`/build/${created.id}/playbook`);
     } else {
       setNotice(`Added “${created.name}” to My builds.`);
       setTab('mine');
@@ -187,7 +187,7 @@ export function HomePage() {
             <p>
               <strong>{formatNumber(community.length)} real community builds</strong>, each decoded from a public Siralim Planner link —
               creatures, fusions, traits, Nether traits, Anointments and Relics exactly as shared by their authors. Filter by specialization or era,
-              open the author's original post, then load one into the workbench or its acquisition guide.
+              open the author's original post, then load one into the workbench, Numbers or Playbook.
             </p>
           </div>
           <div className="section-actions">
@@ -379,8 +379,8 @@ export function HomePage() {
                           </div>
                         </Link>
                         <div className="build-card-foot">
-                          <Link to={`/build/${b.id}/plan`} className="btn btn-sm btn-ghost" title="Open the printable A4 plan sheet"><FileText size={13} aria-hidden="true" /> Plan sheet</Link>
-                          <Link to={`/build/${b.id}/guide`} className="icon-btn" title="Open the acquisition guide" aria-label={`Acquisition guide for ${b.name}`}><ListChecks size={14} aria-hidden="true" /></Link>
+                          <Link to={`/build/${b.id}/playbook`} className="btn btn-sm btn-ghost" title="Open the printable Playbook (sheet + acquisition guide)"><FileText size={13} aria-hidden="true" /> Playbook</Link>
+                          <Link to={`/build/${b.id}/numbers`} className="icon-btn" title="Open Numbers: simulated damage and coverage" aria-label={`Numbers for ${b.name}`}><BarChart3 size={14} aria-hidden="true" /></Link>
                           <button type="button" className="icon-btn" title="Duplicate build" aria-label={`Duplicate ${b.name}`} onClick={() => { const copy = duplicateBuild(b.id); if (copy) setNotice(`Duplicated as “${copy.name}”.`); }}><Copy size={14} /></button>
                           <button type="button" className="icon-btn" title="Export JSON" aria-label={`Export ${b.name}`} onClick={() => { downloadJson(b); setNotice('Build exported as JSON.'); }}><Download size={14} /></button>
                           <button type="button" className="icon-btn" title="Delete build" aria-label={`Delete ${b.name}`} onClick={() => setDeleteTarget(b)}><Trash2 size={14} /></button>
@@ -401,7 +401,7 @@ export function HomePage() {
                   <button type="button" className="btn btn-block" onClick={() => { setImportError(null); setImportOpen(true); }}><Upload size={14} aria-hidden="true" /> Import file / share code</button>
                   <button type="button" className="btn btn-block" onClick={() => setTab('library')}><BookOpen size={14} aria-hidden="true" /> Build library ({formatNumber(community.length)})</button>
                 </div>
-                <p className="side-note">Builds stay in this browser. Open a build’s <strong>Acquisition guide</strong> to play it step by step, or use <strong>Plan sheet → Share</strong> / <strong>Export JSON</strong> to move it to your phone or another PC.</p>
+                <p className="side-note">Builds stay in this browser. Open a build’s <strong>Playbook</strong> to print the sheet with its acquisition route, or <strong>Numbers</strong> to see modeled damage and coverage. Use <strong>Playbook → Share</strong> / <strong>Export JSON</strong> to move it to your phone or another PC.</p>
               </section>
 
               <section className="side-panel">
@@ -550,7 +550,7 @@ export function HomePage() {
               <div className="row-wrap preset-actions">
                 <button type="button" className="btn" onClick={() => copyCommunityBuild(detail, 'add')}>Add to my builds</button>
                 <button type="button" className="btn" onClick={() => copyCommunityBuild(detail, 'workbench')}>Add &amp; open in workbench <ArrowRight size={14} aria-hidden="true" /></button>
-                <button type="button" className="btn btn-primary" onClick={() => copyCommunityBuild(detail, 'guide')} title="Adds a copy to My builds and opens its step-by-step acquisition guide"><ListChecks size={14} aria-hidden="true" /> Acquisition guide</button>
+                <button type="button" className="btn btn-primary" onClick={() => copyCommunityBuild(detail, 'playbook')} title="Adds a copy to My builds and opens its printable Playbook"><FileText size={14} aria-hidden="true" /> Playbook</button>
               </div>
             </div>
           );
