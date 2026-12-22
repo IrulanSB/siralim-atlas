@@ -448,3 +448,135 @@ button.scn-card-trigger:hover { background: #1f242e; border-color: var(--border-
   .enb-combo-list { min-width: 190px; }
   .enb-gem-top { grid-template-columns: minmax(0, 1fr) 62px 26px; }
 }
+
+/* ==========================================================================
+   Scenario picker modal — Obsidian restyle (owned by Numbers redesign)
+   Structure and selectors from the picker are preserved for all callers.
+   ========================================================================== */
+.scn-modal {
+  border-radius: 16px;
+  border: 1px solid rgba(217, 181, 106, 0.28);
+  background:
+    radial-gradient(560px 220px at 100% 0%, rgba(217, 181, 106, 0.09), transparent 70%),
+    linear-gradient(180deg, #171d2a 0%, #10151f 100%);
+  box-shadow: 0 26px 64px -22px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+.scn-modal .modal-head {
+  border-bottom: 1px solid var(--obs-line);
+  background: rgba(9, 12, 18, 0.4);
+  padding: 12px 15px 10px;
+}
+.scn-modal .modal-title { font-family: var(--font-display); font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
+.scn-modal .modal-subtitle { font-size: 11px; line-height: 1.42; color: var(--muted); }
+.scn-modal .modal-head .icon-btn {
+  border-radius: 9px; border: 1px solid var(--obs-line-strong); background: rgba(255, 255, 255, 0.035);
+  color: var(--muted); width: 30px; height: 30px;
+}
+.scn-modal .modal-head .icon-btn:hover { color: var(--gold-bright); border-color: rgba(217, 181, 106, 0.5); }
+.scn-modal .modal-body { background: transparent; }
+.scn-tabs {
+  gap: 2px; padding: 5px 10px 0; background: rgba(9, 12, 18, 0.52);
+  border-bottom: 1px solid var(--obs-line);
+}
+.scn-tab {
+  padding: 8px 12px 7px; border-radius: 9px 9px 0 0; border-bottom: 2px solid transparent;
+  font-size: 11.5px; font-weight: 650; color: var(--muted);
+  transition: color 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+.scn-tab:hover { color: var(--ink); background: rgba(255, 255, 255, 0.035); }
+.scn-tab.is-active {
+  color: var(--gold-bright); border-bottom-color: var(--gold);
+  background: linear-gradient(180deg, rgba(217, 181, 106, 0.15), rgba(217, 181, 106, 0.03));
+  text-shadow: 0 0 12px rgba(246, 215, 146, 0.25);
+}
+.scn-tab-count {
+  padding: 1px 5px; border-radius: 999px; border: 1px solid var(--obs-line);
+  background: rgba(255, 255, 255, 0.035); font-size: 9.5px;
+}
+.scn-tab.is-active .scn-tab-count { color: var(--gold-bright); border-color: rgba(217, 181, 106, 0.35); }
+.scn-panel { padding: 11px 13px 14px; gap: 9px; background: transparent; }
+.scn-panel-note { color: var(--muted); font-size: 11px; line-height: 1.45; }
+.scn-modal .search-field.scn-search {
+  border: 1px solid var(--obs-line-strong); border-radius: 9px;
+  background: linear-gradient(180deg, #0a0e16, #0d121c);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+  padding: 0 9px; color: var(--muted);
+}
+.scn-modal .search-field.scn-search:focus-within {
+  border-color: var(--gold); box-shadow: 0 0 0 3px rgba(217, 181, 106, 0.16), inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+.scn-modal .scn-search input { font-size: 12.5px; color: var(--ink); }
+.scn-cat-row { gap: 4px; }
+.scn-cat-row .chip {
+  border: 1px solid var(--obs-line-strong); background: rgba(255, 255, 255, 0.03); color: var(--muted);
+  font-size: 11px; padding: 2px 8px; border-radius: 999px;
+}
+.scn-cat-row .chip:hover { color: var(--ink); border-color: rgba(217, 181, 106, 0.35); }
+.scn-cat-row .chip.is-active {
+  color: var(--gold-bright); border-color: rgba(217, 181, 106, 0.5);
+  background: linear-gradient(180deg, rgba(217, 181, 106, 0.24), rgba(217, 181, 106, 0.06));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 12px -5px rgba(217, 181, 106, 0.5);
+}
+.scn-gate-controls {
+  border: 1px solid var(--obs-line); border-radius: 10px;
+  background: rgba(8, 11, 17, 0.45); padding: 7px 9px;
+}
+.scn-gate-extra {
+  border: 1px solid var(--obs-line); border-radius: 10px;
+  background: rgba(8, 11, 17, 0.4); padding: 6px 9px;
+}
+.scn-gate-mod-note { color: var(--gold-bright); }
+.scn-list { gap: 6px; }
+.scn-card {
+  border: 1px solid var(--obs-line); border-radius: 11px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.032), rgba(255, 255, 255, 0.012));
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+.scn-card:hover { border-color: rgba(217, 181, 106, 0.28); background: linear-gradient(180deg, rgba(217, 181, 106, 0.07), rgba(255, 255, 255, 0.015)); }
+.scn-card.is-selected {
+  border-color: rgba(217, 181, 106, 0.58); border-left: 2px solid var(--gold);
+  background: linear-gradient(180deg, rgba(217, 181, 106, 0.13), rgba(217, 181, 106, 0.035));
+  box-shadow: 0 0 24px -14px rgba(246, 215, 146, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.scn-card.is-blocked { background: rgba(8, 11, 17, 0.35); }
+.scn-card-row { padding: 8px 8px 8px 10px; }
+.scn-card-name { font-family: var(--font-display); font-size: 13px; font-weight: 750; }
+.scn-card-desc { font-size: 11px; line-height: 1.45; }
+.scn-card-meta { font-size: 10px; }
+.scn-card-extra { border-top: 1px solid var(--obs-line); background: rgba(6, 9, 14, 0.45); padding: 8px 10px 9px; }
+.scn-preset-card {
+  border: 1px solid var(--obs-line); border-radius: 11px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.032), rgba(255, 255, 255, 0.012));
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease;
+}
+.scn-preset-card:hover { border-color: rgba(217, 181, 106, 0.32); background: linear-gradient(180deg, rgba(217, 181, 106, 0.07), rgba(255, 255, 255, 0.015)); transform: translateY(-1px); }
+.scn-preset-card.is-selected {
+  border-color: rgba(217, 181, 106, 0.58); border-left: 2px solid var(--gold);
+  background: linear-gradient(180deg, rgba(217, 181, 106, 0.14), rgba(217, 181, 106, 0.035));
+  box-shadow: 0 0 24px -14px rgba(246, 215, 146, 0.6);
+}
+.scn-preset-name { font-family: var(--font-display); font-weight: 750; }
+.scn-foot {
+  border-top: 1px solid var(--obs-line); background: rgba(9, 12, 18, 0.6);
+  padding: 9px 13px 10px; border-radius: 0 0 16px 16px;
+}
+.scn-foot-actions .btn { min-height: 30px; border-radius: 8px; }
+.scn-foot-actions .btn-primary {
+  border-color: rgba(217, 181, 106, 0.55);
+  background: linear-gradient(180deg, rgba(217, 181, 106, 0.32), rgba(217, 181, 106, 0.12));
+  color: var(--gold-bright); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 3px 14px -6px rgba(246, 215, 146, 0.5);
+}
+.scn-foot-actions .btn-primary:disabled { opacity: 0.45; }
+.scn-modal .enb-wave, .scn-modal .enb-gem {
+  border-color: var(--obs-line); border-radius: 10px; background: rgba(8, 11, 17, 0.38);
+}
+.scn-modal .enb-wave-head { background: rgba(255, 255, 255, 0.03); border-bottom-color: var(--obs-line); }
+@media (max-width: 720px) {
+  .scn-tabs { padding: 4px 6px 0; }
+  .scn-tab { padding: 8px 9px 7px; font-size: 11px; }
+  .scn-panel { padding: 9px 10px 12px; }
+  .scn-foot { padding: 8px 10px 9px; }
+  .scn-modal { border-radius: 16px 16px 0 0; }
+  .scn-foot { border-radius: 0; }
+}

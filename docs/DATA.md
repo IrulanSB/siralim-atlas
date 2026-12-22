@@ -3,6 +3,7 @@
 Siralim Atlas is built from committed offline snapshots. No page load, build step or rebuild calls the network; only two optional capture scripts do (local game extraction and wiki cache refresh). This document records what is in the snapshot, how it is sourced, exact counts, known gaps and how to rebuild/validate.
 
 - Snapshot: **2026-12-19** - ruleset: **Siralim Ultimate 2.0 only** - Steam build **`20548371`**.
+- App version: **2.1.0** (Obsidian Codex).
 - Live app: https://irulansb.github.io/siralim-atlas/ - Data ledger page: `#/data`.
 - Source labels in the app: **Game** (installed 2.0 game files), **Wiki** (Siralim Ultimate Wiki, wiki.gg), **Game + Wiki**, and explicit **Unknown**. Unknown is never counted as sourced.
 
@@ -24,6 +25,7 @@ public/data/                 generated shards loaded by the app (committed)
   sharedBuilds.json          owner-approved Shared builds only (starts at 0)
   meta.json                  counts, coverage, source registry, gaps, snapshot notes
 public/sprites/              1,198 mirrored game battle sprites (game art; not data)
+  icons/                     209 extracted in-game icons + manifest.json (game art; not data)
 ```
 
 `data/snapshots/2026-12-19/README.md` documents each captured file. Game strings live in `game/*.json` plus `game/_meta.json` (source SHA-256 per CSV); cached wiki pages live in `wiki/*.json` (creatures, spells, Spell Gems, cards, trait materials, realms, gods, False Gods, Nether Bosses, Gate of the Gods).
@@ -41,8 +43,32 @@ public/sprites/              1,198 mirrored game battle sprites (game art; not d
 5. **Atlas build guides (`data/guides/*.json`)** - 12 editorial build guides with 60 ordered stage snapshots, compiled by `pipeline/build_atlas_guides.py` to `public/data/atlasGuides.json`. Evidence fields record verification (`simulated`), engine support, scenario ids, optimizer metrics, simulator results and known model gaps. See [ATLAS_GUIDES.md](ATLAS_GUIDES.md).
 6. **Shared builds (`data/shared/approved/*.json` -> `public/data/sharedBuilds.json`)** - owner-approved player submissions only. Built by `pipeline/build_shared_library.py`; the public shard starts empty. Pending, declined, raw or private submissions are never read or published. See [../SUBMISSIONS.md](../SUBMISSIONS.md).
 7. **Sprites (`public/sprites/`)** - mirrored copies of the game's battle sprites (1,198 files). Game art belongs to Thylacine Studios; sprites are assets, not gameplay data.
+   - **In-game icons (`public/sprites/icons/`)** - 209 PNG icons extracted from the installed 2.0 `data.win` by `pipeline/extract_icons.py`: statuses (38), classes (5), stats (6), resources (5), specializations (43), relics (31), minions (17), emblems (30) and trait materials (34), with `manifest.json` and the generated `src/lib/gameIcons.ts`. They are committed assets, not gameplay data, and need no game install for builds or tests; `python pipeline/extract_icons.py --check` checks the committed PNGs, manifest and TypeScript manifest. Game art belongs to Thylacine Studios.
 
 No third-party gameplay spreadsheets or gameplay data APIs are used. External planner/source URLs appear only as optional public provenance on approved Shared builds; they are not decoded for gameplay data.
+
+### In-game icon extraction
+
+`pipeline/extract_icons.py` is a standard-library Python extractor for the installed Siralim Ultimate 2.0 `data.win` (Steam build `20548371`; source file size and SHA-256 are recorded in the manifest):
+
+- **Decoder:** parses the GameMaker GEN8 `data.win` container (SPRT/TPAG/TXTR chunks), resolves icon sprites by name, decodes GameMaker `fioq` (and bzip2-wrapped `2zoq`) texture pages to RGBA and crops the target 16x16 / 32x32 icons. It is not a gameplay-string or code extractor; it only produces image assets.
+- **Outputs:** optimized RGBA PNGs under `public/sprites/icons/<kind>/<slug>.png`, `public/sprites/icons/manifest.json` (schema version, generator, source build/size/SHA-256, counts, total bytes, aliases, icon list/paths/sizes) and the generated `src/lib/gameIcons.ts` manifest consumed by `GameIcon` / `gameIconUrl` / `resolveGameIconKey` (do not edit `gameIcons.ts` by hand).
+- **Commands:** `python pipeline/extract_icons.py` re-extracts from the local game install (optional; uses the Steam path or `SIRALIM_GAME_DIR` / `--game-dir`). `python pipeline/extract_icons.py --check` verifies the committed PNG set, manifest counts/bytes/aliases and that `src/lib/gameIcons.ts` matches the manifest; it needs no game install. `pipeline/test_extract_icons.py` adds **15** pipeline tests; its `data.win` decode check is skipped when the game install is absent.
+- **PWA caching:** `public/sprites/icons/**` is part of `sprites/**` in Workbox `globIgnores`, so icons are not in the install-time precache; the existing `sprites/*.png` `CacheFirst` runtime cache (`atlas-sprites-v1`, up to 2,500 entries, 30 days) captures them on demand when online (see [DEPLOYMENT.md](DEPLOYMENT.md)).
+- **Status:** asset files only, not gameplay data; the 7,317 indexed record count, source coverage and 9 gaps are unchanged. Game art belongs to Thylacine Studios; see [../NOTICE.md](../NOTICE.md).
+
+| Kind | Folder | Icons |
+| --- | --- | ---: |
+| Statuses | `statuses/` | 38 |
+| Classes | `classes/` | 5 |
+| Stats | `stats/` | 6 |
+| Resources | `resources/` | 5 |
+| Specializations | `specs/` | 43 |
+| Relics | `relics/` | 31 |
+| Minions | `minions/` | 17 |
+| Emblems | `emblems/` | 30 |
+| Trait materials | `materials/` | 34 |
+| **Total** | `public/sprites/icons/` | **209** (54,773 bytes) |
 
 ## Counts and coverage
 
@@ -140,10 +166,11 @@ python pipeline/build_scenarios.py     # rebuild public/data/scenarios.json + sc
 python pipeline/build_atlas_guides.py  # rebuild public/data/atlasGuides.json from data/guides/*.json
 python pipeline/build_shared_library.py# rebuild public/data/sharedBuilds.json from data/shared/approved/*.json
 python pipeline/validate_data.py       # validate all shards, approved Shared builds, Atlas guides and scenarios
+python pipeline/extract_icons.py       # optional: re-extract public/sprites/icons from the installed 2.0 data.win (--check verifies committed files)
 npm run data                           # runs wiki_refresh -> build_scenarios -> build_atlas_guides -> build_shared_library -> validate_data
 ```
 
-- `pipeline/capture_snapshot.py` is the only script that reads the game installation. `pipeline/fetch_wiki.py` is the only script that calls the wiki API. Everything downstream is offline and deterministic.
+- `pipeline/capture_snapshot.py` and the optional `pipeline/extract_icons.py` are the only scripts that read the game installation. `pipeline/fetch_wiki.py` is the only script that calls the wiki API. Everything downstream is offline and deterministic. `pipeline/extract_icons.py --check` and `pipeline/test_extract_icons.py` do not need the game install; the data.win decode check in the test is skipped when the install is absent.
 - `pipeline/build_atlas_guides.py` rejects any invalid guide file as a batch (no partial shard rewrite); rebuilding with unchanged sources is byte-identical. Schema and validation details are documented in [ATLAS_GUIDES.md](ATLAS_GUIDES.md) and `data/guides/README.md`.
 - `pipeline/build_shared_library.py` reads only `data/shared/approved/*.json` and `public/data/*.json`, never pending/raw/private data; it canonicalizes ids and regenerates notes/provenance, and the shard timestamp is deterministic (latest `approvedAt`, or snapshot date when empty).
 - `pipeline/approve_submission.py` validates an owner-approved format-v1/v2 packet (v2 supports partial parties and commentary) and writes one input record; it never commits, pushes or rebuilds shards. See [../SUBMISSIONS.md](../SUBMISSIONS.md).
@@ -151,8 +178,9 @@ npm run data                           # runs wiki_refresh -> build_scenarios ->
 
 ## Checks and local verification
 
-- `npm test` - **971 Vitest tests across 67 files** (build rules, codec/import-export, migrations, data counts/coverage/integrity, submissions, full Effect IR corpus snapshots, simulator/engine/optimizer/stage caps, Compare and scenario sets, Atlas guide model/links, Upgrade, Playbook, Advisor, Codex). Simulator suites live under `src/lib/sim/`.
-- Python tests - **59 tests**: `pipeline/test_approve_submission.py` (36), `pipeline/test_build_shared_library.py` (11), `pipeline/test_build_atlas_guides.py` (12).
-- `python pipeline/validate_data.py` - `OK - no hard errors` for the current snapshot.
-- `npm run smoke` - Playwright browser checks in `scripts/smoke.mjs` against a preview server (`BASE_URL=...`, optional `SMOKE_ONLY` filter).
+- `npm test` - **1,173 Vitest tests across 87 files** (build rules, codec/import-export, migrations, backup/restore, data counts/coverage/integrity, submissions, full Effect IR corpus snapshots, simulator/engine/trace/optimizer/stage caps, Compare and scenario sets, Atlas guide model/links, Upgrade, Playbook, Advisor, Codex, command palette, pickers, icons and Obsidian primitives). Simulator and trace/replay suites live under `src/lib/sim/` and `src/features/sim/replay/`.
+- Python tests - **74 tests**: `pipeline/test_approve_submission.py` (36), `pipeline/test_build_shared_library.py` (11), `pipeline/test_build_atlas_guides.py` (12), `pipeline/test_extract_icons.py` (15).
+- `python pipeline/validate_data.py` - `OK - no hard errors` for the current snapshot (6,609 records across 10 shards + 0 shared builds + 12 Atlas guides + 708 scenarios).
+- `python pipeline/extract_icons.py --check` - `OK: 209 icons, 54,773 bytes` (counts, PNGs, manifest and generated TypeScript manifest in sync).
+- Browser smoke suite - 61 Playwright checks in `scripts/smoke.mjs` (`npm run smoke`) against a preview/dev server (`BASE_URL=...`, optional `SMOKE_ONLY` filter).
 - No GitHub Actions or CI pipeline runs these; run them locally before opening a PR or deploying. Deploy with `npm run deploy` (see [DEPLOYMENT.md](DEPLOYMENT.md)).

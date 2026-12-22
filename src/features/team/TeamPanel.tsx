@@ -23,6 +23,8 @@ import { Button, Modal, Stepper } from '../../components/ui';
 import { AnointmentPips, BulkSweep, OrderBadge, SpecSeal } from '../../components/Motion';
 import { Picker } from '../../components/Picker';
 import { SourceList } from '../../components/SourceCard';
+import { GameIcon } from '../../components/GameIcon';
+import { renderStatusText } from '../../lib/statusText';
 import type { MaxPulse } from '../workbench/types';
 import './team.css';
 
@@ -628,7 +630,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
             </button>
           </div>
         </div>
-        <p className="team-perk-text">{p.text}</p>
+        <p className="team-perk-text">{renderStatusText(p.text)}</p>
         <div className="team-perk-foot">
           <span className={`team-perk-cost${rank > 0 ? ' has-cost' : ''}`}>
             {formatNumber(p.costPerRank)} × {rank} = <strong>{formatNumber(subtotal)}</strong> pts
@@ -722,9 +724,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
           <div>
             <div className="eyebrow">01 · Team identity</div>
             <h2 id="team-spec-title" className="team-section-title">Specialization</h2>
-            <p className="team-section-help">
-              Switching keeps every tree&apos;s stored perk ranks.
-            </p>
+            <p className="team-section-help">Stored ranks are kept when switching.</p>
           </div>
           {spec && (
             <span className="team-section-seal" aria-hidden="true" title={spec.name}>
@@ -754,8 +754,8 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
                   <Button size="sm" variant="ghost" onClick={clearSpec}>Clear</Button>
                 </div>
               </div>
-              <p className="team-spec-desc">{spec.description}</p>
-              {spec.unlockText && <p className="team-spec-unlock"><strong>Unlock:</strong> {spec.unlockText}</p>}
+              <p className="team-spec-desc">{renderStatusText(spec.description)}</p>
+              {spec.unlockText && <p className="team-spec-unlock"><strong>Unlock:</strong> {renderStatusText(spec.unlockText)}</p>}
               <SourceToggle claims={spec.unlock} label="Unlock sources" />
             </div>
           ) : (
@@ -787,9 +787,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
           <div>
             <div className="eyebrow">02 · Perk tree</div>
             <h2 id="team-perks-title" className="team-section-title">Perks{spec ? ` — ${spec.name}` : ''}</h2>
-            <p className="team-section-help">
-              Ranks apply to this specialization&apos;s tree only; other trees keep their stored ranks. Pick order is advice for readers.
-            </p>
+            <p className="team-section-help">Ranks apply to this tree only; pick order is reader advice.</p>
           </div>
           <div className="team-section-meta">
             <span className="pill pill-gold">{formatNumber(points.spent)} pts spent</span>
@@ -854,7 +852,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
               </div>
             </BulkSweep>
           )}
-          <details className="team-details team-rules-details">
+          <details className="team-details team-rules-details obs-acc">
             <summary>Perk point rules</summary>
             <div className="team-details-body">
               <p>{data.rules.teamRules.perkPointRule}</p>
@@ -949,7 +947,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
                         {issue && <span className="mini-tag mini-red">{issue}</span>}
                       </div>
                       {perk
-                        ? <p className="team-anoint-text">{perk.text}</p>
+                        ? <p className="team-anoint-text">{renderStatusText(perk.text)}</p>
                         : <p className="team-anoint-text muted">The stored id “{pid}” is not in this data snapshot.</p>}
                     </div>
                     <Button
@@ -973,7 +971,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
             <span className="team-muted-inline">{anointItems.length} eligible perk{anointItems.length === 1 ? '' : 's'} available</span>
           </div>
 
-          <details className="team-details team-rules-details">
+          <details className="team-details team-rules-details obs-acc">
             <summary>Eligibility &amp; sources</summary>
             <div className="team-details-body">
               {ar.eligibilityRule && <p>{ar.eligibilityRule}</p>}
@@ -995,7 +993,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
             <div className="eyebrow">04 · Reliquary</div>
             <h2 id="team-relic-title" className="team-section-title">Relics</h2>
             <p className="team-section-help">
-              Awaken for {formatNumber(relicRules.unlockCostPiety)} Piety, then upgrade with Piety; ranks 10–100 unlock listed effects.
+              Awaken for {formatNumber(relicRules.unlockCostPiety)} Piety; ranks 10–100 unlock effects.
             </p>
           </div>
           <div className="team-section-meta">
@@ -1051,6 +1049,10 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
                   <article key={rp.id} className="team-relic">
                     <div className="team-relic-head">
                       <div className="team-relic-title">
+                        <span className="team-relic-icon" aria-hidden="true">
+                          <GameIcon kind="relic" id={relic?.id ?? rp.relicId ?? 'relic'} size={30} />
+                        </span>
+                        <div className="team-relic-title-text">
                         <h3>{relic ? relic.name : rp.relicId ? 'Unknown Relic' : 'Relic not chosen'}</h3>
                         {relic && (
                           <>
@@ -1059,10 +1061,14 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
                             </p>
                             <p className={`team-relic-bearer-line${bearerUnset ? ' is-unset' : ''}`}>
                               <span className="team-field-label">Bearer</span>
-                              <span>{bearerText}</span>
+                              <span>
+                                {bearerCreature?.klass ? <GameIcon kind="class" id={bearerCreature.klass} size={12} /> : null}
+                                {bearerText}
+                              </span>
                             </p>
                           </>
                         )}
+                        </div>
                       </div>
                       <div className="team-row-actions">
                         <Button size="sm" variant="secondary" onClick={() => openChangeRelic(rp.id)}>Change</Button>
@@ -1138,7 +1144,10 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
                                       : `Attune ${relic.name} to ${c?.name ?? 'creature'} (Slot ${si + 1})`}
                                   >
                                     <span className="team-bearer-slot">Slot {si + 1}</span>
-                                    <span className="team-bearer-name">{c?.name ?? (slot.creatureId ? 'Unknown creature' : 'Empty')}</span>
+                                    <span className="team-bearer-name">
+                                      {c?.klass ? <GameIcon kind="class" id={c.klass} size={12} /> : null}
+                                      {c?.name ?? (slot.creatureId ? 'Unknown creature' : 'Empty')}
+                                    </span>
                                   </button>
                                 );
                               })}
@@ -1172,20 +1181,20 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
                               {unlocked.map((x) => (
                                 <li key={x.rank} className={x.rank === newestRank ? 'is-newest' : undefined}>
                                   <span className="team-rank-pill">Rank {x.rank}</span>
-                                  <span className="team-effect-text">{x.text}</span>
+                                  <span className="team-effect-text">{renderStatusText(x.text)}</span>
                                   {x.rank === newestRank && <span className="mini-tag mini-gold">Newest</span>}
                                 </li>
                               ))}
                             </ul>
                           )}
                           {locked.length > 0 && (
-                            <details className="team-details">
+                            <details className="team-details obs-acc">
                               <summary>Locked later ranks ({locked.length})</summary>
                               <ul className="team-effect-list is-locked">
                                 {locked.map((x) => (
                                   <li key={x.rank}>
                                     <span className="team-rank-pill">Rank {x.rank}</span>
-                                    <span className="team-effect-text">{x.text}</span>
+                                    <span className="team-effect-text">{renderStatusText(x.text)}</span>
                                   </li>
                                 ))}
                               </ul>
@@ -1203,7 +1212,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
             </BulkSweep>
           )}
 
-          <details className="team-details team-rules-details">
+          <details className="team-details team-rules-details obs-acc">
             <summary>Relic rules, ranks &amp; Piety sources</summary>
             <div className="team-details-body">
               <p>{relicRules.attunement} One Relic per creature; duplicates and missing bearers are flagged by validation.</p>
@@ -1225,9 +1234,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
           <div>
             <div className="eyebrow">05 · Account bonuses</div>
             <h2 id="team-cards-title" className="team-section-title">Card targets</h2>
-            <p className="team-section-help">
-              Set a target tier per card family; reached tiers are highlighted.
-            </p>
+            <p className="team-section-help">Reached tiers are highlighted.</p>
           </div>
           <div className="team-section-meta">
             <span className="pill pill-gold">{cardEntries.length} set{cardEntries.length === 1 ? '' : 's'} targeted</span>
@@ -1323,7 +1330,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
                                 <strong>{t.required > 0 ? `${t.required} cards` : 'Card count unlisted'}</strong>
                                 <span className="team-tier-state">{isTarget ? 'Target' : reached ? 'Reached' : 'Not reached'}</span>
                               </div>
-                              <p>{t.text}</p>
+                              <p>{renderStatusText(t.text)}</p>
                             </div>
                             {reached
                               ? <Check size={16} className={`team-tier-check${reached ? ' motion-check-stamp' : ''}`} aria-label="Reached" />
@@ -1340,7 +1347,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
             </BulkSweep>
           )}
 
-          <details className="team-details team-rules-details">
+          <details className="team-details team-rules-details obs-acc">
             <summary>Card drops &amp; set rules</summary>
             <div className="team-details-body">
               <p>
@@ -1363,9 +1370,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
           <div>
             <div className="eyebrow">06 · Endgame goals</div>
             <h2 id="team-guilds-title" className="team-section-title">Guilds</h2>
-            <p className="team-section-help">
-              Set a target rank (0–50) for each Guild.
-            </p>
+            <p className="team-section-help">Target rank 0–50.</p>
           </div>
           <div className="team-section-meta">
             <span className="pill pill-gold">{guildEntries.length} / {data.reference.guilds.length} targeted</span>
@@ -1393,11 +1398,14 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
                   <div className="team-guild-main">
                     <div className="team-guild-head">
                       <h3>{g.name}</h3>
-                      <span className="pill pill-gold">{g.currency}</span>
+                      <span className="pill pill-gold team-guild-currency">
+                        <GameIcon kind="resource" id={g.currency.toLowerCase()} size={13} label={g.currency} />
+                        {g.currency}
+                      </span>
                       {rank > 0 && <span className="mini-tag mini-green">Target rank {rank}</span>}
                     </div>
                     <p className="team-guild-bonuses">
-                      <span className="team-field-label">Bonuses</span> {g.bonuses.join(' · ')}
+                      <span className="team-field-label">Bonuses</span> {renderStatusText(g.bonuses.join(' · '))}
                     </p>
                     <p className="team-guild-meta">
                       <span>Receptionist: <strong>{g.receptionist}</strong></span>
@@ -1436,7 +1444,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
             </div>
           </BulkSweep>
 
-          <details className="team-details team-rules-details">
+          <details className="team-details team-rules-details obs-acc">
             <summary>Guild rank rules &amp; wiki</summary>
             <div className="team-details-body">
               <p>{data.reference.guildNotes}</p>

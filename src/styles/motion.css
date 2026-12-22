@@ -14,16 +14,17 @@
 
 :root {
   --motion-ease-out: cubic-bezier(0.22, 0.8, 0.28, 1);
-  --motion-ease-spring: cubic-bezier(0.2, 0.9, 0.25, 1.2);
-  --motion-fast: 160ms;
-  --motion-mid: 260ms;
-  --motion-pop: 340ms;
-  --motion-draw: 440ms;
-  --motion-sweep: 440ms;
-  --motion-gold-rgb: 215, 178, 106;
-  --motion-violet-rgb: 168, 145, 224;
-  --motion-danger-rgb: 238, 129, 122;
-  --motion-gold-glow: rgba(215, 178, 106, 0.28);
+  --motion-ease-spring: cubic-bezier(0.22, 1.2, 0.36, 1);
+  --motion-fast: 180ms;
+  --motion-mid: 280ms;
+  --motion-pop: 420ms;
+  --motion-draw: 420ms;
+  --motion-sweep: 650ms;
+  --motion-gold-rgb: 217, 181, 106;
+  --motion-gold-bright-rgb: 246, 215, 146;
+  --motion-violet-rgb: 167, 139, 250;
+  --motion-danger-rgb: 224, 136, 136;
+  --motion-gold-glow: rgba(246, 215, 146, 0.3);
 }
 
 /* Shared inline glyph wrapper used by all SVG sigils. */
@@ -63,8 +64,8 @@
 }
 
 .motion-seal-plate {
-  fill: #171b22;
-  stroke: rgba(var(--motion-gold-rgb), 0.2);
+  fill: #121722;
+  stroke: rgba(var(--motion-gold-rgb), 0.24);
   stroke-width: 1;
 }
 
@@ -117,12 +118,12 @@
 }
 
 .motion-seal.is-active .motion-seal-plate {
-  fill: #1d212a;
-  stroke: rgba(var(--motion-gold-rgb), 0.38);
+  fill: #1b2333;
+  stroke: rgba(var(--motion-gold-rgb), 0.42);
 }
 
 .motion-seal.is-active .motion-seal-outline { stroke: var(--gold-bright); }
-.motion-seal.is-active .motion-seal-crest { filter: drop-shadow(0 0 9px rgba(var(--motion-gold-rgb), 0.32)); }
+.motion-seal.is-active .motion-seal-crest { filter: drop-shadow(0 0 10px rgba(var(--motion-gold-rgb), 0.38)); }
 
 @keyframes motion-seal-stamp {
   0% { transform: scale(1.16) rotate(-5deg); opacity: 0; }
@@ -198,7 +199,7 @@
 }
 
 .motion-fusion-core-gem {
-  fill: #171b22;
+  fill: #121722;
   opacity: 0.85;
 }
 
@@ -254,7 +255,7 @@
 }
 
 .motion-forge-frame {
-  fill: #171b22;
+  fill: #121722;
   stroke: var(--gold);
   stroke-width: 1.8;
   stroke-linejoin: round;
@@ -282,7 +283,7 @@
   padding: 0 3px;
   border-radius: 3px;
   border: 1px solid rgba(var(--motion-gold-rgb), 0.62);
-  background: #14171d;
+  background: #0d121b;
   color: var(--gold-bright);
   font-family: var(--font-mono);
   font-size: 8.5px;
@@ -380,7 +381,7 @@
 
 .motion-gem-facet.is-lit {
   fill: var(--gem-color);
-  fill: color-mix(in srgb, var(--gem-color) 58%, #13151a);
+  fill: color-mix(in srgb, var(--gem-color) 58%, #0b0f17);
   stroke: color-mix(in srgb, var(--gem-color) 82%, #ffffff);
   animation: motion-gem-facet 300ms var(--motion-ease-spring) both;
 }
@@ -478,7 +479,7 @@
 }
 
 .motion-summon-orbit {
-  fill: rgba(14, 16, 20, 0.42);
+  fill: rgba(12, 16, 24, 0.55);
   stroke: var(--summon-color);
   stroke-width: 1.6;
 }
@@ -525,7 +526,7 @@
 }
 
 .motion-scry-plate {
-  fill: #171b22;
+  fill: #121722;
   stroke: var(--border);
   stroke-width: 1;
 }
@@ -549,7 +550,7 @@
 
 .motion-scry-track {
   fill: none;
-  stroke: rgba(43, 48, 59, 0.95);
+  stroke: rgba(255, 255, 255, 0.08);
   stroke-width: 5;
 }
 
@@ -610,7 +611,7 @@
 .ink-save-sigil.is-error { color: var(--danger); }
 
 .ink-save-hex {
-  fill: rgba(19, 21, 26, 0.62);
+  fill: rgba(12, 16, 24, 0.7);
   stroke: currentColor;
   stroke-width: 1.5;
   stroke-linejoin: round;
@@ -1044,6 +1045,270 @@
 .motion-press:disabled { transition: none; }
 
 /* ==========================================================================
+   Obsidian Codex animation pack (global keyframes + opt-in utilities)
+   Loaded from main.tsx (and Motion.tsx) so every page can use the tokens.
+   Only transform, opacity and SVG stroke properties are animated.
+   ========================================================================== */
+
+@keyframes obs-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes obs-backdrop-out { to { opacity: 0; } }
+
+@keyframes obs-card-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.975); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes obs-rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes obs-slide-in {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes obs-tab-slide {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes obs-modal-in {
+  0% { opacity: 0; transform: translateY(18px) scale(0.94); }
+  62% { opacity: 1; transform: translateY(-2px) scale(1.008); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes obs-modal-out {
+  to { opacity: 0; transform: translateY(10px) scale(0.96); }
+}
+
+/* Fusion merge: two combatants lunge, sigils surge, burst + core lock */
+@keyframes obs-merge-lunge-left {
+  0% { transform: translateX(-14px) scale(0.92); opacity: 0.4; }
+  55% { transform: translateX(5px) scale(1.04); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes obs-merge-lunge-right {
+  0% { transform: translateX(14px) scale(0.92); opacity: 0.4; }
+  55% { transform: translateX(-5px) scale(1.04); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes obs-merge-surge {
+  0% { transform: scale(0.8) rotate(-8deg); opacity: 0.55; }
+  58% { transform: scale(1.1) rotate(3deg); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes obs-merge-core {
+  0% { transform: scale(0.3) rotate(-40deg); opacity: 0; }
+  60% { transform: scale(1.15) rotate(4deg); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes obs-merge-burst {
+  0% { transform: scale(0.2); opacity: 0.95; }
+  70% { opacity: 0.5; }
+  100% { transform: scale(2.6); opacity: 0; }
+}
+@keyframes obs-merge-flash {
+  0% { opacity: 0; }
+  25% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes obs-burst {
+  0% { transform: scale(0.3); opacity: 0.9; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+
+/* Ambient embers (see .obs-ember-layer / .obs-ember in obsidian.css) */
+@keyframes obs-ember-rise {
+  0% { transform: translate3d(0, 0, 0) scale(0.6); opacity: 0; }
+  12% { opacity: var(--ember-o, 0.8); }
+  70% { opacity: calc(var(--ember-o, 0.8) * 0.65); }
+  100% { transform: translate3d(var(--drift, 18px), calc(-1 * var(--rise, 320px)), 0) scale(1.05); opacity: 0; }
+}
+
+/* Sigils, seals, runes */
+@keyframes obs-seal-stamp {
+  0% { transform: scale(1.16) rotate(-5deg); opacity: 0; }
+  55% { transform: scale(0.965) rotate(1.2deg); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes obs-seal-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes obs-rune-draw {
+  from { stroke-dashoffset: 1; opacity: 0.25; }
+  60% { opacity: 1; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes obs-rune-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes obs-sigil-surge {
+  0% { transform: scale(0.86) rotate(-10deg); opacity: 0.5; }
+  55% { transform: scale(1.12) rotate(4deg); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+
+/* Trait reveal — opacity + short slide, never clips the text */
+@keyframes obs-trait-reveal {
+  0% { opacity: 0; transform: translateY(8px) scale(0.985); }
+  100% { opacity: 1; transform: none; }
+}
+
+/* Artifact forge: hammer strike + anvil glint + spark burst */
+@keyframes obs-forge-strike {
+  0% { transform: translateY(-8px) rotate(-8deg) scale(1.04); opacity: 0.4; }
+  38% { transform: translateY(2px) rotate(2deg) scale(0.97); opacity: 1; }
+  56% { transform: translateX(-1.5px) rotate(-1deg); }
+  70% { transform: translateX(1.5px); }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes obs-forge-glint {
+  0% { transform: translateX(-160%) skewX(-18deg); opacity: 0; }
+  12% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { transform: translateX(360%) skewX(-18deg); opacity: 0; }
+}
+@keyframes obs-burst-spark {
+  0% { transform: translate(0, 0) scale(1); opacity: 0.95; }
+  100% { transform: translate(var(--sx, 14px), var(--sy, -18px)) scale(0.3); opacity: 0; }
+}
+
+/* Spell gems */
+@keyframes obs-gem-ignite {
+  0% { transform: scale(0.6); opacity: 0.35; filter: brightness(2.2); }
+  58% { transform: scale(1.14); opacity: 1; filter: brightness(1.35); }
+  100% { transform: none; opacity: 1; filter: none; }
+}
+@keyframes obs-gem-spark {
+  0% { transform: translate(0, 0) scale(0.4); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translate(var(--sx, 10px), var(--sy, -12px)) scale(1); opacity: 0; }
+}
+
+/* Scrying ring */
+@keyframes obs-scry-spin {
+  from { transform: rotate(-90deg); }
+  to { transform: rotate(270deg); }
+}
+@keyframes obs-scry-rift {
+  0% { transform: scale(0.7) rotate(0deg); opacity: 0.35; }
+  50% { transform: scale(1.04) rotate(180deg); opacity: 0.8; }
+  100% { transform: scale(1) rotate(360deg); opacity: 0.55; }
+}
+
+/* Autosave sigil pulse */
+@keyframes obs-save-pulse {
+  0% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 0.85; }
+}
+
+/* Check draw */
+@keyframes obs-check-draw {
+  from { stroke-dashoffset: 1; opacity: 0.3; }
+  40% { opacity: 1; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+
+/* Feedback */
+@keyframes obs-toast-in {
+  0% { opacity: 0; transform: translate(-50%, 16px) scale(0.96); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+@keyframes obs-toast-out {
+  0% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, 10px) scale(0.97); }
+}
+@keyframes obs-shake {
+  0%, 100% { transform: translateX(0); }
+  15% { transform: translateX(-5px) rotate(-0.6deg); }
+  32% { transform: translateX(4px) rotate(0.5deg); }
+  50% { transform: translateX(-3px); }
+  68% { transform: translateX(2px); }
+  84% { transform: translateX(-1px); }
+}
+@keyframes obs-curse {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); filter: none; }
+  18% { transform: translate(-2px, 1px) rotate(-0.8deg); filter: hue-rotate(24deg) saturate(1.25); }
+  40% { transform: translate(2px, -1px) rotate(0.8deg); filter: hue-rotate(-18deg) brightness(0.92); }
+  62% { transform: translate(-1px, 0) rotate(-0.4deg); filter: saturate(0.8); }
+  100% { transform: none; filter: none; }
+}
+
+/* Data + highlights */
+@keyframes obs-bar-grow {
+  from { transform: scaleX(0); opacity: 0.5; }
+  to { transform: scaleX(1); opacity: 1; }
+}
+@keyframes obs-count-pop {
+  0% { transform: translateY(-3px) scale(1.2); opacity: 0.4; }
+  62% { transform: translateY(0) scale(0.96); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes obs-sheen {
+  0% { transform: translateX(-180%) skewX(-18deg); opacity: 0; }
+  14% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { transform: translateX(360%) skewX(-18deg); opacity: 0; }
+}
+@keyframes obs-hl-pulse {
+  0% { background-color: rgba(246, 215, 146, 0.48); }
+  100% { background-color: transparent; }
+}
+@keyframes obs-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+/* Opt-in utility classes for the keyframes above. */
+.obs-anim-card-in { animation: obs-card-in var(--obs-d3) var(--obs-ease-out) both; }
+.obs-anim-rise { animation: obs-rise var(--obs-d3) var(--obs-ease-out) both; }
+.obs-anim-slide-in { animation: obs-slide-in var(--obs-d3) var(--obs-ease-out) both; }
+.obs-anim-tab-slide { animation: obs-tab-slide var(--obs-d3) var(--obs-ease-out) both; }
+.obs-anim-modal-in { animation: obs-modal-in var(--obs-d3) var(--obs-ease-spring) both; }
+.obs-anim-merge-left { animation: obs-merge-lunge-left var(--obs-d3) var(--obs-ease-spring) both; }
+.obs-anim-merge-right { animation: obs-merge-lunge-right var(--obs-d3) var(--obs-ease-spring) both; }
+.obs-anim-merge-surge { animation: obs-merge-surge var(--obs-d3) var(--obs-ease-spring) both; }
+.obs-anim-burst { animation: obs-burst var(--obs-d4) var(--obs-ease-out) both; }
+.obs-anim-seal-stamp { animation: obs-seal-stamp var(--obs-d3) var(--obs-ease-spring) both; }
+.obs-anim-seal-draw { stroke-dasharray: 1; animation: obs-seal-draw var(--obs-d3) var(--obs-ease-out) both; }
+.obs-anim-rune-draw { stroke-dasharray: 1; animation: obs-rune-draw var(--obs-d3) var(--obs-ease-out) both; }
+.obs-anim-trait-reveal { animation: obs-trait-reveal var(--obs-d3) var(--obs-ease-out) both; }
+.obs-anim-forge-strike { animation: obs-forge-strike var(--obs-d3) var(--obs-ease-spring) both; }
+.obs-anim-gem-ignite { animation: obs-gem-ignite var(--obs-d3) var(--obs-ease-spring) both; }
+.obs-anim-scry-spin { animation: obs-rune-spin 8s linear infinite; }
+.obs-anim-scry-rift { animation: obs-scry-rift var(--obs-d4) var(--obs-ease-out) both; }
+.obs-anim-save-pulse { animation: obs-save-pulse 1.3s ease-in-out infinite; }
+.obs-anim-check-draw { stroke-dasharray: 1; animation: obs-check-draw var(--obs-d3) var(--obs-ease-out) both; }
+.obs-anim-toast-in { animation: obs-toast-in var(--obs-d3) var(--obs-ease-spring) both; }
+.obs-anim-bar-grow { transform-origin: left center; animation: obs-bar-grow var(--obs-d4) var(--obs-ease-out) both; }
+.obs-anim-count-pop { display: inline-block; animation: obs-count-pop var(--obs-d3) var(--obs-ease-spring) both; }
+.obs-anim-shake { animation: obs-shake var(--obs-d4) var(--obs-ease-out) both; }
+.obs-anim-curse { animation: obs-curse var(--obs-d4) var(--obs-ease-out) both; }
+.obs-anim-sheen { position: relative; overflow: hidden; }
+.obs-anim-sheen::after {
+  content: '';
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 38%;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, rgba(246, 215, 146, 0.16) 28%, rgba(255, 244, 214, 0.62) 50%, rgba(246, 215, 146, 0.16) 72%, transparent 100%);
+  transform: translateX(-180%) skewX(-18deg);
+  animation: obs-forge-glint var(--obs-d4) var(--obs-ease-out) both;
+}
+
+/* Enriched sigil hooks (Motion.tsx) */
+.motion-seal-ticks { fill: none; stroke: var(--gold-bright); stroke-width: 1.6; stroke-linecap: round; opacity: 0.65; animation: motion-seal-fade 320ms ease-out 200ms both; }
+.motion-fusion-orbit { fill: none; stroke: rgba(var(--motion-gold-rgb), 0.28); stroke-width: 0.9; stroke-dasharray: 2 4; transform-box: view-box; transform-origin: 50px 50px; }
+.motion-fusion-sigil.is-fused .motion-fusion-orbit { animation: obs-rune-spin 14s linear infinite; }
+.motion-fusion-burst { fill: none; stroke: var(--gold-bright); stroke-width: 1.4; opacity: 0; transform-box: view-box; transform-origin: 50px 50px; animation: obs-merge-burst 560ms var(--motion-ease-out) 120ms both; }
+.motion-gem-spark { fill: #fff6dd; opacity: 0; transform-box: fill-box; transform-origin: center; animation: obs-gem-spark 520ms var(--motion-ease-out) 120ms both; }
+.motion-scry-rift { fill: none; stroke: rgba(var(--motion-violet-rgb), 0.55); stroke-width: 0.9; stroke-dasharray: 3 5; transform-box: view-box; transform-origin: 60px 60px; opacity: 0; }
+.motion-scrying.is-running .motion-scry-rift { opacity: 0.8; animation: obs-rune-spin 12s linear infinite reverse; }
+.motion-scrying.is-done .motion-scry-rift { opacity: 0.45; }
+
+/* ==========================================================================
    Reduced motion — hard off, not a 0.001ms animation.
    Static base styles (and ScryingRing's inline stroke-dashoffset) remain.
    ========================================================================== */
@@ -1103,14 +1368,55 @@
   .motion-check-stamp svg,
   .motion-stamp-tick,
   .motion-pip.is-filled .motion-pip-fill,
-  .motion-pip.is-over.is-filled .motion-pip-fill {
+  .motion-pip.is-over.is-filled .motion-pip-fill,
+  .motion-seal-ticks,
+  .motion-fusion-orbit,
+  .motion-fusion-burst,
+  .motion-gem-spark,
+  .motion-scry-rift,
+  .motion-fusion-sigil.is-fused .motion-fusion-orbit,
+  .motion-scrying.is-running .motion-scry-rift,
+  .obs-anim-card-in,
+  .obs-anim-rise,
+  .obs-anim-slide-in,
+  .obs-anim-tab-slide,
+  .obs-anim-modal-in,
+  .obs-anim-merge-left,
+  .obs-anim-merge-right,
+  .obs-anim-merge-surge,
+  .obs-anim-burst,
+  .obs-anim-seal-stamp,
+  .obs-anim-seal-draw,
+  .obs-anim-rune-draw,
+  .obs-anim-trait-reveal,
+  .obs-anim-forge-strike,
+  .obs-anim-gem-ignite,
+  .obs-anim-scry-spin,
+  .obs-anim-scry-rift,
+  .obs-anim-save-pulse,
+  .obs-anim-check-draw,
+  .obs-anim-toast-in,
+  .obs-anim-bar-grow,
+  .obs-anim-count-pop,
+  .obs-anim-shake,
+  .obs-anim-curse,
+  .obs-anim-sheen::after,
+  .obs-ember,
+  .obs-hl,
+  .obs-diorama-slot,
+  .route-stage.page-enter {
     animation: none !important;
     transition: none !important;
   }
 
+  .obs-ember-layer { display: none !important; }
+
   .motion-scry-arc,
   .motion-scry-notch,
-  .motion-press {
+  .motion-press,
+  .obs-lift,
+  .obs-enter,
+  .obs-stagger > * {
     transition: none !important;
   }
 
@@ -1136,7 +1442,11 @@
   .motion-summon::after,
   .motion-gem-glint,
   .motion-gem-glint-dot,
-  .motion-gem-edge {
+  .motion-gem-edge,
+  .obs-ember-layer,
+  .obs-anim-sheen::after,
+  .motion-fusion-burst,
+  .motion-gem-spark {
     display: none !important;
     opacity: 0 !important;
   }

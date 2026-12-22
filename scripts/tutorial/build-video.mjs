@@ -294,8 +294,8 @@ function buildPostersAndThumbs(manifest) {
   const files = [];
   // Poster frames: strong UI moments (raw shots keep text crisp; scaled to 1280×720).
   const posters = [
-    { shot: 'c4-fusion', offset: 12.2, out: 'poster-highlight.jpg' },   // Fusion Board with a swapped pair + draft counter
-    { shot: 'c8-matrix', offset: 6.4, out: 'poster-full.jpg' },       // Compare overview matrix
+    { shot: 'c4-fusion', offset: 12.2, out: 'poster-highlight.jpg' },   // Fusion Board merged preview after Fuse
+    { shot: 'c8-matrix', offset: 8.6, out: 'poster-full.jpg' },        // Compare arena verdict + Why cards
   ];
   for (const p of posters) {
     const out = path.join(MEDIA, p.out);
@@ -313,11 +313,11 @@ function buildPostersAndThumbs(manifest) {
     ['shot-guides.jpg', 'c2-guides-tab', 4.2],
     ['shot-workbench.jpg', 'c4-fusion', 12.2],
     ['shot-numbers.jpg', 'c6-overview', 5.0],
-    ['shot-compare.jpg', 'c8-matrix', 6.4],
-    ['shot-playbook.jpg', 'c9-full', 5.2],
+    ['shot-compare.jpg', 'c8-matrix', 8.6],
+    ['shot-playbook.jpg', 'c9-full', 5.6],
     ['shot-codex.jpg', 'c10-search', 6.6],
-    ['shot-data.jpg', 'c11-coverage', 5.0],
-    ['shot-submit.jpg', 'c12-form', 9.0],
+    ['shot-data.jpg', 'c11-coverage', 5.6],
+    ['shot-submit.jpg', 'c12-form', 8.8],
   ];
   for (const [name, shot, offset] of thumbs) {
     const out = path.join(MEDIA, name);

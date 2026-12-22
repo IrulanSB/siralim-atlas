@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, BookOpen, CheckCircle2, Copy, Dna, Download, FileQuestion, Gem, Layers, MoreHorizontal, Pencil, Plus, Redo2,
-  ScrollText, Send, Share2, ShieldCheck, Sparkles, Trash2, Undo2, X, XCircle,
+  ArrowLeft, BookOpen, CheckCircle2, Copy, Download, FileQuestion, Keyboard, MoreHorizontal, Pencil, Redo2,
+  Send, Share2, ShieldCheck, Sparkles, Undo2, X, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds, useBuildSaveStatus } from '../../lib/store';
@@ -31,13 +32,14 @@ import type {
   PickerFacetGroup, PickerQuickFilter, PickerRecommendedConfig, PickerSelectFilter, PickerSortOption,
 } from '../../components/Picker';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
-import { ClassBadge, CreatureSprite, EmptyState, Modal } from '../../components/ui';
+import { CreatureSprite, EmptyState, Modal } from '../../components/ui';
 import { InkSaveSigil, SpecSeal } from '../../components/Motion';
+import { EmberField, Kbd } from '../../components/obsidian';
 import { downloadBuildJson } from '../plan/export';
 import { TeamPanel } from '../team/TeamPanel';
 import { usePickerItemSets } from './pickerItems';
 import type { PickerItemSets } from './pickerItems';
-import { countIssues, IssueBadge, PartyNav } from './PartyNav';
+import { PartyNav } from './PartyNav';
 import { SlotEditor } from './SlotEditor';
 import type { SlotTools } from './SlotEditor';
 import { SourcesAside } from './SourcesAside';
@@ -47,13 +49,14 @@ import type { ActiveSlot, AsideTab, MaxPulse, PickerRequest, SourceFocus } from 
 import { SpecChooser } from './SpecChooser';
 import { specAbbr } from './specChooserHelpers';
 import { MaximizeMenu } from './MaximizeMenu';
-import { FusionBoard } from './FusionBoard';
-import type { FusionBoardApplyResult } from './FusionBoard';
 import { FusionCandidatePreview } from './FusionCandidatePreview';
 import { buildSpellPickerConfig } from './spellPicker';
 import { recommendationsForPicker } from '../../lib/advisor';
 import type { AdvicePickerTarget } from '../../lib/advisor';
 import { AdvisorPanel, useAdvisorReport } from './AdvisorPanel';
+import {
+  WORKBENCH_SHORTCUTS, applyPartyReorder, matchWorkbenchShortcut, reorderPartySlots,
+} from './workbenchHelpers';
 import './workbench.css';
 
 const NO_ITEMS: PickerItem[] = [];
@@ -345,15 +348,6 @@ type PickerBadge = NonNullable<PickerItem['badges']>[number];
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
-}
-
-function isNarrowLayout(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    && window.matchMedia('(max-width: 1150px)').matches;
-}
-
-function scrollToEl(el: HTMLElement | null): void {
-  el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function formatSavedTime(at: number): string {
@@ -1163,22 +1157,60 @@ interface Notice {
   id: number;
 }
 
-function openCollapsedDetailsFor(el: HTMLElement | null): void {
-  if (!el) return;
-  // A collapsed block can itself be the jump target (e.g. the Nether blueprint <details>).
-  if (el instanceof HTMLDetailsElement && !el.open) el.open = true;
-  // Open any closed <details> ancestor (e.g. jump target inside a collapsed section).
-  let parent = el.parentElement;
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/** Open native <details> and Obsidian <Accordion> wrappers that hide a jump target. Returns true when something opened. */
+function openDisclosuresFor(el: HTMLElement | null, field?: string): boolean {
+  if (!el) return false;
+  let opened = false;
+  const clickHead = (acc: Element | null) => {
+    const node = acc?.classList.contains('obs-acc') ? acc : acc?.querySelector<HTMLElement>('.obs-acc');
+    if (!node || node.classList.contains('is-open') || node.classList.contains('is-disabled')) return;
+    const head = node.querySelector<HTMLButtonElement>(':scope > .obs-acc-head');
+    if (head && head.getAttribute('aria-expanded') !== 'true') {
+      head.click();
+      opened = true;
+    }
+  };
+  if (el instanceof HTMLDetailsElement && !el.open) {
+    el.open = true;
+    opened = true;
+  }
+  if (el.classList.contains('obs-acc')) clickHead(el);
+  // Ancestor details + accordions.
+  let parent: HTMLElement | null = el.parentElement;
+  const seen = new Set<Element>();
   while (parent) {
     const details = parent.closest('details');
-    if (!details) break;
-    if (!details.open) details.open = true;
-    parent = details.parentElement;
+    if (details && !details.open) {
+      details.open = true;
+      opened = true;
+    }
+    const acc = parent.closest('.obs-acc');
+    if (acc && !seen.has(acc)) {
+      seen.add(acc);
+      clickHead(acc);
+    }
+    parent = parent.parentElement;
   }
-  // If the target is a collapsible section wrapper, open its own inner details.
-  el.querySelectorAll<HTMLDetailsElement>('details.wb-collapsible-details').forEach((child) => {
-    if (!child.open) child.open = true;
+  el.querySelectorAll<HTMLDetailsElement>('details.wb-collapsible-details, details.wb-subdetails, details.wb-gem-props-details').forEach((child) => {
+    if (!child.open) {
+      child.open = true;
+      opened = true;
+    }
   });
+  if (field === 'artifact') {
+    const acc = el.querySelector<HTMLElement>('[data-acc="artifactSlots"]');
+    if (acc) clickHead(acc);
+  } else if (field === 'gems') {
+    el.querySelectorAll<HTMLElement>('.wb-gem .obs-acc').forEach((acc) => clickHead(acc));
+  } else if (field === 'nether') {
+    el.querySelectorAll<HTMLElement>('.obs-acc').forEach((acc) => clickHead(acc));
+  }
+  return opened;
 }
 
 export function WorkbenchPage() {
@@ -1205,22 +1237,20 @@ export function WorkbenchPage() {
   const [actionsOpen, setActionsOpen] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [slotClipboard, setSlotClipboardState] = useState<SlotClipboard | null>(() => loadSlotClipboard());
-  const [mobileSlotsOpen, setMobileSlotsOpen] = useState(false);
-  const [mobileFocus, setMobileFocus] = useState<'editor' | 'aside'>('editor');
   const [specChooserOpen, setSpecChooserOpen] = useState(false);
-  const [fusionBoardOpen, setFusionBoardOpen] = useState(false);
   const [maxConfirm, setMaxConfirm] = useState<MaxResolved | null>(null);
   const [bulkPulse, setBulkPulse] = useState<MaxPulse | null>(null);
   const [specSealKey, setSpecSealKey] = useState(0);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [savedPulsing, setSavedPulsing] = useState(false);
 
   const lastSlotRef = useRef(0);
-  /** True while the Checks tab was chosen automatically because Team & rules was opened. */
-  const autoTeamTabRef = useRef(false);
-  const prevTabRef = useRef<AsideTab>('sources');
-
   const rootRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const asideRef = useRef<HTMLElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const helpRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const noticeSeqRef = useRef(0);
   const toolSeqRef = useRef(0);
@@ -1228,6 +1258,7 @@ export function WorkbenchPage() {
   const specChooserAutoRef = useRef(true);
   const jumpTimerRef = useRef<number | null>(null);
   const flashRef = useRef<{ el: HTMLElement; timer: number } | null>(null);
+  const prevSaveStateRef = useRef(saveStatus.state);
 
   const pickerSets = usePickerItemSets(data, index);
   const [fallbackAdvisorBuild] = useState(() => createEmptyBuild(data.meta.snapshot, 'advisor-preview'));
@@ -1241,13 +1272,12 @@ export function WorkbenchPage() {
     () => (picker && build ? describePicker(picker, build, data, index, pickerSets) : null),
     [picker, build, data, index, pickerSets],
   );
-  const sourcesAvailable = useMemo(() => {
-    if (sourceFocus) return true;
-    if (!build || typeof activeSlot !== 'number') return false;
+  const slotSourceCount = useMemo(() => {
+    if (!build || typeof activeSlot !== 'number') return 0;
     const slot = build.party[activeSlot];
-    if (!slot) return false;
-    return buildSlotSourceEntries(slot, data, index).length > 0;
-  }, [sourceFocus, build, activeSlot, data, index]);
+    return slot ? buildSlotSourceEntries(slot, data, index).length : 0;
+  }, [build, activeSlot, data, index]);
+  const sourcesAvailable = !!sourceFocus || slotSourceCount > 0;
 
   const showNotice = useCallback((text: string, opts?: { undo?: boolean }) => {
     noticeSeqRef.current += 1;
@@ -1276,38 +1306,83 @@ export function WorkbenchPage() {
     };
   }, [actionsOpen]);
 
-  // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redo — only outside text fields and dialogs.
+  // Saved ink pulse: replay the ink sigil settle whenever a save completes.
   useEffect(() => {
-    if (!buildId) return;
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (shareOpen || picker) return;
-      if (mobileSlotsOpen) return;
-      if (ev.defaultPrevented || ev.isComposing || ev.altKey) return;
-      if (!(ev.metaKey || ev.ctrlKey)) return;
-      const target = ev.target instanceof Element ? ev.target : document.activeElement;
-      if (isTypingTarget(target)) return;
-      if (target instanceof Element && target.closest('[role="dialog"]')) return;
-      const key = ev.key.toLowerCase();
-      const isRedo = key === 'y' || (key === 'z' && ev.shiftKey);
-      const isUndo = key === 'z' && !ev.shiftKey;
-      if (isUndo) {
-        if (!undoAvailable) return;
+    const prev = prevSaveStateRef.current;
+    prevSaveStateRef.current = saveStatus.state;
+    if (saveStatus.state === 'saved' && prev === 'saving') {
+      setSavedPulsing(true);
+      const timer = window.setTimeout(() => setSavedPulsing(false), 900);
+      return () => window.clearTimeout(timer);
+    }
+  }, [saveStatus.state, saveStatus.at]);
+
+  // Slide-over drawer (Advisor / Checks / Sources): Esc, focus trap, body scroll lock, focus restore.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const focusTimer = window.setTimeout(() => drawerRef.current?.focus({ preventScroll: true }), 0);
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
         ev.preventDefault();
-        undoBuild(buildId);
-      } else if (isRedo) {
-        if (!redoAvailable) return;
+        setDrawerOpen(false);
+        return;
+      }
+      if (ev.key !== 'Tab') return;
+      const panel = drawerRef.current;
+      if (!panel) return;
+      const focusables = Array.from(panel.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )).filter((node) => node.offsetParent !== null || node === document.activeElement);
+      if (focusables.length === 0) {
         ev.preventDefault();
-        redoBuild(buildId);
+        panel.focus({ preventScroll: true });
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (ev.shiftKey) {
+        if (active === first || active === panel || !panel.contains(active)) {
+          ev.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !panel.contains(active)) {
+        ev.preventDefault();
+        first.focus();
       }
     };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [buildId, shareOpen, picker, mobileSlotsOpen, undoAvailable, redoAvailable, undoBuild, redoBuild]);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus?.({ preventScroll: true });
+    };
+  }, [drawerOpen]);
 
-  // Opening a different build starts fresh at slot 01 with the Sources tab.
+  // Shortcuts help popover: close on outside click.
+  useEffect(() => {
+    if (!helpOpen) return;
+    const onPointerDown = (ev: PointerEvent) => {
+      if (helpRef.current && !helpRef.current.contains(ev.target as Node)) setHelpOpen(false);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setHelpOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [helpOpen]);
+
+  // Opening a different build starts fresh at slot 01.
   useEffect(() => {
     lastSlotRef.current = 0;
-    autoTeamTabRef.current = false;
     setActiveSlot(0);
     setAsideTab('sources');
     setSourceFocus(null);
@@ -1316,10 +1391,9 @@ export function WorkbenchPage() {
     setShareOpen(false);
     setActionsOpen(false);
     setNotice(null);
-    setMobileSlotsOpen(false);
-    setMobileFocus('editor');
+    setDrawerOpen(false);
+    setHelpOpen(false);
     setSpecChooserOpen(false);
-    setFusionBoardOpen(false);
     setMaxConfirm(null);
     setBulkPulse(null);
     setSpecSealKey(0);
@@ -1352,28 +1426,11 @@ export function WorkbenchPage() {
       setSpecChooserOpen(true);
     }
     if (wantsAdvisor) {
-      autoTeamTabRef.current = false;
       setAsideTab('advisor');
-      setMobileFocus('aside');
-      if (isNarrowLayout()) window.setTimeout(() => scrollToEl(asideRef.current), 40);
+      setDrawerOpen(true);
     }
     navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
   }, [routeState, build?.id, navigate, location.pathname, location.search, location.hash]);
-
-  // Mobile slots sheet: Escape closes it and the page behind it stops scrolling.
-  useEffect(() => {
-    if (!mobileSlotsOpen) return;
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') setMobileSlotsOpen(false);
-    };
-    document.addEventListener('keydown', onKey);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [mobileSlotsOpen]);
 
   // Clean up any pending highlight/timer on unmount.
   useEffect(() => () => {
@@ -1381,37 +1438,11 @@ export function WorkbenchPage() {
     if (jumpTimerRef.current != null) window.clearTimeout(jumpTimerRef.current);
   }, []);
 
-  // On narrow layouts the bottom bar highlights whichever panel (editor or aside) is on screen.
-  const syncMobileFocus = useCallback(() => {
-    if (!isNarrowLayout()) return;
-    if (mobileSlotsOpen) return;
-    const aside = asideRef.current;
-    if (!aside) return;
-    const rect = aside.getBoundingClientRect();
-    const vh = window.innerHeight || 0;
-    const asideVisible = rect.top <= vh * 0.5 && rect.bottom > vh * 0.18;
-    setMobileFocus(asideVisible ? 'aside' : 'editor');
-  }, [mobileSlotsOpen]);
-
-  useEffect(() => {
-    const onScroll = () => {
-      if (!isNarrowLayout()) return;
-      syncMobileFocus();
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [syncMobileFocus]);
-
   const selectSlot = useCallback((slotIndex: number) => {
     lastSlotRef.current = slotIndex;
     setActiveSlot(slotIndex);
     setSourceFocus(null);
     setPicker(null);
-    setMobileFocus('editor');
-    if (autoTeamTabRef.current) {
-      autoTeamTabRef.current = false;
-      setAsideTab(prevTabRef.current);
-    }
   }, []);
 
   const selectTeam = useCallback(() => {
@@ -1420,33 +1451,23 @@ export function WorkbenchPage() {
     setSourceFocus(null);
     setPicker(null);
     setPickerActiveId(null);
-    setMobileFocus('editor');
-    // Advisor is treated like Checks: opening Team & rules does not override the reader's right-rail tab.
-    if (asideTab !== 'checks' && asideTab !== 'advisor') {
-      prevTabRef.current = asideTab;
-      autoTeamTabRef.current = true;
-      setAsideTab('checks');
-    }
-  }, [activeSlot, asideTab]);
+  }, [activeSlot]);
 
   const handleTabChange = useCallback((next: AsideTab) => {
-    autoTeamTabRef.current = false;
     setAsideTab(next);
   }, []);
 
   const openChecks = useCallback(() => {
-    autoTeamTabRef.current = false;
     setAsideTab('checks');
-    setMobileFocus('aside');
-    if (isNarrowLayout()) window.setTimeout(() => scrollToEl(asideRef.current), 30);
+    setDrawerOpen(true);
   }, []);
 
   const openAdvisor = useCallback(() => {
-    autoTeamTabRef.current = false;
     setAsideTab('advisor');
-    setMobileFocus('aside');
-    if (isNarrowLayout()) window.setTimeout(() => scrollToEl(asideRef.current), 40);
+    setDrawerOpen(true);
   }, []);
+
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
   const clearRouteState = useCallback(() => {
     if (!routeState) return;
@@ -1454,25 +1475,19 @@ export function WorkbenchPage() {
   }, [routeState, navigate, location.pathname, location.search, location.hash]);
 
   const openSources = useCallback((focus: SourceFocus) => {
-    autoTeamTabRef.current = false;
     setAsideTab('sources');
     setSourceFocus(focus);
-    setMobileFocus('aside');
-    if (isNarrowLayout()) window.setTimeout(() => scrollToEl(asideRef.current), 40);
+    setDrawerOpen(true);
   }, []);
 
   const clearFocus = useCallback(() => setSourceFocus(null), []);
 
   const goToSlot = useCallback((slotIndex: number) => {
     selectSlot(slotIndex);
-    setMobileFocus('editor');
-    if (isNarrowLayout()) window.setTimeout(() => scrollToEl(workspaceRef.current), 30);
   }, [selectSlot]);
 
   const goToTeam = useCallback(() => {
     selectTeam();
-    setMobileFocus('editor');
-    if (isNarrowLayout()) window.setTimeout(() => scrollToEl(workspaceRef.current), 30);
   }, [selectTeam]);
 
   const openSpecChooser = useCallback(() => {
@@ -1493,8 +1508,6 @@ export function WorkbenchPage() {
     setSpecSealKey((n) => n + 1);
     clearRouteState();
     selectTeam();
-    setMobileFocus('editor');
-    if (isNarrowLayout()) window.setTimeout(() => scrollToEl(workspaceRef.current), 30);
     showNotice(`${specName} selected — its perk tree and Anointments are ready in Team & rules.`, { undo: true });
   };
 
@@ -1504,7 +1517,6 @@ export function WorkbenchPage() {
     setSpecChooserOpen(false);
     clearRouteState();
     goToSlot(0);
-    setMobileFocus('editor');
     showNotice('Any specialization is legal — choose one anytime from the header, Team & rules, or the slot CTA.');
   };
 
@@ -1517,7 +1529,10 @@ export function WorkbenchPage() {
     clearRouteState();
   };
 
-  const openFusionBoard = useCallback(() => setFusionBoardOpen(true), []);
+  const navigateFusionBoard = useCallback((slotIndex?: number) => {
+    if (!buildId) return;
+    navigate(slotIndex != null ? `/build/${buildId}/fusion?slot=${slotIndex + 1}` : `/build/${buildId}/fusion`);
+  }, [buildId, navigate]);
 
   const handleOpenPicker = useCallback((req: PickerRequest) => {
     setPickerActiveId(null);
@@ -1729,28 +1744,6 @@ export function WorkbenchPage() {
     applyMaxResolved(pending);
   };
 
-  const handleFusionBoardApply = (result: FusionBoardApplyResult) => {
-    if (!buildId || result.changedCount <= 0) return;
-    updateBuild(buildId, () => result.build, { coalesceKey: 'fusion-board' });
-    const base = `Applied ${result.changedCount} fusion change${result.changedCount === 1 ? '' : 's'}`;
-    const warningsText = result.warnings.length > 0
-      ? ` · ${result.warnings.length} warning${result.warnings.length === 1 ? '' : 's'}: ${result.warnings[0]}`
-      : '';
-    showNotice(`${base}${warningsText}`, { undo: true });
-  };
-
-  const swapFusionRoles = (slotIndex: number) => {
-    if (!build) return;
-    const slot = build.party[slotIndex];
-    if (!slot?.creatureId || !slot.fusionId || slot.creatureId === slot.fusionId) return;
-    const oldPrimaryName = index.creatureById.get(slot.creatureId)?.name ?? 'Primary';
-    const oldPartnerName = index.creatureById.get(slot.fusionId)?.name ?? 'Partner';
-    runToolUpdate((b) => ({
-      ...b,
-      party: b.party.map((s, i) => (i === slotIndex ? { ...s, creatureId: s.fusionId, fusionId: s.creatureId } : s)),
-    }), `Swapped roles in Slot ${pad2(slotIndex + 1)}: ${oldPartnerName} is now primary and ${oldPrimaryName} is the fusion partner.`);
-  };
-
   const setSlotClipboard = (next: SlotClipboard | null) => {
     setSlotClipboardState(next);
     saveSlotClipboard(next);
@@ -1879,6 +1872,18 @@ export function WorkbenchPage() {
       });
       return { ...b, party, relics };
     }, `Moved Slot ${pad2(from + 1)} to Slot ${pad2(to + 1)}.`);
+  };
+
+  /** Drag-reorder slots: content shifts between positions, Relic bearers follow their slots. */
+  const reorderSlot = (from: number, to: number) => {
+    if (!build || from === to) return;
+    const { indexMap } = reorderPartySlots(build.party, from, to);
+    runToolUpdate((b) => applyPartyReorder(b, from, to), `Moved Slot ${pad2(from + 1)} to Slot ${pad2(to + 1)}.`);
+    if (typeof activeSlot === 'number' && indexMap[activeSlot] != null) {
+      const nextActive = indexMap[activeSlot];
+      lastSlotRef.current = nextActive;
+      setActiveSlot(nextActive);
+    }
   };
 
   const clearSlot = (i: number) => {
@@ -2011,7 +2016,7 @@ export function WorkbenchPage() {
   };
 
   // --- Checks: jump to the exact section + unambiguous quick fixes ---
-  const flashAndScroll = (el: HTMLElement | null, fallback: HTMLElement | null, openSelectors?: string[]) => {
+  const flashAndScroll = (el: HTMLElement | null, fallback: HTMLElement | null, field?: string) => {
     const target = el ?? fallback;
     if (!target) return;
     if (flashRef.current) {
@@ -2019,21 +2024,31 @@ export function WorkbenchPage() {
       window.clearTimeout(flashRef.current.timer);
       flashRef.current = null;
     }
-    openCollapsedDetailsFor(target);
-    if (openSelectors && openSelectors.length > 0) {
-      target.querySelectorAll<HTMLDetailsElement>(openSelectors.join(',')).forEach((child) => {
-        if (!child.open) child.open = true;
-      });
-    }
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    target.classList.remove('is-field-flash');
-    target.getBoundingClientRect();
-    target.classList.add('is-field-flash');
-    const timer = window.setTimeout(() => {
+    const opened = openDisclosuresFor(target, field);
+    const reveal = () => {
+      if (!document.contains(target)) return;
+      const reduce = prefersReducedMotion();
+      target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
       target.classList.remove('is-field-flash');
-      if (flashRef.current?.el === target) flashRef.current = null;
-    }, 1900);
-    flashRef.current = { el: target, timer };
+      target.getBoundingClientRect();
+      target.classList.add('is-field-flash');
+      if (flashRef.current?.el === target) window.clearTimeout(flashRef.current.timer);
+      const timer = window.setTimeout(() => {
+        target.classList.remove('is-field-flash');
+        if (flashRef.current?.el === target) flashRef.current = null;
+      }, 1900);
+      flashRef.current = { el: target, timer };
+    };
+    if (opened) {
+      window.setTimeout(reveal, 120);
+      window.setTimeout(() => {
+        if (document.contains(target)) {
+          target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+        }
+      }, 460);
+    } else {
+      reveal();
+    }
   };
 
   const scrollSlotField = (field: string | undefined) => {
@@ -2044,28 +2059,18 @@ export function WorkbenchPage() {
       el = root.matches(`[data-wb-anchor="${field}"]`) ? root : root.querySelector<HTMLElement>(`[data-wb-anchor="${field}"]`);
     }
     if (!el) el = root.querySelector<HTMLElement>('[data-wb-anchor="slot"]') ?? root;
-    // Section-level jumps expand the sub-block that holds the offending field.
-    const openSelectors = field === 'artifact'
-      ? ['details.wb-artslots-details']
-      : field === 'gems'
-        ? ['details.wb-gem-props-details']
-        : field === 'nether'
-          ? ['details.wb-nether']
-          : undefined;
-    flashAndScroll(el, root, openSelectors);
+    flashAndScroll(el, root, field);
   };
 
   const scrollTeamSection = (key: string) => {
     const headingId = TEAM_SECTION_IDS[key];
     const heading = headingId ? document.getElementById(headingId) : null;
     const section = heading?.closest<HTMLElement>('.team-section') ?? heading ?? null;
-    if (section) openCollapsedDetailsFor(section);
-    flashAndScroll(section, workspaceRef.current);
+    flashAndScroll(section, workspaceRef.current, key);
   };
 
   const jumpToIssue = (issue: ValidationIssue) => {
-    autoTeamTabRef.current = false;
-    setMobileFocus('editor');
+    setDrawerOpen(false);
     if (jumpTimerRef.current != null) {
       window.clearTimeout(jumpTimerRef.current);
       jumpTimerRef.current = null;
@@ -2088,32 +2093,38 @@ export function WorkbenchPage() {
   };
 
   const goToSlotAnchor = (slotIndex: number, anchor?: string) => {
-    autoTeamTabRef.current = false;
+    setDrawerOpen(false);
+    if (anchor === 'fusion') {
+      selectSlot(slotIndex);
+      navigateFusionBoard(slotIndex);
+      return;
+    }
     selectSlot(slotIndex);
-    setMobileFocus('editor');
     if (jumpTimerRef.current != null) window.clearTimeout(jumpTimerRef.current);
-    if (isNarrowLayout()) window.setTimeout(() => scrollToEl(workspaceRef.current), 30);
     jumpTimerRef.current = window.setTimeout(() => scrollSlotField(anchor), 90);
   };
 
   const goToTeamSection = (section?: string) => {
-    autoTeamTabRef.current = false;
+    setDrawerOpen(false);
     selectTeam();
-    setMobileFocus('editor');
     if (jumpTimerRef.current != null) window.clearTimeout(jumpTimerRef.current);
     const key = section === 'relics' ? 'relic' : section;
     jumpTimerRef.current = window.setTimeout(() => {
       if (key && TEAM_SECTION_IDS[key]) scrollTeamSection(key);
-      else scrollToEl(workspaceRef.current);
+      else workspaceRef.current?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
     }, 90);
   };
 
   const handleAdvisorPicker = (target: AdvicePickerTarget) => {
+    setDrawerOpen(false);
+    if (target.kind === 'fusion') {
+      selectSlot(target.slotIndex);
+      navigateFusionBoard(target.slotIndex);
+      return;
+    }
     const req = advicePickerToRequest(target);
     if (!req) return;
-    autoTeamTabRef.current = false;
     selectSlot(req.slotIndex);
-    setMobileFocus('editor');
     setPickerActiveId(null);
     setPicker(req);
   };
@@ -2172,7 +2183,7 @@ export function WorkbenchPage() {
       actions.push({ id: `trick-clear:${i}`, label: 'Clear trick slot' });
     } else if (suffix === 'fusion-self' || suffix === 'fusion-bad') {
       actions.push({ id: 'fusion-clear', label: 'Clear fusion', primary: true });
-      actions.push({ id: 'fusion-choose', label: 'Choose fusion partner' });
+      actions.push({ id: 'fusion-choose', label: 'Open Fusion Board' });
     } else if (suffix === 'creature-bad') {
       actions.push({ id: 'creature-choose', label: 'Choose creature', primary: true }, { id: 'creature-clear', label: 'Clear creature' });
     } else if (suffix === 'artifact-tier') {
@@ -2247,13 +2258,15 @@ export function WorkbenchPage() {
     if (!slot) return;
     const slotName = `Slot ${pad2(si + 1)}`;
     if (actionId === 'creature-choose') {
+      setDrawerOpen(false);
       selectSlot(si);
       setPicker({ kind: 'creature', slotIndex: si });
       return;
     }
     if (actionId === 'fusion-choose') {
+      setDrawerOpen(false);
       selectSlot(si);
-      setPicker({ kind: 'fusion', slotIndex: si });
+      navigateFusionBoard(si);
       return;
     }
     const patchWith = (message: string, updater: (s: PartySlot) => PartySlot) => {
@@ -2431,37 +2444,52 @@ export function WorkbenchPage() {
     }
   };
 
-  // --- Mobile action bar ---
-  const closeMobileSlots = useCallback(() => {
-    setMobileSlotsOpen(false);
-    window.setTimeout(() => syncMobileFocus(), 0);
-  }, [syncMobileFocus]);
-
-  const barSlots = () => {
-    setMobileFocus('editor');
-    setMobileSlotsOpen(true);
-  };
-  const barTeam = () => {
-    selectTeam();
-    setMobileFocus('editor');
-    window.setTimeout(() => scrollToEl(workspaceRef.current), 30);
-  };
-  const scrollToAside = () => {
-    if (isNarrowLayout()) window.setTimeout(() => scrollToEl(asideRef.current), 30);
-  };
-  const barSources = () => {
-    if (!sourcesAvailable) return;
-    autoTeamTabRef.current = false;
-    setAsideTab('sources');
-    setMobileFocus('aside');
-    scrollToAside();
-  };
-  const barChecks = () => {
-    autoTeamTabRef.current = false;
-    setAsideTab('checks');
-    setMobileFocus('aside');
-    scrollToAside();
-  };
+  // --- Global keyboard shortcuts (ignored while typing or while a modal is open) ---
+  useEffect(() => {
+    if (!buildId) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (picker || shareOpen || maxConfirm || specChooserOpen || drawerOpen) return;
+      if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return;
+      const shortcut = matchWorkbenchShortcut(ev);
+      if (!shortcut) return;
+      const target = ev.target instanceof Element ? ev.target : document.activeElement;
+      if (isTypingTarget(target)) return;
+      if (target instanceof Element && target.closest('[role="dialog"]')) return;
+      const len = build?.party.length || 6;
+      const rawCurrent = typeof activeSlot === 'number' ? activeSlot : lastSlotRef.current;
+      const current = Math.max(0, Math.min(len - 1, rawCurrent));
+      if (shortcut === 'prev-slot') {
+        ev.preventDefault();
+        goToSlot((current - 1 + len) % len);
+      } else if (shortcut === 'next-slot') {
+        ev.preventDefault();
+        goToSlot((current + 1) % len);
+      } else if (shortcut === 'copy-gear') {
+        ev.preventDefault();
+        copyGear(current);
+      } else if (shortcut === 'paste-gear') {
+        ev.preventDefault();
+        if (slotClipboard) pasteGear(current);
+        else showNotice('Copy gear first (Alt+C).');
+      } else if (shortcut === 'undo') {
+        if (!undoAvailable) return;
+        ev.preventDefault();
+        undoBuild(buildId);
+      } else if (shortcut === 'redo') {
+        if (!redoAvailable) return;
+        ev.preventDefault();
+        redoBuild(buildId);
+      } else if (shortcut === 'toggle-help') {
+        ev.preventDefault();
+        setHelpOpen((v) => !v);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [
+    buildId, picker, shareOpen, maxConfirm, specChooserOpen, drawerOpen, activeSlot, build, slotClipboard,
+    undoAvailable, redoAvailable, undoBuild, redoBuild, goToSlot, copyGear, pasteGear, showNotice,
+  ]);
 
   // --- Not found ---
   if (!build) {
@@ -2494,7 +2522,6 @@ export function WorkbenchPage() {
     ? issues.filter((i) => i.scope === 'slot' && i.slotIndex === safeSlotIndex)
     : [];
   const showTeam = activeIsTeam || !activeSlotData;
-  const barBadgeClass = sum.error > 0 ? '' : sum.warning > 0 ? ' is-warn' : ' is-ok';
   const savedLabel = saveStatus.state === 'saving'
     ? 'Saving…'
     : saveStatus.state === 'error'
@@ -2508,16 +2535,12 @@ export function WorkbenchPage() {
       ? 'Saving changes to this device…'
       : 'Changes save automatically on this device.';
   const submitHref = `/submit?build=${encodeURIComponent(build.id)}`;
-  const fusionCount = build.party.filter((s) => !!s.creatureId && !!s.fusionId && s.creatureId !== s.fusionId).length;
-
-  const sourceTabShown: AsideTab = asideTab === 'sources' && sourcesAvailable
+  const drawerTab: 'sources' | 'checks' | 'advisor' = asideTab === 'sources' && sourcesAvailable
     ? 'sources'
     : asideTab === 'advisor'
       ? 'advisor'
       : 'checks';
-  const barActive: 'slots' | 'team' | 'sources' | 'checks' = mobileFocus === 'aside'
-    ? (sourceTabShown === 'sources' ? 'sources' : 'checks')
-    : (activeIsTeam ? 'team' : 'slots');
+  const drawerTitle = drawerTab === 'advisor' ? 'Build advisor' : drawerTab === 'checks' ? 'Legality checks' : 'Slot sources';
 
   const handleExport = () => {
     setActionsOpen(false);
@@ -2555,13 +2578,8 @@ export function WorkbenchPage() {
     resetGems,
     duplicateGem,
     resetGem,
-    swapFusionRoles,
     jumpField: (field: string) => scrollSlotField(field),
   };
-
-  const teamCounts = countIssues(issues, (i) => i.scope === 'team' || i.scope === 'build');
-  const specPerkCount = Object.keys(build.perkRanks || {}).filter((k) => (build.perkRanks[k] ?? 0) > 0).length;
-  const relicCount = build.relics.filter((r) => !!r.relicId).length;
 
   // --- Wide picker helpers (fusion + creature pickers) ---
   const pickerTargetBar = picker && (picker.kind === 'fusion' || picker.kind === 'creature') ? (
@@ -2643,6 +2661,7 @@ export function WorkbenchPage() {
         build={build}
         renderBar={(tabs) => (
           <header className="wb-head">
+            <EmberField count={6} variant={spec ? 'violet' : 'gold'} seed={5} className="wb-head-embers" />
             <Link to="/" className="wb-back" title="Back to all builds" aria-label="Back to all builds">
               <ArrowLeft size={15} aria-hidden="true" /><span>Builds</span>
             </Link>
@@ -2707,8 +2726,13 @@ export function WorkbenchPage() {
             </button>
           </div>
 
-          <div className={`wb-saved is-${saveStatus.state}`} title={saveStatusTitle}>
+          <div
+            className={`wb-saved is-${saveStatus.state}${savedPulsing ? ' is-pulsing' : ''}`}
+            title={saveStatusTitle}
+            data-save-pulse={savedPulsing ? 'on' : 'off'}
+          >
             <InkSaveSigil
+              key={`${saveStatus.state}:${saveStatus.at ?? 0}:${savedPulsing ? 'p' : 's'}`}
               state={saveStatus.state === 'saving' ? 'saving' : saveStatus.state === 'error' ? 'error' : 'saved'}
               size={18}
               aria-hidden
@@ -2800,14 +2824,6 @@ export function WorkbenchPage() {
                     type="button"
                     role="menuitem"
                     className="wb-head-more-item"
-                    onClick={() => { setActionsOpen(false); openFusionBoard(); }}
-                  >
-                    <Dna size={14} aria-hidden="true" /><span>Fusion Board · {fusionCount}/6</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="wb-head-more-item"
                     onClick={() => { setActionsOpen(false); openSpecChooser(); }}
                   >
                     <Sparkles size={14} aria-hidden="true" /><span>{spec ? 'Change specialization' : 'Choose specialization'}</span>
@@ -2819,6 +2835,14 @@ export function WorkbenchPage() {
                     onClick={() => { setActionsOpen(false); openAdvisor(); }}
                   >
                     <Sparkles size={14} aria-hidden="true" /><span>Advisor · {advisorCount} item{advisorCount === 1 ? '' : 's'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="wb-head-more-item"
+                    onClick={() => { setActionsOpen(false); setHelpOpen(true); }}
+                  >
+                    <Keyboard size={14} aria-hidden="true" /><span>Keyboard shortcuts</span>
                   </button>
                   <div className="wb-head-more-sep" role="separator" />
                   <button
@@ -2847,6 +2871,7 @@ export function WorkbenchPage() {
                     onClick={() => { setActionsOpen(false); undoBuild(build.id); }}
                   >
                     <Undo2 size={14} aria-hidden="true" /><span>Undo</span>
+                    <span className="wb-head-more-kbd"><Kbd>Ctrl+Z</Kbd></span>
                   </button>
                   <button
                     type="button"
@@ -2856,6 +2881,7 @@ export function WorkbenchPage() {
                     onClick={() => { setActionsOpen(false); redoBuild(build.id); }}
                   >
                     <Redo2 size={14} aria-hidden="true" /><span>Redo</span>
+                    <span className="wb-head-more-kbd"><Kbd>Ctrl+Shift+Z</Kbd></span>
                   </button>
                 </div>
               )}
@@ -2867,17 +2893,20 @@ export function WorkbenchPage() {
 
       <div className="wb-main">
         <div className="wb-workspace wb-scroll-anchor" ref={workspaceRef}>
-          <PartyNav
-            variant="strip"
-            build={build}
-            activeSlot={activeSlot}
-            issues={issues}
-            data={data}
-            index={index}
-            onSelectSlot={goToSlot}
-            onSelectTeam={goToTeam}
-            onOpenFusionBoard={openFusionBoard}
-          />
+          <div className="wb-strip-wrap">
+            <PartyNav
+              variant="strip"
+              build={build}
+              activeSlot={activeSlot}
+              issues={issues}
+              data={data}
+              index={index}
+              onSelectSlot={goToSlot}
+              onSelectTeam={goToTeam}
+              onOpenFusionBoard={() => navigateFusionBoard()}
+              onReorderSlot={reorderSlot}
+            />
+          </div>
 
           <div className="wb-grid">
             <div className="wb-rail-wrap">
@@ -2890,11 +2919,88 @@ export function WorkbenchPage() {
                 index={index}
                 onSelectSlot={selectSlot}
                 onSelectTeam={goToTeam}
-                onOpenFusionBoard={openFusionBoard}
+                onOpenFusionBoard={() => navigateFusionBoard()}
+                onReorderSlot={reorderSlot}
               />
             </div>
 
             <div className="wb-editor">
+              <div className="wb-strips" role="group" aria-label="Advisor, checks and sources">
+                <button
+                  type="button"
+                  className={`wb-strip wb-strip-advisor${drawerOpen && drawerTab === 'advisor' ? ' is-active' : ''}`}
+                  onClick={openAdvisor}
+                  aria-haspopup="dialog"
+                  title={`Advisor: ${advisorCount} item${advisorCount === 1 ? '' : 's'} — open panel`}
+                >
+                  <Sparkles size={14} aria-hidden="true" />
+                  <span className="wb-strip-k">Advisor</span>
+                  <strong className="wb-strip-num">{advisorCount}</strong>
+                  <span className="wb-strip-sub">{advisorCount === 1 ? 'item' : 'items'}</span>
+                  <span className="wb-strip-chev" aria-hidden="true">→</span>
+                </button>
+                <button
+                  type="button"
+                  className={`wb-strip wb-strip-checks${sum.error > 0 ? ' is-error' : sum.warning > 0 ? ' is-warn' : ' is-ok'}${drawerOpen && drawerTab === 'checks' ? ' is-active' : ''}`}
+                  onClick={openChecks}
+                  aria-haspopup="dialog"
+                  title={`Checks: ${sum.error} error${sum.error === 1 ? '' : 's'}, ${sum.warning} warning${sum.warning === 1 ? '' : 's'}, ${sum.info} info — open panel`}
+                >
+                  {sum.error > 0 ? <XCircle size={14} aria-hidden="true" /> : <ShieldCheck size={14} aria-hidden="true" />}
+                  <span className="wb-strip-k">Checks</span>
+                  <strong className="wb-strip-num">{issues.length}</strong>
+                  <span className="wb-strip-sub">
+                    {sum.error > 0 ? `${sum.error} error${sum.error === 1 ? '' : 's'}` : sum.warning > 0 ? `${sum.warning} warning${sum.warning === 1 ? '' : 's'}` : 'Legal'}
+                  </span>
+                  <span className="wb-strip-chev" aria-hidden="true">→</span>
+                </button>
+                {sourcesAvailable ? (
+                  <button
+                    type="button"
+                    className={`wb-strip wb-strip-sources${drawerOpen && drawerTab === 'sources' ? ' is-active' : ''}`}
+                    onClick={() => { setSourceFocus(null); setAsideTab('sources'); setDrawerOpen(true); }}
+                    aria-haspopup="dialog"
+                    title="Open collected source cards"
+                  >
+                    <BookOpen size={14} aria-hidden="true" />
+                    <span className="wb-strip-k">Sources</span>
+                    <strong className="wb-strip-num">{sourceFocus ? 1 : slotSourceCount}</strong>
+                    <span className="wb-strip-chev" aria-hidden="true">→</span>
+                  </button>
+                ) : null}
+                <div className="wb-help" ref={helpRef}>
+                  <button
+                    type="button"
+                    className={`wb-strip wb-strip-help${helpOpen ? ' is-active' : ''}`}
+                    onClick={() => setHelpOpen((v) => !v)}
+                    aria-label="Keyboard shortcuts"
+                    aria-haspopup="dialog"
+                    aria-expanded={helpOpen}
+                    title="Keyboard shortcuts (?)"
+                  >
+                    <Keyboard size={15} aria-hidden="true" />
+                  </button>
+                  {helpOpen ? (
+                    <div className="wb-help-pop" role="dialog" aria-label="Keyboard shortcuts">
+                      <div className="wb-help-head">
+                        <span className="wb-kicker">Keyboard shortcuts</span>
+                      </div>
+                      <ul className="wb-help-list">
+                        {WORKBENCH_SHORTCUTS.map((s) => (
+                          <li key={s.id}>
+                            <span>{s.label}</span>
+                            <span className="wb-help-keys">
+                              {s.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="wb-help-note">Shortcuts ignore text fields and open dialogs.</p>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
               {showTeam ? (
                 <TeamPanel
                   build={build}
@@ -2918,198 +3024,68 @@ export function WorkbenchPage() {
                   tools={tools}
                   hasSpec={!!spec}
                   onChooseSpec={openSpecChooser}
-                  onOpenFusionBoard={openFusionBoard}
+                  buildId={build.id}
                   onRunMax={runMaxAction}
                   maxPulse={bulkPulse}
                 />
               ) : null}
             </div>
-
-            <SourcesAside
-              asideRef={asideRef}
-              build={build}
-              data={data}
-              index={index}
-              activeSlot={activeSlot}
-              tab={asideTab}
-              onTabChange={handleTabChange}
-              sourceFocus={sourceFocus}
-              onClearFocus={clearFocus}
-              issues={issues}
-              onGoToIssue={jumpToIssue}
-              issueQuickActions={quickActionsForIssue}
-              onIssueQuickAction={runIssueQuickAction}
-              issueGoLabel={issueGoLabel}
-              advisorCount={advisorCount}
-              advisorView={(
-                <AdvisorPanel
-                  build={build}
-                  data={data}
-                  index={index}
-                  activeSlot={safeSlotIndex}
-                  onApplyBuild={handleAdvisorApplyBuild}
-                  onGoToSlot={goToSlotAnchor}
-                  onGoToTeam={goToTeamSection}
-                  onOpenPicker={handleAdvisorPicker}
-                  onOpenCoverage={() => navigateBuildTab('numbers', 'Coverage and unmodeled clauses are listed on the Numbers tab below.')}
-                  onOpenOptimizer={() => navigateBuildTab('optimize')}
-                  onOpenNumbers={() => navigateBuildTab('numbers')}
-                  onUndo={() => undoBuild(build.id)}
-                />
-              )}
-            />
           </div>
         </div>
       </div>
 
-      {/* Mobile action bar (shown at <= 1150px) */}
-      <nav className="wb-mobilebar" aria-label="Workbench quick actions">
-        <button
-          type="button"
-          className={`wb-mobilebar-btn${barActive === 'slots' ? ' is-active' : ''}`}
-          onClick={barSlots}
-          aria-haspopup="dialog"
-          aria-expanded={mobileSlotsOpen}
-        >
-          <Layers size={19} aria-hidden="true" /><span>Slots</span>
-        </button>
-        <button type="button" className={`wb-mobilebar-btn${barActive === 'team' ? ' is-active' : ''}`} onClick={barTeam}>
-          <ScrollText size={19} aria-hidden="true" /><span>Team</span>
-        </button>
-        <button
-          type="button"
-          className={`wb-mobilebar-btn${barActive === 'sources' ? ' is-active' : ''}`}
-          onClick={barSources}
-          disabled={!sourcesAvailable}
-          title={sourcesAvailable ? 'Open collected sources' : 'No collected sources for this slot'}
-        >
-          <BookOpen size={19} aria-hidden="true" /><span>Sources</span>
-        </button>
-        <button type="button" className={`wb-mobilebar-btn${barActive === 'checks' ? ' is-active' : ''}`} onClick={barChecks}>
-          <ShieldCheck size={19} aria-hidden="true" /><span>Checks</span>
-          <span className={`wb-mobilebar-badge${barBadgeClass}`}>{issues.length}</span>
-        </button>
-      </nav>
-
-      {/* Mobile party sheet (Slots button) */}
-      {mobileSlotsOpen && (
-        <div
-          className="wb-sheet-layer"
-          role="presentation"
-          onMouseDown={(e) => { if (e.target === e.currentTarget) closeMobileSlots(); }}
-        >
-          <div className="wb-sheet" role="dialog" aria-modal="true" aria-label="Party slots">
-            <header className="wb-sheet-head">
-              <div>
-                <div className="eyebrow">The party</div>
-                <h2 className="wb-sheet-title">Slots</h2>
+      {drawerOpen && typeof document !== 'undefined' ? createPortal(
+        <div className="wb wb-drawer-layer" role="presentation">
+          <div className="wb-drawer-backdrop" onClick={closeDrawer} />
+          <div className="wb-drawer" ref={drawerRef} role="dialog" aria-modal="true" aria-label={drawerTitle} tabIndex={-1}>
+            <header className="wb-drawer-head">
+              <div className="wb-drawer-head-main">
+                <span className="wb-kicker">{drawerTab === 'sources' ? 'Sources' : drawerTab === 'advisor' ? 'Advisor' : 'Checks'}</span>
+                <span className="wb-drawer-title">{drawerTitle}</span>
               </div>
-              <div className="wb-sheet-head-actions">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-secondary wb-sheet-fusion-btn motion-press"
-                  onClick={() => { closeMobileSlots(); openFusionBoard(); }}
-                >
-                  <Dna size={13} aria-hidden="true" /> Fusions {fusionCount}/6 · Plan
-                </button>
-                <button type="button" className="icon-btn wb-sheet-close" onClick={closeMobileSlots} aria-label="Close slots">
-                  <X size={18} aria-hidden="true" />
-                </button>
-              </div>
-            </header>
-            <div className="wb-sheet-body">
-              <button
-                type="button"
-                className={`wb-sheetslot-main wb-sheet-team${activeIsTeam ? ' is-active' : ''}`}
-                onClick={() => { closeMobileSlots(); goToTeam(); }}
-              >
-                <span className="wb-sheet-media wb-sheet-team-icon" aria-hidden="true"><ScrollText size={17} /></span>
-                <span className="wb-sheet-slot-info">
-                  <span className="wb-sheet-slot-title">Team &amp; rules</span>
-                  <span className="wb-sheet-slot-meta">{spec ? spec.name : 'Choose specialization'} · {specPerkCount} perk{specPerkCount === 1 ? '' : 's'} · {relicCount} relic{relicCount === 1 ? '' : 's'}</span>
-                </span>
-                <IssueBadge errors={teamCounts.errors} warnings={teamCounts.warnings} />
+              <button type="button" className="wb-drawer-close" onClick={closeDrawer} aria-label="Close panel" title="Close (Esc)">
+                <X size={17} aria-hidden="true" />
               </button>
-
-              {build.party.map((slot, idx) => {
-                const number = pad2(idx + 1);
-                const cr = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
-                const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
-                const partnerName = partner?.name ?? (slot.fusionId ? 'Unknown partner' : null);
-                const effClass = effectiveCreatureClass(slot, index) ?? '';
-                const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
-                const totalGems = gemSlotCount(slot, data, index);
-                const filledGems = slot.gems.filter((g) => !!g.spellId).length;
-                const counts = countIssues(issues, (i) => i.scope === 'slot' && i.slotIndex === idx);
-                const hasGear = slotHasGear(slot);
-                const selected = activeSlot === idx;
-                return (
-                  <div key={slot.id} className={`wb-sheetslot${selected ? ' is-active' : ''}${cr ? '' : ' is-empty'}`}>
-                    <button
-                      type="button"
-                      className="wb-sheetslot-main"
-                      onClick={() => { closeMobileSlots(); goToSlot(idx); }}
-                      aria-label={`Edit Slot ${number}${cr ? `: ${cr.name}` : ' (empty)'}`}
-                    >
-                      <span className="wb-sheet-media" aria-hidden="true">
-                        {cr ? (
-                          <CreatureSprite name={cr.name} sprite={cr.sprite} klass={cr.klass} size="sm" />
-                        ) : (
-                          <span className="wb-sheet-empty-no">{number}</span>
-                        )}
-                        {cr ? <span className="wb-sheet-no">{number}</span> : null}
-                      </span>
-                      <span className="wb-sheet-slot-info">
-                        <span className="wb-sheet-slot-title">{cr ? cr.name : 'Empty slot'}</span>
-                        {cr ? (
-                          <span className="wb-sheet-slot-meta">
-                            <ClassBadge klass={effClass || undefined} />
-                            <span>{artType ? `${artType.name} · T${slot.artifact.tier}` : 'No artifact'}</span>
-                            <span><Gem size={11} aria-hidden="true" /> {filledGems}/{totalGems} gems</span>
-                            <span className={`wb-fusionchip${partnerName ? '' : ' is-none'}`} title={partnerName ? `Fused: ${partnerName}` : 'No fusion partner yet'}>
-                              {partnerName ? `Fused: ${partnerName}` : 'No partner'}
-                            </span>
-                          </span>
-                        ) : (
-                          <span className="wb-sheet-slot-meta">No creature yet — quick add opens the creature picker</span>
-                        )}
-                      </span>
-                      <IssueBadge errors={counts.errors} warnings={counts.warnings} ok={!!cr} />
-                    </button>
-                    <div className="wb-sheet-slot-actions">
-                      {!cr ? (
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          onClick={() => { closeMobileSlots(); selectSlot(idx); setPicker({ kind: 'creature', slotIndex: idx }); }}
-                        >
-                          <Plus size={13} aria-hidden="true" /> Add creature
-                        </button>
-                      ) : null}
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => copySlot(idx)}>
-                        <Copy size={13} aria-hidden="true" /> Copy slot
-                      </button>
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyGear(idx)}>
-                        <Copy size={13} aria-hidden="true" /> Copy gear
-                      </button>
-                      {slotClipboard ? (
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => pasteGear(idx)}>
-                          Paste gear
-                        </button>
-                      ) : null}
-                      {cr || hasGear || slot.notes ? (
-                        <button type="button" className="btn btn-ghost btn-sm wb-danger-text" onClick={() => clearSlot(idx)}>
-                          <Trash2 size={13} aria-hidden="true" /> Clear
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
+            </header>
+            <div className="wb-drawer-body">
+              <SourcesAside
+                asideRef={asideRef}
+                build={build}
+                data={data}
+                index={index}
+                activeSlot={activeSlot}
+                tab={asideTab}
+                onTabChange={handleTabChange}
+                sourceFocus={sourceFocus}
+                onClearFocus={clearFocus}
+                issues={issues}
+                onGoToIssue={jumpToIssue}
+                issueQuickActions={quickActionsForIssue}
+                onIssueQuickAction={runIssueQuickAction}
+                issueGoLabel={issueGoLabel}
+                advisorCount={advisorCount}
+                advisorView={(
+                  <AdvisorPanel
+                    build={build}
+                    data={data}
+                    index={index}
+                    activeSlot={safeSlotIndex}
+                    onApplyBuild={handleAdvisorApplyBuild}
+                    onGoToSlot={goToSlotAnchor}
+                    onGoToTeam={goToTeamSection}
+                    onOpenPicker={handleAdvisorPicker}
+                    onOpenCoverage={() => navigateBuildTab('numbers', 'Coverage and unmodeled clauses are listed on the Numbers tab below.')}
+                    onOpenOptimizer={() => navigateBuildTab('optimize')}
+                    onOpenNumbers={() => navigateBuildTab('numbers')}
+                    onUndo={() => undoBuild(build.id)}
+                  />
+                )}
+              />
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body,
+      ) : null}
 
       {/* One shared Picker modal for every field on the page */}
       <Picker
@@ -3152,15 +3128,6 @@ export function WorkbenchPage() {
         onChoose={handleSpecChoose}
         onSkip={handleSpecSkip}
         onClose={handleSpecChooserClose}
-      />
-
-      <FusionBoard
-        open={fusionBoardOpen}
-        build={build}
-        data={data}
-        index={index}
-        onClose={() => setFusionBoardOpen(false)}
-        onApply={handleFusionBoardApply}
       />
 
       <Modal

@@ -28,7 +28,7 @@ export const CARDS = {
   },
   outro: {
     kind: 'outro',
-    kicker: 'Siralim Atlas · Unofficial fan-made planner',
+    kicker: 'Siralim Atlas · Fan-made planner',
     title: 'Plan. Test. Print. Play.',
     subtitle: 'No accounts. No tracking. Saved builds stay on this device.',
     links: ['irulansb.github.io/siralim-atlas', 'GitHub · IrulanSB/siralim-atlas', 'Tutorial: #/tutorial'],
@@ -36,31 +36,31 @@ export const CARDS = {
   },
   'full:builds': {
     kind: 'chapter', kicker: 'Chapter 01', title: 'Builds & Atlas guides',
-    subtitle: 'Saved builds on this device, then 12 curated guides with 60 stage snapshots.',
+    subtitle: 'Saved builds as roomy cards, then Atlas showcase cards with five-stage timelines.',
   },
   'full:guides': {
     kind: 'chapter', kicker: 'Chapter 02', title: 'Inside an Atlas guide',
-    subtitle: 'Five stages, a full loadout, team rules, commentary, evidence and saving a copy.',
+    subtitle: 'Hero party strip, stepper, full loadout traits, team rules, commentary, evidence and saving a copy.',
   },
   'full:workbench': {
     kind: 'chapter', kicker: 'Chapter 03', title: 'Workbench & editing',
-    subtitle: 'Every slot, fusion, artifact, spell gem, perk and rule — with sources and autosave.',
+    subtitle: 'A six-section Workbench, full-screen Fusion Board, Advisor drawers and autosave.',
   },
   'full:upgrade': {
     kind: 'chapter', kicker: 'Chapter 04', title: 'Upgrade plan',
-    subtitle: 'Turn a saved build into the next Atlas stage with a checklist you control.',
+    subtitle: 'Turn a saved build into the next Atlas stage with cost tiles and a checklist you control.',
   },
   'full:numbers': {
     kind: 'chapter', kicker: 'Chapter 05', title: 'Numbers simulator',
-    subtitle: 'Modeled damage, survivability and coverage across a 708-scenario library.',
+    subtitle: 'Cockpit hero tiles, battle timeline, Replay, Breakdown, Coverage and settings.',
   },
   'full:optimize': {
     kind: 'chapter', kicker: 'Chapter 06', title: 'Fusion optimizer',
-    subtitle: 'Search better fusions, order, gems and gear against two benchmarks.',
+    subtitle: 'Fusion policy, scrying orb, ranked results, party lineup, top changes and alternatives.',
   },
   'full:compare': {
     kind: 'chapter', kicker: 'Chapter 07', title: 'Compare builds',
-    subtitle: 'Up to three builds, smart scenarios, an overview matrix and reason codes.',
+    subtitle: 'Arena verdict board: scenario tabs, Why cards, bars, drawers, replay and share links.',
   },
   'full:playbook': {
     kind: 'chapter', kicker: 'Chapter 08', title: 'Playbook',
@@ -68,15 +68,15 @@ export const CARDS = {
   },
   'full:codex': {
     kind: 'chapter', kicker: 'Chapter 09', title: 'Codex',
-    subtitle: '1,362 creatures, 1,780 traits, 747 spells — every source, one search box.',
+    subtitle: '1,362 creatures, 1,780 traits, 747 spells — trait previews, icons and Reference tables.',
   },
   'full:data': {
     kind: 'chapter', kicker: 'Chapter 10', title: 'Data ledger',
-    subtitle: '99.5% of indexed records list a source. Gaps are labeled, not guessed.',
+    subtitle: 'The Data dashboard and explorer: labels, coverage, sources and honest gaps.',
   },
   'full:submit': {
     kind: 'chapter', kicker: 'Chapter 11', title: 'Submit & Shared builds',
-    subtitle: 'Preflight, packet, GitHub issue, owner review. Shared starts empty.',
+    subtitle: 'Split editor with live preview, preflight checks, packet preview and owner review.',
   },
   'full:mobile': {
     kind: 'chapter', kicker: 'Chapter 12', title: 'Mobile, PWA & wrap-up',
@@ -84,23 +84,23 @@ export const CARDS = {
   },
   'highlight:builds': {
     kind: 'chapter', kicker: 'Chapter 01', title: 'Builds & Atlas guides',
-    subtitle: 'Saved builds on this device. 12 curated guides. 60 stage snapshots.',
+    subtitle: 'Roomy Saved cards, 12 Atlas showcase guides, 60 stage snapshots.',
   },
   'highlight:workbench': {
     kind: 'chapter', kicker: 'Chapter 02', title: 'Workbench & Upgrade',
-    subtitle: 'Edit creatures, fusions, artifacts and gems — then apply the next Atlas stage.',
+    subtitle: 'Fusion Board, a six-section Workbench and Upgrade plans — autosaved and undoable.',
   },
   'highlight:numbers': {
     kind: 'chapter', kicker: 'Chapter 03', title: 'Numbers & Optimizer',
-    subtitle: 'Run the modeled fight, then let the optimizer search for something better.',
+    subtitle: 'The Numbers cockpit, then the optimizer’s scrying orb and ranked results.',
   },
   'highlight:compare': {
     kind: 'chapter', kicker: 'Chapter 04', title: 'Compare builds',
-    subtitle: 'Three builds, three smart scenarios, one overview matrix.',
+    subtitle: 'Arena verdict board: three contenders, scenario tabs, Why cards and share links.',
   },
   'highlight:playbook': {
     kind: 'chapter', kicker: 'Chapter 05', title: 'Playbook, Codex & Data',
-    subtitle: 'Print the plan, look up the facts, see where every record comes from.',
+    subtitle: 'Print the Playbook, look up facts in Codex and explore the Data ledger.',
   },
   'highlight:submit': {
     kind: 'chapter', kicker: 'Chapter 06', title: 'Submit, mobile & wrap-up',
@@ -127,8 +127,8 @@ export const CUTS = {
         route: '/', linkLabel: 'Open builds',
         card: 'intro',
         shots: [
-          { id: 'c1-hook', target: 9.98 },
-          { id: 'c1-home', target: 6.82 },
+          { id: 'c1-hook', target: 9.06 },
+          { id: 'c1-home', target: 8 },
         ],
       },
       {
@@ -137,9 +137,9 @@ export const CUTS = {
         route: '/?tab=guides', linkLabel: 'Atlas builds',
         card: 'highlight:builds',
         shots: [
-          { id: 'c2-guides-tab', target: 8.71 },
-          { id: 'c3-top', target: 11.19 },
-          { id: 'c3-save', target: 9.21 },
+          { id: 'c2-guides-tab', target: 7.7 },
+          { id: 'c3-top', target: 10.73 },
+          { id: 'c3-save', target: 9.15 },
         ],
       },
       {
@@ -148,11 +148,11 @@ export const CUTS = {
         route: '/guides/hell-knight-infernal-vanguard/endgame', linkLabel: 'Open a guide to start',
         card: 'highlight:workbench',
         shots: [
-          { id: 'c4-picker', target: 16.88 },
-          { id: 'c4-fusion', target: 19.55 },
-          { id: 'c4-advisor', target: 7.14 },
-          { id: 'c5-plan', target: 9.06 },
-          { id: 'c5-apply', target: 13.61 },
+          { id: 'c4-picker', target: 16.14 },
+          { id: 'c4-fusion', target: 19 },
+          { id: 'c4-advisor', target: 6.95 },
+          { id: 'c5-plan', target: 9.55 },
+          { id: 'c5-apply', target: 13 },
         ],
       },
       {
@@ -161,10 +161,10 @@ export const CUTS = {
         route: '/guides/hell-knight-infernal-vanguard/endgame', linkLabel: 'Save a stage to test',
         card: 'highlight:numbers',
         shots: [
-          { id: 'c6-overview', target: 12.11 },
-          { id: 'c6-scenario', target: 13.83 },
-          { id: 'c7-run', target: 17.5 },
-          { id: 'c7-results', target: 12.45 },
+          { id: 'c6-overview', target: 13.25 },
+          { id: 'c6-scenario', target: 14.33 },
+          { id: 'c7-run', target: 18.15 },
+          { id: 'c7-results', target: 10.67 },
         ],
       },
       {
@@ -173,8 +173,8 @@ export const CUTS = {
         route: '/compare', linkLabel: 'Open Compare',
         card: 'highlight:compare',
         shots: [
-          { id: 'c8-auto', target: 12.16 },
-          { id: 'c8-matrix', target: 9.63 },
+          { id: 'c8-auto', target: 14.6 },
+          { id: 'c8-matrix', target: 10.03 },
         ],
       },
       {
@@ -183,10 +183,10 @@ export const CUTS = {
         route: '/guides/hell-knight-infernal-vanguard/endgame', linkLabel: 'Save & open Playbook',
         card: 'highlight:playbook',
         shots: [
-          { id: 'c9-full', target: 5.95 },
-          { id: 'c9-sections', target: 17.57 },
-          { id: 'c10-search', target: 8.48 },
-          { id: 'c11-coverage', target: 6.03 },
+          { id: 'c9-full', target: 5.64 },
+          { id: 'c9-sections', target: 14.2 },
+          { id: 'c10-search', target: 9.6 },
+          { id: 'c11-coverage', target: 6.8 },
         ],
       },
       {
@@ -195,8 +195,8 @@ export const CUTS = {
         route: '/submit', linkLabel: 'Open Submit',
         card: 'highlight:submit',
         shots: [
-          { id: 'c12-form', target: 14.79 },
-          { id: 'c13-app', target: 8.65 },
+          { id: 'c12-form', target: 14.53 },
+          { id: 'c13-app', target: 9.53 },
         ],
       },
     ],
@@ -215,7 +215,7 @@ export const CUTS = {
         card: 'intro',
         shots: [
           { id: 'c1-hook', target: 15.53 },
-          { id: 'c1-home', target: 10.75 },
+          { id: 'c1-home', target: 14.6 },
         ],
       },
       {
@@ -224,10 +224,10 @@ export const CUTS = {
         route: '/', linkLabel: 'Open builds',
         card: 'full:builds',
         shots: [
-          { id: 'c2-saved', target: 10.24 },
-          { id: 'c2-menu', target: 10.03 },
+          { id: 'c2-saved', target: 13.5 },
+          { id: 'c2-menu', target: 11 },
           { id: 'c2-import', target: 10.6 },
-          { id: 'c2-guides-tab', target: 18.12 },
+          { id: 'c2-guides-tab', target: 18.3 },
         ],
       },
       {
@@ -236,12 +236,12 @@ export const CUTS = {
         route: '/guides/hell-knight-infernal-vanguard', linkLabel: 'Open Hell Knight guide',
         card: 'full:guides',
         shots: [
-          { id: 'c3-top', target: 11.19 },
-          { id: 'c3-stepper', target: 5.83 },
-          { id: 'c3-loadout', target: 13.19 },
-          { id: 'c3-rules', target: 10.46 },
-          { id: 'c3-commentary', target: 12.37 },
-          { id: 'c3-save', target: 9.21 },
+          { id: 'c3-top', target: 10.73 },
+          { id: 'c3-stepper', target: 5.16 },
+          { id: 'c3-loadout', target: 11.3 },
+          { id: 'c3-rules', target: 10.7 },
+          { id: 'c3-commentary', target: 12.8 },
+          { id: 'c3-save', target: 9.15 },
         ],
       },
       {
@@ -250,16 +250,16 @@ export const CUTS = {
         route: '/guides/hell-knight-infernal-vanguard/endgame', linkLabel: 'Save a stage to edit',
         card: 'full:workbench',
         shots: [
-          { id: 'c4-open', target: 10.33 },
-          { id: 'c4-slot', target: 12.45 },
-          { id: 'c4-picker', target: 16.88 },
-          { id: 'c4-picker-filters', target: 10.07 },
-          { id: 'c4-fusion', target: 19.63 },
-          { id: 'c4-spell', target: 13.62 },
-          { id: 'c4-artifact', target: 4.92 },
-          { id: 'c4-advisor', target: 12.02 },
-          { id: 'c4-maximize', target: 11.94 },
-          { id: 'c4-checks', target: 12.8 },
+          { id: 'c4-open', target: 10.6 },
+          { id: 'c4-slot', target: 13.6 },
+          { id: 'c4-picker', target: 16.14 },
+          { id: 'c4-picker-filters', target: 9.89 },
+          { id: 'c4-fusion', target: 19.4 },
+          { id: 'c4-spell', target: 12.95 },
+          { id: 'c4-artifact', target: 6.92 },
+          { id: 'c4-advisor', target: 13.2 },
+          { id: 'c4-maximize', target: 14.1 },
+          { id: 'c4-checks', target: 15.65 },
         ],
       },
       {
@@ -268,10 +268,10 @@ export const CUTS = {
         route: '/guides/hell-knight-infernal-vanguard', linkLabel: 'Open a guide',
         card: 'full:upgrade',
         shots: [
-          { id: 'c5-target', target: 12.51 },
-          { id: 'c5-plan', target: 17.69 },
-          { id: 'c5-apply', target: 13.61 },
-          { id: 'c5-undo', target: 6.9 },
+          { id: 'c5-target', target: 9.57 },
+          { id: 'c5-plan', target: 17.26 },
+          { id: 'c5-apply', target: 13 },
+          { id: 'c5-undo', target: 6.93 },
         ],
       },
       {
@@ -280,11 +280,11 @@ export const CUTS = {
         route: '/guides/hell-knight-infernal-vanguard/endgame', linkLabel: 'Save & open Numbers',
         card: 'full:numbers',
         shots: [
-          { id: 'c6-overview', target: 15.94 },
-          { id: 'c6-chart', target: 11.18 },
-          { id: 'c6-scenario', target: 18.07 },
-          { id: 'c6-run', target: 17.23 },
-          { id: 'c6-settings', target: 5.82 },
+          { id: 'c6-overview', target: 13.25 },
+          { id: 'c6-chart', target: 10.61 },
+          { id: 'c6-scenario', target: 19.24 },
+          { id: 'c6-run', target: 20.2 },
+          { id: 'c6-settings', target: 8.7 },
         ],
       },
       {
@@ -293,11 +293,11 @@ export const CUTS = {
         route: '/guides/hell-knight-infernal-vanguard/endgame', linkLabel: 'Save & open Optimize',
         card: 'full:optimize',
         shots: [
-          { id: 'c7-setup', target: 13.95 },
-          { id: 'c7-pool', target: 16.92 },
-          { id: 'c7-run', target: 19.68 },
-          { id: 'c7-results', target: 12.45 },
-          { id: 'c7-save', target: 17.86 },
+          { id: 'c7-setup', target: 12.7 },
+          { id: 'c7-pool', target: 17.2 },
+          { id: 'c7-run', target: 19.3 },
+          { id: 'c7-results', target: 10.67 },
+          { id: 'c7-save', target: 16.36 },
         ],
       },
       {
@@ -306,10 +306,10 @@ export const CUTS = {
         route: '/compare', linkLabel: 'Open Compare',
         card: 'full:compare',
         shots: [
-          { id: 'c8-auto', target: 14.95 },
-          { id: 'c8-scenarios', target: 13.47 },
-          { id: 'c8-matrix', target: 13.44 },
-          { id: 'c8-detail', target: 16.45 },
+          { id: 'c8-auto', target: 15.49 },
+          { id: 'c8-scenarios', target: 13.8 },
+          { id: 'c8-matrix', target: 13.48 },
+          { id: 'c8-detail', target: 16.5 },
         ],
       },
       {
@@ -318,11 +318,11 @@ export const CUTS = {
         route: '/guides/hell-knight-infernal-vanguard/endgame', linkLabel: 'Save & open Playbook',
         card: 'full:playbook',
         shots: [
-          { id: 'c9-full', target: 12.57 },
-          { id: 'c9-compact', target: 7.03 },
-          { id: 'c9-sections', target: 17.59 },
-          { id: 'c9-checklist', target: 13.4 },
-          { id: 'c9-export', target: 13.75 },
+          { id: 'c9-full', target: 13.87 },
+          { id: 'c9-compact', target: 8.59 },
+          { id: 'c9-sections', target: 14.15 },
+          { id: 'c9-checklist', target: 13.45 },
+          { id: 'c9-export', target: 11.75 },
         ],
       },
       {
@@ -331,10 +331,10 @@ export const CUTS = {
         route: '/codex', linkLabel: 'Open Codex',
         card: 'full:codex',
         shots: [
-          { id: 'c10-search', target: 12.93 },
-          { id: 'c10-detail', target: 10.92 },
-          { id: 'c10-spells', target: 14.73 },
-          { id: 'c10-reference', target: 7.99 },
+          { id: 'c10-search', target: 13.13 },
+          { id: 'c10-detail', target: 10.41 },
+          { id: 'c10-spells', target: 12.95 },
+          { id: 'c10-reference', target: 8.55 },
         ],
       },
       {
@@ -343,8 +343,8 @@ export const CUTS = {
         route: '/data', linkLabel: 'Open Data ledger',
         card: 'full:data',
         shots: [
-          { id: 'c11-coverage', target: 14.19 },
-          { id: 'c11-gaps', target: 13.25 },
+          { id: 'c11-coverage', target: 11.83 },
+          { id: 'c11-gaps', target: 16.2 },
         ],
       },
       {
@@ -353,10 +353,10 @@ export const CUTS = {
         route: '/submit', linkLabel: 'Open Submit',
         card: 'full:submit',
         shots: [
-          { id: 'c12-pick', target: 11.59 },
-          { id: 'c12-form', target: 18.09 },
-          { id: 'c12-preview', target: 13.14 },
-          { id: 'c12-packet', target: 15.89 },
+          { id: 'c12-pick', target: 8.89 },
+          { id: 'c12-form', target: 17.7 },
+          { id: 'c12-preview', target: 11.7 },
+          { id: 'c12-packet', target: 13.5 },
         ],
       },
       {
@@ -365,8 +365,8 @@ export const CUTS = {
         route: '/tutorial', linkLabel: 'Open Tutorial page',
         card: 'full:mobile',
         shots: [
-          { id: 'c13-app', target: 10.81 },
-          { id: 'c13-offline', target: 8.71 },
+          { id: 'c13-app', target: 13.4 },
+          { id: 'c13-offline', target: 8.5 },
         ],
       },
     ],

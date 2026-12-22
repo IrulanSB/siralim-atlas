@@ -67,8 +67,8 @@ function opts(overrides: Partial<SimOptions> = {}): SimOptions {
   return normalizeSimOptions({ ...DEFAULT_SIM_OPTIONS, level: 100, horizon: 3, ...overrides });
 }
 
-function numericMetrics(m: SimMetrics): Omit<SimMetrics, 'log'> {
-  const { log: _log, ...rest } = m;
+function numericMetrics(m: SimMetrics): Omit<SimMetrics, 'log' | 'trace'> {
+  const { log: _log, trace: _trace, ...rest } = m;
   return rest;
 }
 

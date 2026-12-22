@@ -169,3 +169,82 @@
   .adv-stat { padding: 6px 6px; }
   .adv-actions .btn { min-height: 32px; }
 }
+
+/* ==========================================================================
+   Obsidian Codex Advisor (scoped to Workbench drawer/panel)
+   ========================================================================== */
+.wb .advisor-panel { gap: 10px; color: var(--ink); }
+.wb .advisor-panel .adv-head { display: flex; flex-direction: column; gap: 4px; }
+.wb .advisor-panel .adv-head-top { align-items: center; }
+.wb .advisor-panel .adv-head .eyebrow { font: 700 10.5px/1.2 var(--font-mono); letter-spacing: 0.12em; color: var(--gold); }
+.wb .advisor-panel .adv-count-total {
+  min-width: 24px; height: 22px; padding: 0 8px; border-radius: 999px;
+  border: 1px solid var(--obs-gold-line); background: rgba(217, 181, 106, 0.1);
+  color: var(--gold-bright); font: 700 11px/1 var(--font-mono);
+}
+.wb .advisor-panel .adv-lede { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.wb .advisor-panel .adv-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.wb .advisor-panel .adv-stat {
+  position: relative; padding: 8px 9px; border-radius: 10px; border: 1px solid var(--obs-line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.012));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  transition: transform var(--obs-d2) var(--obs-ease-spring), border-color var(--obs-d2), background var(--obs-d2);
+}
+.wb .advisor-panel .adv-stat:hover { transform: translateY(-2px); border-color: var(--obs-gold-line-strong); background: rgba(255, 255, 255, 0.055); }
+.wb .advisor-panel .adv-stat strong { font: 700 17px/1 var(--font-mono); color: var(--ink); }
+.wb .advisor-panel .adv-stat span { font: 700 8.5px/1 var(--font-mono); letter-spacing: 0.08em; color: var(--faint); }
+.wb .advisor-panel .adv-stat.is-fix { border-left: 2px solid rgba(224, 136, 136, 0.7); }
+.wb .advisor-panel .adv-stat.is-improve { border-left: 2px solid rgba(217, 181, 106, 0.7); }
+.wb .advisor-panel .adv-stat.is-verify { border-left: 2px solid rgba(125, 184, 232, 0.7); }
+.wb .advisor-panel .adv-stat.is-fix strong { color: #f0b0ab; }
+.wb .advisor-panel .adv-stat.is-improve strong { color: var(--gold-bright); }
+.wb .advisor-panel .adv-stat.is-verify strong { color: #a6cbe4; }
+.wb .advisor-panel .adv-stat.is-zero strong { color: var(--ink-soft); }
+.wb .advisor-panel .adv-filters { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
+.wb .advisor-panel .adv-filters .chip { height: 25px; padding: 0 7px; font-size: 10.5px; }
+.wb .advisor-panel .adv-notice {
+  padding: 6px 8px; border-radius: 9px; border: 1px solid rgba(111, 207, 151, 0.36);
+  background: rgba(111, 207, 151, 0.08); color: #a5e2b8; font-size: 11.5px;
+}
+.wb .advisor-panel .adv-scroll { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.wb .advisor-panel .adv-group { gap: 6px; }
+.wb .advisor-panel .adv-group-head h3 { font: 700 10px/1.2 var(--font-mono); letter-spacing: 0.1em; color: var(--muted); }
+.wb .advisor-panel .adv-card {
+  padding: 9px 28px 9px 10px; border-radius: 11px; border: 1px solid var(--obs-line);
+  background: rgba(255, 255, 255, 0.025); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  transition: border-color var(--obs-d2), background var(--obs-d2), transform var(--obs-d2) var(--obs-ease-spring);
+}
+.wb .advisor-panel .adv-card:hover { border-color: rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.04); }
+.wb .advisor-panel .adv-card.is-fix { border-left: 2px solid rgba(224, 136, 136, 0.7); }
+.wb .advisor-panel .adv-card.is-improve { border-left: 2px solid rgba(217, 181, 106, 0.7); }
+.wb .advisor-panel .adv-card.is-verify { border-left: 2px solid rgba(125, 184, 232, 0.65); }
+.wb .advisor-panel .adv-priority, .wb .advisor-panel .adv-scope-tag, .wb .advisor-panel .adv-conf, .wb .advisor-panel .adv-stale {
+  border-radius: 5px; border-color: var(--obs-line-strong); background: rgba(255, 255, 255, 0.035);
+  font: 700 9px/1.55 var(--font-mono); letter-spacing: 0.04em;
+}
+.wb .advisor-panel .adv-title { font-size: 13px; font-weight: 700; color: var(--ink); line-height: 1.35; }
+.wb .advisor-panel .adv-reason { color: var(--ink-soft); font-size: 11.5px; line-height: 1.5; }
+.wb .advisor-panel .adv-actions { gap: 4px; margin-top: 3px; }
+.wb .advisor-panel .adv-actions .btn { height: 27px; padding: 0 8px; font-size: 11px; }
+.wb .advisor-panel .adv-why { margin-top: 2px; border-top: 1px dashed rgba(255, 255, 255, 0.08); padding-top: 4px; font-size: 11px; color: var(--muted); }
+.wb .advisor-panel .adv-why summary { padding: 2px 0; color: var(--muted); font-weight: 650; }
+.wb .advisor-panel .adv-why summary:hover { color: var(--gold-bright); }
+.wb .advisor-panel .adv-dismiss {
+  position: absolute; right: 5px; top: 5px; width: 22px; height: 22px; display: inline-grid; place-items: center;
+  border-radius: 6px; border: 1px solid transparent; color: var(--faint);
+  transition: color var(--obs-d1), background var(--obs-d1), border-color var(--obs-d1);
+}
+.wb .advisor-panel .adv-dismiss:hover { color: #f4bdbd; background: rgba(224, 136, 136, 0.1); border-color: rgba(224, 136, 136, 0.28); }
+.wb .advisor-panel .adv-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 14px; text-align: center;
+  border-radius: 12px; border: 1px dashed var(--obs-gold-line); background: rgba(255, 255, 255, 0.025); color: var(--muted); font-size: 12px;
+}
+.wb .advisor-panel .adv-empty strong { font: 750 13px/1.3 var(--font-display); color: var(--ink); }
+.wb .advisor-panel .adv-empty p { margin: 0; max-width: 42ch; line-height: 1.5; }
+.wb .advisor-panel .adv-dismissed-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--faint); }
+.wb .advisor-panel .adv-foot {
+  padding: 7px 9px; border-radius: 10px; border: 1px solid var(--obs-line); background: rgba(255, 255, 255, 0.025);
+  color: var(--faint); font-size: 10.5px; line-height: 1.5;
+}
+.wb .advisor-panel .adv-foot strong { color: var(--ink-soft); }
+.wb .advisor-panel .adv-reason, .wb .advisor-panel .adv-title, .wb .advisor-panel .adv-why-body { overflow-wrap: anywhere; }

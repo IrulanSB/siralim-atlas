@@ -1,1523 +1,1115 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { DragEvent as ReactDragEvent, ReactNode } from 'react';
+import type { CSSProperties, DragEvent as ReactDragEvent, ReactNode } from 'react';
 import {
-  AlertTriangle, ArrowLeftRight, ArrowRight, Check, ChevronLeft, ChevronRight, Info, Plus, Redo2, RotateCcw, Search, Undo2, X,
+  AlertTriangle, ArrowLeftRight, Check, CheckCircle2, Plus, RotateCcw, Search, X,
 } from 'lucide-react';
-import type { AppData, Build, DataIndexes } from '../../lib/types';
-import type {
-  FusionDraft, FusionPair, FusionPairOrder, FusionSeatRef, FusionSeatRole,
-} from '../../lib/fusionPlan';
-import {
-  FUSION_PAIR_COUNT, addRosterCreature, assignSeat, clearSeat, computeFusionApply, createFusionDraft, draftDiffSummary,
-  fusionPreview, moveOrSwapSeat, pairInOrder, removeRosterCreature, swapPairRoles, validateFusionDraft,
-} from '../../lib/fusionPlan';
+import type { AppData, Build, Creature, DataIndexes, PartySlot, Trait } from '../../lib/types';
+import type { FusionPreview } from '../../lib/fusionPlan';
+import { fusionPreview } from '../../lib/fusionPlan';
+import type { BuildSaveState } from '../../lib/store';
 import { CREATURE_THEMES } from '../../lib/pickerUtils';
-import { formatNumber } from '../../lib/format';
-import { ClassBadge, CreatureSprite, Modal } from '../../components/ui';
-import { BulkSweep, FusionSigil } from '../../components/Motion';
-import {
-  FusionClassDelta, FusionPreviewWarnings, FusionStatsTable, FusionTraitBlock, FusionUsageList,
-} from './FusionCandidatePreview';
+import { classColor, formatNumber } from '../../lib/format';
+import { highlightText } from '../../lib/searchText';
+import { renderStatusText } from '../../lib/statusText';
+import { STATUS_ALIASES, STATUS_REGISTRY } from '../../lib/sim/statusRegistry';
+import type { StatusId } from '../../lib/sim/statusRegistry';
+import { GameIcon } from '../../components/GameIcon';
+import { Chip, TraitBlock } from '../../components/obsidian';
+import { CreatureSprite } from '../../components/ui';
+import { FusionSigil } from '../../components/Motion';
 import {
   DEFAULT_FUSION_FILTERS, FUSION_CLASSES, FUSION_LIBRARY_INITIAL_LIMIT, FUSION_LIBRARY_MORE_STEP,
-  applyOverwriteSummary, buildCreatureLibrary, creatureFamilyOptions, deltaClass, draftUsage, filterCreatureLibrary,
-  formatApplyToastSummary, formatDelta, formatDraftSummary, groupRoster, nextEmptySeat, orderedSeats, pairLabel,
-  pairPreviewSummary, parseSeatKey, previewWarningCount, sameSeat, seatKey, seatLabel, seatValue, slotLabel,
+  applyPartnerAssignment, applyPartnerSwap, buildCreatureLibrary, creatureFamilyOptions, deltaClass,
+  filterCreatureLibrary, formatDelta, pad2, partyCreatureUsage, partyTraitIds, previewWarningCount,
+  recommendPartners, slotLabel, traitSourceLabel,
 } from './fusionBoardHelpers';
-import type { CreatureLibraryEntry, FusionLibraryFilters } from './fusionBoardHelpers';
+import type { CreatureLibraryEntry, FusionLibraryFilters, FusionLibrarySort } from './fusionBoardHelpers';
 import './fusionBoard.css';
 
-export interface FusionBoardApplyResult {
-  build: Build;
-  changedCount: number;
-  warnings: string[];
-  summary: string;
-  draft: FusionDraft;
-}
-
 export interface FusionBoardProps {
-  open: boolean;
-  onClose: () => void;
   build: Build;
   data: AppData;
   index: DataIndexes;
-  onApply: (result: FusionBoardApplyResult) => void;
+  /** 0-based focused slot (0..5). */
+  focusedSlot: number;
+  saveState?: BuildSaveState;
+  savePulse?: number;
+  undoAvailable?: boolean;
+  onFocusSlot: (slotIndex: number) => void;
+  onAssignPartner: (slotIndex: number, creatureId: string) => void;
+  onClearPartner: (slotIndex: number) => void;
+  onSwapPartners: (fromSlot: number, toSlot: number) => void;
+  onUndo: () => void;
+  onToast?: (text: string, opts?: { undo?: boolean }) => void;
 }
 
-type NoticeTone = 'info' | 'ok' | 'warn';
+type DragPayload =
+  | { kind: 'candidate'; creatureId: string }
+  | { kind: 'partner'; fromSlot: number };
 
-interface Notice {
-  text: string;
-  tone: NoticeTone;
-  swapPairIndex?: number;
+interface SlotView {
+  index: number;
+  slot: PartySlot | null;
+  primaryId: string | null;
+  partnerId: string | null;
+  primary: Creature | null;
+  partner: Creature | null;
+  partnerTrait: Trait | null;
+  fusedTraitName: string;
+  preview: FusionPreview;
+  conflictCount: number;
+  selfFusion: boolean;
+  orphanPartner: boolean;
 }
 
-type MobileStep = 'roster' | 'pair' | 'review';
-
-const MOBILE_STEPS: readonly { id: MobileStep; label: string }[] = [
-  { id: 'roster', label: 'Roster' },
-  { id: 'pair', label: 'Pair' },
-  { id: 'review', label: 'Review' },
+const STAT_ROWS: { key: 'health' | 'attack' | 'intelligence' | 'defense' | 'speed'; label: string }[] = [
+  { key: 'health', label: 'Health' },
+  { key: 'attack', label: 'Attack' },
+  { key: 'intelligence', label: 'Intelligence' },
+  { key: 'defense', label: 'Defense' },
+  { key: 'speed', label: 'Speed' },
 ];
 
-const ROSTER_CAP = FUSION_PAIR_COUNT * 2;
-const UNDO_LIMIT = 30;
-/** Step workflow is used for phones and narrow tablets; bottom-sheet geometry kicks in at ≤720px. */
-const MOBILE_QUERY = '(max-width: 900px)';
+const MERGE_EMBERS: { ex: number; ey: number; ed: number }[] = [
+  { ex: -50, ey: -40, ed: 40 }, { ex: -30, ey: -50, ed: 110 }, { ex: -12, ey: -34, ed: 20 },
+  { ex: 10, ey: -48, ed: 90 }, { ex: 29, ey: -42, ed: 150 }, { ex: 48, ey: -34, ed: 60 },
+  { ex: -40, ey: -22, ed: 180 }, { ex: 38, ey: -20, ed: 210 }, { ex: 0, ey: -56, ed: 130 },
+  { ex: -20, ey: -28, ed: 240 },
+];
 
-function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-    return window.matchMedia(query).matches;
-  });
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mql = window.matchMedia(query);
-    const onChange = () => setMatches(mql.matches);
-    onChange();
-    if (typeof mql.addEventListener === 'function') {
-      mql.addEventListener('change', onChange);
-      return () => mql.removeEventListener('change', onChange);
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Mirrors src/lib/statusText.tsx term resolution so status icons + search highlights can combine. */
+const STATUS_TERM_TO_ID: ReadonlyMap<string, StatusId> = (() => {
+  const entries = new Map<string, StatusId>();
+  for (const [alias, id] of Object.entries(STATUS_ALIASES)) {
+    const term = alias.trim().toLowerCase();
+    if (term.length < 2) continue;
+    if (!/^[a-z][a-z' -]*$/.test(term)) continue;
+    if (!entries.has(term)) entries.set(term, id);
+  }
+  for (const def of Object.values(STATUS_REGISTRY)) {
+    const term = def.name.trim().toLowerCase();
+    if (!entries.has(term)) entries.set(term, def.id);
+  }
+  return entries;
+})();
+const STATUS_TERMS_SORTED = Array.from(STATUS_TERM_TO_ID.keys()).sort((a, b) => b.length - a.length || a.localeCompare(b));
+const STATUS_SCAN_RE = new RegExp(
+  `(?<![A-Za-z0-9_])(${STATUS_TERMS_SORTED.map(escapeRegExp).join('|')})(?![A-Za-z0-9_])`,
+  'gi',
+);
+
+/** Full trait text with inline status icons and query-term highlights; never clamps. */
+function RichTraitText({ text, query, iconSize = 14 }: { text: string; query: string; iconSize?: number }) {
+  if (!text) return null;
+  const trimmed = query.trim();
+  if (!trimmed) return <>{renderStatusText(text, { iconSize })}</>;
+  const queryTokens = trimmed.toLowerCase().split(/\s+/).filter(Boolean).map(escapeRegExp);
+  const nodes: ReactNode[] = [];
+  let lastIndex = 0;
+  let key = 0;
+  const pushPlain = (chunk: string) => {
+    if (!chunk) return;
+    nodes.push(<span key={`plain-${key++}`}>{highlightText(chunk, query)}</span>);
+  };
+  STATUS_SCAN_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = STATUS_SCAN_RE.exec(text)) !== null) {
+    const matched = match[0];
+    const start = match.index;
+    if (!matched) {
+      STATUS_SCAN_RE.lastIndex += 1;
+      continue;
     }
-    mql.addListener(onChange);
-    return () => mql.removeListener(onChange);
-  }, [query]);
-  return matches;
+    const id = STATUS_TERM_TO_ID.get(matched.toLowerCase());
+    if (!id) continue;
+    if (start > lastIndex) pushPlain(text.slice(lastIndex, start));
+    const def = STATUS_REGISTRY[id];
+    const termNode = (
+      <span key={`status-${key++}`} className="status-term" data-kind={def.kind} data-status={id}>
+        <GameIcon kind="status" id={id} size={iconSize} animate="hover" label={def.name} />
+        {matched}
+      </span>
+    );
+    const isHit = queryTokens.some((token) => new RegExp(token, 'i').test(matched));
+    nodes.push(isHit ? <mark key={`status-hl-${key++}`} className="obs-hl">{termNode}</mark> : termNode);
+    lastIndex = start + matched.length;
+  }
+  if (lastIndex < text.length) pushPlain(text.slice(lastIndex));
+  return <>{nodes}</>;
+}
+
+function buildSlotViews(build: Build, data: AppData, indexes: DataIndexes): SlotView[] {
+  return Array.from({ length: 6 }, (_, i) => {
+    const slot = build.party?.[i] ?? null;
+    const primaryId = slot?.creatureId || null;
+    const partnerId = slot?.fusionId || null;
+    const primary = primaryId ? indexes.creatureById.get(primaryId) ?? null : null;
+    const partner = partnerId ? indexes.creatureById.get(partnerId) ?? null : null;
+    const partnerTrait = partner ? indexes.traitById.get(partner.traitId) ?? null : null;
+    const preview = fusionPreview(primaryId, partnerId, slot, indexes, data, { build, slotIndex: i });
+    const selfFusion = !!primaryId && !!partnerId && primaryId === partnerId;
+    const orphanPartner = !!partnerId && !primaryId;
+    const conflictCount = previewWarningCount(preview) + (selfFusion ? 1 : 0) + (orphanPartner ? 1 : 0);
+    const fusedTraitName = partner
+      ? (partnerTrait?.name ?? (partner.traitName || 'Trait not documented'))
+      : 'No partner';
+    return {
+      index: i,
+      slot,
+      primaryId,
+      partnerId,
+      primary,
+      partner,
+      partnerTrait,
+      fusedTraitName,
+      preview,
+      conflictCount,
+      selfFusion,
+      orphanPartner,
+    };
+  });
 }
 
 /**
- * Slot-anchored Fusion Board modal. Mounts a fresh session whenever `open` becomes true, keeps
- * every edit in local draft state, and only writes to the build through `onApply` after the final
- * Apply/confirm click.
+ * Fusion Board body (route /build/:id/fusion): slot rail | candidate browser | preview.
+ * Live autosave: partner edits are delegated to the page (one undoable store step each).
  */
-export function FusionBoard(props: FusionBoardProps) {
-  if (!props.open) return null;
-  return <FusionBoardSession {...props} />;
-}
-
-function FusionBoardSession({ onClose, build, data, index, onApply }: FusionBoardProps) {
+export function FusionBoard({
+  build,
+  data,
+  index,
+  focusedSlot,
+  saveState = 'saved',
+  savePulse = 0,
+  undoAvailable = false,
+  onFocusSlot,
+  onAssignPartner,
+  onClearPartner,
+  onSwapPartners,
+  onUndo,
+  onToast,
+}: FusionBoardProps) {
+  const indexes = index;
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const orderSelectId = `fb-order-${uid}`;
-  const seatTargetId = `fb-seat-target-${uid}`;
+  const sortSelectId = `fz-sort-${uid}`;
+  const slotIndex = Math.max(0, Math.min(5, Number.isFinite(focusedSlot) ? Math.trunc(focusedSlot) : 0));
 
-  const [draft, setDraft] = useState<FusionDraft>(() => createFusionDraft(build, data));
-  const [past, setPast] = useState<FusionDraft[]>([]);
-  const [future, setFuture] = useState<FusionDraft[]>([]);
-  const [focusedSeat, setFocusedSeat] = useState<FusionSeatRef>({ pairIndex: 0, role: 'primary' });
-  const [moveFrom, setMoveFrom] = useState<FusionSeatRef | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [pairOrder, setPairOrder] = useState<FusionPairOrder>('primaries-first');
   const [filters, setFilters] = useState<FusionLibraryFilters>(DEFAULT_FUSION_FILTERS);
+  const [autoSort, setAutoSort] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(FUSION_LIBRARY_INITIAL_LIMIT);
-  const [confirming, setConfirming] = useState(false);
-  const [mobileStep, setMobileStep] = useState<MobileStep>('roster');
-  const isMobile = useMediaQuery(MOBILE_QUERY);
-  const dragFromRef = useRef<FusionSeatRef | null>(null);
-  const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
-  const applyBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
+  const [dropSlot, setDropSlot] = useState<number | null>(null);
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const dragRef = useRef<DragPayload | null>(null);
+  const mergeTimerRef = useRef<number | null>(null);
+  const entranceTimerRef = useRef<number | null>(null);
+  const introTimerRef = useRef<number | null>(null);
+
+  // ---------------------------------------------------------------------------
+  // Derived data
+  // ---------------------------------------------------------------------------
+  const slotViews = useMemo(() => buildSlotViews(build, data, indexes), [build, data, indexes]);
+  const focused = slotViews[slotIndex] ?? slotViews[0];
+  const entries = useMemo(() => buildCreatureLibrary(data, indexes), [data, indexes]);
+  const families = useMemo(() => creatureFamilyOptions(data), [data]);
+  const usageCounts = useMemo(() => partyCreatureUsage(build), [build]);
+  const usedCreatureIds = useMemo(() => new Set(Object.keys(usageCounts)), [usageCounts]);
+  const usedTraitIds = useMemo(() => partyTraitIds(build, indexes), [build, indexes]);
+  const filtered = useMemo(
+    () => filterCreatureLibrary(entries, filters, usedCreatureIds),
+    [entries, filters, usedCreatureIds],
+  );
+  const shown = filtered.slice(0, visibleLimit);
+  const hasQuery = filters.query.trim().length > 0;
+  const filtersActive = hasQuery || filters.klass !== '' || filters.family !== '' || filters.theme !== '' || filters.usage !== 'all';
+  const showAutoBadge = hasQuery && autoSort && filters.sort === 'relevance';
+  const recommendations = useMemo(
+    () => recommendPartners(entries, {
+      primary: focused?.primary ?? null,
+      partner: focused?.partner ?? null,
+      usedCreatureIds,
+      usedTraitIds,
+      limit: 6,
+    }),
+    [entries, focused?.primary, focused?.partner, usedCreatureIds, usedTraitIds],
+  );
+  const showShelf = !hasQuery && recommendations.length > 0;
+  const pairsLive = useMemo(() => {
+    let count = 0;
+    for (const view of slotViews) if (view.primaryId || view.partnerId) count += 1;
+    return count;
+  }, [slotViews]);
+
+  // ---------------------------------------------------------------------------
+  // Effects: reset window / scroll on filter changes
+  // ---------------------------------------------------------------------------
   useEffect(() => {
     setVisibleLimit(FUSION_LIBRARY_INITIAL_LIMIT);
+    if (listRef.current) listRef.current.scrollTop = 0;
   }, [filters.query, filters.klass, filters.family, filters.theme, filters.usage, filters.sort]);
 
-  // -------------------------------------------------------------------------
-  // Derived state
-  // -------------------------------------------------------------------------
-  const usage = useMemo(() => draftUsage(draft), [draft]);
-  const inPlanIds = useMemo(() => new Set(Object.keys(usage.total)), [usage]);
-  const issues = useMemo(() => validateFusionDraft(draft, data), [draft, data]);
-  const applyResult = useMemo(() => computeFusionApply(draft, build, data), [draft, build, data]);
-  const diff = useMemo(() => draftDiffSummary(draft, build), [draft, build]);
-  const overwrite = useMemo(() => applyOverwriteSummary(applyResult), [applyResult]);
-  const initialPairs = useMemo(() => createFusionDraft(build, data).pairs, [build, data]);
-  const draftIsInitial = useMemo(
-    () => draft.roster.length === 0
-      && draft.pairs.length === initialPairs.length
-      && draft.pairs.every((p, i) => p.primary === initialPairs[i]?.primary && p.partner === initialPairs[i]?.partner),
-    [draft, initialPairs],
-  );
-  const pairPreviews = useMemo(
-    () => Array.from({ length: FUSION_PAIR_COUNT }, (_, i) => {
-      const pair = draft.pairs?.[i] ?? { primary: null, partner: null };
-      return fusionPreview(pair.primary, pair.partner, build.party?.[i] ?? null, index, data, {
-        draft, build, slotIndex: i,
-      });
-    }),
-    [draft, build, data, index],
-  );
-  const libraryEntries = useMemo(() => buildCreatureLibrary(data, index), [data, index]);
-  const families = useMemo(() => creatureFamilyOptions(data), [data]);
-  const filteredCreatures = useMemo(
-    () => filterCreatureLibrary(libraryEntries, filters, inPlanIds),
-    [libraryEntries, filters, inPlanIds],
-  );
-  const shownCreatures = filteredCreatures.slice(0, visibleLimit);
-  const rosterGroups = useMemo(() => groupRoster(draft.roster), [draft.roster]);
+  // ---------------------------------------------------------------------------
+  // Merge + entrance choreography (imperative classes; reduced-motion safe)
+  // ---------------------------------------------------------------------------
+  const replayMerge = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const preview = previewRef.current;
+    if (!preview) return;
+    if (mergeTimerRef.current != null) window.clearTimeout(mergeTimerRef.current);
+    preview.classList.remove('is-merging');
+    void preview.offsetWidth;
+    preview.classList.add('is-merging');
+    mergeTimerRef.current = window.setTimeout(() => {
+      previewRef.current?.classList.remove('is-merging');
+      mergeTimerRef.current = null;
+    }, 840);
+  }, []);
 
-  const focusedPair: FusionPair = draft.pairs?.[focusedSeat.pairIndex] ?? { primary: null, partner: null };
-  const focusedPreview = pairPreviews[focusedSeat.pairIndex] ?? pairPreviews[0];
-  const focusedPrimaryCreature = focusedPair.primary ? index.creatureById.get(focusedPair.primary) ?? null : null;
-  const focusedPartnerCreature = focusedPair.partner ? index.creatureById.get(focusedPair.partner) ?? null : null;
+  const replayEntrance = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const root = rootRef.current;
+    if (!root) return;
+    if (entranceTimerRef.current != null) window.clearTimeout(entranceTimerRef.current);
+    root.classList.remove('is-entering');
+    void root.offsetWidth;
+    root.classList.add('is-entering');
+    entranceTimerRef.current = window.setTimeout(() => {
+      rootRef.current?.classList.remove('is-entering');
+      entranceTimerRef.current = null;
+    }, 2100);
+  }, []);
 
-  const nameOf = useCallback((id: string | null | undefined): string => {
-    if (!id) return 'Empty';
-    return index.creatureById.get(id)?.name ?? id;
-  }, [index]);
+  const mergeSig = `${slotIndex}|${focused?.primaryId ?? ''}|${focused?.partnerId ?? ''}`;
+  const prevMergeSigRef = useRef(mergeSig);
+  useEffect(() => {
+    if (prevMergeSigRef.current === mergeSig) return;
+    prevMergeSigRef.current = mergeSig;
+    replayMerge();
+  }, [mergeSig, replayMerge]);
 
-  const draftSummary = formatDraftSummary(applyResult.changedCount, applyResult.warnings.length);
-  const canApply = applyResult.changedCount > 0 && issues.length === 0;
-  const applyDisabledReason = issues.length > 0
-    ? `Fix ${issues.length} blocking issue${issues.length === 1 ? '' : 's'} on the board before applying.`
-    : applyResult.changedCount === 0
-      ? 'No changes to apply yet.'
-      : undefined;
-  const focusedPairLine = pairPreviewSummary(
-    focusedPreview,
-    focusedPair.primary ? nameOf(focusedPair.primary) : null,
-    focusedPair.partner ? nameOf(focusedPair.partner) : null,
-  );
-  const liveSummary = `${pairLabel(focusedSeat.pairIndex)}: ${focusedPairLine} Draft: ${draftSummary}.`;
-  const roster = draft.roster ?? [];
-  const rosterFull = roster.length >= ROSTER_CAP;
+  useEffect(() => {
+    replayEntrance();
+    introTimerRef.current = window.setTimeout(() => replayMerge(), 320);
+    let lastShownAt = 0;
+    const onShown = () => {
+      const now = Date.now();
+      if (now - lastShownAt < 40) return;
+      lastShownAt = now;
+      replayEntrance();
+      replayMerge();
+    };
+    const root = rootRef.current;
+    root?.addEventListener('mock:shown', onShown);
+    window.addEventListener('mock:shown', onShown);
+    return () => {
+      root?.removeEventListener('mock:shown', onShown);
+      window.removeEventListener('mock:shown', onShown);
+      if (mergeTimerRef.current != null) window.clearTimeout(mergeTimerRef.current);
+      if (entranceTimerRef.current != null) window.clearTimeout(entranceTimerRef.current);
+      if (introTimerRef.current != null) window.clearTimeout(introTimerRef.current);
+    };
+  }, [replayEntrance, replayMerge]);
 
-  // -------------------------------------------------------------------------
-  // Draft history + mutations
-  // -------------------------------------------------------------------------
-  const applyDraft = (next: FusionDraft, nextNotice: Notice | null = null): boolean => {
-    if (next === draft) {
-      if (nextNotice) setNotice(nextNotice);
-      return false;
-    }
-    setPast((prev) => [...prev.slice(-(UNDO_LIMIT - 1)), draft]);
-    setFuture([]);
-    setDraft(next);
-    setNotice(nextNotice);
-    setConfirming(false);
-    setMoveFrom(null);
-    return true;
-  };
-
-  const undo = () => {
-    if (past.length === 0) return;
-    const prev = past[past.length - 1];
-    setPast(past.slice(0, -1));
-    setFuture([draft, ...future].slice(0, UNDO_LIMIT));
-    setDraft(prev);
-    setNotice({ text: 'Undid the last board change.', tone: 'info' });
-    setMoveFrom(null);
-    setConfirming(false);
-  };
-
-  const redo = () => {
-    if (future.length === 0) return;
-    const next = future[0];
-    setFuture(future.slice(1));
-    setPast([...past.slice(-(UNDO_LIMIT - 1)), draft]);
-    setDraft(next);
-    setNotice({ text: 'Redid the board change.', tone: 'info' });
-    setMoveFrom(null);
-    setConfirming(false);
-  };
-
-  const resetDraft = () => {
-    if (draftIsInitial) return;
-    const fresh = createFusionDraft(build, data);
-    applyDraft(fresh, { text: 'Reset the draft to the current party.', tone: 'info' });
-    setFocusedSeat({ pairIndex: 0, role: 'primary' });
-    setMobileStep('roster');
-  };
-
-  const updateFilters = (patch: Partial<FusionLibraryFilters>) => {
+  // ---------------------------------------------------------------------------
+  // Search / filter / sort handlers
+  // ---------------------------------------------------------------------------
+  const patchFilters = (patch: Partial<FusionLibraryFilters>) => {
     setFilters((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleQueryChange = (value: string) => {
+    const hadQuery = filters.query.trim().length > 0;
+    const nextHasQuery = value.trim().length > 0;
+    let nextSort = filters.sort;
+    let nextAuto = autoSort;
+    if (nextHasQuery && !hadQuery) {
+      nextSort = 'relevance';
+      nextAuto = true;
+    } else if (!nextHasQuery) {
+      if (nextSort === 'relevance') nextSort = 'name';
+      nextAuto = false;
+    } else if (nextSort === 'relevance') {
+      nextAuto = true;
+    }
+    setFilters({ ...filters, query: value, sort: nextSort });
+    setAutoSort(nextAuto);
+  };
+
+  const clearSearch = () => {
+    const nextSort = filters.sort === 'relevance' ? 'name' : filters.sort;
+    setFilters({ ...filters, query: '', sort: nextSort });
+    setAutoSort(false);
+    searchRef.current?.focus();
+  };
+
+  const handleSortChange = (sort: FusionLibrarySort) => {
+    setFilters((prev) => ({ ...prev, sort }));
+    setAutoSort(false);
   };
 
   const resetFilters = () => {
     setFilters(DEFAULT_FUSION_FILTERS);
+    setAutoSort(false);
+    window.requestAnimationFrame(() => searchRef.current?.focus());
   };
 
-  const seatCreature = (creatureId: string) => {
-    const res = assignSeat(draft, focusedSeat.pairIndex, focusedSeat.role, creatureId, data);
-    if (res.blocked) {
-      setNotice({
-        text: res.notice ?? 'That seat cannot take this creature yet.',
-        tone: 'warn',
-        ...(res.canSwapRoles ? { swapPairIndex: focusedSeat.pairIndex } : {}),
-      });
-      return;
-    }
-    if (!res.changed) {
-      setMoveFrom(null);
-      const nextSeat = nextEmptySeat(draft, pairOrder, focusedSeat);
-      if (nextSeat && !sameSeat(nextSeat, focusedSeat)) {
-        setFocusedSeat(nextSeat);
-        setNotice({
-          text: `${nameOf(creatureId)} is already in ${seatLabel(focusedSeat)}. Focus moved to ${seatLabel(nextSeat)}.`,
-          tone: 'info',
-        });
-      } else {
-        setNotice({ text: `${nameOf(creatureId)} is already in ${seatLabel(focusedSeat)}.`, tone: 'info' });
-      }
-      return;
-    }
-    const nextSeat = nextEmptySeat(res.draft, pairOrder, focusedSeat) ?? focusedSeat;
-    const ok = applyDraft(res.draft, res.notice ? { text: res.notice, tone: res.autoSwapped ? 'ok' : 'info' } : null);
-    if (ok) setFocusedSeat(nextSeat);
+  // ---------------------------------------------------------------------------
+  // Slot focus + drag & drop
+  // ---------------------------------------------------------------------------
+  const handleFocusSlot = (target: number) => {
+    if (target !== slotIndex) onFocusSlot(target);
+    replayMerge();
   };
 
-  const removeSeat = (ref: FusionSeatRef) => {
-    const pair = draft.pairs?.[ref.pairIndex] ?? { primary: null, partner: null };
-    const value = ref.role === 'primary' ? pair.primary : pair.partner;
-    if (!value) return;
-    const next = clearSeat(draft, ref.pairIndex, ref.role);
-    if (next === draft) return;
-    const hadPartner = ref.role === 'primary' && !!pair.partner;
-    const text = ref.role === 'primary'
-      ? (hadPartner
-        ? `Removed ${nameOf(value)} and their fusion partner from ${pairLabel(ref.pairIndex)}.`
-        : `Removed ${nameOf(value)} from ${pairLabel(ref.pairIndex)}.`)
-      : `Cleared the fusion partner from ${pairLabel(ref.pairIndex)}.`;
-    setFocusedSeat(ref);
-    applyDraft(next, { text, tone: 'info' });
+  const clearDrag = () => {
+    dragRef.current = null;
+    setDragPayload(null);
+    setDropSlot(null);
   };
 
-  const swapRoles = (pairIndex: number) => {
-    const pair = draft.pairs?.[pairIndex];
-    if (!pair?.primary || !pair?.partner) return;
-    const next = swapPairRoles(draft, pairIndex);
-    if (next === draft) return;
-    applyDraft(next, {
-      text: `Swapped ${pairLabel(pairIndex)} roles: ${nameOf(pair.partner)} is now primary and ${nameOf(pair.primary)} is the fusion partner.`,
-      tone: 'info',
-    });
-    setFocusedSeat({ pairIndex, role: 'primary' });
-  };
-
-  const clearPair = (pairIndex: number) => {
-    const pair = draft.pairs?.[pairIndex];
-    if (!pair || (!pair.primary && !pair.partner)) return;
-    const next = clearSeat(draft, pairIndex);
-    if (next === draft) return;
-    applyDraft(next, { text: `Cleared ${pairLabel(pairIndex)}.`, tone: 'info' });
-    setFocusedSeat({ pairIndex, role: 'primary' });
-  };
-
-  const addToRoster = (creatureId: string) => {
-    const currentRoster = draft.roster ?? [];
-    if (currentRoster.length >= ROSTER_CAP) {
-      setNotice({
-        text: `Roster tray is full (${ROSTER_CAP} creatures max). Pair it or remove a token to add more.`,
-        tone: 'warn',
-      });
-      return;
-    }
-    const next = addRosterCreature(draft, creatureId);
-    if (next === draft) return;
-    applyDraft(next, {
-      text: `Added ${nameOf(creatureId)} to the roster tray (${currentRoster.length + 1}/${ROSTER_CAP}).`,
-      tone: 'info',
-    });
-  };
-
-  const removeRosterOne = (creatureId: string) => {
-    const next = removeRosterCreature(draft, creatureId);
-    if (next === draft) return;
-    applyDraft(next, null);
-  };
-
-  const clearRoster = () => {
-    if ((draft.roster ?? []).length === 0) return;
-    applyDraft({ ...draft, roster: [] }, { text: 'Cleared the roster tray.', tone: 'info' });
-  };
-
-  const pairRoster = () => {
-    const currentRoster = draft.roster ?? [];
-    if (currentRoster.length === 0) return;
-    const next = pairInOrder(draft, currentRoster, pairOrder);
-    const samePairs = next.pairs.every((p, i) => (
-      p.primary === draft.pairs?.[i]?.primary && p.partner === draft.pairs?.[i]?.partner
-    ));
-    if (samePairs) {
-      setNotice({ text: 'Pair in order made no changes — those seats already hold this roster order.', tone: 'info' });
-      return;
-    }
-    const placed = Math.min(currentRoster.length, ROSTER_CAP);
-    const extra = currentRoster.length > ROSTER_CAP ? ` Extra tokens beyond ${ROSTER_CAP} were ignored.` : '';
-    applyDraft(next, {
-      text: `Paired ${placed} roster creature${placed === 1 ? '' : 's'} ${pairOrder === 'primaries-first' ? 'primaries first' : 'pair by pair'}. Roster tokens stay in the tray.${extra}`,
-      tone: 'ok',
-    });
-    setFocusedSeat({ pairIndex: 0, role: 'primary' });
-  };
-
-  const moveSeat = (from: FusionSeatRef, to: FusionSeatRef) => {
-    const fromVal = seatValue(draft, from);
-    if (!fromVal) return;
-    const toVal = seatValue(draft, to);
-    const fromName = nameOf(fromVal);
-    const toName = toVal ? nameOf(toVal) : null;
-    const next = moveOrSwapSeat(draft, from, to);
-    setFocusedSeat(to);
-    if (next === draft) {
-      setNotice({
-        text: `Can't move ${fromName} to ${seatLabel(to)} — that would leave a fusion partner without a primary or fuse a creature with itself.`,
-        tone: 'warn',
-      });
-      return;
-    }
-    const text = toName
-      ? `Swapped ${fromName} and ${toName} between ${seatLabel(from)} and ${seatLabel(to)}.`
-      : `Moved ${fromName} from ${seatLabel(from)} to ${seatLabel(to)}.`;
-    applyDraft(next, { text, tone: 'ok' });
-  };
-
-  const handleSeatClick = (ref: FusionSeatRef) => {
-    const value = seatValue(draft, ref);
-    if (moveFrom) {
-      if (sameSeat(moveFrom, ref)) {
-        setMoveFrom(null);
-        setFocusedSeat(ref);
-        setNotice({ text: 'Move cancelled.', tone: 'info' });
-        return;
-      }
-      const from = moveFrom;
-      setMoveFrom(null);
-      moveSeat(from, ref);
-      return;
-    }
-    setFocusedSeat(ref);
-    if (value) {
-      setMoveFrom(ref);
-      setNotice({
-        text: `${nameOf(value)} is selected — click another seat to move or swap, or pick a library creature to replace ${seatLabel(ref)}.`,
-        tone: 'info',
-      });
-    } else {
-      setNotice(null);
+  const startCandidateDrag = (e: ReactDragEvent<HTMLElement>, creatureId: string) => {
+    const payload: DragPayload = { kind: 'candidate', creatureId };
+    dragRef.current = payload;
+    setDragPayload(payload);
+    try {
+      e.dataTransfer.effectAllowed = 'copyMove';
+      e.dataTransfer.setData('text/plain', creatureId);
+    } catch {
+      // Synthetic drag events may not expose dataTransfer; the ref still carries the payload.
     }
   };
 
-  // Optional desktop drag-and-drop enhancement; click/keyboard always works.
-  const onSeatDragStart = (e: ReactDragEvent<HTMLButtonElement>, ref: FusionSeatRef) => {
-    dragFromRef.current = ref;
+  const startPartnerDrag = (e: ReactDragEvent<HTMLButtonElement>, fromSlot: number) => {
+    e.stopPropagation();
+    const payload: DragPayload = { kind: 'partner', fromSlot };
+    dragRef.current = payload;
+    setDragPayload(payload);
     try {
       e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData('text/plain', seatKey(ref));
-    } catch {
-      // DataTransfer may be unavailable in synthetic events; dragFromRef still carries the source.
-    }
-  };
-
-  const onSeatDragEnd = () => {
-    dragFromRef.current = null;
-  };
-
-  const onSeatDragOver = (e: ReactDragEvent<HTMLDivElement>, ref: FusionSeatRef) => {
-    const from = dragFromRef.current;
-    if (!from || sameSeat(from, ref)) return;
-    e.preventDefault();
-    try {
-      e.dataTransfer.dropEffect = 'move';
+      e.dataTransfer.setData('text/plain', `partner:${fromSlot}`);
     } catch {
       // ignore
     }
   };
 
-  const onSeatDrop = (e: ReactDragEvent<HTMLDivElement>, ref: FusionSeatRef) => {
-    const from = dragFromRef.current;
-    dragFromRef.current = null;
-    if (!from || sameSeat(from, ref)) return;
+  const dropErrorFor = (payload: DragPayload | null, targetSlot: number): string | null => {
+    if (!payload) return 'Nothing to drop.';
+    if (payload.kind === 'candidate') {
+      const result = applyPartnerAssignment(build, targetSlot, payload.creatureId);
+      return result.changed ? null : (result.error ?? null);
+    }
+    const result = applyPartnerSwap(build, payload.fromSlot, targetSlot);
+    return result.changed ? null : (result.error ?? null);
+  };
+
+  const onSlotDragOver = (e: ReactDragEvent<HTMLDivElement>, targetSlot: number) => {
+    const payload = dragRef.current;
+    if (!payload) return;
+    const error = dropErrorFor(payload, targetSlot);
+    if (error) return;
     e.preventDefault();
-    moveSeat(from, ref);
+    try {
+      e.dataTransfer.dropEffect = payload.kind === 'candidate' ? 'copy' : 'move';
+    } catch {
+      // ignore
+    }
+    if (dropSlot !== targetSlot) setDropSlot(targetSlot);
   };
 
-  // -------------------------------------------------------------------------
-  // Confirm + apply
-  // -------------------------------------------------------------------------
-  useEffect(() => {
-    if (confirming) confirmBtnRef.current?.focus();
-  }, [confirming]);
-
-  useEffect(() => {
-    if (!confirming) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setConfirming(false);
-        applyBtnRef.current?.focus({ preventScroll: true });
-      }
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
-  }, [confirming]);
-
-  const cancelConfirm = () => {
-    setConfirming(false);
-    applyBtnRef.current?.focus({ preventScroll: true });
+  const onSlotDragLeave = (e: ReactDragEvent<HTMLDivElement>, targetSlot: number) => {
+    const related = e.relatedTarget as Node | null;
+    if (related && e.currentTarget.contains(related)) return;
+    setDropSlot((prev) => (prev === targetSlot ? null : prev));
   };
 
-  const finishApply = () => {
-    if (applyResult.changedCount <= 0 || issues.length > 0) return;
-    const result: FusionBoardApplyResult = {
-      build: applyResult.build,
-      changedCount: applyResult.changedCount,
-      warnings: applyResult.warnings.map((warning) => warning.message),
-      summary: formatApplyToastSummary(applyResult.changedCount, applyResult.warnings.length),
-      draft,
-    };
-    setConfirming(false);
-    onApply(result);
-    onClose();
-  };
-
-  const handleApplyClick = () => {
-    if (!canApply) return;
-    if (confirming) {
-      finishApply();
+  const onSlotDrop = (e: ReactDragEvent<HTMLDivElement>, targetSlot: number) => {
+    const payload = dragRef.current;
+    if (!payload) return;
+    e.preventDefault();
+    const error = dropErrorFor(payload, targetSlot);
+    clearDrag();
+    if (error) {
+      onToast?.(error);
       return;
     }
-    if (overwrite.hasPrimaryOverwrite) {
-      setMoveFrom(null);
-      setNotice(null);
-      setConfirming(true);
-      return;
-    }
-    finishApply();
+    if (payload.kind === 'candidate') onAssignPartner(targetSlot, payload.creatureId);
+    else onSwapPartners(payload.fromSlot, targetSlot);
   };
 
-  // -------------------------------------------------------------------------
-  // Render helpers
-  // -------------------------------------------------------------------------
-  const renderNotice = () => {
-    if (!notice) return null;
-    const Icon = notice.tone === 'warn' ? AlertTriangle : notice.tone === 'ok' ? Check : Info;
-    const swapIndex = notice.swapPairIndex;
-    return (
-      <div className={`fb-notice is-${notice.tone}`} role="status" aria-live="polite">
-        <Icon size={14} aria-hidden="true" />
-        <span className="fb-notice-text">{notice.text}</span>
-        {swapIndex != null ? (
-          <button type="button" className="btn btn-sm fb-notice-action" onClick={() => swapRoles(swapIndex)}>
-            <ArrowLeftRight size={12} aria-hidden="true" /> Swap roles
-          </button>
-        ) : null}
-        <button type="button" className="fb-notice-x" onClick={() => setNotice(null)} aria-label="Dismiss message">
-          <X size={13} aria-hidden="true" />
-        </button>
-      </div>
-    );
-  };
-
-  const renderTray = () => (
-    <div className="fb-tray" role="group" aria-label="Roster tray">
-      <div className="fb-tray-head">
-        <span className="fb-tray-title">
-          Roster tray
-          <span className="fb-tray-count" title={`${roster.length} of ${ROSTER_CAP} roster tokens`}>{roster.length}/{ROSTER_CAP}</span>
-        </span>
-        <div className="fb-tray-actions">
-          <label className="fb-order" htmlFor={orderSelectId}>
-            <span>Order</span>
-            <select
-              id={orderSelectId}
-              className="select select-sm"
-              value={pairOrder}
-              onChange={(e) => {
-                const next: FusionPairOrder = e.target.value === 'pair-by-pair' ? 'pair-by-pair' : 'primaries-first';
-                setPairOrder(next);
-                setNotice({
-                  text: `Seat and pairing order: ${next === 'primaries-first' ? 'Primaries first' : 'Pair by pair'}.`,
-                  tone: 'info',
-                });
-              }}
-              title="Order used for Pair in order and for auto-advancing the focused seat"
-            >
-              <option value="primaries-first">Primaries first</option>
-              <option value="pair-by-pair">Pair by pair</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            className="btn btn-sm fb-pair-btn"
-            onClick={pairRoster}
-            disabled={roster.length === 0}
-            title={roster.length === 0
-              ? 'Add creatures to the roster tray first'
-              : `Fill the 12 seats from ${roster.length} roster token${roster.length === 1 ? '' : 's'} (${pairOrder === 'primaries-first' ? 'primaries first' : 'pair by pair'})`}
-          >
-            Pair in order
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            onClick={clearRoster}
-            disabled={roster.length === 0}
-            aria-label="Clear roster tray"
-          >
-            Clear roster
-          </button>
-        </div>
-      </div>
-      {rosterGroups.length > 0 ? (
-        <div className="fb-tray-tokens" aria-label="Roster tokens">
-          {rosterGroups.map(({ id, count }) => {
-            const c = index.creatureById.get(id);
-            const nm = c?.name ?? id;
-            return (
-              <div className="fb-token" key={id}>
-                <button
-                  type="button"
-                  className="fb-token-main"
-                  onClick={() => seatCreature(id)}
-                  title={`Seat ${nm} into ${seatLabel(focusedSeat)}`}
-                  aria-label={`Seat ${nm} into ${seatLabel(focusedSeat)} (${count} in roster)`}
-                >
-                  <CreatureSprite name={nm} sprite={c?.sprite} klass={c?.klass} size="xs" />
-                  <span className="fb-token-name">{nm}</span>
-                  {count > 1 ? <span className="fb-token-count" title={`${count} copies in roster tray`}>×{count}</span> : null}
-                </button>
-                <button
-                  type="button"
-                  className="fb-token-remove"
-                  onClick={() => removeRosterOne(id)}
-                  aria-label={`Remove one ${nm} from roster tray`}
-                  title="Remove one from roster"
-                >
-                  <X size={12} aria-hidden="true" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <p className="fb-tray-empty">
-          Roster empty — use <strong>+</strong> on a library row, then <strong>Pair in order</strong>.
-        </p>
-      )}
-    </div>
-  );
-
-  const renderLibraryRow = (entry: CreatureLibraryEntry) => {
-    const c = entry.creature;
-    const copies = usage.total[c.id] ?? 0;
-    const seatedCopies = usage.seats[c.id] ?? 0;
-    const rosterCopies = usage.roster[c.id] ?? 0;
-    const copyTitle = `${copies} cop${copies === 1 ? 'y' : 'ies'} in draft (${seatedCopies} in seats, ${rosterCopies} in roster)`;
-    const metaBits = [
-      c.klass || 'Unknown class',
-      c.family,
-      entry.realmDepth != null ? `RD ${entry.realmDepth}` : null,
-    ].filter(Boolean);
-    return (
-      <div className="fb-row" role="listitem" key={c.id}>
-        <button
-          type="button"
-          className="fb-row-main"
-          onClick={() => seatCreature(c.id)}
-          aria-label={`Seat ${c.name} into ${seatLabel(focusedSeat)}${copies > 0 ? ` (${copies} already in draft)` : ''}`}
-          title={`Seat ${c.name} into ${seatLabel(focusedSeat)}`}
-        >
-          <CreatureSprite name={c.name} sprite={c.sprite} klass={c.klass} size="sm" />
-          <span className="fb-row-text">
-            <span className="fb-row-title">
-              <span className="fb-row-name">{c.name}</span>
-              {copies > 0 ? <span className="fb-row-copies" title={copyTitle}>×{copies}</span> : null}
-              {c.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
-            </span>
-            <span className="fb-row-sub">{metaBits.join(' · ')}</span>
-            <span className="fb-row-trait" title={c.traitName || 'No innate trait listed'}>
-              {c.traitName || 'No innate trait listed'}
-            </span>
-          </span>
-        </button>
-        <button
-          type="button"
-          className="fb-row-add"
-          onClick={() => addToRoster(c.id)}
-          disabled={rosterFull}
-          aria-label={`Add ${c.name} to roster tray${copies > 0 ? ` (${copies} already in draft)` : ''}`}
-          title={rosterFull ? `Roster tray is full (${ROSTER_CAP})` : `Add ${c.name} to roster tray`}
-        >
-          <Plus size={15} aria-hidden="true" />
-        </button>
-      </div>
-    );
-  };
-
-  const renderLibrary = () => (
-    <section className="fb-library" aria-label="Creature library">
-      <div className="fb-lib-head">
-        <div className="fb-lib-topline">
-          <span className="eyebrow">Creature library</span>
-          <span className="fb-lib-target" title="Library rows seat into the focused seat">
-            Seat: <strong>{seatLabel(focusedSeat)}</strong>
-          </span>
-        </div>
-        <div className="search-field fb-search">
-          <Search size={14} aria-hidden="true" />
-          <input
-            type="search"
-            value={filters.query}
-            onChange={(e) => updateFilters({ query: e.target.value })}
-            placeholder="Search name, trait, class, family, race…"
-            aria-label="Search creatures by name, trait, class, family, or race"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          {filters.query ? (
-            <button
-              type="button"
-              className="search-clear"
-              onClick={() => updateFilters({ query: '' })}
-              aria-label="Clear creature search"
-            >
-              <X size={12} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-        <div className="fb-filters">
-          <select
-            className="select select-sm"
-            value={filters.klass}
-            onChange={(e) => updateFilters({ klass: e.target.value })}
-            aria-label="Filter by class"
-          >
-            <option value="">All classes</option>
-            {FUSION_CLASSES.map((k) => <option key={k} value={k}>{k}</option>)}
-          </select>
-          <select
-            className="select select-sm"
-            value={filters.family}
-            onChange={(e) => updateFilters({ family: e.target.value })}
-            aria-label="Filter by family"
-          >
-            <option value="">All families</option>
-            {families.map((f) => <option key={f} value={f}>{f}</option>)}
-          </select>
-          <select
-            className="select select-sm"
-            value={filters.theme}
-            onChange={(e) => updateFilters({ theme: e.target.value })}
-            aria-label="Filter by theme"
-          >
-            <option value="">All themes</option>
-            {CREATURE_THEMES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
-          </select>
-          <select
-            className="select select-sm"
-            value={filters.usage}
-            onChange={(e) => updateFilters({ usage: e.target.value as FusionLibraryFilters['usage'] })}
-            aria-label="Filter by draft usage"
-          >
-            <option value="all">Any usage</option>
-            <option value="in-plan">In plan (seats/roster)</option>
-            <option value="unused">Unused</option>
-          </select>
-          <select
-            className="select select-sm fb-sort"
-            value={filters.sort}
-            onChange={(e) => updateFilters({ sort: e.target.value as FusionLibraryFilters['sort'] })}
-            aria-label="Sort creatures"
-          >
-            <option value="name">Sort: Name (A–Z)</option>
-            <option value="total">Sort: Total stats (high → low)</option>
-            <option value="health">Sort: Health (high → low)</option>
-            <option value="realm">Sort: Realm depth (early → deep)</option>
-          </select>
-        </div>
-        <div className="fb-lib-status">
-          <span>
-            <strong>{formatNumber(filteredCreatures.length)}</strong> of {formatNumber(libraryEntries.length)} creatures
-          </span>
-          <span className="fb-lib-hint" title="Click a creature row to seat it in the focused seat; use + to add it to the roster tray">
-            + adds to tray
-          </span>
-        </div>
-      </div>
-      <div className="fb-lib-list" role="list" aria-label="Creature results">
-        {shownCreatures.map((entry) => renderLibraryRow(entry))}
-        {filteredCreatures.length === 0 ? (
-          <div className="fb-lib-empty">
-            <span>No creatures match these filters.</span>
-            <button type="button" className="btn btn-sm" onClick={resetFilters}>Reset filters</button>
-          </div>
-        ) : null}
-        {filteredCreatures.length > shownCreatures.length ? (
-          <div className="fb-lib-more-wrap">
-            <button
-              type="button"
-              className="btn btn-sm fb-lib-more"
-              onClick={() => setVisibleLimit((n) => n + FUSION_LIBRARY_MORE_STEP)}
-            >
-              Show {Math.min(FUSION_LIBRARY_MORE_STEP, filteredCreatures.length - shownCreatures.length)} more
-              {' '}({formatNumber(filteredCreatures.length - shownCreatures.length)} remaining)
-            </button>
-          </div>
-        ) : null}
-      </div>
-    </section>
-  );
-
-  const renderSeat = (pairIndex: number, role: FusionSeatRole) => {
-    const pair = draft.pairs?.[pairIndex] ?? { primary: null, partner: null };
-    const value = role === 'primary' ? pair.primary : pair.partner;
-    const creature = value ? index.creatureById.get(value) ?? null : null;
-    const ref: FusionSeatRef = { pairIndex, role };
-    const isFocused = sameSeat(focusedSeat, ref);
-    const isArmed = sameSeat(moveFrom, ref);
-    const roleLetter = role === 'primary' ? 'P' : 'F';
-    const roleTitle = role === 'primary' ? 'Primary' : 'Fusion partner';
-    const cls = `fb-seat${creature ? ' is-filled' : ' is-empty'}${isFocused ? ' is-focused' : ''}${isArmed ? ' is-armed' : ''}`;
-
-    if (!creature) {
-      const cta = role === 'primary' ? 'Choose primary' : 'Choose partner';
-      const needsPrimary = role === 'partner' && !pair.primary;
-      const sub = needsPrimary
-        ? 'Needs a primary first'
-        : isFocused
-          ? 'Focused — pick a creature'
-          : 'Tap to focus';
-      return (
-        <div
-          className={cls}
-          key={`${pairIndex}-${role}`}
-          role="group"
-          aria-label={`${pairLabel(pairIndex)} ${roleTitle} seat, empty`}
-          onDragOver={(e) => onSeatDragOver(e, ref)}
-          onDrop={(e) => onSeatDrop(e, ref)}
-        >
-          <button
-            type="button"
-            className="fb-seat-main fb-seat-empty"
-            onClick={() => handleSeatClick(ref)}
-            aria-pressed={isFocused}
-            aria-label={`${cta} for ${pairLabel(pairIndex)} (${roleTitle} seat${isFocused ? ', focused' : ''})`}
-          >
-            <span className={`fb-role is-${role}`} aria-hidden="true">{roleLetter}</span>
-            <span className="fb-seat-empty-text">
-              <span className="fb-seat-empty-title">{cta}</span>
-              <span className="fb-seat-empty-sub">{sub}</span>
-            </span>
-          </button>
-        </div>
-      );
-    }
-
-    const seatCopies = usage.seats[creature.id] ?? 0;
-    const removeLabel = role === 'primary'
-      ? `Remove ${creature.name}${pair.partner ? ' and its fusion partner' : ''} from ${pairLabel(pairIndex)}`
-      : `Clear fusion partner ${creature.name} from ${pairLabel(pairIndex)}`;
+  // ---------------------------------------------------------------------------
+  // Render: slot rail
+  // ---------------------------------------------------------------------------
+  const renderSlot = (view: SlotView) => {
+    const { index: i, primary, partner, conflictCount } = view;
+    const active = i === slotIndex;
+    const isDrop = dropSlot === i && !!dragPayload;
+    const partnerTraitName = partner ? view.fusedTraitName : 'No partner';
+    const slotAria = `Slot ${pad2(i + 1)}: ${primary?.name ?? 'Empty slot'}${partner ? ` fused with ${partner.name}` : ', no fusion partner'}.`
+      + `${partner ? ` Fused trait ${partnerTraitName}.` : ''}`
+      + `${conflictCount > 0 ? ` ${conflictCount} conflict${conflictCount === 1 ? '' : 's'}.` : ''}`
+      + `${active ? ' Focused slot.' : ' Activate to focus this slot.'}`;
     return (
       <div
-        className={cls}
-        key={`${pairIndex}-${role}`}
-        role="group"
-        aria-label={`${pairLabel(pairIndex)} ${roleTitle} seat`}
-        onDragOver={(e) => onSeatDragOver(e, ref)}
-        onDrop={(e) => onSeatDrop(e, ref)}
+        key={i}
+        className={`fz-slot${active ? ' is-active' : ''}${isDrop ? ' is-drop' : ''}`}
+        role="listitem"
+        style={{ '--i': i } as CSSProperties}
+        onDragOver={(e) => onSlotDragOver(e, i)}
+        onDragLeave={(e) => onSlotDragLeave(e, i)}
+        onDrop={(e) => onSlotDrop(e, i)}
       >
         <button
           type="button"
-          className="fb-seat-main fb-seat-filled"
-          onClick={() => handleSeatClick(ref)}
-          aria-pressed={isArmed}
-          aria-label={`${creature.name}, ${roleTitle} in ${pairLabel(pairIndex)}${isArmed
-            ? '. Selected for move or swap — activate another seat to move or swap'
-            : '. Activate to select, then activate another seat to move or swap'}`}
-          title={isArmed
-            ? 'Selected — click another seat to move or swap'
-            : 'Click to select, then click another seat to move or swap (or drag)'}
-          draggable
-          onDragStart={(e) => onSeatDragStart(e, ref)}
-          onDragEnd={onSeatDragEnd}
-        >
-          <span className={`fb-role is-${role}`} aria-hidden="true">{roleLetter}</span>
-          <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="sm" />
-          <span className="fb-seat-text">
-            <span className="fb-seat-name">
-              <span className="fb-seat-name-text">{creature.name}</span>
-              {seatCopies > 1 ? (
-                <span className="fb-copy-badge" title={`${seatCopies} copies across draft seats`}>×{seatCopies}</span>
-              ) : null}
-            </span>
-            <span className="fb-seat-meta">
-              {isArmed ? 'Moving — pick a seat' : `${creature.klass || 'Unknown'} · ${creature.family}`}
-            </span>
-          </span>
-        </button>
-        <button
-          type="button"
-          className="fb-seat-remove"
-          onClick={() => removeSeat(ref)}
-          aria-label={removeLabel}
-          title={role === 'primary'
-            ? (pair.partner ? 'Remove primary and its fusion partner' : 'Remove primary')
-            : 'Clear fusion partner'}
-        >
-          <X size={13} aria-hidden="true" />
-        </button>
-      </div>
-    );
-  };
-
-  const renderPairRow = (pairIndex: number) => {
-    const pair = draft.pairs?.[pairIndex] ?? { primary: null, partner: null };
-    const preview = pairPreviews[pairIndex];
-    const primary = pair.primary ? index.creatureById.get(pair.primary) ?? null : null;
-    const partner = pair.partner ? index.creatureById.get(pair.partner) ?? null : null;
-    const isFocusedPair = focusedSeat.pairIndex === pairIndex;
-    const diffEntry = diff.changes.find((c) => c.pairIndex === pairIndex);
-    const pairIssueCount = issues.filter((issue) => issue.pairIndex === pairIndex).length;
-    const warnCount = previewWarningCount(preview) + pairIssueCount;
-    const canSwap = !!pair.primary && !!pair.partner && pair.primary !== pair.partner;
-    const deltaTone = deltaClass(preview.totalDelta);
-    return (
-      <li
-        className={`fb-pair${isFocusedPair ? ' is-focused-pair' : ''}${diffEntry ? ' is-changed' : ''}`}
-        key={pairIndex}
-        aria-label={`${pairLabel(pairIndex)} for ${slotLabel(pairIndex)}`}
-      >
-        <div className="fb-pair-head">
-          <div className="fb-pair-id">
-            <span className="fb-pair-num">{pairLabel(pairIndex)}</span>
-            <ArrowRight size={11} aria-hidden="true" />
-            <span className="fb-pair-slot">{slotLabel(pairIndex)}</span>
-            {diffEntry ? <span className="mini-tag mini-gold">Changed</span> : null}
-            {pairIssueCount > 0 ? (
-              <span className="mini-tag mini-red">{pairIssueCount} issue{pairIssueCount === 1 ? '' : 's'}</span>
+          className="fz-slot-hit"
+          onClick={() => handleFocusSlot(i)}
+          aria-pressed={active}
+          aria-label={slotAria}
+        />
+        <div className="fz-slot-content" aria-hidden="true">
+          <div className="fz-slot-head">
+            <span className="fz-slot-rune">{pad2(i + 1)}</span>
+            {conflictCount > 0 ? (
+              <span
+                className="fz-slot-conflict"
+                title={`${conflictCount} conflict${conflictCount === 1 ? '' : 's'} on this slot`}
+              />
             ) : null}
+            <span className="fz-slot-trait">{partnerTraitName}</span>
           </div>
-          <div className="fb-pair-actions">
-            <button
-              type="button"
-              className="fb-mini-btn"
-              onClick={() => swapRoles(pairIndex)}
-              disabled={!canSwap}
-              aria-label={`Swap primary and fusion partner roles in ${pairLabel(pairIndex)}`}
-              title={canSwap
-                ? 'Swap primary and fusion partner roles'
-                : 'Both a primary and a different fusion partner are needed to swap roles'}
-            >
-              <ArrowLeftRight size={12} aria-hidden="true" /> Swap roles
-            </button>
-            <button
-              type="button"
-              className="fb-mini-btn"
-              onClick={() => clearPair(pairIndex)}
-              disabled={!pair.primary && !pair.partner}
-              aria-label={`Clear ${pairLabel(pairIndex)}`}
-              title={pair.partner ? 'Clear both primary and fusion partner' : 'Clear the primary seat'}
-            >
-              <X size={12} aria-hidden="true" /> Clear pair
-            </button>
-          </div>
-        </div>
-        <div className="fb-seats">
-          {renderSeat(pairIndex, 'primary')}
-          <div className="fb-seat-link">
+          <div className="fz-slot-mainrow">
+            <span className={`fz-slot-sprite is-p${primary ? '' : ' is-empty'}`}>
+              {primary
+                ? <CreatureSprite name={primary.name} sprite={primary.sprite} klass={primary.klass} size="xs" />
+                : <span className="fz-slot-sprite-ph">?</span>}
+            </span>
             <FusionSigil
               primaryClass={primary?.klass}
               partnerClass={partner?.klass}
-              fused={!!(pair.primary && pair.partner && pair.primary !== pair.partner)}
-              size={24}
-              animateKey={`${pair.primary ?? ''}|${pair.partner ?? ''}`}
-              label={`${pairLabel(pairIndex)} fusion link`}
+              fused={!!(primary && partner && primary.id !== partner.id)}
+              size={16}
+              animateKey={`slot-${i}-${primary?.id ?? ''}|${partner?.id ?? ''}`}
+              className="fz-slot-sigil"
+              label={`Slot ${pad2(i + 1)} fusion sigil`}
             />
+            <span className={`fz-slot-sprite is-s${partner ? '' : ' is-empty'}`}>
+              {partner
+                ? <CreatureSprite name={partner.name} sprite={partner.sprite} klass={partner.klass} size="xs" />
+                : <span className="fz-slot-sprite-ph">＋</span>}
+            </span>
+            <span className="fz-slot-primary">{primary?.name ?? 'Empty slot'}</span>
           </div>
-          {renderSeat(pairIndex, 'partner')}
         </div>
-        <div className="fb-pair-summary">
-          {pair.primary ? (
-            <>
-              <span className="fb-sum-item">
-                <span className="fb-sum-k">Effective class</span>
-                {preview.effectiveClass ? <ClassBadge klass={preview.effectiveClass} /> : <span>Unknown</span>}
-                {preview.classChanged && preview.primaryClass ? (
-                  <span className="fb-sum-was">was {preview.primaryClass}</span>
-                ) : null}
-              </span>
-              {pair.partner ? (
-                <span className={`fb-sum-item fb-sum-delta ${deltaTone}`} title="Total base stat change vs the primary creature (averaged, rounded down)">
-                  <span className="fb-sum-k">Total stats</span> <strong>{formatDelta(preview.totalDelta)}</strong>
-                </span>
-              ) : (
-                <span className="fb-sum-item fb-sum-k">No fusion partner yet</span>
-              )}
-              {warnCount > 0 ? (
-                <span className={`fb-sum-item ${pairIssueCount > 0 ? 'fb-sum-block' : 'fb-sum-warn'}`}>
-                  <AlertTriangle size={11} aria-hidden="true" /> {warnCount} warning{warnCount === 1 ? '' : 's'}
-                </span>
-              ) : (
-                <span className="fb-sum-item fb-sum-ok"><Check size={11} aria-hidden="true" /> No preview warnings</span>
-              )}
-            </>
-          ) : (
-            <span className="fb-sum-item fb-sum-k">Empty pair — choose a primary creature or pair from the roster tray.</span>
-          )}
-        </div>
-      </li>
+        <button
+          type="button"
+          className={`fz-slot-partner${partner ? '' : ' is-empty'}`}
+          draggable={!!partner}
+          onDragStart={partner ? (e) => startPartnerDrag(e, i) : undefined}
+          onDragEnd={clearDrag}
+          onClick={() => handleFocusSlot(i)}
+          title={partner ? 'Drag onto another slot to swap partners' : 'No fusion partner yet'}
+          aria-label={partner
+            ? `Slot ${pad2(i + 1)} partner ${partner.name}. Drag onto another slot to swap partners, or activate to focus.`
+            : `Slot ${pad2(i + 1)} has no fusion partner. Activate to focus.`}
+        >
+          <span className="fz-slot-plus" aria-hidden="true">＋</span>
+          <span className="fz-slot-partner-name">{partner?.name ?? 'No partner'}</span>
+        </button>
+      </div>
     );
   };
 
-  const renderPairList = () => (
-    <ol className="fb-pair-list" aria-label="Six slot-anchored fusion pairs">
-      {Array.from({ length: FUSION_PAIR_COUNT }, (_, i) => renderPairRow(i))}
-    </ol>
-  );
-
-  const renderPairsColumn = () => (
-    <section className="fb-pairs-col" aria-label="Fusion pairs board">
-      <div className="fb-pairs-top">
-        <div className="fb-pairs-head">
-          <div className="fb-pairs-title">
-            <span className="eyebrow">Fusion board</span>
-            <span className="fb-col-title">6 pairs · 12 seats</span>
-          </div>
-          <span className="fb-pair-hint-inline">Click a filled seat, then another, to move or swap</span>
-        </div>
-        {renderTray()}
-      </div>
-      {renderNotice()}
-      {renderPairList()}
-    </section>
-  );
-
-  const renderDraftChanges = () => {
-    const changes = applyResult.changes;
-    const warnings = applyResult.warnings;
+  // ---------------------------------------------------------------------------
+  // Render: candidate row + recommended shelf
+  // ---------------------------------------------------------------------------
+  const renderCandidate = (entry: CreatureLibraryEntry, rowIndex: number) => {
+    const c = entry.creature;
+    const isPartner = c.id === focused?.partnerId;
+    const isPrimary = c.id === focused?.primaryId;
+    const disabled = isPartner || isPrimary;
+    const usedCount = usageCounts[c.id] ?? 0;
+    const traitName = entry.traitName || c.traitName || 'No innate trait listed';
+    const classLabel = c.klass || 'Unknown class';
+    const metaBits: ReactNode[] = [
+      <span className="fz-cand-class" key="class">
+        <i className="fz-cls-dot" style={{ background: classColor(c.klass) }} aria-hidden="true" />
+        {highlightText(classLabel, filters.query)}
+      </span>,
+      <span className="fz-sep" key="sep1" aria-hidden="true">·</span>,
+      <span key="family">{highlightText(c.family || 'Unknown family', filters.query)}</span>,
+    ];
+    if (entry.realmDepth != null) {
+      metaBits.push(<span className="fz-sep" key="sep2" aria-hidden="true">·</span>);
+      metaBits.push(<span key="rd">RD {entry.realmDepth}</span>);
+    }
+    const actionLabel = isPartner
+      ? `Current partner for ${slotLabel(slotIndex)}`
+      : isPrimary
+        ? `Same as primary for ${slotLabel(slotIndex)}`
+        : `Fuse ${c.name} into ${slotLabel(slotIndex)}`;
     return (
-      <div className="fb-draft">
-        <div className="fb-pv-label">
-          Draft changes
-          <span className="fb-draft-count">{diff.changedCount} of 6 pairs changed</span>
-        </div>
-        {issues.length > 0 ? (
-          <div className="fb-warnings" role="alert">
-            {issues.map((issue, i) => (
-              <div
-                className="fb-warn-item is-blocking"
-                key={`issue-${issue.code}-${issue.pairIndex}-${issue.seat ?? 'pair'}-${i}`}
-              >
-                <AlertTriangle size={14} aria-hidden="true" />
-                <div>
-                  <strong>Blocking issue</strong>
-                  <p>{issue.message}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : null}
-        {changes.length === 0 ? (
-          <p className="fb-pv-note">No changes yet. Seat creatures on the board to queue changes for this draft.</p>
-        ) : (
-          <ul className="fb-draft-list">
-            {changes.map((change) => {
-              const beforePrimary = change.fromCreatureId ? nameOf(change.fromCreatureId) : 'Empty';
-              const before = change.fromFusionId ? `${beforePrimary} + ${nameOf(change.fromFusionId)}` : beforePrimary;
-              const afterPrimary = change.toCreatureId ? nameOf(change.toCreatureId) : 'Empty';
-              const after = change.toFusionId ? `${afterPrimary} + ${nameOf(change.toFusionId)}` : afterPrimary;
-              return (
-                <li className="fb-draft-change" key={`change-${change.slotIndex}`}>
-                  <span className="fb-change-slot">{slotLabel(change.slotIndex)}</span>
-                  {before} <ArrowRight size={11} aria-hidden="true" className="fb-change-arrow" /> {after}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        <p className="fb-gear-note">
-          <Info size={12} aria-hidden="true" />
-          <span>
-            Gear stays in slots: Artifacts, Spell Gems, Nether Stones, notes, and Relic bearers stay on their
-            slot numbers — only the primary creature and fusion partner change.
+      <article
+        key={c.id}
+        className={`fz-cand${isPartner ? ' is-current' : ''}`}
+        role="listitem"
+        style={{ '--d': `${Math.min(rowIndex, 8) * 34}ms` } as CSSProperties}
+        data-cid={c.id}
+        draggable={!disabled}
+        onDragStart={disabled ? undefined : (e) => startCandidateDrag(e, c.id)}
+        onDragEnd={clearDrag}
+      >
+        <button
+          type="button"
+          className="fz-cand-pick"
+          onClick={() => onAssignPartner(slotIndex, c.id)}
+          disabled={disabled}
+          aria-label={actionLabel}
+          title={disabled ? actionLabel : `Fuse ${c.name} into ${slotLabel(slotIndex)}`}
+        >
+          <span className="fz-cand-sprite">
+            <CreatureSprite name={c.name} sprite={c.sprite} klass={c.klass} size="sm" />
           </span>
-        </p>
-        {warnings.length > 0 ? (
-          <div className="fb-draft-warnings">
-            <div className="fb-draft-warnings-title">
-              <AlertTriangle size={12} aria-hidden="true" /> Apply warnings ({warnings.length})
-            </div>
-            {warnings.map((warning, i) => {
-              const tone = warning.code === 'primary-replaced'
-                ? ' is-relic'
-                : warning.code === 'orphan-partner' || warning.code === 'self-fusion'
-                  ? ' is-blocking'
-                  : warning.code === 'gem-class'
-                    ? ' is-gem'
-                    : '';
-              return (
-                <p className={`fb-draft-warn${tone}`} key={`warn-${warning.code}-${warning.slotIndex}-${i}`}>
-                  {warning.message}
-                </p>
-              );
-            })}
-          </div>
-        ) : changes.length > 0 ? (
-          <p className="fb-pv-note fb-pv-ok">
-            <Check size={13} aria-hidden="true" />
-            <span>No apply warnings for this draft.</span>
-          </p>
-        ) : null}
-      </div>
+          <span className="fz-cand-body">
+            <span className="fz-cand-top">
+              <span className="fz-cand-name">{highlightText(c.name, filters.query)}</span>
+              {isPartner ? <span className="fz-cand-state is-current">Current partner</span> : null}
+              {isPrimary ? <span className="fz-cand-state is-same">Same as primary</span> : null}
+              {!isPartner && !isPrimary && usedCount > 0 ? (
+                <span
+                  className="fz-cand-used"
+                  title={`Used ${usedCount} time${usedCount === 1 ? '' : 's'} in this build's party`}
+                >
+                  In party ×{usedCount}
+                </span>
+              ) : null}
+            </span>
+            <span className="fz-cand-meta">{metaBits}</span>
+            <span className="fz-cand-trait">
+              <span className="fz-cand-trait-label">Innate</span>
+              <span className="fz-cand-trait-name">{highlightText(traitName, filters.query)}</span>{' '}
+              <span className="fz-cand-trait-text">
+                {entry.traitText
+                  ? <RichTraitText text={entry.traitText} query={filters.query} iconSize={13} />
+                  : <span className="fz-cand-trait-missing">Trait text is not documented in this snapshot.</span>}
+              </span>
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="fz-cand-fuse"
+          onClick={() => onAssignPartner(slotIndex, c.id)}
+          disabled={disabled}
+          aria-label={isPartner ? 'Current partner' : isPrimary ? 'Same as primary' : `Fuse with ${c.name}`}
+          title={isPartner
+            ? `Already fused with ${slotLabel(slotIndex)}`
+            : isPrimary
+              ? `Already the primary of ${slotLabel(slotIndex)}`
+              : `Fuse ${c.name} into ${slotLabel(slotIndex)}`}
+        >
+          {isPartner ? (<><Check size={11} aria-hidden="true" />Fused</>)
+            : isPrimary ? 'Primary'
+              : (<><Plus size={11} aria-hidden="true" />Fuse</>)}
+        </button>
+      </article>
     );
   };
 
-  const renderPreview = () => {
-    const hasPrimary = !!focusedPair.primary;
-    const hasPartner = !!focusedPair.partner;
-    const pairChanged = diff.changes.some((c) => c.pairIndex === focusedSeat.pairIndex);
-    const preview = focusedPreview;
-    const previewWarnings = previewWarningCount(preview);
+  const renderShelf = () => {
+    if (!showShelf) return null;
     return (
-      <section className="fb-pv" aria-label={`Fusion preview for ${pairLabel(focusedSeat.pairIndex)}`}>
-        <div className="fb-col-head">
-          <div className="fb-pv-title-row">
-            <span className="eyebrow">Fusion preview</span>
-            {pairChanged ? <span className="mini-tag mini-gold">Changed</span> : null}
-          </div>
-          <h3 className="fb-col-title">{pairLabel(focusedSeat.pairIndex)} · {slotLabel(focusedSeat.pairIndex)}</h3>
+      <section className="fz-shelf" aria-label={`Recommended partners for ${slotLabel(slotIndex)}`}>
+        <div className="fz-shelf-head">
+          <span className="fz-shelf-title">
+            <span className="fz-rc-dot" aria-hidden="true" />
+            Recommended for {slotLabel(slotIndex)}
+          </span>
         </div>
-        <div className="fb-pv-scroll">
-          <div className="fb-pv-parents">
-            <div className="fb-pv-parent">
-              <span className="eyebrow">Primary</span>
-              {focusedPrimaryCreature ? (
-                <div className="fb-pv-parent-row">
-                  <CreatureSprite
-                    name={focusedPrimaryCreature.name}
-                    sprite={focusedPrimaryCreature.sprite}
-                    klass={focusedPrimaryCreature.klass}
-                    size="md"
-                  />
-                  <div className="fb-pv-parent-text">
-                    <strong>{focusedPrimaryCreature.name}</strong>
-                    <span>{focusedPrimaryCreature.klass || 'Unknown class'} · {focusedPrimaryCreature.family}</span>
-                  </div>
-                </div>
-              ) : (
-                <span className="fb-pv-empty">No primary chosen</span>
-              )}
-            </div>
-            <FusionSigil
-              primaryClass={focusedPrimaryCreature?.klass}
-              partnerClass={focusedPartnerCreature?.klass}
-              fused={hasPrimary && hasPartner && focusedPair.primary !== focusedPair.partner}
-              size={32}
-              animateKey={`${focusedPair.primary ?? ''}|${focusedPair.partner ?? ''}`}
-              label={`${pairLabel(focusedSeat.pairIndex)} fusion preview sigil`}
-            />
-            <div className="fb-pv-parent fb-pv-parent-partner">
-              <span className="eyebrow">Fusion partner</span>
-              {focusedPartnerCreature ? (
-                <div className="fb-pv-parent-row">
-                  <CreatureSprite
-                    name={focusedPartnerCreature.name}
-                    sprite={focusedPartnerCreature.sprite}
-                    klass={focusedPartnerCreature.klass}
-                    size="md"
-                  />
-                  <div className="fb-pv-parent-text">
-                    <strong>{focusedPartnerCreature.name}</strong>
-                    <span>{focusedPartnerCreature.klass || 'Unknown class'} · {focusedPartnerCreature.family}</span>
-                  </div>
-                </div>
-              ) : (
-                <span className="fb-pv-empty">No partner chosen</span>
-              )}
-            </div>
-          </div>
-
-          {hasPrimary ? (
-            <BulkSweep
-              as="div"
-              triggerKey={`${focusedSeat.pairIndex}|${focusedPair.primary ?? ''}|${focusedPair.partner ?? ''}`}
-              className="fb-pv-sweep"
-            >
-              <div className="fb-pv-section">
-                <div className="fb-pv-label">Effective class</div>
-                <FusionClassDelta preview={preview} />
-              </div>
-              <div className="fb-pv-section">
-                <div className="fb-pv-label">
-                  Fused trait
-                  {preview.fusedTrait.doesNotStack ? <span className="pill pill-red">Does not stack</span> : null}
-                </div>
-                <FusionTraitBlock preview={preview} />
-              </div>
-              <div className="fb-pv-section">
-                <div className="fb-pv-label">Averaged base stats</div>
-                <FusionStatsTable preview={preview} />
-              </div>
-              <div className="fb-pv-section">
-                <div className="fb-pv-label">
-                  Slot conflicts
-                  {previewWarnings > 0 ? <span className="fb-pv-warncount">{previewWarnings}</span> : null}
-                </div>
-                <FusionPreviewWarnings preview={preview} showEmptyHint />
-              </div>
-              <div className="fb-pv-section">
-                <div className="fb-pv-label">Copy usage</div>
-                <FusionUsageList preview={preview} />
-              </div>
-            </BulkSweep>
-          ) : (
-            <div className="fb-pv-empty-block">
-              <p><strong>{pairLabel(focusedSeat.pairIndex)} is empty.</strong></p>
-              <p>
-                Click <em>Choose primary</em> on the board (or pick a creature from the library) to preview the fused
-                class, trait, and averaged base stats.
-              </p>
-              {hasPartner ? (
-                <p className="fb-pv-empty-warn">
-                  This pair has a partner without a primary — clear the pair or choose a primary before applying.
-                </p>
-              ) : null}
-            </div>
-          )}
-
-          {renderDraftChanges()}
+        <div className="fz-shelf-row">
+          {recommendations.map(({ entry, reasons }, idx) => {
+            const c = entry.creature;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className="fz-shelf-card"
+                style={{ '--i': idx } as CSSProperties}
+                onClick={() => onAssignPartner(slotIndex, c.id)}
+                title={reasons.join(' · ')}
+                aria-label={`Fuse ${c.name} into ${slotLabel(slotIndex)}. Innate trait: ${entry.traitName || 'not documented'}.`}
+              >
+                <CreatureSprite name={c.name} sprite={c.sprite} klass={c.klass} size="sm" />
+                <span className="fz-shelf-text">
+                  <span className="fz-shelf-name">{c.name}</span>
+                  <span className="fz-shelf-trait">{entry.traitName || 'No innate trait'}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
-        <div className="fb-pv-live" aria-live="polite" aria-atomic="true">{liveSummary}</div>
       </section>
     );
   };
 
-  const mobileStepIndex = MOBILE_STEPS.findIndex((step) => step.id === mobileStep);
-  const goBack = () => {
-    if (mobileStepIndex > 0) setMobileStep(MOBILE_STEPS[mobileStepIndex - 1].id);
-  };
-  const goNext = () => {
-    if (mobileStepIndex >= 0 && mobileStepIndex < MOBILE_STEPS.length - 1) {
-      setMobileStep(MOBILE_STEPS[mobileStepIndex + 1].id);
+  // ---------------------------------------------------------------------------
+  // Render: preview panel
+  // ---------------------------------------------------------------------------
+  const renderPreview = () => {
+    const view = focused;
+    if (!view) return null;
+    const primary = view.primary;
+    const partner = view.partner;
+    const preview = view.preview;
+    const hasPartner = !!view.partnerId;
+    const trait = view.partnerTrait;
+    const source = traitSourceLabel(trait);
+    const fusedName = partner
+      ? (trait?.name ?? (partner.traitName || 'Trait not documented'))
+      : 'No fused trait yet';
+    const materialName = trait?.materialName || partner?.materialName || '';
+    const stats = preview.baseStats;
+    const primaryStats = preview.primaryBaseStats;
+    const deltas = preview.statDeltas;
+    const showDelta = hasPartner && !!deltas;
+    const effClass = preview.effectiveClass ?? partner?.klass ?? primary?.klass ?? null;
+    const statusText = saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Storage error' : 'Saved automatically';
+    const hasClassShift = !!(hasPartner && preview.classChanged && primary?.klass && preview.effectiveClass);
+    const hasAnyConflict = view.selfFusion || view.orphanPartner
+      || preview.gemClassWarnings.length > 0 || preview.traitConflicts.length > 0;
+
+    const warningNodes: ReactNode[] = [];
+    if (view.selfFusion) {
+      warningNodes.push(
+        <div className="fz-warn-line is-blocking" key="self">
+          <AlertTriangle size={12} aria-hidden="true" />
+          <span>Self-fusion blocked · a creature cannot be fused with itself</span>
+        </div>,
+      );
     }
+    if (view.orphanPartner) {
+      warningNodes.push(
+        <div className="fz-warn-line is-blocking" key="orphan">
+          <AlertTriangle size={12} aria-hidden="true" />
+          <span>Missing primary creature · choose a primary before assigning a partner</span>
+        </div>,
+      );
+    }
+    if (hasClassShift) {
+      warningNodes.push(
+        <div className="fz-conflict-line is-shift" key="class-shift">
+          <ArrowLeftRight size={13} aria-hidden="true" />
+          <span>Effective class shifts from {primary!.klass} to {preview.effectiveClass}</span>
+        </div>,
+      );
+    }
+    preview.gemClassWarnings.forEach((warning) => {
+      warningNodes.push(
+        <div className="fz-warn-line is-gem" key={`gem-${warning.gemIndex}-${warning.spellId}`} title={warning.message}>
+          <AlertTriangle size={12} aria-hidden="true" />
+          <span>Spell Gem off-class: {warning.spellName} · {warning.gemClass} vs {warning.creatureClass}</span>
+        </div>,
+      );
+    });
+    preview.traitConflicts.forEach((conflict) => {
+      warningNodes.push(
+        <div className="fz-warn-line is-trait" key={`trait-${conflict.traitId}`} title={conflict.message}>
+          <AlertTriangle size={12} aria-hidden="true" />
+          <span>No-stack conflict: {conflict.traitName} ×{conflict.count}</span>
+        </div>,
+      );
+    });
+
+    return (
+      <aside className="fz-preview" ref={previewRef} aria-label={`Fusion preview for ${slotLabel(slotIndex)}`}>
+        <div className="fz-pv-head">
+          <div className="fz-pv-head-text">
+            <div className="fz-pv-kicker">Fusion Preview</div>
+            <h2 className="fz-pv-title">
+              <span className="fz-pv-slot">{slotLabel(slotIndex)}</span> · {primary?.name ?? 'Empty slot'}
+            </h2>
+          </div>
+          <button
+            type="button"
+            className="fz-replay-btn"
+            onClick={replayMerge}
+            aria-label="Replay merge animation"
+            title="Replay merge"
+          >
+            <RotateCcw size={14} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="fz-pv-body" key={slotIndex}>
+          {!primary ? (
+            <div className="fz-pv-empty">
+              <FusionSigil fused={false} size={46} label="Empty fusion slot" />
+              <p><strong>{slotLabel(slotIndex)} is empty.</strong></p>
+              <p>Pick a primary creature on the Edit tab, then choose a fusion partner here.</p>
+              {view.orphanPartner ? (
+                <p className="fz-pv-empty-warn">
+                  Missing primary creature — a partner cannot be fused without a primary. Clear the fusion or add a primary in Edit.
+                </p>
+              ) : null}
+              {view.partnerId ? (
+                <button type="button" className="fz-clear-btn" onClick={() => onClearPartner(slotIndex)}>
+                  Clear fusion
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <div className="fz-pair-stage">
+                <span className="fz-stage-bg" aria-hidden="true" />
+                <span className="fz-stage-runes" aria-hidden="true" />
+                <span className="fz-merge-flash" aria-hidden="true" />
+                <span className="fz-merge-burst" aria-hidden="true" />
+                <span className="fz-ember-field" aria-hidden="true">
+                  {MERGE_EMBERS.map((ember, i) => (
+                    <i
+                      key={i}
+                      style={{ '--ex': `${ember.ex}px`, '--ey': `${ember.ey}px`, '--ed': `${ember.ed}ms` } as CSSProperties}
+                    />
+                  ))}
+                </span>
+                <div className="fz-pair-side is-primary">
+                  <div className="fz-sprite-plate">
+                    <CreatureSprite name={primary.name} sprite={primary.sprite} klass={primary.klass} size="lg" />
+                  </div>
+                  <span className="fz-side-role">Primary</span>
+                  <span className="fz-side-name">{primary.name}</span>
+                </div>
+                <div className="fz-sigil-wrap">
+                  <FusionSigil
+                    primaryClass={primary.klass}
+                    partnerClass={partner?.klass}
+                    fused={!!(partner && primary.id !== partner.id)}
+                    size={62}
+                    animateKey={`${slotIndex}|${primary.id}|${partner?.id ?? ''}`}
+                    label={`${slotLabel(slotIndex)} fusion preview sigil`}
+                  />
+                </div>
+                <div className="fz-pair-side is-partner">
+                  {partner ? (
+                    <>
+                      <div className="fz-sprite-plate">
+                        <CreatureSprite name={partner.name} sprite={partner.sprite} klass={partner.klass} size="lg" />
+                      </div>
+                      <span className="fz-side-role">Partner</span>
+                      <span className="fz-side-name">{partner.name}</span>
+                    </>
+                  ) : (
+                    <>
+                      <div className="fz-sprite-plate is-empty" aria-hidden="true">
+                        <span className="fz-sprite-ph">＋</span>
+                      </div>
+                      <span className="fz-side-role">Partner</span>
+                      <span className="fz-side-name is-empty">No partner</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <div className="fz-class-row">
+                <span className="fz-class-label">Effective class</span>
+                {effClass ? (
+                  <Chip
+                    klass={effClass}
+                    className="fz-class-chip"
+                    icon={<GameIcon kind="class" id={effClass} size={15} label={effClass} />}
+                  >
+                    {effClass}
+                  </Chip>
+                ) : (
+                  <span className="fz-class-unknown">Unknown</span>
+                )}
+              </div>
+              <p className="fz-class-note">
+                {partner
+                  ? <>Partner sets class · primary is <b>{primary.klass || 'Unknown'}</b></>
+                  : <>No partner · class stays <b>{primary.klass || 'Unknown'}</b></>}
+              </p>
+
+              {partner ? (
+                <TraitBlock
+                  className="fz-fused-trait"
+                  kicker="Fused Trait"
+                  name={fusedName}
+                  tone="gold"
+                  text={trait?.text
+                    ? renderStatusText(trait.text, { iconSize: 15 })
+                    : (
+                      <span className="fz-pv-note">
+                        Trait text is not documented in this snapshot{partner.name ? ` for ${partner.name}` : ''}.
+                      </span>
+                    )}
+                  meta={materialName ? (
+                    <span className="fz-fchip">
+                      <span className="fz-fchip-key">Material</span>
+                      <span className="fz-fchip-val">{materialName}</span>
+                    </span>
+                  ) : undefined}
+                >
+                  <span
+                    className={`fz-fchip is-source${source === 'Unknown' ? ' is-unknown' : ''}`}
+                    aria-label={`Source: ${source}`}
+                  >
+                    <span className="fz-fchip-key">Source</span>
+                    <span className="fz-fchip-val">{source}</span>
+                  </span>
+                  {trait?.doesNotStack ? (
+                    <span
+                      className="fz-fchip is-danger"
+                      title="This trait does not stack when it appears in multiple trait slots."
+                    >
+                      Does not stack
+                    </span>
+                  ) : null}
+                </TraitBlock>
+              ) : (
+                <p className="fz-pv-no-trait">
+                  Add a fusion partner to make its innate trait this creature&apos;s Fused trait.
+                </p>
+              )}
+
+              <div className="fz-stats-block" aria-label="Fused base stats">
+                <div className="fz-stats-head">
+                  <span className="fz-stats-title">Fused base stats</span>
+                  <span className="fz-stats-legend">
+                    <span><b className="is-up">▲</b>gain</span>
+                    <span><b className="is-down">▼</b>loss</span>
+                  </span>
+                </div>
+                {stats ? (
+                  <>
+                    {STAT_ROWS.map((row) => {
+                      const before = primaryStats ? primaryStats[row.key] : stats[row.key];
+                      const after = stats[row.key];
+                      const delta = deltas ? deltas[row.key] : 0;
+                      return (
+                        <div className="fz-stat-row" key={row.key}>
+                          <span className="fz-stat-name">
+                            <GameIcon kind="stat" id={row.key} size={13} label={row.label} />
+                            {row.label}
+                          </span>
+                          <span className="fz-stat-before">{formatNumber(before)}</span>
+                          <span className="fz-stat-arrow" aria-hidden="true">→</span>
+                          <span className="fz-stat-after">{formatNumber(after)}</span>
+                          <span className={`fz-stat-delta ${showDelta ? deltaClass(delta) : 'is-zero'}`}>
+                            {showDelta ? formatDelta(delta) : '—'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                    <div className="fz-stat-row is-total">
+                      <span className="fz-stat-name">Total</span>
+                      <span className="fz-stat-before">{formatNumber(primaryStats ? primaryStats.total : stats.total)}</span>
+                      <span className="fz-stat-arrow" aria-hidden="true">→</span>
+                      <span className="fz-stat-after">{formatNumber(stats.total)}</span>
+                      <span className={`fz-stat-delta ${showDelta ? deltaClass(deltas?.total ?? 0) : 'is-zero'}`}>
+                        {showDelta ? formatDelta(deltas?.total ?? 0) : '—'}
+                      </span>
+                    </div>
+                    <p className="fz-stats-note">
+                      {hasPartner
+                        ? (partner?.baseStats
+                          ? 'Averaged with the partner, rounded down (floor).'
+                          : 'Partner has no documented base stats — stats kept.')
+                        : 'Primary base stats before fusion.'}
+                    </p>
+                  </>
+                ) : (
+                  <p className="fz-pv-note">No documented base stats for this creature.</p>
+                )}
+              </div>
+
+              <div className="fz-warnings">
+                {warningNodes}
+                {!hasAnyConflict && hasPartner && !hasClassShift ? (
+                  <div className="fz-conflict-line is-ok">
+                    <CheckCircle2 size={13} aria-hidden="true" />
+                    <span>No class or stacking conflicts</span>
+                  </div>
+                ) : null}
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="fz-pv-foot">
+          <span className={`fz-pv-saved${saveState === 'saving' ? ' is-saving' : ''}`} key={`saved-${savePulse}`}>
+            <span className="fz-pv-saved-dot" aria-hidden="true" />
+            <span>{statusText}</span>
+          </span>
+          <span className="fz-pv-dot" aria-hidden="true">·</span>
+          {undoAvailable ? (
+            <button type="button" className="fz-pv-undo" onClick={onUndo} aria-label="Undo last change">
+              Undo available
+            </button>
+          ) : (
+            <span className="fz-pv-undo-flat">{pairsLive} pair{pairsLive === 1 ? '' : 's'} live</span>
+          )}
+          {view.partnerId && view.primaryId ? (
+            <button
+              type="button"
+              className="fz-clear-btn"
+              onClick={() => onClearPartner(slotIndex)}
+              title="Clear this slot's fusion partner (undoable)"
+            >
+              Clear fusion
+            </button>
+          ) : null}
+        </div>
+      </aside>
+    );
   };
 
-  const mobileBody = (
-    <>
-      <div className="fb-steps" role="tablist" aria-label="Fusion Board steps">
-        {MOBILE_STEPS.map((step, i) => {
-          const active = mobileStep === step.id;
-          return (
-            <button
-              key={step.id}
-              type="button"
-              role="tab"
-              id={`fb-step-tab-${step.id}-${uid}`}
-              aria-selected={active}
-              aria-controls={`fb-step-panel-${uid}`}
-              className={`fb-step${active ? ' is-active' : ''}`}
-              onClick={() => setMobileStep(step.id)}
-            >
-              <span className="fb-step-num" aria-hidden="true">{i + 1}</span>
-              <span>{step.label}</span>
-              {step.id === 'review' && applyResult.changedCount > 0 ? (
-                <span className="fb-step-badge">{applyResult.changedCount}</span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
-      <div
-        className="fb-mobile"
-        id={`fb-step-panel-${uid}`}
-        role="tabpanel"
-        aria-labelledby={`fb-step-tab-${mobileStep}-${uid}`}
-      >
-        {mobileStep === 'roster' ? (
-          <div className="fb-mobile-pane fb-mobile-roster">
-            <div className="fb-mobile-target">
-              <label htmlFor={seatTargetId}>Seat to fill</label>
-              <select
-                id={seatTargetId}
-                className="select select-sm"
-                value={seatKey(focusedSeat)}
-                onChange={(e) => {
-                  const ref = parseSeatKey(e.target.value);
-                  if (ref) {
-                    setFocusedSeat(ref);
-                    setMoveFrom(null);
-                  }
-                }}
-              >
-                {orderedSeats(pairOrder).map((ref) => (
-                  <option key={seatKey(ref)} value={seatKey(ref)}>{seatLabel(ref)}</option>
-                ))}
-              </select>
-            </div>
-            {renderTray()}
-            {renderNotice()}
-            {renderLibrary()}
-          </div>
-        ) : null}
-        {mobileStep === 'pair' ? (
-          <div className="fb-mobile-pane fb-mobile-pair">
-            {renderTray()}
-            {renderNotice()}
-            <p className="fb-pair-hint">
-              Tap a filled seat to select it, then tap another seat to move or swap. Tap an empty seat to focus it,
-              then pick a creature from the Roster step.
-            </p>
-            {renderPairList()}
-          </div>
-        ) : null}
-        {mobileStep === 'review' ? (
-          <div className="fb-mobile-pane fb-mobile-review">
-            <div className="fb-pair-chips" role="group" aria-label="Choose a pair to review">
-              {Array.from({ length: FUSION_PAIR_COUNT }, (_, i) => {
-                const changed = diff.changes.some((c) => c.pairIndex === i);
-                const issuePair = issues.some((issue) => issue.pairIndex === i);
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    className={`chip fb-pair-chip${focusedSeat.pairIndex === i ? ' is-active' : ''}${issuePair ? ' is-blocking' : ''}`}
-                    aria-pressed={focusedSeat.pairIndex === i}
-                    onClick={() => {
-                      setFocusedSeat({ pairIndex: i, role: 'primary' });
-                      setMoveFrom(null);
-                    }}
-                  >
-                    {pairLabel(i)}{changed ? ' ·' : ''}{issuePair ? ' !' : ''}
-                  </button>
-                );
-              })}
-            </div>
-            {renderNotice()}
-            {renderPreview()}
-          </div>
-        ) : null}
-      </div>
-    </>
-  );
+  // ---------------------------------------------------------------------------
+  // Render: board
+  // ---------------------------------------------------------------------------
+  return (
+    <div className="fz-board" ref={rootRef}>
+      <aside className="fz-rail" aria-label="Party fusion slots">
+        <div className="fz-slots" role="list">
+          {slotViews.map((view) => renderSlot(view))}
+        </div>
+      </aside>
 
-  const desktopBody = (
-    <div className="fb-cols">
-      {renderLibrary()}
-      {renderPairsColumn()}
+      <section className="fz-browser" aria-label="Candidate partners">
+        <div className="fz-search-wrap">
+          <Search size={16} aria-hidden="true" className="fz-search-icon" />
+          <input
+            ref={searchRef}
+            type="search"
+            className="fz-search-input"
+            value={filters.query}
+            onChange={(e) => handleQueryChange(e.target.value)}
+            placeholder="Search traits, creatures, classes…"
+            aria-label="Search traits, creatures, classes"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {filters.query ? (
+            <button type="button" className="fz-search-clear" onClick={clearSearch} aria-label="Clear search">
+              <X size={12} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+
+        <div className="fz-filters">
+          <label className="fz-field">
+            <span className="fz-field-label">Class</span>
+            <span className="fz-select-wrap">
+              <select
+                className="fz-select"
+                value={filters.klass}
+                onChange={(e) => patchFilters({ klass: e.target.value })}
+                aria-label="Filter by class"
+              >
+                <option value="">All classes</option>
+                {FUSION_CLASSES.map((klass) => <option key={klass} value={klass}>{klass}</option>)}
+              </select>
+            </span>
+          </label>
+          <label className="fz-field">
+            <span className="fz-field-label">Family</span>
+            <span className="fz-select-wrap">
+              <select
+                className="fz-select"
+                value={filters.family}
+                onChange={(e) => patchFilters({ family: e.target.value })}
+                aria-label="Filter by family"
+              >
+                <option value="">All families</option>
+                {families.map((family) => <option key={family} value={family}>{family}</option>)}
+              </select>
+            </span>
+          </label>
+          <label className="fz-field">
+            <span className="fz-field-label">Theme</span>
+            <span className="fz-select-wrap">
+              <select
+                className="fz-select"
+                value={filters.theme}
+                onChange={(e) => patchFilters({ theme: e.target.value })}
+                aria-label="Filter by theme"
+              >
+                <option value="">All themes</option>
+                {CREATURE_THEMES.map((theme) => <option key={theme.id} value={theme.id}>{theme.label}</option>)}
+              </select>
+            </span>
+          </label>
+        </div>
+
+        <div className="fz-toolbar">
+          <span className="fz-result-count" role="status" aria-live="polite">
+            <span className="fz-rc-dot" aria-hidden="true" />
+            {formatNumber(filtered.length)} {filtersActive
+              ? (filtered.length === 1 ? 'match' : 'matches')
+              : (filtered.length === 1 ? 'creature' : 'creatures')}
+          </span>
+          <div className="fz-sort-field">
+            <label className="fz-sort-label" htmlFor={sortSelectId}>Sort</label>
+            <span className="fz-select-wrap">
+              <select
+                id={sortSelectId}
+                className="fz-select fz-sort-select"
+                value={filters.sort}
+                onChange={(e) => handleSortChange(e.target.value as FusionLibrarySort)}
+                aria-label="Sort creatures"
+                title={filters.sort === 'relevance' && hasQuery ? 'Relevance is selected automatically while searching' : undefined}
+              >
+                <option value="relevance">Relevance</option>
+                <option value="name">Name A–Z</option>
+                <option value="total">Total stats</option>
+                <option value="realm">Realm depth</option>
+              </select>
+            </span>
+            {showAutoBadge ? (
+              <span className="fz-auto-badge" title="Sort switched to Relevance automatically while searching">
+                Auto
+              </span>
+            ) : null}
+          </div>
+        </div>
+
+        {renderShelf()}
+
+        <div className="fz-cand-list" ref={listRef} role="list" aria-label="Filtered creatures">
+          {shown.map((entry, i) => renderCandidate(entry, i))}
+          {filtered.length === 0 ? (
+            <div className="fz-empty">
+              <span className="fz-empty-sigil" aria-hidden="true">
+                <FusionSigil fused={false} size={44} label="No matches" />
+              </span>
+              <h3>No creatures match</h3>
+              <p>Try another trait, creature, class, or family.</p>
+              <button type="button" className="fz-empty-reset" onClick={resetFilters}>Clear search &amp; filters</button>
+            </div>
+          ) : null}
+          {filtered.length > shown.length ? (
+            <div className="fz-list-more-wrap">
+              <button
+                type="button"
+                className="fz-list-more"
+                onClick={() => setVisibleLimit((n) => n + FUSION_LIBRARY_MORE_STEP)}
+              >
+                Show {Math.min(FUSION_LIBRARY_MORE_STEP, filtered.length - shown.length)} more
+                {' '}({formatNumber(filtered.length - shown.length)} remaining)
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </section>
+
       {renderPreview()}
     </div>
-  );
-
-  const overwriteSlots = overwrite.primaryReplacements.length + overwrite.primaryClearances.length;
-  const applyLabel = applyResult.changedCount > 0
-    ? `Apply ${applyResult.changedCount} change${applyResult.changedCount === 1 ? '' : 's'}`
-    : 'Apply';
-  const confirmLabel = `Confirm apply (${applyResult.changedCount})`;
-
-  const confirmPanel: ReactNode = confirming && canApply ? (
-    <div className="fb-confirm" role="region" aria-label="Confirm fusion changes">
-      <div className="fb-confirm-head">
-        <AlertTriangle size={17} aria-hidden="true" />
-        <div>
-          <strong>
-            Apply {applyResult.changedCount} change{applyResult.changedCount === 1 ? '' : 's'} and replace{' '}
-            {overwriteSlots} existing primary creature{overwriteSlots === 1 ? '' : 's'}?
-          </strong>
-          <p>
-            Gear stays in slots: Artifacts, Spell Gems, Nether Stones, and notes are untouched. Existing Relic bearers
-            stay on their slot numbers and follow the new creature or lose their bearer.
-          </p>
-        </div>
-        <button
-          type="button"
-          className="icon-btn fb-confirm-x"
-          onClick={cancelConfirm}
-          aria-label="Back to editing"
-        >
-          <X size={16} aria-hidden="true" />
-        </button>
-      </div>
-      <ul className="fb-confirm-list" aria-label="Primary seats being replaced">
-        {overwrite.primaryReplacements.map((change) => (
-          <li key={`replace-${change.slotIndex}`}>
-            <span className="fb-confirm-slot">{slotLabel(change.slotIndex)}</span>{' '}
-            {nameOf(change.fromCreatureId)} <ArrowRight size={11} aria-hidden="true" /> {nameOf(change.toCreatureId)}
-            {change.relicNames.length > 0 ? (
-              <span className="fb-confirm-relic">
-                {' '}· Relic {change.relicNames.join(', ')} stays bound to {slotLabel(change.slotIndex)} (new bearer:{' '}
-                {nameOf(change.toCreatureId)})
-              </span>
-            ) : (
-              <span className="fb-confirm-relic is-muted"> · No Relic bound to {slotLabel(change.slotIndex)}</span>
-            )}
-          </li>
-        ))}
-        {overwrite.primaryClearances.map((change) => (
-          <li key={`clear-${change.slotIndex}`}>
-            <span className="fb-confirm-slot">{slotLabel(change.slotIndex)}</span>{' '}
-            {nameOf(change.fromCreatureId)} <ArrowRight size={11} aria-hidden="true" /> Empty (removed)
-            {change.relicNames.length > 0 ? (
-              <span className="fb-confirm-relic">
-                {' '}· Relic {change.relicNames.join(', ')} stays bound to {slotLabel(change.slotIndex)} with no creature bearer
-              </span>
-            ) : (
-              <span className="fb-confirm-relic is-muted"> · No Relic bound to {slotLabel(change.slotIndex)}</span>
-            )}
-          </li>
-        ))}
-      </ul>
-      {applyResult.warnings.length > 0 ? (
-        <div className="fb-confirm-warnings" aria-label="Apply warnings">
-          <strong>
-            <AlertTriangle size={12} aria-hidden="true" /> {applyResult.warnings.length} warning
-            {applyResult.warnings.length === 1 ? '' : 's'} will be reported
-          </strong>
-          <ul>
-            {applyResult.warnings.map((warning, i) => (
-              <li key={`cw-${warning.code}-${warning.slotIndex}-${i}`}>{warning.message}</li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      <div className="fb-confirm-actions">
-        <button type="button" className="btn btn-sm" onClick={cancelConfirm}>Back</button>
-        <button ref={confirmBtnRef} type="button" className="btn btn-sm btn-primary" onClick={handleApplyClick}>
-          <Check size={14} aria-hidden="true" /> Apply {applyResult.changedCount} change
-          {applyResult.changedCount === 1 ? '' : 's'} — gear stays in slots
-        </button>
-      </div>
-    </div>
-  ) : null;
-
-  const footer = isMobile ? (
-    <div className="fb-foot fb-foot-mobile">
-      <div className="fb-foot-row">
-        <div className="fb-foot-left">
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={undo}
-            disabled={past.length === 0}
-            aria-label="Undo last board change"
-            title="Undo"
-          >
-            <Undo2 size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={redo}
-            disabled={future.length === 0}
-            aria-label="Redo board change"
-            title="Redo"
-          >
-            <Redo2 size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={resetDraft}
-            disabled={draftIsInitial}
-            aria-label="Reset draft to the current party"
-            title="Reset draft"
-          >
-            <RotateCcw size={15} aria-hidden="true" />
-          </button>
-        </div>
-        <span className={`fb-foot-summary${applyResult.warnings.length > 0 ? ' is-warn' : ''}`}>
-          {draftSummary}
-        </span>
-      </div>
-      <div className="fb-foot-row fb-foot-nav">
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={goBack}
-          disabled={mobileStepIndex <= 0}
-          aria-label="Previous step"
-        >
-          <ChevronLeft size={14} aria-hidden="true" /> Back
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={goNext}
-          disabled={mobileStepIndex >= MOBILE_STEPS.length - 1}
-          aria-label="Next step"
-        >
-          Next <ChevronRight size={14} aria-hidden="true" />
-        </button>
-        <span className="fb-foot-spacer" />
-        <button type="button" className="btn btn-sm btn-ghost fb-cancel-btn" onClick={onClose}>Cancel</button>
-        <button
-          ref={applyBtnRef}
-          type="button"
-          className={`btn btn-sm btn-primary fb-apply-btn${confirming ? ' is-confirming' : ''}`}
-          onClick={handleApplyClick}
-          disabled={!canApply}
-          title={applyDisabledReason}
-          aria-label={confirming ? confirmLabel : applyLabel}
-        >
-          {confirming ? <><Check size={14} aria-hidden="true" /> {confirmLabel}</> : applyLabel}
-        </button>
-      </div>
-    </div>
-  ) : (
-    <div className="fb-foot">
-      <div className="fb-foot-left">
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={undo}
-          disabled={past.length === 0}
-          aria-label="Undo last board change"
-          title="Undo"
-        >
-          <Undo2 size={15} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={redo}
-          disabled={future.length === 0}
-          aria-label="Redo board change"
-          title="Redo"
-        >
-          <Redo2 size={15} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm fb-reset-btn"
-          onClick={resetDraft}
-          disabled={draftIsInitial}
-          title="Reset draft to the current party"
-        >
-          <RotateCcw size={13} aria-hidden="true" /> Reset
-        </button>
-      </div>
-      <div className={`fb-foot-summary${applyResult.warnings.length > 0 ? ' is-warn' : ''}`}>{draftSummary}</div>
-      <div className="fb-foot-right">
-        <button type="button" className="btn btn-sm" onClick={onClose}>Cancel</button>
-        <button
-          ref={applyBtnRef}
-          type="button"
-          className={`btn btn-sm btn-primary fb-apply-btn${confirming ? ' is-confirming' : ''}`}
-          onClick={handleApplyClick}
-          disabled={!canApply}
-          title={applyDisabledReason}
-          aria-label={confirming ? confirmLabel : applyLabel}
-        >
-          {confirming ? <><Check size={14} aria-hidden="true" /> {confirmLabel}</> : applyLabel}
-        </button>
-      </div>
-    </div>
-  );
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title="Fusion Board"
-      subtitle="Arrange six slot-anchored pairs. Nothing changes on the build until you apply — gear, Relics, and notes stay on their slots."
-      size="xl"
-      className="fb-modal"
-      bodyClassName="fb-body"
-      footer={footer}
-    >
-      <div className="fb-shell">
-        {isMobile ? mobileBody : desktopBody}
-        {confirmPanel}
-      </div>
-    </Modal>
   );
 }

@@ -5,6 +5,8 @@ import './styles/base.css';
 import './styles/shell.css';
 import App from './App';
 import './styles/pob.css';
+import './styles/motion.css';
+import './styles/obsidian.css';
 
 registerSW({ immediate: true });
 

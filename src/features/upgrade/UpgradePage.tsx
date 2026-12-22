@@ -1,21 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, CheckCircle2, FileText, FlaskConical, PencilRuler,
-  Undo2,
+  AlertTriangle, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check, CheckCircle2, Copy, FileText, FlaskConical, Gem, Info,
+  Layers, PencilRuler, Plus, Shield, Sparkles, Star, Undo2,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds } from '../../lib/store';
+import { summarizeIssues, validateBuild } from '../../lib/build';
 import {
-  ATLAS_STAGE_META, STAGE_ENVELOPES, atlasGuideStage, atlasGuidesOf, buildsShareLoadout, evidenceLabel,
-  isAtlasGuideStageId, resolveGuideOrigin, stageEnvelopeSummary,
+  ATLAS_STAGE_META, STAGE_ENVELOPES, atlasGuideStage, atlasGuidesOf, buildsShareLoadout, isAtlasGuideStageId, resolveGuideOrigin,
+  stageEnvelopeSummary,
 } from '../../lib/atlasGuides';
-import { applyUpgradeActions, buildUpgradePlan } from '../../lib/progression';
+import { applyUpgradeActions, buildUpgradePlan, type UpgradeAction, type UpgradeCostTotals } from '../../lib/progression';
 import { sharedBuildsOf, sharedSpecLabel, stageFilterFor } from '../../lib/sharedBuilds';
-import type { Build } from '../../lib/types';
-import { EmptyState, Modal } from '../../components/ui';
+import type { Build, DataIndexes } from '../../lib/types';
+import { CreatureSprite, EmptyState, Modal } from '../../components/ui';
+import { Accordion, Chip, StatTile } from '../../components/obsidian';
+import { GameIcon } from '../../components/GameIcon';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
-import { uniqueBuildName } from '../guides/guideModel';
+import { guideSpecAccent, stageEnvelopePills, stageShortLabel, uniqueBuildName } from '../guides/guideModel';
 import {
   readAtlasPlanTarget, stageOptimizeRouteState, writeAtlasPlanTarget,
 } from './upgradeLinks';
@@ -27,6 +31,149 @@ import {
   type UpgradeTarget, type UpgradeTargetState,
 } from './upgradeModel';
 import './upgrade.css';
+
+const ROMAN_SLOTS = ['I', 'II', 'III', 'IV', 'V', 'VI'] as const;
+
+const CLASS_RGB: Record<string, string> = {
+  chaos: '240,122,90',
+  death: '167,139,250',
+  life: '111,207,151',
+  nature: '201,192,106',
+  sorcery: '111,184,240',
+};
+
+function classRgb(klass?: string | null): string {
+  return CLASS_RGB[String(klass ?? '').toLowerCase()] ?? '217,181,106';
+}
+
+/** Compress "cost is not modeled" notes into short tokens for a single muted line. */
+export function compactUnmodeledCosts(notes: readonly string[] | undefined): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of notes ?? []) {
+    if (typeof raw !== 'string') continue;
+    const text = raw
+      .trim()
+      .replace(/\s+(?:costs?\s+)?(?:\([^)]*\)\s*)?(?:is|are)\s+not modeled\.?$/i, '')
+      .replace(/\s+costs?\s+are\s+not modeled\.?$/i, '')
+      .trim();
+    if (!text) continue;
+    const key = text.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(text);
+  }
+  return out;
+}
+
+function costIcon(key: string, size = 14): ReactNode {
+  switch (key) {
+    case 'brimstone':
+      return <GameIcon kind="resource" id="brimstone" size={size} label="Brimstone" />;
+    case 'piety':
+      return <Sparkles size={size} aria-hidden="true" />;
+    case 'perkPoints':
+      return <Star size={size} aria-hidden="true" />;
+    case 'cardCopies':
+      return <Copy size={size} aria-hidden="true" />;
+    case 'guildRanks':
+      return <Shield size={size} aria-hidden="true" />;
+    case 'netherRarity':
+      return <Gem size={size} aria-hidden="true" />;
+    default:
+      return <Sparkles size={size} aria-hidden="true" />;
+  }
+}
+
+function costShortLabel(key: string): string {
+  switch (key) {
+    case 'brimstone': return 'Brimstone';
+    case 'piety': return 'Piety';
+    case 'perkPoints': return 'pts';
+    case 'cardCopies': return 'copies';
+    case 'guildRanks': return 'ranks';
+    case 'netherRarity': return 'rarity';
+    default: return 'cost';
+  }
+}
+
+function groupIcon(category: string): ReactNode {
+  switch (category) {
+    case 'perk-order':
+    case 'relic':
+    case 'artifact-tier':
+    case 'artifact-extra':
+      return <Layers size={13} aria-hidden="true" />;
+    case 'card':
+      return <Copy size={13} aria-hidden="true" />;
+    case 'guild':
+      return <Shield size={13} aria-hidden="true" />;
+    case 'gem-spell':
+    case 'gem-tier':
+    case 'gem-property':
+    case 'gem-slots':
+    case 'nether':
+      return <Gem size={13} aria-hidden="true" />;
+    case 'anointment':
+    case 'ascension':
+      return <Star size={13} aria-hidden="true" />;
+    default:
+      return <Sparkles size={13} aria-hidden="true" />;
+  }
+}
+
+interface TargetTile {
+  slot: number;
+  name: string | null;
+  sprite: string | null;
+  klass: string | null;
+  fusionName: string | null;
+  fusionSprite: string | null;
+  fusionKlass: string | null;
+  title: string;
+}
+
+function targetPartyTiles(build: Build, index: DataIndexes): TargetTile[] {
+  return Array.from({ length: 6 }, (_, i) => {
+    const slot = build.party?.[i];
+    const creature = slot?.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+    if (!creature) {
+      return {
+        slot: i + 1, name: null, sprite: null, klass: null,
+        fusionName: null, fusionSprite: null, fusionKlass: null,
+        title: `Empty slot ${ROMAN_SLOTS[i]}`,
+      };
+    }
+    const fusion = slot?.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
+    return {
+      slot: i + 1,
+      name: creature.name,
+      sprite: creature.sprite,
+      klass: creature.klass,
+      fusionName: fusion?.name ?? null,
+      fusionSprite: fusion?.sprite ?? null,
+      fusionKlass: fusion?.klass ?? null,
+      title: fusion
+        ? `Slot ${i + 1} · ${creature.name} · Fusion: ${fusion.name}`
+        : `Slot ${i + 1} · ${creature.name}`,
+    };
+  });
+}
+
+function sumGroupCosts(actions: readonly UpgradeAction[]): UpgradeCostTotals {
+  const totals: UpgradeCostTotals = {
+    brimstone: 0, piety: 0, perkPoints: 0, cardCopies: 0, guildRanks: 0, netherRarity: 0, unmodeled: [],
+  };
+  for (const action of actions) {
+    totals.brimstone += Math.max(0, action.cost.brimstone ?? 0);
+    totals.piety += Math.max(0, action.cost.piety ?? 0);
+    totals.perkPoints += Math.max(0, action.cost.perkPoints ?? 0);
+    totals.cardCopies += Math.max(0, action.cost.cardCopies ?? 0);
+    totals.guildRanks += Math.max(0, action.cost.guildRanks ?? 0);
+    totals.netherRarity += Math.max(0, action.cost.netherRarity ?? 0);
+  }
+  return totals;
+}
 
 export function UpgradePage() {
   const { id } = useParams<{ id: string }>();
@@ -151,6 +298,15 @@ function UpgradeWorkspace({ build }: { build: Build }) {
   const originNextId = originResolution && originStage ? nextGuideStageId(originResolution.guide, originStage.id) : null;
   const originNextStage = originResolution && originNextId ? atlasGuideStage(originResolution.guide, originNextId) : null;
   const isOnTarget = !!target && buildsShareLoadout(build, target.build, data);
+  const targetValidation = useMemo(
+    () => (target ? summarizeIssues(validateBuild(target.build, data, index)) : null),
+    [target, data, index],
+  );
+  const targetTiles = useMemo(
+    () => (target ? targetPartyTiles(target.build, index) : []),
+    [target, index],
+  );
+  const targetFilled = target ? (target.build.party ?? []).filter((s) => !!s?.creatureId).length : 0;
 
   const savedOptions = useMemo(() => {
     const specId = build.specializationId;
@@ -270,62 +426,106 @@ function UpgradeWorkspace({ build }: { build: Build }) {
     : null;
   const groups = plan ? groupUpgradeActions(plan.actions) : [];
   const env = target?.kind === 'atlas' ? STAGE_ENVELOPES[target.stage.id] : null;
+  const unmodeledFull = plan?.summary.cost.unmodeled ?? [];
+  const unmodeledShort = compactUnmodeledCosts(unmodeledFull);
+  const unmodeledLine = unmodeledShort.length > 4
+    ? [...unmodeledShort.slice(0, 4), `+${unmodeledShort.length - 4} more`]
+    : unmodeledShort;
+  const targetAccent = target?.kind === 'atlas'
+    ? guideSpecAccent(target.guide)
+    : guideSpecAccent({ specializationId: target?.build.specializationId ?? '' });
+  const onStageLabel = originResolution && originStage ? ATLAS_STAGE_META[originStage.id].label : null;
+  const targetLabelShort = target
+    ? (target.kind === 'atlas' ? ATLAS_STAGE_META[target.stage.id].label : target.label)
+    : null;
+  const guideSelectValue = targetState?.kind === 'atlas' ? targetState.guideId : '';
+  const stageSelectValue = target?.kind === 'atlas' ? target.stage.id : '';
+  const selectedGuideTitle = guideOptions.find((o) => o.guide.id === guideSelectValue)?.guide.name;
+  const selectedStageTitle = currentGuide && currentStage
+    ? `${ATLAS_STAGE_META[currentStage.id].label} · ${ATLAS_STAGE_META[currentStage.id].band}`
+    : undefined;
 
   return (
     <div className="upgrade-page">
       <BuildWorkspaceNav build={build} />
       <header className="upgrade-head">
-        <div className="upgrade-head-inner">
+        <div className="page-wrap upgrade-head-row">
           <div className="upgrade-head-main">
-            <div className="upgrade-title-row">
+            <div className="upgrade-head-top">
               <span className="upgrade-kicker">Upgrade plan</span>
-              <h1>{build.name || 'Untitled build'}</h1>
-              {spec && <span className="spec-tag">{spec.name}</span>}
-              {isOnTarget && (
-                <span className="upgrade-on-target-badge" title="This build matches the selected target snapshot">
-                  <CheckCircle2 size={12} aria-hidden="true" /> On target
-                </span>
-              )}
+              <div className="upgrade-path" aria-label="Upgrade path">
+                <span className="upgrade-path-k">On stage:</span>
+                {originResolution && originStage ? (
+                  <span
+                    className={`upgrade-on-stage-pill${originResolution.exact ? '' : ' is-edited'}`}
+                    title={`${originResolution.guide.name} · ${ATLAS_STAGE_META[originStage.id].stageLabel}${originResolution.exact ? '' : ' · locally edited'}`}
+                  >
+                    {ATLAS_STAGE_META[originStage.id].label}
+                    {!originResolution.exact && <em> · edited</em>}
+                  </span>
+                ) : (
+                  <span className="upgrade-on-stage-pill is-none" title="This build is not on an Atlas guide stage">—</span>
+                )}
+                <span className="upgrade-path-arrow" aria-hidden="true"><i /><ArrowRight size={13} /></span>
+                <span className="upgrade-path-k">Target:</span>
+                {target ? (
+                  <span
+                    className="upgrade-target-pill"
+                    title={target.kind === 'atlas' ? `${target.guide.name} · ${ATLAS_STAGE_META[target.stage.id].stageLabel}` : target.label}
+                  >
+                    {targetLabelShort}
+                  </span>
+                ) : (
+                  <span className="upgrade-target-pill is-empty">Not chosen</span>
+                )}
+                {isOnTarget && (
+                  <span className="upgrade-on-target-badge" title="This build matches the selected target snapshot">
+                    <CheckCircle2 size={12} aria-hidden="true" /> On target
+                  </span>
+                )}
+              </div>
             </div>
             <div className="upgrade-head-meta">
-              {originResolution && originStage && originResolution.exact && (
-                <span className="upgrade-on-stage-pill">
-                  On stage: {originResolution.guide.name} · {ATLAS_STAGE_META[originStage.id].label}
+              {originResolution && originStage ? (
+                <span className={`upgrade-head-origin${originResolution.exact ? '' : ' is-edited'}`}>
+                  {originResolution.exact ? 'On stage' : 'Locally edited from'} {originResolution.guide.name} · {ATLAS_STAGE_META[originStage.id].stageLabel}
                 </span>
-              )}
-              {originResolution && originStage && !originResolution.exact && (
-                <span className="upgrade-on-stage-pill is-edited">
-                  Locally edited from {originResolution.guide.name} · {ATLAS_STAGE_META[originStage.id].label}
-                </span>
-              )}
-              {target && (
-                <span className="upgrade-target-pill">
-                  Target: {target.kind === 'atlas'
-                    ? `${target.guide.name} · ${ATLAS_STAGE_META[target.stage.id].label}`
-                    : target.label}
-                </span>
+              ) : (
+                <span className="upgrade-head-origin">{build.name || 'Untitled build'}{spec ? ` · ${spec.name}` : ''}</span>
               )}
             </div>
           </div>
-          <div className="upgrade-head-actions">
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost upgrade-undo-btn"
-              onClick={handleUndo}
-              disabled={!canUndo(build.id)}
-              title="Undo the last change to this build"
-            >
-              <Undo2 size={13} aria-hidden="true" /> Undo
-            </button>
-            <Link to={`/build/${build.id}`} className="btn btn-sm upgrade-head-link">
-              <PencilRuler size={13} aria-hidden="true" /> Edit build
-            </Link>
-            <Link to={`/build/${build.id}/numbers`} className="btn btn-sm upgrade-head-link">
-              Numbers
-            </Link>
-            <Link to={`/build/${build.id}/playbook`} className="btn btn-sm upgrade-head-link">
-              <FileText size={13} aria-hidden="true" /> Playbook
-            </Link>
+          <div className="upgrade-head-side">
+            {originResolution && originStage && originNextStage && (
+              <button
+                type="button"
+                className="btn upgrade-next-chip"
+                onClick={() => selectAtlasStage(originResolution.guide, originNextStage.id)}
+                title={`Set ${ATLAS_STAGE_META[originNextStage.id].label} as the upgrade target`}
+              >
+                Next stage: {ATLAS_STAGE_META[originNextStage.id].label} <ArrowRight size={13} aria-hidden="true" />
+              </button>
+            )}
+            <div className="upgrade-head-actions">
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost upgrade-undo-btn"
+                onClick={handleUndo}
+                disabled={!canUndo(build.id)}
+                title="Undo the last change to this build"
+              >
+                <Undo2 size={13} aria-hidden="true" /> Undo
+              </button>
+              <Link to={`/build/${build.id}`} className="btn btn-sm btn-ghost upgrade-head-link">
+                <PencilRuler size={13} aria-hidden="true" /> Edit build
+              </Link>
+              <Link to={`/build/${build.id}/numbers`} className="btn btn-sm btn-ghost upgrade-head-link">
+                Numbers
+              </Link>
+              <Link to={`/build/${build.id}/playbook`} className="btn btn-sm btn-ghost upgrade-head-link">
+                <FileText size={13} aria-hidden="true" /> Playbook
+              </Link>
+            </div>
           </div>
         </div>
       </header>
@@ -360,7 +560,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
           <div className="upgrade-stage-banner" role="status">
             <div className="upgrade-stage-banner-main">
               <span className="upgrade-stage-banner-kicker">On stage</span>
-              <strong>{originResolution.guide.name} · {ATLAS_STAGE_META[originStage.id].label}</strong>
+              <strong>{originResolution.guide.name} · {ATLAS_STAGE_META[originStage.id].stageLabel}</strong>
               <span className="upgrade-stage-banner-sub">{ATLAS_STAGE_META[originStage.id].summary}</span>
             </div>
             {originNextStage && (
@@ -377,38 +577,40 @@ function UpgradeWorkspace({ build }: { build: Build }) {
 
         <section className="upgrade-target-card" aria-label="Upgrade target selection">
           <div className="upgrade-target-row">
-            <label className="upgrade-field">
-              <span>Atlas build guide</span>
+            <label className="upgrade-field upgrade-field-guide">
+              <span className="upgrade-field-label">Guide</span>
               <select
-                className="select select-sm"
+                className="obs-field upgrade-select"
                 aria-label="Target Atlas build guide"
-                value={targetState?.kind === 'atlas' ? targetState.guideId : ''}
+                title={selectedGuideTitle ?? 'Choose an Atlas build guide'}
+                value={guideSelectValue}
                 onChange={(e) => selectGuide(e.target.value)}
               >
-                <option value="">Choose an Atlas build guide…</option>
+                <option value="">Choose an Atlas guide…</option>
                 {guideOptions.some((o) => o.specMatched) && (
                   <optgroup label="Matches your specialization">
                     {guideOptions.filter((o) => o.specMatched).map(({ guide }) => (
-                      <option key={guide.id} value={guide.id}>{guide.name} · {guide.specName}</option>
+                      <option key={guide.id} value={guide.id}>{guide.name}</option>
                     ))}
                   </optgroup>
                 )}
                 {guideOptions.some((o) => !o.specMatched) && (
                   <optgroup label="Other Atlas builds">
                     {guideOptions.filter((o) => !o.specMatched).map(({ guide }) => (
-                      <option key={guide.id} value={guide.id}>{guide.name} · {guide.specName}</option>
+                      <option key={guide.id} value={guide.id}>{guide.name}</option>
                     ))}
                   </optgroup>
                 )}
               </select>
             </label>
-            <label className="upgrade-field">
-              <span>Stage</span>
+            <label className="upgrade-field upgrade-field-stage">
+              <span className="upgrade-field-label">Stage</span>
               <select
-                className="select select-sm"
+                className="obs-field upgrade-select"
                 aria-label="Target guide stage"
+                title={selectedStageTitle ?? 'Choose a guide first'}
                 disabled={!currentGuide}
-                value={target?.kind === 'atlas' ? target.stage.id : ''}
+                value={stageSelectValue}
                 onChange={(e) => {
                   if (currentGuide) selectAtlasStage(currentGuide, e.target.value);
                 }}
@@ -416,15 +618,15 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                 {!currentGuide && <option value="">Choose a guide first</option>}
                 {currentGuide && guideStagesOf(currentGuide).map((s) => (
                   <option key={s.id} value={s.id}>
-                    {ATLAS_STAGE_META[s.id].label} · {ATLAS_STAGE_META[s.id].band} — RD target {s.rdTarget}
+                    {ATLAS_STAGE_META[s.id].label} · {ATLAS_STAGE_META[s.id].band}
                   </option>
                 ))}
               </select>
             </label>
             <label className="upgrade-field upgrade-field-build">
-              <span>Or target a saved / shared build</span>
+              <span className="upgrade-field-label">Build</span>
               <select
-                className="select select-sm"
+                className="obs-field upgrade-select"
                 aria-label="Target saved or shared build"
                 value={targetState?.kind === 'saved'
                   ? `saved:${targetState.buildId}`
@@ -433,7 +635,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                     : ''}
                 onChange={(e) => selectBuildTarget(e.target.value)}
               >
-                <option value="">Choose a saved or shared build…</option>
+                <option value="">Choose a saved/shared build…</option>
                 {savedOptions.length > 0 && (
                   <optgroup label="Saved builds">
                     {savedOptions.map(({ build: b, specLabel }) => (
@@ -466,7 +668,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
         </section>
 
         {!target ? (
-          <section className="upgrade-panel upgrade-empty" aria-label="Choose an upgrade target">
+          <section className="upgrade-panel upgrade-empty obs-panel" aria-label="Choose an upgrade target">
             <EmptyState
               icon={<ArrowUpRight size={20} aria-hidden="true" />}
               title="Choose an upgrade target"
@@ -480,12 +682,10 @@ function UpgradeWorkspace({ build }: { build: Build }) {
           </section>
         ) : (
           <>
-            <section className="upgrade-target-summary" aria-label="Selected target summary">
+            <section className="upgrade-target-summary obs-panel" aria-label="Selected target summary">
               <div className="upgrade-target-summary-head">
                 <div className="upgrade-target-summary-title">
-                  <span className="upgrade-kicker">
-                    {target.kind === 'atlas' ? 'Atlas build target' : target.kind === 'saved' ? 'Saved build target' : 'Shared build target'}
-                  </span>
+                  <span className="upgrade-kicker">{target.kind === 'atlas' ? 'Target build' : target.kind === 'saved' ? 'Saved build target' : 'Shared build target'}</span>
                   <h2>
                     {target.kind === 'atlas'
                       ? `${target.guide.name} · ${ATLAS_STAGE_META[target.stage.id].label}`
@@ -494,22 +694,31 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                   <div className="upgrade-target-badges">
                     {target.kind === 'atlas' && (
                       <>
-                        <span className="atlas-badge"><BookOpen size={11} aria-hidden="true" /> Atlas curated</span>
-                        <span className="guide-chip">{target.guide.specName}</span>
-                        <span className="guide-chip">{evidenceLabel(target.guide.evidence)}</span>
-                        <span className="guide-chip">Revision {target.guide.revision}</span>
+                        <Chip tone="gold" className="up-chip" icon={<Sparkles size={11} aria-hidden="true" />}>Atlas guide</Chip>
+                        <Chip
+                          className="up-chip up-spec-chip"
+                          style={{ '--sc-rgb': targetAccent.rgb, '--sc2': targetAccent.c2 } as CSSProperties}
+                        >
+                          <i aria-hidden="true" />{target.guide.specName}
+                        </Chip>
+                        <Chip className="up-chip up-stage-chip">{ATLAS_STAGE_META[target.stage.id].label} · {ATLAS_STAGE_META[target.stage.id].band}</Chip>
                       </>
                     )}
                     {target.kind === 'saved' && (
-                      <span className="guide-chip">
+                      <Chip className="up-chip">
                         {target.build.specializationId
                           ? index.specById.get(target.build.specializationId)?.name ?? 'Unknown specialization'
                           : 'No specialization'}
-                      </span>
+                      </Chip>
                     )}
                     {target.kind === 'shared' && (
-                      <span className="guide-chip">{sharedSpecLabel(target.record)} · {target.record.stageLabel || stageFilterFor(target.record.stage).label}</span>
+                      <Chip className="up-chip">{sharedSpecLabel(target.record)} · {target.record.stageLabel || stageFilterFor(target.record.stage).label}</Chip>
                     )}
+                    {targetValidation && (targetValidation.error > 0 ? (
+                      <Chip tone="danger" className="up-chip">{targetValidation.error} error{targetValidation.error === 1 ? '' : 's'}</Chip>
+                    ) : (
+                      <Chip tone="success" className="up-chip"><span className="up-dot-ok" aria-hidden="true" /> Legal</Chip>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -519,21 +728,6 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                     <strong>RD target {target.stage.rdTarget}</strong> · {target.stage.headline}
                   </p>
                   <p className="upgrade-target-desc">{target.stage.summary}</p>
-                  {env && (
-                    <div className="upgrade-envelope">
-                      <div className="guide-chip-row">
-                        <span className="guide-chip">Artifacts ≤ T{env.maxArtifactTier}{env.allowExtraUpgrade ? ' + extra' : ''}</span>
-                        <span className="guide-chip">Gems ≤ T{env.maxGemTier}</span>
-                        <span className="guide-chip">{env.maxRelicRank > 0 ? `Relics ≤ rank ${env.maxRelicRank}` : 'No Relics'}</span>
-                        <span className="guide-chip">{env.maxCardTier > 0 ? `Cards ≤ Tier ${env.maxCardTier}` : 'No cards'}</span>
-                        <span className="guide-chip">{env.allowNether ? 'Nether allowed' : 'No Nether'}</span>
-                        <span className="guide-chip">{env.allowGuilds ? 'Guilds allowed' : 'No Guilds'}</span>
-                        <span className="guide-chip">{env.allowAnointments ? 'Anointments allowed' : 'No Anointments'}</span>
-                        <span className="guide-chip">{env.allowAscension ? 'Ascension allowed' : 'No Ascension'}</span>
-                      </div>
-                      <p className="upgrade-envelope-note">{stageEnvelopeSummary(target.stage.id)}</p>
-                    </div>
-                  )}
                 </>
               ) : (
                 <p className="upgrade-target-desc">
@@ -542,10 +736,72 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                     : 'Comparing this build to the Shared build snapshot. Names, notes and ids stay on your build.'}
                 </p>
               )}
+              <div className="upgrade-target-party" aria-label={`Target party lineup${target.kind === 'atlas' ? `, ${ATLAS_STAGE_META[target.stage.id].label} snapshot` : ''}`}>
+                <span className="up-tcp-label">Target party <b>{targetFilled}/6</b></span>
+                <div className="up-tcp-tiles build-party">
+                  {targetTiles.map((t) => (t.name ? (
+                    <span
+                      className="up-tcp-t build-party-chip"
+                      key={t.slot}
+                      style={{ '--sc-rgb': classRgb(t.klass) } as CSSProperties}
+                      title={t.title}
+                    >
+                      <span className="up-tcp-r" aria-hidden="true">{ROMAN_SLOTS[t.slot - 1]}</span>
+                      <CreatureSprite name={t.name} sprite={t.sprite} klass={t.klass} size="sm" />
+                      {t.fusionName && (
+                        <span className="up-tcp-p" aria-hidden="true">
+                          <CreatureSprite name={t.fusionName} sprite={t.fusionSprite} klass={t.fusionKlass} size="xs" />
+                        </span>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="up-tcp-t is-empty" key={t.slot} title={t.title}>
+                      <span className="up-tcp-r" aria-hidden="true">{ROMAN_SLOTS[t.slot - 1]}</span>
+                      <Plus size={12} aria-hidden="true" />
+                    </span>
+                  )))}
+                </div>
+                <span className="up-tcp-meta">
+                  {target.kind === 'atlas' ? `${ATLAS_STAGE_META[target.stage.id].label} snapshot · slots I–VI` : 'Selected build · slots I–VI'}
+                </span>
+              </div>
+              {target.kind === 'atlas' && env && (
+                <div className="g-envelopes up-envelopes" aria-label={`${ATLAS_STAGE_META[target.stage.id].label} stage planning envelope`} title={stageEnvelopeSummary(target.stage.id)}>
+                  {stageEnvelopePills(target.stage.id).map((pill) => {
+                    if (pill.kind === 'flag') {
+                      return (
+                        <span key={pill.key} className={`g-env${pill.on ? ' is-on' : ' is-off'}`}>
+                          {pill.on ? <Check size={11} aria-hidden="true" /> : <span className="up-env-x" aria-hidden="true">×</span>}
+                          {pill.on ? pill.label : `No ${pill.label}`}
+                        </span>
+                      );
+                    }
+                    if (pill.value === 'None') {
+                      return (
+                        <span key={pill.key} className="g-env is-off">
+                          <span className="up-env-x" aria-hidden="true">×</span> No {pill.label}
+                        </span>
+                      );
+                    }
+                    return (
+                      <span key={pill.key} className="g-env">
+                        <span>{pill.label}</span>{' '}
+                        <b>{pill.value}</b>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              {unmodeledShort.length > 0 && (
+                <p className="up-tc-caveat" title={unmodeledFull.join(' ')}>
+                  <Info size={12} aria-hidden="true" />
+                  <span>Unmodeled: {unmodeledLine.join(' · ')} — not priced.</span>
+                </p>
+              )}
             </section>
 
             {plan && target && selection && plan.summary.empty ? (
-              <section className="upgrade-panel upgrade-on-target" role="status" aria-label="Already on target">
+              <section className="upgrade-panel upgrade-on-target obs-panel" role="status" aria-label="Already on target">
                 <div className="upgrade-on-target-head">
                   <CheckCircle2 size={20} aria-hidden="true" />
                   <div>
@@ -575,44 +831,48 @@ function UpgradeWorkspace({ build }: { build: Build }) {
             ) : plan && target && selection ? (
               <div className="upgrade-plan">
                 <section className="upgrade-cost-strip" aria-label="Selected upgrade totals">
-                  <div className="upgrade-cost-chips">
+                  <div className="upgrade-tiles" role="group" aria-label="Planned cost">
                     {upgradeCostChips(selection.summary.cost, { includeZero: true }).map((chip) => (
-                      <span className={`upgrade-cost-chip${chip.value > 0 ? ' has-value' : ''}`} key={chip.key}>
-                        <em>{chip.label}</em>
-                        <strong>{chip.text}</strong>
-                      </span>
+                      <StatTile
+                        key={chip.key}
+                        className={`up-stat-tile up-stat-${chip.key}${chip.value > 0 ? ' has-value' : ''}`}
+                        label={chip.label}
+                        value={chip.text}
+                        icon={<span className="up-tile-ic">{costIcon(chip.key, 13)}</span>}
+                        animateKey={`${chip.key}:${chip.value}`}
+                        title={`${chip.label}: ${chip.text}`}
+                      />
                     ))}
                   </div>
-                  {selection.summary.cost.unmodeled.length > 0 && (
-                    <p className="upgrade-unmodeled">
-                      <strong>Unmodeled costs:</strong> {selection.summary.cost.unmodeled.join(' ')}
-                    </p>
-                  )}
+                  {selection.summary.cost.unmodeled.length > 0 && (() => {
+                    const notes = compactUnmodeledCosts(selection.summary.cost.unmodeled);
+                    const line = notes.length > 4 ? [...notes.slice(0, 4), `+${notes.length - 4} more`] : notes;
+                    return (
+                      <p className="upgrade-unmodeled" title={selection.summary.cost.unmodeled.join(' ')}>
+                        <strong>Unmodeled:</strong> {line.join(' · ')} — not priced.
+                      </p>
+                    );
+                  })()}
                 </section>
 
-                <section className="upgrade-plan-panel" aria-label="Upgrade actions">
+                <section className="upgrade-plan-panel obs-panel" aria-label="Upgrade actions">
                   <div className="upgrade-plan-toolbar">
                     <div className="upgrade-plan-toolbar-left">
                       <span className="upgrade-count">
                         <strong>{selection.actions.length}</strong> of {plan.actions.length} action{plan.actions.length === 1 ? '' : 's'} selected
                         {selection.autoIds.length > 0 ? ` · ${selection.autoIds.length} auto prerequisite${selection.autoIds.length === 1 ? '' : 's'}` : ''}
                       </span>
-                      <button type="button" className="link-btn upgrade-select-all" onClick={() => setRawSelected(null)}>
-                        Select all
-                      </button>
-                      <button type="button" className="link-btn upgrade-select-none" onClick={() => setRawSelected(new Set<string>())}>
-                        None
-                      </button>
+                      <span className="upgrade-toolbar-quick">
+                        <button type="button" className="link-btn upgrade-select-all" onClick={() => setRawSelected(null)}>
+                          Select all
+                        </button>
+                        <span className="upgrade-toolbar-sep" aria-hidden="true">·</span>
+                        <button type="button" className="link-btn upgrade-select-none" onClick={() => setRawSelected(new Set<string>())}>
+                          None
+                        </button>
+                      </span>
                     </div>
                     <div className="upgrade-plan-toolbar-right">
-                      <button
-                        type="button"
-                        className="btn btn-sm upgrade-apply-all"
-                        onClick={() => requestApply('all')}
-                        disabled={plan.actions.length === 0}
-                      >
-                        Apply all
-                      </button>
                       <button
                         type="button"
                         className="btn btn-sm btn-primary upgrade-apply-selected"
@@ -621,13 +881,21 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                       >
                         Apply selected
                       </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost upgrade-apply-all"
+                        onClick={() => requestApply('all')}
+                        disabled={plan.actions.length === 0}
+                      >
+                        Apply all
+                      </button>
                       <button type="button" className="btn btn-sm upgrade-save-new" onClick={saveAsNew}>
-                        Save as new build
+                        <Copy size={13} aria-hidden="true" /> Save as new build
                       </button>
                       {target.kind === 'atlas' && (
                         <button
                           type="button"
-                          className="btn btn-sm btn-gold upgrade-optimize-btn"
+                          className="btn btn-sm btn-ghost upgrade-optimize-btn"
                           onClick={optimizeForStage}
                           title={`Open Optimize with the ${ATLAS_STAGE_META[target.stage.id].label} planning-envelope caps`}
                         >
@@ -637,34 +905,40 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                     </div>
                   </div>
 
-                  {selection.summary.requiresConfirmation && (
-                    <div className="upgrade-warning-strip" role="note">
-                      <AlertTriangle size={14} aria-hidden="true" />
-                      <span>
-                        Selected plan includes <strong>{selection.summary.destructiveCount}</strong> destructive and{' '}
-                        <strong>{selection.summary.downgradeCount}</strong> downgrade action
-                        {selection.summary.destructiveCount + selection.summary.downgradeCount === 1 ? '' : 's'}.
-                        You’ll confirm before applying.
-                      </span>
+                  {(selection.summary.requiresConfirmation || preview) && (
+                    <div className="upgrade-alerts">
+                      {selection.summary.requiresConfirmation && (
+                        <div className="upgrade-warning-strip" role="note">
+                          <AlertTriangle size={14} aria-hidden="true" />
+                          <span>
+                            <strong>{selection.summary.destructiveCount} destructive</strong> action{selection.summary.destructiveCount === 1 ? '' : 's'} ·{' '}
+                            <strong>{selection.summary.downgradeCount} downgrade</strong> — you’ll confirm before applying.
+                          </span>
+                        </div>
+                      )}
+                      <div className={`upgrade-preview-line${preview && !preview.ok ? ' is-error' : ''}`} role="status">
+                        {preview && (
+                          <>
+                            <span className="up-prev-text">
+                              <span className={`up-prev-check${preview.ok ? ' is-ok' : ' is-bad'}`} aria-hidden="true">
+                                {preview.ok ? <Check size={11} /> : <AlertTriangle size={11} />}
+                              </span>
+                              Preview: <strong>{preview.appliedActionIds.length}</strong> action{preview.appliedActionIds.length === 1 ? '' : 's'} ·{' '}
+                              {preview.exact ? 'matches target' : 'partial upgrade (target not reached)'} · legality{' '}
+                              <strong className={preview.ok ? 'up-prev-ok' : 'up-prev-bad'}>
+                                {preview.ok
+                                  ? `OK${preview.warnings.length > 0 ? ` · ${preview.warnings.length} warning${preview.warnings.length === 1 ? '' : 's'}` : ''}`
+                                  : `${preview.errors.length} error${preview.errors.length === 1 ? '' : 's'}`}
+                              </strong>
+                            </span>
+                            {isOnTarget && (
+                              <span className="upgrade-on-target-inline"><CheckCircle2 size={12} aria-hidden="true" /> On target</span>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </div>
                   )}
-
-                  <div className={`upgrade-preview-line${preview && !preview.ok ? ' is-error' : ''}`} role="status">
-                    {preview && (
-                      <>
-                        <span>
-                          Preview: {preview.appliedActionIds.length} action{preview.appliedActionIds.length === 1 ? '' : 's'} →{' '}
-                          {preview.exact ? 'matches target' : 'partial upgrade (target not reached)'} · legality{' '}
-                          {preview.ok
-                            ? `OK${preview.warnings.length > 0 ? ` · ${preview.warnings.length} warning${preview.warnings.length === 1 ? '' : 's'}` : ''}`
-                            : `${preview.errors.length} error${preview.errors.length === 1 ? '' : 's'}`}
-                        </span>
-                        {isOnTarget && (
-                          <span className="upgrade-on-target-inline"><CheckCircle2 size={12} aria-hidden="true" /> On target</span>
-                        )}
-                      </>
-                    )}
-                  </div>
 
                   {applyErrors.length > 0 && (
                     <div className="upgrade-error-banner" role="alert">
@@ -692,66 +966,155 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                   <div className="upgrade-groups">
                     {groups.map((group) => {
                       const selectedInGroup = group.actions.filter((a) => selection.effectiveSet.has(a.id)).length;
+                      const groupChips = upgradeCostChips(sumGroupCosts(group.actions)).slice(0, 2);
+                      const renderActionRow = (action: UpgradeAction) => {
+                        const checked = selection.effectiveSet.has(action.id);
+                        const isAuto = checked && rawSelected != null && !rawSelected.has(action.id);
+                        const actionIndex = plan.actions.findIndex((a) => a.id === action.id);
+                        const inputId = `upgrade-act-${actionIndex}`;
+                        const costChips = upgradeCostChips(action.cost);
+                        const warnings = actionWarningLabels(action);
+                        const fromRank = typeof action.from === 'number' ? action.from : null;
+                        const toRank = typeof action.to === 'number' ? action.to : null;
+                        const isPerk = group.category === 'perk' && fromRank != null && toRank != null;
+                        const perkId = isPerk && action.path.startsWith('perkRanks.') ? action.path.slice('perkRanks.'.length) : null;
+                        const perk = perkId ? index.perkById.get(perkId) ?? null : null;
+                        return (
+                          <li
+                            className={`upgrade-action${checked ? ' is-checked' : ''}${action.destructive ? ' is-destructive' : ''}${action.downgrade ? ' is-downgrade' : ''}`}
+                            key={action.id}
+                            data-action-id={action.id}
+                            data-checked={checked ? 'true' : 'false'}
+                          >
+                            <input
+                              id={inputId}
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => setRawSelected((cur) => toggleUpgradeAction(plan, cur, action.id))}
+                              aria-label={`${checked ? 'Uncheck' : 'Check'} ${action.title}`}
+                            />
+                            <label htmlFor={inputId} className="upgrade-action-body">
+                              <span className="upgrade-action-title-row">
+                                {isPerk ? (
+                                  <>
+                                    <span className="upgrade-action-title">{perk?.name ?? action.title}</span>
+                                    <span className="up-rank-pill" title={`Rank ${fromRank} → ${toRank}`}>
+                                      <span>{fromRank}</span>
+                                      <ArrowRight size={10} aria-hidden="true" />
+                                      <span>{toRank}</span>
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="upgrade-action-title">{action.title}</span>
+                                )}
+                              </span>
+                              {isPerk ? (
+                                <span className="upgrade-action-detail">
+                                  Rank {fromRank} → {toRank}
+                                  {perk ? ` · ${perk.costPerRank} point${perk.costPerRank === 1 ? '' : 's'} per rank` : ''}
+                                </span>
+                              ) : (
+                                <span className="upgrade-action-detail">{action.detail}</span>
+                              )}
+                              {isPerk && perk?.text && <span className="upgrade-action-effect">{perk.text}</span>}
+                              {action.requires.length > 0 && (
+                                <span className="upgrade-action-requires">
+                                  Requires: {action.requires.map((rid) => plan.actions.find((a) => a.id === rid)?.title ?? rid).join(' · ')}
+                                </span>
+                              )}
+                            </label>
+                            <span className="upgrade-action-meta">
+                              {costChips.length > 0 && (
+                                <span className="upgrade-action-cost-pill">
+                                  {costChips.map((chip) => (
+                                    <span className="upgrade-action-chip" key={chip.key}>
+                                      {costIcon(chip.key, 12)}
+                                      <strong>{chip.text}</strong>
+                                      <span>{costShortLabel(chip.key)}</span>
+                                    </span>
+                                  ))}
+                                </span>
+                              )}
+                              {isAuto && (
+                                <span className="upgrade-badge upgrade-badge-auto" title="Auto-selected because another selected action requires it">
+                                  Prerequisite · auto
+                                </span>
+                              )}
+                              {warnings.map((warning) => (
+                                <span
+                                  className={`upgrade-badge ${action.destructive && warning === 'Replaces/removes content' ? 'upgrade-badge-destructive' : 'upgrade-badge-downgrade'}`}
+                                  key={warning}
+                                >
+                                  {warning}
+                                </span>
+                              ))}
+                            </span>
+                          </li>
+                        );
+                      };
+
+                      if (group.category === 'perk-order') {
+                        const orderAction = group.actions[0];
+                        const orderIds = orderAction && Array.isArray(orderAction.to)
+                          ? (orderAction.to as unknown[]).filter((x): x is string => typeof x === 'string')
+                          : [];
+                        const orderNames = orderIds.map((pid) => index.perkById.get(pid)?.name ?? pid);
+                        return (
+                          <Accordion
+                            key={group.category}
+                            className="upgrade-group upgrade-order-group"
+                            headClassName="upgrade-group-head upgrade-order-head"
+                            title={(
+                              <>
+                                <span className="upgrade-group-rune is-violet" aria-hidden="true">{groupIcon(group.category)}</span>
+                                <h2>{group.label}</h2>
+                              </>
+                            )}
+                            meta={(
+                              <span className="upgrade-group-meta">
+                                <span className="upgrade-group-count">{selectedInGroup}/{group.actions.length} selected</span>
+                              </span>
+                            )}
+                          >
+                            <div className="upgrade-order-body">
+                              {orderNames.length > 0 && (
+                                <p className="upgrade-order-hint">
+                                  Pick order for the {orderNames.length} {currentGuide?.specName ?? spec?.name ?? 'specialization'} perk{orderNames.length === 1 ? '' : 's'} in the {target.kind === 'atlas' ? ATLAS_STAGE_META[target.stage.id].label : 'target'} snapshot.
+                                </p>
+                              )}
+                              {orderNames.length > 0 && (
+                                <ol className="upg-order-list">
+                                  {orderNames.map((name, i) => (
+                                    <li key={`${name}-${i}`}><i aria-hidden="true">{i + 1}</i><span>{name}</span></li>
+                                  ))}
+                                </ol>
+                              )}
+                              <ul className="upgrade-action-list">
+                                {group.actions.map((action) => renderActionRow(action))}
+                              </ul>
+                            </div>
+                          </Accordion>
+                        );
+                      }
+
                       return (
-                        <section className="upgrade-group" key={group.category} data-category={group.category}>
+                        <section className="upgrade-group obs-panel" key={group.category} data-category={group.category}>
                           <header className="upgrade-group-head">
+                            <span className="upgrade-group-rune" aria-hidden="true">{groupIcon(group.category)}</span>
                             <h2>{group.label}</h2>
-                            <span>{selectedInGroup}/{group.actions.length} selected</span>
+                            <span className="upgrade-group-meta">
+                              <span className="upgrade-group-count">{selectedInGroup}/{group.actions.length} selected</span>
+                              {groupChips.length > 0 && (
+                                <span className="upgrade-group-total">
+                                  {groupChips.map((chip) => (
+                                    <span key={chip.key}><strong>{chip.text}</strong> {chip.label}</span>
+                                  ))}
+                                </span>
+                              )}
+                            </span>
                           </header>
                           <ul className="upgrade-action-list">
-                            {group.actions.map((action) => {
-                              const checked = selection.effectiveSet.has(action.id);
-                              const isAuto = checked && rawSelected != null && !rawSelected.has(action.id);
-                              const actionIndex = plan.actions.findIndex((a) => a.id === action.id);
-                              const inputId = `upgrade-act-${actionIndex}`;
-                              const costChips = upgradeCostChips(action.cost);
-                              const warnings = actionWarningLabels(action);
-                              return (
-                                <li
-                                  className={`upgrade-action${checked ? ' is-checked' : ''}${action.destructive ? ' is-destructive' : ''}${action.downgrade ? ' is-downgrade' : ''}`}
-                                  key={action.id}
-                                  data-action-id={action.id}
-                                  data-checked={checked ? 'true' : 'false'}
-                                >
-                                  <input
-                                    id={inputId}
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() => setRawSelected((cur) => toggleUpgradeAction(plan, cur, action.id))}
-                                    aria-label={`${checked ? 'Uncheck' : 'Check'} ${action.title}`}
-                                  />
-                                  <label htmlFor={inputId} className="upgrade-action-body">
-                                    <span className="upgrade-action-title">{action.title}</span>
-                                    <span className="upgrade-action-detail">{action.detail}</span>
-                                    {action.requires.length > 0 && (
-                                      <span className="upgrade-action-requires">
-                                        Requires: {action.requires.map((rid) => plan.actions.find((a) => a.id === rid)?.title ?? rid).join(' · ')}
-                                      </span>
-                                    )}
-                                  </label>
-                                  <span className="upgrade-action-meta">
-                                    {costChips.map((chip) => (
-                                      <span className="upgrade-action-chip" key={chip.key}>
-                                        <strong>{chip.text}</strong> {chip.label}
-                                      </span>
-                                    ))}
-                                    {isAuto && (
-                                      <span className="upgrade-badge upgrade-badge-auto" title="Auto-selected because another selected action requires it">
-                                        Prerequisite · auto
-                                      </span>
-                                    )}
-                                    {warnings.map((warning) => (
-                                      <span
-                                        className={`upgrade-badge ${action.destructive && warning === 'Replaces/removes content' ? 'upgrade-badge-destructive' : 'upgrade-badge-downgrade'}`}
-                                        key={warning}
-                                      >
-                                        {warning}
-                                      </span>
-                                    ))}
-                                  </span>
-                                </li>
-                              );
-                            })}
+                            {group.actions.map((action) => renderActionRow(action))}
                           </ul>
                         </section>
                       );

@@ -1,4 +1,6 @@
 import type { GemPlan, GemProp, PickerItem } from './types';
+import type { IconKind } from './gameIcons';
+import { rankSearch, tokenizeQuery } from './searchText';
 
 // ---------------------------------------------------------------------------
 // Picker config / helper types (shared by Picker.tsx and feature configs)
@@ -14,6 +16,14 @@ export interface PickerItemExtras {
   recommended?: boolean;
   /** Optional one-line reason shown under the row description. */
   why?: string;
+  /** Structured description heading (e.g. the innate trait name shown as "INNATE <name>"). */
+  descriptionTitle?: string;
+  /** Full description/effect/trait text. Rendered unclamped with inline status icons. */
+  descriptionText?: string;
+  /** Optional explicit in-game icon for the row's icon well. */
+  icon?: { kind: IconKind; id: string };
+  /** Optional short cost/tier chip (e.g. "12 charges"). */
+  costLabel?: string;
 }
 
 /** PickerItem extended with optional sorting/recommendation metadata. */
@@ -76,32 +86,74 @@ export interface PickerRecommendedConfig {
 export const PICKER_ALL = '__all__';
 export const PICKER_RECENT = '__recent__';
 export const PICKER_RECOMMENDED = '__recommended__';
+export const PICKER_RELEVANCE_SORT = '__relevance__';
+export const PICKER_RELEVANCE_LABEL = 'Relevance (auto)';
 export const PICKER_DEFAULT_SORT = 'name-asc';
 
 // ---------------------------------------------------------------------------
-// Search matching + ranking
+// Search matching + ranking (unified with src/lib/searchText rankSearch)
 // ---------------------------------------------------------------------------
 
-/** Split a search query into lower-cased terms. */
+/** Split a search query into lower-cased whitespace terms. */
 export function pickerQueryTerms(query: string): string[] {
   return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 }
 
-function pickerTokens(text: string): string[] {
-  return text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** Structured search fields for an item: title first, full text next, source/meta tokens last. */
+export function pickerSearchFields(item: PickerItem): {
+  primary: string[];
+  secondary: string[];
+  keywords: string[];
+} {
+  const extras = pickerItemExtra(item);
+  const badgeLabels = (item.badges ?? []).map((b) => b.label).join(' ');
+  const secondary: string[] = [];
+  if (extras.descriptionTitle) secondary.push(extras.descriptionTitle);
+  if (extras.descriptionText) secondary.push(extras.descriptionText);
+  if (item.description) secondary.push(item.description);
+  if (item.subtitle) secondary.push(item.subtitle);
+  const keywords: string[] = [];
+  if (item.meta) keywords.push(item.meta);
+  if (item.group) keywords.push(item.group);
+  if (item.accent) keywords.push(item.accent);
+  if (extras.why) keywords.push(extras.why);
+  if (extras.costLabel) keywords.push(extras.costLabel);
+  if (badgeLabels) keywords.push(badgeLabels);
+  if (item.searchText) keywords.push(item.searchText);
+  return {
+    primary: [item.title].filter(Boolean),
+    secondary: secondary.filter(Boolean),
+    keywords: keywords.filter(Boolean),
+  };
 }
 
-/** Searchable haystack used by the Picker (includes badges and extra search text). */
+/** Searchable haystack used by the Picker (includes structured text, badges, why and extra search text). */
 export function pickerHaystack(item: PickerItem): string {
-  const why = (item as PickerRowItem).why ?? '';
-  return `${item.title} ${item.subtitle ?? ''} ${item.description ?? ''}${why ? ` ${why}` : ''} ${item.meta ?? ''} ${item.group ?? ''} ${(item.badges ?? []).map((b) => b.label).join(' ')} ${item.searchText ?? ''}`.toLowerCase();
+  const fields = pickerSearchFields(item);
+  return [...fields.primary, ...fields.secondary, ...fields.keywords].join(' ').toLowerCase();
+}
+
+/**
+ * Unified search score for an item, or -1 when it does not match.
+ * Uses rankSearch so every query term must match (AND), with ranking:
+ * exact title > title prefix > all terms in title > title contains > secondary/trait text > keywords.
+ */
+function queryString(query: string | readonly string[]): string {
+  return typeof query === 'string' ? query : query.join(' ');
+}
+
+export function pickerItemSearchScore(item: PickerItem, query: string | readonly string[] = ''): number {
+  const q = queryString(query);
+  if (!tokenizeQuery(q).length) return 0;
+  const result = rankSearch(q, pickerSearchFields(item));
+  return result.matched ? result.score : -1;
 }
 
 /** True when every query term appears somewhere in the item's searchable text. */
-export function pickerItemMatches(item: PickerItem, terms: string[]): boolean {
-  if (terms.length === 0) return true;
-  const hay = pickerHaystack(item);
-  return terms.every((t) => hay.includes(t));
+export function pickerItemMatches(item: PickerItem, terms: string | readonly string[]): boolean {
+  const q = queryString(terms);
+  if (!tokenizeQuery(q).length) return true;
+  return rankSearch(q, pickerSearchFields(item)).matched;
 }
 
 /**
@@ -109,30 +161,33 @@ export function pickerItemMatches(item: PickerItem, terms: string[]): boolean {
  * 0 exact title · 1 title prefix · 2 token prefix (every term prefixes a title word)
  * 3 title contains the full query · 4 every term appears in the title · 5 match elsewhere in the haystack.
  */
-export function rankPickerItem(item: PickerItem, terms: string[]): number {
-  if (terms.length === 0) return 0;
-  if (!pickerItemMatches(item, terms)) return -1;
+export function rankPickerItem(item: PickerItem, terms: string | readonly string[]): number {
+  const list = typeof terms === 'string' ? pickerQueryTerms(terms) : [...terms];
+  if (list.length === 0) return 0;
+  const query = list.join(' ');
+  if (!tokenizeQuery(query).length) return 0;
+  if (!pickerItemMatches(item, query)) return -1;
   const title = item.title.toLowerCase().trim();
-  const q = terms.join(' ');
+  const q = query.trim().toLowerCase();
   if (title === q) return 0;
   if (title.startsWith(q)) return 1;
-  const tokens = pickerTokens(title);
-  if (tokens.length > 0 && terms.every((t) => tokens.some((tok) => tok.startsWith(t)))) return 2;
+  const tokens = title.split(/[^a-z0-9]+/).filter(Boolean);
+  const queryTokens = tokenizeQuery(query);
+  if (tokens.length > 0 && queryTokens.every((t) => tokens.some((tok) => tok.startsWith(t)))) return 2;
   if (title.includes(q)) return 3;
-  if (terms.every((t) => title.includes(t))) return 4;
+  if (queryTokens.every((t) => title.includes(t))) return 4;
   return 5;
 }
 
 /** Filter + rank: items matching every query term, best matches first, stable within a rank. */
 export function rankPickerItems(items: PickerItem[], query: string): PickerItem[] {
-  const terms = pickerQueryTerms(query);
-  if (terms.length === 0) return items.slice();
-  const ranked: { item: PickerItem; rank: number; index: number }[] = [];
+  if (!tokenizeQuery(query).length) return items.slice();
+  const ranked: { item: PickerItem; score: number; index: number }[] = [];
   for (let i = 0; i < items.length; i += 1) {
-    const rank = rankPickerItem(items[i], terms);
-    if (rank >= 0) ranked.push({ item: items[i], rank, index: i });
+    const score = pickerItemSearchScore(items[i], query);
+    if (score >= 0) ranked.push({ item: items[i], score, index: i });
   }
-  ranked.sort((a, b) => a.rank - b.rank || a.index - b.index);
+  ranked.sort((a, b) => b.score - a.score || a.index - b.index);
   return ranked.map((r) => r.item);
 }
 
@@ -372,6 +427,8 @@ export interface PickerSortContext {
   recommendedOrder?: readonly string[] | Map<string, number>;
   /** Scores used by the recommended sort when no order is provided. */
   recommendedScores?: Record<string, number> | Map<string, number>;
+  /** When non-empty, relevance ranks first and the selected sort breaks ties. */
+  query?: string;
 }
 
 function pickerOrderOf(order: PickerSortContext['recommendedOrder'], id: string): number | null {
@@ -447,6 +504,7 @@ export function pickerSortComparator(
         }
         return comparePickerNameAsc(a, b);
       };
+    case PICKER_RELEVANCE_SORT:
     case 'name-asc':
     case 'default':
     case 'title-asc':
@@ -461,7 +519,24 @@ export function sortPickerItems<T extends PickerItem>(
   sortOptions?: readonly PickerSortOption[],
   ctx: PickerSortContext = {},
 ): T[] {
-  const compare = pickerSortComparator(sortId, sortOptions, ctx);
+  const query = ctx.query?.trim();
+  if (query && tokenizeQuery(query).length > 0) {
+    const scores = new Map<T, number>();
+    for (const item of items) scores.set(item, pickerItemSearchScore(item, query));
+    const tieSortId = sortId === PICKER_RELEVANCE_SORT ? PICKER_DEFAULT_SORT : sortId;
+    const tieCompare = pickerSortComparator(tieSortId, sortOptions, ctx);
+    return [...items].sort((a, b) => {
+      const sa = scores.get(a) ?? -1;
+      const sb = scores.get(b) ?? -1;
+      if (sa !== sb) return sb - sa;
+      return tieCompare(a, b);
+    });
+  }
+  const compare = pickerSortComparator(
+    sortId === PICKER_RELEVANCE_SORT ? PICKER_DEFAULT_SORT : sortId,
+    sortOptions,
+    ctx,
+  );
   return [...items].sort(compare);
 }
 

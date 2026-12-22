@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, ArrowRight, BarChart3, CheckCircle2, FileText, FlaskConical, Info, Scale, ShieldAlert, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowLeft, ArrowRight, BarChart3, CheckCircle2, FileText, FlaskConical, Gauge, HeartPulse, Play, RotateCcw, Scale, Search, Settings, ShieldAlert, Sparkles, Swords, Timer, X, Zap } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild } from '../../lib/store';
 import { validateBuild } from '../../lib/build';
-import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
+import { consistencyPct, evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
 import { buildTeamProfile } from '../../lib/advisor/profile';
 import { measuredAdvice } from '../../lib/advisor/measured';
 import { ADVISOR_LOW_COVERAGE_PCT } from '../../lib/advisor/rules';
@@ -14,17 +14,30 @@ import { buildComparePath } from '../../lib/compareShare';
 import {
   COMPARE_SCENARIO_SET_VERSION, classifyCurrentScenario, type CompareScenarioPickSpec,
 } from '../../lib/sim/compareScenarios';
-import type { CombatantSummary, CoverageSummary, PerTurnMetrics, ResolvedScenario, SimMetrics, SimOptions } from '../../lib/sim/types';
+import type {
+  CombatantSummary, CoverageSummary, PerTurnMetrics, ResolvedScenario, SimMetrics, SimOptions,
+} from '../../lib/sim/types';
 import type { ScenarioDef } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
 import { ScenarioSummaryButton, resolvedScenarioDef } from './ScenarioPicker';
-import { EmptyState } from '../../components/ui';
-import { formatNumber } from '../../lib/format';
+import { EmptyState, CreatureSprite } from '../../components/ui';
+import { GameIcon } from '../../components/GameIcon';
+import { Panel, SegmentedTabs, StatTile, type SegmentedTab } from '../../components/obsidian';
+import { renderStatusText } from '../../lib/statusText';
+import { CLASS_SLUG, classColor, formatNumber } from '../../lib/format';
+import {
+  BattleTimeline, ReplayPanel,
+  buildReplayPlan, clearStoredNumbersScenario, findBeatIndexBySeq, numbersScenarioSourceLabel,
+  resolveInitialNumbersScenario, suggestNumbersAutoPick, writeStoredNumbersScenario,
+  type NumbersScenarioSource, type ReplayBeat, type ReplayPlan, type ReplayRngMode,
+} from './replay';
 import '../sim/sim.css';
 import './numbers.css';
 
 const NOTICE_VISIBLE_MS = 6000;
+
+type NumbersTab = 'breakdown' | 'replay' | 'log' | 'advisor' | 'coverage';
 
 type EnemyCombatantRuntime = CombatantSummary & {
   wave?: number;
@@ -32,6 +45,8 @@ type EnemyCombatantRuntime = CombatantSummary & {
   level?: number;
   isBoss?: boolean;
   isProxy?: boolean;
+  isDummy?: boolean;
+  creatureId?: string | null;
 };
 
 interface EnemyRow {
@@ -47,6 +62,9 @@ interface EnemyRow {
   maxHp: number;
   hpPct: number;
   tags: string[];
+  sprite: string | null;
+  isDummy: boolean;
+  isProxy: boolean;
 }
 
 function readRouteNotice(state: unknown): string | null {
@@ -264,7 +282,7 @@ function CoverageDetailLists({ coverage, scope }: { coverage: CoverageSummary; s
   const modeledEntries = coverage.entries.filter((entry) => entry.modeled);
   const enemy = scope === 'enemy';
   return (
-    <>
+    <div className="numbers-cov-block">
       <CoverageTierStats coverage={coverage} />
       <p className="numbers-cov-legend">
         Exact = executed from documented text; Approx = executed using named assumptions; Unmodeled = documented but not simulated.
@@ -328,45 +346,242 @@ function CoverageDetailLists({ coverage, scope }: { coverage: CoverageSummary; s
           )}
         </div>
       </div>
-    </>
-  );
-}
-
-function StatTile({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: 'good' | 'warn' }) {
-  return (
-    <div className={`sim-stat${tone ? ` is-${tone}` : ''}`} title={hint}>
-      <span className="label" title={label}>{label}</span>
-      <span className="value">{value}</span>
-      {hint && <span className="hint">{hint}</span>}
     </div>
   );
 }
 
+/* --------------------------------------------------------------------------
+ * Count-up value for hero tiles (respects reduced motion)
+ * -------------------------------------------------------------------------- */
+function CountUp({ value, format }: { value: number; format: (n: number) => string }) {
+  const [display, setDisplay] = useState(value);
+  useEffect(() => {
+    if (!Number.isFinite(value)) {
+      setDisplay(value);
+      return undefined;
+    }
+    let reduce = false;
+    try {
+      reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      reduce = false;
+    }
+    if (reduce) {
+      setDisplay(value);
+      return undefined;
+    }
+    let raf = 0;
+    let start: number | null = null;
+    const duration = 620;
+    const tick = (t: number) => {
+      if (start == null) start = t;
+      const p = Math.min(1, (t - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setDisplay(value * eased);
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    setDisplay(0);
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{format(display)}</>;
+}
+
+const fmtInt = (n: number) => formatNumber(Math.max(0, Math.round(n)));
+const fmtPct = (n: number) => `${formatNumber(Math.round(n * 10) / 10)}%`;
+const fmtDmg = (n: number) => formatDamage(Math.max(0, Math.round(n)));
+
+function ClassChip({ klass }: { klass?: string | null }) {
+  if (!klass) return <span className="numbers-class-chip is-unknown">—</span>;
+  const slug = CLASS_SLUG[klass] ?? 'unknown';
+  return (
+    <span className={`numbers-class-chip class-${slug}`} style={{ '--chip-color': classColor(klass) } as React.CSSProperties}>
+      <i aria-hidden="true" />
+      {klass}
+    </span>
+  );
+}
+
+function MiniEnemyArt({ row }: { row: EnemyRow }) {
+  if (row.sprite) {
+    return <CreatureSprite name={row.name} sprite={row.sprite} klass={row.klass} size="xs" className="numbers-mini-sprite" />;
+  }
+  if (row.isDummy) {
+    return <span className="numbers-mini-dummy" title="Training Dummy" aria-hidden="true"><i /></span>;
+  }
+  return (
+    <span className="numbers-mini-sigil">
+      <GameIcon kind="class" id={row.klass || 'chaos'} size={20} animate="none" title={`${row.klass || 'Enemy'} class sigil`} />
+    </span>
+  );
+}
+
+/* --------------------------------------------------------------------------
+ * Settings slide-over drawer
+ * -------------------------------------------------------------------------- */
+function SettingsDrawer({
+  open, onClose, options, onChange, returnFocusRef,
+}: {
+  open: boolean;
+  onClose: () => void;
+  options: SimOptions;
+  onChange: (next: SimOptions) => void;
+  returnFocusRef: React.RefObject<HTMLButtonElement | null>;
+}) {
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const timer = window.setTimeout(() => closeRef.current?.focus({ preventScroll: true }), 0);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const root = drawerRef.current;
+      if (!root) return;
+      const focusables = Array.from(root.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )).filter((el) => el.getClientRects().length > 0);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        root.focus({ preventScroll: true });
+        return;
+      }
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const active = document.activeElement as HTMLElement | null;
+      const inside = !!active && root.contains(active);
+      if (e.shiftKey) {
+        if (!inside || active === first || active === root) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!inside || active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prevOverflow;
+      const target = previous ?? returnFocusRef.current;
+      if (target && document.contains(target)) {
+        window.setTimeout(() => target.focus({ preventScroll: true }), 0);
+      }
+    };
+  }, [open, onClose, returnFocusRef]);
+
+  if (!open) return null;
+  return (
+    <div
+      className="numbers-drawer-layer"
+      role="presentation"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <aside
+        ref={drawerRef}
+        id="numbers-settings-drawer"
+        className="numbers-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="numbers-settings-title"
+        tabIndex={-1}
+      >
+        <header className="numbers-drawer-head">
+          <div className="numbers-drawer-title-wrap">
+            <div className="obs-kicker">Simulation</div>
+            <h2 id="numbers-settings-title" className="numbers-drawer-title">Settings</h2>
+          </div>
+          <button
+            ref={closeRef}
+            type="button"
+            className="icon-btn numbers-drawer-close"
+            onClick={onClose}
+            aria-label="Close simulation settings"
+            title="Close (Esc)"
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="numbers-drawer-body">
+          <p className="numbers-drawer-note">
+            Level, enemy level override, Realm Depth, turns, gear, dummy overrides and baselines.
+            Scenario choice stays in the scenario strip. Settings apply to Numbers, Optimize and Compare.
+          </p>
+          <SimSettingsPanel
+            options={options}
+            onChange={onChange}
+            showScenario={false}
+            showScenarioResolved={false}
+          />
+          <div className="numbers-drawer-foot">
+            <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+/* --------------------------------------------------------------------------
+ * Numbers cockpit
+ * -------------------------------------------------------------------------- */
 export function NumbersPage() {
   const { id } = useParams<{ id: string }>();
+  return <NumbersCockpit key={id ?? 'missing-build'} id={id} />;
+}
+
+function NumbersCockpit({ id }: { id?: string }) {
   const { data, index } = useAppData();
   const build = useBuild(id);
   const location = useLocation();
   const navigate = useNavigate();
-  const [options, setOptions] = useState<SimOptions>(() => loadSimOptions());
+
+  // Auto-pick / Compare-link / session choice resolved once on mount (per build key).
+  const [initial] = useState(() => resolveInitialNumbersScenario({
+    baseOptions: loadSimOptions(),
+    build,
+    buildId: build?.id ?? id ?? '',
+    data,
+    index,
+    routeState: location.state,
+    search: location.search,
+  }));
+  const [options, setOptions] = useState<SimOptions>(initial.options);
+  const [scenarioSource, setScenarioSource] = useState<NumbersScenarioSource>(initial.source);
+  const [scenarioReasons, setScenarioReasons] = useState<string[]>(initial.reasons);
   const [notice, setNotice] = useState<string | null>(() => readRouteNotice(location.state));
-  const enemyCoverageRef = useRef<HTMLDetailsElement>(null);
-  const coverageRef = useRef<HTMLDetailsElement>(null);
-  // Compact density: settings start collapsed on every width; the context line carries the summary.
+  const [tab, setTab] = useState<NumbersTab>('breakdown');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsNonce, setSettingsNonce] = useState(0);
+  const settingsBtnRef = useRef<HTMLButtonElement>(null);
+  const [replayRng, setReplayRng] = useState<ReplayRngMode>('expected');
+  const [replayRequest, setReplayRequest] = useState<{ seq: number | null; nonce: number }>({ seq: null, nonce: 0 });
+  const [timelineCursorSeq, setTimelineCursorSeq] = useState<number | null>(null);
+  const [logQuery, setLogQuery] = useState('');
 
-  const setSim = (next: SimOptions) => { setOptions(next); saveSimOptions(next); };
-
-  // Save-from-Optimize notice: show it, then replace history state so refresh doesn't repeat it.
+  // Clear one-shot route state (notice + scenario handoff already applied at init).
   useEffect(() => {
     const routeNotice = readRouteNotice(location.state);
-    if (!routeNotice) return;
-    setNotice(routeNotice);
-    navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
+    if (routeNotice) setNotice(routeNotice);
+    if (location.state != null) {
+      navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
+    }
   }, [location.state, location.pathname, location.search, location.hash, navigate]);
 
   useEffect(() => {
-    if (!notice) return;
+    if (!notice) return undefined;
     const t = window.setTimeout(() => setNotice(null), NOTICE_VISIBLE_MS);
     return () => window.clearTimeout(t);
   }, [notice]);
@@ -378,7 +593,6 @@ export function NumbersPage() {
 
   const resolvedRaw = useMemo(() => resolveSimScenario(options, data, index), [options, data, index]);
   const e: SimMetrics | undefined = result?.expected;
-  // Engine results carry waves/clearTurns only for actual clear encounters; derive fallback otherwise.
   const actualClear = !!e && (e.waves != null || e.clearTurns != null);
   const resolved = useMemo<ResolvedScenario>(() => {
     if (resolvedRaw.objective === 'clear' && e && !actualClear) {
@@ -417,15 +631,23 @@ export function NumbersPage() {
     const enemies = e.combatants.filter((c) => c.side === 'enemy') as EnemyCombatantRuntime[];
     const isDummyLike = displayResolved.kind === 'dummy' || displayResolved.kind === 'fallback-dummy';
     const isLegacy = !!displayResolved.legacyPreset;
+    const traceEnemies = e.trace?.combatants?.filter((c) => c.side === 'enemy') ?? [];
     return enemies.map((c, idx) => {
       const pos = parseEnemyPos(c);
       const spec = !isDummyLike && !isLegacy && pos.wave != null && pos.slot != null
         ? displayResolved.waves?.[pos.wave]?.[pos.slot]
         : undefined;
+      const tc = traceEnemies.find((t) => (
+        (c.uid && t.uid === c.uid)
+        || (t.name === c.name && (t.slot ?? 0) === (pos.slot ?? 0) && (pos.wave == null || t.wave === pos.wave))
+      ));
+      const dummy = isDummyLike || tc?.isDummy === true;
+      const proxy = !dummy && (c.isProxy === true || tc?.isProxy === true || !!spec?.proxyStats);
+      const boss = !dummy && (c.isBoss === true || tc?.isBoss === true || spec?.isBoss === true);
       const tags: string[] = [];
-      if (isDummyLike) tags.push('Training dummy');
-      else if (c.isProxy === true || !!spec?.proxyStats) tags.push('Proxy stats');
-      if (!isDummyLike && (c.isBoss === true || spec?.isBoss === true)) tags.push('Boss');
+      if (dummy) tags.push('Training dummy');
+      else if (proxy) tags.push('Proxy stats');
+      if (boss) tags.push('Boss');
       if (isLegacy) tags.push(displayResolved.legacyPreset === 'boss' ? 'Synthetic boss' : 'Synthetic enemy');
       const runtimeLevel = typeof c.level === 'number' && Number.isFinite(c.level) ? c.level : null;
       const specLevel = spec?.level != null && Number.isFinite(Number(spec.level)) ? Number(spec.level) : null;
@@ -446,6 +668,8 @@ export function NumbersPage() {
       const maxHp = Math.max(0, c.maxHp ?? 0);
       const hpRemaining = Math.max(0, c.hpRemaining ?? 0);
       const hpPct = maxHp > 0 ? Math.round((hpRemaining / maxHp) * 1000) / 10 : 0;
+      const creatureId = tc?.creatureId ?? null;
+      const sprite = creatureId ? index.creatureById.get(creatureId)?.sprite ?? null : null;
       return {
         key: c.uid ?? `enemy-${idx}-${c.name}`,
         wave: isDummyLike ? null : pos.wave,
@@ -459,6 +683,9 @@ export function NumbersPage() {
         maxHp,
         hpPct,
         tags,
+        sprite,
+        isDummy: dummy,
+        isProxy: proxy,
       };
     });
   }, [e, displayResolved, index]);
@@ -480,8 +707,20 @@ export function NumbersPage() {
     [e, isClear, wavesTotal],
   );
 
+  const expectedTrace = result?.expected.trace ?? null;
+  const timelinePlan: ReplayPlan = useMemo(
+    () => buildReplayPlan(expectedTrace, { rngMode: 'expected', speed: 1 }),
+    [expectedTrace],
+  );
+  const timelineCursorIndex = useMemo(() => {
+    if (tab !== 'replay' || replayRng !== 'expected' || timelineCursorSeq == null) return null;
+    if (!timelinePlan.beats.some((b) => b.seq === timelineCursorSeq)) return null;
+    return findBeatIndexBySeq(timelinePlan, timelineCursorSeq);
+  }, [tab, replayRng, timelineCursorSeq, timelinePlan]);
+
   const enemyCoverage = result?.enemyCoverage;
   const showEnemyCoverage = !!enemyCoverage && (isClear || enemyCoverage.total > 0);
+
   const enemyStatsNote = useMemo(() => {
     if (!e || enemyRows.length === 0) return null;
     const def: ScenarioDef | null = resolvedScenarioDef(displayResolved);
@@ -520,6 +759,50 @@ export function NumbersPage() {
     return null;
   }, [displayResolved, enemyRows.length, e]);
 
+  const handleScenarioChange = useCallback((next: SimOptions) => {
+    setOptions(next);
+    saveSimOptions(next);
+    setScenarioSource('manual');
+    setScenarioReasons(['Scenario selected in the picker for this session; auto-pick will not override it.']);
+    if (build) {
+      writeStoredNumbersScenario(build.id, { source: 'manual', options: next, label: next.scenarioId ?? next.scenario });
+    }
+  }, [build]);
+
+  const handleSettingsChange = useCallback((next: SimOptions) => {
+    setOptions(next);
+    saveSimOptions(next);
+    if (build && scenarioSource !== 'auto') {
+      writeStoredNumbersScenario(build.id, {
+        source: scenarioSource === 'link' ? 'link' : 'manual',
+        options: next,
+      });
+    }
+  }, [build, scenarioSource]);
+
+  const handleResetAuto = useCallback(() => {
+    if (!build) return;
+    clearStoredNumbersScenario(build.id);
+    const auto = suggestNumbersAutoPick({ baseOptions: options, build, data, index });
+    setOptions(auto.options);
+    saveSimOptions(auto.options);
+    setScenarioSource('auto');
+    setScenarioReasons(auto.reasons);
+  }, [build, options, data, index]);
+
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+
+  const openReplayAt = useCallback((_beatIndex: number, beat: ReplayBeat) => {
+    setReplayRng('expected');
+    setReplayRequest((prev) => ({ seq: beat.seq, nonce: prev.nonce + 1 }));
+    setTimelineCursorSeq(beat.seq);
+    setTab('replay');
+  }, []);
+
+  const handleReplayEventChange = useCallback((_beatIndex: number, seq: number) => {
+    setTimelineCursorSeq(seq);
+  }, []);
+
   if (!build) {
     return (
       <div className="sim-page">
@@ -543,18 +826,6 @@ export function NumbersPage() {
   const formulaAssumptions = result
     ? result.assumptions.filter((line) => !/^Warning: |^Unmodeled: /.test(line))
     : [];
-  const jumpToEnemyCoverage = () => {
-    const el = enemyCoverageRef.current;
-    if (!el) return;
-    el.open = true;
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-  const jumpToCoverage = () => {
-    const el = coverageRef.current;
-    if (!el) return;
-    el.open = true;
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
   const measuredStrip = advisorMeasured.slice(0, 3);
   const lowCoverage = !!coverageTiers && (coverageTiers.modeledPct < ADVISOR_LOW_COVERAGE_PCT || coverageTiers.unmodeled > 0);
 
@@ -586,37 +857,109 @@ export function NumbersPage() {
     },
   });
 
+  const stripWarnings = (() => {
+    const lines: string[] = [];
+    const add = (line: string | null | undefined) => {
+      const clean = (line ?? '').trim();
+      if (clean && !lines.includes(clean)) lines.push(clean);
+    };
+    if (displayResolved.kind === 'fallback-dummy') {
+      add(scenarioWarnings[0] ?? 'Scenario fell back to the training dummy.');
+    } else if (displayResolved.category === 'gate') {
+      add(scenarioWarnings[0] ?? null);
+    } else if (displayResolved.statsPolicy === 'proxy') {
+      add('Proxy enemy stats — enemy numbers are approximations.');
+    } else if (displayResolved.statsPolicy === 'mixed') {
+      add('Mixed stats — proxy-tagged enemies are approximations.');
+    }
+    return lines;
+  })();
+
+  const statusApps = e ? (e.statusApplications ?? timelinePlan.stats.statusApplications) : 0;
+  const triggers = e ? (e.triggersFired ?? timelinePlan.stats.triggers) : 0;
+  const statusTicks = e ? (e.statusTicks ?? timelinePlan.stats.statusTicks) : 0;
+  const critCount = e ? (e.crits ?? timelinePlan.stats.crits) : 0;
+  const dodgeCount = e ? (e.dodges ?? timelinePlan.stats.dodges) : 0;
+
+  const tabList: SegmentedTab[] = [
+    { id: 'breakdown', label: 'Breakdown', icon: <BarChart3 size={13} aria-hidden="true" /> },
+    { id: 'replay', label: 'Replay', icon: <Play size={13} aria-hidden="true" />, count: timelinePlan.beats.length || undefined },
+    { id: 'log', label: 'Log', icon: <FileText size={13} aria-hidden="true" />, count: e?.log.length ?? 0 },
+    { id: 'advisor', label: 'Advisor', icon: <Sparkles size={13} aria-hidden="true" />, count: measuredStrip.length || undefined },
+    { id: 'coverage', label: 'Coverage', icon: <ShieldAlert size={13} aria-hidden="true" />, count: coverageTiers ? `${coverageTiers.modeledPct}%` : undefined },
+  ];
+
+  const tabPanelProps = (id: NumbersTab) => ({
+    role: 'tabpanel' as const,
+    id: `numbers-panel-${id}`,
+    'aria-labelledby': `numbers-tab-tab-${id}`,
+    tabIndex: 0,
+    className: 'numbers-tab-panel obs-enter',
+  });
+
+  const filteredLog = e
+    ? (logQuery.trim()
+      ? e.log.filter((line) => line.toLowerCase().includes(logQuery.trim().toLowerCase()))
+      : e.log)
+    : [];
+
+  const heroAnimKey = e && result
+    ? `${displayResolved.id}|${options.horizon}|${options.gearMode}|${options.scenario}|${options.scenarioId ?? ''}|${e.totalDamage}|${e.teamHpRemainingPct}`
+    : 'empty';
+
   return (
     <div className="numbers-page">
       <BuildWorkspaceNav build={build} />
-      <div className="sim-page">
-        <div className="numbers-settings-details">
-          <div className={`numbers-context${displayResolved.kind === 'fallback-dummy' ? ' is-warn' : ''}`}>
+      <div className="sim-page numbers-shell">
+        <header className={`numbers-context${displayResolved.kind === 'fallback-dummy' ? ' is-warn' : ''}`} aria-label="Scenario and simulation context">
+          <div className="numbers-strip-main">
             <div className="numbers-scenario-strip" aria-label="Resolved scenario">
               <ScenarioSummaryButton
                 options={options}
-                onChange={setSim}
+                onChange={handleScenarioChange}
                 variant="field"
                 className="numbers-context-trigger"
               />
             </div>
-            <div className="numbers-context-meta">
+            <div className="numbers-strip-tags">
+              <span
+                className={`numbers-source-chip is-${scenarioSource}`}
+                title={scenarioSource === 'auto'
+                  ? 'Auto-picked from build context and the scenario library (Compare suggestion rules).'
+                  : scenarioSource === 'link'
+                    ? 'Scenario handed over explicitly (for example from Compare).'
+                    : 'Selected manually in the scenario picker for this session.'}
+              >
+                {scenarioSource === 'auto' ? <Sparkles size={11} aria-hidden="true" />
+                  : scenarioSource === 'link' ? <Scale size={11} aria-hidden="true" />
+                    : <CheckCircle2 size={11} aria-hidden="true" />}
+                {numbersScenarioSourceLabel(scenarioSource)}
+              </span>
+              {scenarioSource === 'auto' && scenarioReasons.length > 0 && (
+                <details className="numbers-why">
+                  <summary title="Why was this scenario auto-picked?">Why this scenario?</summary>
+                  <ul>
+                    {scenarioReasons.map((reason, i) => <li key={i}>{reason}</li>)}
+                  </ul>
+                </details>
+              )}
+              {scenarioSource !== 'auto' && (
+                <button
+                  type="button"
+                  className="link-btn numbers-autopick-reset"
+                  onClick={handleResetAuto}
+                  title="Discard this choice and auto-pick a scenario from build context"
+                >
+                  <RotateCcw size={11} aria-hidden="true" /> Auto-pick
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="numbers-strip-actions">
+            <span className="numbers-context-meta" title="Current simulation settings">
               <span>{options.horizon} turn{options.horizon === 1 ? '' : 's'}</span>
               <span>{options.gearMode === 'max' ? 'Max gear' : 'Benchmark gear'}</span>
-            </div>
-            <button
-              type="button"
-              className="numbers-settings-summary"
-              aria-expanded={settingsOpen}
-              aria-controls="numbers-settings-body"
-              aria-label="Simulation settings"
-              title="Simulation settings"
-              onClick={() => setSettingsOpen((open) => !open)}
-            >
-              <SlidersHorizontal size={13} aria-hidden="true" />
-              <span className="numbers-settings-summary-title">Settings</span>
-              <span className="numbers-settings-summary-chevron" aria-hidden="true">▾</span>
-            </button>
+            </span>
             <Link
               to={compareInScenarioPath}
               className="btn btn-sm btn-ghost numbers-context-compare"
@@ -626,14 +969,32 @@ export function NumbersPage() {
               <Scale size={12} aria-hidden="true" />
               <span className="numbers-context-compare-label">Compare in this scenario</span>
             </Link>
+            <button
+              ref={settingsBtnRef}
+              type="button"
+              className="btn btn-sm numbers-settings-trigger"
+              aria-expanded={settingsOpen}
+              aria-controls="numbers-settings-drawer"
+              aria-label="Simulation settings"
+              title="Simulation settings"
+              onClick={() => { setSettingsNonce((n) => n + 1); setSettingsOpen(true); }}
+            >
+              <Settings size={13} aria-hidden="true" />
+              <span className="numbers-settings-trigger-label">Settings</span>
+            </button>
           </div>
-          <div
-            id="numbers-settings-body"
-            className={`numbers-settings-body${settingsOpen ? '' : ' is-collapsed'}`}
-          >
-            <SimSettingsPanel options={options} onChange={setSim} showScenario={false} showScenarioResolved={false} />
-          </div>
-        </div>
+          {stripWarnings.length > 0 && (
+            <div className="numbers-strip-warn">
+              <AlertTriangle size={12} aria-hidden="true" />
+              <span>{stripWarnings[0]}</span>
+              {result && (
+                <button type="button" className="link-btn" onClick={() => setTab('coverage')}>
+                  Coverage &amp; notes
+                </button>
+              )}
+            </div>
+          )}
+        </header>
 
         {hasCreatures && planIssues.length === 0 && (
           <p className="numbers-checks is-ok">
@@ -690,323 +1051,545 @@ export function NumbersPage() {
           </div>
         ) : result && e ? (
           <>
-            <div className="sim-stats">
+            <div className="sim-stats numbers-hero" aria-label="Headline outcomes">
               {isClear ? (
-                <>
-                  <StatTile label={`Damage to clear · ${turnsUsed} turn${turnsUsed === 1 ? '' : 's'}`} value={formatDamage(e.totalDamage)}
-                    hint={`target HP ${formatDamage(e.targetHp)} / total encounter HP ${formatDamage(encounterHp)} · worst ${formatDamage(result.worst.totalDamage)} to best ${formatDamage(result.best.totalDamage)}`} />
-                  <StatTile label="Turns to clear" value={clearTurns != null ? `${clearTurns} turn${clearTurns === 1 ? '' : 's'}` : 'Not cleared'}
-                    hint={clearTurns != null
-                      ? `${wavesCleared}/${wavesTotal} ${waveWord(wavesTotal)} cleared · ${formatNumber(e.enemyHpRemainingPct)}% enemy HP left`
-                      : `not cleared in ${options.horizon} turns · ${wavesCleared}/${wavesTotal} ${waveWord(wavesTotal)} · ${formatNumber(e.enemyHpRemainingPct)}% HP left`}
-                    tone={clearTurns === 1 ? 'good' : clearTurns == null ? 'warn' : undefined} />
-                </>
+                <StatTile
+                  className="numbers-hero-tile"
+                  tone="gold"
+                  icon={<Swords size={12} aria-hidden="true" />}
+                  label="Damage to clear"
+                  value={<CountUp value={e.totalDamage} format={fmtDmg} />}
+                  delta={`${turnsUsed} turn${turnsUsed === 1 ? '' : 's'} · worst ${formatDamage(result.worst.totalDamage)} · best ${formatDamage(result.best.totalDamage)}`}
+                  animateKey={`${heroAnimKey}-dmg`}
+                  title={`Expected total damage ${formatDamage(e.totalDamage)} over ${turnsUsed} turn${turnsUsed === 1 ? '' : 's'} to clear target HP ${formatDamage(e.targetHp)} / encounter HP ${formatDamage(encounterHp)}.`}
+                />
               ) : (
-                <>
-                  <StatTile label={`Damage · ${options.horizon} turns`} value={formatDamage(e.totalDamage)}
-                    hint={`expected · worst ${formatDamage(result.worst.totalDamage)} to best ${formatDamage(result.best.totalDamage)}`} />
-                  <StatTile label="Time to kill" value={e.ttkTurns != null ? `${e.ttkTurns} turn${e.ttkTurns === 1 ? '' : 's'}` : '—'}
-                    hint={e.ttkTurns != null
-                      ? `target HP ${formatDamage(e.targetHp)} · ${formatNumber(e.enemyHpRemainingPct)}% left`
-                      : `not killed in ${options.horizon} turns · target HP ${formatDamage(e.targetHp)} · ${formatNumber(e.enemyHpRemainingPct)}% left`} tone={e.ttkTurns === 1 ? 'good' : undefined} />
-                </>
+                <StatTile
+                  className="numbers-hero-tile"
+                  tone="gold"
+                  icon={<Swords size={12} aria-hidden="true" />}
+                  label={`Expected damage · ${options.horizon} turn${options.horizon === 1 ? '' : 's'}`}
+                  value={<CountUp value={e.totalDamage} format={fmtDmg} />}
+                  delta={`worst ${formatDamage(result.worst.totalDamage)} to best ${formatDamage(result.best.totalDamage)}`}
+                  animateKey={`${heroAnimKey}-dmg`}
+                  title={`Expected total damage ${formatDamage(e.totalDamage)} against target HP ${formatDamage(e.targetHp)}.`}
+                />
               )}
-              <StatTile label="Survivability" value={`${formatNumber(e.teamHpRemainingPct)}%`}
-                hint={`team HP left · took ${formatDamage(e.damageTaken)} · ${e.deaths} death${e.deaths === 1 ? '' : 's'}`}
-                tone={e.teamHpRemainingPct >= 99 ? 'good' : e.teamHpRemainingPct < 50 ? 'warn' : undefined} />
-              <StatTile label="Consistency" value={`${formatNumber(Math.round((result.worst.totalDamage / Math.max(1, e.totalDamage)) * 100))}%`}
-                hint="floor vs expected (random procs off vs expected)" />
-              <StatTile label="Modeled effects" value={`${coverageTiers?.modeledPct ?? result.coverage.pct}%`}
-                hint={coverageTiers
-                  ? `${formatNumber(coverageTiers.exact)} exact · ${formatNumber(coverageTiers.approx)} approx · ${formatNumber(coverageTiers.unmodeled)} unmodeled clauses`
-                  : `${result.coverage.modeled} of ${result.coverage.total} active effects`}
-                tone={(coverageTiers?.modeledPct ?? result.coverage.pct) >= 85 ? 'good' : (coverageTiers?.modeledPct ?? result.coverage.pct) < 50 ? 'warn' : undefined} />
-              <StatTile label="Speed" value={e.firstActor ?? '—'} hint={`Acts first · ${e.allyOrder.join(' → ') || 'no allies'}`} />
+              {isClear ? (
+                <StatTile
+                  className={`numbers-hero-tile${clearTurns === 1 ? ' is-strong' : clearTurns == null ? ' is-weak' : ''}`}
+                  tone={clearTurns === 1 ? 'success' : clearTurns == null ? 'danger' : undefined}
+                  icon={<Timer size={12} aria-hidden="true" />}
+                  label="Turns to clear"
+                  value={clearTurns != null
+                    ? <CountUp value={clearTurns} format={(n) => `${fmtInt(n)} turn${Math.round(n) === 1 ? '' : 's'}`} />
+                    : 'Not cleared'}
+                  delta={clearTurns != null
+                    ? `${wavesCleared}/${wavesTotal} ${waveWord(wavesTotal)} cleared · ${formatNumber(e.enemyHpRemainingPct)}% enemy HP left`
+                    : `not cleared in ${options.horizon} turns · ${wavesCleared}/${wavesTotal} ${waveWord(wavesTotal)} · ${formatNumber(e.enemyHpRemainingPct)}% HP left`}
+                  animateKey={`${heroAnimKey}-turns`}
+                  title="Turns used to clear every wave in this scenario."
+                />
+              ) : (
+                <StatTile
+                  className={`numbers-hero-tile${e.ttkTurns === 1 ? ' is-strong' : ''}`}
+                  tone={e.ttkTurns === 1 ? 'success' : undefined}
+                  icon={<Timer size={12} aria-hidden="true" />}
+                  label="Time to kill"
+                  value={e.ttkTurns != null
+                    ? <CountUp value={e.ttkTurns} format={(n) => `${fmtInt(n)} turn${Math.round(n) === 1 ? '' : 's'}`} />
+                    : '—'}
+                  delta={e.ttkTurns != null
+                    ? `target HP ${formatDamage(e.targetHp)} · ${formatNumber(e.enemyHpRemainingPct)}% left`
+                    : `not killed in ${options.horizon} turns · target HP ${formatDamage(e.targetHp)} · ${formatNumber(e.enemyHpRemainingPct)}% left`}
+                  animateKey={`${heroAnimKey}-turns`}
+                  title="First turn the training dummy reaches zero HP."
+                />
+              )}
+              <StatTile
+                className="numbers-hero-tile"
+                tone={e.teamHpRemainingPct >= 99 ? 'success' : e.teamHpRemainingPct < 50 ? 'danger' : undefined}
+                icon={<HeartPulse size={12} aria-hidden="true" />}
+                label="Survivability"
+                value={<CountUp value={e.teamHpRemainingPct} format={fmtPct} />}
+                delta={`team HP left · took ${formatDamage(e.damageTaken)} · ${e.deaths} death${e.deaths === 1 ? '' : 's'}`}
+                animateKey={`${heroAnimKey}-hp`}
+                title={`Team HP remaining ${formatNumber(e.teamHpRemainingPct)}% · damage taken ${formatDamage(e.damageTaken)} · healing ${formatDamage(e.healingDone)} · ${e.deaths} death${e.deaths === 1 ? '' : 's'}.`}
+              />
+              <StatTile
+                className="numbers-hero-tile"
+                tone={consistencyValueTone(result)}
+                icon={<Activity size={12} aria-hidden="true" />}
+                label="Consistency"
+                value={<CountUp value={consistencyPct(result)} format={(n) => `${fmtInt(n)}%`} />}
+                delta={`floor vs expected · worst ${formatDamage(result.worst.totalDamage)}`}
+                animateKey={`${heroAnimKey}-cons`}
+                title="Worst-case floor divided by expected damage (random procs off vs expected)."
+              />
+              <StatTile
+                className="numbers-hero-tile"
+                tone="violet"
+                icon={<Zap size={12} aria-hidden="true" />}
+                label="Statuses · triggers"
+                value={(
+                  <span className="numbers-hero-pair">
+                    <CountUp value={statusApps} format={fmtInt} />
+                    <span aria-hidden="true">·</span>
+                    <CountUp value={triggers} format={fmtInt} />
+                  </span>
+                )}
+                delta={`${fmtInt(statusTicks)} status ticks · ${fmtInt(critCount)} crits · ${fmtInt(dodgeCount)} dodges`}
+                animateKey={`${heroAnimKey}-trig`}
+                title={`${statusApps} status application${statusApps === 1 ? '' : 's'} and ${triggers} trigger${triggers === 1 ? '' : 's'} fired in this simulated run.`}
+              />
+              <StatTile
+                className="numbers-hero-tile"
+                tone="info"
+                icon={<Gauge size={12} aria-hidden="true" />}
+                label="Speed"
+                value={<span className="numbers-hero-name" title={e.firstActor ?? undefined}>{e.firstActor ?? '—'}</span>}
+                delta={`Acts first · ${e.allyOrder.join(' → ') || 'no allies'}`}
+                animateKey={`${heroAnimKey}-speed`}
+                title={`First actor: ${e.firstActor ?? '—'} · ally action order: ${e.allyOrder.join(' → ') || 'no allies'}.`}
+              />
             </div>
 
-            <section className="numbers-advisor-strip" aria-label="Advisor measured next steps" data-measured-count={measuredStrip.length}>
-              <div className="numbers-advisor-head">
-                <div className="numbers-advisor-title">
-                  <span className="eyebrow">Advisor · measured next steps</span>
-                  <span className="numbers-advisor-sub">From this simulation run only; no extra simulation. Static plan advice lives in Edit.</span>
-                </div>
-                <div className="numbers-advisor-head-links">
-                  {lowCoverage && (
-                    <button type="button" className="link-btn numbers-advisor-shortcut" onClick={jumpToCoverage}>
-                      Coverage &amp; unmodeled — {coverageTiers?.modeledPct ?? 0}% modeled · {coverageTiers?.unmodeled ?? 0} unmodeled clause{coverageTiers?.unmodeled === 1 ? '' : 's'} ↓
-                    </button>
-                  )}
-                  <Link to={`/build/${build.id}`} state={{ openAdvisor: true }} className="link-btn numbers-advisor-open">
-                    Open Advisor in Edit
-                  </Link>
-                </div>
-              </div>
-              {measuredStrip.length === 0 ? (
-                <p className="numbers-advisor-none">
-                  <CheckCircle2 size={12} aria-hidden="true" /> No measured red flags in this run.
-                </p>
-              ) : (
-                <ul className="numbers-advisor-list">
-                  {measuredStrip.map((item) => (
-                    <li key={item.id} className={`numbers-advisor-item is-${item.priority}`} data-advisor-item-id={item.id}>
-                      <div className="numbers-advisor-item-top">
-                        <strong>{item.title}</strong>
-                        <span className={`sim-badge ${item.priority === 'high' ? 'is-bad' : item.priority === 'medium' ? 'is-warn' : 'is-info'}`}>
-                          {item.priority === 'high' ? 'High' : item.priority === 'medium' ? 'Medium' : 'Low'}
-                        </span>
-                        <span className="sim-badge">Measured</span>
-                      </div>
-                      <p className="numbers-advisor-reason">{item.reason}</p>
-                      {item.evidence.benchmark && (
-                        <span className="numbers-advisor-bench" title={item.evidence.benchmark.settings}>
-                          {item.evidence.benchmark.name}
-                          {item.evidence.benchmark.summary ? ` · ${item.evidence.benchmark.summary}` : ''}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+            <Panel
+              className="numbers-timeline-panel"
+              kicker="Simulated sequence"
+              title="Battle timeline"
+              tone="gold"
+              headActions={(
+                <span className="numbers-timeline-meta">
+                  <span className="replay-sim-badge" title="Deterministic output from the combat simulator.">
+                    <FlaskConical size={11} aria-hidden="true" /> Simulated
+                  </span>
+                  <span className="numbers-timeline-count">
+                    {timelinePlan.beats.length} event{timelinePlan.beats.length === 1 ? '' : 's'} · {timelinePlan.turns.length} turn{timelinePlan.turns.length === 1 ? '' : 's'}
+                    {timelinePlan.approxCount > 0 ? ` · ${timelinePlan.approxCount} approx` : ''}
+                  </span>
+                </span>
               )}
-            </section>
+            >
+              <p className="numbers-timeline-hint">
+                Expected run · lanes show {timelinePlan.lanes.length} combatant{timelinePlan.lanes.length === 1 ? '' : 's'} with HP curves, action pips, statuses and deaths. Click any event or lane to open the Replay at that beat.
+              </p>
+              <BattleTimeline
+                plan={timelinePlan}
+                currentBeatIndex={timelineCursorIndex}
+                onSelectBeat={openReplayAt}
+                onSelectTurn={(_turn, firstBeatIndex) => {
+                  const beat = timelinePlan.beats[firstBeatIndex];
+                  if (beat) openReplayAt(firstBeatIndex, beat);
+                }}
+              />
+            </Panel>
 
-            <div className="sim-grid">
-              <section className="sim-panel" aria-label="Damage over turns">
-                <h2>Damage per turn</h2>
-                <div className="sim-table-wrap">
-                  <table className="sim-table numbers-turn-table">
-                    <thead>
-                      <tr>
-                        <th>Turn</th>
-                        {wavesTotal > 1 && <th>Wave</th>}
-                        <th className="num">Damage</th><th className="num">Damage taken</th>
-                        <th className="num">Enemy HP</th><th className="num">Team HP</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {e.perTurn.map((pt, idx) => {
-                        const turnWave = wavesTotal > 1 ? waveTurnNumbers[idx] : null;
-                        const isTransition = wavesTotal > 1 && idx > 0 && waveTurnNumbers[idx] !== waveTurnNumbers[idx - 1];
-                        return (
-                          <tr key={pt.turn} className={isTransition ? 'numbers-wave-transition' : undefined}>
-                            <td>{pt.turn}</td>
-                            {wavesTotal > 1 && (
-                              <td className="numbers-wave-cell" title={turnWave != null ? `Wave ${turnWave}` : undefined}>
-                                {turnWave != null ? `Wave ${turnWave}` : '—'}
-                              </td>
-                            )}
-                            <td className="num">{formatNumber(pt.damage)}</td>
-                            <td className="num">{formatNumber(pt.damageTaken)}</td>
-                            <td className="num">{pt.enemyHpRemainingPct}%</td>
-                            <td className="num">{pt.teamHpRemainingPct}%</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="numbers-turnbars" aria-hidden="true">
-                  {e.perTurn.map((pt) => (
-                    <div className="numbers-turnbar" key={pt.turn} title={`Turn ${pt.turn}: ${formatNumber(pt.damage)}`}>
-                      <span style={{ height: `${Math.max(2, Math.round((pt.damage / maxTurnDamage) * 100))}%` }} />
-                      <em>T{pt.turn}</em>
+            <div className="numbers-tabsbar">
+              <SegmentedTabs
+                tabs={tabList}
+                value={tab}
+                onChange={(next) => setTab(next as NumbersTab)}
+                ariaLabel="Numbers sections"
+                idPrefix="numbers-tab"
+              />
+              <span className="numbers-tabsbar-hint">
+                Breakdown is the default view · Replay, Log, Advisor and Coverage keep every detail panel.
+              </span>
+            </div>
+
+            {tab === 'breakdown' && (
+              <div {...tabPanelProps('breakdown')}>
+                <div className="sim-grid numbers-breakdown-grid">
+                  <section className="sim-panel numbers-turns-panel" aria-label="Damage over turns">
+                    <div className="numbers-panel-head">
+                      <h2>Damage per turn</h2>
+                      <span className="numbers-panel-meta">peak {formatDamage(maxTurnDamage)} / turn</span>
                     </div>
-                  ))}
-                </div>
-                <p className="sim-panel-note" style={{ marginTop: 6 }}>
-                  {!isClear
-                    ? 'Training dummy keeps absorbing the full horizon after defeat so damage totals compare cleanly; time-to-kill is recorded when its HP first reaches zero.'
-                    : (
-                      <>
-                        Fights end when all {wavesTotal} {waveWord(wavesTotal)} are cleared; unused turns count as zero damage.
-                        {' '}Enemy HP % tracks the full encounter ({formatDamage(e.targetHp)} target HP / {formatDamage(encounterHp)} total) and damage credit is capped at remaining enemy HP.
-                        {clearTurns != null
-                          ? ` Cleared in ${clearTurns} turn${clearTurns === 1 ? '' : 's'}.`
-                          : ` Not cleared within ${options.horizon} turns (${formatNumber(e.enemyHpRemainingPct)}% enemy HP left).`}
-                      </>
-                    )}
-                </p>
-
-                <h3>By source</h3>
-                {e.breakdown.length === 0 ? (
-                  <p className="sim-panel-note">No modeled damage was dealt; unmodeled effects are listed in the coverage section below.</p>
-                ) : (
-                  <>
-                    <div className="numbers-breakdown">
-                      {e.breakdown.slice(0, 12).map((b) => (
-                        <div className="sim-bar-row" key={b.source} title={`${b.source} · ${b.kind} · ${formatDamage(b.amount)} (${b.pct}%)`}>
-                          <span className="sim-bar-label" title={b.source}>{b.source}</span>
-                          <span className="sim-bar-track"><span className="sim-bar-fill" style={{ width: `${Math.max(1, b.pct)}%` }} /></span>
-                          <span className="sim-bar-val">{formatDamage(b.amount)} · {b.pct}%</span>
+                    <div className="sim-table-wrap">
+                      <table className="sim-table numbers-turn-table">
+                        <thead>
+                          <tr>
+                            <th>Turn</th>
+                            {wavesTotal > 1 && <th>Wave</th>}
+                            <th className="num">Damage</th><th className="num">Damage taken</th>
+                            <th className="num">Enemy HP</th><th className="num">Team HP</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {e.perTurn.map((pt, idx) => {
+                            const turnWave = wavesTotal > 1 ? waveTurnNumbers[idx] : null;
+                            const isTransition = wavesTotal > 1 && idx > 0 && waveTurnNumbers[idx] !== waveTurnNumbers[idx - 1];
+                            return (
+                              <tr key={pt.turn} className={isTransition ? 'numbers-wave-transition' : undefined}>
+                                <td>{pt.turn}</td>
+                                {wavesTotal > 1 && (
+                                  <td className="numbers-wave-cell" title={turnWave != null ? `Wave ${turnWave}` : undefined}>
+                                    {turnWave != null ? `Wave ${turnWave}` : '—'}
+                                  </td>
+                                )}
+                                <td className="num">{formatNumber(pt.damage)}</td>
+                                <td className="num">{formatNumber(pt.damageTaken)}</td>
+                                <td className="num">{pt.enemyHpRemainingPct}%</td>
+                                <td className="num">{pt.teamHpRemainingPct}%</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="numbers-turnbars" aria-hidden="true">
+                      {e.perTurn.map((pt) => (
+                        <div className="numbers-turnbar" key={pt.turn} title={`Turn ${pt.turn}: ${formatNumber(pt.damage)}`}>
+                          <span style={{ height: `${Math.max(2, Math.round((pt.damage / maxTurnDamage) * 100))}%` }} />
+                          <em>T{pt.turn}</em>
                         </div>
                       ))}
                     </div>
-                    {e.breakdown.length > 12 && (
-                      <p className="sim-panel-note numbers-breakdown-more">Showing top 12 of {e.breakdown.length} sources.</p>
-                    )}
-                  </>
-                )}
-              </section>
+                    <p className="sim-panel-note">
+                      {!isClear
+                        ? 'Training dummy keeps absorbing the full horizon after defeat so damage totals compare cleanly; time-to-kill is recorded when its HP first reaches zero.'
+                        : (
+                          <>
+                            Fights end when all {wavesTotal} {waveWord(wavesTotal)} are cleared; unused turns count as zero damage.
+                            {' '}Enemy HP % tracks the full encounter ({formatDamage(e.targetHp)} target HP / {formatDamage(encounterHp)} total) and damage credit is capped at remaining enemy HP.
+                            {clearTurns != null
+                              ? ` Cleared in ${clearTurns} turn${clearTurns === 1 ? '' : 's'}.`
+                              : ` Not cleared within ${options.horizon} turns (${formatNumber(e.enemyHpRemainingPct)}% enemy HP left).`}
+                          </>
+                        )}
+                    </p>
 
-              <section className="sim-panel" aria-label="Party stats">
-                <h2>Party</h2>
-                <div className="sim-table-wrap numbers-party-table-wrap">
-                  <table className="sim-table numbers-party-table">
-                    <thead>
-                      <tr><th>Creature</th><th>Class</th><th className="num">HP</th><th className="num">Atk</th><th className="num">Int</th><th className="num">Def</th><th className="num">Spd</th></tr>
-                    </thead>
-                    <tbody>
-                      {e.combatants.filter((c) => c.side === 'ally').map((c) => (
-                        <tr key={`${c.slot}-${c.name}`}>
-                          <td>
-                            <div className="numbers-creature-cell">
-                              <span className="numbers-slot-no">{c.slot != null ? c.slot + 1 : '—'}</span>
-                              <div className="numbers-creature-main">
-                                <strong>{c.name}</strong>
-                                {c.traits.length > 0 && <div className="sim-muted">{c.traits.join(' · ')}</div>}
-                              </div>
+                    <h3>By source</h3>
+                    {e.breakdown.length === 0 ? (
+                      <p className="sim-panel-note">No modeled damage was dealt; unmodeled effects are listed in the Coverage tab.</p>
+                    ) : (
+                      <>
+                        <div className="numbers-breakdown">
+                          {e.breakdown.slice(0, 12).map((b) => (
+                            <div className="sim-bar-row" key={b.source} title={`${b.source} · ${b.kind} · ${formatDamage(b.amount)} (${b.pct}%)`}>
+                              <span className="sim-bar-label" title={b.source}>{b.source}</span>
+                              <span className="sim-bar-track"><span className="sim-bar-fill" style={{ width: `${Math.max(1, b.pct)}%` }} /></span>
+                              <span className="sim-bar-val">{formatDamage(b.amount)} · {b.pct}%</span>
                             </div>
-                          </td>
-                          <td className="numbers-class-cell">{c.klass || '—'}</td>
-                          <td className="num">{formatNumber(c.final.health)}</td>
-                          <td className="num">{formatNumber(c.final.attack)}</td>
-                          <td className="num">{formatNumber(c.final.intelligence)}</td>
-                          <td className="num">{formatNumber(c.final.defense)}</td>
-                          <td className="num">{formatNumber(c.final.speed)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="numbers-mobile-cards numbers-party-cards">
-                  {e.combatants.filter((c) => c.side === 'ally').map((c) => (
-                    <article className="numbers-mobile-card" key={`${c.slot}-${c.name}-mobile`}>
-                      <div className="numbers-mobile-card-head">
-                        <span className="numbers-slot-no">{c.slot != null ? c.slot + 1 : '—'}</span>
-                        <strong className="numbers-mobile-card-name">{c.name}</strong>
-                        <span className="sim-badge is-info">{c.klass || '—'}</span>
-                      </div>
-                      <dl className="numbers-mobile-stats" aria-label={`${c.name} final stats`}>
-                        {([
-                          ['HP', c.final.health],
-                          ['Atk', c.final.attack],
-                          ['Int', c.final.intelligence],
-                          ['Def', c.final.defense],
-                          ['Spd', c.final.speed],
-                        ] as [string, number][]).map(([label, value]) => (
-                          <div key={label} title={formatNumber(value)}>
-                            <dt>{label}</dt>
-                            <dd>{formatDamage(value)}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                      <p className="numbers-mobile-line">
-                        <span className="numbers-mobile-label">Traits</span>
-                        {' '}{c.traits.length ? c.traits.join(' · ') : <span className="sim-muted">—</span>}
-                      </p>
-                    </article>
-                  ))}
-                </div>
-                <h3>What each slot brings</h3>
-                <ul className="numbers-slotlist">
-                  {e.combatants.filter((c) => c.side === 'ally').map((c) => (
-                    <li key={`${c.slot}-${c.name}-kit`}>
-                      <strong>{c.name}</strong>
-                      <span>{c.artifact ? `Artifact: ${c.artifact}` : 'No Artifact type'} · {c.spellGems.length ? `Gems: ${c.spellGems.join(', ')}` : 'No Spell Gems'}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            </div>
+                          ))}
+                        </div>
+                        {e.breakdown.length > 12 && (
+                          <p className="sim-panel-note numbers-breakdown-more">Showing top 12 of {e.breakdown.length} sources.</p>
+                        )}
+                      </>
+                    )}
+                  </section>
 
-            {enemyRows.length > 0 && (
-              <section className="sim-panel numbers-enemies-panel" aria-label="Enemies">
-                <div className="numbers-panel-head">
-                  <h2>Enemies{isClear ? ` · ${wavesTotal} ${waveWord(wavesTotal)}` : ''}</h2>
-                  <span className="numbers-enemy-meta">
-                    {enemyRows.length} {enemyWord(enemyRows.length)} · target HP {formatDamage(encounterHp)}
-                  </span>
+                  <section className="sim-panel numbers-party-panel" aria-label="Party stats">
+                    <div className="numbers-panel-head">
+                      <h2>Party</h2>
+                      <span className="numbers-panel-meta">{e.combatants.filter((c) => c.side === 'ally').length} allies · final stats</span>
+                    </div>
+                    <div className="sim-table-wrap numbers-party-table-wrap">
+                      <table className="sim-table numbers-party-table">
+                        <thead>
+                          <tr><th>Creature</th><th>Class</th><th className="num">HP</th><th className="num">Atk</th><th className="num">Int</th><th className="num">Def</th><th className="num">Spd</th></tr>
+                        </thead>
+                        <tbody>
+                          {e.combatants.filter((c) => c.side === 'ally').map((c) => {
+                            const buildSlot = c.slot != null ? build.party[c.slot] : undefined;
+                            const creature = buildSlot?.creatureId ? index.creatureById.get(buildSlot.creatureId) : undefined;
+                            return (
+                              <tr key={`${c.slot}-${c.name}`}>
+                                <td>
+                                  <div className="numbers-creature-cell">
+                                    <span className="numbers-slot-no">{c.slot != null ? c.slot + 1 : '—'}</span>
+                                    <CreatureSprite name={c.name} sprite={creature?.sprite ?? null} klass={c.klass} size="xs" className="numbers-mini-sprite" />
+                                    <div className="numbers-creature-main">
+                                      <strong>{c.name}</strong>
+                                      {c.traits.length > 0 && <div className="sim-muted">{renderStatusText(c.traits.join(' · '), { iconSize: 12 })}</div>}
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="numbers-class-cell"><ClassChip klass={c.klass} /></td>
+                                <td className="num">{formatNumber(c.final.health)}</td>
+                                <td className="num">{formatNumber(c.final.attack)}</td>
+                                <td className="num">{formatNumber(c.final.intelligence)}</td>
+                                <td className="num">{formatNumber(c.final.defense)}</td>
+                                <td className="num">{formatNumber(c.final.speed)}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="numbers-mobile-cards numbers-party-cards">
+                      {e.combatants.filter((c) => c.side === 'ally').map((c) => {
+                        const buildSlot = c.slot != null ? build.party[c.slot] : undefined;
+                        const creature = buildSlot?.creatureId ? index.creatureById.get(buildSlot.creatureId) : undefined;
+                        return (
+                          <article className="numbers-mobile-card" key={`${c.slot}-${c.name}-mobile`}>
+                            <div className="numbers-mobile-card-head">
+                              <span className="numbers-slot-no">{c.slot != null ? c.slot + 1 : '—'}</span>
+                              <CreatureSprite name={c.name} sprite={creature?.sprite ?? null} klass={c.klass} size="xs" className="numbers-mini-sprite" />
+                              <strong className="numbers-mobile-card-name">{c.name}</strong>
+                              <ClassChip klass={c.klass} />
+                            </div>
+                            <dl className="numbers-mobile-stats" aria-label={`${c.name} final stats`}>
+                              {([
+                                ['HP', c.final.health],
+                                ['Atk', c.final.attack],
+                                ['Int', c.final.intelligence],
+                                ['Def', c.final.defense],
+                                ['Spd', c.final.speed],
+                              ] as [string, number][]).map(([label, value]) => (
+                                <div key={label} title={formatNumber(value)}>
+                                  <dt>{label}</dt>
+                                  <dd>{formatDamage(value)}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                            <p className="numbers-mobile-line">
+                              <span className="numbers-mobile-label">Traits</span>
+                              {' '}{c.traits.length ? renderStatusText(c.traits.join(' · '), { iconSize: 12 }) : <span className="sim-muted">—</span>}
+                            </p>
+                            <p className="numbers-mobile-line">
+                              <span className="numbers-mobile-label">Kit</span>
+                              {' '}{c.artifact ? `Artifact: ${c.artifact}` : 'No Artifact type'} · {c.spellGems.length ? `Gems: ${c.spellGems.join(', ')}` : 'No Spell Gems'}
+                            </p>
+                          </article>
+                        );
+                      })}
+                    </div>
+                    <h3>What each slot brings</h3>
+                    <ul className="numbers-slotlist">
+                      {e.combatants.filter((c) => c.side === 'ally').map((c) => (
+                        <li key={`${c.slot}-${c.name}-kit`}>
+                          <strong>{c.name}</strong>
+                          <span>{c.artifact ? `Artifact: ${c.artifact}` : 'No Artifact type'} · {c.spellGems.length ? `Gems: ${c.spellGems.join(', ')}` : 'No Spell Gems'}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 </div>
-                {enemyStatsNote && <p className="sim-panel-note numbers-enemy-note">{enemyStatsNote}</p>}
-                <div className="sim-table-wrap numbers-enemy-table-wrap">
-                  <table className="sim-table numbers-enemy-table">
-                    <thead>
-                      <tr>
-                        <th>Wave</th><th className="num">Slot</th><th>Enemy</th><th>Class</th><th className="num">Lv</th>
-                        <th>Traits</th><th>Spell gems</th><th className="num">HP left / max</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+
+                {enemyRows.length > 0 && (
+                  <section className="sim-panel numbers-enemies-panel" aria-label="Enemies">
+                    <div className="numbers-panel-head">
+                      <h2>Enemies{isClear ? ` · ${wavesTotal} ${waveWord(wavesTotal)}` : ''}</h2>
+                      <span className="numbers-enemy-meta">
+                        {enemyRows.length} {enemyWord(enemyRows.length)} · target HP {formatDamage(encounterHp)}
+                      </span>
+                    </div>
+                    {enemyStatsNote && <p className="sim-panel-note numbers-enemy-note">{renderStatusText(enemyStatsNote, { iconSize: 13 })}</p>}
+                    <div className="sim-table-wrap numbers-enemy-table-wrap">
+                      <table className="sim-table numbers-enemy-table">
+                        <thead>
+                          <tr>
+                            <th>Wave</th><th className="num">Slot</th><th>Enemy</th><th>Class</th><th className="num">Lv</th>
+                            <th>Traits</th><th>Spell gems</th><th className="num">HP left / max</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {enemyRows.map((row) => (
+                            <tr key={row.key}>
+                              <td>{row.wave != null ? `Wave ${row.wave + 1}` : '—'}</td>
+                              <td className="num">{row.slot != null ? row.slot + 1 : '—'}</td>
+                              <td>
+                                <div className="numbers-enemy-cell">
+                                  <MiniEnemyArt row={row} />
+                                  <div className="numbers-creature-main">
+                                    <strong>{row.name}</strong>
+                                    {row.tags.length > 0 && (
+                                      <div className="numbers-enemy-tags">
+                                        {row.tags.map((tag) => (
+                                          <span key={tag} className={`sim-badge is-${enemyTagTone(tag)}`}>{tag}</span>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="numbers-class-cell"><ClassChip klass={row.klass} /></td>
+                              <td className="num">{row.level != null ? formatNumber(row.level) : '—'}</td>
+                              <td className="numbers-td-wrap">{row.traits.length ? renderStatusText(row.traits.join(' · '), { iconSize: 13 }) : <span className="sim-muted">—</span>}</td>
+                              <td className="numbers-td-wrap">{row.gems.length ? row.gems.join(' · ') : <span className="sim-muted">—</span>}</td>
+                              <td className="num" title={`${formatNumber(row.hpRemaining)} / ${formatNumber(row.maxHp)} HP (${row.hpPct}%)`}>
+                                {formatDamage(row.hpRemaining)} / {formatDamage(row.maxHp)}
+                                <div className="sim-muted numbers-hp-pct">{row.hpPct}%</div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="numbers-mobile-cards numbers-enemy-cards">
                       {enemyRows.map((row) => (
-                        <tr key={row.key}>
-                          <td>{row.wave != null ? `Wave ${row.wave + 1}` : '—'}</td>
-                          <td className="num">{row.slot != null ? row.slot + 1 : '—'}</td>
-                          <td>
-                            <strong>{row.name}</strong>
+                        <article className="numbers-mobile-card" key={`${row.key}-mobile`}>
+                          <div className="numbers-mobile-card-head">
+                            <MiniEnemyArt row={row} />
+                            <strong className="numbers-mobile-card-name">{row.name}</strong>
                             {row.tags.length > 0 && (
-                              <div className="numbers-enemy-tags">
+                              <span className="numbers-enemy-tags">
                                 {row.tags.map((tag) => (
                                   <span key={tag} className={`sim-badge is-${enemyTagTone(tag)}`}>{tag}</span>
                                 ))}
-                              </div>
+                              </span>
                             )}
-                          </td>
-                          <td className="numbers-class-cell">{row.klass}</td>
-                          <td className="num">{row.level != null ? formatNumber(row.level) : '—'}</td>
-                          <td className="numbers-td-wrap">{row.traits.length ? row.traits.join(' · ') : <span className="sim-muted">—</span>}</td>
-                          <td className="numbers-td-wrap">{row.gems.length ? row.gems.join(' · ') : <span className="sim-muted">—</span>}</td>
-                          <td className="num" title={`${formatNumber(row.hpRemaining)} / ${formatNumber(row.maxHp)} HP (${row.hpPct}%)`}>
-                            {formatDamage(row.hpRemaining)} / {formatDamage(row.maxHp)}
-                            <div className="sim-muted numbers-hp-pct">{row.hpPct}%</div>
-                          </td>
-                        </tr>
+                          </div>
+                          <p className="numbers-mobile-meta-line">
+                            {row.wave != null ? `Wave ${row.wave + 1}` : 'No wave'}
+                            {' · '}{row.slot != null ? `Slot ${row.slot + 1}` : 'Slot —'}
+                            {' · '}{row.klass}
+                            {' · '}Lv {row.level != null ? formatNumber(row.level) : '—'}
+                          </p>
+                          <p className="numbers-mobile-line">
+                            <span className="numbers-mobile-label">Traits</span>
+                            {' '}{row.traits.length ? renderStatusText(row.traits.join(' · '), { iconSize: 12 }) : <span className="sim-muted">—</span>}
+                          </p>
+                          <p className="numbers-mobile-line">
+                            <span className="numbers-mobile-label">Spell gems</span>
+                            {' '}{row.gems.length ? row.gems.join(' · ') : <span className="sim-muted">—</span>}
+                          </p>
+                          <div className="numbers-mobile-hp" title={`${formatNumber(row.hpRemaining)} / ${formatNumber(row.maxHp)} HP`}>
+                            <span className="numbers-mobile-label">HP left</span>
+                            <strong>{formatDamage(row.hpRemaining)} / {formatDamage(row.maxHp)}</strong>
+                            <span className="sim-muted">({row.hpPct}%)</span>
+                          </div>
+                        </article>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="numbers-mobile-cards numbers-enemy-cards">
-                  {enemyRows.map((row) => (
-                    <article className="numbers-mobile-card" key={`${row.key}-mobile`}>
-                      <div className="numbers-mobile-card-head">
-                        <strong className="numbers-mobile-card-name">{row.name}</strong>
-                        {row.tags.length > 0 && (
-                          <span className="numbers-enemy-tags">
-                            {row.tags.map((tag) => (
-                              <span key={tag} className={`sim-badge is-${enemyTagTone(tag)}`}>{tag}</span>
-                            ))}
-                          </span>
-                        )}
-                      </div>
-                      <p className="numbers-mobile-meta-line">
-                        {row.wave != null ? `Wave ${row.wave + 1}` : 'No wave'}
-                        {' · '}{row.slot != null ? `Slot ${row.slot + 1}` : 'Slot —'}
-                        {' · '}{row.klass}
-                        {' · '}Lv {row.level != null ? formatNumber(row.level) : '—'}
-                      </p>
-                      <p className="numbers-mobile-line">
-                        <span className="numbers-mobile-label">Traits</span>
-                        {' '}{row.traits.length ? row.traits.join(' · ') : <span className="sim-muted">—</span>}
-                      </p>
-                      <p className="numbers-mobile-line">
-                        <span className="numbers-mobile-label">Spell gems</span>
-                        {' '}{row.gems.length ? row.gems.join(' · ') : <span className="sim-muted">—</span>}
-                      </p>
-                      <div className="numbers-mobile-hp" title={`${formatNumber(row.hpRemaining)} / ${formatNumber(row.maxHp)} HP`}>
-                        <span className="numbers-mobile-label">HP left</span>
-                        <strong>{formatDamage(row.hpRemaining)} / {formatDamage(row.maxHp)}</strong>
-                        <span className="sim-muted">({row.hpPct}%)</span>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              </section>
+                    </div>
+                  </section>
+                )}
+              </div>
             )}
 
-            <details ref={coverageRef} className="sim-details numbers-coverage-details" open={(coverageTiers?.modeledPct ?? result.coverage.pct) < 100}>
-              <summary>
-                <ShieldAlert size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-                Coverage &amp; unmodeled effects — {coverageTiers?.exactPct ?? 0}% exact · {coverageTiers?.approxPct ?? 0}% approx · {coverageTiers?.unmodeledPct ?? 0}% unmodeled
-              </summary>
-              <div className="numbers-cov-body">
+            {tab === 'replay' && (
+              <div {...tabPanelProps('replay')} className="numbers-tab-panel obs-enter numbers-replay-tab">
+                <ReplayPanel
+                  key={`replay-${replayRequest.nonce}`}
+                  result={result}
+                  trace={expectedTrace}
+                  rngMode={replayRng}
+                  onRngModeChange={setReplayRng}
+                  initialEventSeq={replayRequest.seq}
+                  title="Battle replay"
+                  scenarioLabel={summary.label}
+                  buildName={build.name || 'Saved build'}
+                  onAssumptions={() => setTab('coverage')}
+                  onEventChange={handleReplayEventChange}
+                />
+              </div>
+            )}
+
+            {tab === 'log' && (
+              <div {...tabPanelProps('log')}>
+                <section className="sim-panel numbers-log-panel" aria-label="Simulated turn log">
+                  <div className="numbers-log-head">
+                    <div>
+                      <h2>Simulated turn log</h2>
+                      <p className="numbers-log-meta">
+                        Expected run · {filteredLog.length} of {e.log.length} line{e.log.length === 1 ? '' : 's'}
+                        {logQuery.trim() ? ` matching “${logQuery.trim()}”` : ''}
+                      </p>
+                    </div>
+                    <div className="search-field numbers-log-search">
+                      <Search size={14} aria-hidden="true" />
+                      <input
+                        type="search"
+                        value={logQuery}
+                        onChange={(ev) => setLogQuery(ev.target.value)}
+                        placeholder="Filter log lines…"
+                        aria-label="Filter simulated turn log"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                      {logQuery && (
+                        <button type="button" className="search-clear" onClick={() => setLogQuery('')} aria-label="Clear log filter">
+                          <X size={13} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {filteredLog.length === 0 ? (
+                    <p className="sim-muted numbers-log-empty">
+                      {e.log.length === 0
+                        ? 'No log lines recorded for this run.'
+                        : 'No log lines match this filter.'}
+                    </p>
+                  ) : (
+                    <div className="sim-log numbers-log-view" role="log" aria-label="Simulated turn log lines">
+                      {filteredLog.map((line, i) => {
+                        const m = /^(T\d+)\s+([\s\S]*)$/.exec(line);
+                        return (
+                          <div className="numbers-log-line" key={`${i}-${line.slice(0, 24)}`}>
+                            {m ? (
+                              <>
+                                <span className="numbers-log-turn">{m[1]}</span>
+                                <span className="numbers-log-text">{renderStatusText(m[2], { iconSize: 14 })}</span>
+                              </>
+                            ) : (
+                              <span className="numbers-log-text">{renderStatusText(line, { iconSize: 14 })}</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+
+            {tab === 'advisor' && (
+              <div {...tabPanelProps('advisor')}>
+                <section className="numbers-advisor-strip" aria-label="Advisor measured next steps" data-measured-count={measuredStrip.length}>
+                  <div className="numbers-advisor-head">
+                    <div className="numbers-advisor-title">
+                      <span className="eyebrow">Advisor · measured next steps</span>
+                      <span className="numbers-advisor-sub">From this simulation run only; no extra simulation. Static plan advice lives in Edit.</span>
+                    </div>
+                    <div className="numbers-advisor-head-links">
+                      {lowCoverage && (
+                        <button type="button" className="link-btn numbers-advisor-shortcut" onClick={() => setTab('coverage')}>
+                          Coverage &amp; unmodeled — {coverageTiers?.modeledPct ?? 0}% modeled · {coverageTiers?.unmodeled ?? 0} unmodeled clause{coverageTiers?.unmodeled === 1 ? '' : 's'} →
+                        </button>
+                      )}
+                      <Link to={`/build/${build.id}`} state={{ openAdvisor: true }} className="link-btn numbers-advisor-open">
+                        Open Advisor in Edit
+                      </Link>
+                    </div>
+                  </div>
+                  {measuredStrip.length === 0 ? (
+                    <p className="numbers-advisor-none">
+                      <CheckCircle2 size={12} aria-hidden="true" /> No measured red flags in this run.
+                    </p>
+                  ) : (
+                    <ul className="numbers-advisor-list">
+                      {measuredStrip.map((item) => (
+                        <li key={item.id} className={`numbers-advisor-item is-${item.priority}`} data-advisor-item-id={item.id}>
+                          <div className="numbers-advisor-item-top">
+                            <strong>{item.title}</strong>
+                            <span className={`sim-badge ${item.priority === 'high' ? 'is-bad' : item.priority === 'medium' ? 'is-warn' : 'is-info'}`}>
+                              {item.priority === 'high' ? 'High' : item.priority === 'medium' ? 'Medium' : 'Low'}
+                            </span>
+                            <span className="sim-badge">Measured</span>
+                          </div>
+                          <p className="numbers-advisor-reason">{renderStatusText(item.reason, { iconSize: 13 })}</p>
+                          {item.evidence.benchmark && (
+                            <span className="numbers-advisor-bench" title={item.evidence.benchmark.settings}>
+                              {item.evidence.benchmark.name}
+                              {item.evidence.benchmark.summary ? ` · ${item.evidence.benchmark.summary}` : ''}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+                <p className="numbers-advisor-footnote">
+                  The Advisor compares this run against its modeled benchmark; open Coverage to see which clauses are exact, approximate or unmodeled.
+                </p>
+              </div>
+            )}
+
+            {tab === 'coverage' && (
+              <div {...tabPanelProps('coverage')} className="numbers-tab-panel obs-enter numbers-coverage-tab">
                 {(scenarioWarnings.length > 0 || scenarioUnmodeled.length > 0) && (
                   <section className="numbers-scenario-notes" aria-label="Scenario warnings and documented notes">
                     <h3>Scenario warnings &amp; documented notes</h3>
@@ -1016,55 +1599,53 @@ export function NumbersPage() {
                     </ul>
                   </section>
                 )}
-                <CoverageDetailLists coverage={result.coverage} />
+                <Panel className="numbers-cov-panel" kicker="Diagnostics only" title="Modeled coverage & gaps">
+                  <CoverageDetailLists coverage={result.coverage} />
+                </Panel>
                 {showEnemyCoverage && enemyCoverage && enemyCoverageTiers && (
-                  <p className="numbers-cov-crosslink">
-                    <button type="button" className="link-btn" onClick={jumpToEnemyCoverage}>
-                      Enemy coverage &amp; gaps — {enemyCoverageTiers.exactPct}% exact · {enemyCoverageTiers.approxPct}% approx · {enemyCoverageTiers.unmodeledPct}% unmodeled ↓
-                    </button>
-                  </p>
+                  <Panel className="numbers-cov-panel numbers-enemy-coverage" kicker="Enemy-side modeling" title={`Enemy coverage & gaps — ${enemyCoverageTiers.exactPct}% exact · ${enemyCoverageTiers.approxPct}% approx · ${enemyCoverageTiers.unmodeledPct}% unmodeled`}>
+                    <CoverageDetailLists coverage={enemyCoverage} scope="enemy" />
+                  </Panel>
                 )}
+                <Panel className="numbers-cov-panel numbers-formula-panel" kicker="Assumptions" title={`Modeled formulas & assumptions (${formulaAssumptions.length})`}>
+                  {formulaAssumptions.length === 0 ? (
+                    <p className="sim-muted">No extra formula assumptions recorded for this run.</p>
+                  ) : (
+                    <ul className="numbers-formula-list">
+                      {formulaAssumptions.map((line, i) => <li key={i}>{line}</li>)}
+                    </ul>
+                  )}
+                </Panel>
               </div>
-            </details>
-
-            {showEnemyCoverage && enemyCoverage && enemyCoverageTiers && (
-              <details
-                className="sim-details numbers-enemy-coverage"
-                id="numbers-enemy-coverage"
-                ref={enemyCoverageRef}
-                open={(enemyCoverageTiers.modeledPct) < 100 || enemyCoverage.ignored.length > 0}
-              >
-                <summary>
-                  <ShieldAlert size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-                  Enemy coverage &amp; gaps — {enemyCoverageTiers.exactPct}% exact · {enemyCoverageTiers.approxPct}% approx · {enemyCoverageTiers.unmodeledPct}% unmodeled
-                </summary>
-                <div className="numbers-cov-body">
-                  <CoverageDetailLists coverage={enemyCoverage} scope="enemy" />
-                </div>
-              </details>
             )}
 
-            <details className="sim-details">
-              <summary><Info size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Modeled formulas &amp; assumptions ({formulaAssumptions.length})</summary>
-              <ul>
-                {formulaAssumptions.map((line, i) => <li key={i}>{line}</li>)}
-              </ul>
-            </details>
-
-            <details className="sim-details">
-              <summary><FileText size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />Simulated turn log ({e.log.length} lines)</summary>
-              <pre className="sim-log">{e.log.join('\n') || 'No events recorded.'}</pre>
-            </details>
-
             <div className="row-wrap numbers-foot-links">
-              <Link to={`/build/${build.id}/optimize`} className="btn btn-sm btn-gold"><FlaskConical size={13} /> Optimize fusion, order &amp; gear</Link>
-              <Link to={`/build/${build.id}/compare`} className="btn btn-sm"><Scale size={13} /> Compare with relevant builds</Link>
-              <Link to={`/build/${build.id}/playbook`} className="btn btn-sm"><FileText size={13} /> Open Playbook</Link>
+              <Link to={`/build/${build.id}/optimize`} className="btn btn-sm btn-gold"><FlaskConical size={13} aria-hidden="true" /> Optimize fusion, order &amp; gear</Link>
+              <Link to={`/build/${build.id}/compare`} className="btn btn-sm"><Scale size={13} aria-hidden="true" /> Compare with relevant builds</Link>
+              <Link to={`/build/${build.id}/playbook`} className="btn btn-sm"><FileText size={13} aria-hidden="true" /> Open Playbook</Link>
             </div>
           </>
         ) : null}
       </div>
+
+      {settingsOpen && (
+        <SettingsDrawer
+          key={settingsNonce}
+          open={settingsOpen}
+          onClose={closeSettings}
+          options={options}
+          onChange={handleSettingsChange}
+          returnFocusRef={settingsBtnRef}
+        />
+      )}
       {notice && <div className="toast" role="status"><CheckCircle2 size={14} aria-hidden="true" /> {notice}</div>}
     </div>
   );
+}
+
+function consistencyValueTone(result: { expected: SimMetrics; best: SimMetrics; worst: SimMetrics }): 'success' | 'danger' | undefined {
+  const value = consistencyPct(result);
+  if (value >= 85) return 'success';
+  if (value < 50) return 'danger';
+  return undefined;
 }

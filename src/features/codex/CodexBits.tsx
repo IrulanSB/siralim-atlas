@@ -1,31 +1,83 @@
 /* Small shared view pieces used by lists, detail sheets and reference tables. */
-import { Fragment, type ReactNode } from 'react';
-import { CheckCircle2, Info, Layers, MapPin } from 'lucide-react';
+import { Fragment, type ReactElement, type ReactNode } from 'react';
+import { Info, Layers, MapPin } from 'lucide-react';
+import { GameIcon } from '../../components/GameIcon';
+import { klassClass } from '../../components/obsidian';
 import { SourceList } from '../../components/SourceCard';
-import { sourceLabel } from '../../lib/sourceLabels';
+import { evidenceKind, sourceLabel, type EvidenceKind, type SourceLabel } from '../../lib/sourceLabels';
 import type { Perk, SourceClaim, Trait } from '../../lib/types';
-import { highlightSegments } from './codexSearch';
+import { highlightText } from '../../lib/searchText';
 import {
   SLOT_LABELS, SLOT_LONG, humanizeTag, orderedSlots, sourceSummary, splitSources,
 } from './codexUtils';
 
 /* ------------------------------------------------------------------ */
-/* Search highlighting                                                 */
+/* Search highlighting                                                   */
 /* ------------------------------------------------------------------ */
+
+function withCodexHighlight(node: ReactNode, keyPrefix = 'hl'): ReactNode {
+  if (Array.isArray(node)) {
+    return node.map((child, index) => (
+      <Fragment key={`${keyPrefix}-${index}`}>{withCodexHighlight(child, `${keyPrefix}-${index}`)}</Fragment>
+    ));
+  }
+  if (node && typeof node === 'object' && 'props' in node) {
+    const element = node as ReactElement<{ className?: string; children?: ReactNode }>;
+    if (element.props && typeof element.props.className === 'string' && element.props.className.includes('obs-hl')) {
+      return (
+        <mark className={`${element.props.className} codex-hl`}>
+          {withCodexHighlight(element.props.children, `${keyPrefix}-m`)}
+        </mark>
+      );
+    }
+  }
+  return node;
+}
 
 export function Highlight({ text, tokens }: { text: string; tokens: readonly string[] }) {
   if (!text) return null;
   if (!tokens.length) return <>{text}</>;
-  const segments = highlightSegments(text, tokens);
-  if (segments.length === 1 && !segments[0].match) return <>{text}</>;
+  return <>{withCodexHighlight(highlightText(text, tokens.join(' ')))}</>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Class badge with the extracted in-game class icon                    */
+/* ------------------------------------------------------------------ */
+
+export function CodexClassBadge({ klass, className = '' }: { klass?: string | null; className?: string }) {
+  if (!klass) return null;
+  const slug = klassClass(klass);
   return (
-    <>
-      {segments.map((segment, index) => (
-        segment.match
-          ? <mark className="codex-hl" key={index}>{segment.text}</mark>
-          : <Fragment key={index}>{segment.text}</Fragment>
-      ))}
-    </>
+    <span
+      className={`codex-classbadge${slug ? ` ${slug}` : ''}${className ? ` ${className}` : ''}`}
+      data-klass={klass}
+    >
+      <GameIcon kind="class" id={klass} size={14} label={klass} />
+      <span className="codex-classbadge-name">{klass}</span>
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Source chip (Game / Wiki / Game + Wiki / Unknown only)               */
+/* ------------------------------------------------------------------ */
+
+export function CodexSourceChip({
+  value, label, tone, title, className = '',
+}: {
+  value?: unknown;
+  label?: SourceLabel;
+  tone?: EvidenceKind;
+  title?: string;
+  className?: string;
+}) {
+  const resolvedTone = tone ?? evidenceKind(value);
+  const resolvedLabel = label ?? sourceLabel(value);
+  return (
+    <span className={`codex-source-chip is-${resolvedTone}${className ? ` ${className}` : ''}`} title={title}>
+      <span className="codex-source-dot" aria-hidden="true" />
+      {resolvedLabel}
+    </span>
   );
 }
 
@@ -75,16 +127,14 @@ export function PerkBadges({ perk, verbose = false }: { perk: Perk; verbose?: bo
 
 export function TextConfidence({ value }: { value: Trait['textConfidence'] }) {
   const label = sourceLabel(value);
-  return value === 'verified' ? (
-    <span className="pill pill-green codex-conf-pill">
-      <CheckCircle2 size={12} aria-hidden="true" />
-      {label} files
-    </span>
-  ) : (
-    <span className="pill pill-gold codex-conf-pill">
-      <Info size={12} aria-hidden="true" />
-      {label} transcript
-    </span>
+  const tone = evidenceKind(value);
+  return (
+    <CodexSourceChip
+      label={label}
+      tone={tone}
+      title={`Text source: ${label}`}
+      className="codex-conf-pill"
+    />
   );
 }
 

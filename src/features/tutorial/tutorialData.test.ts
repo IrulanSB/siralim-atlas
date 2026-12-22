@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import metaJson from '../../../public/data/meta.json';
 import guidesJson from '../../../public/data/atlasGuides.json';
 import {
-  CUT_IDS, DEFAULT_CUT, EXTERNAL_LINKS, FEATURE_CARDS, GUIDE_FACTS, QUICK_START_STEPS, TIMELINE,
+  CUT_IDS, CUT_SHORT_TAGLINES, DEFAULT_CUT, EXTERNAL_LINKS, GUIDE_FACTS, QUICK_START_STEPS, TIMELINE,
   chapterAtTime, chapterById, clampSeek, downloadsForCut, formatBytes, formatTime, getCut, isCutId, mediaUrl,
-  parseCutParam, resolveTutorialQuery, tutorialHref,
+  parseCutParam, resolveTutorialQuery, transcriptLineCount, tutorialHref,
 } from './tutorialData';
 
 describe('tutorial helpers', () => {
@@ -203,21 +203,21 @@ describe('tutorial timeline data', () => {
     }
   });
 
-  it('provides five quick-start steps and eight feature cards on stable routes', () => {
+  it('provides five short quick-start steps on stable routes and short cut taglines', () => {
     expect(QUICK_START_STEPS).toHaveLength(5);
+    expect(QUICK_START_STEPS.map((s) => s.title)).toEqual([
+      'Pick a guide', 'Save or import', 'Shape the party', 'Test and optimize', 'Upgrade and submit',
+    ]);
     for (const step of QUICK_START_STEPS) {
       expect(step.title.length).toBeGreaterThan(5);
-      expect(step.text.length).toBeGreaterThan(40);
-      if (step.route) expect(step.route.startsWith('/')).toBe(true);
+      expect(step.text.split(/\s+/).length).toBeLessThanOrEqual(10);
+      expect(step.text.endsWith('.')).toBe(true);
+      expect(step.route?.startsWith('/'), `${step.title} route`).toBe(true);
+      expect((step.linkLabel ?? '').length).toBeGreaterThan(2);
     }
-    expect(FEATURE_CARDS).toHaveLength(8);
-    const ids = new Set(FEATURE_CARDS.map((f) => f.id));
-    expect(ids.size).toBe(FEATURE_CARDS.length);
-    for (const card of FEATURE_CARDS) {
-      expect(card.route.startsWith('/')).toBe(true);
-      expect(card.route).not.toMatch(/demo_|\/build\//);
-      expect(card.thumb).toMatch(/^shot-[a-z]+\.jpg$/);
-    }
+    expect(CUT_SHORT_TAGLINES).toEqual({ highlight: 'Quick tour', full: 'Full walkthrough' });
+    expect(transcriptLineCount(getCut('highlight'))).toBe(81);
+    expect(transcriptLineCount(getCut('full'))).toBe(223);
   });
 
   it('matches the published data counts quoted by the tutorial copy', () => {

@@ -75,6 +75,8 @@ export function SpellFacetChips({
                     className={`chip spell-facet-chip${active ? ' is-active' : ''}`}
                     aria-pressed={active}
                     title={option.title}
+                    data-facet-group={group.id}
+                    data-facet-option={option.id}
                     onClick={() => onSelectionChange(toggleSpellFacetOption(selection, group.id, option.id))}
                   >
                     {option.label}
@@ -144,6 +146,7 @@ export function SpellFilterBar({
       className={`spell-filter-bar${className ? ` ${className}` : ''}`}
       role="group"
       aria-label={ariaLabel}
+      data-active-filters={activeCount}
     >
       {showQuickRoles && (
         <div className="chip-row spell-filter-quick" role="group" aria-label="Role quick filters">
@@ -159,6 +162,7 @@ export function SpellFilterBar({
                   className={`chip spell-quick-chip${active ? ' is-active' : ''}`}
                   aria-pressed={active}
                   title={option.title}
+                  data-role={option.id}
                   onClick={() => onSelectionChange(toggleSpellFacetOption(selection, 'role', option.id))}
                 >
                   {option.label}

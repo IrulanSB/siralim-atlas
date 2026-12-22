@@ -1,0 +1,323 @@
+import { describe, expect, it } from 'vitest';
+import type { Build } from './types';
+import {
+  APP_STORAGE_KEYS,
+  APP_STORAGE_PREFIXES,
+  APP_VERSION,
+  BACKUP_FORMAT,
+  BACKUP_VERSION,
+  BUILDS_STORAGE_KEY,
+  applyBackup,
+  backupFilename,
+  backupToJson,
+  estimateAppDataBytes,
+  exportBackup,
+  isAppPrefKey,
+  listAppPrefKeys,
+  resetLocalData,
+  summarizeBackup,
+  validateBackup,
+  type BackupStorage,
+} from './backup';
+
+class MemoryStorage implements BackupStorage {
+  data = new Map<string, string>();
+
+  constructor(initial: Record<string, string> = {}) {
+    for (const [key, value] of Object.entries(initial)) this.data.set(key, value);
+  }
+
+  get length(): number {
+    return this.data.size;
+  }
+
+  key(index: number): string | null {
+    return Array.from(this.data.keys())[index] ?? null;
+  }
+
+  getItem(key: string): string | null {
+    return this.data.has(key) ? this.data.get(key)! : null;
+  }
+
+  setItem(key: string, value: string): void {
+    this.data.set(key, String(value));
+  }
+
+  removeItem(key: string): void {
+    this.data.delete(key);
+  }
+
+  dump(): Record<string, string> {
+    return Object.fromEntries(this.data.entries());
+  }
+}
+
+function makeBuild(id: string, name: string, extra: Partial<Build> = {}): Build {
+  return {
+    id,
+    name,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-02T00:00:00.000Z',
+    dataVersion: '2026-12-19',
+    notes: '',
+    specializationId: null,
+    party: [],
+    perkRanks: {},
+    anointments: [],
+    ascensionAllSpecs: false,
+    relics: [],
+    cardTargets: {},
+    guildTargets: {},
+    ...extra,
+  } as Build;
+}
+
+const SAMPLE_PREFS: Record<string, string> = {
+  'siralim-atlas.codex.favorites.v1': JSON.stringify({ creatures: ['creature:1'] }),
+  'siralim-atlas.codex.recents.v1': JSON.stringify([{ tab: 'spells', id: 'spell:fireball', at: 1 }]),
+  'atlas.sim.options.v2': JSON.stringify({ horizon: 10 }),
+  'atlas.guides.plan.v1': JSON.stringify({ build_1: { guideId: 'atlas:x', guideRevision: 1, targetStageId: 'mid' } }),
+  'atlas.compare.picks.v1.global': JSON.stringify(['build_1']),
+  'atlas.playbook.progress.build_1.v1': JSON.stringify({ steps: ['x'] }),
+  'atlas.advisor.prefs.v1': JSON.stringify({ dismissed: [] }),
+  'siralim.atlas.home.view': 'cards',
+  'siralim.atlas.picker.recents.creature': JSON.stringify(['creature:1']),
+  'siralim-atlas.submissions.v1': JSON.stringify([{ id: 's1' }]),
+};
+
+describe('backup key registry', () => {
+  it('treats known keys and dynamic prefixes as app preferences, never the builds key', () => {
+    expect(isAppPrefKey(BUILDS_STORAGE_KEY)).toBe(false);
+    for (const key of Object.values(APP_STORAGE_KEYS)) {
+      if (key === BUILDS_STORAGE_KEY) continue;
+      expect(isAppPrefKey(key)).toBe(true);
+    }
+    for (const prefix of APP_STORAGE_PREFIXES) {
+      expect(isAppPrefKey(`${prefix}abc`)).toBe(true);
+    }
+    expect(isAppPrefKey('some-other-app.setting')).toBe(false);
+    expect(isAppPrefKey('atlas-not-ours')).toBe(false);
+    expect(isAppPrefKey('')).toBe(false);
+  });
+});
+
+describe('exportBackup / validateBackup / applyBackup roundtrip', () => {
+  it('roundtrips builds and preferences through JSON and apply', () => {
+    const builds = [
+      makeBuild('build_1', 'Hell Knight Bruiser', { specializationId: 'spec:hell-knight' }),
+      makeBuild('build_2', 'Burning Team'),
+    ];
+    const storage = new MemoryStorage({ ...SAMPLE_PREFS, 'unrelated.key': 'keep-me' });
+    const now = new Date(2026, 11, 22, 9, 30, 0);
+    const backup = exportBackup(storage, builds, { now });
+
+    expect(backup.format).toBe(BACKUP_FORMAT);
+    expect(backup.version).toBe(BACKUP_VERSION);
+    expect(backup.exportedAt).toBe(now.toISOString());
+    expect(backup.appVersion).toBe(APP_VERSION);
+    expect(backup.builds).toHaveLength(2);
+    expect(Object.keys(backup.prefs).sort()).toEqual(Object.keys(SAMPLE_PREFS).sort());
+    expect(backup.prefs['unrelated.key']).toBeUndefined();
+
+    const json = backupToJson(backup);
+    const validated = validateBackup(json);
+    expect(validated.ok).toBe(true);
+    if (!validated.ok) return;
+    expect(validated.summary.builds).toBe(2);
+    expect(validated.summary.prefCount).toBe(Object.keys(SAMPLE_PREFS).length);
+    expect(validated.summary.buildNames).toEqual(['Hell Knight Bruiser', 'Burning Team']);
+    expect(validated.summary.prefKeys).toEqual(Object.keys(SAMPLE_PREFS).sort());
+
+    const target = new MemoryStorage({
+      [BUILDS_STORAGE_KEY]: JSON.stringify([makeBuild('build_old', 'Old build')]),
+      'atlas.sim.options.v2': '{"horizon":3}',
+      'atlas.optimize.presets.v1': '["stale"]',
+      'unrelated.key': 'keep-me',
+    });
+    applyBackup(target, validated.backup);
+
+    const restored = JSON.parse(target.getItem(BUILDS_STORAGE_KEY) ?? '[]') as Build[];
+    expect(restored.map((b) => b.id)).toEqual(['build_1', 'build_2']);
+    expect(restored[0].name).toBe('Hell Knight Bruiser');
+    expect(target.getItem('atlas.sim.options.v2')).toBe(SAMPLE_PREFS['atlas.sim.options.v2']);
+    expect(target.getItem('atlas.optimize.presets.v1')).toBeNull();
+    expect(target.getItem('siralim.atlas.home.view')).toBe('cards');
+    expect(target.getItem('unrelated.key')).toBe('keep-me');
+  });
+
+  it('reads builds from storage when no live builds array is passed', () => {
+    const builds = [makeBuild('build_stored', 'Stored build')];
+    const storage = new MemoryStorage({
+      [BUILDS_STORAGE_KEY]: JSON.stringify(builds),
+      'atlas.guides.plan.v1': '{}',
+    });
+    const backup = exportBackup(storage);
+    expect(backup.builds?.map((b) => b.id)).toEqual(['build_stored']);
+    expect(Object.keys(backup.prefs)).toEqual(['atlas.guides.plan.v1']);
+  });
+
+  it('uses live builds (even an empty array) over storage', () => {
+    const storage = new MemoryStorage({ [BUILDS_STORAGE_KEY]: JSON.stringify([makeBuild('build_stored', 'Stored')]) });
+    const backup = exportBackup(storage, []);
+    expect(backup.builds).toEqual([]);
+  });
+
+  it('ignores malformed stored builds JSON when exporting from storage', () => {
+    const storage = new MemoryStorage({ [BUILDS_STORAGE_KEY]: '{not json' });
+    expect(exportBackup(storage).builds).toEqual([]);
+  });
+
+  it('applyBackup with no builds writes an empty library and clears old prefs', () => {
+    const storage = new MemoryStorage({
+      [BUILDS_STORAGE_KEY]: JSON.stringify([makeBuild('b1', 'Old')]),
+      'atlas.sim.options.v2': '{}',
+    });
+    applyBackup(storage, {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      exportedAt: '2026-12-22T00:00:00.000Z',
+      builds: undefined,
+      prefs: { 'siralim.atlas.home.view': 'rows' },
+    });
+    expect(storage.getItem(BUILDS_STORAGE_KEY)).toBe('[]');
+    expect(storage.getItem('atlas.sim.options.v2')).toBeNull();
+    expect(storage.getItem('siralim.atlas.home.view')).toBe('rows');
+  });
+});
+
+describe('validateBackup rejections', () => {
+  const valid = () => exportBackup(new MemoryStorage(SAMPLE_PREFS), [makeBuild('b1', 'One')]);
+
+  it('rejects empty text and invalid JSON', () => {
+    expect(validateBackup('')).toEqual({ ok: false, error: 'The backup file is empty.' });
+    expect(validateBackup('{oops')).toEqual({ ok: false, error: 'That file is not valid JSON.' });
+  });
+
+  it('rejects non-backup objects and wrong formats', () => {
+    expect(validateBackup('[]').ok).toBe(false);
+    expect(validateBackup(JSON.stringify({ format: 'something-else', version: 1 }))).toEqual({
+      ok: false,
+      error: 'That file is not a Siralim Atlas backup.',
+    });
+    // A build .atlas.json export alone is not a full backup.
+    expect(validateBackup(JSON.stringify(makeBuild('b1', 'One'))).ok).toBe(false);
+  });
+
+  it('rejects unsupported and future schema versions', () => {
+    const old = { ...valid(), version: 0 };
+    expect(validateBackup(JSON.stringify(old))).toEqual({ ok: false, error: 'This backup version is not supported.' });
+    const future = { ...valid(), version: 2 };
+    expect(validateBackup(JSON.stringify(future))).toEqual({
+      ok: false,
+      error: 'This backup needs a newer app version (format v2).',
+    });
+  });
+
+  it('rejects missing export date, bad appVersion and missing/invalid prefs', () => {
+    const noDate = { ...valid(), exportedAt: 123 };
+    expect(validateBackup(JSON.stringify(noDate)).ok).toBe(false);
+    const badVersion = { ...valid(), appVersion: 5 };
+    expect(validateBackup(JSON.stringify(badVersion)).ok).toBe(false);
+    const noPrefs = { ...valid() };
+    delete (noPrefs as Record<string, unknown>).prefs;
+    expect(validateBackup(JSON.stringify(noPrefs))).toEqual({
+      ok: false,
+      error: 'The backup is missing its preferences.',
+    });
+    const badPrefValue = { ...valid(), prefs: { 'atlas.sim.options.v2': 42 } };
+    expect(validateBackup(JSON.stringify(badPrefValue)).ok).toBe(false);
+    const foreignPref = { ...valid(), prefs: { 'other-app.token': 'x' } };
+    const result = validateBackup(JSON.stringify(foreignPref));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('unsupported preference key');
+    const buildsAsPref = { ...valid(), prefs: { [BUILDS_STORAGE_KEY]: '[]' } };
+    expect(validateBackup(JSON.stringify(buildsAsPref)).ok).toBe(false);
+  });
+
+  it('rejects malformed build lists and malformed entries', () => {
+    const base = valid();
+    expect(validateBackup(JSON.stringify({ ...base, builds: 'nope' })).ok).toBe(false);
+    expect(validateBackup(JSON.stringify({ ...base, builds: [null] })).ok).toBe(false);
+    expect(validateBackup(JSON.stringify({ ...base, builds: [{ ...makeBuild('b1', 'One'), party: 'no' }] })).ok).toBe(false);
+    const sample = { ...makeBuild('b1', 'One'), isSample: true };
+    expect(validateBackup(JSON.stringify({ ...base, builds: [sample] })).ok).toBe(false);
+    const dup = [makeBuild('b1', 'One'), makeBuild('b1', 'Two')];
+    const dupResult = validateBackup(JSON.stringify({ ...base, builds: dup }));
+    expect(dupResult.ok).toBe(false);
+    if (!dupResult.ok) expect(dupResult.error).toContain('more than once');
+  });
+
+  it('accepts a backup with builds omitted as an empty library', () => {
+    const base = valid();
+    delete (base as unknown as Record<string, unknown>).builds;
+    const result = validateBackup(JSON.stringify(base));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.summary.builds).toBe(0);
+      expect(result.backup.builds).toEqual([]);
+    }
+  });
+});
+
+describe('resetLocalData', () => {
+  it('clears app data and builds but preserves unrelated keys', () => {
+    const storage = new MemoryStorage({
+      ...SAMPLE_PREFS,
+      'atlas.optimize.presets.v1': '[]',
+      'atlas.optimize.config.build.b1': '{}',
+      'siralim.atlas.wb.slotClipboard': 'x',
+      [BUILDS_STORAGE_KEY]: JSON.stringify([makeBuild('b1', 'One')]),
+      'unrelated.key': 'keep',
+      theme: 'dark',
+      'atlas-not-ours': 'also keep',
+    });
+    const removed = resetLocalData(storage);
+    expect(removed).toContain(BUILDS_STORAGE_KEY);
+    expect(removed).toContain('atlas.optimize.config.build.b1');
+    expect(removed).toContain('siralim.atlas.wb.slotClipboard');
+    expect(removed).toEqual([...removed].sort());
+    expect(storage.dump()).toEqual({
+      'unrelated.key': 'keep',
+      theme: 'dark',
+      'atlas-not-ours': 'also keep',
+    });
+  });
+
+  it('is a no-op on storage without app keys', () => {
+    const storage = new MemoryStorage({ foo: 'bar' });
+    expect(resetLocalData(storage)).toEqual([]);
+    expect(storage.dump()).toEqual({ foo: 'bar' });
+  });
+});
+
+describe('helpers', () => {
+  it('lists pref keys sorted and excludes builds / unrelated keys', () => {
+    const storage = new MemoryStorage({
+      ...SAMPLE_PREFS,
+      [BUILDS_STORAGE_KEY]: '[]',
+      'other.thing': '1',
+    });
+    expect(listAppPrefKeys(storage)).toEqual(Object.keys(SAMPLE_PREFS).sort());
+  });
+
+  it('estimates app data bytes and ignores unrelated keys', () => {
+    const storage = new MemoryStorage({ 'atlas.sim.options.v2': '1234', unrelated: 'x'.repeat(5000) });
+    const bytes = estimateAppDataBytes(storage);
+    expect(bytes).toBe(('atlas.sim.options.v2'.length + 4) * 2);
+  });
+
+  it('formats backup filenames with the local date', () => {
+    expect(backupFilename(new Date(2026, 11, 22, 23, 59, 0))).toBe('siralim-atlas-backup-2026-12-22.json');
+    expect(backupFilename(new Date(2027, 0, 5, 0, 1, 0))).toBe('siralim-atlas-backup-2027-01-05.json');
+  });
+
+  it('summarizes backups without dropping names', () => {
+    const backup = exportBackup(new MemoryStorage({ 'atlas.sim.options.v2': '{}' }), [makeBuild('b1', 'Alpha')]);
+    const summary = summarizeBackup(backup);
+    expect(summary.format).toBe(BACKUP_FORMAT);
+    expect(summary.version).toBe(BACKUP_VERSION);
+    expect(summary.builds).toBe(1);
+    expect(summary.prefCount).toBe(1);
+    expect(summary.buildNames).toEqual(['Alpha']);
+  });
+});

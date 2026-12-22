@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { AppData, Creature, DataIndexes } from '../../lib/types';
+import type { AppData, Build, Creature, DataIndexes } from '../../lib/types';
 import type { FusionApplyChange, FusionDraft, FusionPreview } from '../../lib/fusionPlan';
 import { FUSION_PAIR_COUNT } from '../../lib/fusionPlan';
 import {
-  FUSION_LIBRARY_INITIAL_LIMIT, applyOverwriteSummary, buildCreatureLibrary, creatureFamilyOptions, deltaClass,
-  draftUsage, filterCreatureLibrary, formatApplyToastSummary, formatDelta, formatDraftSummary, groupRoster,
-  nextEmptySeat, orderedSeats, pairLabel, pairPreviewSummary, parseSeatKey, previewWarningCount, sameSeat, seatAriaLabel,
-  seatKey, seatLabel, seatRoleLabel, seatValue, slotLabel,
+  FUSION_LIBRARY_INITIAL_LIMIT, applyClearPartner, applyOverwriteSummary, applyPartnerAssignment, applyPartnerSwap,
+  buildCreatureLibrary, countFusionPairs, creatureFamilyOptions, deltaClass, draftUsage, filterCreatureLibrary,
+  formatApplyToastSummary, formatDelta, formatDraftSummary, groupRoster, nextEmptySeat, orderedSeats, pairLabel,
+  pairPreviewSummary, parseSeatKey, parseSlotParam, partyCreatureUsage, partyTraitIds, previewWarningCount,
+  recommendPartners, sameSeat, seatAriaLabel, seatKey, seatLabel, seatRoleLabel, seatValue, slotLabel, slotParamValue,
+  traitSourceLabel,
 } from './fusionBoardHelpers';
 import type { CreatureLibraryEntry, FusionLibraryFilters } from './fusionBoardHelpers';
 
@@ -296,3 +298,211 @@ describe('formatting helpers', () => {
     expect(pairPreviewSummary({ ...preview, primaryId: null, partnerId: null, primaryName: null })).toBe('Empty pair.');
   });
 });
+
+describe('Fusion Board route helpers', () => {
+  it('parses and clamps the 1-based slot query parameter', () => {
+    expect(parseSlotParam(null)).toBe(0);
+    expect(parseSlotParam('')).toBe(0);
+    expect(parseSlotParam('abc')).toBe(0);
+    expect(parseSlotParam('1')).toBe(0);
+    expect(parseSlotParam('4')).toBe(3);
+    expect(parseSlotParam('6')).toBe(5);
+    expect(parseSlotParam('0')).toBe(0);
+    expect(parseSlotParam('-3')).toBe(0);
+    expect(parseSlotParam('99')).toBe(5);
+    expect(parseSlotParam('2.9')).toBe(1);
+    expect(slotParamValue(0)).toBe('1');
+    expect(slotParamValue(5)).toBe('6');
+    expect(slotParamValue(-2)).toBe('1');
+    expect(slotParamValue(42)).toBe('6');
+  });
+
+  it('derives visible trait source labels from acquisition evidence only', () => {
+    expect(traitSourceLabel(null)).toBe('Unknown');
+    expect(traitSourceLabel({ acquisition: [] })).toBe('Unknown');
+    expect(traitSourceLabel({ acquisition: [{ evidence: 'game-files' } as never] })).toBe('Game');
+    expect(traitSourceLabel({ acquisition: [{ evidence: 'wiki' } as never] })).toBe('Wiki');
+    expect(traitSourceLabel({
+      acquisition: [{ evidence: 'game-files' } as never, { evidence: 'wiki' } as never],
+    })).toBe('Game + Wiki');
+    expect(traitSourceLabel({
+      acquisition: [{ evidence: 'wiki' } as never, { evidence: 'game-files' } as never],
+    })).toBe('Game + Wiki');
+    expect(traitSourceLabel({ acquisition: [{ evidence: 'unknown' } as never] })).toBe('Unknown');
+  });
+
+  it('searches full innate trait text and ranks name/trait-name matches over trait-text matches', () => {
+    const fixtureData = {
+      creatures: [
+        creature({ id: 'c:text', name: 'Alpha Text', traitName: 'Plain Rule', traitId: 'trait:burn-text' }),
+        creature({ id: 'c:name', name: 'Burning', traitName: 'Plain Rule', traitId: 'trait:plain' }),
+        creature({ id: 'c:trait', name: 'Mid Trait', traitName: 'Burning Aura', traitId: 'trait:burn-name' }),
+        creature({ id: 'c:other', name: 'Other One', klass: 'Life', family: 'Golem', traitName: 'Burning Touch', traitId: 'trait:burn-name' }),
+      ],
+      traits: [
+        { id: 'trait:burn-text', name: 'Ember Rule', text: 'At the start of battle, this creature applies Burning to all enemies.' },
+        { id: 'trait:plain', name: 'Plain Rule', text: 'No special effect.' },
+        { id: 'trait:burn-name', name: 'Burning Aura', text: 'Enemies take more damage from Burning.' },
+      ],
+    } as unknown as AppData;
+    const fixtureIndex = {
+      traitById: new Map(fixtureData.traits.map((t) => [t.id, t])),
+    } as unknown as DataIndexes;
+    const fixtureEntries = buildCreatureLibrary(fixtureData, fixtureIndex);
+    // Full innate trait text is part of the searchable haystack.
+    const textEntry = fixtureEntries.find((e) => e.creature.id === 'c:text')!;
+    expect(textEntry.traitText).toContain('applies Burning');
+    expect(textEntry.traitName).toBe('Plain Rule');
+    expect(textEntry.trait?.id).toBe('trait:burn-text');
+    const matches = filterCreatureLibrary(fixtureEntries, filters({ query: 'burning' }), new Set());
+    expect(matches.map((e) => e.creature.id)).toEqual(['c:text', 'c:name', 'c:trait', 'c:other']);
+    // Relevance puts the exact name match first and trait-name matches above trait-text-only matches.
+    const ranked = filterCreatureLibrary(fixtureEntries, filters({ query: 'burning', sort: 'relevance' }), new Set());
+    expect(ranked[0].creature.id).toBe('c:name');
+    expect(ranked[ranked.length - 1].creature.id).toBe('c:text');
+    expect(ranked.findIndex((e) => e.creature.id === 'c:trait')).toBeLessThan(ranked.findIndex((e) => e.creature.id === 'c:text'));
+    // Empty query with relevance sort falls back to Name A–Z.
+    expect(filterCreatureLibrary(fixtureEntries, filters({ sort: 'relevance' }), new Set()).map((e) => e.creature.id))
+      .toEqual(['c:text', 'c:name', 'c:trait', 'c:other']);
+  });
+
+  it('recommends partners excluding party creatures and existing traits, scored by fit and stats', () => {
+    const entries: CreatureLibraryEntry[] = [
+      // In party already -> excluded.
+      { creature: creature({ id: 'c:used', name: 'Used One', klass: 'Chaos', family: 'Asura', traitId: 'trait:used' }), trait: null, traitName: 'Used', traitText: '', themeIds: [], haystack: '', total: 130, health: 30, realmDepth: 1 },
+      // Shares primary's trait -> excluded.
+      { creature: creature({ id: 'c:same-trait', name: 'Same Trait', klass: 'Chaos', family: 'Asura', traitId: 'trait:primary' }), trait: null, traitName: 'P', traitText: '', themeIds: [], haystack: '', total: 120, health: 30, realmDepth: 1 },
+      // Best fit: same class + family as primary and partner.
+      { creature: creature({ id: 'c:best', name: 'Best Fit', klass: 'Chaos', family: 'Asura', race: 'Asura', traitId: 'trait:best', baseStats: { health: 20, attack: 25, intelligence: 25, defense: 25, speed: 25, total: 120 } }), trait: null, traitName: 'Best', traitText: '', themeIds: [], haystack: '', total: 120, health: 20, realmDepth: 1 },
+      // Same class but lower stats.
+      { creature: creature({ id: 'c:class', name: 'Class Peer', klass: 'Chaos', family: 'Devil', race: 'Devil', traitId: 'trait:class', baseStats: { health: 20, attack: 15, intelligence: 15, defense: 15, speed: 15, total: 80 } }), trait: null, traitName: 'Class', traitText: '', themeIds: [], haystack: '', total: 80, health: 20, realmDepth: 1 },
+      // Unrelated low-stat creature still qualifies as a new-trait option.
+      { creature: creature({ id: 'c:low', name: 'Low Roll', klass: 'Life', family: 'Angel', race: 'Angel', traitId: 'trait:low', baseStats: { health: 15, attack: 10, intelligence: 10, defense: 10, speed: 10, total: 55 } }), trait: null, traitName: 'Low', traitText: '', themeIds: [], haystack: '', total: 55, health: 15, realmDepth: 1 },
+    ];
+    const primary = creature({ id: 'c:primary', name: 'Primary', klass: 'Chaos', family: 'Asura', race: 'Asura', traitId: 'trait:primary' });
+    const partner = creature({ id: 'c:partner', name: 'Partner', klass: 'Chaos', family: 'Asura', race: 'Asura', traitId: 'trait:partner' });
+    const usedCreatureIds = new Set(['c:primary', 'c:partner', 'c:used']);
+    const usedTraitIds = new Set(['trait:primary', 'trait:partner', 'trait:used']);
+    const recs = recommendPartners(entries, { primary, partner, usedCreatureIds, usedTraitIds, limit: 3 });
+    expect(recs.map((r) => r.entry.creature.id)).toEqual(['c:best', 'c:class', 'c:low']);
+    expect(recs[0].reasons).toContain('New trait');
+    expect(recs[0].reasons).toContain('Same class as primary');
+    expect(recs[0].reasons).toContain('Same family as partner');
+    expect(recs[0].score).toBeGreaterThan(recs[1].score);
+    expect(recs[1].score).toBeGreaterThan(recs[2].score);
+    expect(recommendPartners(entries, { primary: null, partner, usedCreatureIds, usedTraitIds })).toEqual([]);
+    // Without a partner the shelf still suggests based on the primary alone.
+    expect(recommendPartners(entries, { primary, partner: null, usedCreatureIds, usedTraitIds }).length).toBeGreaterThan(0);
+  });
+
+  it('assigns, clears and swaps partners while preserving build origin metadata', () => {
+    const base = createEmptyBuildForTest();
+    base.originSharedId = 'shared:origin';
+    base.originGuideId = 'atlas:guide';
+    base.originStageId = 'endgame';
+    base.party[0].creatureId = 'c:one';
+    base.party[0].fusionId = 'c:two';
+    base.party[1].creatureId = 'c:three';
+    base.party[1].fusionId = 'c:four';
+    base.party[2].creatureId = null;
+    base.party[2].fusionId = null;
+    base.party[3].creatureId = 'c:five';
+    base.party[3].fusionId = null;
+
+    const assigned = applyPartnerAssignment(base, 3, 'c:six');
+    expect(assigned.changed).toBe(true);
+    expect(assigned.build.party[3].fusionId).toBe('c:six');
+    expect(assigned.build.party[3].creatureId).toBe('c:five');
+    expect(assigned.build.party[0]).toBe(base.party[0]);
+    expect(assigned.build.originSharedId).toBe('shared:origin');
+    expect(assigned.build.originGuideId).toBe('atlas:guide');
+    expect(assigned.build.originStageId).toBe('endgame');
+    expect(assigned.build.id).toBe(base.id);
+    expect(base.party[3].fusionId).toBeNull(); // pure
+
+    // Blocked: no primary, self-fusion, invalid slot; same partner is a no-op.
+    expect(applyPartnerAssignment(base, 2, 'c:six')).toMatchObject({ changed: false });
+    expect(applyPartnerAssignment(base, 2, 'c:six').error).toContain('no primary creature');
+    expect(applyPartnerAssignment(base, 0, 'c:one').error).toContain('cannot be fused with itself');
+    expect(applyPartnerAssignment(base, 9, 'c:six').error).toContain('Invalid');
+    expect(applyPartnerAssignment(base, 0, 'c:two')).toMatchObject({ changed: false });
+    expect(applyPartnerAssignment(base, 0, 'c:two').error).toBeUndefined();
+
+    // Clear partner keeps primary and origin; clearing empty partner is a no-op.
+    const cleared = applyClearPartner(base, 0);
+    expect(cleared.changed).toBe(true);
+    expect(cleared.build.party[0].fusionId).toBeNull();
+    expect(cleared.build.party[0].creatureId).toBe('c:one');
+    expect(cleared.build.originGuideId).toBe('atlas:guide');
+    expect(applyClearPartner(base, 3).changed).toBe(false);
+
+    // Swap exchanges only the two fusion ids.
+    const swapped = applyPartnerSwap(base, 0, 1);
+    expect(swapped.changed).toBe(true);
+    expect(swapped.build.party[0].fusionId).toBe('c:four');
+    expect(swapped.build.party[1].fusionId).toBe('c:two');
+    expect(swapped.build.party[0].creatureId).toBe('c:one');
+    expect(swapped.build.party[1].creatureId).toBe('c:three');
+    expect(swapped.build.originSharedId).toBe('shared:origin');
+    // Swap into an empty partner slot moves the partner there.
+    const moved = applyPartnerSwap(base, 0, 3);
+    expect(moved.build.party[0].fusionId).toBeNull();
+    expect(moved.build.party[3].fusionId).toBe('c:two');
+    // Blocked swaps.
+    expect(applyPartnerSwap(base, 0, 2).error).toContain('no primary creature');
+    expect(applyPartnerSwap(base, 3, 0).changed).toBe(false); // slot 3 has no partner to drag
+    expect(applyPartnerSwap(base, 0, 0).changed).toBe(false);
+    const selfBlock: Build = { ...base, party: base.party.map((slot, i) => (i === 1 ? { ...slot, fusionId: 'c:one' } : slot)) };
+    expect(applyPartnerSwap(selfBlock, 0, 1).error).toContain('cannot be fused with itself');
+  });
+
+  it('tracks party usage, trait ids and filled pair counts', () => {
+    const b = createEmptyBuildForTest();
+    b.party[0].creatureId = 'c:one';
+    b.party[0].fusionId = 'c:two';
+    b.party[1].creatureId = 'c:one';
+    b.party[2].fusionId = 'c:orphan';
+    b.party[3].artifactTraitId = 'trait:artifact';
+    b.party[3].nether = { ...b.party[3].nether, enabled: true, traitIds: ['trait:nether', null, null] };
+    expect(partyCreatureUsage(b)).toEqual({ 'c:one': 2, 'c:two': 1, 'c:orphan': 1 });
+    expect(countFusionPairs(b)).toBe(3);
+    const index = {
+      creatureById: new Map([
+        ['c:one', creature({ id: 'c:one', name: 'One', traitId: 'trait:innate-one' })],
+        ['c:two', creature({ id: 'c:two', name: 'Two', traitId: 'trait:fused-two' })],
+      ]),
+    } as unknown as DataIndexes;
+    expect([...partyTraitIds(b, index)].sort()).toEqual([
+      'trait:artifact', 'trait:fused-two', 'trait:innate-one', 'trait:nether',
+    ]);
+  });
+});
+
+function createEmptyBuildForTest(): Build {
+  const slot = () => ({
+    id: 'slot',
+    creatureId: null,
+    fusionId: null,
+    artifact: { typeId: null, tier: 1, extraUpgrade: false, statSlots: [null, null, null], trickSlots: [null, null], spellSlotId: null },
+    artifactTraitId: null,
+    nether: { enabled: false, rarity: 0, traitIds: [null, null, null], spellIds: [null, null, null], extraGemSlots: 0, note: '' },
+    gems: [],
+    notes: '',
+  });
+  return {
+    id: 'build_test',
+    name: 'Test',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    dataVersion: 'test',
+    notes: '',
+    specializationId: null,
+    party: Array.from({ length: 6 }, slot),
+    perkRanks: {},
+    anointments: [],
+    ascensionAllSpecs: false,
+    relics: [],
+    cardTargets: {},
+    guildTargets: {},
+  };
+}

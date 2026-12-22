@@ -78,6 +78,9 @@ export function SpecSeal({
           <path className="motion-seal-inner" pathLength={1} d="M50 11.5 84 31v38L50 88.5 16 69V31Z" />
           <path className="motion-seal-rune motion-seal-rune-top" pathLength={1} d="M37 28.5 50 19l13 9.5" />
           <path className="motion-seal-rune motion-seal-rune-bottom" pathLength={1} d="M37 71.5 50 81l13-9.5" />
+          <g className="motion-seal-ticks" aria-hidden="true">
+            <path d="M50 7.5v3M50 89.5v3M7.5 50h3M89.5 50h3" />
+          </g>
           <circle className="motion-seal-dot" cx="26" cy="50" r="1.8" />
           <circle className="motion-seal-dot" cx="74" cy="50" r="1.8" />
           {text ? (
@@ -146,6 +149,8 @@ export function FusionSigil({
     >
       <span className="motion-fusion-anim" key={`${fused ? 'fused' : 'unfused'}-${animateKey ?? '0'}`}>
         <svg viewBox="0 0 100 100" width={px} height={px} aria-hidden="true" focusable="false">
+          <circle className="motion-fusion-orbit" cx="50" cy="50" r="44" />
+          <circle className="motion-fusion-orbit" cx="50" cy="50" r="40" strokeDasharray="1 6" />
           <g className="motion-fusion-body motion-fusion-primary">
             <circle className="motion-fusion-halo" cx={primaryX} cy="50" r={FUSION_RADIUS} />
             <circle className="motion-fusion-ring" cx={primaryX} cy="50" r={FUSION_RADIUS} />
@@ -159,10 +164,13 @@ export function FusionSigil({
             <circle className="motion-fusion-node" cx={partnerX} cy="50" r="2.4" />
           </g>
           {fused ? (
-            <g className="motion-fusion-core" aria-hidden="true">
-              <path className="motion-fusion-core-diamond" d="M50 40.5 59.5 50 50 59.5 40.5 50Z" />
-              <path className="motion-fusion-core-gem" d="M50 46 54 50 50 54 46 50Z" />
-            </g>
+            <>
+              <circle className="motion-fusion-burst" cx="50" cy="50" r="30" pathLength={1} />
+              <g className="motion-fusion-core" aria-hidden="true">
+                <path className="motion-fusion-core-diamond" d="M50 40.5 59.5 50 50 59.5 40.5 50Z" />
+                <path className="motion-fusion-core-gem" d="M50 46 54 50 50 54 46 50Z" />
+              </g>
+            </>
           ) : null}
         </svg>
       </span>
@@ -272,6 +280,8 @@ export function GemFacets({
               <path className="motion-gem-edge" d={GEM_OUTLINE} pathLength={1} />
               <path className="motion-gem-glint" d="M31 8.5v5M28.5 11h5M35.5 18.5v3M34 20h3" />
               <circle className="motion-gem-glint-dot" cx="12.5" cy="15" r="1.1" />
+              <circle className="motion-gem-spark" cx="35" cy="12" r="1" style={{ '--sx': '7px', '--sy': '-6px' } as CSSProperties} />
+              <circle className="motion-gem-spark" cx="11" cy="22" r="0.9" style={{ '--sx': '-6px', '--sy': '-8px' } as CSSProperties} />
             </>
           ) : null}
         </svg>
@@ -480,6 +490,8 @@ export function ScryingRing({
           <path className="motion-scry-eye-rune" d="M60 39.5 64.5 44 60 48.5 55.5 44Z" />
           <path className="motion-scry-eye-rune" d="M60 71.5 64.5 76 60 80.5 55.5 76Z" />
         </g>
+        <circle className="motion-scry-rift" cx="60" cy="60" r="26" />
+        <circle className="motion-scry-rift" cx="60" cy="60" r="15" strokeDasharray="1.5 4" />
       </svg>
     </span>
   );

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search, Sparkles, SlidersHorizontal, X } from 'lucide-react';
 import type { PickerItem } from '../lib/types';
 import {
@@ -7,6 +8,8 @@ import {
   PICKER_DEFAULT_SORT,
   PICKER_RECOMMENDED,
   PICKER_RECENT,
+  PICKER_RELEVANCE_LABEL,
+  PICKER_RELEVANCE_SORT,
   applyPickerQuickFilters,
   countActivePickerFilters,
   countSelectedFacetOptions,
@@ -14,8 +17,8 @@ import {
   pickerFacetCounts,
   pickerFacetMatches,
   pickerFacetSelectionOf,
-  pickerItemMatches,
   pickerItemExtra,
+  pickerItemMatches,
   pickerQueryTerms,
   readPickerRecents,
   rememberPickerRecent,
@@ -29,7 +32,13 @@ import {
   type PickerSelectOption,
   type PickerSortOption,
 } from '../lib/pickerUtils';
-import { Modal, ClassDot } from './ui';
+import { highlightText } from '../lib/searchText';
+import { renderStatusText } from '../lib/statusText';
+import { hasGameIcon, resolveGameIconKey } from '../lib/gameIcons';
+import { GameIcon } from './GameIcon';
+import { EmptyDiorama, IconWell, klassSlug } from './obsidian';
+import { Modal } from './ui';
+import '../styles/picker.css';
 
 export type {
   PickerFacetGroup,
@@ -112,6 +121,12 @@ const DEFAULT_PAGE_SIZE = 48;
 const ALL = PICKER_ALL;
 const RECENT_FILTER = PICKER_RECENT;
 const RECOMMENDED_FILTER = PICKER_RECOMMENDED;
+const CLASS_NAMES = ['Chaos', 'Life', 'Death', 'Nature', 'Sorcery'] as const;
+const CLASS_PATTERNS: ReadonlyArray<{ name: string; re: RegExp }> = CLASS_NAMES.map((name) => ({
+  name,
+  re: new RegExp(`\\b${name}\\b`, 'i'),
+}));
+const badgeIconCache = new Map<string, { kind: 'class' | 'status'; id: string } | null>();
 
 /** Scroll only the picker list (never the page behind the modal) so `row` is visible. */
 function scrollRowIntoList(box: HTMLElement | null, row: HTMLElement | null): void {
@@ -135,10 +150,88 @@ function initialQuickIds(initial: string | readonly string[] | undefined, multi:
   return ids.length ? [ids[0]] : [];
 }
 
-function quickLabelFor(id: string, quickFilters: readonly PickerQuickFilter[] | undefined, recentKey: string | undefined, hasRecommended: boolean): string {
-  if (id === RECENT_FILTER) return 'Recent';
-  if (id === RECOMMENDED_FILTER) return 'Recommended';
-  return quickFilters?.find((f) => f.id === id)?.label ?? id;
+function highlightNode(node: ReactNode, query: string): ReactNode {
+  if (typeof node === 'string') return highlightText(node, query);
+  if (Array.isArray(node)) return node.map((child) => highlightNode(child, query));
+  if (React.isValidElement<{ children?: ReactNode }>(node)) {
+    if (node.props.children == null) return node;
+    const children = React.Children.map(node.props.children, (child) => highlightNode(child, query));
+    return React.cloneElement(node, undefined, children);
+  }
+  return node;
+}
+
+/** Render full trait/spell/effect text with inline status icons and search term highlights. */
+function renderRichText(text: string, query: string): ReactNode {
+  const statusNodes = renderStatusText(text, { iconSize: 15 });
+  if (!query.trim()) return statusNodes;
+  return highlightNode(statusNodes, query);
+}
+
+function badgeIconFor(label: string): ReactNode {
+  let entry = badgeIconCache.get(label);
+  if (entry === undefined) {
+    entry = null;
+    const klass = CLASS_PATTERNS.find((p) => p.re.test(label));
+    if (klass) entry = { kind: 'class', id: klass.name };
+    else if (hasGameIcon('status', label)) entry = { kind: 'status', id: label };
+    else {
+      for (const word of label.split(/[^A-Za-z]+/).filter(Boolean)) {
+        if (hasGameIcon('status', word)) {
+          entry = { kind: 'status', id: word };
+          break;
+        }
+      }
+    }
+    badgeIconCache.set(label, entry);
+  }
+  if (!entry) return null;
+  return (
+    <span className="picker-badge-ico" aria-hidden="true">
+      <GameIcon kind={entry.kind} id={entry.id} size={11} animate="none" />
+    </span>
+  );
+}
+
+function PickerRowIcon({ item }: { item: PickerItem }) {
+  const extras = pickerItemExtra(item);
+  const klass = item.accent ?? null;
+  let content: ReactNode;
+  let wellClass = 'picker-row-well';
+  if (item.sprite) {
+    return (
+      <span className="picker-row-icon" aria-hidden="true">
+        <IconWell className="picker-row-well picker-row-well-sprite" src={item.sprite} alt="" klass={klass} size="md" />
+      </span>
+    );
+  }
+  if (extras.icon && hasGameIcon(extras.icon.kind, extras.icon.id)) {
+    wellClass += ` picker-row-well-${extras.icon.kind}`;
+    content = <GameIcon kind={extras.icon.kind} id={extras.icon.id} size={22} animate="none" />;
+  } else if (klassSlug(klass)) {
+    wellClass += ' picker-row-well-class';
+    content = <GameIcon kind="class" id={klass as string} size={22} animate="none" />;
+  } else {
+    const specKey = resolveGameIconKey('spec', item.id);
+    const relicKey = specKey ? null : resolveGameIconKey('relic', item.id);
+    if (specKey) {
+      wellClass += ' picker-row-well-spec';
+      content = <GameIcon kind="spec" id={specKey} size={22} animate="none" />;
+    } else if (relicKey) {
+      wellClass += ' picker-row-well-relic';
+      content = <GameIcon kind="relic" id={relicKey} size={22} animate="none" />;
+    } else {
+      wellClass += ' picker-row-well-plain';
+      content = <span className="picker-row-glyph">{(item.title.trim().charAt(0) || '?').toUpperCase()}</span>;
+    }
+  }
+  return (
+    <span className="picker-row-icon" aria-hidden="true">
+      <IconWell className={wellClass} size="md" klass={klass}>
+        {content}
+      </IconWell>
+    </span>
+  );
 }
 
 export function Picker({
@@ -180,6 +273,7 @@ export function Picker({
   const multiQuick = quickMode === 'multi';
   const effectiveSort = sort ?? internalSort;
   const terms = useMemo(() => pickerQueryTerms(query), [query]);
+  const searching = terms.length > 0;
 
   const groups = useMemo(() => {
     const counts = new Map<string, number>();
@@ -231,10 +325,22 @@ export function Picker({
     return map;
   }, [recommendedItems]);
 
+  // Merge recommendation reasons onto searchable copies so why-badge text is searchable too.
+  const searchItems = useMemo<PickerRowItem[]>(() => {
+    const reasons = recommendedConfig?.reasons;
+    if (!reasons) return items as PickerRowItem[];
+    return items.map((it) => {
+      const reason = reasons[it.id];
+      if (!reason) return it as PickerRowItem;
+      const extras = pickerItemExtra(it);
+      return extras.why === reason ? it as PickerRowItem : ({ ...it, why: extras.why ?? reason } as PickerRowItem);
+    });
+  }, [items, recommendedConfig]);
+
   // Query search, group chips, dropdown filters, statless toggle and facets combine.
   const searchBase = useMemo(() => {
     const hidesStatless = !!defaultHidden && !showHidden;
-    return items.filter((it) => {
+    return searchItems.filter((it) => {
       if (group !== ALL && it.group !== group) return false;
       if (hidesStatless && defaultHidden && it.id !== selectedId && defaultHidden.match(it)) return false;
       for (const sf of selectFilters ?? []) {
@@ -244,7 +350,7 @@ export function Picker({
       }
       return pickerItemMatches(it, terms);
     });
-  }, [items, group, defaultHidden, showHidden, selectedId, selectFilters, selectValues, terms]);
+  }, [searchItems, group, defaultHidden, showHidden, selectedId, selectFilters, selectValues, terms]);
 
   const facetCounts = useMemo(() => pickerFacetCounts(searchBase, facets), [searchBase, facets]);
 
@@ -275,10 +381,10 @@ export function Picker({
     return n;
   }, [baseItems, recommendedIds]);
 
-  // Sort before quick filtering so search relevance ties preserve the selected sort.
+  // While searching, relevance is always primary and the selected sort breaks ties.
   const sortedBase = useMemo(
-    () => sortPickerItems(baseItems, effectiveSort, sortOptions, { recommendedOrder }),
-    [baseItems, effectiveSort, sortOptions, recommendedOrder],
+    () => sortPickerItems(baseItems, effectiveSort, sortOptions, { recommendedOrder, query }),
+    [baseItems, effectiveSort, sortOptions, recommendedOrder, query],
   );
 
   const viewedItems = useMemo(() => applyPickerQuickFilters({
@@ -550,9 +656,21 @@ export function Picker({
   const sortChoices = useMemo(() => {
     const opts = sortOptions ?? [];
     if (!hasSort) return opts;
-    if (opts.some((o) => o.id === effectiveSort)) return opts;
-    return [{ id: effectiveSort, label: effectiveSort === PICKER_DEFAULT_SORT ? 'Default (A–Z)' : effectiveSort }, ...opts];
+    const base = opts.some((o) => o.id === effectiveSort) || effectiveSort === PICKER_RELEVANCE_SORT
+      ? opts
+      : [{ id: effectiveSort, label: effectiveSort === PICKER_DEFAULT_SORT ? 'Default (A–Z)' : effectiveSort }, ...opts];
+    if (base.some((o) => o.id === PICKER_RELEVANCE_SORT)) return base;
+    return [{ id: PICKER_RELEVANCE_SORT, label: PICKER_RELEVANCE_LABEL }, ...base];
   }, [sortOptions, hasSort, effectiveSort]);
+
+  const displayedSort = searching && (effectiveSort === PICKER_DEFAULT_SORT || effectiveSort === PICKER_RELEVANCE_SORT)
+    ? PICKER_RELEVANCE_SORT
+    : (!searching && effectiveSort === PICKER_RELEVANCE_SORT
+      ? PICKER_DEFAULT_SORT
+      : effectiveSort);
+  const tieSortLabel = searching && effectiveSort !== PICKER_DEFAULT_SORT && effectiveSort !== PICKER_RELEVANCE_SORT
+    ? (sortOptions?.find((o) => o.id === effectiveSort)?.label ?? effectiveSort)
+    : null;
 
   const pinnedTitle = recommendedConfig?.title ?? 'Recommended';
   const pinnedReasons = recommendedConfig?.reasons ?? {};
@@ -563,6 +681,10 @@ export function Picker({
     const extras = pickerItemExtra(it) as PickerItemExtras;
     const recommendedWhy = recommendedIds.has(it.id) ? pinnedReasons[it.id] : undefined;
     const why = opts.why ?? extras.why ?? recommendedWhy;
+    const recommendedRow = !!opts.pinned || !!extras.recommended || recommendedIds.has(it.id);
+    const descTitle = extras.descriptionTitle;
+    const descText = extras.descriptionText ?? it.description;
+    const rowStyle = { '--row-i': Math.min(idx, 14) } as CSSProperties;
     return (
       <button
         key={`${opts.pinned ? 'pinned' : 'row'}-${it.id}`}
@@ -572,28 +694,50 @@ export function Picker({
         data-idx={idx}
         data-id={it.id}
         data-pinned={opts.pinned ? 'true' : undefined}
+        data-recommended={recommendedRow ? 'true' : undefined}
         tabIndex={-1}
         aria-selected={selected}
         aria-disabled={disabled || undefined}
         disabled={disabled}
-        className={`picker-row${idx === activeCursor ? ' is-cursor' : ''}${selected ? ' is-selected' : ''}${disabled ? ' is-disabled' : ''}${opts.pinned ? ' is-pinned' : ''}`}
+        style={rowStyle}
+        className={`picker-row${idx === activeCursor ? ' is-cursor' : ''}${selected ? ' is-selected' : ''}${disabled ? ' is-disabled' : ''}${opts.pinned ? ' is-pinned' : ''}${recommendedRow ? ' is-recommended' : ''}`}
         onMouseMove={() => { if (!disabled && idx !== activeCursor) setCursor(idx); }}
         onClick={() => choose(it)}
         title={disabled ? 'Not available for this picker' : undefined}
       >
         <div className="picker-row-main">
-          {it.accent && <ClassDot klass={it.accent} />}
+          <PickerRowIcon item={it} />
           <div className="picker-row-text">
-            <div className="picker-row-title">
-              {it.title}
-              {it.badges?.map((b, i) => <span key={i} className={`mini-tag mini-${b.tone ?? 'neutral'}`}>{b.label}</span>)}
+            <div className="picker-row-head">
+              <span className="picker-row-title">{highlightText(it.title, query)}</span>
+              {it.badges && it.badges.length > 0 && (
+                <span className="picker-row-badges">
+                  {it.badges.map((b, i) => (
+                    <span key={i} className={`mini-tag mini-${b.tone ?? 'neutral'} picker-badge`}>
+                      {badgeIconFor(b.label)}
+                      {b.label}
+                    </span>
+                  ))}
+                </span>
+              )}
+              {extras.costLabel && <span className="picker-cost-chip">{highlightText(extras.costLabel, query)}</span>}
             </div>
-            {it.subtitle && <div className="picker-row-sub">{it.subtitle}</div>}
-            {it.description && <div className="picker-row-desc">{it.description}</div>}
+            {it.subtitle && <div className="picker-row-sub">{highlightText(it.subtitle, query)}</div>}
+            {(descTitle || descText) && (
+              <div className="picker-row-desc">
+                {descTitle && (
+                  <div className="picker-row-trait-head">
+                    <span className="picker-row-trait-kicker">Innate</span>
+                    <span className="picker-row-trait-name">{highlightText(descTitle, query)}</span>
+                  </div>
+                )}
+                {descText && <div className="picker-row-desc-text">{renderRichText(descText, query)}</div>}
+              </div>
+            )}
             {why && (
               <div className="picker-row-why">
-                {opts.pinned && <Sparkles size={11} aria-hidden="true" />}
-                <span>{why}</span>
+                {recommendedRow && <Sparkles size={11} aria-hidden="true" />}
+                <span>{highlightText(why, query)}</span>
               </div>
             )}
           </div>
@@ -610,28 +754,45 @@ export function Picker({
     <div className={`picker-layout${wide && sidePanel ? ' is-wide' : ''}`}>
       <div className="picker-main">
         <div className="picker-controls">
-          <div className="search-field">
-            <Search size={17} aria-hidden="true" />
-            <input
-              ref={inputRef}
-              type="search"
-              role="combobox"
-              aria-expanded={open}
-              aria-controls={listId}
-              aria-autocomplete="list"
-              aria-activedescendant={activeCursor >= 0 ? rowDomId(activeCursor) : undefined}
-              value={query}
-              onChange={(e) => applyQuery(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder={placeholder}
-              aria-label={placeholder}
-              autoComplete="off"
-              spellCheck={false}
-            />
-            {query && (
-              <button type="button" className="search-clear" onClick={() => { applyQuery(''); inputRef.current?.focus(); }} aria-label="Clear search">
-                <X size={14} />
-              </button>
+          <div className="picker-search-row">
+            <div className="search-field picker-search-field">
+              <Search size={17} aria-hidden="true" />
+              <input
+                ref={inputRef}
+                type="search"
+                role="combobox"
+                aria-expanded={open}
+                aria-controls={listId}
+                aria-autocomplete="list"
+                aria-activedescendant={activeCursor >= 0 ? rowDomId(activeCursor) : undefined}
+                value={query}
+                onChange={(e) => applyQuery(e.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder={placeholder}
+                aria-label={placeholder}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="search-clear picker-search-clear"
+                  onClick={() => { applyQuery(''); inputRef.current?.focus(); }}
+                  aria-label="Clear search"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            {searching && (
+              <span
+                className="picker-relevance-chip"
+                data-relevance="auto"
+                title="Search results are sorted by relevance first; the selected sort breaks ties."
+              >
+                <Sparkles size={12} aria-hidden="true" />
+                Auto: Relevance{tieSortLabel ? ` · ties: ${tieSortLabel}` : ''}
+              </span>
             )}
           </div>
 
@@ -653,7 +814,7 @@ export function Picker({
                   <button
                     key={qf.id}
                     type="button"
-                    className={`chip${active ? ' is-active' : ''}`}
+                    className={`chip${active ? ' is-active' : ''} picker-quick-chip`}
                     aria-pressed={active}
                     title={qf.title}
                     onClick={() => toggleQuick(qf.id)}
@@ -707,7 +868,7 @@ export function Picker({
                   <span className="picker-select-label">Sort</span>
                   <select
                     className="select select-sm"
-                    value={effectiveSort}
+                    value={displayedSort}
                     aria-label="Sort results"
                     onChange={(e) => applySort(e.target.value)}
                   >
@@ -843,10 +1004,15 @@ export function Picker({
 
           {visibleCountTotal === 0 && (
             <div className="picker-empty">
-              <p>{emptyText}</p>
-              {filtersActive && (
-                <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>Reset filters ({activeFilterCount})</button>
-              )}
+              <EmptyDiorama
+                compact
+                title={emptyText}
+                line={filtersActive ? 'Try a different search or reset the active filters.' : undefined}
+                embers={6}
+                actions={filtersActive ? (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={resetFilters}>Reset filters ({activeFilterCount})</button>
+                ) : undefined}
+              />
             </div>
           )}
           {visibleMain.map((it, i) => renderRow(it, pinnedRows.length + i))}
@@ -889,7 +1055,7 @@ export function Picker({
     </div>
   );
 
-  return (
+  const modalNode = (
     <Modal
       open={open}
       onClose={onClose}
@@ -903,6 +1069,10 @@ export function Picker({
       {layout}
     </Modal>
   );
+  // Portal to <body> so transformed page-transition ancestors never become the
+  // containing block for the fixed modal overlay.
+  if (typeof document === 'undefined') return modalNode;
+  return createPortal(modalNode, document.body);
 }
 
 /** Exported for callers that want to annotate statless rows the same way the workbench pickers do. */

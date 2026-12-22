@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PickerItem } from './types';
 import {
   PICKER_ALL,
+  PICKER_RELEVANCE_SORT,
   PICKER_RECOMMENDED,
   PICKER_RECENT,
   applyPickerQuickFilters,
@@ -11,7 +12,11 @@ import {
   countSelectedFacetOptions,
   pickerFacetCounts,
   pickerFacetMatches,
+  pickerItemMatches,
+  pickerItemSearchScore,
   pickerSortComparator,
+  rankPickerItem,
+  rankPickerItems,
   sortPickerItems,
   type PickerFacetGroup,
   type PickerQuickFilter,
@@ -188,5 +193,94 @@ describe('picker quick filters + query + multi/mode semantics', () => {
     expect(countActivePickerFilters(base)).toBe(5);
     expect(countActivePickerFilters({ ...base, query: '', group: PICKER_ALL, selectValues: { klass: PICKER_ALL }, facetSelection: {} })).toBe(1);
     expect(countActivePickerFilters({ ...base, showHidden: true })).toBe(6);
+  });
+});
+
+describe('unified picker search', () => {
+  const burningTrait = item('pyre', 'Ember Whelp', {
+    subtitle: 'Chaos · Dragon',
+    description: 'Innate: Cinder Scales — Deals bonus damage to Burning enemies.',
+    descriptionTitle: 'Cinder Scales',
+    descriptionText: 'Deals bonus damage to Burning enemies.',
+    searchText: 'Cinder Scales Curio of Burning wbtheme:burning',
+    badges: [{ label: '2.0', tone: 'gold' }],
+  });
+  const other = item('rock', 'Stone Golem', {
+    subtitle: 'Nature · Golem',
+    description: 'Innate: Stone Skin — Reduces incoming damage.',
+    descriptionText: 'Reduces incoming damage.',
+    searchText: 'Stone Skin Granite',
+  });
+
+  it('matches full trait/description text and source keywords with AND semantics', () => {
+    expect(pickerItemMatches(burningTrait, ['burning'])).toBe(true);
+    expect(pickerItemMatches(burningTrait, ['burning', 'scales'])).toBe(true);
+    expect(pickerItemMatches(burningTrait, ['burning', 'granite'])).toBe(false);
+    expect(pickerItemMatches(other, ['burning'])).toBe(false);
+    // Title, subtitle, badges, meta, why and extra search text all participate.
+    expect(pickerItemMatches(burningTrait, ['dragon'])).toBe(true);
+    expect(pickerItemMatches(burningTrait, ['cinder', 'burning'])).toBe(true);
+    expect(pickerItemMatches(burningTrait, ['wbtheme'])).toBe(true);
+    const withWhy: PickerRowItem = { ...burningTrait, why: 'Great for burning teams' };
+    expect(pickerItemMatches(withWhy, ['great'])).toBe(true);
+    expect(pickerItemMatches(burningTrait, ['2.0'])).toBe(true);
+  });
+
+  it('scores title exact > title prefix > title words > title substring > secondary trait text', () => {
+    const exact = item('exact', 'Burn');
+    const prefix = item('prefix', 'Burning');
+    const words = item('words', 'World Burn');
+    const tokenPrefix = item('token', 'World Burning');
+    const secondary = item('secondary', 'Fireball', { descriptionText: 'Deals burning damage.' });
+    const scores = [exact, prefix, words, tokenPrefix, secondary].map((it) => pickerItemSearchScore(it, 'burn'));
+    for (let i = 0; i < scores.length; i += 1) expect(scores[i]).toBeGreaterThan(0);
+    expect(scores[0]).toBeGreaterThan(scores[1]);
+    expect(scores[1]).toBeGreaterThan(scores[2]);
+    expect(scores[2]).toBeGreaterThan(scores[3]);
+    expect(scores[3]).toBeGreaterThan(scores[4]);
+    expect(pickerItemSearchScore(other, 'burning')).toBe(-1);
+    expect(rankPickerItem(exact, ['burn'])).toBe(0);
+    expect(rankPickerItem(prefix, ['burn'])).toBe(1);
+    expect(rankPickerItem(secondary, ['burn'])).toBe(5);
+    expect(rankPickerItem(other, ['burn'])).toBe(-1);
+  });
+
+  it('ranks matching items by relevance and preserves tie order', () => {
+    const items = [
+      other,
+      item('trait', 'Ember Whelp', { descriptionText: 'Deals damage to Burning enemies.' }),
+      item('spell', 'Fireball', { descriptionText: 'Deals burning damage.' }),
+      item('title', 'Burning Blast'),
+    ];
+    expect(rankPickerItems(items, 'burning').map((it) => it.id)).toEqual(['title', 'trait', 'spell']);
+    // Both match only in secondary text with equal scores, so original order is the stable tie-break.
+    const secondaryItems = [
+      item('a', 'Alpha', { descriptionText: 'Applies burning.' }),
+      item('b', 'Beta', { descriptionText: 'Also applies burning.' }),
+    ];
+    expect(rankPickerItems(secondaryItems, 'burning').map((it) => it.id)).toEqual(['a', 'b']);
+  });
+
+  it('auto-sorts by relevance while searching and uses the selected sort only for ties', () => {
+    const items = [
+      item('low', 'Zeta', { sortValue: 100, descriptionText: 'Mentions burning.' }),
+      item('exact', 'Burn', { sortValue: 1 }),
+      item('prefix', 'Burning', { sortValue: 50 }),
+      item('tieA', 'Alpha Strike', { sortValue: 5, descriptionText: 'Applies burning.' }),
+      item('tieB', 'Beta Strike', { sortValue: 90, descriptionText: 'Applies burning.' }),
+    ];
+    const sortOptions: PickerSortOption[] = [
+      { id: 'power', label: 'Power', compare: (a, b) => ((b as PickerRowItem).sortValue ?? 0) - ((a as PickerRowItem).sortValue ?? 0) },
+      { id: 'name-asc', label: 'Name' },
+    ];
+    const searchSorted = sortPickerItems(items, 'power', sortOptions, { query: 'burn' });
+    expect(searchSorted.map((it) => it.id).slice(0, 2)).toEqual(['exact', 'prefix']);
+    // Ties among secondary matches honor the explicit power sort (higher sortValue first).
+    expect(searchSorted.map((it) => it.id).slice(2)).toEqual(['low', 'tieB', 'tieA']);
+    // Explicit Relevance sort falls back to name ties when no query is present.
+    expect(sortPickerItems([item('b', 'Beta'), item('a', 'Alpha')], PICKER_RELEVANCE_SORT).map((it) => it.id))
+      .toEqual(['a', 'b']);
+    // Without a query, the explicit sort wins outright.
+    expect(sortPickerItems(items, 'power', sortOptions).map((it) => it.id)[0]).toBe('low');
   });
 });

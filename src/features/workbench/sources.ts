@@ -1,7 +1,29 @@
 import type {
   AppData, DataIndexes, GemProp, PartySlot, SourceClaim, Spell, Trait,
 } from '../../lib/types';
+import { evidenceKind } from '../../lib/sourceLabels';
+import type { SourceLabel } from '../../lib/sourceLabels';
 import type { SourceFocus } from './types';
+
+/** Visible source label (Game / Wiki / Game + Wiki / Unknown) summarized from claims. */
+export function claimsSourceLabel(claims: SourceClaim[] | null | undefined): SourceLabel {
+  let game = false;
+  let wiki = false;
+  for (const claim of claims ?? []) {
+    const input = claim.evidence && claim.evidence !== 'none' ? claim.evidence : claim.confidence;
+    const kind = evidenceKind(input);
+    if (kind === 'game') game = true;
+    else if (kind === 'wiki') wiki = true;
+    else if (kind === 'both') {
+      game = true;
+      wiki = true;
+    }
+  }
+  if (game && wiki) return 'Game + Wiki';
+  if (game) return 'Game';
+  if (wiki) return 'Wiki';
+  return 'Unknown';
+}
 
 /** One collected source group in the Sources tab. */
 export interface SourceEntry {

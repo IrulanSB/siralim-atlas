@@ -47,7 +47,7 @@ export function CreatureSprite({
   const showImg = src && !failed;
   const style = { '--sprite-class': classColor(klass) } as React.CSSProperties;
   return (
-    <span className={`sprite sprite-${size} ${className}`} style={style} aria-hidden="true">
+    <span className={`sprite sprite-${size} ${className}`} style={style} data-klass={klass ?? undefined} aria-hidden="true">
       {showImg ? (
         <img src={src} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
       ) : (
@@ -106,7 +106,18 @@ export function Modal({ open, onClose, title, subtitle, size = 'md', children, f
   const ref = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
+  // Keep the dialog mounted for a brief spring exit after `open` flips false.
+  const [render, setRender] = useState(open);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+  useEffect(() => {
+    if (open) {
+      setRender(true);
+      return;
+    }
+    if (!render) return;
+    const timer = window.setTimeout(() => setRender(false), 160);
+    return () => window.clearTimeout(timer);
+  }, [open, render]);
   useEffect(() => {
     if (!open) return;
     // Remember what opened the dialog so focus returns there when it closes.
@@ -163,9 +174,16 @@ export function Modal({ open, onClose, title, subtitle, size = 'md', children, f
       }
     };
   }, [open]);
-  if (!open) return null;
+  const shown = open || render;
+  const closing = !open && render;
+  if (!shown) return null;
   return (
-    <div className="modal-layer" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div
+      className={`modal-layer${closing ? ' is-closing' : ''}`}
+      role="presentation"
+      data-state={closing ? 'closing' : 'open'}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
       <div ref={ref} tabIndex={-1} className={`modal-card modal-${size} ${className}`} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined}>
         {(title || subtitle) && (
           <div className="modal-head">

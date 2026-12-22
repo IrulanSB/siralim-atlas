@@ -19,6 +19,14 @@ function buildAssumptions(derived: ReturnType<typeof deriveParty>): string[] {
   return out;
 }
 
+/**
+ * Full evaluation of expected/best/worst metrics. Full (non-lightweight) runs
+ * carry a structured `trace` on each metrics object (see `./trace`); pass
+ * `options.lightweight = true` (or use `evaluateQuick`) for trace-free fast runs.
+ * On-demand traces for optimizer/Compare benchmark options work by calling this
+ * function with the full options (dummy/enemy benchmark or library/custom
+ * scenario options — scenario resolution happens inside `deriveParty`).
+ */
 export function evaluateBuild(
   build: Build,
   data: AppData,
@@ -63,7 +71,7 @@ export interface QuickEvaluation {
   derived: ReturnType<typeof deriveParty>;
 }
 
-/** One derive pass + expected/best/worst runs; used by the optimizer and Compare. */
+/** One derive pass + expected/best/worst runs; used by the optimizer and Compare. Never captures a structured trace. */
 export function evaluateQuick(build: Build, data: AppData, index: DataIndexes, options: SimOptions, seedKey = 'atlas'): QuickEvaluation {
   const derived = deriveParty(build, data, index, options);
   const seed = `${seedKey}|${build.id}`;
@@ -113,3 +121,4 @@ export function formatDamage(n: number): string {
 }
 
 export { summarizeCoverage, DEFAULT_SIM_OPTIONS };
+export { hasTrace, traceEventsOf } from './trace';

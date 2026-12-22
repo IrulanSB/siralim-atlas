@@ -2,8 +2,8 @@
 
 **Shared builds** is the owner-approved player-built library. It starts empty in every fresh snapshot (`public/data/sharedBuilds.json` has 0 builds); no builds are seeded and nothing is published automatically. The public workflow uses a GitHub issue as the review thread plus an in-app **submission packet** (format v2).
 
-1. Build a Saved build in Atlas (or have an Atlas `SA1...` share code, `#/import/SA1...` link or exported JSON) and open **`#/submit`** (optionally `#/submit?build=<savedId>`).
-2. Atlas runs client preflight (metadata, legality, party completeness), builds a **formatVersion 2** packet, saves a **local receipt** on the device, copies the packet JSON to the clipboard and opens the GitHub issue form (`.github/ISSUE_TEMPLATE/submit-build.yml`).
+1. Build a Saved build in Atlas (or have an Atlas `SA1...` share code, `#/import/SA1...` link or exported JSON) and open **`#/submit`** (optionally `#/submit?build=<savedId>`). The split-screen editor has a 4-step progress bar (**Choose build → Describe → Preview → Submit**), a main editor column, and a right rail with **Live preview** (Public card / Reviewer snapshot toggle) and **Checks**.
+2. Step 1 **Choose the build** selects a Saved build or loads a pasted share code/link/JSON with a party/legality preview. Step 2 **Describe the build** collects metadata and essentials-first commentary: required **Strategy & game plan** plus Turn order, Macros and Stat priorities, followed by a collapsed **More commentary (optional)** accordion holding the remaining format-v2 fields, content warnings and optional per-slot commentary. Step 3 **Preview & finalize** shows the public-card readiness summary and a collapsible **Packet JSON preview** (format v2). Step 4 **Submit** is the ready-state action in the Checks rail; Atlas runs client preflight (metadata, legality, party completeness, commentary caps), builds a **formatVersion 2** packet, saves a **local receipt** on the device, copies the packet JSON to the clipboard and opens the GitHub issue form (`.github/ISSUE_TEMPLATE/submit-build.yml`). The button stays disabled until blockers are cleared; the live preview and Checks jump to the field that needs attention.
 3. The submitter signs in to GitHub (a GitHub account is required), pastes the packet JSON into the form's **Submission packet (JSON)** field and creates the issue. The issue is the public review thread; its URL can be pasted back into the local receipt (on the confirmation screen or from the receipt list).
 4. The owner reviews/comments/labels the issue on GitHub and runs the approval CLI locally:
 
@@ -18,7 +18,7 @@
 
    ```bash
    npm run data   # rebuilds gameplay/scenario/Atlas guide shards + public/data/sharedBuilds.json, then validates
-   npm test       # 971 Vitest tests across 67 files
+   npm test       # 1,173 Vitest tests across 87 files
    ```
 
    Commit `data/shared/approved/<slug>.json` and the regenerated `public/data/sharedBuilds.json`, open a PR and merge. Deployment is a separate local step: `npm run deploy` pushes the built site to the `gh-pages` branch (no GitHub Actions or CI; see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)).
@@ -110,6 +110,14 @@ Approved builds publish with the public credit name (`author` / `credit`), revie
 ```
 
 The example shows one filled slot and five pristine empty slots (a legal partial party in v2). In a real packet `build.party` always has a fixed six-slot array; empty slots have `creatureId: null` and pristine default gear.
+
+### Submit page layout (v2.1.0)
+
+- **Split-screen editor:** left column holds the numbered panels **01 Choose the build**, **02 Describe the build** and **03 Preview & finalize**; right rail holds the live preview and Checks. Mobile stacks them.
+- **Essentials-first commentary:** Strategy (required) plus the three essential optional fields (Turn order, Macros, Stat priorities) sit in the open Essentials block with a live combined author-text counter. **More commentary (optional)** is a collapsed accordion containing Matchups, Weaknesses & counters, When to use, Acquisition / gate notes, Mandatory pieces, Anointment commentary, Relic commentary and Revision notes, plus Content warnings. All format-v2 fields remain available with the same limits; blank fields are omitted from the packet.
+- **Live preview:** toggles between **Public card** (as readers will see the approved build header, tags, summary, commentary and party) and **Reviewer snapshot** (reviewer-facing build/details snapshot), updating as you type.
+- **Checks rail:** Readiness (blockers jump to the field), Build (selection, party count, legality errors/warnings, spec), Metadata and Commentary checklists, plus the submit action **Copy packet & open GitHub issue** (builds packet, saves receipt, copies JSON, opens the issue form; a GitHub account is required to post).
+- **Progress:** the four-step nav (Choose build, Describe, Preview, Submit) tracks the active panel and offers Back/Next and jump-to-step controls. Submission never posts automatically; preflight still runs client-side and again in `pipeline/approve_submission.py`.
 
 ### Strict allowlists and safety
 
@@ -206,4 +214,4 @@ Each Shared build entry carries an **Approved build** badge, "Reviewed & approve
 - `src/lib/submissions.test.ts` - packet validation/build, v2 partial parties and pristine slots, commentary fields/bounds/combined cap, content warnings, plain text/contact/HTML rules, URLs and planner provenance, source decoding, issue URL/formatting, slug/receipt helpers, receipt persistence/approved matching, packet size caps.
 - `pipeline/test_approve_submission.py` - **36 tests**: packet extraction, strict allowlists, v2 partial-party acceptance and legacy v1 six-creature requirement, null-slot content and relic-bearer rejection, commentary bounds/cap, build legality/warnings, approval CLI dry-run/write/duplicate/force/slug, revision increment, issue fetch, duplicate title/payload rules, record shape and builder compatibility.
 - `pipeline/test_build_shared_library.py` - **11 tests**: record normalization, strict allowlists/lengths, partial-party and commentary mapping, deterministic rebuild, whole-batch failure and validator checks for direct shard edits.
-- Full suite: **971 Vitest tests across 67 files**; Python pipeline tests total **59** (36 approval + 11 Shared-build shard + 12 Atlas guides). `npm run data` validates **6,609 records across 10 gameplay shards + 0 shared builds + 12 Atlas guides + 708 scenarios**. Browser smoke checks live in `scripts/smoke.mjs` (`npm run smoke`); there is no CI.
+- Full suite: **1,173 Vitest tests across 87 files**; Python pipeline tests total **74** (36 approval + 11 Shared-build shard + 12 Atlas guides + 15 icon extraction, documented in `docs/DATA.md`). `npm run data` validates **6,609 records across 10 gameplay shards + 0 shared builds + 12 Atlas guides + 708 scenarios**. Browser smoke checks live in `scripts/smoke.mjs` (`npm run smoke`); there is no CI.

@@ -1,10 +1,13 @@
-import { AlertTriangle, BookOpen, CheckCircle2, ChevronDown, Copy, Gem, Info, Lock, Plus, RotateCcw, Search, X, XCircle } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChevronDown, Copy, Gem, Info, Lock, Plus, RotateCcw, Search, X } from 'lucide-react';
 import type { AppData, DataIndexes, GemPlan, PartySlot, ValidationIssue } from '../../lib/types';
 import { defaultGemSlots, extraGemSlots, gemSlotCount, propSlotsForTier } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
-import { ClassDot, Stepper } from '../../components/ui';
+import { Stepper } from '../../components/ui';
 import { BulkSweep, GemFacets } from '../../components/Motion';
-import { Card } from './Card';
+import { Accordion } from '../../components/obsidian';
+import { GameIcon } from '../../components/GameIcon';
+import { renderStatusText } from '../../lib/statusText';
+import { Card, SectionIssues } from './Card';
 import { propFocus, spellFocus } from './sources';
 import type { OpenPicker, OpenSources } from './types';
 
@@ -12,27 +15,6 @@ const FALLBACK_PROPERTY_TIERS = [5, 10, 15];
 
 function isUnknownMaterial(name: string | null | undefined): boolean {
   return !name || /not documented/i.test(name);
-}
-
-/** Per-card issue count / clean tick shown in the Spell Gems header. */
-function SectionIssues({ issues }: { issues?: ValidationIssue[] }) {
-  if (!issues) return null;
-  const errors = issues.filter((i) => i.severity === 'error').length;
-  const warnings = issues.filter((i) => i.severity === 'warning').length;
-  if (errors === 0 && warnings === 0) {
-    return (
-      <span className="wb-card-issues is-ok" title="No issues in the Spell Gems section">
-        <CheckCircle2 size={14} aria-hidden="true" />
-        <span className="sr-only">No issues in the Spell Gems section</span>
-      </span>
-    );
-  }
-  return (
-    <span className="wb-card-issues" title={`${errors} error${errors === 1 ? '' : 's'}, ${warnings} warning${warnings === 1 ? '' : 's'} in the Spell Gems section`}>
-      {errors > 0 && <span className="wb-card-issue is-error"><XCircle size={13} aria-hidden="true" />{errors}</span>}
-      {warnings > 0 && <span className="wb-card-issue is-warn"><AlertTriangle size={13} aria-hidden="true" />{warnings}</span>}
-    </span>
-  );
 }
 
 interface GemCardProps {
@@ -83,11 +65,22 @@ function GemCard({
             size={30}
             label={`Gem ${gi + 1} facets, ${openProps} unlocked property slot${openProps === 1 ? '' : 's'}`}
           />
-          <span className="wb-gem-no"><Gem size={13} aria-hidden="true" /> Gem {gi + 1}</span>
         </span>
-        <span className="wb-gem-meta">
-          Slot {gi + 1} of {totalSlots}{spell ? ` · ${spell.name}` : ''}
-        </span>
+        <div className="wb-gem-id">
+          <div className="wb-gem-name">
+            <span className="wb-gem-no"><Gem size={12} aria-hidden="true" /> Gem {gi + 1}</span>
+            <span className="wb-gem-sep" aria-hidden="true">·</span>
+            <span className="wb-gem-spell">
+              {spell?.klass ? <GameIcon kind="class" id={spell.klass} size={14} /> : null}
+              {hasValue ? (spell?.name ?? 'Unknown spell') : 'Empty gem'}
+            </span>
+            {spell?.klass ? <span className="wb-gem-klass">{spell.klass}</span> : null}
+            {spell?.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
+          </div>
+          <div className="wb-gem-meta">
+            Tier {tier} · {spell ? `${spell.charges ?? '?'} charges` : 'no spell'} · {gi + 1} of {totalSlots}
+          </div>
+        </div>
         <span className="wb-gem-head-actions">
           {onDuplicate ? (
             <button
@@ -113,212 +106,205 @@ function GemCard({
         </span>
       </header>
 
-      <div className="wb-gem-cols">
-        {/* --- Spell + tier --- */}
-        <div className="wb-gem-col">
-          {hasValue ? (
-            <div className="wb-spellbox">
-              <div className="wb-spellbox-main">
-                <div className="wb-picked-name">
-                  <ClassDot klass={spell?.klass} />
-                  {spell?.name ?? 'Unknown spell'}
-                  {spell?.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
-                </div>
-                {spell ? (
-                  <div className="wb-picked-sub">{spell.klass || 'Unknown class'} · {spell.charges ?? '?'} charges</div>
-                ) : (
-                  <p className="wb-hint is-warn">
-                    <AlertTriangle size={12} aria-hidden="true" /> Not found in this data snapshot. Clear it and choose again.
-                  </p>
-                )}
-                {spell?.text ? <p className="wb-picked-text clamp-2">{spell.text}</p> : null}
-              </div>
-              <div className="wb-spellbox-actions">
-                {spell ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm wb-src-btn"
-                    onClick={() => openSources(spellFocus(`Gem ${gi + 1} spell`, spell, creatureName ? `for ${creatureName}` : undefined))}
-                  >
-                    <BookOpen size={13} aria-hidden="true" /> Sources
-                  </button>
-                ) : null}
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'gemSpell', slotIndex, gemIndex: gi })}>
-                  Change
-                </button>
+      <div className="wb-gem-body">
+        {hasValue ? (
+          <div className="wb-spellbox">
+            <div className="wb-spellbox-main">
+              {spell ? (
+                <p className="wb-picked-text wb-gem-text">{renderStatusText(spell.text, { iconSize: 13 })}</p>
+              ) : (
+                <p className="wb-hint is-warn">
+                  <AlertTriangle size={12} aria-hidden="true" /> Not found in this data snapshot. Clear it and choose again.
+                </p>
+              )}
+            </div>
+            <div className="wb-spellbox-actions">
+              {spell ? (
                 <button
                   type="button"
-                  className="icon-btn wb-clear-btn"
-                  onClick={() => onSpell(gi, null)}
-                  aria-label={`Clear the spell in Gem ${gi + 1}`}
-                  title="Clear spell"
+                  className="btn btn-ghost btn-sm wb-src-btn"
+                  onClick={() => openSources(spellFocus(`Gem ${gi + 1} spell`, spell, creatureName ? `for ${creatureName}` : undefined))}
                 >
-                  <X size={15} aria-hidden="true" />
+                  <BookOpen size={13} aria-hidden="true" /> Sources
                 </button>
-              </div>
+              ) : null}
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'gemSpell', slotIndex, gemIndex: gi })}>
+                Change
+              </button>
+              <button
+                type="button"
+                className="icon-btn wb-clear-btn"
+                onClick={() => onSpell(gi, null)}
+                aria-label={`Clear the spell in Gem ${gi + 1}`}
+                title="Clear spell"
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              className="wb-pickbtn wb-pickbtn-lg"
-              onClick={() => openPicker({ kind: 'gemSpell', slotIndex, gemIndex: gi })}
-            >
-              <span className="wb-pickbtn-icon" aria-hidden="true"><Search size={16} /></span>
-              <span className="wb-pickbtn-text">
-                <strong>Choose a spell</strong>
-                <span>Search {formatNumber(data.spells.length)} spells by name, class, effect or source</span>
-              </span>
-            </button>
-          )}
-
-          <div className="wb-gemtier">
-            <div className="wb-gemtier-row">
-              <span className="wb-field-label" id={`wb-gemtier-${gi}`}>Gem tier</span>
-              <Stepper
-                value={tier}
-                min={1}
-                max={maxTier}
-                onChange={(v) => onTier(gi, v)}
-                ariaLabel={`Gem ${gi + 1} tier`}
-              />
-              <div className="wb-gemtier-presets" role="group" aria-label={`Gem ${gi + 1} tier presets`}>
-                {tierPresets.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    className={`chip wb-preset-chip${tier === t ? ' is-active' : ''}`}
-                    aria-pressed={tier === t}
-                    title={`Tier ${t}${t > 1 ? ` — ${propSlotsForTier(t)} of 3 property slots open` : ' — no property slots yet'}`}
-                    onClick={() => onTier(gi, t)}
-                  >
-                    T{t}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <p className={`wb-gemtier-status${openProps === 0 ? ' is-none' : ''}`}>
-              <strong key={`tier-${tier}`} className="motion-tier-pop">Tier {tier}</strong>
-              {' → '}
-              {openProps === 0
-                ? `no property slots open yet (first at tier ${milestone(0)})`
-                : `${openProps} of 3 property slots open`}
-            </p>
           </div>
+        ) : (
+          <button
+            type="button"
+            className="wb-pickbtn wb-pickbtn-lg"
+            onClick={() => openPicker({ kind: 'gemSpell', slotIndex, gemIndex: gi })}
+          >
+            <span className="wb-pickbtn-icon" aria-hidden="true"><Search size={16} /></span>
+            <span className="wb-pickbtn-text">
+              <strong>Choose a spell</strong>
+              <span>Search {formatNumber(data.spells.length)} spells</span>
+            </span>
+          </button>
+        )}
+
+        <div className="wb-gemtier">
+          <div className="wb-gemtier-row">
+            <span className="wb-field-label" id={`wb-gemtier-${gi}`}>Gem tier</span>
+            <Stepper
+              value={tier}
+              min={1}
+              max={maxTier}
+              onChange={(v) => onTier(gi, v)}
+              ariaLabel={`Gem ${gi + 1} tier`}
+            />
+            <div className="wb-gemtier-presets" role="group" aria-label={`Gem ${gi + 1} tier presets`}>
+              {tierPresets.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className={`chip wb-preset-chip${tier === t ? ' is-active' : ''}`}
+                  aria-pressed={tier === t}
+                  title={`Tier ${t}${t > 1 ? ` — ${propSlotsForTier(t)} of 3 property slots open` : ' — no property slots yet'}`}
+                  onClick={() => onTier(gi, t)}
+                >
+                  T{t}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className={`wb-gemtier-status${openProps === 0 ? ' is-none' : ''}`}>
+            <strong key={`tier-${tier}`} className="motion-tier-pop">Tier {tier}</strong>
+            {' → '}
+            {openProps === 0
+              ? `no property slots open yet (first at tier ${milestone(0)})`
+              : `${openProps} of 3 property slots open`}
+          </p>
         </div>
 
-        {/* --- Properties (collapsed by default; summary shows chosen names) --- */}
-        <div className="wb-gem-col wb-props">
-          <details className="wb-gem-props-details">
-            <summary className="wb-gem-props-summary">
-              <span className="wb-props-head">
-                <span className="wb-props-title">Properties</span>
+        <div className="wb-gem-props">
+          <Accordion
+            title="Properties"
+            icon={<Gem size={13} aria-hidden="true" />}
+            meta={(
+              <span className="wb-props-meta">
                 <span className="wb-props-count">{openProps} of 3 open</span>
+                <span className="wb-props-summary-text" title={propSummary}>{propSummary}</span>
               </span>
-              <span className="wb-props-summary-text" title={propSummary}>{propSummary}</span>
-              <ChevronDown size={14} className="wb-details-chev" aria-hidden="true" />
-            </summary>
+            )}
+            defaultOpen={false}
+            className="wb-gem-props-acc"
+            headClassName="wb-gemprops-head"
+          >
             <div className="wb-props-list">
-          {[0, 1, 2].map((pi) => {
-            const enabled = pi < openProps;
-            const ms = milestone(pi);
-            const propId = gem.propertyIds[pi] ?? null;
-            const prop = propId ? index.gemPropById.get(propId) ?? null : null;
-            const unknown = prop ? isUnknownMaterial(prop.materialName) : false;
+              {[0, 1, 2].map((pi) => {
+                const enabled = pi < openProps;
+                const ms = milestone(pi);
+                const propId = gem.propertyIds[pi] ?? null;
+                const prop = propId ? index.gemPropById.get(propId) ?? null : null;
+                const unknown = prop ? isUnknownMaterial(prop.materialName) : false;
 
-            // Locked and empty: just a quiet hint.
-            if (!enabled && !propId) {
-              return (
-                <div className="wb-prop is-locked" key={pi}>
-                  <span className="wb-prop-no">P{pi + 1}</span>
-                  <span className="wb-prop-locktext">
-                    <Lock size={12} aria-hidden="true" /> Tier {ms} unlocks this property slot
-                  </span>
-                </div>
-              );
-            }
-
-            return (
-              <div
-                className={`wb-prop ${enabled ? 'is-on' : 'is-locked is-warn'}${propId ? ' has-value' : ' is-empty'}`}
-                key={pi}
-              >
-                <div className="wb-prop-head">
-                  <span className="wb-prop-no">P{pi + 1}</span>
-                  {propId ? (
-                    <div className="wb-prop-title">
-                      {prop?.name ?? 'Unknown property'}
-                      {unknown ? <span className="mini-tag">Unknown</span> : null}
-                      {!enabled ? <span className="mini-tag mini-warning">Locked</span> : null}
+                if (!enabled && !propId) {
+                  return (
+                    <div className="wb-prop is-locked" key={pi}>
+                      <span className="wb-prop-no">P{pi + 1}</span>
+                      <span className="wb-prop-locktext">
+                        <Lock size={12} aria-hidden="true" /> Tier {ms} unlocks this property slot
+                      </span>
                     </div>
-                  ) : (
-                    <div className="wb-prop-title is-empty">No property chosen</div>
-                  )}
-                  {propId ? (
-                    <div className="wb-prop-actions">
-                      {prop ? (
+                  );
+                }
+
+                return (
+                  <div
+                    className={`wb-prop-row ${enabled ? 'is-on' : 'is-locked is-warn'}${propId ? ' has-value' : ' is-empty'}`}
+                    key={pi}
+                  >
+                    <div className="wb-prop-head">
+                      <span className="wb-prop-no">P{pi + 1}</span>
+                      {propId ? (
+                        <div className="wb-prop-title">
+                          {prop?.name ?? 'Unknown property'}
+                          {unknown ? <span className="mini-tag">Unknown</span> : null}
+                          {!enabled ? <span className="mini-tag mini-warning">Locked</span> : null}
+                        </div>
+                      ) : (
+                        <div className="wb-prop-title is-empty">No property chosen</div>
+                      )}
+                      {propId ? (
+                        <div className="wb-prop-actions">
+                          {prop ? (
+                            <button
+                              type="button"
+                              className="icon-btn wb-iconbtn-sm"
+                              onClick={() => openSources(propFocus(`Gem ${gi + 1} · property ${pi + 1}`, prop))}
+                              aria-label={`Sources for ${prop.name}`}
+                              title="Sources"
+                            >
+                              <BookOpen size={14} aria-hidden="true" />
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="icon-btn wb-iconbtn-sm wb-clear-btn"
+                            onClick={() => onProp(gi, pi, null)}
+                            aria-label={`Clear property ${pi + 1} in Gem ${gi + 1}`}
+                            title="Clear property"
+                          >
+                            <X size={15} aria-hidden="true" />
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {propId ? (
+                      <>
+                        {prop?.text ? <p className="wb-prop-text">{renderStatusText(prop.text, { iconSize: 13 })}</p> : null}
+                        <div className="wb-prop-foot">
+                          <span className="wb-prop-mat">
+                            {prop ? (prop.materialName || 'Material not documented') : 'Not in this data snapshot'}
+                          </span>
+                          <button
+                            type="button"
+                            className="link-btn wb-prop-change"
+                            onClick={() => openPicker({ kind: 'gemProp', slotIndex, gemIndex: gi, propIndex: pi })}
+                          >
+                            Change
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="wb-prop-foot">
+                        <span className="wb-prop-mat">Opened at tier {ms}</span>
                         <button
                           type="button"
-                          className="icon-btn wb-iconbtn-sm"
-                          onClick={() => openSources(propFocus(`Gem ${gi + 1} · property ${pi + 1}`, prop))}
-                          aria-label={`Sources for ${prop.name}`}
-                          title="Sources"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => openPicker({ kind: 'gemProp', slotIndex, gemIndex: gi, propIndex: pi })}
                         >
-                          <BookOpen size={14} aria-hidden="true" />
+                          <Plus size={13} aria-hidden="true" /> Choose property
                         </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        className="icon-btn wb-iconbtn-sm wb-clear-btn"
-                        onClick={() => onProp(gi, pi, null)}
-                        aria-label={`Clear property ${pi + 1} in Gem ${gi + 1}`}
-                        title="Clear property"
-                      >
-                        <X size={15} aria-hidden="true" />
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
+                      </div>
+                    )}
 
-                {propId ? (
-                  <>
-                    {prop?.text ? <p className="wb-prop-text clamp-2">{prop.text}</p> : null}
-                    <div className="wb-prop-foot">
-                      <span className="wb-prop-mat">
-                        {prop ? (prop.materialName || 'Material not documented') : 'Not in this data snapshot'}
-                      </span>
-                      <button
-                        type="button"
-                        className="link-btn wb-prop-change"
-                        onClick={() => openPicker({ kind: 'gemProp', slotIndex, gemIndex: gi, propIndex: pi })}
-                      >
-                        Change
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="wb-prop-foot">
-                    <span className="wb-prop-mat">Opened at tier {ms}</span>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => openPicker({ kind: 'gemProp', slotIndex, gemIndex: gi, propIndex: pi })}
-                    >
-                      <Plus size={13} aria-hidden="true" /> Choose property
-                    </button>
+                    {!enabled && propId ? (
+                      <p className="wb-hint is-warn">
+                        <AlertTriangle size={12} aria-hidden="true" />
+                        Tier {ms} unlocks this property slot. It stays selected while locked; Checks flags it until the tier is raised or the property is cleared.
+                      </p>
+                    ) : null}
                   </div>
-                )}
-
-                {!enabled && propId ? (
-                  <p className="wb-hint is-warn">
-                    <AlertTriangle size={12} aria-hidden="true" />
-                    Tier {ms} unlocks this property slot. It is still selected while locked, so Checks flags it until the tier is raised or the property is cleared.
-                  </p>
-                ) : null}
-              </div>
-            );
-          })}
+                );
+              })}
             </div>
-          </details>
+          </Accordion>
         </div>
       </div>
     </article>
@@ -349,8 +335,8 @@ export interface GemEditorProps {
 }
 
 export function GemEditor({
-  slot, slotIndex, data, index, patch, openPicker, openSources, issues, onOpenChecks, onDuplicateGem, onResetGem, onResetGems,
-  onMaxGems, maxPulseKey,
+  slot, slotIndex, data, index, patch, openPicker, openSources, issues,
+  onDuplicateGem, onResetGem, onResetGems, onMaxGems, maxPulseKey,
 }: GemEditorProps) {
   const rules = data.rules.spellGemRules;
   const maxTier = rules.maxTier || 15;
@@ -370,7 +356,8 @@ export function GemEditor({
   const parts: string[] = [`${base} base`];
   if (trickExtra > 0) parts.push(`+ ${trickExtra} from Spell Gem Slots trick material${trickExtra === 1 ? '' : 's'}`);
   if (netherExtra > 0) parts.push(`+ ${netherExtra} from the Nether Stone`);
-  const noExtras = trickExtra === 0 && netherExtra === 0;
+  const gemIssueErrors = (issues ?? []).filter((i) => i.severity === 'error').length;
+  const gemIssueWarnings = (issues ?? []).filter((i) => i.severity === 'warning').length;
 
   const setSpell = (gi: number, spellId: string | null) => {
     patch((s) => ({ ...s, gems: s.gems.map((g, k) => (k === gi ? { ...g, spellId } : g)) }));
@@ -392,10 +379,12 @@ export function GemEditor({
   return (
     <Card
       step="05"
-      eyebrow="Spell Gems"
-      title={(
-        <span className="wb-title-with-issues">
-          Spell Gems <SectionIssues issues={issues} />
+      anchor="gems"
+      title="Spell Gems"
+      meta={(
+        <span className="wb-sec-head-meta">
+          <span className="wb-sec-meta">{filled}/{gems.length} socketed</span>
+          <SectionIssues errors={gemIssueErrors} warnings={gemIssueWarnings} label="the Spell Gems section" />
         </span>
       )}
       actions={(
@@ -424,18 +413,12 @@ export function GemEditor({
               <RotateCcw size={13} aria-hidden="true" /> Reset gems
             </button>
           ) : null}
-          <span className="pill pill-gold wb-gem-pill">
-            <Gem size={12} aria-hidden="true" /> {filled}/{gems.length} socketed
-          </span>
         </>
       )}
     >
       <p className="wb-gems-explain">
-        <Gem size={15} aria-hidden="true" />
-        <span>
-          <strong>{total} Spell Gem slot{total === 1 ? '' : 's'}</strong> for this creature: {parts.join(' ')}.
-          {noExtras ? ' Trick materials with “Spell Gem Slots” and a Nether Stone can add more.' : ''}
-        </span>
+        <Gem size={14} aria-hidden="true" />
+        <span><strong>{total} Spell Gem slot{total === 1 ? '' : 's'}</strong> · {parts.join(' ')}</span>
       </p>
 
       {gems.length > total ? (
@@ -478,9 +461,7 @@ export function GemEditor({
 
       <p className="wb-footnote">
         <Info size={13} aria-hidden="true" />
-        <span>
-          {rules.duplicateRule} {rules.classRule} Both are warnings, not hard errors — override them with traits, Relics or gem properties when that is the plan.
-        </span>
+        <span>{rules.duplicateRule} {rules.classRule} Warnings, not errors.</span>
       </p>
     </Card>
   );

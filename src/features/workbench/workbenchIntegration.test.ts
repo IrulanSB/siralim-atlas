@@ -43,6 +43,8 @@ const SMOKE = data.creatures.find((c) => c.name === 'Smoke Devil')!;
 const FIREBALL = data.spells.find((s) => s.name === 'Fireball')!;
 const SPEC = data.specs.find((s) => s.name === 'Royal') ?? data.specs[0];
 const ART_TYPE = data.rules.artifactTypes[0]!.id;
+const SMOKE_TRAIT = index.traitById.get(SMOKE.traitId)!;
+const AEGIS_TRAIT = index.traitById.get(AEGIS.traitId)!;
 
 function emptyTools(): SlotTools {
   const noop = () => {};
@@ -66,7 +68,6 @@ function emptyTools(): SlotTools {
     resetGems: noop,
     duplicateGem: noop,
     resetGem: noop,
-    swapFusionRoles: noop,
     jumpField: noop,
   };
 }
@@ -75,12 +76,16 @@ function slotWith(creatureId: string | null, fusionId: string | null = null, pat
   return { ...createEmptySlot(3), creatureId, fusionId, ...patch };
 }
 
+function inRouter(node: ReturnType<typeof createElement>) {
+  return createElement(MemoryRouter, null, node);
+}
+
 describe('PartyNav integration', () => {
-  it('shows fusion plan button/count, fusion partner chips and the choose-specialization CTA', () => {
+  it('renders party header, plan-fusions link, fused/unfused cards, trait chips and legality dots', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Nav Test');
     build.party[0] = slotWith(AEGIS.id, SMOKE.id);
     build.party[1] = slotWith(AEGIS.id, null);
-    const html = renderToStaticMarkup(createElement(PartyNav, {
+    const html = renderToStaticMarkup(inRouter(createElement(PartyNav, {
       variant: 'rail',
       build,
       activeSlot: 0,
@@ -90,19 +95,28 @@ describe('PartyNav integration', () => {
       onSelectSlot: () => {},
       onSelectTeam: () => {},
       onOpenFusionBoard: () => {},
-    }));
-    expect(html).toContain('Fusions 1/6 · Plan');
-    expect(html).toContain('Fused: Smoke Devil');
+      onReorderSlot: () => {},
+    })));
+    expect(html).toContain('Party');
+    expect(html).toContain('2/6');
+    expect(html).toContain('Plan fusions');
+    expect(html).toContain(`/build/${build.id}/fusion`);
+    expect(html).toContain('+ Smoke Devil');
+    expect(html).toContain('＋ partner');
+    expect(html).toContain(SMOKE_TRAIT.name);
     expect(html).toContain('No partner');
-    expect(html).toContain('wb-fusionchip');
+    expect(html).toContain('wb-legaldot');
+    expect(html).toContain('draggable="true"');
+    expect(html).toContain('wb-rail-grip');
+    expect(html).toContain('wb-rail-team');
     expect(html).toContain('Choose specialization');
-    expect(html).toContain('Fusions 1/6');
+    expect(html).toContain('wb-trait-chip');
   });
 
-  it('shows the selected specialization name on the team button', () => {
+  it('shows the selected specialization name on the team button and renders the horizontal strip variant', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Nav Spec');
     build.specializationId = SPEC.id;
-    const html = renderToStaticMarkup(createElement(PartyNav, {
+    const html = renderToStaticMarkup(inRouter(createElement(PartyNav, {
       variant: 'strip',
       build,
       activeSlot: 'team',
@@ -112,16 +126,18 @@ describe('PartyNav integration', () => {
       onSelectSlot: () => {},
       onSelectTeam: () => {},
       onOpenFusionBoard: () => {},
-    }));
+    })));
     expect(html).toContain(SPEC.name);
-    expect(html).toContain('wb-party-fusionbtn');
+    expect(html).toContain('wb-partynav-strip');
+    expect(html).toContain('wb-rail-team');
+    expect(html).not.toContain('wb-rail-grip');
   });
 });
 
 describe('SlotEditor integration', () => {
-  it('renders the Step 1 specialization CTA in the empty slot card when no spec is chosen', () => {
+  it('renders the Obsidian empty-slot diorama with the Step 1 specialization CTA', () => {
     const slot = slotWith(null);
-    const html = renderToStaticMarkup(createElement(SlotEditor, {
+    const html = renderToStaticMarkup(inRouter(createElement(SlotEditor, {
       slot,
       slotIndex: 0,
       slotCount: 6,
@@ -136,15 +152,18 @@ describe('SlotEditor integration', () => {
       tools: emptyTools(),
       hasSpec: false,
       onChooseSpec: () => {},
-    }));
+      buildId: 'build_test',
+    })));
     expect(html).toContain('Step 1 · Choose a specialization');
     expect(html).toContain('wb-empty-step0');
     expect(html).toContain('Choose a creature');
+    expect(html).toContain('obs-diorama');
+    expect(html).toContain('wb-empty-bignum');
   });
 
-  it('renders motion-summon, FusionSigil, Swap roles and Open fusion board on a fused slot', () => {
+  it('renders the fused slot result with FusionSigil, full trait text, Fusion Board link and no inline fusion picker', () => {
     const slot = slotWith(AEGIS.id, SMOKE.id);
-    const html = renderToStaticMarkup(createElement(SlotEditor, {
+    const html = renderToStaticMarkup(inRouter(createElement(SlotEditor, {
       slot,
       slotIndex: 0,
       slotCount: 6,
@@ -157,18 +176,57 @@ describe('SlotEditor integration', () => {
       onOpenChecks: () => {},
       onClearFocus: () => {},
       tools: emptyTools(),
-      onOpenFusionBoard: () => {},
-    }));
+      buildId: 'build_test',
+    })));
     expect(html).toContain('motion-summon');
     expect(html).toContain('motion-fusion-sigil');
-    expect(html).toContain('Swap roles');
-    expect(html).toContain('Open fusion board');
-    expect(html).not.toContain('Step 1 · Choose a specialization');
+    expect(html).toContain('Edit in Fusion Board');
+    expect(html).toContain('Clear fusion');
+    expect(html).toContain('/build/build_test/fusion?slot=1');
+    expect(html).toContain(SMOKE_TRAIT.text);
+    // Status names are split by inline status icons; the surrounding trait text stays complete and unclamped.
+    expect(html).toContain('75% more damage and grant this creature');
+    expect(html).toContain('status-term');
+    expect(html).toContain(AEGIS_TRAIT.name);
+    expect(html).toContain('data-wb-anchor="traits"');
+    expect(html).toContain('data-wb-anchor="notes"');
+    expect(html).not.toContain('Swap roles');
+    expect(html).not.toContain('Change fusion');
+    expect(html).not.toContain('Choose fusion partner');
+    expect(html).not.toContain('wb-nudge');
+    expect(html).not.toContain('clamp-2');
+  });
+
+  it('shows the next-step fusion nudge with a slot route when no partner is set and keeps Extra traits/Notes open', () => {
+    const slot = slotWith(AEGIS.id, null);
+    const html = renderToStaticMarkup(inRouter(createElement(SlotEditor, {
+      slot,
+      slotIndex: 1,
+      slotCount: 6,
+      data,
+      index,
+      issues: [],
+      patchSlot: () => {},
+      openPicker: () => {},
+      openSources: () => {},
+      onOpenChecks: () => {},
+      onClearFocus: () => {},
+      tools: emptyTools(),
+      buildId: 'build_test',
+    })));
+    expect(html).toContain('wb-nudge');
+    expect(html).toContain('Next: choose a fusion partner');
+    expect(html).toContain('/build/build_test/fusion?slot=2');
+    expect(html).toContain('Open Fusion Board');
+    expect(html).toContain('wb-xtraits');
+    expect(html).toContain('Add in Artifact');
+    expect(html).toContain('No fusion partner yet');
+    expect(html).toContain('wb-notes');
   });
 });
 
 describe('ArtifactEditor integration', () => {
-  it('renders ForgeMark, motion hooks, combined T50 preset and Nether shortcuts only when enabled', () => {
+  it('renders the summary row, Brimstone cost, ForgeMark, motion hooks, collapsed accordions and Nether shortcuts when enabled', () => {
     const slot = slotWith(AEGIS.id, null, {
       artifact: {
         typeId: ART_TYPE,
@@ -200,10 +258,19 @@ describe('ArtifactEditor integration', () => {
     expect(html).toContain('motion-forge-mark');
     expect(html).toContain('motion-forge-sweep');
     expect(html).toContain('motion-tier-pop');
+    expect(html).toContain('wb-cost-pill');
+    expect(html).toContain('data-icon-kind="resource"');
     expect(html).toContain('T50 + post-50');
     expect(html).toContain('Match rarity to estimate');
     expect(html).toContain('Extra gem slots → 8');
+    expect(html).toContain('Artifact slots');
+    expect(html).toContain('Nether Stone');
+    expect(html).toContain('obs-acc');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-acc="artifactSlots"');
+    expect(html).toContain('data-wb-anchor="nether"');
     expect(html).not.toContain('motion-unseal');
+    expect(html).not.toContain('clamp-2');
   });
 
   it('hides Nether shortcuts while the Nether blueprint is disabled', () => {
@@ -226,7 +293,7 @@ describe('ArtifactEditor integration', () => {
 });
 
 describe('GemEditor integration', () => {
-  it('renders GemFacets, tier pulse and the All gems → T15 action with disabled state', () => {
+  it('renders GemFacets, tier pulse, the All gems → T15 action with disabled state, and collapsed property accordions with full text', () => {
     const slot = slotWith(AEGIS.id);
     slot.gems[0] = { spellId: FIREBALL.id, tier: 5, propertyIds: [null, null, null] };
     const html = renderToStaticMarkup(createElement(GemEditor, {
@@ -245,6 +312,11 @@ describe('GemEditor integration', () => {
     expect(html).toContain('All gems → T15');
     expect(html).toMatch(/wb-gem-maxall[^>]*>/);
     expect(html).not.toMatch(/wb-gem-maxall[^>]*disabled/);
+    expect(html).toContain('data-icon-kind="class"');
+    expect(html).toContain('Properties');
+    expect(html).toContain('obs-acc');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('clamp-2');
 
     slot.gems[0] = { ...slot.gems[0], tier: 15 };
     const htmlMax = renderToStaticMarkup(createElement(GemEditor, {

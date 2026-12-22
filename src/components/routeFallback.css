@@ -1,24 +1,94 @@
+/* Branded Obsidian Codex route fallback: sigil stroke draw + orbit + shimmer bar. */
 .route-fallback {
   min-height: 52vh;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   padding: 40px 16px;
   color: var(--muted);
 }
+
 .route-fallback-mark {
-  width: 46px;
-  height: 46px;
-  border-radius: var(--radius);
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #17130b;
-  background: var(--gold);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  color: var(--gold-bright);
+  background:
+    radial-gradient(circle at 50% 42%, rgba(246, 215, 146, 0.14), transparent 62%),
+    radial-gradient(circle at 50% 50%, #151c29 0%, #0b0f17 78%);
+  border: 1px solid rgba(217, 181, 106, 0.32);
+  box-shadow:
+    0 0 34px -10px rgba(246, 215, 146, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
+.route-fallback-mark::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  border: 1px dashed rgba(246, 215, 146, 0.28);
+  pointer-events: none;
+  animation: rf-orbit 14s linear infinite;
+}
+.route-fallback-mark svg { display: block; width: 48px; height: 48px; overflow: visible; filter: drop-shadow(0 0 6px rgba(246, 215, 146, 0.45)); }
+
+.rf-orbit {
+  fill: none;
+  stroke: rgba(217, 181, 106, 0.45);
+  stroke-width: 1.1;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  stroke-linecap: round;
+  animation: rf-draw 1.1s cubic-bezier(0.22, 0.8, 0.28, 1) both;
+}
+.rf-orbit-inner { stroke: rgba(246, 215, 146, 0.28); stroke-dasharray: 0.01 0.045; animation: rf-fade 0.7s ease-out 0.1s both; }
+.rf-hex {
+  fill: rgba(217, 181, 106, 0.06);
+  stroke: var(--gold);
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: rf-draw 1.2s cubic-bezier(0.22, 0.8, 0.28, 1) both;
+}
+.rf-diamond {
+  fill: none;
+  stroke: var(--gold-bright);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: rf-draw 0.9s cubic-bezier(0.22, 0.8, 0.28, 1) 0.15s both;
+}
+.rf-core {
+  fill: rgba(246, 215, 146, 0.22);
+  stroke: var(--gold-bright);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: rf-draw 0.8s cubic-bezier(0.22, 0.8, 0.28, 1) 0.25s both, rf-core-pulse 2.2s ease-in-out 1.1s infinite;
+}
+.rf-rune {
+  fill: none;
+  stroke: rgba(246, 215, 146, 0.75);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: rf-draw 0.6s cubic-bezier(0.22, 0.8, 0.28, 1) 0.45s both;
+}
+.rf-spark {
+  fill: var(--gold-bright);
+  animation: rf-core-pulse 1.8s ease-in-out infinite;
+}
+
 .route-fallback-copy {
   display: flex;
   flex-direction: column;
@@ -28,31 +98,67 @@
   font-size: 11.5px;
 }
 .route-fallback-copy strong {
+  font-family: var(--font-display);
   color: var(--ink);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
 }
+.route-fallback-copy > span {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
 .route-fallback-bar {
-  width: 132px;
+  position: relative;
+  width: 148px;
   height: 3px;
   border-radius: 999px;
   overflow: hidden;
-  background: var(--panel-2);
-  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(217, 181, 106, 0.22);
+  box-shadow: 0 0 12px -4px rgba(246, 215, 146, 0.35);
 }
 .route-fallback-bar > span {
   display: block;
   width: 42%;
   height: 100%;
   border-radius: inherit;
-  background: var(--gold);
-  animation: route-fallback-slide 0.9s ease-in-out infinite alternate;
+  background: linear-gradient(90deg, rgba(217, 181, 106, 0.4), var(--gold-bright) 55%, #fff2cf);
+  box-shadow: 0 0 10px rgba(246, 215, 146, 0.65);
+  animation: rf-bar 1.1s cubic-bezier(0.22, 0.8, 0.28, 1) infinite alternate;
 }
-@keyframes route-fallback-slide {
-  from { transform: translateX(-12%); opacity: 0.65; }
-  to { transform: translateX(150%); opacity: 1; }
+
+@keyframes rf-draw {
+  from { stroke-dashoffset: 1; opacity: 0.2; }
+  to { stroke-dashoffset: 0; opacity: 1; }
 }
+@keyframes rf-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rf-core-pulse {
+  0%, 100% { opacity: 0.7; }
+  50% { opacity: 1; }
+}
+@keyframes rf-orbit {
+  to { transform: rotate(360deg); }
+}
+@keyframes rf-bar {
+  from { transform: translateX(-18%); opacity: 0.65; }
+  to { transform: translateX(152%); opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .route-fallback-bar > span { animation: none; width: 100%; opacity: 0.8; }
+  .route-fallback-mark::after,
+  .rf-orbit,
+  .rf-orbit-inner,
+  .rf-hex,
+  .rf-diamond,
+  .rf-core,
+  .rf-rune,
+  .rf-spark,
+  .route-fallback-bar > span { animation: none !important; }
+  .route-fallback-bar > span { width: 100%; opacity: 0.85; }
+  .rf-orbit, .rf-hex, .rf-diamond, .rf-core, .rf-rune { stroke-dashoffset: 0; opacity: 1; }
 }

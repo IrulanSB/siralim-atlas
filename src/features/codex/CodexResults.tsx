@@ -1,13 +1,22 @@
 /* Result lists and grids for each Codex category.
-   Every result item is one <button> built from phrasing elements so the whole row/card is a
-   single keyboard-reachable target; group headers are plain non-interactive elements. */
-import type { CSSProperties } from 'react';
-import { Anvil, ChevronRight, Compass, Gem, Star } from 'lucide-react';
-import { ClassBadge, CreatureSprite } from '../../components/ui';
+   Lists keep one primary keyboard-reachable open target per entry; creature rows add a
+   separate trait-preview trigger in the right column and trait rows preview on row
+   hover/keyboard focus. Group headers are plain non-interactive elements. */
+import { memo, useRef, type CSSProperties } from 'react';
+import { Anvil, ChevronRight, Compass, Eye, Gem, Star } from 'lucide-react';
+import { GameIcon } from '../../components/GameIcon';
+import { CreatureSprite } from '../../components/ui';
 import { classColor, formatNumber } from '../../lib/format';
+import { hasGameIcon } from '../../lib/gameIcons';
 import type { ArtifactMod, CardSet, Creature, GemProp, Perk, Relic, Spec, Spell, Trait } from '../../lib/types';
 import { creatureHasStats, firstLetter } from './codexSearch';
-import { CodexSourceCount, Highlight, PerkBadges, SlotTags } from './CodexBits';
+import { traitPreviewSource } from './codexTraitPreview';
+import {
+  CodexClassBadge, CodexSourceCount, Highlight, PerkBadges, SlotTags,
+} from './CodexBits';
+import {
+  TraitPreviewCard, TraitPreviewPortal, useTraitPreview,
+} from './CodexTraitPreviewView';
 import { spellFacts } from '../../lib/sim/effectTaxonomy';
 import { spellCoverageBadge, spellKindBadge, spellRoleBadges } from '../../lib/spellFilters';
 import {
@@ -70,26 +79,186 @@ function StatlessHead({
   );
 }
 
-const MINI_STATS: ReadonlyArray<{ key: 'health' | 'attack' | 'intelligence' | 'defense' | 'speed'; label: string }> = [
-  { key: 'health', label: 'HP' },
-  { key: 'attack', label: 'ATK' },
-  { key: 'intelligence', label: 'INT' },
-  { key: 'defense', label: 'DEF' },
-  { key: 'speed', label: 'SPD' },
+const MINI_STATS: ReadonlyArray<{
+  key: 'health' | 'attack' | 'intelligence' | 'defense' | 'speed';
+  label: string;
+  name: string;
+}> = [
+  { key: 'health', label: 'HP', name: 'Health' },
+  { key: 'attack', label: 'ATK', name: 'Attack' },
+  { key: 'intelligence', label: 'INT', name: 'Intelligence' },
+  { key: 'defense', label: 'DEF', name: 'Defense' },
+  { key: 'speed', label: 'SPD', name: 'Speed' },
 ];
 
 /* ------------------------------------------------------------------ */
 /* Creatures                                                            */
 /* ------------------------------------------------------------------ */
 
+interface CreatureRowProps {
+  creature: Creature;
+  index: number;
+  tokens: readonly string[];
+  favorite: boolean;
+  trait?: Trait;
+  onOpen: (ref: DetailRef) => void;
+}
+
+function CreatureRow({ creature, index, tokens, favorite, trait, onOpen }: CreatureRowProps) {
+  const preview = useTraitPreview();
+  const stats = creatureHasStats(creature) ? creature.baseStats : null;
+  const accent = creature.klass ? classColor(creature.klass) : 'var(--gold)';
+  const traitName = creature.traitName || trait?.name || '';
+  const displayTraitName = traitName || 'Not documented';
+  const materialName = creature.materialName || trait?.materialName || '';
+  const materialId = creature.materialId || trait?.materialId || '';
+  const showMaterialIcon = materialName.length > 0 && hasGameIcon('material', materialId || materialName);
+  const source = trait
+    ? traitPreviewSource(trait)
+    : { label: 'Unknown' as const, tone: 'unknown' as const };
+  const openCreature = () => {
+    preview.close();
+    onOpen({ tab: 'creatures', id: creature.id });
+  };
+  const openTrait = () => {
+    preview.close();
+    if (trait) onOpen({ tab: 'traits', id: trait.id });
+    else onOpen({ tab: 'creatures', id: creature.id });
+  };
+  const traitTrigger = preview.triggerHandlers();
+
+  return (
+    <>
+      <div
+        data-letter={firstLetter(creature.name)}
+        className={`codex-row codex-creature-row${creature.isNew2_0 ? ' is-new' : ''}${stats ? '' : ' is-statless'}${favorite ? ' is-favorite' : ''}`}
+        style={{ ...stagger(index), '--row-accent': accent } as CSSProperties}
+      >
+        <button
+          type="button"
+          className="codex-row-open codex-creature-open"
+          onClick={openCreature}
+          aria-label={`Open creature entry for ${creature.name}`}
+        >
+          <CreatureSprite
+            name={creature.name}
+            sprite={creature.sprite}
+            klass={creature.klass}
+            size="md"
+            className="codex-creature-sprite"
+          />
+          <span className="codex-creature-main">
+            <span className="codex-row-top">
+              <span className="codex-row-title"><Highlight text={creature.name} tokens={tokens} /></span>
+              {favorite && <FavMark />}
+              {creature.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
+              {!stats && <span className="mini-tag mini-warn">No stats</span>}
+              {creature.klass
+                ? <CodexClassBadge klass={creature.klass} />
+                : <span className="mini-tag">Class not documented</span>}
+            </span>
+            <span className="codex-row-sub">
+              <span>
+                <span className="codex-k">Family</span>{' '}
+                <Highlight text={creature.family || 'Not documented'} tokens={tokens} />
+              </span>
+              {creature.race && (
+                <span>
+                  <span className="codex-k">Race</span>{' '}
+                  <Highlight text={creature.race} tokens={tokens} />
+                </span>
+              )}
+              {creature.realmDepth != null && (
+                <span><span className="codex-k">RD</span> {creature.realmDepth}</span>
+              )}
+            </span>
+            {stats ? (
+              <span className="codex-mini-stats" role="group" aria-label="Base stats">
+                {MINI_STATS.map((stat) => (
+                  <span key={stat.key} title={stat.name}>
+                    <GameIcon kind="stat" id={stat.key} size={12} label={stat.name} />
+                    <i>{stat.label}</i>
+                    <b>{formatNumber(stats[stat.key])}</b>
+                  </span>
+                ))}
+                <span className="is-total"><i>Total</i><b>{formatNumber(stats.total)}</b></span>
+              </span>
+            ) : (
+              <span className="codex-mini-stats is-empty">Stats not documented</span>
+            )}
+            <span className="codex-creature-mobile-trait">
+              <span className="codex-k">Trait</span>
+              <span className="codex-creature-mobile-trait-name">
+                <Highlight text={displayTraitName} tokens={tokens} />
+              </span>
+            </span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="codex-creature-side codex-trait-trigger"
+          aria-label={`Trait preview for ${displayTraitName} on ${creature.name}`}
+          aria-haspopup="dialog"
+          aria-expanded={preview.anchor != null}
+          aria-controls={preview.anchor ? preview.cardId : undefined}
+          onClick={openTrait}
+          {...traitTrigger}
+        >
+          <span className="codex-side-block">
+            <span className="codex-side-kicker">
+              <Eye size={11} aria-hidden="true" />
+              <span className="codex-k">Innate trait</span>
+            </span>
+            <span className="codex-side-strong">
+              <Highlight text={displayTraitName} tokens={tokens} />
+            </span>
+          </span>
+          <span className="codex-side-foot">
+            <span className="codex-side-material">
+              {showMaterialIcon && (
+                <GameIcon kind="material" id={materialId || materialName} size={15} label={materialName} />
+              )}
+              <span className="codex-side-text">
+                <Highlight text={materialName || 'No material recorded'} tokens={tokens} />
+              </span>
+            </span>
+            <CodexSourceCount claims={creature.acquisition} />
+            <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
+          </span>
+        </button>
+      </div>
+
+      {preview.anchor ? (
+        <TraitPreviewPortal controller={preview} ariaLabel={`Trait preview: ${displayTraitName}`}>
+          <TraitPreviewCard
+            traitName={displayTraitName}
+            traitText={trait?.text}
+            creature={creature}
+            materialName={materialName}
+            materialId={materialId}
+            source={source}
+            onOpenTrait={trait ? openTrait : undefined}
+            onOpenCreature={openCreature}
+            onClose={preview.close}
+          />
+        </TraitPreviewPortal>
+      ) : null}
+    </>
+  );
+}
+
 interface CreatureResultsProps {
   rows: ResultRow<Creature>[];
   tokens: readonly string[];
   favorites: ReadonlySet<string>;
   onOpen: (ref: DetailRef) => void;
+  traitForCreature?: (creature: Creature) => Trait | undefined;
 }
 
-export function CreatureResults({ rows, tokens, favorites, onOpen }: CreatureResultsProps) {
+function CreatureResultsInner({
+  rows, tokens, favorites, onOpen, traitForCreature,
+}: CreatureResultsProps) {
   let itemIndex = 0;
   return (
     <div className="codex-list codex-creature-list">
@@ -110,71 +279,119 @@ export function CreatureResults({ rows, tokens, favorites, onOpen }: CreatureRes
         const creature = row.item;
         const index = itemIndex;
         itemIndex += 1;
-        const stats = creatureHasStats(creature) ? creature.baseStats : null;
-        const accent = creature.klass ? classColor(creature.klass) : 'var(--gold)';
-        const favorite = favorites.has(creature.id);
         return (
-          <button
+          <CreatureRow
             key={creature.id}
-            type="button"
-            data-letter={firstLetter(creature.name)}
-            className={`codex-row codex-creature-row${creature.isNew2_0 ? ' is-new' : ''}${stats ? '' : ' is-statless'}`}
-            style={{ ...stagger(index), '--row-accent': accent } as CSSProperties}
-            onClick={() => onOpen({ tab: 'creatures', id: creature.id })}
-            aria-label={`Open creature entry for ${creature.name}`}
-          >
-            <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="md" className="codex-creature-sprite" />
-            <span className="codex-creature-main">
-              <span className="codex-row-top">
-                <span className="codex-row-title"><Highlight text={creature.name} tokens={tokens} /></span>
-                {favorite && <FavMark />}
-                {creature.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
-                {!stats && <span className="mini-tag mini-warn">No stats</span>}
-                {creature.klass
-                  ? <ClassBadge klass={creature.klass} />
-                  : <span className="mini-tag">Class not documented</span>}
-              </span>
-              <span className="codex-row-sub">
-                <span><span className="codex-k">Family</span> <Highlight text={creature.family || 'Not documented'} tokens={tokens} /></span>
-                {creature.realmDepth != null && (
-                  <span><span className="codex-k">Depth</span> {creature.realmDepth}</span>
-                )}
-              </span>
-              {stats ? (
-                <span className="codex-mini-stats" role="group" aria-label="Base stats">
-                  {MINI_STATS.map((stat) => (
-                    <span key={stat.key}><i>{stat.label}</i>{formatNumber(stats[stat.key])}</span>
-                  ))}
-                  <span className="is-total"><i>Total</i>{formatNumber(stats.total)}</span>
-                </span>
-              ) : (
-                <span className="codex-mini-stats is-empty">Stats not documented</span>
-              )}
-            </span>
-            <span className="codex-creature-side">
-              <span className="codex-side-block">
-                <span className="codex-k">Innate trait</span>
-                <span className="codex-side-strong"><Highlight text={creature.traitName || 'Not documented'} tokens={tokens} /></span>
-              </span>
-              <span className="codex-side-block">
-                <span className="codex-k">Material</span>
-                <span className="codex-side-text"><Highlight text={creature.materialName || 'No material recorded'} tokens={tokens} /></span>
-              </span>
-              <span className="codex-side-foot">
-                <CodexSourceCount claims={creature.acquisition} />
-                <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
-              </span>
-            </span>
-          </button>
+            creature={creature}
+            index={index}
+            tokens={tokens}
+            favorite={favorites.has(creature.id)}
+            trait={traitForCreature?.(creature)}
+            onOpen={onOpen}
+          />
         );
       })}
     </div>
   );
 }
+export const CreatureResults = memo(CreatureResultsInner);
 
 /* ------------------------------------------------------------------ */
 /* Traits                                                               */
 /* ------------------------------------------------------------------ */
+
+interface TraitRowProps {
+  trait: Trait;
+  index: number;
+  tokens: readonly string[];
+  favorite: boolean;
+  isKnownCreature: (name: string) => boolean;
+  ownerCreature?: { id: string; name: string };
+  onOpen: (ref: DetailRef) => void;
+}
+
+function TraitRow({
+  trait, index, tokens, favorite, isKnownCreature, ownerCreature, onOpen,
+}: TraitRowProps) {
+  const preview = useTraitPreview();
+  const titleRef = useRef<HTMLSpanElement>(null);
+  const owner = traitOwnerInfo(trait.creature, isKnownCreature);
+  const source = traitPreviewSource(trait);
+  const materialId = trait.materialId || trait.materialName || '';
+  const showMaterialIcon = trait.materialName.length > 0 && hasGameIcon('material', materialId);
+  const openTrait = () => {
+    preview.close();
+    onOpen({ tab: 'traits', id: trait.id });
+  };
+  const openOwner = ownerCreature
+    ? () => {
+      preview.close();
+      onOpen({ tab: 'creatures', id: ownerCreature.id });
+    }
+    : undefined;
+  const triggerHandlers = preview.triggerHandlers((current) => titleRef.current ?? current);
+
+  return (
+    <>
+      <button
+        type="button"
+        className={`codex-row codex-trait-row${favorite ? ' is-favorite' : ''}`}
+        style={{ ...stagger(index), '--row-accent': trait.class ? classColor(trait.class) : 'var(--faint)' } as CSSProperties}
+        onClick={openTrait}
+        aria-label={`Open trait entry for ${trait.name}`}
+        aria-haspopup="dialog"
+        aria-expanded={preview.anchor != null}
+        aria-controls={preview.anchor ? preview.cardId : undefined}
+        {...triggerHandlers}
+      >
+        <span className="codex-row-top">
+          <span className="codex-row-title" ref={titleRef}>
+            <Highlight text={trait.name} tokens={tokens} />
+          </span>
+          {favorite && <FavMark />}
+          {trait.doesNotStack && <span className="mini-tag mini-red">No-stack</span>}
+          {trait.class ? <CodexClassBadge klass={trait.class} /> : <span className="mini-tag">Any class</span>}
+          <SlotTags slots={trait.slots} />
+        </span>
+        <span className="codex-row-text clamp-2"><Highlight text={trait.text} tokens={tokens} /></span>
+        <span className="codex-row-foot">
+          <span className="codex-meta-item">
+            <span className="codex-k">Owner</span>
+            <Highlight text={formatTraitOwnerCell(owner, trait.family)} tokens={tokens} />
+          </span>
+          {trait.materialName && (
+            <span className="codex-meta-item">
+              <span className="codex-k">Material</span>
+              {showMaterialIcon && (
+                <GameIcon kind="material" id={materialId} size={14} label={trait.materialName} />
+              )}
+              <Highlight text={trait.materialName} tokens={tokens} />
+            </span>
+          )}
+          <span className="codex-row-foot-right">
+            <CodexSourceCount claims={trait.acquisition} />
+            <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
+          </span>
+        </span>
+      </button>
+
+      {preview.anchor ? (
+        <TraitPreviewPortal controller={preview} ariaLabel={`Trait preview: ${trait.name}`}>
+          <TraitPreviewCard
+            traitName={trait.name}
+            traitText={trait.text}
+            materialName={trait.materialName}
+            materialId={trait.materialId}
+            source={source}
+            onOpenTrait={openTrait}
+            onOpenCreature={openOwner}
+            onClose={preview.close}
+          />
+        </TraitPreviewPortal>
+      ) : null}
+    </>
+  );
+}
 
 interface TraitResultsProps {
   rows: ResultRow<Trait>[];
@@ -182,9 +399,12 @@ interface TraitResultsProps {
   favorites: ReadonlySet<string>;
   onOpen: (ref: DetailRef) => void;
   isKnownCreature: (name: string) => boolean;
+  ownerCreatureByName?: (name: string) => { id: string; name: string } | undefined;
 }
 
-export function TraitResults({ rows, tokens, favorites, onOpen, isKnownCreature }: TraitResultsProps) {
+function TraitResultsInner({
+  rows, tokens, favorites, onOpen, isKnownCreature, ownerCreatureByName,
+}: TraitResultsProps) {
   let itemIndex = 0;
   return (
     <div className="codex-list">
@@ -194,53 +414,29 @@ export function TraitResults({ rows, tokens, favorites, onOpen, isKnownCreature 
         const trait = row.item;
         const index = itemIndex;
         itemIndex += 1;
-        const owner = traitOwnerInfo(trait.creature, isKnownCreature);
-        const favorite = favorites.has(trait.id);
         return (
-          <button
+          <TraitRow
             key={trait.id}
-            type="button"
-            className="codex-row codex-trait-row"
-            style={{ ...stagger(index), '--row-accent': trait.class ? classColor(trait.class) : 'var(--faint)' } as CSSProperties}
-            onClick={() => onOpen({ tab: 'traits', id: trait.id })}
-            aria-label={`Open trait entry for ${trait.name}`}
-          >
-            <span className="codex-row-top">
-              <span className="codex-row-title"><Highlight text={trait.name} tokens={tokens} /></span>
-              {favorite && <FavMark />}
-              {trait.doesNotStack && <span className="mini-tag mini-red">No-stack</span>}
-              {trait.class ? <ClassBadge klass={trait.class} /> : <span className="mini-tag">Any class</span>}
-              <SlotTags slots={trait.slots} />
-            </span>
-            <span className="codex-row-text clamp-2"><Highlight text={trait.text} tokens={tokens} /></span>
-            <span className="codex-row-foot">
-              <span className="codex-meta-item">
-                <span className="codex-k">Owner</span>
-                <Highlight text={formatTraitOwnerCell(owner, trait.family)} tokens={tokens} />
-              </span>
-              {trait.materialName && (
-                <span className="codex-meta-item">
-                  <span className="codex-k">Material</span>
-                  <Highlight text={trait.materialName} tokens={tokens} />
-                </span>
-              )}
-              <span className="codex-row-foot-right">
-                <CodexSourceCount claims={trait.acquisition} />
-                <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
-              </span>
-            </span>
-          </button>
+            trait={trait}
+            index={index}
+            tokens={tokens}
+            favorite={favorites.has(trait.id)}
+            isKnownCreature={isKnownCreature}
+            ownerCreature={ownerCreatureByName?.(trait.creature)}
+            onOpen={onOpen}
+          />
         );
       })}
     </div>
   );
 }
+export const TraitResults = memo(TraitResultsInner);
 
 /* ------------------------------------------------------------------ */
 /* Spells                                                               */
 /* ------------------------------------------------------------------ */
 
-export function SpellResults({ items, tokens, favorites, onOpen }: ResultListProps<Spell>) {
+function SpellResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<Spell>) {
   return (
     <div className="codex-list">
       {items.map((spell, index) => {
@@ -253,7 +449,7 @@ export function SpellResults({ items, tokens, favorites, onOpen }: ResultListPro
           <button
             key={spell.id}
             type="button"
-            className="codex-row codex-spell-row"
+            className={`codex-row codex-spell-row${favorites.has(spell.id) ? ' is-favorite' : ''}`}
             style={{ ...stagger(index), '--row-accent': classColor(spell.klass) } as CSSProperties}
             onClick={() => onOpen({ tab: 'spells', id: spell.id })}
             aria-label={`Open spell entry for ${spell.name}`}
@@ -263,7 +459,7 @@ export function SpellResults({ items, tokens, favorites, onOpen }: ResultListPro
               {favorites.has(spell.id) && <FavMark />}
               {spell.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
               {kindBadge && <span className={`mini-tag mini-${kindBadge.tone}`}>{kindBadge.label}</span>}
-              <ClassBadge klass={spell.klass} />
+              <CodexClassBadge klass={spell.klass} />
               <span className={`codex-charges${spell.charges == null ? ' is-unknown' : ''}`}>
                 {spell.charges != null ? `${formatNumber(spell.charges)} charges` : 'Charges: Not documented'}
               </span>
@@ -293,6 +489,7 @@ export function SpellResults({ items, tokens, favorites, onOpen }: ResultListPro
     </div>
   );
 }
+export const SpellResults = memo(SpellResultsInner);
 
 /* ------------------------------------------------------------------ */
 /* Artifact properties (materials tab)                                  */
@@ -304,7 +501,7 @@ const GROUP_TONE: Record<ArtifactGroup, string> = {
   slot: 'mini-blue',
 };
 
-export function MaterialResults({ items, tokens, favorites, onOpen }: ResultListProps<ArtifactMod>) {
+function MaterialResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<ArtifactMod>) {
   return (
     <div className="codex-card-grid codex-mat-grid">
       {items.map((mod, index) => {
@@ -327,18 +524,28 @@ export function MaterialResults({ items, tokens, favorites, onOpen }: ResultList
             </span>
             <span className="codex-card-title"><Highlight text={mod.name} tokens={tokens} /></span>
             {group !== 'slot' && (
-              <span className="codex-card-sub">
-                <span className="codex-k">Material</span>
-                <b>{mod.materialName || 'Not documented'}</b>
+              <span className="codex-card-sub codex-card-material">
+                {mod.materialName && (
+                  <GameIcon kind="material" id={mod.materialName} size={16} label={mod.materialName} />
+                )}
+                <span className="codex-card-material-text">
+                  <span className="codex-k">Material</span>
+                  <b>{mod.materialName || 'Not documented'}</b>
+                </span>
               </span>
             )}
             <span className="codex-card-text"><Highlight text={mod.text} tokens={tokens} /></span>
             {group === 'slot' && (
-              <span className="codex-slot-note">Artifact slot rule — open for how this slot works and the Artifact rules.</span>
+              <span className="codex-slot-note">Artifact slot rule — open for how this slot works</span>
             )}
             {mod.stats.length > 0 && (
               <span className="codex-inline-tags">
-                {mod.stats.map((stat) => <span className="mini-tag" key={stat}>{stat}</span>)}
+                {mod.stats.map((stat) => (
+                  <span className="mini-tag codex-stat-tag" key={stat}>
+                    <GameIcon kind="stat" id={stat} size={12} label={stat} />
+                    {stat}
+                  </span>
+                ))}
               </span>
             )}
             <span className="codex-card-foot">
@@ -351,12 +558,13 @@ export function MaterialResults({ items, tokens, favorites, onOpen }: ResultList
     </div>
   );
 }
+export const MaterialResults = memo(MaterialResultsInner);
 
 /* ------------------------------------------------------------------ */
 /* Gem properties                                                       */
 /* ------------------------------------------------------------------ */
 
-export function GemResults({ items, tokens, favorites, onOpen }: ResultListProps<GemProp>) {
+function GemResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<GemProp>) {
   return (
     <div className="codex-card-grid codex-gem-grid">
       {items.map((gem, index) => (
@@ -372,7 +580,14 @@ export function GemResults({ items, tokens, favorites, onOpen }: ResultListProps
             <span className="codex-card-top-left">
               <span className="codex-gem-emblem" aria-hidden="true"><Gem size={14} /></span>
               <span className="codex-gem-stone">
-                {gem.materialName || 'Material not documented'}{gem.god ? ` · ${gem.god}` : ''}
+                {gem.materialName || 'Material not documented'}
+                {gem.god ? (
+                  <>
+                    {' · '}
+                    <GameIcon kind="emblem" id={gem.god} size={14} label={gem.god} animate="hover" className="codex-inline-gi" />
+                    {gem.god}
+                  </>
+                ) : ''}
               </span>
             </span>
             {favorites.has(gem.id) && <FavMark />}
@@ -390,6 +605,7 @@ export function GemResults({ items, tokens, favorites, onOpen }: ResultListProps
     </div>
   );
 }
+export const GemResults = memo(GemResultsInner);
 
 /* ------------------------------------------------------------------ */
 /* Relics                                                               */
@@ -407,7 +623,7 @@ export function representativeRanks<T extends { rank: number }>(ranks: readonly 
   });
 }
 
-export function RelicResults({ items, tokens, favorites, onOpen }: ResultListProps<Relic>) {
+function RelicResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<Relic>) {
   return (
     <div className="codex-card-grid codex-relic-grid">
       {items.map((relic, index) => (
@@ -420,7 +636,15 @@ export function RelicResults({ items, tokens, favorites, onOpen }: ResultListPro
           aria-label={`Open relic ${relic.name}`}
         >
           <span className="codex-card-top">
-            <span className="codex-relic-god">God · {relic.god || 'Not documented'}</span>
+            <span className="codex-relic-identity">
+              <GameIcon kind="relic" id={relic.id} size={28} animate="hover" label={relic.name} />
+              <span className="codex-relic-god">
+                {relic.god && (
+                  <GameIcon kind="emblem" id={relic.god} size={15} animate="hover" label={relic.god} />
+                )}
+                <span>God · {relic.god || 'Not documented'}</span>
+              </span>
+            </span>
             <span className="codex-card-top-right">
               {favorites.has(relic.id) && <FavMark />}
               <span className="mini-tag mini-gold">{relic.statBonus || 'No bonus recorded'} bonus</span>
@@ -451,12 +675,13 @@ export function RelicResults({ items, tokens, favorites, onOpen }: ResultListPro
     </div>
   );
 }
+export const RelicResults = memo(RelicResultsInner);
 
 /* ------------------------------------------------------------------ */
 /* Specializations                                                      */
 /* ------------------------------------------------------------------ */
 
-export function SpecResults({ items, tokens, favorites, onOpen }: ResultListProps<Spec>) {
+function SpecResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<Spec>) {
   return (
     <div className="codex-card-grid codex-spec-grid">
       {items.map((spec, index) => (
@@ -469,7 +694,9 @@ export function SpecResults({ items, tokens, favorites, onOpen }: ResultListProp
           aria-label={`Open specialization ${spec.name}`}
         >
           <span className="codex-spec-head">
-            <span className="codex-spec-stamp" aria-hidden="true">{specStamp(spec)}</span>
+            <span className="codex-spec-stamp has-icon" aria-hidden="true">
+              <GameIcon kind="spec" id={spec.id} size={30} animate="hover" label={spec.name} />
+            </span>
             <span className="codex-spec-headmain">
               <span className="codex-card-title">
                 <Highlight text={spec.name} tokens={tokens} />
@@ -479,6 +706,7 @@ export function SpecResults({ items, tokens, favorites, onOpen }: ResultListProp
                 {spec.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
                 {spec.isChallenge && <span className="mini-tag mini-red">Challenge</span>}
                 {!spec.starterAllowed && <span className="mini-tag">Not starter-eligible</span>}
+                <span className="mini-tag codex-spec-code" title="Specialization stamp">{spec.abbreviation || specStamp(spec)}</span>
               </span>
             </span>
           </span>
@@ -500,12 +728,13 @@ export function SpecResults({ items, tokens, favorites, onOpen }: ResultListProp
     </div>
   );
 }
+export const SpecResults = memo(SpecResultsInner);
 
 /* ------------------------------------------------------------------ */
 /* Perks                                                                */
 /* ------------------------------------------------------------------ */
 
-export function PerkResults({ items, tokens, favorites, onOpen }: ResultListProps<Perk>) {
+function PerkResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<Perk>) {
   return (
     <div className="codex-list">
       {items.map((perk, index) => (
@@ -525,7 +754,10 @@ export function PerkResults({ items, tokens, favorites, onOpen }: ResultListProp
           </span>
           <span className="codex-row-text clamp-3"><Highlight text={perk.text} tokens={tokens} /></span>
           <span className="codex-row-foot">
-            <span className="codex-spec-tag"><Compass size={12} aria-hidden="true" />{perk.specName}</span>
+            <span className="codex-spec-tag">
+              <GameIcon kind="spec" id={perk.specName} size={14} label={perk.specName} />
+              {perk.specName}
+            </span>
             <span className="codex-row-foot-right">
               <CodexSourceCount claims={perk.acquisition} />
               <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
@@ -536,12 +768,13 @@ export function PerkResults({ items, tokens, favorites, onOpen }: ResultListProp
     </div>
   );
 }
+export const PerkResults = memo(PerkResultsInner);
 
 /* ------------------------------------------------------------------ */
 /* Card sets                                                            */
 /* ------------------------------------------------------------------ */
 
-export function CardResults({ items, tokens, favorites, onOpen }: ResultListProps<CardSet>) {
+function CardResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<CardSet>) {
   return (
     <div className="codex-card-grid codex-cardset-grid">
       {items.map((set, index) => (
@@ -585,3 +818,4 @@ export function CardResults({ items, tokens, favorites, onOpen }: ResultListProp
     </div>
   );
 }
+export const CardResults = memo(CardResultsInner);

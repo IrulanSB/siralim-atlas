@@ -1,7 +1,27 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
-  clampStepperValue, commitStepperDraft, isStepperDraftAllowed, parseStepperDraft, stepStepperValue,
+  clampStepperValue, commitStepperDraft, isStepperDraftAllowed, Modal, parseStepperDraft, stepStepperValue,
 } from './ui';
+
+describe('Modal markup', () => {
+  it('renders nothing when closed and a labelled dialog when open', () => {
+    const closed = renderToStaticMarkup(createElement(Modal, { open: false, onClose: () => {}, children: createElement('p', null, 'Hidden') }));
+    expect(closed).toBe('');
+    const open = renderToStaticMarkup(createElement(Modal, {
+      open: true, onClose: () => {}, title: 'Confirm', subtitle: 'Check this', footer: createElement('button', null, 'OK'),
+      children: createElement('p', null, 'Body'),
+    }));
+    expect(open).toContain('modal-layer');
+    expect(open).toContain('modal-card modal-md');
+    expect(open).toContain('role="dialog"');
+    expect(open).toContain('aria-modal="true"');
+    expect(open).toContain('Confirm');
+    expect(open).toContain('modal-foot');
+    expect(open).not.toContain('is-closing');
+  });
+});
 
 describe('Stepper draft helpers', () => {
   it('parseStepperDraft parses whole numbers and rejects intermediate/invalid drafts', () => {

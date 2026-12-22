@@ -2,6 +2,54 @@
 
 Notable user-facing milestones for Siralim Atlas. Data counts refer to the current **2026-12-19** snapshot (Siralim Ultimate 2.0 only, Steam build `20548371`). There is no GitHub Actions or CI pipeline; every release is tested and deployed locally.
 
+## v2.1.0 - 2026-12-22 (snapshot 2026-12-19)
+
+The Obsidian Codex release: a visual and motion redesign across every screen, extracted in-game icons, a full-screen Fusion Board, Battle Replay, an arena-style Compare board and a simpler video-first Tutorial page. Data is unchanged: **7,317 indexed records** (6,609 catalog records across 10 shards + 708 scenarios), 34 explicit Unknown, 9 tracked gaps, 12 Atlas guides / 60 stage snapshots, 0 approved Shared builds.
+
+### Visual and motion redesign
+
+- **Obsidian Codex design system across all screens:** layered dark panels, gold/violet forge accents, class and status colors, in-game icon wells and seals; bold CSS-only in-game-inspired motion for the fusion ritual merge, trait rune, forge marks, gem facets, ink save sigil, scrying orb with rifts, status micro-icons, stat pip pops and spec-tinted embers. All animation is CSS-only, rests on the visible final state and respects `prefers-reduced-motion` (plus print media).
+- **Shell and navigation:** sliding top and mobile nav indicators, route-stage transitions, scroll-to-top on route change, class-tinted page atmosphere and compact footer; visible focus states and keyboard navigation throughout.
+
+### In-game icons
+
+- **Icon extraction pipeline:** new `pipeline/extract_icons.py` decodes the installed 2.0 `data.win` and extracts **209 PNG icons** into `public/sprites/icons/`: 38 statuses, 5 classes, 6 stats, 5 resources, 43 specializations, 31 relics, 17 minions, 30 emblems and 34 trait materials, plus `manifest.json` and the generated `src/lib/gameIcons.ts` / `GameIcon` component. Assets are committed, so builds/tests need no game install; `python pipeline/extract_icons.py --check` verifies the committed set (15 new Python tests; 74 pipeline tests total). Icons are asset files only, not gameplay data; game art belongs to Thylacine Studios.
+- **Icons in the app:** class, stat, status, resource, spec, relic, minion, emblem and material icons on Home, Workbench, Fusion Board, Pickers, Numbers, Compare, Optimize, Playbook, Codex, Data and Submit; inline status terms render with their in-game icons in trait/effect text, with status term/trait hover and focus previews in the Codex.
+
+### Workbench, Fusion Board and pickers
+
+- **Fusion Board route:** new full-screen `/build/:id/fusion` (also a **Fusion** workspace tab) with a trait-first three-zone board: party slots rail, candidate browser with trait-text search (relevance-sorted with term highlighting, filters and recommended partners shelf) and a Fusion Preview panel with fused trait, effective class and stat deltas. Supports drag/drop of candidates and partners, live autosave with Undo and a replayable merge animation; Workbench links straight into the focused slot.
+- **Slot workflow:** clean six-section slot flow (Creature, Fusion, Extra traits, Artifact, Spell Gems, Notes), full unclamped trait text, compact Fusion result with a link to the Fusion route, slim slot toolbar with More operations, keyboard shortcuts (`[` / `]`, Alt+←/→ slots; Alt+C/V copy/paste gear; Ctrl/⌘+Z / Shift+Z undo/redo; `?` help), party drag reorder, Advisor/Checks/Sources slide-over drawers and Maximize menu restyle.
+- **Pickers:** unified search results with icons, full trait text previews, target-slot chips, Use next, fusion preview, spell filters and recommended picks restyled on the shared Obsidian primitives.
+- **Spec chooser:** showcase grid with in-game spec seals plus a detail panel (hook, description, key mechanics, perks, all 43 specs with hooks).
+- **Forge, Gem and Team editors:** Obsidian restyle for Artifact/forge tiers and slots, Spell Gem facets, Team & rules, Checks quick fixes and Advisor cards.
+
+### Numbers, Battle Replay and Compare
+
+- **Numbers cockpit:** smart auto-picked scenario from build context (with **Why this scenario?** reasons and **Auto-pick** reset), scenario-source chip, tabs (Breakdown, Replay, Log, Advisor, Coverage), settings slide-over drawer, full-horizon log search, approximate-modeling markers and assumptions unchanged. New **Battle timeline** lanes (HP curves, action pips, statuses, deaths) link any event/turn into the Replay tab; on-demand **Battle Replay** stage and timeline with play/pause, 0.5×–4× speed, step event/turn, scrub, arrow-key stepping, Home restart and Space play/pause, plus Expected / Best / Worst RNG modes, **Simulated** badge, approximate event markers and expandable assumptions/coverage.
+- **Compare arena verdict board:** three contenders at a glance with Arena scenario tabs (`Auto-picked` / `Custom set`, **Re-pick auto**, **Edit scenarios** slide-over with base simulator settings), verdict hero with overall leader, **Why** cards (leaders, profiles, Pareto front/dominance, mechanisms, fairness caveats), per-scenario arena board with normalized bars, **Raw numbers** and **Δ vs start** toggles, and **Replay** per contender × scenario (full on-demand simulation). Drawers for Fairness & mechanisms, Next upgrades, Build details and Lineup & coverage (party/fusions, team plan, differences, turn detail, coverage); sharing, embedded saved builds, Markdown/CSV/Print exports and Numbers handoff remain.
+
+### Optimize
+
+- **Simplified search setup:** Optimize no longer asks for an optimizer scenario; scoring uses the dual Training Dummy + Enemy attack benchmarks with pool/locks/rules in one modal (Pool, Required & banned, Locks & gear), local simulation settings, Safe / Balanced / Max damage / Budget / Control presets, fusion/gear policies, stage presets and gear caps unchanged.
+- **Scrying orb and results:** animated scrying orb with rune orbit and arcane rifts during runs; restyled result tiles, benchmark tiles with **Replay sim** on-demand replay, weighted score/coverage/cost/fusion facts, Resulting party lineup, Top changes, Why this wins, Alternatives (Pareto, pin, save, compare), made-build comparison, Next steps and Details (score math, coverage, sources, assumptions, turn logs).
+- **Optimizer output/replay:** `Replay sim` runs a full simulation trace on demand for the inspected candidate on either benchmark and opens Battle Replay; nothing is saved by replay.
+
+### Codex, Data, Submit, guides and settings
+
+- **Codex:** in-game icons in tabs, rows, cards and detail sheets; trait hover/focus preview card with inline status terms; compact grouped creature list with stat and material icons; existing search/filters/favorites/recents/pagination retained.
+- **Data:** Overview trust dashboard (coverage hero, snapshot tiles, source labels, coverage table, game-file text match panel, gaps, system rules, registry, snapshot ledger) plus a searchable **Data explorer** tab across the indexed shards and reference rows with category, source filters, sort, paging and a record detail drawer (raw JSON copy, Codex link).
+- **Submit:** split-screen editor with live preview (**Public card** / **Reviewer snapshot** toggle), checks rail, 4-step progress (Choose build, Describe, Preview, Submit), essentials-first commentary (Strategy required + Turn order, Macros, Stat priorities) and a **More commentary (optional)** accordion holding the remaining format-v2 fields and content warnings. All format-v2 fields and limits are unchanged.
+- **Atlas guides & Upgrade:** Guide pages use a visual hero, party lineup, 5-stage stepper, accordion Tips/Upgrade priorities, stage plan/loadout, commentary and evidence panels; Upgrade has styled target selects, target summary card with party tiles and envelope pills, fixed labels, cost tiles, toolbar and restyled action list. Fusion route and Workbench changes above apply to saved stage builds too.
+- **Command palette & Settings:** global `Ctrl/⌘+K` palette searches pages, saved builds, creatures, traits, spells, guides and actions (new build, export backup, settings); `Ctrl/⌘+,` or the gear opens the Settings sheet with full local backup export/import (preview + replace confirmation), reset with confirmation, app version, snapshot facts and PWA update check.
+- **Playbook:** Obsidian chrome around the existing parchment sheets (toolbar with Compact/Full chips, Options drawer, Share, Export menu, Print / Save PDF, progress pager, section jump); Full remains the default and all 11 sections/exports/check-offs are unchanged.
+- **Tutorial page:** simplified video-first layout with two-cut switcher, poster player, chapters rail (titles + times only), download chips, five-step quick start, collapsed transcript and deep links. Tutorial videos: both cuts (Feature Tour 4:30 + Complete Tutorial 12:50, music + captions, no voice-over) re-captured against the redesigned Obsidian Codex UI with the same asset names; 102 tutorial asset/page checks pass.
+
+### Tests and docs
+
+- **Tests:** **1,173 Vitest tests across 87 files** pass; **74 Python pipeline tests** pass (`approve_submission` 36, `build_shared_library` 11, `build_atlas_guides` 12, `extract_icons` 15); `validate_data.py` OK for 6,609 records across 10 shards + 0 Shared builds + 12 Atlas guides + 708 scenarios; `extract_icons.py --check` OK for 209 icons. Browser smoke suite in `scripts/smoke.mjs` (61 checks).
+- **Docs and screenshots:** `README`, `USAGE`, `SIMULATOR`, `DATA`, `ATLAS_GUIDES`, `TUTORIAL`, `DEPLOYMENT`, `SUBMISSIONS`, `NOTICE`, snapshot README and the 12 documentation screenshots updated for v2.1.0 (Obsidian Codex UI at 1440×900 and 390×844 phone).
+
 ## v2.0.0 - 2026-12-21 (snapshot 2026-12-19)
 
 The full-coverage, Atlas-guides and tutorial release. Planned release tag `v2.0.0` with tutorial downloads on GitHub Releases.
@@ -34,7 +82,7 @@ The full-coverage, Atlas-guides and tutorial release. Planned release tag `v2.0.
 - **Shared builds & Submit:** packet **format v2** supports partial parties (1-6 creatures; pristine empty slots; relic bearers must target filled slots), 11 optional commentary fields plus content warnings and per-slot commentary, with a combined 12,000-character commentary cap. Streamlined packet/schema (obsolete declaration fields removed; strict allowlists and plain-text rules remain). Owner approval CLI validates v2 (and legacy v1 full parties), writes `data/shared/approved/<slug>.json`, supports dry-run, slug override, force/revision increment and duplicate detection. Public Shared shard still starts empty; public review stays manual via GitHub issues; legacy saved copies from the retired legacy library migrate locally.
 - **Tutorials and media:** Tutorial page at `#/tutorial` with **Feature Tour** (~4:30) and **Complete Tutorial** (~12:50) cuts (1080p/720p MP4, WebVTT/SRT captions, burned-in captions, music only, transcripts, posters, preview GIF); `timeline.json` drives chapters/transcripts. README/docs link the tutorial poster to the live page; GitHub Releases carries downloads.
 - **Docs & deployment:** concise landing README + `docs/` split (`USAGE`, `SIMULATOR`, `DATA`, `ATLAS_GUIDES`, `TUTORIAL`, `DEPLOYMENT`), updated `NOTICE`, `SUBMISSIONS`, snapshot README and changelog. Added local branch-based Pages deploy (`npm run deploy` -> `gh-pages`, `--dry-run`, `--skip-build`, `.nojekyll`) with **no GitHub Actions or CI**; repository social preview image generated for manual GitHub upload; PWA precache excludes tutorial media and sprites (sprites cached on demand).
-- **Tests:** 971 Vitest tests across 67 files; 59 Python pipeline tests (36 approval, 11 Shared-build shard, 12 Atlas guides); data validation passes for 6,609 records across 10 shards + 0 shared builds + 12 Atlas guides + 708 scenarios.
+- **Tests (at v2.0.0):** Vitest suite plus Python pipeline tests (36 approval, 11 Shared-build shard, 12 Atlas guides); data validation passes for 6,609 records across 10 shards + 0 shared builds + 12 Atlas guides + 708 scenarios. Current counts are listed in the v2.1.0 section above.
 
 ## Earlier development (pre-v2.0.0)
 

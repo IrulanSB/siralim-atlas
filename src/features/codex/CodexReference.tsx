@@ -1,12 +1,16 @@
 /* Reference tab: nine stacked tables with a sticky jump nav under the Codex index bar,
-   active-section tracking while scrolling, row counts per table and an evidence note. */
+   active-section tracking while scrolling, row counts per table and a concise source note. */
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Coins, ExternalLink, Info, MapPin, RotateCcw, SearchX } from 'lucide-react';
-import { Button, EmptyState } from '../../components/ui';
+import { GameIcon } from '../../components/GameIcon';
+import { EmptyDiorama } from '../../components/obsidian';
+import { Button } from '../../components/ui';
 import { classColor, formatNumber } from '../../lib/format';
 import { safeSourceUrl } from '../../lib/sourceLabels';
+import { renderStatusText } from '../../lib/statusText';
 import type { AppData } from '../../lib/types';
+import { CodexSourceChip } from './CodexBits';
 import {
   REF_SECTIONS, chunk, refChance, refDuration, referenceRowTotal, referenceSectionCounts,
   type FilteredReference, type RefSectionKey,
@@ -91,13 +95,13 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
 
   const evidence = (
     <div className="codex-ref-evidence">
-      <Info size={16} aria-hidden="true" />
-      <div>
-        <p>
-          <strong>Where these tables come from.</strong> Reference tables are compiled from the Siralim
-          Ultimate Wiki and installed 2.0 game files. Wiki pages can lag behind the live game, so confirm
-          exact numbers in the game.
-        </p>
+      <Info size={15} aria-hidden="true" />
+      <div className="codex-ref-evidence-body">
+        <span className="codex-ref-evidence-line">
+          <strong>Reference sources</strong>
+          <CodexSourceChip label="Game + Wiki" tone="both" title="Installed 2.0 game data and the Siralim Ultimate Wiki" />
+        </span>
+        <p>Installed 2.0 game data and the Siralim Ultimate Wiki. Wiki pages can lag behind the live game.</p>
         <div className="codex-ref-links">
           <a href={wikiUrl} target="_blank" rel="noreferrer noopener">
             Siralim Ultimate Wiki <ExternalLink size={11} aria-hidden="true" />
@@ -111,19 +115,21 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
     return (
       <div className="codex-ref">
         {overview}
-        {evidence}
-        <EmptyState
+        <EmptyDiorama
+          compact
           icon={<SearchX size={19} />}
           title="No reference rows match"
-          action={(
-            <Button variant="gold" onClick={onClearSearch}>
+          line={trimmed
+            ? `Nothing in the nine reference tables matches “${trimmed}”. Try a god, realm, status, guild or rank number.`
+            : 'Nothing in the nine reference tables matches the current search.'}
+          slots={3}
+          actions={(
+            <Button variant="gold" size="sm" onClick={onClearSearch}>
               <RotateCcw size={14} aria-hidden="true" /> Clear search
             </Button>
           )}
-        >
-          Nothing in the nine reference tables matches {trimmed ? <strong>“{trimmed}”</strong> : 'the current search'}.
-          {' '}Try a god, realm, status, guild or rank number.
-        </EmptyState>
+        />
+        {evidence}
       </div>
     );
   }
@@ -138,7 +144,10 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
             <div className="codex-god-grid">
               {filtered.gods.map((row, index) => (
                 <div className="codex-god-row" key={`${row.god}-${index}`}>
-                  <span className="codex-god-name">{row.god}</span>
+                  <span className="codex-god-main">
+                    <GameIcon kind="emblem" id={row.realm} size={22} animate="hover" label={row.realm} />
+                    <span className="codex-god-name">{row.god}</span>
+                  </span>
                   <span className="codex-god-realm"><MapPin size={12} aria-hidden="true" />{row.realm}</span>
                 </div>
               ))}
@@ -166,7 +175,12 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
                   <tr key={`${row.avatar}-${index}`}>
                     <th scope="row">{row.avatar}</th>
                     <td>{row.godspawn || '—'}</td>
-                    <td>{row.realm || '—'}</td>
+                    <td>
+                      <span className="codex-ref-inline-icon">
+                        <GameIcon kind="emblem" id={row.realm} size={18} animate="hover" label={row.realm} />
+                        {row.realm || '—'}
+                      </span>
+                    </td>
                     <td className="codex-td-accent">{row.ultimateSpell}</td>
                     <td>{row.dumplingSkin || '—'}</td>
                   </tr>
@@ -187,8 +201,14 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
                   style={{ '--guild-color': classColor(guild.id) } as CSSProperties}
                 >
                   <div className="codex-guild-head">
-                    <h3 className="codex-guild-name">{guild.name}</h3>
-                    <span className="mini-tag mini-gold">{guild.currency}</span>
+                    <h3 className="codex-guild-name">
+                      <GameIcon kind="class" id={guild.id} size={18} label={guild.name} />
+                      {guild.name}
+                    </h3>
+                    <span className="mini-tag mini-gold codex-guild-currency">
+                      <GameIcon kind="resource" id={guild.currency} size={14} label={guild.currency} />
+                      {guild.currency}
+                    </span>
                   </div>
                   <p className="codex-guild-receptionist">Receptionist <b>{guild.receptionist}</b></p>
                   <div className="codex-guild-bonuses">
@@ -218,7 +238,12 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
                   <div className="codex-tag-group-inline">
                     <span className="codex-tag-key">Specs</span>
                     <div className="codex-tag-values">
-                      {god.specs.map((spec) => <span className="codex-tag" key={spec}>{spec}</span>)}
+                      {god.specs.map((spec) => (
+                        <span className="codex-tag is-spec" key={spec}>
+                          <GameIcon kind="spec" id={spec} size={14} label={spec} />
+                          {spec}
+                        </span>
+                      ))}
                     </div>
                   </div>
                   <div className="codex-tag-group-inline">
@@ -254,11 +279,16 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
               className={`codex-status-item ${status.kind === 'buff' ? 'is-buff' : 'is-debuff'}`}
               key={status.id}
             >
-              <div className="codex-status-head">
-                <span className="codex-status-name">{status.name}</span>
-                {duration && <span className="codex-status-duration" title="Default duration">{duration}</span>}
+              <span className="codex-status-glyph">
+                <GameIcon kind="status" id={status.id} size={30} label={status.name} />
+              </span>
+              <div className="codex-status-body">
+                <div className="codex-status-head">
+                  <span className="codex-status-name">{status.name}</span>
+                  {duration && <span className="codex-status-duration" title="Default duration">{duration}</span>}
+                </div>
+                <p className="codex-status-text">{renderStatusText(status.text, { iconSize: 14 })}</p>
               </div>
-              <p className="codex-status-text">{status.text}</p>
             </article>
           );
         };
@@ -292,8 +322,9 @@ export function CodexReference({ data, filtered, query, onClearSearch }: CodexRe
             {filtered.minions.map((minion) => {
               const chance = refChance(minion.meta);
               return (
-                <article className="codex-tile" key={minion.id}>
+                <article className="codex-tile codex-minion-tile" key={minion.id}>
                   <div className="codex-tile-head">
+                    <GameIcon kind="minion" id={minion.id} size={30} animate="hover" label={minion.name} />
                     <h3 className="codex-tile-name">{minion.name}</h3>
                     {chance && <span className="mini-tag mini-blue" title="Chance to leave">Leaves {chance}</span>}
                   </div>

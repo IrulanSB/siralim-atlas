@@ -1,6 +1,9 @@
 import type { ClauseCoverage, CoverageTier, EffectCoverage } from './ir';
+import type { SimTrace } from './trace';
 
 export type { ClauseCoverage, CoverageTier, EffectCoverage } from './ir';
+export type { SimEventKind, SimTrace, SimTraceCombatant, SimTraceEvent } from './trace';
+export { SIM_TRACE_MAX_EVENTS, hasTrace, traceEventsOf } from './trace';
 
 export type StatKey = 'health' | 'attack' | 'intelligence' | 'defense' | 'speed';
 export type DamageKind = 'attack' | 'spell' | 'indirect';
@@ -288,6 +291,8 @@ export interface SimMetrics {
   breakdown: ContributionRow[];
   log: string[];
   combatants: CombatantSummary[];
+  /** Structured event trace from full (non-lightweight) simulations; undefined in lightweight runs. */
+  trace?: SimTrace;
   /** Clear-focused scenario metrics (optional; legacy metrics remain valid). */
   waves?: number;
   wavesCleared?: number;

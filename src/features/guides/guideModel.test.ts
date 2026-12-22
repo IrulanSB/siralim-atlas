@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   atlasGuideDifficultyOptions, atlasGuideSpecOptions, atlasGuideStageOptions, atlasGuideTagOptions, atlasTagLabel,
-  countActiveAtlasGuideFilters, difficultyLabel, EMPTY_ATLAS_GUIDE_FILTERS, filterAtlasGuides, guideStageRangeLabel,
-  guideStageSteps, guideStagesOf, guideUpdatedLabel, nextGuideStage, prepareAtlasStageBuildForSave, previousGuideStage,
-  resolveGuideStage, saveNameForStage, uniqueBuildName, validateStageForSave,
+  countActiveAtlasGuideFilters, difficultyLabel, EMPTY_ATLAS_GUIDE_FILTERS, filterAtlasGuides, GUIDE_PITCHES,
+  guideEvidenceMeta, guidePitch, guidePitchDerived, guideSpecAccent, guideSpecKey, guideStageRangeLabel,
+  guideStageSteps, guideStagesOf, guideUpdatedLabel, nextGuideStage, orderGuidesForShowcase,
+  prepareAtlasStageBuildForSave, previousGuideStage, resolveGuideStage, saveNameForStage, stageEnvelopePills,
+  stageShortLabel, uniqueBuildName, validateStageForSave,
   type AtlasGuideFilters,
 } from './guideModel';
-import { dataWithGuides, guideFixtureCore, guideTestData, makeGuideFixtureCore } from './guideTestFixtures';
+import { dataWithGuides, guideFixtureCore, guideTestData, makeGuideFixtureCore, readShard } from './guideTestFixtures';
+import type { AtlasGuideLibrary } from '../../lib/types';
 import { buildIndexes } from '../../lib/data';
 import { validateBuild } from '../../lib/build';
 
@@ -93,6 +96,60 @@ describe('Atlas guide list filters, search and options', () => {
     expect(difficultyLabel('beginner')).toBe('Beginner');
     expect(atlasTagLabel('boss-killer')).toBe('Boss killer');
     expect(guideUpdatedLabel(beginner)).toBe('Updated Dec 20, 2026');
+  });
+});
+
+describe('Atlas showcase presentation helpers', () => {
+  const library = readShard<AtlasGuideLibrary>('atlasGuides');
+  const guides = library.guides;
+
+  it('uses short stage labels and exposes spec keys/accents', () => {
+    expect(stageShortLabel('gate')).toBe('Gate');
+    expect(stageShortLabel('endgame')).toBe('Endgame');
+    expect(stageShortLabel('early')).toBe('Early');
+    expect(guideSpecKey({ specializationId: 'spec:hell-knight' })).toBe('hell-knight');
+    expect(guideSpecKey(null)).toBe('');
+    expect(guideSpecAccent({ specializationId: 'spec:hell-knight' }).rgb).toBe('240,138,75');
+    expect(guideSpecAccent({ specializationId: 'spec:unknown' }).rgb).toBe('217,181,106');
+  });
+
+  it('provides an original one-liner for every real guide without clamping or inventing facts', () => {
+    expect(guides).toHaveLength(12);
+    for (const guide of guides) {
+      const pitch = guidePitch(guide);
+      expect(pitch.length).toBeGreaterThan(20);
+      expect(pitch.endsWith('.') || pitch.endsWith('…')).toBe(true);
+    }
+    expect(guidePitch(guides.find((g) => g.slug === 'hell-knight-infernal-vanguard')))
+      .toBe('Crit-Savage sword line that snowballs extra attacks into a late-battle execution engine.');
+    expect(guidePitch(guides.find((g) => g.slug === 'warden-endless-boon'))).toBe(GUIDE_PITCHES['warden-endless-boon']);
+    expect(guidePitchDerived('Short real summary.')).toBe('Short real summary.');
+    const long = guidePitchDerived(`${'word '.repeat(40)}end.`);
+    expect(long.length).toBeLessThanOrEqual(151);
+    expect(long.endsWith('…')).toBe(true);
+  });
+
+  it('orders the six featured showcase guides first while preserving the rest', () => {
+    const ordered = orderGuidesForShowcase(guides);
+    expect(ordered).toHaveLength(guides.length);
+    expect(ordered.slice(0, 6).map((g) => g.slug)).toEqual([
+      'hell-knight-infernal-vanguard', 'hell-knight-pyre-charge', 'animator-gilded-animatus',
+      'pyromancer-efreet-living-flame', 'sorcerer-timeline-lockdown', 'warden-endless-boon',
+    ]);
+    expect(new Set(ordered.map((g) => g.slug)).size).toBe(guides.length);
+  });
+
+  it('derives honest card meta and separated envelope pills from real evidence', () => {
+    const hk = guides.find((g) => g.slug === 'hell-knight-infernal-vanguard')!;
+    expect(guideEvidenceMeta(hk)).toBe('Simulated · Optimizer-tested');
+    expect(guideEvidenceMeta(null)).toBe('Evidence not stated');
+    const endgame = stageEnvelopePills('endgame');
+    expect(endgame.map((p) => p.label)).toEqual(['Artifacts', 'Gems', 'Relics', 'Cards', 'Nether', 'Guilds', 'Anointments', 'Ascension']);
+    expect(endgame[0]).toMatchObject({ kind: 'cap', value: '≤ T50+' });
+    expect(endgame.find((p) => p.key === 'nether')).toMatchObject({ kind: 'flag', on: true });
+    const early = stageEnvelopePills('early');
+    expect(early.find((p) => p.key === 'relics')).toMatchObject({ kind: 'cap', value: 'None' });
+    expect(early.find((p) => p.key === 'guilds')).toMatchObject({ kind: 'flag', on: false });
   });
 });
 

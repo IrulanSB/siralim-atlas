@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, Check, CheckCircle2, Copy, ExternalLink, FileJson, Info, ListChecks, Pencil, Send,
-  ShieldCheck, Upload, XCircle,
+  AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, ExternalLink, Eye, FileJson, Info,
+  ListChecks, Pencil, Send, ShieldCheck, Upload, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
 import { summarizeIssues, validateBuild } from '../../lib/build';
 import { CreatureSprite, StatusPill } from '../../components/ui';
-import { formatDateTime } from '../../lib/format';
+import { GameIcon } from '../../components/GameIcon';
+import { Accordion, Chip } from '../../components/obsidian';
+import { renderStatusText } from '../../lib/statusText';
+import { formatDateTime, formatNumber } from '../../lib/format';
 import {
   ATLAS_REPO, COMMENTARY_FIELD_LABELS, RECEIPTS_STORAGE_KEY, SUBMISSION_COMMENTARY_FIELDS, SUBMISSION_LIMITS,
   SUBMISSION_STAGES, SUBMISSION_TAGS, SUBMISSION_TAG_LABELS, addReceipt as addStoredReceipt, applySlotNotesOverlay,
@@ -66,6 +69,24 @@ const COMMENTARY_INPUT_IDS: Partial<Record<SubmissionCommentaryKey, string>> = {
   relicNotes: 'submit-relic-notes',
   changelog: 'submit-changelog',
 };
+
+/** The four essential commentary fields shown before the optional accordion. */
+const ESSENTIAL_COMMENTARY_KEYS: readonly SubmissionCommentaryKey[] = ['turnOrder', 'macros', 'statPriorities'];
+/** Remaining structured commentary fields folded into "More commentary (optional)". */
+const MORE_COMMENTARY_KEYS: readonly SubmissionCommentaryKey[] = [
+  'matchups', 'weakness', 'whenToUse', 'gate', 'mandatory', 'anointNotes', 'relicNotes', 'changelog',
+];
+
+function commentaryFieldDef(key: SubmissionCommentaryKey) {
+  return SUBMISSION_COMMENTARY_FIELDS.find((field) => field.key === key)!;
+}
+
+const SUBMIT_STEPS = [
+  { label: 'Choose build', target: 'submit-step-1' },
+  { label: 'Describe', target: 'submit-step-2' },
+  { label: 'Preview', target: 'submit-step-3' },
+  { label: 'Submit', target: 'submit-action' },
+] as const;
 
 function fieldElementId(field: SubmissionFieldKey, mode: SourceMode): string {
   if (field === 'build') return mode === 'saved' ? 'submit-source-saved' : 'submit-source-paste';
@@ -347,7 +368,8 @@ function PublicCardPreview({
   data: AppData;
   index: DataIndexes;
 }) {
-  const specName = build?.specializationId ? index.specById.get(build.specializationId)?.name ?? null : null;
+  const spec = build?.specializationId ? index.specById.get(build.specializationId) ?? null : null;
+  const specName = spec?.name ?? null;
   const rd = normalizeRd(meta.rd).value;
   const title = meta.title.trim() || 'Build title preview';
   const credit = meta.credit.trim() || 'Credit name';
@@ -377,8 +399,11 @@ function PublicCardPreview({
       </div>
       <h3 className="submit-public-title">{title}</h3>
       <p className="submit-public-byline">
-        <strong>{specName ?? 'Any specialization'}</strong> · Submitted by {credit}
-        {stage ? ` · ${submissionStageLabel(stage)}` : ''}
+        {spec ? <GameIcon kind="spec" id={spec.id} size={18} label={spec.name} /> : null}
+        <span>
+          <strong>{specName ?? 'Any specialization'}</strong> · Submitted by {credit}
+          {stage ? ` · ${submissionStageLabel(stage)}` : ''}
+        </span>
       </p>
       {tags.length > 0 && (
         <div className="chip-row submit-public-tags">
@@ -409,7 +434,7 @@ function PublicCardPreview({
                 <span>{row.label}</span>
                 <span className="submit-count">{charLen(row.value)}/{row.max}</span>
               </div>
-              <p className="submit-public-commentary-text">{row.value}</p>
+              <p className="submit-public-commentary-text">{renderStatusText(row.value, { iconSize: 15 })}</p>
             </div>
           ))}
           {warnings.length > 0 && (
@@ -419,7 +444,7 @@ function PublicCardPreview({
                 <span className="submit-count">{warnings.length}/{SUBMISSION_LIMITS.contentWarningsMax}</span>
               </div>
               <ul className="submit-public-warnings">
-                {warnings.map((warning, i) => <li key={i}>{warning}</li>)}
+                {warnings.map((warning, i) => <li key={i}>{renderStatusText(warning, { iconSize: 14 })}</li>)}
               </ul>
             </div>
           )}
@@ -433,7 +458,7 @@ function PublicCardPreview({
                 <span>Slot {slotIndex + 1} commentary</span>
                 <span className="submit-count">{charLen(note)}/{SUBMISSION_LIMITS.slotNotesMax}</span>
               </div>
-              <p className="submit-public-commentary-text">{note}</p>
+              <p className="submit-public-commentary-text">{renderStatusText(note, { iconSize: 15 })}</p>
             </div>
           ))}
         </div>
@@ -517,7 +542,7 @@ function ReviewerSnapshot({
                 <span className="submit-commentary-item-label">{row.label}</span>
                 <span className="submit-count">{charLen(row.value)}/{row.max}</span>
               </div>
-              {row.value ? <p className="submit-pre">{row.value}</p> : <p className="muted">Not provided.</p>}
+              {row.value ? <p className="submit-pre">{renderStatusText(row.value, { iconSize: 15 })}</p> : <p className="muted">Not provided.</p>}
             </div>
           ))}
           <div className="submit-commentary-item">
@@ -527,7 +552,7 @@ function ReviewerSnapshot({
             </div>
             {contentWarnings.length > 0 ? (
               <ul className="submit-public-warnings">
-                {contentWarnings.map((warning, i) => <li key={i}>{warning}</li>)}
+                {contentWarnings.map((warning, i) => <li key={i}>{renderStatusText(warning, { iconSize: 14 })}</li>)}
               </ul>
             ) : <p className="muted">None.</p>}
           </div>
@@ -560,7 +585,7 @@ function ReviewerSnapshot({
                         )}
                         <span>Gems: {d.gemLines.length ? d.gemLines.join(', ') : 'none planned'}</span>
                         {d.notes && (
-                          <span>Slot commentary ({charLen(d.notes.trim())}/{SUBMISSION_LIMITS.slotNotesMax}): {d.notes}</span>
+                          <span>Slot commentary ({charLen(d.notes.trim())}/{SUBMISSION_LIMITS.slotNotesMax}): {renderStatusText(d.notes, { iconSize: 14 })}</span>
                         )}
                       </div>
                     </>
@@ -639,6 +664,9 @@ export function SubmitPage() {
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [meta, setMeta] = useState<MetaState>(initialMetaState);
   const [previewTab, setPreviewTab] = useState<'public' | 'reviewer'>('public');
+  const [moreOpen, setMoreOpen] = useState(true);
+  const [activeStep, setActiveStep] = useState(0);
+  const previewNowRef = useRef(new Date());
   const [touched, setTouched] = useState<Partial<Record<SubmissionFieldKey, boolean>>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [submitted, setSubmitted] = useState<SubmittedState | null>(null);
@@ -716,6 +744,16 @@ export function SubmitPage() {
     () => (chosenBuild ? applySlotNotesOverlay(chosenBuild, meta.slotNotes) : null),
     [chosenBuild, meta.slotNotes],
   );
+  // Preview-only packet JSON (stable id/timestamp; the real packet is generated on submit).
+  const previewPacketJson = useMemo(() => {
+    if (!preflight.ok || !chosenBuild) return '';
+    const result = buildSubmissionPacket(draft, data, index, {
+      now: previewNowRef.current,
+      submissionId: 'sub_preview',
+      random: () => 0.5,
+    });
+    return result.ok && result.packet ? formatPacketJson(result.packet) : '';
+  }, [draft, data, index, preflight.ok, chosenBuild]);
 
   const chosenSpec = chosenBuild?.specializationId ? index.specById.get(chosenBuild.specializationId) ?? null : null;
   const chosenSpecName = chosenSpec?.name ?? null;
@@ -729,19 +767,28 @@ export function SubmitPage() {
 
   const focusField = useCallback((field: SubmissionFieldKey) => {
     setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
-    let id = fieldElementId(field, sourceMode);
-    let el = typeof document !== 'undefined' ? document.getElementById(id) : null;
-    if (!el && field === 'build') {
-      el = document.getElementById(sourceMode === 'saved' ? 'submit-mode-saved' : 'submit-mode-paste');
+    const jump = () => {
+      let id = fieldElementId(field, sourceMode);
+      let el = typeof document !== 'undefined' ? document.getElementById(id) : null;
+      if (!el && field === 'build') {
+        el = document.getElementById(sourceMode === 'saved' ? 'submit-mode-saved' : 'submit-mode-paste');
+      }
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        try { el.focus({ preventScroll: true }); } catch { el.focus(); }
+      } else if (typeof document !== 'undefined') {
+        const fallback = document.getElementById('submit-main');
+        if (fallback) { fallback.scrollIntoView({ behavior: 'smooth', block: 'start' }); fallback.focus({ preventScroll: true }); }
+      }
+    };
+    const needsMore = field === 'contentWarnings' || (MORE_COMMENTARY_KEYS as readonly string[]).includes(field);
+    if (needsMore && !moreOpen) {
+      setMoreOpen(true);
+      window.setTimeout(jump, 0);
+    } else {
+      jump();
     }
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      try { el.focus({ preventScroll: true }); } catch { el.focus(); }
-    } else if (typeof document !== 'undefined') {
-      const fallback = document.getElementById('submit-main');
-      if (fallback) { fallback.scrollIntoView({ behavior: 'smooth', block: 'start' }); fallback.focus({ preventScroll: true }); }
-    }
-  }, [sourceMode]);
+  }, [sourceMode, moreOpen]);
 
   const toggleTag = (tag: SubmissionTag) => {
     touch('tags');
@@ -878,6 +925,8 @@ export function SubmitPage() {
       experimental: false,
     }));
     setPreviewTab('public');
+    setMoreOpen(true);
+    setActiveStep(0);
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1023,6 +1072,46 @@ export function SubmitPage() {
 
   const ready = preflight.ok && !!chosenBuild;
   const blockerCount = preflight.blockers.length;
+  const moreFilled = MORE_COMMENTARY_KEYS.filter((key) => !!normalizedFieldText(meta[key])).length
+    + (warningEntries.length > 0 ? 1 : 0);
+  const moreChars = MORE_COMMENTARY_KEYS.reduce((n, key) => n + charLen(normalizedFieldText(meta[key])), 0)
+    + warningEntries.reduce((n, warning) => n + charLen(warning), 0);
+
+  const goToStep = (index: number) => {
+    const clamped = Math.max(0, Math.min(SUBMIT_STEPS.length - 1, index));
+    setActiveStep(clamped);
+    if (typeof document === 'undefined') return;
+    const target = document.getElementById(SUBMIT_STEPS[clamped].target);
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    try { target.focus({ preventScroll: true }); } catch { target.focus(); }
+  };
+
+  const renderCommentaryField = (key: SubmissionCommentaryKey, rows: number, wide = false) => {
+    const field = commentaryFieldDef(key);
+    const fieldId = COMMENTARY_INPUT_IDS[key]!;
+    const count = charLen(normalizedFieldText(meta[key]));
+    return (
+      <div className={`submit-field${wide ? ' is-wide' : ''}`} key={key}>
+        <div className="submit-label-row">
+          <label htmlFor={fieldId} className="submit-label">{field.label} <span className="submit-optional">optional</span></label>
+          <span className={`submit-count${count > field.max ? ' is-over' : ''}`}>{count}/{field.max}</span>
+        </div>
+        <textarea
+          id={fieldId}
+          className="input submit-commentary-input"
+          rows={rows}
+          value={meta[key]}
+          maxLength={field.max}
+          placeholder={field.placeholder}
+          onChange={(e) => updateMeta(key, e.target.value)}
+          onBlur={() => touch(key)}
+          aria-invalid={showError(key) || undefined}
+        />
+        {showError(key) && <div className="submit-field-error" role="alert">{preflight.fieldErrors[key]}</div>}
+      </div>
+    );
+  };
 
   return (
     <div className="submit-page">
@@ -1045,10 +1134,36 @@ export function SubmitPage() {
           </p>
         </header>
 
+        <nav className="submit-stepper" aria-label="Submission steps">
+          <ol className="submit-step-list">
+            {SUBMIT_STEPS.map((step, index) => (
+              <li key={step.target}>
+                <button
+                  type="button"
+                  className={`submit-step-btn${index === activeStep ? ' is-active' : ''}${index < activeStep ? ' is-done' : ''}`}
+                  aria-current={index === activeStep ? 'step' : undefined}
+                  onClick={() => goToStep(index)}
+                >
+                  <span className="submit-step-num">{index + 1}</span>
+                  <span>{step.label}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          <div className="submit-step-controls">
+            <button type="button" className="btn btn-sm btn-ghost" disabled={activeStep === 0} onClick={() => goToStep(activeStep - 1)}>
+              <ChevronLeft size={13} aria-hidden="true" /> Back
+            </button>
+            <button type="button" className="btn btn-sm" disabled={activeStep === SUBMIT_STEPS.length - 1} onClick={() => goToStep(activeStep + 1)}>
+              Next <ChevronRight size={13} aria-hidden="true" />
+            </button>
+          </div>
+        </nav>
+
         <form className="submit-layout" onSubmit={handleSubmit} noValidate>
           <main className="submit-main" id="submit-main" tabIndex={-1}>
             {/* Step 1 — build source */}
-            <section className="submit-panel" aria-labelledby="submit-step1-title">
+            <section className="obs-panel submit-panel" id="submit-step-1" tabIndex={-1} aria-labelledby="submit-step1-title">
               <div className="submit-panel-head">
                 <span className="submit-step" aria-hidden="true">1</span>
                 <div>
@@ -1149,6 +1264,7 @@ export function SubmitPage() {
                     <div className="submit-build-title-wrap">
                       <strong className="submit-build-name">{chosenBuild.name}</strong>
                       <div className="submit-build-meta">
+                        {chosenSpec ? <GameIcon kind="spec" id={chosenSpec.id} size={18} label={chosenSpec.name} /> : null}
                         {chosenSpecName ? <span className="spec-tag">{chosenSpecName}</span> : <span className="spec-tag is-empty">Any specialization</span>}
                         <span>{chosenFilled}/6 creatures</span>
                         {chosenBuild.relics.filter((r) => r.relicId).length > 0 && <span>{chosenBuild.relics.filter((r) => r.relicId).length} relic{chosenBuild.relics.filter((r) => r.relicId).length === 1 ? '' : 's'}</span>}
@@ -1241,8 +1357,8 @@ export function SubmitPage() {
               )}
             </section>
 
-            {/* Step 2 — metadata */}
-            <section className="submit-panel" aria-labelledby="submit-step2-title">
+            {/* Step 2 — metadata + commentary */}
+            <section className="obs-panel submit-panel" id="submit-step-2" tabIndex={-1} aria-labelledby="submit-step2-title">
               <div className="submit-panel-head">
                 <span className="submit-step" aria-hidden="true">2</span>
                 <div>
@@ -1326,14 +1442,14 @@ export function SubmitPage() {
                     onBlur={() => touch('rd')}
                     aria-invalid={showError('rd') || undefined}
                   />
-                  <p className="submit-hint">Whole number 1–600, or blank.</p>
+                  <p className="submit-hint">Whole number {SUBMISSION_LIMITS.rdMin}–{SUBMISSION_LIMITS.rdMax}, or blank.</p>
                   {showError('rd') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.rd}</div>}
                 </div>
               </div>
 
               <div className="submit-field" id="submit-tags" tabIndex={-1}>
                 <div className="submit-label-row">
-                  <span className="submit-label" id="submit-tags-label">Tags <span className="submit-optional">up to 4</span></span>
+                  <span className="submit-label" id="submit-tags-label">Tags <span className="submit-optional">up to {SUBMISSION_LIMITS.tagsMax}</span></span>
                   <span className="submit-count">{meta.tags.length}/{SUBMISSION_LIMITS.tagsMax}</span>
                 </div>
                 <div className="chip-row" role="group" aria-labelledby="submit-tags-label">
@@ -1378,81 +1494,81 @@ export function SubmitPage() {
                 {showError('summary') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.summary}</div>}
               </div>
 
-              <div className="submit-field">
-                <div className="submit-label-row">
-                  <label htmlFor="submit-strategy" className="submit-label">{COMMENTARY_FIELD_LABELS.strategy} <span className="submit-req">required</span></label>
-                  <span className={`submit-count${strategyCount > SUBMISSION_LIMITS.strategyMax ? ' is-over' : ''}`}>{strategyCount}/{SUBMISSION_LIMITS.strategyMax}</span>
-                </div>
-                <textarea
-                  id="submit-strategy"
-                  className="input"
-                  rows={5}
-                  value={meta.strategy}
-                  maxLength={SUBMISSION_LIMITS.strategyMax}
-                  placeholder="How the party works, opening setup, turn order, gearing priorities, key traits and relics, weaknesses or caveats."
-                  onChange={(e) => updateMeta('strategy', e.target.value)}
-                  onBlur={() => touch('strategy')}
-                  aria-invalid={showError('strategy') || undefined}
-                />
-                <p className="submit-hint">{SUBMISSION_LIMITS.strategyMin}–{SUBMISSION_LIMITS.strategyMax} chars; plain text only (use →); shown in full to the reviewer.</p>
-                {showError('strategy') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.strategy}</div>}
-              </div>
-
               <div className="submit-commentary-group" id="submit-commentary" tabIndex={-1}>
-                <div className="submit-commentary-head">
+                <div className="submit-essentials-head">
                   <div>
-                    <span className="submit-label">Structured commentary <span className="submit-optional">optional</span></span>
-                    <p className="submit-hint">Optional guide sections (blank fields omitted). Plain text only, use → instead of angle brackets; per-field limits shown by counters.</p>
+                    <span className="obs-kicker">Essentials</span>
+                    <p className="submit-hint">Strategy &amp; game plan (required), then turn order, macros and stat priorities.</p>
                   </div>
                   <span
                     id="submit-commentary-count"
-                    className={`submit-count${commentaryCombinedCount > SUBMISSION_LIMITS.commentaryTotalMax ? ' is-over' : ''}`}
+                    className={`submit-count submit-combined-count${commentaryCombinedCount > SUBMISSION_LIMITS.commentaryTotalMax ? ' is-over' : ''}`}
                   >
                     {commentaryCombinedCount}/{SUBMISSION_LIMITS.commentaryTotalMax} combined
                   </span>
                 </div>
-                {SUBMISSION_COMMENTARY_FIELDS.map((field) => {
-                  const fieldId = fieldElementId(field.key, sourceMode);
-                  const count = charLen(normalizedFieldText(meta[field.key]));
-                  return (
-                    <div className="submit-field" key={field.key}>
-                      <div className="submit-label-row">
-                        <label htmlFor={fieldId} className="submit-label">{field.label} <span className="submit-optional">optional</span></label>
-                        <span className={`submit-count${count > field.max ? ' is-over' : ''}`}>{count}/{field.max}</span>
-                      </div>
-                      <textarea
-                        id={fieldId}
-                        className="input submit-commentary-input"
-                        rows={2}
-                        value={meta[field.key]}
-                        maxLength={field.max}
-                        placeholder={field.placeholder}
-                        onChange={(e) => updateMeta(field.key, e.target.value)}
-                        onBlur={() => touch(field.key)}
-                        aria-invalid={showError(field.key) || undefined}
-                      />
-                      {showError(field.key) && <div className="submit-field-error" role="alert">{preflight.fieldErrors[field.key]}</div>}
-                    </div>
-                  );
-                })}
+
                 <div className="submit-field">
                   <div className="submit-label-row">
-                    <label htmlFor="submit-content-warnings" className="submit-label">{COMMENTARY_FIELD_LABELS.contentWarnings} <span className="submit-optional">optional</span></label>
-                    <span className={`submit-count${warningEntries.length > SUBMISSION_LIMITS.contentWarningsMax ? ' is-over' : ''}`}>{warningEntries.length}/{SUBMISSION_LIMITS.contentWarningsMax}</span>
+                    <label htmlFor="submit-strategy" className="submit-label">{COMMENTARY_FIELD_LABELS.strategy} <span className="submit-req">required</span></label>
+                    <span className={`submit-count${strategyCount > SUBMISSION_LIMITS.strategyMax ? ' is-over' : ''}`}>{strategyCount}/{SUBMISSION_LIMITS.strategyMax}</span>
                   </div>
                   <textarea
-                    id="submit-content-warnings"
+                    id="submit-strategy"
                     className="input submit-commentary-input"
-                    rows={2}
-                    value={(Array.isArray(meta.contentWarnings) ? meta.contentWarnings : []).join('\n')}
-                    placeholder="One content warning per line (max 10 lines, 200 characters each)."
-                    onChange={(e) => updateMeta('contentWarnings', e.target.value.split(/\r?\n/))}
-                    onBlur={() => touch('contentWarnings')}
-                    aria-invalid={showError('contentWarnings') || undefined}
+                    rows={4}
+                    value={meta.strategy}
+                    maxLength={SUBMISSION_LIMITS.strategyMax}
+                    placeholder="How the party works, opening setup, turn order, gearing priorities, key traits and relics, weaknesses or caveats."
+                    onChange={(e) => updateMeta('strategy', e.target.value)}
+                    onBlur={() => touch('strategy')}
+                    aria-invalid={showError('strategy') || undefined}
                   />
-                  <p className="submit-hint">One per line; up to {SUBMISSION_LIMITS.contentWarningsMax} lines, {SUBMISSION_LIMITS.contentWarningMaxLen} characters each.</p>
-                  {showError('contentWarnings') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.contentWarnings}</div>}
+                  <p className="submit-hint">{SUBMISSION_LIMITS.strategyMin}–{SUBMISSION_LIMITS.strategyMax} chars; plain text only (use →); shown in full to the reviewer.</p>
+                  {showError('strategy') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.strategy}</div>}
                 </div>
+
+                <div className="submit-essential-grid">
+                  {ESSENTIAL_COMMENTARY_KEYS.map((key) => renderCommentaryField(key, 2, key === 'statPriorities'))}
+                </div>
+
+                <Accordion
+                  title="More commentary (optional)"
+                  icon={<ListChecks size={14} aria-hidden="true" />}
+                  meta={`${moreFilled}/${MORE_COMMENTARY_KEYS.length + 1} filled · ${formatNumber(moreChars)} chars`}
+                  open={moreOpen}
+                  onOpenChange={setMoreOpen}
+                  id="submit-more-commentary"
+                  className="submit-more-acc"
+                  contentClassName="submit-more-content"
+                >
+                  <p className="submit-hint">Optional guide sections; blank fields are omitted. Plain text only, use → instead of angle brackets.</p>
+                  <div className="submit-more-grid">
+                    {MORE_COMMENTARY_KEYS.map((key) => renderCommentaryField(
+                      key,
+                      2,
+                      key === 'gate' || key === 'mandatory' || key === 'anointNotes' || key === 'relicNotes' || key === 'changelog',
+                    ))}
+                  </div>
+                  <div className="submit-field">
+                    <div className="submit-label-row">
+                      <label htmlFor="submit-content-warnings" className="submit-label">{COMMENTARY_FIELD_LABELS.contentWarnings} <span className="submit-optional">optional</span></label>
+                      <span className={`submit-count${warningEntries.length > SUBMISSION_LIMITS.contentWarningsMax ? ' is-over' : ''}`}>{warningEntries.length}/{SUBMISSION_LIMITS.contentWarningsMax}</span>
+                    </div>
+                    <textarea
+                      id="submit-content-warnings"
+                      className="input submit-commentary-input"
+                      rows={2}
+                      value={(Array.isArray(meta.contentWarnings) ? meta.contentWarnings : []).join('\n')}
+                      placeholder="One content warning per line (max 10 lines, 200 characters each)."
+                      onChange={(e) => updateMeta('contentWarnings', e.target.value.split(/\r?\n/))}
+                      onBlur={() => touch('contentWarnings')}
+                      aria-invalid={showError('contentWarnings') || undefined}
+                    />
+                    <p className="submit-hint">One per line; up to {SUBMISSION_LIMITS.contentWarningsMax} lines, {SUBMISSION_LIMITS.contentWarningMaxLen} characters each.</p>
+                    {showError('contentWarnings') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.contentWarnings}</div>}
+                  </div>
+                </Accordion>
                 {showError('commentary') && <div className="submit-field-error" role="alert">{preflight.fieldErrors.commentary}</div>}
               </div>
 
@@ -1546,182 +1662,253 @@ export function SubmitPage() {
               </label>
             </section>
 
-            {/* Step 3 — preview */}
-            <section className="submit-panel" aria-labelledby="submit-preview-title">
-              <div className="submit-panel-head submit-preview-head">
+            {/* Step 3 — preview & finalize */}
+            <section className="obs-panel submit-panel submit-preview-step" id="submit-step-3" tabIndex={-1} aria-labelledby="submit-step3-title">
+              <div className="submit-panel-head">
                 <span className="submit-step" aria-hidden="true">3</span>
                 <div>
-                  <h2 id="submit-preview-title">Preview</h2>
-                  <p className="submit-panel-note">Public card and reviewer snapshot from the same packet.</p>
-                </div>
-                <div className="submit-preview-tabs" role="tablist" aria-label="Preview mode">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={previewTab === 'public'}
-                    className={`chip${previewTab === 'public' ? ' is-active' : ''}`}
-                    onClick={() => setPreviewTab('public')}
-                  >
-                    Public card
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={previewTab === 'reviewer'}
-                    className={`chip${previewTab === 'reviewer' ? ' is-active' : ''}`}
-                    onClick={() => setPreviewTab('reviewer')}
-                  >
-                    Reviewer view
-                  </button>
+                  <h2 id="submit-step3-title">Preview &amp; finalize</h2>
+                  <p className="submit-panel-note">Reviewer snapshot in the live preview; packet preview below.</p>
                 </div>
               </div>
-              {previewTab === 'public'
-                ? <PublicCardPreview meta={meta} build={previewBuild} data={data} index={index} />
-                : <ReviewerSnapshot meta={meta} build={previewBuild} validation={preflight} data={data} index={index} />}
+
+              <div className="submit-finalize-grid">
+                <div className="submit-privacy-card">
+                  <div className="submit-privacy-head"><ShieldCheck size={15} aria-hidden="true" /><strong>Public submission</strong></div>
+                  <p>The GitHub issue and packet are public — include no private details; the credit name is shown publicly. Only owner-approved builds publish in Shared builds.</p>
+                </div>
+                <div className="submit-finalize-status">
+                  <div className="submit-privacy-head">
+                    <Eye size={15} aria-hidden="true" />
+                    <strong>{ready ? 'Ready to submit' : `${blockerCount} blocker${blockerCount === 1 ? '' : 's'} to clear`}</strong>
+                  </div>
+                  {warnings.length > 0 ? (
+                    <ul className="submit-issue-list is-warning">
+                      {warnings.slice(0, 4).map((issue) => <li key={issue.id}><AlertTriangle size={12} aria-hidden="true" /> {issue.message}</li>)}
+                      {warnings.length > 4 && <li>…and {warnings.length - 4} more reviewer-visible warning{warnings.length - 4 === 1 ? '' : 's'}.</li>}
+                    </ul>
+                  ) : (
+                    <p className="submit-hint">Warnings do not block submission; partial parties of 1–6 creatures are allowed.</p>
+                  )}
+                </div>
+              </div>
+
+              <Accordion
+                title="Packet JSON preview"
+                icon={<FileJson size={14} aria-hidden="true" />}
+                meta={previewPacketJson ? 'format v2 · preview' : 'waiting for blockers'}
+                id="submit-packet-preview"
+                className="submit-packet-preview"
+              >
+                {previewPacketJson ? (
+                  <>
+                    <p className="submit-hint">Preview only — the submission ID and timestamp are generated when you submit.</p>
+                    <pre className="submit-packet-preview-json">{previewPacketJson}</pre>
+                  </>
+                ) : (
+                  <p className="submit-hint">Clear the blockers to preview the packet JSON. Submitting builds format v2, copies it, and opens the GitHub issue form.</p>
+                )}
+              </Accordion>
+
+              <div className="submit-finalize-actions">
+                <button type="button" className="btn btn-secondary" onClick={() => goToStep(3)}>
+                  <Send size={13} aria-hidden="true" /> Go to submit action
+                </button>
+                <span className="submit-hint">Nothing is sent automatically: submitting builds the packet, saves a local receipt, copies the JSON, and opens the prefilled GitHub issue form.</span>
+              </div>
             </section>
           </main>
 
-          {/* Checks rail */}
-          <aside className="submit-rail" id="submit-rail" tabIndex={-1} aria-label="Submission checks">
-            <div className="submit-rail-inner">
-              <div className="submit-rail-head">
-                <span className="submit-rail-title"><ListChecks size={15} aria-hidden="true" /> Checks</span>
-                {ready
-                  ? <StatusPill tone="green"><Check size={11} aria-hidden="true" /> Ready</StatusPill>
-                  : <StatusPill tone="gold">{blockerCount} blocker{blockerCount === 1 ? '' : 's'}</StatusPill>}
-              </div>
+          {/* Live preview + checks rail */}
+          <aside className="submit-rail submit-side" id="submit-rail" tabIndex={-1} aria-label="Submission checks">
+            <div className="submit-rail-inner submit-side-inner">
+              <section className="obs-panel obs-panel-flush submit-live-preview" id="submit-preview-panel" aria-label="Live preview">
+                <header className="submit-live-head">
+                  <div className="submit-live-head-row">
+                    <div className="submit-live-title">
+                      <span className="obs-kicker">Live preview</span>
+                      <span className="submit-live-sub">{previewTab === 'public' ? 'Public card' : 'Reviewer snapshot'}</span>
+                    </div>
+                    <div className="submit-preview-tabs" role="tablist" aria-label="Preview mode">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={previewTab === 'public'}
+                        className={`chip submit-preview-tab${previewTab === 'public' ? ' is-active' : ''}`}
+                        onClick={() => setPreviewTab('public')}
+                      >
+                        Public card
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={previewTab === 'reviewer'}
+                        className={`chip submit-preview-tab${previewTab === 'reviewer' ? ' is-active' : ''}`}
+                        onClick={() => setPreviewTab('reviewer')}
+                      >
+                        Reviewer snapshot<span className="sr-only"> Reviewer view</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="submit-live-chips" aria-label="Readiness summary">
+                    {ready
+                      ? <StatusPill tone="green"><Check size={11} aria-hidden="true" /> Ready</StatusPill>
+                      : <StatusPill tone="gold">{blockerCount} blocker{blockerCount === 1 ? '' : 's'}</StatusPill>}
+                    <StatusPill tone={preflight.errorCount ? 'red' : 'green'}>{preflight.errorCount} error{preflight.errorCount === 1 ? '' : 's'}</StatusPill>
+                    <StatusPill tone={preflight.warningCount ? 'gold' : 'neutral'}>{preflight.warningCount} warning{preflight.warningCount === 1 ? '' : 's'}</StatusPill>
+                    <StatusPill tone={chosenFilled === 0 ? 'red' : chosenFilled === 6 ? 'green' : 'gold'}>{chosenFilled}/6 creatures</StatusPill>
+                    <StatusPill tone={commentaryCombinedCount > SUBMISSION_LIMITS.commentaryTotalMax ? 'red' : 'neutral'}>{commentaryCombinedCount}/{SUBMISSION_LIMITS.commentaryTotalMax} chars</StatusPill>
+                  </div>
+                </header>
+                <div className="submit-live-body">
+                  {previewTab === 'public'
+                    ? <PublicCardPreview meta={meta} build={previewBuild} data={data} index={index} />
+                    : <ReviewerSnapshot meta={meta} build={previewBuild} validation={preflight} data={data} index={index} />}
+                </div>
+              </section>
 
-              <div className="submit-rail-section">
-                <h3>Readiness</h3>
-                {ready ? (
-                  <div className="submit-rail-ok"><CheckCircle2 size={14} aria-hidden="true" /> All checks pass — ready to submit.</div>
-                ) : (
-                  <>
-                    <p className="submit-rail-note">Clear blockers before submitting; select one to jump to its field.</p>
-                    <ul className="submit-blocker-list">
-                      {preflight.blockers.map((blocker, i) => (
-                        <li key={`${blocker.field}-${i}`}>
-                          <button type="button" className="submit-blocker-btn" onClick={() => focusField(blocker.field)}>
-                            <AlertTriangle size={12} aria-hidden="true" />
-                            <span>{blocker.message}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-              </div>
+              <section className="obs-panel submit-checks-panel" aria-label="Submission checks">
+                <div className="submit-rail-head">
+                  <span className="submit-rail-title"><ListChecks size={15} aria-hidden="true" /> Checks</span>
+                  {ready
+                    ? <StatusPill tone="green"><Check size={11} aria-hidden="true" /> Ready</StatusPill>
+                    : <StatusPill tone="gold">{blockerCount} blocker{blockerCount === 1 ? '' : 's'}</StatusPill>}
+                </div>
 
-              <div className="submit-rail-section">
-                <h3>Build</h3>
-                <ul className="submit-rail-list">
-                  <li className={chosenBuild ? 'is-ok' : 'is-bad'}>
-                    {chosenBuild ? <Check size={12} aria-hidden="true" /> : <XCircle size={12} aria-hidden="true" />}
-                    <span>{chosenBuild ? 'Build selected' : 'No build selected'}</span>
-                  </li>
-                  <li className={chosenFilled === 0 ? 'is-bad' : chosenFilled === 6 ? 'is-ok' : 'is-warn'}>
-                    {chosenFilled === 0 ? <XCircle size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}
-                    <span>
-                      {chosenFilled}/6 creatures — {chosenFilled === 6 ? 'full party' : chosenFilled === 0 ? 'add at least 1' : 'partial party allowed'}
-                    </span>
-                  </li>
-                  <li className={preflight.errorCount === 0 && !!chosenBuild ? 'is-ok' : 'is-bad'}>
-                    {preflight.errorCount === 0 && !!chosenBuild ? <Check size={12} aria-hidden="true" /> : <XCircle size={12} aria-hidden="true" />}
-                    <span>{preflight.errorCount} legality error{preflight.errorCount === 1 ? '' : 's'} (0 required)</span>
-                  </li>
-                  <li className={preflight.warningCount > 0 ? 'is-warn' : 'is-ok'}>
-                    {preflight.warningCount > 0 ? <AlertTriangle size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}
-                    <span>{preflight.warningCount} warning{preflight.warningCount === 1 ? '' : 's'} — allowed, visible to reviewer</span>
-                  </li>
-                  <li className="is-neutral">
-                    <Info size={12} aria-hidden="true" />
-                    <span>{chosenSpecName ?? (chosenBuild ? 'Any specialization' : 'Specialization —')}</span>
-                  </li>
-                </ul>
-                {warnings.length > 0 && (
-                  <details className="submit-rail-details">
-                    <summary>Reviewer-visible warnings ({warnings.length})</summary>
-                    <ul className="submit-issue-list is-warning">
-                      {warnings.map((issue) => <li key={issue.id}><AlertTriangle size={11} aria-hidden="true" /> {issue.message}</li>)}
-                    </ul>
-                  </details>
-                )}
-                <p className="submit-rail-note">
-                  <Info size={12} aria-hidden="true" /> Duplicate check happens during GitHub review; no backend lookup.
-                </p>
-              </div>
+                <div className="submit-rail-section">
+                  <h3>Readiness</h3>
+                  {ready ? (
+                    <div className="submit-rail-ok"><CheckCircle2 size={14} aria-hidden="true" /> All checks pass — ready to submit.</div>
+                  ) : (
+                    <>
+                      <p className="submit-rail-note">Clear blockers before submitting; select one to jump to its field.</p>
+                      <ul className="submit-blocker-list">
+                        {preflight.blockers.map((blocker, i) => (
+                          <li key={`${blocker.field}-${i}`}>
+                            <button type="button" className="submit-blocker-btn" onClick={() => focusField(blocker.field)}>
+                              <AlertTriangle size={12} aria-hidden="true" />
+                              <span>{blocker.message}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
 
-              <div className="submit-rail-section">
-                <h3>Metadata</h3>
-                <ul className="submit-rail-list">
-                  <RailCheck ok={!!meta.title.trim() && !preflight.fieldErrors.title} label={`Title (${SUBMISSION_LIMITS.titleMin}–${SUBMISSION_LIMITS.titleMax})`} onJump={() => focusField('title')} />
-                  <RailCheck ok={!!meta.credit.trim() && !preflight.fieldErrors.credit} label={`Credit name (${SUBMISSION_LIMITS.creditMin}–${SUBMISSION_LIMITS.creditMax})`} onJump={() => focusField('credit')} />
-                  <RailCheck ok={isSubmissionStage(meta.stage)} label="Tested era chosen" onJump={() => focusField('stage')} />
-                  <RailCheck ok={!preflight.fieldErrors.rd} label={`Realm Depth valid (${SUBMISSION_LIMITS.rdMin}–${SUBMISSION_LIMITS.rdMax} or blank)`} onJump={() => focusField('rd')} />
-                  <RailCheck ok={!preflight.fieldErrors.tags} label={`Tags (max ${SUBMISSION_LIMITS.tagsMax})`} onJump={() => focusField('tags')} />
-                  <RailCheck ok={!!meta.summary.trim() && !preflight.fieldErrors.summary} label={`Summary (${SUBMISSION_LIMITS.summaryMin}–${SUBMISSION_LIMITS.summaryMax})`} onJump={() => focusField('summary')} />
-                  <RailCheck ok={!preflight.fieldErrors.plannerUrl && !preflight.fieldErrors.sourceUrl} label="Provenance links valid" onJump={() => focusField(preflight.fieldErrors.plannerUrl ? 'plannerUrl' : 'sourceUrl')} />
-                </ul>
-              </div>
-
-              <div className="submit-rail-section">
-                <h3>Commentary</h3>
-                <ul className="submit-rail-list">
-                  <RailCheck
-                    ok={!preflight.fieldErrors.commentary && commentaryCombinedCount <= SUBMISSION_LIMITS.commentaryTotalMax}
-                    label={`Combined author text (${commentaryCombinedCount}/${SUBMISSION_LIMITS.commentaryTotalMax})`}
-                    onJump={() => focusField('commentary')}
-                  />
-                  <RailCheck
-                    ok={!!normalizedFieldText(meta.strategy) && !preflight.fieldErrors.strategy}
-                    label={`${COMMENTARY_FIELD_LABELS.strategy} (${strategyCount}/${SUBMISSION_LIMITS.strategyMax})`}
-                    onJump={() => focusField('strategy')}
-                  />
-                  {SUBMISSION_COMMENTARY_FIELDS.map((field) => {
-                    const count = charLen(normalizedFieldText(meta[field.key]));
-                    return (
-                      <RailCheck
-                        key={field.key}
-                        ok={!preflight.fieldErrors[field.key]}
-                        label={`${field.label} (${count}/${field.max})`}
-                        onJump={() => focusField(field.key)}
-                      />
-                    );
-                  })}
-                  <RailCheck
-                    ok={!preflight.fieldErrors.contentWarnings}
-                    label={`${COMMENTARY_FIELD_LABELS.contentWarnings} (${warningEntries.length}/${SUBMISSION_LIMITS.contentWarningsMax})`}
-                    onJump={() => focusField('contentWarnings')}
-                  />
-                  {filledSlotEntries.length === 0 ? (
+                <div className="submit-rail-section">
+                  <h3>Build</h3>
+                  <ul className="submit-rail-list">
+                    <li className={chosenBuild ? 'is-ok' : 'is-bad'}>
+                      {chosenBuild ? <Check size={12} aria-hidden="true" /> : <XCircle size={12} aria-hidden="true" />}
+                      <span>{chosenBuild ? 'Build selected' : 'No build selected'}</span>
+                    </li>
+                    <li className={chosenFilled === 0 ? 'is-bad' : chosenFilled === 6 ? 'is-ok' : 'is-warn'}>
+                      {chosenFilled === 0 ? <XCircle size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}
+                      <span>
+                        {chosenFilled}/6 creatures — {chosenFilled === 6 ? 'full party' : chosenFilled === 0 ? 'add at least 1' : 'partial party allowed'}
+                      </span>
+                    </li>
+                    <li className={preflight.errorCount === 0 && !!chosenBuild ? 'is-ok' : 'is-bad'}>
+                      {preflight.errorCount === 0 && !!chosenBuild ? <Check size={12} aria-hidden="true" /> : <XCircle size={12} aria-hidden="true" />}
+                      <span>{preflight.errorCount} legality error{preflight.errorCount === 1 ? '' : 's'} (0 required)</span>
+                    </li>
+                    <li className={preflight.warningCount > 0 ? 'is-warn' : 'is-ok'}>
+                      {preflight.warningCount > 0 ? <AlertTriangle size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}
+                      <span>{preflight.warningCount} warning{preflight.warningCount === 1 ? '' : 's'} — allowed, visible to reviewer</span>
+                    </li>
                     <li className="is-neutral">
                       <Info size={12} aria-hidden="true" />
-                      <span>Slot commentary (no filled slots)</span>
+                      <span>{chosenSpecName ?? (chosenBuild ? 'Any specialization' : 'Specialization —')}</span>
                     </li>
-                  ) : filledSlotEntries.map(({ slot, index: slotIndex }) => {
-                    const rawNote = typeof meta.slotNotes?.[slotIndex] === 'string'
-                      ? meta.slotNotes[slotIndex]
-                      : (slot?.notes ?? '');
-                    const count = charLen(normalizedFieldText(rawNote));
-                    return (
-                      <RailCheck
-                        key={`slot-note-${slotIndex}`}
-                        ok={!preflight.fieldErrors.slotNotes}
-                        label={`Slot ${slotIndex + 1} commentary (${count}/${SUBMISSION_LIMITS.slotNotesMax})`}
-                        onJump={() => focusField('slotNotes')}
-                      />
-                    );
-                  })}
-                </ul>
-              </div>
+                  </ul>
+                  {warnings.length > 0 && (
+                    <details className="submit-rail-details">
+                      <summary>Reviewer-visible warnings ({warnings.length})</summary>
+                      <ul className="submit-issue-list is-warning">
+                        {warnings.map((issue) => <li key={issue.id}><AlertTriangle size={11} aria-hidden="true" /> {issue.message}</li>)}
+                      </ul>
+                    </details>
+                  )}
+                  <p className="submit-rail-note">
+                    <Info size={12} aria-hidden="true" /> Duplicate check happens during GitHub review; no backend lookup.
+                  </p>
+                </div>
 
-              <button type="submit" className="btn btn-primary btn-lg btn-block submit-submit-btn" disabled={!ready} onClick={() => { if (!ready) setSubmitAttempted(true); }}>
-                <Send size={14} aria-hidden="true" /> Copy packet &amp; open GitHub issue
-              </button>
-              <p className="submit-rail-note submit-rail-foot">
-                Builds the packet, saves a local receipt, copies the JSON, and opens the GitHub issue form in a new tab.
-                A GitHub account is required to post.
-              </p>
+                <div className="submit-rail-section">
+                  <h3>Metadata</h3>
+                  <ul className="submit-rail-list">
+                    <RailCheck ok={!!meta.title.trim() && !preflight.fieldErrors.title} label={`Title (${SUBMISSION_LIMITS.titleMin}–${SUBMISSION_LIMITS.titleMax})`} onJump={() => focusField('title')} />
+                    <RailCheck ok={!!meta.credit.trim() && !preflight.fieldErrors.credit} label={`Credit name (${SUBMISSION_LIMITS.creditMin}–${SUBMISSION_LIMITS.creditMax})`} onJump={() => focusField('credit')} />
+                    <RailCheck ok={isSubmissionStage(meta.stage)} label="Tested era chosen" onJump={() => focusField('stage')} />
+                    <RailCheck ok={!preflight.fieldErrors.rd} label={`Realm Depth valid (${SUBMISSION_LIMITS.rdMin}–${SUBMISSION_LIMITS.rdMax} or blank)`} onJump={() => focusField('rd')} />
+                    <RailCheck ok={!preflight.fieldErrors.tags} label={`Tags (max ${SUBMISSION_LIMITS.tagsMax})`} onJump={() => focusField('tags')} />
+                    <RailCheck ok={!!meta.summary.trim() && !preflight.fieldErrors.summary} label={`Summary (${SUBMISSION_LIMITS.summaryMin}–${SUBMISSION_LIMITS.summaryMax})`} onJump={() => focusField('summary')} />
+                    <RailCheck ok={!preflight.fieldErrors.plannerUrl && !preflight.fieldErrors.sourceUrl} label="Provenance links valid" onJump={() => focusField(preflight.fieldErrors.plannerUrl ? 'plannerUrl' : 'sourceUrl')} />
+                  </ul>
+                </div>
+
+                <div className="submit-rail-section">
+                  <h3>Commentary</h3>
+                  <ul className="submit-rail-list">
+                    <RailCheck
+                      ok={!preflight.fieldErrors.commentary && commentaryCombinedCount <= SUBMISSION_LIMITS.commentaryTotalMax}
+                      label={`Combined author text (${commentaryCombinedCount}/${SUBMISSION_LIMITS.commentaryTotalMax})`}
+                      onJump={() => focusField('commentary')}
+                    />
+                    <RailCheck
+                      ok={!!normalizedFieldText(meta.strategy) && !preflight.fieldErrors.strategy}
+                      label={`${COMMENTARY_FIELD_LABELS.strategy} (${strategyCount}/${SUBMISSION_LIMITS.strategyMax})`}
+                      onJump={() => focusField('strategy')}
+                    />
+                    {SUBMISSION_COMMENTARY_FIELDS.map((field) => {
+                      const count = charLen(normalizedFieldText(meta[field.key]));
+                      return (
+                        <RailCheck
+                          key={field.key}
+                          ok={!preflight.fieldErrors[field.key]}
+                          label={`${field.label} (${count}/${field.max})`}
+                          onJump={() => focusField(field.key)}
+                        />
+                      );
+                    })}
+                    <RailCheck
+                      ok={!preflight.fieldErrors.contentWarnings}
+                      label={`${COMMENTARY_FIELD_LABELS.contentWarnings} (${warningEntries.length}/${SUBMISSION_LIMITS.contentWarningsMax})`}
+                      onJump={() => focusField('contentWarnings')}
+                    />
+                    {filledSlotEntries.length === 0 ? (
+                      <li className="is-neutral">
+                        <Info size={12} aria-hidden="true" />
+                        <span>Slot commentary (no filled slots)</span>
+                      </li>
+                    ) : filledSlotEntries.map(({ slot, index: slotIndex }) => {
+                      const rawNote = typeof meta.slotNotes?.[slotIndex] === 'string'
+                        ? meta.slotNotes[slotIndex]
+                        : (slot?.notes ?? '');
+                      const count = charLen(normalizedFieldText(rawNote));
+                      return (
+                        <RailCheck
+                          key={`slot-note-${slotIndex}`}
+                          ok={!preflight.fieldErrors.slotNotes}
+                          label={`Slot ${slotIndex + 1} commentary (${count}/${SUBMISSION_LIMITS.slotNotesMax})`}
+                          onJump={() => focusField('slotNotes')}
+                        />
+                      );
+                    })}
+                  </ul>
+                </div>
+
+                <div className="submit-action-wrap" id="submit-action" tabIndex={-1}>
+                  <button type="submit" className="btn btn-primary btn-lg btn-block submit-submit-btn" disabled={!ready} onClick={() => { if (!ready) setSubmitAttempted(true); }}>
+                    <Send size={14} aria-hidden="true" /> Copy packet &amp; open GitHub issue
+                  </button>
+                  <p className="submit-rail-note submit-rail-foot">
+                    Builds the packet, saves a local receipt, copies the JSON, and opens the GitHub issue form in a new tab.
+                    A GitHub account is required to post.
+                  </p>
+                </div>
+              </section>
             </div>
           </aside>
         </form>

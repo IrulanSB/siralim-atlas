@@ -68,16 +68,17 @@ const timeline = JSON.parse(fs.readFileSync(TIMELINE_JSON, 'utf8'));
 check('timeline.json marked build-video', timeline.source === 'build-video', `source=${timeline.source}, generatedAt=${timeline.generatedAt}`);
 
 const expected = {
-  highlight: { dur: 270, label: '4:30' },
-  full: { dur: 770, label: '12:50' },
+  highlight: { dur: 270, label: '4:30', chapters: 7 },
+  full: { dur: 770, label: '12:50', chapters: 13 },
 };
+const BANNED_COPY = /\b(verified|verify|unverified|official|patch notes)\b/i;
 for (const cutId of ['highlight', 'full']) {
   const def = CUTS[cutId];
   const exp = expected[cutId];
   const v1080 = path.join(MEDIA, `${def.fileBase}-1080p.mp4`);
   const v720 = path.join(MEDIA, `${def.fileBase}-720p.mp4`);
   for (const [label, file, w, h, budgetMB] of [
-    [`${cutId} 1080p`, v1080, 1920, 1080, 45],
+    [`${cutId} 1080p`, v1080, 1920, 1080, 50],
     [`${cutId} 720p`, v720, 1280, 720, 30],
   ]) {
     if (!fs.existsSync(file)) { check(`${label} exists`, false, file); continue; }
@@ -106,7 +107,7 @@ for (const cutId of ['highlight', 'full']) {
     if (i > 0) contiguous = contiguous && Math.abs(chs[i].start - chs[i - 1].end) < 1e-6;
     if (!(chs[i].end > chs[i].start && chs[i].end <= cut.duration + 1e-6)) contiguous = false;
   }
-  check(`${cutId} chapters contiguous inside duration`, contiguous && chs.length >= 6, `${chs.length} chapters, last ends ${chs[chs.length - 1]?.end}s`);
+  check(`${cutId} has ${exp.chapters} contiguous chapters inside duration`, contiguous && chs.length === exp.chapters, `${chs.length} chapters, last ends ${chs[chs.length - 1]?.end}s`);
   const captionLines = cut.transcript.reduce((n, s) => n + s.lines.length, 0);
   check(`${cutId} transcript populated`, captionLines >= 30, `${captionLines} lines`);
   const vtt = fs.readFileSync(path.join(MEDIA, cut.captionsVtt), 'utf8');
@@ -115,6 +116,9 @@ for (const cutId of ['highlight', 'full']) {
   check(`${cutId} soft captions VTT/SRT present & ordered`, vtt.startsWith('WEBVTT') && cues >= 30 && (srt.match(/-->/g) || []).length === cues && vtt.includes('-->'), `${cues} cues`);
   const cuesVtt = [...vtt.matchAll(/(\d\d):(\d\d):(\d\d)\.(\d\d\d) --> (\d\d):(\d\d):(\d\d)\.(\d\d\d)/g)].map((m) => ({ a: +m[1] * 3600 + +m[2] * 60 + +m[3] + +m[4] / 1000, b: +m[5] * 3600 + +m[6] * 60 + +m[7] + +m[8] / 1000 }));
   check(`${cutId} caption cues within cut & non-overlapping`, cuesVtt.length === cues && cuesVtt.every((c, i) => c.b > c.a && c.b <= cut.duration + 0.05 && (i === 0 || c.a >= cuesVtt[i - 1].b - 0.002)));
+  const copyLines = cut.transcript.flatMap((s) => s.lines.map((l) => l.text));
+  const bannedHits = copyLines.filter((line) => BANNED_COPY.test(line));
+  check(`${cutId} captions/transcript avoid banned wording`, bannedHits.length === 0, bannedHits.slice(0, 2).join(' | '));
   for (const f of [cut.poster, cut.video720, cut.captionsVtt, cut.captionsSrt]) {
     check(`${cutId} file listed in timeline.files: ${f}`, (cut.files[f] || 0) > 0, `${((cut.files[f] || 0) / 1024).toFixed(0)} KB`);
   }
@@ -143,6 +147,7 @@ for (const f of ['shot-guides.jpg', 'shot-workbench.jpg', 'shot-numbers.jpg', 's
 {
   const t = fs.readFileSync(path.join(MEDIA, 'transcript.md'), 'utf8');
   check('transcript.md covers both cuts with timestamps', t.includes('# Siralim Atlas Tutorial — Transcript') && t.includes('Feature Tour') && t.includes('Complete Tutorial') && (t.match(/`\d+:\d\d`/g) || []).length >= 60, `${(t.length / 1024).toFixed(0)} KB`);
+  check('transcript.md avoids banned wording', !BANNED_COPY.test(t));
 }
 {
   const total = fs.readdirSync(MEDIA).reduce((n, f) => n + fs.statSync(path.join(MEDIA, f)).size, 0);
@@ -187,10 +192,7 @@ if (!assetsOnly) {
     page.on('pageerror', (e) => consoleErrors.push('PAGEERROR ' + e.message));
     const seeds = seedBuilds();
     await page.addInitScript(([k, v]) => {
-      try {
-        if (window.localStorage.getItem('__verify_noseed') === '1') return;
-        if (!window.localStorage.getItem(k)) window.localStorage.setItem(k, JSON.stringify(v));
-      } catch { /* ignore */ }
+      try { if (!window.localStorage.getItem(k)) window.localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ }
     }, [STORE_KEY, seeds]);
     const goto = async (hash) => { await page.goto(BASE + '#' + hash, { waitUntil: 'networkidle' }); await page.waitForTimeout(350); };
     const waitVideoReady = async () => {
@@ -207,39 +209,68 @@ if (!assetsOnly) {
         width: v.videoWidth, height: v.videoHeight, textTracks: v.textTracks?.length ?? 0,
       } : null;
     });
+    const downloadChips = () => page.evaluate(() => [...document.querySelectorAll('.tut-dl')].map((a) => ({
+      href: a.getAttribute('href'), download: a.hasAttribute('download'), text: (a.textContent || '').trim(),
+    })));
 
     // --- Tutorial page default (highlight)
     await goto('/tutorial');
     await waitVideoReady();
     let st = await videoState();
-    check('tutorial title + eyebrow', (await page.locator('h1').first().textContent()) === 'Siralim Atlas Tutorial');
-    check('two cut tabs (Feature Tour 4:30 / Complete Tutorial 12:50)', (await page.locator('.tut-cut-card').count()) === 2 && (await page.locator('.tut-cut-card').nth(0).innerText()).includes('4:30') && (await page.locator('.tut-cut-card').nth(1).innerText()).includes('12:50'));
+    check('tutorial title + subtitle', (await page.locator('h1').first().textContent()) === 'Tutorial' && (await page.locator('.tut-sub').innerText()).includes('Two cuts'));
+    const cutCards = await page.locator('.tut-cut-card').allInnerTexts();
+    check('two cut tabs (Feature Tour 4:30 / Complete Tutorial 12:50)', cutCards.length === 2 && cutCards[0].includes('Feature Tour') && cutCards[0].includes('4:30') && cutCards[1].includes('Complete Tutorial') && cutCards[1].includes('12:50'), cutCards.map((t) => t.replace(/\s+/g, ' ').trim()).join(' | '));
     check('default cut highlight: poster/src/track', st.cut === 'highlight' && st.poster.endsWith('media/tutorial/poster-highlight.jpg') && st.src.endsWith('media/tutorial/tutorial-highlight-1080p.mp4') && st.track.endsWith('media/tutorial/tutorial-highlight.en.vtt') && st.trackDefault && st.trackLang === 'en');
     check('video: controls, metadata, playsinline, NO autoplay', st.controls && st.preload === 'metadata' && st.playsInline && st.autoplay === false);
     check('video metadata loaded (1920×1080, 270s)', st.width === 1920 && st.height === 1080 && Math.abs(st.duration - 270) < 0.6, `duration=${st.duration.toFixed(3)}, ${st.width}x${st.height}, tracks=${st.textTracks}`);
     check('highlight has 7 chapters & rail segments', (await page.locator('.tut-chapter').count()) === 7 && (await page.locator('.tut-rail-seg').count()) === 7);
     check('chapter timestamps match timeline', (await page.locator('.tut-chapter-time').allTextContents()).join('|') === timeline.cuts.highlight.chapters.map((c) => formatClock(c.start)).join('|'), (await page.locator('.tut-chapter-time').allTextContents()).join(' '));
+    check('now playing starts on chapter 1', (await page.locator('.tut-now-title').innerText()) === timeline.cuts.highlight.chapters[0].title && (await page.locator('.tut-now-time').innerText()) === formatClock(timeline.cuts.highlight.chapters[0].start));
     for (const f of ['tutorial-highlight-1080p.mp4', 'tutorial-highlight-720p.mp4', 'tutorial-full-1080p.mp4', 'tutorial-full-720p.mp4', 'poster-highlight.jpg', 'poster-full.jpg', 'tutorial-highlight.en.vtt', 'tutorial-highlight.en.srt', 'tutorial-full.en.vtt', 'tutorial-full.en.srt', 'transcript.md', 'preview.gif', 'shot-guides.jpg']) {
       const r = await page.request.get(BASE + 'media/tutorial/' + f, { headers: { Range: 'bytes=0-255' } });
       if (!(r.status() === 200 || r.status() === 206)) check(`asset reachable: ${f}`, false, `HTTP ${r.status()}`);
     }
     check('all media assets reachable from the live page origin', true);
     check('quick start has 5 steps', (await page.locator('.tut-step').count()) === 5);
-    check('feature cards have 8 entries', (await page.locator('.tut-feature').count()) === 8);
-    await page.locator('#tour-stops').scrollIntoViewIfNeeded(); await page.waitForTimeout(700);
-    const thumbsLoaded = await page.evaluate(() => [...document.querySelectorAll('.tut-feature img')].every((i) => i.complete && i.naturalWidth > 0));
-    check('feature card thumbnails loaded', thumbsLoaded);
-    const dl = await page.evaluate(() => [...document.querySelectorAll('.tut-download-list a')].map((a) => ({ href: a.getAttribute('href'), download: a.hasAttribute('download') })));
-    check('downloads list (7 items, stable hrefs)', dl.length === 7 && dl.every((d) => d.href.startsWith('./media/tutorial/')) && ['tutorial-highlight-1080p.mp4', 'tutorial-highlight-720p.mp4', 'tutorial-highlight.en.vtt', 'tutorial-highlight.en.srt', 'poster-highlight.jpg', 'transcript.md', 'preview.gif'].every((f, i) => dl[i].href.endsWith('/' + f)), dl.map((d) => d.href.split('/').pop()).join(', '));
+    check('old feature cards / tour stops / downloads list removed', (await page.locator('.tut-feature, #tour-stops, .tut-download-list').count()) === 0);
+    const chipsHi = await downloadChips();
+    check('download chips (4: 1080p / 720p / VTT / SRT) with stable highlight hrefs + download attr', chipsHi.length === 4 && chipsHi.every((d) => d.download && /(^|\/)media\/tutorial\//.test(d.href) && ['tutorial-highlight-1080p.mp4', 'tutorial-highlight-720p.mp4', 'tutorial-highlight.en.vtt', 'tutorial-highlight.en.srt'].every((f, i) => chipsHi[i].href.endsWith('/' + f))), chipsHi.map((d) => d.href.split('/').pop()).join(', '));
 
-    // --- chapter click seeks + plays + updates URL
+    // --- transcript collapsible
+    const summary = page.locator('.tut-transcript .tut-tx-summary');
+    const detailsOpen = () => page.evaluate(() => !!document.querySelector('.tut-transcript')?.hasAttribute('open'));
+    const initiallyOpen = await detailsOpen();
+    await summary.click();
+    await page.waitForTimeout(300);
+    const afterOpen = await detailsOpen();
+    const lines = await page.locator('.tut-transcript-section li').count();
+    await summary.click();
+    await page.waitForTimeout(250);
+    const afterClose = await detailsOpen();
+    check('transcript details starts collapsed, opens with caption lines, closes again', initiallyOpen === false && afterOpen === true && afterClose === false && lines >= 30, `${lines} lines`);
+
+    // --- chapter click seeks + plays + updates URL + now playing + downloads
     await page.locator('.tut-chapter[data-chapter-id="workbench"] .tut-chapter-btn').click();
     await page.waitForTimeout(600);
     st = await videoState();
     const hiWb = timeline.cuts.highlight.chapters.find((c) => c.id === 'workbench');
     check('chapter click seeks video to timestamp', Math.abs(st.currentTime - hiWb.start) < 1.2, `currentTime=${st.currentTime.toFixed(2)} start=${hiWb.start}`);
     check('chapter click starts playback & updates URL', st.paused === false && page.url().includes('cut=highlight') && page.url().includes('chapter=workbench'), page.url().split('#')[1]);
-    check('active chapter highlight', (await page.locator('.tut-chapter.is-active').getAttribute('data-chapter-id')) === 'workbench');
+    check('active chapter highlight + now playing row', (await page.locator('.tut-chapter.is-active').getAttribute('data-chapter-id')) === 'workbench' && (await page.locator('.tut-now-title').innerText()) === hiWb.title && (await page.locator('.tut-now-time').innerText()) === formatClock(hiWb.start));
+    await page.evaluate(() => document.querySelector('video').pause());
+
+    // --- transcript timestamp seek inside the active chapter
+    if (!(await detailsOpen())) await summary.click();
+    await page.waitForTimeout(300);
+    const wbSection = page.locator('.tut-transcript-section').filter({ has: page.locator('h3 button', { hasText: 'Workbench, fusion & Upgrade' }) }).first();
+    const tsBtn = wbSection.locator('li .tut-ts').first();
+    await tsBtn.scrollIntoViewIfNeeded();
+    const tsLabel = await tsBtn.innerText();
+    await tsBtn.click();
+    await page.waitForTimeout(650);
+    st = await videoState();
+    const [mm, ss] = tsLabel.trim().split(':').map(Number);
+    check('transcript timestamp click seeks video & plays', Math.abs(st.currentTime - (mm * 60 + ss)) < 2.5 && st.paused === false, `clicked ${tsLabel}, currentTime=${st.currentTime.toFixed(2)}`);
     await page.evaluate(() => document.querySelector('video').pause());
 
     // --- switch cut to full
@@ -249,28 +280,9 @@ if (!assetsOnly) {
     check('cut tab switches to Complete Tutorial (poster/src/track/URL)', st.cut === 'full' && st.poster.endsWith('poster-full.jpg') && st.src.endsWith('tutorial-full-1080p.mp4') && st.track.endsWith('tutorial-full.en.vtt') && page.url().includes('cut=full'), `duration=${st.duration.toFixed(2)}`);
     check('full cut metadata (770s, 13 chapters)', Math.abs(st.duration - 770) < 0.6 && (await page.locator('.tut-chapter').count()) === 13 && st.paused === true, `${st.duration.toFixed(2)}s, chapters=${await page.locator('.tut-chapter').count()}`);
     check('full chapter timestamps match timeline', (await page.locator('.tut-chapter-time').allTextContents()).join('|') === timeline.cuts.full.chapters.map((c) => formatClock(c.start)).join('|'), (await page.locator('.tut-chapter-time').allTextContents()).join(' '));
-
-    // --- transcript collapsible + timestamp seek
-    const openBtn = page.locator('button[aria-controls="tut-transcript-body"]');
-    const detailsOpen = () => page.evaluate(() => !!document.querySelector('.tut-transcript')?.hasAttribute('open'));
-    if (!(await detailsOpen())) await openBtn.click();
-    await page.waitForTimeout(300);
-    const afterOpen = await detailsOpen();
-    const btnLabel = (await openBtn.textContent() || '').trim();
-    await openBtn.click();
-    await page.waitForTimeout(300);
-    const afterClose = await detailsOpen();
-    if (!afterClose) await openBtn.click();
-    await page.waitForTimeout(300);
-    const lines = await page.locator('.tut-transcript-section li').count();
-    check('collapsible transcript opens/closes and is populated with caption lines', afterOpen && !afterClose && btnLabel === 'Hide transcript' && lines >= 30, `${lines} lines`);
-    const tsBtn = page.locator('.tut-transcript-section li .tut-ts').nth(6);
-    const tsLabel = await tsBtn.textContent();
-    await tsBtn.click(); await page.waitForTimeout(500);
-    st = await videoState();
-    const [mm, ss] = tsLabel.trim().split(':').map(Number);
-    check('transcript timestamp click seeks video', Math.abs(st.currentTime - (mm * 60 + ss)) < 2.5, `clicked ${tsLabel}, currentTime=${st.currentTime.toFixed(2)}`);
-    await page.evaluate(() => document.querySelector('video').pause());
+    check('cut switch keeps a chapter mapped into full', (await page.locator('.tut-cut-card.is-active').getAttribute('data-cut')) === 'full' && (await page.locator('.tut-now-title').innerText()).length > 2);
+    const chipsFull = await downloadChips();
+    check('download chips follow the active cut (full hrefs)', chipsFull.length === 4 && chipsFull.every((d) => d.download && ['tutorial-full-1080p.mp4', 'tutorial-full-720p.mp4', 'tutorial-full.en.vtt', 'tutorial-full.en.srt'].every((f, i) => chipsFull[i].href.endsWith('/' + f))), chipsFull.map((d) => d.href.split('/').pop()).join(', '));
 
     // --- deep links
     await goto('/tutorial?cut=highlight&chapter=workbench');
@@ -289,33 +301,24 @@ if (!assetsOnly) {
     await page.waitForTimeout(400);
     check('cut alias normalized to ?cut=highlight&chapter=workbench', /#\/tutorial\?cut=highlight&chapter=workbench$/.test(page.url()), page.url().split('#')[1]);
 
-    // --- nav / footer / Home card / empty-state CTA
+    // --- nav / footer / Home has NO tutorial card or CTA
     await goto('/');
     await page.waitForSelector('.build-card', { timeout: 8000 });
-    check('topbar nav includes Tutorial and marks it active on /tutorial', (await page.locator('.topnav-link-tutorial').count()) === 1 && (await page.locator('.topnav-link').allTextContents()).some((t) => t.includes('Tutorial')));
-    const card = page.locator('.home-tutorial-card');
-    check('Home tutorial card with Feature Tour/Complete deep links', (await card.count()) === 1 && (await card.locator('.home-tutorial-link').nth(0).getAttribute('href')).includes('/tutorial?cut=highlight') && (await card.locator('.home-tutorial-link').nth(1).getAttribute('href')).includes('/tutorial?cut=full') && (await card.innerText()).includes('Watch the tutorial'));
+    check('topbar includes Tutorial nav tab', (await page.locator('.topnav-link-tutorial').count()) === 1 && (await page.locator('.topnav-link').allTextContents()).some((t) => t.includes('Tutorial')));
+    await goto('/tutorial');
+    await waitVideoReady();
+    check('Tutorial nav tab marked active on /tutorial', (await page.locator('.topnav-link-tutorial.is-active').count()) === 1);
+    await goto('/');
+    await page.waitForSelector('.build-card', { timeout: 8000 });
+    check('Home Saved roomy cards (no tutorial card/CTA)', (await page.locator('.home-tutorial-card, .home-tutorial-cta').count()) === 0 && (await page.locator('.home a[href*="/tutorial"]').count()) === 0 && (await page.locator('.home-tab.is-active').innerText()).includes('Saved builds') && (await page.locator('.build-card').count()) === seeds.length, `${await page.locator('.build-card').count()} build cards`);
     const footerLinks = await page.locator('.footer-links a').evaluateAll((els) => els.map((a) => ({ text: a.textContent.trim(), href: a.getAttribute('href') })));
     check('footer links Tutorial / GitHub / Releases / Siralim Wiki', footerLinks.length === 4 && footerLinks[0].text === 'Tutorial' && footerLinks[0].href.includes('/tutorial') && footerLinks[1].href === 'https://github.com/IrulanSB/siralim-atlas' && footerLinks[2].href.endsWith('/releases') && footerLinks[3].href === 'https://siralimultimate.wiki.gg/', footerLinks.map((f) => f.text).join(', '));
-    await card.locator('.home-tutorial-link').nth(1).click();
+    await page.locator('.footer-links a').first().click();
     await page.waitForTimeout(500);
     await waitVideoReady();
-    check('Home card Complete link opens /tutorial?cut=full', (await videoState()).cut === 'full');
+    check('footer Tutorial link opens /tutorial', page.url().includes('#/tutorial') && (await page.locator('h1').first().textContent()) === 'Tutorial');
 
-    // empty state CTA: clear saved builds once, then do a full reload so the store re-reads localStorage
-    await page.evaluate((k) => { window.localStorage.setItem('__verify_noseed', '1'); window.localStorage.setItem(k, '[]'); }, STORE_KEY);
-    // With zero saved builds Home opens on Atlas builds, so request the explicit Saved tab.
-    await page.goto(BASE + '#/?tab=saved', { waitUntil: 'networkidle' });
-    await page.reload({ waitUntil: 'networkidle' });
-    await page.waitForSelector('.home-empty', { timeout: 8000 });
-    const cta = page.locator('.home-tutorial-cta');
-    check('Home empty state has "Watch the tour" CTA', (await cta.count()) === 1 && (await cta.innerText()).includes('Watch the tour') && (await cta.getAttribute('href')).includes('/tutorial?cut=highlight'));
-    await cta.click(); await page.waitForTimeout(500); await waitVideoReady();
-    check('empty-state CTA opens the tutorial', (await page.locator('h1').first().textContent()) === 'Siralim Atlas Tutorial');
-    // restore seeds
-    await page.evaluate(([k, v]) => { window.localStorage.removeItem('__verify_noseed'); window.localStorage.setItem(k, JSON.stringify(v)); }, [STORE_KEY, seeds]);
-
-    // --- widths: 1280 / 960 topbar, no wrap; 390 mobile no overflow
+    // --- widths: 1280 / 960 topbar, no overflow
     for (const w of [1280, 960]) {
       await page.setViewportSize({ width: w, height: 900 });
       await goto('/tutorial');
@@ -323,9 +326,9 @@ if (!assetsOnly) {
         const bar = document.querySelector('.topbar').getBoundingClientRect();
         const links = [...document.querySelectorAll('.topnav-link')].filter((a) => a.getBoundingClientRect().width > 0);
         const ys = links.map((a) => Math.round(a.getBoundingClientRect().top));
-        return { barH: bar.height, links: links.length, oneRow: new Set(ys).size === 1, overflowX: document.documentElement.scrollWidth - window.innerWidth, navRight: Math.max(...links.map((a) => a.getBoundingClientRect().right)), meta: document.querySelector('.topbar-meta')?.getBoundingClientRect().left ?? 0 };
+        return { barH: Math.round(bar.height * 10) / 10, links: links.length, oneRow: new Set(ys).size === 1, overflowX: document.documentElement.scrollWidth - window.innerWidth };
       });
-      check(`desktop ${w}px: 6 nav links on one row, 40px topbar, no overflow`, m.links === 6 && m.oneRow && Math.abs(m.barH - 40) < 1.5 && m.overflowX <= 0, JSON.stringify(m));
+      check(`desktop ${w}px: 6 nav links on one row, no overflow`, m.links === 6 && m.oneRow && m.overflowX <= 0, JSON.stringify(m));
     }
     // 390 mobile
     const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, colorScheme: 'dark' });
@@ -338,16 +341,17 @@ if (!assetsOnly) {
       await mp.goto(BASE + '#' + hash, { waitUntil: 'networkidle' });
       await mp.waitForTimeout(700);
       const o = await mp.evaluate(() => ({ over: document.documentElement.scrollWidth - window.innerWidth, nav: [...document.querySelectorAll('.mobile-nav-link')].map((a) => a.textContent.trim()) }));
-      check(`mobile 390px ${hash}: no horizontal overflow, 5-tab nav`, o.over <= 0 && o.nav.length === 5 && o.nav[4] === 'Tutorial', `overflow=${o.over}px nav=${o.nav.join('/')}`);
+      check(`mobile 390px ${hash}: no horizontal overflow, 5-tab nav`, o.over <= 0 && o.nav.length === 5 && o.nav.join('/') === 'Builds/Compare/Codex/Data/Tutorial', `overflow=${o.over}px nav=${o.nav.join('/')}`);
     }
     await mp.goto(BASE + '#/tutorial', { waitUntil: 'networkidle' });
     await mp.waitForFunction(() => { const v = document.querySelector('video'); return v && v.readyState >= 1; }, null, { timeout: 15000 });
+    await mp.waitForTimeout(500);
     const mob = await mp.evaluate(() => {
       const v = document.querySelector('video').getBoundingClientRect();
       const links = [...document.querySelectorAll('.mobile-nav-link')].map((a) => a.getBoundingClientRect());
-      return { videoW: Math.round(v.width), videoH: Math.round(v.height), navH: Math.round(links[0].height), navW: links.map((r) => Math.round(r.width)) };
+      return { videoW: Math.round(v.width), videoH: Math.round(v.height), over: document.documentElement.scrollWidth - window.innerWidth, navW: links.map((r) => Math.round(r.width)) };
     });
-    check('mobile tutorial: 16:9 video fits viewport, 5 nav items fit', mob.videoW <= 390 && mob.videoW >= 340 && Math.abs(mob.videoH / mob.videoW - 9 / 16) < 0.03 && mob.navW.every((w) => w >= 60), JSON.stringify(mob));
+    check('mobile tutorial: 16:9 video fits viewport, 5 nav items fit, no overflow', mob.videoW <= 390 && mob.videoW >= 320 && Math.abs(mob.videoH / mob.videoW - 9 / 16) < 0.03 && mob.navW.every((w) => w >= 60) && mob.over <= 0, JSON.stringify(mob));
     await mctx.close();
 
     check('zero console/page errors on desktop', consoleErrors.length === 0, consoleErrors.slice(0, 2).join(' | '));

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react';
+import type { CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, BookOpen, CheckCircle2, ChevronDown, ChevronRight, Copy, Download, ExternalLink, FileJson,
-  FileText, Film, FlaskConical, Layers, LayoutGrid, List, MoreHorizontal, Pencil, PlayCircle, Plus, Scale, Search, Send, Share2, ShieldCheck, SlidersHorizontal,
-  Trash2, Upload, XCircle,
+  AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, Bookmark, BookOpen, CheckCircle2, ChevronDown, ChevronRight, Copy,
+  Download, ExternalLink, FileJson, FileText, FlaskConical, LayoutGrid, List, MoreHorizontal, Pencil, Plus, Scale, Search,
+  Send, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Upload, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
@@ -16,33 +16,179 @@ import {
   stageFilterFor,
 } from '../../lib/sharedBuilds';
 import {
-  ATLAS_GUIDE_STAGES, ATLAS_STAGE_META, atlasGuideById, atlasGuidesOf, evidenceLabel,
+  ATLAS_GUIDE_STAGES, ATLAS_STAGE_META, atlasGuideById, atlasGuidesOf, buildsShareLoadout, evidenceLabel,
 } from '../../lib/atlasGuides';
 import {
   atlasGuideDifficultyOptions, atlasGuideSpecOptions, atlasGuideStageOptions, atlasGuideTagOptions, atlasTagLabel,
-  countActiveAtlasGuideFilters, difficultyLabel, EMPTY_ATLAS_GUIDE_FILTERS, filterAtlasGuides, guideStageRangeLabel,
-  guideStagesOf, guideUpdatedLabel, type AtlasGuideFilters,
+  countActiveAtlasGuideFilters, difficultyLabel, EMPTY_ATLAS_GUIDE_FILTERS, filterAtlasGuides, guideEvidenceMeta,
+  guidePitch, guideSpecAccent, guideStageRangeLabel, guideStagesOf, guideUpdatedLabel, orderGuidesForShowcase,
+  stageShortLabel, type AtlasGuideFilters,
 } from '../guides/guideModel';
 import { SUBMISSION_TAG_LABELS } from '../../lib/submissions';
-import type { AtlasGuideDifficulty, AtlasGuideRecord, AtlasGuideStageId, Build, DataIndexes, SharedBuildRecord } from '../../lib/types';
+import type {
+  AppData, AtlasGuideDifficulty, AtlasGuideRecord, AtlasGuideStageId, Build, DataIndexes, SharedBuildRecord,
+} from '../../lib/types';
 import { CreatureSprite, EmptyState, Modal } from '../../components/ui';
+import { Chip, EmptyDiorama } from '../../components/obsidian';
+import { GameIcon } from '../../components/GameIcon';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { formatDate, formatNumber } from '../../lib/format';
-import { getCut, mediaUrl, tutorialHref } from '../tutorial/tutorialData';
 import './home.css';
 
 type HomeTab = 'saved' | 'shared' | 'guides';
 type HomeView = 'rows' | 'cards';
 
 const HOME_VIEW_KEY = 'siralim.atlas.home.view';
+const ROMAN_SLOTS = ['I', 'II', 'III', 'IV', 'V', 'VI'] as const;
+
+const CLASS_RGB: Record<string, string> = {
+  chaos: '240,122,90',
+  death: '167,139,250',
+  life: '111,207,151',
+  nature: '201,192,106',
+  sorcery: '111,184,240',
+};
+
+function classRgb(klass?: string | null): string {
+  return CLASS_RGB[String(klass ?? '').toLowerCase()] ?? '217,181,106';
+}
 
 function loadHomeView(): HomeView {
   try {
-    if (typeof window !== 'undefined' && window.localStorage.getItem(HOME_VIEW_KEY) === 'cards') return 'cards';
+    if (typeof window !== 'undefined') {
+      const stored = window.localStorage.getItem(HOME_VIEW_KEY);
+      if (stored === 'rows' || stored === 'cards') return stored;
+    }
   } catch {
-    // Storage can be unavailable in private / restricted contexts; default to Rows.
+    // Storage can be unavailable in private / restricted contexts; default to Cards.
   }
-  return 'rows';
+  return 'cards';
+}
+
+function shortUpdated(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+interface SavedOriginInfo {
+  kind: 'atlas' | 'shared' | null;
+  chipLabel: string | null;
+  tooltip: string;
+  edited: boolean;
+}
+
+/**
+ * Derive the origin chip and "Locally edited" state from stored origin fields.
+ * The copy is considered edited when its semantic loadout differs from the origin snapshot.
+ */
+export function savedOriginInfo(data: AppData, build: Build): SavedOriginInfo {
+  const origin = sharedOriginOf(data, build);
+  if (origin) {
+    const entry = sharedBuildEntry(origin);
+    const edited = !!entry.build && !buildsShareLoadout(build, entry.build, data);
+    const author = origin.author || origin.credit || 'Unknown submitter';
+    return {
+      kind: 'shared',
+      chipLabel: `Shared · ${author}`,
+      tooltip: `Saved from shared build “${origin.name}” · ${author}${edited ? ' · locally edited' : ''}`,
+      edited,
+    };
+  }
+  const guide = build.originGuideId ? atlasGuideById(data, build.originGuideId) : null;
+  if (guide) {
+    const stage = build.originStageId ? (guide.stages ?? []).find((s) => s.id === build.originStageId) ?? null : null;
+    const stageLabel = stage
+      ? stageShortLabel(stage.id)
+      : build.originStageId && ATLAS_STAGE_META[build.originStageId]
+        ? stageShortLabel(build.originStageId)
+        : null;
+    const edited = !!stage?.build && !buildsShareLoadout(build, stage.build, data);
+    const fullStage = stage ? ATLAS_STAGE_META[stage.id].stageLabel : null;
+    return {
+      kind: 'atlas',
+      chipLabel: `Atlas · ${stageLabel ?? 'Guide'}`,
+      tooltip: `Saved from Atlas guide “${guide.name}”${fullStage ? ` · ${fullStage}` : ''}${edited ? ' · locally edited' : ''}`,
+      edited,
+    };
+  }
+  return { kind: null, chipLabel: null, tooltip: '', edited: false };
+}
+
+interface SavedTile {
+  slot: number;
+  name: string | null;
+  sprite: string | null;
+  klass: string | null;
+  fusionName: string | null;
+  fusionSprite: string | null;
+  fusionKlass: string | null;
+  title: string;
+}
+
+export function savedPartyTiles(build: Build, index: DataIndexes): SavedTile[] {
+  return Array.from({ length: 6 }, (_, i) => {
+    const slotNo = i + 1;
+    const slot = build.party?.[i];
+    const creature = slot?.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+    if (!creature) {
+      return {
+        slot: slotNo, name: null, sprite: null, klass: null,
+        fusionName: null, fusionSprite: null, fusionKlass: null,
+        title: `Empty slot ${ROMAN_SLOTS[i]}`,
+      };
+    }
+    const fusion = slot?.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
+    const fusedTraitName = fusion
+      ? (fusion.traitId ? index.traitById.get(fusion.traitId)?.name ?? fusion.traitName : fusion.traitName) ?? null
+      : null;
+    return {
+      slot: slotNo,
+      name: creature.name,
+      sprite: creature.sprite,
+      klass: creature.klass,
+      fusionName: fusion?.name ?? null,
+      fusionSprite: fusion?.sprite ?? null,
+      fusionKlass: fusion?.klass ?? null,
+      title: fusion
+        ? `Slot ${slotNo} · ${creature.name} · Fusion: ${fusion.name} · Fused trait: ${fusedTraitName ?? '—'}`
+        : `Slot ${slotNo} · ${creature.name}`,
+    };
+  });
+}
+
+/** Saved build party strip: six portrait tiles with gold partner pins and dashed empty slots. */
+function SavedPartyStrip({ tiles, compact = false }: { tiles: SavedTile[]; compact?: boolean }) {
+  const filled = tiles.filter((t) => t.name).length;
+  const label = filled === 0
+    ? 'No creatures chosen yet'
+    : `Party: ${tiles.filter((t) => t.name).map((t) => (t.fusionName ? `${t.name} + ${t.fusionName}` : t.name)).join(', ')}`;
+  return (
+    <div className={`build-party h-strip${compact ? ' is-compact' : ''}`} aria-label={label}>
+      {tiles.map((t) => (t.name ? (
+        <span
+          className="h-tile build-party-chip"
+          key={t.slot}
+          style={{ '--sc-rgb': classRgb(t.klass) } as CSSProperties}
+          title={t.title}
+        >
+          <span className="h-tile-slot" aria-hidden="true">{ROMAN_SLOTS[t.slot - 1]}</span>
+          <CreatureSprite name={t.name} sprite={t.sprite} klass={t.klass} size="md" />
+          {t.fusionName && (
+            <span className="h-partner" aria-hidden="true">
+              <CreatureSprite name={t.fusionName} sprite={t.fusionSprite} klass={t.fusionKlass} size="xs" />
+            </span>
+          )}
+        </span>
+      ) : (
+        <span className="h-tile is-empty" key={t.slot} title={`Empty slot ${ROMAN_SLOTS[t.slot - 1]}`}>
+          <span className="h-tile-slot" aria-hidden="true">{ROMAN_SLOTS[t.slot - 1]}</span>
+          <Plus size={13} aria-hidden="true" />
+        </span>
+      )))}
+    </div>
+  );
 }
 
 interface PartyChip {
@@ -54,11 +200,11 @@ interface PartyChip {
   slot: number;
 }
 
-/** Compact 6-sprite strip (24px class-tinted sprites, gold "+" fusion marker). */
+/** Compact 6-sprite strip used by Shared builds (24px sprites, gold "+" fusion marker). */
 function PartyStrip({ chips, filled }: { chips: PartyChip[]; filled: number }) {
   const names = chips.map((c) => (c.fusion ? `${c.name} + ${c.fusion}` : c.name));
   return (
-    <div className="build-party" aria-label={filled === 0 ? 'No creatures chosen yet' : `Party: ${names.join(', ')}`}>
+    <div className="build-party shared-party" aria-label={filled === 0 ? 'No creatures chosen yet' : `Party: ${names.join(', ')}`}>
       {chips.map((c) => (
         <span
           className="build-party-chip"
@@ -70,8 +216,26 @@ function PartyStrip({ chips, filled }: { chips: PartyChip[]; filled: number }) {
         </span>
       ))}
       {filled === 0 && <span className="build-empty-party">No creatures chosen yet</span>}
-      {chips.length > 0 && <span className="build-party-names" aria-hidden="true">{names.join(' · ')}</span>}
     </div>
+  );
+}
+
+/** Hexagonal spec seal around a GameIcon spec glyph. */
+function SpecSeal({ specId, label, rgb, size = 20, small = false }: {
+  specId: string | null | undefined;
+  label: string;
+  rgb: string;
+  size?: number;
+  small?: boolean;
+}) {
+  return (
+    <span
+      className={`h-seal${small ? ' is-sm' : ''}`}
+      style={{ '--seal-rgb': rgb } as CSSProperties}
+      aria-hidden="true"
+    >
+      <GameIcon kind="spec" id={specId || 'spec:deprived'} size={size} label={label} />
+    </span>
   );
 }
 
@@ -102,81 +266,148 @@ function safeHttpsUrl(raw: string | null | undefined): string | null {
   }
 }
 
-/** Compact Atlas builds row (~66px desktop; stacked card on mobile). */
-function AtlasGuideRow({ guide, index }: { guide: AtlasGuideRecord; index: DataIndexes }) {
+/** Decorative rune arcs behind the Atlas showcase party fan. */
+function RuneArcs() {
+  return (
+    <svg className="h-rune-arcs" viewBox="0 0 200 200" fill="none" stroke="currentColor" aria-hidden="true" focusable="false">
+      <circle cx="100" cy="100" r="88" strokeWidth="1" strokeDasharray="2 7" />
+      <circle cx="100" cy="100" r="68" strokeWidth="1.2" strokeDasharray="20 7" />
+      <circle cx="100" cy="100" r="46" strokeWidth="1" opacity=".7" />
+      <path d="M100 22 178 100 100 178 22 100z" strokeWidth="1.2" />
+      <path d="M100 58 142 100 100 142 58 100z" strokeWidth="1" opacity=".8" />
+      <path d="M100 4v20M100 176v20M4 100h20M176 100h20" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+/** Atlas showcase card: fanned endgame party band, one-liner pitch, 5-stage timeline. */
+function AtlasGuideCard({ guide, index, pos }: { guide: AtlasGuideRecord; index: DataIndexes; pos: number }) {
   const stages = guideStagesOf(guide);
   const presentIds = new Set(stages.map((s) => s.id));
+  const accent = guideSpecAccent(guide);
   const specName = guide.specName || index.specById.get(guide.specializationId)?.name || guide.specializationId;
   const tags = Array.isArray(guide.tags) ? guide.tags : [];
-  const endgameId = presentIds.has('endgame') ? 'endgame' : stages[stages.length - 1]?.id ?? null;
-  const endgameLabel = presentIds.has('endgame') ? 'Open endgame' : endgameId ? `Open ${ATLAS_STAGE_META[endgameId].label}` : 'No stages';
+  const endgameStage = stages.find((s) => s.id === 'endgame') ?? stages[stages.length - 1] ?? null;
+  const endgameId = endgameStage?.id ?? null;
   const base = `/guides/${encodeURIComponent(guide.slug)}`;
-  const gaps = guide.evidence.knownModelGaps ?? [];
+  const gaps = Array.isArray(guide.evidence?.knownModelGaps) ? guide.evidence.knownModelGaps : [];
+  const party = (endgameStage?.build?.party ?? [])
+    .map((slot) => (slot?.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null))
+    .filter((c): c is NonNullable<typeof c> => !!c)
+    .slice(0, 6);
+  const center = (party.length - 1) / 2;
+  const cardVars = {
+    '--i': pos,
+    '--sc-rgb': accent.rgb,
+    '--sc': accent.c,
+    '--sc2': accent.c2,
+  } as CSSProperties;
+
   return (
-    <article className="lib-row atlas-row" data-guide-slug={guide.slug}>
-      <div className="atlas-row-main">
-        <div className="atlas-row-top">
-          <Link to={base} className="atlas-row-name" title={`Open ${guide.name} guide`}>{guide.name}</Link>
-          <span className="atlas-badge"><BookOpen size={11} aria-hidden="true" /> Atlas curated</span>
-          <span className="spec-tag" title="Specialization">{specName}</span>
-          <span className={`guide-diff guide-diff-${guide.difficulty}`}>{difficultyLabel(guide.difficulty)}</span>
-          {tags.slice(0, 2).map((tag) => (
-            <span className="shared-tag" key={tag}>{atlasTagLabel(tag)}</span>
-          ))}
-          {tags.length > 2 && (
-            <span className="shared-tag shared-tag-more" title={tags.slice(2).map(atlasTagLabel).join(', ')}>
-              +{tags.length - 2}
+    <article
+      className="h-atlas-card obs-panel obs-lift atlas-row"
+      data-guide-slug={guide.slug}
+      data-guide-id={guide.id}
+      style={cardVars}
+    >
+      <span className="h-sheen" aria-hidden="true" />
+      <div className="h-ahero">
+        <RuneArcs />
+        <span className="h-curated"><Sparkles size={10} aria-hidden="true" /> Atlas curated</span>
+        <span className={`h-diff h-diff-${guide.difficulty}`}>{difficultyLabel(guide.difficulty)}</span>
+        <div className="h-fan" aria-hidden="true">
+          {party.length > 0 ? party.map((c, i) => {
+            const off = i - center;
+            return (
+              <span
+                key={`${c.id}-${i}`}
+                className="h-fan-pos"
+                style={{
+                  '--fr': `${(off * 4.4).toFixed(1)}deg`,
+                  '--fy': `${(Math.abs(off) * 2.6).toFixed(1)}px`,
+                  '--fi': i,
+                  zIndex: 20 - Math.round(Math.abs(off) * 2),
+                } as CSSProperties}
+                title={c.name}
+              >
+                <CreatureSprite name={c.name} sprite={c.sprite} klass={c.klass} size="lg" />
+              </span>
+            );
+          }) : (
+            <span className="h-fan-fallback">
+              <GameIcon kind="spec" id={guide.specializationId} size={42} label={specName} />
             </span>
           )}
         </div>
-        <div className="atlas-row-meta">
-          <span className="atlas-stages-label">{guideStageRangeLabel(guide)}</span>
-          <span
-            className="atlas-evidence"
-            title={`${evidenceLabel(guide.evidence)} — ${guide.evidence.summary}${gaps.length ? ` · ${gaps.length} known model gap${gaps.length === 1 ? '' : 's'}` : ''}`}
-          >
-            {evidenceLabel(guide.evidence)}
-          </span>
-          <span className="build-updated" title={guide.updatedAt}>{guideUpdatedLabel(guide)}</span>
-        </div>
-        <p className="atlas-row-summary" title={guide.summary}>{guide.summary}</p>
       </div>
-      <div className="atlas-row-side">
+      <div className="h-abody">
+        <div className="h-atop">
+          <SpecSeal specId={guide.specializationId} label={specName} rgb={accent.rgb} size={16} small />
+          <h3 className="h-aname">
+            <Link to={base} className="atlas-row-name" title={`Open ${guide.name} guide`}>{guide.name}</Link>
+          </h3>
+        </div>
+        <div className="h-asub">
+          <span className="h-spec-tag"><i aria-hidden="true" />{specName}</span>
+          {tags.length > 0 && <span className="h-atags">{tags.map(atlasTagLabel).join(' · ')}</span>}
+        </div>
+        <p className="h-asum">{guidePitch(guide)}</p>
         <div
-          className="atlas-mini-steps"
+          className="h-timeline atlas-mini-steps"
           role="group"
           aria-label={`Stages in ${guide.name}: ${stages.map((s) => ATLAS_STAGE_META[s.id].label).join(', ') || 'none'}`}
         >
+          <span className="h-tl-track" aria-hidden="true"><span className="h-tl-fill" /></span>
           {ATLAS_GUIDE_STAGES.map((id) => {
+            const stage = stages.find((s) => s.id === id);
             const meta = ATLAS_STAGE_META[id];
-            const present = presentIds.has(id);
-            return present ? (
+            const label = stageShortLabel(id);
+            const isEnd = id === (endgameId ?? 'endgame');
+            return stage ? (
               <Link
                 key={id}
                 to={`${base}/${id}`}
-                className="atlas-mini-step is-present"
-                title={`${meta.stageLabel} — open stage snapshot`}
-                aria-label={`Open ${guide.name} ${meta.stageLabel}`}
+                className={`h-tl-node atlas-mini-step is-present${isEnd ? ' is-end' : ''}`}
+                title={`${label} · RD ${stage.rdTarget} target`}
+                aria-label={`${label} stage, RD ${stage.rdTarget} target`}
                 data-stage-id={id}
+                data-rd={stage.rdTarget}
               >
-                <span className="atlas-mini-dot" aria-hidden="true" />
+                <span className="h-tl-pin"><span className="h-tl-dot" /></span>
+                <span className="h-tl-label">{label}</span>
               </Link>
             ) : (
-              <span key={id} className="atlas-mini-step is-missing" title={`${meta.label} not in this guide`} data-stage-id={id} aria-hidden="true" />
+              <span
+                key={id}
+                className="h-tl-node atlas-mini-step is-missing"
+                title={`${meta.label} not in this guide`}
+                data-stage-id={id}
+                aria-hidden="true"
+              >
+                <span className="h-tl-pin"><span className="h-tl-dot" /></span>
+                <span className="h-tl-label">{label}</span>
+              </span>
             );
           })}
         </div>
-        <div className="atlas-row-actions">
-          <Link to={base} className="btn btn-sm btn-gold atlas-view-link">View guide</Link>
+        <div className="h-ameta">
+          <span className="h-ameta-l atlas-evidence" title={evidenceLabel(guide.evidence)}>
+            <span className="h-dot h-dot-ok" aria-hidden="true" />{guideEvidenceMeta(guide)}
+          </span>
+          <span className="h-ameta-r">{gaps.length} known gap{gaps.length === 1 ? '' : 's'}</span>
+        </div>
+        <div className="h-aactions">
+          <Link to={base} className="btn btn-primary h-atlas-view atlas-view-link">View guide</Link>
           {endgameId ? (
-            <Link to={`${base}/${endgameId}`} className="btn btn-sm btn-ghost atlas-endgame-link">
-              {endgameLabel} <ChevronRight size={13} aria-hidden="true" />
+            <Link to={`${base}/${endgameId}`} className="btn btn-ghost h-atlas-end atlas-endgame-link">
+              {stageShortLabel(endgameId)} <ArrowRight size={13} aria-hidden="true" />
             </Link>
           ) : (
-            <span className="btn btn-sm btn-ghost is-disabled" aria-disabled="true">{endgameLabel}</span>
+            <span className="btn btn-ghost h-atlas-end is-disabled" aria-disabled="true">No stages</span>
           )}
         </div>
       </div>
+      <span className="sr-only">{guideStageRangeLabel(guide)}</span>
     </article>
   );
 }
@@ -196,40 +427,6 @@ function sharedPartyBadge(rec: SharedBuildRecord): { text: string; partial: bool
   return count < 6
     ? { text: `Partial party · ${count}/6 creatures`, partial: true }
     : { text: `${count}/6 creatures`, partial: false };
-}
-
-/** Slim tutorial banner: thumbnail + Feature Tour / Complete deep links. */
-function HomeTutorialCard() {
-  const tour = getCut('highlight');
-  const full = getCut('full');
-  return (
-    <aside className="home-tutorial-card" aria-label="Watch the Siralim Atlas tutorial">
-      <Link to={tutorialHref('highlight')} className="home-tutorial-thumb" tabIndex={-1} aria-hidden="true">
-        <img
-          src={mediaUrl(tour.poster)}
-          alt=""
-          width={160}
-          height={90}
-          loading="lazy"
-          decoding="async"
-          onError={(e) => { e.currentTarget.style.display = 'none'; }}
-        />
-        <span className="home-tutorial-play"><PlayCircle size={15} aria-hidden="true" /></span>
-      </Link>
-      <div className="home-tutorial-copy">
-        <span className="home-tutorial-title">Watch the tutorial</span>
-        <span className="home-tutorial-sub">Real app capture · captions + music · no voice-over</span>
-      </div>
-      <div className="home-tutorial-links">
-        <Link to={tutorialHref('highlight')} className="home-tutorial-link is-primary">
-          <PlayCircle size={13} aria-hidden="true" /> Feature Tour <span className="home-tutorial-time">{tour.durationLabel}</span>
-        </Link>
-        <Link to={tutorialHref('full')} className="home-tutorial-link">
-          <Film size={13} aria-hidden="true" /> Complete <span className="home-tutorial-time">{full.durationLabel}</span>
-        </Link>
-      </div>
-    </aside>
-  );
 }
 
 export function HomePage() {
@@ -438,6 +635,7 @@ export function HomePage() {
     tag: guideTag,
   }), [query, guideSpec, guideStage, guideDifficulty, guideTag]);
   const filteredGuides = useMemo(() => filterAtlasGuides(guides, guideFilters, index), [guides, guideFilters, index]);
+  const showcaseGuides = useMemo(() => orderGuidesForShowcase(filteredGuides), [filteredGuides]);
   const guideSpecOptions = useMemo(() => atlasGuideSpecOptions(guides, index), [guides, index]);
   const guideStageOptions = useMemo(() => atlasGuideStageOptions(guides), [guides]);
   const guideDifficultyOptions = useMemo(() => atlasGuideDifficultyOptions(guides), [guides]);
@@ -547,6 +745,23 @@ export function HomePage() {
     }
     return filtered;
   }, [builds, savedSpec, savedLegality, savedSort, savedValidation, q, index]);
+
+  // Sprites for the empty Saved builds diorama: real endgame party from the first Atlas guide with sprites.
+  const dioramaSprites = useMemo(() => {
+    for (const g of guides) {
+      const stage = (g.stages ?? []).find((s) => s.id === 'endgame') ?? (g.stages ?? [])[(g.stages ?? []).length - 1];
+      const creatures = (stage?.build?.party ?? [])
+        .map((slot) => (slot?.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null))
+        .filter((c): c is NonNullable<typeof c> => !!c)
+        .slice(0, 6);
+      if (creatures.length > 0) {
+        return creatures.map((c, i) => (
+          <CreatureSprite key={`${c.id}-${i}`} name={c.name} sprite={c.sprite} klass={c.klass} size="sm" />
+        ));
+      }
+    }
+    return [];
+  }, [guides, index]);
 
   useEffect(() => {
     if (!menuOpenId) return;
@@ -670,13 +885,6 @@ export function HomePage() {
     beginRename(build);
   };
 
-  const handleRowClick = (e: ReactMouseEvent<HTMLDivElement>, build: Build) => {
-    if (e.defaultPrevented) return;
-    const target = e.target instanceof Element ? e.target.closest('a, button, input, select, textarea') : null;
-    if (target) return;
-    navigate(`/build/${build.id}`);
-  };
-
   const uniqueBuildName = (base: string): string => {
     const existing = new Set(builds.map((b) => b.name.toLowerCase()));
     if (!existing.has(base.toLowerCase())) return base;
@@ -709,7 +917,7 @@ export function HomePage() {
   };
 
   const partyChips = (build: Build, limit = 6): PartyChip[] => {
-    const out: { key: string; name: string; sprite: string | null; klass: string | null; fusion: string | null; slot: number }[] = [];
+    const out: PartyChip[] = [];
     build.party.forEach((s, i) => {
       const c = s.creatureId ? index.creatureById.get(s.creatureId) : null;
       if (!c) return;
@@ -725,288 +933,547 @@ export function HomePage() {
   const filterCount = activeTab === 'shared' ? sharedFilterCount : activeTab === 'guides' ? guideFilterCount : savedFilterCount;
   const filtersPopoverId = 'home-filters-pop';
   const searchPlaceholder = activeTab === 'guides'
-    ? 'Search Atlas builds, specs, creatures, tags…'
+    ? 'Search Atlas guides, specs, creatures…'
     : activeTab === 'shared'
       ? 'Search shared builds, submitters, specs, creatures…'
       : 'Search saved builds, creatures, specs…';
   const searchLabel = activeTab === 'guides' ? 'Search Atlas builds' : activeTab === 'shared' ? 'Search shared builds' : 'Search saved builds';
   const filtersLabel = activeTab === 'guides' ? 'Filter Atlas builds' : activeTab === 'shared' ? 'Filter shared builds' : 'Filter saved builds';
 
+  // Shared overflow ("More") menu, reused by both Cards and Rows views.
+  const renderCardMenu = (b: Build, menuOpen: boolean) => (
+    <div className="card-menu" data-menu-id={b.id} onClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        className={`btn btn-sm btn-ghost card-menu-trigger${menuOpen ? ' is-open' : ''}`}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-controls={`saved-card-menu-${b.id}`}
+        aria-label={`More actions for ${b.name}`}
+        title="Submit, Share, Optimize, Upgrade, Compare, Duplicate, Export JSON, Delete"
+        onClick={() => setMenuOpenId((cur) => (cur === b.id ? null : b.id))}
+      >
+        <MoreHorizontal size={15} aria-hidden="true" />
+      </button>
+      {menuOpen && (
+        <div className="card-menu-pop" id={`saved-card-menu-${b.id}`} role="menu" aria-label={`More actions for ${b.name}`}>
+          <Link
+            role="menuitem"
+            to={`/submit?build=${encodeURIComponent(b.id)}`}
+            className="card-menu-item home-submit-link"
+            title="Submit this build for owner review"
+            aria-label={`Submit ${b.name} for review`}
+            onClick={() => setMenuOpenId(null)}
+          >
+            <Send size={14} aria-hidden="true" /><span>Submit for review</span>
+          </Link>
+          <button
+            type="button"
+            role="menuitem"
+            className="card-menu-item"
+            onClick={() => { setMenuOpenId(null); setShareTarget(b); }}
+          >
+            <Share2 size={14} aria-hidden="true" /><span>Share</span>
+          </button>
+          <Link role="menuitem" to={`/build/${b.id}/optimize`} className="card-menu-item" onClick={() => setMenuOpenId(null)}>
+            <FlaskConical size={14} aria-hidden="true" /><span>Optimize</span>
+          </Link>
+          <Link role="menuitem" to={`/build/${b.id}/upgrade`} className="card-menu-item home-upgrade-link" onClick={() => setMenuOpenId(null)}>
+            <ArrowUpRight size={14} aria-hidden="true" /><span>Upgrade plan</span>
+          </Link>
+          <Link role="menuitem" to={`/build/${b.id}/compare`} className="card-menu-item" onClick={() => setMenuOpenId(null)}>
+            <Scale size={14} aria-hidden="true" /><span>Compare</span>
+          </Link>
+          <div className="card-menu-sep" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            className="card-menu-item"
+            onClick={() => {
+              setMenuOpenId(null);
+              const copy = duplicateBuild(b.id);
+              if (copy) setNotice(`Duplicated as “${copy.name}”.`);
+            }}
+          >
+            <Copy size={14} aria-hidden="true" /><span>Duplicate</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="card-menu-item"
+            onClick={() => { setMenuOpenId(null); downloadJson(b); setNotice('Build exported as JSON.'); }}
+          >
+            <Download size={14} aria-hidden="true" /><span>Export JSON</span>
+          </button>
+          <div className="card-menu-sep" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            className="card-menu-item is-danger"
+            onClick={() => { setMenuOpenId(null); setDeleteTarget(b); }}
+          >
+            <Trash2 size={14} aria-hidden="true" /><span>Delete</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderSavedName = (b: Build, isRenaming: boolean) => (isRenaming ? (
+    <input
+      className="build-card-title-input"
+      value={renameDraft}
+      onChange={(e) => setRenameDraft(e.target.value)}
+      onBlur={() => commitRename(b)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); commitRename(b); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelRename(); }
+      }}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onFocus={(e) => e.currentTarget.select()}
+      aria-label={`Rename ${b.name}`}
+      placeholder="Build name"
+      maxLength={80}
+      autoFocus
+    />
+  ) : (
+    <>
+      <Link
+        to={`/build/${b.id}`}
+        className="build-card-title"
+        title="Open build (double-click the name to rename)"
+        onClick={(e) => handleTitleClick(e, b)}
+        onDoubleClick={(e) => handleTitleDoubleClick(e, b)}
+      >
+        {b.name}
+      </Link>
+      <button
+        type="button"
+        className="build-rename-btn"
+        aria-label={`Rename ${b.name}`}
+        title="Rename build"
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); beginRename(b); }}
+      >
+        <Pencil size={12} aria-hidden="true" />
+      </button>
+    </>
+  ));
+
+  const renderSavedItem = (b: Build, idx: number, mode: HomeView) => {
+    const sum = savedValidation.byId.get(b.id) ?? { error: 0, warning: 0, info: 0 };
+    const spec = b.specializationId ? index.specById.get(b.specializationId) : null;
+    const specName = spec?.name ?? 'No specialization';
+    const accent = guideSpecAccent({ specializationId: b.specializationId ?? '' });
+    const originInfo = savedOriginInfo(data, b);
+    const filled = b.party.filter((s) => s.creatureId).length;
+    const relicCount = b.relics.filter((r) => r.relicId).length;
+    const isRenaming = renamingId === b.id;
+    const menuOpen = menuOpenId === b.id;
+    const tiles = savedPartyTiles(b, index);
+    const metaParts: string[] = [specName];
+    if (relicCount > 0) metaParts.push(`${relicCount} relic${relicCount === 1 ? '' : 's'}`);
+    if (filled < 6) metaParts.push(`${filled}/6 slots`);
+    metaParts.push(`updated ${shortUpdated(b.updatedAt)}`);
+
+    const badges = (
+      <div className="h-badges">
+        {sum.error > 0 ? (
+          <Chip tone="danger" className="h-badge" title={`${sum.error} legality error${sum.error === 1 ? '' : 's'}`}>
+            <XCircle size={11} aria-hidden="true" /> {sum.error} error{sum.error === 1 ? '' : 's'}
+          </Chip>
+        ) : (
+          <Chip tone="success" className="h-badge h-legal">
+            <span className="h-dot h-dot-ok" aria-hidden="true" /> Legal
+          </Chip>
+        )}
+        {sum.warning > 0 && (
+          <Chip tone="ember" className="h-badge" title={`${sum.warning} validation warning${sum.warning === 1 ? '' : 's'}`}>
+            <AlertTriangle size={11} aria-hidden="true" /> {sum.warning} warning{sum.warning === 1 ? '' : 's'}
+          </Chip>
+        )}
+        <Chip className="h-badge h-slots" title={`${filled} of 6 party slots filled`}>{filled}/6 slots</Chip>
+        {originInfo.chipLabel && (
+          <Chip tone="gold" className="h-badge h-origin" icon={<Sparkles size={10} aria-hidden="true" />} title={originInfo.tooltip}>
+            {originInfo.chipLabel}
+          </Chip>
+        )}
+        {originInfo.edited && (
+          <Chip tone="ember" className="h-badge h-edited" title="This copy's loadout differs from its origin snapshot">
+            <span className="h-dot h-dot-amber" aria-hidden="true" /> Locally edited
+          </Chip>
+        )}
+      </div>
+    );
+
+    const meta = (
+      <div className="h-card-meta" title={`Updated ${formatDate(b.updatedAt)}`}>
+        {metaParts.map((part, i) => (
+          <span key={part + i} className="h-meta-part">
+            {i > 0 && <span className="h-meta-sep" aria-hidden="true">·</span>}
+            {part}
+          </span>
+        ))}
+      </div>
+    );
+
+    const actions = (
+      <>
+        <Link to={`/build/${b.id}`} className="btn btn-sm btn-primary home-open-link" title={`Open ${b.name} in the workbench`}>
+          Open <ChevronRight size={13} aria-hidden="true" />
+        </Link>
+        <Link
+          to={`/build/${b.id}/playbook`}
+          className="btn btn-sm btn-ghost home-playbook-link"
+          title="Open the printable Playbook (sheet + acquisition guide)"
+          aria-label={`Playbook for ${b.name}`}
+        >
+          <FileText size={13} aria-hidden="true" /><span className="home-act-label">Playbook</span>
+        </Link>
+        <Link
+          to={`/build/${b.id}/numbers`}
+          className="btn btn-sm btn-ghost home-numbers-link"
+          title="Open Numbers: simulated damage and coverage"
+          aria-label={`Numbers for ${b.name}`}
+        >
+          <BarChart3 size={13} aria-hidden="true" /><span className="home-act-label">Numbers</span>
+        </Link>
+        {renderCardMenu(b, menuOpen)}
+      </>
+    );
+
+    if (mode === 'rows') {
+      return (
+        <article
+          className={`h-saved-row obs-panel obs-lift build-card${menuOpen ? ' is-menu-open' : ''}`}
+          data-build-id={b.id}
+          style={{ '--i': idx } as CSSProperties}
+          key={b.id}
+        >
+          <span className="h-sheen" aria-hidden="true" />
+          <div className="h-row-crest">
+            <SpecSeal specId={b.specializationId} label={specName} rgb={accent.rgb} size={17} small />
+          </div>
+          <div className="h-row-head">
+            <div className="h-card-top h-row-title">{renderSavedName(b, isRenaming)}</div>
+            {badges}
+          </div>
+          <div className="h-row-party">
+            <SavedPartyStrip tiles={tiles} compact />
+            {meta}
+          </div>
+          <div className="h-row-actions">{actions}</div>
+        </article>
+      );
+    }
+
+    return (
+      <article
+        className={`h-saved-card obs-panel obs-lift build-card${menuOpen ? ' is-menu-open' : ''}`}
+        data-build-id={b.id}
+        style={{ '--i': idx } as CSSProperties}
+        key={b.id}
+      >
+        <span className="h-sheen" aria-hidden="true" />
+        <div className="h-card-top">
+          <SpecSeal specId={b.specializationId} label={specName} rgb={accent.rgb} size={20} />
+          {renderSavedName(b, isRenaming)}
+        </div>
+        {badges}
+        <SavedPartyStrip tiles={tiles} />
+        {meta}
+        <div className="h-card-foot">{actions}</div>
+      </article>
+    );
+  };
+
   return (
     <div className="home">
       <div className="page-wrap">
         <header className="home-head">
           <h1 className="sr-only">Builds</h1>
-          <div className="home-tabs" role="tablist" aria-label="Saved builds, shared builds and Atlas builds">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'saved'}
-              className={`home-tab${activeTab === 'saved' ? ' is-active' : ''}`}
-              onClick={() => selectTab('saved')}
-            >
-              <Layers size={14} aria-hidden="true" /> Saved builds <span className="home-tab-count">{formatNumber(builds.length)}</span>
-            </button>
-            {shared.length > 0 && (
+          <div className="home-tb-row home-tb-row1">
+            <div className="home-tabs" role="tablist" aria-label="Saved builds, shared builds and Atlas builds">
               <button
                 type="button"
                 role="tab"
-                aria-selected={activeTab === 'shared'}
-                className={`home-tab${activeTab === 'shared' ? ' is-active' : ''}`}
-                onClick={() => selectTab('shared')}
+                aria-selected={activeTab === 'saved'}
+                className={`home-tab${activeTab === 'saved' ? ' is-active' : ''}`}
+                onClick={() => selectTab('saved')}
               >
-                <ShieldCheck size={14} aria-hidden="true" /> Shared builds <span className="home-tab-count">{formatNumber(shared.length)}</span>
+                <Bookmark size={13} aria-hidden="true" /> Saved builds <span className="home-tab-count">{formatNumber(builds.length)}</span>
               </button>
-            )}
-            {guides.length > 0 && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'guides'}
-                className={`home-tab home-tab-guides${activeTab === 'guides' ? ' is-active' : ''}`}
-                onClick={() => selectTab('guides')}
-                title="Atlas curated build guides with stage snapshots"
-              >
-                <BookOpen size={14} aria-hidden="true" /> Atlas builds <span className="home-tab-count">{formatNumber(guides.length)}</span>
-              </button>
-            )}
-          </div>
-
-          <div className="search-field home-search">
-            <Search size={14} aria-hidden="true" />
-            <input
-              type="search"
-              placeholder={searchPlaceholder}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label={searchLabel}
-            />
-          </div>
-
-          {(activeTab === 'shared' || activeTab === 'guides' || builds.length > 0) && (
-            <div className="home-controls">
-              {activeTab === 'saved' && (
-                <select
-                  className="select select-sm home-sort"
-                  value={savedSort}
-                  onChange={(e) => setSavedSort(e.target.value as 'updated' | 'name')}
-                  aria-label="Sort saved builds"
-                  title="Sort saved builds"
-                >
-                  <option value="updated">Recently updated</option>
-                  <option value="name">Name (A–Z)</option>
-                </select>
-              )}
-              <div className="home-filters" ref={filtersRef}>
+              {shared.length > 0 && (
                 <button
                   type="button"
-                  className={`btn btn-sm home-filters-btn${filtersOpen ? ' is-open' : ''}${filterCount > 0 ? ' has-filters' : ''}`}
-                  aria-haspopup="dialog"
-                  aria-expanded={filtersOpen}
-                  aria-controls={filtersPopoverId}
-                  onClick={() => setFiltersOpen((v) => !v)}
-                  title={filtersLabel}
+                  role="tab"
+                  aria-selected={activeTab === 'shared'}
+                  className={`home-tab${activeTab === 'shared' ? ' is-active' : ''}`}
+                  onClick={() => selectTab('shared')}
                 >
-                  <SlidersHorizontal size={13} aria-hidden="true" />
-                  <span>Filters{filterCount > 0 ? ` (${filterCount})` : ''}</span>
-                  <ChevronDown size={13} aria-hidden="true" className="home-filters-chev" />
+                  <ShieldCheck size={13} aria-hidden="true" /> Shared builds <span className="home-tab-count">{formatNumber(shared.length)}</span>
                 </button>
-                {filtersOpen && (
-                  <div className="home-filters-pop" id={filtersPopoverId} role="dialog" aria-label={filtersLabel}>
-                    {activeTab === 'guides' ? (
-                      <>
-                        <label className="lib-filter-field">
-                          <span>Specialization</span>
-                          <select
-                            className="select select-sm"
-                            value={guideSpec}
-                            onChange={(e) => setGuideSpec(e.target.value)}
-                            aria-label="Filter Atlas builds by specialization"
-                          >
-                            <option value="all">All specializations ({formatNumber(guides.length)})</option>
-                            {guideSpecOptions.map((s) => (
-                              <option key={s.id} value={s.id}>{s.label} ({formatNumber(s.count)})</option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="lib-filter-field">
-                          <span>Stage</span>
-                          <select
-                            className="select select-sm"
-                            value={guideStage}
-                            onChange={(e) => setGuideStage(e.target.value as 'all' | AtlasGuideStageId)}
-                            aria-label="Filter Atlas builds by stage"
-                          >
-                            <option value="all">All stages ({formatNumber(guides.length)})</option>
-                            {guideStageOptions.map((s) => (
-                              <option key={s.id} value={s.id}>{s.label} ({formatNumber(s.count)})</option>
-                            ))}
-                          </select>
-                        </label>
-                        <div className="home-filters-pop-row">
+              )}
+              {guides.length > 0 && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'guides'}
+                  className={`home-tab home-tab-guides${activeTab === 'guides' ? ' is-active' : ''}`}
+                  onClick={() => selectTab('guides')}
+                  title="Atlas curated build guides with stage snapshots"
+                >
+                  <Sparkles size={13} aria-hidden="true" /> Atlas builds <span className="home-tab-count">{formatNumber(guides.length)}</span>
+                </button>
+              )}
+            </div>
+            <div className="section-actions home-head-actions">
+              <button type="button" className="btn btn-ghost home-import-btn" onClick={openImport} aria-label="Import build" title="Import a build from a share code, link or JSON file">
+                <Upload size={14} aria-hidden="true" /><span className="home-act-label">Import</span>
+              </button>
+              <Link to="/submit" className="btn btn-ghost home-head-submit" aria-label="Submit a build" title="Submit a build for owner review">
+                <Send size={14} aria-hidden="true" /><span className="home-act-label">Submit</span>
+              </Link>
+              <button type="button" className="btn btn-primary home-new-btn" onClick={startNewBuild}>
+                <Plus size={14} aria-hidden="true" /><span>New build</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="home-tb-row home-tb-row2">
+            <div className="obs-field-wrap home-search">
+              <Search size={14} aria-hidden="true" />
+              <input
+                type="search"
+                placeholder={searchPlaceholder}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label={searchLabel}
+              />
+            </div>
+            {(activeTab === 'shared' || activeTab === 'guides' || builds.length > 0) && (
+              <div className="home-controls">
+                {activeTab === 'saved' && (
+                  <select
+                    className="obs-field obs-field-sm home-sort"
+                    value={savedSort}
+                    onChange={(e) => setSavedSort(e.target.value as 'updated' | 'name')}
+                    aria-label="Sort saved builds"
+                    title="Sort saved builds"
+                  >
+                    <option value="updated">Recently updated</option>
+                    <option value="name">Name (A–Z)</option>
+                  </select>
+                )}
+                <div className="home-filters" ref={filtersRef}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm btn-ghost home-filters-btn${filtersOpen ? ' is-open' : ''}${filterCount > 0 ? ' has-filters' : ''}`}
+                    aria-haspopup="dialog"
+                    aria-expanded={filtersOpen}
+                    aria-controls={filtersPopoverId}
+                    onClick={() => setFiltersOpen((v) => !v)}
+                    title={filtersLabel}
+                  >
+                    <SlidersHorizontal size={13} aria-hidden="true" />
+                    <span>Filters{filterCount > 0 ? ` (${filterCount})` : ''}</span>
+                    <ChevronDown size={13} aria-hidden="true" className="home-filters-chev" />
+                  </button>
+                  {filtersOpen && (
+                    <div className="home-filters-pop" id={filtersPopoverId} role="dialog" aria-label={filtersLabel}>
+                      {activeTab === 'guides' ? (
+                        <>
                           <label className="lib-filter-field">
-                            <span>Difficulty</span>
+                            <span>Specialization</span>
                             <select
-                              className="select select-sm"
-                              value={guideDifficulty}
-                              onChange={(e) => setGuideDifficulty(e.target.value as 'all' | AtlasGuideDifficulty)}
-                              aria-label="Filter Atlas builds by difficulty"
+                              className="obs-field obs-field-sm"
+                              value={guideSpec}
+                              onChange={(e) => setGuideSpec(e.target.value)}
+                              aria-label="Filter Atlas builds by specialization"
                             >
-                              <option value="all">All ({formatNumber(guides.length)})</option>
-                              {guideDifficultyOptions.map((d) => (
-                                <option key={d.id} value={d.id}>{d.label} ({formatNumber(d.count)})</option>
+                              <option value="all">All specializations ({formatNumber(guides.length)})</option>
+                              {guideSpecOptions.map((s) => (
+                                <option key={s.id} value={s.id}>{s.label} ({formatNumber(s.count)})</option>
                               ))}
                             </select>
                           </label>
                           <label className="lib-filter-field">
-                            <span>Tag</span>
+                            <span>Stage</span>
                             <select
-                              className="select select-sm"
-                              value={guideTag}
-                              onChange={(e) => setGuideTag(e.target.value)}
-                              aria-label="Filter Atlas builds by tag"
+                              className="obs-field obs-field-sm"
+                              value={guideStage}
+                              onChange={(e) => setGuideStage(e.target.value as 'all' | AtlasGuideStageId)}
+                              aria-label="Filter Atlas builds by stage"
                             >
-                              <option value="all">All tags</option>
-                              {guideTagOptions.map((t) => (
-                                <option key={t.id} value={t.id}>{t.label} ({formatNumber(t.count)})</option>
+                              <option value="all">All stages ({formatNumber(guides.length)})</option>
+                              {guideStageOptions.map((s) => (
+                                <option key={s.id} value={s.id}>{s.label} ({formatNumber(s.count)})</option>
                               ))}
                             </select>
                           </label>
-                        </div>
-                        <div className="home-filters-foot">
-                          <span className="lib-count">
-                            Showing <strong>{formatNumber(filteredGuides.length)}</strong> of <strong>{formatNumber(guides.length)}</strong> Atlas builds
-                          </span>
-                          {guideFilterCount > 0 && (
-                            <button type="button" className="link-btn" onClick={clearGuideFilters}>Clear filters</button>
-                          )}
-                        </div>
-                      </>
-                    ) : activeTab === 'shared' ? (
-                      <>
-                        <label className="lib-filter-field">
-                          <span>Specialization</span>
-                          <select
-                            className="select select-sm"
-                            value={libSpec}
-                            onChange={(e) => setLibSpec(e.target.value)}
-                            aria-label="Filter shared builds by specialization"
-                          >
-                            <option value="all">All specializations ({formatNumber(shared.length)})</option>
-                            {specOptions.map(([name, count]) => (
-                              <option key={name} value={name}>{name} ({formatNumber(count)})</option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="lib-filter-field">
-                          <span>Stage</span>
-                          <select
-                            className="select select-sm"
-                            value={libStage}
-                            onChange={(e) => setLibStage(e.target.value)}
-                            aria-label="Filter shared builds by stage"
-                          >
-                            <option value="all">All stages ({formatNumber(shared.length)})</option>
-                            {stageOptions.map((s) => (
-                              <option key={s.id} value={s.id}>{s.label} ({formatNumber(s.count)})</option>
-                            ))}
-                          </select>
-                        </label>
-                        <div className="home-filters-foot">
-                          <span className="lib-count">
-                            Showing <strong>{formatNumber(Math.min(libVisible, filteredShared.length))}</strong> of <strong>{formatNumber(filteredShared.length)}</strong>
-                          </span>
-                          {sharedFilterCount > 0 && (
-                            <button type="button" className="link-btn" onClick={clearSharedFilters}>Clear filters</button>
-                          )}
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <label className="lib-filter-field">
-                          <span>Specialization</span>
-                          <select
-                            className="select select-sm"
-                            value={savedSpec}
-                            onChange={(e) => setSavedSpec(e.target.value)}
-                            aria-label="Filter saved builds by specialization"
-                          >
-                            <option value="all">All specializations ({formatNumber(builds.length)})</option>
-                            {savedSpecOptions.map((s) => (
-                              <option key={s.id} value={s.id}>{s.name} ({formatNumber(s.count)})</option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="lib-filter-field">
-                          <span>Legality</span>
-                          <select
-                            className="select select-sm"
-                            value={savedLegality}
-                            onChange={(e) => setSavedLegality(e.target.value as 'all' | 'errors' | 'legal' | 'warnings')}
-                            aria-label="Filter saved builds by legality"
-                          >
-                            <option value="all">All builds ({formatNumber(builds.length)})</option>
-                            <option value="errors">Has errors ({formatNumber(savedValidation.withErrors)})</option>
-                            <option value="legal">Legal ({formatNumber(savedValidation.legal)})</option>
-                            <option value="warnings">Has warnings ({formatNumber(savedValidation.withWarnings)})</option>
-                          </select>
-                        </label>
-                        <div className="home-filters-foot">
-                          <span className="lib-count">
-                            Showing <strong>{formatNumber(filteredBuilds.length)}</strong> of <strong>{formatNumber(builds.length)}</strong>
-                          </span>
-                          {savedFilterCount > 0 && (
-                            <button type="button" className="link-btn" onClick={clearSavedFilters}>Clear filters</button>
-                          )}
-                        </div>
-                      </>
-                    )}
+                          <div className="home-filters-pop-row">
+                            <label className="lib-filter-field">
+                              <span>Difficulty</span>
+                              <select
+                                className="obs-field obs-field-sm"
+                                value={guideDifficulty}
+                                onChange={(e) => setGuideDifficulty(e.target.value as 'all' | AtlasGuideDifficulty)}
+                                aria-label="Filter Atlas builds by difficulty"
+                              >
+                                <option value="all">All ({formatNumber(guides.length)})</option>
+                                {guideDifficultyOptions.map((d) => (
+                                  <option key={d.id} value={d.id}>{d.label} ({formatNumber(d.count)})</option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="lib-filter-field">
+                              <span>Tag</span>
+                              <select
+                                className="obs-field obs-field-sm"
+                                value={guideTag}
+                                onChange={(e) => setGuideTag(e.target.value)}
+                                aria-label="Filter Atlas builds by tag"
+                              >
+                                <option value="all">All tags</option>
+                                {guideTagOptions.map((t) => (
+                                  <option key={t.id} value={t.id}>{t.label} ({formatNumber(t.count)})</option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
+                          <div className="home-filters-foot">
+                            <span className="lib-count">
+                              Showing <strong>{formatNumber(filteredGuides.length)}</strong> of <strong>{formatNumber(guides.length)}</strong> Atlas builds
+                            </span>
+                            {guideFilterCount > 0 && (
+                              <button type="button" className="link-btn" onClick={clearGuideFilters}>Clear filters</button>
+                            )}
+                          </div>
+                        </>
+                      ) : activeTab === 'shared' ? (
+                        <>
+                          <label className="lib-filter-field">
+                            <span>Specialization</span>
+                            <select
+                              className="obs-field obs-field-sm"
+                              value={libSpec}
+                              onChange={(e) => setLibSpec(e.target.value)}
+                              aria-label="Filter shared builds by specialization"
+                            >
+                              <option value="all">All specializations ({formatNumber(shared.length)})</option>
+                              {specOptions.map(([name, count]) => (
+                                <option key={name} value={name}>{name} ({formatNumber(count)})</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="lib-filter-field">
+                            <span>Stage</span>
+                            <select
+                              className="obs-field obs-field-sm"
+                              value={libStage}
+                              onChange={(e) => setLibStage(e.target.value)}
+                              aria-label="Filter shared builds by stage"
+                            >
+                              <option value="all">All stages ({formatNumber(shared.length)})</option>
+                              {stageOptions.map((s) => (
+                                <option key={s.id} value={s.id}>{s.label} ({formatNumber(s.count)})</option>
+                              ))}
+                            </select>
+                          </label>
+                          <div className="home-filters-foot">
+                            <span className="lib-count">
+                              Showing <strong>{formatNumber(Math.min(libVisible, filteredShared.length))}</strong> of <strong>{formatNumber(filteredShared.length)}</strong>
+                            </span>
+                            {sharedFilterCount > 0 && (
+                              <button type="button" className="link-btn" onClick={clearSharedFilters}>Clear filters</button>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <label className="lib-filter-field">
+                            <span>Specialization</span>
+                            <select
+                              className="obs-field obs-field-sm"
+                              value={savedSpec}
+                              onChange={(e) => setSavedSpec(e.target.value)}
+                              aria-label="Filter saved builds by specialization"
+                            >
+                              <option value="all">All specializations ({formatNumber(builds.length)})</option>
+                              {savedSpecOptions.map((s) => (
+                                <option key={s.id} value={s.id}>{s.name} ({formatNumber(s.count)})</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="lib-filter-field">
+                            <span>Legality</span>
+                            <select
+                              className="obs-field obs-field-sm"
+                              value={savedLegality}
+                              onChange={(e) => setSavedLegality(e.target.value as 'all' | 'errors' | 'legal' | 'warnings')}
+                              aria-label="Filter saved builds by legality"
+                            >
+                              <option value="all">All builds ({formatNumber(builds.length)})</option>
+                              <option value="errors">Has errors ({formatNumber(savedValidation.withErrors)})</option>
+                              <option value="legal">Legal ({formatNumber(savedValidation.legal)})</option>
+                              <option value="warnings">Has warnings ({formatNumber(savedValidation.withWarnings)})</option>
+                            </select>
+                          </label>
+                          <div className="home-filters-foot">
+                            <span className="lib-count">
+                              Showing <strong>{formatNumber(filteredBuilds.length)}</strong> of <strong>{formatNumber(builds.length)}</strong>
+                            </span>
+                            {savedFilterCount > 0 && (
+                              <button type="button" className="link-btn" onClick={clearSavedFilters}>Clear filters</button>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {activeTab === 'saved' && builds.length > 0 && (
+                  <span className="home-res-count">
+                    Showing <strong>{formatNumber(filteredBuilds.length)}</strong> of <strong>{formatNumber(builds.length)}</strong>
+                  </span>
+                )}
+                {activeTab === 'guides' && (
+                  <span className="home-res-count">
+                    Showing <strong>{formatNumber(filteredGuides.length)}</strong> of <strong>{formatNumber(guides.length)}</strong> guides
+                  </span>
+                )}
+                {activeTab === 'saved' && (
+                  <div className="home-view-toggle" role="group" aria-label="Saved builds layout">
+                    <button
+                      type="button"
+                      className={`home-view-btn${viewMode === 'cards' ? ' is-active' : ''}`}
+                      aria-pressed={viewMode === 'cards'}
+                      onClick={() => setViewMode('cards')}
+                      title="Cards view"
+                      aria-label="Cards view"
+                    >
+                      <LayoutGrid size={14} aria-hidden="true" /><span>Cards</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`home-view-btn${viewMode === 'rows' ? ' is-active' : ''}`}
+                      aria-pressed={viewMode === 'rows'}
+                      onClick={() => setViewMode('rows')}
+                      title="Rows view"
+                      aria-label="Rows view"
+                    >
+                      <List size={14} aria-hidden="true" /><span>Rows</span>
+                    </button>
                   </div>
                 )}
               </div>
-              {activeTab === 'saved' && (
-                <div className="home-view-toggle" role="group" aria-label="Saved builds layout">
-                  <button
-                    type="button"
-                    className={`home-view-btn${viewMode === 'rows' ? ' is-active' : ''}`}
-                    aria-pressed={viewMode === 'rows'}
-                    onClick={() => setViewMode('rows')}
-                    title="Rows view"
-                    aria-label="Rows view"
-                  >
-                    <List size={14} aria-hidden="true" /><span>Rows</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`home-view-btn${viewMode === 'cards' ? ' is-active' : ''}`}
-                    aria-pressed={viewMode === 'cards'}
-                    onClick={() => setViewMode('cards')}
-                    title="Cards view"
-                    aria-label="Cards view"
-                  >
-                    <LayoutGrid size={14} aria-hidden="true" /><span>Cards</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="section-actions">
-            <button type="button" className="btn home-import-btn" onClick={openImport} aria-label="Import build" title="Import a build from a share code, link or JSON file">
-              <Upload size={14} aria-hidden="true" /><span className="home-act-label">Import</span>
-            </button>
-            <Link to="/submit" className="btn home-head-submit" aria-label="Submit a build" title="Submit a build for owner review">
-              <Send size={14} aria-hidden="true" /><span className="home-act-label">Submit</span>
-            </Link>
-            <button type="button" className="btn btn-primary home-new-btn" onClick={startNewBuild}>
-              <Plus size={14} aria-hidden="true" /><span>New build</span>
-            </button>
+            )}
           </div>
         </header>
 
         {activeTab === 'guides' ? (
           <main className="lib-panel atlas-panel" role="tabpanel" aria-label="Atlas builds">
-            {filteredGuides.length === 0 ? (
+            {showcaseGuides.length === 0 ? (
               <EmptyState
                 icon={<Search size={17} aria-hidden="true" />}
                 title="No Atlas builds match those filters"
@@ -1015,9 +1482,9 @@ export function HomePage() {
                 Try another specialization, stage, difficulty, tag or search term.
               </EmptyState>
             ) : (
-              <div className="lib-list atlas-list">
-                {filteredGuides.map((guide) => (
-                  <AtlasGuideRow key={guide.id} guide={guide} index={index} />
+              <div className="h-atlas-grid">
+                {showcaseGuides.map((guide, i) => (
+                  <AtlasGuideCard key={guide.id} guide={guide} index={index} pos={i} />
                 ))}
               </div>
             )}
@@ -1064,7 +1531,7 @@ export function HomePage() {
                             {rec.experimental && <span className="shared-exp-tag">Experimental</span>}
                           </div>
                           <div className="lib-row-meta">
-                            <p className="lib-byline" title={`Submitted by ${author} · Reviewed & approved by ${reviewer}`}>
+                            <p className="lib-byline" title={`Submitted by ${author} · Reviewed and approved by ${reviewer}`}>
                               <strong>{sharedSpecLabel(rec)}</strong> · {author} · {approvedDate}
                             </p>
                             {rec.tags.length > 0 && (
@@ -1104,242 +1571,43 @@ export function HomePage() {
           </main>
         ) : (
           <main className="builds-panel" role="tabpanel" aria-label="Saved builds">
-              {builds.length === 0 ? (
-                <div className="home-empty">
-                  <EmptyState
-                    icon={<Layers size={18} aria-hidden="true" />}
-                    title="No saved builds yet"
-                    action={
-                      <div className="row-wrap home-empty-actions">
-                        <button type="button" className="btn btn-primary" onClick={startNewBuild}><Plus size={14} aria-hidden="true" /> New build</button>
-                        <button type="button" className="btn" onClick={openImport}><Upload size={14} aria-hidden="true" /> Import build</button>
-                        <Link to="/submit" className="btn"><Send size={14} aria-hidden="true" /> Submit a build</Link>
-                        <Link to={tutorialHref('highlight')} className="btn home-tutorial-cta">
-                          <PlayCircle size={14} aria-hidden="true" /> Watch the tour <span className="home-tutorial-time">{getCut('highlight').durationLabel}</span>
-                        </Link>
-                      </div>
-                    }
-                  >
-                    Saved builds stay on this device.
-                  </EmptyState>
-                  <ol className="home-steps" aria-label="How saved builds work">
-                    <li>
-                      <span className="home-step-num">01</span>
-                      <div className="home-step-copy">
-                        <strong>Build</strong>
-                        <span>Start blank or import an Atlas share code or JSON file.</span>
-                      </div>
-                    </li>
-                    <li>
-                      <span className="home-step-num">02</span>
-                      <div className="home-step-copy">
-                        <strong>Save on this device</strong>
-                        <span>Stored locally; export a copy to move between devices.</span>
-                      </div>
-                    </li>
-                    <li>
-                      <span className="home-step-num">03</span>
-                      <div className="home-step-copy">
-                        <strong>Submit for review</strong>
-                        <span>Owner-approved builds publish in Shared builds. <Link to="/submit">Submit a build</Link></span>
-                      </div>
-                    </li>
-                  </ol>
-                </div>
-              ) : (
-                <>
-                  {filteredBuilds.length === 0 ? (
-                    <EmptyState
-                      icon={<Search size={17} aria-hidden="true" />}
-                      title="No saved builds match those filters"
-                      action={<button type="button" className="btn" onClick={clearSavedFilters}>Clear filters</button>}
-                    >
-                      Try another specialization, legality filter, or search term.
-                    </EmptyState>
-                  ) : (
-                    <div className={`build-list view-${viewMode}`}>
-                      {filteredBuilds.map((b) => {
-                        const sum = savedValidation.byId.get(b.id) ?? { error: 0, warning: 0, info: 0 };
-                        const spec = b.specializationId ? index.specById.get(b.specializationId) : null;
-                        const origin = sharedOriginOf(data, b);
-                        const originAuthor = origin ? (origin.author || origin.credit || 'Unknown submitter') : null;
-                        const atlasOrigin = !origin && b.originGuideId ? atlasGuideById(data, b.originGuideId) : null;
-                        const filled = b.party.filter((s) => s.creatureId).length;
-                        const relicCount = b.relics.filter((r) => r.relicId).length;
-                        const isRenaming = renamingId === b.id;
-                        const menuOpen = menuOpenId === b.id;
-                        const chips = partyChips(b, 6);
-                        return (
-                          <article className={`build-card${menuOpen ? ' is-menu-open' : ''}`} data-build-id={b.id} key={b.id}>
-                            <div className="build-row-main" onClick={(e) => handleRowClick(e, b)}>
-                              <div className="build-row-name">
-                                <div className="build-card-title-row">
-                                  {isRenaming ? (
-                                    <input
-                                      className="build-card-title-input"
-                                      value={renameDraft}
-                                      onChange={(e) => setRenameDraft(e.target.value)}
-                                      onBlur={() => commitRename(b)}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter') { e.preventDefault(); commitRename(b); }
-                                        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelRename(); }
-                                      }}
-                                      onClick={(e) => e.stopPropagation()}
-                                      onDoubleClick={(e) => e.stopPropagation()}
-                                      onFocus={(e) => e.currentTarget.select()}
-                                      aria-label={`Rename ${b.name}`}
-                                      placeholder="Build name"
-                                      maxLength={80}
-                                      autoFocus
-                                    />
-                                  ) : (
-                                    <>
-                                      <Link
-                                        to={`/build/${b.id}`}
-                                        className="build-card-title"
-                                        title="Open build (double-click the name to rename)"
-                                        onClick={(e) => handleTitleClick(e, b)}
-                                        onDoubleClick={(e) => handleTitleDoubleClick(e, b)}
-                                      >
-                                        {b.name}
-                                      </Link>
-                                      <button
-                                        type="button"
-                                        className="build-rename-btn"
-                                        aria-label={`Rename ${b.name}`}
-                                        title="Rename build"
-                                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); beginRename(b); }}
-                                      >
-                                        <Pencil size={12} aria-hidden="true" />
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                                <div className="build-row-sub">
-                                  {spec ? <span className="spec-tag">{spec.name}</span> : <span className="spec-tag is-empty">No specialization</span>}
-                                  <span className="build-health">
-                                    {sum.error > 0
-                                      ? <span className="health health-bad"><XCircle size={12} aria-hidden="true" />{sum.error} error{sum.error === 1 ? '' : 's'}</span>
-                                      : <span className="health health-ok"><CheckCircle2 size={12} aria-hidden="true" />Legal</span>}
-                                    {sum.warning > 0 && <span className="health health-warn"><AlertTriangle size={12} aria-hidden="true" />{sum.warning} warning{sum.warning === 1 ? '' : 's'}</span>}
-                                  </span>
-                                  <span className="build-row-slots" title={`${filled} of 6 party slots filled`}>{filled}/6 slots</span>
-                                  {relicCount > 0 && <span className="build-row-relics">{relicCount} relic{relicCount === 1 ? '' : 's'}</span>}
-                                  {origin && (
-                                    <span className="build-origin" title={`Saved from shared build “${origin.name}”`}>
-                                      Shared origin · {originAuthor}
-                                    </span>
-                                  )}
-                                  {atlasOrigin && (
-                                    <span
-                                      className="build-origin"
-                                      title={`Saved from Atlas build guide “${atlasOrigin.name}”${b.originStageId && ATLAS_STAGE_META[b.originStageId] ? ` · ${ATLAS_STAGE_META[b.originStageId].label}` : ''}`}
-                                    >
-                                      Atlas guide · {atlasOrigin.name}{b.originStageId && ATLAS_STAGE_META[b.originStageId] ? ` · ${ATLAS_STAGE_META[b.originStageId].label}` : ''}
-                                    </span>
-                                  )}
-                                  <span className="build-updated" title={`Updated ${formatDate(b.updatedAt)}`}>{formatDate(b.updatedAt)}</span>
-                                </div>
-                              </div>
-                              <PartyStrip chips={chips} filled={filled} />
-                              <div className="build-row-actions">
-                                <Link to={`/build/${b.id}/playbook`} className="btn btn-sm btn-ghost home-playbook-link" title="Open the printable Playbook (sheet + acquisition guide)" aria-label={`Playbook for ${b.name}`}>
-                                  <FileText size={13} aria-hidden="true" /><span className="home-act-label">Playbook</span>
-                                </Link>
-                                <Link to={`/build/${b.id}/numbers`} className="btn btn-sm btn-ghost home-numbers-link" title="Open Numbers: simulated damage and coverage" aria-label={`Numbers for ${b.name}`}>
-                                  <BarChart3 size={13} aria-hidden="true" /><span className="home-act-label">Numbers</span>
-                                </Link>
-                                <div className="card-menu" data-menu-id={b.id} onClick={(e) => e.stopPropagation()}>
-                                  <button
-                                    type="button"
-                                    className={`btn btn-sm btn-ghost card-menu-trigger${menuOpen ? ' is-open' : ''}`}
-                                    aria-haspopup="menu"
-                                    aria-expanded={menuOpen}
-                                    aria-controls={`saved-card-menu-${b.id}`}
-                                    aria-label={`More actions for ${b.name}`}
-                                    title="Submit, Share, Optimize, Compare, Duplicate, Export JSON, Delete"
-                                    onClick={() => setMenuOpenId((cur) => (cur === b.id ? null : b.id))}
-                                  >
-                                    <MoreHorizontal size={15} aria-hidden="true" />
-                                  </button>
-                                  {menuOpen && (
-                                    <div className="card-menu-pop" id={`saved-card-menu-${b.id}`} role="menu" aria-label={`More actions for ${b.name}`}>
-                                      <Link
-                                        role="menuitem"
-                                        to={`/submit?build=${encodeURIComponent(b.id)}`}
-                                        className="card-menu-item home-submit-link"
-                                        title="Submit this build for owner review"
-                                        aria-label={`Submit ${b.name} for review`}
-                                        onClick={() => setMenuOpenId(null)}
-                                      >
-                                        <Send size={14} aria-hidden="true" /><span>Submit for review</span>
-                                      </Link>
-                                      <button
-                                        type="button"
-                                        role="menuitem"
-                                        className="card-menu-item"
-                                        onClick={() => { setMenuOpenId(null); setShareTarget(b); }}
-                                      >
-                                        <Share2 size={14} aria-hidden="true" /><span>Share</span>
-                                      </button>
-                                      <Link role="menuitem" to={`/build/${b.id}/optimize`} className="card-menu-item" onClick={() => setMenuOpenId(null)}>
-                                        <FlaskConical size={14} aria-hidden="true" /><span>Optimize</span>
-                                      </Link>
-                                      <Link role="menuitem" to={`/build/${b.id}/upgrade`} className="card-menu-item home-upgrade-link" onClick={() => setMenuOpenId(null)}>
-                                        <ArrowUpRight size={14} aria-hidden="true" /><span>Upgrade plan</span>
-                                      </Link>
-                                      <Link role="menuitem" to={`/build/${b.id}/compare`} className="card-menu-item" onClick={() => setMenuOpenId(null)}>
-                                        <Scale size={14} aria-hidden="true" /><span>Compare</span>
-                                      </Link>
-                                      <div className="card-menu-sep" role="separator" />
-                                      <button
-                                        type="button"
-                                        role="menuitem"
-                                        className="card-menu-item"
-                                        onClick={() => {
-                                          setMenuOpenId(null);
-                                          const copy = duplicateBuild(b.id);
-                                          if (copy) setNotice(`Duplicated as “${copy.name}”.`);
-                                        }}
-                                      >
-                                        <Copy size={14} aria-hidden="true" /><span>Duplicate</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        role="menuitem"
-                                        className="card-menu-item"
-                                        onClick={() => { setMenuOpenId(null); downloadJson(b); setNotice('Build exported as JSON.'); }}
-                                      >
-                                        <Download size={14} aria-hidden="true" /><span>Export JSON</span>
-                                      </button>
-                                      <div className="card-menu-sep" role="separator" />
-                                      <button
-                                        type="button"
-                                        role="menuitem"
-                                        className="card-menu-item is-danger"
-                                        onClick={() => { setMenuOpenId(null); setDeleteTarget(b); }}
-                                      >
-                                        <Trash2 size={14} aria-hidden="true" /><span>Delete</span>
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                                <Link to={`/build/${b.id}`} className="btn btn-sm btn-gold home-open-link" title={`Open ${b.name} in the workbench`}>
-                                  Open <ChevronRight size={13} aria-hidden="true" />
-                                </Link>
-                              </div>
-                            </div>
-                          </article>
-                        );
-                      })}
+            {builds.length === 0 ? (
+              <div className="home-empty">
+                <EmptyDiorama
+                  title="No saved builds yet"
+                  line="Saved builds stay on this device. Start blank, import a build, or copy a stage from Atlas builds."
+                  sprites={dioramaSprites}
+                  slots={6}
+                  actions={(
+                    <div className="row-wrap home-empty-actions">
+                      <button type="button" className="btn btn-primary" onClick={startNewBuild}><Plus size={14} aria-hidden="true" /> New build</button>
+                      <button type="button" className="btn" onClick={openImport}><Upload size={14} aria-hidden="true" /> Import build</button>
+                      {guides.length > 0 ? (
+                        <button type="button" className="btn btn-ghost" onClick={() => selectTab('guides')}>
+                          <BookOpen size={14} aria-hidden="true" /> Atlas builds
+                        </button>
+                      ) : (
+                        <Link to="/?tab=guides" className="btn btn-ghost"><BookOpen size={14} aria-hidden="true" /> Atlas builds</Link>
+                      )}
                     </div>
                   )}
-                </>
-              )}
-            </main>
+                />
+              </div>
+            ) : filteredBuilds.length === 0 ? (
+              <EmptyState
+                icon={<Search size={17} aria-hidden="true" />}
+                title="No saved builds match those filters"
+                action={<button type="button" className="btn" onClick={clearSavedFilters}>Clear filters</button>}
+              >
+                Try another specialization, legality filter, or search term.
+              </EmptyState>
+            ) : (
+              <div className={`build-list ${viewMode === 'cards' ? 'view-cards h-cards' : 'view-rows h-rows'}`}>
+                {filteredBuilds.map((b, i) => renderSavedItem(b, i, viewMode))}
+              </div>
+            )}
+          </main>
         )}
-
-        <HomeTutorialCard />
       </div>
 
       {/* Shared build detail modal */}
@@ -1643,8 +1911,8 @@ export function HomePage() {
                   <p className="lib-detail-prov">No external source or Planner link was provided.</p>
                 )}
                 <dl className="preset-facts shared-facts shared-record-facts">
-                  <div><dt>Approved</dt><dd>{formatDate(rec.approvedAt)}</dd></div>
                   <div><dt>Reviewed</dt><dd>{formatDate(rec.reviewedAt)}</dd></div>
+                  <div><dt>Published</dt><dd>{formatDate(rec.approvedAt)}</dd></div>
                   <div><dt>Revision</dt><dd>{rec.publishedRevision ? `Published revision ${rec.publishedRevision}` : '—'}</dd></div>
                 </dl>
               </div>
@@ -1673,7 +1941,7 @@ export function HomePage() {
                   <FileText size={14} aria-hidden="true" /> Save &amp; open Playbook
                 </button>
               </div>
-              <p className="shared-approval-note">Approval covers legality, clarity and credit review; it is not a guarantee of meta strength.</p>
+              <p className="shared-approval-note">Listing covers legality, clarity and credit review; it is not a guarantee of meta strength.</p>
             </div>
           );
         })()}
@@ -1728,7 +1996,7 @@ export function HomePage() {
           </label>
           <div className="rule-labelled"><span>or paste</span></div>
           <textarea
-            className="input import-textarea"
+            className="input import-textarea obs-field"
             rows={6}
             placeholder="Paste SA1… code, https://…/#/import/SA1… link, or JSON…"
             value={importText}

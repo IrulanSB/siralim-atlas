@@ -1,6 +1,7 @@
-import type { AppData, Creature, DataIndexes } from '../../lib/types';
+import type { AppData, Build, Creature, DataIndexes, Trait } from '../../lib/types';
 import { creatureThemeIds } from '../../lib/pickerUtils';
 import { formatNumber } from '../../lib/format';
+import { rankSearch } from '../../lib/searchText';
 import type {
   FusionApplyResult, FusionDraft, FusionPairOrder, FusionPreview, FusionSeatRef, FusionSeatRole,
 } from '../../lib/fusionPlan';
@@ -154,7 +155,7 @@ export const FUSION_CLASSES = ['Chaos', 'Death', 'Life', 'Nature', 'Sorcery'] as
 export const FUSION_LIBRARY_INITIAL_LIMIT = 60;
 export const FUSION_LIBRARY_MORE_STEP = 120;
 
-export type FusionLibrarySort = 'name' | 'total' | 'health' | 'realm';
+export type FusionLibrarySort = 'relevance' | 'name' | 'total' | 'health' | 'realm';
 export type FusionLibraryUsage = 'all' | 'in-plan' | 'unused';
 
 export interface FusionLibraryFilters {
@@ -177,6 +178,12 @@ export const DEFAULT_FUSION_FILTERS: FusionLibraryFilters = {
 
 export interface CreatureLibraryEntry {
   creature: Creature;
+  /** Resolved innate trait record (if documented in the snapshot). */
+  trait: Trait | null;
+  /** Display name for the innate trait (creature field with trait-record fallback). */
+  traitName: string;
+  /** Full innate trait rule text (never truncated by helpers; UI renders it in full). */
+  traitText: string;
   themeIds: string[];
   haystack: string;
   total: number;
@@ -184,22 +191,34 @@ export interface CreatureLibraryEntry {
   realmDepth: number | null;
 }
 
-/** Precompute search text, themes and sort metrics once per data snapshot. */
+/** Precompute search text (including FULL innate trait text), themes and sort metrics once per snapshot. */
 export function buildCreatureLibrary(data: AppData, index: DataIndexes): CreatureLibraryEntry[] {
+  const traitFallback = new Map<string, Trait>();
+  if (Array.isArray(data.traits)) {
+    for (const trait of data.traits) {
+      if (trait && !traitFallback.has(trait.id)) traitFallback.set(trait.id, trait);
+    }
+  }
   return data.creatures.map((creature) => {
-    const trait = index.traitById.get(creature.traitId);
-    const themeIds = creatureThemeIds(`${creature.traitName ?? ''} ${trait?.text ?? ''}`, creature);
+    const trait = index.traitById?.get(creature.traitId) ?? traitFallback.get(creature.traitId) ?? null;
+    const traitName = creature.traitName || trait?.name || '';
+    const traitText = trait?.text ?? '';
+    const themeIds = creatureThemeIds(`${traitName} ${traitText}`, creature);
     const haystack = [
       creature.name,
       creature.klass,
       creature.family,
       creature.race,
-      creature.traitName,
+      traitName,
       trait?.name ?? '',
+      traitText,
       creature.isNew2_0 ? '2.0 new' : '',
     ].join(' ').toLowerCase();
     return {
       creature,
+      trait,
+      traitName,
+      traitText,
       themeIds,
       haystack,
       total: creature.baseStats?.total ?? 0,
@@ -230,13 +249,18 @@ function compareRealm(a: CreatureLibraryEntry, b: CreatureLibraryEntry): number 
   return ar - br;
 }
 
-/** Search name/trait/class/family/race, apply class/family/theme/usage filters and sort. */
+/**
+ * Search name/class/family/race + innate trait name + FULL innate trait text, apply
+ * class/family/theme/usage filters and sort. `relevance` uses rankSearch (name and trait name
+ * outrank meta/trait-text matches); when the query is empty relevance falls back to Name A–Z.
+ */
 export function filterCreatureLibrary(
   entries: readonly CreatureLibraryEntry[],
   filters: FusionLibraryFilters,
   inPlanIds: ReadonlySet<string>,
 ): CreatureLibraryEntry[] {
-  const terms = filters.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const trimmedQuery = filters.query.trim();
+  const terms = trimmedQuery.toLowerCase().split(/\s+/).filter(Boolean);
   const klass = filters.klass.trim();
   const family = filters.family.trim();
   const theme = filters.theme.trim();
@@ -249,12 +273,24 @@ export function filterCreatureLibrary(
     if (filters.usage === 'unused' && inPlanIds.has(entry.creature.id)) return false;
     return true;
   });
+  if (filters.sort === 'relevance' && trimmedQuery) {
+    const scored = out.map((entry) => ({
+      entry,
+      score: rankSearch(trimmedQuery, {
+        primary: [entry.creature.name, entry.traitName || entry.trait?.name || ''],
+        secondary: [entry.creature.klass, entry.creature.family, entry.creature.race, entry.traitText],
+      }).score,
+    }));
+    scored.sort((a, b) => b.score - a.score || compareNames(a.entry, b.entry));
+    return scored.map((row) => row.entry);
+  }
   out.sort((a, b) => {
     switch (filters.sort) {
       case 'total': return compareNumericDesc(a.total, b.total) || compareNames(a, b);
       case 'health': return compareNumericDesc(a.health, b.health) || compareNames(a, b);
       case 'realm': return compareRealm(a, b) || compareNames(a, b);
       case 'name':
+      case 'relevance':
       default: return compareNames(a, b);
     }
   });
@@ -342,4 +378,219 @@ export function applyOverwriteSummary(apply: Pick<FusionApplyResult, 'changes'>)
     primaryClearances,
     hasPrimaryOverwrite: changedExisting.length > 0,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Fusion Board route: slot focus, live partner edits, source labels, recs
+// ---------------------------------------------------------------------------
+
+/** Parse `?slot=N` (1-based, clamped to 1..6) into a 0-based slot index. Defaults to 0. */
+export function parseSlotParam(value: string | null | undefined): number {
+  if (value == null) return 0;
+  const trimmed = String(value).trim();
+  if (!trimmed) return 0;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n)) return 0;
+  const clamped = Math.max(1, Math.min(FUSION_PAIR_COUNT, Math.trunc(n)));
+  return clamped - 1;
+}
+
+/** 1-based string for the `slot` query parameter. */
+export function slotParamValue(slotIndex: number): string {
+  const idx = Number.isFinite(slotIndex) ? Math.trunc(slotIndex) : 0;
+  return String(Math.max(1, Math.min(FUSION_PAIR_COUNT, idx + 1)));
+}
+
+/** Count slots that currently hold a primary or partner creature. */
+export function countFusionPairs(build: Build): number {
+  let count = 0;
+  for (const slot of build.party ?? []) {
+    if (slot?.creatureId || slot?.fusionId) count += 1;
+  }
+  return count;
+}
+
+export type FusionTraitSource = 'Game' | 'Wiki' | 'Game + Wiki' | 'Unknown';
+
+/**
+ * Visible honesty label for a trait record derived from its acquisition evidence:
+ * "Game + Wiki" when both evidence families are present, otherwise "Game", "Wiki" or "Unknown".
+ */
+export function traitSourceLabel(trait: Pick<Trait, 'acquisition'> | null | undefined): FusionTraitSource {
+  const claims = Array.isArray(trait?.acquisition) ? trait.acquisition : [];
+  let game = false;
+  let wiki = false;
+  for (const claim of claims) {
+    const evidence = String(claim?.evidence ?? '').toLowerCase();
+    if (evidence.includes('game')) game = true;
+    if (evidence.includes('wiki')) wiki = true;
+  }
+  if (game && wiki) return 'Game + Wiki';
+  if (game) return 'Game';
+  if (wiki) return 'Wiki';
+  return 'Unknown';
+}
+
+export interface PartnerMutationResult {
+  build: Build;
+  changed: boolean;
+  error?: string;
+}
+
+function isValidSlotIndex(build: Build, slotIndex: number): boolean {
+  return Number.isInteger(slotIndex)
+    && slotIndex >= 0
+    && slotIndex < FUSION_PAIR_COUNT
+    && Array.isArray(build.party);
+}
+
+/**
+ * Assign a new fusion partner to one slot. Only partner changes happen here (the primary stays);
+ * every other build field (including origin metadata used for locally-edited attribution) is
+ * preserved by spreading the build. Returns `error` for blocked assignments.
+ */
+export function applyPartnerAssignment(build: Build, slotIndex: number, partnerId: string): PartnerMutationResult {
+  if (!isValidSlotIndex(build, slotIndex)) return { build, changed: false, error: 'Invalid fusion slot.' };
+  const slot = build.party[slotIndex];
+  if (!slot) return { build, changed: false, error: 'Invalid fusion slot.' };
+  const id = typeof partnerId === 'string' ? partnerId.trim() : '';
+  if (!id) return { build, changed: false, error: 'Choose a fusion partner.' };
+  if (!slot.creatureId) {
+    return {
+      build,
+      changed: false,
+      error: `Slot ${pad2(slotIndex + 1)} has no primary creature. Pick one on the Edit tab first.`,
+    };
+  }
+  if (slot.creatureId === id) {
+    return { build, changed: false, error: 'A creature cannot be fused with itself.' };
+  }
+  if (slot.fusionId === id) return { build, changed: false };
+  const party = build.party.map((entry, i) => (i === slotIndex ? { ...entry, fusionId: id } : entry));
+  return { build: { ...build, party }, changed: true };
+}
+
+/** Clear the fusion partner on one slot (sets fusionId to null; primary is untouched). */
+export function applyClearPartner(build: Build, slotIndex: number): PartnerMutationResult {
+  if (!isValidSlotIndex(build, slotIndex)) return { build, changed: false, error: 'Invalid fusion slot.' };
+  const slot = build.party[slotIndex];
+  if (!slot?.fusionId) return { build, changed: false };
+  const party = build.party.map((entry, i) => (i === slotIndex ? { ...entry, fusionId: null } : entry));
+  return { build: { ...build, party }, changed: true };
+}
+
+/** Swap the fusion partners of two slots (blocked when either side would become a self-fusion). */
+export function applyPartnerSwap(build: Build, fromSlot: number, toSlot: number): PartnerMutationResult {
+  if (!isValidSlotIndex(build, fromSlot) || !isValidSlotIndex(build, toSlot)) {
+    return { build, changed: false, error: 'Invalid fusion slot.' };
+  }
+  if (fromSlot === toSlot) return { build, changed: false };
+  const from = build.party[fromSlot];
+  const to = build.party[toSlot];
+  const fromPartner = from?.fusionId ?? null;
+  if (!fromPartner) return { build, changed: false };
+  if (!to?.creatureId) {
+    return {
+      build,
+      changed: false,
+      error: `Slot ${pad2(toSlot + 1)} has no primary creature to fuse.`,
+    };
+  }
+  const toPartner = to.fusionId ?? null;
+  if (to.creatureId === fromPartner || (toPartner && from?.creatureId === toPartner)) {
+    return { build, changed: false, error: 'A creature cannot be fused with itself.' };
+  }
+  if (fromPartner === toPartner) return { build, changed: false };
+  const party = build.party.map((slot, i) => {
+    if (i === fromSlot) return { ...slot, fusionId: toPartner };
+    if (i === toSlot) return { ...slot, fusionId: fromPartner };
+    return slot;
+  });
+  return { build: { ...build, party }, changed: true };
+}
+
+/** Multiplicity of each creature id across the party's primary and fusion seats. */
+export function partyCreatureUsage(build: Build): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const slot of build.party ?? []) {
+    if (slot?.creatureId) counts[slot.creatureId] = (counts[slot.creatureId] ?? 0) + 1;
+    if (slot?.fusionId) counts[slot.fusionId] = (counts[slot.fusionId] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/** Trait ids already represented anywhere in the party (innate, fused, artifact, nether). */
+export function partyTraitIds(build: Build, index: Pick<DataIndexes, 'creatureById'>): Set<string> {
+  const ids = new Set<string>();
+  for (const slot of build.party ?? []) {
+    if (!slot) continue;
+    const primaryTrait = slot.creatureId ? index.creatureById?.get(slot.creatureId)?.traitId : null;
+    if (primaryTrait) ids.add(primaryTrait);
+    const partnerTrait = slot.fusionId ? index.creatureById?.get(slot.fusionId)?.traitId : null;
+    if (partnerTrait) ids.add(partnerTrait);
+    if (slot.artifactTraitId) ids.add(slot.artifactTraitId);
+    if (slot.nether?.enabled) {
+      for (const traitId of slot.nether.traitIds ?? []) {
+        if (traitId) ids.add(traitId);
+      }
+    }
+  }
+  return ids;
+}
+
+export interface RecommendPartnersOptions {
+  primary: Creature | null;
+  partner: Creature | null;
+  /** Creature ids already in the party (primary/partner seats). */
+  usedCreatureIds: ReadonlySet<string>;
+  /** Trait ids already in the party; candidates sharing a trait are skipped. */
+  usedTraitIds: ReadonlySet<string>;
+  limit?: number;
+}
+
+export interface PartnerSuggestion {
+  entry: CreatureLibraryEntry;
+  score: number;
+  reasons: string[];
+}
+
+/**
+ * Pure recommendation helper for the "Recommended for Slot N" shelf. Skips party creatures,
+ * the current partner/primary and traits already present in the party, then scores remaining
+ * creatures by shared class/family/race with the slot's primary and partner, new trait and
+ * total base stats. Deterministic tie-breakers: total stats desc, then name A–Z.
+ */
+export function recommendPartners(
+  entries: readonly CreatureLibraryEntry[],
+  opts: RecommendPartnersOptions,
+): PartnerSuggestion[] {
+  const { primary, partner, usedCreatureIds, usedTraitIds } = opts;
+  const limit = Math.max(1, Math.min(12, Math.trunc(opts.limit ?? 6)));
+  if (!primary) return [];
+  const out: PartnerSuggestion[] = [];
+  for (const entry of entries) {
+    const c = entry.creature;
+    if (!c) continue;
+    if (c.id === primary.id || (partner && c.id === partner.id)) continue;
+    if (usedCreatureIds.has(c.id)) continue;
+    if (!c.traitId || usedTraitIds.has(c.traitId)) continue;
+    const reasons: string[] = ['New trait'];
+    let score = 2;
+    if (primary.klass && c.klass === primary.klass) { score += 3; reasons.push('Same class as primary'); }
+    if (primary.family && c.family === primary.family) { score += 3; reasons.push('Same family as primary'); }
+    if (primary.race && c.race === primary.race) { score += 1; reasons.push('Same race as primary'); }
+    if (partner) {
+      if (partner.klass && c.klass === partner.klass) { score += 2; reasons.push('Same class as partner'); }
+      if (partner.family && c.family === partner.family) { score += 2; reasons.push('Same family as partner'); }
+      if (partner.race && c.race === partner.race) { score += 1; reasons.push('Same race as partner'); }
+    }
+    score += Math.max(0, Math.min(6, entry.total / 25));
+    out.push({ entry, score: Math.round(score * 100) / 100, reasons });
+  }
+  out.sort((a, b) => (
+    b.score - a.score
+    || b.entry.total - a.entry.total
+    || compareNames(a.entry, b.entry)
+  ));
+  return out.slice(0, limit);
 }

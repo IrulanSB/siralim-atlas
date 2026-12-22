@@ -8,6 +8,8 @@ import type {
   CombatantSummary, ContributionRow, PerTurnMetrics, ResolvedScenario, RngMode, SimMetrics, SimOptions, StatBlock, StatKey, DamageKind,
 } from './types';
 import type { Build } from '../types';
+import { effectiveClauseTier } from './ir';
+import { SIM_TRACE_MAX_EVENTS, type SimEventKind, type SimTraceCombatant, type SimTraceEvent } from './trace';
 import {
   STATUS_IDS, STATUS_REGISTRY, normalizeStatusId, getStatusDefinition,
   type StatusId, type StatusDuration,
@@ -98,6 +100,8 @@ interface StatusState {
   snaredAccum?: number;
   /** Frozen thaw chance for the current turn. */
   chance?: number;
+  /** Applied from an approximate coverage clause (propagates approx markers to ticks/expiry). */
+  approx?: boolean;
 }
 
 interface ReflectRule {
@@ -282,6 +286,8 @@ interface ExecCtx {
   attackMultiplier?: number;
   canCrit?: boolean;
   canDodge?: boolean;
+  /** True when this execution originates from an approximate coverage clause. */
+  approx?: boolean;
 }
 
 function cloneStats(s: StatBlock): StatBlock { return { ...s }; }
@@ -546,6 +552,11 @@ class Battle {
   private damageTakenPerTurn: number[] = [];
   private perTurn: PerTurnMetrics[] = [];
   private log: LogEntry[] = [];
+  // Structured trace (full mode only; stays null in lightweight mode so no events are allocated).
+  private traceEvents: SimTraceEvent[] | null = null;
+  private traceCombatants: SimTraceCombatant[] | null = null;
+  private traceTruncated = false;
+  private traceSeq = 0;
   private damageTakenTotal = 0;
   private rawDamageTotal = 0;
   private overkillDamageTotal = 0;
@@ -623,6 +634,24 @@ class Battle {
     ]);
     this.rand = makeRng(hashSeed(`${seedKey}|${scenarioSignature}`));
     this.lightweight = lightweight || derived.options.lightweight === true;
+    if (!this.lightweight) {
+      this.traceEvents = [];
+      this.traceCombatants = this.allFighterStates().map((f): SimTraceCombatant => ({
+        uid: f.uid,
+        side: f.side,
+        slot: f.slot,
+        ...(f.side === 'enemy' ? { wave: f.wave } : {}),
+        name: f.name,
+        klass: f.klass,
+        creatureId: f.ref?.creatureId ?? null,
+        level: f.level ?? null,
+        maxHp: f.maxHp,
+        startHp: f.hp,
+        isBoss: !!f.isBoss,
+        isProxy: !!(f.ref && (f.ref as EnemyRuntime).isProxy === true),
+        isDummy: !!f.isDummy,
+      }));
+    }
   }
 
   /* ---------------------------------------------------------------------- */
@@ -663,7 +692,10 @@ class Battle {
     if (this.limitNoticeSet.has(message)) return;
     this.limitNoticeSet.add(message);
     this.limitNotices.push(message);
-    if (!this.lightweight) this.addLog(this.turn, 'System', message, { side: 'system' });
+    if (!this.lightweight) {
+      this.addLog(this.turn, 'System', message, { side: 'system' });
+      if (this.traceEvents) this.traceEvent('other', 'System', { action: message, note: 'limit' });
+    }
   }
 
   private resetTurnCounters(f: FighterState): void {
@@ -1755,6 +1787,122 @@ class Battle {
     this.log.push({ turn, actor, action, target: opts.target, amount: opts.amount != null ? Math.round(opts.amount) : undefined, note: opts.note, side: opts.side ?? 'ally' });
   }
 
+  /**
+   * Append one structured trace event (full mode only). Call sites guard with
+   * `if (this.traceEvents)` so lightweight runs skip option/object allocation.
+   */
+  private traceEvent(
+    kind: SimEventKind,
+    actor: FighterState | string | null,
+    opts: {
+      actorSide?: 'ally' | 'enemy' | 'system';
+      actorSlot?: number | null;
+      target?: FighterState | string | null;
+      targetSide?: 'ally' | 'enemy' | 'system';
+      targetUid?: string;
+      targetSlot?: number | null;
+      targetDisplay?: string;
+      action?: string;
+      amount?: number;
+      statusId?: string;
+      source?: string;
+      spellName?: string;
+      crit?: boolean;
+      dodge?: boolean;
+      approx?: boolean;
+      note?: string;
+    } = {},
+  ): void {
+    const events = this.traceEvents;
+    if (!events) return;
+    if (events.length >= SIM_TRACE_MAX_EVENTS) {
+      this.traceTruncated = true;
+      return;
+    }
+    const actorF = actor != null && typeof actor !== 'string' ? actor : null;
+    const targetF = opts.target != null && typeof opts.target !== 'string' ? opts.target : null;
+    const actorName = actorF ? actorF.name : typeof actor === 'string' ? actor : 'System';
+    const actorSide: 'ally' | 'enemy' | 'system' = actorF ? actorF.side : (opts.actorSide ?? 'system');
+    const ev: SimTraceEvent = {
+      seq: this.traceSeq++,
+      turn: this.turn > 0 ? this.turn : 1,
+      kind,
+      ...(actorF ? { actorUid: actorF.uid, actorHp: Math.max(0, Math.round(actorF.hp)) } : {}),
+      actor: actorName,
+      actorSide,
+      actorSlot: actorF ? actorF.slot : (opts.actorSlot ?? null),
+      ...(opts.action != null ? { action: opts.action } : {}),
+      ...(opts.amount != null && Number.isFinite(opts.amount) ? { amount: Math.round(opts.amount) } : {}),
+      ...(opts.statusId ? { statusId: opts.statusId } : {}),
+      ...(opts.source != null ? { source: opts.source } : {}),
+      ...(opts.spellName != null ? { spellName: opts.spellName } : {}),
+      ...(opts.crit ? { crit: true } : {}),
+      ...(opts.dodge ? { dodge: true } : {}),
+      ...(opts.approx ? { approx: true } : {}),
+      ...(opts.note != null ? { note: opts.note } : {}),
+    };
+    if (targetF) {
+      ev.targetUid = targetF.uid;
+      ev.target = targetF.name;
+      ev.targetSide = targetF.side;
+      ev.targetSlot = targetF.slot;
+      ev.targetHp = Math.max(0, Math.round(targetF.hp));
+    } else if (typeof opts.target === 'string' || opts.targetDisplay) {
+      ev.target = typeof opts.target === 'string' ? opts.target : opts.targetDisplay;
+      if (opts.targetSide) ev.targetSide = opts.targetSide;
+      if (opts.targetUid) ev.targetUid = opts.targetUid;
+      if (opts.targetSlot !== undefined) ev.targetSlot = opts.targetSlot;
+    } else if (opts.targetUid || opts.targetSide) {
+      if (opts.targetUid) ev.targetUid = opts.targetUid;
+      if (opts.targetSide) ev.targetSide = opts.targetSide;
+      if (opts.targetSlot !== undefined) ev.targetSlot = opts.targetSlot;
+    }
+    events.push(ev);
+  }
+
+  private spellNameFromSource(sourceName: string): string | undefined {
+    if (sourceName.startsWith('Spell: ')) return sourceName.slice(7);
+    if (sourceName.startsWith('Artifact: ')) return sourceName.slice(10);
+    return undefined;
+  }
+
+  private traceDamageEvent(
+    target: FighterState,
+    sourceName: string,
+    kind: ContributionRow['kind'],
+    damageKind: DamageKind,
+    opts: {
+      attacker?: FighterState | null;
+      action?: string;
+      traceKind?: SimEventKind;
+      statusId?: string;
+      spellName?: string;
+      approx?: boolean;
+      traceActor?: FighterState | null;
+    },
+    amount: number,
+    note?: string,
+    crit?: boolean,
+  ): void {
+    if (!this.traceEvents) return;
+    const traceKind: SimEventKind = opts.traceKind
+      ?? (damageKind === 'attack' ? 'attack' : (damageKind === 'spell' || kind === 'spell') ? 'cast' : 'other');
+    const actor: FighterState | string = opts.traceActor ?? opts.attacker ?? sourceName;
+    const spellName = opts.spellName ?? this.spellNameFromSource(sourceName);
+    this.traceEvent(traceKind, actor, {
+      actorSide: typeof actor === 'object' ? actor.side : 'system',
+      target,
+      action: opts.action ?? (traceKind === 'attack' ? 'attacks' : traceKind === 'cast' ? 'casts at' : 'damages'),
+      amount,
+      ...(opts.statusId ? { statusId: opts.statusId } : {}),
+      source: sourceName,
+      ...(spellName ? { spellName } : {}),
+      crit,
+      approx: opts.approx,
+      note,
+    });
+  }
+
   private alive(list: FighterState[]): FighterState[] { return list.filter((x) => x.alive); }
   private aliveAllies(): FighterState[] { return this.alive(this.allies); }
   private aliveEnemies(): FighterState[] { return this.alive(this.enemies); }
@@ -2039,12 +2187,24 @@ class Battle {
     }
   }
 
-  private removeStatus(target: FighterState, status: StatusId, reason: 'remove' | 'expire' | 'consume' | 'cleanse' | 'dispel' | 'steal' | 'deplete' = 'remove', opts: { silent?: boolean; actor?: FighterState | null } = {}): void {
-    if (!target.statuses[status]) return;
+  private removeStatus(target: FighterState, status: StatusId, reason: 'remove' | 'expire' | 'consume' | 'cleanse' | 'dispel' | 'steal' | 'deplete' = 'remove', opts: { silent?: boolean; actor?: FighterState | null; approx?: boolean } = {}): void {
+    const st = target.statuses[status];
+    if (!st) return;
+    const wasApprox = st.approx === true || opts.approx === true;
     delete target.statuses[status];
     if (status === 'barrier') target.barrier = 0;
     if (target.statuses[status]) delete target.statuses[status];
     if (status === 'disarmed' || status === 'proficient') this.refreshArtifactStatusStats(target);
+    if (this.traceEvents && status !== 'barrier') {
+      this.traceEvent('statusExpire', opts.actor ?? target, {
+        target,
+        action: reason === 'expire' ? 'status expires' : `status removed (${reason})`,
+        statusId: status,
+        source: st.sourceName || undefined,
+        approx: wasApprox,
+        note: reason,
+      });
+    }
     if (!opts.silent) {
       this.emitEvent('after_status_removed', { actor: opts.actor ?? target, subject: target, target, status, outcome: reason });
       if (reason === 'expire') this.emitEvent('after_status_expired', { actor: opts.actor ?? target, subject: target, target, status, outcome: 'expired' });
@@ -2059,7 +2219,7 @@ class Battle {
     target: FighterState | null,
     amount: number,
     sourceName: string,
-    opts: { weight?: number; overheal?: 'discard' | 'barrier' | 'none'; silent?: boolean; isLeech?: boolean; isTick?: boolean; ignoreInverted?: boolean } = {},
+    opts: { weight?: number; overheal?: 'discard' | 'barrier' | 'none'; silent?: boolean; isLeech?: boolean; isTick?: boolean; ignoreInverted?: boolean; silentTrace?: boolean; approx?: boolean } = {},
   ): number {
     if (!target || !target.alive || amount <= 0) return 0;
     const weight = this.rngMode === 'expected' ? clamp01(opts.weight ?? 1) : 1;
@@ -2105,13 +2265,25 @@ class Battle {
     }
     if (opts.overheal === 'barrier') {
       const excess = Math.max(0, Math.round(attempted) - effective);
-      if (excess > 0) this.grantBarrierTo(target, excess, source, sourceName);
+      if (excess > 0) this.grantBarrierTo(target, excess, source, sourceName, undefined, opts.approx);
     }
     if (effective > 0 || attempted > 0) {
       if (effective > 0 && !opts.silent) {
         this.addLog(this.turn, source?.name ?? sourceName, `heals ${fmtNum(effective)}${source ? ` on ${target.name}` : ''}`, { target: target.name, amount: effective, note: sourceName, side: target.side === 'ally' ? 'enemy' : 'ally' });
       }
       if (effective > 0) {
+        if (this.traceEvents && !opts.silentTrace) {
+          const spellName = this.spellNameFromSource(sourceName);
+          this.traceEvent('heal', source ?? sourceName, {
+            actorSide: source ? source.side : target.side,
+            target,
+            action: 'heals',
+            amount: effective,
+            source: sourceName,
+            ...(spellName ? { spellName } : {}),
+            approx: opts.approx,
+          });
+        }
         this.emitEvent('after_heal', { actor: source ?? target, subject: target, target, amount: effective, outcome: 'healed', sourceName });
         this.emitEvent('after_healed', { actor: source ?? target, subject: target, target, amount: effective, outcome: 'healed', sourceName });
         this.emitEvent('after_ally_healed', { actor: source ?? target, subject: target, target, amount: effective, outcome: 'healed', sourceName });
@@ -2120,7 +2292,7 @@ class Battle {
     return effective;
   }
 
-  private grantBarrierTo(target: FighterState, rawAmount: number, source: FighterState | null, sourceName: string, capHighestStatPct?: number): number {
+  private grantBarrierTo(target: FighterState, rawAmount: number, source: FighterState | null, sourceName: string, capHighestStatPct?: number, approx = false): number {
     if (!target.alive) return 0;
     const highest = Math.max(target.stats.health, target.stats.attack, target.stats.intelligence, target.stats.defense, target.stats.speed);
     const cap = capHighestStatPct != null ? capHighestStatPct * highest : SIM_CONSTANTS.barrierCapHighestStatPct * highest;
@@ -2146,11 +2318,22 @@ class Battle {
       this.emitEvent('after_status_applied', { actor: source, subject: target, target, status: 'barrier', outcome: 'applied' });
       this.emitEvent('after_buff_gained', { actor: source, subject: target, target, status: 'barrier', outcome: 'applied' });
     }
+    if (added > 0 && this.traceEvents) {
+      this.traceEvent('barrier', source ?? sourceName, {
+        actorSide: source ? source.side : target.side,
+        target,
+        action: 'grants Barrier',
+        amount: added,
+        statusId: 'barrier',
+        source: sourceName,
+        approx,
+      });
+    }
     if (added > 0) this.addLog(this.turn, source?.name ?? sourceName, `grants Barrier to ${target.name}`, { target: target.name, amount: target.barrier, note: sourceName, side: target.side === 'ally' ? 'enemy' : 'ally' });
     return added;
   }
 
-  private resurrectCreature(target: FighterState, hpPct: number, source: FighterState | null, sourceName: string, opts: { consumesStatus?: StatusId; silent?: boolean } = {}): boolean {
+  private resurrectCreature(target: FighterState, hpPct: number, source: FighterState | null, sourceName: string, opts: { consumesStatus?: StatusId; silent?: boolean; approx?: boolean } = {}): boolean {
     if (target.alive) return false;
     const cap = SIM_CONSTANTS.resurrectionLimitPerBattle + (target.rules.resurrectionLimitBonus ?? 0);
     if (target.resurrectionsUsed >= cap) {
@@ -2171,11 +2354,21 @@ class Battle {
     if (!opts.silent) {
       this.addLog(this.turn, target.name, `is resurrected with ${fmtNum(target.hp)} health`, { side: target.side === 'ally' ? 'enemy' : 'ally', note: sourceName });
     }
+    if (this.traceEvents) {
+      this.traceEvent('revive', source ?? target, {
+        actorSide: source ? source.side : target.side,
+        target,
+        action: 'is resurrected',
+        amount: target.hp,
+        source: sourceName,
+        approx: opts.approx,
+      });
+    }
     this.emitEvent('after_resurrect', { actor: source ?? target, subject: target, target, outcome: 'resurrected', sourceName });
     return true;
   }
 
-  private applyDamage(target: FighterState, amount: number, sourceName: string, kind: ContributionRow['kind'], opts: { attacker?: FighterState | null; action?: string; silent?: boolean; damageKind?: DamageKind; noReflect?: boolean; noLeech?: boolean; depth?: number; cannotKill?: boolean } = {}): number {
+  private applyDamage(target: FighterState, amount: number, sourceName: string, kind: ContributionRow['kind'], opts: { attacker?: FighterState | null; action?: string; silent?: boolean; damageKind?: DamageKind; noReflect?: boolean; noLeech?: boolean; depth?: number; cannotKill?: boolean; traceKind?: SimEventKind; statusId?: string; spellName?: string; approx?: boolean; crit?: boolean; traceActor?: FighterState | null } = {}): number {
     if (!target.alive || amount <= 0) return 0;
     let dmg = Math.round(amount);
     if (dmg <= 0) return 0;
@@ -2200,6 +2393,7 @@ class Battle {
     }
     if (dmg <= 0) {
       if (!opts.silent) this.addLog(this.turn, sourceName, `${opts.action ?? 'damage'} => ${target.name}`, { target: target.name, amount: 0, note: 'prevented', side: target.side === 'ally' ? 'enemy' : 'ally' });
+      if (this.traceEvents) this.traceDamageEvent(target, sourceName, kind, damageKind, opts, 0, 'prevented');
       return 0;
     }
     const hpBefore = target.hp;
@@ -2213,8 +2407,21 @@ class Battle {
         target.barrier = 0;
         if (target.statuses.barrier) this.removeStatus(target, 'barrier', 'deplete', { actor: opts.attacker ?? null });
       }
+      if (this.traceEvents && absorbed > 0) {
+        this.traceEvent('barrier', opts.attacker ?? sourceName, {
+          actorSide: opts.attacker ? opts.attacker.side : 'system',
+          target,
+          action: 'absorbs damage with Barrier',
+          amount: absorbed,
+          statusId: 'barrier',
+          source: sourceName,
+          approx: opts.approx,
+          note: `${Math.round(target.barrier)} left`,
+        });
+      }
       if (dmg <= 0) {
         if (!opts.silent) this.addLog(this.turn, sourceName, `${opts.action ?? 'damage'} => ${target.name}`, { target: target.name, amount, note: `absorbed by Barrier (${Math.round(target.barrier)} left)`, side: target.side === 'ally' ? 'enemy' : 'ally' });
+        if (this.traceEvents) this.traceDamageEvent(target, sourceName, kind, damageKind, opts, 0, `absorbed by Barrier (${Math.round(target.barrier)} left)`);
         return 0;
       }
     }
@@ -2253,6 +2460,25 @@ class Battle {
     }
     if (!opts.silent) {
       this.addLog(this.turn, opts.attacker?.name ?? sourceName, `${opts.action ?? 'deals'} ${fmtNum(credited)} to ${target.name}`, { target: target.name, amount: credited, note: sourceName !== (opts.attacker?.name ?? '') && sourceName ? sourceName : undefined, side: target.side === 'ally' ? 'enemy' : 'ally' });
+    }
+    if (this.traceEvents) {
+      const critApplied = opts.crit === true && (hpDamage > 0 || (target.isDummy && dmg > 0));
+      this.traceDamageEvent(target, sourceName, kind, damageKind, opts, credited, undefined, critApplied);
+      if (critApplied) {
+        const actor: FighterState | string = opts.traceActor ?? opts.attacker ?? sourceName;
+        const spellName = opts.spellName ?? this.spellNameFromSource(sourceName);
+        this.traceEvent('crit', actor, {
+          actorSide: typeof actor === 'object' ? actor.side : 'system',
+          target,
+          action: opts.action ?? 'critical hit',
+          amount: credited,
+          ...(opts.statusId ? { statusId: opts.statusId } : {}),
+          source: sourceName,
+          ...(spellName ? { spellName } : {}),
+          crit: true,
+          approx: opts.approx,
+        });
+      }
     }
     // Damage wakes Sleeping creatures (any damage).
     if (hpDamage > 0 && this.hasStatus(target, 'sleeping')) {
@@ -2298,15 +2524,25 @@ class Battle {
         if (!target.defeated) {
           target.defeated = true;
           this.addLog(this.turn, target.name, 'is defeated (damage continues on the training dummy)', { side: 'ally' });
+          if (this.traceEvents) {
+            this.traceEvent('death', opts.attacker ?? target, {
+              actorSide: opts.attacker ? opts.attacker.side : target.side,
+              target,
+              action: 'is defeated',
+              note: 'damage continues on the training dummy',
+              source: sourceName,
+              approx: opts.approx,
+            });
+          }
         }
       } else if (!opts.cannotKill) {
-        this.kill(target, { attacker: opts.attacker ?? null, cause: sourceName, damageKind });
+        this.kill(target, { attacker: opts.attacker ?? null, cause: sourceName, damageKind, approx: opts.approx });
       }
     }
     return hpDamage > 0 || target.isDummy ? dmg : 0;
   }
 
-  private kill(target: FighterState, opts: { attacker?: FighterState | null; cause?: string; damageKind?: DamageKind } = {}): void {
+  private kill(target: FighterState, opts: { attacker?: FighterState | null; cause?: string; damageKind?: DamageKind; approx?: boolean } = {}): void {
     if (!target.alive) return;
     const hadRebirth = this.hasStatus(target, 'rebirth');
     const guardian = target.minions.find((m) => m.key === 'guardian-of-surathli');
@@ -2335,6 +2571,15 @@ class Battle {
       this.addLog(this.turn, target.name, 'is defeated', { note: 'ally', side: 'enemy' });
     } else {
       this.addLog(this.turn, target.name, 'is defeated', { side: 'ally' });
+    }
+    if (this.traceEvents) {
+      this.traceEvent('death', attacker ?? target, {
+        actorSide: attacker ? attacker.side : target.side,
+        target,
+        action: 'is defeated',
+        source: opts.cause,
+        approx: opts.approx,
+      });
     }
     if (attacker) {
       attacker.lastActionKilled = true;
@@ -2408,7 +2653,7 @@ class Battle {
 
   private applyStatus(target: FighterState, statusInput: StatusId | SimStatus | string, opts: {
     potency?: number; turns?: number | 'default' | 'permanent'; sourceName: string; inflictor: FighterState | null;
-    chance?: number; permanent?: boolean; overwrite?: boolean; silent?: boolean; noEvents?: boolean; keyword?: StatusDuration;
+    chance?: number; permanent?: boolean; overwrite?: boolean; silent?: boolean; noEvents?: boolean; keyword?: StatusDuration; approx?: boolean;
   }): boolean {
     if (!target.alive) return false;
     const status = normalizeStatusId(statusInput) ?? (statusInput as StatusId);
@@ -2466,7 +2711,7 @@ class Battle {
     // Barrier status maps onto the numeric barrier pool (max-replace, capped at 200% highest stat).
     if (status === 'barrier') {
       const amount = (potencyRaw != null && potencyRaw > 0 ? potencyRaw : target.barrier) * potencyBonus;
-      const added = this.grantBarrierTo(target, amount, inflictor, opts.sourceName, undefined);
+      const added = this.grantBarrierTo(target, amount, inflictor, opts.sourceName, undefined, opts.approx);
       return added > 0 || target.barrier > 0;
     }
 
@@ -2675,10 +2920,24 @@ class Battle {
     if (!hasDisarmed && !hasProficient) target.artifactStatusBase = undefined;
   }
 
-  private recordStatusApplied(target: FighterState, status: StatusId, inflictor: FighterState | null, opts: { sourceName: string; silent?: boolean; noEvents?: boolean }): void {
+  private recordStatusApplied(target: FighterState, status: StatusId, inflictor: FighterState | null, opts: { sourceName: string; silent?: boolean; noEvents?: boolean; approx?: boolean }): void {
     this.counters.statusApplications += 1;
     this.statusAppliedCounts[status] = (this.statusAppliedCounts[status] ?? 0) + 1;
     if (status === 'disarmed' || status === 'proficient') this.refreshArtifactStatusStats(target);
+    if (opts.approx) {
+      const st = target.statuses[status];
+      if (st) st.approx = true;
+    }
+    if (this.traceEvents) {
+      this.traceEvent('statusApply', inflictor ?? opts.sourceName, {
+        actorSide: inflictor ? inflictor.side : 'system',
+        target,
+        action: `applies ${status}`,
+        statusId: status,
+        source: opts.sourceName,
+        approx: opts.approx,
+      });
+    }
     if (opts.noEvents) return;
     this.emitEvent('after_status_applied', { actor: inflictor, subject: target, target, status, outcome: 'applied', sourceName: opts.sourceName });
     if (STATUS_REGISTRY[status]?.beneficial) {
@@ -2695,10 +2954,10 @@ class Battle {
     return max;
   }
 
-  private applyBurningFrom(inflictor: FighterState, target: FighterState, sourceName: string, opts: { potencyScale?: number; chance?: number } = {}): void {
+  private applyBurningFrom(inflictor: FighterState, target: FighterState, sourceName: string, opts: { potencyScale?: number; chance?: number; approx?: boolean } = {}): void {
     if (!target.alive) return;
     const potency = this.burningPotencyOnApply(inflictor, target, { potencyScale: opts.potencyScale });
-    this.applyStatus(target, 'burning', { potency, sourceName, inflictor, chance: opts.chance });
+    this.applyStatus(target, 'burning', { potency, sourceName, inflictor, chance: opts.chance, approx: opts.approx });
   }
 
   private applyAttackStatuses(attacker: FighterState, target: FighterState, trait: TraitModel | null, status: SimStatus): void {
@@ -2836,6 +3095,10 @@ class Battle {
     void this.index;
   }
 
+  private statusSource(st: StatusState): FighterState | null {
+    return this.findFighter(st.sourceSide ?? null, st.sourceSlot ?? null, st.sourceUid ?? null);
+  }
+
   private tickStatuses(f: FighterState): void {
     if (!f.alive) return;
     // Burning
@@ -2853,10 +3116,24 @@ class Battle {
         if (healed > 0) f.lastActionHealed = true;
         this.counters.statusTicks += 1;
         this.addLog(this.turn, f.name, `Burning heals ${fmtNum(healed)}`, { side: f.side, note: 'In Flames / Living Flame' });
+        if (this.traceEvents) {
+          this.traceEvent('statusTick', f, {
+            target: f,
+            action: 'Burning heals',
+            amount: healed,
+            statusId: 'burning',
+            source: 'In Flames / Living Flame',
+            approx: burn.approx === true,
+          });
+        }
         this.emitEvent('after_status_tick', { actor: null, subject: f, target: f, status: 'burning', amount: healed, outcome: 'healed' });
         this.triggerAfterBurningDamage(f, raw, 'Burning', { damageTaken: false });
       } else if (raw > 0) {
-        const dealt = this.applyDamage(f, raw, 'Burning', 'burning', { action: 'takes Burning damage', silent: false, damageKind: 'indirect' });
+        const dealt = this.applyDamage(f, raw, 'Burning', 'burning', {
+          action: 'takes Burning damage', silent: false, damageKind: 'indirect',
+          traceKind: 'statusTick', statusId: 'burning', approx: burn.approx === true,
+          traceActor: this.traceEvents ? (this.statusSource(burn) ?? f) : undefined,
+        });
         this.counters.statusTicks += 1;
         this.emitEvent('after_status_tick', { actor: null, subject: f, target: f, status: 'burning', amount: raw, outcome: dealt > 0 ? 'damaged' : 'blocked' });
         if (dealt > 0) this.triggerAfterBurningDamage(f, raw, 'Burning', { damageTaken: true });
@@ -2867,7 +3144,11 @@ class Battle {
     if (pois && f.alive) {
       const raw = this.poisonedTickRaw(f, pois);
       if (raw > 0) {
-        this.applyDamage(f, raw, 'Poisoned', 'poisoned', { action: 'takes Poisoned damage', damageKind: 'indirect' });
+        this.applyDamage(f, raw, 'Poisoned', 'poisoned', {
+          action: 'takes Poisoned damage', damageKind: 'indirect',
+          traceKind: 'statusTick', statusId: 'poisoned', approx: pois.approx === true,
+          traceActor: this.traceEvents ? (this.statusSource(pois) ?? f) : undefined,
+        });
         this.counters.statusTicks += 1;
         this.emitEvent('after_status_tick', { actor: null, subject: f, target: f, status: 'poisoned', amount: raw, outcome: 'damaged' });
       }
@@ -2878,7 +3159,11 @@ class Battle {
       let raw = this.bleedingTickRaw(f, bleed);
       if (this.statusResistant(f, 'bleeding')) raw = Math.round(raw * (1 - 0.66));
       if (raw > 0) {
-        this.applyDamage(f, raw, 'Bleeding', 'bleeding', { action: 'takes Bleeding damage', damageKind: 'indirect' });
+        this.applyDamage(f, raw, 'Bleeding', 'bleeding', {
+          action: 'takes Bleeding damage', damageKind: 'indirect',
+          traceKind: 'statusTick', statusId: 'bleeding', approx: bleed.approx === true,
+          traceActor: this.traceEvents ? (this.statusSource(bleed) ?? f) : undefined,
+        });
         this.counters.statusTicks += 1;
         this.emitEvent('after_status_tick', { actor: null, subject: f, target: f, status: 'bleeding', amount: raw, outcome: 'damaged' });
       }
@@ -2893,7 +3178,13 @@ class Battle {
       mods *= this.outgoingStatusMult(source ?? ({ rules: createRuleMods(), statuses: {} } as unknown as FighterState), 'indirect');
       mods *= this.targetTakenMult(f, 'indirect', source, { statusTaken: ['bomb'] });
       const dmg = Math.max(0, Math.round(rawBase * mods - SIM_CONSTANTS.indirectDefensePct * f.stats.defense));
-      if (dmg > 0) this.applyDamage(f, dmg, 'Bomb', 'other', { action: 'takes Bomb damage', damageKind: 'indirect' });
+      if (dmg > 0) {
+        this.applyDamage(f, dmg, 'Bomb', 'other', {
+          action: 'takes Bomb damage', damageKind: 'indirect',
+          traceKind: 'statusTick', statusId: 'bomb', approx: bomb.approx === true,
+          traceActor: this.traceEvents ? (source ?? f) : undefined,
+        });
+      }
       this.removeStatus(f, 'bomb', 'consume', { actor: source, silent: true });
       this.counters.statusTicks += 1;
       this.emitEvent('after_status_effect', { actor: source, subject: f, target: f, status: 'bomb', amount: dmg, outcome: 'detonated' });
@@ -2904,8 +3195,18 @@ class Battle {
     if (mending && f.alive) {
       const strength = this.statusStrength(mending);
       const amount = f.maxHp * SIM_CONSTANTS.mendingHealPct * (strength > 0 ? strength : 1);
-      const healed = this.healCreature(f, f, amount, 'Mending', { silent: true, ignoreInverted: true });
+      const healed = this.healCreature(f, f, amount, 'Mending', { silent: true, ignoreInverted: true, silentTrace: true });
       this.counters.statusTicks += 1;
+      if (this.traceEvents) {
+        this.traceEvent('statusTick', f, {
+          target: f,
+          action: 'Mending heals',
+          amount: healed,
+          statusId: 'mending',
+          source: 'Mending',
+          approx: mending.approx === true,
+        });
+      }
       this.emitEvent('after_status_tick', { actor: f, subject: f, target: f, status: 'mending', amount: healed, outcome: 'healed' });
     }
   }
@@ -2974,7 +3275,11 @@ class Battle {
     if (mania) {
       const amount = Math.max(0, Math.round((mania.maniaHealed ?? mania.potency) * (this.rngMode === 'expected' ? 1 : 1)));
       if (amount > 0) {
-        this.applyDamage(f, amount, 'Mania', 'other', { action: 'takes Mania damage', damageKind: 'indirect' });
+        this.applyDamage(f, amount, 'Mania', 'other', {
+          action: 'takes Mania damage', damageKind: 'indirect',
+          traceKind: 'statusTick', statusId: 'mania', approx: mania.approx === true,
+          traceActor: this.traceEvents ? (this.statusSource(mania) ?? f) : undefined,
+        });
         this.counters.statusTicks += 1;
         this.emitEvent('after_status_tick', { actor: null, subject: f, target: f, status: 'mania', amount, outcome: 'damaged' });
       }
@@ -3110,6 +3415,8 @@ class Battle {
     ctx?: ExecCtx;
     noCursed?: boolean;
     ignoreAvoid?: boolean;
+    spellName?: string;
+    approx?: boolean;
   }): { dealt: number; hpDamage: number; dodged: boolean; crit: boolean; blocked: boolean; finalDamage: number; critBonus: number; attempted: boolean } {
     const { attacker, target, kind } = opts;
     const zero = { dealt: 0, hpDamage: 0, dodged: false, crit: false, blocked: false, finalDamage: 0, critBonus: 0, attempted: false };
@@ -3143,6 +3450,17 @@ class Battle {
       const avoidMult = this.resolveAvoidMult(target, kind);
       if (avoidMult <= 0) {
         this.addLog(this.turn, attacker.name, `${opts.actionName ?? kind} is avoided by ${target.name}`, { target: target.name, side: target.side === 'ally' ? 'enemy' : 'ally', note: 'avoided' });
+        if (this.traceEvents) {
+          this.traceEvent('dodge', attacker, {
+            target,
+            action: opts.actionName ?? kind,
+            source: opts.sourceName,
+            spellName: opts.spellName ?? this.spellNameFromSource(opts.sourceName),
+            dodge: true,
+            approx: opts.approx,
+            note: 'avoided',
+          });
+        }
         this.emitEvent('after_dodged', { actor: attacker, subject: target, target: attacker, outcome: 'miss', weight: probWeight });
         return { ...zero, blocked: true };
       }
@@ -3175,6 +3493,17 @@ class Battle {
         target.lastActionDodged = true;
         attacker.lastActionDodged = true;
         this.addLog(this.turn, attacker.name, `${opts.actionName ?? (spell ? 'spell' : 'attack')} is dodged by ${target.name}`, { target: target.name, side: target.side === 'ally' ? 'enemy' : 'ally', note: 'dodged' });
+        if (this.traceEvents) {
+          this.traceEvent('dodge', attacker, {
+            target,
+            action: opts.actionName ?? (spell ? 'spell' : 'attack'),
+            source: opts.sourceName,
+            spellName: opts.spellName ?? this.spellNameFromSource(opts.sourceName),
+            dodge: true,
+            approx: opts.approx,
+            note: 'dodged',
+          });
+        }
         const evW = probWeight;
         this.emitEvent('after_dodged', { actor: attacker, subject: target, target: attacker, outcome: 'dodge', weight: evW });
         this.emitEvent('after_enemy_dodge', { actor: attacker, subject: target, target, outcome: 'dodge', weight: evW });
@@ -3229,11 +3558,18 @@ class Battle {
     const attempted = weightedDamage > 0;
     const hpBefore = target.hp;
     const contribKind: ContributionRow['kind'] = opts.contributionKind ?? (kind === 'attack' ? 'attack' : kind === 'spell' ? 'spell' : opts.ctx?.gem?.spell ? 'spell' : 'other');
-    const dealt = this.applyDamage(target, weightedDamage, opts.sourceName, contribKind, {
+    const damageOpts: NonNullable<Parameters<Battle['applyDamage']>[4]> = {
       attacker,
       action: opts.actionName ?? (kind === 'attack' ? 'attacks' : kind === 'spell' ? 'casts at' : 'damages'),
       damageKind: kind,
-    });
+    };
+    if (this.traceEvents) {
+      damageOpts.traceKind = kind === 'attack' ? 'attack' : kind === 'spell' ? 'cast' : 'other';
+      damageOpts.spellName = opts.spellName ?? this.spellNameFromSource(opts.sourceName);
+      damageOpts.approx = opts.approx ?? opts.ctx?.approx;
+      damageOpts.crit = crit;
+    }
+    const dealt = this.applyDamage(target, weightedDamage, opts.sourceName, contribKind, damageOpts);
     const hpDamage = Math.max(0, hpBefore - target.hp);
     const hit = dealt > 0 || (hpBefore > 0 && target.hp < hpBefore);
     if (crit && hit) {
@@ -3271,6 +3607,7 @@ class Battle {
           if (amt > 0) {
             this.applyDamage(other, amt, 'Splashing', 'other', {
               attacker, action: 'Splashing damage', damageKind: 'indirect', noReflect: true,
+              approx: opts.approx ?? opts.ctx?.approx,
             });
             this.emitEvent('after_damage_dealt', { actor: attacker, subject: attacker, target: other, amount: amt, damageKind: 'indirect', weight: probWeight, sourceName: 'Splashing', outcome: 'damaged' });
           }
@@ -3303,11 +3640,27 @@ class Battle {
     if (this.hasStatus(target, 'shelled') && SIM_CONSTANTS.shelledNegatesNextAttackOrSpell) {
       this.removeStatus(target, 'shelled', 'consume', { actor: attacker });
       this.addLog(this.turn, target.name, `negates ${actionName ?? kind}`, { side: target.side === 'ally' ? 'enemy' : 'ally', note: 'Shelled' });
+      if (this.traceEvents) {
+        this.traceEvent('other', target, {
+          target: attacker,
+          action: `negates ${actionName ?? kind}`,
+          source: 'Shelled',
+          note: 'Shelled',
+        });
+      }
       this.emitEvent('after_status_effect', { actor: attacker, subject: target, target, status: 'shelled', outcome: 'negated' });
       return true;
     }
     if (this.consumeNegate(target, kind === 'attack' ? 'attack' : 'spell')) {
       this.addLog(this.turn, target.name, `negates ${actionName ?? kind}`, { side: target.side === 'ally' ? 'enemy' : 'ally', note: 'Negate' });
+      if (this.traceEvents) {
+        this.traceEvent('other', target, {
+          target: attacker,
+          action: `negates ${actionName ?? kind}`,
+          source: 'Negate',
+          note: 'Negate',
+        });
+      }
       return true;
     }
     return false;
@@ -3343,6 +3696,7 @@ class Battle {
   private executeIRBinding(owner: FighterState, binding: IrBindingRuntime, event: TriggerEvent): void {
     const clause = binding.clause;
     if (!owner.alive && event.trigger !== 'after_death' && event.trigger !== 'after_ally_death' && event.trigger !== 'after_resurrect') return;
+    const approx = this.traceEvents ? effectiveClauseTier(clause) === 'approx' : undefined;
     const ctx: ExecCtx = {
       actor: owner,
       owner,
@@ -3352,6 +3706,7 @@ class Battle {
       primaryTarget: event.target ?? event.subject ?? null,
       weight: 1,
       sourceIR: binding.ir,
+      approx,
     };
     if (!this.evalConditions(clause.conditions, ctx)) return;
     if (!this.addOnceFlagCheck(clause.conditions, `once:${owner.uid}:${binding.sourceId}:${clause.id}:${event.trigger}`)) return;
@@ -3368,6 +3723,16 @@ class Battle {
     baseWeight *= event.weight != null ? clamp01(event.weight) : 1;
     if (this.rngMode !== 'expected') baseWeight = event.weight != null && event.weight < 1 ? baseWeight : 1;
     if (baseWeight <= 0) return;
+    if (this.traceEvents) {
+      this.traceEvent('proc', owner, {
+        target: event.target ?? event.subject ?? owner,
+        action: binding.sourceName,
+        source: binding.sourceName,
+        statusId: event.status,
+        approx,
+        note: `trigger: ${event.trigger}${event.outcome ? ` (${event.outcome})` : ''}`,
+      });
+    }
     this.executeClauseActions(owner, binding.ir, clause, { ...ctx, weight: baseWeight }, binding);
   }
 
@@ -3384,6 +3749,7 @@ class Battle {
       gem: opts?.gem ?? null,
       spellModel: opts?.spellModel ?? null,
       sourceIR: opts?.sourceIR ?? ir,
+      approx: this.traceEvents ? effectiveClauseTier(clause) === 'approx' : undefined,
     };
     if (!this.evalConditions(clause.conditions, ctx)) return;
     if (!this.addOnceFlagCheck(clause.conditions, `once:${owner.uid}:${ir.sourceId}:${clause.id}`)) return;
@@ -3664,6 +4030,7 @@ class Battle {
             const res = this.resolveDamageHit({
               attacker: owner, target: hitTarget, baseDamage: base, kind, canDodge: !!canDodge, canCrit: !!canCrit,
               sourceName, actionName: label, contributionKind, weight, ignoreShelled: true, ctx,
+              spellName: ctx.spellModel?.name, approx: ctx.approx,
             });
             if (res.dealt > 0 || res.blocked === false) dealtAny = dealtAny || res.dealt > 0;
             if (kind === 'attack') {
@@ -3684,11 +4051,11 @@ class Battle {
         const targets = target ? [target] : [];
         for (const t of targets) {
           if (!t.alive) {
-            if (action.revive) this.resurrectCreature(t, 1, owner, sourceName);
+            if (action.revive) this.resurrectCreature(t, 1, owner, sourceName, { approx: ctx.approx });
             continue;
           }
           const amount = this.scalingFor(action.amount, ctx, t);
-          this.healCreature(owner, t, amount, sourceName, { weight, overheal: action.overheal });
+          this.healCreature(owner, t, amount, sourceName, { weight, overheal: action.overheal, approx: ctx.approx });
         }
         return;
       }
@@ -3703,6 +4070,7 @@ class Battle {
         this.applyStatus(target, status, {
           potency, turns, permanent: turns === 'permanent' || (typeof action.duration === 'string' && action.duration === 'permanent') || (typeof action.duration === 'string' && action.duration.startsWith('until_')),
           sourceName, inflictor: owner, chance, overwrite: action.overwrite, keyword: keyword as StatusDuration | undefined,
+          approx: ctx.approx,
         });
         return;
       }
@@ -3722,7 +4090,7 @@ class Battle {
       case 'grantBarrier': {
         if (!target) return;
         const raw = this.scalingFor(action.amount, ctx, target) * (this.rngMode === 'expected' ? weight : 1);
-        this.grantBarrierTo(target, raw, owner, sourceName, action.capHighestStatPct);
+        this.grantBarrierTo(target, raw, owner, sourceName, action.capHighestStatPct, ctx.approx);
         return;
       }
       case 'gainShield': {
@@ -3731,6 +4099,14 @@ class Battle {
         const count = action.hits ?? 1;
         t.shields.push({ negates: action.negates ?? 'any', remaining: Math.max(1, Math.round(count)) });
         this.addLog(this.turn, t.name, `gains a shield (${action.negates ?? 'any'})`, { side: t.side === 'ally' ? 'enemy' : 'ally', note: sourceName });
+        if (this.traceEvents) {
+          this.traceEvent('other', t, {
+            target: t,
+            action: `gains a shield (${action.negates ?? 'any'})`,
+            source: sourceName,
+            approx: ctx.approx,
+          });
+        }
         return;
       }
       case 'negate': {
@@ -3777,7 +4153,7 @@ class Battle {
             const st = t.statuses[action.consumesStatus];
             void st;
           }
-          this.resurrectCreature(t, hpPct, owner, sourceName, { consumesStatus: action.consumesStatus });
+          this.resurrectCreature(t, hpPct, owner, sourceName, { consumesStatus: action.consumesStatus, approx: ctx.approx });
         }
         return;
       }
@@ -3786,11 +4162,11 @@ class Battle {
         if (action.hpThresholdPct != null && target.hp / Math.max(1, target.maxHp) > action.hpThresholdPct) return;
         if (target.isBoss && action.bossImmune === true) return;
         if (target.isDummy) {
-          this.applyDamage(target, target.hp || 1, sourceName, 'other', { attacker: owner, action: 'executes' });
+          this.applyDamage(target, target.hp || 1, sourceName, 'other', { attacker: owner, action: 'executes', approx: ctx.approx });
           return;
         }
         if (this.rngMode === 'expected' && weight < 0.999) return;
-        this.kill(target, { attacker: owner, cause: action.cause ?? sourceName, damageKind: 'indirect' });
+        this.kill(target, { attacker: owner, cause: action.cause ?? sourceName, damageKind: 'indirect', approx: ctx.approx });
         return;
       }
       case 'summonMinion':
@@ -3809,11 +4185,21 @@ class Battle {
         if (!t.alive) return;
         const count = Math.max(1, Math.round(action.count ?? 1));
         t.extraTurns += count;
-        if (action.moveTo === 'top') this.moveFighterTimeline(t, 'top', { resetTurnLimits: action.resetTurnLimits });
-        else if (action.moveTo === 'bottom') this.moveFighterTimeline(t, 'bottom', { resetTurnLimits: action.resetTurnLimits });
+        if (action.moveTo === 'top') this.moveFighterTimeline(t, 'top', { resetTurnLimits: action.resetTurnLimits, actor: owner, approx: ctx.approx });
+        else if (action.moveTo === 'bottom') this.moveFighterTimeline(t, 'bottom', { resetTurnLimits: action.resetTurnLimits, actor: owner, approx: ctx.approx });
         if (action.resetTurnLimits) this.resetTurnCounters(t);
         this.pendingExtraTurnActors.push(t);
         this.addLog(this.turn, t.name, `gains ${count} extra turn${count === 1 ? '' : 's'}`, { side: t.side === 'ally' ? 'enemy' : 'ally', note: sourceName });
+        if (this.traceEvents) {
+          this.traceEvent('extraTurn', owner, {
+            target: t,
+            action: `gains ${count} extra turn${count === 1 ? '' : 's'}`,
+            amount: count,
+            source: sourceName,
+            approx: ctx.approx,
+            note: action.moveTo ? `moves ${action.moveTo}` : undefined,
+          });
+        }
         this.emitEvent('after_extra_turn', { actor: owner, subject: t, target: t, weight, outcome: 'granted' });
         return;
       }
@@ -3829,6 +4215,7 @@ class Battle {
         const t = target ?? owner;
         this.moveFighterTimeline(t, action.to, {
           position: action.position, amount: action.amount, resetTurnLimits: action.resetTurnLimits, ignoresBossImmunity: action.ignoresBossImmunity,
+          actor: owner, approx: ctx.approx,
         });
         return;
       }
@@ -4147,6 +4534,7 @@ class Battle {
             attacker: owner, target, baseDamage: base, kind: 'attack', canDodge, canCrit,
             sourceName: ctx.sourceName, actionName: 'attacks', contributionKind: 'attack',
             weight: weight * tw.weight, ignoreShelled: true, ctx,
+            approx: ctx.approx,
           });
           if (res.attempted && !res.dodged && !res.blocked) anyDealtIR = true;
           if (target.alive || res.dealt > 0) {
@@ -4239,6 +4627,7 @@ class Battle {
         automatic: !manual,
         chance: 1,
         ir: ref.ir,
+        approx: ctx.approx,
       });
     }
   }
@@ -4272,6 +4661,7 @@ class Battle {
       this.applyStatus(target, id, {
         turns: turns ?? 'default', permanent: action.turns === 'permanent', sourceName: ctx.sourceName, inflictor: actor,
         chance: this.rngMode === 'expected' ? clamp01(ctx.weight ?? 1) : 1,
+        approx: ctx.approx,
       });
     }
   }
@@ -4302,13 +4692,13 @@ class Battle {
       const st = target.statuses[id];
       if (!st) continue;
       const info = { ...st };
-      this.removeStatus(target, id, reason, { actor });
+      this.removeStatus(target, id, reason, { actor, approx: ctx.approx });
       if (action.mode === 'steal' || action.mode === 'transfer') {
         for (const rec of recipients) {
           if (!rec.alive) continue;
           this.applyStatus(rec, id, {
             potency: info.potency, turns: Number.isFinite(info.turns) ? Math.max(1, info.turns) : 'permanent',
-            sourceName: ctx.sourceName, inflictor: actor, chance: 1, overwrite: true,
+            sourceName: ctx.sourceName, inflictor: actor, chance: 1, overwrite: true, approx: ctx.approx,
           });
         }
       }
@@ -4457,7 +4847,19 @@ class Battle {
       const existing = recipient.minions[0];
       if (!existing) return;
       const cap = existing.maxStacks + Math.floor(recipient.rules.minionStacksBonus ?? 0);
+      const before = existing.stacks;
       existing.stacks = Math.min(cap, existing.stacks + (action.stacks ?? 1));
+      const added = existing.stacks - before;
+      if (this.traceEvents && added > 0) {
+        this.traceEvent('summon', owner, {
+          target: recipient,
+          action: `gains ${added} stack${added === 1 ? '' : 's'} of ${existing.name}`,
+          amount: added,
+          source: ctx.sourceName,
+          approx: ctx.approx,
+          note: action.type,
+        });
+      }
       this.emitEvent('after_minion_gained', { actor: owner, subject: recipient, target: recipient, outcome: 'gained' });
       return;
     }
@@ -4489,6 +4891,16 @@ class Battle {
     }
     if (addedStacks > 0) {
       this.addLog(this.turn, recipient.name, `gains ${addedStacks} stack${addedStacks === 1 ? '' : 's'} of ${def.name}`, { side: recipient.side === 'ally' ? 'enemy' : 'ally', note: ctx.sourceName });
+      if (this.traceEvents) {
+        this.traceEvent('summon', owner, {
+          target: recipient,
+          action: `gains ${addedStacks} stack${addedStacks === 1 ? '' : 's'} of ${def.name}`,
+          amount: addedStacks,
+          source: ctx.sourceName,
+          approx: ctx.approx,
+          note: action.type,
+        });
+      }
       if (action.type === 'summonMinion') this.emitEvent('after_summon', { actor: owner, subject: recipient, target: recipient, outcome: 'summoned' });
       this.emitEvent('after_minion_gained', { actor: owner, subject: recipient, target: recipient, outcome: 'gained' });
     }
@@ -4501,6 +4913,14 @@ class Battle {
     const removed = Math.min(m.stacks, Math.max(1, count));
     m.stacks -= removed;
     if (m.stacks <= 0) owner.minions.splice(idx, 1);
+    if (this.traceEvents) {
+      this.traceEvent('other', actor ?? owner, {
+        target: owner,
+        action: `loses ${removed} stack${removed === 1 ? '' : 's'} of ${m.name}`,
+        amount: removed,
+        note: 'minion removed',
+      });
+    }
     this.emitEvent('after_minion_lost', { actor, subject: owner, target: owner, outcome: 'lost', amount: removed });
   }
 
@@ -4587,6 +5007,14 @@ class Battle {
     for (const s of compiled.statusResistant) if (!recipient.statusResistant.includes(s)) recipient.statusResistant.push(s);
     for (const [k, v] of Object.entries(compiled.namedFlags)) if (v) recipient.namedFlags[k] = true;
     this.addLog(this.turn, recipient.name, `gains trait ${trait.name}`, { side: recipient.side === 'ally' ? 'enemy' : 'ally', note: ctx.sourceName });
+    if (this.traceEvents) {
+      this.traceEvent('other', owner, {
+        target: recipient,
+        action: `gains trait ${trait.name}`,
+        source: ctx.sourceName,
+        approx: ctx.approx,
+      });
+    }
     this.emitEvent('after_trait_gained', { actor: owner, subject: recipient, target: recipient, outcome: 'gained', sourceName: ctx.sourceName });
   }
 
@@ -4602,6 +5030,15 @@ class Battle {
       recipient.gemCharges[gemIndex] = action.chargesUnlimited ? 99 : Math.max(0, action.charges ?? 1);
       recipient.ref?.spellGemNames?.push(ref.spell.name);
       this.addLog(this.turn, recipient.name, `gains spell ${ref.spell.name}`, { side: recipient.side === 'ally' ? 'enemy' : 'ally', note: ctx.sourceName });
+      if (this.traceEvents) {
+        this.traceEvent('other', owner, {
+          target: recipient,
+          action: `gains spell ${ref.spell.name}`,
+          spellName: ref.spell.name,
+          source: ctx.sourceName,
+          approx: ctx.approx,
+        });
+      }
       this.emitEvent('after_effect_activates', { actor: owner, subject: recipient, target: recipient, outcome: 'granted', sourceName: ctx.sourceName });
       return;
     }
@@ -4616,6 +5053,14 @@ class Battle {
     recipient.rules.custom[`granted:${action.ability}:${action.abilityName ?? action.abilityId ?? 'x'}`] = action.charges ?? 1;
     recipient.rules.flags[`granted:${action.ability}`] = true;
     this.addLog(this.turn, recipient.name, `gains ${action.ability}${action.abilityName ? `: ${action.abilityName}` : ''}`, { side: recipient.side === 'ally' ? 'enemy' : 'ally', note: ctx.sourceName });
+    if (this.traceEvents) {
+      this.traceEvent('other', owner, {
+        target: recipient,
+        action: `gains ${action.ability}${action.abilityName ? `: ${action.abilityName}` : ''}`,
+        source: ctx.sourceName,
+        approx: ctx.approx,
+      });
+    }
     this.emitEvent('after_effect_activates', { actor: owner, subject: recipient, target: recipient, outcome: 'granted', sourceName: ctx.sourceName });
   }
 
@@ -4650,21 +5095,40 @@ class Battle {
       this.applyStatus(recipient, id, {
         potency: info.potency,
         turns: action.preserveDuration ? (Number.isFinite(info.turns) ? info.turns : 'permanent') : (Number.isFinite(info.turns) ? Math.max(1, info.turns) : 'permanent'),
-        sourceName: ctx.sourceName, inflictor: owner, chance: 1, overwrite: true,
+        sourceName: ctx.sourceName, inflictor: owner, chance: 1, overwrite: true, approx: ctx.approx,
       });
     }
   }
 
-  private moveFighterTimeline(target: FighterState, to: MoveTimelineAction['to'], opts: { position?: number; amount?: number; resetTurnLimits?: boolean; ignoresBossImmunity?: boolean } = {}): void {
+  private moveFighterTimeline(target: FighterState, to: MoveTimelineAction['to'], opts: { position?: number; amount?: number; resetTurnLimits?: boolean; ignoresBossImmunity?: boolean; actor?: FighterState | null; approx?: boolean } = {}): void {
     if (!target.alive) return;
+    const mover = opts.actor ?? target;
     const bottomImmune = target.isBoss && SIM_CONSTANTS.timelineBottomImmuneBoss && !opts.ignoresBossImmunity;
     if (to === 'bottom' && bottomImmune) {
       this.addLog(this.turn, target.name, 'ignores timeline movement', { side: target.side === 'ally' ? 'enemy' : 'ally', note: 'boss immunity' });
+      if (this.traceEvents) {
+        this.traceEvent('timeline', mover, {
+          target,
+          action: 'ignores timeline movement',
+          source: target.isBoss ? 'boss immunity' : undefined,
+          approx: opts.approx,
+          note: 'boss immunity',
+        });
+      }
       return;
     }
     // Snared creatures remain pinned to the bottom.
     if (this.hasStatus(target, 'snared') && to === 'top') {
       this.addLog(this.turn, target.name, 'is Snared and stays at the bottom of the Timeline', { side: target.side === 'ally' ? 'enemy' : 'ally' });
+      if (this.traceEvents) {
+        this.traceEvent('timeline', mover, {
+          target,
+          action: 'stays at the bottom of the Timeline',
+          source: 'Snared',
+          approx: opts.approx,
+          note: 'Snared',
+        });
+      }
       return;
     }
     const order = this.roundOrder.length > 0 ? this.roundOrder.filter((f) => f.alive || f === target) : [...this.allFighterStates()].filter((f) => f.alive);
@@ -4718,6 +5182,14 @@ class Battle {
         // Timeline moves are deterministic; still count usage.
       }
       this.addLog(this.turn, target.name, `moves to ${to === 'position' ? `position ${opts.position}` : to} of the Timeline`, { side: target.side === 'ally' ? 'enemy' : 'ally' });
+      if (this.traceEvents) {
+        this.traceEvent('timeline', mover, {
+          target,
+          action: `moves to ${to === 'position' ? `position ${opts.position}` : to} of the Timeline`,
+          source: opts.actor && opts.actor !== target ? opts.actor.name : undefined,
+          approx: opts.approx,
+        });
+      }
       this.emitEvent('after_timeline_move', { actor: target, subject: target, target, outcome: to });
     }
   }
@@ -4747,6 +5219,14 @@ class Battle {
           target.hp = Math.min(target.hp, target.maxHp);
           if (before !== target.maxHp) {
             this.addLog(this.turn, master.name, `Famine reduces ${target.name}'s maximum health`, { target: target.name, amount: reduce, side: target.side === 'ally' ? 'enemy' : 'ally' });
+            if (this.traceEvents) {
+              this.traceEvent('other', master, {
+                target,
+                action: `reduces ${target.name}'s maximum health`,
+                amount: reduce,
+                source: `Minion: ${m.name}`,
+              });
+            }
           }
         }
       } else if (m.key === 'asmodeus' && target.alive) {
@@ -4823,6 +5303,14 @@ class Battle {
           const chance = this.procChance(master.side, p);
           if (chance > 0 && !lowest.isBoss) {
             this.addLog(this.turn, master.name, `Death attempts to slay ${lowest.name}`, { side: master.side, note: `${Math.round(p * 100)}%` });
+            if (this.traceEvents) {
+              this.traceEvent('other', master, {
+                target: lowest,
+                action: `Death attempts to slay ${lowest.name}`,
+                source: `Minion: ${m.name}`,
+                note: `${Math.round(p * 100)}%`,
+              });
+            }
             this.applyDamage(lowest, lowest.hp, `Minion: ${m.name}`, 'other', { attacker: master, action: 'Death execution', damageKind: 'indirect' });
             this.emitEvent('after_minion_act', { actor: master, subject: master, target: lowest, outcome: 'kill' });
           }
@@ -4852,10 +5340,29 @@ class Battle {
         if (this.rngMode !== 'expected' && this.procChance(master.side, 0.25) > 0) {
           master.extraTurns += 1;
           this.pendingExtraTurnActors.push(master);
+          if (this.traceEvents) {
+            this.traceEvent('extraTurn', master, {
+              target: master,
+              action: 'gains 1 extra turn',
+              amount: 1,
+              source: `Minion: ${m.name}`,
+              note: 'Doppelganger',
+            });
+          }
           this.emitEvent('after_minion_act', { actor: master, subject: master, outcome: 'extra_turn' });
         } else if (this.rngMode === 'expected') {
           // Expected extra action weight is approximated as a fractional extra turn probability stored in custom.
           master.rules.custom.expectedExtraTurnChance = 0.25;
+          if (this.traceEvents) {
+            this.traceEvent('extraTurn', master, {
+              target: master,
+              action: 'expected extra turn chance',
+              amount: 1,
+              source: `Minion: ${m.name}`,
+              approx: true,
+              note: 'Doppelganger 25% expected chance (not executed)',
+            });
+          }
         }
       }
     }
@@ -4959,6 +5466,15 @@ class Battle {
         const rt = createMinionRuntime(def.id, stacks);
         if (rt) f.minions.push(rt);
       }
+      if (this.traceEvents) {
+        this.traceEvent('summon', f, {
+          target: f,
+          action: `summons ${stacks} stack${stacks === 1 ? '' : 's'} of ${def.name}`,
+          amount: stacks,
+          source: 'Start of battle',
+          note: 'initial minion',
+        });
+      }
     }
   }
 
@@ -4975,7 +5491,7 @@ class Battle {
 
   private castSpell(caster: FighterState, model: SpellModel, opts: {
     chance?: number; gem?: GemRuntime | null; automatic?: boolean; ir?: EffectIR[]; manual?: boolean;
-    ignoreSilence?: boolean; preferredTarget?: FighterState | null;
+    ignoreSilence?: boolean; preferredTarget?: FighterState | null; approx?: boolean;
   } = {}): void {
     const chance = opts.chance ?? 1;
     if (chance <= 0 || !caster.alive) return;
@@ -5001,6 +5517,20 @@ class Battle {
       ? (caster.side === 'ally' ? `Artifact: ${model.name}` : `Spell: ${model.name}`)
       : `Spell: ${model.name}`;
     const arcane = this.hasStatus(caster, 'arcane');
+    const gem = opts.gem ?? null;
+    const spellApprox = this.traceEvents
+      ? (opts.approx === true || model.tier === 'approx' || model.coverage?.tier === 'approx')
+      : undefined;
+    if (this.traceEvents) {
+      this.traceEvent('cast', caster, {
+        target: targets[0] ?? null,
+        action: `casts ${model.name}`,
+        spellName: model.name,
+        source: sourceLabel,
+        approx: spellApprox,
+        note: gem ? `gem tier ${gem.tier}` : undefined,
+      });
+    }
 
     // Fire Imps: sacrifice stacks to boost this spell's potency (30% per stack).
     let fireImpMult = 1;
@@ -5013,7 +5543,6 @@ class Battle {
     const prevSpellMult = caster.bonusSpellDamageMult ?? 1;
     caster.bonusSpellDamageMult = prevSpellMult * fireImpMult;
 
-    const gem = opts.gem ?? null;
     const modelIRs = getModelIRs(model);
     const modelHasModeled = modelIRs.some(irHasModeledClauses);
     const irs = opts.ir ?? (modelHasModeled ? modelIRs : (gem?.ir ?? []));
@@ -5036,7 +5565,7 @@ class Battle {
         if (br.weight <= 0) continue;
         const ordered = br.target === targets[0] ? targets : [br.target, ...targets.filter((t) => t !== br.target)];
         this.executeLegacySpell(caster, model, {
-          gem, automatic, sourceLabel, expectedChance, targets: ordered, opposingWord, manual, weight: br.weight,
+          gem, automatic, sourceLabel, expectedChance, targets: ordered, opposingWord, manual, weight: br.weight, approx: spellApprox,
         });
       }
     }
@@ -5122,9 +5651,10 @@ class Battle {
 
   private executeLegacySpell(caster: FighterState, model: SpellModel, opts: {
     gem: GemRuntime | null; automatic: boolean; sourceLabel: string; expectedChance: number;
-    targets: FighterState[]; opposingWord: string; manual: boolean; weight?: number;
+    targets: FighterState[]; opposingWord: string; manual: boolean; weight?: number; approx?: boolean;
   }): void {
     const { gem, sourceLabel, expectedChance, targets, opposingWord } = opts;
+    const spellApprox = opts.approx === true;
     const branchWeight = opts.weight ?? 1;
     const effectiveChance = expectedChance * branchWeight;
     const gemDamagePct = gem ? gem.tier * 0.01 * (gem.props.filter((p) => p.damagePctPerTier).length) : 0;
@@ -5159,6 +5689,8 @@ class Battle {
         actionName: opts2.aoe ? `casts at all ${opposingWord}` : `casts ${model.name} at`,
         contributionKind: 'spell',
         weight: 1,
+        spellName: model.name,
+        approx: spellApprox,
       });
       if (res.dealt > 0 || res.blocked === false) {
         // Track barrier/dodge-inclusive spell damage for Cursed (damage-to-barrier still counts).
@@ -5171,13 +5703,13 @@ class Battle {
       for (const status of model.applies) {
         if (!target.alive) break;
         if (status === 'burning') {
-          this.applyBurningFrom(caster, target, sourceLabel, { chance: effectiveChance });
+          this.applyBurningFrom(caster, target, sourceLabel, { chance: effectiveChance, approx: spellApprox });
         } else if (status === 'poisoned') {
-          this.applyStatus(target, 'poisoned', { potency: SIM_CONSTANTS.dotPotencyPct * caster.stats.attack, sourceName: sourceLabel, inflictor: caster, chance: effectiveChance });
+          this.applyStatus(target, 'poisoned', { potency: SIM_CONSTANTS.dotPotencyPct * caster.stats.attack, sourceName: sourceLabel, inflictor: caster, chance: effectiveChance, approx: spellApprox });
         } else if (status === 'bleeding') {
-          this.applyStatus(target, 'bleeding', { potency: 0, sourceName: sourceLabel, inflictor: caster, chance: effectiveChance });
+          this.applyStatus(target, 'bleeding', { potency: 0, sourceName: sourceLabel, inflictor: caster, chance: effectiveChance, approx: spellApprox });
         } else {
-          this.applyStatus(target, status, { potency: 1, sourceName: sourceLabel, inflictor: caster, chance: effectiveChance });
+          this.applyStatus(target, status, { potency: 1, sourceName: sourceLabel, inflictor: caster, chance: effectiveChance, approx: spellApprox });
         }
       }
     };
@@ -5188,7 +5720,7 @@ class Battle {
         if (!st) continue;
         const tick = this.burningTickRaw(e, st);
         const dmg = Math.round(tick * model.razeTurns * expectedChance);
-        if (dmg > 0) this.applyDamage(e, dmg, sourceLabel, 'spell', { attacker: caster, action: 'Raze' });
+        if (dmg > 0) this.applyDamage(e, dmg, sourceLabel, 'spell', { attacker: caster, action: 'Raze', approx: spellApprox });
       }
     }
 
@@ -5239,7 +5771,7 @@ class Battle {
               const share = Math.round(remaining * model.conflagrationPct * expectedChance);
               for (const e of targets) {
                 if (e === primary) continue;
-                if (e.alive && share > 0) this.applyDamage(e, share, sourceLabel, 'spell', { attacker: caster, action: 'Conflagration' });
+                if (e.alive && share > 0) this.applyDamage(e, share, sourceLabel, 'spell', { attacker: caster, action: 'Conflagration', approx: spellApprox });
               }
             }
           }
@@ -5341,6 +5873,12 @@ class Battle {
     const scorned = attacker.statuses.scorned;
     if (scorned && !scorned.resistant && this.statusStrength(scorned) >= 1) {
       this.addLog(this.turn, attacker.name, 'cannot attack while Scorned', { side: attacker.side });
+      if (this.traceEvents) {
+        this.traceEvent('other', attacker, {
+          action: 'cannot attack while Scorned',
+          source: 'Scorned',
+        });
+      }
       return;
     }
     const attacks = Math.max(1, Math.min(15, 1 + attacker.extraAttacks + Math.round(attacker.rules.extraAttacks ?? 0)));
@@ -5456,6 +5994,13 @@ class Battle {
       attacker.provoking = true;
       this.addLog(this.turn, attacker.name, 'provokes', { side: attacker.side });
     }
+    if (this.traceEvents) {
+      this.traceEvent('other', attacker, {
+        target: attacker,
+        action: kind === 'defend' ? 'defends' : 'provokes',
+        note: kind,
+      });
+    }
     // Stoke: after this creature Defends or Provokes, opposing side Burning potency +65% (capped).
     if (attacker.traitModels.some((m) => m.stoke)) {
       let boosted = 0;
@@ -5465,6 +6010,13 @@ class Battle {
       }
       if (boosted > 0) {
         this.addLog(this.turn, attacker.name, `Stoke empowers ${attacker.side === 'ally' ? 'enemy' : 'ally'} Burning`, { side: attacker.side, note: '+65% potency' });
+        if (this.traceEvents) {
+          this.traceEvent('other', attacker, {
+            action: `Stoke empowers ${attacker.side === 'ally' ? 'enemy' : 'ally'} Burning`,
+            source: 'Trait: Stoke',
+            note: '+65% potency',
+          });
+        }
       }
     }
     this.triggerMinionDefendProvokeHooks(attacker);
@@ -5791,7 +6343,18 @@ class Battle {
   private setupBarrier(f: FighterState): void {
     if (f.barrierPct > 0) {
       const highest = Math.max(f.stats.health, f.stats.attack, f.stats.intelligence, f.stats.defense, f.stats.speed);
+      const prev = f.barrier;
       f.barrier = Math.max(f.barrier, Math.round(f.barrierPct * highest));
+      const added = f.barrier - prev;
+      if (this.traceEvents && added > 0) {
+        this.traceEvent('barrier', f, {
+          target: f,
+          action: 'starts with Barrier',
+          amount: added,
+          statusId: 'barrier',
+          source: 'Start of battle',
+        });
+      }
     }
   }
 
@@ -5894,6 +6457,9 @@ class Battle {
     this.triggerCanaCasts(this.aliveAllies(), 'ally');
     const label = (list[0].ref as EnemyRuntime | null)?.waveLabel ?? `Wave ${waveIndex + 1}`;
     this.addLog(this.turn, 'Battle', `${label} enters`, { side: 'system' });
+    if (this.traceEvents) {
+      this.traceEvent('other', 'Battle', { action: `${label} enters`, note: 'wave' });
+    }
   }
 
   private buildRoundOrder(): FighterState[] {
@@ -5963,6 +6529,13 @@ class Battle {
       && (this.rngMode !== 'expected' || this.statusStrength(f.statuses.sleeping) >= 1);
     if (frozenBlocked || sleepBlocked) {
       this.addLog(this.turn, f.name, frozenBlocked ? 'is Frozen and skips the turn' : 'is Sleeping and skips the turn', { side: f.side });
+      if (this.traceEvents) {
+        this.traceEvent('other', f, {
+          target: f,
+          action: frozenBlocked ? 'is Frozen and skips the turn' : 'is Sleeping and skips the turn',
+          source: frozenBlocked ? 'Frozen' : 'Sleeping',
+        });
+      }
       f.lastActionKind = 'skip';
       if (f.isDummy) return;
       this.endOfTurnStatuses(f);
@@ -6124,6 +6697,11 @@ class Battle {
       const note = l.note ? ` — ${l.note}` : '';
       return `T${l.turn} ${l.actor}${target}: ${l.action}${amount}${note}`;
     });
+    const trace = this.traceEvents ? {
+      events: this.traceEvents,
+      combatants: this.traceCombatants ?? [],
+      truncated: this.traceTruncated,
+    } : undefined;
 
     return {
       rng: this.rngMode,
@@ -6144,6 +6722,7 @@ class Battle {
       breakdown,
       log: logLines,
       combatants,
+      ...(trace ? { trace } : {}),
       encounterHp: this.targetHp,
       statusApplications: this.counters.statusApplications,
       statusTicks: this.counters.statusTicks,

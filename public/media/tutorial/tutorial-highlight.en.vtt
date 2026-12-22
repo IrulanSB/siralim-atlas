@@ -1,257 +1,325 @@
 WEBVTT
 
 1
-00:00:03.000 --> 00:00:04.808
-12 curated Atlas guides. 60 stage snapshots.
+00:00:03.013 --> 00:00:04.013
+Plan a party. Test the fight. Print the Playbook.
 
 2
-00:00:04.808 --> 00:00:07.021
-Edit every slot, fusion, artifact and gem.
+00:00:04.013 --> 00:00:05.231
+12 Atlas-curated guides. 60 stage snapshots.
 
 3
-00:00:07.021 --> 00:00:08.887
-Simulate modeled fights across 708 scenarios.
+00:00:05.231 --> 00:00:07.221
+Workbench: every slot, fusion, artifact and gem.
 
 4
-00:00:08.887 --> 00:00:10.589
-Search better builds with the optimizer.
+00:00:07.221 --> 00:00:08.694
+Fusion Board searches trait text with highlights.
 
 5
-00:00:10.589 --> 00:00:12.922
-Compare three builds side by side.
+00:00:08.694 --> 00:00:10.286
+Numbers simulates modeled fights across 708 scenarios.
 
 6
-00:00:12.980 --> 00:00:16.347
-Four real builds saved on this device — no account needed.
+00:00:10.286 --> 00:00:12.060
+Compare three builds on an arena verdict board.
 
 7
-00:00:16.347 --> 00:00:19.744
-Every row shows spec, legality, relics and a real party strip.
+00:00:12.060 --> 00:00:15.609
+Four real builds saved on this device — no account needed.
 
 8
-00:00:21.700 --> 00:00:23.497
-Atlas builds: 12 curated guides with 60 stage snapshots.
+00:00:15.609 --> 00:00:17.320
+Spec seals, party tiles and one-click Open, Playbook and Numbers.
 
 9
-00:00:23.497 --> 00:00:30.354
-Each row shows spec, difficulty, evidence and stage coverage.
+00:00:17.320 --> 00:00:20.060
+The ⋯ menu holds Submit, Share, Optimize, Upgrade, Compare, Export and Delete.
 
 10
-00:00:30.410 --> 00:00:33.561
-Hell Knight — Infernal Vanguard: an Atlas curated guide.
+00:00:21.960 --> 00:00:24.552
+Atlas builds: 12 curated guides with 60 stage snapshots.
 
 11
-00:00:33.561 --> 00:00:37.310
-Header states evidence, revision, curator and known model gaps.
+00:00:24.552 --> 00:00:27.360
+Showcase cards fan the endgame party, tags, evidence and difficulty.
 
 12
-00:00:37.310 --> 00:00:41.518
-Five stages run Early → Endgame. Each one is a complete snapshot.
+00:00:27.360 --> 00:00:29.660
+Filter by specialization, stage, difficulty or tag.
 
 13
-00:00:41.600 --> 00:00:44.553
-Save stage copies this snapshot into Saved builds on your device.
+00:00:29.660 --> 00:00:33.597
+Hell Knight — Infernal Vanguard: an Atlas curated guide.
 
 14
-00:00:44.553 --> 00:00:47.881
-Save & open Edit, Numbers or Playbook — or copy the whole stage.
+00:00:33.597 --> 00:00:37.080
+The hero strip fans the endgame party with each fused trait.
 
 15
-00:00:47.881 --> 00:00:50.731
-Upgrade my build walks a saved build to the next Atlas stage.
+00:00:37.080 --> 00:00:40.390
+Five stages run Early → Endgame. Each one is a complete snapshot.
 
 16
-00:00:52.710 --> 00:00:55.059
-Empty slots wait for a primary creature — click Choose a creature.
+00:00:40.390 --> 00:00:44.079
+Save stage copies this snapshot into Saved builds on your device.
 
 17
-00:00:55.059 --> 00:01:00.345
-The picker previews stats, class and fused trait before you commit.
+00:00:44.079 --> 00:00:47.671
+The banner links straight to Edit, Numbers, Playbook and Upgrade.
 
 18
-00:01:00.345 --> 00:01:04.495
-Search 1,362 creatures by name, trait, family or source.
+00:00:47.671 --> 00:00:49.540
+Or walk a saved build to this stage with Upgrade my build.
 
 19
-00:01:04.495 --> 00:01:09.506
-Click to choose — the slot fills in and legality stays green.
+00:00:51.440 --> 00:00:53.907
+Empty slots wait for a primary creature — click Choose a creature.
 
 20
-00:01:09.590 --> 00:01:12.578
-Fusion Board shows all six pairs at once — draft changes stay unapplied.
+00:00:53.907 --> 00:00:57.635
+The picker previews stats, class and fused trait before you commit.
 
 21
-00:01:12.578 --> 00:01:18.443
-Search the creature library, add to the roster tray and seat a new partner.
+00:00:57.635 --> 00:01:00.000
+Search 1,362 creatures by name, trait, family or source.
 
 22
-00:01:18.443 --> 00:01:24.197
-Swap roles inside a pair and the draft counter updates instantly.
+00:01:00.000 --> 00:01:02.612
+Quick filters scope party class, party family or unused creatures.
 
 23
-00:01:24.197 --> 00:01:29.140
-Apply commits the draft as one undo-able edit.
+00:01:02.612 --> 00:01:06.081
+Ancient Automaton appears at the top — click to choose.
 
 24
-00:01:29.140 --> 00:01:32.579
-Advisor scans the build for quick wins and groups them by category.
+00:01:06.081 --> 00:01:07.580
+The slot fills in and legality stays green.
 
 25
-00:01:32.579 --> 00:01:36.216
-Each card explains why, shows confidence and links to the right slot.
+00:01:07.580 --> 00:01:10.388
+The Fusion Board is a full-screen workshop — six slot-anchored pairs, saved automatically.
 
 26
-00:01:36.280 --> 00:01:39.239
-Atlas diffs your build against the target and lists every change.
+00:01:10.388 --> 00:01:15.769
+The Recommended shelf suggests partners for this slot — search a trait like burning.
 
 27
-00:01:39.239 --> 00:01:45.280
-Perks, creature swaps, fusions, artifacts, gems and more — each with a cost chip.
+00:01:15.769 --> 00:01:18.399
+Matches highlight in trait text — status keywords keep their in-game icons.
 
 28
-00:01:45.340 --> 00:01:49.148
-Apply all turns the checklist into the target stage in one undo-able step.
+00:01:18.399 --> 00:01:21.101
+Click Fuse: the pair merges into a full fused-trait preview with stat deltas.
 
 29
-00:01:49.148 --> 00:01:54.470
-The header flips to On target and the plan collapses.
+00:01:21.101 --> 00:01:23.011
+A toast confirms the fusion and offers Undo — everything autosaves.
 
 30
-00:01:54.470 --> 00:01:58.866
-Open Edit, Numbers or Playbook — or Optimize straight from this stage.
+00:01:23.011 --> 00:01:26.580
+Replay the merge, then undo it — the previous partner returns at once.
 
 31
-00:02:00.850 --> 00:02:05.011
-Numbers runs a deterministic modeled fight and summarizes it in seconds.
+00:01:26.580 --> 00:01:30.550
+Advisor scans the whole build and groups quick wins by category.
 
 32
-00:02:05.011 --> 00:02:08.677
-Damage, time-to-kill, survivability, consistency, modeled effects and Speed.
+00:01:30.550 --> 00:01:33.530
+Each card explains why, shows confidence and links to the right slot.
 
 33
-00:02:08.677 --> 00:02:12.903
-Coverage is reported honestly: exact, approximate and unmodeled clauses.
+00:01:33.530 --> 00:01:36.643
+Atlas diffs your build against the target and lists every change.
 
 34
-00:02:12.960 --> 00:02:15.064
-Change the scenario to test a different fight.
+00:01:36.643 --> 00:01:39.366
+Cost tiles total Brimstone, Piety, perk points, cards and guild ranks.
 
 35
-00:02:15.064 --> 00:02:20.033
-The Scenario library holds 708 fights — let’s filter to Gate of the Gods.
+00:01:39.366 --> 00:01:43.080
+Perks, creature swaps, fusions, artifacts, gems and more — each with a cost chip.
 
 36
-00:02:20.033 --> 00:02:26.734
-Pick a card and Apply — Numbers recomputes instantly.
+00:01:43.080 --> 00:01:50.738
+Apply all turns the checklist into the target stage in one undo-able step.
 
 37
-00:02:26.790 --> 00:02:29.318
-Run optimizer searches alternatives in a background worker.
+00:01:50.738 --> 00:01:53.273
+The header flips to On target and the plan collapses.
 
 38
-00:02:29.318 --> 00:02:35.243
-Every candidate is scored on both benchmarks: dummy damage and enemy-attack survival.
+00:01:53.273 --> 00:01:56.080
+Open Edit, Numbers or Playbook — or Optimize straight for this stage.
 
 39
-00:02:35.243 --> 00:02:41.044
-Eight creatures take about ten seconds — progress stays visible the whole way.
+00:01:57.980 --> 00:02:01.003
+Numbers opens on an auto-picked scenario — and every number is labelled modeled.
 
 40
-00:02:41.044 --> 00:02:44.290
-Results arrive ranked on both benchmarks — and the original build is untouched.
+00:02:01.003 --> 00:02:04.739
+Hero tiles headline the fight: damage, turns, survivability, consistency, triggers and speed.
 
 41
-00:02:44.290 --> 00:02:48.486
-Results compare every candidate against your build on both benchmarks.
+00:02:04.739 --> 00:02:08.166
+The battle timeline draws HP curves, actions, statuses and deaths — click any event.
 
 42
-00:02:48.486 --> 00:02:52.685
-Next steps and measured notes flag trade-offs before you save anything.
+00:02:08.166 --> 00:02:11.230
+Every tab stays one click away: Breakdown, Replay, Log, Advisor and Coverage.
 
 43
-00:02:52.685 --> 00:02:56.692
-Save as new build, export JSON, Save & Compare or pin a candidate.
+00:02:11.230 --> 00:02:14.667
+Numbers opens on an auto-picked scenario — open Why this scenario? for the reasons.
 
 44
-00:02:58.640 --> 00:03:01.042
-Open Compare with saved builds and the tray fills itself — three at a time.
+00:02:14.667 --> 00:02:16.755
+Change the scenario to test a different fight.
 
 45
-00:03:01.042 --> 00:03:06.755
-Smart scenarios are picked for you: dummy, enemy attack and a realm pack.
+00:02:16.755 --> 00:02:19.778
+The Scenario library holds 708 fights — filter to Gate of the Gods.
 
 46
-00:03:06.755 --> 00:03:10.743
-Change, reorder, remove or add scenarios — up to four per comparison.
+00:02:19.778 --> 00:02:25.560
+Pick a card and Apply — Numbers recomputes instantly.
 
 47
-00:03:10.800 --> 00:03:14.242
-At a glance compares every build across all scenarios with Best and Pareto badges.
+00:02:25.560 --> 00:02:28.695
+Run optimizer searches alternatives in a background worker.
 
 48
-00:03:14.242 --> 00:03:20.365
-Deltas vs the starting build and Differences only spotlight what changed.
+00:02:28.695 --> 00:02:32.724
+Every candidate is scored on both benchmarks: dummy damage and enemy-attack survival.
 
 49
-00:03:22.330 --> 00:03:24.699
-Playbook turns a saved build into a print-ready guide.
+00:02:32.724 --> 00:02:40.181
+A focused 15-creature theme runs in about 13 seconds — orb, phase and percent stay live.
 
 50
-00:03:24.699 --> 00:03:28.220
-Full runs 70 A4 pages: contents, party slots, team rules, acquisition, shopping and commentary.
+00:02:40.181 --> 00:02:42.090
+Results arrive ranked on both benchmarks — the original build is untouched.
 
 51
-00:03:28.280 --> 00:03:31.012
-Jump to a section: party slots, team rules, acquisition, shopping, sources or commentary.
+00:02:42.090 --> 00:02:43.710
+Replay sim runs a full battle for a candidate; Save as new build keeps the original.
 
 52
-00:03:31.012 --> 00:03:36.791
-Acquisition route and shopping list turn the build into a step-by-step to-do list.
+00:02:43.710 --> 00:02:46.330
+Results compare the best candidate against your build on both benchmarks.
 
 53
-00:03:36.791 --> 00:03:42.027
-Author commentary and macros print right beside the loadout.
+00:02:46.330 --> 00:02:49.042
+Resulting party shows all six slots, fused traits, artifacts and gems.
 
 54
-00:03:42.027 --> 00:03:45.790
-Each section starts on its own page and keeps evidence attached.
+00:02:49.042 --> 00:02:54.380
+Top changes list what moved; alternatives let you compare ranked candidates.
 
 55
-00:03:45.850 --> 00:03:48.530
-Codex is the searchable sourcebook: creatures, traits, spells, artifacts, relics, perks, cards and reference.
+00:02:56.280 --> 00:02:58.889
+Open Compare with saved builds and the arena fills itself — three contenders at a time.
 
 56
-00:03:48.530 --> 00:03:54.266
-Search by name, family, trait text, material or source — try automaton.
+00:02:58.889 --> 00:03:02.704
+Smart scenarios are auto-picked: dummy, enemy attack and a realm pack.
 
 57
-00:03:54.330 --> 00:03:56.036
-The Data ledger shows what Atlas knows and how it knows it.
+00:03:02.704 --> 00:03:08.002
+Share builds a link that carries picks, settings and the scenario set (set=).
 
 58
-00:03:56.036 --> 00:04:00.304
-99.5% of 7,317 indexed records list a source: game files, wiki or both.
+00:03:08.002 --> 00:03:10.880
+Edit scenarios opens the set editor drawer with base settings.
 
 59
-00:04:02.260 --> 00:04:05.000
-Fill the public card: credit name, era, tags, short summary and strategy.
+00:03:10.880 --> 00:03:13.590
+Every scenario gets an arena verdict: leader, margin, caveats and Why cards.
 
 60
-00:04:05.000 --> 00:04:10.721
-Watch the Checks rail: blockers turn into ticks as fields are filled.
+00:03:13.590 --> 00:03:17.910
+Bars compare focus metrics; Exact numbers switches to raw values.
 
 61
-00:04:10.721 --> 00:04:16.991
-The strategy field wants setup, turn order, gear priorities and caveats.
+00:03:17.910 --> 00:03:20.910
+Why cards spell out the overall verdict, profiles, Pareto front and caveats.
 
 62
-00:04:17.050 --> 00:04:19.690
-On a 390-pixel phone, the same app reflows: compact toolbars, stacked cards.
+00:03:22.811 --> 00:03:25.131
+Playbook turns a saved build into a print-ready guide.
 
 63
-00:04:19.690 --> 00:04:21.703
-Five bottom tabs: Builds, Compare, Codex, Data and Tutorial.
+00:03:25.131 --> 00:03:28.450
+Jump straight to a section from the contents — Party slots.
 
 64
-00:04:21.703 --> 00:04:25.637
+00:03:28.450 --> 00:03:31.942
+Jump to a section: party slots, team rules, acquisition, shopping, sources or commentary.
+
+65
+00:03:31.942 --> 00:03:35.914
+Acquisition route and shopping list turn the build into a step-by-step to-do list.
+
+66
+00:03:35.914 --> 00:03:39.109
+Author commentary and macros print right beside the loadout.
+
+67
+00:03:39.109 --> 00:03:42.650
+Each section starts on its own page and keeps evidence attached.
+
+68
+00:03:42.650 --> 00:03:46.151
+Codex is the searchable sourcebook: creatures, traits, spells, artifacts, gems, relics, perks, cards and Reference.
+
+69
+00:03:46.151 --> 00:03:50.345
+Search by name, family, trait text, material or source — try automaton.
+
+70
+00:03:50.345 --> 00:03:51.670
+Every row carries a sprite, stats, innate trait preview and source count.
+
+71
+00:03:51.670 --> 00:03:52.250
+Class chips, favorites, recents and sort keep results tidy.
+
+72
+00:03:52.250 --> 00:03:54.559
+The Data ledger shows what Atlas knows and how it knows it.
+
+73
+00:03:54.559 --> 00:03:56.470
+Source labels: Game, Wiki, Game + Wiki or Unknown — never invented.
+
+74
+00:03:56.470 --> 00:03:59.050
+Snapshot tiles count ruleset, build, creatures, scenarios, Shared builds and Atlas guides.
+
+75
+00:04:00.950 --> 00:04:04.670
+Fill the public card: credit name, era, tags, short summary and strategy.
+
+76
+00:04:04.670 --> 00:04:06.576
+Watch the Checks rail: blockers turn into ticks as fields are filled.
+
+77
+00:04:06.576 --> 00:04:11.911
+The strategy field wants setup, turn order, gear priorities and caveats.
+
+78
+00:04:11.911 --> 00:04:15.480
+Open More commentary for optional guide sections and content notes.
+
+79
+00:04:15.480 --> 00:04:18.582
+On a 390-pixel phone, the same app reflows: compact toolbars and roomy saved cards.
+
+80
+00:04:18.582 --> 00:04:20.917
+Five bottom tabs: Builds, Compare, Codex, Data and Tutorial.
+
+81
+00:04:20.917 --> 00:04:25.010
 Tap Tutorial for cuts, chapters, quick start and downloads.

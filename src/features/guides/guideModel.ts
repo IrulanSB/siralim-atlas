@@ -6,7 +6,7 @@ import type {
   AppData, AtlasGuideDifficulty, AtlasGuideRecord, AtlasGuideStage, AtlasGuideStageId, Build, DataIndexes, PartySlot,
 } from '../../lib/types';
 import {
-  ATLAS_GUIDE_DIFFICULTIES, ATLAS_GUIDE_STAGES, ATLAS_GUIDE_TAGS, ATLAS_GUIDE_TAG_LABELS, ATLAS_STAGE_META,
+  ATLAS_GUIDE_DIFFICULTIES, ATLAS_GUIDE_STAGES, ATLAS_GUIDE_TAGS, ATLAS_GUIDE_TAG_LABELS, ATLAS_STAGE_META, STAGE_ENVELOPES,
   atlasGuideById, atlasGuideStage, atlasGuidesOf, evidenceLabel, isAtlasGuideStageId, stageIndex,
   type AtlasGuideTag,
 } from '../../lib/atlasGuides';
@@ -27,6 +27,131 @@ export function difficultyLabel(difficulty: AtlasGuideDifficulty | string | null
 
 export function atlasTagLabel(tag: string): string {
   return (ATLAS_GUIDE_TAG_LABELS as Record<string, string>)[tag] ?? tag.replace(/-/g, ' ');
+}
+
+/** Compact stage label for steppers/timelines ("Gate" instead of "Gate of the Gods"). */
+export function stageShortLabel(stageId: AtlasGuideStageId): string {
+  if (stageId === 'gate') return 'Gate';
+  return ATLAS_STAGE_META[stageId]?.label ?? stageId;
+}
+
+/** Stage spec slug without the `spec:` prefix, e.g. "hell-knight". */
+export function guideSpecKey(guide: Pick<AtlasGuideRecord, 'specializationId'> | null | undefined): string {
+  return String(guide?.specializationId ?? '').trim().replace(/^spec:/i, '');
+}
+
+export interface GuideSpecAccent {
+  /** RGB triplet for rgba() composition. */
+  rgb: string;
+  /** Ring / edge color. */
+  c: string;
+  /** Bright label color. */
+  c2: string;
+}
+
+const SPEC_ACCENTS: Readonly<Record<string, GuideSpecAccent>> = {
+  'hell-knight': { rgb: '240,138,75', c: '#f08a4b', c2: '#ffd39a' },
+  animator: { rgb: '167,139,250', c: '#8b6df0', c2: '#d5c6ff' },
+  pyromancer: { rgb: '242,150,80', c: '#e87a3e', c2: '#ffcf8a' },
+  sorcerer: { rgb: '120,145,255', c: '#6f86f2', c2: '#c3d0ff' },
+  warden: { rgb: '111,207,151', c: '#3f9e78', c2: '#a9ecd0' },
+  demonologist: { rgb: '224,120,150', c: '#c25a7a', c2: '#ffbfd2' },
+  monk: { rgb: '111,207,151', c: '#3f9e78', c2: '#a9ecd0' },
+  shadowbringer: { rgb: '167,139,250', c: '#8b6df0', c2: '#d5c6ff' },
+  siegemaster: { rgb: '125,184,232', c: '#5a96c8', c2: '#c3e2ff' },
+  toxicologist: { rgb: '160,200,90', c: '#8aa83c', c2: '#dceba8' },
+};
+
+const DEFAULT_SPEC_ACCENT: GuideSpecAccent = { rgb: '217,181,106', c: '#d9b56a', c2: '#f6d792' };
+
+/** Spec-tinted accent for seals, hero glows and chips (falls back to Atlas gold). */
+export function guideSpecAccent(guide: Pick<AtlasGuideRecord, 'specializationId'> | null | undefined): GuideSpecAccent {
+  return SPEC_ACCENTS[guideSpecKey(guide)] ?? DEFAULT_SPEC_ACCENT;
+}
+
+/**
+ * Short original showcase one-liners for highlighted guides (approved mockup copy),
+ * derived from each guide's real summary. Other guides fall back to guidePitchDerived().
+ */
+export const GUIDE_PITCHES: Readonly<Record<string, string>> = {
+  'hell-knight-infernal-vanguard': 'Crit-Savage sword line that snowballs extra attacks into a late-battle execution engine.',
+  'hell-knight-pyre-charge': 'Burning spellblade that turns Chaos fire spells into attack-scaled pressure.',
+  'animator-gilded-animatus': 'One borrowed super-carry, five donors, then a Live to Serve ascension.',
+  'pyromancer-efreet-living-flame': 'Six-Efreet Burning engine with endless area damage, healing and detonations.',
+  'sorcerer-timeline-lockdown': 'Control shell that stacks debuffs, then bends the Timeline to lock enemies down.',
+  'warden-endless-boon': 'Support wall that turns every action into team buffs, then cashes them in.',
+  'animator-corpse-bloom': 'Death-trigger Animatus shell that feeds Thrive On Death and Death and Decay while minions grind enemies down.',
+  'demonologist-infernal-court': 'Class-diverse Demonologist court that summons seven lords while lesser demons feed every action.',
+  'monk-windborne-celerity': 'Evasion-and-counter Monk shell that turns dodges into Celerity attacks, barrier, healing and Snowstorm.',
+  'shadowbringer-blighted-choir': 'Blighted anti-heal choir that keeps enemies Blighted and turns every heal into damage.',
+  'siegemaster-unbroken-bulwark': 'Defend-and-Thorns wall that turns every end-of-turn defense into barriers, explosions and free heals.',
+  'toxicologist-venom-laboratory': 'Poison-ramp Toxicologist that poisons itself on purpose, then turns every tick into debuffs and burst.',
+};
+
+/** First-sentence fallback derived from the real guide summary (no invented facts). */
+export function guidePitchDerived(summary: string | null | undefined, maxLength = 150): string {
+  const clean = String(summary ?? '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  if (clean.length <= maxLength) return clean;
+  const cut = clean.slice(0, maxLength + 1);
+  const sentenceEnd = cut.search(/[.!?](?:\s|$)/);
+  if (sentenceEnd > 0) return cut.slice(0, sentenceEnd + 1).trim();
+  const boundary = cut.lastIndexOf(' ');
+  return `${cut.slice(0, boundary > 60 ? boundary : maxLength).trimEnd()}…`;
+}
+
+/** Showcase one-liner: approved copy when available, otherwise derived from the real summary. */
+export function guidePitch(guide: Pick<AtlasGuideRecord, 'slug' | 'summary'> | null | undefined): string {
+  if (!guide) return '';
+  return GUIDE_PITCHES[guide.slug] ?? guidePitchDerived(guide.summary);
+}
+
+/** Showcase ordering: curated highlight guides first in the approved order, then the rest. */
+export function orderGuidesForShowcase(guides: readonly AtlasGuideRecord[]): AtlasGuideRecord[] {
+  const featured = Object.keys(GUIDE_PITCHES);
+  const rank = new Map(featured.map((slug, i) => [slug, i]));
+  return [...guides].sort((a, b) => {
+    const ra = rank.get(a.slug);
+    const rb = rank.get(b.slug);
+    if (ra != null && rb != null) return ra - rb;
+    if (ra != null) return -1;
+    if (rb != null) return 1;
+    return 0;
+  });
+}
+
+/** Honest card meta: "Simulated · Optimizer-tested" when the evidence has optimizer data. */
+export function guideEvidenceMeta(guide: Pick<AtlasGuideRecord, 'evidence'> | null | undefined): string {
+  if (!guide) return 'Evidence not stated';
+  const ev = guide.evidence;
+  const opt = ev?.optimizer;
+  const hasOptimizer = !!opt && (
+    typeof opt.dummyDamage === 'number' || typeof opt.enemySurvivabilityPct === 'number'
+    || typeof opt.coveragePct === 'number'
+    || (opt.objectives?.length ?? 0) > 0 || (opt.notes?.length ?? 0) > 0
+  );
+  if (ev?.verification === 'simulated' && hasOptimizer) return 'Simulated · Optimizer-tested';
+  return evidenceLabel(ev);
+}
+
+export type EnvelopePill =
+  | { key: string; label: string; kind: 'cap'; value: string }
+  | { key: string; label: string; kind: 'flag'; on: boolean };
+
+/** Planning-envelope pills in canonical order (each label/value is its own element, never concatenated). */
+export function stageEnvelopePills(stageId: AtlasGuideStageId): EnvelopePill[] {
+  const env = STAGE_ENVELOPES[stageId];
+  if (!env) return [];
+  return [
+    { key: 'artifacts', label: 'Artifacts', kind: 'cap', value: `≤ T${env.maxArtifactTier}${env.allowExtraUpgrade ? '+' : ''}` },
+    { key: 'gems', label: 'Gems', kind: 'cap', value: `≤ T${env.maxGemTier}` },
+    { key: 'relics', label: 'Relics', kind: 'cap', value: env.maxRelicRank > 0 ? `≤ rank ${env.maxRelicRank}` : 'None' },
+    { key: 'cards', label: 'Cards', kind: 'cap', value: env.maxCardTier > 0 ? `≤ Tier ${env.maxCardTier}` : 'None' },
+    { key: 'nether', label: 'Nether', kind: 'flag', on: env.allowNether },
+    { key: 'guilds', label: 'Guilds', kind: 'flag', on: env.allowGuilds },
+    { key: 'anointments', label: 'Anointments', kind: 'flag', on: env.allowAnointments },
+    { key: 'ascension', label: 'Ascension', kind: 'flag', on: env.allowAscension },
+  ];
 }
 
 export function atlasDifficultyOptionsOrder(): readonly AtlasGuideDifficulty[] {

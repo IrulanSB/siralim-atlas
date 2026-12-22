@@ -1,23 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, BookOpen, CheckCircle2, FileText, FlaskConical,
-  PencilRuler, Plus,
+  AlertTriangle, ArrowLeft, ArrowRight, BarChart3, Bookmark, BookOpen, CheckCircle2, ChevronDown, FileText, FlaskConical,
+  PencilRuler, Plus, Sparkles,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
+import { fusedTraitId, primaryTraitId } from '../../lib/build';
 import {
   ATLAS_STAGE_META, atlasGuideById, atlasGuidesOf,
 } from '../../lib/atlasGuides';
 import { buildUpgradePlan } from '../../lib/progression';
 import type { Build } from '../../lib/types';
-import { EmptyState, Modal } from '../../components/ui';
+import { CreatureSprite, EmptyState, Modal } from '../../components/ui';
+import { Chip, Panel } from '../../components/obsidian';
 import { formatDate } from '../../lib/format';
 import { stageOptimizeRouteState } from '../upgrade/upgradeLinks';
 import {
-  atlasTagLabel, difficultyLabel, guideEvidenceLabel, guidePath, guideUpdatedLabel,
+  atlasTagLabel, difficultyLabel, guideEvidenceLabel, guidePath, guideSpecAccent, guideUpdatedLabel,
   nextGuideStage, prepareAtlasStageBuildForSave, previousGuideStage, resolveGuideStage, saveNameForStage,
-  uniqueBuildName, validateStageForSave,
+  stageShortLabel, uniqueBuildName, validateStageForSave,
 } from './guideModel';
 import { GuideLoadout, GuideTeamSummary } from './GuideLoadout';
 import {
@@ -27,6 +30,20 @@ import {
 import './guide.css';
 
 type PickerMode = 'upgrade' | 'target';
+
+const ROMAN_SLOTS = ['I', 'II', 'III', 'IV', 'V', 'VI'] as const;
+
+const CLASS_RGB: Record<string, string> = {
+  chaos: '240,122,90',
+  death: '167,139,250',
+  life: '111,207,151',
+  nature: '201,192,106',
+  sorcery: '111,184,240',
+};
+
+function classRgb(klass?: string | null): string {
+  return CLASS_RGB[String(klass ?? '').toLowerCase()] ?? '217,181,106';
+}
 
 export function GuidePage() {
   const { slug, stageId: stageParam } = useParams<{ slug: string; stageId?: string }>();
@@ -48,13 +65,16 @@ export function GuidePage() {
 
   const [pickerOpen, setPickerOpen] = useState<PickerMode | null>(null);
   const [savedCopies, setSavedCopies] = useState<Record<string, string>>({});
+  const [moreOpen, setMoreOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setNotice(null);
     setError(null);
     setPickerOpen(null);
+    setMoreOpen(false);
   }, [stageKey]);
 
   useEffect(() => {
@@ -62,6 +82,22 @@ export function GuidePage() {
     const t = window.setTimeout(() => setNotice(null), 4200);
     return () => window.clearTimeout(t);
   }, [notice]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (moreRef.current && e.target instanceof Node && !moreRef.current.contains(e.target)) setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moreOpen]);
 
   const spec = guide ? index.specById.get(guide.specializationId) ?? null : null;
   const specLabel = guide ? guide.specName || spec?.name || guide.specializationId : '';
@@ -114,6 +150,9 @@ export function GuidePage() {
   }
 
   const meta = ATLAS_STAGE_META[stage.id];
+  const accent = guideSpecAccent(guide);
+  const tags = Array.isArray(guide.tags) ? guide.tags : [];
+  const heroVars = { '--sc-rgb': accent.rgb, '--sc': accent.c, '--sc2': accent.c2 } as CSSProperties;
 
   const ensureSavedCopy = (): Build | null => {
     const existing = savedCopies[stageKey] ? builds.find((b) => b.id === savedCopies[stageKey]) : null;
@@ -135,6 +174,7 @@ export function GuidePage() {
   };
 
   const handleSave = (mode: 'stay' | 'edit' | 'numbers' | 'playbook' | 'optimize') => {
+    setMoreOpen(false);
     const saved = ensureSavedCopy();
     if (!saved) return;
     if (mode === 'edit') {
@@ -175,52 +215,127 @@ export function GuidePage() {
   return (
     <div className="guide-page">
       <div className="page-wrap">
-        <nav className="guide-breadcrumb" aria-label="Breadcrumb">
-          <Link to="/">Builds</Link>
-          <span aria-hidden="true">/</span>
-          <Link to="/?tab=guides">Atlas builds</Link>
-          <span aria-hidden="true">/</span>
-          <span aria-current="page">{guide.name}</span>
-        </nav>
+        <Panel as="header" className="guide-hero guide-head" style={heroVars}>
+          <nav className="guide-breadcrumb" aria-label="Breadcrumb">
+            <Link to="/">Builds</Link>
+            <span aria-hidden="true">/</span>
+            <Link to="/?tab=guides">Atlas builds</Link>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">{guide.name}</span>
+          </nav>
 
-        <header className="guide-head">
-          <div className="guide-head-main">
-            <div className="guide-title-row">
+          <div className="guide-title-row">
+            <span className="h-seal is-lg" style={{ '--seal-rgb': accent.rgb } as CSSProperties} aria-hidden="true">
+              <span className="g-seal-icon"><BookOpen size={20} /></span>
+            </span>
+            <div className="guide-title-wrap">
               <h1>{guide.name}</h1>
-              <span className="atlas-badge" title="Atlas curated build guide — separate from Shared builds">
-                <BookOpen size={11} aria-hidden="true" /> Atlas curated
-              </span>
-              <span className="spec-tag">{specLabel}</span>
-              <span className={`guide-diff guide-diff-${guide.difficulty}`}>{difficultyLabel(guide.difficulty)}</span>
-            </div>
-            {(guide.tags ?? []).length > 0 && (
-              <div className="guide-tags">
-                {guide.tags.map((tag) => <span className="shared-tag" key={tag}>{atlasTagLabel(tag)}</span>)}
+              <div className="guide-badges">
+                <Chip tone="gold" className="g-chip" icon={<Sparkles size={11} aria-hidden="true" />} title="Atlas curated build guide — separate from Shared builds">
+                  Atlas curated
+                </Chip>
+                <Chip className="g-chip g-spec-chip"><i aria-hidden="true" />{specLabel}</Chip>
+                <Chip className={`g-chip g-diff g-diff-${guide.difficulty}`}>{difficultyLabel(guide.difficulty)}</Chip>
+                {tags.map((tag) => <Chip className="g-chip g-tag" key={tag}>{atlasTagLabel(tag)}</Chip>)}
               </div>
-            )}
-            <p className="guide-head-summary">{guide.summary}</p>
-            <div className="guide-head-meta">
-              <span className="guide-evidence-pill" title={guide.evidence.summary}>{guideEvidenceLabel(guide)}</span>
-              <span className="guide-chip">Revision {guide.revision}</span>
-              <span className="guide-chip">Snapshot {guide.evidence.dataVersion || data.meta.snapshot}</span>
-              <span className="guide-chip">Curated by {guide.curator}</span>
-              <span className="guide-muted">{guideUpdatedLabel(guide)}</span>
-              {(guide.evidence.knownModelGaps ?? []).length > 0 && (
-                <span
-                  className="guide-chip guide-gap-chip"
-                  title={(guide.evidence.knownModelGaps ?? []).join(' · ')}
-                >
-                  {(guide.evidence.knownModelGaps ?? []).length} known model gap{(guide.evidence.knownModelGaps ?? []).length === 1 ? '' : 's'}
-                </span>
+            </div>
+          </div>
+
+          <p className="guide-head-summary">{guide.summary}</p>
+
+          <div className="guide-action-bar" aria-label="Stage actions">
+            <button type="button" className="btn btn-primary guide-save-stage" onClick={() => handleSave('stay')}>
+              <Bookmark size={13} aria-hidden="true" /> Save stage
+            </button>
+            <button
+              type="button"
+              className="btn guide-upgrade-mine"
+              onClick={() => setPickerOpen('upgrade')}
+              title="Pick a saved build to upgrade to this guide stage"
+            >
+              Upgrade my build <ArrowRight size={13} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost guide-optimize-stage"
+              onClick={() => handleSave('optimize')}
+              title={`Save a copy of this stage and open Optimize with the ${meta.label} planning-envelope preset`}
+            >
+              <FlaskConical size={13} aria-hidden="true" /> Optimize this stage
+            </button>
+            <div className="guide-more-wrap" ref={moreRef}>
+              <button
+                type="button"
+                className={`btn btn-ghost guide-more-btn${moreOpen ? ' is-open' : ''}`}
+                aria-haspopup="menu"
+                aria-expanded={moreOpen}
+                aria-controls="guide-more-menu"
+                onClick={() => setMoreOpen((v) => !v)}
+              >
+                More <ChevronDown size={13} aria-hidden="true" />
+              </button>
+              {moreOpen && (
+                <div className="guide-more-menu" id="guide-more-menu" role="menu" aria-label="More save actions">
+                  <button type="button" role="menuitem" className="card-menu-item guide-save-open" onClick={() => handleSave('edit')}>
+                    <PencilRuler size={14} aria-hidden="true" /><span>Save &amp; open Edit</span>
+                  </button>
+                  <button type="button" role="menuitem" className="card-menu-item guide-save-open" onClick={() => handleSave('numbers')}>
+                    <BarChart3 size={14} aria-hidden="true" /><span>Save &amp; open Numbers</span>
+                  </button>
+                  <button type="button" role="menuitem" className="card-menu-item guide-save-open" onClick={() => handleSave('playbook')}>
+                    <FileText size={14} aria-hidden="true" /><span>Save &amp; open Playbook</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>
-          <div className="guide-head-side">
-            <Link to="/?tab=guides" className="btn btn-sm btn-ghost">
-              <ArrowLeft size={13} aria-hidden="true" /> Atlas builds
-            </Link>
+
+          <div className="g-lineup" aria-label={`${meta.label} party lineup`}>
+            {Array.from({ length: 6 }, (_, i) => {
+              const slot = stage.build.party?.[i];
+              const creature = slot?.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+              if (!creature) {
+                return (
+                  <div className="g-lu is-empty" key={i} title={`Slot ${i + 1} · empty`}>
+                    <div className="g-lu-ped">
+                      <span className="g-lu-rune" aria-hidden="true">{ROMAN_SLOTS[i]}</span>
+                      <span className="g-lu-plus" aria-hidden="true">+</span>
+                    </div>
+                    <span className="g-lu-name">Empty</span>
+                    <span className="g-lu-trait is-muted">No creature</span>
+                  </div>
+                );
+              }
+              const fusion = slot?.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
+              const fusedId = slot ? fusedTraitId(slot, index) : null;
+              const innateId = slot ? primaryTraitId(slot, index) ?? creature.traitId : creature.traitId;
+              const traitLabel = fusion
+                ? (fusedId ? index.traitById.get(fusedId)?.name ?? fusion.traitName : fusion.traitName) ?? 'Fused trait'
+                : (innateId ? index.traitById.get(innateId)?.name ?? creature.traitName : creature.traitName) ?? 'Innate trait';
+              const tip = `Slot ${i + 1} · ${creature.name}${fusion ? ` + ${fusion.name}` : ''} · ${fusion ? 'Fused trait' : 'Innate trait'}: ${traitLabel}`;
+              return (
+                <div
+                  className="g-lu"
+                  key={i}
+                  style={{ '--sc-rgb': classRgb(creature.klass) } as CSSProperties}
+                  title={tip}
+                >
+                  <div className="g-lu-ped">
+                    <span className="g-lu-rune" aria-hidden="true">{ROMAN_SLOTS[i]}</span>
+                    <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="md" />
+                    {fusion && (
+                      <span className="g-lu-partner" aria-hidden="true">
+                        <CreatureSprite name={fusion.name} sprite={fusion.sprite} klass={fusion.klass} size="xs" />
+                      </span>
+                    )}
+                  </div>
+                  <span className="g-lu-name">{creature.name}</span>
+                  <span className="g-lu-trait"><i aria-hidden="true" />{traitLabel}</span>
+                </div>
+              );
+            })}
           </div>
-        </header>
+        </Panel>
       </div>
 
       <GuideStageStepper guide={guide} activeStageId={stage.id} />
@@ -251,61 +366,6 @@ export function GuidePage() {
           </div>
         )}
 
-        <div className="guide-action-bar" aria-label="Stage actions">
-          <div className="guide-action-primary">
-            <button type="button" className="btn btn-primary guide-save-stage" onClick={() => handleSave('stay')}>
-              Save stage
-            </button>
-            <button
-              type="button"
-              className="btn guide-save-open"
-              onClick={() => handleSave('edit')}
-              title="Save a copy of this stage to Saved builds and open the Workbench"
-            >
-              <PencilRuler size={13} aria-hidden="true" /> Save &amp; open Edit
-            </button>
-            <button
-              type="button"
-              className="btn guide-save-open"
-              onClick={() => handleSave('numbers')}
-              title="Save a copy of this stage to Saved builds and open Numbers"
-            >
-              <BarChart3 size={13} aria-hidden="true" /> Save &amp; open Numbers
-            </button>
-            <button
-              type="button"
-              className="btn guide-save-open"
-              onClick={() => handleSave('playbook')}
-              title="Save a copy of this stage to Saved builds and open its Playbook"
-            >
-              <FileText size={13} aria-hidden="true" /> Save &amp; open Playbook
-            </button>
-          </div>
-          <div className="guide-action-secondary">
-            <button
-              type="button"
-              className="btn btn-gold guide-upgrade-mine"
-              onClick={() => setPickerOpen('upgrade')}
-              title="Pick a saved build to upgrade to this guide stage"
-            >
-              <ArrowUpRight size={13} aria-hidden="true" /> Upgrade my build
-            </button>
-            <button
-              type="button"
-              className="btn guide-optimize-stage"
-              onClick={() => handleSave('optimize')}
-              title={`Save a copy of this stage and open Optimize with the ${meta.label} planning-envelope preset`}
-            >
-              <FlaskConical size={13} aria-hidden="true" /> Optimize this stage
-            </button>
-            {nextStage && (
-              <Link to={guidePath(guide, nextStage.id)} className="btn btn-ghost guide-next-stage">
-                Next: {ATLAS_STAGE_META[nextStage.id].label} <ArrowRight size={13} aria-hidden="true" />
-              </Link>
-            )}
-          </div>
-        </div>
-
         <GuideStageOverview stage={stage} prevStage={prevStage} data={data} index={index} />
 
         {prevStage && upgradePlan && (
@@ -317,26 +377,39 @@ export function GuidePage() {
           />
         )}
 
-        <GuideLoadout build={stage.build} index={index} />
-        <GuideTeamSummary build={stage.build} data={data} index={index} commentary={effectiveCommentary} />
-        <GuideCommentaryGrid guide={guide} stage={stage} />
-        <GuideEvidencePanel guide={guide} />
-        <GuideAcquisitionDetails guide={guide} stage={stage} data={data} index={index} />
+        <GuideLoadout build={stage.build} index={index} stageLabel={meta.label} />
+
+        <div className="guide-longs">
+          <GuideTeamSummary build={stage.build} data={data} index={index} commentary={effectiveCommentary} />
+          <GuideCommentaryGrid guide={guide} stage={stage} />
+          <GuideEvidencePanel guide={guide} />
+          <GuideAcquisitionDetails guide={guide} stage={stage} data={data} index={index} />
+        </div>
 
         <nav className="guide-stage-foot" aria-label="Stage navigation">
           {prevStage ? (
-            <Link to={guidePath(guide, prevStage.id)} className="btn btn-sm">
-              <ArrowLeft size={13} aria-hidden="true" /> Previous: {ATLAS_STAGE_META[prevStage.id].label}
+            <Link to={guidePath(guide, prevStage.id)} className="g-pager prev obs-panel obs-lift">
+              <span className="g-pager-ic" aria-hidden="true"><ArrowLeft size={15} /></span>
+              <span className="g-pager-txt">
+                <span className="g-pager-k">Previous stage</span>
+                <span className="g-pager-t">{stageShortLabel(prevStage.id)} · {ATLAS_STAGE_META[prevStage.id].band}</span>
+                <span className="g-pager-s">{prevStage.headline}</span>
+              </span>
             </Link>
-          ) : <span />}
+          ) : <span className="g-pager is-empty" aria-hidden="true" />}
           {nextStage ? (
-            <Link to={guidePath(guide, nextStage.id)} className="btn btn-sm">
-              Next: {ATLAS_STAGE_META[nextStage.id].label} <ArrowRight size={13} aria-hidden="true" />
+            <Link to={guidePath(guide, nextStage.id)} className="g-pager next obs-panel obs-lift guide-next-stage">
+              <span className="g-pager-txt">
+                <span className="g-pager-k">Next stage</span>
+                <span className="g-pager-t">{stageShortLabel(nextStage.id)} · {ATLAS_STAGE_META[nextStage.id].band}</span>
+                <span className="g-pager-s">{nextStage.headline}</span>
+              </span>
+              <span className="g-pager-ic" aria-hidden="true"><ArrowRight size={15} /></span>
             </Link>
-          ) : <span />}
+          ) : <span className="g-pager is-empty" aria-hidden="true" />}
         </nav>
         <p className="guide-foot-note">
-          Atlas build guide · revision {guide.revision} · snapshot {guide.evidence.dataVersion || data.meta.snapshot} · stage snapshots saved to Saved builds stay on this device.
+          Atlas guide · revision {guide.revision} · snapshot {guide.evidence.dataVersion || data.meta.snapshot} · curated by {guide.curator} · {guideUpdatedLabel(guide)} · stage snapshots saved to Saved builds stay on this device.
         </p>
       </div>
 

@@ -216,6 +216,16 @@ export async function recordShot(page, id, opts, run) {
     /** Reloads the app with the seeded demo builds at `route` (fresh deterministic state). */
     async reset(route = '/', waitMs = 450) {
       await page.evaluate(([key, data, r]) => {
+        // Clear every app-namespaced preference so shots never inherit state from a previous scene.
+        for (const store of [window.localStorage, window.sessionStorage]) {
+          const kill = [];
+          for (let i = 0; i < store.length; i += 1) {
+            const k = store.key(i);
+            if (k && (k.startsWith('siralim-atlas.') || k.startsWith('siralim.atlas.') || k.startsWith('atlas.'))) kill.push(k);
+          }
+          kill.forEach((k) => store.removeItem(k));
+        }
+        window.localStorage.setItem('siralim.atlas.home.view', 'cards');
         window.localStorage.setItem(key, JSON.stringify(data));
         window.location.hash = '#' + r;
         window.location.reload();
@@ -459,6 +469,7 @@ export async function closeMobileStage(page) {
 export async function framePoint(frame, selector, opts = {}) {
   const loc = frame.locator(selector).filter({ visible: true }).first();
   await loc.waitFor({ state: 'visible', timeout: 8000 });
+  await loc.scrollIntoViewIfNeeded().catch(() => {});
   const box = await loc.boundingBox();
   if (!box) throw new Error(`no box in frame for ${selector}`);
   const page = frame.page();

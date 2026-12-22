@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Perk, Spec } from '../../lib/types';
 import {
-  DEFAULT_SPEC_FILTER, SPEC_FILTERS, filterSpecs, sortSpecsForChooser, specAbbr, specFilterCounts, specMatchesFilter,
-  specMatchesQuery, specPerksFor, specSearchHaystack, specTags,
+  DEFAULT_SPEC_FILTER, SPEC_FILTERS, filterSpecs, perkCostLabel, sortSpecsForChooser, specAbbr, specCategory,
+  specFilterCounts, specIsAdvanced, specMatchesFilter, specMatchesQuery, specMeta, specMetaSlugs, specPerksFor,
+  specPreviewPerks, specSearchHaystack, specTags,
 } from './specChooserHelpers';
 
 function readShard<T>(name: string): T {
@@ -58,24 +59,40 @@ describe('search + filters on real spec data', () => {
     expect(specSearchHaystack(spec({ id: 's:1', name: 'Evoker', abbreviation: 'EV' }))).toContain('ev');
   });
 
-  it('matches starter / new / challenge filters and covers every filter in SPEC_FILTERS', () => {
-    expect(SPEC_FILTERS.map((f) => f.label)).toEqual(['All', 'Starter-eligible', 'New in 2.0', 'Challenge']);
+  it('searches chooser copy (hook, tags, key mechanics) for real specs', () => {
+    const pyro = specs.find((s) => s.id === 'spec:pyromancer')!;
+    expect(specMatchesQuery(pyro, 'pyro')).toBe(true);
+    expect(specMatchesQuery(pyro, 'flame')).toBe(true);
+    const spellweaver = specs.find((s) => s.id === 'spec:spellweaver')!;
+    expect(specMatchesQuery(spellweaver, 'colorwave')).toBe(true);
+    expect(filterSpecs(specs, 'pyro', 'all').map((s) => s.id)).toContain('spec:pyromancer');
+    expect(filterSpecs(specs, 'pyro', 'challenge')).toEqual([]);
+  });
+
+  it('matches All / Starter / Advanced / Challenge filters and covers every filter in SPEC_FILTERS', () => {
+    expect(SPEC_FILTERS.map((f) => f.label)).toEqual(['All', 'Starter', 'Advanced', 'Challenge']);
     expect(DEFAULT_SPEC_FILTER).toBe('all');
-    const sample = spec({ id: 's:1', name: 'Test', starterAllowed: true, isNew2_0: true, isChallenge: true });
+    const sample = spec({ id: 's:1', name: 'Test', starterAllowed: true, isChallenge: true });
     expect(specMatchesFilter(sample, 'all')).toBe(true);
     expect(specMatchesFilter(sample, 'starter')).toBe(true);
-    expect(specMatchesFilter(sample, 'new')).toBe(true);
     expect(specMatchesFilter(sample, 'challenge')).toBe(true);
+    expect(specMatchesFilter(sample, 'advanced')).toBe(false);
+    expect(specMatchesFilter(spec({ id: 's:2', name: 'Req', unlock: [{ kind: 'requirement', label: 'Needs X', evidence: 'wiki', confidence: 'community' }] }), 'advanced')).toBe(true);
+    expect(specMatchesFilter(spec({ id: 's:3', name: 'Locked', starterAllowed: false }), 'advanced')).toBe(true);
 
     const counts = specFilterCounts(specs);
+    expect(counts.all).toBe(43);
     expect(counts.all).toBe(specs.length);
     expect(counts.starter).toBe(specs.filter((s) => s.starterAllowed).length);
-    expect(counts.new).toBe(specs.filter((s) => s.isNew2_0).length);
+    expect(counts.advanced).toBe(specs.filter((s) => specIsAdvanced(s)).length);
+    expect(counts.advanced).toBe(3);
     expect(counts.challenge).toBe(specs.filter((s) => s.isChallenge).length);
-    expect(filterSpecs(specs, '', 'new').every((s) => s.isNew2_0)).toBe(true);
+    expect(counts.challenge).toBe(2);
+    expect(filterSpecs(specs, '', 'advanced').map((s) => s.id).sort()).toEqual([
+      'spec:antiquarian', 'spec:fanatic', 'spec:royal',
+    ]);
     expect(filterSpecs(specs, '', 'challenge').every((s) => s.isChallenge)).toBe(true);
     expect(filterSpecs(specs, '', 'starter').every((s) => s.starterAllowed)).toBe(true);
-    expect(filterSpecs(specs, '', 'new').length).toBeGreaterThan(0);
   });
 
   it('sorts starter-eligible first, then alphabetically, on real data', () => {
@@ -100,11 +117,60 @@ describe('search + filters on real spec data', () => {
     expect(filterSpecs(specs, 'no-such-specialization-xyz', 'all')).toEqual([]);
     const combined = filterSpecs(specs, 'deprived', 'challenge');
     expect(combined.map((s) => s.id)).toEqual(['spec:deprived']);
-    expect(filterSpecs(specs, 'deprived', 'new')).toEqual([]);
+    expect(filterSpecs(specs, 'deprived', 'advanced')).toEqual([]);
   });
 });
 
-describe('specPerksFor + specTags', () => {
+describe('spec metadata coverage', () => {
+  it('has explicit hook/tags/keys/accent copy for all 43 real specializations', () => {
+    expect(specs).toHaveLength(43);
+    const slugs = new Set(specMetaSlugs());
+    expect(slugs.size).toBe(43);
+    const seenHooks = new Set<string>();
+    for (const s of specs) {
+      const slug = s.id.replace(/^spec:/, '');
+      expect(slugs.has(slug), `${s.name} missing metadata`).toBe(true);
+      const meta = specMeta(s.id);
+      expect(meta.hook.length, `${s.name} hook length`).toBeGreaterThan(8);
+      expect(meta.hook.length, `${s.name} hook too long (<= 60)`).toBeLessThanOrEqual(60);
+      expect(seenHooks.has(meta.hook), `${s.name} duplicate hook`).toBe(false);
+      seenHooks.add(meta.hook);
+      expect(meta.tags, `${s.name} tags`).toHaveLength(2);
+      expect(meta.tags.every((tag) => tag.trim().length > 0 && tag.length <= 14), `${s.name} tag lengths`).toBe(true);
+      expect(meta.keys.length, `${s.name} mechanics`).toBeGreaterThan(0);
+      expect(meta.keys.every((key) => key.trim().length > 0 && key.length <= 32), `${s.name} key lengths`).toBe(true);
+      expect(meta.acc, `${s.name} accent`).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+  });
+
+  it('resolves curated preview picks to real perks of the same spec', () => {
+    const hellKnight = specs.find((s) => s.id === 'spec:hell-knight')!;
+    const preview = specPreviewPerks(hellKnight, perks);
+    expect(preview.map((p) => p.name)).toEqual([
+      'Enduring Rage', 'Reckless Abandon', 'Magma Diver', 'Death Sentence',
+    ]);
+    for (const s of specs) {
+      const picks = specPreviewPerks(s, perks);
+      expect(picks.length, s.name).toBeGreaterThan(0);
+      expect(picks.length, s.name).toBeLessThanOrEqual(4);
+      expect(picks.every((p) => p.specId === s.id), `${s.name} picks belong to spec`).toBe(true);
+      const all = specPerksFor(s, perks);
+      expect(picks.length, s.name).toBeLessThanOrEqual(all.length);
+    }
+  });
+
+  it('sorts/categorizes specs from real data flags', () => {
+    expect(specCategory(specs.find((s) => s.id === 'spec:deprived')!).id).toBe('challenge');
+    expect(specCategory(specs.find((s) => s.id === 'spec:pariah')!).id).toBe('challenge');
+    expect(specCategory(specs.find((s) => s.id === 'spec:antiquarian')!).id).toBe('advanced');
+    expect(specCategory(specs.find((s) => s.id === 'spec:fanatic')!).id).toBe('advanced');
+    expect(specCategory(specs.find((s) => s.id === 'spec:royal')!).id).toBe('advanced');
+    expect(specCategory(specs.find((s) => s.id === 'spec:hell-knight')!).id).toBe('starter');
+    expect(specCategory(spec({ id: 's', name: 'X' }))).toEqual({ id: 'starter', label: 'Starter' });
+  });
+});
+
+describe('specPerksFor + specTags + perkCostLabel', () => {
   it('lists real perks in the spec order and falls back to specId filtering', () => {
     const evoker = specs.find((s) => s.id === 'spec:evoker')!;
     const list = specPerksFor(evoker, perks);
@@ -130,6 +196,13 @@ describe('specPerksFor + specTags', () => {
     const fallback = specPerksFor({ id: evoker.id, perkIds: [] }, perks);
     expect(fallback.length).toBeGreaterThan(0);
     expect(fallback.every((p) => p.specId === evoker.id)).toBe(true);
+  });
+
+  it('formats perk cost labels for single-rank, multi-rank and ascension perks', () => {
+    expect(perkCostLabel({ ranks: 1, costPerRank: 100 })).toBe('100 pts');
+    expect(perkCostLabel({ ranks: 30, costPerRank: 3 })).toBe('3 pts × 30 ranks');
+    expect(perkCostLabel({ ranks: 1, costPerRank: 1 })).toBe('1 pt');
+    expect(perkCostLabel({ ranks: 5, costPerRank: 1 })).toBe('1 pt × 5 ranks');
   });
 
   it('tags only factual flags (New, Challenge, Starter) and never invents roles', () => {

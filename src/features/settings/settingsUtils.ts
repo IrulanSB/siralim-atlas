@@ -1,0 +1,54 @@
+import { estimateAppDataBytes, listAppPrefKeys, type BackupStorage } from '../../lib/backup';
+
+export interface LocalStats {
+  prefCount: number;
+  bytes: number;
+}
+
+/** Count app preference keys and estimate local app data size for the Settings sheet. */
+export function readLocalStats(storage: BackupStorage | null | undefined): LocalStats {
+  if (!storage) return { prefCount: 0, bytes: 0 };
+  try {
+    return {
+      prefCount: listAppPrefKeys(storage).length,
+      bytes: estimateAppDataBytes(storage),
+    };
+  } catch {
+    return { prefCount: 0, bytes: 0 };
+  }
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) {
+    const kb = bytes / 1024;
+    return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function pluralize(count: number, singular: string, plural: string = `${singular}s`): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+/** YYYY-MM-DD for a valid ISO timestamp, otherwise the raw string. */
+export function formatBackupDate(iso: string): string {
+  const time = Date.parse(iso);
+  if (!Number.isFinite(time)) return iso;
+  try {
+    return new Date(time).toISOString().slice(0, 10);
+  } catch {
+    return iso;
+  }
+}
+
+export function backupSummaryLine(summary: { builds: number; prefCount: number }): string {
+  return `${pluralize(summary.builds, 'build')} · ${pluralize(summary.prefCount, 'preference')}`;
+}
+
+export function buildNamesPreview(names: readonly string[], max = 3): string {
+  if (names.length === 0) return '';
+  const shown = names.slice(0, max).join(', ');
+  return names.length > max ? `${shown} +${names.length - max} more` : shown;
+}

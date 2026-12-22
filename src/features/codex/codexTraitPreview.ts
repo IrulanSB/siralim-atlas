@@ -1,0 +1,117 @@
+/* Pure helpers for the floating Codex trait preview: trigger eligibility/delay,
+   viewport-aware placement and the visible source label. */
+import { evidenceKind, sourceLabel, type EvidenceKind, type SourceLabel } from '../../lib/sourceLabels';
+import type { SourceClaim } from '../../lib/types';
+
+export const TRAIT_PREVIEW_DELAY_MS = 120;
+export const TRAIT_PREVIEW_CLOSE_DELAY_MS = 150;
+export const TRAIT_PREVIEW_CARD_WIDTH = 388;
+export const TRAIT_PREVIEW_GAP = 8;
+export const TRAIT_PREVIEW_MARGIN = 12;
+
+export type TraitPreviewTriggerKind = 'mouse' | 'pen' | 'keyboard' | 'touch';
+
+/** Delay before opening, or null when the trigger should never open a hover preview (touch). */
+export function traitPreviewOpenDelay(kind: TraitPreviewTriggerKind): number | null {
+  if (kind === 'touch') return null;
+  if (kind === 'keyboard') return 0;
+  return TRAIT_PREVIEW_DELAY_MS;
+}
+
+export function previewTriggerKindForPointer(pointerType: string | null | undefined): TraitPreviewTriggerKind {
+  const value = String(pointerType ?? '').toLowerCase();
+  if (value === 'touch') return 'touch';
+  if (value === 'pen') return 'pen';
+  return 'mouse';
+}
+
+/** Keyboard focus opens the preview; focus caused by touch/pen taps or mouse clicks does not. */
+export function previewTriggerKindForFocus(
+  lastPointerType: 'mouse' | 'touch' | 'pen',
+  focusVisible: boolean,
+): TraitPreviewTriggerKind | null {
+  if (lastPointerType === 'touch' || lastPointerType === 'pen') return null;
+  return focusVisible ? 'keyboard' : null;
+}
+
+export interface TraitPreviewAnchor {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface TraitPreviewPosition {
+  left: number;
+  top: number;
+  placement: 'top' | 'bottom';
+}
+
+function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  if (max < min) return min;
+  return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * Place the preview card under the anchor when it fits, otherwise flip above it,
+ * clamp horizontally inside the viewport and keep it vertically on-screen.
+ */
+export function computeTraitPreviewPosition(input: {
+  anchor: TraitPreviewAnchor;
+  card: { width: number; height: number };
+  viewport: { width: number; height: number };
+  margin?: number;
+  gap?: number;
+}): TraitPreviewPosition {
+  const margin = Math.max(0, input.margin ?? TRAIT_PREVIEW_MARGIN);
+  const gap = Math.max(0, input.gap ?? TRAIT_PREVIEW_GAP);
+  const cardWidth = Math.max(0, Number.isFinite(input.card.width) ? input.card.width : 0);
+  const cardHeight = Math.max(0, Number.isFinite(input.card.height) ? input.card.height : 0);
+  const viewportWidth = Math.max(0, input.viewport.width);
+  const viewportHeight = Math.max(0, input.viewport.height);
+
+  const maxLeft = Math.max(margin, viewportWidth - cardWidth - margin);
+  const left = clamp(input.anchor.left, margin, maxLeft);
+
+  const spaceBelow = viewportHeight - input.anchor.bottom - gap - margin;
+  const spaceAbove = input.anchor.top - gap - margin;
+  let placement: 'top' | 'bottom';
+  if (spaceBelow >= cardHeight) placement = 'bottom';
+  else if (spaceAbove >= cardHeight) placement = 'top';
+  else placement = spaceBelow >= spaceAbove ? 'bottom' : 'top';
+
+  const preferredTop = placement === 'bottom'
+    ? input.anchor.bottom + gap
+    : input.anchor.top - gap - cardHeight;
+  const maxTop = Math.max(margin, viewportHeight - cardHeight - margin);
+  const top = clamp(preferredTop, margin, maxTop);
+  return { left: Math.round(left), top: Math.round(top), placement };
+}
+
+export interface TraitPreviewSourceInfo {
+  label: SourceLabel;
+  tone: EvidenceKind;
+}
+
+/** Visible Game / Wiki / Game + Wiki / Unknown label for a trait's text provenance. */
+export function traitPreviewSource(
+  info: { textConfidence?: string | null; acquisition?: readonly SourceClaim[] | null } | null | undefined,
+): TraitPreviewSourceInfo {
+  const confidence = typeof info?.textConfidence === 'string' ? info.textConfidence.trim() : '';
+  const evidence = confidence
+    ? confidence
+    : (info?.acquisition ?? []).map((claim) => claim?.evidence).filter(Boolean).join(' ');
+  const tone = evidenceKind(evidence);
+  return { label: sourceLabel(evidence), tone };
+}
+
+/** The full trait rule text, or null when the snapshot has no documented text. */
+export function traitPreviewText(trait: { text?: string | null } | null | undefined): string | null {
+  const text = typeof trait?.text === 'string' ? trait.text.trim() : '';
+  return text || null;
+}
+
+export function traitPreviewHasName(name: string | null | undefined): boolean {
+  return typeof name === 'string' && name.trim().length > 0;
+}

@@ -2,9 +2,9 @@
   "gifOffsets": [
     { "cut": "full", "key": "intro", "offset": 1.0, "dur": 1.0 },
     { "cut": "full", "key": "c2-guides-tab", "offset": 1.2, "dur": 1.1 },
-    { "cut": "full", "key": "c4-fusion", "offset": 8.8, "dur": 1.2 },
+    { "cut": "full", "key": "c4-fusion", "offset": 12.0, "dur": 1.2 },
     { "cut": "full", "key": "c7-results", "offset": 1.0, "dur": 1.2 },
-    { "cut": "full", "key": "c8-matrix", "offset": 6.6, "dur": 1.2 },
+    { "cut": "full", "key": "c8-matrix", "offset": 8.6, "dur": 1.2 },
     { "cut": "full", "key": "c9-sections", "offset": 4.4, "dur": 1.1 },
     { "cut": "full", "key": "c13-app", "offset": 5.4, "dur": 1.2 },
     { "cut": "full", "key": "outro", "offset": 1.0, "dur": 1.1 }

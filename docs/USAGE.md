@@ -1,6 +1,6 @@
 # Using Siralim Atlas
 
-This guide walks through every page and feature in the current snapshot (2026-12-19, Siralim Ultimate 2.0 only). For formulas and limits see [SIMULATOR.md](SIMULATOR.md); for data provenance see [DATA.md](DATA.md); for Atlas build guides see [ATLAS_GUIDES.md](ATLAS_GUIDES.md); for submitting a build see [../SUBMISSIONS.md](../SUBMISSIONS.md).
+This guide walks through every page and flow in **v2.1.0** (Obsidian Codex) for the current snapshot (2026-12-19, Siralim Ultimate 2.0 only). For formulas and limits see [SIMULATOR.md](SIMULATOR.md); for data provenance see [DATA.md](DATA.md); for Atlas build guides see [ATLAS_GUIDES.md](ATLAS_GUIDES.md); for submitting a build see [../SUBMISSIONS.md](../SUBMISSIONS.md).
 
 Live app: https://irulansb.github.io/siralim-atlas/
 
@@ -10,12 +10,12 @@ The repository keeps documentation screenshots in `docs/screenshots/`.
 
 | | |
 | --- | --- |
-| ![Home library](screenshots/home.png) **Home** - Saved, Shared and Atlas builds | ![Workbench](screenshots/workbench.png) **Workbench** - Edit with Checks and Advisor rail |
-| ![Fusion Board](screenshots/fusion-board.png) **Fusion Board** - roster tray and six fusion pairs | ![Numbers and Optimize](screenshots/optimize.png) **Optimize** - dual benchmarks, caps and results |
-| ![Compare](screenshots/compare.png) **Compare** - scenario set, overview matrix and per-scenario panels | ![Playbook](screenshots/playbook.png) **Playbook** - printable Full/Compact sheets and options |
-| ![Atlas guide](screenshots/guide.png) **Atlas guide** - stages, commentary, evidence and upgrade path | ![Upgrade](screenshots/upgrade.png) **Upgrade** - costed plan, prerequisites and apply controls |
-| ![Codex](screenshots/codex.png) **Codex** - 10-tab sourcebook browser | ![Data ledger](screenshots/data.png) **Data** - coverage, sources and tracked gaps |
-| ![Tutorial](screenshots/tutorial.png) **Tutorial** - Feature Tour and Full Tutorial | ![Mobile home](screenshots/mobile-home.png) **Mobile** - responsive library and navigation |
+| ![Home library](screenshots/home.png) **Home** - Saved cards, Atlas builds tab and Obsidian Codex shell | ![Workbench](screenshots/workbench.png) **Workbench** - Edit slot 01, party rail and Advisor/Checks/Sources strip |
+| ![Fusion Board](screenshots/fusion-board.png) **Fusion Board** - trait-first three-zone board, shelf and fused trait preview | ![Optimize](screenshots/optimize.png) **Optimize** - Safe + Efreet family search, benchmark tiles and resulting party |
+| ![Compare](screenshots/compare.png) **Compare** - arena verdict board, scenario tabs, contenders and verdict | ![Playbook](screenshots/playbook.png) **Playbook** - Full 70-page chrome, pager and sheet |
+| ![Atlas guide](screenshots/guide.png) **Atlas guide** - hero, party lineup, stage stepper and stage plan | ![Upgrade](screenshots/upgrade.png) **Upgrade** - target Late, target summary, cost tiles and actions |
+| ![Codex](screenshots/codex.png) **Codex** - compact creature list with icons and trait previews | ![Data overview](screenshots/data.png) **Data** - Overview trust dashboard and coverage table |
+| ![Tutorial](screenshots/tutorial.png) **Tutorial** - cut switcher, poster player, chapters and quick start | ![Mobile home](screenshots/mobile-home.png) **Mobile** - 390×844 Saved cards and bottom navigation |
 
 ## Routes
 
@@ -25,16 +25,30 @@ The repository keeps documentation screenshots in `docs/screenshots/`.
 | `#/?tab=guides`, `#/?tab=shared`, `#/?shared=<slug>` | Deep links to a library tab or an approved Shared build detail |
 | `#/guides/<slug>` and `#/guides/<slug>/<stage>` | Atlas guide page for a stage (`early`, `mid`, `late`, `gate`, `endgame`) |
 | `#/build/<id>` | Workbench Edit |
-| `#/build/<id>/numbers` | Numbers simulator |
-| `#/build/<id>/optimize` | Optimize search |
+| `#/build/<id>/fusion` | Full-screen Fusion Board (optional `?slot=1..6`) |
+| `#/build/<id>/numbers` | Numbers simulator cockpit |
+| `#/build/<id>/optimize` | Optimize search and results |
 | `#/build/<id>/upgrade` | Upgrade plan (optional `?guide=<slug>&stage=<stage>`) |
 | `#/build/<id>/playbook` | Playbook printer (legacy `/plan` and `/guide` routes redirect here) |
-| `#/build/<id>/compare` and `#/compare` | Compare, scoped to a build or global |
+| `#/build/<id>/compare` and `#/compare` | Compare arena board, scoped to a build or global |
 | `#/codex` | Codex browser |
-| `#/data` | Data & sources ledger |
-| `#/submit` (optional `?build=<savedId>`) | Submit a build for owner review |
+| `#/data` | Data ledger (Overview and Data explorer tabs) |
+| `#/submit` (optional `?build=<savedId>`) | Split-screen submission editor |
 | `#/import/<SA1...>` | Auto-import a share link/code |
-| `#/tutorial` | Tutorial page with videos, chapters and transcript |
+| `#/tutorial` | Simplified video-first Tutorial page |
+
+---
+
+## Shell, navigation, command palette and Settings
+
+- **Top bar:** brand link, primary navigation (**Builds**, **Compare**, **Codex**, **Data**, **Submit**, **Tutorial**) with a sliding gold indicator, snapshot pill (`2.0 · build 20548371`), command palette button (`Ctrl K`) and Settings gear (`Ctrl+,`). On build routes the main top bar scrolls away while the compact 36px workspace bar (**Edit · Fusion · Numbers · Optimize · Upgrade · Playbook · Compare**) stays sticky with its own sliding active underline.
+- **Route transitions and mobile navigation:** route pages enter with a short Obsidian rise transition; below phone width the primary nav becomes a fixed bottom bar (**Builds**, **Compare**, **Codex**, **Data**, **Tutorial**) with a sliding indicator. Reduced-motion preferences disable transitions and decorative motion; all static content remains visible.
+- **Icons and status terms:** class, stat, status, resource, specialization, relic, minion, emblem and material icons are in-game PNGs from `public/sprites/icons/` rendered through `GameIcon`. Inline status names in trait/spell/effect text carry their status micro-icon (hover/focus animates subtly); trait/effect previews open on hover or keyboard focus in the Codex. Icons are decorative/identification assets; every text label remains readable without them.
+- **Command palette (`Ctrl/⌘+K`):** opens from anywhere outside an open dialog. Search pages, saved builds, creatures, traits, spells, guides and actions; results are grouped with counts and highlight matches. `↑`/`↓` navigate, `Enter` opens, `Esc` closes, `Tab` stays in the search field. Actions include new build, export backup, open Settings and jumps to Codex/Data/Compare/Submit/Tutorial and saved builds/guides. Focus returns to the trigger on close.
+- **Settings sheet (`Ctrl/⌘+,` or gear):** slides in from the right.
+  - **Data backup:** shows saved build count, preference count and approximate local data size. **Export backup** downloads `siralim-atlas-backup-YYYY-MM-DD.json` containing all saved builds plus local app preferences under the `siralim-atlas.*`, `siralim.atlas.*` and `atlas.*` namespaces (service-worker caches, sessionStorage and secrets are excluded). **Import backup** validates the file, shows a preview (build/preference counts, export date, app version, build names) and warns that importing **replaces all local builds and preferences**; confirming replaces storage and reloads to Home. **Reset local data** asks for confirmation, clears saved builds and all app preferences on the device (cannot be undone) and reloads.
+  - **App & updates:** Version (`2.1.0`), Data snapshot (`2026-12-19 · build 20548371`), Ruleset (`Siralim Ultimate 2.0`), and **Check for updates** / **App updates**, which asks the service worker registration to update and reports whether the offline cache is active, an update is installing, or the app is up to date.
+- **Footer:** links to Tutorial, GitHub, Releases and Siralim Wiki, fan disclaimer, snapshot/build and "No accounts. No tracking." note.
 
 ---
 
@@ -42,19 +56,19 @@ The repository keeps documentation screenshots in `docs/screenshots/`.
 
 ![Home library](screenshots/home.png)
 
-The Home toolbar has tabs for **Saved builds**, **Shared builds** and **Atlas builds**. The Shared builds tab appears once at least one submission has been approved and published; Atlas builds is present when the Atlas guide shard is available.
+The Home toolbar has **Saved builds** (count), **Shared builds** (only when at least one is approved) and **Atlas builds** (count) tabs, plus **Import**, **Submit** and **+ New build**. There is no tutorial banner.
 
-- **Search and filters** apply to the active tab. Filters open in a popover and show an active count. Saved builds filter by specialization and legality and sort by recently updated or name. Shared builds filter by specialization and stage. Atlas builds filter by specialization, stage, difficulty and tag. The search field has a tab-specific label and placeholder.
-- **Saved builds layout** switches between **Rows** (compact default: sprite strip, name, badges, summary, actions) and **Cards**. The choice persists locally; mobile always stacks cleanly.
-- **Saved build actions:** **Playbook**, **Numbers**, **Open**, and a **More** menu with **Submit for review**, **Share**, **Optimize**, **Upgrade plan**, **Compare**, **Duplicate**, **Export JSON** and **Delete**. Delete opens a confirmation dialog; confirming removes the build and saves the removal immediately and permanently (there is no undo for a deleted build - duplicate or export it first). Every row shows legality/warnings, slots filled, Relics, Shared or Atlas origin badges and updated date.
-- **Create blank build** creates a fresh local build and opens the Workbench.
-- **Import build** opens a modal that accepts a pasted Atlas `SA1...` share code, an Atlas share link (`#/import/SA1...`), or an exported JSON payload. You can also drag and drop an `.atlas.json` file or browse for one. Importing a link/code with `#/import/<code>` imports it automatically. Invalid data shows an inline error.
-- **Share** opens a modal with a share URL and an `SA1...` code, each with a Copy button. Clipboard failures select the text for manual copying.
-- **Shared builds** entries show an **Approved build** badge, the public credit ("Submitted by ..."), reviewer display name, review/approval dates, optional reviewer note, tags, stage, tested Realm Depth, provenance links when provided, and a **Save a copy** button. Opening the detail view shows the full plan and lets you **Save a copy**, **Save & open Edit**, **Save & open Numbers** or **Save & open Playbook**. Copies remember their Shared origin (`originSharedId`); approval covers legality, clarity and credit review, not a guarantee of meta strength.
-- **Atlas builds** rows show the specialization, tags, difficulty, evidence label with known-gap count, updated date, a stage stepper for the present stages and an action to open the guide or a specific stage.
-- Copies made from the retired legacy library are migrated locally: the dead legacy origin and its generated note are removed while the build data and user notes are kept.
+- **Search and filters:** search applies to the active tab. A Filters popover shows the active count. Saved builds filter by specialization and legality and sort by recently updated or name. Shared builds filter by specialization and stage. Atlas builds filter by specialization, stage, difficulty and tag.
+- **Saved layouts:** **Cards** is the default (spec seal, title, legality/slots/origin chips, six-tile party strip with gold fusion pins, metadata, actions); **Rows** is the compact single-line variant. The choice persists locally; phone widths stack cleanly.
+- **Saved build actions:** **Open**, **Playbook**, **Numbers** and a **More** menu with **Submit for review**, **Share**, **Optimize**, **Upgrade plan**, **Compare**, **Duplicate**, **Export JSON** and **Delete**. Click the pencil (or double-click the title) to rename inline. Delete asks for confirmation, removes the build and saves the removal immediately and permanently (there is no undo for a deleted build - duplicate or export it first). Cards show legality/warnings, filled slots, Relic count, origin badges (`Atlas · <stage>` or `Shared · <author>`) and updated date.
+- **Create blank build** creates a fresh local build and opens the Workbench with the specialization chooser.
+- **Import build** opens a modal accepting an Atlas `SA1...` share code, an Atlas share link (`#/import/SA1...`) or exported JSON. Drag and drop an `.atlas.json` file or browse for one. `#/import/<code>` imports automatically; invalid input shows an inline error.
+- **Share** opens a modal with a share URL and an `SA1...` code, each with Copy. Clipboard failures select the text for manual copying.
+- **Shared builds:** entries show an **Approved build** badge, public credit ("Submitted by ..."), reviewer display name, review/approval dates, optional reviewer note, tags, stage, tested Realm Depth, provenance links when supplied and **Save a copy**. The detail view shows the full plan and **Save a copy**, **Save & open Edit**, **Save & open Numbers** and **Save & open Playbook**. Copies keep `originSharedId`; approval covers legality, clarity and credit review, not a guarantee of meta strength.
+- **Atlas builds:** showcase cards with fanned endgame party sprites, Atlas-curated badge, difficulty, specialization seal, tags, one-line pitch, a five-node stage timeline (**Early → Mid → Late → Gate → Endgame** with target RD tooltips) linking straight to stages, evidence label and known-gap count, **View guide** and **Endgame** actions. Clicking a stage node opens that stage.
+- **Legacy copies:** saved copies from the retired legacy library are migrated locally by stripping the dead origin and generated note while keeping the build data and user notes.
 
-Shared builds always start empty in a fresh snapshot; only submissions reviewed and approved by the site owner are ever added to `public/data/sharedBuilds.json`.
+Shared builds always start empty in a fresh snapshot; only submissions reviewed and approved by the site owner ever enter `public/data/sharedBuilds.json`.
 
 ---
 
@@ -62,129 +76,127 @@ Shared builds always start empty in a fresh snapshot; only submissions reviewed 
 
 ![Workbench](screenshots/workbench.png)
 
-The Workbench header merges the build name, specialization shortcut, workspace tabs (**Edit**, **Numbers**, **Optimize**, **Upgrade**, **Playbook**, **Compare**), **Undo / Redo**, save status, legality summary and actions (**Share**, **Maximize**, **Fusion Board**, more actions, **Advisor** count).
+The workbench uses a single compact header bar (build back link, editable build name, specialization seal chip, workspace tabs, Undo/Redo, ink save sigil + save status, legality pill, Maximize, Share and More menu), a party rail, a strip with **Advisor**, **Checks** and **Sources** drawer buttons plus a `?` shortcuts button, and the active editor.
 
-- **Undo / Redo** covers every header and slot/gear change. Keyboard shortcuts are `Ctrl+Z` (undo), `Ctrl+Shift+Z` or `Ctrl+Y` (redo) outside text fields and dialogs. History keeps 50 snapshots per build; rapid edits to the same field within 500 ms coalesce into one step. Tool actions and Fusion Board applies use explicit undo steps. Notices with Undo let you reverse the latest action immediately.
-- **Save status** shows **Saving** and then **Saved <time>**. Autosave is debounced and flushed on page hide, `beforeunload` and visibility change, so tabs closed shortly after an edit keep the change. If storage fails, the status switches to **Save failed - export JSON** and clicking it downloads the build as an escape hatch.
-- **Legality summary** in the header shows error and warning counts; clicking opens the **Checks** rail.
+- **Undo / Redo:** covers every header and slot/gear change; `Ctrl/⌘+Z` undo, `Ctrl/⌘+Shift+Z` or `Ctrl+Y` redo outside text fields and dialogs. History keeps 50 snapshots per build; rapid edits to the same field within 500 ms coalesce. Tool actions, Advisor fixes, Maximize actions and Fusion Board assignments are explicit steps with Undo notices.
+- **Save status:** the ink save sigil shows **Saving…**, then **Saved <time>**. Autosave is debounced and flushed on page hide, `beforeunload` and visibility change. If storage fails, status switches to **Save failed - export JSON**; clicking it downloads the build as an escape hatch.
+- **Legality pill:** shows errors or **Legal** (and warning count); clicking opens the **Checks** drawer.
+- **Workbench keyboard shortcuts:** `[` or `Alt+←` previous slot, `]` or `Alt+→` next slot, `Alt+C` copy gear, `Alt+V` paste gear, `Ctrl/⌘+Z` undo, `Ctrl/⌘+Shift+Z` / `Ctrl+Y` redo, `?` toggle the shortcuts panel. Shortcuts ignore text fields and open dialogs. The panel is also available from the `?` button and the More menu.
 
 ### Specialization chooser
 
-When you start a blank build, the specialization chooser opens automatically (once per build per browser tab unless skipped). You can also open it any time from the specialization chip or the more-actions menu.
+When you start a blank build, the specialization chooser opens automatically (once per build per browser tab unless skipped). Open it any time from the spec chip or the More menu.
 
-- Search by name, abbreviation, description, unlock text and unlock claims.
-- Filter by **All**, **Starter-eligible**, **New in 2.0** or **Challenge**. Starter-eligible specializations sort first, then A-Z.
-- Each card shows abbreviation seal, name, description, unlock, and tags for **Starter**, **New in 2.0**, or **Challenge**.
+- **Showcase grid:** 43 specialization cards with in-game seals, name, tags (starter category, New in 2.0, Challenge), a short hook, perk count and category. Search by name, abbreviation, description, unlock text and claims; filter **All**, **Starter-eligible**, **New in 2.0** or **Challenge**.
+- **Detail panel:** shows the selected spec's large seal, hook, description (expandable when long), key mechanics, perks (highlight preview plus **View all N perks** accordion) and rules notes, all 43 specs carry hooks.
 - **Skip** (or closing the auto-opened chooser) leaves the specialization unset; you can still plan creatures and choose it later. Specs are not required to be starter-eligible for normal planning.
-- Changing specialization prunes the pick order to perks of the new tree. If the Royal/Highborn Anointment cap would drop below your current selections, Atlas asks before trimming so you can cancel. Any specialization change is covered by Undo.
+- Changing specialization prunes the pick order to perks of the new tree. If the Royal/Highborn Anointment cap would drop below current selections, Atlas asks before trimming so you can cancel. Any specialization change is covered by Undo.
 
-### Party and slot editor
+### Party rail and drag reorder
 
-The left rail lists the six party slots with sprites, legality indicators and fill state. Selecting a slot opens its editor:
+The left rail lists the six party slots with sprites, fill state, fusion partner name, fused-trait chip and legality dot; onboarding buttons **Plan fusions →** and **Team & rules** sit at the top and bottom. Drag a slot card onto another to reorder the party (or use the grip); the active slot and Relic bearers follow their slots, and the reorder is one Undo step. Below tablet width the rail becomes a horizontal party strip.
 
-1. **Creature / Fusion:** choose a primary creature or fusion partner. The fusion preview averages base stats (rounded down), shows the effective class and the fused trait inherited from the partner, and flags blockers. You can **Swap roles** (gear, gems and notes stay in the slot), clear the fusion or clear the creature (Artifact and Spell Gem plans stay). A partner's innate trait becomes the fused trait; self-fusion is blocked.
-2. **Traits:** innate and fused trait cards are read-only here with material and trait text; Artifact trait and Nether trait rolls appear in the Extra traits card and jump to their editors. Non-stacking tags and missing text are shown.
-3. **Artifact:** type, tier presets, post-50 extra upgrade, the single Artifact Trait Slot (tier 15), Artifact Spell Slot (tier 50), three Stat Slot sockets (tiers 3/10/35) and two Trick Slot sockets (tiers 5/25). The slot model reflects the data: one innate Artifact stat plus three socketable Stat Slots - there is no fourth socket. The Nether Slot unlocks at tier 50 plus the extra upgrade.
-4. **Nether Stone:** enable the blueprint, plan rarity, up to three trait targets, up to three spell targets and extra Spell Gem slots. Notes are kept with the slot.
-5. **Spell Gems:** Spell Gem slots (3 base, plus Spell Gem Slots trick materials and Nether slots), tier presets, spell picker with filters and recommendations, property selection with unlock tiers, duplicate and class-swap warnings. Spells of the creature's effective class are a clean match; off-class spells are saved and flagged in Checks rather than blocked.
-6. **Notes:** per-slot notes live with the build and are included in exports/submission prefill where applicable.
+### Slot editor: six-section flow
 
-### Paged pickers, target chips and Use next
+Selecting a slot opens its editor with a header (Slot NN / 06, creature name, class chip and slim toolbar) and six numbered sections:
 
-Creature and fusion pickers are wide panels with a preview side sheet.
+1. **01 · Creature:** sprite hero, class/family/race, base stats with in-game stat icons and stat pip pops, full innate trait text with inline status terms, material, source chip and Sources link, Mastery trait accordion when present, **Change creature** and **Clear** (keeps Artifact/Spell Gem plans).
+2. **02 · Fusion:** compact fusion result - primary and partner sprites, fusion sigil, effective class inherited from partner, partner's full fused trait text, material/source, averaged base stats note, **Edit in Fusion Board →** link and **Clear fusion**. Unfused slots show **Open Fusion Board →** (and a "Next: choose a fusion partner" nudge links to the same route with the slot focused).
+3. **03 · Extra traits:** Artifact trait and Nether Stone trait rolls with full text, material, does-not-stack markers, Sources links and jump-to-editor actions.
+4. **04 · Artifact:** forge-tier summary, Artifact type, tier presets, post-50 extra upgrade, Artifact Trait Slot (tier 15), Artifact Spell Slot (tier 50), three Stat Slot sockets (tiers 3/10/35), two Trick Slot sockets (tiers 5/25) and the Nether Stone blueprint (enable, rarity estimate, up to 3 trait targets, 3 spell targets, extra Spell Gem slots, notes). One innate Artifact stat plus three socketable Stat Slots - there is no fourth socket. Per-section Max controls and confirmations use the Maximize system.
+5. **05 · Spell Gems:** base 3 slots plus extra slots, tier presets, spell picker, property selection with unlock tiers, duplicate/reset/max actions and off-class or duplicate warnings (off-class gems are saved and flagged in Checks, not blocked).
+6. **06 · Notes:** per-slot notes kept with the build and included in exports/submission prefill.
 
-- **Search, filters and sorting:** search by name/trait/class/family/race; quick filters (for example unused in party, not already a fusion partner, valid for this slot); class, family and theme filters; sort by name or other criteria. Results are paged in batches starting at 48 rows (`48 of 1,362 results`).
-- **Target slot chips:** when opening a creature or fusion picker, the top bar lists all six slots with status (`fused`, `needs partner`, `no primary`, `current`, `needs creature`). Click another target chip to switch which slot you are filling without closing the picker; the side preview updates live.
-- **Fusion preview:** highlights effective class, averaged base stats, total stat delta, fused trait text, does-not-stack flags and preview warnings. Clicking a creature row seats it in the current slot; the `+` action adds it to a Fusion Board roster tray.
-- **Use next:** picking with **Use next** applies the choice and advances to the next unfilled slot that needs that kind of pick (creature or fusion partner) in party order; if none remain, it confirms that no unfilled slots are left. This makes filling six slots fast.
-- **Advisor picks:** when a picker is opened from the Advisor, a banner shows the Advisor's reason and recommended entries are marked. Picker choices stay Undo-able.
+### Slot toolbar, More and shortcuts
 
-### Spell filters and recommended picks
+- **Slim slot toolbar:** **Previous slot**, `Slot NN / 06`, **Next slot**, **Copy gear**, **Paste gear** and **More**.
+- **More menu:** Slot group (**Copy slot**, **Paste slot**, **Duplicate slot**, **Move to slot…**, **Swap with slot…**, **Clear slot**) and Gear group (**Copy gear to slot…**, **Swap gear**, **Apply artifact to empty slots**, **Reset gems**, **Clear gear**). Target operations open an explicit slot picker; every action is Undo-able.
 
-Spell pickers (Spell Gems in the Workbench, Codex Spells tab, custom encounter enemy gems, and Optimize required/banned spell pickers) share one filter system:
+### Pickers
 
-- **Role:** damage, AoE, heal, buff, debuff, control, barrier, cleanse, dispel, resurrect, stats, minions, timeline, extra action, charges, arcane, kill.
-- **Targeting:** all enemies, all allies, self, random enemy, random ally, dead ally/revive.
-- **Coverage:** Exact, Approx, Unmodeled.
-- **Source:** the spell's acquisition source kinds (Game/Wiki/Unknown-derived tags).
-- **Charges:** Low (<=5), Mid (6-14), High (>=15).
-- **Other:** New in 2.0, Low charges, Auto-cast only, Ultimate.
-- Options OR within a group and AND across groups; a count badge shows active filters and unknown stale URL options are ignored. Recommended picks surface Advisor-backed suggestions where the picker config supports them.
+Creature, fusion, item, spell and property pickers share the Obsidian picker:
 
-### Fusion Board
+- Unified search across names and full trait/effect text with match counts and highlighting; full unclamped trait text in rows and the preview panel.
+- Wide panels with target-slot chips (`fused`, `needs partner`, `no primary`, `current`, `needs creature`) to switch target slot without closing; live fusion preview (effective class, averaged stats, stat deltas, fused trait text, non-stacking warnings).
+- **Use next** applies the choice and advances to the next unfilled slot needing that pick; if none remain it confirms completion.
+- Quick filters, class/family/theme facets, sort options, 48-row paging, favorites/recents where supported, spell filters (role, targeting, coverage, source, charges, other) with OR-within / AND-across counts, and Advisor-recommended picks/banner when opened from the Advisor.
+
+### Fusion Board (route `/build/:id/fusion`)
 
 ![Fusion Board](screenshots/fusion-board.png)
 
-Open **Fusion Board** from the Workbench header or more-actions menu. It is a draft workspace over your current party:
+Open from the **Fusion** workspace tab, a slot's **Edit in Fusion Board →** link, or the rail onboarding button. This is a full-screen, trait-first, live-autosaving board (no modal Apply step) laid out in three zones:
 
-- The board shows six slot-anchored pairs (Primary + Fusion partner). Empty slots are legal; filled pairs show the preview deltas, effective class and warnings.
-- **Creature library:** search by name, trait, class, family or race; filter by class, family, theme and draft usage (unused/in-plan); sort. Library rows seat into the focused seat; the `+` button adds tokens to the **Roster tray** (up to 12 tokens, duplicates grouped with counts).
-- **Roster tray:** click **Pair in order** to place roster tokens into empty/focused seats. Order mode chooses **Primaries first** (all primaries then partners) or **Pair by pair**. Individual tokens can be removed or the tray cleared; pairing keeps tokens in the tray for reuse.
-- **Seat editing:** click a seat to focus it, then click another seat to move/swap seats. Swap pair roles, clear a pair, reset the draft to the current party, and use board Undo/Redo (up to 30 draft steps). The notice line reports every move, swap or warning with an inline swap action where relevant.
-- **Library preview / seat context:** selecting a seat and clicking a library row seats that creature directly; the board validates self-fusion, duplicate roles and overwrite conflicts as you go.
-- **Apply:** **Apply** is enabled only when there is at least one change and no blocking issue. If applying would overwrite existing gear-bearing/creature seats, the board shows an overwrite summary and asks for confirmation. Applying writes one atomic build change (one Undo step) and closes the board; warnings are reported in the toast.
-- On phones/narrow tablets the board becomes a three-step flow (**Roster -> Pair -> Review**) in a bottom sheet.
+- **Party slots rail:** six slots with rune number, conflict marker, fused-trait chip, sprites/sigil, primary name and drag partner handle. Click a slot to focus it (kept in `?slot=1..6`); drag a slot's partner handle onto another slot to swap partners. Conflicts (self-fusion, missing primary, off-class gems, no-stack traits) are flagged.
+- **Candidate browser (trait-first):** search **traits, creatures, classes** with automatic **Relevance** sorting while typing (with an `Auto` badge), highlighted match terms and full unclamped trait text with inline status icons; filters for Class, Family and Theme; sort by Relevance, Name A–Z, Total stats or Realm depth; **Recommended for Slot NN** shelf when not searching; creature rows show class/family/RD, innate trait name + full text and usage count, with **Fuse** / **Fused** buttons. Drag any candidate row onto a slot or use Fuse.
+- **Fusion Preview panel:** primary and partner plates around the animated fusion sigil, effective class chip and rule, **Fused Trait** block (name, full text with status icons, material, source, does-not-stack marker), **Fused base stats** table (before → after → delta for Health/Attack/Intelligence/Defense/Speed and Total), conflict/shift lines, **Replay merge animation** button, live **Saved automatically** status, Undo availability, and **Clear fusion**.
+- **Header:** title, pair count + **saved automatically** status, **Undo**; each assignment/clear/swap is one Undo step with an Undo toast. Changes are written live to the build (no confirmation), and narrow screens stack the zones.
 
 ### Team & rules
 
-Team & rules has a sticky section nav (Specialization, Perks, Anointments, Relics, Cards, Guilds, Notes) and issue counts per section.
+Sticky section nav (Specialization, Perks, Anointments, Relics, Cards, Guilds, Notes) with issue counts.
 
-- **Perks & ordered picks:** the selected specialization's perks are listed with rank controls, costs and point totals. Ranked perks are ordered by your **pick order**; use the up/down buttons or drag the handle to reorder (these are Undo steps). Setting a rank to 0 removes the perk from the pick order. Ascension perks and ascending all specializations are handled explicitly.
-- **Anointments:** add with **+Anoint**, pick from eligible perks, and manage caps (including Royal/Highborn rules). Ineligible, duplicate and over-cap Anointments are flagged with a **Trim** bulk action.
-- **Relics:** add a Relic plan, choose the Relic, bearer and rank (Piety unlock/upgrade costs shown). One Relic per creature; missing bearers and duplicates are flagged. Locked ranks are listed separately.
-- **Cards:** pick card sets and tier targets; card copies/costs are shown.
-- **Guilds:** set Guild targets and ranks. Guild bonuses are modeled only when the simulator's Guild baseline is enabled.
-- **Notes:** general build notes live on the build and appear in Playbook/export/notes sections.
+- **Perks & ordered picks:** perks for the selected spec with rank controls, costs, point totals; ranked perks follow pick order using up/down buttons or drag handles (Undo steps). Rank 0 removes the perk from order. Ascension perks / ascending all specs are explicit.
+- **Anointments:** add with **+Anoint**, pick eligible perks, manage caps (Royal/Highborn rules), flag ineligible/duplicate/over-cap entries with a **Trim** action.
+- **Relics:** add Relic plans, choose Relic, bearer and rank (Piety costs shown); one per creature, duplicates/missing bearers flagged, locked ranks listed separately.
+- **Cards / Guilds:** card set tier targets with copies/costs; Guild targets/ranks modeled only when the Guild baseline is enabled.
+- **Notes:** build notes appear in Playbook/exports/notes sections.
 
-### Checks
+### Checks, Advisor and Sources drawers
 
-The Checks rail filters validation issues by severity (error/warning/info) and scope, anchors to the exact slot field, and offers safe **quick fixes** where unambiguous (for example remove duplicate gem properties, clear an illegal fusion, trim Anointments, set a required artifact tier/upgrade). Section-aware jumps open the right editor section. Opening Team & rules keeps Checks usable from the rail; errors and warnings never block local editing, only the specific action that needs them (for example submission or Save & Compare validation).
+The Advisor, Checks and Sources buttons on the strip open right-side slide-over drawers (backdrop, Esc or Close; focus returns to the trigger). Buttons show live counts/severity; each drawer keeps its content and quick actions.
 
-### Advisor
+- **Checks:** filters issues by severity and scope, anchors to the exact slot field and offers safe quick fixes where unambiguous (remove duplicate gem properties, clear illegal fusion, trim Anointments, set required artifact tier/upgrade). Section-aware jumps open the right section. Errors/warnings never block local editing, only specific actions (submission, Save & Compare).
+- **Advisor:** three kinds of advice - **Rules** (deterministic legality/plan problems and fixes), **Heuristics** (suggestions such as missing perks/gear or role gaps; never errors) and **Measured** (next steps from the latest Numbers/Optimize result; marked **Stale** when the build changes). Items are ordered Fix → Improve → Verify, filterable by scope and confidence; hide heuristics/modeled-only, apply safe fixes with Undo, navigate to slot/team/coverage/optimizer/numbers, hand off to a picker preloaded with the reason, or dismiss until evidence changes (**Show dismissed** restores).
+- **Sources:** collected source cards for the active slot or whole team, with focus on a specific trait/Artifact/Gem claim from the slot's Sources links.
 
-The **Advisor** rail collects three kinds of advice without pretending they are equally certain:
+### Maximize menu
 
-- **Rules (`rules`)** - deterministic legality/plan problems and fixes.
-- **Heuristics (`heuristic`)** - suggestions such as missing perks/gear or role gaps; they are advice, never errors.
-- **Measured (`measured`)** - next steps computed from your latest Numbers/Optimize result for this build (red flags such as timeouts, low survivability, low modeled coverage). Measured items are marked **Stale** when the build changes and can be re-evaluated by rerunning Numbers/Optimize.
-
-Items are ordered **Fix -> Improve -> Verify** and grouped/filterable by scope (all/team/active slot) and confidence. You can hide heuristics, show modeled-only, apply safe additive/repair fixes (with Undo), navigate to a slot/team/coverage/optimizer/numbers, hand off to a picker preloaded with the Advisor reason, or dismiss an item until its evidence changes. **Show dismissed** restores dismissed items. The header chip shows active item count.
-
-### Slot tools and Maximize
-
-- **Slot tools** (in the slot bar): previous/next slot, copy slot to a session clipboard, paste slot, and a **Slot tools** menu with **Duplicate to target**, **Move to target**, **Swap with target**, **Copy gear to target**, **Swap gear with target**, **Apply artifact to empty slots**, and **Clear gear** / **Clear slot**. Target-slot controls are explicit; every action is Undo-able.
-- **Maximize** menu groups one target at a time: **Max non-Ascension perks**, **Max all perks (include Ascension)**, **Max Relic ranks**, **Max card set targets**, **Max guild targets**, **Max Artifact tiers**, **Max Artifact tiers + extra upgrade**, **Max Spell Gem tiers**, **Max Nether extra Spell Gem slots**, **Set Nether rarity estimates** and **Trim invalid/extra Anointments**. Each option shows availability, action count, modeled cost chips (perk points, Piety, Brimstone) and disabled reasons. Actions that replace or raise existing content ask for confirmation; **Apply** runs the action and offers Undo. There is deliberately no "max everything" button.
+**Maximize** groups one target at a time: **Max non-Ascension perks**, **Max all perks (include Ascension)**, **Max Relic ranks**, **Max card set targets**, **Max guild targets**, **Max Artifact tiers**, **Max Artifact tiers + extra upgrade**, **Max Spell Gem tiers**, **Max Nether extra Spell Gem slots**, **Set Nether rarity estimates** and **Trim invalid/extra Anointments** (optionally scoped to the active slot). Each shows availability, action count, modeled cost chips (perk points, Piety, Brimstone) and disabled reasons. Costly/destructive actions confirm with a summary and apply as one Undo step. There is deliberately no "max everything" button.
 
 ### Mobile Workbench
 
-Below tablet width the Workbench switches to a quick bar (**Slots / Team / Sources / Checks**) and a slot sheet. The Advisor is available from the checks/advisor rail and header menu. Panels that do not apply are hidden rather than shown empty: with Team & rules selected, or with an empty slot, the Sources panel is hidden. Autosave, Undo/Redo and share/import work the same as desktop.
+Below tablet width the party rail becomes a horizontal strip, the slot editor stacks vertically, and the Advisor/Checks/Sources drawers open as bottom sheets. Sources are hidden when not applicable; autosave, Undo/Redo, share/import and pickers work as on desktop.
 
 ---
 
 ## Numbers: deterministic simulator
 
-Numbers evaluates the current build in the chosen scenario. The top strip is compact by default: the resolved scenario summary button, turn count and gear mode, a **Settings** expander, and **Compare in this scenario**.
+Numbers evaluates the current build in the chosen scenario. The cockpit has a context strip, a Battle timeline panel, and tabbed detail panels (Breakdown, Replay, Log, Advisor, Coverage).
 
-### Scenario picker
+### Context strip and scenario picker
 
-Clicking the resolved scenario opens the picker with four tabs:
+- **Scenario summary button** opens the picker. A source chip shows **Auto-picked**, **Manual** or **Linked** (handoff). Auto-picked is the default: a smart suggestion from build context (stage/RD/creatures/spec) with a **Why this scenario?** expander listing reasons. Manual/linked choices show **Auto-pick** to discard the choice and auto-select again. Choices persist per build so auto-pick never overrides a manual pick.
+- **Scenario picker tabs:** **Quick presets** (Training Dummy default, legacy realm preset, legacy benchmark boss preset with boss multipliers 25x HP, 1.25x Atk/Int, 1.15x Def, 0.9x Speed), **Scenario library** (searchable/filterable 708 scenarios: Realm, Story, Nether, Gate of the Gods, Rodian Masters, False Gods; Gate god/realm/difficulty filters; readiness/confidence badges; profile-only entries are readable but blocked from simulation and fall back to the Training Dummy with a warning), **Custom encounter** (up to 10 waves × 6 enemies; per enemy creature, fusion, level override, Boss flag, up to 6 extra traits and 6 Spell Gems with shared spell picker; limits sanitized on load) and **Library notes**.
+- **Strip meta and actions:** turns and gear mode, **Compare in this scenario** (opens Compare with this scenario first plus Dummy and Enemy attack, copying settings), **Settings** button, plan checks, and strip warnings for proxy/fallback scenarios.
+- **Settings drawer:** Realm Depth (metadata/availability only with **Above selected RD** warning badge; never filters or scales), level, enemy-level override, turns (1-20), gear assumed (benchmark tier 25 / gem 10 / relic 25 vs max tier 50+ / gem 15 / relic 100), Training Dummy HP/Defense overrides and baselines (Guild bonuses, maxed Mastery, Knowledge rank C, optimal Personality). Settings persist under `atlas.sim.options.v2` (v1 migrated).
 
-- **Quick presets:** **Training Dummy** (default), legacy realm preset (six averaged synthetic enemies) and legacy benchmark boss preset (averaged boss with benchmark boss multipliers: 25x HP, 1.25x Attack/Intelligence, 1.15x Defense, 0.9x Speed).
-- **Scenario library:** searchable/filterable 708 scenarios by category (Realm, Story, Nether, Gate of the Gods, Rodian Masters, False Gods), plus Gate god/realm and difficulty filters. Profile-only entries (Story 21, Nether 105, False God 10) are readable with their documented notes but locked from simulation; selecting one falls back to the Training Dummy with a warning. The library shows readiness/confidence badges, realm/god metadata and unmodeled notes.
-- **Custom encounter:** build up to 10 waves x 6 enemies per wave. Each enemy takes a real creature, optional fusion partner, level override, **Boss** flag (applies benchmark boss multipliers), up to 6 extra traits and up to 6 Spell Gems (tier 1-15, up to 3 properties each) using the shared spell filter picker. Limits are sanitized and clamped on load.
-- **Library notes** explain scenario sources and readiness.
+### Headline results
 
-Realm Depth in settings is metadata/availability only: it shows an **Above selected RD** warning badge for scenarios deeper than the entered value but never filters scenarios or scales enemy level. Level, enemy-level override, turns (1-20), gear assumed (benchmark tier 25 / gem 10 / relic 25 vs max tier 50+ / gem 15 / relic 100), Training Dummy HP/Defense overrides and baselines (Guild bonuses, maxed Mastery, Knowledge rank C, optimal Personality) live in **Settings**. Settings persist under `atlas.sim.options.v2`; v1 settings are migrated.
+- **Clear-focused scenarios:** tiles show **Damage to clear**, **Turns to clear** (or "Not cleared in horizon"), **Survivability** (team HP left, damage taken, deaths), **Consistency** (worst-case floor vs expected), **Statuses · triggers** (ticks/crits/dodges) and **Speed** (first actor and ally order).
+- **Training Dummy:** tiles show expected **Damage**, **Time to kill**, survivability, consistency, statuses/triggers and speed.
+- **Bounds:** best/worst rerun with every random proc forced on/off under the same policy.
 
-### Results
+### Battle timeline
 
-- For **clear-focused scenarios** (legacy presets, scenario library, custom encounters) the headline tiles show **Damage to clear**, **Turns to clear** (or "Not cleared in horizon"), waves cleared, enemy HP left and team HP remaining. For the **Training Dummy** they show expected **Damage**, **Time to kill**, survivability, consistency and speed.
-- **Consistency** compares the expected damage with the worst-case/minimum bound (floor vs expected). Best/worst bounds force random procs on/off with the same action policy.
-- **Modeled effects** and the expandable **Coverage & unmodeled effects** panel show clause counts and percentages for Exact / Approx / Unmodeled plus every active modeled/unmodeled entry. **Enemy coverage & gaps** is separate and never mixed into player coverage. Unmodeled effects are listed, never guessed.
-- **Advisor - measured next steps** shows measured red flags from this run (for example low coverage, failed clears or enemy pressure) with priority, benchmark context and a link to open Advisor in Edit. It runs no extra simulations.
-- **Plan checks** appear when the build has validation issues.
-- Further panels: party stats, speed/action order, damage by source, per-turn table/chart, enemy table (class, level, traits, Spell Gems, HP left), modeled formulas & assumptions, and the simulated turn log.
-- **Compare in this scenario** opens Compare with this scenario included first plus the built-in Training Dummy and enemy attack benchmark, copying your current simulator settings into a scenario set.
+A **Simulated** badge and event/turn counts (with approximate-event count when nonzero) head a compact lane timeline: each combatant lane shows an HP curve, action pips, statuses and deaths across turns. Hover for details; click any event, lane or turn to open the **Replay** tab at that beat. The timeline is built from the expected run's structured trace.
+
+### Tabs
+
+- **Breakdown:** damage per turn table and bars (wave column for multi-wave fights), damage by source (top 12 with share), party final stats with sprites/icons and traits, **What each slot brings**, enemies with wave/slot, class, level, traits, Spell Gems, HP left, tags (Training dummy / Proxy stats / Boss / Synthetic) and enemy stats notes, plus scenario warnings and documented notes.
+- **Replay:** full **Battle replay** panel (see below).
+- **Log:** simulated turn log with a filter/search field, line count, status icons inside log lines and a no-match state.
+- **Advisor:** measured next steps from this run only (no extra simulation), priority badges, benchmark context and links into Edit/coverage; if no red flags it says so.
+- **Coverage:** scenario warnings/notes, player **Modeled coverage & gaps** (Exact/Approx/Unmodeled clause counts and lists), separate **Enemy coverage & gaps** for non-dummy scenarios, and **Modeled formulas & assumptions**.
+
+### Battle replay panel
+
+- **Header:** title/scenario/build context, **Simulated** badge, mode description, **Expected / Best / Worst** RNG switch, **Coverage & assumptions** link.
+- **Stage and controls:** animated stage with lanes for combatants (HP bars, status icons, floating amounts); transport controls **Restart**, **Previous turn**, **Previous event**, **Play/Pause**, **Next event**, **Next turn**; speed buttons **0.5×, 1×, 2×, 4×** (last speed persisted under `siralim-atlas.replay.speed.v1`). The timeline strip shows turn bands and event dots colored by tone (damage, heal, barrier, status, crit, dodge, death, revive, summon, turn), with a distinct hollow/pattern marker for **approximate modeling**. Scrub by clicking or dragging; click a turn band to jump. Keyboard shortcuts when the panel is focused: `←`/`→` step events, `↑`/`↓` step turns, `Home` restart, `Space` play/pause.
+- **Footer:** current beat kind, source and note, approximate event count, and **Trace truncated at the event cap** when applicable. The **Assumptions & modeled coverage** expander lists Exact/Approx/Unmodeled clause chips and archived assumption lines; coverage is diagnostic and never changes outcomes.
+- **Trace availability:** replays need a structured trace. Full Numbers evaluations record one; lightweight optimizer/Compare runs do not, so Optimize/Compare compute a full evaluation on demand when you press Replay (Numbers always has one).
+
+Footer shortcuts: **Optimize fusion, order & gear**, **Compare with relevant builds**, **Open Playbook**.
 
 ---
 
@@ -192,32 +204,40 @@ Realm Depth in settings is metadata/availability only: it shows an **Above selec
 
 ![Optimize](screenshots/optimize.png)
 
-Optimize searches locally inside a Web Worker for better legal fusions, party order, traits, Spell Gems, Artifacts, Relics, perks, cards, Anointments, Guilds and specializations under your rules. Nothing is added to Saved builds until **Save copy** or **Save & Compare**.
+Optimize searches locally inside a Web Worker for better legal fusions, party order, traits, Spell Gems, Artifacts, Relics, perks, cards, Anointments, Guilds and specializations under your rules. There is no optimizer scenario selector: every candidate is scored on the dual **Training Dummy** and **Enemy attack** benchmarks. Nothing is added to Saved builds until **Save as new build** or **Save & Compare**.
 
-### Run bar and search
+### Run bar
 
-- The compact run bar shows the target build, specialization mode, run/cancel controls and progress with phase text. **Run optimizer** starts a full search (the legacy time-budget option is ignored); **Cancel search** stops safely and leaves existing results. Progress and status are announced.
-- **Goal presets:** Balanced, Max damage, Safe, Budget and Control, plus custom per-objective weights (dummy damage, TTK, survivability, consistency, speed, acquisition cost, enemy control). Budget sets soft cost and hard RD filters by default.
-- **Dual benchmarks:** every candidate is scored on a deterministic **Training Dummy benchmark** (damage, time-to-kill, Speed score, consistency) and an **Enemy attack benchmark** (real creatures from the current snapshot at the 75th offensive-stat percentile, with real class damage spells; survivability, control, reliability, enemy clear/HP left). Coverage is reported separately and never scored. The chosen scenario remains for Compare/display.
+- **Pool · locks · rules** card opens the pool modal and summarizes active pool, eligible/statted counts, hard RD and gear policy. **Specialization** select locks the current spec or lets the optimizer choose (allowed list in Advanced). **Search effort: Max effort** (full plan to convergence) is fixed. **Run optimizer** / **Cancel search** buttons (plus a sticky status dock below tablet width). The legacy time-budget input is ignored.
+- **Simulation (local snapshot):** the same simulator settings panel (level, enemy level, RD, turns, gear assumed, dummy HP/Defense, baselines) scoped to this Optimize snapshot; changes do not overwrite global simulator settings. **Save settings globally (explicit)** copies them to the global options.
+- **Scoring:** goal presets **Balanced**, **Max damage**, **Safe**, **Budget**, **Control**; **Custom weights** accordion (dummy damage, TTK, survivability, consistency, speed, acquisition cost, enemy control); fusion policy (**Any**, **Prefer fusions** default, **Require all slots fused**, **Preserve existing fusions**) with hints; warnings when acquisition weight/soft cost disagree.
+- **What may change:** nine move groups (Replace creatures, Fusion partners, Party order, Trait placement, Spell Gems, Artifacts, Relics, Perks & Anointments, Cards & Guilds) with All/None shortcuts; roster and fusion partners are separate toggles.
+- **Advanced — gear & rules:** gear replacement policy (**Optimize freely**, **Upgrade existing**, **Keep existing**), partner fusion pool scope (same pool / any creature / current roster), Atlas stage preset + gear caps (active caps summary, **Clear explicit gear caps**), allowed specializations when optimizer chooses spec, **Open locks & gear** / **Required & banned** buttons, acquisition (hard RD filter, soft cost, hard cost cap), and **Config presets** (save/load/delete named presets, reset config, clear saved results & pins). Results/pins auto-restore per build.
 
-### Pools, moves, locks and rules
+### Pool modal
 
-- **Pools (What may search):** all 1,362 creatures, current build, party families, party classes, four origins (Godspawn, Exotic, Guild, Special), 14 tag-driven archetype pools (Dodge, On-dodge, Confusion & Chaos, Control, Crit, Buffs/Support, Healing/Leech, Minions, Barrier, Reflect/Counter, Stat Steal, Extra Actions, Timeline, Resurrect), five status themes, general pools, and a searchable **Custom pool** checklist.
-- **Moves:** roster, fusions, order, traits, gems, artifacts, relics, perks, cards. Duplicate species are allowed across the party and fusion slots; self-fusion is blocked. A fusion-partner pool selector chooses whether partners come from the same pool, any creature, or only the current roster.
-- **Fusion policy:** **Any** (pure score), **Prefer fusions** (default: small bonus for fused filled slots and preserved existing pairs), **Require all slots fused** (hard gate when feasible, best-effort with warning if impossible) and **Preserve existing fusions** (keeps every current non-null pair).
-- **Gear replacement policy:** **Optimize freely**, **Upgrade existing**, or **Keep existing** (preserves existing low-tier gear when kept).
-- **Locks & rules:** per-slot locks; required and banned creatures, traits, spells, Artifact types, Relics, cards, Guilds, perks and archetypes; specialization scope (lock/any/allowed list); partner pool scope; acquisition constraints (**hard max RD** and/or **soft cost**, optional max cost); other constraints.
-- **Stage preset & gear caps:** pick an Atlas stage (**early**, **mid**, **late**, **gate**, **endgame**) to apply its advisory planning envelope (artifact/gem tiers, Relic/card/Nether/Guild/Anointment/Ascension allowances, candidate RD bound), optionally merged with explicit gear caps. Active caps and reasons appear in results; **Clear explicit gear caps** resets overrides. Opening Optimize from a Guide or Upgrade pre-fills the corresponding stage preset.
-- **Config presets:** save/load/delete named presets locally, reset config, and **Save settings globally** explicitly. Results and pins auto-restore per build; **Clear saved results & pins** is separate.
+**Creature pool, locks & rules** is a three-tab modal: **Pool** (active pool/eligible counts, hard RD/banned/required chips, archetype readiness, **14 tag-driven archetype pools** with candidate counts and exact/approx/unmodeled readiness, pool search, groups for all creatures, current build, families, classes, origins, status themes, general pools, custom pool checklist), **Required & banned** (creature, trait, spell, Artifact type, Relic, card, Guild, perk/anointment and archetype lists), and **Locks & gear** (per-slot locks and gear replacement policy). Changes apply immediately; footer summarizes active pool/eligibility, constraints, locks, gear policy and hard RD; **Done** closes.
 
-### Results
+### Progress and results
 
-- Ranked alternatives with **Pareto** markers, **Pin candidate** / pinned list, inspected candidate selection, **Why it wins** change summary, resulting party, dual benchmark tiles, weighted score/coverage/acquisition/fusion summaries, coverage details and **Details** (score math, per-effect contribution, clause coverage, assumptions, sources, optimizer notes, searched/not-searched fields, turn logs).
-- **Optimized vs made build:** choose a Saved/Shared/approved build (or the original snapshot) and see raw dummy + enemy benchmark metrics side by side. These are raw comparisons; optimizer weights are never applied to the made build. Deltas are made build relative to optimized copy.
-- **Save copy** saves the result as a new build and stays on Optimize, showing a snapshot-settings notice.
-- **Export JSON** downloads the optimized result.
-- **Save & Compare** saves a copy, then opens Compare with the optimized copy and chosen made build embedded as share codes under the snapshot settings.
-- Changing settings after a run marks older results stale until you run again or reload; saved results never silently mix settings.
+- **Scrying orb:** while running, an animated scrying orb (rune orbits, aura, arcane rift glimpses, progress ring with phase notches tinted by the leading class) shows phase/detail, percentage, progress bar and Cancel; previous results stay below until the new run finishes. On narrow screens a compact dock shows the scrying ring and Run/Cancel.
+- **Result header:** pool/fusion/gear/hard RD/cost cap/spec/stage/gear-cap chips; actions **Save as new build**, **Save & Compare** (requires a compare target), **Export** (Download JSON / Copy JSON) and **Pin candidate**; **Compare against** select (Original source build, Saved builds, Approved Shared builds); meta line (Max effort full plan, candidates evaluated, creatures scored, pool/shortlist size, real benchmark enemies, elapsed); stale notice if settings changed.
+- **Benchmark tiles:** **Training Dummy** (Expected damage, weight ring, TTK, Speed, Consistency, worst–best range) and **Enemy attack** (Survivability %, weight ring, Control, Reliability, Enemy TTK or HP left, deaths/damage taken/healed), each showing current-build comparison deltas and a **Replay sim** button.
+- **Score facts:** weighted score (objective + policy adjustment), clause coverage Exact/Approx/Unmodeled (not scored), acquisition cost, fusions count.
+- **Resulting party:** six slot cards with sprites, fusion partner, fused-trait chip, Artifact tier, gem count, Relic and trait icons; summary lists for Anointments, Relics, Cards and Guilds.
+- **Top changes / Why this wins:** parsed change rows by area (party order, fusions, spec, gems, artifacts, traits, relics, perks, cards, guilds); **Why this wins** accordion with summary, change rows and warnings/unmodeled/inert picks.
+- **Alternatives:** ranked rows with rank/score, dummy/enemy/coverage summaries, Pareto markers, pin/select/save/export/compare actions.
+- **Made comparison, Next steps and Details:** side-by-side raw metrics vs the made build (weights never applied to it); next-step strip; **Details** accordion (score math table, clause coverage table, per-effect contribution, benchmarks/sources/searched fields, assumptions & formulas, optimizer notes, turn logs). On-demand replay uses cached full evaluations per candidate + benchmark.
+
+### Replay sim
+
+**Replay sim** on either benchmark tile runs a full (trace-capturing) simulation locally for the inspected candidate and opens the Battle Replay modal with Expected/Best/Worst, speed/step/scrub controls and assumptions; it computes on demand, caches in memory and saves nothing.
+
+### Save and handoff
+
+- **Save as new build** (or "Save separate build anyway" when no changes) saves the result as a new build and stays on Optimize with a snapshot-settings notice.
+- **Export** downloads or copies JSON.
+- **Save & Compare** saves a copy, then opens Compare with the optimized copy and chosen made build embedded as share codes under the snapshot settings and an auto scenario set.
 
 ---
 
@@ -225,31 +245,45 @@ Optimize searches locally inside a Web Worker for better legal fusions, party or
 
 ![Compare](screenshots/compare.png)
 
-Compare puts up to **3 builds** side by side across up to **4 benchmark scenarios**. Open `#/compare` for the global tray or `#/build/<id>/compare` scoped to a build; picks persist per scope in `sessionStorage` and in the URL (`?b=...`).
+Compare puts up to **3 builds** side by side across up to **4 benchmark scenarios** on an **Arena verdict board**. Open `#/compare` for the global board or `#/build/<id>/compare` scoped to a build; picks persist per scope in `sessionStorage` and the URL (`?b=...`).
 
-### Picking builds
+### Header and scenario bar
 
-- Pick from **Saved builds** or **Shared builds** tabs with search and specialization filters. Every slot in the compare tray (including slot 1/starting build) can be **Swap**ped or **Remove**d.
-- **Auto-fill** starts from the current build or a clean Shared anchor and fills with relevant Shared builds: matching specialization, shared creatures/traits, tags, stage/tested RD and higher modeled coverage are preferred. Experimental entries are skipped while any clean Shared build exists. It never includes both a saved build and its Shared origin. With no Shared builds it fills from recent Saved builds.
-- Removing the starting build on a build-scoped Compare routes to global Compare and offers **Undo**.
-- Picker diagnostics appear for missing, duplicate, malformed or over-limit picks; link issues are recoverable.
+- **Header:** back link (or build workspace nav when scoped), title and summary line (builds, scenarios, snapshot, link settings), **Share**, **Export** menu (**Copy Markdown**, **Export CSV**) and **Print / PDF**. A print-only header records builds, scenarios, settings, snapshot/date and warnings.
+- **Arena scenarios bar:** title, mode badge (**Auto-picked** / **Custom set**), selected count, **Re-pick auto** and **Edit scenarios** buttons, scenario tabs with sliding indicator (each tab has type/profile/auto badges and actor summary), notes, and a compact **Base settings** row (opens the scenario drawer) with **Reset defaults**.
+- **Scenarios & base settings drawer:** edit the set (up to 4 picks; add/replace/move/remove, auto-pick, Gate difficulty) and adjust shared simulator settings inline. Scenario modal lets you add library scenarios, built-ins or the current scenario, with warnings for proxy/profile-only entries.
 
-### Scenario set
+### Contenders and picking builds
 
-- The **Benchmark scenarios** panel shows the current scenario set. It starts in **Auto** mode and can be edited into a custom set (or re-picked with **Auto-pick**). Built-ins are Training Dummy, Enemy attack benchmark and Current scenario; library picks search by name, realm, god or race and filter by category. Gate proxy picks include difficulty.
-- Limit is 4 scenarios. Auto suggestions are deterministic and explain **Why chosen** (for example stage/RD triggers selecting a matching realm pack or Gate of the Gods proxy); auto-picked scenarios use documented fixed levels (Gate: fixed Ally Lv 100 + difficulty enemy table; realm/master: base level) and ignore base enemy level overrides.
-- Scenario picks persist per scope and are encoded in share links as `set=...`.
+- **Contenders:** up to three cards (slot 1 = starting build) with spec crest, badges (**Starting build**, **Saved build** / **Shared build**, **Approved build**, **Experimental**, **Link copy**, **Embedded**), party strip, active scenario score badge + key numbers + leads/ties, fairness chips (party size/partial, spec, tested RD, stage, author, revision, coverage, missing plan items, legality/warnings, same-plan fingerprint), relevance reasons, direct links (Edit/Numbers/Playbook/Optimize) or **Save a copy** + Shared links, and **Build details**. Swap/remove controls are on every card. **Build details** opens a drawer with full active-scenario metrics and coverage assumptions.
+- **Add build** opens the picker modal with **Suggested** (relevant Shared builds with reasons; empty library falls back to saved builds), **Shared library** and **Saved builds** tabs, search/filters, coverage/missing-plan facts and disabled reasons. **Reset picks**, **Compare my saved builds**, **Clear tray**, **Reset picks** recovery banner and diagnostics handle empty/missing/malformed/over-limit picks with Undo where applicable. Auto-fill prefers relevant Shared builds, skips experimental while clean ones exist, and never includes both a saved build and its Shared origin.
 
-### Reports and controls
+### Verdict, Why cards and matrix
 
-- **At a glance:** scenario overview matrix across all picked scenarios with verdicts, plus a **Differences only** toggle that hides rows equal to the starting build. Metrics include damage, turns to kill/clear, survivability, deaths, consistency, speed/order and coverage. **Best** marks the unique best value; **Best - tied** means the best value is shared and is never counted as a lead. **Pareto** / **Dominated** compare focus outcome metrics across scenarios; no opaque single score breaks ties.
-- **Per-scenario tabs and panels:** each picked scenario has a result tab with focus metric rows (outcome, quality and info grades with definitions), **Rationale**, **Mechanisms** (debuff/status/trigger/dodge/crit/resurrection/minion counters - informational only, not scored), **Metric definitions**, enemy coverage, damage by source, and per-turn detail.
-- **Next upgrades** lists per build: **P0 missing plan items**, the **lowest/losing focus metrics** in the picked scenarios, and links - for saved builds, **Optimize - Upgrade existing**, **Playbook**, **Edit** and the top static Advisor items; for Shared/embedded builds, **Save a copy** first unlocks those actions.
-- **Party & fusions**, **Team & plan**, **Turn detail & party order**, **Differences vs starting build**, and **Coverage & assumptions** panels compare the underlying builds. Coverage caution appears when modeled coverage differs between builds; coverage is diagnostic and never part of verdicts.
-- **Fairness & provenance** chips show credits, stages, tested RD, partial parties, identical plan fingerprints, experimental flags, provenance links and other caveats. Shared builds follow the submitted plan; blank optional pieces lower coverage instead of being invented.
-- **Mobile** stacks the tables into metric cards.
-- **Share** builds a link. By default only Shared builds (`b=...`) and the settings snapshot (`s=...`) are included; saved builds are omitted unless **Include saved builds as share codes** is enabled (embeds `sc=` copies and keys them as `mine:embed_N`). The scenario set travels as `set=...`. Links with malformed or unavailable entries show diagnostics and recovery suggestions.
-- **Export** menu: **Copy Markdown**, **Export CSV**, and **Print / PDF** (expands details for printing). A compact print header records the scenarios, settings, data snapshot and date.
+- **Arena verdict hero:** active scenario verdict headline/detail, overall verdict, **Replay <leader>**, **Fairness & mechanisms**, **Next upgrades**, **Lineup & coverage** buttons, overall leader card, stats (scenario leads, shared tops, Pareto finishes), caveats chips with **Review fairness**, and failure/loading banners.
+- **Why cards:** Overall verdict, Training dummy profile, Enemy attack profile, Clear objective profile, scenario summary, Tradeoff, Pareto front & dominance, Notable mechanisms and Fairness & caveats, with leader chips.
+- **Accordions:** **At a glance matrix — every build × every scenario** (click a cell to switch scenario; replay from the matrix) and **Metric definitions & how leaders work**. No opaque single score: **Best** marks the unique best; **Best · tied** counts as a tie and never as a lead; coverage, mechanism counters and info rows are never scored.
+
+### Arena board (active scenario)
+
+- **Board header:** scenario title, badges (type, profile, policy), actor summary, options (turns, gear, target HP), **Why** reason line, flags/warnings, display toggles **Raw numbers** (exact values instead of compact formatted values) and **Δ vs start** (detailed tables show change vs starting build), and quick drawer links.
+- **Verdict line:** leader title, margin and verdict text; pending state shows progress.
+- **Contender columns:** slot/start label, spec crest, name, **Replay** button (runs an on-demand full simulation for that build × scenario, then opens Battle Replay), outcome status badge with icon (**Best**, **Best · tied**, **Pareto**, **Dominated**, etc.), key numbers, lead/tie counts, metric rows with normalized bars (leader = 100%), value, delta and secondary text/tooltip; **Numbers in scenario** handoff (carries the scenario/settings) and **Build details**.
+- **Legend and focus metrics:** bars normalize to row leaders; **All scenario focus metrics & metric definitions** accordion shows focus metrics table, profile notes, hidden metrics and **More metrics** (informational, not scored) plus definitions and delta rules.
+- **Replay:** each contender column and the verdict hero can request an on-demand replay; the modal shows the same Battle Replay panel with Expected/Best/Worst, assumptions and coverage, and nothing is saved.
+
+### Drawers
+
+- **Fairness & mechanisms:** fairness caveats, active scenario rationale with warnings/caveats, mechanism counters (informational), enemy coverage, damage-by-source comparison, definitions/verdict rules.
+- **Next upgrades:** per build P0 missing plan items and lowest/losing focus metrics, with Optimize (Upgrade existing) / Playbook links and static Advisor items for saved builds; Shared/embedded builds need **Save a copy** first.
+- **Build details:** full active-scenario numbers and coverage for one contender.
+- **Lineup & coverage:** party & fusions table, team & plan table, differences vs starting build, turn detail & party order, and per-build coverage & assumptions; **Differences only vs <starting build>** toggle filters rows equal to slot 1.
+
+### Share, exports and mobile
+
+- **Share** builds a link; Shared builds (`b=...`) and the settings snapshot (`s=...`) are included by default, saved builds only when **Include saved builds as share codes** embeds `sc=` copies; scenario set travels as `set=...`. Links with bad/missing entries show diagnostics/recovery.
+- **Export** menu: Copy Markdown, Export CSV; **Print / PDF** expands details and prints a compact header. Reports are computed fresh (never contain pending rows).
+- Mobile stacks tables into metric cards; drawers become full-screen sheets.
 
 ---
 
@@ -257,14 +291,20 @@ Compare puts up to **3 builds** side by side across up to **4 benchmark scenario
 
 ![Playbook](screenshots/playbook.png)
 
-Playbook is a configurable printable A4 / US Letter document generated from the build. The default preset is **Full** (separate slot pages, full team rules, full source claim cards with URLs, full assumptions appendix and turn log); **Compact** produces a field-ready checklist. A **More options** drawer controls layout and content.
+Playbook is a configurable printable A4 / US Letter document generated from the build, wrapped in compact Obsidian chrome while keeping the parchment **sheets**. Default preset is **Full**; **Compact** produces a field-ready checklist.
+
+### Toolbar and pager
+
+- **Toolbar:** **Compact · N pages** / **Full · N pages** segmented chips with sliding indicator, **Options** button (count of sections on), **Share**, **Export** menu (**Markdown**, **Export HTML**, **Export JSON**) and **Print / Save PDF**. The snapshot bar under it shows capture time, "Frozen metadata for print and export" or stale state with **Refresh from build**.
+- **Pager:** progress bar, Prev / **Page N / total** / Next, **Jump to section…** select and preset · paper meta. On mobile a **Jump to** select and collapsible sheets replace the pager.
+- **Sheet options drawer:** preset chips, Paper & print (page size A4/US Letter, margins standard 12 mm / narrow 9 mm, style colour / ink-friendly, assumptions summary/full/none, print current ticks, hide completed rows, include Playbook config in JSON export), detail levels (slots compact/full, sources off/index/full, coverage brief/full, turn log appendix), and **Sections & order** with checkboxes, hints, per-section page counts, up/down ordering, save global/default and per-build override controls, reset and check-off progress clearing.
 
 ### Sections (print order, live page counts)
 
 1. **Summary & legality** - cover, badges, legality, pilot notes, provenance and contents with page numbers (on by default).
 2. **Party & team at a glance** - sprite strip, totals, party table and team targets (on).
 3. **Party slots** - compact checklist cards in Compact; full per-slot loadout pages in Full (on).
-4. **Team rules** - selected perks (in pick order), Anointments, Relics, cards and Guild targets (on).
+4. **Team rules** - selected perks (pick order), Anointments, Relics, cards and Guild targets (on).
 5. **Acquisition route** - phased checklist rows with check-offs and phase progress (on).
 6. **Shopping list** - aggregated quantities, costs and sources by category (on).
 7. **Sources & evidence** - citation index in Compact or full source claim cards with URLs in Full (on).
@@ -273,19 +313,12 @@ Playbook is a configurable printable A4 / US Letter document generated from the 
 10. **Pilot notes** - shared setup/weakness/gate notes plus inline editing of build notes (off).
 11. **Simulator summary** - full-horizon Numbers summary, settings strip, coverage, assumptions and optional turn log (off).
 
-Drag or use the list controls to change section order; the live count shows pages per preset. You can save section settings globally and optionally override them per build (**Use global default** clears the override). Check-offs are private to the device/browser and persist locally. **Reset check-offs** asks for confirmation and offers **Undo**.
-
-### Options drawer
-
-Paper size (A4 / US Letter), margins (12 mm standard / 9 mm narrow), print colour (colour / ink-friendly), assumption depth (summary / full / none), slot detail (compact / full), coverage detail (brief / full), sources mode (off / index / full), simulator summary turn log, **Print current ticks** (off by default so printed boxes stay blank for paper tracking), hide completed rows on screen, and per-build override vs global defaults.
+Drag/use the list controls to change order; check-offs persist locally (reset asks confirmation and offers Undo); **Print current ticks** is off by default so printed boxes stay blank.
 
 ### Export, snapshot and attribution
 
-- The export menu offers **Print**, **Share** (link/code), **Markdown copy** (preview + download `.playbook.md`), standalone **HTML** (`.playbook.html`, includes embedded CSS and page settings), build JSON (`.atlas.json`) and optionally includes Playbook config in the JSON export (`include config` option).
-- Printing/sharing/exporting captures a snapshot of the build, config and identity. Changing config or the build marks the snapshot stale with an explicit **Refresh from build** control. The sheet shows the capture time, snapshot source, data snapshot, page counts and numbered pages.
-- The sheet's colophon shows attribution: Shared build/Edited badges, "Reviewed & approved by ..." details when shared, Atlas curated guide/stage attribution for guide copies, locally edited notes, submitter credit and optional Source/Planner links.
-- Pager controls (previous/next, jump to page/section) work in preview; print and export render all pages.
-- Mobile/touch: pager and section jump remain available; the sheet scales to fit.
+- Exports: Print, Share (link/code), Markdown copy/preview + `.playbook.md`, standalone `.playbook.html` (embedded CSS + page settings), build JSON `.atlas.json` with optional Playbook config (`include config`). Printing/sharing/exporting captures a snapshot of build/config/identity; later edits mark it stale with **Refresh from build**.
+- The sheet colophon shows Shared/Edited badges, reviewer approval details, Atlas guide/stage attribution, locally edited notes, submitter credit and optional Source/Planner links. Pager works in preview; print/export render all numbered pages.
 
 ---
 
@@ -293,24 +326,25 @@ Paper size (A4 / US Letter), margins (12 mm standard / 9 mm narrow), print colou
 
 ![Atlas guide](screenshots/guide.png)
 
-Atlas builds are curated Atlas build guides stored in `data/guides/*.json` and compiled to `public/data/atlasGuides.json`. They are an editorial library, separate from owner-approved Shared builds and not published in that library. See [ATLAS_GUIDES.md](ATLAS_GUIDES.md) for all 12 guides, policy, schema and contribution steps.
+Atlas builds are curated Atlas build guides stored in `data/guides/*.json` and compiled to `public/data/atlasGuides.json` - an editorial library separate from owner-approved Shared builds. See [ATLAS_GUIDES.md](ATLAS_GUIDES.md) for all 12 guides, policy, schema and contribution steps.
 
-- **Home tab:** browse 12 guides with search and filters (specialization, stage, difficulty, tag). Each row shows specialization, tags, difficulty, evidence label, known-gap count, updated date and mini stage stepper.
-- **Guide page (`#/guides/<slug>/<stage>`):** canonical stage stepper (**Early -> Mid -> Late -> Gate -> Endgame**), stage overview (headline, summary, goals, changes, tips, upgrade priorities), effective commentary (stage overrides guide), evidence panel (verification, engine support, snapshot/dataVersion, summary, optimizer metrics, simulator scenarios cleared/failed and notes), and known model gaps. A previous/next stage link and an upgrade summary from the previous stage appear when available. Unknown stage names fall back to the first stage with a notice.
-- **Actions:** **Save stage** (stays on the guide, remembers the saved copy), **Save & open Edit**, **Save & open Numbers**, **Save & open Playbook**, **Optimize this stage** (saves a copy and opens Optimize with that stage's planning-envelope preset), and **Upgrade my build** (choose a saved build; opens Upgrade against this stage). Copies saved from a guide carry `originGuideId` / `originStageId`; locally edited copies keep attribution as edited.
-- **Acquisition route and shopping list** for the stage are shown on the guide page, using the same evidence/source system as Playbook.
+- **Home showcase:** see Home above (fanned endgame party, one-liner pitch, five-stage timeline links, evidence and gaps).
+- **Guide page (`#/guides/<slug>/<stage>`):** visual hero panel with breadcrumb, seal, title, **Atlas curated** / spec / difficulty / tag chips, summary, action bar (**Save stage**, **Upgrade my build**, **Optimize this stage**, **More** menu with Save & open Edit/Numbers/Playbook) and a six-tile party lineup with sprites, fused partners and innate/fused trait names.
+- **Stage stepper:** sticky five-stage navigation (**Early → Mid → Late → Gate → Endgame**) with band labels and active state; unknown stage names fall back to the first stage with a notice.
+- **Stage plan:** overview panel (stage label, target RD, headline, summary, planning-envelope pills, **Goals** and **Key changes from <previous>**, **Tips** and **Upgrade priorities** accordions, advisory envelope notice and envelope violations), **Upgrade from <previous stage>** accordion when a previous stage exists, stage loadout, team summary, guide commentary grid, evidence panel (verification, engine support, snapshot, metrics, scenarios, known model gaps) and acquisition details. Previous/next stage pager links close the page.
+- **Actions:** **Save stage** stays on the guide and remembers the copy; **Save & open Edit/Numbers/Playbook**; **Optimize this stage** saves a copy and opens Optimize with that stage's planning-envelope preset; **Upgrade my build** opens a picker modal (spec-matching builds first) to open Upgrade against the stage, or create a new build and upgrade. Copies carry `originGuideId` / `originStageId`; local edits keep the attribution as edited.
 
 ### Upgrade tab
 
 ![Upgrade](screenshots/upgrade.png)
 
-The **Upgrade** workspace tab derives a plan from your current build to a target snapshot - an Atlas guide stage (guide + stage selectors) or any saved/Shared build - and applies it safely.
+The **Upgrade** workspace tab derives a plan from your build to a target snapshot and applies it safely.
 
-- **Target:** choose an Atlas guide and stage, or another saved/Shared build. A previous guide origin and next stage link appear when known; query params `?guide=<slug>&stage=<stage>` and per-build persisted target selection restore your last target. A notice explains when a default was auto-selected.
-- **Plan:** actions are semantic diffs grouped by category (specialization, creature, fusion, Artifact type/tier/extra/stat/trick/trait/spell, Gem spell/tier/property/slots, Nether, perk ranks/order, Anointment, Relic, card, Guild, ascension). Each action shows from -> to, modeled costs (Brimstone, Piety, perk points, card copies, guild ranks, estimated Nether rarity) and unmodeled cost notes (for example currencies or items the model does not price). Totals and destructive/downgrade counts appear in the cost strip.
-- **Prerequisites and selection:** selecting an action auto-selects its prerequisites (shown with a marker); unchecking a prerequisite cascades to dependents. Use **Select all** / **Clear** or per-row checkboxes and category groups. On-target builds show **Already on target**; a build matching the target stage has no actions.
-- **Apply / Save as copy:** **Apply selected** and **Apply all** validate the preview; actions that are destructive (replace/remove existing content or change identity) or downgrade require confirmation. Applying preserves the current build's id, name, createdAt, user notes and slot ids, writes one Undo step and shows an **Undo** action. Partial application leaves attribution as locally edited; an exact match stamps the target's Atlas guide/stage or Shared origin. **Save as new copy** applies the selection into a new saved build with a unique name (stays on Upgrade or opens Optimize), leaving the original untouched. Validation errors block apply and are listed.
-- **Current state:** the selected target snapshot is separate from your build; editing the build marks the plan's fingerprints changed and recomputes. Use header **Undo** or the notice Undo to revert an apply.
+- **Header:** **Upgrade plan**, **On stage** pill → **Target** pill, on-target badge, origin line, **Next stage** shortcut, Undo, Edit build, Numbers, Playbook.
+- **Target card:** styled selects with fixed labels for **Guide**, **Stage** and **Build** (saved or Shared targets), persisted per build and restorable from `?guide=<slug>&stage=<stage>`. A notice explains auto-selected defaults.
+- **Target summary:** target title, chips (Atlas guide, spec, stage band, legality), RD target/headline + summary or saved/Shared target description, **Target party** tiles (slots I–VI with fusion pins), envelope pills for Atlas targets, and unmodeled cost caveat.
+- **Plan:** cost tiles with fixed labels - **Brimstone**, **Piety**, **Perk points**, **Card copies**, **Guild ranks**, **Nether rarity** - plus unmodeled notes; toolbar with selected count, auto-prerequisite count, **Select all** / **None**, **Apply selected**, **Apply all**, **Save as new build**, **Optimize for this stage**; destructive/downgrade confirmation banner; grouped semantic actions with from → to, modeled costs, unmodeled notes and prerequisite markers. Selecting an action auto-selects prerequisites; unchecking a prerequisite cascades off dependents.
+- **Apply / save:** destructive or downgrade actions confirm before applying; applying preserves id, name, createdAt, user notes and slot ids, writes one Undo step and shows an **Undo** notice. Exact matches stamp the Atlas/Shared target origin; partial application stays attributed as locally edited. **Save as new build** creates a unique copy (optionally jumping to Optimize with the stage preset). Validation errors block apply; an on-target build shows **Already on target**.
 
 ---
 
@@ -333,27 +367,31 @@ A single-bar searchable browser with 10 tabs:
 | Cards | 155 (465 tier effects) |
 | Reference | 324 rows in 9 tables (30 gods/realms, 31 Avatars, 5 guilds, 10 False Gods, 38 statuses, 27 minions, 67 realm properties, 16 Nemesis modifiers, 100 Favor ranks) |
 
-- Shared search/filter state updates the URL so entries and tabs are deep-linkable. Each tab has relevant sorts (for example creatures: name, family, relevance; spells: name plus spell facets and sort), class/family/category filters, quick filters and facets. Creature filter includes an A-Z jump rail; traits filter includes does-not-stack and Artifact-trait-slot facets.
-- **Views:** All, Favorites and Recents (per tab, stored locally; up to 24 recent entries). Toggle favorites from lists/details; recents preserve visit order. Codex uses one fixed compact density. Catalog tabs paginate at 30 per page with previous/next and page ranges; Reference uses nine stacked tables with a sticky jump nav.
-- **Detail sheet:** full text/source/evidence sections, stats, acquisition claims, cross-links (trait owners, materials, spells, relics, cards), and source badges. Game-text vs wiki text confidence is shown explicitly; Unknown stays Unknown.
-- **Artifact tab** groups the 64 entries as artifact property materials plus slot descriptors; **Gem properties** shows the 28 jewel properties with Favor Rank 4 / 1 Emblem acquisition.
-- Reference table search matches names, cells and notes across all nine sections.
+- **Search and shelf:** shared search/filter state updates the URL for deep links; `/` focuses search. Each tab has sorts, filters and facets (Creatures: compact grouped list with class badges, stat icons, material icons, A–Z rail; Traits: does-not-stack and Artifact-trait-slot facets; Spells: full spell filter bar; Reference: nine stacked tables with jump nav). Views: **All**, **Favorites**, **Recent** per tab (stored locally, up to 24 recent). Catalog tabs paginate 30 per page.
+- **Icons, status terms and trait preview:** rows, cards and detail sheets use in-game icons for class, stat, material, spec, relic, emblem and resource. Trait/effect text renders inline status terms with their micro-icons. Creature trait previews open on hover or focus (click opens the trait entry).
+- **Detail sheet:** full text/source/evidence, stats, acquisition claims, cross-links (trait owners, materials, spells, relics, cards), source badges, sibling navigation (`[` / `]`) and favorites; Unknown stays Unknown.
 
 ---
 
 ## Data & sources
 
-![Data ledger](screenshots/data.png)
+![Data overview](screenshots/data.png)
 
-The Data page is the in-app ledger for the committed snapshot:
+The Data page header has an About expander and links to Codex and builds, then a toolbar with two views: **Overview** (trust dashboard) and **Data explorer** (7,317 indexed records), plus snapshot/build meta.
 
-- Coverage summary: **99.5% sourced** across **7,317 indexed records** - 235 Game only / 5,868 Wiki only / 1,180 Game + Wiki / 34 Unknown. Tabs/cards show creature stats (1,362 / 1,362), new-in-2.0 counts, ruleset (2.0 only), game build `20548371`, 708 scenarios with readiness split (272 data-backed / 300 proxy / 136 profile-only), 4,055 planner text matches and Shared builds count.
-- **Source labels** legend: **Game** (installed 2.0 game files), **Wiki** (Siralim Wiki), **Game + Wiki**, and explicit **Unknown**. Unknown is never treated as sourced.
-- **Coverage by record type** table with mutually exclusive counts and sourced percentage per catalog.
-- **Remaining limits in the snapshot:** 9 tracked gaps generated from `meta.json` (listed in [DATA.md](DATA.md)).
-- **Shared builds** ledger: policy text, approved count, generated timestamp, and notes that pending/unapproved/private submissions are never published.
-- **Snapshot ledger:** snapshot notes, in-game string table counts (source CSVs and entry counts), captured timestamps and rebuild details. Everything is read from committed JSON; no claim is fetched live.
-- Online/offline: the Data page and all shards load locally and are precached for offline use.
+### Overview
+
+- **Coverage hero:** **99.5% sourced** - 7,283 of 7,317 indexed records carry a Game, Wiki or Game + Wiki source, with a stacked source bar and legend: Game only 235, Wiki only 5,868, Game + Wiki 1,180, Unknown 34; footer names the Unknown records.
+- **Snapshot tiles:** Ruleset (2.0 only), Game build (`20548371`), Creatures (1,362; stats/new 2.0), Scenarios (708; data-backed/proxy/profile-only), Game-file text matches (4,055 / 4,055), Shared builds (0), Atlas build guides (12 guides / 60 stages).
+- **Source labels:** Game, Wiki, Game + Wiki, Unknown cards plus the "Never invented" callout.
+- **Coverage by record type:** exclusive counts per shard and overall with sourced percentages.
+- **Supporting panels:** creature stats and scenario readiness cards, Artifact catalog split (62 materials + 2 slot descriptors), **Matched to installed 2.0 files** text-match cards, **Open gaps** (9 generated gaps), **System rules & footnotes** (Artifacts, Spell Gems, Relics & Piety, Anointments & perks, Nether Stones, Traits & fusions), **Where the data comes from** registry, Shared builds review/publication details, and **Snapshot ledger** (snapshot notes, Atlas guide summary, captured game string tables, rebuild details).
+
+### Data explorer
+
+- **Category tiles:** All, Creatures, Traits, Material, Spells, Specializations, Perks, Relics, Cards, Artifact properties, Gem properties, Scenarios and Reference, each with counts; a note separates the 7,317 indexed records (6,609 catalog + 708 scenarios) from the 324 Reference rows, Shared builds and Atlas guides.
+- **Controls:** search (highlights matches, deferred input), **Sort** (Default order / Name A–Z), source filter chips **All sources / Game / Wiki / Game + Wiki / Unknown** with counts, result summary, table (record with sprite or icon glyph, category, meta/badges, source badge) and **Show 50 more** paging.
+- **Record drawer:** opens from any row; shows glyph, name, subtitle, source/badges, full text/rules with status icons, **Fields** detail grid, **Sources & acquisition** claims (with source badges, meta and links), **Open in Codex** when available, shard record reference, **Raw record JSON** expander with **Copy JSON**, and Esc/backdrop close.
 
 ---
 
@@ -361,13 +399,12 @@ The Data page is the in-app ledger for the committed snapshot:
 
 The Submit page prepares a public submission packet for **Shared builds**. The public library starts empty; only records approved by the site owner via the local CLI enter it. Full schema and limits: [../SUBMISSIONS.md](../SUBMISSIONS.md).
 
-1. Choose the source build: a Saved build, or paste an Atlas `SA1...` code / `#/import/SA1...` link / exported JSON. External planner links are not decoded; they belong only in the optional provenance fields.
-2. Fill public metadata: **title** (3-70), **public credit name** (2-60), **tested era/stage** (`story` RD 1-64, `post-story` RD 65+, `gotg` RD 240+, `guilds` RD 415+), optional **tested Realm Depth** (1-600), up to **4 unique tags** from the fixed 15-tag vocabulary, **summary** (20-160) and **strategy & game plan** (80-4000, required).
-3. Optional author commentary fields (each 1 to its limit; combined with strategy and content warnings <= 12,000 characters): **turn order** (1200), **macros** (1200), **stat priorities** (800), **matchups** (800), **weakness** (600), **when to use** (500), **gate / requirements** (800), **mandatory pieces** (800), **anointment notes** (800), **relic notes** (800), **changelog** (400). **Content warnings** allow up to 10 lines, each up to 200 characters. **Per-slot commentary** up to 500 characters per slot is stored in the build slot notes.
-4. Optional provenance: `plannerUrl` (must be `https://berated-bert.github.io/siralim-planner/...` at approval) and `sourceUrl` (public https post/video/guide), both max 500 chars. Optional `experimental` flag.
-5. **Preflight:** checks legality, 0 errors (warnings allowed and reported), and party completeness. Partial parties of **1-6 creatures** are allowed; fixed six-slot arrays keep empty slots **pristine** (no gear, gems, Nether, fusion, artifact trait or notes), and Relic bearers must point at filled slots. `preflight.creatures` equals the number of resolving creatures. All public text must be plain text (no HTML/script, control characters or email addresses); packet max 128 KB.
-6. **Preview and submit:** preview shows public commentary, slot notes, legality, packet JSON and a checks list. **Build packet** (format v2) saves a local receipt, copies the packet JSON to the clipboard and opens the GitHub issue form (`.github/ISSUE_TEMPLATE/submit-build.yml`). You need a GitHub account to sign in and create the public issue; paste the packet into **Submission packet (JSON)**. Paste the created issue URL back into the receipt if you want the receipt linked.
-7. **Receipts:** stored locally under `siralim-atlas.submissions.v1` (max 100). Status starts **In review** and flips to **Approved** when the loaded Shared builds shard contains a matching `submissionId`. Draft metadata is kept locally in `siralim-atlas.submit-draft.v1` (no build payload or private fields). Nothing is published automatically; there is no backend or live polling.
+- **Header and progress:** title, back link, Review issues link, privacy lede and a four-step progress nav - **1 Choose build**, **2 Describe**, **3 Preview**, **4 Submit** - with Back/Next step controls. The page is split-screen: the editor is the main column and a sticky right rail holds **Live preview** and **Checks**.
+- **Step 1 · Choose the build:** switch between **Saved build** (list with spec, party count, legality counts) and **Paste share code / link / JSON** (textarea + **Load preview**; external planner links are provenance only). A selected-build summary shows spec seal, name, party strip with icons/fusion pairs, legality alert (errors, empty party, structural blockers, legal partial/full party with warning count) and Edit/Open a copy in workbench.
+- **Step 2 · Describe the build:** title (3-70), public credit name (2-60), tested era (`story` RD 1-64, `post-story` RD 65+, `gotg` RD 240+, `guilds` RD 415+), optional tested RD (1-600), up to 4 unique tags from the 15-tag vocabulary, short summary (20-160), and **Essentials** commentary: required **Strategy & game plan** (80-4,000, combined counter shown) plus **Turn order**, **Macros** and **Stat priorities**. An accordion **More commentary (optional)** holds matchups, weakness, when to use, gate, mandatory pieces, anointment notes, relic notes, revision/changelog and **Content warnings** (up to 10 lines × 200 chars). Optional **Slot commentary** per filled slot (max 500 chars; empty slots stay pristine); optional provenance **Planner link** (`https://berated-bert.github.io/siralim-planner/...`) and **Original source URL** (public https), plus the **Experimental build** checkbox. Combined author text (strategy + optional fields + content warnings) must stay ≤ 12,000 characters. All format-v2 fields are present; all public text is plain text (no HTML/script, control characters or email addresses).
+- **Step 3 · Preview & finalize:** public submission/privacy card, readiness summary (blockers/warnings), collapsible **Packet JSON preview** (format v2, preview only - id/timestamp generated on submit) and a **Go to submit action** jump.
+- **Right rail · Live preview and Checks:** live preview tabs **Public card** / **Reviewer snapshot**; readiness chips (Ready/blockers, errors, warnings, N/6 creatures, combined chars); **Checks** sections Readiness (blockers jump to fields), Build (build selected, party count, legality errors, warnings, spec), Metadata and Commentary checklists with jump-to-field links; submit button **Copy packet & open GitHub issue** (disabled until ready) with note that it builds the packet, saves a local receipt, copies the JSON and opens the prefilled GitHub issue form. A GitHub account is required to post.
+- **Receipts:** stored locally under `siralim-atlas.submissions.v1` (max 100). Status starts **In review** and flips to **Approved** when the loaded Shared builds shard contains the matching `submissionId`; receipts can store the issue URL and be removed. Draft metadata is kept in `siralim-atlas.submit-draft.v1` (no build payload or private fields). Nothing publishes automatically; there is no backend or live polling.
 
 Design and review rules, plain-text restrictions, owner CLI and PR flow are in [../SUBMISSIONS.md](../SUBMISSIONS.md).
 
@@ -377,24 +414,27 @@ Design and review rules, plain-text restrictions, owner CLI and PR flow are in [
 
 ![Tutorial page](screenshots/tutorial.png)
 
-Open the in-app Tutorial at `https://irulansb.github.io/siralim-atlas/#/tutorial` (or via the Tutorial link in the docs/README). The page contains:
+Open the in-app Tutorial at `https://irulansb.github.io/siralim-atlas/#/tutorial`. The page is video-first:
 
-- The **Feature Tour** highlight video (~4:30) and the **Full Tutorial** (~12:50), hosted with 720p/1080p cuts under `public/media/tutorial/`, plus WebVTT/SRT captions, transcript, posters and a preview GIF.
-- Chapter links/timestamps, keyboard-accessible controls, poster-backed HTML5 video with soft WebVTT captions and burned-in captions; no voice track (music + captions).
-- Resource links for the active cut: 1080p/720p MP4, WebVTT, SRT, poster, Markdown transcript and preview GIF. Deep links support `?cut=highlight`, `?cut=full` and `?chapter=<id>`.
-- A five-step quick start, eight feature cards and links to the live app sections shown in the chapters.
-
-Video files are not precached by the PWA (only the app shell, data and on-demand sprites are), so playback needs a connection or browser cache. GitHub README cannot embed MP4 directly; the README links the tutorial poster to the live page and GitHub Releases carries downloadable cuts. Asset names, chapters and production notes: [TUTORIAL.md](TUTORIAL.md).
+- **Header:** title, "Two cuts · music + captions" and **Open the app** link.
+- **Cut switcher:** two large cards with icons, names, short taglines and durations - **Feature Tour** (4:30, default) and **Complete Tutorial** (12:50) - with a sliding indicator and arrow-key navigation.
+- **Player area:** poster-backed HTML5 video with native controls, big Play button, chapter marker rail, elapsed/duration clock, **Now playing** chapter title + time and download chips (**1080p MP4**, **720p MP4**, **VTT**, **SRT** with file-size tooltips). No voice track (music + captions; burned-in and soft WebVTT). Videos never autoplay.
+- **Chapters rail:** titles and start times only (7 chapters on Feature Tour, 13 on Complete Tutorial); clicking a chapter seeks and plays; the active chapter highlights and scrolls into view as the video progresses.
+- **Quick start:** five linked cards - Pick a guide, Save or import, Shape the party, Test and optimize, Upgrade and submit.
+- **Transcript:** collapsed `<details>` showing duration and caption line count; expands to chapter sections with timestamp buttons that seek the player, plus `transcript.md` and poster links.
+- **Deep links:** `?cut=highlight|full` and `?chapter=<id>`; legacy aliases normalize (`tour`/`feature` → `highlight`, `complete`/`tutorial` → `full`). A chapter id belonging to the other cut switches cuts automatically and seeks paused to that chapter.
+- Videos are not precached by the PWA (streamed on demand). GitHub Releases carries downloadable cuts; the README links the poster to the live page. Asset names, chapters and production notes: [TUTORIAL.md](TUTORIAL.md).
 
 ---
 
 ## Offline PWA, import/export and local data
 
-- **Installable PWA:** manifest with shortcuts to Builds, Codex and Data. The service worker precaches the app shell and all `public/data/*.json` shards (around 8 MB per-file limit; data shards are included), and caches sprites on demand with a CacheFirst runtime cache (up to 2,500 entries, 30 days). Tutorial media, social images and the 404 page are excluded from install-time precache. First load needs a connection; after that the app, Codex, Numbers, Optimize, Compare and Playbook work offline.
-- **Saved builds** live only in this browser's `localStorage` (`siralim-atlas.builds.v1`), with debounced saves flushed on page hide/unload. There is no account, server sync or automatic transfer between devices. Use Share (`SA1...` code/link) or Export JSON, then import on the other device.
-- **Undo/Redo** is per build and in-memory plus persisted alongside the library state; reloading may reset in-memory undo history while saved build content remains. Undo/Redo never revives a deleted build.
-- **Delete** is permanent after confirmation: deleting removes the build and its pending save, flushes storage immediately so a reload cannot restore it, and cannot be undone. Export or duplicate first.
-- **Storage unavailable/private mode:** the app still works in memory for the session; save status shows the error and offers JSON export. Playbook check-offs and simulator/optimizer configs may also fall back safely if storage is blocked.
-- **Share/import formats:** Atlas share URL (`.../#/import/SA1...`), raw `SA1...` code, and `.atlas.json` build export (including optional Playbook config in JSON exports). Legacy retired-library copies are migrated by stripping the dead origin and generated note.
-- **No tracking, no accounts:** no analytics, advertising, backend APIs, hidden admin auth or live polling. Proxy/planner/source URLs are opened only as external links when you click them; Playbook exports are generated locally.
+- **Installable PWA:** manifest with shortcuts to Builds, Codex and Data. Workbox precaches the app shell, route chunks and all `public/data/*.json` shards (8 MB per-file limit; data shards included) and caches sprites/icons on demand with a `CacheFirst` runtime cache (`atlas-sprites-v1`, up to 2,500 entries, 30 days). `sprites/**` (including `sprites/icons/**`), tutorial media, social images and the 404 page are excluded from install-time precache. First load needs a connection; after that Home, Codex, Numbers, Optimize, Compare, Playbook, Data and guides work offline.
+- **Saved builds** live only in this browser's `localStorage` (`siralim-atlas.builds.v1`), with debounced saves flushed on page hide/unload. There is no account, server sync or automatic transfer between devices. Use Share (`SA1...` code/link) or Export JSON for individual builds; use **Settings → Export backup** for a full local backup.
+- **Backup / restore / reset:** Settings exports builds + app preferences as `siralim-atlas-backup-YYYY-MM-DD.json`; import validates and previews then replaces all local builds and preferences after confirmation (reloads to Home); Reset clears builds and preferences after confirmation (cannot be undone). Service-worker caches are excluded from backups.
+- **Undo/Redo:** per build; reloading may reset in-memory undo history while saved build content remains. Undo/Redo never revives a deleted build.
+- **Delete** is permanent after confirmation: removes the build and its pending save, flushes storage immediately so a reload cannot restore it, and cannot be undone. Export or duplicate first.
+- **Storage unavailable/private mode:** the app works in memory for the session; save status shows the error and offers JSON export. Playbook check-offs and simulator/optimizer configs fall back safely when storage is blocked.
+- **Share/import formats:** Atlas share URL (`.../#/import/SA1...`), raw `SA1...` code and `.atlas.json` build export (including optional Playbook config in JSON exports). Legacy retired-library copies are migrated by stripping the dead origin and generated note.
+- **No tracking, no accounts:** no analytics, advertising, backend APIs, hidden admin auth or live polling. Proxy/planner/source URLs open only as external links when clicked; Playbook exports are generated locally.
 - **Data freshness:** every shard is versioned by snapshot date; rebuild with `npm run data` after refreshing snapshots (see [DATA.md](DATA.md)).

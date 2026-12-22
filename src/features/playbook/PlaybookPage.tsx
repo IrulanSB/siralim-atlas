@@ -44,8 +44,9 @@ import {
   buildCitationMap, claimCitationKey,
 } from './PlaybookSheets';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
+import { EmptyDiorama } from '../../components/obsidian';
 import { PrintSeal } from '../../components/Motion';
-import { ClassBadge, CreatureSprite, EmptyState, Modal } from '../../components/ui';
+import { ClassBadge, CreatureSprite, Modal } from '../../components/ui';
 import { formatDateTime, formatNumber } from '../../lib/format';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
@@ -2100,15 +2101,15 @@ export function PlaybookPage() {
 
   if (!build || !guide || !keyIndex || !sources || !docModel) {
     return (
-      <div className="playbook-page">
-        <div className="sim-page" style={{ paddingTop: 18 }}>
-          <EmptyState
+      <div className="playbook-page pb-missing">
+        <div className="pb-missing-wrap">
+          <EmptyDiorama
             icon={<FileText size={20} />}
             title="Build not found"
-            action={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Back to builds</Link>}
-          >
-            This build isn’t in Saved builds. It may have been removed, or saved on another device.
-          </EmptyState>
+            line="This build isn’t in Saved builds. It may have been removed, or saved on another device."
+            embers={false}
+            actions={<Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Back to builds</Link>}
+          />
         </div>
       </div>
     );
@@ -2178,27 +2179,45 @@ export function PlaybookPage() {
       />
       <header className="pb-toolbar">
         <div className="pb-toolbar-inner">
-          <span className="pb-preset-chips" aria-label="Preset page counts">
-            <button type="button" className={`pb-preset-chip${config.preset === 'compact' ? ' is-active' : ''}`} onClick={() => applyPreset('compact')}>
+          <div
+            className="pb-preset-chips"
+            data-preset={config.preset}
+            role="group"
+            aria-label="Playbook preset"
+          >
+            <span className="pb-preset-glider" aria-hidden="true" />
+            <button
+              type="button"
+              className={`pb-preset-chip${config.preset === 'compact' ? ' is-active' : ''}`}
+              aria-pressed={config.preset === 'compact'}
+              title={PLAYBOOK_PRESETS.compact.hint}
+              onClick={() => applyPreset('compact')}
+            >
               Compact · {docModel.compactCount} page{docModel.compactCount === 1 ? '' : 's'}
             </button>
-            <span aria-hidden="true">|</span>
-            <button type="button" className={`pb-preset-chip${config.preset === 'full' ? ' is-active' : ''}`} onClick={() => applyPreset('full')}>
+            <button
+              type="button"
+              className={`pb-preset-chip${config.preset === 'full' ? ' is-active' : ''}`}
+              aria-pressed={config.preset === 'full'}
+              title={PLAYBOOK_PRESETS.full.hint}
+              onClick={() => applyPreset('full')}
+            >
               Full · {docModel.fullCount} page{docModel.fullCount === 1 ? '' : 's'}
             </button>
-          </span>
+          </div>
           <div className="pb-toolbar-actions">
             <button
               type="button"
               className={`btn btn-sm pb-options-toggle${optionsOpen ? ' is-active' : ''}`}
               aria-expanded={optionsOpen}
               aria-controls="pb-options-drawer"
+              title="Sheet options"
               onClick={() => setOptionsOpen((value) => !value)}
             >
               <SlidersHorizontal size={14} aria-hidden="true" /> Options
               <span className="pb-options-toggle-count">{sections.length} on</span>
             </button>
-            <button type="button" className="btn btn-sm" onClick={() => void openShare()}>
+            <button type="button" className="btn btn-sm pb-share-btn" onClick={() => void openShare()}>
               <Share2 size={14} aria-hidden="true" /> Share
             </button>
             <div className="pb-more-wrap" ref={exportMenuRef}>
@@ -2234,17 +2253,26 @@ export function PlaybookPage() {
         </div>
         {(snapshot || snapshotStale) && (
           <div className={`pb-snapshot-bar${snapshotStale ? ' is-stale' : ''}`} role="status">
-            <span>
-              <strong>Snapshot captured {formatClockTime(snapshot!.meta.capturedAt)}</strong>
+            <span className="pb-snapshot-text">
+              <strong>Snapshot captured {snapshot ? formatClockTime(snapshot.meta.capturedAt) : '—'}</strong>
               {snapshotStale ? (
                 <>
                   {' · '}
-                  <button type="button" className="btn btn-xs pb-refresh-snapshot" onClick={refreshSnapshot} title="Build or output settings changed since capture — refresh from the current build">
+                  <span className="pb-snapshot-state">Build or output changed.</span>
+                  <button
+                    type="button"
+                    className="btn btn-xs pb-refresh-snapshot"
+                    onClick={refreshSnapshot}
+                    title="Build or output settings changed since capture — refresh from the current build"
+                  >
                     <RefreshCw size={12} aria-hidden="true" /> Refresh from build
                   </button>
                 </>
               ) : (
-                ' · Frozen metadata for print/export'
+                <>
+                  {' · '}
+                  <span className="pb-snapshot-state">Frozen metadata for print and export</span>
+                </>
               )}
             </span>
           </div>
@@ -2258,7 +2286,7 @@ export function PlaybookPage() {
               <label className="pb-jump-label" htmlFor="pb-jump-select">Jump to</label>
               <select
                 id="pb-jump-select"
-                className="select select-sm pb-jump-select"
+                className="obs-field obs-field-sm pb-jump-select"
                 aria-label="Jump to page or section"
                 defaultValue=""
                 onChange={(e) => {
@@ -2279,13 +2307,24 @@ export function PlaybookPage() {
           )}
           {totalPages === 0 ? (
             <div className="pb-empty">
-              <EmptyState icon={<FileText size={20} />} title="No sections selected">
-                Tick at least one section in <strong>Sheet options</strong> to build the printable Playbook.
-              </EmptyState>
+              <EmptyDiorama
+                compact
+                icon={<FileText size={20} />}
+                title="No sections selected"
+                line={<>Tick at least one section in <strong>Sheet options</strong> to build the printable Playbook.</>}
+                actions={(
+                  <button type="button" className="btn btn-sm btn-primary" onClick={() => setOptionsOpen(true)}>
+                    <SlidersHorizontal size={13} aria-hidden="true" /> Open options
+                  </button>
+                )}
+              />
             </div>
           ) : (
             <>
               <div className="pb-pager" ref={pagerRef} role="navigation" aria-label="Playbook pages">
+                <span className="pb-pager-progress" aria-hidden="true">
+                  <span style={{ width: `${totalPages > 0 ? ((activeIndex + 1) / totalPages) * 100 : 0}%` }} />
+                </span>
                 <div className="pb-pager-buttons">
                   <button
                     type="button"
@@ -2296,7 +2335,7 @@ export function PlaybookPage() {
                   >
                     <ChevronLeft size={14} aria-hidden="true" /> Prev
                   </button>
-                  <span className="pb-pager-count" aria-live="polite">Page <b>{activeIndex + 1}</b> / {totalPages}</span>
+                  <span className="pb-pager-count" aria-live="polite">Page <b key={activeIndex}>{activeIndex + 1}</b> / {totalPages}</span>
                   <button
                     type="button"
                     className="btn btn-sm pb-pager-btn"
@@ -2310,7 +2349,7 @@ export function PlaybookPage() {
                 <label className="pb-pager-jump">
                   <span>Section</span>
                   <select
-                    className="select select-sm pb-pager-select"
+                    className="obs-field obs-field-sm pb-pager-select"
                     aria-label="Jump to section"
                     defaultValue=""
                     onChange={(e) => {
@@ -2373,6 +2412,9 @@ export function PlaybookPage() {
               </div>
             </>
           )}
+          <p className="pb-attribution pb-screen-only">
+            Siralim Atlas · Playbook — unofficial fan-made planner, not affiliated with Thylacine Studios.
+          </p>
         </main>
 
         <aside className={`pb-options${optionsOpen ? ' is-open' : ''}`} id="pb-options-drawer" aria-label="Playbook sheet options">
@@ -2392,8 +2434,10 @@ export function PlaybookPage() {
             }}
           >
             <summary className="pb-options-summary">
-              <span className="pb-options-summary-title">Sheet options · {PLAYBOOK_SECTIONS.length} sections</span>
-              <span className="pb-options-summary-meta">{sections.length} on · {totalPages} {config.pageSize === 'letter' ? 'Letter' : 'A4'} page{totalPages === 1 ? '' : 's'}</span>
+              <span className="pb-options-summary-title">
+                <SlidersHorizontal size={14} aria-hidden="true" /> Sheet options
+              </span>
+              <span className="pb-options-summary-meta">{sections.length} of {PLAYBOOK_SECTIONS.length} on · {totalPages} {config.pageSize === 'letter' ? 'Letter' : 'A4'} page{totalPages === 1 ? '' : 's'}</span>
               <span className="pb-options-summary-chevron" aria-hidden="true">▾</span>
             </summary>
             <div className="pb-options-inner">
@@ -2402,10 +2446,10 @@ export function PlaybookPage() {
                   <div className="pb-options-eyebrow">Sheet options</div>
                   <strong className="pb-options-count">{totalPages} {config.pageSize === 'letter' ? 'US Letter' : 'A4'} page{totalPages === 1 ? '' : 's'}</strong>
                 </div>
-                <span className="pb-options-size">{config.pageSize === 'letter' ? '216 × 279 mm' : '210 × 297 mm'}</span>
+                <span className="pb-options-size">{PLAYBOOK_SECTIONS.length} sections · {config.pageSize === 'letter' ? '216 × 279 mm' : '210 × 297 mm'}</span>
               </div>
               <p className="pb-options-note">
-                Preview and page counts update live. The deterministic pager splits tables and checklists across sheets; nothing is clipped. Print emits one numbered sheet per page.
+                Preview updates live. Print emits one numbered sheet per page.
               </p>
 
               <section className="pb-opt-group" aria-label="Preset">
@@ -2431,14 +2475,14 @@ export function PlaybookPage() {
                 <div className="pb-opt-row">
                   <label className="pb-opt-field">
                     <span>Page size</span>
-                    <select className="select select-sm" value={config.pageSize} onChange={(e) => updateConfig({ pageSize: e.target.value as PlaybookPageSize })} aria-label="Page size">
+                    <select className="obs-field obs-field-sm" value={config.pageSize} onChange={(e) => updateConfig({ pageSize: e.target.value as PlaybookPageSize })} aria-label="Page size">
                       <option value="a4">A4 (210 × 297 mm)</option>
                       <option value="letter">US Letter (8.5 × 11 in)</option>
                     </select>
                   </label>
                   <label className="pb-opt-field">
                     <span>Margins</span>
-                    <select className="select select-sm" value={config.margins} onChange={(e) => updateConfig({ margins: e.target.value as PlaybookMargins })} aria-label="Page margins">
+                    <select className="obs-field obs-field-sm" value={config.margins} onChange={(e) => updateConfig({ margins: e.target.value as PlaybookMargins })} aria-label="Page margins">
                       <option value="standard">Standard · 12 mm</option>
                       <option value="narrow">Narrow · 9 mm</option>
                     </select>
@@ -2447,14 +2491,14 @@ export function PlaybookPage() {
                 <div className="pb-opt-row">
                   <label className="pb-opt-field">
                     <span>Style</span>
-                    <select className="select select-sm" value={config.colorMode} onChange={(e) => updateConfig({ colorMode: e.target.value as PlaybookColorMode })} aria-label="Print colour style">
+                    <select className="obs-field obs-field-sm" value={config.colorMode} onChange={(e) => updateConfig({ colorMode: e.target.value as PlaybookColorMode })} aria-label="Print colour style">
                       <option value="color">Colour paper</option>
                       <option value="ink">Ink-friendly</option>
                     </select>
                   </label>
                   <label className="pb-opt-field">
                     <span>Assumptions</span>
-                    <select className="select select-sm" value={config.assumptions} onChange={(e) => updateConfig({ assumptions: e.target.value as PlaybookAssumptionDepth })} aria-label="Assumption depth">
+                    <select className="obs-field obs-field-sm" value={config.assumptions} onChange={(e) => updateConfig({ assumptions: e.target.value as PlaybookAssumptionDepth })} aria-label="Assumption depth">
                       <option value="summary">Summary (5–7 lines)</option>
                       <option value="full">Full categorized appendix</option>
                       <option value="none">None</option>
@@ -2480,14 +2524,14 @@ export function PlaybookPage() {
                 <div className="pb-opt-row">
                   <label className="pb-opt-field">
                     <span>Slots</span>
-                    <select className="select select-sm" value={config.detail.slots} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, slots: e.target.value as 'compact' | 'full' } }))} aria-label="Slot detail">
+                    <select className="obs-field obs-field-sm" value={config.detail.slots} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, slots: e.target.value as 'compact' | 'full' } }))} aria-label="Slot detail">
                       <option value="compact">Compact cards</option>
                       <option value="full">Full slot pages</option>
                     </select>
                   </label>
                   <label className="pb-opt-field">
                     <span>Sources</span>
-                    <select className="select select-sm" value={config.detail.sources} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, sources: e.target.value as PlaybookSourcesMode } }))} aria-label="Sources mode">
+                    <select className="obs-field obs-field-sm" value={config.detail.sources} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, sources: e.target.value as PlaybookSourcesMode } }))} aria-label="Sources mode">
                       <option value="off">Off</option>
                       <option value="index">Index (citation numbers)</option>
                       <option value="full">Full claim cards</option>
@@ -2497,7 +2541,7 @@ export function PlaybookPage() {
                 <div className="pb-opt-row">
                   <label className="pb-opt-field">
                     <span>Coverage</span>
-                    <select className="select select-sm" value={config.detail.coverage} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, coverage: e.target.value as 'brief' | 'full' } }))} aria-label="Coverage detail">
+                    <select className="obs-field obs-field-sm" value={config.detail.coverage} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, coverage: e.target.value as 'brief' | 'full' } }))} aria-label="Coverage detail">
                       <option value="brief">Brief</option>
                       <option value="full">Full</option>
                     </select>
@@ -2546,7 +2590,7 @@ export function PlaybookPage() {
                   })}
                 </div>
                 <p className="pb-opt-hint">
-                  Sources mode: {sourceMode === 'off' ? 'off' : sourceMode === 'index' ? 'citation index' : 'full claim cards'}. Every existing section remains selectable; Compact/Full presets adjust detail levels, not the section list.
+                  Sources mode: {sourceMode === 'off' ? 'off' : sourceMode === 'index' ? 'citation index' : 'full claim cards'}. Presets adjust detail levels, not the section list.
                 </p>
               </section>
 
@@ -2592,7 +2636,7 @@ export function PlaybookPage() {
                   <button type="button" className="btn btn-sm pb-undo-btn" onClick={undoReset}>Undo reset</button>
                 )}
               </div>
-              <p className="pb-options-note">Check-offs save on this device per build (local and private; omitted from shared links). Stale stored ids are pruned on load. Printed boxes stay blank unless Print current ticks is enabled.</p>
+              <p className="pb-options-note">Check-offs stay on this device per build. Printed boxes remain blank unless Print current ticks is enabled.</p>
             </div>
           </details>
         </aside>

@@ -1,8 +1,11 @@
-import { useEffect, useRef } from 'react';
-import { AlertTriangle, CheckCircle2, Dna, Gem, ScrollText, XCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { DragEvent as ReactDragEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, CheckCircle2, Dna, GripVertical, ScrollText, XCircle } from 'lucide-react';
 import type { AppData, Build, DataIndexes, ValidationIssue } from '../../lib/types';
-import { activePerkPoints, effectiveCreatureClass, gemSlotCount } from '../../lib/build';
-import { ClassBadge, CreatureSprite } from '../../components/ui';
+import { activePerkPoints, effectiveCreatureClass } from '../../lib/build';
+import { CreatureSprite } from '../../components/ui';
+import { EmberField, klassSlug } from '../../components/obsidian';
 import type { ActiveSlot } from './types';
 
 interface PartyNavProps {
@@ -14,7 +17,13 @@ interface PartyNavProps {
   index: DataIndexes;
   onSelectSlot: (slotIndex: number) => void;
   onSelectTeam: () => void;
-  onOpenFusionBoard: () => void;
+  /** Legacy callback kept for callers; the Plan fusions link routes to /build/:id/fusion directly. */
+  onOpenFusionBoard?: (slotIndex?: number) => void;
+  /** Drag-reorder slots (shifts slots between from and to) — optional for compatibility. */
+  onReorderSlot?: (from: number, to: number) => void;
+  /** Touch/keyboard fallback handlers (optional). */
+  onSwapSlots?: (from: number, to: number) => void;
+  onMoveSlot?: (from: number, to: number) => void;
 }
 
 export function countIssues(issues: ValidationIssue[], predicate: (issue: ValidationIssue) => boolean): { errors: number; warnings: number } {
@@ -53,13 +62,24 @@ export function IssueBadge({ errors, warnings, ok = false }: { errors: number; w
   return null;
 }
 
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
 /**
- * The party navigation: a vertical rail on desktop and a horizontal, scrollable
- * strip when the layout collapses. Selecting "Team & rules" opens the team panel.
+ * Party navigation: a vertical rail on desktop/tablet and a horizontal chip
+ * strip below 680px. Slots support HTML5 drag-reorder; the slot toolbar's More
+ * menu provides the touch/keyboard Move/Swap fallback.
  */
-export function PartyNav({ variant, build, activeSlot, issues, data, index, onSelectSlot, onSelectTeam, onOpenFusionBoard }: PartyNavProps) {
+export function PartyNav({
+  variant, build, activeSlot, issues, data, index, onSelectSlot, onSelectTeam,
+  onOpenFusionBoard, onReorderSlot,
+}: PartyNavProps) {
   const rail = variant === 'rail';
   const stripRef = useRef<HTMLElement>(null);
+  const dragFromRef = useRef<number | null>(null);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
   const filled = build.party.filter((s) => !!s.creatureId).length;
   const fusionCount = build.party.filter((s) => !!s.creatureId && !!s.fusionId && s.creatureId !== s.fusionId).length;
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
@@ -69,8 +89,13 @@ export function PartyNav({ variant, build, activeSlot, issues, data, index, onSe
   const anointCount = build.anointments.length;
   const teamCounts = countIssues(issues, (i) => i.scope === 'team');
   const teamActive = activeSlot === 'team';
+  const fusionHref = `/build/${build.id}/fusion`;
 
-  // Keep the active card visible inside the horizontal strip.
+  const activeSlotData = typeof activeSlot === 'number' ? build.party[activeSlot] ?? null : null;
+  const activeKlass = activeSlotData ? effectiveCreatureClass(activeSlotData, index) : null;
+  const emberVariant = klassSlug(activeKlass) ?? 'gold';
+
+  // Keep the active chip visible inside the horizontal strip.
   useEffect(() => {
     if (variant !== 'strip') return;
     const box = stripRef.current;
@@ -88,110 +113,178 @@ export function PartyNav({ variant, build, activeSlot, issues, data, index, onSe
     }
   }, [activeSlot, variant, build.party.length]);
 
+  const handleDragStart = (e: ReactDragEvent<HTMLDivElement>, idx: number) => {
+    if (!onReorderSlot) return;
+    dragFromRef.current = idx;
+    setDragFrom(idx);
+    try {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(idx));
+    } catch {
+      // Synthetic events may not expose dataTransfer; the state still carries the source.
+    }
+  };
+  const handleDragOver = (e: ReactDragEvent<HTMLDivElement>, idx: number) => {
+    if (dragFromRef.current == null) return;
+    e.preventDefault();
+    try {
+      e.dataTransfer.dropEffect = 'move';
+    } catch {
+      // ignore
+    }
+    if (dragOver !== idx) setDragOver(idx);
+  };
+  const handleDrop = (e: ReactDragEvent<HTMLDivElement>, idx: number) => {
+    e.preventDefault();
+    const from = dragFromRef.current;
+    dragFromRef.current = null;
+    setDragFrom(null);
+    setDragOver(null);
+    if (from == null || from === idx) return;
+    onReorderSlot?.(from, idx);
+  };
+  const handleDragEnd = () => {
+    dragFromRef.current = null;
+    setDragFrom(null);
+    setDragOver(null);
+  };
+
   return (
     <nav
       ref={variant === 'strip' ? stripRef : undefined}
-      className={`wb-party wb-party-${variant}`}
+      className={`wb-party wb-partynav wb-partynav-${variant}`}
       aria-label={rail ? 'Party slots' : 'Party slots — scroll sideways for all six'}
     >
-      {rail && (
-        <div className="wb-party-head">
-          <span className="eyebrow">The party</span>
-          <span className="wb-party-count">{filled} / 6 chosen · Fusions {fusionCount}/6</span>
-        </div>
-      )}
+      {rail ? <EmberField count={9} variant={emberVariant} seed={11} className="wb-rail-embers" /> : null}
+
+      <div className="wb-rail-head">
+        <span className="wb-rail-title">Party</span>
+        <span className="wb-rail-count" aria-label={`${filled} of ${build.party.length} slots filled`}>
+          {filled}/{build.party.length}
+        </span>
+        {!rail ? (
+          <span className="wb-rail-fusioncount" title={`${fusionCount} of 6 slots fused`}>Fusions {fusionCount}/6</span>
+        ) : null}
+        <Link
+          to={fusionHref}
+          className="wb-plan"
+          title={`Open the Fusion Board (${fusionCount}/6 fused)`}
+          onClick={() => onOpenFusionBoard?.()}
+        >
+          <Dna size={13} aria-hidden="true" />
+          <span>Plan fusions</span>
+          <span className="wb-plan-arrow" aria-hidden="true">→</span>
+        </Link>
+      </div>
+
+      <div className="wb-rail-list" role="group" aria-label="Party slots">
+        {build.party.map((slot, idx) => {
+          const number = pad2(idx + 1);
+          const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+          const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
+          const fused = !!creature && !!slot.fusionId && slot.fusionId !== slot.creatureId;
+          const partnerName = partner?.name ?? (slot.fusionId && slot.fusionId !== slot.creatureId ? 'Unknown partner' : null);
+          const fusionTrait = filled && fused && partner ? index.traitById.get(partner.traitId) ?? null : null;
+          const counts = countIssues(issues, (i) => i.scope === 'slot' && i.slotIndex === idx);
+          const selected = activeSlot === idx;
+          const tone = counts.errors > 0 ? 'error' : counts.warnings > 0 ? 'warn' : 'ok';
+          const legalityTitle = counts.errors > 0
+            ? `${counts.errors} error${counts.errors === 1 ? '' : 's'}${counts.warnings ? `, ${counts.warnings} warning${counts.warnings === 1 ? '' : 's'}` : ''}`
+            : counts.warnings > 0
+              ? `${counts.warnings} warning${counts.warnings === 1 ? '' : 's'}`
+              : creature ? 'No issues flagged' : '';
+          const isDragging = dragFrom === idx;
+          const isDropTarget = dragOver === idx && dragFrom != null && dragFrom !== idx;
+          return (
+            <div
+              key={slot.id}
+              className={`wb-rail-card${selected ? ' is-active' : ''}${creature ? '' : ' is-empty'}${isDragging ? ' is-dragging' : ''}${isDropTarget ? ' is-drop-target' : ''}`}
+              data-slot-index={idx}
+              draggable={!!onReorderSlot}
+              onDragStart={(e) => handleDragStart(e, idx)}
+              onDragOver={(e) => handleDragOver(e, idx)}
+              onDrop={(e) => handleDrop(e, idx)}
+              onDragEnd={handleDragEnd}
+            >
+              <span className="wb-rail-marker" aria-hidden="true" />
+              <button
+                type="button"
+                className="wb-rail-main"
+                aria-pressed={selected}
+                aria-current={selected ? 'true' : undefined}
+                onClick={() => onSelectSlot(idx)}
+                title={creature ? `Slot ${number}: ${creature.name}${partnerName ? ` + ${partnerName}` : ''}` : `Slot ${number}: empty`}
+              >
+                <span className="wb-rail-sprite" aria-hidden="true">
+                  {creature ? (
+                    <span key={slot.creatureId ?? 'empty'} className="wb-rail-summon motion-summon">
+                      <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="sm" />
+                    </span>
+                  ) : (
+                    <span className="wb-rail-circle"><span className="wb-rail-idx">{number}</span></span>
+                  )}
+                  {creature ? <span className="wb-rail-idx">{number}</span> : null}
+                </span>
+                <span className="wb-rail-text">
+                  <span className="wb-rail-name">{creature ? creature.name : 'Empty slot'}</span>
+                  <span className={`wb-rail-partner${partnerName ? '' : ' is-none'}`}>
+                    {creature ? (partnerName ? <>+ {partnerName}</> : '＋ partner') : 'Choose a creature'}
+                  </span>
+                </span>
+              </button>
+              <div className="wb-rail-foot">
+                {creature ? (
+                  <span
+                    className={`wb-trait-chip${fusionTrait ? '' : ' is-none'}`}
+                    title={fusionTrait ? `Fused trait: ${fusionTrait.name}` : partnerName ? 'Fusion partner has no documented trait' : 'No fusion partner yet'}
+                  >
+                    {fusionTrait ? fusionTrait.name : 'No partner'}
+                  </span>
+                ) : (
+                  <span className="wb-trait-chip is-none">Unassigned</span>
+                )}
+                {legalityTitle ? (
+                  <span
+                    className={`wb-legaldot is-${tone}`}
+                    title={legalityTitle}
+                    aria-label={`Slot ${number}: ${legalityTitle}`}
+                    role="img"
+                  />
+                ) : (
+                  <span className="wb-legaldot is-idle" aria-hidden="true" />
+                )}
+                {onReorderSlot ? (
+                  <span className="wb-rail-grip" aria-hidden="true" title="Drag to reorder slots">
+                    <GripVertical size={13} />
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
       <button
         type="button"
-        className={`wb-team${teamActive ? ' is-active' : ''}`}
+        className={`wb-rail-team${teamActive ? ' is-active' : ''}`}
         aria-pressed={teamActive}
         onClick={onSelectTeam}
         title={spec
           ? 'Specialization, perks, Anointments, Relics, cards and guilds'
           : 'Choose a specialization — perks, Anointments, Relics, cards and guilds'}
       >
-        <span className="wb-team-icon" aria-hidden="true"><ScrollText size={rail ? 17 : 15} /></span>
-        <span className="wb-team-body">
-          <span className="wb-team-title">Team &amp; rules</span>
-          <span className={`wb-team-spec${spec ? '' : ' is-empty'}`}>{spec ? spec.name : 'Choose specialization'}</span>
-          {rail && (
-            <span className="wb-team-meta">
+        <span className="wb-rail-team-icon" aria-hidden="true"><ScrollText size={15} /></span>
+        <span className="wb-rail-team-body">
+          <span className="wb-rail-team-title">Team &amp; rules</span>
+          <span className={`wb-rail-team-spec${spec ? '' : ' is-empty'}`}>{spec ? spec.name : 'Choose specialization'}</span>
+          {rail ? (
+            <span className="wb-rail-team-meta">
               {perkCount} perk{perkCount === 1 ? '' : 's'} · {relicCount} relic{relicCount === 1 ? '' : 's'} · {anointCount} anoint{anointCount === 1 ? '' : 's'}
             </span>
-          )}
+          ) : null}
         </span>
         <IssueBadge errors={teamCounts.errors} warnings={teamCounts.warnings} />
       </button>
-
-      <button
-        type="button"
-        className={`wb-party-fusionbtn motion-press${rail ? '' : ' is-compact'}`}
-        onClick={onOpenFusionBoard}
-        title="Open the Fusion Board — plan all six fusion pairs"
-      >
-        <Dna size={rail ? 15 : 13} aria-hidden="true" />
-        <span>Fusions {fusionCount}/6 · Plan</span>
-      </button>
-
-      <div className="wb-party-slots">
-        {build.party.map((slot, idx) => {
-          const number = String(idx + 1).padStart(2, '0');
-          const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
-          const partner = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
-          const partnerName = partner?.name ?? (slot.fusionId ? 'Unknown partner' : null);
-          // The secondary (fusion) partner determines the creature's effective class.
-          const displayKlass = effectiveCreatureClass(slot, index) ?? '';
-          const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
-          const totalGems = gemSlotCount(slot, data, index);
-          const filledGems = slot.gems.filter((g) => !!g.spellId).length;
-          const counts = countIssues(issues, (i) => i.scope === 'slot' && i.slotIndex === idx);
-          const selected = activeSlot === idx;
-          return (
-            <button
-              key={slot.id}
-              type="button"
-              className={`wb-slot${selected ? ' is-active' : ''}${creature ? '' : ' is-empty'}`}
-              data-slot-index={idx}
-              aria-pressed={selected}
-              onClick={() => onSelectSlot(idx)}
-              title={creature ? `Slot ${number}: ${creature.name}` : `Slot ${number}: empty`}
-            >
-              <span className="wb-slot-media" aria-hidden="true">
-                {creature ? (
-                  <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="sm" />
-                ) : (
-                  <span className="wb-slot-circle">{number}</span>
-                )}
-                {creature && <span className="wb-slot-no">{number}</span>}
-              </span>
-              <span className="wb-slot-body">
-                <span className="wb-slot-name">{creature ? creature.name : 'Empty slot'}</span>
-                {creature ? (
-                  <>
-                    <span className="wb-slot-tags">
-                      <ClassBadge klass={displayKlass || undefined} />
-                      {artType && <span className="wb-slot-art">{artType.name} · T{slot.artifact.tier}</span>}
-                      <span className="wb-slot-meta" title={`${filledGems} of ${totalGems} Spell Gem slots socketed`}>
-                        <Gem size={11} aria-hidden="true" /> {filledGems}/{totalGems}
-                      </span>
-                    </span>
-                    <span className={`wb-fusionchip${partnerName ? '' : ' is-none'}`} title={partnerName ? `Fused: ${partnerName}` : 'No fusion partner yet'}>
-                      {partnerName ? `Fused: ${partnerName}` : 'No partner'}
-                    </span>
-                  </>
-                ) : (
-                  <span className="wb-slot-hint">Choose a creature</span>
-                )}
-              </span>
-              <IssueBadge errors={counts.errors} warnings={counts.warnings} ok={!!creature} />
-            </button>
-          );
-        })}
-      </div>
-
-      {rail && (
-        <p className="wb-party-foot">Pick a slot to edit it. Changes save automatically on this device.</p>
-      )}
     </nav>
   );
 }

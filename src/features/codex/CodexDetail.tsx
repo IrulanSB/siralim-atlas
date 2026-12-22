@@ -8,14 +8,16 @@ import {
   ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Crown, Gem, Info,
   Medal, ScrollText, Sparkles, Star,
 } from 'lucide-react';
-import { ClassBadge, CreatureSprite, Modal } from '../../components/ui';
+import { GameIcon } from '../../components/GameIcon';
+import { CreatureSprite, Modal } from '../../components/ui';
 import { getClaims, useAppData } from '../../lib/data';
 import { classColor, formatNumber } from '../../lib/format';
+import { renderStatusText } from '../../lib/statusText';
 import type {
   AppData, ArtifactMod, CardSet, Creature, DataIndexes, GemProp, Material, Perk, Relic, Spec, Spell, Trait,
 } from '../../lib/types';
 import {
-  DetailLabel, MetaCell, PerkBadges, SlotTags, SourceGroups, TagGroups, TextConfidence,
+  CodexClassBadge, DetailLabel, MetaCell, PerkBadges, SlotTags, SourceGroups, TagGroups, TextConfidence,
 } from './CodexBits';
 import {
   artifactGroupLabel, artifactModGroup, artifactSlotLabel, classStatAverages, hashHue, isDuplicateEffectText,
@@ -292,7 +294,12 @@ function StatGrid({
         const isTotal = cell.key === 'total';
         return (
           <div className={`codex-stat${isTotal ? ' codex-stat-total' : ''}`} key={cell.key}>
-            <span className="codex-stat-label">{cell.label}</span>
+            <span className="codex-stat-label">
+              {!isTotal && (
+                <GameIcon kind="stat" id={cell.key} size={14} label={cell.label} className="codex-stat-icon" />
+              )}
+              {cell.label}
+            </span>
             <span className="codex-stat-value">{formatNumber(value)}</span>
             <span
               className="codex-stat-bar"
@@ -335,7 +342,7 @@ function buildCreature(c: Creature, data: AppData, index: DataIndexes, onFollow:
         <CreatureSprite name={c.name} sprite={c.sprite} klass={c.klass} size="xl" className="codex-detail-sprite" />
         <div className="codex-detail-hero-main">
           <div className="codex-badges">
-            {c.klass ? <ClassBadge klass={c.klass} /> : <span className="mini-tag">Class not documented</span>}
+            {c.klass ? <CodexClassBadge klass={c.klass} /> : <span className="mini-tag">Class not documented</span>}
             {c.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
             {!stats && <span className="mini-tag mini-warn">No stats documented</span>}
           </div>
@@ -353,13 +360,19 @@ function buildCreature(c: Creature, data: AppData, index: DataIndexes, onFollow:
             {material ? (
               <button
                 type="button"
-                className="codex-inline-link"
+                className="codex-inline-link codex-material-link"
                 onClick={() => onFollow({ tab: 'ingredients', id: material.id })}
               >
+                <GameIcon kind="material" id={material.id} size={18} label={material.name} />
                 {material.name}
               </button>
             ) : (
-              <span>{c.materialName || 'No material recorded'}</span>
+              <span className="codex-material-link">
+                {c.materialName ? (
+                  <GameIcon kind="material" id={c.materialId || c.materialName} size={18} label={c.materialName} />
+                ) : null}
+                <span>{c.materialName || 'No material recorded'}</span>
+              </span>
             )}
           </p>
         </div>
@@ -387,11 +400,11 @@ function buildCreature(c: Creature, data: AppData, index: DataIndexes, onFollow:
             <div className="codex-traitbox-head">
               <span className="codex-traitbox-name">{trait.name}</span>
               <span className="codex-badges">
-                {trait.class ? <ClassBadge klass={trait.class} /> : <span className="mini-tag">Any class</span>}
+                {trait.class ? <CodexClassBadge klass={trait.class} /> : <span className="mini-tag">Any class</span>}
                 {trait.doesNotStack && <span className="mini-tag mini-red">No-stack</span>}
               </span>
             </div>
-            <p className="codex-reading is-tight">{trait.text}</p>
+            <p className="codex-reading is-tight">{renderStatusText(trait.text)}</p>
             <div className="codex-traitbox-foot">
               <TextConfidence value={trait.textConfidence} />
               <button
@@ -420,7 +433,7 @@ function buildCreature(c: Creature, data: AppData, index: DataIndexes, onFollow:
       {c.masteryTrait && (
         <section className="codex-detail-section">
           <DetailLabel icon={<Sparkles size={14} aria-hidden="true" />}>Mastery trait</DetailLabel>
-          <p className="codex-mastery">{c.masteryTrait}</p>
+          <p className="codex-mastery">{renderStatusText(c.masteryTrait)}</p>
         </section>
       )}
 
@@ -447,13 +460,13 @@ function buildTrait(t: Trait, data: AppData, index: DataIndexes, onFollow: Follo
   const body = (
     <div className="codex-detail">
       <div className="codex-badges codex-badges-lead">
-        {t.class ? <ClassBadge klass={t.class} /> : <span className="mini-tag">Any class</span>}
+        {t.class ? <CodexClassBadge klass={t.class} /> : <span className="mini-tag">Any class</span>}
         {t.doesNotStack && <span className="mini-tag mini-red">No-stack</span>}
       </div>
 
       <section className="codex-detail-section">
         <DetailLabel>Effect</DetailLabel>
-        <p className="codex-reading">{t.text}</p>
+        <p className="codex-reading">{renderStatusText(t.text)}</p>
         <TextConfidence value={t.textConfidence} />
       </section>
 
@@ -481,12 +494,20 @@ function buildTrait(t: Trait, data: AppData, index: DataIndexes, onFollow: Follo
           value={material ? (
             <button
               type="button"
-              className="codex-inline-link"
+              className="codex-inline-link codex-material-link"
               onClick={() => onFollow({ tab: 'ingredients', id: material.id })}
             >
+              <GameIcon kind="material" id={material.id} size={18} label={material.name} />
               {material.name}
             </button>
-          ) : (t.materialName || 'No material recorded')}
+          ) : (
+            <span className="codex-material-link">
+              {t.materialName ? (
+                <GameIcon kind="material" id={t.materialId || t.materialName} size={18} label={t.materialName} />
+              ) : null}
+              <span>{t.materialName || 'No material recorded'}</span>
+            </span>
+          )}
         />
       </div>
 
@@ -530,7 +551,7 @@ function buildSpell(s: Spell): ResolvedDetail {
   const body = (
     <div className="codex-detail">
       <div className="codex-badges codex-badges-lead">
-        {s.klass ? <ClassBadge klass={s.klass} /> : <span className="mini-tag">Class not documented</span>}
+        {s.klass ? <CodexClassBadge klass={s.klass} /> : <span className="mini-tag">Class not documented</span>}
         {s.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
         <span className={`codex-charges${s.charges == null ? ' is-unknown' : ''}`}>
           {s.charges != null ? `${formatNumber(s.charges)} charges` : 'Charges: Not documented'}
@@ -539,7 +560,7 @@ function buildSpell(s: Spell): ResolvedDetail {
 
       <section className="codex-detail-section">
         <DetailLabel>Effect</DetailLabel>
-        <p className="codex-reading">{s.text}</p>
+        <p className="codex-reading">{renderStatusText(s.text)}</p>
         <TextConfidence value={s.textConfidence} />
       </section>
 
@@ -584,14 +605,19 @@ function buildMaterial(m: ArtifactMod, data: AppData): ResolvedDetail {
 
       <section className="codex-detail-section">
         <DetailLabel>Effect</DetailLabel>
-        <p className="codex-reading">{m.text}</p>
+        <p className="codex-reading">{renderStatusText(m.text)}</p>
       </section>
 
       {m.stats.length > 0 && (
         <section className="codex-detail-section">
           <DetailLabel>Stats</DetailLabel>
           <div className="codex-tag-values">
-            {m.stats.map((stat) => <span className="codex-tag" key={stat}>{stat}</span>)}
+            {m.stats.map((stat) => (
+              <span className="codex-tag codex-stat-tag" key={stat}>
+                <GameIcon kind="stat" id={stat} size={14} label={stat} />
+                {stat}
+              </span>
+            ))}
           </div>
         </section>
       )}
@@ -644,7 +670,7 @@ function buildGem(g: GemProp): ResolvedDetail {
       {!isDuplicateEffectText(g.name, g.text) && (
         <section className="codex-detail-section">
           <DetailLabel>Effect</DetailLabel>
-          <p className="codex-reading">{g.text}</p>
+          <p className="codex-reading">{renderStatusText(g.text)}</p>
         </section>
       )}
 
@@ -668,13 +694,19 @@ function buildRelic(r: Relic, data: AppData): ResolvedDetail {
   const rankRange = r.ranks.length > 0 ? ` · ranks ${r.ranks[0].rank}–${r.ranks[r.ranks.length - 1].rank}` : '';
   const body = (
     <div className="codex-detail">
-      {r.title && <p className="codex-relic-fulltitle">{r.title}</p>}
-
-      <div className="codex-relic-summary">
-        <span className="mini-tag mini-gold">{r.statBonus || 'No bonus recorded'} bonus</span>
-        <span className="codex-relic-summary-text">
-          +{formatNumber(rules.statBonusPerRankPct)}% per rank · {r.ranks.length} rank effects{rankRange}
+      <div className="codex-relic-hero">
+        <span className="codex-relic-hero-icon" aria-hidden="true">
+          <GameIcon kind="relic" id={r.id} size={46} animate="hover" label={r.name} />
         </span>
+        <div className="codex-relic-hero-main">
+          {r.title && <p className="codex-relic-fulltitle">{r.title}</p>}
+          <div className="codex-relic-summary">
+            <span className="mini-tag mini-gold">{r.statBonus || 'No bonus recorded'} bonus</span>
+            <span className="codex-relic-summary-text">
+              +{formatNumber(rules.statBonusPerRankPct)}% per rank · {r.ranks.length} rank effects{rankRange}
+            </span>
+          </div>
+        </div>
       </div>
 
       <section className="codex-detail-section">
@@ -684,7 +716,7 @@ function buildRelic(r: Relic, data: AppData): ResolvedDetail {
             {r.ranks.map((rank) => (
               <li className="codex-rank" key={rank.rank}>
                 <span className="codex-rank-medallion" aria-hidden="true"><i>Rank</i><b>{rank.rank}</b></span>
-                <p className="codex-rank-text"><span className="sr-only">Rank {rank.rank}: </span>{rank.text}</p>
+                <p className="codex-rank-text"><span className="sr-only">Rank {rank.rank}: </span>{renderStatusText(rank.text)}</p>
               </li>
             ))}
           </ol>
@@ -726,7 +758,9 @@ function buildSpec(spec: Spec, index: DataIndexes, onFollow: FollowFn): Resolved
   const body = (
     <div className="codex-detail">
       <div className="codex-spec-hero">
-        <span className="codex-spec-stamp is-large" aria-hidden="true">{specStamp(spec)}</span>
+        <span className="codex-spec-stamp is-large has-icon" aria-hidden="true">
+          <GameIcon kind="spec" id={spec.id} size={48} animate="hover" label={spec.name} />
+        </span>
         <div className="codex-spec-hero-main">
           <div className="codex-badges">
             {spec.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
@@ -734,19 +768,20 @@ function buildSpec(spec: Spec, index: DataIndexes, onFollow: FollowFn): Resolved
             {spec.starterAllowed
               ? <span className="mini-tag mini-green">Starter-eligible</span>
               : <span className="mini-tag">Not starter-eligible</span>}
+            <span className="mini-tag codex-spec-code">{specStamp(spec)}</span>
           </div>
         </div>
       </div>
 
       <section className="codex-detail-section">
         <DetailLabel>Description</DetailLabel>
-        <p className="codex-reading">{spec.description}</p>
+        <p className="codex-reading">{renderStatusText(spec.description)}</p>
       </section>
 
       {spec.unlockText && (
         <p className="codex-note">
           <ScrollText size={14} aria-hidden="true" />
-          <span>{spec.unlockText}</span>
+          <span>{renderStatusText(spec.unlockText)}</span>
         </p>
       )}
 
@@ -774,7 +809,7 @@ function buildSpec(spec: Spec, index: DataIndexes, onFollow: FollowFn): Resolved
                     Details <ArrowUpRight size={12} aria-hidden="true" />
                   </button>
                 </div>
-                <p className="codex-perk-item-text">{perk.text}</p>
+                <p className="codex-perk-item-text">{renderStatusText(perk.text)}</p>
               </article>
             ))}
           </div>
@@ -808,7 +843,7 @@ function buildPerk(p: Perk): ResolvedDetail {
 
       <section className="codex-detail-section">
         <DetailLabel>Effect</DetailLabel>
-        <p className="codex-reading">{p.text}</p>
+        <p className="codex-reading">{renderStatusText(p.text)}</p>
         <TextConfidence value={p.textConfidence} />
       </section>
 
@@ -867,7 +902,7 @@ function buildCardSet(set: CardSet): ResolvedDetail {
               <span className="codex-tier-label">
                 {tierLabel(tier.tier)}{tier.required > 0 ? ` · ${formatNumber(tier.required)} cards needed` : ' · count not documented'}
               </span>
-              <p className="codex-reading is-tight">{tier.text}</p>
+              <p className="codex-reading is-tight">{renderStatusText(tier.text)}</p>
             </div>
           </div>
         ))}
@@ -891,7 +926,10 @@ function buildIngredient(m: Material, data: AppData, index: DataIndexes, onFollo
   const traitByName = new Map(data.traits.map((trait) => [trait.name, trait]));
   const body = (
     <div className="codex-detail">
-      <p className="codex-reading is-tight">{data.rules.traitRules.materialUse}</p>
+      <div className="codex-material-hero">
+        <GameIcon kind="material" id={m.id} size={44} animate="hover" label={m.name} />
+        <p className="codex-reading is-tight">{data.rules.traitRules.materialUse}</p>
+      </div>
 
       <section className="codex-detail-section">
         <DetailLabel>Grants traits</DetailLabel>

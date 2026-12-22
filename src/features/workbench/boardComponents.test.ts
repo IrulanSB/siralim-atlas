@@ -73,7 +73,7 @@ describe('FusionCandidatePreview (SSR)', () => {
     });
   }
 
-  it('renders names, class delta, expandable trait, stats, warnings and usage', () => {
+  it('renders names, class delta, full trait text, stats, warnings and usage', () => {
     const preview = previewFor(DIAMOND.id, SMOKE.id);
     expect(preview.classChanged).toBe(true);
     const html = renderToStaticMarkup(createElement(FusionCandidatePreview, { preview, index, compact: true }));
@@ -83,10 +83,14 @@ describe('FusionCandidatePreview (SSR)', () => {
     expect(html).toContain(SMOKE.name);
     expect(html).toContain('Effective class');
     expect(html).toContain('Chaos');
-    // Expandable trait block with doesNotStack badge.
+    // Trait block with doesNotStack badge; text is shown in full (no <details> hiding/clamp).
     expect(html).toContain('Does not stack');
-    expect(html).toContain('<details');
-    expect(html).toContain('Full trait text');
+    expect(html).toContain('Fused trait');
+    expect(html).not.toContain('<details');
+    expect(html).not.toContain('Full trait text');
+    const smokeTrait = index.traitById.get(SMOKE.traitId)!;
+    expect(html).toContain(smokeTrait.name);
+    expect(html).toContain(smokeTrait.text.split(' ').slice(0, 4).join(' '));
     expect(html).toContain('Averaged base stats');
     expect(html).toContain('Averaged with the fusion partner, rounded down (floor).');
     expect(html).toContain('Total');
@@ -124,98 +128,85 @@ describe('FusionCandidatePreview (SSR)', () => {
 });
 
 describe('FusionBoard (SSR markup)', () => {
-  it('renders nothing while closed', () => {
-    const html = renderToStaticMarkup(createElement(FusionBoard, {
-      open: false,
-      build: richBuild(),
-      data,
-      index,
-      onApply: () => {},
-      onClose: () => {},
-    }));
-    expect(html).toBe('');
+  const boardProps = (build: Build, extra: Record<string, unknown> = {}) => ({
+    build,
+    data,
+    index,
+    focusedSlot: 0,
+    onFocusSlot: () => {},
+    onAssignPartner: () => {},
+    onClearPartner: () => {},
+    onSwapPartners: () => {},
+    onUndo: () => {},
+    ...extra,
   });
 
-  it('renders three columns, six anchored pairs, the library, tray, preview and footer', () => {
+  it('renders the three zones, six slot cards, search/filters, shelf and preview', () => {
     const build = richBuild();
-    const html = renderToStaticMarkup(createElement(FusionBoard, {
-      open: true,
-      build,
-      data,
-      index,
-      onApply: () => {},
-      onClose: () => {},
-    }));
+    const html = renderToStaticMarkup(createElement(FusionBoard, boardProps(build, {
+      undoAvailable: true,
+      onToast: () => {},
+    })));
 
-    // Modal shell + three columns.
-    expect(html).toContain('Fusion Board');
-    expect(html).toContain('class="fb-cols"');
-    expect(html).toContain('class="fb-library"');
-    expect(html).toContain('class="fb-pairs-col"');
-    expect(html).toContain('class="fb-pv"');
+    // Three zones.
+    expect(html).toContain('class="fz-board"');
+    expect(html).toContain('class="fz-rail"');
+    expect(html).toContain('class="fz-browser"');
+    expect(html).toContain('class="fz-preview"');
 
-    // Library.
-    expect(html).toContain('Creature library');
-    expect(html).toContain('1,362');
+    // Six slot cards with runes and full names.
+    expect((html.match(/class="fz-slot[ "]/g) ?? []).length).toBe(6);
+    for (let i = 1; i <= 6; i += 1) expect(html).toContain(`>0${i}<`);
+    expect(html).toContain(AEGIS.name);
+    expect(html).toContain(SMOKE.name);
+    expect(html).toContain('Smoking Kills');
+    expect(html).toContain('Empty slot');
+    expect(html).toContain('is-active');
+
+    // Browser: search, filters, sort, result count, shelf and candidate rows.
+    expect(html).toContain('Search traits, creatures, classes…');
     expect(html).toContain('Filter by class');
     expect(html).toContain('Filter by family');
     expect(html).toContain('Filter by theme');
-    expect(html).toContain('Sort: Name');
-    expect(html).toContain('All themes');
-    expect(html).toContain('Primaries first');
-    expect(html).toContain('Pair by pair');
+    expect(html).toContain('Sort creatures');
+    expect(html).toContain('Relevance');
+    expect(html).toContain('Name A–Z');
+    expect(html).toContain('Total stats');
+    expect(html).toContain('Realm depth');
+    expect(html).toContain('1,362');
+    expect(html).toContain('Recommended for Slot 01');
+    expect(html).toContain('Innate');
+    expect(html).toContain('Same as primary');
+    expect(html).toContain('Fuse');
+    expect(html).toContain('fz-cand-list');
 
-    // Six anchored pairs prefill current party.
-    expect((html.match(/<li class="fb-pair/g) ?? []).length).toBe(6);
-    for (let i = 1; i <= 6; i += 1) {
-      expect(html).toContain(`Pair 0${i}`);
-      expect(html).toContain(`Slot 0${i}`);
-    }
-    expect(html).toContain(AEGIS.name);
-    expect(html).toContain(SMOKE.name);
-    expect(html).toContain('Choose primary');
-    expect(html).toContain('Choose partner');
-    expect(html).toContain('Swap roles');
-    expect(html).toContain('Clear pair');
-
-    // Roster tray.
-    expect(html).toContain('Roster tray');
-    expect(html).toContain('0/12');
-    expect(html).toContain('Pair in order');
-
-    // Preview pane.
-    expect(html).toContain('Fusion preview');
-    expect(html).toContain('Fused trait');
-    expect(html).toContain('Averaged base stats');
-    expect(html).toContain('Slot conflicts');
-    expect(html).toContain('Copy usage');
-    expect(html).toContain('Draft changes');
-    expect(html).toContain('Gear stays in slots');
-    expect(html).toContain('aria-live="polite"');
-
-    // Pristine draft: zero changes/warnings and Apply disabled.
-    expect(html).toContain('0 changes · 0 warnings');
-    expect(html).toContain('No changes to apply yet.');
-    expect(html).toMatch(/class="btn btn-sm btn-primary fb-apply-btn"[^>]*disabled/);
-    expect(html).not.toContain('class="fb-confirm"');
+    // Preview: header, fused trait gold card, source label, stats, shift warning, footer.
+    expect(html).toContain('Fusion Preview');
+    expect(html).toContain('Slot 01');
+    expect(html).toContain('Effective class');
+    expect(html).toContain('Fused Trait');
+    expect(html).toContain('Smoking Kills');
+    expect(html).toContain('Game + Wiki');
+    expect(html).toContain('Material');
+    expect(html).toContain('Does not stack');
+    expect(html).toContain('Effective class shifts from Life to Chaos');
+    expect(html).toContain('Fused base stats');
+    expect(html).toContain('Health');
+    expect(html).toContain('Total');
+    expect(html).toContain('Saved automatically');
+    expect(html).toContain('Undo available');
+    expect(html).toContain('Clear fusion');
+    expect(html).toContain('Replay merge animation');
   });
 
-  it('surfaces blocking validation issues (raw orphan partner) and keeps Apply disabled', () => {
+  it('surfaces an orphan partner on the focused slot without crashing', () => {
     const raw = richBuild();
     raw.party[1].fusionId = SMOKE.id; // raw orphan partner, no primary
-    const html = renderToStaticMarkup(createElement(FusionBoard, {
-      open: true,
-      build: raw,
-      data,
-      index,
-      onApply: () => {},
-      onClose: () => {},
-    }));
-    expect(html).toContain('Blocking issue');
-    expect(html).toContain('fusion partner with no primary creature');
-    expect(html).toContain('Slot 02');
-    expect(html).toMatch(/class="btn btn-sm btn-primary fb-apply-btn"[^>]*disabled/);
-    expect(html).toContain('1 change · 1 warning');
+    const html = renderToStaticMarkup(createElement(FusionBoard, boardProps(raw, { focusedSlot: 1 })));
+    expect(html).toContain('Slot 02 is empty.');
+    expect(html).toContain('Missing primary creature');
+    expect(html).toContain('fz-slot-conflict');
+    expect(html).toContain('Clear fusion');
   });
 });
 
@@ -227,29 +218,34 @@ describe('SpecChooser (SSR markup)', () => {
     expect(html).toBe('');
   });
 
-  it('renders all specs starter-first with current selected, tags, perk toggles and skip action', () => {
+  it('renders all 43 specs, filters with live counts, current selection and detail preview', () => {
     const build = richBuild();
     const html = renderToStaticMarkup(createElement(SpecChooser, {
       open: true, build, data, onChoose: () => {}, onSkip: () => {},
     }));
+    expect(html).toContain('role="dialog"');
     expect(html).toContain('Choose specialization');
-    expect(html).toContain('Any specialization — skip for now');
-    expect(html).toContain('Starter-eligible');
-    expect(html).toContain('New in 2.0');
+    expect(html).toContain('Sets your team rules, perks and advisor.');
+    expect(html).toContain('Skip for now');
+    expect(html).toContain('All');
+    expect(html).toContain('Starter');
+    expect(html).toContain('Advanced');
     expect(html).toContain('Challenge');
-    expect(html).toContain('Current');
+    expect(html).toContain('43 specializations');
     expect((html.match(/<li class="fsc-card/g) ?? []).length).toBe(data.specs.length);
-    expect(html).toContain('View perks (');
-    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-icon-kind="spec"');
     // Current spec (Cleric) is pre-selected and offered as the primary Choose action.
     expect(html).toContain('Choose Cleric');
+    expect(html).toContain('Cleric selected · current');
+    expect(html).toContain('Current');
+    expect(html).toContain('Key mechanics');
+    expect(html).toContain('View all 16 perks');
+    expect(html).toContain('aria-expanded="false"');
     // First rendered card is starter-eligible and alphabetically first.
     const expectedFirst = filterSpecs(data.specs, '', 'all')[0];
     const firstCardIdx = html.indexOf('<li class="fsc-card');
     const firstNameIdx = html.indexOf(expectedFirst.name, firstCardIdx);
     expect(firstNameIdx).toBeGreaterThan(firstCardIdx);
-    // Empty-abbreviation specs still get a derived seal.
-    expect(html).toContain('>ME</text>');
   });
 
   it('starts with no selection and a disabled Choose button when the build has no spec', () => {
@@ -259,8 +255,9 @@ describe('SpecChooser (SSR markup)', () => {
       open: true, build, data, onChoose: () => {}, onSkip: () => {},
     }));
     expect(html).toContain('Choose specialization');
-    expect(html).toContain('Select a specialization card to continue.');
-    expect(html).toMatch(/class="btn btn-sm btn-primary fsc-choose-btn"[^>]*disabled/);
+    expect(html).toContain('Select a specialization to continue.');
+    expect(html).toContain('Select a specialization');
+    expect(html).toMatch(/class="fsc-btn fsc-btn-gold fsc-choose-btn"[^>]*disabled/);
     expect(html).not.toContain('Current</span>');
   });
 });

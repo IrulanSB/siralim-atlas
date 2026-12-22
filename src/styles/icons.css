@@ -1,0 +1,271 @@
+/* ==========================================================================
+   In-game icons, inline status terms and search highlight
+   Owned by the icon/text helper work; loaded via GameIcon/statusText/searchText.
+   ========================================================================== */
+
+.gi {
+  --gi-size: 20px;
+  --gi-gold: var(--gold, #d7b26a);
+  --gi-gold-bright: var(--gold-bright, #f0d08c);
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: var(--gi-size);
+  height: var(--gi-size);
+  vertical-align: middle;
+  line-height: 0;
+  color: var(--gi-gold-bright);
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+
+.gi-well {
+  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 1px;
+  border: 1px solid rgba(215, 178, 106, 0.42);
+  border-radius: 24%;
+  background:
+    radial-gradient(120% 120% at 30% 15%, rgba(68, 58, 92, 0.55), transparent 60%),
+    linear-gradient(180deg, rgba(22, 20, 32, 0.98), rgba(8, 7, 12, 0.98));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    0 2px 5px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.gi-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  user-select: none;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.55));
+}
+
+.gi-fallback {
+  display: block;
+  width: 100%;
+  height: 100%;
+  color: var(--gi-gold-bright);
+}
+
+.gi-fallback text {
+  font-family: var(--font-sans, 'Segoe UI', system-ui, -apple-system, sans-serif);
+  letter-spacing: -0.04em;
+}
+
+/* Kind accents: subtle border tint so status/class/relic wells are distinguishable at a glance. */
+.gi-status .gi-well { border-color: rgba(215, 178, 106, 0.48); }
+.gi-class .gi-well { border-color: rgba(160, 170, 210, 0.42); }
+.gi-spec .gi-well { border-color: rgba(168, 145, 224, 0.44); }
+.gi-relic .gi-well,
+.gi-emblem .gi-well { border-color: rgba(240, 208, 140, 0.5); }
+
+/* Status idle shimmer + floating sparks; burst on hover / focus / active. */
+.gi.is-anim {
+  animation: gi-idle-glow 4.2s ease-in-out infinite;
+}
+
+.gi.is-hover-anim {
+  animation: none;
+}
+
+.gi.is-anim .gi-well::before {
+  content: '';
+  position: absolute;
+  inset: -45% -65%;
+  background: linear-gradient(
+    115deg,
+    transparent 34%,
+    rgba(255, 238, 190, 0.28) 47%,
+    rgba(255, 238, 190, 0.06) 56%,
+    transparent 68%
+  );
+  transform: translateX(-70%) rotate(8deg);
+  animation: gi-shimmer 3.4s ease-in-out infinite;
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+.gi.is-hover-anim .gi-well::before {
+  animation-play-state: paused;
+  opacity: 0;
+}
+
+.gi.is-anim:hover .gi-well::before,
+.gi.is-anim:focus-visible .gi-well::before,
+.gi.is-anim:active .gi-well::before {
+  animation-play-state: running;
+  opacity: 0.75;
+}
+
+.gi-spark {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--gi-gold-bright);
+  box-shadow: 0 0 4px rgba(240, 208, 140, 0.9);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gi-spark-a {
+  top: 14%;
+  right: 16%;
+  animation: gi-spark 2.8s ease-in-out infinite;
+}
+
+.gi-spark-b {
+  bottom: 14%;
+  left: 16%;
+  width: 1.5px;
+  height: 1.5px;
+  animation: gi-spark 3.6s ease-in-out -1.7s infinite;
+}
+
+.gi.is-hover-anim .gi-spark {
+  animation-play-state: paused;
+  opacity: 0;
+}
+
+.gi.is-hover-anim:hover .gi-spark,
+.gi.is-hover-anim:focus-visible .gi-spark,
+.gi.is-hover-anim:active .gi-spark,
+.gi.is-anim:hover .gi-spark,
+.gi.is-anim:focus-visible .gi-spark,
+.gi.is-anim:active .gi-spark {
+  animation-play-state: running;
+}
+
+.gi.is-anim::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border: 1px solid var(--gi-gold-bright);
+  border-radius: 28%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gi.is-anim:hover,
+.gi.is-anim:focus-visible,
+.gi.is-anim:active {
+  transform: scale(1.12);
+  z-index: 2;
+}
+
+.gi.is-anim:hover .gi-well,
+.gi.is-anim:focus-visible .gi-well,
+.gi.is-anim:active .gi-well {
+  border-color: var(--gi-gold-bright);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    0 0 14px rgba(240, 208, 140, 0.45);
+}
+
+.gi.is-anim:hover::after,
+.gi.is-anim:focus-visible::after,
+.gi.is-anim:active::after {
+  animation: gi-ring 0.6s ease-out;
+}
+
+.gi.is-hover-anim:hover,
+.gi.is-hover-anim:focus-visible,
+.gi.is-hover-anim:active {
+  animation: gi-idle-glow 1.2s ease-in-out infinite;
+}
+
+@keyframes gi-shimmer {
+  0% { transform: translateX(-75%) rotate(8deg); }
+  55%, 100% { transform: translateX(75%) rotate(8deg); }
+}
+
+@keyframes gi-spark {
+  0%, 100% { opacity: 0; transform: translateY(1px) scale(0.7); }
+  45% { opacity: 0.95; transform: translateY(-2px) scale(1); }
+  70% { opacity: 0.4; transform: translateY(-3px) scale(0.8); }
+}
+
+@keyframes gi-ring {
+  0% { opacity: 0.85; transform: scale(0.92); }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+
+@keyframes gi-idle-glow {
+  0%, 100% { filter: drop-shadow(0 0 0 rgba(215, 178, 106, 0)); }
+  50% { filter: drop-shadow(0 0 5px rgba(215, 178, 106, 0.32)); }
+}
+
+/* Inline status terms produced by renderStatusText(). */
+.status-term {
+  display: inline;
+  font-weight: 600;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.status-term[data-kind='buff'] {
+  color: #9fe0b0;
+}
+
+.status-term[data-kind='debuff'] {
+  color: #f2a39a;
+}
+
+.status-term .gi {
+  margin-right: 0.28em;
+  vertical-align: -0.28em;
+}
+
+.status-term[data-kind='buff']:hover {
+  text-shadow: 0 0 10px rgba(159, 224, 176, 0.35);
+}
+
+.status-term[data-kind='debuff']:hover {
+  text-shadow: 0 0 10px rgba(242, 163, 154, 0.35);
+}
+
+/* Search term highlight produced by highlightText(). */
+mark.obs-hl,
+.obs-hl {
+  background: rgba(215, 178, 106, 0.26);
+  color: var(--gold-bright, #f0d08c);
+  border-radius: 2px;
+  padding: 0 1px;
+  box-shadow: inset 0 -1px 0 rgba(240, 208, 140, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gi,
+  .gi-well,
+  .gi-well::before,
+  .gi::after,
+  .gi-spark {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .gi.is-anim:hover,
+  .gi.is-anim:focus-visible,
+  .gi.is-anim:active {
+    transform: none;
+  }
+
+  .gi.is-anim .gi-well::before {
+    opacity: 0.35;
+    transform: translateX(-20%);
+  }
+
+  .gi.is-anim .gi-spark {
+    display: none;
+  }
+}

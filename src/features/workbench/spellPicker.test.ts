@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AppData, Spell } from '../../lib/types';
-import { PICKER_RECOMMENDED } from '../../lib/pickerUtils';
+import { PICKER_RECOMMENDED, pickerItemMatches } from '../../lib/pickerUtils';
 import { buildSpellPickerConfig, spellPickerItem } from './spellPicker';
 import { spellFacts } from '../../lib/sim/effectTaxonomy';
 
@@ -38,6 +38,22 @@ describe('spellPickerItem', () => {
     const barrier = spellPickerItem(spells.find((s) => s.name === 'Divine Aegis')!);
     expect(barrier.badges?.some((b) => b.label === 'Approx')).toBe(true);
     expect(barrier.badges?.some((b) => b.label === 'Barrier')).toBe(true);
+  });
+
+  it('exposes full spell text, cost metadata and unified trait-style search', () => {
+    const acidBreath = spells.find((s) => s.name === 'Acid Breath')!;
+    const row = spellPickerItem(acidBreath);
+    expect(row.description).toBe(acidBreath.text);
+    expect(row.descriptionText).toBe(acidBreath.text);
+    expect(row.costLabel).toBe(`${acidBreath.charges} charges`);
+    expect(pickerItemMatches(row, 'burning')).toBe(true);
+    expect(pickerItemMatches(row, 'acid burning')).toBe(true);
+    expect(pickerItemMatches(row, 'burning zzzznotpresent')).toBe(false);
+    // Spell name and class still match as primary/meta terms.
+    expect(pickerItemMatches(row, 'acid breath')).toBe(true);
+    expect(pickerItemMatches(row, 'chaos')).toBe(true);
+    const cleansing = spells.find((s) => s.name === 'Saving Grace')!;
+    expect(pickerItemMatches(spellPickerItem(cleansing), 'burning')).toBe(false);
   });
 });
 

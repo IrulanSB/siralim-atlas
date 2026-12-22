@@ -1,0 +1,4249 @@
+{
+  "schemaVersion": 1,
+  "generator": "pipeline/extract_icons.py",
+  "source": {
+    "game": "Siralim Ultimate",
+    "steamBuild": "20548371",
+    "file": "data.win",
+    "size": 904120480,
+    "sha256": "619924b2ac274f50394eb63974a6699d5ce326d97f73cf716dc971367dfb4afa"
+  },
+  "counts": {
+    "status": 38,
+    "class": 5,
+    "stat": 6,
+    "resource": 5,
+    "spec": 43,
+    "relic": 31,
+    "minion": 17,
+    "emblem": 30,
+    "material": 34
+  },
+  "total": 209,
+  "totalBytes": 54773,
+  "aliases": {
+    "emblem": {
+      "amalgam-gardens": "tmeremrgo",
+      "arachnid-nest": "regalis",
+      "astral-gallery": "muse",
+      "azure-dream": "surathli",
+      "bastion-of-the-void": "tenebris",
+      "blood-grove": "apocranox",
+      "caustic-reactor": "venedon",
+      "cutthroat-jungle": "torun",
+      "damarel": "alexandria",
+      "eternitys-end": "vertraag",
+      "fae-lands": "shallan",
+      "faraway-enclave": "lister",
+      "forbidden-depths": "anneltha",
+      "forgotten-lab": "4080",
+      "frostbite-caverns": "azural",
+      "gamblers-hive": "reclusa",
+      "great-pandemonium": "vulcanar",
+      "kingdom-of-heretics": "gonfurian",
+      "land-of-breath-and-balance": "ariamaki",
+      "overgrown-temple": "genaros",
+      "path-of-the-damned": "erebyss",
+      "r080": "4080",
+      "refuge-of-the-magi": "zonte",
+      "sanctum-umbra": "perdition",
+      "temple-of-lies": "aurum",
+      "the-barrens": "yseros",
+      "the-swamplands": "meraxis",
+      "titans-wound": "mortem",
+      "torture-chamber": "tartarith",
+      "unsullied-meadows": "aeolian",
+      "where-the-dead-ships-dwell": "friden"
+    },
+    "stat": {
+      "atk": "attack",
+      "def": "defense",
+      "hlt": "health",
+      "int": "intelligence",
+      "mna": "mana",
+      "spd": "speed"
+    }
+  },
+  "icons": [
+    {
+      "kind": "status",
+      "id": "agile",
+      "slug": "agile",
+      "path": "sprites/icons/statuses/agile.png",
+      "sprite": "stat_g_agile",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1180,
+        16,
+        16
+      ],
+      "bytes": 278,
+      "sha256": "05903b5e03a55b6039aaa3e79044b49bb3e9cd9f670b52fc73d1b099334c5715"
+    },
+    {
+      "kind": "status",
+      "id": "arcane",
+      "slug": "arcane",
+      "path": "sprites/icons/statuses/arcane.png",
+      "sprite": "stat_g_arcane",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1204,
+        16,
+        16
+      ],
+      "bytes": 309,
+      "sha256": "43735db4020f4af39d81156f789bef6845c8855f75f79e15b665b8575028740a"
+    },
+    {
+      "kind": "status",
+      "id": "barrier",
+      "slug": "barrier",
+      "path": "sprites/icons/statuses/barrier.png",
+      "sprite": "stat_g_barrier",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1228,
+        16,
+        16
+      ],
+      "bytes": 276,
+      "sha256": "6ceb009f62aaaaf1ca559abceaa158b6a84683834d16c7dd97c0a5cbf16d16d1"
+    },
+    {
+      "kind": "status",
+      "id": "berserk",
+      "slug": "berserk",
+      "path": "sprites/icons/statuses/berserk.png",
+      "sprite": "stat_g_berserk",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1252,
+        16,
+        16
+      ],
+      "bytes": 266,
+      "sha256": "1210ac5847839b370413357f905bab894b11273bd08623ad2675865f1572d44b"
+    },
+    {
+      "kind": "status",
+      "id": "bleeding",
+      "slug": "bleeding",
+      "path": "sprites/icons/statuses/bleeding.png",
+      "sprite": "stat_b_bleed",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        484,
+        16,
+        16
+      ],
+      "bytes": 258,
+      "sha256": "bc2073ddb9378193de42d6c22c8826587863b661c699cf06acb724f4697891fc"
+    },
+    {
+      "kind": "status",
+      "id": "blighted",
+      "slug": "blighted",
+      "path": "sprites/icons/statuses/blighted.png",
+      "sprite": "stat_b_blight",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        508,
+        16,
+        16
+      ],
+      "bytes": 284,
+      "sha256": "b5e5901a261f46dfeb37a7be50816df7735b85b4c72017f7a53c77860cf31777"
+    },
+    {
+      "kind": "status",
+      "id": "blind",
+      "slug": "blind",
+      "path": "sprites/icons/statuses/blind.png",
+      "sprite": "stat_b_blind",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        532,
+        16,
+        16
+      ],
+      "bytes": 267,
+      "sha256": "881e83b57efe645c7aa12d1d1dcebf65a8ef79e815bacc0340a0911030fd3120"
+    },
+    {
+      "kind": "status",
+      "id": "bomb",
+      "slug": "bomb",
+      "path": "sprites/icons/statuses/bomb.png",
+      "sprite": "stat_b_bomb",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        556,
+        16,
+        16
+      ],
+      "bytes": 278,
+      "sha256": "d7d0ff990905a8f1425f34d03905c6507ea167159c61caf58cbb60fbc98e93eb"
+    },
+    {
+      "kind": "status",
+      "id": "burning",
+      "slug": "burning",
+      "path": "sprites/icons/statuses/burning.png",
+      "sprite": "stat_b_burn",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        580,
+        16,
+        16
+      ],
+      "bytes": 248,
+      "sha256": "edee4280207bb8dce24517363c561b837ad34bca445a5fee55b5f6b961f9e914"
+    },
+    {
+      "kind": "status",
+      "id": "confused",
+      "slug": "confused",
+      "path": "sprites/icons/statuses/confused.png",
+      "sprite": "stat_b_confused",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        604,
+        16,
+        16
+      ],
+      "bytes": 274,
+      "sha256": "deb6c2d4e4b8c92dbac2c8ebc03a266bf66623ac4272858d9b28fe8795908394"
+    },
+    {
+      "kind": "status",
+      "id": "cursed",
+      "slug": "cursed",
+      "path": "sprites/icons/statuses/cursed.png",
+      "sprite": "stat_b_cursed",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        628,
+        16,
+        16
+      ],
+      "bytes": 285,
+      "sha256": "de17a020579db3fbf08355e0113a2f92eb2ef0259acf821b8584c58222ed2f6d"
+    },
+    {
+      "kind": "status",
+      "id": "defensive",
+      "slug": "defensive",
+      "path": "sprites/icons/statuses/defensive.png",
+      "sprite": "stat_g_defensive",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1300,
+        16,
+        16
+      ],
+      "bytes": 283,
+      "sha256": "5b86981c0ce61fa787259a0033683066d0253fbf9e948fd9643de593328cd868"
+    },
+    {
+      "kind": "status",
+      "id": "disarmed",
+      "slug": "disarmed",
+      "path": "sprites/icons/statuses/disarmed.png",
+      "sprite": "stat_b_disarm",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        652,
+        16,
+        16
+      ],
+      "bytes": 256,
+      "sha256": "3504056b8d59b75859fd106253072dcda8d4aa01de2e713b761359dba8a12749"
+    },
+    {
+      "kind": "status",
+      "id": "feared",
+      "slug": "feared",
+      "path": "sprites/icons/statuses/feared.png",
+      "sprite": "stat_b_fear",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        700,
+        16,
+        16
+      ],
+      "bytes": 260,
+      "sha256": "1b60ddf2097ed79adbe2e59705836a887bd3be8937b6d24aabbbefbcbf6eebdf"
+    },
+    {
+      "kind": "status",
+      "id": "frozen",
+      "slug": "frozen",
+      "path": "sprites/icons/statuses/frozen.png",
+      "sprite": "stat_b_frozen",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        724,
+        16,
+        16
+      ],
+      "bytes": 247,
+      "sha256": "f01d42f1e68aaa04e79c8ac1cb60a73f901af597d288e391fe78af3738add842"
+    },
+    {
+      "kind": "status",
+      "id": "immune",
+      "slug": "immune",
+      "path": "sprites/icons/statuses/immune.png",
+      "sprite": "stat_g_immunity",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1348,
+        16,
+        16
+      ],
+      "bytes": 281,
+      "sha256": "11d73485246526501309a6323847b601b3d4c9feaeb52173f85bd0abc1cf4fea"
+    },
+    {
+      "kind": "status",
+      "id": "inverted",
+      "slug": "inverted",
+      "path": "sprites/icons/statuses/inverted.png",
+      "sprite": "stat_b_inverted",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        748,
+        16,
+        16
+      ],
+      "bytes": 265,
+      "sha256": "5ce994dc2cb3248811e3e23a0fa79e04ff55d17e939a8ef220a5c5219b88e8c6"
+    },
+    {
+      "kind": "status",
+      "id": "invisible",
+      "slug": "invisible",
+      "path": "sprites/icons/statuses/invisible.png",
+      "sprite": "stat_g_invisible",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1372,
+        16,
+        16
+      ],
+      "bytes": 251,
+      "sha256": "309913a8e127c6a0580b23e727c65381590481a99155fc7a242e24980520fc77"
+    },
+    {
+      "kind": "status",
+      "id": "leeching",
+      "slug": "leeching",
+      "path": "sprites/icons/statuses/leeching.png",
+      "sprite": "stat_g_leech",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1396,
+        16,
+        16
+      ],
+      "bytes": 242,
+      "sha256": "738b52e01d7d894f5653d5c90f53fbf61033d751f4ea7951314b68876752699c"
+    },
+    {
+      "kind": "status",
+      "id": "mania",
+      "slug": "mania",
+      "path": "sprites/icons/statuses/mania.png",
+      "sprite": "debuff_mania",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        652,
+        1628,
+        16,
+        16
+      ],
+      "bytes": 278,
+      "sha256": "67277c590b1f831ff19d0448e4450c47dc08a445e26c6b5e54b9b680200f41b1"
+    },
+    {
+      "kind": "status",
+      "id": "mending",
+      "slug": "mending",
+      "path": "sprites/icons/statuses/mending.png",
+      "sprite": "stat_g_mend",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1420,
+        16,
+        16
+      ],
+      "bytes": 279,
+      "sha256": "dfe0e4df146feb8ea21af01da92f8204b5422d426e573813556cb26ff4f07ca8"
+    },
+    {
+      "kind": "status",
+      "id": "poisoned",
+      "slug": "poisoned",
+      "path": "sprites/icons/statuses/poisoned.png",
+      "sprite": "stat_b_poison",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        772,
+        16,
+        16
+      ],
+      "bytes": 261,
+      "sha256": "4642e2c296791e892b37ff2c0232df3e1ce3f97ada0d0953cae65b9d8abb6dee"
+    },
+    {
+      "kind": "status",
+      "id": "proficient",
+      "slug": "proficient",
+      "path": "sprites/icons/statuses/proficient.png",
+      "sprite": "stat_g_proficient",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1444,
+        16,
+        16
+      ],
+      "bytes": 261,
+      "sha256": "d2ed860a5aa5bbd86207d43402f420658d3f55d913d1c5706cf040927b7df3d9"
+    },
+    {
+      "kind": "status",
+      "id": "protected",
+      "slug": "protected",
+      "path": "sprites/icons/statuses/protected.png",
+      "sprite": "stat_g_protect",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1468,
+        16,
+        16
+      ],
+      "bytes": 223,
+      "sha256": "bb7dd5b3a6ba0b1d06359e62650307fc258178a7ea7b3c24b5e6ced5548698df"
+    },
+    {
+      "kind": "status",
+      "id": "rebirth",
+      "slug": "rebirth",
+      "path": "sprites/icons/statuses/rebirth.png",
+      "sprite": "stat_g_rebirth",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1492,
+        16,
+        16
+      ],
+      "bytes": 268,
+      "sha256": "2a0045bc7c2d3acaaab7fda4aa775a6fa93462a0be19c5404b777200eb14bcb0"
+    },
+    {
+      "kind": "status",
+      "id": "repelling",
+      "slug": "repelling",
+      "path": "sprites/icons/statuses/repelling.png",
+      "sprite": "stat_g_resistant",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1516,
+        16,
+        16
+      ],
+      "bytes": 272,
+      "sha256": "33ad04d9abff82ea893a50ef2c396e7847083ca03b42a7574ac72d472a0eec73"
+    },
+    {
+      "kind": "status",
+      "id": "savage",
+      "slug": "savage",
+      "path": "sprites/icons/statuses/savage.png",
+      "sprite": "stat_g_savage",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1540,
+        16,
+        16
+      ],
+      "bytes": 297,
+      "sha256": "c6ae40d15bdf612e03e7fd0703683ebd9299b73418fb27f6f53ac6efef16fb59"
+    },
+    {
+      "kind": "status",
+      "id": "scorned",
+      "slug": "scorned",
+      "path": "sprites/icons/statuses/scorned.png",
+      "sprite": "stat_b_scorn",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        964,
+        16,
+        16
+      ],
+      "bytes": 339,
+      "sha256": "0144e252d125fc99fd92e6d240ae115b28238a07cd7c486bd6aa9dfe05c177e2"
+    },
+    {
+      "kind": "status",
+      "id": "shelled",
+      "slug": "shelled",
+      "path": "sprites/icons/statuses/shelled.png",
+      "sprite": "stat_g_shell",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1564,
+        16,
+        16
+      ],
+      "bytes": 282,
+      "sha256": "bb06e48b989ef2f48afd5a173b65abf38df0b8cd47981f46582d1db48f3182f5"
+    },
+    {
+      "kind": "status",
+      "id": "silenced",
+      "slug": "silenced",
+      "path": "sprites/icons/statuses/silenced.png",
+      "sprite": "stat_b_silence",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        988,
+        16,
+        16
+      ],
+      "bytes": 281,
+      "sha256": "659ec080fd08b65becbde4a9ad83856984e83ee5d2bf1841f3dcf10ebb1202f6"
+    },
+    {
+      "kind": "status",
+      "id": "sleeping",
+      "slug": "sleeping",
+      "path": "sprites/icons/statuses/sleeping.png",
+      "sprite": "stat_b_sleep",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1012,
+        16,
+        16
+      ],
+      "bytes": 268,
+      "sha256": "f1bbfb71cdfd7e1123377d0f9d07e97a881bc9b2b9194f0d29c537a07358aa35"
+    },
+    {
+      "kind": "status",
+      "id": "snared",
+      "slug": "snared",
+      "path": "sprites/icons/statuses/snared.png",
+      "sprite": "stat_b_snare",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1036,
+        16,
+        16
+      ],
+      "bytes": 259,
+      "sha256": "d18377a4f0ef0e9b16a728bc9cc8a6c0ec8ed4a76ecd5d1ff2cb7b43fb73db6f"
+    },
+    {
+      "kind": "status",
+      "id": "splashing",
+      "slug": "splashing",
+      "path": "sprites/icons/statuses/splashing.png",
+      "sprite": "stat_g_splash",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1588,
+        16,
+        16
+      ],
+      "bytes": 299,
+      "sha256": "485e24a4368594da74d8055ef0683af657e26aabb9db71f2004b160f3d6deaae"
+    },
+    {
+      "kind": "status",
+      "id": "stone",
+      "slug": "stone",
+      "path": "sprites/icons/statuses/stone.png",
+      "sprite": "stat_b_stone",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1060,
+        16,
+        16
+      ],
+      "bytes": 248,
+      "sha256": "02a2ad6f27b1fe1c863d06ef16d54a56c69a88baf2d9f71f1c8f6044d9c1bc8e"
+    },
+    {
+      "kind": "status",
+      "id": "taunting",
+      "slug": "taunting",
+      "path": "sprites/icons/statuses/taunting.png",
+      "sprite": "stat_g_taunt",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1612,
+        16,
+        16
+      ],
+      "bytes": 205,
+      "sha256": "90f655460474cf3ae1ac80a33cb877409a3d89142495b16b61a523456ea99e0b"
+    },
+    {
+      "kind": "status",
+      "id": "vulnerable",
+      "slug": "vulnerable",
+      "path": "sprites/icons/statuses/vulnerable.png",
+      "sprite": "stat_b_vulnerable",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1108,
+        16,
+        16
+      ],
+      "bytes": 264,
+      "sha256": "4c29d119f52d466c5f944fbfb0c4b24ece568289a5db51a885fea7daa3b6e382"
+    },
+    {
+      "kind": "status",
+      "id": "warded",
+      "slug": "warded",
+      "path": "sprites/icons/statuses/warded.png",
+      "sprite": "stat_g_ward",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1636,
+        16,
+        16
+      ],
+      "bytes": 265,
+      "sha256": "406b5fdc03d0efbadcf1e2bcfc56f395251e3fe54653800c41aaa24610206cc5"
+    },
+    {
+      "kind": "status",
+      "id": "weak",
+      "slug": "weak",
+      "path": "sprites/icons/statuses/weak.png",
+      "sprite": "stat_b_weak",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1132,
+        16,
+        16
+      ],
+      "bytes": 273,
+      "sha256": "7976c45cebea79194b5b55b95a0c3a5fa3e21dec076a6646d3d0c06758857b8d"
+    },
+    {
+      "kind": "class",
+      "id": "chaos",
+      "slug": "chaos",
+      "path": "sprites/icons/classes/chaos.png",
+      "sprite": "class_chaos",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1862,
+        532,
+        16,
+        16
+      ],
+      "bytes": 152,
+      "sha256": "0a10d3dc30c7381cdecbf6a7111516f797215b23a4808b81f34cab9a6607adf1"
+    },
+    {
+      "kind": "class",
+      "id": "death",
+      "slug": "death",
+      "path": "sprites/icons/classes/death.png",
+      "sprite": "class_death",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1094,
+        720,
+        16,
+        16
+      ],
+      "bytes": 210,
+      "sha256": "2aed6784c3d02e4ded01de986f59085f66535acb73e49e65c9f90df04fc0cfb0"
+    },
+    {
+      "kind": "class",
+      "id": "life",
+      "slug": "life",
+      "path": "sprites/icons/classes/life.png",
+      "sprite": "class_life",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1118,
+        576,
+        16,
+        16
+      ],
+      "bytes": 183,
+      "sha256": "515c9fe56825eb8a4c36d05707d5bb21f3d792023036369d90f372fdb5e1ac0f"
+    },
+    {
+      "kind": "class",
+      "id": "nature",
+      "slug": "nature",
+      "path": "sprites/icons/classes/nature.png",
+      "sprite": "class_nature",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        2006,
+        580,
+        16,
+        16
+      ],
+      "bytes": 241,
+      "sha256": "7c902b3cb6d1c91949584dc4e1116c0aa24fcbd397133cc6d4c2adcf64d9c745"
+    },
+    {
+      "kind": "class",
+      "id": "sorcery",
+      "slug": "sorcery",
+      "path": "sprites/icons/classes/sorcery.png",
+      "sprite": "class_sorcery",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1334,
+        761,
+        16,
+        16
+      ],
+      "bytes": 169,
+      "sha256": "b7d5598e5798fe03880ac2144fe5ed6e28569524eefcbbb5cfd67004b677d0dc"
+    },
+    {
+      "kind": "stat",
+      "id": "attack",
+      "slug": "attack",
+      "path": "sprites/icons/stats/attack.png",
+      "sprite": "stat_atk",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        460,
+        16,
+        16
+      ],
+      "bytes": 153,
+      "sha256": "af0bbb3614b19a5ffbdb68a17ec7ca94f84176bd591ddb5da642a5e973070e0b"
+    },
+    {
+      "kind": "stat",
+      "id": "defense",
+      "slug": "defense",
+      "path": "sprites/icons/stats/defense.png",
+      "sprite": "stat_def",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1156,
+        16,
+        16
+      ],
+      "bytes": 143,
+      "sha256": "56caef297f2de8ab0daefddd586e500579a9e1ab63b809bdde2758e66f31766f"
+    },
+    {
+      "kind": "stat",
+      "id": "health",
+      "slug": "health",
+      "path": "sprites/icons/stats/health.png",
+      "sprite": "stat_hlt",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1660,
+        16,
+        16
+      ],
+      "bytes": 168,
+      "sha256": "0ce9c059f6c67980cb54d73c4db2839f1b69a499c5a7d153fe29cfb04303b4ba"
+    },
+    {
+      "kind": "stat",
+      "id": "intelligence",
+      "slug": "intelligence",
+      "path": "sprites/icons/stats/intelligence.png",
+      "sprite": "stat_int",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1684,
+        16,
+        16
+      ],
+      "bytes": 141,
+      "sha256": "4e3666170328316e2b408aef6a0b7571e58c4044047fc8e6b14224663c5b8c06"
+    },
+    {
+      "kind": "stat",
+      "id": "mana",
+      "slug": "mana",
+      "path": "sprites/icons/stats/mana.png",
+      "sprite": "stat_mna",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        484,
+        76,
+        16,
+        16
+      ],
+      "bytes": 170,
+      "sha256": "00b09d8254310aef2cb71fe6a8941638ed6eab4680cabd5fcdf9001a431abcb6"
+    },
+    {
+      "kind": "stat",
+      "id": "speed",
+      "slug": "speed",
+      "path": "sprites/icons/stats/speed.png",
+      "sprite": "stat_spd",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        484,
+        100,
+        16,
+        16
+      ],
+      "bytes": 171,
+      "sha256": "298bdb5c7f8abb5efbd46b9f71b7ee519de8956cd445b1e2e065fb7cbdfae38a"
+    },
+    {
+      "kind": "resource",
+      "id": "brimstone",
+      "slug": "brimstone",
+      "path": "sprites/icons/resources/brimstone.png",
+      "sprite": "resource_brimstone",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        316,
+        148,
+        16,
+        16
+      ],
+      "bytes": 193,
+      "sha256": "6170d9da1810d1a5e1a643cd448bd540fc224ae6f8af05a563ce009c81b2664c"
+    },
+    {
+      "kind": "resource",
+      "id": "crystal",
+      "slug": "crystal",
+      "path": "sprites/icons/resources/crystal.png",
+      "sprite": "resource_crystal",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        316,
+        172,
+        16,
+        16
+      ],
+      "bytes": 211,
+      "sha256": "3de76708e95edb4638564d8b496a0ac9bdedab64c81cb89d74fe57fe7d84e07e"
+    },
+    {
+      "kind": "resource",
+      "id": "essence",
+      "slug": "essence",
+      "path": "sprites/icons/resources/essence.png",
+      "sprite": "resource_essence",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        316,
+        196,
+        16,
+        16
+      ],
+      "bytes": 231,
+      "sha256": "a670468f6714b4ff39ef28f55d2d109592885ef738931d8b71db6e1648b7f55f"
+    },
+    {
+      "kind": "resource",
+      "id": "granite",
+      "slug": "granite",
+      "path": "sprites/icons/resources/granite.png",
+      "sprite": "resource_granite",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        316,
+        220,
+        16,
+        16
+      ],
+      "bytes": 231,
+      "sha256": "4377cc4edff606490aacca08273f6891b80bccfff6679909fa8ee0184f86af55"
+    },
+    {
+      "kind": "resource",
+      "id": "power",
+      "slug": "power",
+      "path": "sprites/icons/resources/power.png",
+      "sprite": "resource_power",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        316,
+        244,
+        16,
+        16
+      ],
+      "bytes": 114,
+      "sha256": "963c2d7cc980f1d7ab35eadcaf7c59115a17d0d3322a5f16ab1a1829b1659e0a"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:animator",
+      "slug": "animator",
+      "path": "sprites/icons/specs/animator.png",
+      "sprite": "spec_animator",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1300,
+        16,
+        16
+      ],
+      "bytes": 184,
+      "sha256": "4d416177b2d5e833c937d45010af37158797b70404274f320642201a281fc2b5"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:antiquarian",
+      "slug": "antiquarian",
+      "path": "sprites/icons/specs/antiquarian.png",
+      "sprite": "spec_antiquarian",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1324,
+        16,
+        16
+      ],
+      "bytes": 169,
+      "sha256": "0c1a281bbac371a9d7a820bbba85e4a5efc13e1b9dc491ab6a16e159faf7a18c"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:astrologer",
+      "slug": "astrologer",
+      "path": "sprites/icons/specs/astrologer.png",
+      "sprite": "spec_astrologer",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1348,
+        16,
+        16
+      ],
+      "bytes": 202,
+      "sha256": "830352046e0ce85a1b11f762ea7ab197a3b87cc4de5369c214efc3bd5218d651"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:bloodmage",
+      "slug": "bloodmage",
+      "path": "sprites/icons/specs/bloodmage.png",
+      "sprite": "spec_bloodmage",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1372,
+        16,
+        16
+      ],
+      "bytes": 161,
+      "sha256": "40921955288383dca4721a0685c6ebd28e67705802c22f25c313b1f24f0e05bd"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:brewmaster",
+      "slug": "brewmaster",
+      "path": "sprites/icons/specs/brewmaster.png",
+      "sprite": "spec_brewmaster",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1396,
+        16,
+        16
+      ],
+      "bytes": 255,
+      "sha256": "ce386fa8453b72d6b68158719929a0abb417523c003b5c81aab82b64870e4a20"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:cabalist",
+      "slug": "cabalist",
+      "path": "sprites/icons/specs/cabalist.png",
+      "sprite": "spec_cabalist",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1420,
+        16,
+        16
+      ],
+      "bytes": 200,
+      "sha256": "8d484d83c397ba92460206b7476bb78dfa73e72640bf83b5839c00916d79e300"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:cleric",
+      "slug": "cleric",
+      "path": "sprites/icons/specs/cleric.png",
+      "sprite": "spec_cleric",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1444,
+        16,
+        16
+      ],
+      "bytes": 197,
+      "sha256": "29e9ca9cf27b3f20979e797ee91739ee3432f3065abc913dd4c282c9c86fd7e1"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:defiler",
+      "slug": "defiler",
+      "path": "sprites/icons/specs/defiler.png",
+      "sprite": "spec_occultist",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1924,
+        16,
+        16
+      ],
+      "bytes": 251,
+      "sha256": "607771130a034b5ee3269286f87e55369a04414944214ae4b4cdc8d9f1c4f114"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:demonologist",
+      "slug": "demonologist",
+      "path": "sprites/icons/specs/demonologist.png",
+      "sprite": "spec_demonologist",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1492,
+        16,
+        16
+      ],
+      "bytes": 216,
+      "sha256": "18f50e1dd5e8e023dc9bacd4ca8dd2a2b9249268b6f7c39829e8e112ab3bd2c9"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:deprived",
+      "slug": "deprived",
+      "path": "sprites/icons/specs/deprived.png",
+      "sprite": "spec_deprived",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1516,
+        16,
+        16
+      ],
+      "bytes": 198,
+      "sha256": "55e4b4adbb3e1826a2a826e6fc8c8592b2442e23194c1fd71b14d75406fda703"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:doombringer",
+      "slug": "doombringer",
+      "path": "sprites/icons/specs/doombringer.png",
+      "sprite": "spec_doombringer",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1540,
+        16,
+        16
+      ],
+      "bytes": 239,
+      "sha256": "5807cbfc67481b09e9468e75901b77b8168b9288cb86b7ff5cdba59781c18433"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:dreamshade",
+      "slug": "dreamshade",
+      "path": "sprites/icons/specs/dreamshade.png",
+      "sprite": "spec_dreamshade",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1564,
+        16,
+        16
+      ],
+      "bytes": 246,
+      "sha256": "6844757c58773dbcaea56ee85da277cdd7d0b19954eae5b91d569b39d9b7fbc2"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:druid",
+      "slug": "druid",
+      "path": "sprites/icons/specs/druid.png",
+      "sprite": "spec_druid",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1588,
+        16,
+        16
+      ],
+      "bytes": 225,
+      "sha256": "f32e6fb1a230a1936f00675465b1af567df8ec469025a8c178e760936a0cbf4f"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:engineer",
+      "slug": "engineer",
+      "path": "sprites/icons/specs/engineer.png",
+      "sprite": "spec_engineer",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1612,
+        16,
+        16
+      ],
+      "bytes": 244,
+      "sha256": "bf18996223e4e064590b58fce3179344391070a731fcae4a48dd0d838a34cf23"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:evoker",
+      "slug": "evoker",
+      "path": "sprites/icons/specs/evoker.png",
+      "sprite": "spec_evoker",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1636,
+        16,
+        16
+      ],
+      "bytes": 163,
+      "sha256": "adda70976058021072ae8aa71c2320d4341a652687fe024a1fec1217801101cc"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:fanatic",
+      "slug": "fanatic",
+      "path": "sprites/icons/specs/fanatic.png",
+      "sprite": "spec_fanatic",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1660,
+        16,
+        16
+      ],
+      "bytes": 242,
+      "sha256": "62ccaf6d9a11495ab13658f92205b2b9550b2c00e9f208bf2ce9fc521942def7"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:gladiator",
+      "slug": "gladiator",
+      "path": "sprites/icons/specs/gladiator.png",
+      "sprite": "spec_gladiator",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1684,
+        16,
+        16
+      ],
+      "bytes": 244,
+      "sha256": "3e11a88f067fa23eacba54c437f29b8be35a39227698285118aea074d8635225"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:graveborn",
+      "slug": "graveborn",
+      "path": "sprites/icons/specs/graveborn.png",
+      "sprite": "spec_graveborn",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1708,
+        16,
+        16
+      ],
+      "bytes": 216,
+      "sha256": "cfcfe8687d187f1eb0a378f12ce14ed5843f06db4505a3e74140d545595ddb7a"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:grovetender",
+      "slug": "grovetender",
+      "path": "sprites/icons/specs/grovetender.png",
+      "sprite": "spec_grovetender",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1732,
+        16,
+        16
+      ],
+      "bytes": 231,
+      "sha256": "fa036dd6dff95ced5832b4791f486b35f9b000c4cbf9382591eefd9c02583f85"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:hell-knight",
+      "slug": "hell-knight",
+      "path": "sprites/icons/specs/hell-knight.png",
+      "sprite": "spec_hellknight",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1756,
+        16,
+        16
+      ],
+      "bytes": 254,
+      "sha256": "d7aea858fa1ef964e695ba10ad33018e5fd90c788ee4143a3d9f1c5eaa5a957c"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:inquisitor",
+      "slug": "inquisitor",
+      "path": "sprites/icons/specs/inquisitor.png",
+      "sprite": "spec_inquisitor",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1780,
+        16,
+        16
+      ],
+      "bytes": 257,
+      "sha256": "265c2e5a1fbbf0e3ed246282b34a9e6887635f648125b8743d43142fbf808434"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:mermaid",
+      "slug": "mermaid",
+      "path": "sprites/icons/specs/mermaid.png",
+      "sprite": "spec_mermaid",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1804,
+        16,
+        16
+      ],
+      "bytes": 235,
+      "sha256": "43e45713d4eda26e49ed48f72429637256903b39ce916780f2cfef439e0ced6e"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:mesmerist",
+      "slug": "mesmerist",
+      "path": "sprites/icons/specs/mesmerist.png",
+      "sprite": "spec_mesmerist",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1828,
+        16,
+        16
+      ],
+      "bytes": 225,
+      "sha256": "2860084737627c2d3200fc9107bd3ffe8fd3d6a022863af91dfefa3f54d75241"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:mime",
+      "slug": "mime",
+      "path": "sprites/icons/specs/mime.png",
+      "sprite": "spec_mime",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1852,
+        16,
+        16
+      ],
+      "bytes": 223,
+      "sha256": "11c8bd1462b773733f524ae6688f735bafc4efc73fa7982c58a762111c3bdfe8"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:monk",
+      "slug": "monk",
+      "path": "sprites/icons/specs/monk.png",
+      "sprite": "spec_monk",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1876,
+        16,
+        16
+      ],
+      "bytes": 208,
+      "sha256": "9bdee671ac5e7ab56ca2b6d19d90f8bd8deb4665368de7d204d03ecb64b4147a"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:necromancer",
+      "slug": "necromancer",
+      "path": "sprites/icons/specs/necromancer.png",
+      "sprite": "spec_necromancer",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1900,
+        16,
+        16
+      ],
+      "bytes": 171,
+      "sha256": "4be503e4174a96f08f4b35f13bfa1c57706db9c73d6d2e3263b3f05b6c7e06bc"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:paladin",
+      "slug": "paladin",
+      "path": "sprites/icons/specs/paladin.png",
+      "sprite": "spec_paladin",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1948,
+        16,
+        16
+      ],
+      "bytes": 219,
+      "sha256": "4a8490c35ff79b857fd6855c7f82a68be6c3c446225b5308076f3b3c77f55abd"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:pariah",
+      "slug": "pariah",
+      "path": "sprites/icons/specs/pariah.png",
+      "sprite": "spec_pariah",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1972,
+        16,
+        16
+      ],
+      "bytes": 204,
+      "sha256": "3ec01d0af48b855222efda699e6726123e7363ffd09cea7d16d4b4b6774971df"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:purgatorian",
+      "slug": "purgatorian",
+      "path": "sprites/icons/specs/purgatorian.png",
+      "sprite": "spec_purgatorian",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1996,
+        16,
+        16
+      ],
+      "bytes": 200,
+      "sha256": "7802cafd6b5d6caed8bbb6fc47483ed9afd6387e2770177b89e1133de47616d3"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:pyromancer",
+      "slug": "pyromancer",
+      "path": "sprites/icons/specs/pyromancer.png",
+      "sprite": "spec_pyromancer",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        2020,
+        16,
+        16
+      ],
+      "bytes": 211,
+      "sha256": "f73a0c370b15ebb671e1d9ea92a8da6b45c7431edc477cc6f7e7fcdba213d41e"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:reaver",
+      "slug": "reaver",
+      "path": "sprites/icons/specs/reaver.png",
+      "sprite": "spec_reaver",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        436,
+        4,
+        16,
+        16
+      ],
+      "bytes": 222,
+      "sha256": "fc44b368751ca7a75c3d107823832fabcba93ff4afea7b99986ac68fdfb65490"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:royal",
+      "slug": "royal",
+      "path": "sprites/icons/specs/royal.png",
+      "sprite": "spec_royal",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        436,
+        28,
+        16,
+        16
+      ],
+      "bytes": 227,
+      "sha256": "f2cf2fa1658e775ddc5de65581929dc974a0112e15bbafb6ad48b478b115ed70"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:rune-knight",
+      "slug": "rune-knight",
+      "path": "sprites/icons/specs/rune-knight.png",
+      "sprite": "spec_deathknight",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        412,
+        1468,
+        16,
+        16
+      ],
+      "bytes": 242,
+      "sha256": "4bfc64bf4faeb9fe5154e873dbf7e1bbf94e989f4a2ae42d7b401420e1aec4d8"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:shadowbringer",
+      "slug": "shadowbringer",
+      "path": "sprites/icons/specs/shadowbringer.png",
+      "sprite": "spec_shadowbringer",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        436,
+        52,
+        16,
+        16
+      ],
+      "bytes": 215,
+      "sha256": "6d8ae66e9b3e9fab670a3fb153b1d4f6ea77217ccfcdc521612034ca51f2bef6"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:siegemaster",
+      "slug": "siegemaster",
+      "path": "sprites/icons/specs/siegemaster.png",
+      "sprite": "spec_siegemaster",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        436,
+        76,
+        16,
+        16
+      ],
+      "bytes": 225,
+      "sha256": "be9262d6778407e6f2171a2a930d1cf8cf2ad58d70067d84a6e474d3b126cb82"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:sorcerer",
+      "slug": "sorcerer",
+      "path": "sprites/icons/specs/sorcerer.png",
+      "sprite": "spec_sorceror",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        436,
+        100,
+        16,
+        16
+      ],
+      "bytes": 219,
+      "sha256": "80d12d67eaf8948ee89fd4dc2f6d3adf30f62c461b8078700ff6949f7ed70dd0"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:spellweaver",
+      "slug": "spellweaver",
+      "path": "sprites/icons/specs/spellweaver.png",
+      "sprite": "spec_spellweaver",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        436,
+        124,
+        16,
+        16
+      ],
+      "bytes": 258,
+      "sha256": "a11b2d529b39880a37542a3f3fc167943ace6b8bbd3a2a35cb707236919f84da"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:toxicologist",
+      "slug": "toxicologist",
+      "path": "sprites/icons/specs/toxicologist.png",
+      "sprite": "spec_toxicologist",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        436,
+        148,
+        16,
+        16
+      ],
+      "bytes": 253,
+      "sha256": "8bea79990dacc720b772c92fe284f7e20d253968c071da3561756003f17a0194"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:tribalist",
+      "slug": "tribalist",
+      "path": "sprites/icons/specs/tribalist.png",
+      "sprite": "spec_tribalist",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        436,
+        172,
+        16,
+        16
+      ],
+      "bytes": 199,
+      "sha256": "99c99b5d199dd306b347364501e55d3215546a9678a0d247f1e97a8eb8aa2abd"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:trickster",
+      "slug": "trickster",
+      "path": "sprites/icons/specs/trickster.png",
+      "sprite": "spec_trickster",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        436,
+        196,
+        16,
+        16
+      ],
+      "bytes": 190,
+      "sha256": "12ffc1da4b7b833db53ff2f0fa2beae3366d9ee62fa15cc02d72552352381eea"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:warden",
+      "slug": "warden",
+      "path": "sprites/icons/specs/warden.png",
+      "sprite": "spec_warden",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        436,
+        220,
+        16,
+        16
+      ],
+      "bytes": 216,
+      "sha256": "c8a5233dbd5c3f39a6316c08b1649d2caaff5d4d51e12818df688e83953ee58a"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:windrunner",
+      "slug": "windrunner",
+      "path": "sprites/icons/specs/windrunner.png",
+      "sprite": "spec_windrunner",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        436,
+        244,
+        16,
+        16
+      ],
+      "bytes": 212,
+      "sha256": "1e5eec554b2cd1f8dd260ecfb1722a36b20318d065f652d9e72839660db23138"
+    },
+    {
+      "kind": "spec",
+      "id": "spec:witch-doctor",
+      "slug": "witch-doctor",
+      "path": "sprites/icons/specs/witch-doctor.png",
+      "sprite": "spec_witchdoctor",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        436,
+        268,
+        16,
+        16
+      ],
+      "bytes": 274,
+      "sha256": "2ac5b91cbce887ec5c7e01841aec4f2038e7e2bcd96d8e35b56259a1494e320b"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:5740-ng",
+      "slug": "5740-ng",
+      "path": "sprites/icons/relics/5740-ng.png",
+      "sprite": "relicW_r080_5740ng",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1295,
+        2014,
+        32,
+        32
+      ],
+      "bytes": 349,
+      "sha256": "5fa2c9c08443d6453cd307ac0d54e8d61ad7a8cdcfe6d4ee4fe3764a0a1580c2"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:amalgam",
+      "slug": "amalgam",
+      "path": "sprites/icons/relics/amalgam.png",
+      "sprite": "relicW_tmeremrgo_amalgam",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        1298,
+        32,
+        32
+      ],
+      "bytes": 378,
+      "sha256": "d3dc1c6e244cca0f67e8eb5c3ba34400965c5df168bf6d2681d024fdf0fb4465"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:arbiter",
+      "slug": "arbiter",
+      "path": "sprites/icons/relics/arbiter.png",
+      "sprite": "relicW_surathli_arbiter",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        1082,
+        32,
+        32
+      ],
+      "bytes": 546,
+      "sha256": "245f9275f8048e37695576a761c58c77a0177220d4393354f3b06f24c768d543"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:asskicker",
+      "slug": "asskicker",
+      "path": "sprites/icons/relics/asskicker.png",
+      "sprite": "relicW_torun_asskicker",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        1370,
+        32,
+        32
+      ],
+      "bytes": 422,
+      "sha256": "7ddbbcab0e1d9c62be365d431ea775c44a3a71f2369a0953302b246d4f4a01ae"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:blazefury",
+      "slug": "blazefury",
+      "path": "sprites/icons/relics/blazefury.png",
+      "sprite": "relicW_vulcanar_blazefury",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1342,
+        1690,
+        32,
+        32
+      ],
+      "bytes": 420,
+      "sha256": "299d13acafb87a66a6a9fb4221097c88a7f97e773d0a953f02241d8378852fff"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:bloodseeker",
+      "slug": "bloodseeker",
+      "path": "sprites/icons/relics/bloodseeker.png",
+      "sprite": "relicW_mortem_bloodseeker",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1223,
+        2006,
+        32,
+        32
+      ],
+      "bytes": 267,
+      "sha256": "be581868b5f1cf5cd1011054ed87852cec99bc85593e34bb701181cf9515a1eb"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:brambleskin",
+      "slug": "brambleskin",
+      "path": "sprites/icons/relics/brambleskin.png",
+      "sprite": "relicW_genaros_brambleskin",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1306,
+        1870,
+        32,
+        32
+      ],
+      "bytes": 466,
+      "sha256": "68434c05accb9aab8dbb177309dde5ca53d7ad1a1acc8ec7ea287bd824f6325f"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:dusk-dawn",
+      "slug": "dusk-dawn",
+      "path": "sprites/icons/relics/dusk-dawn.png",
+      "sprite": "relicW_venedon_duskanddawn",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1342,
+        1546,
+        32,
+        32
+      ],
+      "bytes": 498,
+      "sha256": "1402fbd27686a0e93de5c9798a27cf387735aad1a86b2d09d8ea658097af545b"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:fable",
+      "slug": "fable",
+      "path": "sprites/icons/relics/fable.png",
+      "sprite": "relicW_shallan_fable",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        1010,
+        32,
+        32
+      ],
+      "bytes": 413,
+      "sha256": "0e06c8039083b42143d272bc14d9056e97260cf0ca6c4ac631af41e9e1f9d062"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:fatum-fortuna",
+      "slug": "fatum-fortuna",
+      "path": "sprites/icons/relics/fatum-fortuna.png",
+      "sprite": "relicW_reclusa_fatumandfortuna",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        866,
+        32,
+        32
+      ],
+      "bytes": 597,
+      "sha256": "796f46af41b8cf88c612feb0cc8e2359dca5c003393de983c944ec4902696d42"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:ferro",
+      "slug": "ferro",
+      "path": "sprites/icons/relics/ferro.png",
+      "sprite": "relicW_gonfurian_ferro",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        614,
+        32,
+        32
+      ],
+      "bytes": 347,
+      "sha256": "e53e55d8fdb0860965415e7ecae0848728b4cebdf03229f414efba1a54d6e759"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:fleshripper",
+      "slug": "fleshripper",
+      "path": "sprites/icons/relics/fleshripper.png",
+      "sprite": "relicW_tartarith_fleshripper",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        1154,
+        32,
+        32
+      ],
+      "bytes": 394,
+      "sha256": "4c635b6fe112288754cf3a4cfd6c7d32a483c0a9ebf94f05083cfa9ed5fc5c6f"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:hanti-jihi",
+      "slug": "hanti-jihi",
+      "path": "sprites/icons/relics/hanti-jihi.png",
+      "sprite": "relicW_perdition_hantiandjihi",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        758,
+        32,
+        32
+      ],
+      "bytes": 368,
+      "sha256": "66547f2e787b533748ca5330193e92817a51620ec4901845830f8d0fce2ee9ce"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:lamora",
+      "slug": "lamora",
+      "path": "sprites/icons/relics/lamora.png",
+      "sprite": "relicW_friden_lamora",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        578,
+        32,
+        32
+      ],
+      "bytes": 370,
+      "sha256": "4dd2873c9ec935dabb6811367041a217a14e629264fe3af2813555c3270e361c"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:materium",
+      "slug": "materium",
+      "path": "sprites/icons/relics/materium.png",
+      "sprite": "relicW_aurum_materium",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        470,
+        32,
+        32
+      ],
+      "bytes": 477,
+      "sha256": "396dc61b030a8668eea512aef7b148a8f2653ce3ef15e0b27c935413c87b8814"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:moonfire-sunfury",
+      "slug": "moonfire-sunfury",
+      "path": "sprites/icons/relics/moonfire-sunfury.png",
+      "sprite": "relicW_vertraag_moonfiresunfury",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1342,
+        1618,
+        32,
+        32
+      ],
+      "bytes": 349,
+      "sha256": "abff955248c50231a54910f25a5c88017bab44df2e5f7ddb583603ef5352c159"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:mutatias",
+      "slug": "mutatias",
+      "path": "sprites/icons/relics/mutatias.png",
+      "sprite": "relicW_alexandria_mutatias",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        362,
+        32,
+        32
+      ],
+      "bytes": 430,
+      "sha256": "16fa3c403626802eba3a0586f5d02f784d0dd13b0ccfd93ae925c26d0486a132"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:petra-aes",
+      "slug": "petra-aes",
+      "path": "sprites/icons/relics/petra-aes.png",
+      "sprite": "relicW_meraxis_petraandaes",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1270,
+        1978,
+        32,
+        32
+      ],
+      "bytes": 521,
+      "sha256": "0df0c38fa108ffe5d188940581267058dd4ed3842022b9ce8a57817807befba9"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:prime-ventus",
+      "slug": "prime-ventus",
+      "path": "sprites/icons/relics/prime-ventus.png",
+      "sprite": "relicW_aeolian_primeandventus",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        326,
+        32,
+        32
+      ],
+      "bytes": 576,
+      "sha256": "8ccf21d531ef8c7719ab273790bc8558f60f8cc5e5709874b3eb88af7a04763e"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:ribcracker",
+      "slug": "ribcracker",
+      "path": "sprites/icons/relics/ribcracker.png",
+      "sprite": "relicW_ariamaki_ribcracker",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1306,
+        1726,
+        32,
+        32
+      ],
+      "bytes": 460,
+      "sha256": "476ad3b65b8707ba059bed9575aa67278e2c89ddcab97ee1de89b21e0c470b3f"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:ripplevein",
+      "slug": "ripplevein",
+      "path": "sprites/icons/relics/ripplevein.png",
+      "sprite": "relicW_muse_ripplevein",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1306,
+        1978,
+        32,
+        32
+      ],
+      "bytes": 231,
+      "sha256": "b9abfd6653e2d5304c401f211352af9263b162ce6ec2fc388cc636f2ecca6d38"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:rosenthorne",
+      "slug": "rosenthorne",
+      "path": "sprites/icons/relics/rosenthorne.png",
+      "sprite": "relicW_erebyss_rosenthorne",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        542,
+        32,
+        32
+      ],
+      "bytes": 302,
+      "sha256": "b29316d4bbf8473646995c97cc14b6ad66bfe3b11630d3e7318900fe4e09c967"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:salus",
+      "slug": "salus",
+      "path": "sprites/icons/relics/salus.png",
+      "sprite": "relicW_lister_salus",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1270,
+        1942,
+        32,
+        32
+      ],
+      "bytes": 506,
+      "sha256": "41bcc9b70487ad32aac765c91856354b21feac13b8a812437ab998e4dbf72791"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:starwrath",
+      "slug": "starwrath",
+      "path": "sprites/icons/relics/starwrath.png",
+      "sprite": "relicW_yseros_starwrath",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1342,
+        1726,
+        32,
+        32
+      ],
+      "bytes": 405,
+      "sha256": "3779a5d55b7ed03e17f850686dac10e05601d8c150dd0b31217569110d8f6262"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:temptation",
+      "slug": "temptation",
+      "path": "sprites/icons/relics/temptation.png",
+      "sprite": "relicW_regalis_temptation",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        902,
+        32,
+        32
+      ],
+      "bytes": 421,
+      "sha256": "5a4cd72434d4e61ab5d1381ede488320c8ec0f4cdef634221876d43e411ddf8a"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:thousand-needles",
+      "slug": "thousand-needles",
+      "path": "sprites/icons/relics/thousand-needles.png",
+      "sprite": "relicW_apocranox_1kneedles",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1270,
+        1726,
+        32,
+        32
+      ],
+      "bytes": 480,
+      "sha256": "55715cf11449912a6211b4c67d701158b1811984888f600153d8dc0ab335daa5"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:triumvir",
+      "slug": "triumvir",
+      "path": "sprites/icons/relics/triumvir.png",
+      "sprite": "relicW_zonte_triumvir",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1342,
+        1834,
+        32,
+        32
+      ],
+      "bytes": 475,
+      "sha256": "5b53109abac7b1d4e6772b936929114f3534dd04f5d92edf7bbbf15931c7612e"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:vitreous",
+      "slug": "vitreous",
+      "path": "sprites/icons/relics/vitreous.png",
+      "sprite": "relicW_anneltha_vitreous",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        398,
+        32,
+        32
+      ],
+      "bytes": 349,
+      "sha256": "befbf356c5cb114a13ae38305de4b93943e7ac895a34e73461c4c272609eeaa6"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:void-essence",
+      "slug": "void-essence",
+      "path": "sprites/icons/relics/void-essence.png",
+      "sprite": "relicW_caliban_voidessence",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1270,
+        1834,
+        32,
+        32
+      ],
+      "bytes": 468,
+      "sha256": "bdcc50532c0b2510fbfd311c95b5de711942b36fe5167c0bbe1f04c507abf35a"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:whisper",
+      "slug": "whisper",
+      "path": "sprites/icons/relics/whisper.png",
+      "sprite": "relicW_tenebris_whisper",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1322,
+        1226,
+        32,
+        32
+      ],
+      "bytes": 381,
+      "sha256": "cfb281606dcaf9950c89ad26df692a15447e3ab28a3e3b4c071cec9d736b74f3"
+    },
+    {
+      "kind": "relic",
+      "id": "relic:wintermaul",
+      "slug": "wintermaul",
+      "path": "sprites/icons/relics/wintermaul.png",
+      "sprite": "relicW_azural_wintermaul",
+      "canonical": true,
+      "width": 32,
+      "height": 32,
+      "frames": 2,
+      "page": 14,
+      "source": [
+        1270,
+        1798,
+        32,
+        32
+      ],
+      "bytes": 446,
+      "sha256": "22ec8d15284cc7cb3f0e1ba8419370ac6491908d8b064d725e1b4e7e69d1d3f2"
+    },
+    {
+      "kind": "minion",
+      "id": "inner-demons",
+      "slug": "inner-demons",
+      "path": "sprites/icons/minions/inner-demons.png",
+      "sprite": "stat_m_innerdemons",
+      "canonical": false,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1948,
+        16,
+        16
+      ],
+      "bytes": 193,
+      "sha256": "9ece7bcffaa28b47ec8743fd24df3d796cdb0bb8f199fe8238a09adc0afc5c07"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:amalgamation",
+      "slug": "amalgamation",
+      "path": "sprites/icons/minions/amalgamation.png",
+      "sprite": "stat_m_amalgamation",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1708,
+        16,
+        16
+      ],
+      "bytes": 327,
+      "sha256": "839fdd2e41c769e1066cc6c82b662eb7d538a4a473f484c1f10875224ed7b529"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:animated-gem",
+      "slug": "animated-gem",
+      "path": "sprites/icons/minions/animated-gem.png",
+      "sprite": "stat_m_animatedgem",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1732,
+        16,
+        16
+      ],
+      "bytes": 280,
+      "sha256": "8306278ceab9db7effbc3dfe129d138d8022e4a169de5ab0a986651d7e3779b0"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:animated-weapon",
+      "slug": "animated-weapon",
+      "path": "sprites/icons/minions/animated-weapon.png",
+      "sprite": "stat_m_animatedweapon",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1756,
+        16,
+        16
+      ],
+      "bytes": 276,
+      "sha256": "11b1669942f4519fa9d80cf821ca1239fa3192759147749b33bd04e835cb9ff0"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:conquest",
+      "slug": "conquest",
+      "path": "sprites/icons/minions/conquest.png",
+      "sprite": "stat_m_conquest",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1780,
+        16,
+        16
+      ],
+      "bytes": 313,
+      "sha256": "7c0a7ac180a6919cbb73e5db8919fdd228bd0c81dd77485ea99075eede33f3eb"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:death",
+      "slug": "death",
+      "path": "sprites/icons/minions/death.png",
+      "sprite": "stat_m_death",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1804,
+        16,
+        16
+      ],
+      "bytes": 302,
+      "sha256": "77c5befa7d1d62b27eeb52b2d908ff674dbf5792deae2a243f9e16d9a9e5fb70"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:dire-wolves",
+      "slug": "dire-wolves",
+      "path": "sprites/icons/minions/dire-wolves.png",
+      "sprite": "stat_m_direwolf",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1828,
+        16,
+        16
+      ],
+      "bytes": 294,
+      "sha256": "1aa13e94e5b916f6b1b44cf5fb15e751e69bc6b2f13d4388a220e7e2e81f3a3e"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:doppelganger",
+      "slug": "doppelganger",
+      "path": "sprites/icons/minions/doppelganger.png",
+      "sprite": "stat_m_doppelganger",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1852,
+        16,
+        16
+      ],
+      "bytes": 262,
+      "sha256": "e7d278f4af50ccaa7a9e576073f2051004d9a520b8f4775c1b0f1bbed08e2ca1"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:famine",
+      "slug": "famine",
+      "path": "sprites/icons/minions/famine.png",
+      "sprite": "stat_m_famine",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1876,
+        16,
+        16
+      ],
+      "bytes": 279,
+      "sha256": "be9f6b45ac0fa3aa3d34bc39d7cc9898b52a1c1cdd6a7b3a64cd5640b3a8bdce"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:guardian-of-surathli",
+      "slug": "guardian-of-surathli",
+      "path": "sprites/icons/minions/guardian-of-surathli.png",
+      "sprite": "stat_m_guardianofsurathli",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1900,
+        16,
+        16
+      ],
+      "bytes": 253,
+      "sha256": "c50a3bb9696c272b5baaf7684c97373def3c7913f8fb1f3b1e498cf3bbef434e"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:illusion",
+      "slug": "illusion",
+      "path": "sprites/icons/minions/illusion.png",
+      "sprite": "stat_m_illusion",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1924,
+        16,
+        16
+      ],
+      "bytes": 272,
+      "sha256": "421cd3d39270f3ed21581a774440a014ec2065fdae20d2cad8609c0304c9fe29"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:spiderlings",
+      "slug": "spiderlings",
+      "path": "sprites/icons/minions/spiderlings.png",
+      "sprite": "stat_m_spiderling",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        2020,
+        16,
+        16
+      ],
+      "bytes": 282,
+      "sha256": "ec2e0879109ae49ec720fca034aa9371854aa14a2ada20f0ea77fae1e50b9702"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:torun-junior",
+      "slug": "torun-junior",
+      "path": "sprites/icons/minions/torun-junior.png",
+      "sprite": "stat_m_liltorun",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1972,
+        16,
+        16
+      ],
+      "bytes": 289,
+      "sha256": "bbf4a55edc998d972e7d50facfe1310a55e4837383f1392b2ca19557552717a5"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:war",
+      "slug": "war",
+      "path": "sprites/icons/minions/war.png",
+      "sprite": "stat_m_war",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        484,
+        4,
+        16,
+        16
+      ],
+      "bytes": 298,
+      "sha256": "60bc33bb27c9b9b57f26596ac10658c5ded81faf3974760f74c92f11e84ba983"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:writhelings",
+      "slug": "writhelings",
+      "path": "sprites/icons/minions/writhelings.png",
+      "sprite": "stat_m_writheling",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        484,
+        28,
+        16,
+        16
+      ],
+      "bytes": 286,
+      "sha256": "972dcf803678eed32240b77c192806aa791bf7a64698358539e512fefdb80edb"
+    },
+    {
+      "kind": "minion",
+      "id": "minion:zombies",
+      "slug": "zombies",
+      "path": "sprites/icons/minions/zombies.png",
+      "sprite": "stat_m_zombie",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        484,
+        52,
+        16,
+        16
+      ],
+      "bytes": 258,
+      "sha256": "b334c0decdac1e210a67a44cb06b5e9140c09de9682ec99f61a9bbfe07ccf386"
+    },
+    {
+      "kind": "minion",
+      "id": "shambling-horror",
+      "slug": "shambling-horror",
+      "path": "sprites/icons/minions/shambling-horror.png",
+      "sprite": "stat_m_shamblinghorror",
+      "canonical": false,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        460,
+        1996,
+        16,
+        16
+      ],
+      "bytes": 306,
+      "sha256": "d9fbaf42a4f3628393cd85c6e651942a9e638fdfae65955169916c9523c27959"
+    },
+    {
+      "kind": "emblem",
+      "id": "4080",
+      "slug": "4080",
+      "path": "sprites/icons/emblems/4080.png",
+      "sprite": "emblem_r080",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1142,
+        576,
+        16,
+        16
+      ],
+      "bytes": 257,
+      "sha256": "80b1907680892fe750da93fedcd752a7fea67fa6a1ef7ab522aece60209fb0e3"
+    },
+    {
+      "kind": "emblem",
+      "id": "aeolian",
+      "slug": "aeolian",
+      "path": "sprites/icons/emblems/aeolian.png",
+      "sprite": "emblem_aeolian",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1070,
+        888,
+        16,
+        16
+      ],
+      "bytes": 216,
+      "sha256": "3224bbe6dae53ad11800c881272c2aedb42f67d222624ba968748f95a3525bdc"
+    },
+    {
+      "kind": "emblem",
+      "id": "alexandria",
+      "slug": "alexandria",
+      "path": "sprites/icons/emblems/alexandria.png",
+      "sprite": "emblem_alexandria",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1502,
+        696,
+        16,
+        16
+      ],
+      "bytes": 253,
+      "sha256": "6196bc2c08c933243787b58d40b4a0e966a4b1d85d911976b2154ab985aac48d"
+    },
+    {
+      "kind": "emblem",
+      "id": "anneltha",
+      "slug": "anneltha",
+      "path": "sprites/icons/emblems/anneltha.png",
+      "sprite": "emblem_anneltha",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1046,
+        744,
+        16,
+        16
+      ],
+      "bytes": 269,
+      "sha256": "8226cb82337ef9c21a1e1447dfaf187423c20b6c7c1597614a6f3ba5714098b8"
+    },
+    {
+      "kind": "emblem",
+      "id": "apocranox",
+      "slug": "apocranox",
+      "path": "sprites/icons/emblems/apocranox.png",
+      "sprite": "emblem_apocranox",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1516,
+        1540,
+        16,
+        16
+      ],
+      "bytes": 260,
+      "sha256": "8bc52f58a09bb49e3d563322767ab05cf0acea31609b1aa43b4d35f8a434508f"
+    },
+    {
+      "kind": "emblem",
+      "id": "ariamaki",
+      "slug": "ariamaki",
+      "path": "sprites/icons/emblems/ariamaki.png",
+      "sprite": "emblem_ariamaki",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1934,
+        580,
+        16,
+        16
+      ],
+      "bytes": 231,
+      "sha256": "3f04f879bca4b8ac6e9407ed17321c84b45686db217e6270a1a15b4ff5d228d7"
+    },
+    {
+      "kind": "emblem",
+      "id": "aurum",
+      "slug": "aurum",
+      "path": "sprites/icons/emblems/aurum.png",
+      "sprite": "emblem_aurum",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1975,
+        1252,
+        16,
+        16
+      ],
+      "bytes": 250,
+      "sha256": "2bd0515cd55519f4060a6fa81142a4dbb3d1676696a193a73dbcdc67f2ecc7f3"
+    },
+    {
+      "kind": "emblem",
+      "id": "azural",
+      "slug": "azural",
+      "path": "sprites/icons/emblems/azural.png",
+      "sprite": "emblem_azural",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1046,
+        696,
+        16,
+        16
+      ],
+      "bytes": 232,
+      "sha256": "6a977a60170a44ac7614d65d88ce4f7af1fef914aae8bb5558da0d396887152d"
+    },
+    {
+      "kind": "emblem",
+      "id": "erebyss",
+      "slug": "erebyss",
+      "path": "sprites/icons/emblems/erebyss.png",
+      "sprite": "emblem_erebyss",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1070,
+        624,
+        16,
+        16
+      ],
+      "bytes": 243,
+      "sha256": "8a2eb0eb02bcfe78ebf17de276d1e0af11b93f51328fe863294aa2853aea2f6d"
+    },
+    {
+      "kind": "emblem",
+      "id": "friden",
+      "slug": "friden",
+      "path": "sprites/icons/emblems/friden.png",
+      "sprite": "emblem_friden",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1742,
+        652,
+        16,
+        16
+      ],
+      "bytes": 233,
+      "sha256": "0f73637d74547abc0488e74d4740a2fd7ad16eda4321a1518c8e77589f3339fa"
+    },
+    {
+      "kind": "emblem",
+      "id": "genaros",
+      "slug": "genaros",
+      "path": "sprites/icons/emblems/genaros.png",
+      "sprite": "emblem_genaros",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1982,
+        580,
+        16,
+        16
+      ],
+      "bytes": 268,
+      "sha256": "9a8f654dbdf2198db4be29e6a0f84962bf6045eec696b9e97972fe08d28cef4f"
+    },
+    {
+      "kind": "emblem",
+      "id": "gonfurian",
+      "slug": "gonfurian",
+      "path": "sprites/icons/emblems/gonfurian.png",
+      "sprite": "emblem_gonfurian",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1454,
+        588,
+        16,
+        16
+      ],
+      "bytes": 240,
+      "sha256": "c2d319736a13e073bfb79fd5296f91929abcc8e638e6c7bdb6c607d3d0d213ac"
+    },
+    {
+      "kind": "emblem",
+      "id": "lister",
+      "slug": "lister",
+      "path": "sprites/icons/emblems/lister.png",
+      "sprite": "emblem_lister",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1502,
+        672,
+        16,
+        16
+      ],
+      "bytes": 225,
+      "sha256": "218dc85b7e26efd876450906c4e1c9a5e762775659a77142ab34dc049cd7e9b2"
+    },
+    {
+      "kind": "emblem",
+      "id": "meraxis",
+      "slug": "meraxis",
+      "path": "sprites/icons/emblems/meraxis.png",
+      "sprite": "emblem_meraxis",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1012,
+        1920,
+        16,
+        16
+      ],
+      "bytes": 230,
+      "sha256": "299176ceff5098b0b8bf42611f04bcc37b647cf8a6afc1080ed007ea611651f3"
+    },
+    {
+      "kind": "emblem",
+      "id": "mortem",
+      "slug": "mortem",
+      "path": "sprites/icons/emblems/mortem.png",
+      "sprite": "emblem_mortem",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1567,
+        1276,
+        16,
+        16
+      ],
+      "bytes": 229,
+      "sha256": "90c01ad468c7954abe386743dc82a0fc30aa5b08b911a072dcb3d44bc71c3812"
+    },
+    {
+      "kind": "emblem",
+      "id": "muse",
+      "slug": "muse",
+      "path": "sprites/icons/emblems/muse.png",
+      "sprite": "emblem_muse",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1166,
+        648,
+        16,
+        16
+      ],
+      "bytes": 281,
+      "sha256": "21d4bf9f68f025002d949386546dac5e8917155fe57370b8ad5c9d7de1981e0a"
+    },
+    {
+      "kind": "emblem",
+      "id": "perdition",
+      "slug": "perdition",
+      "path": "sprites/icons/emblems/perdition.png",
+      "sprite": "emblem_perdition",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1694,
+        735,
+        16,
+        16
+      ],
+      "bytes": 227,
+      "sha256": "d34c6de014faa11a2d84ebb360651b2102fc42aebfd99bc0d546c84e8a0f3c77"
+    },
+    {
+      "kind": "emblem",
+      "id": "reclusa",
+      "slug": "reclusa",
+      "path": "sprites/icons/emblems/reclusa.png",
+      "sprite": "emblem_reclusa",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1015,
+        1416,
+        16,
+        16
+      ],
+      "bytes": 236,
+      "sha256": "b6070982fe0019424c1ab5d08e1fc81793c322c3d733a5e744122f23c466bea2"
+    },
+    {
+      "kind": "emblem",
+      "id": "regalis",
+      "slug": "regalis",
+      "path": "sprites/icons/emblems/regalis.png",
+      "sprite": "emblem_regalis",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1190,
+        744,
+        16,
+        16
+      ],
+      "bytes": 236,
+      "sha256": "82bf3ff927ea12978fcef8fc4bfa0580653da07f57fe5df78f41552d6a91cfa2"
+    },
+    {
+      "kind": "emblem",
+      "id": "shallan",
+      "slug": "shallan",
+      "path": "sprites/icons/emblems/shallan.png",
+      "sprite": "emblem_shallan",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1015,
+        1008,
+        16,
+        16
+      ],
+      "bytes": 283,
+      "sha256": "8d887e14be9dda0910c58e34ce7580bb012599baf19a69f761ac8eb159a6a511"
+    },
+    {
+      "kind": "emblem",
+      "id": "surathli",
+      "slug": "surathli",
+      "path": "sprites/icons/emblems/surathli.png",
+      "sprite": "emblem_surathli",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1934,
+        532,
+        16,
+        16
+      ],
+      "bytes": 229,
+      "sha256": "62a36b594a4c75075c7f2a88279345fcd7ab7a2b11e34b0e06c32341efb829d6"
+    },
+    {
+      "kind": "emblem",
+      "id": "tartarith",
+      "slug": "tartarith",
+      "path": "sprites/icons/emblems/tartarith.png",
+      "sprite": "emblem_tartarith",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1982,
+        532,
+        16,
+        16
+      ],
+      "bytes": 240,
+      "sha256": "016e67b2d0a2d5d8c6aa27a734f8c50d1e54b0eec1210e1d8a577f787a02ede3"
+    },
+    {
+      "kind": "emblem",
+      "id": "tenebris",
+      "slug": "tenebris",
+      "path": "sprites/icons/emblems/tenebris.png",
+      "sprite": "emblem_tenebris",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1447,
+        1084,
+        16,
+        16
+      ],
+      "bytes": 213,
+      "sha256": "114b3c800ce5f17ee1f0fb6ae4329a13a804126de21f4750b9501693b1a0a7fd"
+    },
+    {
+      "kind": "emblem",
+      "id": "tmeremrgo",
+      "slug": "tmeremrgo",
+      "path": "sprites/icons/emblems/tmeremrgo.png",
+      "sprite": "emblem_tmeremrgo",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1286,
+        584,
+        16,
+        16
+      ],
+      "bytes": 237,
+      "sha256": "42163bd35a1f4753b1c836490624946b3a0731a6ce27b783ace30d87f7bfb3ac"
+    },
+    {
+      "kind": "emblem",
+      "id": "torun",
+      "slug": "torun",
+      "path": "sprites/icons/emblems/torun.png",
+      "sprite": "emblem_torun",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1012,
+        1584,
+        16,
+        16
+      ],
+      "bytes": 229,
+      "sha256": "17d744e81b4975bd6c2f5f3fa3145cdb7cf28279db79e0c76602e3370c3b37da"
+    },
+    {
+      "kind": "emblem",
+      "id": "venedon",
+      "slug": "venedon",
+      "path": "sprites/icons/emblems/venedon.png",
+      "sprite": "emblem_venedon",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1060,
+        1732,
+        16,
+        16
+      ],
+      "bytes": 215,
+      "sha256": "a4e3bcbf9f67b3f47a3a9adf3005ef381cd65e02e7f90a2a496c72c217b514a5"
+    },
+    {
+      "kind": "emblem",
+      "id": "vertraag",
+      "slug": "vertraag",
+      "path": "sprites/icons/emblems/vertraag.png",
+      "sprite": "emblem_vertraag",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1814,
+        532,
+        16,
+        16
+      ],
+      "bytes": 226,
+      "sha256": "6f094187789513645928557688775f3809b8f9df575cefff34a22ea19ecbe4f3"
+    },
+    {
+      "kind": "emblem",
+      "id": "vulcanar",
+      "slug": "vulcanar",
+      "path": "sprites/icons/emblems/vulcanar.png",
+      "sprite": "emblem_vulcanar",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1118,
+        600,
+        16,
+        16
+      ],
+      "bytes": 229,
+      "sha256": "96d0a008da2163f9f3255c36c50501a214fe904c6b271a0502971cf15e02d4b9"
+    },
+    {
+      "kind": "emblem",
+      "id": "yseros",
+      "slug": "yseros",
+      "path": "sprites/icons/emblems/yseros.png",
+      "sprite": "emblem_yseros",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1118,
+        792,
+        16,
+        16
+      ],
+      "bytes": 224,
+      "sha256": "505752246ca75053fda8de8f2c96415680c21b8a7ba3cad298316e7a14246349"
+    },
+    {
+      "kind": "emblem",
+      "id": "zonte",
+      "slug": "zonte",
+      "path": "sprites/icons/emblems/zonte.png",
+      "sprite": "emblem_zonte",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 68,
+      "source": [
+        1646,
+        663,
+        16,
+        16
+      ],
+      "bytes": 230,
+      "sha256": "151021963a21d7486a4e5cce2e90fa81bc31371c7d3aae0a0f6acff7735f8d74"
+    },
+    {
+      "kind": "material",
+      "id": "material:adepts-tool-bag",
+      "slug": "adepts-tool-bag",
+      "path": "sprites/icons/materials/adepts-tool-bag.png",
+      "sprite": "mat_adeptstoolbag",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        340,
+        16,
+        16
+      ],
+      "bytes": 217,
+      "sha256": "511828f9ae4396fa96cf783e3b31215005b72f8c94ccb6895e341035e9171653"
+    },
+    {
+      "kind": "material",
+      "id": "material:ancient-feather",
+      "slug": "ancient-feather",
+      "path": "sprites/icons/materials/ancient-feather.png",
+      "sprite": "mat_ancientfeather",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        364,
+        16,
+        16
+      ],
+      "bytes": 189,
+      "sha256": "47cccaa51b0d78aada1782a480ef810d3b15a89aee3c396788e6b7444d43a201"
+    },
+    {
+      "kind": "material",
+      "id": "material:arms-crate",
+      "slug": "arms-crate",
+      "path": "sprites/icons/materials/arms-crate.png",
+      "sprite": "mat_weaponsdealer",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        1132,
+        16,
+        16
+      ],
+      "bytes": 267,
+      "sha256": "07c09d82b8e9f3d0c55e74e9fc2072b3891fe120d23e29899a2c55793081d303"
+    },
+    {
+      "kind": "material",
+      "id": "material:bloodsoaked-cross",
+      "slug": "bloodsoaked-cross",
+      "path": "sprites/icons/materials/bloodsoaked-cross.png",
+      "sprite": "mat_baneofpiety",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        388,
+        16,
+        16
+      ],
+      "bytes": 155,
+      "sha256": "31c9e7235481f8e127c0d599c8a689ec03d83291770a3c500a2d28af7e2b93d2"
+    },
+    {
+      "kind": "material",
+      "id": "material:briny-tux",
+      "slug": "briny-tux",
+      "path": "sprites/icons/materials/briny-tux.png",
+      "sprite": "mat_brinytux",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        412,
+        16,
+        16
+      ],
+      "bytes": 234,
+      "sha256": "265377f900500b0a9d3a87a04ef6ae6b3ca6b96b4cc532b6fc2a8c9a6fb32491"
+    },
+    {
+      "kind": "material",
+      "id": "material:broken-pocket-watch",
+      "slug": "broken-pocket-watch",
+      "path": "sprites/icons/materials/broken-pocket-watch.png",
+      "sprite": "mat_brokenpocketwatch",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        436,
+        16,
+        16
+      ],
+      "bytes": 271,
+      "sha256": "8d04cf3f647c891395646d3dbca740c89ad16dc866e6a37aa539be4c1d1d1d1c"
+    },
+    {
+      "kind": "material",
+      "id": "material:crown-of-death",
+      "slug": "crown-of-death",
+      "path": "sprites/icons/materials/crown-of-death.png",
+      "sprite": "mat_crownofdeath",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        484,
+        16,
+        16
+      ],
+      "bytes": 210,
+      "sha256": "12e7a37feac5b62a861f2ee4b8b338a658573474488f77899452c8dc87377869"
+    },
+    {
+      "kind": "material",
+      "id": "material:deletable-selfie",
+      "slug": "deletable-selfie",
+      "path": "sprites/icons/materials/deletable-selfie.png",
+      "sprite": "mat_deletableselfie",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        508,
+        16,
+        16
+      ],
+      "bytes": 209,
+      "sha256": "791ee028b0cffe25742080167d5ebaa91ef5147e8cc474413c212437a3ead905"
+    },
+    {
+      "kind": "material",
+      "id": "material:desperate-love",
+      "slug": "desperate-love",
+      "path": "sprites/icons/materials/desperate-love.png",
+      "sprite": "mat_desperatelove",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        532,
+        16,
+        16
+      ],
+      "bytes": 176,
+      "sha256": "fc94ff7e5d22dccb3e41b0d3726cd6dc6889a998ca891e7ffac1f833000904ab"
+    },
+    {
+      "kind": "material",
+      "id": "material:fused-atoms",
+      "slug": "fused-atoms",
+      "path": "sprites/icons/materials/fused-atoms.png",
+      "sprite": "mat_criticalmass",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        460,
+        16,
+        16
+      ],
+      "bytes": 223,
+      "sha256": "06fead344131576449efa308e730d13ac42631c008585248d20b49d4f9118a5c"
+    },
+    {
+      "kind": "material",
+      "id": "material:gilded-lyre",
+      "slug": "gilded-lyre",
+      "path": "sprites/icons/materials/gilded-lyre.png",
+      "sprite": "mat_gildedlyre",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        556,
+        16,
+        16
+      ],
+      "bytes": 230,
+      "sha256": "44ea97e93c8c0e031dc91f73292800e150c9039864c33940a1e861cc0259e7e3"
+    },
+    {
+      "kind": "material",
+      "id": "material:glowing-moonstone",
+      "slug": "glowing-moonstone",
+      "path": "sprites/icons/materials/glowing-moonstone.png",
+      "sprite": "mat_glowingmoonstone",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        580,
+        16,
+        16
+      ],
+      "bytes": 207,
+      "sha256": "9f5a0b2e4a209d14d31112e2f35b9a0309c03075e93a08f47770d22d1391c49c"
+    },
+    {
+      "kind": "material",
+      "id": "material:golden-honeycomb",
+      "slug": "golden-honeycomb",
+      "path": "sprites/icons/materials/golden-honeycomb.png",
+      "sprite": "mat_goldenhoneycomb",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        604,
+        16,
+        16
+      ],
+      "bytes": 183,
+      "sha256": "8ca146007d49b81d863a5af3059f5b20616ad3fcb5a41441cd45ca67b9849843"
+    },
+    {
+      "kind": "material",
+      "id": "material:gorgons-eye",
+      "slug": "gorgons-eye",
+      "path": "sprites/icons/materials/gorgons-eye.png",
+      "sprite": "mat_gorgonseye",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        628,
+        16,
+        16
+      ],
+      "bytes": 183,
+      "sha256": "41743b77c16c2143bafd6acacbe64b373eefe80a94a25d7bb6c3a3c58834348d"
+    },
+    {
+      "kind": "material",
+      "id": "material:holy-symbol",
+      "slug": "holy-symbol",
+      "path": "sprites/icons/materials/holy-symbol.png",
+      "sprite": "mat_holysymbol",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        652,
+        16,
+        16
+      ],
+      "bytes": 180,
+      "sha256": "d4b16c5b0ac1851822ee8a93deb9d1f7bb5b5ac6bdef5e82a1782a52add81a82"
+    },
+    {
+      "kind": "material",
+      "id": "material:i-scream-cone",
+      "slug": "i-scream-cone",
+      "path": "sprites/icons/materials/i-scream-cone.png",
+      "sprite": "mat_iscreamcone",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        676,
+        16,
+        16
+      ],
+      "bytes": 205,
+      "sha256": "374d5bab087f8ac36abb28b48698104492bee5ebb0aa4a65ffb72b376b826344"
+    },
+    {
+      "kind": "material",
+      "id": "material:mirrors-edge",
+      "slug": "mirrors-edge",
+      "path": "sprites/icons/materials/mirrors-edge.png",
+      "sprite": "mat_mirrorsedge",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        748,
+        16,
+        16
+      ],
+      "bytes": 180,
+      "sha256": "1089db9b60ed4a9a65d4a65321b6e324fb4a9dac8bc12960b6bdc22ab1ceccc7"
+    },
+    {
+      "kind": "material",
+      "id": "material:moon-shard",
+      "slug": "moon-shard",
+      "path": "sprites/icons/materials/moon-shard.png",
+      "sprite": "mat_moonshard",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        772,
+        16,
+        16
+      ],
+      "bytes": 190,
+      "sha256": "27cec233badff463ef8c079be361cdc809d18ae86e26c719263318a3798f545f"
+    },
+    {
+      "kind": "material",
+      "id": "material:mythical-tooth",
+      "slug": "mythical-tooth",
+      "path": "sprites/icons/materials/mythical-tooth.png",
+      "sprite": "mat_mythicaltooth",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        796,
+        16,
+        16
+      ],
+      "bytes": 192,
+      "sha256": "2c48c9af90534d9b3a4e71623d0673031b719d14e15a2798a52a02d3625e1bf2"
+    },
+    {
+      "kind": "material",
+      "id": "material:nacre-crown",
+      "slug": "nacre-crown",
+      "path": "sprites/icons/materials/nacre-crown.png",
+      "sprite": "mat_nacrecrown",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        820,
+        16,
+        16
+      ],
+      "bytes": 258,
+      "sha256": "05bb5e7ad5bf1e63b179d3ca5a991ecd6d9ba7fbe8bde6f9492edda36f043c21"
+    },
+    {
+      "kind": "material",
+      "id": "material:opera-glasses",
+      "slug": "opera-glasses",
+      "path": "sprites/icons/materials/opera-glasses.png",
+      "sprite": "mat_operaglasses",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        844,
+        16,
+        16
+      ],
+      "bytes": 190,
+      "sha256": "d756bcf09a72380f44a9a5d828b4f9c6ad707deba497c71492e6e000ff28ae71"
+    },
+    {
+      "kind": "material",
+      "id": "material:pet-copykitten",
+      "slug": "pet-copykitten",
+      "path": "sprites/icons/materials/pet-copykitten.png",
+      "sprite": "mat_parasiticcopycat",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        868,
+        16,
+        16
+      ],
+      "bytes": 204,
+      "sha256": "a88209579c9206cde7ac6b4530110df15aa635cb781b04cc1107c9b9e3eabc4f"
+    },
+    {
+      "kind": "material",
+      "id": "material:priceless-shell",
+      "slug": "priceless-shell",
+      "path": "sprites/icons/materials/priceless-shell.png",
+      "sprite": "mat_pricelessshell",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        892,
+        16,
+        16
+      ],
+      "bytes": 240,
+      "sha256": "f43011f3c576808e2ab05797cfe77ece153017c2a294294a52fc07f3b14e5e8f"
+    },
+    {
+      "kind": "material",
+      "id": "material:radiant-sunstone",
+      "slug": "radiant-sunstone",
+      "path": "sprites/icons/materials/radiant-sunstone.png",
+      "sprite": "mat_radiantsunstone",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        916,
+        16,
+        16
+      ],
+      "bytes": 167,
+      "sha256": "ae8ef3d5de0ac0fe2cb0d60bbaf6f3c0add48657308508d4d5d30139fb9f5bcf"
+    },
+    {
+      "kind": "material",
+      "id": "material:rainbow-prism",
+      "slug": "rainbow-prism",
+      "path": "sprites/icons/materials/rainbow-prism.png",
+      "sprite": "mat_rainbowprism",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        940,
+        16,
+        16
+      ],
+      "bytes": 257,
+      "sha256": "403a4f4f51e52ce43ff7a365bca32b3d2ac7a58981fb5604255012fa6afca2f8"
+    },
+    {
+      "kind": "material",
+      "id": "material:red-hot-lipstick",
+      "slug": "red-hot-lipstick",
+      "path": "sprites/icons/materials/red-hot-lipstick.png",
+      "sprite": "mat_redhotlipstick",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        964,
+        16,
+        16
+      ],
+      "bytes": 143,
+      "sha256": "ed25c8ccb7a184adaa934be606e16ea6e2cf52f6f0e59756978d82d0b50ff823"
+    },
+    {
+      "kind": "material",
+      "id": "material:robokeg",
+      "slug": "robokeg",
+      "path": "sprites/icons/materials/robokeg.png",
+      "sprite": "mat_kegstruct",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        700,
+        16,
+        16
+      ],
+      "bytes": 234,
+      "sha256": "bb55254bf151dab9cb24a2d0f55110f9b0c198519f41b911cb36ac486598111b"
+    },
+    {
+      "kind": "material",
+      "id": "material:sigil-of-the-denizen",
+      "slug": "sigil-of-the-denizen",
+      "path": "sprites/icons/materials/sigil-of-the-denizen.png",
+      "sprite": "mat_master_denizen",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        724,
+        16,
+        16
+      ],
+      "bytes": 264,
+      "sha256": "97730f8d2f53ffec2b6818fdab8d55b185d75d0a5f73893b5ba84817aad8f304"
+    },
+    {
+      "kind": "material",
+      "id": "material:slobbery-tennis-ball",
+      "slug": "slobbery-tennis-ball",
+      "path": "sprites/icons/materials/slobbery-tennis-ball.png",
+      "sprite": "mat_slobberytennisball",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        988,
+        16,
+        16
+      ],
+      "bytes": 242,
+      "sha256": "6b10487fc96fac1f16a86c2c10f5e61d1c7b4d7e91d627ef51dd355eba523397"
+    },
+    {
+      "kind": "material",
+      "id": "material:spellbinding-aura",
+      "slug": "spellbinding-aura",
+      "path": "sprites/icons/materials/spellbinding-aura.png",
+      "sprite": "mat_spellbindingaura",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        1012,
+        16,
+        16
+      ],
+      "bytes": 204,
+      "sha256": "9aa17341a8d54a032f8d87758cad45caea6d762d2bbf2ce4097dd16bd8c8460a"
+    },
+    {
+      "kind": "material",
+      "id": "material:strings-of-shadow",
+      "slug": "strings-of-shadow",
+      "path": "sprites/icons/materials/strings-of-shadow.png",
+      "sprite": "mat_stringsofshadow",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        1036,
+        16,
+        16
+      ],
+      "bytes": 235,
+      "sha256": "19fe4b9c0846aa6cf3a5197fc64383f48edc126f10c86bd42cc38f09bc66fe8b"
+    },
+    {
+      "kind": "material",
+      "id": "material:unlucky-rabbits-foot",
+      "slug": "unlucky-rabbits-foot",
+      "path": "sprites/icons/materials/unlucky-rabbits-foot.png",
+      "sprite": "mat_unluckyrabbitsfoot",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        1084,
+        16,
+        16
+      ],
+      "bytes": 221,
+      "sha256": "749353d59cd9805e06d2d6abc686824036f00fc5c63df246f122eb4e1d724214"
+    },
+    {
+      "kind": "material",
+      "id": "material:vestment-lace",
+      "slug": "vestment-lace",
+      "path": "sprites/icons/materials/vestment-lace.png",
+      "sprite": "mat_vestmentlace",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        1108,
+        16,
+        16
+      ],
+      "bytes": 192,
+      "sha256": "7ae6e0d11b0d04f8393406fb2f51f341ad359b31d1048ebe15819bd2a4200a56"
+    },
+    {
+      "kind": "material",
+      "id": "material:well-worn-target",
+      "slug": "well-worn-target",
+      "path": "sprites/icons/materials/well-worn-target.png",
+      "sprite": "mat_trainingdummy",
+      "canonical": true,
+      "width": 16,
+      "height": 16,
+      "frames": 1,
+      "page": 69,
+      "source": [
+        28,
+        1060,
+        16,
+        16
+      ],
+      "bytes": 215,
+      "sha256": "a2e85da0b60b20b50f44d7687e123c5dc6ee5964714ddf830a4f146fbe2b5242"
+    }
+  ]
+}

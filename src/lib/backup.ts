@@ -1,0 +1,368 @@
+/**
+ * Full local backup / restore / reset for Siralim Atlas.
+ *
+ * Schema v1 (JSON):
+ *   {
+ *     format: 'siralim-atlas-backup',
+ *     version: 1,
+ *     exportedAt: ISO string,
+ *     appVersion?: string,
+ *     builds: Build[],
+ *     prefs: Record<string, string>   // raw localStorage values for app keys
+ *   }
+ *
+ * Scope: saved builds plus every non-secret local preference stored under the app's
+ * own localStorage namespaces (`siralim-atlas.*`, `siralim.atlas.*`, `atlas.*`).
+ * Service-worker caches (CacheStorage) and sessionStorage are intentionally excluded.
+ *
+ * The helpers are pure with respect to the passed storage object so they can be unit-tested
+ * with a small in-memory Storage mock.
+ */
+import type { Build } from './types';
+import { migrateStoredBuilds } from './buildMigration';
+
+export const APP_VERSION = '2.1.0';
+
+export const BACKUP_FORMAT = 'siralim-atlas-backup' as const;
+export const BACKUP_VERSION = 1 as const;
+
+/** localStorage key holding the saved-builds library (owned by src/lib/store.tsx). */
+export const BUILDS_STORAGE_KEY = 'siralim-atlas.builds.v1';
+
+/** Known app localStorage namespaces. Anything under these prefixes is app data. */
+export const APP_KEY_PREFIXES = ['siralim-atlas.', 'siralim.atlas.', 'atlas.'] as const;
+
+/** Known preference keys (documentation / coverage reference; matching is prefix-based). */
+export const APP_STORAGE_KEYS = {
+  builds: BUILDS_STORAGE_KEY,
+  codexFavorites: 'siralim-atlas.codex.favorites.v1',
+  codexRecents: 'siralim-atlas.codex.recents.v1',
+  submissions: 'siralim-atlas.submissions.v1',
+  submitDraft: 'siralim-atlas.submit-draft.v1',
+  simOptions: 'atlas.sim.options.v2',
+  legacySimOptions: 'atlas.sim.options.v1',
+  atlasPlanTargets: 'atlas.guides.plan.v1',
+  optimizeConfigGlobal: 'atlas.optimize.config.global.v1',
+  optimizePresets: 'atlas.optimize.presets.v1',
+  optimizeResultGlobal: 'atlas.optimize.result.global.v1',
+  advisorPrefs: 'atlas.advisor.prefs.v1',
+  playbookDefaults: 'atlas.playbook.defaults.v1',
+  playbookConfigGlobal: 'atlas.playbook.config.global.v2',
+  homeView: 'siralim.atlas.home.view',
+  slotClipboard: 'siralim.atlas.wb.slotClipboard',
+} as const;
+
+/** Dynamic per-build / per-scope preference key prefixes. */
+export const APP_STORAGE_PREFIXES = [
+  'atlas.compare.picks.v1.',
+  'atlas.compare.set.v1.',
+  'atlas.optimize.config.build.',
+  'atlas.optimize.result.build.',
+  'atlas.advisor.dismissed.v1.',
+  'atlas.playbook.build.',
+  'atlas.playbook.config.build.',
+  'atlas.playbook.progress.',
+  'atlas.playbook.snapshot.v1.',
+  'siralim.atlas.picker.recents.',
+  'siralim.atlas.wb.specSkipped.',
+] as const;
+
+/** Keys inside the app namespaces that are never exported as preferences. */
+export const APP_STORAGE_EXCLUDED_KEYS: readonly string[] = [BUILDS_STORAGE_KEY];
+
+export interface BackupStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+  key?(index: number): string | null;
+  readonly length?: number;
+}
+
+export interface BackupV1 {
+  format: typeof BACKUP_FORMAT;
+  version: typeof BACKUP_VERSION;
+  exportedAt: string;
+  appVersion?: string;
+  builds?: Build[];
+  prefs: Record<string, string>;
+}
+
+export interface BackupSummary {
+  format: string;
+  version: number;
+  exportedAt: string;
+  appVersion?: string;
+  builds: number;
+  prefCount: number;
+  prefKeys: string[];
+  buildNames: string[];
+}
+
+export type BackupValidationResult =
+  | { ok: true; backup: BackupV1; summary: BackupSummary; error?: undefined }
+  | { ok: false; error: string; backup?: undefined; summary?: undefined };
+
+export interface ExportBackupOptions {
+  appVersion?: string;
+  now?: Date;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** True when `key` belongs to one of the app's preference namespaces (excludes the builds key). */
+export function isAppPrefKey(key: string): boolean {
+  if (!key || key === BUILDS_STORAGE_KEY) return false;
+  if (APP_STORAGE_EXCLUDED_KEYS.includes(key)) return false;
+  return APP_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+/** Snapshot every key in a Storage-like object (safe while removing keys). */
+export function listStorageKeys(storage: BackupStorage): string[] {
+  const keys: string[] = [];
+  if (typeof storage.key !== 'function') return keys;
+  const length = typeof storage.length === 'number' && Number.isFinite(storage.length) ? storage.length : 0;
+  for (let i = 0; i < length; i += 1) {
+    try {
+      const key = storage.key(i);
+      if (typeof key === 'string' && key) keys.push(key);
+    } catch {
+      // Ignore hostile storage implementations.
+    }
+  }
+  return keys;
+}
+
+/** Sorted app preference keys currently present in storage. */
+export function listAppPrefKeys(storage: BackupStorage): string[] {
+  return listStorageKeys(storage).filter(isAppPrefKey).sort();
+}
+
+/** Approximate bytes used by app data (UTF-16 code units × 2). */
+export function estimateAppDataBytes(storage: BackupStorage): number {
+  let bytes = 0;
+  for (const key of listStorageKeys(storage)) {
+    if (key !== BUILDS_STORAGE_KEY && !isAppPrefKey(key)) continue;
+    let value: string | null = null;
+    try {
+      value = storage.getItem(key);
+    } catch {
+      value = null;
+    }
+    bytes += (key.length + (value?.length ?? 0)) * 2;
+  }
+  return bytes;
+}
+
+function parseStoredBuilds(raw: string | null): Build[] {
+  if (!raw) return [];
+  try {
+    return migrateStoredBuilds(JSON.parse(raw) as unknown);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Build a schema-v1 backup from local storage and (optionally) the live saved-builds array.
+ * Passing the live store's builds ensures unsaved-for-400ms edits are included.
+ */
+export function exportBackup(
+  storage: BackupStorage,
+  builds?: unknown,
+  options: ExportBackupOptions = {},
+): BackupV1 {
+  const now = options.now ?? new Date();
+  let buildList: Build[];
+  if (Array.isArray(builds)) {
+    buildList = migrateStoredBuilds(builds);
+  } else {
+    buildList = parseStoredBuilds(storage.getItem(BUILDS_STORAGE_KEY));
+  }
+  const prefs: Record<string, string> = {};
+  for (const key of listAppPrefKeys(storage)) {
+    try {
+      const value = storage.getItem(key);
+      if (typeof value === 'string') prefs[key] = value;
+    } catch {
+      // Skip unreadable entries.
+    }
+  }
+  const appVersion = options.appVersion ?? APP_VERSION;
+  return {
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    exportedAt: now.toISOString(),
+    appVersion,
+    builds: buildList,
+    prefs,
+  };
+}
+
+export function summarizeBackup(backup: BackupV1): BackupSummary {
+  const builds = Array.isArray(backup.builds) ? backup.builds : [];
+  const prefKeys = Object.keys(backup.prefs ?? {}).sort();
+  return {
+    format: backup.format,
+    version: backup.version,
+    exportedAt: backup.exportedAt,
+    ...(backup.appVersion ? { appVersion: backup.appVersion } : {}),
+    builds: builds.length,
+    prefCount: prefKeys.length,
+    prefKeys,
+    buildNames: builds.map((build) => (typeof build?.name === 'string' ? build.name : 'Untitled build')),
+  };
+}
+
+/** Lightweight structural check for one stored build entry. Returns an error message or null. */
+function buildShapeIssue(raw: unknown, index: number): string | null {
+  const label = `Build #${index + 1}`;
+  if (!isPlainObject(raw)) return `${label} is not a saved build.`;
+  if (raw.isSample === true) return `${label} is marked as a sample build.`;
+  if (typeof raw.id !== 'string' || !raw.id.trim()) return `${label} is missing its id.`;
+  if (typeof raw.name !== 'string') return `${label} is missing its name.`;
+  if (!Array.isArray(raw.party)) return `${label} is missing its party list.`;
+  for (const slot of raw.party) {
+    if (!isPlainObject(slot)) return `${label} has an invalid party slot.`;
+  }
+  if (raw.specializationId !== undefined && raw.specializationId !== null && typeof raw.specializationId !== 'string') {
+    return `${label} has an invalid specialization.`;
+  }
+  if (raw.notes !== undefined && typeof raw.notes !== 'string') return `${label} has invalid notes.`;
+  return null;
+}
+
+/** Validate raw backup JSON text. Rejects malformed / non-backup files with a clear message. */
+export function validateBackup(jsonText: string): BackupValidationResult {
+  if (typeof jsonText !== 'string' || !jsonText.trim()) {
+    return { ok: false, error: 'The backup file is empty.' };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText) as unknown;
+  } catch {
+    return { ok: false, error: 'That file is not valid JSON.' };
+  }
+  if (!isPlainObject(parsed) || parsed.format !== BACKUP_FORMAT) {
+    return { ok: false, error: 'That file is not a Siralim Atlas backup.' };
+  }
+  if (parsed.version !== BACKUP_VERSION) {
+    if (typeof parsed.version === 'number' && parsed.version > BACKUP_VERSION) {
+      return { ok: false, error: `This backup needs a newer app version (format v${parsed.version}).` };
+    }
+    return { ok: false, error: 'This backup version is not supported.' };
+  }
+  if (typeof parsed.exportedAt !== 'string' || !parsed.exportedAt.trim()) {
+    return { ok: false, error: 'The backup is missing its export date.' };
+  }
+  if (parsed.appVersion !== undefined && typeof parsed.appVersion !== 'string') {
+    return { ok: false, error: 'The backup app version is invalid.' };
+  }
+  if (!isPlainObject(parsed.prefs)) {
+    return { ok: false, error: 'The backup is missing its preferences.' };
+  }
+  const rawPrefs = parsed.prefs;
+  const prefs: Record<string, string> = {};
+  for (const key of Object.keys(rawPrefs).sort()) {
+    if (!isAppPrefKey(key)) {
+      return { ok: false, error: `The backup contains an unsupported preference key: ${key || '(empty)'}.` };
+    }
+    const value = rawPrefs[key];
+    if (typeof value !== 'string') {
+      return { ok: false, error: `The preference "${key}" is not stored as text.` };
+    }
+    prefs[key] = value;
+  }
+  if (parsed.builds !== undefined && !Array.isArray(parsed.builds)) {
+    return { ok: false, error: 'The backup saved builds list is invalid.' };
+  }
+  const rawBuilds: unknown[] = parsed.builds === undefined ? [] : (parsed.builds as unknown[]);
+  for (let i = 0; i < rawBuilds.length; i += 1) {
+    const issue = buildShapeIssue(rawBuilds[i], i);
+    if (issue) return { ok: false, error: issue };
+  }
+  const builds = migrateStoredBuilds(rawBuilds);
+  const seenIds = new Set<string>();
+  for (const build of builds) {
+    if (seenIds.has(build.id)) {
+      return { ok: false, error: `The backup lists the same build id more than once (${build.id}).` };
+    }
+    seenIds.add(build.id);
+  }
+  const backup: BackupV1 = {
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    exportedAt: parsed.exportedAt,
+    ...(typeof parsed.appVersion === 'string' && parsed.appVersion ? { appVersion: parsed.appVersion } : {}),
+    builds,
+    prefs,
+  };
+  return { ok: true, backup, summary: summarizeBackup(backup) };
+}
+
+/**
+ * Replace local app data with the backup: clears every existing app key, then writes the
+ * backup builds and preferences. Throws if storage rejects a write (e.g. quota).
+ */
+export function applyBackup(storage: BackupStorage, backup: BackupV1): void {
+  const builds = migrateStoredBuilds(backup.builds ?? []);
+  const existing = listStorageKeys(storage);
+  for (const key of existing) {
+    if (key === BUILDS_STORAGE_KEY || isAppPrefKey(key)) {
+      try {
+        storage.removeItem(key);
+      } catch {
+        // Best-effort cleanup; setItem below overwrites the builds key regardless.
+      }
+    }
+  }
+  storage.setItem(BUILDS_STORAGE_KEY, JSON.stringify(builds));
+  for (const [key, value] of Object.entries(backup.prefs ?? {})) {
+    if (!isAppPrefKey(key)) continue;
+    storage.setItem(key, value);
+  }
+}
+
+/** Remove all app local keys (saved builds + preferences). Returns the removed keys. */
+export function resetLocalData(storage: BackupStorage): string[] {
+  const removed: string[] = [];
+  for (const key of listStorageKeys(storage)) {
+    if (key === BUILDS_STORAGE_KEY || isAppPrefKey(key)) {
+      try {
+        storage.removeItem(key);
+        removed.push(key);
+      } catch {
+        // Ignore entries the storage refuses to remove.
+      }
+    }
+  }
+  return removed.sort();
+}
+
+/** `siralim-atlas-backup-YYYY-MM-DD.json` (local date). */
+export function backupFilename(now: Date = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `siralim-atlas-backup-${year}-${month}-${day}.json`;
+}
+
+export function backupToJson(backup: BackupV1): string {
+  return JSON.stringify(backup, null, 2);
+}
+
+/** Browser-only download helper shared by the Settings sheet and the command palette. */
+export function downloadBackup(backup: BackupV1, now: Date = new Date()): void {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return;
+  const blob = new Blob([backupToJson(backup)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = backupFilename(now);
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
