@@ -4,15 +4,12 @@ import { createEmptyBuild, makeEmptyArtifact, makeEmptyGem, makeEmptyNether, syn
 import type { AppData, DataIndexes } from './types';
 import {
   migrateLegacyBuild,
-  normalizeOriginGuideId,
   normalizeOriginSharedId,
-  normalizeOriginStageId,
   stripLegacyCommunityNotes,
 } from './buildMigration';
 
 export {
-  migrateLegacyBuild, normalizeOriginGuideId, normalizeOriginSharedId, normalizeOriginStageId,
-  stripLegacyCommunityNotes,
+  migrateLegacyBuild, normalizeOriginSharedId, stripLegacyCommunityNotes,
 } from './buildMigration';
 
 export const SHARE_PREFIX = 'SA1';
@@ -126,8 +123,6 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
   const iso = new Date().toISOString();
   const hadLegacyOrigin = 'originCommunityId' in obj || 'originPresetId' in obj;
   const originSharedId = normalizeOriginSharedId(obj.originSharedId);
-  const originGuideId = normalizeOriginGuideId(obj.originGuideId);
-  const originStageId = normalizeOriginStageId(obj.originStageId);
   const perkOrder = sanitizePerkOrderInput(obj.perkOrder);
   const build: Build = {
     ...base,
@@ -136,8 +131,7 @@ export function decodeBuild(input: string, data?: AppData, index?: DataIndexes):
     updatedAt: iso,
     dataVersion: base.dataVersion,
     ...(originSharedId ? { originSharedId } : {}),
-    ...(originGuideId ? { originGuideId } : {}),
-    ...(originGuideId && originStageId ? { originStageId } : {}),
+    // Legacy originGuideId/originStageId fields are intentionally dropped on import.
     notes: stripLegacyCommunityNotes(typeof obj.notes === 'string' ? obj.notes : '', { aggressive: hadLegacyOrigin }),
     specializationId: typeof obj.specializationId === 'string' ? obj.specializationId : null,
     party,

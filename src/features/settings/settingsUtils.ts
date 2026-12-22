@@ -5,6 +5,26 @@ export interface LocalStats {
   bytes: number;
 }
 
+/** localStorage access guarded for SSR/private-mode/tests. */
+export function getLocalStorageSafe(): BackupStorage | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+  } catch {
+    // storage blocked
+  }
+  return null;
+}
+
+/** sessionStorage access guarded for SSR/private-mode/tests. */
+export function getSessionStorageSafe(): BackupStorage | null {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) return window.sessionStorage;
+  } catch {
+    // storage blocked
+  }
+  return null;
+}
+
 /** Count app preference keys and estimate local app data size for the Settings sheet. */
 export function readLocalStats(storage: BackupStorage | null | undefined): LocalStats {
   if (!storage) return { prefCount: 0, bytes: 0 };

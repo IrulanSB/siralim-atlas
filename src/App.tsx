@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { HashRouter, NavLink, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
-import { BookOpen, Database, GraduationCap, Hammer, Library, Scale, Search, Send, Settings } from 'lucide-react';
+import { Hammer, Library, Scale, Search, Settings } from 'lucide-react';
 import { DataProvider, useAppData } from './lib/data';
 import { BuildsProvider } from './lib/store';
+import { OptimizeJobsProvider } from './lib/optimizeJobs';
 import { RouteFallback } from './components/RouteFallback';
 import { Kbd } from './components/obsidian';
 import { HomePage } from './features/home/HomePage';
@@ -13,16 +14,13 @@ import { SettingsSheet } from './features/settings/SettingsSheet';
 
 // Route-level code splitting: Home stays in the initial shell for first paint; every other
 // page loads on demand. Workbox precaches all built JS chunks, so offline navigation still works.
-const DataPage = lazy(() => import('./features/data/DataPage').then((m) => ({ default: m.DataPage })));
 const WorkbenchPage = lazy(() => import('./features/workbench/WorkbenchPage').then((m) => ({ default: m.WorkbenchPage })));
-const FusionPage = lazy(() => import('./features/workbench/FusionPage').then((m) => ({ default: m.FusionPage })));
 const PlaybookPage = lazy(() => import('./features/playbook/PlaybookPage').then((m) => ({ default: m.PlaybookPage })));
 const NumbersPage = lazy(() => import('./features/sim/NumbersPage').then((m) => ({ default: m.NumbersPage })));
 const OptimizePage = lazy(() => import('./features/sim/OptimizePage').then((m) => ({ default: m.OptimizePage })));
 const ComparePage = lazy(() => import('./features/sim/ComparePage').then((m) => ({ default: m.ComparePage })));
 const CodexPage = lazy(() => import('./features/codex/CodexPage').then((m) => ({ default: m.CodexPage })));
 const SubmitPage = lazy(() => import('./features/submit/SubmitPage').then((m) => ({ default: m.SubmitPage })));
-const GuidePage = lazy(() => import('./features/guides/GuidePage').then((m) => ({ default: m.GuidePage })));
 const UpgradePage = lazy(() => import('./features/upgrade/UpgradePage').then((m) => ({ default: m.UpgradePage })));
 const TutorialPage = lazy(() => import('./features/tutorial/TutorialPage').then((m) => ({ default: m.TutorialPage })));
 
@@ -35,6 +33,16 @@ function ScrollToTop() {
 function PlaybookRedirect() {
   const { id } = useParams<{ id: string }>();
   return <Navigate to={`/build/${id}/playbook`} replace />;
+}
+
+/** Legacy `/build/:id/fusion?slot=N` links land on the unified sheet with that slot selected. */
+function FusionRedirect() {
+  const { id } = useParams<{ id: string }>();
+  const { search } = useLocation();
+  const raw = new URLSearchParams(search).get('slot');
+  const n = raw != null ? Number(raw) : NaN;
+  const slot = Number.isFinite(n) && n >= 1 ? Math.trunc(n) : null;
+  return <Navigate to={`/build/${id ?? ''}${slot != null ? `?slot=${slot}` : ''}`} replace />;
 }
 
 /** Keyed Compare wrapper so picks/state never bleed between /compare and /build/:id/compare (or between builds). */
@@ -156,15 +164,6 @@ function Topbar({
           <NavLink to="/codex" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
             <Library size={15} /> <span>Codex</span>
           </NavLink>
-          <NavLink to="/data" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
-            <Database size={15} /> <span>Data</span>
-          </NavLink>
-          <NavLink to="/submit" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
-            <Send size={15} /> <span>Submit</span>
-          </NavLink>
-          <NavLink to="/tutorial" className={({ isActive }) => `topnav-link topnav-link-tutorial${isActive ? ' is-active' : ''}`}>
-            <GraduationCap size={15} /> <span>Tutorial</span>
-          </NavLink>
           <span className="topnav-glider" aria-hidden="true" style={glider.style} />
         </nav>
         <div className="topbar-meta">
@@ -200,7 +199,7 @@ function Topbar({
 
 function MobileNav() {
   const { pathname } = useLocation();
-  const buildsSection = pathname === '/' || pathname.startsWith('/guides') || pathname.startsWith('/build/') || pathname.startsWith('/import/');
+  const buildsSection = pathname === '/' || pathname.startsWith('/build/') || pathname.startsWith('/import/');
   const glider = useSlidingGlider('.mobile-nav-link.is-active', [pathname, buildsSection], 'top', 12);
   return (
     <nav ref={glider.ref} className="mobile-nav" aria-label="Primary mobile">
@@ -212,12 +211,6 @@ function MobileNav() {
       </NavLink>
       <NavLink to="/codex" className={({ isActive }) => `mobile-nav-link${isActive ? ' is-active' : ''}`}>
         <Library size={18} /><span>Codex</span>
-      </NavLink>
-      <NavLink to="/data" className={({ isActive }) => `mobile-nav-link${isActive ? ' is-active' : ''}`}>
-        <Database size={18} /><span>Data</span>
-      </NavLink>
-      <NavLink to="/tutorial" className={({ isActive }) => `mobile-nav-link mobile-nav-link-tutorial${isActive ? ' is-active' : ''}`}>
-        <GraduationCap size={18} /><span>Tutorial</span>
       </NavLink>
       <span className="mobile-nav-glider" aria-hidden="true" style={glider.style} />
     </nav>
@@ -234,7 +227,6 @@ function ShellFooter() {
           <span className="footer-title">Siralim Atlas</span>
         </div>
         <nav className="footer-links" aria-label="Project and community links">
-          <NavLink to="/tutorial" className={({ isActive }) => `footer-link${isActive ? ' is-active' : ''}`}>Tutorial</NavLink>
           <a className="footer-link" href={EXTERNAL_LINKS.github.href} target="_blank" rel="noreferrer noopener">GitHub</a>
           <a className="footer-link" href={EXTERNAL_LINKS.releases.href} target="_blank" rel="noreferrer noopener">Releases</a>
           <a className="footer-link" href={EXTERNAL_LINKS.wiki.href} target="_blank" rel="noreferrer noopener">Siralim Wiki</a>
@@ -252,7 +244,7 @@ function ShellFooter() {
 function RoutedApp() {
   const { pathname } = useLocation();
   const inBuild = pathname.startsWith('/build/');
-  const buildsSection = pathname === '/' || pathname.startsWith('/guides') || pathname.startsWith('/build/') || pathname.startsWith('/import/');
+  const buildsSection = pathname === '/' || pathname.startsWith('/build/') || pathname.startsWith('/import/');
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const paletteOpenRef = useRef(false);
@@ -301,11 +293,12 @@ function RoutedApp() {
           <div key={pathname} className="route-stage page-enter">
             <Routes>
               <Route path="/" element={<HomePage />} />
-              <Route path="/guides" element={<Navigate to="/?tab=guides" replace />} />
-              <Route path="/guides/:slug" element={<GuidePage />} />
-              <Route path="/guides/:slug/:stageId" element={<GuidePage />} />
+              <Route path="/guides" element={<Navigate to="/" replace />} />
+              <Route path="/guides/:slug" element={<Navigate to="/" replace />} />
+              <Route path="/guides/:slug/:stageId" element={<Navigate to="/" replace />} />
               <Route path="/build/:id" element={<WorkbenchPage />} />
-              <Route path="/build/:id/fusion" element={<FusionPage />} />
+              <Route path="/build/:id/submit" element={<SubmitPage />} />
+              <Route path="/build/:id/fusion" element={<FusionRedirect />} />
               <Route path="/build/:id/numbers" element={<NumbersPage />} />
               <Route path="/build/:id/optimize" element={<OptimizePage />} />
               <Route path="/build/:id/upgrade" element={<UpgradePage />} />
@@ -315,8 +308,8 @@ function RoutedApp() {
               <Route path="/build/:id/guide" element={<PlaybookRedirect />} />
               <Route path="/compare" element={<CompareRoute />} />
               <Route path="/codex" element={<CodexPage />} />
-              <Route path="/data" element={<DataPage />} />
-              <Route path="/submit" element={<SubmitPage />} />
+              <Route path="/data" element={<Navigate to="/codex?tab=data" replace />} />
+              <Route path="/submit" element={<Navigate to="/" replace />} />
               <Route path="/tutorial" element={<TutorialPage />} />
               <Route path="/import/:code" element={<HomePage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
@@ -341,7 +334,9 @@ export default function App() {
     <DataProvider>
       <BuildsProvider>
         <HashRouter>
-          <RoutedApp />
+          <OptimizeJobsProvider>
+            <RoutedApp />
+          </OptimizeJobsProvider>
         </HashRouter>
       </BuildsProvider>
     </DataProvider>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SIM_OPTIONS, type SimOptions } from '../../../lib/sim/types';
+import { DEFAULT_SIM_OPTIONS, FUSION_POLICIES, type SimOptions } from '../../../lib/sim/types';
 import {
   benchmarkWeightShare,
   CHANGE_PREVIEW_ROWS,
@@ -7,6 +7,7 @@ import {
   fmtInt,
   fmtPct,
   fmtScore,
+  formatJobElapsed,
   fusionPolicyLabel,
   gearCapsSummary,
   parseChangeRows,
@@ -28,6 +29,14 @@ describe('optimizeUi formatting', () => {
     expect(fmtScore(Number.POSITIVE_INFINITY)).toBe('—');
   });
 
+  it('formats background job elapsed labels', () => {
+    expect(formatJobElapsed(0)).toBe('0.0s');
+    expect(formatJobElapsed(4200)).toBe('4.2s');
+    expect(formatJobElapsed(12600)).toBe('13s');
+    expect(formatJobElapsed(65000)).toBe('1m 5s');
+    expect(formatJobElapsed(Number.NaN)).toBe('0.0s');
+  });
+
   it('formats deltas and fusion policy labels', () => {
     expect(pctDelta(150, 100)).toBe('+50.0%');
     expect(pctDelta(2400, 100)).toBe('\u00d724');
@@ -36,6 +45,11 @@ describe('optimizeUi formatting', () => {
     expect(fusionPolicyLabel('require-all')).toBe('Require all slots fused');
     expect(fusionPolicyLabel(undefined)).toBe('Prefer fusions');
     expect(fusionPolicyLabel('unknown')).toBe('Prefer fusions');
+    const preferHint = FUSION_POLICIES.find((p) => p.id === 'prefer')?.hint ?? '';
+    expect(FUSION_POLICIES.find((p) => p.id === 'prefer')?.label).toBe('Prefer fusions');
+    expect(preferHint).toMatch(/Default:/);
+    expect(preferHint).toMatch(/strong fusion preference/i);
+    expect(preferHint).not.toMatch(/near-ties/i);
   });
 
   it('summarizes resolved gear caps', () => {

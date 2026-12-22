@@ -60,18 +60,6 @@ function makeFixture() {
     { id: 'debuff:burning', name: 'Burning', kind: 'debuff', text: 'Creatures with Burning take damage based on the inflictor intelligence each turn.', meta: {} },
     { id: 'buff:barrier', name: 'Barrier', kind: 'buff', text: 'Prevents the next source of damage.', meta: {} },
   ];
-  const guides = [
-    {
-      id: 'atlas:hell-knight-blazing-bruiser', slug: 'hell-knight-blazing-bruiser', name: 'Hell Knight — Blazing Bruiser',
-      specializationId: 'spec:hell-knight', specName: 'Hell Knight', tags: ['tanky', 'combo'],
-      summary: 'A tanky Hell Knight that spreads Burning across the enemy team.', stages: [],
-    },
-    {
-      id: 'atlas:animator-corpse-bloom', slug: 'animator-corpse-bloom', name: 'Animator — Corpse Bloom',
-      specializationId: 'spec:animator', specName: 'Animator', tags: ['thematic'],
-      summary: 'Animatus grows stronger each turn.', stages: [],
-    },
-  ];
   const builds: Build[] = [
     makeBuild('build_hell', 'Hell Knight Bruiser', {
       specializationId: 'spec:hell-knight',
@@ -79,7 +67,7 @@ function makeFixture() {
       party: [slot('s1', 'creature:hell-knight', 'creature:fire-imp'), slot('s2', null)],
       notes: 'Uses Burning synergy.',
     }),
-    makeBuild('build_old', 'Old Fire Team', { updatedAt: '2026-12-10T00:00:00.000Z', originGuideId: 'atlas:hell-knight-blazing-bruiser' }),
+    makeBuild('build_old', 'Old Fire Team', { updatedAt: '2026-12-10T00:00:00.000Z' }),
     makeBuild('build_shared', 'Shared Copy', { updatedAt: '2026-12-12T00:00:00.000Z', originSharedId: 'shared:abc' }),
     makeBuild('build_3', 'Third Build', { updatedAt: '2026-12-15T00:00:00.000Z' }),
     makeBuild('build_4', 'Fourth Build', { updatedAt: '2026-12-14T00:00:00.000Z' }),
@@ -97,14 +85,12 @@ function makeFixture() {
     perks,
     specs,
     reference: { statuses },
-    atlasGuides: { meta: {}, guides },
     sharedBuilds: { meta: {}, builds: [{ id: 'shared:abc', name: 'Shared Hell Knight' }] },
   } as unknown as AppData;
   const index = {
     creatureById: new Map(creatures.map((c) => [c.id, c])),
     traitById: new Map(traits.map((t) => [t.id, t])),
     specById: new Map(specs.map((s) => [s.id, s])),
-    atlasGuideById: new Map(guides.map((g) => [g.id, g])),
     sharedBuildById: new Map([['shared:abc', { id: 'shared:abc', name: 'Shared Hell Knight' }]]),
   } as unknown as DataIndexes;
   return { data, index, builds };
@@ -119,10 +105,12 @@ describe('command palette index + search', () => {
 
     const pages = result.groups[0];
     expect(pages.label).toBe('Jump to');
-    expect(pages.items.map((i) => i.label)).toEqual([
-      'Builds', 'Atlas builds', 'Compare', 'Codex', 'Data', 'Submit', 'Tutorial',
+    expect(pages.items.map((i) => i.label)).toEqual(['Builds', 'Compare', 'Codex']);
+    expect(pages.items.map((i) => i.action)).toEqual([
+      { type: 'navigate', to: '/' },
+      { type: 'navigate', to: '/compare' },
+      { type: 'navigate', to: '/codex' },
     ]);
-    expect(pages.items.find((i) => i.label === 'Atlas builds')?.action).toEqual({ type: 'navigate', to: '/?tab=guides' });
 
     const commands = result.groups[1];
     expect(commands.items.map((i) => i.label)).toEqual(['New build', 'Import build', 'Open settings', 'Export backup']);
@@ -142,7 +130,7 @@ describe('command palette index + search', () => {
     expect(result.flat).toHaveLength(pages.items.length + commands.items.length + recent.items.length);
   });
 
-  it('"hell knight" ranks the saved build + Atlas guide and links to their routes', () => {
+  it('"hell knight" ranks the saved build and never indexes Atlas guides', () => {
     const { data, index, builds } = makeFixture();
     const idx = buildCommandIndex(data, index, builds);
     const result = searchCommandIndex(idx, 'hell knight');
@@ -154,10 +142,8 @@ describe('command palette index + search', () => {
     expect(buildsGroup?.items[0].sublabel).toBe('Hell Knight · 1/6 slots · Local build');
     expect(buildsGroup?.items[0].icon).toEqual({ type: 'game', kind: 'spec', id: 'spec:hell-knight' });
 
-    const guidesGroup = result.groups.find((g) => g.id === 'guides');
-    expect(guidesGroup?.items[0].label).toBe('Hell Knight — Blazing Bruiser');
-    expect(guidesGroup?.items[0].action).toEqual({ type: 'navigate', to: '/guides/hell-knight-blazing-bruiser' });
-    expect(guidesGroup?.items[0].sublabel).toContain('Hell Knight');
+    expect(result.groups.some((g) => (g.id as string) === 'guides')).toBe(false);
+    expect(result.flat.some((i) => i.action.type === 'navigate' && i.action.to.startsWith('/guides'))).toBe(false);
 
     // Creature + perk also match by name/spec.
     expect(result.groups.find((g) => g.id === 'creatures')?.items[0].label).toBe('Hell Knight');
@@ -166,7 +152,7 @@ describe('command palette index + search', () => {
     expect(buildsGroup?.items.map((i) => i.label)).not.toContain('Old Fire Team');
   });
 
-  it('"burning" returns statuses, traits, creatures, spells and guides with the right URLs + icons', () => {
+  it('"burning" returns statuses, traits, creatures and spells with the right URLs + icons', () => {
     const { data, index, builds } = makeFixture();
     const idx = buildCommandIndex(data, index, builds);
     const result = searchCommandIndex(idx, 'burning');
@@ -209,8 +195,8 @@ describe('command palette index + search', () => {
       to: '/codex?tab=spells&entryTab=spells&entry=spell%3Afireball',
     });
 
-    // Guide summary match + relic name match.
-    expect(byId('guides')?.items[0].label).toBe('Hell Knight — Blazing Bruiser');
+    // Relic name match; no Atlas guide group is indexed.
+    expect(byId('guides')).toBeUndefined();
     expect(byId('relics')?.items[0].label).toBe('Burning Crown');
     expect(byId('relics')?.items[0].action).toEqual({
       type: 'navigate',
@@ -251,11 +237,11 @@ describe('command palette index + search', () => {
     expect(result.totalMatches).toBe(0);
   });
 
-  it('describes build origins from Atlas guides and shared builds', () => {
+  it('describes build origins from shared builds and local builds', () => {
     const { data, index, builds } = makeFixture();
     const idx = buildCommandIndex(data, index, builds);
     const old = idx.builds.find((e) => e.item.id === 'build:build_old');
-    expect(old?.item.sublabel).toBe('No specialization · 0/6 slots · Hell Knight — Blazing Bruiser');
+    expect(old?.item.sublabel).toBe('No specialization · 0/6 slots · Local build');
     const shared = idx.builds.find((e) => e.item.id === 'build:build_shared');
     expect(shared?.item.sublabel).toBe('No specialization · 0/6 slots · Shared: Shared Hell Knight');
   });

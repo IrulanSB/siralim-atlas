@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Build, PartySlot, SourceClaim } from '../../lib/types';
 import { createEmptyBuild, createEmptySlot } from '../../lib/build';
 import {
-  WORKBENCH_SHORTCUTS, applyPartyReorder, matchWorkbenchShortcut, reorderPartySlots, shortcutKeysLabel,
+  WORKBENCH_SHORTCUTS, applyPartyReorder, buildFusionRedirectTarget, matchWorkbenchShortcut, parseSlotParam,
+  pickerContextTitle, pickerKickerLabel, reorderPartySlots, shortcutKeysLabel, slotFromSearch, specChooserFlow,
 } from './workbenchHelpers';
 import { claimsSourceLabel } from './sources';
 
@@ -92,5 +93,61 @@ describe('claimsSourceLabel', () => {
     expect(claimsSourceLabel([claim('game-files'), claim('wiki')])).toBe('Game + Wiki');
     expect(claimsSourceLabel([claim('none', 'unknown')])).toBe('Unknown');
     expect(claimsSourceLabel([claim('none', 'verified')])).toBe('Game');
+  });
+});
+
+describe('picker context labels', () => {
+  it('names the slot and creature in every picker title (never "current"/"needs creature")', () => {
+    expect(pickerContextTitle({ kind: 'creature', slotIndex: 0 })).toBe('Slot 01 · Choose creature');
+    expect(pickerContextTitle({ kind: 'creature', slotIndex: 0 }, { creatureName: 'Animatus' })).toBe('Slot 01 · Replace Animatus');
+    expect(pickerContextTitle({ kind: 'fusion', slotIndex: 0 }, { primaryName: 'Animatus' })).toBe('Fusion partner for Animatus');
+    expect(pickerContextTitle({ kind: 'fusion', slotIndex: 1 })).toBe('Slot 02 · Fusion partner');
+    expect(pickerContextTitle({ kind: 'artifactTrait', slotIndex: 0 })).toBe('Slot 01 · Artifact trait');
+    expect(pickerContextTitle({ kind: 'gemSpell', slotIndex: 1, gemIndex: 0 })).toBe('Slot 02 · Gem 1 spell');
+    expect(pickerContextTitle({ kind: 'gemProp', slotIndex: 0, gemIndex: 1, propIndex: 2 })).toBe('Slot 01 · Gem 2 property 3');
+    expect(pickerContextTitle({ kind: 'stat', slotIndex: 0, index: 0 })).toBe('Slot 01 · Stat slot I');
+    expect(pickerContextTitle({ kind: 'trick', slotIndex: 0, index: 1 })).toBe('Slot 01 · Trick slot II');
+    expect(pickerContextTitle({ kind: 'netherTrait', slotIndex: 2, index: 1 })).toBe('Slot 03 · Nether trait 2');
+    expect(pickerContextTitle({ kind: 'netherSpell', slotIndex: 2, index: 0 })).toBe('Slot 03 · Nether spell 1');
+    for (const kind of ['creature', 'fusion', 'artifactTrait', 'artifactSpell'] as const) {
+      const title = pickerContextTitle({ kind, slotIndex: 0 }, { creatureName: 'X', primaryName: 'X' });
+      expect(title.toLowerCase()).not.toContain('current');
+      expect(title.toLowerCase()).not.toContain('needs creature');
+    }
+  });
+
+  it('labels the picker kicker', () => {
+    expect(pickerKickerLabel({ kind: 'creature', slotIndex: 0 })).toBe('Integrated picker');
+    expect(pickerKickerLabel({ kind: 'fusion', slotIndex: 0 })).toBe('Integrated picker');
+    expect(pickerKickerLabel({ kind: 'artifactTrait', slotIndex: 2 })).toBe('Integrated picker');
+  });
+});
+
+describe('legacy fusion redirect + slot param helpers', () => {
+  it('redirects /build/:id/fusion?slot=N to /build/:id?slot=N', () => {
+    expect(buildFusionRedirectTarget('b1', '?slot=3')).toBe('/build/b1?slot=3');
+    expect(buildFusionRedirectTarget('b1', '')).toBe('/build/b1');
+    expect(buildFusionRedirectTarget('b1', '?slot=abc')).toBe('/build/b1');
+    expect(buildFusionRedirectTarget('b1', '?slot=0')).toBe('/build/b1');
+  });
+
+  it('parses ?slot=N into a clamped 0-based slot index', () => {
+    expect(parseSlotParam('')).toBeNull();
+    expect(parseSlotParam('?slot=1')).toBe(0);
+    expect(parseSlotParam('?slot=6')).toBe(5);
+    expect(parseSlotParam('?slot=99')).toBe(5);
+    expect(parseSlotParam('?slot=abc')).toBeNull();
+    expect(parseSlotParam('?slot=0')).toBeNull();
+    expect(slotFromSearch('?slot=2')).toBe(1);
+  });
+});
+
+describe('spec chooser flow helpers', () => {
+  it('after the first-run chooser (choose or skip): Sheet, Slot 01 and the creature picker open', () => {
+    expect(specChooserFlow(true)).toEqual({ openSheet: true, selectSlot: 0, openCreaturePicker: true });
+  });
+
+  it('changing a spec later only closes the chooser (no auto picker)', () => {
+    expect(specChooserFlow(false)).toEqual({ openSheet: false, selectSlot: null, openCreaturePicker: false });
   });
 });

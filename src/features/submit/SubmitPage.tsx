@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, ExternalLink, Eye, FileJson, Info,
   ListChecks, Pencil, Send, ShieldCheck, Upload, XCircle,
@@ -15,15 +15,17 @@ import { formatDateTime, formatNumber } from '../../lib/format';
 import {
   ATLAS_REPO, COMMENTARY_FIELD_LABELS, RECEIPTS_STORAGE_KEY, SUBMISSION_COMMENTARY_FIELDS, SUBMISSION_LIMITS,
   SUBMISSION_STAGES, SUBMISSION_TAGS, SUBMISSION_TAG_LABELS, addReceipt as addStoredReceipt, applySlotNotesOverlay,
-  buildSubmissionPacket, checkIssueUrl, checkPlannerUrl, checkPublicUrl,
+  buildSubmissionHash, buildSubmissionPacket, checkIssueUrl, checkPlannerUrl, checkPublicUrl,
   copyTextToClipboard, emptySubmissionDraft, findApprovedSharedBuildForReceipts, formatPacketJson, githubIssueUrl,
   isSubmissionStage, isSubmissionTag, loadDraftMeta, loadReceipts, normalizeContentWarnings, normalizeRd, receiptFromPacket,
   removeReceipt as removeStoredReceipt, resolveSubmissionSource, saveDraftMeta, sharedBuildsList, sharedBuildViewHref,
-  slugHintFor, submissionStageLabel, updateReceipt as updateStoredReceipt, validateSubmissionDraft,
+  slugHintFor, submissionIssueTitle, submissionStageLabel, submissionStatusForSavedBuild,
+  updateReceipt as updateStoredReceipt, validateSubmissionDraft,
   type SharedBuildLike, type SubmissionCommentaryKey, type SubmissionDraft, type SubmissionDraftMeta, type SubmissionFieldKey,
   type SubmissionPacket, type SubmissionReceipt, type SubmissionSourceKind, type SubmissionTag, type SubmissionValidation,
 } from '../../lib/submissions';
 import type { AppData, Build, DataIndexes } from '../../lib/types';
+import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import './submit.css';
 
 type MetaState = Omit<SubmissionDraft, 'build'>;
@@ -83,6 +85,13 @@ function commentaryFieldDef(key: SubmissionCommentaryKey) {
 
 const SUBMIT_STEPS = [
   { label: 'Choose build', target: 'submit-step-1' },
+  { label: 'Describe', target: 'submit-step-2' },
+  { label: 'Preview', target: 'submit-step-3' },
+  { label: 'Submit', target: 'submit-action' },
+] as const;
+
+/** Build-context route (/build/:id/submit): the build is fixed, so Choose build is skipped. */
+const SUBMIT_STEPS_BUILD = [
   { label: 'Describe', target: 'submit-step-2' },
   { label: 'Preview', target: 'submit-step-3' },
   { label: 'Submit', target: 'submit-action' },
@@ -644,20 +653,57 @@ interface SubmittedState {
 }
 
 export function SubmitPage() {
+  const { id } = useParams<{ id?: string }>();
+  const { builds } = useBuilds();
+  const buildId = (id ?? '').trim();
+  if (!buildId) return <SubmitPageInner key="legacy" contextBuild={null} />;
+  const build = builds.find((b) => b.id === buildId) ?? null;
+  if (!build) return <SubmitPageMissing />;
+  return <SubmitPageInner key={build.id} contextBuild={build} />;
+}
+
+function SubmitPageMissing() {
+  return (
+    <div className="submit-page">
+      <div className="page-wrap submit-wrap">
+        <section className="obs-panel submit-panel submit-missing" role="alert">
+          <div className="submit-panel-head">
+            <span className="submit-step" aria-hidden="true">!</span>
+            <div>
+              <h2>Build not found</h2>
+              <p className="submit-panel-note">
+                This saved build isn&apos;t stored on this device. It may have been removed, or saved on another device.
+                Open a saved build and choose Submit from its workspace or row menu.
+              </p>
+            </div>
+          </div>
+          <div>
+            <Link to="/" className="btn btn-sm btn-primary">
+              <ArrowLeft size={13} aria-hidden="true" /> Back to Saved builds
+            </Link>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function SubmitPageInner({ contextBuild }: { contextBuild: Build | null }) {
+  const buildContext = contextBuild !== null;
   const { data, index } = useAppData();
   const { builds, importBuild } = useBuilds();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const buildParam = searchParams.get('build') || '';
+  const buildParam = buildContext ? '' : (searchParams.get('build') || '');
 
   const savedBuilds = useMemo(
     () => [...builds].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')),
     [builds],
   );
-  const initialSaved = savedBuilds.some((b) => b.id === buildParam) ? buildParam : (savedBuilds[0]?.id ?? '');
+  const initialSaved = contextBuild ? contextBuild.id : (savedBuilds.some((b) => b.id === buildParam) ? buildParam : (savedBuilds[0]?.id ?? ''));
 
-  const [sourceMode, setSourceMode] = useState<SourceMode>(() => (savedBuilds.length > 0 ? 'saved' : 'paste'));
-  const [selectedBuildId, setSelectedBuildId] = useState<string>(initialSaved);
+  const [sourceMode, setSourceMode] = useState<SourceMode>(() => (contextBuild || savedBuilds.length > 0 ? 'saved' : 'paste'));
+  const [selectedBuildId, setSelectedBuildId] = useState<string>(contextBuild ? contextBuild.id : initialSaved);
   const [pasteText, setPasteText] = useState('');
   const [pasteBuild, setPasteBuild] = useState<Build | null>(null);
   const [pasteKind, setPasteKind] = useState<SubmissionSourceKind | null>(null);
@@ -679,22 +725,31 @@ export function SubmitPage() {
   const slotPrefillRef = useRef<string | null>(null);
   const receiptHook = useSubmissionReceipts();
   const { receipts, add: addReceiptLocal, update: updateReceiptLocal, remove: removeReceiptLocal } = receiptHook;
+  const sharedBuilds = useMemo(() => sharedBuildsList(data), [data]);
+  const contextStatus = useMemo(
+    () => (contextBuild ? submissionStatusForSavedBuild(contextBuild, receipts, sharedBuilds) : null),
+    [contextBuild, receipts, sharedBuilds],
+  );
+  const steps = buildContext ? SUBMIT_STEPS_BUILD : SUBMIT_STEPS;
 
-  // Keep the source selection in sync with ?build=<savedId> (e.g. returning from the workbench).
+  // Keep the source selection in sync with ?build=<savedId> (legacy standalone usage).
   useEffect(() => {
+    if (buildContext) return;
     if (buildParam && savedBuilds.some((b) => b.id === buildParam)) {
       setSourceMode('saved');
       setSelectedBuildId(buildParam);
     }
-  }, [buildParam, savedBuilds]);
+  }, [buildParam, savedBuilds, buildContext]);
 
   // Persist non-build metadata locally so edits in the workbench preserve the draft.
   useEffect(() => {
     saveDraftMeta(meta);
   }, [meta]);
 
-  const selectedSaved = sourceMode === 'saved' ? savedBuilds.find((b) => b.id === selectedBuildId) ?? null : null;
-  const chosenBuild = sourceMode === 'saved' ? selectedSaved : pasteBuild;
+  const selectedSaved = contextBuild
+    ? contextBuild
+    : (sourceMode === 'saved' ? savedBuilds.find((b) => b.id === selectedBuildId) ?? null : null);
+  const chosenBuild = contextBuild ?? (sourceMode === 'saved' ? selectedSaved : pasteBuild);
 
   // Prefill the title from the chosen build when the title is empty or still the previous auto-title.
   useEffect(() => {
@@ -739,7 +794,13 @@ export function SubmitPage() {
   }, []);
 
   const draft: SubmissionDraft = useMemo(() => ({ ...meta, build: chosenBuild }), [meta, chosenBuild]);
-  const preflight = useMemo(() => validateSubmissionDraft(draft, data, index), [draft, data, index]);
+  const preflight = useMemo(
+    () => validateSubmissionDraft(draft, data, index, { receipts }),
+    [draft, data, index, receipts],
+  );
+  const duplicateBlocker = preflight.blockers.find(
+    (b) => b.id === 'duplicate-approved' || b.id === 'duplicate-in-review',
+  );
   const previewBuild = useMemo(
     () => (chosenBuild ? applySlotNotesOverlay(chosenBuild, meta.slotNotes) : null),
     [chosenBuild, meta.slotNotes],
@@ -751,9 +812,9 @@ export function SubmitPage() {
       now: previewNowRef.current,
       submissionId: 'sub_preview',
       random: () => 0.5,
-    });
+    }, { receipts });
     return result.ok && result.packet ? formatPacketJson(result.packet) : '';
-  }, [draft, data, index, preflight.ok, chosenBuild]);
+  }, [draft, data, index, preflight.ok, chosenBuild, receipts]);
 
   const chosenSpec = chosenBuild?.specializationId ? index.specById.get(chosenBuild.specializationId) ?? null : null;
   const chosenSpecName = chosenSpec?.name ?? null;
@@ -769,9 +830,10 @@ export function SubmitPage() {
     setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
     const jump = () => {
       let id = fieldElementId(field, sourceMode);
+      if (contextBuild && field === 'build') id = 'submit-build-summary';
       let el = typeof document !== 'undefined' ? document.getElementById(id) : null;
       if (!el && field === 'build') {
-        el = document.getElementById(sourceMode === 'saved' ? 'submit-mode-saved' : 'submit-mode-paste');
+        el = document.getElementById(contextBuild ? 'submit-build-summary' : (sourceMode === 'saved' ? 'submit-mode-saved' : 'submit-mode-paste'));
       }
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -823,7 +885,7 @@ export function SubmitPage() {
     e.preventDefault();
     if (submitted) return;
     setSubmitAttempted(true);
-    const result = buildSubmissionPacket(draft, data, index, { now: new Date() });
+    const result = buildSubmissionPacket(draft, data, index, { now: new Date() }, { receipts });
     if (!result.ok || !result.packet) {
       const first = result.validation.blockers[0]?.field ?? 'build';
       focusField(first);
@@ -838,8 +900,9 @@ export function SubmitPage() {
     const receipt = receiptFromPacket(packet, {
       buildId: sourceMode === 'saved' && selectedSaved ? selectedSaved.id : undefined,
       slugHint,
+      buildHash: buildSubmissionHash(packet.content.build),
     });
-    const issueUrl = githubIssueUrl(ATLAS_REPO, `[Build submission] ${packet.content.title}`);
+    const issueUrl = githubIssueUrl(ATLAS_REPO, submissionIssueTitle(packet.content.title, specNameForSlug));
 
     // Open the GitHub issue form immediately in the click handler so popup blockers allow it.
     try {
@@ -939,6 +1002,7 @@ export function SubmitPage() {
   if (submitted) {
     return (
       <div className="submit-page">
+        {contextBuild && <BuildWorkspaceNav build={contextBuild} />}
         <div className="page-wrap submit-wrap">
           <header className="submit-head">
             <div className="submit-head-main">
@@ -946,7 +1010,9 @@ export function SubmitPage() {
               <h1>{submitted.copied ? 'Packet copied — finish on GitHub' : 'Packet ready — finish on GitHub'}</h1>
             </div>
             <div className="submit-head-actions">
-              <Link to="/" className="btn btn-sm"><ArrowLeft size={13} aria-hidden="true" /> Back to Saved builds</Link>
+              <Link to={contextBuild ? `/build/${contextBuild.id}` : '/'} className="btn btn-sm">
+                <ArrowLeft size={13} aria-hidden="true" /> {contextBuild ? 'Back to build' : 'Back to Saved builds'}
+              </Link>
             </div>
             <p className="submit-lede" title={`Submission “${submitted.packet.content.title}” is saved as a local receipt. The GitHub issue is the review thread and the packet JSON is the source of truth.`}>
               Submission <strong>“{submitted.packet.content.title}”</strong> is saved as a local receipt.
@@ -968,7 +1034,7 @@ export function SubmitPage() {
 
             <ol className="submit-steps">
               <li><strong>Sign in to GitHub.</strong> A GitHub account is required to post the issue.</li>
-              <li>Open the submission issue form, then paste the packet JSON into the <strong>Submission packet</strong> field. Use <em>Copy packet again</em> if the field is empty.</li>
+              <li>Open the submission issue form, then paste the packet JSON into the <strong>Submission packet</strong> field. Use <em>Copy packet again</em> if the field is empty. Leave <strong>Supersedes</strong> blank for a new build, or enter the existing shared slug/submission ID when updating an approved build.</li>
               <li>Confirm this public issue and packet contain no private details, then select <strong>Submit new issue</strong>.</li>
               <li>Optional: paste the created issue URL into the review-thread field below so the receipt links to the discussion.</li>
             </ol>
@@ -1036,7 +1102,9 @@ export function SubmitPage() {
 
             <div className="submit-confirm-foot">
               <button type="button" className="btn btn-ghost" onClick={startAnother}>Start another submission</button>
-              <Link to="/" className="btn btn-ghost"><ArrowLeft size={13} aria-hidden="true" /> Back to Saved builds</Link>
+              <Link to={contextBuild ? `/build/${contextBuild.id}` : '/'} className="btn btn-ghost">
+                <ArrowLeft size={13} aria-hidden="true" /> {contextBuild ? 'Back to build' : 'Back to Saved builds'}
+              </Link>
             </div>
           </section>
 
@@ -1066,6 +1134,7 @@ export function SubmitPage() {
   const structuralBuildBlockers = preflight.blockers.filter((b) => {
     if (b.field !== 'build') return false;
     if (b.id === 'party-empty' || b.id === 'party-too-many') return false;
+    if (b.id === 'duplicate-approved' || b.id === 'duplicate-in-review') return false;
     if (!b.id && chosenSum.error > 0) return false;
     return true;
   });
@@ -1078,10 +1147,10 @@ export function SubmitPage() {
     + warningEntries.reduce((n, warning) => n + charLen(warning), 0);
 
   const goToStep = (index: number) => {
-    const clamped = Math.max(0, Math.min(SUBMIT_STEPS.length - 1, index));
+    const clamped = Math.max(0, Math.min(steps.length - 1, index));
     setActiveStep(clamped);
     if (typeof document === 'undefined') return;
-    const target = document.getElementById(SUBMIT_STEPS[clamped].target);
+    const target = document.getElementById(steps[clamped].target);
     if (!target) return;
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     try { target.focus({ preventScroll: true }); } catch { target.focus(); }
@@ -1113,30 +1182,179 @@ export function SubmitPage() {
     );
   };
 
+  const renderBuildSummary = () => (chosenBuild ? (
+    <div className="submit-build-preview" id="submit-build-summary" aria-label="Selected build summary">
+      <div className="submit-build-head">
+        <div className="submit-build-title-wrap">
+          <strong className="submit-build-name">{chosenBuild.name}</strong>
+          <div className="submit-build-meta">
+            {chosenSpec ? <GameIcon kind="spec" id={chosenSpec.id} size={18} label={chosenSpec.name} /> : null}
+            {chosenSpecName ? <span className="spec-tag">{chosenSpecName}</span> : <span className="spec-tag is-empty">Any specialization</span>}
+            <span>{chosenFilled}/6 creatures</span>
+            {chosenBuild.relics.filter((r) => r.relicId).length > 0 && <span>{chosenBuild.relics.filter((r) => r.relicId).length} relic{chosenBuild.relics.filter((r) => r.relicId).length === 1 ? '' : 's'}</span>}
+            {chosenBuild.anointments.length > 0 && <span>{chosenBuild.anointments.length} anointment{chosenBuild.anointments.length === 1 ? '' : 's'}</span>}
+          </div>
+        </div>
+        {sourceMode === 'saved' && selectedSaved ? (
+          <Link to={`/build/${selectedSaved.id}`} className="btn btn-sm">
+            <Pencil size={12} aria-hidden="true" /> Edit in workbench
+          </Link>
+        ) : (
+          <button type="button" className="btn btn-sm" onClick={openPasteCopyInWorkbench}>
+            <Pencil size={12} aria-hidden="true" /> Open a copy in the workbench
+          </button>
+        )}
+      </div>
+      <div className="build-party submit-build-party">
+        {partyDetails(chosenBuild, index).map((d) => (
+          <span className="build-party-chip" key={d.index} title={d.creature ? (d.fusionName ? `${d.creature.name} fused with ${d.fusionName}` : d.creature.name) : 'Empty slot'}>
+            {d.creature ? (
+              <>
+                <CreatureSprite name={d.creature.name} sprite={d.creature.sprite} klass={d.creature.klass} size="xs" />
+                <span className="build-party-pair">
+                  <span className="build-party-name">{d.creature.name}</span>
+                  {d.fusionName && <span className="build-party-fusion">+ {d.fusionName}</span>}
+                </span>
+              </>
+            ) : <span className="build-empty-party">Slot {d.index + 1}: empty</span>}
+          </span>
+        ))}
+      </div>
+      {chosenSum.error > 0 ? (
+        <div className="submit-build-alert is-bad" role="alert">
+          <XCircle size={15} aria-hidden="true" />
+          <div>
+            <strong>Not ready: {chosenSum.error} legality error{chosenSum.error === 1 ? '' : 's'}.</strong>
+            <p>
+              {sourceMode === 'saved' && selectedSaved
+                ? 'Fix the build in the workbench, then return.'
+                : 'Open a copy in the workbench, fix it, then submit the Saved build.'}
+            </p>
+            <ul className="submit-issue-list is-error">
+              {chosenIssues.filter((i) => i.severity === 'error').slice(0, 6).map((issue) => <li key={issue.id}>{issue.message}</li>)}
+              {chosenIssues.filter((i) => i.severity === 'error').length > 6 && <li>…and {chosenIssues.filter((i) => i.severity === 'error').length - 6} more in the workbench Checks panel.</li>}
+            </ul>
+          </div>
+        </div>
+      ) : chosenFilled === 0 ? (
+        <div className="submit-build-alert is-bad" role="alert">
+          <XCircle size={15} aria-hidden="true" />
+          <div>
+            <strong>Not ready: 0/6 creatures in the party.</strong>
+            <p>Add at least one creature in the workbench; partial parties of 1–6 creatures are allowed.</p>
+          </div>
+        </div>
+      ) : structuralBuildBlockers.length > 0 ? (
+        <div className="submit-build-alert is-bad" role="alert">
+          <XCircle size={15} aria-hidden="true" />
+          <div>
+            <strong>Not ready: fix the party slots below.</strong>
+            <ul className="submit-issue-list is-error">
+              {structuralBuildBlockers.slice(0, 6).map((b, i) => <li key={`${b.id}-${i}`}>{b.message}</li>)}
+            </ul>
+          </div>
+        </div>
+      ) : chosenFilled < 6 ? (
+        <div className="submit-build-alert is-partial" role="status">
+          <CheckCircle2 size={15} aria-hidden="true" />
+          <div>
+            <strong>Legal partial party — 0 errors, {chosenFilled}/6 creatures{chosenSum.warning > 0 ? `, ${chosenSum.warning} warning${chosenSum.warning === 1 ? '' : 's'} (non-blocking)` : ''}.</strong>
+            <p>Partial parties of 1–6 creatures are allowed; empty slots stay pristine.</p>
+          </div>
+        </div>
+      ) : (
+        <div className="submit-build-alert is-ok">
+          <CheckCircle2 size={15} aria-hidden="true" />
+          <div>
+            <strong>Legal build — 0 errors{chosenSum.warning > 0 ? `, ${chosenSum.warning} warning${chosenSum.warning === 1 ? '' : 's'} (non-blocking)` : ''}.</strong>
+          </div>
+        </div>
+      )}
+      {duplicateBlocker && (
+        <div className="submit-build-alert is-bad submit-duplicate-alert" role="alert">
+          <AlertTriangle size={15} aria-hidden="true" />
+          <div>
+            <strong>Duplicate submission blocked.</strong>
+            <p>{duplicateBlocker.message}</p>
+          </div>
+        </div>
+      )}
+      {chosenSpecName == null && chosenBuild.specializationId == null && (
+        <p className="submit-hint"><Info size={12} aria-hidden="true" /> No specialization chosen — publishes as any-specialization.</p>
+      )}
+    </div>
+  ) : (
+    <p className="submit-hint submit-build-none">
+      {sourceMode === 'saved' ? 'Choose a saved build to preview its party and legality.' : 'Paste an Atlas code, link, or JSON and select Load preview.'}
+    </p>
+  ));
+
   return (
-    <div className="submit-page">
+    <div className={`submit-page${buildContext ? ' submit-page-context' : ''}`}>
+      {contextBuild && <BuildWorkspaceNav build={contextBuild} />}
       <div className="page-wrap submit-wrap">
         <header className="submit-head">
           <div className="submit-head-main">
             <span className="eyebrow">Shared builds</span>
-            <h1>Submit a build</h1>
+            <h1 title={contextBuild ? contextBuild.name : undefined}>
+              {contextBuild ? `Submit: ${contextBuild.name || 'Untitled build'}` : 'Submit a build'}
+            </h1>
           </div>
           <div className="submit-head-actions">
-            <Link to="/" className="btn btn-sm"><ArrowLeft size={13} aria-hidden="true" /> Back to Saved builds</Link>
+            <Link to={contextBuild ? `/build/${contextBuild.id}` : '/'} className="btn btn-sm">
+              <ArrowLeft size={13} aria-hidden="true" /> {contextBuild ? 'Back to build' : 'Back to Saved builds'}
+            </Link>
             <a href={`https://github.com/${ATLAS_REPO}/issues`} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-ghost">
               <ExternalLink size={13} aria-hidden="true" /> Review issues
             </a>
           </div>
-          <p className="submit-lede" title="Submit a Saved build or an Atlas share code, link, or JSON for owner review on GitHub. The issue and packet are public — include no private details, and the credit name is shown publicly. Only owner-approved builds publish in Shared builds.">
-            Submit a Saved build or an Atlas share code, link, or JSON for owner review on GitHub.
-            The issue and packet are public — include no private details, and the credit name is shown publicly.
-            Only owner-approved builds publish in Shared builds.
+          <p
+            className="submit-lede"
+            title={contextBuild
+              ? 'Submit this saved build for owner review on GitHub. The issue and packet are public — include no private details, and the credit name is shown publicly. Only owner-approved builds publish in Shared builds.'
+              : 'Submit a Saved build or an Atlas share code, link, or JSON for owner review on GitHub. The issue and packet are public — include no private details, and the credit name is shown publicly. Only owner-approved builds publish in Shared builds.'}
+          >
+            {contextBuild
+              ? 'Submit this saved build for owner review on GitHub. The issue and packet are public — include no private details, and the credit name is shown publicly. Only owner-approved builds publish in Shared builds.'
+              : 'Submit a Saved build or an Atlas share code, link, or JSON for owner review on GitHub. The issue and packet are public — include no private details, and the credit name is shown publicly. Only owner-approved builds publish in Shared builds.'}
           </p>
         </header>
 
+        {contextStatus && (
+          <div className={`submit-status-banner is-${contextStatus.status}`} role="status">
+            {contextStatus.status === 'approved'
+              ? <CheckCircle2 size={14} aria-hidden="true" />
+              : <Info size={14} aria-hidden="true" />}
+            <span>
+              <strong>{contextStatus.label}</strong>
+              {contextStatus.status === 'approved' && (
+                <>
+                  {' — published as '}<span className="mono">shared:{contextStatus.slug}</span>
+                  {contextStatus.revision != null ? ` · revision ${contextStatus.revision}` : ''}.
+                </>
+              )}
+              {contextStatus.status === 'in-review' && (
+                <>
+                  {' — receipt '}<span className="mono">{contextStatus.receipt.id}</span>
+                  {` · submitted ${formatDateTime(contextStatus.receipt.createdAt)}`}
+                  {contextStatus.receipt.issueUrl ? '.' : ' · awaiting GitHub issue link.'}
+                </>
+              )}
+            </span>
+            {contextStatus.status === 'approved' && contextStatus.sharedBuild && (
+              <a href={sharedBuildViewHref(contextStatus.sharedBuild)} className="submit-status-link">View shared build</a>
+            )}
+            {contextStatus.receipt.issueUrl && (
+              <a href={contextStatus.receipt.issueUrl} target="_blank" rel="noopener noreferrer" className="submit-status-link">
+                <ExternalLink size={11} aria-hidden="true" /> Review thread
+              </a>
+            )}
+          </div>
+        )}
+
         <nav className="submit-stepper" aria-label="Submission steps">
           <ol className="submit-step-list">
-            {SUBMIT_STEPS.map((step, index) => (
+            {steps.map((step, index) => (
               <li key={step.target}>
                 <button
                   type="button"
@@ -1154,7 +1372,7 @@ export function SubmitPage() {
             <button type="button" className="btn btn-sm btn-ghost" disabled={activeStep === 0} onClick={() => goToStep(activeStep - 1)}>
               <ChevronLeft size={13} aria-hidden="true" /> Back
             </button>
-            <button type="button" className="btn btn-sm" disabled={activeStep === SUBMIT_STEPS.length - 1} onClick={() => goToStep(activeStep + 1)}>
+            <button type="button" className="btn btn-sm" disabled={activeStep === steps.length - 1} onClick={() => goToStep(activeStep + 1)}>
               Next <ChevronRight size={13} aria-hidden="true" />
             </button>
           </div>
@@ -1162,7 +1380,8 @@ export function SubmitPage() {
 
         <form className="submit-layout" onSubmit={handleSubmit} noValidate>
           <main className="submit-main" id="submit-main" tabIndex={-1}>
-            {/* Step 1 — build source */}
+            {/* Step 1 — build source (legacy standalone usage only; build-context route starts at Describe) */}
+            {!buildContext && (
             <section className="obs-panel submit-panel" id="submit-step-1" tabIndex={-1} aria-labelledby="submit-step1-title">
               <div className="submit-panel-head">
                 <span className="submit-step" aria-hidden="true">1</span>
@@ -1258,114 +1477,25 @@ export function SubmitPage() {
                 </div>
               )}
 
-              {chosenBuild ? (
-                <div className="submit-build-preview" aria-label="Selected build summary">
-                  <div className="submit-build-head">
-                    <div className="submit-build-title-wrap">
-                      <strong className="submit-build-name">{chosenBuild.name}</strong>
-                      <div className="submit-build-meta">
-                        {chosenSpec ? <GameIcon kind="spec" id={chosenSpec.id} size={18} label={chosenSpec.name} /> : null}
-                        {chosenSpecName ? <span className="spec-tag">{chosenSpecName}</span> : <span className="spec-tag is-empty">Any specialization</span>}
-                        <span>{chosenFilled}/6 creatures</span>
-                        {chosenBuild.relics.filter((r) => r.relicId).length > 0 && <span>{chosenBuild.relics.filter((r) => r.relicId).length} relic{chosenBuild.relics.filter((r) => r.relicId).length === 1 ? '' : 's'}</span>}
-                        {chosenBuild.anointments.length > 0 && <span>{chosenBuild.anointments.length} anointment{chosenBuild.anointments.length === 1 ? '' : 's'}</span>}
-                      </div>
-                    </div>
-                    {sourceMode === 'saved' && selectedSaved ? (
-                      <Link to={`/build/${selectedSaved.id}`} className="btn btn-sm">
-                        <Pencil size={12} aria-hidden="true" /> Edit in workbench
-                      </Link>
-                    ) : (
-                      <button type="button" className="btn btn-sm" onClick={openPasteCopyInWorkbench}>
-                        <Pencil size={12} aria-hidden="true" /> Open a copy in the workbench
-                      </button>
-                    )}
-                  </div>
-                  <div className="build-party submit-build-party">
-                    {partyDetails(chosenBuild, index).map((d) => (
-                      <span className="build-party-chip" key={d.index} title={d.creature ? (d.fusionName ? `${d.creature.name} fused with ${d.fusionName}` : d.creature.name) : 'Empty slot'}>
-                        {d.creature ? (
-                          <>
-                            <CreatureSprite name={d.creature.name} sprite={d.creature.sprite} klass={d.creature.klass} size="xs" />
-                            <span className="build-party-pair">
-                              <span className="build-party-name">{d.creature.name}</span>
-                              {d.fusionName && <span className="build-party-fusion">+ {d.fusionName}</span>}
-                            </span>
-                          </>
-                        ) : <span className="build-empty-party">Slot {d.index + 1}: empty</span>}
-                      </span>
-                    ))}
-                  </div>
-                  {chosenSum.error > 0 ? (
-                    <div className="submit-build-alert is-bad" role="alert">
-                      <XCircle size={15} aria-hidden="true" />
-                      <div>
-                        <strong>Not ready: {chosenSum.error} legality error{chosenSum.error === 1 ? '' : 's'}.</strong>
-                        <p>
-                          {sourceMode === 'saved' && selectedSaved
-                            ? 'Fix the build in the workbench, then return.'
-                            : 'Open a copy in the workbench, fix it, then submit the Saved build.'}
-                        </p>
-                        <ul className="submit-issue-list is-error">
-                          {chosenIssues.filter((i) => i.severity === 'error').slice(0, 6).map((issue) => <li key={issue.id}>{issue.message}</li>)}
-                          {chosenIssues.filter((i) => i.severity === 'error').length > 6 && <li>…and {chosenIssues.filter((i) => i.severity === 'error').length - 6} more in the workbench Checks panel.</li>}
-                        </ul>
-                      </div>
-                    </div>
-                  ) : chosenFilled === 0 ? (
-                    <div className="submit-build-alert is-bad" role="alert">
-                      <XCircle size={15} aria-hidden="true" />
-                      <div>
-                        <strong>Not ready: 0/6 creatures in the party.</strong>
-                        <p>Add at least one creature in the workbench; partial parties of 1–6 creatures are allowed.</p>
-                      </div>
-                    </div>
-                  ) : structuralBuildBlockers.length > 0 ? (
-                    <div className="submit-build-alert is-bad" role="alert">
-                      <XCircle size={15} aria-hidden="true" />
-                      <div>
-                        <strong>Not ready: fix the party slots below.</strong>
-                        <ul className="submit-issue-list is-error">
-                          {structuralBuildBlockers.slice(0, 6).map((b, i) => <li key={`${b.id}-${i}`}>{b.message}</li>)}
-                        </ul>
-                      </div>
-                    </div>
-                  ) : chosenFilled < 6 ? (
-                    <div className="submit-build-alert is-partial" role="status">
-                      <CheckCircle2 size={15} aria-hidden="true" />
-                      <div>
-                        <strong>Legal partial party — 0 errors, {chosenFilled}/6 creatures{chosenSum.warning > 0 ? `, ${chosenSum.warning} warning${chosenSum.warning === 1 ? '' : 's'} (non-blocking)` : ''}.</strong>
-                        <p>Partial parties of 1–6 creatures are allowed; empty slots stay pristine.</p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="submit-build-alert is-ok">
-                      <CheckCircle2 size={15} aria-hidden="true" />
-                      <div>
-                        <strong>Legal build — 0 errors{chosenSum.warning > 0 ? `, ${chosenSum.warning} warning${chosenSum.warning === 1 ? '' : 's'} (non-blocking)` : ''}.</strong>
-                      </div>
-                    </div>
-                  )}
-                  {chosenSpecName == null && chosenBuild.specializationId == null && (
-                    <p className="submit-hint"><Info size={12} aria-hidden="true" /> No specialization chosen — publishes as any-specialization.</p>
-                  )}
-                </div>
-              ) : (
-                <p className="submit-hint submit-build-none">
-                  {sourceMode === 'saved' ? 'Choose a saved build to preview its party and legality.' : 'Paste an Atlas code, link, or JSON and select Load preview.'}
-                </p>
-              )}
+              {renderBuildSummary()}
             </section>
+            )}
 
             {/* Step 2 — metadata + commentary */}
             <section className="obs-panel submit-panel" id="submit-step-2" tabIndex={-1} aria-labelledby="submit-step2-title">
               <div className="submit-panel-head">
-                <span className="submit-step" aria-hidden="true">2</span>
+                <span className="submit-step" aria-hidden="true">{buildContext ? 1 : 2}</span>
                 <div>
                   <h2 id="submit-step2-title">Describe the build</h2>
-                  <p className="submit-panel-note">Plain text for the public card and reviewer snapshot.</p>
+                  <p className="submit-panel-note">
+                    {buildContext
+                      ? 'Build is fixed to this saved build (edit via the workspace tab); plain text for the public card and reviewer snapshot.'
+                      : 'Plain text for the public card and reviewer snapshot.'}
+                  </p>
                 </div>
               </div>
+
+              {buildContext && renderBuildSummary()}
 
               <div className="submit-grid-2">
                 <div className="submit-field">
@@ -1665,7 +1795,7 @@ export function SubmitPage() {
             {/* Step 3 — preview & finalize */}
             <section className="obs-panel submit-panel submit-preview-step" id="submit-step-3" tabIndex={-1} aria-labelledby="submit-step3-title">
               <div className="submit-panel-head">
-                <span className="submit-step" aria-hidden="true">3</span>
+                <span className="submit-step" aria-hidden="true">{buildContext ? 2 : 3}</span>
                 <div>
                   <h2 id="submit-step3-title">Preview &amp; finalize</h2>
                   <p className="submit-panel-note">Reviewer snapshot in the live preview; packet preview below.</p>
@@ -1711,7 +1841,7 @@ export function SubmitPage() {
               </Accordion>
 
               <div className="submit-finalize-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => goToStep(3)}>
+                <button type="button" className="btn btn-secondary" onClick={() => goToStep(steps.length - 1)}>
                   <Send size={13} aria-hidden="true" /> Go to submit action
                 </button>
                 <span className="submit-hint">Nothing is sent automatically: submitting builds the packet, saves a local receipt, copies the JSON, and opens the prefilled GitHub issue form.</span>
@@ -1831,7 +1961,7 @@ export function SubmitPage() {
                     </details>
                   )}
                   <p className="submit-rail-note">
-                    <Info size={12} aria-hidden="true" /> Duplicate check happens during GitHub review; no backend lookup.
+                    <Info size={12} aria-hidden="true" /> Exact duplicates of approved Shared builds or local in-review submissions are blocked before submitting.
                   </p>
                 </div>
 
@@ -1900,6 +2030,12 @@ export function SubmitPage() {
                 </div>
 
                 <div className="submit-action-wrap" id="submit-action" tabIndex={-1}>
+                  {duplicateBlocker && (
+                    <div className="submit-rail-duplicate" role="alert">
+                      <AlertTriangle size={12} aria-hidden="true" />
+                      <span>{duplicateBlocker.message}</span>
+                    </div>
+                  )}
                   <button type="submit" className="btn btn-primary btn-lg btn-block submit-submit-btn" disabled={!ready} onClick={() => { if (!ready) setSubmitAttempted(true); }}>
                     <Send size={14} aria-hidden="true" /> Copy packet &amp; open GitHub issue
                   </button>

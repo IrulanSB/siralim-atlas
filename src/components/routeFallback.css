@@ -1,61 +1,48 @@
-/* Branded Obsidian Codex route fallback: sigil stroke draw + orbit + shimmer bar. */
+/* Branded Direction C route fallback: compact flat steel tile + sigil,
+   crisp one-shot stroke draw, thin flat brass loading bar. No gradients/glows. */
 .route-fallback {
-  min-height: 52vh;
+  min-height: 42vh;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 40px 16px;
+  gap: 7px;
+  padding: 24px 12px;
   color: var(--muted);
 }
 
 .route-fallback-mark {
   position: relative;
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--gold-bright);
-  background:
-    radial-gradient(circle at 50% 42%, rgba(246, 215, 146, 0.14), transparent 62%),
-    radial-gradient(circle at 50% 50%, #151c29 0%, #0b0f17 78%);
-  border: 1px solid rgba(217, 181, 106, 0.32);
-  box-shadow:
-    0 0 34px -10px rgba(246, 215, 146, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: var(--panel);
+  border: 1px solid #6a623c;
 }
-.route-fallback-mark::after {
-  content: '';
-  position: absolute;
-  inset: 5px;
-  border-radius: 50%;
-  border: 1px dashed rgba(246, 215, 146, 0.28);
-  pointer-events: none;
-  animation: rf-orbit 14s linear infinite;
-}
-.route-fallback-mark svg { display: block; width: 48px; height: 48px; overflow: visible; filter: drop-shadow(0 0 6px rgba(246, 215, 146, 0.45)); }
+.route-fallback-mark svg { display: block; width: 28px; height: 28px; overflow: visible; }
 
 .rf-orbit {
   fill: none;
-  stroke: rgba(217, 181, 106, 0.45);
+  stroke: #6a623c;
   stroke-width: 1.1;
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
   stroke-linecap: round;
-  animation: rf-draw 1.1s cubic-bezier(0.22, 0.8, 0.28, 1) both;
+  animation: rf-draw 260ms var(--obs-ease-out, cubic-bezier(0.2, 0.75, 0.25, 1)) both;
 }
-.rf-orbit-inner { stroke: rgba(246, 215, 146, 0.28); stroke-dasharray: 0.01 0.045; animation: rf-fade 0.7s ease-out 0.1s both; }
+.rf-orbit-inner { stroke: #3a3d2c; stroke-dasharray: 0.01 0.045; animation: rf-fade 200ms ease-out 40ms both; }
 .rf-hex {
-  fill: rgba(217, 181, 106, 0.06);
+  fill: #1b211c;
   stroke: var(--gold);
   stroke-width: 1.7;
   stroke-linejoin: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
-  animation: rf-draw 1.2s cubic-bezier(0.22, 0.8, 0.28, 1) both;
+  animation: rf-draw 300ms var(--obs-ease-out, cubic-bezier(0.2, 0.75, 0.25, 1)) both;
 }
 .rf-diamond {
   fill: none;
@@ -64,30 +51,27 @@
   stroke-linejoin: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
-  animation: rf-draw 0.9s cubic-bezier(0.22, 0.8, 0.28, 1) 0.15s both;
+  animation: rf-draw 260ms var(--obs-ease-out, cubic-bezier(0.2, 0.75, 0.25, 1)) 50ms both;
 }
 .rf-core {
-  fill: rgba(246, 215, 146, 0.22);
+  fill: rgba(192, 162, 92, 0.24);
   stroke: var(--gold-bright);
   stroke-width: 1.2;
   stroke-linejoin: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
-  animation: rf-draw 0.8s cubic-bezier(0.22, 0.8, 0.28, 1) 0.25s both, rf-core-pulse 2.2s ease-in-out 1.1s infinite;
+  animation: rf-draw 240ms var(--obs-ease-out, cubic-bezier(0.2, 0.75, 0.25, 1)) 80ms both;
 }
 .rf-rune {
   fill: none;
-  stroke: rgba(246, 215, 146, 0.75);
+  stroke: rgba(226, 196, 122, 0.75);
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-dasharray: 1;
   stroke-dashoffset: 0;
-  animation: rf-draw 0.6s cubic-bezier(0.22, 0.8, 0.28, 1) 0.45s both;
+  animation: rf-draw 220ms var(--obs-ease-out, cubic-bezier(0.2, 0.75, 0.25, 1)) 110ms both;
 }
-.rf-spark {
-  fill: var(--gold-bright);
-  animation: rf-core-pulse 1.8s ease-in-out infinite;
-}
+.rf-spark { fill: var(--gold-bright); }
 
 .route-fallback-copy {
   display: flex;
@@ -95,18 +79,17 @@
   align-items: center;
   gap: 1px;
   line-height: 1.25;
-  font-size: 11.5px;
 }
 .route-fallback-copy strong {
   font-family: var(--font-display);
   color: var(--ink);
-  font-size: 14px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 700;
   letter-spacing: 0.01em;
 }
 .route-fallback-copy > span {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--faint);
@@ -114,51 +97,38 @@
 
 .route-fallback-bar {
   position: relative;
-  width: 148px;
-  height: 3px;
-  border-radius: 999px;
+  width: 128px;
+  height: 2px;
+  border-radius: 0;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(217, 181, 106, 0.22);
-  box-shadow: 0 0 12px -4px rgba(246, 215, 146, 0.35);
+  background: #262c25;
 }
 .route-fallback-bar > span {
   display: block;
-  width: 42%;
+  width: 38%;
   height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, rgba(217, 181, 106, 0.4), var(--gold-bright) 55%, #fff2cf);
-  box-shadow: 0 0 10px rgba(246, 215, 146, 0.65);
-  animation: rf-bar 1.1s cubic-bezier(0.22, 0.8, 0.28, 1) infinite alternate;
+  background: var(--gold);
+  animation: rf-bar 1.1s cubic-bezier(0.2, 0.75, 0.25, 1) infinite alternate;
 }
 
 @keyframes rf-draw {
-  from { stroke-dashoffset: 1; opacity: 0.2; }
+  from { stroke-dashoffset: 1; opacity: 0.25; }
   to { stroke-dashoffset: 0; opacity: 1; }
 }
 @keyframes rf-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes rf-core-pulse {
-  0%, 100% { opacity: 0.7; }
-  50% { opacity: 1; }
-}
-@keyframes rf-orbit {
-  to { transform: rotate(360deg); }
-}
 @keyframes rf-bar {
-  from { transform: translateX(-18%); opacity: 0.65; }
-  to { transform: translateX(152%); opacity: 1; }
+  from { transform: translateX(0); opacity: 0.65; }
+  to { transform: translateX(164%); opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .route-fallback-mark::after,
   .rf-orbit,
   .rf-orbit-inner,
   .rf-hex,
   .rf-diamond,
   .rf-core,
   .rf-rune,
-  .rf-spark,
   .route-fallback-bar > span { animation: none !important; }
-  .route-fallback-bar > span { width: 100%; opacity: 0.85; }
+  .route-fallback-bar > span { width: 100%; opacity: 0.7; }
   .rf-orbit, .rf-hex, .rf-diamond, .rf-core, .rf-rune { stroke-dashoffset: 0; opacity: 1; }
 }

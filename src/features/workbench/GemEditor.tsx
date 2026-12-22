@@ -378,7 +378,6 @@ export function GemEditor({
 
   return (
     <Card
-      step="05"
       anchor="gems"
       title="Spell Gems"
       meta={(

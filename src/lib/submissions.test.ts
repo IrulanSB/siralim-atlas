@@ -3,12 +3,15 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   ATLAS_REPO, COMMENTARY_FIELD_LABELS, MAX_RECEIPTS, RECEIPTS_STORAGE_KEY, SUBMISSION_COMMENTARY_FIELDS,
-  SUBMISSION_FORMAT, SUBMISSION_FORMAT_VERSION, SUBMISSION_LIMITS, SUBMISSION_TAGS, addReceipt,
-  applySlotNotesOverlay, buildSubmissionPacket, canonicalizeBuildForSubmission, checkIssueUrl, checkPlannerUrl,
-  checkPublicUrl, emptySubmissionDraft, findApprovedSharedBuildForReceipts, formatPacketForIssue, formatPacketJson,
+  SUBMISSION_FORMAT, SUBMISSION_FORMAT_VERSION, SUBMISSION_ISSUE_LABELS, SUBMISSION_LIMITS, SUBMISSION_TAGS, addReceipt,
+  applySlotNotesOverlay, buildFingerprint, buildSubmissionHash, buildSubmissionPacket, canonicalizeBuildForSubmission,
+  checkIssueUrl, checkPlannerUrl,
+  checkPublicUrl, emptySubmissionDraft, findApprovedSharedBuildForReceipts, findDuplicateSharedBuild,
+  findInReviewDuplicateReceipt, formatPacketForIssue, formatPacketJson,
   githubIssueUrl, isPristineEmptySlot, isSubmissionId, loadDraftMeta, loadReceipts, makeSubmissionId,
   normalizeContentWarnings, packetByteLength, receiptFromPacket, receiptStatus, removeReceipt, resolveSubmissionSource,
   saveDraftMeta, saveReceipt, saveReceipts, sharedBuildsList, sharedBuildViewHref, slugHintFor, slugifySubmission,
+  submissionIssueTitle, submissionStatusForSavedBuild,
   updateReceipt, validateSubmissionDraft,
   type ReceiptStorage, type SharedBuildLike, type SubmissionDraft, type SubmissionPacket, type SubmissionReceipt,
 } from './submissions';
@@ -95,6 +98,10 @@ function memoryStorage(initial: Record<string, string> = {}): MemoryStorage {
     setItem(key: string, value: string) { store.data[key] = String(value); },
   };
   return store;
+}
+
+function copyBuild(build: Build): Build {
+  return JSON.parse(JSON.stringify(build)) as Build;
 }
 
 const FIXED_NOW = new Date('2026-12-20T12:34:56.000Z');
@@ -761,13 +768,28 @@ describe('resolveSubmissionSource', () => {
 // Issue URL and packet formatting
 // ===========================================================================
 describe('GitHub issue helpers', () => {
-  it('builds the submit-build.yml issue form URL with optional title and repo override', () => {
+  it('builds the submit-build.yml issue form URL with optional title, repo override and pending labels', () => {
     expect(ATLAS_REPO).toBe('IrulanSB/siralim-atlas');
-    expect(githubIssueUrl()).toBe('https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml');
-    expect(githubIssueUrl(ATLAS_REPO, 'Cleric Angel Wall')).toBe(
-      'https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml&title=Cleric%20Angel%20Wall',
+    expect(SUBMISSION_ISSUE_LABELS).toBe('submission,status:pending');
+    expect(githubIssueUrl()).toBe(
+      'https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml&labels=submission,status:pending',
     );
-    expect(githubIssueUrl('Owner/Repo', '[Build submission] Test')).toContain('https://github.com/Owner/Repo/issues/new?template=submit-build.yml&title=');
+    expect(githubIssueUrl(ATLAS_REPO, 'Cleric Angel Wall')).toBe(
+      'https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml&title=Cleric%20Angel%20Wall&labels=submission,status:pending',
+    );
+    expect(githubIssueUrl('Owner/Repo', '[Build submission] Test')).toContain(
+      'https://github.com/Owner/Repo/issues/new?template=submit-build.yml&title=',
+    );
+    expect(githubIssueUrl(ATLAS_REPO, 'Title', { labels: false })).toBe(
+      'https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml&title=Title',
+    );
+    expect(githubIssueUrl(ATLAS_REPO, '', { labels: 'submission' })).toBe(
+      'https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml&labels=submission',
+    );
+    expect(submissionIssueTitle('Cleric Angel Wall', 'Cleric')).toBe('[Build submission] Cleric — Cleric Angel Wall');
+    expect(submissionIssueTitle('Cleric Angel Wall', 'Any specialization')).toBe('[Build submission] Cleric Angel Wall');
+    expect(submissionIssueTitle('Cleric Angel Wall', null)).toBe('[Build submission] Cleric Angel Wall');
+    expect(submissionIssueTitle('   ', 'Cleric')).toBe('');
   });
 
   it('formats a fenced JSON block for issue comments while packet copy stays plain JSON', () => {
@@ -914,6 +936,13 @@ describe('local submission receipts', () => {
       status: 'in-review',
       buildId: 'build_abc',
     });
+    const hashed = receiptFromPacket(res.packet!, { buildId: 'build_abc', buildHash: '0123456789ABCDEF' });
+    expect(hashed.buildHash).toBe('0123456789abcdef');
+    expect(receiptFromPacket(res.packet!, { buildHash: 'not-a-hash' }).buildHash).toBeUndefined();
+    // Persisted receipts keep their build hash.
+    const storage = memoryStorage();
+    saveReceipt(hashed, storage);
+    expect(loadReceipts(storage)[0].buildHash).toBe('0123456789abcdef');
     const noHint = receiptFromPacket(res.packet!, { issueUrl: 'https://github.com/IrulanSB/siralim-atlas/issues/7' });
     expect(noHint.slugHint).toBe('cleric-angel-wall');
     expect(noHint.issueUrl).toBe('https://github.com/IrulanSB/siralim-atlas/issues/7');
@@ -998,6 +1027,112 @@ describe('approved shared build matching', () => {
     expect(sharedBuildsList({ sharedBuilds: { builds: 'bad' } })).toEqual([]);
     expect(sharedBuildViewHref(shared[0])).toBe('#/?shared=approved-build');
     expect(sharedBuildViewHref({ id: 'shared:no-slug-field' })).toBe('#/?shared=no-slug-field');
+  });
+
+  it('computes a stable canonical build fingerprint for exact duplicate blocking', () => {
+    const base = sixCreatureBuild('Fingerprint Build');
+    const canonical = canonicalizeBuildForSubmission(base);
+    const fp = buildFingerprint(canonical);
+    expect(fp.length).toBeGreaterThan(20);
+    const hash = buildSubmissionHash(canonical);
+    expect(hash).toMatch(/^[a-f0-9]{16}$/);
+    expect(buildSubmissionHash(canonical)).toBe(hash);
+
+    // Local identity/timestamps/root notes and generated nested ids do not change the fingerprint.
+    const local = copyBuild(canonical);
+    local.id = 'other-id';
+    local.name = 'Other Name';
+    local.createdAt = '2020-01-01T00:00:00.000Z';
+    local.updatedAt = '2020-01-02T00:00:00.000Z';
+    local.dataVersion = 'other-snapshot';
+    local.notes = 'local root notes are not published';
+    local.party[0].id = 'other-slot-id';
+    expect(buildFingerprint(local)).toBe(fp);
+    expect(buildSubmissionHash(local)).toBe(hash);
+
+    // Slot notes, nether notes, spec and content changes produce a different fingerprint.
+    const slotNote = copyBuild(canonical);
+    slotNote.party[0].notes = 'different slot note';
+    expect(buildFingerprint(slotNote)).not.toBe(fp);
+    const otherSpec = copyBuild(canonical);
+    otherSpec.specializationId = 'spec:animator';
+    expect(buildFingerprint(otherSpec)).not.toBe(fp);
+  });
+
+  it('blocks exact duplicates of approved shared builds and in-review receipts', () => {
+    const build = canonicalizeBuildForSubmission(sixCreatureBuild('Duplicate Build'));
+    const sharedRecord: SharedBuildLike = {
+      id: 'shared:dup-build',
+      slug: 'dup-build',
+      name: 'Duplicate Build',
+      submissionId: 'sub_approved_dup',
+      build: canonicalizeBuildForSubmission({ ...copyBuild(build), name: 'Cleric — Duplicate Build', notes: 'Approved build by someone.' }),
+    };
+    const sharedList: SharedBuildLike[] = [sharedRecord];
+    expect(findDuplicateSharedBuild(build, sharedList)?.slug).toBe('dup-build');
+    const changed = copyBuild(build);
+    changed.party[0].notes = 'changed slot note';
+    expect(findDuplicateSharedBuild(changed, sharedList)).toBeNull();
+    expect(findDuplicateSharedBuild(build, null)).toBeNull();
+
+    const dataWithShared = { ...data, sharedBuilds: { meta: data.sharedBuilds.meta, builds: sharedList } } as unknown as AppData;
+    const draft = validDraft({ build: structuredClone(build) });
+    const blocked = validateSubmissionDraft(draft, dataWithShared, index);
+    expect(blocked.ok).toBe(false);
+    expect(blocked.blockers.some((b) => b.id === 'duplicate-approved' && b.field === 'build')).toBe(true);
+    expect(blocked.fieldErrors.build).toMatch(/exact duplicate of an approved shared build/i);
+    const built = buildSubmissionPacket(draft, dataWithShared, index, { now: FIXED_NOW, submissionId: 'sub_blocked00001' });
+    expect(built.ok).toBe(false);
+    expect(built.packet).toBeNull();
+
+    // Changing the build clears the approved duplicate block.
+    const changedDraft = validDraft({ build: structuredClone(changed) });
+    expect(validateSubmissionDraft(changedDraft, dataWithShared, index).blockers.some((b) => b.id === 'duplicate-approved')).toBe(false);
+
+    // In-review receipt with the same fingerprint blocks until approved/changed.
+    const receipt: SubmissionReceipt = {
+      id: 'sub_inreview0001', title: 'Duplicate Build', slugHint: 'duplicate-build',
+      createdAt: FIXED_NOW.toISOString(), status: 'in-review', buildHash: buildSubmissionHash(build),
+    };
+    expect(findInReviewDuplicateReceipt(build, [receipt], [])?.id).toBe('sub_inreview0001');
+    expect(findInReviewDuplicateReceipt(build, [receipt], [{ ...sharedRecord, submissionId: receipt.id }])).toBeNull();
+    const inReviewBlocked = validateSubmissionDraft(draft, data, index, { receipts: [receipt], sharedBuilds: [] });
+    expect(inReviewBlocked.ok).toBe(false);
+    expect(inReviewBlocked.blockers.some((b) => b.id === 'duplicate-in-review')).toBe(true);
+    // Without receipts the same draft is clear (approved list empty).
+    expect(validateSubmissionDraft(draft, data, index, { receipts: [], sharedBuilds: [] }).ok).toBe(true);
+  });
+
+  it('derives saved-build submission status for row badges', () => {
+    const receipts: SubmissionReceipt[] = [
+      {
+        id: 'sub_approved1', title: 'Approved Build', slugHint: 'approved-build', buildId: 'build_approved',
+        createdAt: '2026-12-20T10:00:00.000Z', status: 'in-review',
+      },
+      {
+        id: 'sub_pending1', title: 'Pending Build', slugHint: 'pending-build', buildId: 'build_pending',
+        createdAt: '2026-12-21T10:00:00.000Z', status: 'in-review',
+      },
+      {
+        id: 'sub_newer1', title: 'Approved Build v2', slugHint: 'approved-build-v2', buildId: 'build_approved',
+        createdAt: '2026-12-22T10:00:00.000Z', status: 'in-review',
+      },
+    ];
+    const shared: SharedBuildLike[] = [
+      { id: 'shared:approved-build', slug: 'approved-build', name: 'Approved Build', submissionId: 'sub_approved1', publishedRevision: 3 },
+    ];
+    expect(submissionStatusForSavedBuild({ id: 'build_approved' }, receipts, shared)).toMatchObject({
+      status: 'approved', label: 'Approved', slug: 'approved-build', revision: 3,
+      sharedBuild: shared[0], receipt: receipts[0],
+    });
+    expect(submissionStatusForSavedBuild({ id: 'build_pending' }, receipts, shared)).toMatchObject({
+      status: 'in-review', label: 'In review', slug: null, revision: null, sharedBuild: null,
+      receipt: receipts[1],
+    });
+    expect(submissionStatusForSavedBuild({ id: 'build_never' }, receipts, shared)).toBeNull();
+    expect(submissionStatusForSavedBuild(null, receipts, shared)).toBeNull();
+    expect(submissionStatusForSavedBuild('build_approved', receipts, shared)?.status).toBe('approved');
+    expect(submissionStatusForSavedBuild({ id: 'build_pending' }, null, shared)).toBeNull();
   });
 });
 

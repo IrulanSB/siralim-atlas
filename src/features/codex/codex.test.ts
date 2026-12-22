@@ -3,12 +3,16 @@ import {
   createQueryMatcher, creatureHasStats, firstLetter, highlightSegments, prepareDoc, relevanceTierLabel,
 } from './codexSearch';
 import {
-  artifactModGroup, classFilterLabel, clampPage, compareCreatureSort, isDuplicateEffectText, orderCreatures, orderTraits,
-  paginationRange, perkRankLabel, splitSources, sourceSummary, specStamp, tierLabel, traitOwnerInfo,
+  CODEX_TABS, artifactModGroup, classFilterLabel, clampPage, codexTabForDetailTab, compareCreatureSort,
+  detailTabForCodexTab, isCodexTab, isDetailTab, isDuplicateEffectText, normalizeDetailTab, orderCreatures,
+  orderTraits, paginationRange, perkRankLabel, splitSources, sourceSummary, specStamp, tierLabel, traitOwnerInfo,
   visibleClassFilters, type ClassFilter,
 } from './codexUtils';
 import {
   applyEntryParams, entryShareUrl, parseCodexUrl, writeCodexFilters,
+} from './codexUrl';
+import {
+  entryFromString, tabForDetailTab,
 } from './codexUrl';
 import {
   isFavoriteIn, parseFavorites, parseRecents, recordRecentIn, toggleFavoriteIn,
@@ -361,5 +365,139 @@ describe('preference helpers', () => {
     expect(parseFavorites(null)).toEqual({});
     expect(parseRecents(JSON.stringify([{ tab: 'spells', id: 'spell:fireball', at: 2 }])))
       .toEqual([{ tab: 'spells', id: 'spell:fireball', at: 2 }]);
+  });
+});
+
+describe('Stage 3B Codex tabs and URL state', () => {
+  it('has 13 tabs including Materials, Scenarios and Data with artifacts under its own id', () => {
+    expect(CODEX_TABS).toHaveLength(13);
+    expect(CODEX_TABS).toEqual([
+      'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
+      'materials', 'scenarios', 'reference', 'data',
+    ]);
+    expect(isCodexTab('materials')).toBe(true);
+    expect(isCodexTab('scenarios')).toBe(true);
+    expect(isCodexTab('data')).toBe(true);
+    expect(isCodexTab('artifacts')).toBe(true);
+    expect(isCodexTab('nope')).toBe(false);
+    expect(isDetailTab('artifacts')).toBe(true);
+    expect(isDetailTab('scenarios')).toBe(true);
+    expect(isDetailTab('ingredients')).toBe(true);
+    expect(isDetailTab('materials')).toBe(false);
+    expect(isDetailTab('data')).toBe(false);
+  });
+
+  it('maps tabs to detail keys and back, including legacy materials aliases', () => {
+    expect(detailTabForCodexTab('artifacts')).toBe('artifacts');
+    expect(detailTabForCodexTab('materials')).toBe('ingredients');
+    expect(detailTabForCodexTab('scenarios')).toBe('scenarios');
+    expect(detailTabForCodexTab('reference')).toBeNull();
+    expect(detailTabForCodexTab('data')).toBeNull();
+    expect(codexTabForDetailTab('ingredients')).toBe('materials');
+    expect(codexTabForDetailTab('artifacts')).toBe('artifacts');
+    expect(codexTabForDetailTab('scenarios')).toBe('scenarios');
+    expect(tabForDetailTab('ingredients')).toBe('materials');
+    expect(normalizeDetailTab('materials', 'artmod:attackdamage')).toBe('artifacts');
+    expect(normalizeDetailTab('materials', 'material:brute-stitches')).toBe('ingredients');
+    expect(normalizeDetailTab('ingredients', 'material:brute-stitches')).toBe('ingredients');
+    expect(normalizeDetailTab('nope', 'x')).toBeNull();
+    expect(entryFromString('materials:artmod:attackdamage')).toEqual({ tab: 'artifacts', id: 'artmod:attackdamage' });
+  });
+
+  it('parses the new tab values and filters from the URL', () => {
+    const materials = parseCodexUrl(new URLSearchParams('tab=materials'));
+    expect(materials.tab).toBe('materials');
+    expect(materials.materialSource).toBe('all');
+    expect(materials.materialAcquisition).toBe('all');
+    expect(materials.dataView).toBe('overview');
+
+    const scenarios = parseCodexUrl(new URLSearchParams('tab=scenarios&scCat=gate&scPolicy=proxy&scSort=depth'));
+    expect(scenarios.tab).toBe('scenarios');
+    expect(scenarios.scenarioCategory).toBe('gate');
+    expect(scenarios.scenarioPolicy).toBe('proxy');
+    expect(scenarios.scenarioSort).toBe('depth');
+
+    const data = parseCodexUrl(new URLSearchParams('tab=data&dataView=explorer'));
+    expect(data.tab).toBe('data');
+    expect(data.dataView).toBe('explorer');
+
+    const filters = parseCodexUrl(new URLSearchParams('tab=materials&mSrc=both&mAcq=godShop'));
+    expect(filters.materialSource).toBe('both');
+    expect(filters.materialAcquisition).toBe('godShop');
+
+    const bad = parseCodexUrl(new URLSearchParams('tab=materials&mSrc=game+wiki&mAcq=x&scCat=x&scPolicy=x&scSort=x&dataView=x'));
+    expect(bad.materialSource).toBe('all');
+    expect(bad.materialAcquisition).toBe('all');
+    expect(bad.scenarioCategory).toBe('all');
+    expect(bad.scenarioPolicy).toBe('all');
+    expect(bad.scenarioSort).toBe('name');
+    expect(bad.dataView).toBe('overview');
+  });
+
+  it('normalizes legacy artifact deep links but keeps plain ?tab=materials on the Materials tab', () => {
+    const legacy = parseCodexUrl(new URLSearchParams('tab=materials&entryTab=materials&entry=artmod%3Aattackdamage'));
+    expect(legacy.tab).toBe('artifacts');
+    expect(legacy.entry).toEqual({ tab: 'artifacts', id: 'artmod:attackdamage' });
+
+    const material = parseCodexUrl(new URLSearchParams('tab=materials&entryTab=ingredients&entry=material%3Abrute-stitches'));
+    expect(material.tab).toBe('materials');
+    expect(material.entry).toEqual({ tab: 'ingredients', id: 'material:brute-stitches' });
+
+    const scenario = parseCodexUrl(new URLSearchParams('tab=scenarios&entryTab=scenarios&entry=scenario%3Agate%3A4080%3Ad1'));
+    expect(scenario.tab).toBe('scenarios');
+    expect(scenario.entry).toEqual({ tab: 'scenarios', id: 'scenario:gate:4080:d1' });
+  });
+
+  it('writes and clears the new filter params while preserving unrelated keys', () => {
+    const params = new URLSearchParams('tab=data&dataView=explorer&mSrc=both&mAcq=godShop&scCat=gate&scPolicy=proxy&scSort=depth&utm=keep');
+    const state = parseCodexUrl(params);
+    expect(state.materialSource).toBe('both');
+    writeCodexFilters(params, {
+      ...state,
+      materialSource: 'all',
+      materialAcquisition: 'all',
+      scenarioCategory: 'all',
+      scenarioPolicy: 'all',
+      scenarioSort: 'name',
+      dataView: 'overview',
+    });
+    expect(params.get('utm')).toBe('keep');
+    expect(params.get('tab')).toBe('data');
+    expect(params.get('mSrc')).toBeNull();
+    expect(params.get('mAcq')).toBeNull();
+    expect(params.get('scCat')).toBeNull();
+    expect(params.get('scPolicy')).toBeNull();
+    expect(params.get('scSort')).toBeNull();
+    expect(params.get('dataView')).toBeNull();
+  });
+
+  it('shares entries under their hosting tabs', () => {
+    const artifact = new URL(entryShareUrl('https://example.test/atlas/#/codex?tab=artifacts', {
+      tab: 'artifacts', id: 'artmod:attackdamage',
+    }));
+    expect(new URLSearchParams(artifact.hash.split('?')[1]).get('entryTab')).toBe('artifacts');
+
+    const scenario = new URL(entryShareUrl('https://example.test/atlas/#/codex?tab=scenarios&q=gate', {
+      tab: 'scenarios', id: 'scenario:gate:4080:d1',
+    }));
+    const params = new URLSearchParams(scenario.hash.split('?')[1]);
+    expect(params.get('tab')).toBe('scenarios');
+    expect(params.get('entryTab')).toBe('scenarios');
+    expect(params.get('entry')).toBe('scenario:gate:4080:d1');
+    expect(params.get('q')).toBe('gate');
+  });
+
+  it('migrates legacy materials favorites and recents to artifact keys', () => {
+    expect(parseFavorites(JSON.stringify({ materials: ['artmod:attackdamage'], ingredients: ['material:x'] })))
+      .toEqual({ artifacts: ['artmod:attackdamage'], ingredients: ['material:x'] });
+    expect(parseRecents(JSON.stringify([
+      { tab: 'materials', id: 'artmod:attackdamage', at: 3 },
+      { tab: 'ingredients', id: 'material:x', at: 2 },
+      { tab: 'scenarios', id: 'scenario:gate:4080:d1', at: 1 },
+    ]))).toEqual([
+      { tab: 'artifacts', id: 'artmod:attackdamage', at: 3 },
+      { tab: 'ingredients', id: 'material:x', at: 2 },
+      { tab: 'scenarios', id: 'scenario:gate:4080:d1', at: 1 },
+    ]);
   });
 });

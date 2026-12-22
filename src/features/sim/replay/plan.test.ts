@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SimResult, SimTrace, SimTraceCombatant, SimTraceEvent } from '../../../lib/sim/types';
 import {
   MAX_REPLAY_BEAT_MS,
@@ -360,11 +360,33 @@ describe('replay plan: trace → deterministic scene plan', () => {
 
   it('normalizes and persists replay speed safely', () => {
     expect(normalizeReplaySpeed(2)).toBe(2);
-    expect(normalizeReplaySpeed('4')).toBe(1);
+    expect(normalizeReplaySpeed('4')).toBe(4);
+    expect(normalizeReplaySpeed(' 0.5 ')).toBe(0.5);
+    expect(normalizeReplaySpeed('banana')).toBe(1);
+    expect(normalizeReplaySpeed('')).toBe(1);
     expect(normalizeReplaySpeed(3)).toBe(1);
     expect(normalizeReplaySpeed(undefined)).toBe(1);
-    // Node test environment has no localStorage/window; helpers stay safe no-ops.
+    // No localStorage in the Node test environment: helpers stay safe no-ops.
     expect(loadReplaySpeed()).toBe(1);
     expect(() => saveReplaySpeed(2)).not.toThrow();
+
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (store.has(key) ? store.get(key)! : null),
+      setItem: (key: string, value: string) => { store.set(key, String(value)); },
+      removeItem: (key: string) => { store.delete(key); },
+    });
+    saveReplaySpeed(4);
+    expect(store.get('siralim-atlas.replay.speed.v1')).toBe('4');
+    expect(loadReplaySpeed()).toBe(4);
+    store.set('siralim-atlas.replay.speed.v1', '2');
+    expect(loadReplaySpeed()).toBe(2);
+    store.set('siralim-atlas.replay.speed.v1', 'not-a-speed');
+    expect(loadReplaySpeed()).toBe(1);
+    store.set('siralim-atlas.replay.speed.v1', '   ');
+    expect(loadReplaySpeed()).toBe(1);
+    store.delete('siralim-atlas.replay.speed.v1');
+    expect(loadReplaySpeed()).toBe(1);
+    vi.unstubAllGlobals();
   });
 });

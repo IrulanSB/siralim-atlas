@@ -8,7 +8,7 @@ lead hook. Deterministic: same seed -> byte-identical WAV.
 Usage:
     python scripts/tutorial/generate-music.py --out "C:/Windows/Temp/opencode/video-prod/tutorial/audio"
     python scripts/tutorial/generate-music.py --out <dir> --cuts highlight,full
-Outputs 48 kHz stereo 16-bit WAVs named music-highlight.wav (270 s) and music-full.wav (770 s).
+Outputs 48 kHz stereo 16-bit WAVs named music-highlight.wav (210 s) and music-full.wav (600 s).
 """
 from __future__ import annotations
 
@@ -27,8 +27,8 @@ BEAT = 60.0 / BPM
 BAR = 4.0 * BEAT
 S16 = BEAT / 4.0
 
-# Cut lengths mirror scripts/tutorial/timeline.config.mjs (270 s / 770 s).
-CUT_SECONDS = {"highlight": 270.0, "full": 770.0}
+# Cut lengths mirror scripts/tutorial/timeline.config.mjs (210 s / 600 s).
+CUT_SECONDS = {"highlight": 210.0, "full": 600.0}
 
 # Note frequencies (MIDI -> Hz)
 def hz(midi: float) -> float:

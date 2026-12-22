@@ -13,7 +13,6 @@ import referenceJson from '../../../public/data/reference.json';
 import scenariosJson from '../../../public/data/scenarios.json';
 import metaJson from '../../../public/data/meta.json';
 import sharedBuildsJson from '../../../public/data/sharedBuilds.json';
-import atlasGuidesJson from '../../../public/data/atlasGuides.json';
 import type { AppData } from '../../lib/types';
 import {
   EXPLORER_CATEGORIES,
@@ -41,7 +40,6 @@ const data = {
   reference: referenceJson,
   scenarios: scenariosJson,
   sharedBuilds: sharedBuildsJson,
-  atlasGuides: atlasGuidesJson,
 } as unknown as AppData;
 
 const records = buildExplorerRecords(data);
@@ -102,14 +100,11 @@ describe('Data explorer record builder', () => {
     expect(explorerCategoryOptions(counts).find((o) => o.id === 'all')?.count).toBe(7317);
   });
 
-  it('does not include Shared builds or Atlas guides', () => {
+  it('does not include Shared builds', () => {
     const keys = new Set(records.map((r) => r.key));
     const sharedBuilds = sharedBuildsJson.builds as Array<{ id: string }>;
     for (const build of sharedBuilds) {
       expect(keys.has(`sharedBuilds:${build.id}`)).toBe(false);
-    }
-    for (const guide of atlasGuidesJson.guides) {
-      expect(keys.has(`atlasGuides:${guide.id}`)).toBe(false);
     }
     expect(records.every((r) => !r.key.startsWith('sharedBuilds:') && !r.key.startsWith('atlasGuides:'))).toBe(true);
   });
@@ -190,12 +185,12 @@ describe('Data explorer record builder', () => {
     }
   });
 
-  it('builds Codex deep links for catalog categories and none for scenarios/reference', () => {
+  it('builds Codex deep links for catalog categories and scenarios, none for reference', () => {
     expect(codexHrefFor('creatures', 'creature:4080')).toBe('/codex?tab=creatures&entryTab=creatures&entry=creature%3A4080');
-    expect(codexHrefFor('materials', 'material:brute-stitches')).toContain('entryTab=ingredients');
-    expect(codexHrefFor('artifactMods', 'artmod:x')).toContain('tab=materials');
+    expect(codexHrefFor('materials', 'material:brute-stitches')).toBe('/codex?tab=materials&entryTab=ingredients&entry=material%3Abrute-stitches');
+    expect(codexHrefFor('artifactMods', 'artmod:x')).toBe('/codex?tab=artifacts&entryTab=artifacts&entry=artmod%3Ax');
     expect(codexHrefFor('gemProps', 'gemprop:x')).toContain('tab=gems');
-    expect(codexHrefFor('scenarios', 'scenario:x')).toBeNull();
+    expect(codexHrefFor('scenarios', 'scenario:x')).toBe('/codex?tab=scenarios&entryTab=scenarios&entry=scenario%3Ax');
     expect(codexHrefFor('reference', 'status:buff:agile')).toBeNull();
   });
 });

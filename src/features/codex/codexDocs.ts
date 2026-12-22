@@ -1,21 +1,27 @@
 /* Precomputed search documents for every Codex entry (built once per data load). */
 import type { AppData, DataIndexes } from '../../lib/types';
+import { neutralizeWording } from '../../lib/sourceLabels';
 import { prepareDoc, type PreparedDoc } from './codexSearch';
 import {
   artifactGroupLabel, artifactModGroup, artifactSlotLabel, claimsText, humanizeTag, orderedSlots,
   SLOT_LONG, tagText, traitOwnerInfo,
 } from './codexUtils';
+import {
+  SCENARIO_POLICY_LABELS, scenarioCategoryLabel, scenarioConfidenceLabel,
+} from './codexCollections';
 
 export interface CodexDocs {
   creatures: Map<string, PreparedDoc>;
   traits: Map<string, PreparedDoc>;
   spells: Map<string, PreparedDoc>;
-  materials: Map<string, PreparedDoc>;
+  artifacts: Map<string, PreparedDoc>;
   gems: Map<string, PreparedDoc>;
   relics: Map<string, PreparedDoc>;
   specs: Map<string, PreparedDoc>;
   perks: Map<string, PreparedDoc>;
   cards: Map<string, PreparedDoc>;
+  materials: Map<string, PreparedDoc>;
+  scenarios: Map<string, PreparedDoc>;
 }
 
 function tagWords(tags: Record<string, string[]> | null | undefined): string[] {
@@ -89,10 +95,10 @@ export function buildCodexDocs(data: AppData, index: DataIndexes): CodexDocs {
     }));
   }
 
-  const materials = new Map<string, PreparedDoc>();
+  const artifacts = new Map<string, PreparedDoc>();
   for (const mod of data.artifactMods) {
     const group = artifactModGroup(mod);
-    materials.set(mod.id, prepareDoc({
+    artifacts.set(mod.id, prepareDoc({
       title: mod.name,
       body: [
         mod.text,
@@ -173,5 +179,62 @@ export function buildCodexDocs(data: AppData, index: DataIndexes): CodexDocs {
     }));
   }
 
-  return { creatures, traits, spells, materials, gems, relics, specs, perks, cards };
+  /* Trait materials (1,738): name, owners, granted traits, acquisition claims. */
+  const materials = new Map<string, PreparedDoc>();
+  for (const material of data.materials) {
+    materials.set(material.id, prepareDoc({
+      title: material.name,
+      body: [
+        material.traits.join(' '),
+        material.owners.join(' '),
+        material.searchBlob ?? '',
+        ...(material.acquisition ?? []).flatMap((claim) => [claim.label, claim.detail ?? '']),
+      ],
+      meta: [
+        claimsText(material.acquisition),
+        'trait material',
+        material.id,
+      ],
+    }));
+  }
+
+  /* Scenarios (708): name, description, realm/group, tags, notes, mechanics, provenance. */
+  const scenarios = new Map<string, PreparedDoc>();
+  for (const scenario of data.scenarios.scenarios) {
+    const policyLabel = SCENARIO_POLICY_LABELS[scenario.statsPolicy] ?? scenario.statsPolicy;
+    scenarios.set(scenario.id, prepareDoc({
+      title: scenario.name,
+      body: [
+        neutralizeWording(scenario.description ?? ''),
+        scenarioCategoryLabel(scenario.category),
+        scenario.group,
+        scenario.realm,
+        scenario.realmDepth != null ? `realm depth ${scenario.realmDepth}` : '',
+        scenario.tier != null ? `tier ${scenario.tier}` : '',
+        scenario.difficulty != null ? `difficulty ${scenario.difficulty}` : '',
+        policyLabel,
+        scenarioConfidenceLabel(scenario.confidence),
+        ...(scenario.tags ?? []),
+        neutralizeWording(scenario.notes ?? ''),
+        neutralizeWording(scenario.strategy ?? ''),
+        ...(scenario.mechanics ?? []).map((line) => neutralizeWording(line)),
+        ...(scenario.unmodeled ?? []).map((line) => neutralizeWording(line)),
+        ...(scenario.provenance ?? []).flatMap((claim) => [
+          neutralizeWording(claim.label),
+          neutralizeWording(claim.detail ?? ''),
+        ]),
+      ],
+      meta: [
+        claimsText(scenario.provenance),
+        scenario.category,
+        scenario.statsPolicy,
+        'scenario',
+        scenario.id,
+      ],
+    }));
+  }
+
+  return {
+    creatures, traits, spells, artifacts, gems, relics, specs, perks, cards, materials, scenarios,
+  };
 }

@@ -7,15 +7,12 @@
  * costs). Nothing here is saved or shared; it is a view over a build.
  */
 import type {
-  AppData, AtlasGuideRecord, AtlasGuideStage, AtlasGuideStageId, Build, CardSet, Creature, DataIndexes, Guild,
-  GuideCommentaryKey, PartySlot, Perk, Relic, SharedBuildRecord, SourceClaim, Spec, Spell, Trait,
+  AppData, Build, CardSet, Creature, DataIndexes, Guild, PartySlot, Perk, Relic, SharedBuildRecord,
+  SourceClaim, Spec, Spell, Trait,
 } from './types';
 import { artifactCost, relicCostTotal } from './build';
 import { selectedPerksInOrder } from './perkOrder';
 import { sharedBuildById } from './sharedBuilds';
-import {
-  ATLAS_STAGE_META, evidenceLabel, resolveGuideOrigin, stageLabelFor, type AtlasGuideOriginResolution,
-} from './atlasGuides';
 
 /* --------------------------------------------------------------------------
    Phases
@@ -205,21 +202,9 @@ export interface GuideTotals {
 export interface GuideLink { label: string; url: string; }
 
 export interface GuideOrigin {
-  kind: 'shared' | 'custom' | 'atlas';
-  /** Shared build or Atlas guide display name. */
+  kind: 'shared' | 'custom';
+  /** Shared build display name. */
   name?: string;
-  /** Atlas build guide attribution fields. */
-  guideId?: string;
-  guideSlug?: string;
-  guideName?: string;
-  stageId?: AtlasGuideStageId;
-  /** Human evidence label, e.g. "Simulated · Strong engine support" (alias: evidenceLabel). */
-  evidence?: string;
-  evidenceLabel?: string;
-  evidenceSummary?: string;
-  knownModelGaps?: string[];
-  guideRevision?: number;
-  curator?: string;
   author?: string;
   credit?: string;
   reviewer?: string;
@@ -438,16 +423,6 @@ function creatureGateChip(c: Creature): string | undefined {
   return undefined;
 }
 
-function atlasStageHint(stageId: AtlasGuideStageId): GuidePhaseId {
-  switch (stageId) {
-    case 'early': return 'story';
-    case 'mid': return 'campaign';
-    case 'late': return 'poststory';
-    case 'gate': return 'gate';
-    case 'endgame': return 'guilds';
-  }
-}
-
 function linkLabelFromUrl(url: string): string {
   try {
     const u = new URL(url);
@@ -463,11 +438,6 @@ function linkLabelFromUrl(url: string): string {
 /* --------------------------------------------------------------------------
    Main builder
    -------------------------------------------------------------------------- */
-export interface BuildGuideAtlasOrigin {
-  guide: AtlasGuideRecord;
-  stage: AtlasGuideStage;
-}
-
 export interface BuildGuideOptions {
   /** Shared library record for this build when known; defaults to looking up build.originSharedId. */
   shared?: SharedBuildRecord | null;
@@ -475,33 +445,6 @@ export interface BuildGuideOptions {
   origin?: SharedBuildRecord | null;
   /** Backward-compatible alias for `shared`. */
   community?: SharedBuildRecord | null;
-  /** Explicit Atlas guide origin (otherwise resolved from originGuideId/originStageId or exact loadout match). */
-  atlas?: BuildGuideAtlasOrigin | null;
-}
-
-function atlasOriginResolution(
-  build: Build,
-  data: AppData,
-  opts: BuildGuideOptions,
-  sharedResolved: boolean,
-): AtlasGuideOriginResolution | null {
-  if (opts.atlas !== undefined) {
-    if (!opts.atlas) return null;
-    const { guide, stage } = opts.atlas;
-    return {
-      guide,
-      stage,
-      stageId: stage.id,
-      exact: true,
-      attributed: true,
-      guideId: guide.id,
-      guideSlug: guide.slug,
-      stageLabel: stageLabelFor(stage.id),
-    };
-  }
-  if (build.originGuideId) return resolveGuideOrigin(build, data);
-  if (!sharedResolved) return resolveGuideOrigin(build, data);
-  return null;
 }
 
 export function buildAcquisitionGuide(
@@ -511,15 +454,8 @@ export function buildAcquisitionGuide(
   opts: BuildGuideOptions = {},
 ): BuildGuide {
   const explicitShared = opts.shared ?? opts.origin ?? opts.community ?? null;
-  const sharedLookup = explicitShared ?? sharedBuildById(data, build.originSharedId);
-  const atlasResolvedRaw = atlasOriginResolution(build, data, opts, !!sharedLookup);
-  const atlasResolved = atlasResolvedRaw && atlasResolvedRaw.stage ? atlasResolvedRaw : null;
-  const shared = explicitShared ?? (atlasResolved ? null : sharedLookup);
-  const depthHint = shared
-    ? phaseForSharedStage(shared.stage)
-    : atlasResolved
-      ? atlasStageHint(atlasResolved.stage!.id)
-      : null;
+  const shared = explicitShared ?? sharedBuildById(data, build.originSharedId);
+  const depthHint = shared ? phaseForSharedStage(shared.stage) : null;
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
 
   const phaseSteps = new Map<GuidePhaseId, GuideStep[]>();
@@ -1453,49 +1389,6 @@ export function buildAcquisitionGuide(
       relicNotes: shared.relicNotes ?? '',
       provenanceNote: shared.provenanceNote ?? '',
       missing: Array.isArray(shared.extras?.missing) ? shared.extras.missing : [],
-    };
-  } else if (atlasResolved && atlasResolved.stage) {
-    const guide = atlasResolved.guide;
-    const stage: AtlasGuideStage = atlasResolved.stage;
-    const effCommentary = (key: GuideCommentaryKey): string =>
-      (stage.commentary && typeof stage.commentary[key] === 'string' ? stage.commentary[key] : undefined)
-      ?? guide.commentary?.[key]
-      ?? '';
-    const stageId = stage.id;
-    const stageLabel = ATLAS_STAGE_META[stageId]?.stageLabel ?? stageLabelFor(stageId);
-    origin = {
-      kind: 'atlas',
-      name: guide.name,
-      author: guide.curator,
-      credit: guide.curator,
-      guideId: guide.id,
-      guideSlug: guide.slug,
-      guideName: guide.name,
-      stageId,
-      stageLabel,
-      rd: stage.rdTarget,
-      description: guide.summary,
-      setup: guide.overview,
-      turnOrder: effCommentary('turnOrder'),
-      macros: effCommentary('macros'),
-      statPriorities: effCommentary('statPriorities'),
-      matchups: effCommentary('matchups'),
-      weakness: effCommentary('weakness'),
-      whenToUse: effCommentary('whenToUse'),
-      gate: effCommentary('gate'),
-      mandatory: effCommentary('mandatory'),
-      anointNotes: effCommentary('anointNotes'),
-      relicNotes: effCommentary('relicNotes'),
-      changelog: effCommentary('changelog'),
-      contentWarnings: [],
-      curator: guide.curator,
-      guideRevision: guide.revision,
-      evidence: evidenceLabel(guide.evidence),
-      evidenceLabel: evidenceLabel(guide.evidence),
-      evidenceSummary: guide.evidence.summary,
-      knownModelGaps: [...(guide.evidence.knownModelGaps ?? [])],
-      provenanceNote: `Atlas build guide · revision ${guide.revision} · evidence ${guide.evidence.verification}.`,
-      missing: [],
     };
   } else {
     origin = {

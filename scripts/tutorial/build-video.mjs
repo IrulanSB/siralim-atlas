@@ -52,10 +52,10 @@ const MANIFEST_PATH = path.join(WORK, 'manifest.json');
 const MEDIA = path.join(ROOT, 'public', 'media', 'tutorial');
 for (const d of [CACHE, CUTS_DIR, AUDIO_DIR, MEDIA]) fs.mkdirSync(d, { recursive: true });
 
-// Size budgets (bytes). Keep every file well under GitHub's 50 MB limit.
+// Size budgets (bytes). Keep every file well under GitHub's 50 MB limit and the media folder under ~120 MB.
 const BUDGET = {
-  highlight: { v1080: 24.5 * 1024 * 1024, v720: 12.6 * 1024 * 1024 },
-  full: { v1080: 44.5 * 1024 * 1024, v720: 27.5 * 1024 * 1024 },
+  highlight: { v1080: 20 * 1024 * 1024, v720: 10 * 1024 * 1024 },
+  full: { v1080: 42 * 1024 * 1024, v720: 24 * 1024 * 1024 },
 };
 /** AAC audio bitrate per cut/resolution (48 kHz stereo). 1080p uses 160k for the tour, 128k for the long cut. */
 function audioKbpsFor(cutId, width) {
@@ -294,8 +294,8 @@ function buildPostersAndThumbs(manifest) {
   const files = [];
   // Poster frames: strong UI moments (raw shots keep text crisp; scaled to 1280×720).
   const posters = [
-    { shot: 'c4-fusion', offset: 12.2, out: 'poster-highlight.jpg' },   // Fusion Board merged preview after Fuse
-    { shot: 'c8-matrix', offset: 8.6, out: 'poster-full.jpg' },        // Compare arena verdict + Why cards
+    { shot: 'c4-fusion', offset: 6.4, out: 'poster-highlight.jpg' },   // Unified Workbench + live fusion preview
+    { shot: 'c8-matrix', offset: 6.6, out: 'poster-full.jpg' },        // Compare arena verdict + Why cards
   ];
   for (const p of posters) {
     const out = path.join(MEDIA, p.out);
@@ -310,19 +310,29 @@ function buildPostersAndThumbs(manifest) {
     log(`[poster] ${p.out} ${(fs.statSync(out).size / 1024).toFixed(0)} KB`);
   }
   const thumbs = [
-    ['shot-guides.jpg', 'c2-guides-tab', 4.2],
-    ['shot-workbench.jpg', 'c4-fusion', 12.2],
-    ['shot-numbers.jpg', 'c6-overview', 5.0],
-    ['shot-compare.jpg', 'c8-matrix', 8.6],
-    ['shot-playbook.jpg', 'c9-full', 5.6],
-    ['shot-codex.jpg', 'c10-search', 6.6],
-    ['shot-data.jpg', 'c11-coverage', 5.6],
-    ['shot-submit.jpg', 'c12-form', 8.8],
+    ['shot-home.jpg', 'c1-home', 4.6],
+    ['shot-workbench.jpg', 'c4-fusion', 6.4],
+    ['shot-numbers.jpg', 'c6-overview', 5.2],
+    ['shot-compare.jpg', 'c8-matrix', 6.6],
+    ['shot-optimize.jpg', 'c7-results', 4.2],
+    ['shot-upgrade.jpg', 'c5-plan', 5.0],
+    ['shot-playbook.jpg', 'c9-rail', 5.6],
+    ['shot-codex.jpg', 'c10-search', 8.6],
+    ['shot-data.jpg', 'c11-data', 4.4],
+    ['shot-submit.jpg', 'c12-form', 8.0],
   ];
   for (const [name, shot, offset] of thumbs) {
     const out = path.join(MEDIA, name);
     extractRawFrame(manifest, shot, Math.min(offset, Math.max(0.5, (manifest.shots[shot]?.actionLength ?? offset) - 0.5)), 640, 360, out, 5);
     files.push(name);
+  }
+  // Remove obsolete feature thumbnails from earlier UI generations.
+  for (const oldName of ['shot-guides.jpg']) {
+    const oldPath = path.join(MEDIA, oldName);
+    if (fs.existsSync(oldPath)) {
+      fs.rmSync(oldPath, { force: true });
+      log(`[thumbs] removed obsolete ${oldName}`);
+    }
   }
   log(`[thumbs] ${thumbs.length} feature cards written`);
   return files;

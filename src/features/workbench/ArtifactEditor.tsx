@@ -476,8 +476,8 @@ export interface ArtifactEditorProps {
 
 export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker, openSources, issues, onRequestMax, maxPulse }: ArtifactEditorProps) {
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const [artifactSlotsOpen, setArtifactSlotsOpen] = useState(false);
-  const [netherOpen, setNetherOpen] = useState(false);
+  const [artifactSlotsOpen, setArtifactSlotsOpen] = useState(true);
+  const [netherOpen, setNetherOpen] = useState(!!slot.nether.enabled);
   const [unlockFlash, setUnlockFlash] = useState<Set<string>>(() => new Set());
   const prevTierRef = useRef<number | null>(null);
   const prevExtraRef = useRef<boolean | null>(null);
@@ -796,7 +796,6 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
 
   return (
     <Card
-      step="04"
       anchor="artifact"
       title="Artifact"
       meta={(

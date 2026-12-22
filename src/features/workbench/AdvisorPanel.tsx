@@ -16,8 +16,8 @@ import { countAdviceItems } from '../../lib/advisor/util';
 import { applyAdviceFix } from '../../lib/advisor/fixes';
 import {
   adviceScopeCounts, clearDismissedAdvice, dismissAdviceHash, filterAdviceItems, loadAdvisorPrefs,
-  loadDismissedAdvice, pruneDismissedAdvice, saveAdvisorPrefs, undismissAdviceHash,
-  type AdvisorPrefs, type AdvisorScopeFilter,
+  loadDismissedAdvice, pruneDismissedAdvice, undismissAdviceHash,
+  type AdvisorScopeFilter,
 } from '../../lib/advisor/prefs';
 import { measuredAdviceIsStale } from '../../lib/advisor/measured';
 import './advisor.css';
@@ -161,14 +161,25 @@ function pickerLabel(action: Extract<AdviceAction, { kind: 'picker' }>): string 
   return p.kind;
 }
 
-export function AdvisorPanel({
+export function AdvisorPanel(props: AdvisorPanelProps) {
+  const hook = useAdvisorReport({
+    build: props.build,
+    data: props.data,
+    index: props.index,
+    simResult: props.simResult,
+    simOptions: props.simOptions,
+    optimizeResult: props.optimizeResult,
+    optimizeCandidate: props.optimizeCandidate,
+  });
+  return <AdvisorPanelView {...props} hook={hook} />;
+}
+
+/** Advisor panel body driven by a precomputed report hook (avoids duplicate report computation). */
+export function AdvisorPanelView({
   build, data, index, simResult, simOptions, optimizeResult, optimizeCandidate,
   scope: scopeProp, activeSlot = null, onApplyBuild, onGoToSlot, onGoToTeam, onOpenPicker,
-  onOpenCoverage, onOpenOptimizer, onOpenNumbers, onDismiss, onUndo, className = '',
-}: AdvisorPanelProps) {
-  const hook = useAdvisorReport({
-    build, data, index, simResult, simOptions, optimizeResult, optimizeCandidate,
-  });
+  onOpenCoverage, onOpenOptimizer, onOpenNumbers, onDismiss, onUndo, className = '', hook,
+}: AdvisorPanelProps & { hook: UseAdvisorReportResult }) {
   const { report, items, counts, dismissed, dismiss } = hook;
 
   const initialPrefs = useMemo(() => loadAdvisorPrefs(), []);
@@ -193,20 +204,9 @@ export function AdvisorPanel({
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
   }, [scope, activeSlot, build.id]);
 
-  const persistPrefs = (next: Partial<AdvisorPrefs>) => {
-    saveAdvisorPrefs({
-      modeledOnly: next.modeledOnly ?? modeledOnly,
-      hiddenCategories: next.hiddenCategories ?? hiddenCategories,
-      scope: next.scope ?? 'all',
-    });
-  };
-
+  // Local quick view filters initialized from Settings defaults; never persisted from the panel.
   const toggleCategory = (cat: AdvisorCategory) => {
-    setHiddenCategories((prev) => {
-      const next = prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat];
-      persistPrefs({ hiddenCategories: next });
-      return next;
-    });
+    setHiddenCategories((prev) => (prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]));
   };
 
   const dismissedSet = useMemo(() => new Set(dismissed), [dismissed]);
@@ -286,7 +286,6 @@ export function AdvisorPanel({
     setModeledOnly(false);
     setHiddenCategories([]);
     setScope('all');
-    saveAdvisorPrefs({ modeledOnly: false, hiddenCategories: [], scope: 'all' });
   };
 
   const visibleCategories = ADVICE_CATEGORY_ORDER.filter((cat) => !hiddenCategories.includes(cat));
@@ -343,7 +342,7 @@ export function AdvisorPanel({
       </div>
 
       <div className="chip-row adv-filters" role="group" aria-label="Filter advisor by confidence">
-        <button type="button" className={`chip${!modeledOnly ? ' is-active' : ''}`} aria-pressed={!modeledOnly} onClick={() => { setModeledOnly(false); persistPrefs({ modeledOnly: false }); }}>
+        <button type="button" className={`chip${!modeledOnly ? ' is-active' : ''}`} aria-pressed={!modeledOnly} onClick={() => setModeledOnly(false)}>
           All {counts.total}
         </button>
         <button
@@ -351,7 +350,7 @@ export function AdvisorPanel({
           className={`chip${modeledOnly ? ' is-active' : ''}`}
           aria-pressed={modeledOnly}
           title="Hide heuristic advice; keep rules, modeled coverage and measured items"
-          onClick={() => { setModeledOnly(true); persistPrefs({ modeledOnly: true }); }}
+          onClick={() => setModeledOnly(true)}
         >
           Modeled &amp; measured {counts.byConfidence.rules + counts.byConfidence.modeled + counts.byConfidence.measured}
         </button>
@@ -531,7 +530,7 @@ export function AdvisorPanel({
         <p>
           Checks covers legality only; Advisor adds static roles, coverage, upgrade milestones and measured next steps.
           {' '}<strong>{build.party.filter((s) => !!s.creatureId).length}</strong> filled slot{build.party.filter((s) => !!s.creatureId).length === 1 ? '' : 's'} evaluated
-          {hasAnyFilter ? ' with active filters' : ''}.
+          {hasAnyFilter ? ' with active filters' : ''}. <span className="adv-defaults-hint">Defaults in Settings</span>
         </p>
       </div>
     </div>

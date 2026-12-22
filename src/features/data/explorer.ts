@@ -3,7 +3,7 @@
    the data shards. The indexed categories are the 10 catalog shards (6,609
    records) plus the 708 scenarios = 7,317 indexed records. Reference tables are
    kept in their own category and are NOT counted in the 7,317 indexed ledger,
-   and Shared builds / Atlas guides are deliberately not part of the explorer. */
+   and Shared builds are deliberately not part of the explorer. */
 import type {
   AppData, ArtifactMod, CardSet, Creature, GemProp, Material, Perk, Relic, ScenarioDef, Spec, Spell, Trait,
 } from '../../lib/types';
@@ -249,9 +249,11 @@ export function codexHrefFor(category: ExplorerCategoryId, refId: string): strin
     case 'cards':
       return `/codex?tab=cards&entryTab=cards&entry=${id}`;
     case 'artifactMods':
-      return `/codex?tab=materials&entryTab=materials&entry=${id}`;
+      return `/codex?tab=artifacts&entryTab=artifacts&entry=${id}`;
     case 'gemProps':
       return `/codex?tab=gems&entryTab=gems&entry=${id}`;
+    case 'scenarios':
+      return `/codex?tab=scenarios&entryTab=scenarios&entry=${id}`;
     default:
       return null;
   }

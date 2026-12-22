@@ -32,6 +32,11 @@ Packet expectations (format v2; legacy v1 packets remain accepted):
     "clientChecks": { "preflight": {"errors", "warnings", "info"?, "creatures"}, "dataVersion" }
   }
 
+Owner-approved input records may additionally carry the optional fields
+`issueNumber`, `evidence` (Simulated summary), `reactions` (GitHub issue
+reaction snapshot), `supersedes` and `revisionHistory`; packet files never
+carry these and older records without them remain valid.
+
 Format v2 allows partial parties (1–6 resolving creatures in a fixed six-slot array; empty slots
 must be pristine and relic bearers must target filled slots). Format v1 legacy packets still
 require exactly six resolving creatures and the legacy content key allowlist.
@@ -50,6 +55,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+_PIPELINE_DIR = Path(__file__).resolve().parent
+if str(_PIPELINE_DIR) not in sys.path:
+    sys.path.insert(0, str(_PIPELINE_DIR))
+
+from shared_fields import (
+    clean_evidence,
+    clean_reactions,
+    clean_revision_history,
+    issue_number_from_url,
+    validate_evidence,
+    validate_issue_number,
+    validate_reactions,
+    validate_revision_history,
+    validate_supersedes,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "public" / "data"
@@ -159,6 +180,7 @@ INPUT_OPTIONAL = {
     "whenToUse", "mandatory", "gate", "weakness", "setup", "anointNotes", "relicNotes",
     "turnOrder", "macros", "statPriorities", "matchups", "changelog",
     "contentWarnings", "reviewerNote", "submissionId", "sourceUrl", "plannerUrl", "provenanceNote",
+    "issueNumber", "evidence", "reactions", "supersedes", "revisionHistory",
 }
 INPUT_ALLOWED = INPUT_REQUIRED | INPUT_OPTIONAL
 BUILDER_BUILD_ALLOWED = BUILD_ALLOWED | {"isSample", "originSharedId"}
@@ -1423,6 +1445,12 @@ def build_approved_record(
     issue_meta: dict | None = None,
     now: datetime | None = None,
     published_revision: int = 1,
+    *,
+    issue_number: int | None = None,
+    evidence: dict | None = None,
+    reactions: dict | None = None,
+    supersedes: str | None = None,
+    revision_history: list | None = None,
 ) -> dict:
     content = packet["content"]
     raw_build = content["build"]
@@ -1443,6 +1471,21 @@ def build_approved_record(
         provenance += "."
     else:
         provenance = "Submitted via GitHub issue review (packet import)."
+
+    # Derive the GitHub issue number from explicit --issue, the issue URL, or a GitHub issue sourceUrl.
+    resolved_issue_number: int | None = None
+    candidates = [
+        issue_number,
+        (issue_meta or {}).get("number"),
+        issue_number_from_url(issue_url),
+        issue_number_from_url(content.get("sourceUrl")),
+    ]
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        if is_int(candidate) and candidate >= 1:
+            resolved_issue_number = candidate
+            break
 
     record: dict[str, Any] = {
         "slug": slug,
@@ -1482,7 +1525,67 @@ def build_approved_record(
         record["sourceUrl"] = content["sourceUrl"].strip()
     if isinstance(content.get("plannerUrl"), str) and content["plannerUrl"].strip():
         record["plannerUrl"] = content["plannerUrl"].strip()
+    if resolved_issue_number is not None:
+        record["issueNumber"] = resolved_issue_number
+    if evidence is not None:
+        record["evidence"] = clean_evidence(evidence) if not validate_evidence(evidence) else evidence
+    if reactions is not None:
+        record["reactions"] = clean_reactions(reactions) if not validate_reactions(reactions) else reactions
+    if supersedes is not None and isinstance(supersedes, str) and supersedes.strip():
+        record["supersedes"] = supersedes.strip()
+    if revision_history:
+        record["revisionHistory"] = (
+            clean_revision_history(revision_history)
+            if not validate_revision_history(revision_history, published_revision=published_revision)
+            else revision_history
+        )
     return record
+
+
+def revision_entry(record: dict) -> dict:
+    """Compact revisionHistory entry describing a previously published revision."""
+    entry: dict[str, Any] = {"revision": int(record.get("publishedRevision", 1))}
+    if isinstance(record.get("submissionId"), str) and record["submissionId"].strip():
+        entry["submissionId"] = record["submissionId"].strip()
+    if isinstance(record.get("approvedAt"), str) and record["approvedAt"].strip():
+        entry["approvedAt"] = record["approvedAt"].strip()
+    if isinstance(record.get("supersedes"), str) and record["supersedes"].strip():
+        entry["supersedes"] = record["supersedes"].strip()
+    if isinstance(record.get("name"), str) and record["name"].strip():
+        entry["title"] = record["name"].strip()[:120]
+    return entry
+
+
+def revision_history_with(existing_record: dict | None, new_revision: int) -> list[dict]:
+    """Prior revisionHistory plus an entry for the existing record's revision."""
+    history: list[dict] = []
+    if isinstance(existing_record, dict):
+        raw_hist = existing_record.get("revisionHistory")
+        if isinstance(raw_hist, list) and not validate_revision_history(raw_hist, published_revision=new_revision):
+            history = clean_revision_history(raw_hist)
+        prev_rev = existing_record.get("publishedRevision")
+        if is_int(prev_rev) and prev_rev >= 1 and prev_rev < new_revision:
+            history.append(revision_entry(existing_record))
+    return history
+
+
+def extract_supersedes_from_body(body: str) -> str | None:
+    """Read the optional 'Supersedes' field from a GitHub issue-form body."""
+    if not isinstance(body, str) or not body.strip():
+        return None
+    headings = list(re.finditer(r"^[ \t]*#{1,6}[ \t]+.*$", body, re.M))
+    for idx, heading in enumerate(headings):
+        if "supersedes" not in heading.group(0).lower():
+            continue
+        start = heading.end()
+        end = headings[idx + 1].start() if idx + 1 < len(headings) else len(body)
+        section = body[start:end].strip()
+        if not section or section.strip().lower() in {"_no response_", "no response", "none", "n/a", "-"}:
+            continue
+        match = re.search(r"(sub_[a-z0-9]{6,40}|[a-z0-9]+(?:-[a-z0-9]+)*)", section)
+        if match:
+            return match.group(1)
+    return None
 
 
 def validate_approved_record_shape(record: dict, slug: str) -> list[str]:
@@ -1497,6 +1600,22 @@ def validate_approved_record_shape(record: dict, slug: str) -> list[str]:
         errors.append("generated record slug is invalid or does not match filename.")
     if not is_int(record.get("publishedRevision")) or record.get("publishedRevision") < 1:
         errors.append("generated record publishedRevision must be a positive integer.")
+    if "issueNumber" in record:
+        errors.extend(f"issueNumber {e}" for e in validate_issue_number(record.get("issueNumber")))
+    if "evidence" in record:
+        errors.extend(f"evidence {e}" for e in validate_evidence(record.get("evidence")))
+    if "reactions" in record:
+        errors.extend(f"reactions {e}" for e in validate_reactions(record.get("reactions")))
+    if "supersedes" in record:
+        errors.extend(f"supersedes {e}" for e in validate_supersedes(record.get("supersedes")))
+        if record.get("supersedes") == record.get("slug"):
+            errors.append("supersedes must not reference the record's own slug.")
+    if "revisionHistory" in record:
+        published = record.get("publishedRevision") if is_int(record.get("publishedRevision")) else None
+        errors.extend(
+            f"revisionHistory {e}"
+            for e in validate_revision_history(record.get("revisionHistory"), published_revision=published)
+        )
     build = record.get("build")
     if isinstance(build, dict):
         unknown_build = sorted(set(build.keys()) - BUILDER_BUILD_ALLOWED)
@@ -1695,6 +1814,7 @@ def check_duplicates(
     slug: str,
     overwrite: bool,
     approved_dir: Path,
+    ignore_slugs: set[str] | None = None,
 ) -> list[str]:
     errors: list[str] = []
     target_path = (approved_dir / f"{slug}.json").resolve()
@@ -1709,6 +1829,8 @@ def check_duplicates(
         if is_target_file:
             continue
         if overwrite and entry.get("shard") and entry.get("slug") == slug:
+            continue
+        if ignore_slugs and entry.get("slug") in ignore_slugs:
             continue
         existing_slug = entry.get("slug") or "(unknown)"
         if entry.get("submissionId") == submission_id:
@@ -1869,8 +1991,18 @@ def main(argv: list[str] | None = None) -> int:
 
     now = datetime.now(timezone.utc)
     published_revision = next_published_revision(approved_dir, slug) if overwrite else 1
+    existing_record: dict | None = None
+    if overwrite:
+        try:
+            loaded_existing = json.loads((approved_dir / f"{slug}.json").read_text(encoding="utf-8"))
+            if isinstance(loaded_existing, dict):
+                existing_record = loaded_existing
+        except (OSError, ValueError):
+            existing_record = None
+    revision_history = revision_history_with(existing_record, published_revision) if overwrite else None
     record = build_approved_record(
-        packet, atlas, slug, args.reviewer, args.note, issue_meta, now, published_revision=published_revision
+        packet, atlas, slug, args.reviewer, args.note, issue_meta, now,
+        published_revision=published_revision, revision_history=revision_history or None,
     )
 
     shape_errors = validate_approved_record_shape(record, slug)

@@ -1,24 +1,18 @@
 /**
  * Pure command-palette index + search helpers.
  *
- * Pages, commands, saved builds, Atlas guides and Codex entities are indexed lazily from the
- * loaded app data and searched with rankSearch()/tokenizeQuery() from src/lib/searchText.tsx.
+ * Pages, commands, saved builds and Codex entities are indexed lazily from the loaded app data
+ * and searched with rankSearch()/tokenizeQuery() from src/lib/searchText.tsx.
  */
 import type { AppData, Build, DataIndexes } from '../../lib/types';
 import type { IconKind } from '../../lib/gameIcons';
 import { rankSearch, tokenizeQuery } from '../../lib/searchText';
-import { ATLAS_GUIDE_TAG_LABELS } from '../../lib/atlasGuides';
 import type { DetailTab } from '../codex/codexUtils';
-
-function atlasTagLabel(tag: string): string {
-  return (ATLAS_GUIDE_TAG_LABELS as Record<string, string>)[tag] ?? tag.replace(/-/g, ' ');
-}
 
 export type CommandGroupId =
   | 'pages'
   | 'commands'
   | 'builds'
-  | 'guides'
   | 'creatures'
   | 'traits'
   | 'spells'
@@ -30,12 +24,8 @@ export type LucideIconName =
   | 'compass'
   | 'command'
   | 'hammer'
-  | 'book-open'
   | 'scale'
   | 'library'
-  | 'database'
-  | 'send'
-  | 'graduation-cap'
   | 'plus'
   | 'upload'
   | 'settings'
@@ -87,7 +77,6 @@ export interface CommandIndex {
   pages: CommandIndexEntry[];
   commands: CommandIndexEntry[];
   builds: CommandIndexEntry[];
-  guides: CommandIndexEntry[];
   creatures: CommandIndexEntry[];
   traits: CommandIndexEntry[];
   spells: CommandIndexEntry[];
@@ -118,14 +107,13 @@ export const PALETTE_GROUP_LIMIT = 5;
 export const RECENT_BUILDS_LIMIT = 4;
 
 const GROUP_ORDER: readonly CommandGroupId[] = [
-  'pages', 'commands', 'builds', 'guides', 'creatures', 'traits', 'spells', 'relics', 'perks', 'statuses',
+  'pages', 'commands', 'builds', 'creatures', 'traits', 'spells', 'relics', 'perks', 'statuses',
 ];
 
 const GROUP_ICONS: Record<CommandGroupId, PaletteIcon> = {
   pages: { type: 'lucide', name: 'compass' },
   commands: { type: 'lucide', name: 'command' },
   builds: { type: 'lucide', name: 'hammer' },
-  guides: { type: 'lucide', name: 'book-open' },
   creatures: { type: 'lucide', name: 'paw' },
   traits: { type: 'lucide', name: 'sparkles' },
   spells: { type: 'lucide', name: 'wand' },
@@ -139,7 +127,6 @@ function groupLabel(id: CommandGroupId, emptyQuery: boolean): string {
     case 'pages': return 'Jump to';
     case 'commands': return 'Commands';
     case 'builds': return emptyQuery ? 'Recent builds' : 'Saved builds';
-    case 'guides': return 'Atlas guides';
     case 'creatures': return 'Creatures';
     case 'traits': return 'Traits';
     case 'spells': return 'Spells';
@@ -206,12 +193,7 @@ function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-function buildOriginLabel(build: Build, data: AppData, index: DataIndexes): string {
-  if (build.originGuideId) {
-    const guide = index.atlasGuideById?.get(build.originGuideId)
-      ?? (data.atlasGuides?.guides ?? []).find((g) => g.id === build.originGuideId);
-    return guide?.name ?? 'Atlas guide';
-  }
+function buildOriginLabel(build: Build, index: DataIndexes): string {
   if (build.originSharedId) {
     const shared = index.sharedBuildById?.get(build.originSharedId);
     return shared?.name ? `Shared: ${shared.name}` : 'Shared build';
@@ -219,7 +201,7 @@ function buildOriginLabel(build: Build, data: AppData, index: DataIndexes): stri
   return 'Local build';
 }
 
-function buildItems(data: AppData, index: DataIndexes, builds: readonly Build[]): {
+function buildItems(index: DataIndexes, builds: readonly Build[]): {
   entries: CommandIndexEntry[];
   recent: PaletteItem[];
 } {
@@ -239,7 +221,7 @@ function buildItems(data: AppData, index: DataIndexes, builds: readonly Build[])
       if (creature?.name) creatureNames.push(creature.name);
       if (fusion?.name) fusionNames.push(fusion.name);
     }
-    const origin = buildOriginLabel(build, data, index);
+    const origin = buildOriginLabel(build, index);
     const item: PaletteItem = {
       id: `build:${build.id}`,
       group: 'builds',
@@ -273,13 +255,9 @@ function buildItems(data: AppData, index: DataIndexes, builds: readonly Build[])
 }
 
 const PAGE_DEFS: Array<{ id: string; label: string; sublabel: string; to: string; icon: LucideIconName; keywords: string[] }> = [
-  { id: 'page:builds', label: 'Builds', sublabel: 'Saved builds and library', to: '/', icon: 'hammer', keywords: ['saved home library'] },
-  { id: 'page:guides', label: 'Atlas builds', sublabel: 'Curated stage-by-stage guides', to: '/?tab=guides', icon: 'book-open', keywords: ['guides atlas curated'] },
+  { id: 'page:builds', label: 'Builds', sublabel: 'Your builds and shared builds', to: '/', icon: 'hammer', keywords: ['saved home library shared'] },
   { id: 'page:compare', label: 'Compare', sublabel: 'Compare builds side by side', to: '/compare', icon: 'scale', keywords: ['compare builds'] },
   { id: 'page:codex', label: 'Codex', sublabel: 'Creatures, traits, spells, relics, reference', to: '/codex', icon: 'library', keywords: ['creatures traits spells relics perks reference'] },
-  { id: 'page:data', label: 'Data', sublabel: 'Snapshot, coverage and sources', to: '/data', icon: 'database', keywords: ['snapshot coverage sources ledger'] },
-  { id: 'page:submit', label: 'Submit', sublabel: 'Send a build for review', to: '/submit', icon: 'send', keywords: ['share submit review'] },
-  { id: 'page:tutorial', label: 'Tutorial', sublabel: 'Feature tour and walkthrough', to: '/tutorial', icon: 'graduation-cap', keywords: ['help tour walkthrough video'] },
 ];
 
 const COMMAND_DEFS: Array<{
@@ -355,25 +333,7 @@ export function buildCommandIndex(data: AppData, index: DataIndexes, builds: rea
     keywords: command.keywords,
   }));
 
-  const { entries: buildEntries, recent: recentBuilds } = buildItems(data, index, builds);
-
-  const guides = (data.atlasGuides?.guides ?? []).map((guide) => {
-    const tagLabels = (guide.tags ?? []).map(atlasTagLabel);
-    const item: PaletteItem = {
-      id: `guide:${guide.id}`,
-      group: 'guides',
-      label: guide.name,
-      sublabel: `${guide.specName} · ${guide.summary}`,
-      icon: { type: 'game', kind: 'spec', id: guide.specializationId },
-      action: { type: 'navigate', to: `/guides/${encodeURIComponent(guide.slug)}` },
-    };
-    return makeEntry(item, {
-      primary: [guide.name, guide.specName, ...tagLabels, ...(guide.tags ?? [])],
-      secondary: [guide.summary],
-      keywords: ['atlas', 'guide', 'curated', ...(guide.tags ?? []), ...tagLabels],
-      detail: guide.summary,
-    });
-  });
+  const { entries: buildEntries, recent: recentBuilds } = buildItems(index, builds);
 
   const creatures = data.creatures.map((creature) => {
     const traitText = index.traitById.get(creature.traitId)?.text ?? '';
@@ -491,7 +451,6 @@ export function buildCommandIndex(data: AppData, index: DataIndexes, builds: rea
     pages,
     commands,
     builds: buildEntries,
-    guides,
     creatures,
     traits,
     spells,
@@ -617,7 +576,6 @@ export function searchCommandIndex(index: CommandIndex, rawQuery: string, limit:
       pages: index.pages,
       commands: index.commands,
       builds: index.builds,
-      guides: index.guides,
       creatures: index.creatures,
       traits: index.traits,
       spells: index.spells,

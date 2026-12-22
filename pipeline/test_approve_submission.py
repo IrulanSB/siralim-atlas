@@ -995,6 +995,98 @@ class TestSlugAndRecord(ApprovalTestBase):
             target.write_text("{broken", encoding="utf-8")
             self.assertEqual(approve.next_published_revision(approved_dir, "first-build"), 1)
 
+    def test_optional_v2_fields_issue_number_and_revisions(self) -> None:
+        packet = self.make_packet()
+        now = datetime(2026, 12, 21, 1, 2, 3, tzinfo=timezone.utc)
+        evidence = {
+            "kind": "simulated",
+            "generatedAt": "2026-12-21T01:02:03Z",
+            "dataVersion": self.atlas.meta["snapshot"],
+            "coverage": {
+                "exact": 6, "approx": 2, "unmodeled": 0,
+                "exactPct": 75, "approxPct": 25, "modeledPct": 100, "unmodeledPct": 0,
+            },
+            "dummy": {"expectedDamage": 1480, "ttkTurns": None, "speed": 633.9, "consistencyPct": 100},
+            "enemy": {"survivabilityPct": 0.5, "control": 0.7, "reliabilityPct": 0, "ttkTurns": None, "enemyHpRemainingPct": 71.2},
+            "score": 33,
+            "assumptionsCount": 48,
+        }
+        reactions = {
+            "up": 2, "down": 1, "heart": 1, "laugh": 0, "hooray": 0, "confused": 0, "rocket": 0, "eyes": 0,
+            "total": 4, "net": 1, "capturedAt": "2026-12-21T01:02:03Z",
+        }
+        record = approve.build_approved_record(
+            packet, self.atlas, "v2-build", "IrulanSB", None,
+            {"url": ISSUE_URL, "author": "submitter", "number": 42}, now,
+            published_revision=2, issue_number=42, evidence=evidence, reactions=reactions,
+            supersedes="previous-build",
+            revision_history=[{"revision": 1, "submissionId": "sub_prev000001", "approvedAt": "2026-12-01T00:00:00Z"}],
+        )
+        self.assertEqual(approve.validate_approved_record_shape(record, "v2-build"), [])
+        self.assertEqual(record["issueNumber"], 42)
+        self.assertEqual(record["evidence"], evidence)
+        self.assertEqual(record["reactions"], reactions)
+        self.assertEqual(record["supersedes"], "previous-build")
+        self.assertEqual(record["revisionHistory"][0]["revision"], 1)
+
+        # issueNumber is derived from a GitHub issue sourceUrl when no issue metadata is passed.
+        packet2 = self.make_packet()
+        packet2["content"]["sourceUrl"] = "https://github.com/IrulanSB/siralim-atlas/issues/77"
+        record2 = approve.build_approved_record(packet2, self.atlas, "src-issue", "IrulanSB", None, None, now)
+        self.assertEqual(record2["issueNumber"], 77)
+        self.assertIn("packet import", record2["provenanceNote"])
+        self.assertNotIn("reactions", record2)
+
+        # Packet imports without a GitHub issue URL omit issueNumber.
+        packet3 = self.make_packet()
+        record3 = approve.build_approved_record(packet3, self.atlas, "no-issue", "IrulanSB", None, None, now)
+        self.assertNotIn("issueNumber", record3)
+
+        # Invalid optional shapes are reported by validate_approved_record_shape.
+        bad = copy.deepcopy(record)
+        bad["issueNumber"] = 0
+        bad["evidence"]["kind"] = "modeled"
+        bad["reactions"]["net"] = 99
+        bad["revisionHistory"] = [{"revision": 5}]
+        errors = approve.validate_approved_record_shape(bad, "v2-build")
+        joined = "\n".join(errors).lower()
+        for needle in ("issuenumber", "evidence", "reactions", "revisionhistory"):
+            self.assertIn(needle, joined)
+
+    def test_extract_supersedes_from_body(self) -> None:
+        body = (
+            "### Submission packet (JSON)\n\n```json\n{}\n```\n\n"
+            "### Supersedes (optional)\n\ncleric-angel-wall\n\n"
+            "### Additional context for the reviewer (optional)\n\n- [X] ok\n"
+        )
+        self.assertEqual(approve.extract_supersedes_from_body(body), "cleric-angel-wall")
+        body_id = "### Supersedes (optional)\n\nsub_prev000001\n"
+        self.assertEqual(approve.extract_supersedes_from_body(body_id), "sub_prev000001")
+        self.assertIsNone(approve.extract_supersedes_from_body("### Supersedes (optional)\n\n_No response_\n"))
+        self.assertIsNone(approve.extract_supersedes_from_body(""))
+
+    def test_revision_history_with_keeps_prior_revisions(self) -> None:
+        existing = {
+            "publishedRevision": 1, "submissionId": "sub_prev000001",
+            "approvedAt": "2026-12-01T00:00:00Z", "name": "Old Title",
+        }
+        hist = approve.revision_history_with(existing, 2)
+        self.assertEqual(len(hist), 1)
+        self.assertEqual(hist[0]["revision"], 1)
+        self.assertEqual(hist[0]["submissionId"], "sub_prev000001")
+        self.assertEqual(hist[0]["title"], "Old Title")
+
+        existing2 = {
+            "publishedRevision": 2, "submissionId": "sub_prev000002",
+            "approvedAt": "2026-12-10T00:00:00Z", "name": "Old Title", "supersedes": "original-build",
+            "revisionHistory": hist,
+        }
+        hist2 = approve.revision_history_with(existing2, 3)
+        self.assertEqual([e["revision"] for e in hist2], [1, 2])
+        self.assertEqual(hist2[1]["submissionId"], "sub_prev000002")
+        self.assertEqual(hist2[1]["supersedes"], "original-build")
+        self.assertEqual(approve.revision_history_with(None, 1), [])
+
     def test_validate_reviewer_and_note(self) -> None:
         self.assertIsNone(approve.validate_reviewer("IrulanSB"))
         self.assertIsNotNone(approve.validate_reviewer(""))
@@ -1202,6 +1294,44 @@ class TestCli(ApprovalTestBase):
             self.assertIn("@submitter", saved["provenanceNote"])
             self.assertEqual(saved["submissionId"], "sub_test000001ab")
             self.assertNotIn("submitter", json.dumps(saved["build"]))
+
+    def test_force_reapproval_records_revision_history_and_ignores_superseded_duplicates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            approved_dir = tmpdir / "approved"
+            packet_path = tmpdir / "packet.json"
+            packet_path.write_text(json.dumps(self.make_packet()), encoding="utf-8")
+            base = [
+                "--packet", str(packet_path), "--slug", "rev-history",
+                "--data-dir", str(approve.DATA_DIR), "--approved-dir", str(approved_dir),
+            ]
+            code, out, err = self.run_cli(base)
+            self.assertEqual(code, 0, err)
+            target = approved_dir / "rev-history.json"
+            code, out, err = self.run_cli(base + ["--force"])
+            self.assertEqual(code, 0, err)
+            saved = json.loads(target.read_text(encoding="utf-8"))
+            self.assertEqual(saved["publishedRevision"], 2)
+            self.assertEqual(len(saved["revisionHistory"]), 1)
+            self.assertEqual(saved["revisionHistory"][0]["revision"], 1)
+            self.assertEqual(saved["revisionHistory"][0]["submissionId"], "sub_test000001ab")
+
+            code, out, err = self.run_cli(base + ["--force"])
+            self.assertEqual(code, 0, err)
+            saved = json.loads(target.read_text(encoding="utf-8"))
+            self.assertEqual(saved["publishedRevision"], 3)
+            self.assertEqual([e["revision"] for e in saved["revisionHistory"]], [1, 2])
+
+            # Duplicate detection can skip a superseded slug (used by publish --supersedes new-slug).
+            entries, _slugs = approve.load_existing_approvals(approved_dir, approve.DATA_DIR)
+            packet = self.make_packet()
+            new_record = approve.build_approved_record(packet, self.atlas, "new-rev-slug", "IrulanSB")
+            errors = approve.check_duplicates(packet, new_record, entries, "new-rev-slug", False, approved_dir)
+            self.assertTrue(any("duplicate" in e.lower() for e in errors))
+            errors_ignored = approve.check_duplicates(
+                packet, new_record, entries, "new-rev-slug", False, approved_dir, {"rev-history"}
+            )
+            self.assertEqual(errors_ignored, [])
 
     def test_rejects_duplicate_title_in_another_approved_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

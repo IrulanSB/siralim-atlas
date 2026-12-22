@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Build } from './types';
 import {
+  APP_SESSION_ONLY_KEYS,
+  APP_SESSION_ONLY_PREFIXES,
   APP_STORAGE_KEYS,
   APP_STORAGE_PREFIXES,
   APP_VERSION,
@@ -10,6 +12,7 @@ import {
   applyBackup,
   backupFilename,
   backupToJson,
+  clearLocalKeys,
   estimateAppDataBytes,
   exportBackup,
   isAppPrefKey,
@@ -75,9 +78,13 @@ function makeBuild(id: string, name: string, extra: Partial<Build> = {}): Build 
 const SAMPLE_PREFS: Record<string, string> = {
   'siralim-atlas.codex.favorites.v1': JSON.stringify({ creatures: ['creature:1'] }),
   'siralim-atlas.codex.recents.v1': JSON.stringify([{ tab: 'spells', id: 'spell:fireball', at: 1 }]),
+  'siralim-atlas.replay.speed.v1': '2',
   'atlas.sim.options.v2': JSON.stringify({ horizon: 10 }),
   'atlas.guides.plan.v1': JSON.stringify({ build_1: { guideId: 'atlas:x', guideRevision: 1, targetStageId: 'mid' } }),
-  'atlas.compare.picks.v1.global': JSON.stringify(['build_1']),
+  'atlas.compare.defaults.v1': JSON.stringify({ version: 1, scenarioMode: 'auto', baseMode: 'sim', baseSettings: null }),
+  'atlas.compare.default.picks.v1': JSON.stringify(['mine:build_1']),
+  'atlas.compare.default.set.v1': JSON.stringify({ v: 1, mode: 'custom', picks: ['dummy'], gateDifficulty: 1 }),
+  'atlas.optimize.config.build.build_1.v1': JSON.stringify({ version: 1 }),
   'atlas.playbook.progress.build_1.v1': JSON.stringify({ steps: ['x'] }),
   'atlas.advisor.prefs.v1': JSON.stringify({ dismissed: [] }),
   'siralim.atlas.home.view': 'cards',
@@ -86,7 +93,7 @@ const SAMPLE_PREFS: Record<string, string> = {
 };
 
 describe('backup key registry', () => {
-  it('treats known keys and dynamic prefixes as app preferences, never the builds key', () => {
+  it('treats known localStorage keys and dynamic prefixes as app preferences, never the builds key', () => {
     expect(isAppPrefKey(BUILDS_STORAGE_KEY)).toBe(false);
     for (const key of Object.values(APP_STORAGE_KEYS)) {
       if (key === BUILDS_STORAGE_KEY) continue;
@@ -98,6 +105,58 @@ describe('backup key registry', () => {
     expect(isAppPrefKey('some-other-app.setting')).toBe(false);
     expect(isAppPrefKey('atlas-not-ours')).toBe(false);
     expect(isAppPrefKey('')).toBe(false);
+  });
+
+  it('keeps sessionStorage-only keys out of the local preference registry', () => {
+    const localKeys = new Set<string>(Object.values(APP_STORAGE_KEYS));
+    const localPrefixes = new Set<string>(APP_STORAGE_PREFIXES);
+    for (const key of Object.values(APP_SESSION_ONLY_KEYS)) {
+      expect(localKeys.has(key)).toBe(false);
+    }
+    for (const prefix of APP_SESSION_ONLY_PREFIXES) {
+      expect(localPrefixes.has(prefix)).toBe(false);
+    }
+    expect(APP_SESSION_ONLY_PREFIXES).toContain('atlas.compare.picks.v1.');
+    expect(APP_SESSION_ONLY_PREFIXES).toContain('atlas.compare.set.v1.');
+    expect(APP_SESSION_ONLY_PREFIXES).toContain('atlas.playbook.snapshot.v1.');
+    expect(APP_SESSION_ONLY_PREFIXES).toContain('siralim-atlas.numbers.scenario.v1:');
+    expect(APP_SESSION_ONLY_PREFIXES).toContain('siralim.atlas.wb.specSkipped.');
+    expect(APP_SESSION_ONLY_KEYS.slotClipboard).toBe('siralim.atlas.wb.slotClipboard');
+    expect(APP_STORAGE_KEYS.replaySpeed).toBe('siralim-atlas.replay.speed.v1');
+    expect(APP_STORAGE_KEYS.compareDefaults).toBe('atlas.compare.defaults.v1');
+  });
+});
+
+describe('clearLocalKeys', () => {
+  it('removes exact keys and prefix matches without touching other entries', () => {
+    const storage = new MemoryStorage({ ...SAMPLE_PREFS, 'unrelated.key': 'keep' });
+    const removed = clearLocalKeys(storage, {
+      keys: ['siralim-atlas.codex.favorites.v1'],
+      prefixes: ['siralim.atlas.picker.recents.'],
+    });
+    expect(removed).toEqual(['siralim-atlas.codex.favorites.v1', 'siralim.atlas.picker.recents.creature']);
+    expect(storage.getItem('siralim-atlas.codex.favorites.v1')).toBeNull();
+    expect(storage.getItem('siralim.atlas.picker.recents.creature')).toBeNull();
+    expect(storage.getItem('siralim-atlas.codex.recents.v1')).not.toBeNull();
+    expect(storage.getItem('unrelated.key')).toBe('keep');
+  });
+
+  it('returns an empty list when nothing matches or the filter is empty', () => {
+    const storage = new MemoryStorage({ foo: 'bar' });
+    expect(clearLocalKeys(storage, {})).toEqual([]);
+    expect(clearLocalKeys(storage, { keys: ['missing'], prefixes: ['missing.'] })).toEqual([]);
+    expect(storage.dump()).toEqual({ foo: 'bar' });
+  });
+
+  it('tolerates storage that throws on key enumeration', () => {
+    const hostile: BackupStorage = {
+      length: 2,
+      key: () => { throw new Error('blocked'); },
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    expect(clearLocalKeys(hostile, { keys: ['atlas.sim.options.v2'] })).toEqual([]);
   });
 });
 

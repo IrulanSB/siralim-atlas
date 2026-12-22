@@ -57,8 +57,14 @@ export async function newAppPage(browser) {
     colorScheme: 'dark',
     reducedMotion: 'no-preference',
     locale: 'en-US',
+    permissions: ['clipboard-read', 'clipboard-write'],
   });
   const page = await context.newPage();
+  // The Submit chapter opens the GitHub issue form in a new tab; close extra tabs so the
+  // recording page keeps focus and nothing lingers after a scene.
+  context.on('page', (extra) => {
+    if (extra !== page) extra.close().catch(() => {});
+  });
   page.on('pageerror', (e) => console.warn('[pageerror]', e.message));
   return { context, page };
 }
@@ -92,6 +98,8 @@ export async function recordShot(page, id, opts, run) {
     window.__tutOverlay.clearCaption();
     window.__tutOverlay.clearCallout();
     window.__tutOverlay.showCursor(false);
+    window.__tutOverlay.lift(false);
+    window.__tutOverlay.chipRight(310);
   }, topic);
 
   if (DRY) {
@@ -184,10 +192,21 @@ export async function recordShot(page, id, opts, run) {
     async showCursor(show) {
       await overlay((s) => window.__tutOverlay.showCursor(s), show);
     },
+    /** Moves baked captions up and lightens the bottom gradient so a bottom-fixed strip stays visible. */
+    async lift(on) {
+      await overlay((v) => window.__tutOverlay.lift(v), on);
+    },
+    /** Shifts the topic chip left of a right-side drawer (e.g. Settings). */
+    async chipRight(px = 310) {
+      await overlay((v) => window.__tutOverlay.chipRight(v), px);
+    },
     /** Moves to an element's visual center and optionally clicks it. */
     async point(selector, opts = {}) {
       const loc = typeof selector === 'string' ? page.locator(selector).filter({ visible: true }).first() : selector;
       await loc.waitFor({ state: 'visible', timeout: 8000 });
+      // Bring the target into the viewport first (like a user scrolling to it) so mouse coordinates
+      // always land inside the recorded 1920×1080 frame, including sticky rails and long forms.
+      await loc.scrollIntoViewIfNeeded({ timeout: 1800 }).catch(() => {});
       const box = await loc.boundingBox();
       if (!box) throw new Error(`no box for ${selector}`);
       const x = box.x + box.width * (opts.rx ?? 0.5);
@@ -214,7 +233,7 @@ export async function recordShot(page, id, opts, run) {
       if (remain > 0.01) await sleep(remain * 1000);
     },
     /** Reloads the app with the seeded demo builds at `route` (fresh deterministic state). */
-    async reset(route = '/', waitMs = 450) {
+    async reset(route = '/', waitMs = 450, seedData = seeds) {
       await page.evaluate(([key, data, r]) => {
         // Clear every app-namespaced preference so shots never inherit state from a previous scene.
         for (const store of [window.localStorage, window.sessionStorage]) {
@@ -225,11 +244,10 @@ export async function recordShot(page, id, opts, run) {
           }
           kill.forEach((k) => store.removeItem(k));
         }
-        window.localStorage.setItem('siralim.atlas.home.view', 'cards');
         window.localStorage.setItem(key, JSON.stringify(data));
         window.location.hash = '#' + r;
         window.location.reload();
-      }, [STORE_KEY, seeds, route]);
+      }, [STORE_KEY, seedData, route]);
       await page.waitForFunction(() => {
         const root = document.querySelector('#root');
         return !!root && root.children.length > 0;

@@ -8,7 +8,7 @@ import { consistencyPct, evaluateBuild, formatDamage } from '../../lib/sim/evalu
 import { buildTeamProfile } from '../../lib/advisor/profile';
 import { measuredAdvice } from '../../lib/advisor/measured';
 import { ADVISOR_LOW_COVERAGE_PCT } from '../../lib/advisor/rules';
-import { loadSimOptions, saveSimOptions } from '../../lib/sim/settings';
+import { loadSimOptions } from '../../lib/sim/settings';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { buildComparePath } from '../../lib/compareShare';
 import {
@@ -761,7 +761,6 @@ function NumbersCockpit({ id }: { id?: string }) {
 
   const handleScenarioChange = useCallback((next: SimOptions) => {
     setOptions(next);
-    saveSimOptions(next);
     setScenarioSource('manual');
     setScenarioReasons(['Scenario selected in the picker for this session; auto-pick will not override it.']);
     if (build) {
@@ -771,7 +770,6 @@ function NumbersCockpit({ id }: { id?: string }) {
 
   const handleSettingsChange = useCallback((next: SimOptions) => {
     setOptions(next);
-    saveSimOptions(next);
     if (build && scenarioSource !== 'auto') {
       writeStoredNumbersScenario(build.id, {
         source: scenarioSource === 'link' ? 'link' : 'manual',
@@ -785,7 +783,6 @@ function NumbersCockpit({ id }: { id?: string }) {
     clearStoredNumbersScenario(build.id);
     const auto = suggestNumbersAutoPick({ baseOptions: options, build, data, index });
     setOptions(auto.options);
-    saveSimOptions(auto.options);
     setScenarioSource('auto');
     setScenarioReasons(auto.reasons);
   }, [build, options, data, index]);
@@ -1303,7 +1300,7 @@ function NumbersCockpit({ id }: { id?: string }) {
                                     <CreatureSprite name={c.name} sprite={creature?.sprite ?? null} klass={c.klass} size="xs" className="numbers-mini-sprite" />
                                     <div className="numbers-creature-main">
                                       <strong>{c.name}</strong>
-                                      {c.traits.length > 0 && <div className="sim-muted">{renderStatusText(c.traits.join(' · '), { iconSize: 12 })}</div>}
+                                      {c.traits.length > 0 && <div className="sim-muted" title={c.traits.join(' · ')}>{renderStatusText(c.traits.join(' · '), { iconSize: 12 })}</div>}
                                     </div>
                                   </div>
                                 </td>

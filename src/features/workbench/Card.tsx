@@ -5,8 +5,8 @@ import { SectionHead } from '../../components/obsidian';
 import { claimsSourceLabel } from './sources';
 
 interface CardProps {
-  /** Two-digit section number, e.g. "01". */
-  step: string;
+  /** Optional section number, e.g. "01". Omit in dense inline panels. */
+  step?: string;
   /** Kept for callers migrating from the old card; SectionHead renders the title only. */
   eyebrow?: string;
   title: ReactNode;

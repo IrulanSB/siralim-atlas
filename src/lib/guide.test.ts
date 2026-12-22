@@ -7,7 +7,7 @@ import {
 } from './guide';
 import { createEmptyBuild, createEmptySlot, makeEmptyGem, relicCostTotal, specPerks } from './build';
 import { buildIndexes } from './data';
-import type { AppData, AtlasGuideRecord, Build, SharedBuildRecord } from './types';
+import type { AppData, Build, SharedBuildRecord } from './types';
 
 function readShard<T>(name: string): T {
   const url = new URL(`../../public/data/${name}.json`, import.meta.url);
@@ -509,147 +509,7 @@ describe('acquisition guide on synthetic shared builds', () => {
   });
 });
 
-function atlasGuideFixture(stageBuild?: Build): AtlasGuideRecord {
-  const build = stageBuild ?? sampleBuild('spec:evoker');
-  if (!build.party[0].creatureId) build.party[0].creatureId = 'creature:aegis-angel';
-  return {
-    id: 'atlas:fixture-guide',
-    slug: 'fixture-guide',
-    name: 'Fixture Atlas Guide',
-    specializationId: build.specializationId ?? 'spec:evoker',
-    specName: 'Evoker',
-    tags: ['beginner-friendly'],
-    difficulty: 'beginner',
-    summary: 'Fixture Atlas guide summary for origin mapping tests.',
-    overview: 'Fixture Atlas guide overview that is long enough to satisfy schema rules in tests.',
-    commentary: {
-      turnOrder: 'Guide turn order.', macros: 'Guide macros.', statPriorities: 'Guide stat priorities.',
-      matchups: 'Guide matchups.', weakness: 'Guide weakness.', whenToUse: 'Guide when to use.',
-      gate: 'Guide gate.', mandatory: 'Guide mandatory.', anointNotes: 'Guide anoint notes.',
-      relicNotes: 'Guide relic notes.', changelog: 'Guide changelog.',
-    },
-    stages: [
-      {
-        id: 'early',
-        rdTarget: 10,
-        headline: 'Early fixture headline',
-        summary: 'Early fixture stage summary.',
-        goals: ['Early goal.'],
-        commentary: { turnOrder: 'Stage turn order override.' },
-        build,
-      },
-      {
-        id: 'endgame',
-        rdTarget: 420,
-        headline: 'Endgame fixture headline',
-        summary: 'Endgame fixture stage summary.',
-        goals: ['Endgame goal.'],
-        build,
-      },
-    ],
-    evidence: {
-      verification: 'simulated',
-      dataVersion: data.meta.snapshot,
-      summary: 'Fixture evidence summary.',
-      engineSupport: 'strong',
-      knownModelGaps: ['Fixture gap one.'],
-      rd: 420,
-    },
-    curator: 'Atlas Test',
-    revision: 3,
-    createdAt: '2026-12-20T10:00:00Z',
-    updatedAt: '2026-12-20T12:00:00Z',
-  };
-}
-
-function dataWithAtlasGuide(record: AtlasGuideRecord): AppData {
-  return {
-    ...data,
-    atlasGuides: {
-      meta: {
-        schemaVersion: 1, generatedAt: '2026-12-20T12:00:00Z', count: 1,
-        reviewPolicy: 'atlas-curated-build-guides', note: 'Fixture library.',
-      },
-      guides: [record],
-    },
-  };
-}
-
-describe('Atlas build guide origin integration', () => {
-  it('maps an attributed Atlas guide stage onto GuideOrigin with stage commentary overrides', () => {
-    const build = sampleBuild();
-    build.party[0].creatureId = 'creature:aegis-angel';
-    build.originGuideId = 'atlas:fixture-guide';
-    build.originStageId = 'early';
-    const guideRecord = atlasGuideFixture();
-    const guide = buildAcquisitionGuide(build, dataWithAtlasGuide(guideRecord), index);
-    expect(guide.origin.kind).toBe('atlas');
-    expect(guide.community).toBe(guide.origin);
-    expect(guide.origin).toMatchObject({
-      kind: 'atlas',
-      name: 'Fixture Atlas Guide',
-      guideId: 'atlas:fixture-guide',
-      guideSlug: 'fixture-guide',
-      guideName: 'Fixture Atlas Guide',
-      stageId: 'early',
-      stageLabel: 'Early · RD 1–25',
-      rd: 10,
-      description: guideRecord.summary,
-      setup: guideRecord.overview,
-      turnOrder: 'Stage turn order override.',
-      macros: 'Guide macros.',
-      statPriorities: 'Guide stat priorities.',
-      matchups: 'Guide matchups.',
-      weakness: 'Guide weakness.',
-      whenToUse: 'Guide when to use.',
-      gate: 'Guide gate.',
-      mandatory: 'Guide mandatory.',
-      anointNotes: 'Guide anoint notes.',
-      relicNotes: 'Guide relic notes.',
-      changelog: 'Guide changelog.',
-      curator: 'Atlas Test',
-      guideRevision: 3,
-      evidence: 'Simulated · Strong engine support',
-      evidenceLabel: 'Simulated · Strong engine support',
-      evidenceSummary: 'Fixture evidence summary.',
-      knownModelGaps: ['Fixture gap one.'],
-      missing: [],
-    });
-    expect(guide.origin.contentWarnings).toEqual([]);
-    expect(guide.origin.provenanceNote).toContain('Atlas build guide');
-    expect(guide.origin.provenanceNote).toContain('revision 3');
-  });
-
-  it('supports explicit atlas opts, exact-match detection and unknown origins falling back to custom', () => {
-    const guideRecord = atlasGuideFixture();
-    const guideData = dataWithAtlasGuide(guideRecord);
-    const build = sampleBuild();
-    build.party[0].creatureId = 'creature:aegis-angel';
-    // Explicit opts.
-    const explicit = buildAcquisitionGuide(build, data, index, {
-      atlas: { guide: guideRecord, stage: guideRecord.stages[0] },
-    });
-    expect(explicit.origin.kind).toBe('atlas');
-    expect(explicit.origin.guideId).toBe('atlas:fixture-guide');
-    expect(explicit.origin.stageId).toBe('early');
-    // opts.atlas null forces custom.
-    expect(buildAcquisitionGuide(build, guideData, index, { atlas: null }).origin.kind).toBe('custom');
-    // Unknown stored guide id falls back to custom when the loadout does not match any guide stage.
-    build.party[0].artifact.tier = 2;
-    build.originGuideId = 'atlas:does-not-exist';
-    build.originStageId = 'early';
-    expect(buildAcquisitionGuide(build, guideData, index).origin.kind).toBe('custom');
-    // Unattributed build matching a stage exactly is detected as an Atlas origin.
-    const exactBuild = createEmptyBuild(data.meta.snapshot, 'Exact copy');
-    exactBuild.specializationId = 'spec:evoker';
-    exactBuild.party[0].creatureId = 'creature:aegis-angel';
-    const exactRecord = atlasGuideFixture(JSON.parse(JSON.stringify(exactBuild)) as Build);
-    const detected = buildAcquisitionGuide(exactBuild, dataWithAtlasGuide(exactRecord), index);
-    expect(detected.origin.kind).toBe('atlas');
-    expect(detected.origin.guideId).toBe('atlas:fixture-guide');
-    expect(detected.origin.stageId).toBe('early');
-  });
-
+describe('Guide origin and phase helpers', () => {
   it('maps shared stage and realm-depth helpers to acquisition phases', () => {
     expect(phaseForSharedStage('story')).toBe('story');
     expect(phaseForSharedStage('post-story')).toBe('poststory');

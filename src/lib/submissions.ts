@@ -1,8 +1,10 @@
 import { makeEmptyArtifact, makeEmptyNether, validateBuild } from './build';
 import { decodeBuild } from './codec';
 import type {
-  AppData, Build, DataIndexes, GemPlan, PartySlot, RelicPlan, ValidationIssue,
+  AppData, Build, DataIndexes, GemPlan, PartySlot, RelicPlan, SharedBuildEvidence, SharedBuildReactions,
+  SharedBuildRevision, ValidationIssue,
 } from './types';
+export type { SharedBuildEvidence, SharedBuildReactions, SharedBuildRevision } from './types';
 
 // ---------------------------------------------------------------------------
 // Public constants (mirrored by pipeline/approve_submission.py)
@@ -14,6 +16,7 @@ export const FORBIDDEN_PROVIDER_RE = /rover-api|compendium-v2|creatures20-sheet|
 export const SUBMISSION_FORMAT = 'siralim-atlas-submission';
 export const SUBMISSION_FORMAT_VERSION = 2;
 export const SUBMISSION_TEMPLATE = 'submit-build.yml';
+export const SUBMISSION_ISSUE_LABELS = 'submission,status:pending';
 export const RECEIPTS_STORAGE_KEY = 'siralim-atlas.submissions.v1';
 export const SUBMIT_DRAFT_STORAGE_KEY = 'siralim-atlas.submit-draft.v1';
 export const MAX_RECEIPTS = 100;
@@ -523,10 +526,38 @@ export function slugHintFor(title: string, specName?: string | null): string {
   return base || 'shared-build';
 }
 
-export function githubIssueUrl(repo: string = ATLAS_REPO, title?: string): string {
-  const base = `https://github.com/${repo}/issues/new?template=${SUBMISSION_TEMPLATE}`;
+/** Prefilled issue title including specialization when known (template asks "[Build submission] "). */
+export function submissionIssueTitle(title: string, specName?: string | null): string {
   const t = (title || '').trim();
-  return t ? `${base}&title=${encodeURIComponent(t)}` : base;
+  if (!t) return '';
+  const spec = (specName || '').trim();
+  const body = spec && spec.toLowerCase() !== 'any specialization' ? `${spec} — ${t}` : t;
+  return `[Build submission] ${body}`.slice(0, 120);
+}
+
+export interface GithubIssueUrlOptions {
+  /** Include labels=submission,status:pending (default true). Pass false or '' to omit. */
+  labels?: boolean | string;
+}
+
+export function githubIssueUrl(
+  repo: string = ATLAS_REPO,
+  title?: string,
+  options: GithubIssueUrlOptions = {},
+): string {
+  const base = `https://github.com/${repo}/issues/new?template=${SUBMISSION_TEMPLATE}`;
+  const params: string[] = [];
+  const t = (title || '').trim();
+  if (t) params.push(`title=${encodeURIComponent(t)}`);
+  const labelOpt = options.labels;
+  const labels = labelOpt === false
+    ? ''
+    : typeof labelOpt === 'string'
+      ? labelOpt
+      : SUBMISSION_ISSUE_LABELS;
+  const cleanLabels = labels.split(',').map((label) => label.trim()).filter(Boolean).join(',');
+  if (cleanLabels) params.push(`labels=${cleanLabels}`);
+  return params.length > 0 ? `${base}&${params.join('&')}` : base;
 }
 
 export function formatPacketForIssue(packet: SubmissionPacket): string {
@@ -888,7 +919,19 @@ function validateBuildNotes(build: Build, addBlocker: (field: SubmissionFieldKey
   }
 }
 
-export function validateSubmissionDraft(draft: SubmissionDraft, data: AppData, index: DataIndexes): SubmissionValidation {
+export interface SubmissionValidationOptions {
+  /** Local receipts used to block exact duplicates of in-review submissions. */
+  receipts?: readonly SubmissionReceipt[];
+  /** Override the shared builds list (defaults to data.sharedBuilds). */
+  sharedBuilds?: readonly SharedBuildLike[];
+}
+
+export function validateSubmissionDraft(
+  draft: SubmissionDraft,
+  data: AppData,
+  index: DataIndexes,
+  options: SubmissionValidationOptions = {},
+): SubmissionValidation {
   const fieldErrors: Partial<Record<SubmissionFieldKey, string>> = {};
   const blockers: SubmissionBlocker[] = [];
   const addBlocker = (field: SubmissionFieldKey, message: string, id?: string) => {
@@ -968,6 +1011,27 @@ export function validateSubmissionDraft(draft: SubmissionDraft, data: AppData, i
       }
     }
     validateBuildNotes(canonicalBuild, addBlocker);
+
+    // Exact-duplicate blocking: approved Shared builds (and local in-review receipts with a hash).
+    const sharedList = options.sharedBuilds ?? sharedBuildsList(data);
+    const approvedDuplicate = findDuplicateSharedBuild(canonicalBuild, sharedList);
+    if (approvedDuplicate) {
+      const label = approvedDuplicate.slug || approvedDuplicate.name || approvedDuplicate.id;
+      addBlocker(
+        'build',
+        `Exact duplicate of an approved Shared build (${label}). Change the build before submitting; revised builds can be submitted as a new revision.`,
+        'duplicate-approved',
+      );
+    } else {
+      const receiptDuplicate = findInReviewDuplicateReceipt(canonicalBuild, options.receipts ?? [], sharedList);
+      if (receiptDuplicate) {
+        addBlocker(
+          'build',
+          `Exact duplicate of an in-review submission (${receiptDuplicate.id}${receiptDuplicate.title ? `: “${receiptDuplicate.title}”` : ''}). Wait for review or change the build before resubmitting.`,
+          'duplicate-in-review',
+        );
+      }
+    }
   }
 
   // --- Metadata ---
@@ -1108,8 +1172,9 @@ export function buildSubmissionPacket(
   data: AppData,
   index: DataIndexes,
   options: BuildPacketOptions = {},
+  validationOptions: SubmissionValidationOptions = {},
 ): BuildPacketResult {
-  const validation = validateSubmissionDraft(draft, data, index);
+  const validation = validateSubmissionDraft(draft, data, index, validationOptions);
   if (!validation.ok || !validation.canonicalBuild) return { ok: false, packet: null, validation };
 
   const now = options.now ?? new Date();
@@ -1215,6 +1280,8 @@ export interface SubmissionReceipt {
   title: string;
   slugHint: string;
   buildId?: string;
+  /** Short canonical build fingerprint hash so exact in-review duplicates can be blocked. */
+  buildHash?: string;
   createdAt: string;
   issueUrl?: string;
   status?: 'in-review' | 'approved';
@@ -1248,6 +1315,9 @@ function normalizeReceipt(raw: unknown): SubmissionReceipt | null {
     createdAt,
   };
   if (typeof raw.buildId === 'string' && raw.buildId.trim()) out.buildId = raw.buildId.trim().slice(0, SUBMISSION_LIMITS.buildIdMax);
+  if (typeof raw.buildHash === 'string' && /^[a-f0-9]{8,64}$/i.test(raw.buildHash.trim())) {
+    out.buildHash = raw.buildHash.trim().toLowerCase().slice(0, 64);
+  }
   if (typeof raw.issueUrl === 'string' && raw.issueUrl.trim()) {
     const check = checkIssueUrl(raw.issueUrl);
     if (check.ok && check.url) out.issueUrl = check.url;
@@ -1331,7 +1401,7 @@ export function removeReceipt(id: string, storage: ReceiptStorage | null = defau
 
 export function receiptFromPacket(
   packet: SubmissionPacket,
-  options: { buildId?: string; slugHint?: string; issueUrl?: string } = {},
+  options: { buildId?: string; slugHint?: string; issueUrl?: string; buildHash?: string } = {},
 ): SubmissionReceipt {
   const receipt: SubmissionReceipt = {
     id: packet.submissionId,
@@ -1341,6 +1411,9 @@ export function receiptFromPacket(
     status: 'in-review',
   };
   if (options.buildId) receipt.buildId = options.buildId;
+  if (options.buildHash && /^[a-f0-9]{8,64}$/i.test(options.buildHash)) {
+    receipt.buildHash = options.buildHash.toLowerCase().slice(0, 64);
+  }
   if (options.issueUrl) {
     const check = checkIssueUrl(options.issueUrl);
     if (check.ok && check.url) receipt.issueUrl = check.url;
@@ -1356,6 +1429,13 @@ export interface SharedBuildLike {
   slug?: string;
   name?: string;
   submissionId?: string;
+  issueNumber?: number | null;
+  publishedRevision?: number;
+  evidence?: SharedBuildEvidence;
+  reactions?: SharedBuildReactions;
+  supersedes?: string;
+  revisionHistory?: SharedBuildRevision[];
+  build?: Build;
   [key: string]: unknown;
 }
 
@@ -1409,6 +1489,169 @@ export function sharedBuildRef(build: SharedBuildLike): string {
 /** Internal app href for a shared build (Builds page query; safe if the page ignores it). */
 export function sharedBuildViewHref(build: SharedBuildLike): string {
   return `#/?shared=${encodeURIComponent(sharedBuildRef(build))}`;
+}
+
+// Shared build evidence / reactions types live in ./types.ts (re-exported above) so
+// pipeline shard fields and submission helpers stay aligned.
+
+// ---------------------------------------------------------------------------
+// Exact-duplicate detection + canonical build fingerprinting
+// ---------------------------------------------------------------------------
+const FINGERPRINT_ROOT_STRIP = new Set([
+  'id', 'name', 'createdAt', 'updatedAt', 'dataVersion', 'notes',
+  'isSample', 'originSharedId', 'originGuideId', 'originStageId',
+]);
+
+function stableSerialize(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((item) => stableSerialize(item)).join(',')}]`;
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).filter((k) => obj[k] !== undefined).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableSerialize(obj[k])}`).join(',')}}`;
+}
+
+function stripForFingerprint(value: unknown, root: boolean): unknown {
+  if (Array.isArray(value)) return value.map((item) => stripForFingerprint(item, false));
+  if (isRecord(value)) {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value)) {
+      if (key === 'id') continue;
+      if (root && FINGERPRINT_ROOT_STRIP.has(key)) continue;
+      out[key] = stripForFingerprint(value[key], false);
+    }
+    return out;
+  }
+  return value;
+}
+
+function gemIsEmpty(gem: GemPlan): boolean {
+  return !gem.spellId && gem.propertyIds.every((p) => !p) && (gem.tier == null || gem.tier === 1);
+}
+
+function canonicalForFingerprint(build: unknown): Build | null {
+  if (!isRecord(build) || !Array.isArray(build.party)) return null;
+  try {
+    const canonical = canonicalizeBuildForSubmission(build as unknown as Build);
+    canonical.party = canonical.party.map((slot) => {
+      if (!slot.creatureId) return slot;
+      const gems = slot.gems.slice();
+      while (gems.length > 0 && gemIsEmpty(gems[gems.length - 1])) gems.pop();
+      return { ...slot, gems };
+    });
+    return canonical;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Canonical loadout + spec fingerprint used for exact-duplicate detection.
+ * Mirrors the pipeline duplicate check: local identity/timestamps/root notes and generated
+ * nested ids are ignored; party content (including slot/nether notes), perks, anointments,
+ * relics and card/guild targets are preserved.
+ */
+export function buildFingerprint(build: unknown): string {
+  const canonical = canonicalForFingerprint(build);
+  if (!canonical) return '';
+  return stableSerialize(stripForFingerprint(canonical, true));
+}
+
+function fnv1a64Hex(text: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= BigInt(text.charCodeAt(i));
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+  }
+  return hash.toString(16).padStart(16, '0');
+}
+
+/** Short deterministic build hash stored on local receipts for in-review duplicate blocking. */
+export function buildSubmissionHash(build: unknown): string {
+  const fp = buildFingerprint(build);
+  return fp ? fnv1a64Hex(fp) : '';
+}
+
+/** Returns the approved Shared build matching the build content exactly, or null. */
+export function findDuplicateSharedBuild(
+  build: unknown,
+  sharedBuilds: readonly SharedBuildLike[] | null | undefined,
+): SharedBuildLike | null {
+  if (!build || !sharedBuilds) return null;
+  const fingerprint = buildFingerprint(build);
+  if (!fingerprint) return null;
+  for (const record of sharedBuilds) {
+    if (!record || !isRecord(record.build)) continue;
+    if (buildFingerprint(record.build) === fingerprint) return record;
+  }
+  return null;
+}
+
+/** Returns a local in-review receipt with the same build fingerprint (excluding approved ones). */
+export function findInReviewDuplicateReceipt(
+  build: unknown,
+  receipts: readonly SubmissionReceipt[] | null | undefined,
+  sharedBuilds?: readonly SharedBuildLike[] | null,
+): SubmissionReceipt | null {
+  const hash = buildSubmissionHash(build);
+  if (!hash || !receipts) return null;
+  for (const receipt of receipts) {
+    if (!receipt || receipt.buildHash !== hash) continue;
+    if (findApprovedSharedBuildForReceipt(receipt, sharedBuilds ?? [])) continue;
+    return receipt;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Saved-build submission status (row badge helper for Home / Workbench)
+// ---------------------------------------------------------------------------
+export interface SavedBuildSubmissionStatus {
+  status: 'approved' | 'in-review';
+  label: 'Approved' | 'In review';
+  receipt: SubmissionReceipt;
+  sharedBuild: SharedBuildLike | null;
+  slug: string | null;
+  revision: number | null;
+}
+
+/**
+ * Status of a saved build's latest submission for row badges:
+ * approved when a matching receipt's submissionId resolves to a Shared build, otherwise
+ * in-review when a receipt exists for the build. Returns null when never submitted.
+ */
+export function submissionStatusForSavedBuild(
+  build: { id?: string | null } | string | null | undefined,
+  receipts: readonly SubmissionReceipt[] | null | undefined,
+  sharedBuilds: readonly SharedBuildLike[] | null | undefined,
+): SavedBuildSubmissionStatus | null {
+  const id = typeof build === 'string' ? build : build && typeof build === 'object' ? build.id : null;
+  if (!id || !receipts || receipts.length === 0) return null;
+  const matching = receipts
+    .filter((r): r is SubmissionReceipt => !!r && r.buildId === id)
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  if (matching.length === 0) return null;
+  for (const receipt of matching) {
+    const shared = findApprovedSharedBuildForReceipt(receipt, sharedBuilds ?? []);
+    if (shared) {
+      const revisionRaw = shared.publishedRevision;
+      return {
+        status: 'approved',
+        label: 'Approved',
+        receipt,
+        sharedBuild: shared,
+        slug: sharedBuildRef(shared),
+        revision: typeof revisionRaw === 'number' && Number.isFinite(revisionRaw) ? revisionRaw : null,
+      };
+    }
+  }
+  return {
+    status: 'in-review',
+    label: 'In review',
+    receipt: matching[0],
+    sharedBuild: null,
+    slug: null,
+    revision: null,
+  };
 }
 
 // ---------------------------------------------------------------------------

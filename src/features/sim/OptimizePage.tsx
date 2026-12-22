@@ -2,18 +2,20 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, FlaskConical, Info, Pencil, Sparkles, Square,
+  AlertTriangle, ArrowLeft, CheckCircle2, FlaskConical, Info, Pencil, Square,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds } from '../../lib/store';
-import { loadSimOptions, saveSimOptions } from '../../lib/sim/settings';
+import { useOptimizeJobs } from '../../lib/optimizeJobs';
+import type { OptimizeJob } from '../../lib/optimizeJobsCore';
+import { loadSimOptions } from '../../lib/sim/settings';
 import { classColor } from '../../lib/format';
 import { ARCHETYPE_IDS, archetypeCreatureIds, resolveCandidatePool, type CandidateMode } from '../../lib/sim/candidatePools';
-import { ATLAS_GUIDE_STAGES, ATLAS_STAGE_META, isAtlasGuideStageId } from '../../lib/atlasGuides';
+import { STAGE_META, STAGE_PRESET_IDS, isStagePresetId } from '../../lib/stagePresets';
 import { evaluateBuild } from '../../lib/sim/evaluate';
 import {
   DEFAULT_GOALS, FUSION_POLICIES, OPTIMIZER_MOVES,
-  type FusionPolicy, type OptimizerMove, type OptimizerProgress, type SimOptions, type SimResult,
+  type FusionPolicy, type OptimizerMove, type SimOptions, type SimResult,
 } from '../../lib/sim/types';
 import {
   DEFAULT_CONTROL_WEIGHT, EMPTY_OPTIMIZER_CONSTRAINTS, GEAR_POLICIES, LOCK_ROWS, PARTNER_POOL_SCOPES,
@@ -26,17 +28,17 @@ import { defaultOptimizeConfig, resolveOptimizerGearCaps } from '../../lib/sim/o
 import { buildSaveAndCompareNavigation, buildOptimizedCopy as makeOptimizedCopy } from '../../lib/sim/optimizerOutput';
 import type { MadeBuildOption } from '../../lib/sim/optimizerCompare';
 import {
-  clearOptimizeResultState, deleteOptimizePreset, listOptimizePresets, loadOptimizeConfig, loadOptimizeResultState,
-  resetOptimizeConfig, saveOptimizeConfig, saveOptimizePreset, saveOptimizeResultState, type OptimizePreset,
+  clearOptimizeResultState, loadOptimizeConfig, loadOptimizeResultState,
+  resetOptimizeConfig, saveOptimizeConfig, saveOptimizeResultState,
   type PersistedOptimizeSnapshot,
 } from '../../lib/optimizeStore';
-import type { AtlasGuideStageId, Build } from '../../lib/types';
+import type { Build, StagePresetId } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { isStageOptimizeRouteState } from '../upgrade/upgradeLinks';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
 import { CandidatePoolModal, buildCreaturePoolIds } from './CandidatePoolModal';
 import { CreatureSprite, EmptyState } from '../../components/ui';
-import { Accordion, Chip, EmptyDiorama } from '../../components/obsidian';
+import { Accordion, EmptyDiorama } from '../../components/obsidian';
 import { ScryingRing } from '../../components/Motion';
 import { ReplayModal } from './replay';
 import { ScryingOrb } from './optimize/OptimizeOrb';
@@ -83,11 +85,6 @@ const ALL_MOVES_OFF: Record<OptimizerMove, boolean> = {
   roster: false, fusions: false, order: false, traits: false, gems: false, artifacts: false, relics: false, perks: false, cards: false,
 };
 const LOCK_KEYS = LOCK_ROWS.map((r) => r.key);
-
-type OptimizerWorkerMessageLocal =
-  | { type: 'progress'; progress: OptimizerProgress }
-  | { type: 'done'; result: OptimizerResultV2 }
-  | { type: 'error'; message: string };
 
 interface ReplayOpenState {
   benchmark: ReplayBenchmark;
@@ -152,7 +149,7 @@ function mergeRestoredConfig(base: OptimizeConfig, raw: OptimizeConfig | null): 
       maxCost: Number.isFinite(raw.maxCost) ? Math.max(0, Math.round(raw.maxCost)) : base.maxCost,
       constraints: normalizeConstraints(raw.constraints),
       locks: normalizeLocks(raw.locks),
-      stageId: isAtlasGuideStageId(raw.stageId) ? raw.stageId : (base.stageId ?? null),
+      stageId: isStagePresetId(raw.stageId) ? raw.stageId : (base.stageId ?? null),
       gearCaps: rawCaps ? { ...rawCaps } : (base.gearCaps ?? null),
     };
   } catch {
@@ -193,6 +190,33 @@ function requestSignature(req: OptimizerRequestInput): string {
   });
 }
 
+/** Stable key for skipping the auto-save immediately after clearing a build override. */
+function optimizeConfigKey(config: OptimizeConfig): string {
+  return JSON.stringify([
+    config.version,
+    config.sim,
+    config.goals,
+    config.preset,
+    config.moves,
+    config.fusionPolicy,
+    config.gearPolicy,
+    config.partnerPoolScope,
+    config.candidateMode,
+    config.customPoolIds,
+    config.specMode,
+    config.allowedSpecIds,
+    config.softCost,
+    config.hardRdEnabled,
+    config.hardRd,
+    config.maxCostEnabled,
+    config.maxCost,
+    config.constraints,
+    config.locks,
+    config.stageId,
+    config.gearCaps,
+  ]);
+}
+
 function isV2Result(result: unknown): result is OptimizerResultV2 {
   if (!result || typeof result !== 'object') return false;
   const r = result as Partial<OptimizerResultV2>;
@@ -228,6 +252,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const { builds, importBuild } = useBuilds();
   const navigate = useNavigate();
   const location = useLocation();
+  const { jobs, startJob, cancelJob, dismissBuildTerminal } = useOptimizeJobs();
 
   const initialConfig = useMemo(() => {
     const base = defaultOptimizeConfig(loadSimOptions(), build, data);
@@ -258,12 +283,8 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const [maxCost, setMaxCost] = useState(initialConfig.maxCost);
   const [constraints, setConstraints] = useState<OptimizerConstraintsExtended>(() => normalizeConstraints(initialConfig.constraints));
   const [locks, setLocks] = useState<OptimizerSlotLocks>(() => normalizeLocks(initialConfig.locks));
-  const [stageId, setStageId] = useState<AtlasGuideStageId | null>(() => (isAtlasGuideStageId(initialConfig.stageId) ? initialConfig.stageId : null));
+  const [stageId, setStageId] = useState<StagePresetId | null>(() => (isStagePresetId(initialConfig.stageId) ? initialConfig.stageId : null));
   const [gearCaps, setGearCaps] = useState<OptimizerGearCaps | null>(() => (initialConfig.gearCaps ? { ...initialConfig.gearCaps } : null));
-
-  const [presets, setPresets] = useState<OptimizePreset[]>(() => listOptimizePresets());
-  const [presetName, setPresetName] = useState('');
-  const [selectedPreset, setSelectedPreset] = useState('');
 
   const [poolOpen, setPoolOpen] = useState(false);
   const [poolTab, setPoolTab] = useState<'pool' | 'constraints' | 'locks'>('pool');
@@ -273,8 +294,6 @@ function OptimizeWorkspace({ build }: { build: Build }) {
       : false
   ));
 
-  const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState<OptimizerProgress | null>(null);
   const [snapshot, setSnapshot] = useState<ResultSnapshot | null>(() => {
     const s = initialPersisted.snapshot;
     if (!s || !isV2Result(s.result)) return null;
@@ -291,11 +310,46 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   });
   const [selected, setSelected] = useState<OptimizerCandidateResultV2 | null>(() => {
     const s = initialPersisted.snapshot;
-    return s && isV2Result(s.result) && s.request?.buildId === build.id ? s.result.best : null;
+    if (!s || !isV2Result(s.result) || s.request?.buildId !== build.id) return null;
+    const wanted = s.selectedSignature;
+    if (wanted) {
+      if (s.result.best.signature === wanted) return s.result.best;
+      const alt = s.result.alternatives.find((a) => a.signature === wanted);
+      if (alt) return alt;
+    }
+    return s.result.best;
   });
   const [pins, setPins] = useState<Set<string>>(() => new Set(initialPersisted.pins));
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const liveJobsForBuild = useMemo(
+    () => jobs.filter((j) => j.buildId === build.id && (j.status === 'running' || j.status === 'queued')),
+    [jobs, build.id],
+  );
+  const activeJobForBuild: OptimizeJob | null = liveJobsForBuild.length > 0
+    ? liveJobsForBuild[liveJobsForBuild.length - 1]
+    : null;
+  const running = activeJobForBuild?.status === 'running';
+  const queuedForBuild = activeJobForBuild?.status === 'queued';
+  const progress = activeJobForBuild?.progress ?? null;
+
+  const seenTerminalRef = useRef<Set<string> | null>(null);
+  if (seenTerminalRef.current === null) {
+    const terminal = jobs.filter((j) => j.buildId === build.id && (j.status === 'done' || j.status === 'error'));
+    const latestDone = terminal
+      .filter((j) => j.status === 'done' && j.result)
+      .sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))[0] ?? null;
+    const persisted = initialPersisted.snapshot;
+    const matchesPersisted = !!(latestDone?.result && persisted && isV2Result(persisted.result)
+      && persisted.request?.buildId === build.id
+      && persisted.result.best.signature === latestDone.result.best.signature
+      && persisted.requestKey === latestDone.requestKey);
+    const applyOnMount = latestDone && !matchesPersisted ? latestDone.id : null;
+    seenTerminalRef.current = new Set(
+      terminal.filter((j) => j.id !== applyOnMount).map((j) => j.id),
+    );
+  }
 
   const [replayOpen, setReplayOpen] = useState<ReplayOpenState | null>(null);
   const [replayBusy, setReplayBusy] = useState<{ benchmark: ReplayBenchmark; signature: string } | null>(null);
@@ -303,16 +357,14 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const replaySeqRef = useRef(0);
   const replayTimerRef = useRef<number | null>(null);
 
-  const workerRef = useRef<Worker | null>(null);
-  const runSeqRef = useRef(0);
   const resultsRef = useRef<HTMLElement | null>(null);
   const skipSaveRef = useRef(true);
+  const skipSaveKeyRef = useRef<string | null>(null);
+  const skipPersistRef = useRef(true);
+  const persistTimerRef = useRef<number | null>(null);
   const routeStateKeyRef = useRef<string | null>(null);
 
   useEffect(() => () => {
-    runSeqRef.current += 1;
-    workerRef.current?.terminate();
-    workerRef.current = null;
     replaySeqRef.current += 1;
     if (replayTimerRef.current != null) window.clearTimeout(replayTimerRef.current);
   }, []);
@@ -332,8 +384,8 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     if (stagePreset) {
       setStageId(stagePreset.stageId);
       setGearCaps({ ...stagePreset.gearCaps });
-      const stageLabel = ATLAS_STAGE_META[stagePreset.stageId]?.label ?? stagePreset.stageId;
-      setNotice(`Starting with Atlas ${stageLabel} stage planning caps from ${stagePreset.from === 'guide' ? 'Guide' : 'Upgrade'}.`);
+      const stageLabel = STAGE_META[stagePreset.stageId]?.label ?? stagePreset.stageId;
+      setNotice(`Starting with ${stageLabel} stage planning caps.`);
       navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
       return;
     }
@@ -477,28 +529,75 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     gearCaps: gearCaps ? { ...gearCaps } : null,
   }), [sim, goals, preset, moves, fusionPolicy, gearPolicy, partnerPoolScope, candidateMode, customPoolIds, specMode, allowedSpecIds, softCost, hardRdEnabled, hardRd, maxCostEnabled, maxCost, effectiveConstraints, locks, stageId, gearCaps]);
 
-  // Auto-restore/save config per build + global fallback.
+  // Auto-save per-build config override only; global defaults are owned by Settings.
+  const currentConfigKey = optimizeConfigKey(currentConfig);
   useEffect(() => {
     if (skipSaveRef.current) { skipSaveRef.current = false; return; }
+    if (skipSaveKeyRef.current != null) {
+      const skipKey = skipSaveKeyRef.current;
+      skipSaveKeyRef.current = null;
+      if (skipKey === currentConfigKey) return;
+    }
     saveOptimizeConfig(build.id, currentConfig);
-  }, [build.id, currentConfig]);
+  }, [build.id, currentConfig, currentConfigKey]);
 
-  // Auto-restore/save results + pins.
+  // Background job completion/error events for this build (including jobs started from other pages
+  // or still running when this page mounts). A completing job auto-displays its merged result.
   useEffect(() => {
-    const snap = snapshot
-      ? {
-        result: snapshot.result,
-        request: snapshot.request,
-        requestKey: snapshot.requestKey,
-        fusionPolicy: snapshot.fusionPolicy,
-        presetLabel: snapshot.presetLabel,
-        movesSummary: snapshot.movesSummary,
-        poolLabel: snapshot.poolLabel,
-        selectedSignature: selected?.signature ?? null,
-      } satisfies PersistedOptimizeSnapshot
-      : null;
-    saveOptimizeResultState(build.id, { snapshot: snap, pins: [...pins] });
-  }, [build.id, snapshot, pins, selected]);
+    const seen = seenTerminalRef.current;
+    if (!seen) return;
+    const terminal = jobs
+      .filter((j) => j.buildId === build.id && (j.status === 'done' || j.status === 'error'))
+      .sort((a, b) => (a.finishedAt ?? 0) - (b.finishedAt ?? 0));
+    for (const job of terminal) {
+      if (seen.has(job.id)) continue;
+      seen.add(job.id);
+      if (job.status === 'done' && job.result) {
+        setSnapshot({
+          result: job.result,
+          request: job.request,
+          requestKey: job.requestKey,
+          fusionPolicy: job.fusionPolicy ?? job.request.fusionPolicy ?? 'prefer',
+          presetLabel: job.presetLabel,
+          movesSummary: job.movesSummary,
+          poolLabel: job.poolLabel,
+        });
+        setSelected(job.result.best);
+        setError(null);
+      } else if (job.status === 'error') {
+        setError(job.error ?? 'Optimizer failed.');
+      }
+    }
+  }, [jobs, build.id]);
+
+  // Debounced selected candidate + pins persistence (avoid full-result stringify every render).
+  const pinsKey = useMemo(() => [...pins].sort().join('\u0001'), [pins]);
+  useEffect(() => {
+    if (skipPersistRef.current) { skipPersistRef.current = false; return undefined; }
+    if (persistTimerRef.current != null) window.clearTimeout(persistTimerRef.current);
+    persistTimerRef.current = window.setTimeout(() => {
+      persistTimerRef.current = null;
+      const snap = snapshot
+        ? {
+          result: snapshot.result,
+          request: snapshot.request,
+          requestKey: snapshot.requestKey,
+          fusionPolicy: snapshot.fusionPolicy,
+          presetLabel: snapshot.presetLabel,
+          movesSummary: snapshot.movesSummary,
+          poolLabel: snapshot.poolLabel,
+          selectedSignature: selected?.signature ?? null,
+        } satisfies PersistedOptimizeSnapshot
+        : null;
+      saveOptimizeResultState(build.id, { snapshot: snap, pins: [...pins] });
+    }, 300);
+    return () => {
+      if (persistTimerRef.current != null) {
+        window.clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+    };
+  }, [build.id, snapshot, selected?.signature, pinsKey, pins]);
 
   const makeRequest = (): OptimizerRequestInput => ({
     buildId: build.id,
@@ -574,80 +673,46 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   };
 
   /* ---------------------------------------------------------------------- */
-  /* Config presets / reset                                                  */
+  /* Reset config (returns to Settings global defaults; per-build override cleared) */
   /* ---------------------------------------------------------------------- */
-  const handleSavePreset = () => {
-    const clean = presetName.trim();
-    if (!clean) { setNotice('Enter a preset name first.'); return; }
-    const next = saveOptimizePreset(clean, currentConfig);
-    setPresets(next);
-    setSelectedPreset(clean);
-    setPresetName('');
-    setNotice(`Saved config preset “${clean}”.`);
-  };
-  const handleLoadPreset = (name: string) => {
-    const p = presets.find((x) => x.name === name);
-    if (!p) return;
-    const merged = mergeRestoredConfig(defaultOptimizeConfig(loadSimOptions(), build, data), p.config);
-    setSim(JSON.parse(JSON.stringify(merged.sim)) as SimOptions);
-    setGoals({ ...merged.goals });
-    setPreset(merged.preset);
-    setMoves({ ...ALL_MOVES_ON, ...merged.moves } as Record<OptimizerMove, boolean>);
-    setFusionPolicy(merged.fusionPolicy);
-    setGearPolicy(merged.gearPolicy);
-    setPartnerPoolScope(merged.partnerPoolScope);
-    setCandidateMode(merged.candidateMode as CandidateMode);
-    setCustomPoolIds(merged.customPoolIds);
-    setSpecMode(merged.specMode);
-    setAllowedSpecIds(merged.allowedSpecIds);
-    setSoftCost(merged.softCost);
-    setHardRdEnabled(merged.hardRdEnabled);
-    setHardRd(merged.hardRd);
-    setMaxCostEnabled(merged.maxCostEnabled);
-    setMaxCost(merged.maxCost);
-    setConstraints(normalizeConstraints(merged.constraints));
-    setLocks(normalizeLocks(merged.locks));
-    setStageId(isAtlasGuideStageId(merged.stageId) ? merged.stageId : null);
-    setGearCaps(merged.gearCaps ? { ...merged.gearCaps } : null);
-    setWeightsOpen(merged.preset === 'custom');
-    setNotice(`Loaded config preset “${name}”.`);
-  };
-  const handleDeletePreset = () => {
-    if (!selectedPreset) return;
-    const next = deleteOptimizePreset(selectedPreset);
-    setPresets(next);
-    setNotice(`Deleted config preset “${selectedPreset}”.`);
-    setSelectedPreset('');
-  };
   const handleResetConfig = () => {
-    const base = defaultOptimizeConfig(loadSimOptions(), build, data);
-    setSim(JSON.parse(JSON.stringify(base.sim)) as SimOptions);
-    setGoals({ ...base.goals });
-    setPreset(base.preset);
-    setWeightsOpen(false);
-    setMoves({ ...ALL_MOVES_ON });
-    setFusionPolicy(base.fusionPolicy);
-    setGearPolicy(base.gearPolicy);
-    setPartnerPoolScope(base.partnerPoolScope);
-    setCandidateMode(base.candidateMode as CandidateMode);
-    setCustomPoolIds([]);
-    setSpecMode('lock');
-    setAllowedSpecIds(null);
-    setSoftCost(false);
-    setHardRdEnabled(false);
-    setHardRd(240);
-    setMaxCostEnabled(false);
-    setMaxCost(base.maxCost);
-    setConstraints(normalizeConstraints(EMPTY_OPTIMIZER_CONSTRAINTS));
-    setLocks({});
-    setStageId(null);
-    setGearCaps(null);
     resetOptimizeConfig(build.id);
-    saveOptimizeConfig(build.id, base);
-    setNotice('Optimizer config reset to defaults (saved presets and results kept).');
+    const base = defaultOptimizeConfig(loadSimOptions(), build, data);
+    const restored = mergeRestoredConfig(base, loadOptimizeConfig(build.id));
+    const nextConstraints = {
+      ...restored.constraints,
+      maxAcquisitionCost: restored.maxCostEnabled ? Math.max(0, Math.round(Number(restored.maxCost) || 0)) : null,
+    };
+    const nextKey = optimizeConfigKey({ ...restored, constraints: nextConstraints });
+    if (nextKey !== currentConfigKey) {
+      skipSaveKeyRef.current = nextKey;
+      setSim(JSON.parse(JSON.stringify(restored.sim)) as SimOptions);
+      setGoals({ ...restored.goals });
+      setPreset(restored.preset);
+      setWeightsOpen(restored.preset === 'custom');
+      setMoves({ ...ALL_MOVES_ON, ...restored.moves } as Record<OptimizerMove, boolean>);
+      setFusionPolicy(restored.fusionPolicy);
+      setGearPolicy(restored.gearPolicy);
+      setPartnerPoolScope(restored.partnerPoolScope);
+      setCandidateMode(restored.candidateMode as CandidateMode);
+      setCustomPoolIds([...restored.customPoolIds]);
+      setSpecMode(restored.specMode);
+      setAllowedSpecIds(restored.allowedSpecIds === null ? null : [...restored.allowedSpecIds]);
+      setSoftCost(restored.softCost);
+      setHardRdEnabled(restored.hardRdEnabled);
+      setHardRd(restored.hardRd);
+      setMaxCostEnabled(restored.maxCostEnabled);
+      setMaxCost(restored.maxCost);
+      setConstraints(normalizeConstraints(restored.constraints));
+      setLocks(normalizeLocks(restored.locks));
+      setStageId(isStagePresetId(restored.stageId) ? restored.stageId : null);
+      setGearCaps(restored.gearCaps ? { ...restored.gearCaps } : null);
+    }
+    setNotice('Optimizer config reset to global defaults (build override cleared; saved results kept).');
   };
   const handleClearSavedResults = () => {
     clearOptimizeResultState(build.id);
+    dismissBuildTerminal(build.id);
     setSnapshot(null);
     setSelected(null);
     setPins(new Set());
@@ -655,10 +720,10 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   };
 
   /* ---------------------------------------------------------------------- */
-  /* Worker lifecycle                                                       */
+  /* Background job lifecycle (provider-owned workers; survives navigation)  */
   /* ---------------------------------------------------------------------- */
   const run = () => {
-    if (running || !canRun) return;
+    if (activeJobForBuild || !canRun) return;
     const req = makeRequest();
     const reqKey = requestSignature(req);
     const presetLabel = preset === 'custom'
@@ -669,75 +734,29 @@ function OptimizeWorkspace({ build }: { build: Build }) {
 
     setError(null);
     setNotice(null);
-    setProgress({ phase: 'Starting worker', pct: 1, detail: 'Starting the background Web Worker and loading simulator data (first run only).' });
-    setRunning(true);
-
-    runSeqRef.current += 1;
-    const seq = runSeqRef.current;
-    workerRef.current?.terminate();
-    workerRef.current = null;
-
-    try {
-      const worker = new Worker(new URL('../../lib/sim/optimizer.worker.ts', import.meta.url), { type: 'module' });
-      workerRef.current = worker;
-      const isCurrent = () => seq === runSeqRef.current && workerRef.current === worker;
-      worker.onmessage = (ev: MessageEvent<OptimizerWorkerMessageLocal>) => {
-        if (!isCurrent()) return;
-        const msg = ev.data;
-        if (!msg) return;
-        if (msg.type === 'progress') {
-          setProgress(msg.progress);
-        } else if (msg.type === 'done') {
-          const nextSnapshot: ResultSnapshot = {
-            result: msg.result,
-            request: req,
-            requestKey: reqKey,
-            fusionPolicy: req.fusionPolicy ?? 'prefer',
-            presetLabel,
-            movesSummary,
-            poolLabel,
-          };
-          setSnapshot(nextSnapshot);
-          setSelected(msg.result.best);
-          setProgress({ phase: 'Done', pct: 100 });
-          setRunning(false);
-          worker.terminate();
-          if (workerRef.current === worker) workerRef.current = null;
-        } else if (msg.type === 'error') {
-          setError(msg.message);
-          setProgress(null);
-          setRunning(false);
-          worker.terminate();
-          if (workerRef.current === worker) workerRef.current = null;
-        }
-      };
-      worker.onerror = (e) => {
-        if (!isCurrent()) return;
-        setError(e.message || 'The optimizer worker failed to start.');
-        setProgress(null);
-        setRunning(false);
-        worker.terminate();
-        if (workerRef.current === worker) workerRef.current = null;
-      };
-      worker.postMessage({
-        type: 'run',
-        request: req,
-        baseUrl: new URL(import.meta.env.BASE_URL || '/', window.location.href).href,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setProgress(null);
-      setRunning(false);
+    const started = startJob({
+      buildId: build.id,
+      buildName: build.name || 'Build',
+      requestKey: reqKey,
+      request: req,
+      fusionPolicy: req.fusionPolicy ?? 'prefer',
+      presetLabel,
+      movesSummary,
+      poolLabel,
+    });
+    if (started.deduped) {
+      setNotice(started.job.status === 'running'
+        ? 'This optimizer run is already active.'
+        : 'This optimizer run is already queued.');
     }
   };
 
   const cancel = () => {
-    runSeqRef.current += 1;
-    workerRef.current?.terminate();
-    workerRef.current = null;
-    setRunning(false);
-    setProgress(null);
-    setNotice('Optimization cancelled.');
+    if (!activeJobForBuild) return;
+    const res = cancelJob(activeJobForBuild.id);
+    if (res.cancelled) {
+      setNotice(res.wasActive ? 'Optimization cancelled.' : 'Queued optimization cancelled.');
+    }
   };
 
   /* ---------------------------------------------------------------------- */
@@ -873,8 +892,14 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     ? (selected && (selected === snap.result.best || snap.result.alternatives.includes(selected)) ? selected : snap.result.best)
     : null;
   const pct = Math.max(0, Math.min(100, Math.round(progress?.pct ?? 0)));
-  const progressPhase = progress?.phase ?? 'Starting worker';
-  const workerLoading = !progress || progress.phase === 'Starting worker';
+  const progressPhase = progress?.phase ?? (queuedForBuild ? 'Queued' : 'Starting worker');
+  const workerLoading = running && (!progress || progress.phase === 'Starting worker');
+  const activeJobVisible = activeJobForBuild != null;
+  const orbNote = queuedForBuild
+    ? 'Queued behind the active optimizer job — starts automatically when it finishes. Runs continue while you navigate.'
+    : workerLoading
+      ? 'Loading simulator data in background workers (first run only). Runs continue while you navigate to other pages.'
+      : 'Runs continue while you navigate to other pages. Cancel any time.';
   const presetLabel = preset === 'custom'
     ? 'Custom weights'
     : GOAL_PRESETS.find((p) => p.id === preset)?.label ?? 'Custom weights';
@@ -947,23 +972,15 @@ function OptimizeWorkspace({ build }: { build: Build }) {
               </select>
             </label>
 
-            <div className="opt-runfield opt-runfield-static">
-              <span className="opt-runfield-label">Search effort</span>
-              <div className="opt-effort-row">
-                <Chip tone="gold" className="opt-effort-pill" icon={<Sparkles size={11} aria-hidden="true" />}>Max effort</Chip>
-                <span className="opt-effort-note" title="Maximum · full plan to convergence">Maximum · full plan to convergence</span>
-              </div>
-            </div>
-
             {!isStackedViewport && (
               <div className="opt-runbar-action">
-                {!running ? (
+                {!activeJobForBuild ? (
                   <button type="button" className="btn btn-primary opt-run-btn" onClick={run} disabled={!canRun}>
                     <FlaskConical size={15} aria-hidden="true" /> Run optimizer
                   </button>
                 ) : (
                   <button type="button" className="btn btn-danger opt-run-btn" onClick={cancel}>
-                    <Square size={12} aria-hidden="true" /> Cancel search
+                    <Square size={12} aria-hidden="true" /> {queuedForBuild ? 'Cancel queued' : 'Cancel search'}
                   </button>
                 )}
               </div>
@@ -980,7 +997,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
               </span>
             </div>
           )}
-          {runBlockReason && !running && <span className="opt-run-hint" role="note">{runBlockReason}</span>}
+          {runBlockReason && !activeJobForBuild && <span className="opt-run-hint" role="note">{runBlockReason}</span>}
         </div>
 
         <div className={`opt-layout${running || snapshot ? ' has-output' : ''}`}>
@@ -992,12 +1009,12 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                   <span className="opt-sec-badge">Local snapshot</span>
                 </div>
                 <SimSettingsPanel options={sim} onChange={setSimOptions} compact showScenario={false} />
-                <p className="sim-panel-note opt-local-note" title="Settings stay local to this Optimize snapshot — changes here do not overwrite global SimOptions.">
+                <p className="sim-panel-note opt-local-note" title="Settings live in Settings — changes here stay local to this build's Optimize snapshot.">
                   Local to this Optimize snapshot — does not overwrite global SimOptions.
                 </p>
-                <button type="button" className="link-btn opt-save-global" onClick={() => { saveSimOptions(sim); setNotice('Saved these Optimize settings as the global SimOptions.'); }}>
-                  Save settings globally (explicit)
-                </button>
+                <p className="sim-panel-note opt-defaults-hint" title="Global Sim &amp; Optimizer defaults are edited in Settings.">
+                  Defaults live in Settings · edits here save as this build&apos;s override.
+                </p>
               </section>
 
               <section className="opt-section opt-scoring-section">
@@ -1108,7 +1125,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
               </section>
 
               <details className="opt-section opt-advanced obs-acc">
-                <summary title="Gear policy, partner pool, stage caps, locks, constraints, acquisition, config presets">
+                <summary title="Gear policy, partner pool, stage caps, locks, constraints, acquisition">
                   <span className="opt-advanced-title">Advanced — gear ({gearPolicyLabel}) &amp; rules</span>
                   <span className="opt-advanced-meta">
                     {lockCount > 0 ? `${lockCount} lock${lockCount === 1 ? '' : 's'}` : 'No locks'}
@@ -1152,16 +1169,16 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                       <span>Stage preset &amp; gear caps</span>
                     </div>
                     <label className="opt-field">
-                      <span>Atlas stage preset</span>
+                      <span>Stage preset</span>
                       <select
                         className="obs-field obs-field-sm"
-                        aria-label="Atlas stage preset"
+                        aria-label="Stage preset"
                         value={stageId ?? ''}
-                        onChange={(e) => setStageId(isAtlasGuideStageId(e.target.value) ? e.target.value : null)}
+                        onChange={(e) => setStageId(isStagePresetId(e.target.value) ? e.target.value : null)}
                       >
                         <option value="">None — uncapped planning</option>
-                        {ATLAS_GUIDE_STAGES.map((id) => (
-                          <option key={id} value={id}>{ATLAS_STAGE_META[id].stageLabel}</option>
+                        {STAGE_PRESET_IDS.map((id) => (
+                          <option key={id} value={id}>{STAGE_META[id].stageLabel}</option>
                         ))}
                       </select>
                     </label>
@@ -1178,7 +1195,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                         <button type="button" className="link-btn" onClick={() => setGearCaps(null)}>Clear explicit gear caps</button>
                       </div>
                     )}
-                    <p className="sim-panel-note">Stage presets start from Atlas planning envelopes; explicit gearCaps are merged over them.</p>
+                    <p className="sim-panel-note">Stage presets apply generic planning caps; explicit gearCaps are merged over them.</p>
                   </div>
 
                   {specMode === 'choose' && (
@@ -1277,38 +1294,17 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                   </div>
 
                   <div className="opt-advanced-block">
-                    <div className="opt-advanced-head"><span>Config presets</span></div>
-                    <div className="opt-preset-save">
-                      <input
-                        className="obs-field obs-field-sm"
-                        type="text"
-                        value={presetName}
-                        placeholder="Preset name…"
-                        aria-label="Config preset name"
-                        onChange={(e) => setPresetName(e.target.value)}
-                      />
-                      <button type="button" className="btn btn-sm" onClick={handleSavePreset}>Save preset</button>
-                    </div>
-                    {presets.length > 0 && (
-                      <div className="opt-preset-load">
-                        <select
-                          className="obs-field obs-field-sm"
-                          aria-label="Saved config presets"
-                          value={selectedPreset}
-                          onChange={(e) => setSelectedPreset(e.target.value)}
-                        >
-                          <option value="">Choose preset…</option>
-                          {presets.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
-                        </select>
-                        <button type="button" className="btn btn-sm" disabled={!selectedPreset} onClick={() => handleLoadPreset(selectedPreset)}>Load</button>
-                        <button type="button" className="btn btn-sm" disabled={!selectedPreset} onClick={handleDeletePreset}>Delete</button>
-                      </div>
-                    )}
+                    <div className="opt-advanced-head"><span>Config &amp; saved results</span></div>
                     <div className="opt-advanced-actions">
                       <button type="button" className="btn btn-sm" onClick={handleResetConfig}>Reset config</button>
                       <button type="button" className="btn btn-sm" onClick={handleClearSavedResults}>Clear saved results &amp; pins</button>
                     </div>
-                    <p className="sim-panel-note">Last config, results and pins auto-restore per build (with a global config fallback).</p>
+                    <p className="sim-panel-note">
+                      Last config restores per build (reset returns to the global defaults). Results and pins auto-restore per build.
+                    </p>
+                    <p className="sim-panel-note opt-defaults-hint">
+                      Defaults live in Settings · named config presets are managed there too.
+                    </p>
                   </div>
                 </div>
               </details>
@@ -1339,13 +1335,13 @@ function OptimizeWorkspace({ build }: { build: Build }) {
               </div>
             )}
 
-            {running && (
+            {activeJobVisible && (
               <section className="opt-progress opt-orb-panel" role="region" aria-label="Optimizer progress">
                 <ScryingOrb pct={pct} phase={progressPhase} running={running} tint={orbTint} />
                 <div className="opt-orb-body">
                   <div className="opt-orb-head">
                     <span className="obs-kicker">Scrying · {preset === 'custom' ? 'custom weights' : presetLabel}</span>
-                    <span className="opt-orb-pct">{pct}%</span>
+                    <span className="opt-orb-pct">{queuedForBuild ? 'Queued' : `${pct}%`}</span>
                   </div>
                   <p className="opt-progress-phase">
                     <strong>{progressPhase}</strong>{progress?.detail ? ` — ${progress.detail}` : ''}
@@ -1362,14 +1358,12 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                     <span style={{ width: `${pct}%` }} />
                   </div>
                   <p className="sim-panel-note opt-orb-note">
-                    {workerLoading
-                      ? 'Worker loading: starting the background thread and loading simulator data (first run only).'
-                      : 'Maximum effort · full plan to convergence. Cancel any time.'}
+                    {orbNote}
                     {snap ? ' Previous results stay below until the new run finishes.' : ''}
                   </p>
                   <div className="opt-progress-actions">
                     <button type="button" className="btn btn-sm btn-danger" onClick={cancel}>
-                      <Square size={12} aria-hidden="true" /> Cancel search
+                      <Square size={12} aria-hidden="true" /> {queuedForBuild ? 'Cancel queued' : 'Cancel search'}
                     </button>
                   </div>
                 </div>
@@ -1412,14 +1406,14 @@ function OptimizeWorkspace({ build }: { build: Build }) {
 
       {isStackedViewport && createPortal(
         <div className="opt-dock" role="region" aria-label="Optimizer status">
-          {running && (
+          {activeJobVisible && (
             <span className="opt-dock-progress" aria-hidden="true">
               <span style={{ width: `${pct}%` }} />
             </span>
           )}
           <ScryingRing
-            pct={running ? pct : snapshot ? 100 : 0}
-            phase={running ? progressPhase : snapshot ? 'Done' : 'Idle'}
+            pct={running ? pct : queuedForBuild ? 0 : snapshot ? 100 : 0}
+            phase={running ? progressPhase : queuedForBuild ? 'Queued' : snapshot ? 'Done' : 'Idle'}
             running={running}
             size={34}
             aria-hidden
@@ -1427,21 +1421,23 @@ function OptimizeWorkspace({ build }: { build: Build }) {
           />
           <div className="opt-dock-info">
             <strong className="opt-dock-title">
-              {running ? `Scrying… ${pct}%` : livePool.poolLabel}
+              {running ? `Scrying… ${pct}%` : queuedForBuild ? 'Queued' : livePool.poolLabel}
             </strong>
             <span className="opt-dock-sub">
-              {running
-                ? `${progressPhase}${progress?.detail ? ` — ${progress.detail}` : ''}`
+              {activeJobVisible
+                ? queuedForBuild
+                  ? 'Waiting for the active optimizer job to finish.'
+                  : `${progressPhase}${progress?.detail ? ` — ${progress.detail}` : ''}`
                 : runBlockReason ?? `${presetLabel} · ${fmtInt(livePool.eligibleCount)} eligible${requiredTotal + bannedTotal > 0 ? ` · ${requiredTotal} req / ${bannedTotal} ban` : ''}${lockCount > 0 ? ` · ${lockCount} lock` : ''}`}
             </span>
           </div>
-          {!running ? (
+          {!activeJobForBuild ? (
             <button type="button" className="btn btn-primary opt-run-btn opt-dock-run" onClick={run} disabled={!canRun}>
               <FlaskConical size={14} aria-hidden="true" /> Run optimizer
             </button>
           ) : (
             <button type="button" className="btn btn-danger opt-run-btn opt-dock-run" onClick={cancel}>
-              <Square size={12} aria-hidden="true" /> Cancel search
+              <Square size={12} aria-hidden="true" /> {queuedForBuild ? 'Cancel queued' : 'Cancel search'}
             </button>
           )}
         </div>,

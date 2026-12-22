@@ -31,7 +31,6 @@ const data: AppData = {
   rules: readShard<AppData['rules']>('rules'),
   sharedBuilds: readShard<AppData['sharedBuilds']>('sharedBuilds'),
   scenarios: readShard<AppData['scenarios']>('scenarios'),
-  atlasGuides: readShard<NonNullable<AppData['atlasGuides']>>('atlasGuides'),
 };
 const index = buildIndexes(data);
 
@@ -367,7 +366,7 @@ describe('applyUpgradeActions', () => {
     const plan = buildUpgradePlan(current, target, data, index);
     const result = applyUpgradeActions(
       current, target, plan, plan.actions.map((a) => a.id), data, index,
-      { now: '2026-12-21T00:00:00Z', targetOrigin: { guideId: 'atlas:fixture-guide', stageId: 'endgame' } },
+      { now: '2026-12-21T00:00:00Z' },
     );
     expect(result.exact).toBe(true);
     expect(result.errors).toEqual([]);
@@ -381,8 +380,6 @@ describe('applyUpgradeActions', () => {
     expect(result.build.party.map((s) => s.id)).toEqual([0, 1, 2, 3, 4, 5].map((i) => `my_slot_${i}`));
     expect(result.build.party[0].notes).toBe('User slot note.');
     expect(result.build.party[0].nether.note).toBe('User nether note.');
-    expect(result.build.originGuideId).toBe('atlas:fixture-guide');
-    expect(result.build.originStageId).toBe('endgame');
     // Inputs are not mutated.
     expect(current.party[0].artifact.typeId).toBeNull();
     expect(current.party[0].gems).toHaveLength(3);
@@ -391,29 +388,13 @@ describe('applyUpgradeActions', () => {
     expect(planAfter.actions).toEqual([]);
   });
 
-  it('stamps target origins automatically when target carries them', () => {
+  it('supports partial application with prerequisite expansion and preserves current shared origins', () => {
     const current = makeCurrent();
-    const target = makeTarget();
-    target.originGuideId = 'atlas:auto-guide';
-    target.originStageId = 'gate';
-    const plan = buildUpgradePlan(current, target, data, index);
-    const result = applyUpgradeActions(current, target, plan, plan.actions.map((a) => a.id), data, index, {
-      now: '2026-12-21T00:00:00Z',
-    });
-    expect(result.exact).toBe(true);
-    expect(result.build.originGuideId).toBe('atlas:auto-guide');
-    expect(result.build.originStageId).toBe('gate');
-  });
-
-  it('supports partial application with prerequisite expansion and preserves current origins', () => {
-    const current = makeCurrent();
-    current.originGuideId = 'atlas:old-guide';
-    current.originStageId = 'early';
+    current.originSharedId = 'shared:old';
     const target = makeTarget();
     const plan = buildUpgradePlan(current, target, data, index);
     const result = applyUpgradeActions(current, target, plan, ['slot-1-gem-0-prop-0'], data, index, {
       now: '2026-12-21T00:00:00Z',
-      targetOrigin: { guideId: 'atlas:fixture-guide', stageId: 'endgame' },
     });
     expect(result.exact).toBe(false);
     expect(result.appliedActionIds).toContain('slot-1-gem-0-prop-0');
@@ -427,8 +408,7 @@ describe('applyUpgradeActions', () => {
     expect(result.build.party[0].artifact.typeId).toBeNull();
     expect(result.build.id).toBe('build_mine');
     expect(result.build.notes).toBe('User build notes must survive.');
-    expect(result.build.originGuideId).toBe('atlas:old-guide');
-    expect(result.build.originStageId).toBe('early');
+    expect(result.build.originSharedId).toBe('shared:old');
     // Partial apply is not exact even if a caller passed a target origin.
     expect(plan.fromFingerprint).not.toBe(buildUpgradePlan(result.build, target, data, index).fromFingerprint);
   });

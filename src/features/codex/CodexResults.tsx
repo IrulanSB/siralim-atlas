@@ -512,7 +512,7 @@ function MaterialResultsInner({ items, tokens, favorites, onOpen }: ResultListPr
             type="button"
             className={`codex-card codex-mat-card is-${group}`}
             style={stagger(index)}
-            onClick={() => onOpen({ tab: 'materials', id: mod.id })}
+            onClick={() => onOpen({ tab: 'artifacts', id: mod.id })}
             aria-label={`Open artifact property ${mod.name}`}
           >
             <span className="codex-card-top">
@@ -558,7 +558,9 @@ function MaterialResultsInner({ items, tokens, favorites, onOpen }: ResultListPr
     </div>
   );
 }
-export const MaterialResults = memo(MaterialResultsInner);
+export const ArtifactResults = memo(MaterialResultsInner);
+/** @deprecated Artifact properties now open the Artifacts tab; kept as an alias for existing imports. */
+export const MaterialResults = ArtifactResults;
 
 /* ------------------------------------------------------------------ */
 /* Gem properties                                                       */

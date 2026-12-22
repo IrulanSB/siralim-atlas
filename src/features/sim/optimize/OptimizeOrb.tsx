@@ -48,7 +48,7 @@ export function ScryingOrb({
         ))}
       </span>
       <span className="opt-orb-core">
-        <ScryingRing pct={pct} phase={phase} running={running} size={164} aria-hidden className="opt-orb-scry" />
+        <ScryingRing pct={pct} phase={phase} running={running} size={132} aria-hidden className="opt-orb-scry" />
       </span>
     </div>
   );

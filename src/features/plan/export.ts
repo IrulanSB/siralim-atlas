@@ -36,11 +36,8 @@ import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { ASSUMPTION_CONFIDENCE_LABELS, buildPlaybookAssumptions } from '../playbook/playbookAssumptions';
 import {
   buildGuideKeyIndex,
-  emptyAtlasOriginState,
-  formatAtlasAttribution,
   formatSharedAttribution,
   keyPilotNotes,
-  resolveAtlasOrigin,
   resolveSharedOrigin,
   semanticShopKey,
   sharedPilotNotes,
@@ -759,7 +756,6 @@ export function buildToMarkdown(
   lines.push('', '> Legality is checked against the 2.0 snapshot rules and data. Combat numbers come from the deterministic Siralim Atlas simulator; modeled coverage and assumptions are noted in the Simulator summary.', '');
 
   const shared = resolveSharedOrigin(build, data, guide.origin);
-  const atlas = !shared.isShared ? resolveAtlasOrigin(build, data, guide.origin) : emptyAtlasOriginState();
   const pilotNotes = sharedPilotNotes(guide.origin);
   const notesSplit = splitBuildNotes(build.notes);
 
@@ -776,32 +772,12 @@ export function buildToMarkdown(
   };
 
   const writeOriginPilotNotes = () => {
-    if (shared.isShared) {
-      lines.push(`**Where this build comes from:** ${esc(formatSharedAttribution(guide.origin))}${shared.isEdited ? ` — **${esc(shared.badgeLabel ?? 'locally edited')}**` : ''}.`);
-      if (shared.isEdited && shared.record) {
-        lines.push(`- Original approved shared build: ${esc(shared.record.name)}${shared.record.slug ? ` (#/?shared=${encodeURIComponent(shared.record.slug)})` : ''}`);
-      }
-      const linkBits: string[] = [];
-      if (guide.origin.sourceUrl) linkBits.push(`[Source](${guide.origin.sourceUrl})`);
-      if (guide.origin.plannerUrl) linkBits.push(`[Planner link](${guide.origin.plannerUrl})`);
-      if (linkBits.length) lines.push(`- Provenance links: ${linkBits.join(' · ')}`);
-      const summaryNotes = has('commentary') ? keyPilotNotes(pilotNotes, 3) : pilotNotes;
-      for (const note of summaryNotes) {
-        lines.push(`- **${esc(note.label)}:** ${esc(note.text)}`);
-      }
-      lines.push('');
-      return;
-    }
-    if (!atlas.isAtlas) return;
-    lines.push(`**Where this build comes from:** ${esc(formatAtlasAttribution(guide.origin))} — **${esc(atlas.badgeLabel ?? (atlas.isEdited ? 'locally edited' : 'Atlas curated'))}**.`);
-    const guidePath = guide.origin.guideSlug
-      ? `#/guides/${encodeURIComponent(guide.origin.guideSlug)}${guide.origin.stageId ? `/${guide.origin.stageId}` : ''}`
-      : null;
-    if (atlas.isEdited && atlas.guide) {
-      lines.push(`- Original Atlas build guide: ${esc(atlas.guide.name)}${guidePath ? ` (${guidePath})` : ''}`);
+    if (!shared.isShared) return;
+    lines.push(`**Where this build comes from:** ${esc(formatSharedAttribution(guide.origin))}${shared.isEdited ? ` — **${esc(shared.badgeLabel ?? 'locally edited')}**` : ''}.`);
+    if (shared.isEdited && shared.record) {
+      lines.push(`- Original approved shared build: ${esc(shared.record.name)}${shared.record.slug ? ` (#/?shared=${encodeURIComponent(shared.record.slug)})` : ''}`);
     }
     const linkBits: string[] = [];
-    if (guidePath) linkBits.push(`[Atlas guide](${guidePath})`);
     if (guide.origin.sourceUrl) linkBits.push(`[Source](${guide.origin.sourceUrl})`);
     if (guide.origin.plannerUrl) linkBits.push(`[Planner link](${guide.origin.plannerUrl})`);
     if (linkBits.length) lines.push(`- Provenance links: ${linkBits.join(' · ')}`);
@@ -869,9 +845,9 @@ export function buildToMarkdown(
     if (summaryOn) {
       lines.push('### Legality', '');
       writeLegality();
-      lines.push(`### ${atlas.isAtlas ? 'Atlas build guide summary & pilot notes' : 'Shared summary & pilot note'}`, '');
+      lines.push('### Summary & pilot notes', '');
       writeOriginPilotNotes();
-      if (!shared.isShared && !atlas.isAtlas) {
+      if (!shared.isShared) {
         lines.push('Custom build, using gameplay data from the installed 2.0 game files and the Siralim Wiki.', '');
       }
     }
@@ -1237,7 +1213,7 @@ export function buildToMarkdown(
     if (sid === 'pilot') {
       lines.push('## Pilot notes', '');
       if (sharedPilotNotes(guide.origin).length > 0) {
-        lines.push(`### ${atlas.isAtlas ? 'Atlas build guide piloting notes' : 'Shared piloting notes'}`, '');
+        lines.push('### Shared piloting notes', '');
         for (const note of sharedPilotNotes(guide.origin)) lines.push(`- **${esc(note.label)}:** ${esc(note.text)}`);
         lines.push('');
       }

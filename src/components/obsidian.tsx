@@ -3,11 +3,13 @@ import { ChevronDown } from 'lucide-react';
 import { classColor } from '../lib/format';
 
 /* ==========================================================================
-   Siralim Atlas — Obsidian Codex shared components
+   Siralim Atlas — Obsidian Codex shared components (Direction C: Siralim
+   Industrial — flat steel/olive surfaces, olive-brass hairlines, 2–3px corners,
+   dense 11–12px type).
    Companion stylesheet: src/styles/obsidian.css (imported globally in main.tsx).
    All components render their final state at rest, so reduced motion and SSR
-   output are complete without animation. Exports are documented in the
-   foundation report; every class used here lives in obsidian.css.
+   output are complete without animation. Every class used here lives in
+   obsidian.css.
    ========================================================================== */
 
 function cx(...parts: Array<string | false | null | undefined>): string {
@@ -352,69 +354,32 @@ export function RuneCorners({ className = '' }: { className?: string }) {
 }
 
 /* ==========================================================================
-   EmberField — deterministic ambient embers (pure CSS animation, hidden for
-   reduced motion). Variants: gold (default), violet, ember, mixed, class slugs.
+   EmberField — RETIRED in Direction C ("Showpieces + minimal idle" cut all
+   ambient idle loops). Kept as an exported no-op so existing callers and prop
+   contracts continue to type-check; it renders nothing in every state.
    ========================================================================== */
 
 export type ObsEmberVariant = 'gold' | 'violet' | 'ember' | 'mixed' | ObsKlassSlug;
 
 export interface EmberFieldProps {
-  /** Number of ember particles (0–40, default 12). */
+  /** @deprecated Ignored — ambient embers are retired; renders nothing. */
   count?: number;
   variant?: ObsEmberVariant;
-  /** Deterministic PRNG seed so SSR and client markup match. */
+  /** @deprecated Ignored — deterministic PRNG seed no longer used. */
   seed?: number;
-  /** Set false to render nothing (e.g. paused/motion-off state). */
+  /** @deprecated Ignored — always renders nothing. */
   active?: boolean;
   className?: string;
 }
 
-function mulberry32(seed: number): () => number {
-  let t = seed >>> 0;
-  return () => {
-    t += 0x6d2b79f5;
-    let r = Math.imul(t ^ (t >>> 15), 1 | t);
-    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
-    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export function EmberField({
-  count = 12, variant = 'gold', seed = 7, active = true, className = '',
-}: EmberFieldProps) {
-  if (!active) return null;
-  const n = Math.max(0, Math.min(40, Math.round(Number.isFinite(count) ? count : 12)));
-  const variantClass = variant === 'gold' ? '' : variant === 'mixed' ? 'is-mixed' : `is-${variant}`;
-  // Build particles through a fresh PRNG per render so the order is stable.
-  const rand = mulberry32(seed);
-  const embers = Array.from({ length: n }, (_, i) => {
-    const x = rand() * 100;
-    const dur = 5.5 + rand() * 5.5;
-    const delay = -(rand() * dur);
-    const drift = (rand() * 2 - 1) * 34;
-    const size = 2 + rand() * 3.5;
-    const rise = 160 + rand() * 220;
-    const opacity = 0.45 + rand() * 0.45;
-    const style = {
-      '--x': `${x.toFixed(1)}%`,
-      '--dur': `${dur.toFixed(2)}s`,
-      '--delay': `${delay.toFixed(2)}s`,
-      '--drift': `${drift.toFixed(1)}px`,
-      '--size': `${size.toFixed(1)}px`,
-      '--rise': `${rise.toFixed(0)}px`,
-      '--ember-o': opacity.toFixed(2),
-    } as React.CSSProperties;
-    return <i key={i} className="obs-ember" style={style} />;
-  });
-  return (
-    <span className={cx('obs-ember-layer', variantClass, className)} aria-hidden="true">
-      {embers}
-    </span>
-  );
+export function EmberField(_props: EmberFieldProps) {
+  return null;
 }
 
 /* ==========================================================================
-   EmptyDiorama — centered empty state with rune sprite slots + ambient embers
+   EmptyDiorama — compact flat empty box (1px dashed olive border, tiny icon,
+   title, line, actions). No floating slots and no ambient embers; the old
+   `sprites`, `slots` and `embers` props are accepted but ignored.
    ========================================================================== */
 
 export interface EmptyDioramaProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
@@ -432,33 +397,12 @@ export interface EmptyDioramaProps extends Omit<React.HTMLAttributes<HTMLDivElem
 }
 
 export function EmptyDiorama({
-  title, line, sprites = [], slots, icon, actions, compact = false, embers = true,
+  title, line, sprites: _sprites, slots: _slots, icon, actions, compact = false, embers: _embers,
   className = '', ...rest
 }: EmptyDioramaProps) {
-  const filled = sprites.filter((s) => s != null && s !== false).length;
-  const total = Math.max(slots ?? Math.max(5, filled), filled);
-  const emberCount = typeof embers === 'number' ? embers : embers ? (compact ? 7 : 12) : 0;
   return (
     <div className={cx('obs-diorama', compact && 'is-compact', className)} {...rest}>
-      {emberCount > 0 ? <EmberField count={emberCount} variant="gold" /> : null}
       {icon ? <span className="obs-well obs-well-lg" aria-hidden="true">{icon}</span> : null}
-      {total > 0 ? (
-        <div className="obs-diorama-sprites" aria-hidden="true">
-          {Array.from({ length: total }, (_, i) => {
-            const sprite = sprites[i];
-            const hasSprite = sprite != null && sprite !== false;
-            return (
-              <span
-                key={i}
-                className={cx('obs-diorama-slot', hasSprite && 'is-filled')}
-                style={{ '--i': i } as React.CSSProperties}
-              >
-                {hasSprite ? sprite : <span className="obs-diorama-rune" />}
-              </span>
-            );
-          })}
-        </div>
-      ) : null}
       <div className="obs-diorama-title">{title}</div>
       {line ? <p className="obs-diorama-line">{line}</p> : null}
       {actions ? <div className="obs-diorama-actions">{actions}</div> : null}

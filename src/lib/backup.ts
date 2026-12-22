@@ -21,7 +21,7 @@
 import type { Build } from './types';
 import { migrateStoredBuilds } from './buildMigration';
 
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '3.0.0';
 
 export const BACKUP_FORMAT = 'siralim-atlas-backup' as const;
 export const BACKUP_VERSION = 1 as const;
@@ -32,7 +32,10 @@ export const BUILDS_STORAGE_KEY = 'siralim-atlas.builds.v1';
 /** Known app localStorage namespaces. Anything under these prefixes is app data. */
 export const APP_KEY_PREFIXES = ['siralim-atlas.', 'siralim.atlas.', 'atlas.'] as const;
 
-/** Known preference keys (documentation / coverage reference; matching is prefix-based). */
+/**
+ * Known localStorage preference keys (documentation / coverage reference; matching is prefix-based).
+ * Session-only keys live in APP_SESSION_ONLY_KEYS / APP_SESSION_ONLY_PREFIXES and are not backed up.
+ */
 export const APP_STORAGE_KEYS = {
   builds: BUILDS_STORAGE_KEY,
   codexFavorites: 'siralim-atlas.codex.favorites.v1',
@@ -41,6 +44,7 @@ export const APP_STORAGE_KEYS = {
   submitDraft: 'siralim-atlas.submit-draft.v1',
   simOptions: 'atlas.sim.options.v2',
   legacySimOptions: 'atlas.sim.options.v1',
+  replaySpeed: 'siralim-atlas.replay.speed.v1',
   atlasPlanTargets: 'atlas.guides.plan.v1',
   optimizeConfigGlobal: 'atlas.optimize.config.global.v1',
   optimizePresets: 'atlas.optimize.presets.v1',
@@ -48,22 +52,34 @@ export const APP_STORAGE_KEYS = {
   advisorPrefs: 'atlas.advisor.prefs.v1',
   playbookDefaults: 'atlas.playbook.defaults.v1',
   playbookConfigGlobal: 'atlas.playbook.config.global.v2',
+  compareDefaults: 'atlas.compare.defaults.v1',
+  compareDefaultPicks: 'atlas.compare.default.picks.v1',
+  compareDefaultSet: 'atlas.compare.default.set.v1',
   homeView: 'siralim.atlas.home.view',
-  slotClipboard: 'siralim.atlas.wb.slotClipboard',
 } as const;
 
-/** Dynamic per-build / per-scope preference key prefixes. */
+/** Dynamic per-build / per-scope localStorage preference key prefixes. */
 export const APP_STORAGE_PREFIXES = [
-  'atlas.compare.picks.v1.',
-  'atlas.compare.set.v1.',
   'atlas.optimize.config.build.',
   'atlas.optimize.result.build.',
   'atlas.advisor.dismissed.v1.',
   'atlas.playbook.build.',
   'atlas.playbook.config.build.',
   'atlas.playbook.progress.',
-  'atlas.playbook.snapshot.v1.',
   'siralim.atlas.picker.recents.',
+] as const;
+
+/** sessionStorage-only keys (documentation / data-tools reference; never exported in backups). */
+export const APP_SESSION_ONLY_KEYS = {
+  slotClipboard: 'siralim.atlas.wb.slotClipboard',
+} as const;
+
+/** sessionStorage-only key prefixes (Compare picks/sets, Playbook snapshots, Numbers scenario, spec skip). */
+export const APP_SESSION_ONLY_PREFIXES = [
+  'atlas.compare.picks.v1.',
+  'atlas.compare.set.v1.',
+  'atlas.playbook.snapshot.v1.',
+  'siralim-atlas.numbers.scenario.v1:',
   'siralim.atlas.wb.specSkipped.',
 ] as const;
 
@@ -322,6 +338,36 @@ export function applyBackup(storage: BackupStorage, backup: BackupV1): void {
     if (!isAppPrefKey(key)) continue;
     storage.setItem(key, value);
   }
+}
+
+export interface ClearLocalKeysFilter {
+  /** Exact keys to remove. */
+  keys?: readonly string[];
+  /** Remove any key that starts with one of these prefixes. */
+  prefixes?: readonly string[];
+}
+
+/**
+ * Remove storage entries matching exact keys and/or prefixes (works with localStorage or
+ * sessionStorage mocks). Returns the sorted list of keys actually removed. Missing keys are
+ * ignored; a throwing removeItem leaves that key untouched and does not abort the rest.
+ */
+export function clearLocalKeys(storage: BackupStorage, filter: ClearLocalKeysFilter): string[] {
+  const exact = new Set(filter.keys ?? []);
+  const prefixes = filter.prefixes ?? [];
+  if (exact.size === 0 && prefixes.length === 0) return [];
+  const removed: string[] = [];
+  for (const key of listStorageKeys(storage)) {
+    const match = exact.has(key) || prefixes.some((prefix) => prefix.length > 0 && key.startsWith(prefix));
+    if (!match) continue;
+    try {
+      storage.removeItem(key);
+      removed.push(key);
+    } catch {
+      // Ignore entries the storage refuses to remove.
+    }
+  }
+  return removed.sort();
 }
 
 /** Remove all app local keys (saved builds + preferences). Returns the removed keys. */

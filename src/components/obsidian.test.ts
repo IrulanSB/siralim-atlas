@@ -149,40 +149,35 @@ describe('Obsidian Codex components render statically (SSR smoke)', () => {
     expect((out.match(/<i>/g) ?? []).length).toBe(4);
   });
 
-  it('EmberField is deterministic, respects count/variant/active', () => {
-    const a = html(createElement(EmberField, { count: 6, variant: 'violet', seed: 42 }));
-    const b = html(createElement(EmberField, { count: 6, variant: 'violet', seed: 42 }));
-    expect(a).toBe(b);
-    expect(a).toContain('obs-ember-layer is-violet');
-    expect((a.match(/class="obs-ember"/g) ?? []).length).toBe(6);
-    expect(a).toContain('--x:');
-    expect(a).toContain('--dur:');
-    expect(a).toContain('--delay:-');
-    expect(html(createElement(EmberField, { count: 0 }))).toContain('obs-ember-layer');
+  it('EmberField is retired and renders nothing in every state', () => {
+    // Direction C cut all ambient idle loops: the exported hook is an inert no-op.
+    expect(html(createElement(EmberField, { count: 6, variant: 'violet', seed: 42 }))).toBe('');
     expect(html(createElement(EmberField, { active: false }))).toBe('');
-    const mixed = html(createElement(EmberField, { count: 3, variant: 'mixed' }));
-    expect(mixed).toContain('is-mixed');
+    expect(html(createElement(EmberField, { count: 3, variant: 'mixed' }))).toBe('');
+    expect(html(createElement(EmberField, {}))).toBe('');
   });
 
-  it('EmptyDiorama renders slots, filled sprites, title, line and actions', () => {
+  it('EmptyDiorama renders a compact flat empty box without slots or embers', () => {
     const out = html(createElement(EmptyDiorama, {
       title: 'No creatures yet',
       line: 'Pick a creature to begin.',
       sprites: [createElement('span', { key: 's', className: 'fake-sprite' })],
+      slots: 5,
+      embers: 9,
       actions: createElement('button', null, 'Browse'),
     }));
     expect(out).toContain('obs-diorama');
-    expect(out).toContain('obs-ember-layer');
-    expect((out.match(/obs-diorama-slot/g) ?? []).length).toBe(5);
-    expect((out.match(/is-filled/g) ?? []).length).toBe(1);
-    expect(out).toContain('fake-sprite');
+    expect(out).not.toContain('obs-ember-layer');
+    expect(out).not.toContain('obs-diorama-slot');
+    expect(out).not.toContain('fake-sprite');
+    expect(out).not.toContain('obs-diorama-sprites');
     expect(out).toContain('obs-diorama-title');
     expect(out).toContain('No creatures yet');
     expect(out).toContain('Pick a creature to begin.');
     expect(out).toContain('obs-diorama-actions');
     const compact = html(createElement(EmptyDiorama, { title: 'Empty', slots: 2, compact: true, embers: false, icon: createElement('span', null, 'ic') }));
     expect(compact).toContain('is-compact');
-    expect((compact.match(/obs-diorama-slot/g) ?? []).length).toBe(2);
+    expect(compact).not.toContain('obs-diorama-slot');
     expect(compact).not.toContain('obs-ember-layer');
     expect(compact).toContain('obs-well');
   });

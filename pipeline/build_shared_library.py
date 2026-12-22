@@ -12,7 +12,8 @@ Approval input schema (strict allowlist — unknown/private keys are rejected):
   at least one of: description / summary
   optional: stage, rd, experimental, tags,
             whenToUse, mandatory, gate, weakness, setup, anointNotes, relicNotes, contentWarnings,
-            reviewerNote, submissionId, sourceUrl, plannerUrl, provenanceNote, build
+            reviewerNote, submissionId, sourceUrl, plannerUrl, provenanceNote, build,
+            issueNumber, evidence, reactions, supersedes, revisionHistory
 
 The builder canonicalizes public records deterministically:
   - id = "shared:<slug>", build.id = "shared-<slug>", build.name = "<specName|Any spec> — <name>"
@@ -35,6 +36,21 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
+
+_PIPELINE_DIR = Path(__file__).resolve().parent
+if str(_PIPELINE_DIR) not in sys.path:
+    sys.path.insert(0, str(_PIPELINE_DIR))
+
+from shared_fields import (
+    clean_evidence,
+    clean_reactions,
+    clean_revision_history,
+    validate_evidence,
+    validate_issue_number,
+    validate_reactions,
+    validate_revision_history,
+    validate_supersedes,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "public" / "data"
@@ -140,6 +156,7 @@ INPUT_OPTIONAL = {
     "whenToUse", "mandatory", "gate", "weakness", "setup", "anointNotes", "relicNotes",
     "turnOrder", "macros", "statPriorities", "matchups", "changelog",
     "contentWarnings", "reviewerNote", "submissionId", "sourceUrl", "plannerUrl", "provenanceNote",
+    "issueNumber", "evidence", "reactions", "supersedes", "revisionHistory",
 }
 INPUT_ALLOWED = INPUT_REQUIRED | INPUT_OPTIONAL
 
@@ -668,6 +685,60 @@ def normalize_record(raw, filename_slug: str, ctx: Context, errors: list[str]):
         return None
     spec_id, spec_name, build_out, extras = build_res
 
+    # --- Optional v2 fields: issueNumber, evidence, reactions, supersedes, revisionHistory ---
+    issue_number = None
+    if "issueNumber" in raw:
+        issue_errors = validate_issue_number(raw.get("issueNumber"))
+        if issue_errors:
+            for e in issue_errors:
+                fail(f"issueNumber {e}")
+            return None
+        if raw.get("issueNumber") is not None:
+            issue_number = int(raw["issueNumber"])
+
+    evidence = None
+    if "evidence" in raw:
+        ev_errors = validate_evidence(raw.get("evidence"))
+        if ev_errors:
+            for e in ev_errors:
+                fail(f"evidence {e}")
+            return None
+        evidence = clean_evidence(raw["evidence"])
+
+    reactions = None
+    if "reactions" in raw:
+        rx_errors = validate_reactions(raw.get("reactions"))
+        if rx_errors:
+            for e in rx_errors:
+                fail(f"reactions {e}")
+            return None
+        reactions = clean_reactions(raw["reactions"])
+
+    supersedes = None
+    if "supersedes" in raw and raw.get("supersedes") is not None:
+        sup_errors = validate_supersedes(raw.get("supersedes"))
+        if sup_errors:
+            for e in sup_errors:
+                fail(f"supersedes {e}")
+            return None
+        supersedes = raw["supersedes"].strip()
+        if supersedes == slug:
+            fail("supersedes must not reference the record's own slug")
+            return None
+        if submission_id is not None and supersedes == submission_id:
+            fail("supersedes must not reference the record's own submissionId")
+            return None
+
+    revision_history = None
+    if "revisionHistory" in raw and raw.get("revisionHistory") is not None:
+        hist_errors = validate_revision_history(raw.get("revisionHistory"), published_revision=published_revision)
+        if hist_errors:
+            for e in hist_errors:
+                fail(f"revisionHistory {e}")
+            return None
+        if raw["revisionHistory"]:
+            revision_history = clean_revision_history(raw["revisionHistory"])
+
     build_name = f"{spec_name or 'Any spec'} — {name}"
     build_out["name"] = build_name
 
@@ -702,6 +773,18 @@ def normalize_record(raw, filename_slug: str, ctx: Context, errors: list[str]):
         "sourceUrl": source_url,
         "plannerUrl": planner_url,
         "provenanceNote": provenance_note,
+    })
+    if issue_number is not None:
+        record["issueNumber"] = issue_number
+    if evidence is not None:
+        record["evidence"] = evidence
+    if reactions is not None:
+        record["reactions"] = reactions
+    if supersedes is not None:
+        record["supersedes"] = supersedes
+    if revision_history is not None:
+        record["revisionHistory"] = revision_history
+    record.update({
         "build": build_out,
         "extras": extras,
     })
@@ -1328,7 +1411,25 @@ def compute_extras(party: list[dict], perk_ranks: dict, card_targets: dict,
     }
 
 
-def main() -> int:
+def build_library(data_dir=None, approved_dir=None) -> int:
+    """Build the shared shard for ``data_dir``/``approved_dir`` (defaults: repo paths).
+
+    Returns a process exit code (0 ok, 1 errors). Restores the module-level paths
+    afterwards so repeated in-process calls stay deterministic.
+    """
+    global DATA, APPROVED
+    old_data, old_approved = DATA, APPROVED
+    if data_dir is not None:
+        DATA = Path(data_dir)
+    if approved_dir is not None:
+        APPROVED = Path(approved_dir)
+    try:
+        return _build_library()
+    finally:
+        DATA, APPROVED = old_data, old_approved
+
+
+def _build_library() -> int:
     meta = load("meta")
     specs = load("specs")
     perks = load("perks")
@@ -1413,6 +1514,10 @@ def main() -> int:
             f"relics {e['relicCount']}"
         )
     return 0
+
+
+def main() -> int:
+    return build_library()
 
 
 if __name__ == "__main__":

@@ -8,7 +8,6 @@ import { klassClass } from '../../../components/obsidian';
 import { formatNumber } from '../../../lib/format';
 import { renderStatusText } from '../../../lib/statusText';
 import {
-  isBigReplayHit,
   laneStatusesAtBeat,
   type ReplayBeat,
   type ReplayBeatTone,
@@ -318,27 +317,6 @@ function StageFx({ beat, plan }: { beat: ReplayBeat; plan: ReplayPlan }) {
   );
 }
 
-function Embers({ beat }: { beat: ReplayBeat }) {
-  const seed = ((beat.seq + 1) * 2654435761) >>> 0;
-  const embers = Array.from({ length: 9 }, (_, i) => {
-    const x = ((seed >>> (i % 8)) % 84) + 8;
-    const drift = (((seed + i * 53) % 40) - 20).toFixed(0);
-    const delay = ((i * 37 + (seed % 23)) % 90) / 1000;
-    return (
-      <i
-        key={i}
-        style={{
-          '--x': `${x}%`,
-          '--drift': `${drift}px`,
-          '--delay': `${delay}s`,
-          '--size': `${3 + (i % 3)}px`,
-        } as CSSProperties}
-      />
-    );
-  });
-  return <span className="replay-embers" aria-hidden="true">{embers}</span>;
-}
-
 export function ReplayStage({ plan, beatIndex, playing, onPlayToggle, className = '' }: ReplayStageProps) {
   const { index } = useAppData();
   const beats = plan.beats;
@@ -382,7 +360,6 @@ export function ReplayStage({ plan, beatIndex, playing, onPlayToggle, className 
   const visibleKeys = new Set(visibleLanes.map((l) => l.key));
   const targetVisible = beat.targetKeys.some((k) => visibleKeys.has(k));
   const actorVisible = !!beat.actorKey && visibleKeys.has(beat.actorKey);
-  const bigHit = isBigReplayHit(plan, beat);
   const beatMs = beat.durationMs;
 
   const actorFloatInfo = !beat.targetKey ? actorFloat(beat) : null;
@@ -504,7 +481,6 @@ export function ReplayStage({ plan, beatIndex, playing, onPlayToggle, className 
         </div>
         <div className="replay-center" aria-hidden="true">
           <StageFx beat={beat} plan={plan} />
-          {bigHit && <Embers beat={beat} />}
           {centerFloatInfo && (
             <span
               key={`center-float-${beat.seq}`}

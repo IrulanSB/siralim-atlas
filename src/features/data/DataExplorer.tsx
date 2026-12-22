@@ -299,7 +299,7 @@ export function DataExplorer({ data }: { data: AppData }) {
         {category === 'all' ? (
           <>
             <strong>{formatNumber(counts.indexed)}</strong> indexed records = {formatNumber(catalogCount)} catalog records + {formatNumber(counts.byCategory.scenarios)} scenarios.
-            {' '}Reference tables sit outside the indexed ledger; Shared builds and Atlas guides are not in the explorer.
+            {' '}Reference tables sit outside the indexed ledger; Shared builds are not in the explorer.
           </>
         ) : category === 'reference' ? (
           <>

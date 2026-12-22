@@ -1,7 +1,7 @@
 {
   "name": "siralim-atlas",
   "private": true,
-  "version": "2.1.0",
+  "version": "3.0.0",
   "type": "module",
   "description": "Siralim Ultimate 2.0 build planner, Playbook printer, modeled combat simulator/optimizer, 708-scenario encounter library and sourcing companion",
   "scripts": {
@@ -12,7 +12,7 @@
     "test:watch": "vitest",
     "smoke": "node scripts/smoke.mjs",
     "deploy": "node scripts/deploy-pages.mjs",
-    "data": "python pipeline/wiki_refresh.py && python pipeline/build_scenarios.py && python pipeline/build_atlas_guides.py && python pipeline/build_shared_library.py && python pipeline/validate_data.py",
+    "data": "python pipeline/wiki_refresh.py && python pipeline/build_scenarios.py && python pipeline/build_shared_library.py && python pipeline/validate_data.py",
     "snapshot": "python pipeline/capture_snapshot.py",
     "wiki": "python pipeline/fetch_wiki.py"
   },

@@ -20,63 +20,36 @@ export interface IssueQuickAction {
   primary?: boolean;
 }
 
-export interface SourcesAsideProps {
-  asideRef: RefObject<HTMLElement | null>;
-  build: Build;
-  data: AppData;
-  index: DataIndexes;
-  activeSlot: ActiveSlot;
-  tab: AsideTab;
-  onTabChange: (tab: AsideTab) => void;
-  sourceFocus: SourceFocus | null;
-  onClearFocus: () => void;
-  issues: ValidationIssue[];
-  /** Select the issue's slot/team and scroll + highlight the exact section. */
-  onGoToIssue: (issue: ValidationIssue) => void;
-  /** Unambiguous fixes offered next to an issue (raise tier, clear fusion, …). */
-  issueQuickActions?: (issue: ValidationIssue) => IssueQuickAction[];
-  onIssueQuickAction?: (issue: ValidationIssue, actionId: string) => void;
-  /** Section-aware label for the main jump button (e.g. "Go to Artifact"). */
-  issueGoLabel?: (issue: ValidationIssue) => string;
-  /** Rendered inside the Advisor tab (the WorkbenchPage wires AdvisorPanel props). */
-  advisorView?: ReactNode;
-  /** Non-dismissed advisor item count for the tab badge. */
-  advisorCount?: number;
-}
-
 function issueTag(issue: ValidationIssue): string {
   if (issue.scope === 'slot' && issue.slotIndex != null) return `Slot ${String(issue.slotIndex + 1).padStart(2, '0')}`;
   if (issue.scope === 'team') return 'Team & rules';
   return 'Build';
 }
 
-/**
- * The right-hand reference panel: collected source cards for the active slot
- * (or a focused item), and the live legality check list.
- */
-export function SourcesAside({
-  asideRef, build, data, index, activeSlot, tab, onTabChange, sourceFocus, onClearFocus, issues,
-  onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel, advisorView, advisorCount = 0,
-}: SourcesAsideProps) {
-  const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
+// ---------------------------------------------------------------------------
+// Checks body (dense list + filters + quick fixes)
+// ---------------------------------------------------------------------------
+
+export interface ChecksBodyProps {
+  build: Build;
+  data: AppData;
+  index: DataIndexes;
+  activeSlot: ActiveSlot;
+  issues: ValidationIssue[];
+  onGoToIssue: (issue: ValidationIssue) => void;
+  issueQuickActions?: (issue: ValidationIssue) => IssueQuickAction[];
+  onIssueQuickAction?: (issue: ValidationIssue, actionId: string) => void;
+  issueGoLabel?: (issue: ValidationIssue) => string;
+}
+
+export function ChecksBody({
+  activeSlot, issues, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
+}: ChecksBodyProps) {
   const [filter, setFilter] = useState<CheckFilter>('all');
   const [scope, setScope] = useState<ScopeFilter>('all');
-  const bodyRef = useRef<HTMLDivElement>(null);
-
   const sum = useMemo(() => summarizeIssues(issues), [issues]);
-
   const slotIndex = typeof activeSlot === 'number' ? activeSlot : null;
-  const slot = slotIndex != null ? build.party[slotIndex] ?? null : null;
-  const entries = useMemo(() => (slot ? buildSlotSourceEntries(slot, data, index) : []), [slot, data, index]);
-  // Hide the Sources tab entirely when there is nothing to source (empty slot / Team & rules).
-  const sourcesAvailable = !!sourceFocus || entries.length > 0;
-  const activeTab: AsideTab = tab === 'sources' && sourcesAvailable
-    ? 'sources'
-    : tab === 'advisor'
-      ? 'advisor'
-      : 'checks';
 
-  // Scope counts follow the currently active slot ("This slot") and all non-slot issues ("Team").
   const scopeCounts = useMemo(() => {
     let thisSlot = 0;
     let team = 0;
@@ -102,180 +75,68 @@ export function SourcesAside({
   );
   const shown = filter === 'all' ? sorted : sorted.filter((issue) => issue.severity === filter);
 
-  // A slot filter is meaningless while the Team panel is open.
   useEffect(() => {
     if (slotIndex == null) setScope((prev) => (prev === 'this-slot' ? 'all' : prev));
   }, [slotIndex]);
-
-  // Each slot starts with the first groups open; open/closed overrides live in openMap.
-  useEffect(() => { setOpenMap({}); }, [slotIndex]);
-
-  // When the panel's content changes (tab, focused card, slot), show it from the top —
-  // an inner scroll position from the previous view must not hide the new heading.
-  useEffect(() => {
-    if (bodyRef.current) bodyRef.current.scrollTop = 0;
-  }, [activeTab, sourceFocus, slotIndex]);
-
-  const setGroupOpen = (key: string, open: boolean) => {
-    setOpenMap((prev) => (prev[key] === open ? prev : { ...prev, [key]: open }));
-  };
-  const expandAll = () => setOpenMap(Object.fromEntries(entries.map((e) => [e.key, true])));
-  const collapseAll = () => setOpenMap(Object.fromEntries(entries.map((e) => [e.key, false])));
 
   const resetCheckFilters = () => {
     setFilter('all');
     setScope('all');
   };
 
-  const countClass = sum.error > 0 ? ' is-error' : sum.warning > 0 ? ' is-warn' : ' is-ok';
-
-  // -------------------------------------------------------------------------
-  // Sources tab
-  // -------------------------------------------------------------------------
-  let sourcesView;
-  if (sourceFocus) {
-    sourcesView = (
-      <div className="wb-focus">
-        <button type="button" className="btn btn-ghost btn-sm wb-focus-back" onClick={onClearFocus}>
-          <ArrowLeft size={14} aria-hidden="true" /> Back to slot sources
-        </button>
-        <div className="wb-focus-head">
-          <div className="eyebrow">Focused source</div>
-          <h3 className="wb-focus-title">{sourceFocus.title}</h3>
-          {sourceFocus.subtitle ? <p className="wb-focus-sub">{sourceFocus.subtitle}</p> : null}
-        </div>
-        <SourceList claims={sourceFocus.claims} />
-      </div>
-    );
-  } else if (slotIndex == null) {
-    sourcesView = (
-      <div className="wb-aside-hint">
-        <span className="wb-aside-hint-icon" aria-hidden="true"><BookOpen size={20} /></span>
-        <h3>Team sources live next to each choice</h3>
-        <p>
-          Specializations, perks, Anointments, Relics, cards and guild targets show source cards inside
-          Team &amp; rules. Switch to Checks to see whether the current setup is legal.
-        </p>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => onTabChange('checks')}>
-          <ShieldCheck size={14} aria-hidden="true" /> Open checks
-        </button>
-      </div>
-    );
-  } else if (entries.length === 0) {
-    sourcesView = (
-      <EmptyState icon={<BookOpen size={18} />} title="Nothing to source yet">
-        Pick a creature or item and its source cards will collect here.
-      </EmptyState>
-    );
-  } else {
-    sourcesView = (
-      <>
-        <div className="wb-sources-top">
-          <div className="eyebrow">Slot {String(slotIndex + 1).padStart(2, '0')} · collected sources</div>
-          <p className="wb-sources-lede">
-            {entries.length} selected item{entries.length === 1 ? '' : 's'} in this slot. Open a row for its full source card{entries.length === 1 ? '' : 's'}.
-          </p>
-        </div>
-        <div className="wb-sources-tools">
-          <span className="wb-sources-tools-label">{entries.length} groups</span>
-          <button type="button" className="link-btn" onClick={expandAll}>Expand all</button>
-          <button type="button" className="link-btn" onClick={collapseAll}>Collapse all</button>
-        </div>
-        <div className="wb-source-groups">
-          {entries.map((entry, i) => {
-            const open = openMap[entry.key] ?? (entries.length <= 3 ? true : i < 2);
-            return (
-              <details
-                key={entry.key}
-                className={`wb-source-group${open ? ' is-open' : ''}`}
-                open={open}
-              >
-                <summary
-                  onClick={(ev) => {
-                    ev.preventDefault();
-                    setGroupOpen(entry.key, !open);
-                  }}
-                >
-                  <span className="wb-source-summary-main">
-                    <span className="wb-source-role">{entry.role}</span>
-                    <span className="wb-source-title">{entry.title}</span>
-                    {entry.subtitle ? <span className="wb-source-sub">{entry.subtitle}</span> : null}
-                  </span>
-                  <span className="wb-source-summary-side">
-                    <SourceCount claims={entry.claims} />
-                    <ChevronRight size={15} className="wb-source-chev" aria-hidden="true" />
-                  </span>
-                </summary>
-                {open ? (
-                  <div className="wb-source-body">
-                    <SourceList claims={entry.claims} />
-                  </div>
-                ) : null}
-              </details>
-            );
-          })}
-        </div>
-      </>
-    );
-  }
-
-  // -------------------------------------------------------------------------
-  // Checks tab
-  // -------------------------------------------------------------------------
-  const checksView = (
+  return (
     <div className="wb-checks-card">
       <div className="wb-check-summary" aria-label="Issue counts">
         <div className={`wb-check-stat ${sum.error > 0 ? 'is-error' : 'is-zero'}`}>
-          <XCircle size={16} aria-hidden="true" />
+          <XCircle size={14} aria-hidden="true" />
           <div><strong>{sum.error}</strong><span>Errors</span></div>
         </div>
         <div className={`wb-check-stat ${sum.warning > 0 ? 'is-warn' : 'is-zero'}`}>
-          <AlertTriangle size={16} aria-hidden="true" />
+          <AlertTriangle size={14} aria-hidden="true" />
           <div><strong>{sum.warning}</strong><span>Warnings</span></div>
         </div>
         <div className={`wb-check-stat ${sum.info > 0 ? 'is-info' : 'is-zero'}`}>
-          <Info size={16} aria-hidden="true" />
+          <Info size={14} aria-hidden="true" />
           <div><strong>{sum.info}</strong><span>Info</span></div>
         </div>
       </div>
 
-      <div className="chip-row wb-check-filters wb-scope-filters" role="group" aria-label="Filter checks by scope">
-        <button type="button" className={`chip${scope === 'all' ? ' is-active' : ''}`} aria-pressed={scope === 'all'} onClick={() => setScope('all')}>
+      <div className="dp-chip-row wb-check-filters" role="group" aria-label="Filter checks by scope">
+        <button type="button" className={`chip dp-chip-sm${scope === 'all' ? ' is-active' : ''}`} aria-pressed={scope === 'all'} onClick={() => setScope('all')}>
           All <span className="chip-count">{scopeCounts.all}</span>
         </button>
         <button
           type="button"
-          className={`chip${scope === 'this-slot' ? ' is-active' : ''}`}
+          className={`chip dp-chip-sm${scope === 'this-slot' ? ' is-active' : ''}`}
           aria-pressed={scope === 'this-slot'}
           disabled={slotIndex == null}
-          title={slotIndex == null ? 'Open a slot to filter checks to it' : `Only Slot ${String(slotIndex + 1).padStart(2, '0')}`}
           onClick={() => setScope('this-slot')}
         >
           This slot <span className="chip-count">{scopeCounts.thisSlot}</span>
         </button>
-        <button type="button" className={`chip${scope === 'team' ? ' is-active' : ''}`} aria-pressed={scope === 'team'} onClick={() => setScope('team')}>
+        <button type="button" className={`chip dp-chip-sm${scope === 'team' ? ' is-active' : ''}`} aria-pressed={scope === 'team'} onClick={() => setScope('team')}>
           Team <span className="chip-count">{scopeCounts.team}</span>
         </button>
       </div>
 
-      <div className="chip-row wb-check-filters" role="group" aria-label="Filter checks by severity">
-        <button type="button" className={`chip${filter === 'all' ? ' is-active' : ''}`} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
+      <div className="dp-chip-row wb-check-filters" role="group" aria-label="Filter checks by severity">
+        <button type="button" className={`chip dp-chip-sm${filter === 'all' ? ' is-active' : ''}`} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
           All <span className="chip-count">{sorted.length}</span>
         </button>
-        <button type="button" className={`chip wb-chip-error${filter === 'error' ? ' is-active' : ''}`} aria-pressed={filter === 'error'} onClick={() => setFilter('error')}>
+        <button type="button" className={`chip dp-chip-sm wb-chip-error${filter === 'error' ? ' is-active' : ''}`} aria-pressed={filter === 'error'} onClick={() => setFilter('error')}>
           Errors <span className="chip-count">{scopedSum.error}</span>
         </button>
-        <button type="button" className={`chip wb-chip-warn${filter === 'warning' ? ' is-active' : ''}`} aria-pressed={filter === 'warning'} onClick={() => setFilter('warning')}>
+        <button type="button" className={`chip dp-chip-sm wb-chip-warn${filter === 'warning' ? ' is-active' : ''}`} aria-pressed={filter === 'warning'} onClick={() => setFilter('warning')}>
           Warnings <span className="chip-count">{scopedSum.warning}</span>
         </button>
-        <button type="button" className={`chip wb-chip-info${filter === 'info' ? ' is-active' : ''}`} aria-pressed={filter === 'info'} onClick={() => setFilter('info')}>
+        <button type="button" className={`chip dp-chip-sm wb-chip-info${filter === 'info' ? ' is-active' : ''}`} aria-pressed={filter === 'info'} onClick={() => setFilter('info')}>
           Info <span className="chip-count">{scopedSum.info}</span>
         </button>
       </div>
 
       {issues.length === 0 ? (
-        <EmptyState icon={<CheckCircle2 size={20} />} title="No legality issues">
-          Every chosen piece matches the documented 2.0 sheet rules. Combat numbers are modeled separately on the Numbers tab — see the note below.
+        <EmptyState icon={<CheckCircle2 size={18} />} title="No legality issues">
+          Every chosen piece matches the documented 2.0 sheet rules. Combat numbers live on the Numbers tab.
         </EmptyState>
       ) : shown.length === 0 ? (
         <div className="wb-checks-none">
@@ -291,11 +152,11 @@ export function SourcesAside({
               ? issueGoLabel(issue)
               : issue.scope === 'slot' && si != null
                 ? `Go to Slot ${String(si + 1).padStart(2, '0')}`
-                : issue.scope === 'team' ? 'Go to team' : 'Go to build';
+                : issue.scope === 'team' ? 'Go to Team' : 'Go to build';
             return (
               <li key={issue.id} data-issue-id={issue.id} className={`wb-issuecard is-${issue.severity}`}>
                 <span className="wb-issuecard-icon" aria-hidden="true">
-                  {issue.severity === 'error' ? <XCircle size={15} /> : issue.severity === 'warning' ? <AlertTriangle size={15} /> : <Info size={15} />}
+                  {issue.severity === 'error' ? <XCircle size={13} /> : issue.severity === 'warning' ? <AlertTriangle size={13} /> : <Info size={13} />}
                 </span>
                 <div className="wb-issuecard-body">
                   <div className="wb-issuecard-top">
@@ -306,13 +167,13 @@ export function SourcesAside({
                     type="button"
                     className="wb-issuecard-msg wb-issuecard-jump"
                     onClick={() => onGoToIssue(issue)}
-                    title="Jump to this section"
+                    title="Jump to this field"
                   >
                     {issue.message}
                   </button>
                   <div className="wb-issuecard-actions">
                     <button type="button" className="btn btn-ghost btn-sm wb-issuecard-go" onClick={() => onGoToIssue(issue)}>
-                      {goLabel} <ArrowRight size={13} aria-hidden="true" />
+                      {goLabel} <ArrowRight size={12} aria-hidden="true" />
                     </button>
                     {quick.map((action) => (
                       <button
@@ -333,50 +194,181 @@ export function SourcesAside({
       )}
 
       <div className="wb-checks-note">
-        <Info size={14} aria-hidden="true" />
+        <Info size={13} aria-hidden="true" />
         <p>
-          Checks cover legality and sourcing only. Combat numbers live on the build&apos;s <strong>Numbers</strong> tab; rule footnotes live on
-          the <Link to="/data">Data &amp; sources</Link> page.
+          Checks cover legality and sourcing only. Combat numbers live on the build&apos;s <strong>Numbers</strong> tab; rule footnotes live on the <Link to="/codex?tab=data">Data &amp; sources</Link> page.
         </p>
       </div>
     </div>
   );
+}
 
-  const panelLabelledBy = activeTab === 'sources'
-    ? 'wb-tab-sources'
-    : activeTab === 'advisor'
-      ? 'wb-tab-advisor'
-      : 'wb-tab-checks';
+// ---------------------------------------------------------------------------
+// Sources body (focused source card or slot source groups)
+// ---------------------------------------------------------------------------
+
+export interface SourcesBodyProps {
+  build: Build;
+  data: AppData;
+  index: DataIndexes;
+  activeSlot: ActiveSlot;
+  sourceFocus: SourceFocus | null;
+  onClearFocus: () => void;
+  onOpenTeam?: () => void;
+}
+
+export function SourcesBody({
+  build, data, index, activeSlot, sourceFocus, onClearFocus,
+}: SourcesBodyProps) {
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
+  const slotIndex = typeof activeSlot === 'number' ? activeSlot : null;
+  const slot = slotIndex != null ? build.party[slotIndex] ?? null : null;
+  const entries = useMemo(() => (slot ? buildSlotSourceEntries(slot, data, index) : []), [slot, data, index]);
+
+  useEffect(() => { setOpenMap({}); }, [slotIndex]);
+
+  const setGroupOpen = (key: string, open: boolean) => {
+    setOpenMap((prev) => (prev[key] === open ? prev : { ...prev, [key]: open }));
+  };
+  const expandAll = () => setOpenMap(Object.fromEntries(entries.map((e) => [e.key, true])));
+  const collapseAll = () => setOpenMap(Object.fromEntries(entries.map((e) => [e.key, false])));
+
+  if (sourceFocus) {
+    return (
+      <div className="wb-focus">
+        <button type="button" className="btn btn-ghost btn-sm wb-focus-back" onClick={onClearFocus}>
+          <ArrowLeft size={13} aria-hidden="true" /> Back to slot sources
+        </button>
+        <div className="wb-focus-head">
+          <div className="eyebrow">Focused source</div>
+          <h3 className="wb-focus-title">{sourceFocus.title}</h3>
+          {sourceFocus.subtitle ? <p className="wb-focus-sub">{sourceFocus.subtitle}</p> : null}
+        </div>
+        <SourceList claims={sourceFocus.claims} />
+      </div>
+    );
+  }
+  if (slotIndex == null) {
+    return (
+      <div className="wb-aside-hint">
+        <span className="wb-aside-hint-icon" aria-hidden="true"><BookOpen size={18} /></span>
+        <h3>Team sources live next to each choice</h3>
+        <p>Specializations, perks, Anointments, Relics, cards and guild targets show source cards inside Team &amp; rules.</p>
+      </div>
+    );
+  }
+  if (entries.length === 0) {
+    return (
+      <EmptyState icon={<BookOpen size={18} />} title="Nothing to source yet">
+        Pick a creature or item and its source cards will collect here.
+      </EmptyState>
+    );
+  }
+  return (
+    <>
+      <div className="wb-sources-top">
+        <div className="eyebrow">Slot {String(slotIndex + 1).padStart(2, '0')} · collected sources</div>
+        <p className="wb-sources-lede">
+          {entries.length} selected item{entries.length === 1 ? '' : 's'} in this slot. Open a row for its full source card{entries.length === 1 ? '' : 's'}.
+        </p>
+      </div>
+      <div className="wb-sources-tools">
+        <span className="wb-sources-tools-label">{entries.length} groups</span>
+        <button type="button" className="link-btn" onClick={expandAll}>Expand all</button>
+        <button type="button" className="link-btn" onClick={collapseAll}>Collapse all</button>
+      </div>
+      <div className="wb-source-groups">
+        {entries.map((entry, i) => {
+          const open = openMap[entry.key] ?? (entries.length <= 3 ? true : i < 2);
+          return (
+            <details
+              key={entry.key}
+              className={`wb-source-group${open ? ' is-open' : ''}`}
+              open={open}
+            >
+              <summary
+                onClick={(ev) => {
+                  ev.preventDefault();
+                  setGroupOpen(entry.key, !open);
+                }}
+              >
+                <span className="wb-source-summary-main">
+                  <span className="wb-source-role">{entry.role}</span>
+                  <span className="wb-source-title">{entry.title}</span>
+                  {entry.subtitle ? <span className="wb-source-sub">{entry.subtitle}</span> : null}
+                </span>
+                <span className="wb-source-summary-side">
+                  <SourceCount claims={entry.claims} />
+                  <ChevronRight size={14} className="wb-source-chev" aria-hidden="true" />
+                </span>
+              </summary>
+              {open ? (
+                <div className="wb-source-body">
+                  <SourceList claims={entry.claims} />
+                </div>
+              ) : null}
+            </details>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Legacy SourcesAside wrapper (tabs + checks + sources + advisor slot)
+// ---------------------------------------------------------------------------
+
+export interface SourcesAsideProps {
+  asideRef: RefObject<HTMLElement | null>;
+  build: Build;
+  data: AppData;
+  index: DataIndexes;
+  activeSlot: ActiveSlot;
+  tab: AsideTab;
+  onTabChange: (tab: AsideTab) => void;
+  sourceFocus: SourceFocus | null;
+  onClearFocus: () => void;
+  issues: ValidationIssue[];
+  onGoToIssue: (issue: ValidationIssue) => void;
+  issueQuickActions?: (issue: ValidationIssue) => IssueQuickAction[];
+  onIssueQuickAction?: (issue: ValidationIssue, actionId: string) => void;
+  issueGoLabel?: (issue: ValidationIssue) => string;
+  advisorView?: ReactNode;
+  advisorCount?: number;
+}
+
+/** Compact tabbed panel used by the inspector dock (inspector/advisor/checks/sources bodies are composed by the caller). */
+export function SourcesAside({
+  asideRef, build, data, index, activeSlot, tab, onTabChange, sourceFocus, onClearFocus, issues,
+  onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel, advisorView, advisorCount = 0,
+}: SourcesAsideProps) {
+  const sum = useMemo(() => summarizeIssues(issues), [issues]);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const slotIndex = typeof activeSlot === 'number' ? activeSlot : null;
+  const slot = slotIndex != null ? build.party[slotIndex] ?? null : null;
+  const entries = useMemo(() => (slot ? buildSlotSourceEntries(slot, data, index) : []), [slot, data, index]);
+  const sourcesAvailable = !!sourceFocus || entries.length > 0;
+  const activeTab: AsideTab = tab === 'sources' ? 'sources' : tab === 'advisor' ? 'advisor' : tab === 'inspector' ? 'inspector' : 'checks';
+  const countClass = sum.error > 0 ? ' is-error' : sum.warning > 0 ? ' is-warn' : ' is-ok';
+
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [activeTab, sourceFocus, slotIndex]);
 
   return (
-    <aside ref={asideRef} className="wb-aside wb-scroll-anchor" aria-label="Sources, checks and advisor">
-      <div className={`wb-tabs${sourcesAvailable ? ' has-sources' : ''}`} role="tablist" aria-label="Sources, checks and advisor">
-        {sourcesAvailable && (
-          <button
-            type="button"
-            role="tab"
-            id="wb-tab-sources"
-            aria-selected={activeTab === 'sources'}
-            aria-controls="wb-tabpanel"
-            className={`wb-tab${activeTab === 'sources' ? ' is-active' : ''}`}
-            onClick={() => onTabChange('sources')}
-          >
-            <BookOpen size={15} aria-hidden="true" /> Sources
-          </button>
-        )}
+    <aside ref={asideRef} className="wb-aside wb-scroll-anchor" aria-label="Inspector, advisor, checks and sources">
+      <div className={`wb-tabs${sourcesAvailable ? ' has-sources' : ''}`} role="tablist" aria-label="Inspector, advisor, checks and sources">
         <button
           type="button"
           role="tab"
-          id="wb-tab-checks"
-          aria-selected={activeTab === 'checks'}
+          id="wb-tab-inspector"
+          aria-selected={activeTab === 'inspector'}
           aria-controls="wb-tabpanel"
-          className={`wb-tab${activeTab === 'checks' ? ' is-active' : ''}`}
-          onClick={() => onTabChange('checks')}
+          className={`wb-tab${activeTab === 'inspector' ? ' is-active' : ''}`}
+          onClick={() => onTabChange('inspector')}
         >
-          <ShieldCheck size={15} aria-hidden="true" /> Checks
-          <span className={`wb-tab-count${countClass}`} title={`${sum.error} errors · ${sum.warning} warnings · ${sum.info} info`}>
-            {issues.length}
-          </span>
+          <ShieldCheck size={14} aria-hidden="true" /> Inspector
         </button>
         <button
           type="button"
@@ -387,10 +379,36 @@ export function SourcesAside({
           className={`wb-tab${activeTab === 'advisor' ? ' is-active' : ''}`}
           onClick={() => onTabChange('advisor')}
         >
-          <Sparkles size={15} aria-hidden="true" /> Advisor
+          <Sparkles size={14} aria-hidden="true" /> Advisor
           <span className={`wb-tab-count${advisorCount === 0 ? ' is-ok' : ''}`} title={`${advisorCount} advisor item${advisorCount === 1 ? '' : 's'}`}>
             {advisorCount}
           </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="wb-tab-checks"
+          aria-selected={activeTab === 'checks'}
+          aria-controls="wb-tabpanel"
+          className={`wb-tab${activeTab === 'checks' ? ' is-active' : ''}`}
+          onClick={() => onTabChange('checks')}
+        >
+          <AlertTriangle size={14} aria-hidden="true" /> Checks
+          <span className={`wb-tab-count${countClass}`} title={`${sum.error} errors · ${sum.warning} warnings · ${sum.info} info`}>
+            {issues.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="wb-tab-sources"
+          aria-selected={activeTab === 'sources'}
+          aria-controls="wb-tabpanel"
+          className={`wb-tab${activeTab === 'sources' ? ' is-active' : ''}`}
+          onClick={() => onTabChange('sources')}
+        >
+          <BookOpen size={14} aria-hidden="true" /> Sources
+          <span className="wb-tab-count">{entries.length}</span>
         </button>
       </div>
       <div
@@ -398,9 +416,18 @@ export function SourcesAside({
         className="wb-aside-body"
         id="wb-tabpanel"
         role="tabpanel"
-        aria-labelledby={panelLabelledBy}
+        aria-labelledby={activeTab === 'advisor' ? 'wb-tab-advisor' : activeTab === 'checks' ? 'wb-tab-checks' : activeTab === 'sources' ? 'wb-tab-sources' : 'wb-tab-inspector'}
       >
-        {activeTab === 'sources' ? sourcesView : activeTab === 'advisor' ? (
+        {activeTab === 'sources' ? (
+          <SourcesBody
+            build={build}
+            data={data}
+            index={index}
+            activeSlot={activeSlot}
+            sourceFocus={sourceFocus}
+            onClearFocus={onClearFocus}
+          />
+        ) : activeTab === 'advisor' ? (
           <div className="wb-advisor">
             {advisorView ?? (
               <EmptyState icon={<Sparkles size={18} />} title="No advisor items">
@@ -408,7 +435,19 @@ export function SourcesAside({
               </EmptyState>
             )}
           </div>
-        ) : checksView}
+        ) : activeTab === 'inspector' ? null : (
+          <ChecksBody
+            build={build}
+            data={data}
+            index={index}
+            activeSlot={activeSlot}
+            issues={issues}
+            onGoToIssue={onGoToIssue}
+            issueQuickActions={issueQuickActions}
+            onIssueQuickAction={onIssueQuickAction}
+            issueGoLabel={issueGoLabel}
+          />
+        )}
       </div>
     </aside>
   );

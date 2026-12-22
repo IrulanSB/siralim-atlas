@@ -890,6 +890,437 @@
     transition: none !important;
     scroll-behavior: auto !important;
   }
-  .tutorial-page .tut-bigplay::before { opacity: 0.55; }
+  .tutorial-page .tut-bigplay::before { opacity: 0; }
   .tutorial-page .tut-bigplay::after { display: none; }
+}
+
+/* ==========================================================================
+   Direction C — Stage 1: flat ultra-dense industrial restyle
+   ========================================================================== */
+
+.tutorial-page { --tut-pad: 12px; padding: 0 0 12px; }
+.tutorial-page .tut-shell { gap: 8px; padding-top: 8px; padding-bottom: 16px; }
+
+/* Header */
+.tutorial-page .tut-head { gap: 8px; padding: 0 2px; }
+.tutorial-page .tut-title { gap: 2px 8px; }
+.tutorial-page .tut-title h1 { font-size: 19px; font-weight: 800; letter-spacing: -0.012em; color: var(--ink); text-shadow: none; }
+.tutorial-page .tut-sub { font-size: 11px; font-weight: 500; }
+.tutorial-page .tut-open-app {
+  gap: 4px;
+  padding: 3px 7px;
+  border: 1px solid #3a3d2c;
+  border-radius: var(--radius-sm);
+  background: #1b211c;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--ink-soft);
+  transition: color var(--obs-d1) ease, background var(--obs-d1) ease, border-color var(--obs-d1) ease;
+}
+.tutorial-page .tut-open-app svg { transition: none; }
+.tutorial-page .tut-open-app:hover { color: var(--gold-bright); background: rgba(192, 162, 92, 0.1); border-color: #6a623c; }
+.tutorial-page .tut-open-app:hover svg { transform: none; }
+.tutorial-page .tut-open-app:active { transform: none; }
+
+/* Cut switcher: compact flat tabs */
+.tutorial-page .tut-cuts {
+  padding: 2px;
+  border: 1px solid #3a3d2c;
+  border-radius: var(--radius-sm);
+  background: #101410;
+  box-shadow: none;
+  animation: tut-rise 160ms var(--obs-ease-out) both;
+}
+@keyframes tut-rise { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+.tutorial-page .tut-cut-glider {
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  border: 1px solid #766a3d;
+  border-radius: var(--radius-sm);
+  background: rgba(192, 162, 92, 0.16);
+  box-shadow: none;
+  transition: transform 140ms var(--obs-ease-out);
+}
+.tutorial-page .tut-cut-card {
+  gap: 7px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  transition: color var(--obs-d1) ease;
+}
+.tutorial-page .tut-cut-card:hover { color: var(--ink); }
+.tutorial-page .tut-cut-card:active { transform: none; }
+.tutorial-page .tut-cut-card.is-active { color: var(--ink); }
+.tutorial-page .tut-cut-ico {
+  width: 24px;
+  height: 24px;
+  border: 1px solid #3a3d2c;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: #121612;
+  transition: color var(--obs-d1) ease, background var(--obs-d1) ease, border-color var(--obs-d1) ease;
+}
+.tutorial-page .tut-cut-ico svg { width: 13px; height: 13px; }
+.tutorial-page .tut-cut-card:hover .tut-cut-ico { transform: none; }
+.tutorial-page .tut-cut-card.is-active .tut-cut-ico {
+  color: var(--gold-bright);
+  background: rgba(192, 162, 92, 0.16);
+  border-color: #766a3d;
+  box-shadow: none;
+}
+.tutorial-page .tut-cut-copy { gap: 0; }
+.tutorial-page .tut-cut-name { font-size: 12px; font-weight: 700; line-height: 1.2; }
+.tutorial-page .tut-cut-tag { font-size: 10px; line-height: 1.2; }
+.tutorial-page .tut-cut-dur {
+  padding: 1px 5px;
+  border: 1px solid #3a3d2c;
+  border-radius: var(--radius-sm);
+  background: #121612;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  transition: color var(--obs-d1) ease, background var(--obs-d1) ease, border-color var(--obs-d1) ease;
+}
+.tutorial-page .tut-cut-card.is-active .tut-cut-dur {
+  color: var(--gold-bright);
+  background: rgba(192, 162, 92, 0.16);
+  border-color: #766a3d;
+  box-shadow: none;
+}
+.tutorial-page .tut-cut-card.is-active:hover .tut-cut-dur { transform: none; }
+
+/* Player + chapters grid */
+.tutorial-page .tut-grid {
+  gap: 9px;
+  animation: tut-rise 160ms var(--obs-ease-out) both;
+  animation-delay: 30ms;
+}
+.tutorial-page .tut-player {
+  border: 1px solid #3a3d2c;
+  border-radius: var(--radius);
+  background: #05070b;
+  box-shadow: none;
+}
+.tutorial-page .tut-player::before { display: none; }
+.tutorial-page .tut-vignette { display: none; }
+.tutorial-page .tut-bigplay {
+  width: 54px;
+  height: 54px;
+  border: 1px solid var(--gold-bright);
+  border-radius: var(--radius);
+  color: #12150f;
+  background: var(--gold);
+  box-shadow: none;
+  transition: transform 120ms var(--obs-ease-out), background var(--obs-d1) ease;
+}
+.tutorial-page .tut-bigplay svg { width: 22px; height: 22px; margin-left: 2px; }
+.tutorial-page .tut-bigplay::before,
+.tutorial-page .tut-bigplay::after { content: none; display: none; animation: none; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .tutorial-page .tut-bigplay:hover {
+    transform: translate(-50%, -50%) scale(1.05);
+    background: var(--gold-bright);
+    box-shadow: 0 0 0 3px rgba(226, 196, 122, 0.26);
+  }
+}
+.tutorial-page .tut-bigplay:active { transform: translate(-50%, -50%) scale(0.97); }
+
+/* Chapter clock bar */
+.tutorial-page .tut-pbar {
+  gap: 7px;
+  padding: 5px 8px;
+  border-top: 1px solid #3a3d2c;
+  background: #0c100d;
+}
+.tutorial-page .tut-clock { gap: 3px; font-size: 10.5px; }
+.tutorial-page .tut-clock b { text-shadow: none; }
+.tutorial-page .tut-rail { gap: 2px; height: 16px; }
+.tutorial-page .tut-rail-seg { border-radius: 0; }
+.tutorial-page .tut-rail-seg::before {
+  height: 3px;
+  border-radius: 1px;
+  background: #3a4034;
+  transition: background var(--obs-d1) ease, height var(--obs-d1) ease;
+}
+.tutorial-page .tut-rail-seg:hover::before { height: 4px; background: #6a623c; }
+.tutorial-page .tut-rail-seg.is-done::before { background: var(--gold); }
+.tutorial-page .tut-rail-seg.is-active::before { height: 4px; background: var(--gold-bright); box-shadow: none; }
+.tutorial-page .tut-player.is-playing .tut-rail-seg.is-active::before { background-image: none; animation: none; }
+
+/* Now playing + downloads */
+.tutorial-page .tut-underbar { gap: 5px 8px; margin-top: 6px; padding: 0 1px; }
+.tutorial-page .tut-now { gap: 3px 5px; font-size: 11px; }
+.tutorial-page .tut-eq { width: 11px; height: 10px; gap: 1px; }
+.tutorial-page .tut-eq i { border-radius: 0; }
+.tutorial-page .tut-eq.is-on i { animation: none; }
+.tutorial-page .tut-now-k { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.06em; }
+.tutorial-page .tut-now-title { font-size: 11.5px; font-weight: 700; }
+.tutorial-page .tut-now-time { font-size: 10.5px; }
+.tutorial-page .tut-dls { gap: 4px; }
+.tutorial-page a.tut-dl {
+  height: 22px;
+  padding: 0 6px;
+  gap: 4px;
+  border: 1px solid #3a3d2c;
+  border-radius: var(--radius-sm);
+  background: #121612;
+  color: var(--ink-soft);
+  font-size: 10px;
+  font-weight: 650;
+}
+.tutorial-page a.tut-dl svg { width: 11px; height: 11px; }
+.tutorial-page a.tut-dl:hover {
+  color: var(--gold-bright);
+  border-color: #6a623c;
+  background: rgba(192, 162, 92, 0.1);
+  box-shadow: none;
+}
+
+/* Chapters panel: dense 28px rows */
+.tutorial-page .tut-chapter-panel {
+  padding: 6px 6px 6px;
+  border: 1px solid #3a3d2c;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: none;
+}
+.tutorial-page .tut-chapter-panel::before { display: none; }
+.tutorial-page .tut-chapter-head { gap: 6px; padding: 1px 4px 5px; }
+.tutorial-page .tut-chapter-eyebrow {
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.tutorial-page .tut-chapter-eyebrow::before {
+  width: 4px;
+  height: 4px;
+  transform: none;
+  border-radius: 0;
+  background: var(--gold);
+  box-shadow: none;
+}
+.tutorial-page .tut-chapter-count { font-family: var(--font-mono); font-size: 9.5px; }
+.tutorial-page .tut-chapters { gap: 1px; }
+.tutorial-page .tut-chapters > li { animation: none; }
+.tutorial-page .tut-chapter-btn {
+  grid-template-columns: 38px minmax(0, 1fr);
+  column-gap: 6px;
+  min-height: 28px;
+  padding: 3px 7px 3px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  transition: background var(--obs-d1) ease, border-color var(--obs-d1) ease, color var(--obs-d1) ease;
+}
+.tutorial-page .tut-chapter-time { font-size: 10px; font-weight: 650; color: var(--gold); opacity: 0.9; }
+.tutorial-page .tut-chapter-title { font-size: 11.5px; font-weight: 600; line-height: 1.2; }
+.tutorial-page .tut-chapter-btn:hover { background: #1b211c; color: var(--ink); transform: none; }
+.tutorial-page .tut-chapter-btn:active { transform: none; }
+.tutorial-page .tut-chapter.is-active .tut-chapter-btn {
+  color: var(--gold-bright);
+  border-color: #766a3d;
+  background: rgba(192, 162, 92, 0.12);
+  box-shadow: none;
+}
+.tutorial-page .tut-chapter.is-active .tut-chapter-btn::before {
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 0;
+  background: var(--gold-bright);
+  box-shadow: none;
+}
+.tutorial-page .tut-chapter.is-active .tut-chapter-time { color: var(--gold-bright); opacity: 1; text-shadow: none; }
+
+/* Quick start cards */
+.tutorial-page .tut-quick { gap: 5px; animation: tut-rise 160ms var(--obs-ease-out) both; animation-delay: 70ms; }
+.tutorial-page .tut-quick-head { gap: 6px; }
+.tutorial-page .tut-quick-hint { font-size: 9.5px; }
+.tutorial-page .tut-quick-title {
+  gap: 5px;
+  padding-left: 1px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.tutorial-page .tut-quick-title::before {
+  width: 4px;
+  height: 4px;
+  transform: none;
+  border-radius: 0;
+  background: var(--gold);
+  box-shadow: none;
+}
+.tutorial-page .tut-steps { gap: 6px; }
+.tutorial-page .tut-step-card {
+  gap: 1px;
+  padding: 6px 7px;
+  border: 1px solid #3a3d2c;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: none;
+  transition: border-color var(--obs-d1) ease, background var(--obs-d1) ease;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .tutorial-page .tut-step-card:hover {
+    transform: none;
+    border-color: #6a623c;
+    background: #1b211c;
+    box-shadow: none;
+  }
+  .tutorial-page .tut-step-card:hover .tut-step-num { transform: none; }
+  .tutorial-page .tut-step-card:hover .tut-step-link svg { transform: translateX(2px); }
+}
+.tutorial-page .tut-step-card:active { transform: none; }
+.tutorial-page .tut-step-top { gap: 5px; }
+.tutorial-page .tut-step-num {
+  width: 22px;
+  height: 22px;
+  border: 1px solid #766a3d;
+  border-radius: var(--radius-sm);
+  background: #101410;
+  color: var(--gold-bright);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: none;
+  text-shadow: none;
+  transition: none;
+}
+.tutorial-page .tut-step-title { font-size: 11.5px; font-weight: 700; line-height: 1.2; }
+.tutorial-page .tut-step-line { font-size: 10px; font-weight: 500; line-height: 1.3; }
+.tutorial-page .tut-step-link { padding-top: 1px; gap: 3px; font-size: 10px; font-weight: 700; }
+.tutorial-page .tut-step-link svg { transition: transform 120ms var(--obs-ease-out); }
+
+/* Transcript */
+.tutorial-page .tut-transcript {
+  border: 1px solid #3a3d2c;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: none;
+  animation: tut-rise 160ms var(--obs-ease-out) both;
+  animation-delay: 100ms;
+}
+.tutorial-page .tut-transcript:hover { border-color: #6a623c; }
+.tutorial-page .tut-transcript[open] { border-color: #6a623c; box-shadow: none; }
+.tutorial-page .tut-tx-summary { gap: 5px; min-height: 34px; padding: 0 8px; transition: background var(--obs-d1) ease; }
+.tutorial-page .tut-tx-summary:hover { background: #1b211c; }
+.tutorial-page .tut-tx-ico {
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgba(180, 160, 100, 0.3);
+  border-radius: var(--radius-sm);
+  background: rgba(192, 162, 92, 0.1);
+  color: var(--gold);
+}
+.tutorial-page .tut-tx-ico svg { width: 12px; height: 12px; }
+.tutorial-page .tut-tx-title { font-family: var(--font-mono); font-size: 10px; font-weight: 700; letter-spacing: 0.07em; color: var(--ink); }
+.tutorial-page .tut-tx-dur { font-size: 10px; }
+.tutorial-page .tut-tx-count { font-size: 10px; }
+.tutorial-page .tut-tx-chev { transition: transform 160ms var(--obs-ease-out), color var(--obs-d1) ease; }
+.tutorial-page .tut-tx-body { padding: 0 8px 8px; }
+.tutorial-page .tut-transcript[open] .tut-tx-body { animation: tut-tx-in 160ms var(--obs-ease-out); }
+@keyframes tut-tx-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.tutorial-page .tut-tx-scroll {
+  max-height: 260px;
+  padding: 6px 8px;
+  border: 1px solid #3a3d2c;
+  border-radius: var(--radius-sm);
+  background: #0c0f0c;
+  box-shadow: none;
+  scrollbar-color: #3a4034 transparent;
+}
+.tutorial-page .tut-tx-scroll::-webkit-scrollbar-thumb { background: #3a4034; border-radius: 2px; border: 2px solid transparent; background-clip: padding-box; }
+.tutorial-page .tut-transcript-section + .tut-transcript-section { margin-top: 6px; padding-top: 6px; border-top: 1px solid #3a3d2c; }
+.tutorial-page .tut-transcript-section h3 {
+  gap: 5px;
+  padding: 2px 0 4px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--gold);
+}
+.tutorial-page .tut-transcript-section h3::before { width: 4px; height: 4px; transform: none; border-radius: 0; }
+.tutorial-page .tut-transcript-section li { grid-template-columns: 36px minmax(0, 1fr); column-gap: 7px; padding: 1.5px 0; }
+.tutorial-page .tut-ts { padding: 1px 0; font-size: 10px; border-radius: var(--radius-sm); }
+.tutorial-page .tut-transcript-section li > span { font-size: 11px; line-height: 1.4; color: var(--ink-soft); }
+.tutorial-page .tut-transcript-empty { margin: 4px 0 1px; font-size: 10.5px; line-height: 1.4; }
+.tutorial-page .tut-tx-foot { gap: 3px 8px; padding: 6px 1px 0; font-size: 10px; }
+.tutorial-page .tut-tx-foot a svg:first-child { width: 11px; height: 11px; }
+
+@media (min-width: 980px) {
+  .tutorial-page .tut-grid { grid-template-columns: minmax(0, 1fr) 316px; gap: 9px; }
+  .tutorial-page .tut-chapters { scrollbar-color: #3a4034 transparent; }
+  .tutorial-page .tut-chapters::-webkit-scrollbar-thumb { background: #3a4034; border-radius: 2px; border: 2px solid transparent; background-clip: padding-box; }
+  .tutorial-page .tut-chapters > li { flex: 0 0 auto; min-height: 28px; }
+  .tutorial-page .tut-chapter-btn { min-height: 28px; }
+}
+@media (min-width: 1080px) {
+  .tutorial-page .tut-steps { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .tutorial-page .tut-step:nth-child(5) { grid-column: auto; }
+}
+@media (max-width: 900px) {
+  .tutorial-page .tut-shell { gap: 8px; padding-top: 8px; padding-bottom: 16px; }
+  .tutorial-page .tut-title h1 { font-size: 18px; }
+  .tutorial-page .tut-cut-card { height: 36px; gap: 6px; padding: 0 7px; }
+  .tutorial-page .tut-cut-ico { width: 24px; height: 24px; }
+  .tutorial-page .tut-cut-name { font-size: 11.5px; }
+  .tutorial-page .tut-bigplay { width: 48px; height: 48px; }
+  .tutorial-page .tut-bigplay svg { width: 20px; height: 20px; }
+  .tutorial-page .tut-pbar { padding: 5px 7px; gap: 6px; }
+}
+@media (max-width: 600px) {
+  .tutorial-page .tut-chapter-panel { padding: 6px 5px; border-radius: var(--radius-sm); }
+  .tutorial-page .tut-chapter-btn { min-height: 32px; padding: 4px 7px 4px 8px; column-gap: 7px; grid-template-columns: 38px minmax(0, 1fr); }
+  .tutorial-page .tut-chapter-time { font-size: 10.5px; }
+  .tutorial-page .tut-chapter-title { font-size: 11.5px; }
+  .tutorial-page .tut-step-card { padding: 7px 8px; }
+  .tutorial-page .tut-step-title { font-size: 12px; }
+  .tutorial-page .tut-step-line { font-size: 10.5px; }
+  .tutorial-page .tut-step-link { font-size: 10.5px; min-height: 24px; }
+  .tutorial-page .tut-tx-hint { margin-left: 0; flex-basis: 100%; }
+  .tutorial-page .tut-dls { margin-left: 0; }
+}
+@media (max-width: 560px) {
+  .tutorial-page .tut-head { gap: 5px; }
+  .tutorial-page .tut-title h1 { font-size: 17px; }
+  .tutorial-page .tut-sub { font-size: 10.5px; }
+  .tutorial-page .tut-open-app { padding: 3px 6px; font-size: 10.5px; }
+  .tutorial-page .tut-cuts { padding: 2px; border-radius: var(--radius-sm); }
+  .tutorial-page .tut-cut-glider { top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: var(--radius-sm); }
+  .tutorial-page .tut-cut-card { height: 34px; padding: 0 6px; gap: 5px; border-radius: var(--radius-sm); }
+  .tutorial-page .tut-cut-ico { display: none; }
+  .tutorial-page .tut-cut-name { font-size: 11px; }
+  .tutorial-page .tut-cut-tag { font-size: 9.5px; }
+  .tutorial-page .tut-cut-dur { padding: 0 4px; font-size: 9.5px; }
+  .tutorial-page .tut-bigplay { width: 42px; height: 42px; }
+  .tutorial-page .tut-bigplay svg { width: 18px; height: 18px; }
+  .tutorial-page .tut-underbar { gap: 5px 7px; }
+  .tutorial-page .tut-rail { height: 18px; gap: 2px; }
+  .tutorial-page .tut-tx-summary { gap: 4px; padding: 0 7px; min-height: 34px; }
+  .tutorial-page .tut-tx-title { font-size: 9.5px; letter-spacing: 0.06em; }
+  .tutorial-page .tut-tx-body { padding: 0 6px 6px; }
+  .tutorial-page .tut-tx-scroll { max-height: 300px; padding: 5px 6px; }
+  .tutorial-page .tut-transcript-section li { grid-template-columns: 34px minmax(0, 1fr); column-gap: 6px; }
+  .tutorial-page .tut-tx-foot { padding: 5px 1px 0; gap: 3px 7px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-page .tut-cuts,
+  .tutorial-page .tut-grid,
+  .tutorial-page .tut-quick,
+  .tutorial-page .tut-transcript,
+  .tutorial-page .tut-transcript[open] .tut-tx-body { animation: none !important; }
+  .tutorial-page .tut-cut-glider { transition: none !important; }
 }

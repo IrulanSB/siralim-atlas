@@ -12,6 +12,7 @@ import {
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds } from '../../lib/store';
 import {
+  clearComparePicks,
   coverageOptionsSignature,
   defaultSharedAnchors,
   formatCompareKey,
@@ -35,6 +36,7 @@ import {
 import {
   buildCompareSearch,
   buildCompareShareLink,
+  clearCompareScenarioSet,
   loadCompareScenarioSet,
   parseCompareShareLocation,
   saveCompareScenarioSet,
@@ -65,8 +67,8 @@ import { sharedBuildById, sharedBuildsOf, sharedOriginOf, sharedSpecLabel } from
 import { deriveParty } from '../../lib/sim/derive';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
-import { DEFAULT_SIM_OPTIONS, type SimOptions, type SimResult } from '../../lib/sim/types';
-import { normalizeSimOptions, loadSimOptions, saveSimOptions } from '../../lib/sim/settings';
+import type { SimOptions, SimResult } from '../../lib/sim/types';
+import { resolveCompareDefaults, type ResolvedCompareDefaults } from '../settings/settingsDefaults';
 import {
   COMPARE_MAX_SCENARIO_PICKS,
   COMPARE_SCENARIO_SET_VERSION,
@@ -334,9 +336,19 @@ function autoFillPicks(args: Pick<{ id?: string; anchorBuild: Build | null; buil
   return selection.entries.map((entry) => entry.key);
 }
 
+function safeLocalStorage(): Storage | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+  } catch {
+    // storage blocked/unavailable: fall back to built-in defaults
+  }
+  return null;
+}
+
 function initialScenarioPlanFor(
   parsed: ReturnType<typeof parseCompareShareLocation>,
   scope: string,
+  defaults: ResolvedCompareDefaults,
 ): { plan: CompareScenarioPlan; diagnostics: CompareScenarioDiagnostic[] } {
   if (parsed.hasScenarioSetParam) {
     const diags = parsed.scenarioSetDiagnostics;
@@ -356,11 +368,19 @@ function initialScenarioPlanFor(
     return { plan: autoPlanPlaceholder(), diagnostics: [] };
   }
   if (!parsed.hasPicksParam) {
+    let storedAutoGate = DEFAULT_GATE_DIFFICULTY;
     const stored = loadCompareScenarioSet(scope);
     if (stored?.plan && !stored.invalid) {
-      if (stored.plan.mode === 'auto') return { plan: autoPlanPlaceholder(stored.plan.gateDifficulty), diagnostics: [] };
-      if (stored.plan.picks.length > 0) return { plan: stored.plan, diagnostics: [] };
+      // A saved custom session set is a session override; an auto placeholder is not.
+      if (stored.plan.mode === 'custom' && stored.plan.picks.length > 0) {
+        return { plan: stored.plan, diagnostics: [] };
+      }
+      if (stored.plan.mode === 'auto') storedAutoGate = stored.plan.gateDifficulty;
     }
+    if (defaults.scenarioMode === 'custom' && defaults.defaultSet && defaults.defaultSet.picks.length > 0) {
+      return { plan: { ...defaults.defaultSet, mode: 'custom' }, diagnostics: [] };
+    }
+    return { plan: autoPlanPlaceholder(storedAutoGate), diagnostics: [] };
   }
   return { plan: autoPlanPlaceholder(), diagnostics: [] };
 }
@@ -374,8 +394,9 @@ function resolveInitialCompare(args: {
   scope: string;
   search: string;
   options: SimOptions;
+  defaults: ResolvedCompareDefaults;
 }): InitialCompareState {
-  const { id, anchorBuild, builds, data, index, scope, search } = args;
+  const { id, anchorBuild, builds, data, index, scope, search, defaults } = args;
   const parsed = parseCompareShareLocation(search, data, index);
   const embeddedBuilds = parsed.embeddedBuilds;
   const allBuilds = mergeBuilds(builds, embeddedBuilds);
@@ -383,7 +404,7 @@ function resolveInitialCompare(args: {
   const useLinkSettings = !!linkSnapshot;
   const diagBase = embeddedDiagnostics(parsed);
   const settingsInvalid = parsed.settingsInvalid;
-  const scenarioInit = initialScenarioPlanFor(parsed, scope);
+  const scenarioInit = initialScenarioPlanFor(parsed, scope, defaults);
 
   const baseState = {
     embeddedBuilds, linkSnapshot, useLinkSettings, settingsInvalid,
@@ -408,7 +429,7 @@ function resolveInitialCompare(args: {
     return { ...baseState, picks: [], diagnostics: diagBase };
   }
 
-  // No explicit `b=` in the URL: try session picks for this scope, then auto-fill.
+  // No explicit `b=`/link/session picks: fall back to saved Settings default picks, then auto-fill.
   const sessionRaw = normalizeCompareKeys(loadComparePicks(scope));
   if (sessionRaw.length > 0) {
     if (id && anchorBuild) {
@@ -421,6 +442,25 @@ function resolveInitialCompare(args: {
       }
     } else {
       const res = resolveCompareEntriesDetailed(sessionRaw, allBuilds, data, MAX_COMPARE);
+      if (res.entries.length > 0) {
+        return { ...baseState, picks: res.entries.map((e) => e.key), diagnostics: [...diagBase] };
+      }
+    }
+  }
+
+  const hasExplicitLink = parsed.hasSettingsParam || parsed.hasScenarioSetParam || parsed.hasEmbeddedParam;
+  const defaultRaw = hasExplicitLink ? [] : normalizeCompareKeys(defaults.defaultPicks);
+  if (defaultRaw.length > 0) {
+    if (id && anchorBuild) {
+      const anchorKey = formatCompareKey('mine', anchorBuild.id);
+      const rest = defaultRaw.filter((k) => k !== anchorKey);
+      const rawResolved = resolveCompareEntriesDetailed(rest, allBuilds, data, MAX_COMPARE);
+      if (rawResolved.entries.length > 0) {
+        const combined = resolveCompareEntriesDetailed([anchorKey, ...rest], allBuilds, data, MAX_COMPARE);
+        return { ...baseState, picks: combined.entries.map((e) => e.key), diagnostics: [...diagBase] };
+      }
+    } else {
+      const res = resolveCompareEntriesDetailed(defaultRaw, allBuilds, data, MAX_COMPARE);
       if (res.entries.length > 0) {
         return { ...baseState, picks: res.entries.map((e) => e.key), diagnostics: [...diagBase] };
       }
@@ -785,7 +825,8 @@ export function ComparePage() {
   const scope = isAnchorRoute ? `build:${id}` : 'global';
   const sharedRecords = useMemo(() => sharedBuildsOf(data), [data]);
 
-  const [myOptions, setMyOptions] = useState<SimOptions>(() => loadSimOptions());
+  const [compareDefaults] = useState<ResolvedCompareDefaults>(() => resolveCompareDefaults(safeLocalStorage()));
+  const [myOptions, setMyOptions] = useState<SimOptions>(() => JSON.parse(JSON.stringify(compareDefaults.baseSettings)) as SimOptions);
   const [routeNotice] = useState<NoticeState | null>(() => readRouteNotice(location.state));
 
   const [initial] = useState<InitialCompareState>(() => resolveInitialCompare({
@@ -797,6 +838,7 @@ export function ComparePage() {
     scope,
     search: location.search,
     options: myOptions,
+    defaults: compareDefaults,
   }));
 
   const [picks, setPicks] = useState<string[]>(initial.picks);
@@ -1025,32 +1067,10 @@ export function ComparePage() {
     const nextLink = parsed.settings;
     const diagBase = embeddedDiagnostics(parsed);
 
-    // Scenario set from URL/session: explicit set= wins; legacy s= falls back to auto (current first).
-    let nextScenarioPlan: CompareScenarioPlan;
-    let nextScenarioDiags: CompareScenarioDiagnostic[] = [];
-    if (parsed.hasScenarioSetParam) {
-      if (parsed.scenarioSet && parsed.scenarioSet.mode === 'auto') {
-        nextScenarioPlan = autoPlanPlaceholder(parsed.scenarioSet.gateDifficulty);
-        nextScenarioDiags = parsed.scenarioSetDiagnostics;
-      } else if (parsed.scenarioSet && (parsed.scenarioSet.picks.length > 0 || parsed.scenarioSetDiagnostics.length === 0)) {
-        nextScenarioPlan = parsed.scenarioSet;
-        nextScenarioDiags = parsed.scenarioSetDiagnostics;
-      } else {
-        nextScenarioPlan = autoPlanPlaceholder();
-        nextScenarioDiags = parsed.scenarioSetDiagnostics;
-      }
-    } else if (nextLink) {
-      nextScenarioPlan = autoPlanPlaceholder();
-    } else if (!parsed.hasPicksParam) {
-      const stored = loadCompareScenarioSet(scope);
-      if (stored?.plan && !stored.invalid) {
-        nextScenarioPlan = stored.plan.mode === 'auto' ? autoPlanPlaceholder(stored.plan.gateDifficulty) : stored.plan;
-      } else {
-        nextScenarioPlan = autoPlanPlaceholder();
-      }
-    } else {
-      nextScenarioPlan = autoPlanPlaceholder();
-    }
+    // Scenario set from URL/session/Settings defaults: explicit set= wins; legacy s= falls back to auto.
+    const scenarioInit = initialScenarioPlanFor(parsed, scope, compareDefaults);
+    const nextScenarioPlan = scenarioInit.plan;
+    const nextScenarioDiags = scenarioInit.diagnostics;
     setScenarioPlan(nextScenarioPlan);
     setScenarioDiagnostics(nextScenarioDiags);
     setScenarioDiagDismissed(false);
@@ -1106,9 +1126,28 @@ export function ComparePage() {
           sessionKeys = resolveCompareEntriesDetailed(sessionRaw, nextAllBuilds, data, MAX_COMPARE).entries.map((e) => e.key);
         }
       }
+      let defaultKeys: string[] = [];
+      const canUseDefaults = !nextLink && !parsed.hasSettingsParam && !parsed.hasScenarioSetParam && !parsed.hasEmbeddedParam;
+      const defaultRaw = sessionKeys.length === 0 && canUseDefaults
+        ? normalizeCompareKeys(compareDefaults.defaultPicks)
+        : [];
+      if (defaultRaw.length > 0) {
+        if (isAnchorRoute && anchorBuild) {
+          const anchorKey = formatCompareKey('mine', anchorBuild.id);
+          const rest = defaultRaw.filter((k) => k !== anchorKey);
+          const rawResolved = resolveCompareEntriesDetailed(rest, nextAllBuilds, data, MAX_COMPARE);
+          if (rawResolved.entries.length > 0) {
+            defaultKeys = resolveCompareEntriesDetailed([anchorKey, ...rest], nextAllBuilds, data, MAX_COMPARE).entries.map((e) => e.key);
+          }
+        } else {
+          defaultKeys = resolveCompareEntriesDetailed(defaultRaw, nextAllBuilds, data, MAX_COMPARE).entries.map((e) => e.key);
+        }
+      }
       nextKeys = sessionKeys.length > 0
         ? sessionKeys
-        : normalizeCompareKeys(autoFillPicks({ id, anchorBuild, builds: nextAllBuilds, data, index, options: nextLink ?? options }));
+        : defaultKeys.length > 0
+          ? defaultKeys
+          : normalizeCompareKeys(autoFillPicks({ id, anchorBuild, builds: nextAllBuilds, data, index, options: nextLink ?? options }));
     }
 
     setEmbeddedBuilds(nextEmbedded);
@@ -1140,6 +1179,20 @@ export function ComparePage() {
   // -------------------------------------------------------------------------
   const resolvedKeys = entries.map((entry) => entry.key);
   const resolvedKeysKey = resolvedKeys.join('\u001f');
+  const defaultPickKeys = useMemo(() => {
+    const raw = normalizeCompareKeys(compareDefaults.defaultPicks);
+    if (raw.length === 0) return [];
+    if (isAnchorRoute && anchorBuild) {
+      const anchorKey = formatCompareKey('mine', anchorBuild.id);
+      return [anchorKey, ...raw.filter((k) => k !== anchorKey)];
+    }
+    return raw;
+  }, [compareDefaults.defaultPicks, isAnchorRoute, anchorBuild]);
+  const defaultPlanKey = useMemo(() => (
+    compareDefaults.defaultSet
+      ? JSON.stringify(['custom', compareDefaults.defaultSet.gateDifficulty, compareDefaults.defaultSet.picks.map(pickKeyOf)])
+      : null
+  ), [compareDefaults.defaultSet]);
   const referencedEmbedded = useMemo(
     () => embeddedBuilds.filter((b) => resolvedKeys.includes(formatCompareKey('mine', b.id))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1149,8 +1202,14 @@ export function ComparePage() {
   useEffect(() => {
     if (isBuildRoute && !anchorBuild) return;
     const keys = resolvedKeysKey ? resolvedKeysKey.split('\u001f') : [];
-    saveComparePicks(scope, keys);
-    saveCompareScenarioSet(scope, effectivePlan);
+    // Default-derived picks/sets are not session overrides: keep session keys clear so
+    // changing Settings defaults reflects on the next Compare visit.
+    const usingDefaultPicks = defaultPickKeys.length > 0 && resolvedKeysKey === defaultPickKeys.join('\u001f');
+    const usingDefaultSet = defaultPlanKey != null && effectivePlanKey === defaultPlanKey;
+    if (usingDefaultPicks) clearComparePicks(scope);
+    else saveComparePicks(scope, keys);
+    if (usingDefaultSet) clearCompareScenarioSet(scope);
+    else saveCompareScenarioSet(scope, effectivePlan);
     const scenarioSetForUrl = effectivePlan.mode === 'custom' || linkSettingsActive ? effectivePlan : null;
     const nextSearch = buildCompareSearch(keys, {
       settings: linkSettingsActive ? linkSnapshot : null,
@@ -1162,7 +1221,7 @@ export function ComparePage() {
       navigate({ pathname: location.pathname, search: nextSearch }, { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedKeysKey, scope, isBuildRoute, anchorBuild, linkSettingsActive, linkSnapshot, referencedEmbedded, effectivePlanKey, navigate]);
+  }, [resolvedKeysKey, scope, isBuildRoute, anchorBuild, linkSettingsActive, linkSnapshot, referencedEmbedded, effectivePlanKey, defaultPickKeys, defaultPlanKey, navigate]);
 
   // -------------------------------------------------------------------------
   // Evaluations: cached, time-sliced on the main thread, isolated per build/scenario
@@ -1496,8 +1555,8 @@ export function ComparePage() {
       setLinkSnapshot(next);
       return;
     }
+    // Quick base overrides stay local to this Compare visit; Settings owns global Sim defaults.
     setMyOptions(next);
-    saveSimOptions(next);
   };
 
   const useMySettings = () => {
@@ -1508,9 +1567,8 @@ export function ComparePage() {
   };
 
   const resetSettings = () => {
-    const defaults = normalizeSimOptions(DEFAULT_SIM_OPTIONS);
+    const defaults = JSON.parse(JSON.stringify(compareDefaults.baseSettings)) as SimOptions;
     setMyOptions(defaults);
-    saveSimOptions(defaults);
     setUseLinkSettings(false);
     setLinkSnapshot(null);
     setSettingsInvalid(false);
@@ -2547,7 +2605,7 @@ export function ComparePage() {
                 type="button"
                 className="btn btn-sm compare-settings-reset"
                 onClick={resetSettings}
-                title="Reset base simulator settings to defaults (saved preferences revert to default values)"
+                title="Reset base simulator settings to Compare defaults (local to this visit; Settings owns global defaults)"
                 aria-label="Reset simulator settings to defaults"
               >
                 <RotateCcw size={12} aria-hidden="true" /> Reset defaults
@@ -2718,7 +2776,7 @@ export function ComparePage() {
                     >
                       <div className="compare-chip-head">
                         <span className="compare-crest-well" aria-hidden="true">
-                          <GameIcon kind="spec" id={specId} size={30} label={specName} animate="none" />
+                          <GameIcon kind="spec" id={specId} size={14} label={specName} animate="none" />
                         </span>
                         <div className="compare-chip-heading">
                           <div className="compare-badges">
@@ -3053,7 +3111,7 @@ export function ComparePage() {
                   {overallLeaderEntry && (
                     <div className="compare-winner-card">
                       <span className="compare-winner-crest" aria-hidden="true">
-                        <GameIcon kind="spec" id={overallLeaderSpecId} size={40} label={overallLeaderSpecName} animate="none" />
+                        <GameIcon kind="spec" id={overallLeaderSpecId} size={16} label={overallLeaderSpecName} animate="none" />
                       </span>
                       <div className="compare-winner-card-text">
                         <span className="compare-winner-card-kicker">
@@ -3225,7 +3283,7 @@ export function ComparePage() {
               type="button"
               className="btn btn-sm"
               onClick={resetSettings}
-              title="Reset base simulator settings to defaults (saved preferences revert to default values)"
+              title="Reset base simulator settings to Compare defaults (local to this visit; Settings owns global defaults)"
             >
               <RotateCcw size={12} aria-hidden="true" /> Reset defaults
             </button>
@@ -3383,7 +3441,7 @@ export function ComparePage() {
               <div className="compare-drawer-section compare-build-drawer-head">
                 <div className="compare-build-drawer-id">
                   <span className="compare-crest-well" aria-hidden="true">
-                    <GameIcon kind="spec" id={specId} size={38} label={specName} animate="none" />
+                    <GameIcon kind="spec" id={specId} size={14} label={specName} animate="none" />
                   </span>
                   <div>
                     <span className="obs-kicker">{rec ? 'Shared build' : embed ? 'Link copy' : 'Saved build'}</span>

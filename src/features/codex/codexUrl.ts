@@ -2,9 +2,14 @@
    Hash-router friendly: all state lives in the `#/codex?...` query string so reloads, shared
    links and browser Back/Forward restore tab, search, filters, sort, page and the open entry. */
 import {
-  CLASS_FILTERS, isCodexTab, isCreatureSort, isDetailTab,
+  CLASS_FILTERS, codexTabForDetailTab, isCodexTab, isCreatureSort, normalizeDetailTab,
   type ClassFilter, type CodexTab, type CreatureSort, type DetailRef, type DetailTab, type MaterialCat,
 } from './codexUtils';
+import {
+  isMaterialAcquisitionFilter, isMaterialSourceFilter, isScenarioCategoryFilter,
+  isScenarioPolicyFilter, isScenarioSort, type MaterialAcquisitionFilter, type MaterialSourceFilter,
+  type ScenarioCategoryFilter, type ScenarioPolicyFilter, type ScenarioSort,
+} from './codexCollections';
 import {
   SPELL_FACET_GROUPS, SPELL_SORT_OPTIONS,
   type SpellFacetGroupId, type SpellFacetSelection, type SpellSortId,
@@ -19,6 +24,13 @@ export type SpecFilter = (typeof SPEC_FILTERS)[number];
 export const MATERIAL_CATS: readonly MaterialCat[] = ['all', 'stat', 'trick', 'slot'];
 
 export const DEFAULT_PERK_SPEC = 'all';
+
+export const CODEX_DATA_VIEWS = ['overview', 'explorer'] as const;
+export type DataView = (typeof CODEX_DATA_VIEWS)[number];
+
+export function isDataView(value: string | null | undefined): value is DataView {
+  return value != null && (CODEX_DATA_VIEWS as readonly string[]).includes(value);
+}
 
 export const SPELL_FILTER_URL_PARAMS: Record<SpellFacetGroupId, string> = {
   role: 'spRole',
@@ -70,11 +82,17 @@ export interface CodexUrlState {
   spellFacets: SpellFacetSelection;
   spellSort: SpellSortId;
   materialCat: MaterialCat;
+  materialSource: MaterialSourceFilter;
+  materialAcquisition: MaterialAcquisitionFilter;
+  scenarioCategory: ScenarioCategoryFilter;
+  scenarioPolicy: ScenarioPolicyFilter;
+  scenarioSort: ScenarioSort;
   specFilter: SpecFilter;
   perkSpec: string;
   perkAnointOnly: boolean;
   sort: CreatureSort;
   view: CodexView;
+  dataView: DataView;
   page: number;
   entry: DetailRef | null;
 }
@@ -106,19 +124,32 @@ function positiveInt(value: string | null): number {
   return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
 }
 
+export function parseEntryParams(params: URLSearchParams): DetailRef | null {
+  const entryTab = params.get('entryTab');
+  const entryId = params.get('entry');
+  if (!entryId) return null;
+  const tab: DetailTab | null = normalizeDetailTab(entryTab, entryId);
+  return tab ? { tab, id: entryId } : null;
+}
+
 export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
   const rawTab = params.get('tab');
-  const tab: CodexTab = isCodexTab(rawTab) ? rawTab : 'creatures';
+  const entry = parseEntryParams(params);
+  let tab: CodexTab = isCodexTab(rawTab) ? rawTab : 'creatures';
+  /* Legacy artifact-property deep links used tab=materials&entryTab=materials&entry=artmod:… */
+  if (rawTab === 'materials' && entry?.tab === 'artifacts') tab = 'artifacts';
   const cClass = params.get('cClass');
   const tClass = params.get('tClass');
   const sClass = params.get('sClass');
   const mCat = params.get('mCat');
+  const mSrc = params.get('mSrc');
+  const mAcq = params.get('mAcq');
+  const scCat = params.get('scCat');
+  const scPolicy = params.get('scPolicy');
+  const scSort = params.get('scSort');
   const spec = params.get('spec');
   const sort = params.get('sort');
   const view = params.get('view');
-  const entryTab = params.get('entryTab');
-  const entryId = params.get('entry');
-  const entry = isDetailTab(entryTab) && entryId ? { tab: entryTab, id: entryId } : null;
   return {
     tab,
     query: params.get('q') ?? '',
@@ -132,11 +163,17 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
     spellFacets: parseSpellFacetParams(params),
     spellSort: isSpellSortId(params.get('spSort')) ? params.get('spSort') as SpellSortId : 'name-asc',
     materialCat: isMaterialCat(mCat) ? mCat : 'all',
+    materialSource: isMaterialSourceFilter(mSrc) ? mSrc : 'all',
+    materialAcquisition: isMaterialAcquisitionFilter(mAcq) ? mAcq : 'all',
+    scenarioCategory: isScenarioCategoryFilter(scCat) ? scCat : 'all',
+    scenarioPolicy: isScenarioPolicyFilter(scPolicy) ? scPolicy : 'all',
+    scenarioSort: isScenarioSort(scSort) ? scSort : 'name',
     specFilter: isSpecFilter(spec) ? spec : 'all',
     perkSpec: params.get('pSpec') || DEFAULT_PERK_SPEC,
     perkAnointOnly: flag(params, 'pAnoint'),
     sort: isCreatureSort(sort) ? sort : 'family',
     view: isCodexView(view) ? view : 'all',
+    dataView: isDataView(params.get('dataView')) ? params.get('dataView') as DataView : 'overview',
     page: positiveInt(params.get('page')),
     entry,
   };
@@ -145,7 +182,8 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
 const FILTER_KEYS = [
   'q', 'cClass', 'cNew', 'tClass', 'tNoStack', 'tArtifact', 'sClass', 'sNew',
   ...SPELL_FILTER_URL_KEYS,
-  'mCat', 'spec', 'pSpec', 'pAnoint', 'sort', 'view', 'page',
+  'mCat', 'mSrc', 'mAcq', 'scCat', 'scPolicy', 'scSort', 'spec', 'pSpec', 'pAnoint',
+  'sort', 'view', 'dataView', 'page',
 ] as const;
 
 function setOrDelete(params: URLSearchParams, key: string, value: string | null): void {
@@ -169,11 +207,17 @@ export function writeCodexFilters(params: URLSearchParams, state: CodexUrlState)
   }
   if (state.spellSort !== 'name-asc') params.set('spSort', state.spellSort);
   if (state.materialCat !== 'all') params.set('mCat', state.materialCat);
+  if (state.materialSource !== 'all') params.set('mSrc', state.materialSource);
+  if (state.materialAcquisition !== 'all') params.set('mAcq', state.materialAcquisition);
+  if (state.scenarioCategory !== 'all') params.set('scCat', state.scenarioCategory);
+  if (state.scenarioPolicy !== 'all') params.set('scPolicy', state.scenarioPolicy);
+  if (state.scenarioSort !== 'name') params.set('scSort', state.scenarioSort);
   if (state.specFilter !== 'all') params.set('spec', state.specFilter);
   if (state.perkSpec !== DEFAULT_PERK_SPEC) params.set('pSpec', state.perkSpec);
   if (state.perkAnointOnly) params.set('pAnoint', '1');
   if (state.sort !== 'family') params.set('sort', state.sort);
   if (state.view !== 'all') params.set('view', state.view);
+  if (state.dataView !== 'overview') params.set('dataView', state.dataView);
   if (state.page > 1) params.set('page', String(state.page));
 }
 
@@ -193,9 +237,9 @@ export function entryFromString(value: string | null | undefined): DetailRef | n
   if (!value) return null;
   const index = value.indexOf(':');
   if (index <= 0) return null;
-  const tab = value.slice(0, index);
+  const tab = normalizeDetailTab(value.slice(0, index), value.slice(index + 1));
   const id = value.slice(index + 1);
-  return isDetailTab(tab) && id ? { tab, id } : null;
+  return tab && id ? { tab, id } : null;
 }
 
 /** Shareable absolute URL for a deep-linked entry (keeps the current tab/search/filters). */
@@ -206,7 +250,7 @@ export function entryShareUrl(href: string, ref: DetailRef): string {
   const rawPath = queryIndex >= 0 ? hash.slice(0, queryIndex) : hash;
   const path = rawPath.startsWith('/') && rawPath.length > 0 ? rawPath : '/codex';
   const params = new URLSearchParams(queryIndex >= 0 ? hash.slice(queryIndex + 1) : '');
-  params.set('tab', ref.tab === 'ingredients' ? 'materials' : ref.tab);
+  params.set('tab', codexTabForDetailTab(ref.tab));
   params.set('entryTab', ref.tab);
   params.set('entry', ref.id);
   url.hash = `#${path}?${params.toString()}`;
@@ -215,5 +259,5 @@ export function entryShareUrl(href: string, ref: DetailRef): string {
 
 /** Which URL tab a detail entry should highlight when opened directly by link. */
 export function tabForDetailTab(tab: DetailTab): CodexTab {
-  return tab === 'ingredients' ? 'materials' : tab;
+  return codexTabForDetailTab(tab);
 }

@@ -384,8 +384,8 @@ export type OptimizerMove =
 /**
  * How the optimizer treats fusions when selecting the winning candidate.
  * - any: pure corrected objective score; fusion search still runs, no artificial preference.
- * - prefer (default): small per-fused-slot and preserved-existing-pair bonus so fused builds win near-ties
- *   and existing fusions are not dropped for tiny score differences.
+ * - prefer (default): strong fusion preference bonus for every fused slot and preserved existing pairs,
+ *   so fused builds are favored unless a pure-score alternative is clearly better.
  * - require-all: every filled primary slot must have a fusion partner when legally possible; otherwise
  *   a best-effort build is returned with a warning note.
  * - preserve-existing: existing non-null fusion pairs are a hard constraint (never unfused/replaced);
@@ -394,7 +394,7 @@ export type OptimizerMove =
 export type FusionPolicy = 'any' | 'prefer' | 'require-all' | 'preserve-existing';
 
 export const FUSION_POLICIES: { id: FusionPolicy; label: string; hint: string }[] = [
-  { id: 'prefer', label: 'Prefer fusions', hint: 'Default: corrected score plus a small per-fused-slot bonus and preserved-existing-pair bonus so fused builds win near-ties.' },
+  { id: 'prefer', label: 'Prefer fusions', hint: 'Default: corrected score plus a strong fusion preference bonus for fused slots and preserved existing pairs, so fused builds are favored unless pure-score alternatives are clearly better.' },
   { id: 'any', label: 'Any (pure score)', hint: 'Use the corrected objective score only; fusion search still runs and improves builds with no artificial fusion preference.' },
   { id: 'require-all', label: 'Require all slots fused', hint: 'Every filled primary slot must have a legal fusion partner when feasible; falls back best-effort with a warning note.' },
   { id: 'preserve-existing', label: 'Preserve existing fusions', hint: 'Keep every existing non-null fusion pair; previously unfused slots may still be fused.' },

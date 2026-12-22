@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
-  AlertTriangle, Database, Download, FileJson, RefreshCw, Settings, Trash2, Upload, X,
+  AlertTriangle, BookOpen, Database, Download, FileJson, FlaskConical, GitCompare, Keyboard, Lightbulb,
+  RefreshCw, Settings, Sparkles, Trash2, Upload, Wrench, X,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
@@ -13,6 +14,14 @@ import {
 import {
   backupSummaryLine, buildNamesPreview, formatBackupDate, formatBytes, pluralize, readLocalStats,
 } from './settingsUtils';
+import { SETTINGS_SECTIONS, settingsSectionDomId, type SettingsSectionId } from './settingsSections';
+import { SimDefaultsSection } from './SimDefaultsSection';
+import { OptimizerDefaultsSection } from './OptimizerDefaultsSection';
+import { PlaybookDefaultsSection } from './PlaybookDefaultsSection';
+import { AdvisorDefaultsSection } from './AdvisorDefaultsSection';
+import { CompareDefaultsSection } from './CompareDefaultsSection';
+import { DataToolsSection } from './DataToolsSection';
+import { ShortcutsSection } from './ShortcutsSection';
 import './settingsSheet.css';
 
 export interface SettingsSheetProps {
@@ -31,6 +40,18 @@ const FOCUSABLE_SELECTOR = [
   'textarea:not([disabled])', '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+const SECTION_ICONS: Record<SettingsSectionId, typeof Database> = {
+  backup: Database,
+  sim: FlaskConical,
+  optimizer: Sparkles,
+  playbook: BookOpen,
+  advisor: Lightbulb,
+  compare: GitCompare,
+  tools: Wrench,
+  shortcuts: Keyboard,
+  app: RefreshCw,
+};
+
 function reloadHome(): void {
   try {
     window.location.hash = '#/';
@@ -41,9 +62,9 @@ function reloadHome(): void {
 }
 
 /**
- * Settings drawer: full local backup export/import, reset with confirmation, app/data info
- * and a PWA update check. Mounted once in App; opened by Ctrl/Cmd+, the topbar gear, or the
- * command palette.
+ * Settings drawer: central hub for non-visual behavior defaults (Sim & replay, Optimizer,
+ * Playbook, Advisor, Compare), data backup/tools, shortcut reference and app updates.
+ * Mounted once in App; opened by Ctrl/Cmd+, the topbar gear, or the command palette.
  */
 export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
   const { data } = useAppData();
@@ -51,6 +72,8 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
 
   const [render, setRender] = useState(open);
   const [stats, setStats] = useState({ prefCount: 0, bytes: 0 });
+  const [storageTick, setStorageTick] = useState(0);
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>('backup');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
@@ -60,6 +83,7 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
 
   const sheetRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -69,6 +93,7 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
 
   const rawId = useId();
   const titleId = `settings-title-${rawId.replace(/[^a-zA-Z0-9_-]/g, '') || 'sheet'}`;
+  const bumpStorage = useCallback(() => setStorageTick((n) => n + 1), []);
 
   /* Keep the drawer mounted briefly for the slide-out transition. */
   useEffect(() => {
@@ -89,6 +114,7 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
     setImportPreview(null);
     setUpdateMessage(null);
     setApplying(false);
+    setActiveSection('backup');
     restoreRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const timer = window.setTimeout(() => {
       sheetRef.current?.focus({ preventScroll: true });
@@ -105,6 +131,14 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
     };
   }, [open]);
 
+  /* Scroll back to the top when the sheet content first mounts. */
+  useEffect(() => {
+    if (!open || !render) return;
+    const body = bodyRef.current;
+    if (body) body.scrollTop = 0;
+    setActiveSection('backup');
+  }, [open, render]);
+
   /* Keep the local-data summary fresh while the drawer is open. */
   useEffect(() => {
     if (!open) return;
@@ -115,7 +149,7 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
       storage = null;
     }
     setStats(readLocalStats(storage));
-  }, [open, builds]);
+  }, [open, builds, storageTick]);
 
   /* Lock page scroll while open. */
   useEffect(() => {
@@ -264,6 +298,36 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
     }
   };
 
+  const jumpToSection = (id: SettingsSectionId) => {
+    setActiveSection(id);
+    const body = bodyRef.current;
+    const target = document.getElementById(settingsSectionDomId(id));
+    if (!body || !target) return;
+    const top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 6;
+    body.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+  };
+
+  const handleBodyScroll = () => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const sections = Array.from(body.querySelectorAll<HTMLElement>('[data-section-id]'));
+    if (sections.length === 0) return;
+    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 2) {
+      const last = sections[sections.length - 1]?.dataset.sectionId as SettingsSectionId | undefined;
+      if (last) setActiveSection((prev) => (prev === last ? prev : last));
+      return;
+    }
+    const bodyTop = body.getBoundingClientRect().top;
+    const marker = 44;
+    let current = sections[0].dataset.sectionId as SettingsSectionId;
+    for (const el of sections) {
+      const top = el.getBoundingClientRect().top - bodyTop + body.scrollTop;
+      if (top <= body.scrollTop + marker) current = el.dataset.sectionId as SettingsSectionId;
+      else break;
+    }
+    setActiveSection((prev) => (prev === current ? prev : current));
+  };
+
   const onSheetKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
     if (e.key !== 'Tab' || resetOpen) return;
     const sheet = sheetRef.current;
@@ -316,126 +380,173 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
           onKeyDown={onSheetKeyDown}
         >
           <header className="settings-head">
-            <span className="settings-head-ico" aria-hidden="true"><Settings size={16} /></span>
+            <span className="settings-head-ico" aria-hidden="true"><Settings size={14} /></span>
             <div className="settings-head-text">
               <div className="obs-kicker">Local workspace</div>
               <h2 id={titleId} className="settings-title">Settings</h2>
             </div>
             <button type="button" className="icon-btn" onClick={onClose} aria-label="Close settings">
-              <X size={17} />
+              <X size={15} />
             </button>
           </header>
 
-          <div className="settings-body">
-            <section className="settings-section" aria-labelledby={`${titleId}-data`}>
-              <div className="settings-section-head">
-                <Database size={14} aria-hidden="true" />
-                <h3 id={`${titleId}-data`}>Data backup</h3>
-              </div>
-              <p className="settings-note">
-                {pluralize(summary.builds, 'saved build')} · {pluralize(summary.prefCount, 'preference')} · about {formatBytes(stats.bytes)} on this device
-              </p>
-              <div className="settings-actions">
-                <button type="button" className="btn btn-sm btn-gold" onClick={handleExport}>
-                  <Download size={13} aria-hidden="true" /> Export backup
-                </button>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={openFilePicker} disabled={applying}>
-                  <Upload size={13} aria-hidden="true" /> Import backup
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".json,application/json"
-                  className="sr-only"
-                  tabIndex={-1}
-                  aria-label="Choose backup file"
-                  onChange={(e) => { void onImportFile(e); }}
-                />
-              </div>
+          <div className="settings-shell">
+            <nav className="settings-nav" aria-label="Settings sections">
+              {SETTINGS_SECTIONS.map((section) => {
+                const Icon = SECTION_ICONS[section.id];
+                const active = activeSection === section.id;
+                return (
+                  <button
+                    key={section.id}
+                    type="button"
+                    className={`settings-nav-btn${active ? ' is-active' : ''}`}
+                    aria-current={active ? 'true' : undefined}
+                    onClick={() => jumpToSection(section.id)}
+                    title={section.label}
+                  >
+                    <Icon size={12} aria-hidden="true" />
+                    <span>{section.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
 
-              {notice ? <p className="settings-status" role="status">{notice}</p> : null}
-              {error ? (
-                <p className="settings-error" role="alert">
-                  <AlertTriangle size={13} aria-hidden="true" /> <span>{error}</span>
+            <div
+              ref={bodyRef}
+              className="settings-body"
+              onScroll={handleBodyScroll}
+            >
+              <section
+                className="settings-section"
+                id={settingsSectionDomId('backup')}
+                data-section-id="backup"
+                aria-labelledby={`${titleId}-data`}
+              >
+                <div className="settings-section-head">
+                  <Database size={13} aria-hidden="true" />
+                  <h3 id={`${titleId}-data`}>Data backup</h3>
+                </div>
+                <p className="settings-note">
+                  {pluralize(summary.builds, 'saved build')} · {pluralize(summary.prefCount, 'preference')} · about {formatBytes(stats.bytes)} on this device
                 </p>
-              ) : null}
+                <div className="settings-actions">
+                  <button type="button" className="btn btn-sm btn-gold" onClick={handleExport}>
+                    <Download size={13} aria-hidden="true" /> Export backup
+                  </button>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={openFilePicker} disabled={applying}>
+                    <Upload size={13} aria-hidden="true" /> Import backup
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    className="sr-only"
+                    tabIndex={-1}
+                    aria-label="Choose backup file"
+                    onChange={(e) => { void onImportFile(e); }}
+                  />
+                </div>
+                <p className="settings-hint">
+                  Backups include saved builds and every local preference/default key. Session-only picks and the sprite cache are excluded.
+                </p>
 
-              {importPreview ? (
-                <div className="settings-preview" role="group" aria-label="Import preview">
-                  <div className="settings-preview-head">
-                    <FileJson size={14} aria-hidden="true" />
-                    <strong>{importPreview.fileName}</strong>
-                  </div>
-                  <p className="settings-preview-meta">
-                    {backupSummaryLine(importPreview.summary)} · exported {importDate}
-                    {importPreview.summary.appVersion ? ` · app ${importPreview.summary.appVersion}` : ''}
+                {notice ? <p className="settings-status" role="status">{notice}</p> : null}
+                {error ? (
+                  <p className="settings-error" role="alert">
+                    <AlertTriangle size={13} aria-hidden="true" /> <span>{error}</span>
                   </p>
-                  {importNames ? <p className="settings-preview-names">{importNames}</p> : null}
-                  <p className="settings-warn">
-                    <AlertTriangle size={13} aria-hidden="true" />
-                    <span>Importing replaces all local builds and preferences on this device.</span>
-                  </p>
-                  <div className="settings-actions">
-                    <button type="button" className="btn btn-sm btn-danger" onClick={() => { void confirmImport(); }} disabled={applying}>
-                      {applying ? 'Replacing…' : 'Replace local data'}
-                    </button>
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={cancelImport} disabled={applying}>
-                      Cancel
-                    </button>
+                ) : null}
+
+                {importPreview ? (
+                  <div className="settings-preview" role="group" aria-label="Import preview">
+                    <div className="settings-preview-head">
+                      <FileJson size={14} aria-hidden="true" />
+                      <strong>{importPreview.fileName}</strong>
+                    </div>
+                    <p className="settings-preview-meta">
+                      {backupSummaryLine(importPreview.summary)} · exported {importDate}
+                      {importPreview.summary.appVersion ? ` · app ${importPreview.summary.appVersion}` : ''}
+                    </p>
+                    {importNames ? <p className="settings-preview-names">{importNames}</p> : null}
+                    <p className="settings-warn">
+                      <AlertTriangle size={13} aria-hidden="true" />
+                      <span>Importing replaces all local builds and preferences on this device.</span>
+                    </p>
+                    <div className="settings-actions">
+                      <button type="button" className="btn btn-sm btn-danger" onClick={() => { void confirmImport(); }} disabled={applying}>
+                        {applying ? 'Replacing…' : 'Replace local data'}
+                      </button>
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={cancelImport} disabled={applying}>
+                        Cancel
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ) : null}
+                ) : null}
 
-              <div className="settings-danger-row">
-                <div className="settings-row-text">
-                  <div className="settings-row-title">Reset local data</div>
-                  <div className="settings-row-sub">Clear saved builds and preferences on this device.</div>
+                <div className="settings-danger-row">
+                  <div className="settings-row-text">
+                    <div className="settings-row-title">Reset local data</div>
+                    <div className="settings-row-sub">Clear saved builds and preferences on this device.</div>
+                  </div>
+                  <button type="button" className="btn btn-sm btn-danger" onClick={openReset} disabled={applying}>
+                    <Trash2 size={13} aria-hidden="true" /> Reset…
+                  </button>
                 </div>
-                <button type="button" className="btn btn-sm btn-danger" onClick={openReset} disabled={applying}>
-                  <Trash2 size={13} aria-hidden="true" /> Reset…
-                </button>
-              </div>
-            </section>
+              </section>
 
-            <section className="settings-section" aria-labelledby={`${titleId}-app`}>
-              <div className="settings-section-head">
-                <RefreshCw size={14} aria-hidden="true" />
-                <h3 id={`${titleId}-app`}>App &amp; updates</h3>
-              </div>
-              <dl className="settings-facts">
-                <div>
-                  <dt>Version</dt>
-                  <dd>{APP_VERSION}</dd>
+              <SimDefaultsSection refreshKey={storageTick} />
+              <OptimizerDefaultsSection refreshKey={storageTick} />
+              <PlaybookDefaultsSection refreshKey={storageTick} />
+              <AdvisorDefaultsSection refreshKey={storageTick} />
+              <CompareDefaultsSection refreshKey={storageTick} />
+              <DataToolsSection refreshKey={storageTick} onDataChanged={bumpStorage} />
+              <ShortcutsSection />
+
+              <section
+                className="settings-section"
+                id={settingsSectionDomId('app')}
+                data-section-id="app"
+                aria-labelledby={`${titleId}-app`}
+              >
+                <div className="settings-section-head">
+                  <RefreshCw size={13} aria-hidden="true" />
+                  <h3 id={`${titleId}-app`}>App &amp; updates</h3>
                 </div>
-                <div>
-                  <dt>Data snapshot</dt>
-                  <dd>{snapshotLabel}</dd>
+                <dl className="settings-facts">
+                  <div>
+                    <dt>Version</dt>
+                    <dd>{APP_VERSION}</dd>
+                  </div>
+                  <div>
+                    <dt>Data snapshot</dt>
+                    <dd>{snapshotLabel}</dd>
+                  </div>
+                  <div>
+                    <dt>Ruleset</dt>
+                    <dd>{data.meta.ruleset || 'Siralim Ultimate 2.0'}</dd>
+                  </div>
+                </dl>
+                <div className="settings-update-row">
+                  <div className="settings-row-text">
+                    <div className="settings-row-title">App updates</div>
+                    <div className="settings-row-sub">Offline-ready after the first visit. Check for a newer app shell now.</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => { void checkForUpdates(); }}
+                    disabled={updateChecking}
+                  >
+                    <RefreshCw size={13} aria-hidden="true" className={updateChecking ? 'is-spinning' : undefined} />
+                    {updateChecking ? 'Checking…' : 'Check for updates'}
+                  </button>
                 </div>
-                <div>
-                  <dt>Ruleset</dt>
-                  <dd>{data.meta.ruleset || 'Siralim Ultimate 2.0'}</dd>
+                {updateMessage ? <p className="settings-status" role="status">{updateMessage}</p> : null}
+                <div className="settings-foot">
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>Close</button>
                 </div>
-              </dl>
-              <div className="settings-update-row">
-                <div className="settings-row-text">
-                  <div className="settings-row-title">App updates</div>
-                  <div className="settings-row-sub">Offline-ready after the first visit. Check for a newer app shell now.</div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => { void checkForUpdates(); }}
-                  disabled={updateChecking}
-                >
-                  <RefreshCw size={13} aria-hidden="true" className={updateChecking ? 'is-spinning' : undefined} />
-                  {updateChecking ? 'Checking…' : 'Check for updates'}
-                </button>
-              </div>
-              {updateMessage ? <p className="settings-status" role="status">{updateMessage}</p> : null}
-              <div className="settings-foot">
-                <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>Close</button>
-              </div>
-            </section>
+              </section>
+            </div>
           </div>
         </aside>
       </div>
@@ -458,8 +569,8 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
       >
         <p className="settings-confirm-lead">Delete all local builds and preferences on this device?</p>
         <p className="settings-confirm-detail">
-          This clears saved builds, Codex favorites and recents, upgrade targets, simulation and compare
-          settings, and other local preferences. This cannot be undone.
+          This clears saved builds, Codex favorites and recents, upgrade targets, simulation, optimizer,
+          Playbook, Advisor and compare settings, and other local preferences. This cannot be undone.
         </p>
       </Modal>
     </>

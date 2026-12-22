@@ -8,7 +8,7 @@ import {
 import { useAppData } from '../../../lib/data';
 import { useBuilds } from '../../../lib/store';
 import { evaluateBuild, formatDamage } from '../../../lib/sim/evaluate';
-import { ATLAS_STAGE_META } from '../../../lib/atlasGuides';
+import { STAGE_META } from '../../../lib/stagePresets';
 import { GEAR_POLICIES, PARTNER_POOL_SCOPES, type OptimizerCandidateResultV2 } from '../../../lib/sim/optimizerTypes';
 import type { AppData, Build, DataIndexes } from '../../../lib/types';
 import {
@@ -234,7 +234,7 @@ function ResultHeader({
             {request.acquisition.hardMaxRd != null && <Chip tone="info">Hard RD ≤ {request.acquisition.hardMaxRd}</Chip>}
             {request.acquisition.maxCost != null && <Chip tone="info">Cost cap ≤ {fmtInt(request.acquisition.maxCost)}</Chip>}
             <Chip>Spec · {result.chosenSpecName ?? 'Any'}</Chip>
-            {result.stageId && <Chip tone="violet">Stage · {ATLAS_STAGE_META[result.stageId]?.label ?? result.stageId}</Chip>}
+            {result.stageId && <Chip tone="violet">Stage · {STAGE_META[result.stageId]?.label ?? result.stageId}</Chip>}
             {result.gearCaps && (
               <Chip tone="violet" title={gearCapsSummary(result.gearCaps)}>Gear caps active</Chip>
             )}
@@ -316,7 +316,6 @@ function ResultHeader({
           </select>
         </label>
         <div className="opt-meta">
-          <span><strong>Max effort</strong> full plan</span>
           <span><strong>{fmtInt(result.judged)}</strong> candidates evaluated</span>
           <span><strong>{fmtInt(result.evaluatedCreatures)}</strong> creatures scored</span>
           <span><strong>{fmtInt(result.poolSize ?? 0)}</strong> in pool{result.shortlistSize != null ? ` · ${result.shortlistSize} shortlist` : ''}</span>
@@ -1522,7 +1521,7 @@ export function OptimizeResultPanel({
             {(result.stageId || result.gearCaps) && (
               <li>
                 <strong>Stage / gear caps:</strong>{' '}
-                {result.stageId ? `${ATLAS_STAGE_META[result.stageId]?.stageLabel ?? result.stageId} preset` : 'Explicit gear caps'}
+                {result.stageId ? `${STAGE_META[result.stageId]?.stageLabel ?? result.stageId} preset` : 'Explicit gear caps'}
                 {result.gearCaps ? ` — ${gearCapsSummary(result.gearCaps)}` : ''} (planning envelope, not a game restriction).
               </li>
             )}
@@ -1574,8 +1573,8 @@ export function OptimizeResultPanel({
         <Info size={14} aria-hidden="true" />
         <p>
           Suggestions are never applied automatically. Save as new build creates a separate build; the original stays
-          unchanged. Snapshot settings travel in Compare links and are not written to global SimOptions unless
-          “Save settings globally (explicit)” is used.
+          unchanged. Snapshot settings travel in Compare links and are not written to global SimOptions; edit global
+          Sim defaults in Settings instead.
         </p>
       </div>
     </>

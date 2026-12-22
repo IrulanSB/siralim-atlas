@@ -58,10 +58,45 @@ export interface TutorialTimeline {
   cuts: Record<CutId, TutorialCut>;
 }
 
-export const TIMELINE = timelineJson as unknown as TutorialTimeline;
 export const CUT_IDS: readonly CutId[] = ['highlight', 'full'];
 export const DEFAULT_CUT: CutId = 'highlight';
 export const MEDIA_DIR = 'media/tutorial';
+
+/**
+ * Timeline chapter routes are validated against live routes. Older timelines may still
+ * contain retired routes (Atlas guides, legacy /data, legacy /submit); remap those links
+ * safely so chapter links never point at a dead page.
+ */
+export function sanitizeTutorialRoute(route: string): string {
+  const raw = String(route ?? '').trim() || '/';
+  if (raw.startsWith('/guides')) return '/';
+  if (raw === '/data' || raw.startsWith('/data?') || raw.startsWith('/data#')) return '/codex?tab=data';
+  if (raw === '/submit' || raw.startsWith('/submit?')) return '/';
+  if (raw.startsWith('/?')) {
+    const query = new URLSearchParams(raw.slice(2));
+    if (query.get('tab') === 'guides') return '/';
+  }
+  return raw;
+}
+
+function sanitizeChapter(chapter: TutorialChapter): TutorialChapter {
+  const route = sanitizeTutorialRoute(chapter.route);
+  if (route === chapter.route) return chapter;
+  const linkLabel = route === '/codex?tab=data' ? 'Open Data & sources' : 'Open Builds';
+  return { ...chapter, route, linkLabel };
+}
+
+function sanitizeTimeline(raw: TutorialTimeline): TutorialTimeline {
+  const cuts = Object.fromEntries(
+    CUT_IDS.map((id) => {
+      const cut = raw.cuts[id];
+      return [id, { ...cut, chapters: cut.chapters.map(sanitizeChapter) }];
+    }),
+  ) as Record<CutId, TutorialCut>;
+  return { ...raw, cuts };
+}
+
+export const TIMELINE = sanitizeTimeline(timelineJson as unknown as TutorialTimeline);
 
 /** Short two-word labels shown under each cut's title in the switcher. */
 export const CUT_SHORT_TAGLINES: Readonly<Record<CutId, string>> = {
@@ -190,37 +225,33 @@ export interface QuickStartStep {
   linkLabel?: string;
 }
 
-/** 5-step offline quick start (short labels + one-liner copy; works without watching the videos). */
+/** 5-step offline quick start around the current app (short labels + one-liner copy). */
 export const QUICK_START_STEPS: readonly QuickStartStep[] = [
   {
-    title: 'Pick a guide',
-    text: 'Or start from a blank build.',
-    route: '/?tab=guides',
-    linkLabel: 'Browse builds',
+    title: 'Pick or import a build',
+    text: 'Start blank, import a build, or copy Shared.',
+    route: '/',
+    linkLabel: 'Open Builds',
   },
   {
-    title: 'Save or import',
-    text: 'Share codes, links, or .atlas.json.',
-    route: '/?tab=saved',
-    linkLabel: 'Saved builds',
+    title: 'Pick a specialization',
+    text: 'Choose a spec and buy perks in order.',
   },
   {
-    title: 'Shape the party',
-    text: 'Spec, fusions, gear, and rules.',
-    route: '/guides/hell-knight-infernal-vanguard/endgame',
-    linkLabel: 'Open Edit',
+    title: 'Fill traits and fuse inline',
+    text: 'Edit traits, fusions, gear, and gems inline.',
   },
   {
-    title: 'Test and optimize',
-    text: 'Simulate, auto-optimize, then compare.',
+    title: 'Simulate and replay',
+    text: 'Test a fight, replay turns, and compare.',
     route: '/compare',
     linkLabel: 'Open Compare',
   },
   {
-    title: 'Upgrade and submit',
-    text: 'Next stage, print, and share.',
-    route: '/submit',
-    linkLabel: 'Open Submit',
+    title: 'Playbook and submit',
+    text: 'Print a Playbook or submit from a build row.',
+    route: '/',
+    linkLabel: 'Open Builds',
   },
 ];
 
@@ -247,11 +278,3 @@ export function downloadsForCut(cut: TutorialCut): DownloadItem[] {
   ];
 }
 
-/** Total chapters/stage counts quoted in copy (kept as constants for tests + UI). */
-export const GUIDE_FACTS = {
-  guides: 12,
-  stages: 60,
-  creatures: 1362,
-  spells: 747,
-  scenarios: 708,
-} as const;

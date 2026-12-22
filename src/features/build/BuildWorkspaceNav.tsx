@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  ArrowUpRight, BarChart3, Combine, FileText, FlaskConical, PencilRuler, Scale,
+  ArrowUpRight, BarChart3, FileText, FlaskConical, PencilRuler, Scale,
 } from 'lucide-react';
 import type { Build } from '../../lib/types';
 import './buildnav.css';
@@ -27,8 +27,9 @@ type GliderVars = CSSProperties & {
 const EMPTY_GLIDER: GliderVars = { '--glider-x': '0px', '--glider-w': '0px', '--glider-o': 0 };
 
 /**
- * Shared build workspace bar: build name, Edit · Fusion · Numbers · Optimize · Upgrade · Playbook · Compare,
- * optional status. The active tab's gold underline is a measured sliding glider (reduced-motion safe).
+ * Shared build workspace bar: build name, Edit · Numbers · Optimize · Upgrade · Playbook · Compare,
+ * optional status. Fusion lives inline in the Edit sheet (no Fusion tab). The active tab's
+ * brass underline is a measured sliding glider (reduced-motion safe).
  */
 export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
   const base = `/build/${build.id}`;
@@ -38,7 +39,6 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
 
   const tabs: { to: string; label: string; icon: ReactNode; end?: boolean }[] = [
     { to: base, label: 'Edit', icon: <PencilRuler size={13} aria-hidden="true" />, end: true },
-    { to: `${base}/fusion`, label: 'Fusion', icon: <Combine size={13} aria-hidden="true" /> },
     { to: `${base}/numbers`, label: 'Numbers', icon: <BarChart3 size={13} aria-hidden="true" /> },
     { to: `${base}/optimize`, label: 'Optimize', icon: <FlaskConical size={13} aria-hidden="true" /> },
     { to: `${base}/upgrade`, label: 'Upgrade', icon: <ArrowUpRight size={13} aria-hidden="true" /> },

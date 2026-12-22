@@ -55,8 +55,8 @@ function looksLikeConfig(v: unknown): v is OptimizeConfig {
 }
 
 /**
- * Load the last optimizer config for a build, falling back to the global last config.
- * Returns null when nothing usable is stored.
+ * Load the last optimizer config for a build, falling back to the global defaults config
+ * managed in Settings (`atlas.optimize.config.global.v1`). Returns null when nothing usable is stored.
  */
 export function loadOptimizeConfig(buildId: string, storage: StorageLike | null = defaultStorage()): OptimizeConfig | null {
   if (!storage) return null;
@@ -67,19 +67,47 @@ export function loadOptimizeConfig(buildId: string, storage: StorageLike | null 
   return null;
 }
 
-/** Save the last optimizer config per build AND as the global fallback. */
-export function saveOptimizeConfig(buildId: string, config: OptimizeConfig, storage: StorageLike | null = defaultStorage()): boolean {
-  if (!storage) return false;
-  const okBuild = writeJson(storage, configBuildKey(buildId), config);
-  const okGlobal = writeJson(storage, OPTIMIZE_CONFIG_GLOBAL_KEY, config);
-  return okBuild || okGlobal;
+export interface SaveOptimizeConfigOptions {
+  /** Also write the global defaults key (Settings owns this; page saves must leave it false). */
+  writeGlobal?: boolean;
 }
 
-/** Reset config persistence for a build and the global fallback (named presets/results are kept). */
+function isSaveOptimizeConfigOptions(value: unknown): value is SaveOptimizeConfigOptions {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+    && typeof (value as StorageLike).getItem !== 'function';
+}
+
+/**
+ * Save a per-build optimizer override. Leaves the global Settings defaults untouched unless
+ * `writeGlobal` is explicitly requested (kept for callers/tests that intentionally update it).
+ */
+export function saveOptimizeConfig(
+  buildId: string,
+  config: OptimizeConfig,
+  storageOrOptions: StorageLike | null | SaveOptimizeConfigOptions = defaultStorage(),
+  maybeOptions: SaveOptimizeConfigOptions = {},
+): boolean {
+  const options = isSaveOptimizeConfigOptions(storageOrOptions) ? storageOrOptions : maybeOptions;
+  const storage = isSaveOptimizeConfigOptions(storageOrOptions) ? defaultStorage() : storageOrOptions;
+  if (!storage) return false;
+  const okBuild = writeJson(storage, configBuildKey(buildId), config);
+  if (options.writeGlobal === true) {
+    const okGlobal = writeJson(storage, OPTIMIZE_CONFIG_GLOBAL_KEY, config);
+    return okBuild || okGlobal;
+  }
+  return okBuild;
+}
+
+/** Write only the global optimizer defaults key (used by Settings/callers that own global defaults). */
+export function saveGlobalOptimizeConfig(config: OptimizeConfig, storage: StorageLike | null = defaultStorage()): boolean {
+  if (!storage) return false;
+  return writeJson(storage, OPTIMIZE_CONFIG_GLOBAL_KEY, config);
+}
+
+/** Clear a build's per-build override so it falls back to global defaults (named presets/results kept). */
 export function resetOptimizeConfig(buildId: string, storage: StorageLike | null = defaultStorage()): void {
   if (!storage) return;
   try { storage.removeItem(configBuildKey(buildId)); } catch { /* ignore */ }
-  try { storage.removeItem(OPTIMIZE_CONFIG_GLOBAL_KEY); } catch { /* ignore */ }
 }
 
 export interface OptimizePreset {

@@ -1,4 +1,4 @@
-import type { GemPlan, GemProp, PickerItem } from './types';
+import type { AppData, DataIndexes, GemPlan, GemProp, PickerItem } from './types';
 import type { IconKind } from './gameIcons';
 import { rankSearch, tokenizeQuery } from './searchText';
 
@@ -667,4 +667,477 @@ export function applyPickerQuickFilters(input: PickerQuickFilterInput): PickerIt
   }
   if (input.query && input.query.trim() !== '') return rankPickerItems(list, input.query);
   return list;
+}
+
+// ---------------------------------------------------------------------------
+// Creature picker search index, filters and sorts (single-pass, 1,362 rows)
+// ---------------------------------------------------------------------------
+
+export interface CreatureSourceOption {
+  id: string;
+  label: string;
+}
+
+/** Human labels for the acquisition kinds found on creatures (Source facet). */
+export const CREATURE_SOURCE_OPTIONS: readonly CreatureSourceOption[] = [
+  { id: 'starter', label: 'Starter' },
+  { id: 'realm', label: 'Wild encounter' },
+  { id: 'gotg', label: 'Gate of the Gods' },
+  { id: 'godShop', label: 'God Shop' },
+  { id: 'exotic', label: 'Otherworld Portal' },
+  { id: 'guild', label: 'Guild' },
+  { id: 'arena', label: 'Arena Shop' },
+  { id: 'special', label: 'Special' },
+  { id: 'stardust', label: 'Stardust' },
+];
+
+const CREATURE_SOURCE_LABEL: Record<string, string> = Object.fromEntries(
+  CREATURE_SOURCE_OPTIONS.map((o) => [o.id, o.label]),
+);
+
+/** Precomputed normalized search entry for one creature. Built once per data snapshot. */
+export interface CreatureSearchEntry {
+  id: string;
+  /** Original data order (stable tie-breaker). */
+  order: number;
+  name: string;
+  nameLower: string;
+  nameTokens: string[];
+  klass: string;
+  family: string;
+  race: string;
+  traitId: string;
+  traitName: string;
+  traitNameLower: string;
+  traitText: string;
+  traitTextLower: string;
+  material: string;
+  materialLower: string;
+  themeIds: string[];
+  sourceKinds: string[];
+  sourceLabels: string[];
+  realmDepth: number | null;
+  total: number | null;
+  hp: number | null;
+  attack: number | null;
+  intelligence: number | null;
+  defense: number | null;
+  speed: number | null;
+  sprite: string | null;
+  isNew2_0: boolean;
+  traitDoesNotStack: boolean;
+  /** Lowercased catch-all text: name, class, family, race, trait, material, sources, themes. */
+  haystack: string;
+  /** Lowercased meta-only text (class/family/race/source/theme). */
+  metaLower: string;
+}
+
+export interface CreatureSearchIndex {
+  entries: CreatureSearchEntry[];
+  byId: Map<string, CreatureSearchEntry>;
+  classes: string[];
+  families: string[];
+  races: string[];
+  sources: CreatureSourceOption[];
+}
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function splitNameTokens(lower: string): string[] {
+  return lower.split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+/**
+ * Build the normalized search index for every creature in the snapshot.
+ * Pure and deterministic; components memoize the result (see `getCreatureSearchIndex`).
+ */
+export function buildCreatureSearchIndex(data: Pick<AppData, 'creatures'>, index: DataIndexes): CreatureSearchIndex {
+  const entries: CreatureSearchEntry[] = [];
+  const familySet = new Set<string>();
+  const raceSet = new Set<string>();
+  const classSet = new Set<string>();
+  const sourceSet = new Set<string>();
+
+  data.creatures.forEach((c, order) => {
+    const trait = index.traitById.get(c.traitId);
+    const traitName = c.traitName || trait?.name || '';
+    const traitText = trait?.text ?? '';
+    const material = trait?.materialName || c.materialName || '';
+    const innate = `${traitName} ${traitText}`;
+    const themeIds = creatureThemeIds(innate, c);
+    const sourceKinds: string[] = [];
+    for (const claim of c.acquisition ?? []) {
+      if (claim?.kind && !sourceKinds.includes(claim.kind)) {
+        sourceKinds.push(claim.kind);
+        sourceSet.add(claim.kind);
+      }
+    }
+    const sourceLabels = sourceKinds.map((k) => CREATURE_SOURCE_LABEL[k] ?? k);
+    const themeLabels = themeIds.map((id) => CREATURE_THEMES.find((t) => t.id === id)?.label ?? id);
+    const metaLower = [c.klass, c.family, c.race, ...sourceKinds, ...sourceLabels, ...themeIds, ...themeLabels, 'wbtheme', c.isNew2_0 ? '2.0 new' : '']
+      .filter(Boolean).join(' ').toLowerCase();
+    const nameLower = c.name.toLowerCase();
+    const traitNameLower = traitName.toLowerCase();
+    const traitTextLower = traitText.toLowerCase();
+    const materialLower = material.toLowerCase();
+    const haystack = [
+      nameLower, metaLower, traitNameLower, traitTextLower, materialLower,
+    ].filter(Boolean).join(' ');
+    if (c.family) familySet.add(c.family);
+    if (c.race) raceSet.add(c.race);
+    if (c.klass) classSet.add(c.klass);
+    const stats = c.hasStats && c.baseStats ? c.baseStats : null;
+    entries.push({
+      id: c.id,
+      order,
+      name: c.name,
+      nameLower,
+      nameTokens: splitNameTokens(nameLower),
+      klass: c.klass || '',
+      family: c.family || '',
+      race: c.race || '',
+      traitId: c.traitId || '',
+      traitName,
+      traitNameLower,
+      traitText,
+      traitTextLower,
+      material,
+      materialLower,
+      themeIds,
+      sourceKinds,
+      sourceLabels,
+      realmDepth: finiteOrNull(c.realmDepth),
+      total: finiteOrNull(stats?.total),
+      hp: finiteOrNull(stats?.health),
+      attack: finiteOrNull(stats?.attack),
+      intelligence: finiteOrNull(stats?.intelligence),
+      defense: finiteOrNull(stats?.defense),
+      speed: finiteOrNull(stats?.speed),
+      sprite: c.sprite ?? null,
+      isNew2_0: !!c.isNew2_0,
+      traitDoesNotStack: !!trait?.doesNotStack,
+      haystack,
+      metaLower,
+    });
+  });
+
+  const collator = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' }) || a.localeCompare(b);
+  const classes = [...classSet].sort((a, b) => {
+    const orderList = ['Chaos', 'Death', 'Life', 'Nature', 'Sorcery'];
+    const ai = orderList.indexOf(a);
+    const bi = orderList.indexOf(b);
+    if (ai >= 0 || bi >= 0) return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+    return collator(a, b);
+  });
+  return {
+    entries,
+    byId: new Map(entries.map((e) => [e.id, e])),
+    classes,
+    families: [...familySet].sort(collator),
+    races: [...raceSet].sort(collator),
+    sources: CREATURE_SOURCE_OPTIONS.filter((o) => sourceSet.has(o.id)),
+  };
+}
+
+/** Lowercased whitespace query terms (empty array for a blank query). */
+export function creatureQueryTerms(query: string): string[] {
+  return query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Score one creature entry against query terms. Returns -1 when any term is missing.
+ * Single pass: exact/prefix name hits outrank trait-name, trait-text, material and meta hits.
+ */
+export function scoreCreatureEntry(entry: CreatureSearchEntry, terms: readonly string[], joined = ''): number {
+  if (terms.length === 0) return 0;
+  const full = joined || terms.join(' ');
+  let score = 0;
+  for (const term of terms) {
+    let hit = 0;
+    if (entry.nameLower === term) hit = 1400;
+    else if (entry.nameLower.startsWith(term)) hit = 900;
+    else if (entry.nameLower.includes(term)) hit = 640;
+    else if (entry.nameTokens.some((t) => t.startsWith(term))) hit = 520;
+    else if (entry.traitNameLower.includes(term)) hit = 220;
+    else if (entry.traitTextLower.includes(term)) hit = 110;
+    else if (entry.materialLower.includes(term)) hit = 70;
+    else if (entry.metaLower.includes(term)) hit = 45;
+    else if (entry.haystack.includes(term)) hit = 20;
+    else return -1;
+    score += hit;
+  }
+  if (entry.nameLower === full) score += 400;
+  else if (entry.nameLower.startsWith(full)) score += 220;
+  else if (entry.nameLower.includes(full)) score += 120;
+  else if (terms.length > 1 && terms.every((t) => entry.nameLower.includes(t))) score += 80;
+  // Later data index is a tiny deterministic tie-breaker only (never dominates real hits).
+  return score - entry.order * 0.0001;
+}
+
+export type CreatureUsageFilter =
+  | 'all'
+  | 'in-party'
+  | 'not-in-party'
+  | 'unused-in-party'
+  | 'unused-as-partner'
+  | 'not-in-roster';
+
+export interface CreatureUsageOption {
+  value: CreatureUsageFilter;
+  label: string;
+}
+
+/** Usage choices appropriate for the picker context (primary creature vs fusion partner). */
+export function creatureUsageOptions(kind: 'creature' | 'fusion'): CreatureUsageOption[] {
+  if (kind === 'fusion') {
+    return [
+      { value: 'all', label: 'All creatures' },
+      { value: 'unused-as-partner', label: 'Unused as partner' },
+      { value: 'in-party', label: 'In party' },
+      { value: 'not-in-party', label: 'Not in party' },
+    ];
+  }
+  return [
+    { value: 'all', label: 'All creatures' },
+    { value: 'unused-in-party', label: 'Unused in party' },
+    { value: 'in-party', label: 'In party' },
+    { value: 'not-in-party', label: 'Not in party' },
+    { value: 'not-in-roster', label: 'Not in roster' },
+  ];
+}
+
+export interface CreatureFilterState {
+  query: string;
+  klass: string;
+  family: string;
+  race: string;
+  theme: string;
+  source: string;
+  usage: CreatureUsageFilter;
+  minTotal: string;
+  minHp: string;
+  minAttack: string;
+  minSpeed: string;
+}
+
+export const DEFAULT_CREATURE_FILTERS: CreatureFilterState = {
+  query: '',
+  klass: 'all',
+  family: 'all',
+  race: 'all',
+  theme: 'all',
+  source: 'all',
+  usage: 'all',
+  minTotal: '',
+  minHp: '',
+  minAttack: '',
+  minSpeed: '',
+};
+
+/** Parse a stat-minimum input into a non-negative integer, or null when blank/invalid. */
+export function parseMinStat(raw: string | number | null | undefined): number | null {
+  if (raw == null) return null;
+  const trimmed = String(raw).trim();
+  if (trimmed === '') return null;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(0, Math.floor(n));
+}
+
+export interface CreatureUsageContext {
+  /** Creature id -> slot indices where it is the primary creature. */
+  primarySlots: ReadonlyMap<string, number[]>;
+  /** Creature id -> slot indices where it is the fusion partner. */
+  fusionSlots: ReadonlyMap<string, number[]>;
+  /** Creature ids already used as a fusion partner in another slot (excludes the current slot). */
+  usedAsPartnerOther: ReadonlySet<string>;
+  /** Any creature used as primary or partner anywhere in the party. */
+  inPartyIds: ReadonlySet<string>;
+  /** Creatures used as a primary creature anywhere in the party. */
+  rosterIds: ReadonlySet<string>;
+}
+
+export function creatureUsageMatches(entry: CreatureSearchEntry, usage: CreatureUsageFilter, ctx: CreatureUsageContext): boolean {
+  switch (usage) {
+    case 'in-party': return ctx.inPartyIds.has(entry.id);
+    case 'not-in-party': return !ctx.inPartyIds.has(entry.id);
+    case 'unused-in-party': return !ctx.inPartyIds.has(entry.id);
+    case 'unused-as-partner': return !ctx.usedAsPartnerOther.has(entry.id);
+    case 'not-in-roster': return !ctx.rosterIds.has(entry.id);
+    case 'all':
+    default: return true;
+  }
+}
+
+export type CreatureSortId =
+  | 'auto'
+  | 'name-asc'
+  | 'total-desc'
+  | 'hp-desc'
+  | 'attack-desc'
+  | 'intelligence-desc'
+  | 'defense-desc'
+  | 'speed-desc'
+  | 'realm-asc'
+  | 'realm-desc'
+  | 'trait-asc';
+
+export interface CreatureSortOption {
+  id: CreatureSortId;
+  label: string;
+}
+
+export const CREATURE_SORT_OPTIONS: readonly CreatureSortOption[] = [
+  { id: 'auto', label: 'Relevance (auto)' },
+  { id: 'name-asc', label: 'Name A–Z' },
+  { id: 'total-desc', label: 'Total stats' },
+  { id: 'hp-desc', label: 'HP' },
+  { id: 'attack-desc', label: 'Attack' },
+  { id: 'intelligence-desc', label: 'Intelligence' },
+  { id: 'defense-desc', label: 'Defense' },
+  { id: 'speed-desc', label: 'Speed' },
+  { id: 'realm-asc', label: 'Realm Depth (early → deep)' },
+  { id: 'realm-desc', label: 'Realm Depth (deep → early)' },
+  { id: 'trait-asc', label: 'Trait A–Z' },
+];
+
+export function compareCreatureName(a: CreatureSearchEntry, b: CreatureSearchEntry): number {
+  return a.nameLower.localeCompare(b.nameLower) || a.name.localeCompare(b.name) || a.order - b.order;
+}
+
+function compareCreatureMetric(
+  a: CreatureSearchEntry,
+  b: CreatureSearchEntry,
+  pick: (e: CreatureSearchEntry) => number | null,
+  direction: 'asc' | 'desc',
+): number {
+  const av = pick(a);
+  const bv = pick(b);
+  if (av == null && bv == null) return compareCreatureName(a, b);
+  if (av == null) return 1;
+  if (bv == null) return -1;
+  if (av !== bv) return direction === 'desc' ? bv - av : av - bv;
+  return compareCreatureName(a, b);
+}
+
+/** First pass: apply every active filter and score query matches in one loop over the index. */
+export function filterCreatureEntries(
+  index: CreatureSearchIndex,
+  filters: CreatureFilterState,
+  usage: CreatureUsageContext,
+  recentIds?: ReadonlySet<string>,
+): { entry: CreatureSearchEntry; score: number }[] {
+  const terms = creatureQueryTerms(filters.query);
+  const joined = terms.join(' ');
+  const hasQuery = terms.length > 0;
+  const minTotal = parseMinStat(filters.minTotal);
+  const minHp = parseMinStat(filters.minHp);
+  const minAttack = parseMinStat(filters.minAttack);
+  const minSpeed = parseMinStat(filters.minSpeed);
+  const hasStatMin = minTotal != null || minHp != null || minAttack != null || minSpeed != null;
+  const { klass, family, race, theme, source, usage: usageFilter } = filters;
+  const out: { entry: CreatureSearchEntry; score: number }[] = [];
+
+  for (const entry of index.entries) {
+    if (klass !== 'all' && entry.klass !== klass) continue;
+    if (family !== 'all' && entry.family !== family) continue;
+    if (race !== 'all' && entry.race !== race) continue;
+    if (theme !== 'all' && !entry.themeIds.includes(theme as CreatureThemeId)) continue;
+    if (source !== 'all' && !entry.sourceKinds.includes(source)) continue;
+    if (usageFilter !== 'all' && !creatureUsageMatches(entry, usageFilter, usage)) continue;
+    if (recentIds && !recentIds.has(entry.id)) continue;
+    if (hasStatMin) {
+      if (minTotal != null && (entry.total == null || entry.total < minTotal)) continue;
+      if (minHp != null && (entry.hp == null || entry.hp < minHp)) continue;
+      if (minAttack != null && (entry.attack == null || entry.attack < minAttack)) continue;
+      if (minSpeed != null && (entry.speed == null || entry.speed < minSpeed)) continue;
+    }
+    if (hasQuery) {
+      // Every query term must appear somewhere in the precomputed haystack before scoring.
+      let all = true;
+      for (const term of terms) {
+        if (!entry.haystack.includes(term)) { all = false; break; }
+      }
+      if (!all) continue;
+      const score = scoreCreatureEntry(entry, terms, joined);
+      if (score < 0) continue;
+      out.push({ entry, score });
+    } else {
+      out.push({ entry, score: 0 });
+    }
+  }
+  return out;
+}
+
+/** Second pass: sort filtered rows. Relevance applies when searching with the `auto` sort. */
+export function sortCreatureRows(
+  rows: { entry: CreatureSearchEntry; score: number }[],
+  sortId: CreatureSortId,
+  searching: boolean,
+): { entry: CreatureSearchEntry; score: number }[] {
+  const list = rows.slice();
+  const byName = (a: { entry: CreatureSearchEntry }, b: { entry: CreatureSearchEntry }) => compareCreatureName(a.entry, b.entry);
+  if (searching && (sortId === 'auto' || (sortId as string) === 'relevance')) {
+    return list.sort((a, b) => b.score - a.score || byName(a, b));
+  }
+  switch (sortId) {
+    case 'name-asc':
+      return list.sort(byName);
+    case 'total-desc':
+      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.total, 'desc'));
+    case 'hp-desc':
+      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.hp, 'desc'));
+    case 'attack-desc':
+      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.attack, 'desc'));
+    case 'intelligence-desc':
+      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.intelligence, 'desc'));
+    case 'defense-desc':
+      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.defense, 'desc'));
+    case 'speed-desc':
+      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.speed, 'desc'));
+    case 'realm-asc':
+      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.realmDepth, 'asc'));
+    case 'realm-desc':
+      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.realmDepth, 'desc'));
+    case 'trait-asc':
+      return list.sort((a, b) => a.entry.traitNameLower.localeCompare(b.entry.traitNameLower)
+        || a.entry.traitName.localeCompare(b.entry.traitName)
+        || byName(a, b));
+    case 'auto':
+    default:
+      return list.sort(byName);
+  }
+}
+
+/** Filter + sort in two tight passes; returns the ordered entries. */
+export function queryCreatureEntries(
+  index: CreatureSearchIndex,
+  filters: CreatureFilterState,
+  usage: CreatureUsageContext,
+  sortId: CreatureSortId = 'auto',
+  recentIds?: ReadonlySet<string>,
+): CreatureSearchEntry[] {
+  const searching = creatureQueryTerms(filters.query).length > 0;
+  const rows = filterCreatureEntries(index, filters, usage, recentIds);
+  return sortCreatureRows(rows, sortId, searching).map((r) => r.entry);
+}
+
+/** Number of active creature filters (for the Reset filters label). Query counts as one. */
+export function countActiveCreatureFilters(filters: CreatureFilterState, recentOnly: boolean): number {
+  let n = 0;
+  if (filters.query.trim() !== '') n += 1;
+  if (filters.klass !== 'all') n += 1;
+  if (filters.family !== 'all') n += 1;
+  if (filters.race !== 'all') n += 1;
+  if (filters.theme !== 'all') n += 1;
+  if (filters.source !== 'all') n += 1;
+  if (filters.usage !== 'all') n += 1;
+  if (parseMinStat(filters.minTotal) != null) n += 1;
+  if (parseMinStat(filters.minHp) != null) n += 1;
+  if (parseMinStat(filters.minAttack) != null) n += 1;
+  if (parseMinStat(filters.minSpeed) != null) n += 1;
+  if (recentOnly) n += 1;
+  return n;
 }

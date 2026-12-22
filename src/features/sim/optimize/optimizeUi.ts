@@ -37,6 +37,17 @@ export function fmtScore(n: number): string {
   return Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 
+/** Compact elapsed label for running background jobs (e.g. "4.2s", "12s", "1m 5s"). */
+export function formatJobElapsed(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '0.0s';
+  if (ms < 60000) {
+    const sec = ms / 1000;
+    return `${sec < 10 ? sec.toFixed(1) : Math.round(sec)}s`;
+  }
+  const totalSec = Math.round(ms / 1000);
+  return `${Math.floor(totalSec / 60)}m ${totalSec % 60}s`;
+}
+
 export function fusionPolicyLabel(policy: FusionPolicy | string | null | undefined): string {
   const id = policy ?? 'prefer';
   return FUSION_POLICIES.find((p) => p.id === id)?.label ?? 'Prefer fusions';

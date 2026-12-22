@@ -517,6 +517,61 @@ export interface MetaData {
 // ---------------------------------------------------------------------------
 // Shared builds (owner-approved public submissions only)
 // ---------------------------------------------------------------------------
+/** Optional deterministic-engine evidence summary attached to approved shared records. */
+export interface SharedBuildEvidence {
+  kind: 'simulated';
+  generatedAt: string;
+  dataVersion: string;
+  coverage: {
+    exact: number;
+    approx: number;
+    unmodeled: number;
+    exactPct: number;
+    approxPct: number;
+    modeledPct: number;
+    unmodeledPct: number;
+  };
+  dummy: {
+    expectedDamage: number;
+    ttkTurns: number | null;
+    speed: number;
+    consistencyPct: number;
+  };
+  enemy: {
+    survivabilityPct: number;
+    control: number;
+    reliabilityPct: number;
+    ttkTurns: number | null;
+    enemyHpRemainingPct?: number;
+  };
+  score?: number;
+  assumptionsCount?: number;
+}
+
+/** Optional GitHub issue reaction snapshot (submission issue only). */
+export interface SharedBuildReactions {
+  up: number;
+  down: number;
+  heart: number;
+  laugh: number;
+  hooray: number;
+  confused: number;
+  rocket: number;
+  eyes: number;
+  total: number;
+  net: number;
+  capturedAt: string;
+}
+
+/** One published revision entry recorded on a revised shared build. */
+export interface SharedBuildRevision {
+  revision: number;
+  submissionId?: string;
+  approvedAt?: string;
+  supersedes?: string;
+  title?: string;
+}
+
 export interface SharedBuildExtras {
   fusionCount: number;
   anointmentCount: number;
@@ -574,6 +629,16 @@ export interface SharedBuildRecord {
   reviewedAt: string;
   approvedAt: string;
   publishedRevision: number;
+  /** Submission GitHub issue number; reactions from pending carry over to the approved build. */
+  issueNumber?: number;
+  /** Optional simulated-engine evidence summary (not a verified game measurement). */
+  evidence?: SharedBuildEvidence;
+  /** Optional bundled/snapshot GitHub reaction counts (offline fallback). */
+  reactions?: SharedBuildReactions;
+  /** Optional slug/id/ref of the revision this record supersedes. */
+  supersedes?: string;
+  /** Optional compact revision history. */
+  revisionHistory?: SharedBuildRevision[];
   /** Optional source post/video. */
   sourceUrl?: string | null;
   /** Optional provenance planner link. */
@@ -595,102 +660,13 @@ export interface SharedBuildLibrary {
 }
 
 // ---------------------------------------------------------------------------
-// Atlas builds (curated build guides — separate from Shared builds)
+// Stage planning presets (shared by optimizer stage presets and Upgrade targets)
 // ---------------------------------------------------------------------------
-export type AtlasGuideStageId = 'early' | 'mid' | 'late' | 'gate' | 'endgame';
-export type AtlasGuideDifficulty = 'beginner' | 'intermediate' | 'advanced';
-export type AtlasGuideVerification = 'simulated' | 'in-game' | 'mixed';
-export type AtlasGuideEngineSupport = 'strong' | 'moderate' | 'partial' | 'design-first';
+/** Stage planning preset id: Early / Mid / Late / Gate / Endgame. */
+export type StagePresetId = 'early' | 'mid' | 'late' | 'gate' | 'endgame';
 
-/** Shared commentary keys used by Shared builds, Atlas guide stages and guide origins. */
-export interface GuideCommentary {
-  turnOrder: string;
-  macros: string;
-  statPriorities: string;
-  matchups: string;
-  weakness: string;
-  whenToUse: string;
-  gate: string;
-  mandatory: string;
-  anointNotes: string;
-  relicNotes: string;
-  changelog: string;
-}
-
-export type GuideCommentaryKey = keyof GuideCommentary;
-
-export interface AtlasGuideEvidenceOptimizer {
-  dummyDamage?: number;
-  enemySurvivabilityPct?: number;
-  coveragePct?: number;
-  objectives?: string[];
-  notes?: string[];
-}
-
-export interface AtlasGuideEvidenceSim {
-  horizonTurns?: number;
-  clearedScenarios?: string[];
-  failedScenarios?: string[];
-  notes?: string[];
-}
-
-export interface AtlasGuideEvidence {
-  verification: AtlasGuideVerification;
-  dataVersion: string;
-  summary: string;
-  rd?: number | null;
-  scenarioIds?: string[];
-  engineSupport?: AtlasGuideEngineSupport;
-  knownModelGaps?: string[];
-  optimizer?: AtlasGuideEvidenceOptimizer;
-  sim?: AtlasGuideEvidenceSim;
-}
-
-export interface AtlasGuideStage {
-  id: AtlasGuideStageId;
-  /** Realm Depth target within the stage planning band. */
-  rdTarget: number;
-  headline: string;
-  summary: string;
-  goals: string[];
-  changes?: string[];
-  tips?: string[];
-  commentary?: Partial<GuideCommentary>;
-  upgradePriority?: string[];
-  /** Full build snapshot for this stage (partial parties allowed before endgame; pristine empty slots). */
-  build: Build;
-}
-
-export interface AtlasGuideRecord {
-  /** Stable id, e.g. "atlas:hell-knight-blazing-bruiser". */
-  id: string;
-  slug: string;
-  name: string;
-  specializationId: string;
-  specName: string;
-  tags: string[];
-  difficulty: AtlasGuideDifficulty;
-  summary: string;
-  overview: string;
-  commentary: GuideCommentary;
-  stages: AtlasGuideStage[];
-  evidence: AtlasGuideEvidence;
-  curator: string;
-  revision: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface AtlasGuideLibrary {
-  meta: {
-    schemaVersion: number;
-    generatedAt: string;
-    count: number;
-    reviewPolicy: string;
-    note: string;
-  };
-  guides: AtlasGuideRecord[];
-}
+/** @deprecated compatibility alias for StagePresetId (stage preset vocabulary). */
+export type AtlasGuideStageId = StagePresetId;
 
 export interface AppData {
   meta: MetaData;
@@ -708,8 +684,6 @@ export interface AppData {
   rules: RulesData;
   sharedBuilds: SharedBuildLibrary;
   scenarios: ScenariosData;
-  /** Optional curated Atlas build guides shard; older data trees may omit it. */
-  atlasGuides?: AtlasGuideLibrary;
 }
 
 export interface DataIndexes {
@@ -729,7 +703,6 @@ export interface DataIndexes {
   artifactTypeById: Map<string, ArtifactType>;
   sharedBuildById?: Map<string, SharedBuildRecord>;
   scenarioById: Map<string, ScenarioDef>;
-  atlasGuideById?: Map<string, AtlasGuideRecord>;
 }
 
 // ---------------------------------------------------------------------------
@@ -787,10 +760,6 @@ export interface Build {
   isSample?: boolean;
   /** Approved shared build this copy was made from; drives its origin links and guide header. */
   originSharedId?: string;
-  /** Atlas build guide this build was saved/fully derived from (e.g. "atlas:hell-knight"). */
-  originGuideId?: string;
-  /** Atlas guide stage snapshot the build was saved from / fully matched (e.g. "early"). */
-  originStageId?: AtlasGuideStageId;
   notes: string;
   specializationId: string | null;
   party: PartySlot[];

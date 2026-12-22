@@ -18,7 +18,7 @@ export function installTutorialOverlay() {
   if (!doc.getElementById('tut-zoom-style')) {
     const z = doc.createElement('style');
     z.id = 'tut-zoom-style';
-    z.textContent = '#root{zoom:1.2} #root .topbar-meta{visibility:hidden}';
+    z.textContent = '#root{zoom:1.2} #root .topbar-meta{visibility:hidden} #root .submit-side-inner{max-height:calc((100vh / 1.2) - var(--header-h) - 128px)}';
     doc.documentElement.appendChild(z);
   }
 
@@ -30,7 +30,7 @@ export function installTutorialOverlay() {
   }
   .ov-vignette { position: absolute; inset: 0; background: radial-gradient(125% 105% at 50% 42%, transparent 66%, rgba(3, 4, 8, 0.4) 100%); }
   .ov-chip {
-    position: absolute; top: 9px; right: 16px; display: flex; align-items: center; height: 30px;
+    position: absolute; top: 6px; right: var(--ov-chip-right, 310px); display: flex; align-items: center; height: 30px;
     border-radius: 999px; overflow: hidden; border: 1px solid rgba(215, 178, 106, 0.6);
     background: rgba(9, 10, 14, 0.9); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
     font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
@@ -64,6 +64,13 @@ export function installTutorialOverlay() {
     color: #ffffff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.9), 0 4px 20px rgba(0, 0, 0, 0.9);
   }
   .ov-cap:empty { display: none; }
+  #tut-ov.is-lift .ov-bottom {
+    padding: 96px 86px 48px;
+    background: linear-gradient(180deg, rgba(5, 6, 10, 0) 0%, rgba(5, 6, 10, 0.34) 42%, rgba(5, 6, 10, 0.58) 100%);
+  }
+  #tut-ov.is-lift .ov-cap {
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.95), 0 4px 22px rgba(0, 0, 0, 0.95);
+  }
   .ov-cap em { font-style: normal; color: #ffd98a; }
   .ov-cap.is-pop { animation: ovCapIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
   .ov-cap code { font-family: 'Cascadia Code', Consolas, monospace; font-size: 0.88em; color: #ffe1a3; }
@@ -194,6 +201,8 @@ export function installTutorialOverlay() {
     },
     clearCallout() { callout.hidden = true; },
     showCursor(show) { cursor.classList.toggle('is-hidden', !show); },
+    lift(on) { root.classList.toggle('is-lift', !!on); },
+    chipRight(px) { root.style.setProperty('--ov-chip-right', `${Number(px) || 310}px`); },
   };
 }
 
@@ -270,7 +279,7 @@ export function mobileStageHtml(appUrl) {
     <div class="st-copy">
       <div class="st-kicker" id="st-kicker">Mobile &amp; offline</div>
       <h2 class="st-title" id="st-title">The whole planner,<br><em>in your pocket.</em></h2>
-      <p class="st-sub" id="st-sub">The same app reflows to a 390px phone: compact toolbars, stacked cards and a five-tab bottom nav.</p>
+      <p class="st-sub" id="st-sub">The same app reflows to a 390px phone: compact toolbars, dense rows and a three-tab bottom nav.</p>
       <ul class="st-list" id="st-list"></ul>
       <div class="st-badges" id="st-badges"></div>
     </div>
@@ -374,6 +383,6 @@ export function cardHtml(card, kind) {
       <svg viewBox="0 0 40 40" fill="none"><path d="M20 2.5 35 11v18L20 37.5 5 29V11L20 2.5Z" fill="#d7b26a" stroke="#f0d08c" stroke-width="1.4"/><path d="M15.2 26.5c5.4 1.4 9.4-.9 9.4-5.2 0-4.6-6.4-3.5-7.3-6.5-.5-1.8.8-3.1 3-3.1 1.8 0 3.3.6 4.8 1.8M13.8 29h12" stroke="#17130b" stroke-width="2.4" stroke-linecap="round"/></svg>
       Siralim Atlas Tutorial
     </div>
-    <div class="tag">${isIntro ? 'Feature Tour · Complete Tutorial' : isOutro ? '2.0 · Build Planner & Sourcebook' : 'Siralim Atlas · 2.0'}</div>
+    <div class="tag">${isIntro ? 'Feature Tour · Complete Tutorial' : isOutro ? 'v3.0 · Build Planner & Sourcebook' : 'Siralim Atlas · Tutorial'}</div>
   </body></html>`;
 }

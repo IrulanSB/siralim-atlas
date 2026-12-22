@@ -1,5 +1,5 @@
 import type {
-  AppData, ArtifactMod, ArtifactType, AtlasGuideLibrary, AtlasGuideRecord, CardSet, Creature, DataIndexes, GemProp,
+  AppData, ArtifactMod, ArtifactType, CardSet, Creature, DataIndexes, GemProp,
   Material, Perk, Relic, ScenarioDef, SourceClaim, Spec, Spell, Trait,
 } from '../types';
 
@@ -20,50 +20,16 @@ function loadShard<T>(name: string, baseUrl: string): Promise<T> {
   });
 }
 
-/** Optional shard loader: a missing/broken optional shard falls back to an empty library. */
-async function loadOptionalShard<T>(name: string, baseUrl: string): Promise<T | null> {
-  try {
-    const url = new URL(`data/${name}.json`, baseUrl).href;
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
-  }
-}
-
-export function fallbackAtlasGuideLibrary(): AtlasGuideLibrary {
-  return {
-    meta: {
-      schemaVersion: 1,
-      generatedAt: '',
-      count: 0,
-      reviewPolicy: 'atlas-curated-build-guides',
-      note: 'Atlas builds: curated Atlas build guides compiled from data/guides/*.json. Curated Atlas guides are not player submissions and are separate from Shared builds.',
-    },
-    guides: [],
-  };
-}
-
-function isAtlasGuideLibrary(value: unknown): value is AtlasGuideLibrary {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const obj = value as { meta?: unknown; guides?: unknown };
-  return !!obj.meta && typeof obj.meta === 'object' && !Array.isArray(obj.meta) && Array.isArray(obj.guides);
-}
-
 export async function loadAppData(baseUrl?: string): Promise<AppData> {
   let base = baseUrl;
   if (!base) {
     const loc = typeof window !== 'undefined' ? window.location.href : (typeof self !== 'undefined' ? self.location.href : 'http://localhost/');
     base = new URL(import.meta.env.BASE_URL || '/', loc).href;
   }
-  const [entries, atlasGuidesRaw] = await Promise.all([
-    Promise.all(SHARDS.map(async (name) => [name, await loadShard(name, base!)] as const)),
-    loadOptionalShard<AtlasGuideLibrary>('atlasGuides', base!),
-  ]);
-  const data = Object.fromEntries(entries) as unknown as AppData;
-  data.atlasGuides = isAtlasGuideLibrary(atlasGuidesRaw) ? atlasGuidesRaw : fallbackAtlasGuideLibrary();
-  return data;
+  const entries = await Promise.all(
+    SHARDS.map(async (name) => [name, await loadShard(name, base!)] as const),
+  );
+  return Object.fromEntries(entries) as unknown as AppData;
 }
 
 export function buildIndexes(data: AppData): DataIndexes {
@@ -85,7 +51,6 @@ export function buildIndexes(data: AppData): DataIndexes {
     artifactTypeById,
     sharedBuildById: new Map(data.sharedBuilds.builds.map((x) => [x.id, x])),
     scenarioById: new Map<string, ScenarioDef>(data.scenarios.scenarios.map((x) => [x.id, x])),
-    atlasGuideById: new Map<string, AtlasGuideRecord>((data.atlasGuides?.guides ?? []).map((x) => [x.id, x])),
   };
 }
 

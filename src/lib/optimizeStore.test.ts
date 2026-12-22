@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   clearOptimizeResultState,
   createMemoryStorage,
@@ -7,6 +7,7 @@ import {
   loadOptimizeConfig,
   loadOptimizeResultState,
   resetOptimizeConfig,
+  saveGlobalOptimizeConfig,
   saveOptimizeConfig,
   saveOptimizePreset,
   saveOptimizeResultState,
@@ -56,7 +57,7 @@ function fakeSnapshot(buildId: string): { result: OptimizerResultV2; request: an
 }
 
 describe('optimizeStore', () => {
-  it('saves/restores config per build with a global fallback and resets it', () => {
+  it('saves per-build overrides without touching global defaults, and falls back to the global config', () => {
     const storage = createMemoryStorage();
     const a = cfg('buildA');
     const b = cfg('buildB');
@@ -65,15 +66,28 @@ describe('optimizeStore', () => {
     saveOptimizeConfig('buildB', b, storage);
     expect(loadOptimizeConfig('buildA', storage)?.constraints.requiredCreatures).toEqual(['buildA']);
     expect(loadOptimizeConfig('buildB', storage)?.constraints.requiredCreatures).toEqual(['buildB']);
-    // Unknown build falls back to global last config.
-    expect(loadOptimizeConfig('other', storage)?.constraints.requiredCreatures).toEqual(['buildB']);
     expect(storage.getItem(OPTIMIZE_CONFIG_BUILD_PREFIX + 'buildB.v1')).toBeTruthy();
-    expect(storage.getItem(OPTIMIZE_CONFIG_GLOBAL_KEY)).toBeTruthy();
+    // Per-build saves never write the Settings global defaults key.
+    expect(storage.getItem(OPTIMIZE_CONFIG_GLOBAL_KEY)).toBeNull();
+    expect(loadOptimizeConfig('other', storage)).toBeNull();
+
+    // Global fallback (written by Settings) is used only when no per-build override exists.
+    saveGlobalOptimizeConfig(cfg('global'), storage);
+    expect(loadOptimizeConfig('other', storage)?.constraints.requiredCreatures).toEqual(['global']);
+    expect(loadOptimizeConfig('buildA', storage)?.constraints.requiredCreatures).toEqual(['buildA']);
 
     resetOptimizeConfig('buildA', storage);
-    expect(loadOptimizeConfig('buildA', storage)).toBeNull();
+    expect(loadOptimizeConfig('buildA', storage)?.constraints.requiredCreatures).toEqual(['global']);
+    expect(storage.getItem(OPTIMIZE_CONFIG_GLOBAL_KEY)).toBeTruthy();
     resetOptimizeConfig('buildB', storage);
-    expect(loadOptimizeConfig('buildB', storage)).toBeNull();
+    expect(storage.getItem(OPTIMIZE_CONFIG_BUILD_PREFIX + 'buildB.v1')).toBeNull();
+    // Explicit writeGlobal option remains available for intentional global writes.
+    saveOptimizeConfig('buildC', cfg('buildC'), storage, { writeGlobal: true });
+    expect(loadOptimizeConfig('fresh', storage)?.constraints.requiredCreatures).toEqual(['buildC']);
+    vi.stubGlobal('window', { localStorage: storage });
+    saveOptimizeConfig('buildD', cfg('buildD'), { writeGlobal: true });
+    expect(loadOptimizeConfig('fresh2', storage)?.constraints.requiredCreatures).toEqual(['buildD']);
+    vi.unstubAllGlobals();
   });
 
   it('saves, replaces, lists and deletes named config presets', () => {
@@ -132,6 +146,7 @@ describe('optimizeStore', () => {
     };
     expect(loadOptimizeConfig('x', throwing)).toBeNull();
     expect(saveOptimizeConfig('x', cfg('a'), throwing)).toBe(false);
+    expect(saveGlobalOptimizeConfig(cfg('a'), throwing)).toBe(false);
     expect(loadOptimizeResultState('x', throwing)).toEqual({ snapshot: null, pins: [] });
   });
 });

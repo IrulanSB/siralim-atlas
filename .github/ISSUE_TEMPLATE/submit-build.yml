@@ -1,5 +1,5 @@
 name: Submit a build to Shared builds
-description: Submit an Atlas build packet for owner review. Approved builds are published manually in the Shared builds library.
+description: Submit an Atlas build packet for owner review. Approved builds are published manually in the Shared builds library with Simulated evidence and a reaction snapshot.
 title: "[Build submission] "
 labels: ["submission", "status:pending"]
 body:
@@ -9,13 +9,12 @@ body:
         Thanks for sharing a Siralim Ultimate 2.0 build with Atlas!
 
         **How this works**
-        1. In Atlas, open your build and use **Submit to Shared builds** to copy its **submission packet JSON** (`format: "siralim-atlas-submission"`, `formatVersion: 2`). Paste it unchanged below — it carries the build, optional `plannerUrl`/`sourceUrl` provenance links, and author commentary (`strategy` required; optional `turnOrder`, `macros`, `statPriorities`, `matchups`, `weakness`, `whenToUse`, `gate`, `mandatory`, `anointNotes`, `relicNotes`, `changelog`, `contentWarnings`). Per-slot commentary stays inside the build (`build.party[i].notes`).
-        2. Parties may be partial: 1–6 creatures in the fixed six-slot party array. Empty slots must be pristine (no artifact, gems, nether stone, fusion, artifact trait, or notes) and relic bearers must point at filled slots. `clientChecks.preflight.creatures` must equal the number of resolving creatures (1–6).
-        3. Use the public credit name you want shown on the published build. This issue and packet are public: never include private contact details, emails, addresses or other personal information. Put author guide commentary in the packet; use the additional-context field only for reviewer context (it is still public, never private details).
-        4. The owner reviews submissions in the comments, may suggest changes or ask questions, and updates labels (for example `status:pending`, `status:needs-changes`, `status:approved` / `status:declined`).
-        5. Approved builds are published **manually** in the public **Shared builds** library with an **Approved build** badge, "Reviewed & approved by &lt;reviewer&gt;", review/approval dates, an optional reviewer note, and the public credit name. Nothing is published automatically, and pending or declined submissions never enter the public data.
-
-        The submission packet is the source of truth; optional `plannerUrl`/`sourceUrl` links are provenance only. Approved builds are published with the public credit name and author commentary from the packet after owner review. Legacy `formatVersion: 1` packets are still accepted for full six-creature parties.
+        1. In Atlas, open any saved build (partial parties of 1–6 creatures are allowed) and choose **Submit** from the build workspace or the builds table row menu (route `/build/<build-id>/submit`). Describe the build, check the live preview, then copy the **submission packet JSON** (`format: "siralim-atlas-submission"`, `formatVersion: 2`). Paste it unchanged below — it carries the canonical build, optional `plannerUrl`/`sourceUrl` provenance links, and author commentary (`strategy` required; optional `turnOrder`, `macros`, `statPriorities`, `matchups`, `weakness`, `whenToUse`, `gate`, `mandatory`, `anointNotes`, `relicNotes`, `changelog`, `contentWarnings`). Per-slot commentary stays inside the build (`build.party[i].notes`).
+        2. Empty party slots must be pristine (no artifact, gems, nether stone, fusion, artifact trait, or notes) and relic bearers must point at filled slots. `clientChecks.preflight.creatures` must equal the number of resolving creatures (1–6).
+        3. Use the public credit name you want shown on the published build. **This issue and packet are public**: never include private contact details, emails, addresses, or other personal information. Put author guide commentary in the packet; use the additional-context field only for reviewer context (it is still public).
+        4. **Revisions:** to update an already-approved Shared build, enter its existing slug or submission ID in the **Supersedes** field below. The owner continues the revision number (`publishedRevision`) and keeps the revision history; the new submission is reviewed like any other.
+        5. **After you submit:** the owner triages the queue (labels start at `submission` + `status:pending`) and may reply with questions, request changes (`status:needs-changes`), decline (`status:declined`), or approve (`status:approved`). Approved builds are published manually to the public **Shared builds** library with an **Approved build** badge, "Reviewed & approved by &lt;reviewer&gt;", review/approval dates, an optional reviewer note, the public credit name, a deterministic **Simulated** summary (coverage tiers + Training Dummy / Enemy attack benchmark metrics, clearly labeled as simulated), and a snapshot of this issue's GitHub reaction counts. Nothing is published automatically, and pending or declined submissions never enter the public data.
+        6. Legacy `formatVersion: 1` packets are still accepted for full six-creature parties. The submission packet is the source of truth; optional `plannerUrl`/`sourceUrl` links are provenance only.
   - type: textarea
     id: submission_packet
     attributes:
@@ -58,11 +57,30 @@ body:
       render: json
     validations:
       required: true
+  - type: input
+    id: supersedes
+    attributes:
+      label: Supersedes (optional)
+      description: Existing approved Shared build slug (for example cleric-angel-wall) or submission ID (sub_...) if this is a revision of an already-approved build. Leave blank for a new build.
+      placeholder: e.g. cleric-angel-wall
+    validations:
+      required: false
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Submission checklist
+      options:
+        - label: I confirm the issue and packet are public and contain no private contact details, emails, addresses, or other personal information.
+          required: true
+        - label: I confirmed my Saved build in Atlas has 0 legality errors (warnings are allowed) and that I copied the packet JSON unchanged.
+          required: true
+        - label: I understand approved builds are published manually by the owner with a Simulated evidence summary and a snapshot of this issue's GitHub reactions.
+          required: true
   - type: textarea
     id: review_thread_notes
     attributes:
       label: Additional context for the reviewer (optional)
-      description: Optional reviewer-only context about provenance, changes, or earlier review discussion. Author build commentary belongs in the packet, not here. This issue is public — do not include private contact information.
+      description: Optional context about provenance, changes since a previous revision, or earlier review discussion. Author build commentary belongs in the packet, not here. This issue is public — do not include private contact information.
       placeholder: Optional
     validations:
       required: false

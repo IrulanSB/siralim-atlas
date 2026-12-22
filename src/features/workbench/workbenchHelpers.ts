@@ -1,4 +1,5 @@
 import type { Build, PartySlot } from '../../lib/types';
+import type { PickerRequest } from './types';
 
 /* ==========================================================================
    Keyboard shortcuts
@@ -128,3 +129,83 @@ export function applyPartyReorder(build: Build, from: number, to: number): Build
   return { ...build, party, relics };
 }
 
+
+/* ==========================================================================
+   Picker context labels + URL/post-spec flow helpers
+   ========================================================================== */
+
+const ROMAN_SLOTS = ['I', 'II', 'III', 'IV', 'V'];
+
+export interface PickerTitleContext {
+  /** Name of the slot's current primary creature, or null when empty/unknown. */
+  creatureName?: string | null;
+  /** Name of the slot's current primary creature for the fusion picker title. */
+  primaryName?: string | null;
+}
+
+/** Human context title for the docked picker header — always names the slot/creature. */
+export function pickerContextTitle(req: PickerRequest, ctx: PickerTitleContext = {}): string {
+  const at = `Slot ${String(req.slotIndex + 1).padStart(2, '0')}`;
+  switch (req.kind) {
+    case 'creature':
+      return ctx.creatureName ? `${at} · Replace ${ctx.creatureName}` : `${at} · Choose creature`;
+    case 'fusion':
+      return ctx.primaryName ? `Fusion partner for ${ctx.primaryName}` : `${at} · Fusion partner`;
+    case 'artifactTrait': return `${at} · Artifact trait`;
+    case 'stat': return `${at} · Stat slot ${ROMAN_SLOTS[req.index] ?? req.index + 1}`;
+    case 'trick': return `${at} · Trick slot ${ROMAN_SLOTS[req.index] ?? req.index + 1}`;
+    case 'artifactSpell': return `${at} · Artifact spell`;
+    case 'gemSpell': return `${at} · Gem ${req.gemIndex + 1} spell`;
+    case 'gemProp': return `${at} · Gem ${req.gemIndex + 1} property ${req.propIndex + 1}`;
+    case 'netherTrait': return `${at} · Nether trait ${req.index + 1}`;
+    case 'netherSpell': return `${at} · Nether spell ${req.index + 1}`;
+    default: return at;
+  }
+}
+
+/** Kicker shown above the docked picker title (the title carries slot + field context). */
+export function pickerKickerLabel(_req: PickerRequest): string {
+  return 'Integrated picker';
+}
+
+/** Parse `?slot=N` (1-based) into a clamped 0-based slot index, or null when absent/invalid. */
+export function parseSlotParam(search: string, slotCount = 6): number | null {
+  const raw = new URLSearchParams(search).get('slot');
+  if (raw == null) return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return null;
+  return Math.min(Math.max(1, Math.trunc(n)), Math.max(1, slotCount)) - 1;
+}
+
+/** Redirect target for legacy `/build/:id/fusion?slot=N` links → `/build/:id?slot=N`. */
+export function buildFusionRedirectTarget(id: string, search: string): string {
+  const raw = new URLSearchParams(search).get('slot');
+  if (raw != null) {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 1) return `/build/${id}?slot=${Math.trunc(n)}`;
+  }
+  return `/build/${id}`;
+}
+
+export interface SpecFlowAction {
+  /** Switch the Edit page to the Sheet view. */
+  openSheet: boolean;
+  /** Slot to select after the chooser closes (null keeps the current selection). */
+  selectSlot: number | null;
+  /** Open the primary creature picker for the selected slot. */
+  openCreaturePicker: boolean;
+}
+
+/**
+ * After the initial first-run chooser (choose or Skip): land on Sheet, select Slot 01 and
+ * open the primary creature picker. Changing a spec later (manual open) only closes the chooser.
+ */
+export function specChooserFlow(firstRun: boolean): SpecFlowAction {
+  if (firstRun) return { openSheet: true, selectSlot: 0, openCreaturePicker: true };
+  return { openSheet: false, selectSlot: null, openCreaturePicker: false };
+}
+
+/** Legacy `?slot=N` deep links select that slot on the Sheet (never opens a picker). */
+export function slotFromSearch(search: string): number | null {
+  return parseSlotParam(search);
+}

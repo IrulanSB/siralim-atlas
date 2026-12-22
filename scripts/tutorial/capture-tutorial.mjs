@@ -4,14 +4,14 @@
  *
  *   node scripts/tutorial/capture-tutorial.mjs                 # all title cards + every shot
  *   node scripts/tutorial/capture-tutorial.mjs --cards         # title cards only
- *   node scripts/tutorial/capture-tutorial.mjs --shots --chapters=start,builds,guides
- *   node scripts/tutorial/capture-tutorial.mjs --shots --only=c1-home,c3-top
+ *   node scripts/tutorial/capture-tutorial.mjs --shots --chapters=start,builds,workbench
+ *   node scripts/tutorial/capture-tutorial.mjs --shots --only=c1-home,c4-fusion
  *   node scripts/tutorial/capture-tutorial.mjs --list
  *
  * Frames (JPEG) + timing/caption metadata go to C:/Windows/Temp/opencode/video-prod/tutorial
  * (override with TUTORIAL_WORK). build-video.mjs turns them into MP4s and timeline.json.
- * Requires a production build (npm run build). Starts `vite preview` automatically on 4195
- * when no server is reachable.
+ * Requires a running app (a Vite dev server or preview) at BASE_URL / port 4195; falls back to
+ * starting `vite preview` automatically on 4195 when no server is reachable.
  */
 import fs from 'node:fs';
 import path from 'node:path';

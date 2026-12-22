@@ -688,49 +688,41 @@ describe('decodeBuild error handling', () => {
     }
   });
 
-  it('round-trips and sanitizes Atlas guide origin fields (originGuideId/originStageId)', () => {
-    const original = populatedBuild();
-    original.originGuideId = 'atlas:fixture-guide';
-    original.originStageId = 'endgame';
-    const res = decodeBuild(encodeBuild(original), data, index);
-    expect(res.error).toBeUndefined();
-    expect(res.build?.originGuideId).toBe('atlas:fixture-guide');
-    expect(res.build?.originStageId).toBe('endgame');
-
+  it('strips retired Atlas guide origin fields (originGuideId/originStageId) on encode, decode and load', () => {
     const base = populatedBuild();
+    const legacy = { ...base, originGuideId: 'atlas:fixture-guide', originStageId: 'endgame' };
+    const res = decodeBuild(encodeBuild(legacy as Build), data, index);
+    expect(res.error).toBeUndefined();
+    expect(res.build).toBeTruthy();
+    expect('originGuideId' in (res.build as unknown as Record<string, unknown>)).toBe(false);
+    expect('originStageId' in (res.build as unknown as Record<string, unknown>)).toBe(false);
+
     const raw = JSON.parse(JSON.stringify(base)) as Record<string, unknown>;
     delete raw.isSample;
-    const withInvalid = { ...raw, originGuideId: '  bad guide id  ', originStageId: 'story' };
-    const bad = decodeBuild(JSON.stringify(withInvalid), data, index);
-    expect(bad.error).toBeUndefined();
-    expect(bad.build?.originGuideId).toBeUndefined();
-    expect(bad.build?.originStageId).toBeUndefined();
-    expect('originGuideId' in (bad.build as unknown as Record<string, unknown>)).toBe(false);
-    expect('originStageId' in (bad.build as unknown as Record<string, unknown>)).toBe(false);
+    for (const extra of [
+      { originGuideId: 'atlas:fixture-guide', originStageId: 'endgame' },
+      { originGuideId: '  bad guide id  ', originStageId: 'story' },
+      { originGuideId: 'atlas:fixture-guide' },
+      { originStageId: 'mid' },
+    ]) {
+      const decoded = decodeBuild(JSON.stringify({ ...raw, ...extra }), data, index);
+      expect(decoded.error).toBeUndefined();
+      expect(decoded.build).toBeTruthy();
+      expect('originGuideId' in (decoded.build as unknown as Record<string, unknown>)).toBe(false);
+      expect('originStageId' in (decoded.build as unknown as Record<string, unknown>)).toBe(false);
+    }
 
-    const stageOnly = decodeBuild(JSON.stringify({ ...raw, originStageId: 'mid' }), data, index);
-    expect(stageOnly.build?.originGuideId).toBeUndefined();
-    expect(stageOnly.build?.originStageId).toBeUndefined();
-
-    const guideOnly = decodeBuild(JSON.stringify({ ...raw, originGuideId: 'atlas:fixture-guide', originStageId: 'bogus' }), data, index);
-    expect(guideOnly.build?.originGuideId).toBe('atlas:fixture-guide');
-    expect(guideOnly.build?.originStageId).toBeUndefined();
-
-    // Storage migration keeps valid guide origins and strips malformed ones.
+    // Storage migration keeps builds and originSharedId but strips retired guide origins.
     const stored = migrateStoredBuilds([
-      { ...base, originGuideId: 'atlas:fixture-guide', originStageId: 'early' },
-      { ...base, id: 'bad-stage', originGuideId: 'atlas:fixture-guide', originStageId: 'story' },
-      { ...base, id: 'bad-guide', originGuideId: ' bad id ', originStageId: 'early' },
+      { ...base, originSharedId: 'shared:keep', originGuideId: 'atlas:fixture-guide', originStageId: 'early' },
+      { ...base, id: 'guide-only', originGuideId: 'atlas:fixture-guide', originStageId: 'story' },
       { ...base, id: 'stage-only', originStageId: 'early' },
     ]);
-    expect(stored.map((b) => b.id)).toEqual(['build_placeholder', 'bad-stage', 'bad-guide', 'stage-only'].map((id) => (id === 'build_placeholder' ? base.id : id)));
-    expect(stored[0].originGuideId).toBe('atlas:fixture-guide');
-    expect(stored[0].originStageId).toBe('early');
-    expect(stored[1].originGuideId).toBe('atlas:fixture-guide');
-    expect(stored[1].originStageId).toBeUndefined();
-    expect(stored[2].originGuideId).toBeUndefined();
-    expect(stored[2].originStageId).toBeUndefined();
-    expect(stored[3].originGuideId).toBeUndefined();
-    expect(stored[3].originStageId).toBeUndefined();
+    expect(stored.map((b) => b.id)).toEqual([base.id, 'guide-only', 'stage-only']);
+    expect(stored[0].originSharedId).toBe('shared:keep');
+    for (const b of stored) {
+      expect('originGuideId' in (b as unknown as Record<string, unknown>)).toBe(false);
+      expect('originStageId' in (b as unknown as Record<string, unknown>)).toBe(false);
+    }
   });
 });

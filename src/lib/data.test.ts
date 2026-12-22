@@ -25,11 +25,9 @@ const data: AppData = {
   rules: readShard<AppData['rules']>('rules'),
   sharedBuilds: readShard<AppData['sharedBuilds']>('sharedBuilds'),
   scenarios: readShard<AppData['scenarios']>('scenarios'),
-  atlasGuides: readShard<NonNullable<AppData['atlasGuides']>>('atlasGuides'),
 };
 
 const { meta, creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, sharedBuilds, scenarios } = data;
-const atlasGuides = data.atlasGuides!;
 
 type EntityWithClaims = { id: string; acquisition?: SourceClaim[]; unlock?: SourceClaim[] };
 const ENTITY_LISTS: Array<[string, EntityWithClaims[]]> = [
@@ -53,14 +51,12 @@ function claimsOf(entity: EntityWithClaims): SourceClaim[] {
 // Shards and meta counts
 // ===========================================================================
 describe('shard loading and meta counts', () => {
-  it('loads all 16 shards with the expected shapes', () => {
+  it('loads all 15 shards with the expected shapes', () => {
     expect(meta.name).toBe('Siralim Atlas');
     expect(meta.ruleset).toBe('Siralim Ultimate 2.0');
     expect(meta.snapshot).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(Array.isArray(meta.gaps)).toBe(true);
     expect(sharedBuilds.builds.length).toBe(meta.counts.sharedBuilds);
-    expect(Array.isArray(atlasGuides.guides)).toBe(true);
-    expect(atlasGuides.guides.length).toBe(meta.counts.atlasGuides);
     expect(Array.isArray(scenarios.scenarios)).toBe(true);
     expect(scenarios.scenarios.length).toBe(meta.counts.scenarios);
     expect(scenarios.meta.snapshot).toBe(meta.snapshot);
@@ -102,7 +98,6 @@ describe('shard loading and meta counts', () => {
       minions: reference.minions.length,
       sharedBuilds: sharedBuilds.builds.length,
       scenarios: scenarios.scenarios.length,
-      atlasGuides: atlasGuides.guides.length,
     };
     expect(Object.keys(actual).sort()).toEqual(Object.keys(meta.counts).sort());
     for (const [key, count] of Object.entries(actual)) {
@@ -1239,25 +1234,12 @@ describe('shared builds library', () => {
     expect(fs.existsSync(new URL('data/community', root))).toBe(false);
   });
 
-  it('Atlas guides shard is compatible with the curated schema and meta ledger', () => {
-    expect(Object.keys(atlasGuides).sort()).toEqual(['guides', 'meta']);
-    expect(Object.keys(atlasGuides.meta).sort()).toEqual(['count', 'generatedAt', 'note', 'reviewPolicy', 'schemaVersion']);
-    expect(atlasGuides.meta.schemaVersion).toBe(1);
-    expect(atlasGuides.meta.reviewPolicy).toBe('atlas-curated-build-guides');
-    expect(atlasGuides.meta.note.trim().length).toBeGreaterThan(0);
-    expect(atlasGuides.meta.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    expect(atlasGuides.guides.length).toBeGreaterThan(0);
-    expect(atlasGuides.meta.count).toBe(atlasGuides.guides.length);
-    expect(atlasGuides.guides.length).toBe(meta.counts.atlasGuides);
-    expect(meta.counts.atlasGuides).toBe(atlasGuides.guides.length);
-    expect(meta.snapshotNotes.atlasGuides).toBeTruthy();
-
-    // Atlas builds are separate from Shared builds; no legacy/forbidden/terminology strings.
-    const blob = JSON.stringify(atlasGuides);
-    expect(blob).not.toMatch(/rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium/i);
-    expect(blob).not.toMatch(/originCommunityId|communityBuilds|build_community_library|data\/community|community:/);
-    expect(blob).not.toMatch(/\bofficial\b|\bapproved\s+builds?\b/i);
-    expect(blob.includes('\uFFFD')).toBe(false);
+  it('the Atlas guides shard, sources and ledger entries are removed', () => {
+    const root = new URL('../../', import.meta.url);
+    expect(fs.existsSync(new URL('public/data/atlasGuides.json', root))).toBe(false);
+    expect(fs.existsSync(new URL('data/guides', root))).toBe(false);
+    expect('atlasGuides' in meta.counts).toBe(false);
+    expect('atlasGuides' in meta.snapshotNotes).toBe(false);
   });
 
   it('only contains approved public record shapes with unique ids/slugs', () => {
@@ -1778,7 +1760,7 @@ describe('rules.json integrity', () => {
     const forbidden = /rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium/i;
     const shards = {
       meta: { counts: meta.counts, coverage: meta.coverage, gaps: meta.gaps, snapshotNotes: meta.snapshotNotes, sourceRegistry: meta.sourceRegistry },
-      creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, sharedBuilds, scenarios, atlasGuides,
+      creatures, traits, materials, spells, specs, perks, relics, cards, artifactMods, gemProps, reference, rules, sharedBuilds, scenarios,
     };
     for (const [name, shard] of Object.entries(shards)) {
       const match = JSON.stringify(shard).match(forbidden);

@@ -1,28 +1,85 @@
 import { describe, expect, it } from 'vitest';
-import type { AppData, AtlasGuideRecord, Build, SharedBuildRecord } from '../../lib/types';
-import { buildIndexes } from '../../lib/data';
-import { createEmptyBuild } from '../../lib/build';
-import { applyUpgradeActions, buildUpgradePlan, type ApplyUpgradeResult } from '../../lib/progression';
-import { STAGE_ENVELOPES } from '../../lib/atlasGuides';
-import { dataWithGuides, guideFixtureCore, guideTestData, guideTestIndex, makeGuideFixtureCore } from '../guides/guideTestFixtures';
-import { makeTestSharedRecord } from '../playbook/playbookTestFixtures';
+import type { AppData, Build, SharedBuildRecord } from '../../lib/types';
+import { createEmptyBuild, makeEmptyGem } from '../../lib/build';
+import { encodeBuild } from '../../lib/codec';
+import { applyUpgradeActions, buildUpgradePlan, expandPrerequisites, type ApplyUpgradeResult } from '../../lib/progression';
+import { testData, testIndex, makeTestSharedRecord, dataWithShared } from '../playbook/playbookTestFixtures';
 import {
-  buildAtlasTarget, buildSavedTarget, buildSharedTarget, buildTargetOptions, defaultStageIdForGuide, dependentActionIds,
-  finalizeUpgradeBuild, groupUpgradeActions, guideOptionsForBuild, resolveInitialUpgradeTarget, resolveTargetState,
-  resolveUpgradeSelection, targetCoalesceKey, targetOriginFor, targetStateFromTarget, toggleUpgradeAction,
-  upgradeCopyName, upgradeCostChips, UPGRADE_CATEGORY_ORDER,
+  UPGRADE_CREATURE_TEAM_CATEGORIES, UPGRADE_GEAR_CATEGORIES, UPGRADE_PRESETS,
+  actionMatchesSlotFilter, actionSlotFilter, buildPastedTarget, buildSavedTarget, buildSharedTarget, buildTargetOptions,
+  dependentActionIds, filterUpgradeActionsBySlot, filterUpgradeGroupsBySlot, finalizeUpgradeBuild,
+  groupSelectedCosts, groupTotalCosts, groupUpgradeActions, parseUpgradeTargetPaste, resolveTargetState,
+  resolveUpgradeSelection, sumUpgradeCosts, targetCoalesceKey, targetSpecLabel, targetStateFromTarget,
+  toggleUpgradeAction, uniqueUpgradeName, upgradeCopyName, upgradeCostChips, upgradePresetSelection,
+  UPGRADE_CATEGORY_ORDER,
 } from './upgradeModel';
 
+function fixtureCore() {
+  const data = testData;
+  const index = testIndex;
+  const spec = data.specs.find((s) => s.id === 'spec:cleric') ?? data.specs.find((s) => !s.isChallenge) ?? data.specs[0];
+  const creatures = data.creatures.filter((c) => !!c.baseStats && !!c.traitId).slice(0, 6);
+  const perks = data.perks.filter((p) => p.specId === spec.id && !p.ascension && p.ranks >= 2).slice(0, 2);
+  const anoint = data.perks.find((p) => p.anointmentEligible && !p.ascension);
+  const relic = data.relics[0];
+  const card = data.cards[0];
+  const guild = data.reference.guilds[0];
+  const statMod = data.artifactMods.find((m) => m.category === 'stat');
+  const trickMod = data.artifactMods.find((m) => m.category === 'trick' && m.key !== 'SPELLGEMSLOTS') ?? data.artifactMods.find((m) => m.category === 'trick');
+  const trait = data.traits[0];
+  const artifactType = data.rules.artifactTypes[0];
+  const spell = data.spells.find((s) => s.klass === creatures[0]?.klass) ?? data.spells[0];
+  const gemProp = data.gemProps[0];
+  return { data, index, spec, creatures, perks, anoint, relic, card, guild, statMod, trickMod, trait, artifactType, spell, gemProp };
+}
+
+function makeTargetBuild(core = fixtureCore()): Build {
+  const target = createEmptyBuild(core.data.meta.snapshot, 'Target Build');
+  target.specializationId = core.spec.id;
+  if (core.creatures[0]) {
+    target.party[0] = {
+      ...target.party[0],
+      creatureId: core.creatures[0].id,
+      fusionId: core.creatures[1]?.id ?? null,
+      artifact: {
+        typeId: core.artifactType.id,
+        tier: 15,
+        extraUpgrade: false,
+        statSlots: [core.statMod?.id ?? null, null, null],
+        trickSlots: [core.trickMod?.id ?? null, null],
+        spellSlotId: null,
+      },
+      artifactTraitId: core.trait.id,
+      gems: [
+        { spellId: core.spell.id, tier: 5, propertyIds: [core.gemProp.id, null, null] },
+        makeEmptyGem(),
+        makeEmptyGem(),
+      ],
+    };
+  }
+  if (core.creatures[2]) {
+    target.party[1] = { ...target.party[1], creatureId: core.creatures[2].id };
+  }
+  if (core.perks[0]) {
+    target.perkRanks = { [core.perks[0].id]: 1 };
+    target.perkOrder = [core.perks[0].id];
+  }
+  if (core.anoint) target.anointments = [core.anoint.id];
+  target.relics = [{ id: 'relic_fixture', relicId: core.relic.id, bearer: 0, rank: 10 }];
+  target.cardTargets = { [core.card.id]: 1 };
+  target.guildTargets = { [core.guild.id]: 5 };
+  return target;
+}
+
 function planFixture() {
-  const fixture = makeGuideFixtureCore();
-  const data = dataWithGuides(fixture.guide);
-  const index = buildIndexes(data);
-  const current = createEmptyBuild(data.meta.snapshot, 'Current empty build');
+  const core = fixtureCore();
+  const current = createEmptyBuild(core.data.meta.snapshot, 'Current empty build');
   current.id = 'build_current';
-  const endgame = fixture.guide.stages.find((s) => s.id === 'endgame')!;
-  const target = buildAtlasTarget(fixture.guide, endgame);
-  const plan = buildUpgradePlan(current, target.build, data, index);
-  return { fixture, data, index, current, target, plan };
+  const targetBuild = makeTargetBuild(core);
+  targetBuild.id = 'target_build';
+  const target = buildSavedTarget(targetBuild);
+  const plan = buildUpgradePlan(current, targetBuild, core.data, core.index);
+  return { ...core, current, targetBuild, target, plan };
 }
 
 function emptyResult(build: Build, overrides: Partial<ApplyUpgradeResult> = {}): ApplyUpgradeResult {
@@ -31,214 +88,162 @@ function emptyResult(build: Build, overrides: Partial<ApplyUpgradeResult> = {}):
   };
 }
 
-describe('initial upgrade target resolution', () => {
-  const { guide } = makeGuideFixtureCore();
-  const { guide: evokerGuide } = makeGuideFixtureCore({ slug: 'fixture-evoker-guide', name: 'Fixture Evoker Guide', specId: 'spec:evoker' });
-  const data = dataWithGuides(guide, evokerGuide);
-  const index = buildIndexes(data);
-  const guides = [guide, evokerGuide];
+describe('upgrade target conversions, shared/pasted targets and origin finalization', () => {
+  const core = fixtureCore();
+  const targetBuild = makeTargetBuild(core);
+  targetBuild.id = 'target_build';
+  const current = createEmptyBuild(core.data.meta.snapshot, 'Current');
 
-  it('orders guides with specialization matches first', () => {
-    const empty = createEmptyBuild(data.meta.snapshot, 'x');
-    expect(guideOptionsForBuild(guides, empty).map((o) => [o.guide.slug, o.specMatched])).toEqual([
-      ['fixture-cleric-guide', false], ['fixture-evoker-guide', false],
-    ]);
-    const evokerBuild = createEmptyBuild(data.meta.snapshot, 'evoker');
-    evokerBuild.specializationId = 'spec:evoker';
-    expect(guideOptionsForBuild(guides, evokerBuild).map((o) => [o.guide.slug, o.specMatched])).toEqual([
-      ['fixture-evoker-guide', true], ['fixture-cleric-guide', false],
-    ]);
+  it('converts saved, shared and pasted targets with stable keys and spec labels', () => {
+    const saved = buildSavedTarget({ ...current, id: 'saved_a', name: 'Alpha', specializationId: core.spec.id });
+    expect(saved.kind).toBe('saved');
+    expect(saved.label).toBe('Alpha');
+    expect(targetSpecLabel(saved, core.index)).toBe(core.spec.name);
+
+    const sharedRecord = makeTestSharedRecord(
+      { ...current, id: 'shared_src', specializationId: core.spec.id },
+      { id: 'shared:test-record', slug: 'test-record', name: 'Shared Cleric' },
+    );
+    const shared = buildSharedTarget(sharedRecord);
+    expect(shared.kind).toBe('shared');
+    expect(shared.build.originSharedId).toBe(sharedRecord.id);
+    expect(shared.label).toBe('Shared Cleric');
+    expect(shared.sublabel).toContain('Shared build');
+    expect(targetSpecLabel(shared, core.index)).toBe('Evoker');
+
+    const pasted = buildPastedTarget({ ...targetBuild, name: 'Pasted Target' });
+    expect(pasted.kind).toBe('pasted');
+    expect(pasted.label).toBe('Pasted Target');
+    expect(pasted.key).toContain('pasted:');
+    expect(targetSpecLabel(pasted, core.index)).toBe(core.spec.name);
+    expect(targetSpecLabel(buildSavedTarget({ ...current, id: 'x', specializationId: null }), core.index)).toBe('No specialization');
+    expect(targetSpecLabel(buildSavedTarget({ ...current, id: 'y', specializationId: 'spec:missing' }), core.index)).toBe('Unknown specialization');
   });
 
-  it('defaults to the next stage after a matching stage, otherwise endgame (or a spec-matched guide)', () => {
-    const earlyBuild = JSON.parse(JSON.stringify(guide.stages.find((s) => s.id === 'early')!.build)) as Build;
-    earlyBuild.id = 'copy_early';
-    // Exact unattributed match of the early stage -> next present stage (mid).
-    expect(defaultStageIdForGuide(guide, earlyBuild, data, index)).toBe('mid');
-    const midBuild = JSON.parse(JSON.stringify(guide.stages.find((s) => s.id === 'mid')!.build)) as Build;
-    midBuild.id = 'copy_mid';
-    expect(defaultStageIdForGuide(guide, midBuild, data, index)).toBe('endgame');
-    const endgameBuild = JSON.parse(JSON.stringify(guide.stages.find((s) => s.id === 'endgame')!.build)) as Build;
-    endgameBuild.id = 'copy_endgame';
-    expect(defaultStageIdForGuide(guide, endgameBuild, data, index)).toBe('endgame');
-
-    // Stored origin (even if locally edited) chooses the next stage.
-    const edited = { ...earlyBuild, id: 'copy_early_edited', originGuideId: guide.id, originStageId: 'early' as const, notes: 'local note' };
-    expect(defaultStageIdForGuide(guide, edited, data, index)).toBe('mid');
-
-    // No match at all -> spec-matched guide + endgame.
-    const fresh = createEmptyBuild(data.meta.snapshot, 'Fresh evoker');
-    fresh.specializationId = 'spec:evoker';
-    const res = resolveInitialUpgradeTarget({ guides, build: fresh, data, index });
-    expect(res.source).toBe('spec');
-    expect(res.notice).toBeNull();
-    expect(res.target?.kind).toBe('atlas');
-    if (res.target?.kind === 'atlas') {
-      expect(res.target.guide.id).toBe(evokerGuide.id);
-      expect(res.target.stage.id).toBe('endgame');
-    }
-
-    const originRes = resolveInitialUpgradeTarget({ guides, build: earlyBuild, data, index });
-    expect(originRes.source).toBe('origin');
-    if (originRes.target?.kind === 'atlas') {
-      expect(originRes.target.guide.id).toBe(guide.id);
-      expect(originRes.target.stage.id).toBe('mid');
-    }
-  });
-
-  it('honors query params and degrades invalid query stages/guides with notices', () => {
-    const build = createEmptyBuild(data.meta.snapshot, 'Query build');
-    const exact = resolveInitialUpgradeTarget({ guides, build, data, index, queryGuide: guide.slug, queryStage: 'early' });
-    expect(exact.source).toBe('query');
-    expect(exact.notice).toBeNull();
-    expect(exact.target?.kind).toBe('atlas');
-    if (exact.target?.kind === 'atlas') {
-      expect(exact.target.guide.slug).toBe('fixture-cleric-guide');
-      expect(exact.target.stage.id).toBe('early');
-    }
-    // Guide id (not slug) also resolves.
-    const byId = resolveInitialUpgradeTarget({ guides, build, data, index, queryGuide: guide.id, queryStage: 'mid' });
-    expect(byId.target?.kind === 'atlas' && byId.target.stage.id).toBe('mid');
-
-    // Stage omitted from guide (gate not present) -> default stage + notice.
-    const badStage = resolveInitialUpgradeTarget({ guides, build, data, index, queryGuide: guide.slug, queryStage: 'gate' });
-    expect(badStage.source).toBe('query');
-    expect(badStage.notice).toMatch(/Stage "gate" is not part of Fixture Cleric Guide/);
-    expect(badStage.target?.kind === 'atlas' && badStage.target.stage.id).toBe('endgame');
-
-    // Unknown guide -> fallback default + notice.
-    const badGuide = resolveInitialUpgradeTarget({ guides, build, data, index, queryGuide: 'no-such-guide', queryStage: 'early' });
-    expect(badGuide.notice).toMatch(/Atlas guide "no-such-guide" was not found/);
-    expect(badGuide.target?.kind).toBe('atlas');
-  });
-
-  it('uses persisted target selections and degrades on revision changes, missing guides or removed stages', () => {
-    const build = createEmptyBuild(data.meta.snapshot, 'Persisted build');
-    const persisted = resolveInitialUpgradeTarget({
-      guides, build, data, index,
-      persisted: { guideId: guide.id, guideRevision: guide.revision, targetStageId: 'early' },
-    });
-    expect(persisted.source).toBe('persisted');
-    expect(persisted.notice).toBeNull();
-    expect(persisted.target?.kind === 'atlas' && persisted.target.stage.id).toBe('early');
-
-    const changed = resolveInitialUpgradeTarget({
-      guides, build, data, index,
-      persisted: { guideId: guide.id, guideRevision: guide.revision - 1, targetStageId: 'early' },
-    });
-    expect(changed.source).toBe('persisted');
-    expect(changed.notice).toContain(`revision ${guide.revision - 1} → ${guide.revision}`);
-    expect(changed.target?.kind === 'atlas' && changed.target.stage.id).toBe('endgame');
-
-    const missing = resolveInitialUpgradeTarget({
-      guides, build, data, index,
-      persisted: { guideId: 'atlas:gone', guideRevision: 1, targetStageId: 'early' },
-    });
-    expect(missing.notice).toMatch(/no longer available/);
-    expect(missing.target?.kind).toBe('atlas');
-
-    const removedStage = resolveInitialUpgradeTarget({
-      guides, build, data, index,
-      persisted: { guideId: guide.id, guideRevision: guide.revision, targetStageId: 'gate' },
-    });
-    expect(removedStage.notice).toMatch(/Stage "gate" is no longer part/);
-    expect(removedStage.target?.kind === 'atlas' && removedStage.target.stage.id).toBe('endgame');
-
-    // Query params win over persisted selections.
-    const queryWins = resolveInitialUpgradeTarget({
-      guides, build, data, index, queryGuide: guide.slug, queryStage: 'mid',
-      persisted: { guideId: guide.id, guideRevision: guide.revision, targetStageId: 'early' },
-    });
-    expect(queryWins.source).toBe('query');
-    expect(queryWins.target?.kind === 'atlas' && queryWins.target.stage.id).toBe('mid');
-  });
-
-  it('returns no target gracefully when the library has no guides', () => {
-    const build = createEmptyBuild(data.meta.snapshot, 'Empty library');
-    const res = resolveInitialUpgradeTarget({ guides: [], build, data, index });
-    expect(res.target).toBeNull();
-    expect(res.source).toBe('none');
-    expect(res.notice).toBeNull();
-  });
-});
-
-describe('upgrade target conversions, shared build targets and origin finalization', () => {
-  const { data, index, current, target, plan } = planFixture();
-  void plan;
-  void index;
-  it('converts saved and shared targets and orders build options by spec match', () => {
-    const savedA = { ...current, id: 'saved_a', name: 'Alpha', specializationId: 'spec:cleric' };
+  it('orders saved and shared build options by spec match', () => {
+    const savedA = { ...current, id: 'saved_a', name: 'Alpha', specializationId: core.spec.id };
     const savedB = { ...current, id: 'saved_b', name: 'Beta', specializationId: 'spec:evoker' };
     const shared = makeTestSharedRecord(savedA, { id: 'shared:test-record', slug: 'test-record', name: 'Shared Cleric' });
-    const dataWithShared: AppData = { ...data, sharedBuilds: { ...data.sharedBuilds, builds: [shared] } };
-    const sharedTarget = buildSharedTarget(shared);
-    expect(sharedTarget.kind).toBe('shared');
-    expect(sharedTarget.build.originSharedId).toBe(shared.id);
-    expect(sharedTarget.label).toBe('Shared Cleric');
-    expect(sharedTarget.sublabel).toContain('Shared build');
-    expect(targetOriginFor(sharedTarget)).toBeNull();
-
-    const options = buildTargetOptions([], [savedA, savedB], dataWithShared, 'spec:cleric');
+    const appData: AppData = dataWithShared(shared);
+    const options = buildTargetOptions([savedA, savedB], appData, core.spec.id);
     expect(options.map((o) => [o.target.kind, o.target.label, o.specMatched])).toEqual([
       ['saved', 'Alpha', true],
       ['saved', 'Beta', false],
       ['shared', 'Shared Cleric', true],
     ]);
-    const targetState = targetStateFromTarget(target);
-    expect(resolveTargetState(targetState, [target.guide], [savedA], data)?.key).toBe(target.key);
-    expect(resolveTargetState({ kind: 'saved', buildId: 'saved_b' }, [target.guide], [savedA], data)).toBeNull();
-    expect(resolveTargetState({ kind: 'shared', recordId: shared.id }, [target.guide], [savedA], dataWithShared)?.kind).toBe('shared');
   });
 
-  it('derives target origin, coalesce key and copy names', () => {
-    expect(targetOriginFor(target)).toEqual({ guideId: target.guide.id, stageId: 'endgame' });
-    expect(targetCoalesceKey(target)).toBe(`upgrade:${target.guide.slug}:endgame`);
-    const saved = buildSavedTarget(current);
-    expect(targetCoalesceKey(saved)).toBe('upgrade:saved:build_current');
-    const savedFromGuide = buildSavedTarget({
-      ...current,
-      id: 'saved_guide', name: 'Guide copy', originGuideId: target.guide.id, originStageId: 'early',
-    });
-    expect(targetOriginFor(savedFromGuide)).toEqual({ guideId: target.guide.id, stageId: 'early' });
+  it('resolves target state back and forth for saved, shared and pasted targets', () => {
+    const saved = buildSavedTarget({ ...current, id: 'saved_b', name: 'Beta' });
+    expect(resolveTargetState(targetStateFromTarget(saved), [current, saved.build], core.data)?.key).toBe('saved:saved_b');
+    expect(resolveTargetState({ kind: 'saved', buildId: 'missing' }, [current], core.data)).toBeNull();
+
+    const shared = makeTestSharedRecord(current, { id: 'shared:r1', slug: 'r1' });
+    const appData: AppData = dataWithShared(shared);
+    expect(resolveTargetState({ kind: 'shared', recordId: shared.id }, [current], appData)?.kind).toBe('shared');
+
+    const pasted = buildPastedTarget({ ...targetBuild, name: 'Pasted target' });
+    const pastedState = targetStateFromTarget(pasted);
+    expect(pastedState?.kind).toBe('pasted');
+    expect(resolveTargetState(pastedState, [current], core.data)?.label).toBe('Pasted target');
+    expect(resolveTargetState(null, [current], core.data)).toBeNull();
+  });
+
+  it('derives coalesce key and copy names', () => {
+    const target = buildSavedTarget(targetBuild);
+    expect(targetCoalesceKey(target)).toBe('upgrade:saved:target_build');
+    expect(targetCoalesceKey(buildPastedTarget(targetBuild))).toBe('upgrade:pasted:target_build');
+
     const shared = makeTestSharedRecord(current, { id: 'shared:r1' });
     expect(targetCoalesceKey(buildSharedTarget(shared))).toBe('upgrade:shared:shared:r1');
-    expect(upgradeCopyName('My Build', target, true)).toBe('My Build — Fixture Cleric Guide · Endgame');
-    expect(upgradeCopyName('My Build', target, false)).toBe('My Build (copy)');
+
+    const plain = buildSavedTarget(targetBuild);
+    expect(upgradeCopyName('My Build', plain, true)).toBe('My Build — Target Build');
+    expect(upgradeCopyName('My Build', plain, false)).toBe('My Build (copy)');
     const longName = 'x'.repeat(90);
-    expect(upgradeCopyName(longName, target, false).length).toBeLessThanOrEqual(80);
-    expect(upgradeCopyName('  ', target, false)).toBe('Untitled build (copy)');
+    expect(upgradeCopyName(longName, plain, false).length).toBeLessThanOrEqual(80);
+    expect(upgradeCopyName('  ', plain, false)).toBe('Untitled build (copy)');
+    expect(uniqueUpgradeName(['My Build', 'My Build (2)'], 'My Build')).toBe('My Build (3)');
+    expect(uniqueUpgradeName([], 'Fresh')).toBe('Fresh');
   });
 
-  it('stamps origin only when exact and clears stale origins otherwise', () => {
+  it('stamps shared origin only when exact and clears stale shared origins otherwise', () => {
     const currentWithOldOrigin: Build = {
-      ...current, originGuideId: 'atlas:old', originStageId: 'early', originSharedId: 'shared:old',
+      ...current, originSharedId: 'shared:old',
     };
-    const exactAtlas = finalizeUpgradeBuild(emptyResult({ ...currentWithOldOrigin }, { exact: true }), target);
-    expect(exactAtlas.originGuideId).toBe(target.guide.id);
-    expect(exactAtlas.originStageId).toBe('endgame');
-    expect(exactAtlas.originSharedId).toBeUndefined();
+    const savedWithShared: Build = {
+      ...current, id: 'saved_from_shared', name: 'Saved shared copy', originSharedId: 'shared:saved',
+    };
+    const savedTarget = buildSavedTarget(savedWithShared);
+    const exactSaved = finalizeUpgradeBuild(emptyResult({ ...currentWithOldOrigin }, { exact: true }), savedTarget);
+    expect(exactSaved.originSharedId).toBe('shared:saved');
 
-    const partialAtlas = finalizeUpgradeBuild(emptyResult({ ...currentWithOldOrigin }, { exact: false }), target);
-    expect(partialAtlas.originGuideId).toBe('atlas:old');
-    expect(partialAtlas.originStageId).toBe('early');
-    expect(partialAtlas.originSharedId).toBe('shared:old');
+    const partialSaved = finalizeUpgradeBuild(emptyResult({ ...currentWithOldOrigin }, { exact: false }), savedTarget);
+    expect(partialSaved.originSharedId).toBe('shared:old');
 
     const plainSaved = buildSavedTarget({ ...current, id: 'saved_plain', name: 'Plain saved' });
     const exactPlain = finalizeUpgradeBuild(emptyResult({ ...currentWithOldOrigin }, { exact: true }), plainSaved);
-    expect(exactPlain.originGuideId).toBeUndefined();
-    expect(exactPlain.originStageId).toBeUndefined();
     expect(exactPlain.originSharedId).toBeUndefined();
 
-    const sharedRecord = makeTestSharedRecord(current, { id: 'shared:finalize', slug: 'finalize' });
+    const sharedRecord: SharedBuildRecord = makeTestSharedRecord(current, { id: 'shared:finalize', slug: 'finalize' });
     const exactShared = finalizeUpgradeBuild(emptyResult({ ...currentWithOldOrigin }, { exact: true }), buildSharedTarget(sharedRecord));
-    expect(exactShared.originGuideId).toBeUndefined();
     expect(exactShared.originSharedId).toBe('shared:finalize');
 
-    const savedGuide = buildSavedTarget({ ...current, id: 'saved_from_guide', name: 'Saved guide', originGuideId: target.guide.id, originStageId: 'early' });
-    const exactSavedGuide = finalizeUpgradeBuild(emptyResult({ ...currentWithOldOrigin }, { exact: true }), savedGuide);
-    expect(exactSavedGuide.originGuideId).toBe(target.guide.id);
-    expect(exactSavedGuide.originStageId).toBe('early');
-    expect(exactSavedGuide.originSharedId).toBeUndefined();
+    const pasted = buildPastedTarget({ ...current, id: 'pasted_plain', name: 'Pasted plain' });
+    const exactPasted = finalizeUpgradeBuild(emptyResult({ ...currentWithOldOrigin }, { exact: true }), pasted);
+    expect(exactPasted.originSharedId).toBeUndefined();
+  });
+});
+
+describe('pasted target parsing (share code, import link, exported JSON)', () => {
+  const core = fixtureCore();
+  const targetBuild = makeTargetBuild(core);
+  targetBuild.name = 'Pasted Share Target';
+
+  it('accepts SA1 share codes', () => {
+    const code = encodeBuild(targetBuild);
+    const res = parseUpgradeTargetPaste(code, core.data, core.index);
+    expect(res.error).toBeNull();
+    expect(res.target?.kind).toBe('pasted');
+    expect(res.target?.label).toBe('Pasted Share Target');
+    expect(res.target?.build.specializationId).toBe(core.spec.id);
+    expect(res.target?.build.party[0].creatureId).toBe(targetBuild.party[0].creatureId);
+    expect(targetSpecLabel(res.target!, core.index)).toBe(core.spec.name);
+  });
+
+  it('accepts import links containing #/import/SA1…', () => {
+    const code = encodeBuild(targetBuild);
+    const url = `https://atlas.example.test/#/import/${code}`;
+    const res = parseUpgradeTargetPaste(url, core.data, core.index);
+    expect(res.error).toBeNull();
+    expect(res.target?.label).toBe('Pasted Share Target');
+  });
+
+  it('accepts exported build JSON (and migrates legacy fields)', () => {
+    const json = JSON.stringify(targetBuild);
+    const res = parseUpgradeTargetPaste(json, core.data, core.index);
+    expect(res.error).toBeNull();
+    expect(res.target?.label).toBe('Pasted Share Target');
+
+    const legacy = JSON.stringify({
+      ...targetBuild,
+      originCommunityId: 'community:old',
+      notes: 'My own note.',
+    });
+    const legacyRes = parseUpgradeTargetPaste(legacy, core.data, core.index);
+    expect(legacyRes.error).toBeNull();
+    expect((legacyRes.target?.build as (Build & { originCommunityId?: string })).originCommunityId).toBeUndefined();
+    expect(legacyRes.target?.build.notes).toBe('My own note.');
+  });
+
+  it('returns clear inline errors for invalid input', () => {
+    expect(parseUpgradeTargetPaste('', core.data, core.index).target).toBeNull();
+    expect(parseUpgradeTargetPaste('   ', core.data, core.index).error).toMatch(/Paste a share code/);
+    expect(parseUpgradeTargetPaste('SA1not-a-real-code', core.data, core.index).error).toMatch(/could not be decoded|incomplete/i);
+    expect(parseUpgradeTargetPaste('{not json', core.data, core.index).error).toMatch(/JSON could not be parsed/);
+    expect(parseUpgradeTargetPaste('{"foo":1}', core.data, core.index).error).toMatch(/does not look like a Siralim Atlas build/);
+    expect(parseUpgradeTargetPaste('https://example.test/nope', core.data, core.index).target).toBeNull();
+    expect(parseUpgradeTargetPaste('https://example.test/nope', core.data, core.index).error).toBeTruthy();
   });
 });
 
@@ -257,7 +262,6 @@ describe('upgrade selection, prerequisites, cascade and groups', () => {
     expect(selection.effectiveSet.has('slot-0-creature')).toBe(true);
     expect(selection.autoIds).toEqual(expect.arrayContaining(['slot-0-creature', 'slot-0-gem-0-spell', 'slot-0-gem-0-tier']));
     expect(selection.autoIds).not.toContain(propId);
-    // Effective ids follow plan order.
     const order = plan.actions.map((a) => a.id);
     const idx = selection.effectiveIds.map((id) => order.indexOf(id));
     expect(idx).toEqual([...idx].sort((a, b) => a - b));
@@ -273,7 +277,6 @@ describe('upgrade selection, prerequisites, cascade and groups', () => {
       'slot-0-gem-0-spell', 'slot-0-gem-0-tier', 'slot-0-gem-0-prop-0',
     ]));
     expect(dependents).not.toContain('slot-1-creature');
-    expect(dependents).not.toContain('specialization');
 
     const all = resolveUpgradeSelection(plan, null);
     expect(all.effectiveIds).toEqual(plan.actions.map((a) => a.id));
@@ -283,19 +286,16 @@ describe('upgrade selection, prerequisites, cascade and groups', () => {
     expect(after).not.toBeNull();
     expect(after!.has('slot-0-creature')).toBe(false);
     for (const id of dependents) expect(after!.has(id), id).toBe(false);
-    expect(after!.has('slot-3-creature')).toBe(true);
-    expect(after!.has('specialization')).toBe(true);
+    expect(after!.has('slot-1-creature')).toBe(true);
 
     const selection = resolveUpgradeSelection(plan, after);
     expect(selection.effectiveSet.has('slot-0-creature')).toBe(false);
     expect(selection.effectiveSet.has('slot-0-artifact-type')).toBe(false);
     expect(selection.effectiveSet.has('slot-1-creature')).toBe(true);
-    // Toggling the same action back on restores only its prerequisite closure.
     const restore = toggleUpgradeAction(plan, after, 'slot-0-creature');
     expect(restore!.has('slot-0-creature')).toBe(true);
     expect(restore!.has('slot-0-artifact-type')).toBe(false);
 
-    // Unchecking an auto-selected prerequisite removes dependents too.
     const rawProp = new Set(['slot-0-gem-0-prop-0']);
     const uncheckCreature = toggleUpgradeAction(plan, rawProp, 'slot-0-creature');
     expect(uncheckCreature!.size).toBe(0);
@@ -303,25 +303,18 @@ describe('upgrade selection, prerequisites, cascade and groups', () => {
   });
 
   it('previews via applyUpgradeActions, reaching exact target when all actions are applied', () => {
-    const { plan, current, target, data, index } = planFixture();
+    const { plan, current, targetBuild, data, index } = planFixture();
     const partialSelection = resolveUpgradeSelection(plan, new Set(['perk-order']));
     expect(partialSelection.effectiveSet.has('specialization')).toBe(true);
     expect(partialSelection.effectiveSet.has('perk-order')).toBe(true);
-    const partial = applyUpgradeActions(current, target.build, plan, partialSelection.effectiveIds, data, index, {
-      targetOrigin: targetOriginFor(target),
-    });
+    const partial = applyUpgradeActions(current, targetBuild, plan, partialSelection.effectiveIds, data, index);
     expect(partial.ok).toBe(true);
     expect(partial.exact).toBe(false);
     expect(partial.appliedActionIds).toEqual(partialSelection.effectiveIds);
-    expect(partial.build.originGuideId).toBeUndefined();
 
-    const full = applyUpgradeActions(current, target.build, plan, plan.actions.map((a) => a.id), data, index, {
-      targetOrigin: targetOriginFor(target),
-    });
+    const full = applyUpgradeActions(current, targetBuild, plan, plan.actions.map((a) => a.id), data, index);
     expect(full.ok).toBe(true);
     expect(full.exact).toBe(true);
-    expect(full.build.originGuideId).toBe(target.guide.id);
-    expect(full.build.originStageId).toBe('endgame');
   });
 
   it('groups actions by category in a stable order and formats cost chips', () => {
@@ -346,17 +339,122 @@ describe('upgrade selection, prerequisites, cascade and groups', () => {
     expect(upgradeCostChips({})).toEqual([]);
   });
 
-  it('keeps stage envelopes aligned with the model payload', () => {
-    const { guide } = makeGuideFixtureCore();
-    const stage = guide.stages.find((s) => s.id === 'early')!;
-    const target = buildAtlasTarget(guide, stage);
-    expect(target.stage.id).toBe('early');
-    expect(target.sublabel).toContain('RD target');
-    expect(STAGE_ENVELOPES.early.maxArtifactTier).toBe(5);
-    // Keep fixture data/index referenced to avoid dead-import drift in this suite.
-    expect(guideTestData.meta.snapshot).toBeTruthy();
-    expect(guideTestIndex.creatureById.size).toBeGreaterThan(0);
-    const core = guideFixtureCore();
-    expect(core.spec.id).toBeTruthy();
+  it('computes grouped cost totals for total and selected actions', () => {
+    const { plan } = planFixture();
+    const groups = groupUpgradeActions(plan.actions);
+    const allCost = sumUpgradeCosts(plan.actions);
+    expect(allCost).toEqual(plan.summary.cost);
+
+    const relicGroup = groups.find((g) => g.category === 'relic')!;
+    expect(relicGroup).toBeTruthy();
+    expect(groupTotalCosts(relicGroup).piety).toBe(plan.summary.cost.piety);
+    expect(groupSelectedCosts(relicGroup, new Set()).piety).toBe(0);
+    expect(groupSelectedCosts(relicGroup, new Set()).unmodeled).toEqual([]);
+
+    const selectedCost = groupSelectedCosts(relicGroup, new Set(relicGroup.actions.map((a) => a.id)));
+    expect(selectedCost.piety).toBe(groupTotalCosts(relicGroup).piety);
+
+    const cardGroup = groups.find((g) => g.category === 'card')!;
+    expect(cardGroup).toBeTruthy();
+    const firstCard = cardGroup.actions[0];
+    expect(groupSelectedCosts(cardGroup, new Set([firstCard.id])).cardCopies).toBeGreaterThan(0);
+    expect(groupTotalCosts(cardGroup).cardCopies).toBeGreaterThanOrEqual(groupSelectedCosts(cardGroup, new Set([firstCard.id])).cardCopies);
+
+    const groupSums = groups.reduce((acc, g) => {
+      const c = groupTotalCosts(g);
+      acc.brimstone += c.brimstone;
+      acc.piety += c.piety;
+      acc.cardCopies += c.cardCopies;
+      acc.guildRanks += c.guildRanks;
+      acc.perkPoints += c.perkPoints;
+      acc.netherRarity += c.netherRarity;
+      return acc;
+    }, { brimstone: 0, piety: 0, cardCopies: 0, guildRanks: 0, perkPoints: 0, netherRarity: 0 });
+    expect(groupSums).toEqual({
+      brimstone: allCost.brimstone,
+      piety: allCost.piety,
+      cardCopies: allCost.cardCopies,
+      guildRanks: allCost.guildRanks,
+      perkPoints: allCost.perkPoints,
+      netherRarity: allCost.netherRarity,
+    });
+  });
+});
+
+describe('quick presets and slot filtering', () => {
+  it('maps presets deterministically over categories and destructive/downgrade flags', () => {
+    const { plan, targetBuild, current, data, index } = planFixture();
+    const reversePlan = buildUpgradePlan(targetBuild, current, data, index);
+    expect(reversePlan.actions.some((a) => a.destructive || a.downgrade)).toBe(true);
+
+    expect(UPGRADE_PRESETS.map((p) => p.id)).toEqual(['all', 'non-destructive', 'gear', 'creatures-team', 'none']);
+    expect(upgradePresetSelection(plan, 'all')).toBeNull();
+    expect(upgradePresetSelection(plan, 'none')?.size).toBe(0);
+
+    const nonDestructive = upgradePresetSelection(reversePlan, 'non-destructive')!;
+    for (const id of nonDestructive) {
+      const action = reversePlan.actions.find((a) => a.id === id)!;
+      expect(action.destructive, id).toBe(false);
+      expect(action.downgrade, id).toBe(false);
+    }
+    const byId = new Map(reversePlan.actions.map((a) => [a.id, a]));
+    const expectedNonDestructive = reversePlan.actions.filter((action) => {
+      if (action.destructive || action.downgrade) return false;
+      return expandPrerequisites(reversePlan, [action.id]).every((id) => {
+        const dep = byId.get(id)!;
+        return !dep.destructive && !dep.downgrade;
+      });
+    }).map((a) => a.id);
+    expect([...nonDestructive]).toEqual(expectedNonDestructive);
+    // Effective selection expanded from the preset stays free of destructive/downgrade actions.
+    const safeSelection = resolveUpgradeSelection(reversePlan, nonDestructive);
+    expect(safeSelection.effectiveIds.every((id) => {
+      const a = byId.get(id)!;
+      return !a.destructive && !a.downgrade;
+    })).toBe(true);
+
+    const gear = upgradePresetSelection(plan, 'gear')!;
+    const team = upgradePresetSelection(plan, 'creatures-team')!;
+    const gearCats = new Set(UPGRADE_GEAR_CATEGORIES);
+    const teamCats = new Set(UPGRADE_CREATURE_TEAM_CATEGORIES);
+    expect([...gearCats].some((c) => teamCats.has(c))).toBe(false);
+    expect(gear.size + team.size).toBe(plan.actions.length);
+    for (const action of plan.actions) {
+      expect(gear.has(action.id) !== team.has(action.id), action.id).toBe(true);
+      expect(gear.has(action.id), action.id).toBe(gearCats.has(action.category));
+    }
+  });
+
+  it('filters actions and groups by slot or team without losing category order', () => {
+    const { plan } = planFixture();
+    const groups = groupUpgradeActions(plan.actions);
+    expect(actionSlotFilter({ slotIndex: 0 })).toBe('slot-1');
+    expect(actionSlotFilter({ slotIndex: 5 })).toBe('slot-6');
+    expect(actionSlotFilter({})).toBe('team');
+    expect(actionMatchesSlotFilter({ slotIndex: 1 }, 'slot-2')).toBe(true);
+    expect(actionMatchesSlotFilter({ slotIndex: 1 }, 'team')).toBe(false);
+    expect(actionMatchesSlotFilter({}, 'all')).toBe(true);
+
+    const slot1 = filterUpgradeActionsBySlot(plan.actions, 'slot-1');
+    expect(slot1.length).toBeGreaterThan(0);
+    expect(slot1.every((a) => a.slotIndex === 0)).toBe(true);
+    const team = filterUpgradeActionsBySlot(plan.actions, 'team');
+    expect(team.length).toBeGreaterThan(0);
+    expect(team.every((a) => a.slotIndex === undefined)).toBe(true);
+    expect(filterUpgradeActionsBySlot(plan.actions, 'all').length).toBe(plan.actions.length);
+
+    const slot1Groups = filterUpgradeGroupsBySlot(groups, 'slot-1');
+    expect(slot1Groups.every((g) => g.actions.every((a) => a.slotIndex === 0))).toBe(true);
+    expect(slot1Groups.every((g) => g.actions.length > 0)).toBe(true);
+    expect(slot1Groups.map((g) => g.category)).toContain('creature');
+    expect(slot1Groups.map((g) => g.category)).not.toContain('specialization');
+
+    const teamGroups = filterUpgradeGroupsBySlot(groups, 'team');
+    expect(teamGroups.every((g) => g.actions.every((a) => a.slotIndex === undefined))).toBe(true);
+    expect(teamGroups.map((g) => g.category)).toContain('specialization');
+    expect(teamGroups.map((g) => g.category)).toContain('relic');
+    expect(teamGroups.map((g) => g.category)).not.toContain('creature');
+    expect(filterUpgradeGroupsBySlot(groups, 'slot-6')).toEqual([]);
+    expect(filterUpgradeGroupsBySlot(groups, 'all').reduce((n, g) => n + g.actions.length, 0)).toBe(plan.actions.length);
   });
 });

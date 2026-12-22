@@ -2,6 +2,7 @@
    Codex uses one fixed compact density (no density toggle or stored setting). */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DetailTab } from './codexUtils';
+import { isDetailTab } from './codexUtils';
 
 export const FAVORITES_KEY = 'siralim-atlas.codex.favorites.v1';
 export const RECENTS_KEY = 'siralim-atlas.codex.recents.v1';
@@ -25,15 +26,29 @@ function storage(): Storage | null {
   }
 }
 
+/** Legacy prefs stored artifact-property favorites/recents under the old `materials` tab key. */
+function normalizePrefTab(tab: string): string {
+  return tab === 'materials' ? 'artifacts' : tab;
+}
+
+function normalizeRecentTab(tab: string): DetailTab | null {
+  const mapped = normalizePrefTab(tab);
+  return isDetailTab(mapped) ? mapped : null;
+}
+
 export function parseFavorites(raw: string | null): FavoritesMap {
   if (!raw) return {};
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const out: FavoritesMap = {};
-    for (const [tab, ids] of Object.entries(parsed as Record<string, unknown>)) {
+    for (const [rawTab, ids] of Object.entries(parsed as Record<string, unknown>)) {
       if (!Array.isArray(ids)) continue;
-      const clean = Array.from(new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0)));
+      const tab = normalizePrefTab(rawTab);
+      const clean = Array.from(new Set([
+        ...(out[tab] ?? []),
+        ...ids.filter((id): id is string => typeof id === 'string' && id.length > 0),
+      ]));
       if (clean.length > 0) out[tab] = clean;
     }
     return out;
@@ -64,12 +79,14 @@ export function parseRecents(raw: string | null): RecentEntry[] {
     const out: RecentEntry[] = [];
     for (const item of parsed) {
       if (!item || typeof item !== 'object') continue;
-      const { tab, id, at } = item as { tab?: unknown; id?: unknown; at?: unknown };
-      if (typeof tab !== 'string' || typeof id !== 'string' || !id) continue;
+      const { tab: rawTab, id, at } = item as { tab?: unknown; id?: unknown; at?: unknown };
+      if (typeof rawTab !== 'string' || typeof id !== 'string' || !id) continue;
+      const tab = normalizeRecentTab(rawTab);
+      if (!tab) continue;
       const key = `${tab}\u0000${id}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ tab: tab as DetailTab, id, at: typeof at === 'number' && Number.isFinite(at) ? at : 0 });
+      out.push({ tab, id, at: typeof at === 'number' && Number.isFinite(at) ? at : 0 });
       if (out.length >= MAX_RECENTS) break;
     }
     return out;

@@ -25,6 +25,7 @@ if str(PIPELINE_DIR) not in sys.path:
     sys.path.insert(0, str(PIPELINE_DIR))
 
 import build_shared_library as builder  # noqa: E402
+import shared_fields  # noqa: E402
 
 STRATEGY = (
     "Open with the Cleric shield buffs, keep the party topped up, and let the fused attackers "
@@ -208,6 +209,7 @@ class TestNormalizeRecord(SharedBuildBase):
             "gate", "weakness", "setup", "anointNotes", "relicNotes", "turnOrder", "macros",
             "statPriorities", "matchups", "changelog", "contentWarnings",
             "reviewerNote", "submissionId", "sourceUrl", "plannerUrl", "provenanceNote",
+            "issueNumber", "evidence", "reactions", "supersedes", "revisionHistory",
         ):
             record.pop(key, None)
         out, errs = self.normalize(record)
@@ -222,7 +224,8 @@ class TestNormalizeRecord(SharedBuildBase):
         self.assertEqual(out["provenanceNote"], builder.DEFAULT_PROVENANCE_NOTE)
         for key in (
             "setup", "reviewerNote", "contentWarnings", "whenToUse", "turnOrder", "macros",
-            "statPriorities", "matchups", "changelog",
+            "statPriorities", "matchups", "changelog", "issueNumber", "evidence", "reactions",
+            "supersedes", "revisionHistory",
         ):
             self.assertNotIn(key, out)
 
@@ -490,6 +493,108 @@ class TestNormalizeRecord(SharedBuildBase):
         out, errs = self.normalize(record)
         self.assertEqual(errs, [])
 
+    def test_optional_v2_fields_passthrough_and_validation(self) -> None:
+        evidence = {
+            "kind": "simulated",
+            "generatedAt": "2026-12-20T11:00:00Z",
+            "dataVersion": self.meta["snapshot"],
+            "coverage": {
+                "exact": 6, "approx": 2, "unmodeled": 2,
+                "exactPct": 60, "approxPct": 20, "modeledPct": 80, "unmodeledPct": 20,
+            },
+            "dummy": {"expectedDamage": 1234, "ttkTurns": 3, "speed": 633.9, "consistencyPct": 90},
+            "enemy": {
+                "survivabilityPct": 42.5, "control": 1.25, "reliabilityPct": 75,
+                "ttkTurns": None, "enemyHpRemainingPct": 12.3,
+            },
+            "score": 55.5,
+            "assumptionsCount": 48,
+        }
+        reactions = shared_fields.make_reactions({"+1": 3, "-1": 1, "heart": 2, "rocket": 1}, "2026-12-20T11:00:00Z")
+        record = self.make_record()
+        record.update({
+            "issueNumber": 42,
+            "evidence": evidence,
+            "reactions": reactions,
+            "supersedes": "previous-build",
+            "publishedRevision": 3,
+            "revisionHistory": [
+                {"revision": 1, "submissionId": "sub_prev000001", "approvedAt": "2026-12-01T00:00:00Z", "title": "Old Build"},
+                {"revision": 2, "submissionId": "sub_prev000002", "approvedAt": "2026-12-10T00:00:00Z", "supersedes": "previous-build"},
+            ],
+        })
+        out, errs = self.normalize(record)
+        self.assertEqual(errs, [])
+        self.assertIsNotNone(out)
+        self.assertEqual(out["issueNumber"], 42)
+        self.assertEqual(out["evidence"], evidence)
+        self.assertEqual(out["reactions"], reactions)
+        self.assertEqual(list(out["reactions"].keys()), [
+            "up", "down", "heart", "laugh", "hooray", "confused", "rocket", "eyes",
+            "total", "net", "capturedAt",
+        ])
+        self.assertEqual(out["reactions"]["up"], 3)
+        self.assertEqual(out["reactions"]["down"], 1)
+        self.assertEqual(out["reactions"]["total"], 7)
+        self.assertEqual(out["reactions"]["net"], 2)
+        self.assertEqual(out["supersedes"], "previous-build")
+        self.assertEqual(len(out["revisionHistory"]), 2)
+        # Null issueNumber is allowed and omitted; absent reactions/evidence stay absent.
+        record2 = self.make_record()
+        record2["issueNumber"] = None
+        out2, errs2 = self.normalize(record2)
+        self.assertEqual(errs2, [])
+        self.assertNotIn("issueNumber", out2)
+
+        # Invalid optional fields are rejected.
+        cases = [
+            (("issueNumber",), 0, "issueNumber"),
+            (("issueNumber",), True, "issueNumber"),
+            (("issueNumber",), "42", "issueNumber"),
+            (("evidence", "kind"), "modeled", "kind"),
+            (("evidence", "generatedAt"), "not-a-date", "generatedAt"),
+            (("evidence", "coverage", "exact"), -1, "coverage.exact"),
+            (("evidence", "coverage", "exactPct"), 10, "exactPct"),
+            (("evidence", "dummy", "consistencyPct"), 101, "consistencyPct"),
+            (("evidence", "enemy", "survivabilityPct"), 101, "survivabilityPct"),
+            (("evidence", "enemy", "control"), -1, "enemy.control"),
+            (("evidence", "score"), 150, "score"),
+            (("reactions", "total"), 99, "total"),
+            (("reactions", "net"), 99, "net"),
+            (("reactions", "up"), -1, "up"),
+            (("reactions", "capturedAt"), "nope", "capturedAt"),
+            (("supersedes",), "Not A Slug!", "supersedes"),
+            (("supersedes",), "cleric-angel-wall", "own slug"),
+            (("revisionHistory",), "nope", "revisionHistory"),
+            (("revisionHistory",), [{"revision": 5}], "lower than publishedRevision"),
+            (("revisionHistory",), [{"revision": 1}, {"revision": 1}], "strictly increasing"),
+        ]
+        for path, value, needle in cases:
+            with self.subTest(path=path, needle=needle):
+                rec = self.make_record()
+                rec.update({
+                    "issueNumber": 42,
+                    "evidence": copy.deepcopy(evidence),
+                    "reactions": copy.deepcopy(reactions),
+                    "supersedes": "previous-build",
+                    "publishedRevision": 3,
+                })
+                set_path(rec, path, value)
+                out_bad, errs_bad = self.normalize(rec)
+                self.assertIsNone(out_bad, f"expected rejection for {path}={value!r}")
+                self.assertTrue(any(needle.lower() in e.lower() for e in errs_bad), (path, errs_bad))
+
+        # Extra/unknown keys inside new nested shapes are rejected.
+        for field, extra in (
+            ("evidence", {"kind": "simulated", "extra": 1}),
+            ("reactions", {"up": 0}),
+        ):
+            rec = self.make_record()
+            rec[field] = extra
+            out_bad, errs_bad = self.normalize(rec)
+            self.assertIsNone(out_bad)
+            self.assertTrue(any("missing required keys" in e for e in errs_bad), (field, errs_bad))
+
     def test_unknown_and_private_keys_are_rejected(self) -> None:
         def add_top(rec):
             rec["contactEmail"] = "player@example.com"
@@ -643,6 +748,7 @@ class TestValidatorDirectShardEdits(SharedBuildBase):
             tmp_root = Path(tmp)
             (tmp_root / "pipeline").mkdir(parents=True)
             shutil.copy2(PIPELINE_DIR / "validate_data.py", tmp_root / "pipeline" / "validate_data.py")
+            shutil.copy2(PIPELINE_DIR / "shared_fields.py", tmp_root / "pipeline" / "shared_fields.py")
             shutil.copytree(ROOT / "public" / "data", tmp_root / "public" / "data")
             data_dir = tmp_root / "public" / "data"
 
@@ -721,6 +827,7 @@ class TestValidatorDirectShardEdits(SharedBuildBase):
             tmp_root = Path(tmp)
             (tmp_root / "pipeline").mkdir(parents=True)
             shutil.copy2(PIPELINE_DIR / "validate_data.py", tmp_root / "pipeline" / "validate_data.py")
+            shutil.copy2(PIPELINE_DIR / "shared_fields.py", tmp_root / "pipeline" / "shared_fields.py")
             shutil.copytree(ROOT / "public" / "data", tmp_root / "public" / "data")
             data_dir = tmp_root / "public" / "data"
             meta_path = data_dir / "meta.json"
@@ -835,6 +942,83 @@ class TestValidatorDirectShardEdits(SharedBuildBase):
             good.pop("contentWarnings", None)
             result = write_and_run([good])
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_validator_optional_v2_fields_accepted_and_bad_direct_edits_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "pipeline").mkdir(parents=True)
+            shutil.copy2(PIPELINE_DIR / "validate_data.py", tmp_root / "pipeline" / "validate_data.py")
+            shutil.copy2(PIPELINE_DIR / "shared_fields.py", tmp_root / "pipeline" / "shared_fields.py")
+            shutil.copytree(ROOT / "public" / "data", tmp_root / "public" / "data")
+            data_dir = tmp_root / "public" / "data"
+            meta_path = data_dir / "meta.json"
+            shard_path = data_dir / "sharedBuilds.json"
+
+            record = self.make_record()
+            record.update({
+                "issueNumber": 42,
+                "publishedRevision": 2,
+                "supersedes": "previous-build",
+                "evidence": {
+                    "kind": "simulated",
+                    "generatedAt": "2026-12-20T11:00:00Z",
+                    "dataVersion": self.meta["snapshot"],
+                    "coverage": {
+                        "exact": 8, "approx": 1, "unmodeled": 1,
+                        "exactPct": 80, "approxPct": 10, "modeledPct": 90, "unmodeledPct": 10,
+                    },
+                    "dummy": {"expectedDamage": 500, "ttkTurns": None, "speed": 100.5, "consistencyPct": 100},
+                    "enemy": {"survivabilityPct": 25.5, "control": 1.5, "reliabilityPct": 60, "ttkTurns": 4},
+                },
+                "reactions": shared_fields.make_reactions({"+1": 5, "-1": 2, "eyes": 1}, "2026-12-20T10:00:00Z"),
+                "revisionHistory": [
+                    {"revision": 1, "submissionId": "sub_prev000001", "approvedAt": "2026-12-01T00:00:00Z"},
+                ],
+            })
+            out, errs = self.normalize(record)
+            self.assertEqual(errs, [])
+            self.assertIsNotNone(out)
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["counts"]["sharedBuilds"] = 1
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            shard_meta = {
+                "schemaVersion": builder.SCHEMA_VERSION,
+                "generatedAt": out["approvedAt"],
+                "count": 1,
+                "reviewPolicy": builder.REVIEW_POLICY,
+                "note": builder.SHARD_NOTE,
+            }
+
+            def write_and_run(entry):
+                shard_path.write_text(
+                    json.dumps({"meta": shard_meta, "builds": [entry]}, ensure_ascii=False, separators=(",", ":")),
+                    encoding="utf-8",
+                )
+                return self._run_validator(tmp_root)
+
+            result = write_and_run(out)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            def assert_bad(mutate, needles):
+                bad = copy.deepcopy(out)
+                mutate(bad)
+                result = write_and_run(bad)
+                self.assertEqual(result.returncode, 1, f"expected failure for {needles}: {result.stdout + result.stderr}")
+                combined = (result.stdout + result.stderr).lower()
+                for needle in needles:
+                    self.assertIn(needle.lower(), combined, f"missing {needle!r} in {combined}")
+
+            assert_bad(lambda b: b.__setitem__("issueNumber", 0), ["issuenumber"])
+            assert_bad(lambda b: b.__setitem__("issueNumber", "42"), ["issuenumber"])
+            assert_bad(lambda b: b.__setitem__("evidence", {"kind": "modeled"}), ["evidence"])
+            assert_bad(lambda b: b["evidence"]["coverage"].__setitem__("exactPct", 12), ["exactpct"])
+            assert_bad(lambda b: b["evidence"]["enemy"].__setitem__("survivabilityPct", 120), ["survivabilitypct"])
+            assert_bad(lambda b: b["reactions"].__setitem__("net", 99), ["net"])
+            assert_bad(lambda b: b["reactions"].__setitem__("total", 99), ["total"])
+            assert_bad(lambda b: b["reactions"].__setitem__("up", -1), ["up"])
+            assert_bad(lambda b: b.__setitem__("supersedes", "Not A Slug!"), ["supersedes"])
+            assert_bad(lambda b: b.__setitem__("supersedes", SLUG), ["own slug"])
+            assert_bad(lambda b: b.__setitem__("revisionHistory", [{"revision": 2}]), ["revisionhistory"])
 
 
 if __name__ == "__main__":

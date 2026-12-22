@@ -12,14 +12,19 @@ export const REPLAY_SPEEDS: readonly ReplaySpeed[] = [0.5, 1, 2, 4];
 export const REPLAY_SPEED_STORAGE_KEY = 'siralim-atlas.replay.speed.v1';
 
 export function normalizeReplaySpeed(value: unknown): ReplaySpeed {
-  return REPLAY_SPEEDS.includes(value as ReplaySpeed) ? (value as ReplaySpeed) : 1;
+  const coerced = typeof value === 'string'
+    ? (value.trim() === '' ? Number.NaN : Number(value))
+    : value;
+  return REPLAY_SPEEDS.includes(coerced as ReplaySpeed) ? (coerced as ReplaySpeed) : 1;
 }
 
 /** Last chosen replay speed (localStorage, guarded for SSR/tests/private mode). */
 export function loadReplaySpeed(): ReplaySpeed {
   try {
     if (typeof localStorage === 'undefined') return 1;
-    return normalizeReplaySpeed(localStorage.getItem(REPLAY_SPEED_STORAGE_KEY));
+    const raw = localStorage.getItem(REPLAY_SPEED_STORAGE_KEY);
+    if (raw == null || raw.trim() === '') return 1;
+    return normalizeReplaySpeed(Number(raw));
   } catch {
     return 1;
   }

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppData, Build } from '../types';
 import { createEmptyBuild, validateBuild } from '../build';
 import { buildIndexes } from './dataCore';
-import { runOptimization, defaultOptimizeConfig } from './optimizer';
+import { FUSION_POLICY_COEFFICIENTS, runOptimization, defaultOptimizeConfig } from './optimizer';
 import { analyzeArtifactMod, analyzeGemProp, analyzeTrait } from './effects';
 import { ARCHETYPE_IDS, archetypeReadiness, creatureMatchesArchetype } from './candidatePools';
 import {
@@ -110,8 +110,11 @@ describe('optimizer overhaul: dual benchmark, scoring, coverage', () => {
     const sum = components.reduce((s, c) => s + c.contribution, 0);
     expect(res.best.metrics.objectiveScore).toBeCloseTo(sum, 5);
     expect(res.best.score).toBeGreaterThan(res.best.metrics.objectiveScore ?? 0);
-    // One fused slot (+0.05) and one preserved existing pair (+0.05) under prefer.
-    expect(res.best.score - (res.best.metrics.objectiveScore ?? 0)).toBeCloseTo(0.1, 5);
+    // Strong default fusion preference: +0.75 per fused slot and +0.25 per preserved existing pair.
+    const expectedBonus = FUSION_POLICY_COEFFICIENTS.preferPerFusedSlot
+      + FUSION_POLICY_COEFFICIENTS.preferPerPreservedExistingPair;
+    expect(res.best.score - (res.best.metrics.objectiveScore ?? 0)).toBeCloseTo(expectedBonus, 5);
+    expect(expectedBonus).toBeGreaterThanOrEqual(0.5);
     // Coverage is separate clause-level counts and never scored.
     const cov = res.best.coverageTiers;
     expect(cov.exact + cov.approx + cov.unmodeled).toBeGreaterThan(0);

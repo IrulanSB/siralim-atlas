@@ -23,8 +23,8 @@ export default defineConfig({
         description: 'Plan Siralim Ultimate 2.0 builds, check legality, and find every source.',
         lang: 'en',
         dir: 'ltr',
-        theme_color: '#0d0c12',
-        background_color: '#0d0c12',
+        theme_color: '#0d100d',
+        background_color: '#0d100d',
         display: 'standalone',
         display_override: ['standalone', 'minimal-ui'],
         orientation: 'any',
@@ -55,7 +55,7 @@ export default defineConfig({
             name: 'Data ledger',
             short_name: 'Data',
             description: 'Inspect data coverage, sources and known gaps',
-            url: './#/data',
+            url: './#/codex?tab=data',
             icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }]
           }
         ]

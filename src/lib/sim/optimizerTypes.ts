@@ -1,4 +1,4 @@
-import type { AppData, AtlasGuideStageId, Build, DataIndexes, PartySlot } from '../types';
+import type { AppData, Build, DataIndexes, PartySlot, StagePresetId } from '../types';
 import type {
   CoverageSummary,
   CoverageTierCounts,
@@ -127,7 +127,7 @@ export interface OptimizerArtifactTierStep {
 /**
  * Gear/progression caps enforced throughout the optimizer (fills, sanitizers, local searches and
  * candidate validation). Omitted fields are uncapped for default behavior; a `stageId` preset starts
- * from the Atlas stage planning envelope (advisory, not a game restriction).
+ * from the stage planning envelope (advisory, not a game restriction).
  */
 export interface OptimizerGearCaps {
   maxArtifactTier?: number;
@@ -176,8 +176,8 @@ export interface OptimizerRequestExtras {
   /** Enforced optimizer caps; stageCaps is an alias merged before gearCaps. */
   gearCaps?: OptimizerGearCaps | null;
   stageCaps?: OptimizerGearCaps | null;
-  /** Atlas stage preset: starts from STAGE_ENVELOPES[stageId] before applying explicit caps. */
-  stageId?: AtlasGuideStageId | null;
+  /** Stage preset: starts from STAGE_ENVELOPES[stageId] before applying explicit caps. */
+  stageId?: StagePresetId | null;
 }
 
 export type OptimizerRequestInput = Omit<OptimizerRequest, 'goals' | 'acquisition' | 'timeBudgetMs'> & {
@@ -291,8 +291,8 @@ export interface OptimizerResultExtras {
   constraints: OptimizerConstraintsExtended;
   /** Resolved caps actually enforced by this run (null = default uncapped behavior). */
   gearCaps: ResolvedOptimizerGearCaps | null;
-  /** Atlas stage preset used for the caps, when any. */
-  stageId: AtlasGuideStageId | null;
+  /** Stage preset used for the caps, when any. */
+  stageId: StagePresetId | null;
   infeasible: boolean;
   infeasibleReason: string | null;
   warnings: string[];
@@ -337,7 +337,7 @@ export interface OptimizerFullRequest extends Omit<OptimizerRequestInput, 'goals
   locks: OptimizerSlotLocks;
   fusionPolicy: FusionPolicy;
   gearCaps: ResolvedOptimizerGearCaps | null;
-  stageId: AtlasGuideStageId | null;
+  stageId: StagePresetId | null;
 }
 
 export interface OptimizeConfig {
@@ -361,7 +361,7 @@ export interface OptimizeConfig {
   constraints: OptimizerConstraintsExtended;
   locks: OptimizerSlotLocks;
   /** Persisted optimizer stage/gear caps (optional for backwards compatibility with stored configs). */
-  stageId?: AtlasGuideStageId | null;
+  stageId?: StagePresetId | null;
   gearCaps?: OptimizerGearCaps | null;
   stageCaps?: OptimizerGearCaps | null;
 }

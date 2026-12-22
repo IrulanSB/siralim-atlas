@@ -3,7 +3,8 @@ import { formatNumber } from '../../lib/format';
 import type { ArtifactMod, Creature, DataIndexes, Perk, ReferenceData, SourceClaim, Spec, Trait } from '../../lib/types';
 
 export const CODEX_TABS = [
-  'creatures', 'traits', 'spells', 'materials', 'gems', 'relics', 'specs', 'perks', 'cards', 'reference',
+  'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
+  'materials', 'scenarios', 'reference', 'data',
 ] as const;
 export type CodexTab = (typeof CODEX_TABS)[number];
 
@@ -11,14 +12,36 @@ export function isCodexTab(value: string | null | undefined): value is CodexTab 
   return value != null && (CODEX_TABS as readonly string[]).includes(value);
 }
 
-/** Tabs that hold detail entries (reference is its own table view). */
-export type CodexDataTab = Exclude<CodexTab, 'reference'>;
-/** `ingredients` is the trait-material detail opened from material links. */
-export type DetailTab = CodexDataTab | 'ingredients';
-export const DETAIL_TABS: readonly DetailTab[] = [...CODEX_TABS.filter((tab): tab is CodexDataTab => tab !== 'reference'), 'ingredients'];
+/** Tabs that hold Codex entries other than the trait-material Materials tab (opened via `ingredients`). */
+export type CodexEntryTab = Exclude<CodexTab, 'reference' | 'data' | 'materials'>;
+/** Trait materials keep the legacy `ingredients` detail sheet; artifact properties use `artifacts`. */
+export type DetailTab = CodexEntryTab | 'ingredients';
+export const DETAIL_TABS: readonly DetailTab[] = [
+  'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
+  'ingredients', 'scenarios',
+];
 
 export function isDetailTab(value: string | null | undefined): value is DetailTab {
   return value != null && (DETAIL_TABS as readonly string[]).includes(value);
+}
+
+/** Legacy deep links used `entryTab=materials` for artifact properties (and `ingredients` for materials). */
+export function normalizeDetailTab(value: string | null | undefined, id?: string | null): DetailTab | null {
+  if (!value) return null;
+  if (isDetailTab(value)) return value;
+  if (value === 'materials') return id && id.startsWith('material:') ? 'ingredients' : 'artifacts';
+  return null;
+}
+
+/** The detail-sheet category (and prefs key) used by a Codex tab. */
+export function detailTabForCodexTab(tab: CodexTab): DetailTab | null {
+  if (tab === 'reference' || tab === 'data') return null;
+  return tab === 'materials' ? 'ingredients' : tab;
+}
+
+/** Which Codex tab hosts a detail sheet. Materials open the trait-material Materials tab. */
+export function codexTabForDetailTab(tab: DetailTab): CodexTab {
+  return tab === 'ingredients' ? 'materials' : tab;
 }
 
 export interface DetailRef {
@@ -33,9 +56,9 @@ export function tagText(tags: Record<string, string[]> | null | undefined): stri
   return Object.values(tags).flat().join(' ');
 }
 
-export function claimsText(claims: readonly SourceClaim[] | null | undefined): string {
+export function claimsText(claims: readonly { label?: string | null; kind?: string | null }[] | null | undefined): string {
   if (!claims?.length) return '';
-  return claims.map((claim) => `${claim.label} ${claim.kind}`).join(' ');
+  return claims.filter((claim) => claim != null).map((claim) => `${claim.label ?? ''} ${claim.kind ?? ''}`.trim()).join(' ');
 }
 
 /** Lower-cased field blob used by the reference tables (which filter row-by-row). */

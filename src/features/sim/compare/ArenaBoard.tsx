@@ -209,7 +209,7 @@ export function ArenaBoard({
               <header className="compare-arena-col-head">
                 <div className="compare-arena-col-id">
                   <span className="compare-arena-crest" aria-hidden="true">
-                    <GameIcon kind="spec" id={spec.id} size={30} label={spec.name} animate="none" />
+                    <GameIcon kind="spec" id={spec.id} size={14} label={spec.name} animate="none" />
                   </span>
                   <div className="compare-arena-col-name">
                     <span className="compare-arena-col-slot">Slot {i + 1}{i === 0 ? ' · Start' : ''}</span>

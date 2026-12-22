@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft, BookOpen, CheckCircle2, Copy, Download, FileQuestion, Keyboard, MoreHorizontal, Pencil, Redo2,
-  Send, Share2, ShieldCheck, Sparkles, Undo2, X, XCircle,
+  Send, Share2, Sparkles, Undo2, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds, useBuildSaveStatus } from '../../lib/store';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import {
-  artifactTierRules, createEmptyBuild, createEmptySlot, defaultGemSlots, effectiveBaseStats, effectiveCreatureClass, gemSlotCount,
+  artifactTierRules, createEmptyBuild, createEmptySlot, defaultGemSlots, effectiveCreatureClass, gemSlotCount,
   makeEmptyArtifact, makeEmptyGem, makeEmptyNether, propSlotsForTier, summarizeIssues, syncGemSlots, validateBuild,
 } from '../../lib/build';
 import {
@@ -19,45 +17,38 @@ import {
 } from '../../lib/maximize';
 import type { MaximizeOptionId } from '../../lib/maximize';
 import { prunePerkOrderForSpec } from '../../lib/perkOrder';
-import { fusionPreview } from '../../lib/fusionPlan';
 import { formatNumber } from '../../lib/format';
-import {
-  CREATURE_THEMES, gemSwappedClass, isStatlessPickerItem, pickerItemHasTheme,
-} from '../../lib/pickerUtils';
 import type {
-  AppData, ArtifactPlan, Build, Creature, DataIndexes, GemPlan, NetherPlan, PartySlot, PickerItem, RelicPlan, ValidationIssue,
+  AppData, ArtifactPlan, Build, DataIndexes, GemPlan, NetherPlan, PartySlot, PickerItem, RelicPlan, ValidationIssue,
 } from '../../lib/types';
-import { Picker } from '../../components/Picker';
-import type {
-  PickerFacetGroup, PickerQuickFilter, PickerRecommendedConfig, PickerSelectFilter, PickerSortOption,
-} from '../../components/Picker';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
-import { CreatureSprite, EmptyState, Modal } from '../../components/ui';
-import { InkSaveSigil, SpecSeal } from '../../components/Motion';
-import { EmberField, Kbd } from '../../components/obsidian';
+import { EmptyState, Modal } from '../../components/ui';
+import { InkSaveSigil } from '../../components/Motion';
+import { GameIcon } from '../../components/GameIcon';
+import { Kbd } from '../../components/obsidian';
 import { downloadBuildJson } from '../plan/export';
 import { TeamPanel } from '../team/TeamPanel';
-import { usePickerItemSets } from './pickerItems';
-import type { PickerItemSets } from './pickerItems';
-import { PartyNav } from './PartyNav';
-import { SlotEditor } from './SlotEditor';
-import type { SlotTools } from './SlotEditor';
-import { SourcesAside } from './SourcesAside';
-import type { IssueQuickAction } from './SourcesAside';
-import { buildSlotSourceEntries } from './sources';
-import type { ActiveSlot, AsideTab, MaxPulse, PickerRequest, SourceFocus } from './types';
+import { useCreatureSearchIndex, usePickerItemSets } from './pickerItems';
+import { describePicker } from './pickerConfig';
+import { Roster } from './Roster';
+import type { RosterFlash } from './Roster';
+import { SlotMore } from './SlotMore';
+import type { SlotTools } from './SlotMore';
+import { InspectorPanel } from './InspectorPanel';
+import { DockPicker } from './DockPicker';
 import { SpecChooser } from './SpecChooser';
-import { specAbbr } from './specChooserHelpers';
 import { MaximizeMenu } from './MaximizeMenu';
-import { FusionCandidatePreview } from './FusionCandidatePreview';
-import { buildSpellPickerConfig } from './spellPicker';
-import { recommendationsForPicker } from '../../lib/advisor';
-import type { AdvicePickerTarget } from '../../lib/advisor';
-import { AdvisorPanel, useAdvisorReport } from './AdvisorPanel';
+import { AdvisorPanelView, useAdvisorReport } from './AdvisorPanel';
 import {
-  WORKBENCH_SHORTCUTS, applyPartyReorder, matchWorkbenchShortcut, reorderPartySlots,
+  WORKBENCH_SHORTCUTS, applyPartyReorder, matchWorkbenchShortcut, parseSlotParam,
+  reorderPartySlots, specChooserFlow,
 } from './workbenchHelpers';
+import type { AdvicePickerTarget } from '../../lib/advisor';
+import type { AsideTab, MaxPulse, PickerRequest, SourceFocus, TraitSlotKind } from './types';
+import type { IssueQuickAction } from './SourcesAside';
+import { traitFocus } from './sources';
 import './workbench.css';
+import './dockPicker.css';
 
 const NO_ITEMS: PickerItem[] = [];
 const SLOT_CLIPBOARD_KEY = 'siralim.atlas.wb.slotClipboard';
@@ -71,7 +62,10 @@ const TEAM_SECTION_IDS: Record<string, string> = {
   cards: 'team-cards-title',
   guilds: 'team-guilds-title',
 };
-const CREATURE_CLASS_ORDER = ['Chaos', 'Death', 'Life', 'Nature', 'Sorcery'];
+
+// ---------------------------------------------------------------------------
+// Session storage markers
+// ---------------------------------------------------------------------------
 
 function hasSpecSkipMarker(buildId: string): boolean {
   try {
@@ -131,6 +125,10 @@ function advicePickerToRequest(target: AdvicePickerTarget): PickerRequest | null
   }
 }
 
+// ---------------------------------------------------------------------------
+// Maximize action resolution (single snapshot, Undo toast)
+// ---------------------------------------------------------------------------
+
 interface MaxResolved {
   actionId: MaximizeOptionId;
   nextBuild: Build;
@@ -141,6 +139,10 @@ interface MaxResolved {
   title: string;
   confirmLabel: string;
   slotIndex?: number;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
 }
 
 function resolveMaxAction(actionId: MaximizeOptionId, build: Build, data: AppData, slotIndex?: number): MaxResolved {
@@ -344,12 +346,6 @@ function nextUnfilledTargetSlot(party: PartySlot[], kind: 'fusion' | 'creature',
   return null;
 }
 
-type PickerBadge = NonNullable<PickerItem['badges']>[number];
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
 function formatSavedTime(at: number): string {
   const d = new Date(at);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -482,674 +478,26 @@ function issueGoLabel(issue: ValidationIssue): string {
       case 'cards': return 'Go to card targets';
       case 'guilds': return 'Go to Guilds';
       case 'party': return 'Go to Slot 01';
-      default: return 'Go to Team & rules';
+      default: return 'Go to Team';
     }
   }
   switch (key) {
     case 'creature': return 'Go to creature';
-    case 'fusion': return 'Go to fusion';
+    case 'fusion': return 'Go to fusion picker';
     case 'artifact': return 'Go to Artifact';
     case 'artifactTrait': return 'Go to Artifact trait';
     case 'nether': return 'Go to Nether blueprint';
-    case 'traits': return 'Go to Traits';
+    case 'traits': return 'Go to traits';
     case 'gems': return 'Go to Spell Gems';
     case 'notes': return 'Go to Notes';
     default: return `Go to Slot ${pad2((issue.slotIndex ?? 0) + 1)}`;
   }
 }
 
-// ---------------------------------------------------------------------------
-// Picker annotations + context
-// ---------------------------------------------------------------------------
+/** Fields that live inside the per-row More expander. */
+const MORE_FIELDS = new Set(['artifact', 'artifactTrait', 'nether', 'traits', 'gems', 'notes']);
 
-function withBadges(item: PickerItem, extra: PickerBadge[]): PickerItem {
-  if (extra.length === 0) return item;
-  return { ...item, badges: [...(item.badges ?? []), ...extra] };
-}
-
-function annotateTraitItems(
-  items: PickerItem[],
-  slot: PartySlot,
-  index: DataIndexes,
-  variant: 'artifact' | 'nether',
-): { items: PickerItem[]; activeMap: Map<string, string[]> } {
-  const activeMap = new Map<string, string[]>();
-  const add = (traitId: string | null | undefined, label: string) => {
-    if (!traitId) return;
-    const arr = activeMap.get(traitId) ?? [];
-    if (!arr.includes(label)) arr.push(label);
-    activeMap.set(traitId, arr);
-  };
-  const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
-  const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
-  add(creature?.traitId, 'Innate');
-  add(fusion?.traitId, 'Fused');
-  if (variant === 'nether') add(slot.artifactTraitId, 'Artifact trait');
-  if (variant === 'artifact' && slot.nether.enabled) slot.nether.traitIds.forEach((tid) => add(tid, 'Nether'));
-
-  const annotated = items.map((it) => {
-    const active = activeMap.get(it.id) ?? [];
-    const trait = index.traitById.get(it.id);
-    const badges: PickerBadge[] = [];
-    if (variant === 'artifact' && it.id === slot.artifactTraitId) badges.push({ label: 'Current', tone: 'gold' });
-    if (variant === 'nether' && slot.nether.traitIds.includes(it.id)) badges.push({ label: 'In blueprint', tone: 'gold' });
-    if (active.length > 0) {
-      const repeated = active.length > 1 || active.some((a) => a === 'Nether' || a === 'Artifact trait');
-      badges.push({
-        label: `${repeated ? 'Already active' : 'On creature'} · ${active.join(' + ')}`,
-        tone: trait?.doesNotStack ? 'warning' : 'info',
-      });
-    }
-    return withBadges(it, badges);
-  });
-  return { items: annotated, activeMap };
-}
-
-interface PickerView {
-  title: string;
-  subtitle: string;
-  placeholder: string;
-  items: PickerItem[];
-  selectedId: string | null;
-  quickMode?: 'single' | 'multi';
-  initialQuick?: string[];
-  quickFilters?: PickerQuickFilter[];
-  selectFilters?: PickerSelectFilter[];
-  facets?: PickerFacetGroup[];
-  sortOptions?: PickerSortOption[];
-  defaultSort?: string;
-  recommended?: PickerRecommendedConfig;
-  contextBanner?: ReactNode;
-  defaultHidden?: { label: string; match: (item: PickerItem) => boolean };
-  recentKey?: string;
-  isDisabled?: (item: PickerItem) => boolean;
-  variant?: 'default' | 'wide';
-  hideGroups?: boolean;
-  compact?: boolean;
-  useNext?: boolean;
-}
-
-/** Maps the open picker request to the shared Picker's props for the current slot state. */
-function describePicker(req: PickerRequest, build: Build, data: AppData, index: DataIndexes, sets: PickerItemSets): PickerView | null {
-  const slot = build.party[req.slotIndex];
-  if (!slot) return null;
-  const at = `Slot ${pad2(req.slotIndex + 1)}`;
-  const tierRules = artifactTierRules(data);
-  const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
-  const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
-  const effectiveKlass = effectiveCreatureClass(slot, index);
-  const recentKey = `wb-${req.kind}`;
-
-  // Party-wide context for creature pickers.
-  const slotClasses = new Set<string>();
-  const slotFamilies = new Set<string>();
-  const partyTraitIds = new Set<string>();
-  for (const s of build.party) {
-    const c = s.creatureId ? index.creatureById.get(s.creatureId) : null;
-    const eff = effectiveCreatureClass(s, index);
-    if (eff) slotClasses.add(eff);
-    if (c) {
-      slotFamilies.add(c.family);
-      if (c.traitId) partyTraitIds.add(c.traitId);
-    }
-    const f = s.fusionId ? index.creatureById.get(s.fusionId) : null;
-    if (f) {
-      slotFamilies.add(f.family);
-      if (f.traitId) partyTraitIds.add(f.traitId);
-    }
-  }
-  // How every creature is already used in the party (primary / fusion partner).
-  const usage = new Map<string, { primary: number[]; fusion: number[] }>();
-  build.party.forEach((s, si) => {
-    if (s.creatureId) {
-      const u = usage.get(s.creatureId) ?? { primary: [], fusion: [] };
-      u.primary.push(si);
-      usage.set(s.creatureId, u);
-    }
-    if (s.fusionId) {
-      const u = usage.get(s.fusionId) ?? { primary: [], fusion: [] };
-      u.fusion.push(si);
-      usage.set(s.fusionId, u);
-    }
-  });
-
-  const creatureQuickFilters = (kind: 'creature' | 'fusion'): PickerQuickFilter[] => {
-    const out: PickerQuickFilter[] = [];
-    if (slotClasses.size > 0) {
-      out.push({
-        id: 'party-class',
-        label: 'Party class',
-        title: `Class appears in this party (${[...slotClasses].join(', ')})`,
-        match: (it) => slotClasses.has(index.creatureById.get(it.id)?.klass ?? it.accent ?? ''),
-      });
-    }
-    if (slotFamilies.size > 0) {
-      out.push({
-        id: 'party-family',
-        label: 'Party family',
-        title: 'Family appears in this party',
-        match: (it) => {
-          const c = index.creatureById.get(it.id);
-          return !!c && slotFamilies.has(c.family);
-        },
-      });
-    }
-    if (kind === 'fusion') {
-      out.push({
-        id: 'unused-as-partner',
-        label: 'Unused as partner',
-        title: 'Not already a fusion partner in another slot',
-        match: (it) => !build.party.some((s, si) => si !== req.slotIndex && s.fusionId === it.id),
-      });
-      out.push({
-        id: 'not-in-party',
-        label: 'Not in party',
-        title: 'Not used as a primary or fusion partner in any slot',
-        match: (it) => !usage.has(it.id),
-      });
-    } else {
-      out.push({
-        id: 'unused-in-party',
-        label: 'Unused in party',
-        title: 'Not used as a primary or fusion partner in any slot',
-        match: (it) => !usage.has(it.id),
-      });
-      out.push({
-        id: 'not-in-roster',
-        label: 'Not in roster',
-        title: 'Not currently a primary creature in any slot',
-        match: (it) => !build.party.some((s) => s.creatureId === it.id),
-      });
-    }
-    return out;
-  };
-
-  const creatureSelectFilters = (): PickerSelectFilter[] => {
-    const familySet = new Set<string>();
-    const classSet = new Set<string>();
-    for (const c of data.creatures) {
-      if (c.family) familySet.add(c.family);
-      if (c.klass) classSet.add(c.klass);
-    }
-    const classOptions = [
-      ...CREATURE_CLASS_ORDER.filter((k) => classSet.has(k)),
-      ...[...classSet].filter((k) => !CREATURE_CLASS_ORDER.includes(k)).sort((a, b) => a.localeCompare(b)),
-    ];
-    const familyOptions = [...familySet].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }) || a.localeCompare(b));
-    return [
-      {
-        id: 'class',
-        label: 'Class',
-        options: [
-          { value: 'all', label: 'All classes', match: () => true },
-          ...classOptions.map((klass) => ({
-            value: klass,
-            label: klass,
-            match: (it: PickerItem) => (index.creatureById.get(it.id)?.klass ?? it.accent) === klass,
-          })),
-        ],
-      },
-      {
-        id: 'family',
-        label: 'Family',
-        options: [
-          { value: 'all', label: 'All families', match: () => true },
-          ...familyOptions.map((family) => ({
-            value: family,
-            label: family,
-            match: (it: PickerItem) => index.creatureById.get(it.id)?.family === family,
-          })),
-        ],
-      },
-      {
-        id: 'theme',
-        label: 'Theme',
-        options: [
-          { value: 'all', label: 'All themes', match: () => true },
-          ...CREATURE_THEMES.map((t) => ({
-            value: t.id,
-            label: t.label,
-            match: (it: PickerItem) => pickerItemHasTheme(it, t.id),
-          })),
-        ],
-      },
-    ];
-  };
-
-  const creatureSortOptions = (): PickerSortOption[] => {
-    const metric = (pick: (c: Creature) => number | null, direction: 'asc' | 'desc') => (a: PickerItem, b: PickerItem) => {
-      const ca = index.creatureById.get(a.id);
-      const cb = index.creatureById.get(b.id);
-      const av = ca ? pick(ca) : null;
-      const bv = cb ? pick(cb) : null;
-      if (av == null && bv == null) return 0;
-      if (av == null) return 1;
-      if (bv == null) return -1;
-      return direction === 'desc' ? bv - av : av - bv;
-    };
-    return [
-      { id: 'name-asc', label: 'Name (A–Z)' },
-      { id: 'total-stats', label: 'Total stats (high → low)', compare: metric((c) => c.baseStats?.total ?? null, 'desc') },
-      { id: 'hp', label: 'HP (high → low)', compare: metric((c) => c.baseStats?.health ?? null, 'desc') },
-      {
-        id: 'realm-depth',
-        label: 'Realm Depth (early → deep)',
-        compare: metric((c) => (typeof c.realmDepth === 'number' && Number.isFinite(c.realmDepth) ? c.realmDepth : null), 'asc'),
-      },
-    ];
-  };
-
-  switch (req.kind) {
-    case 'creature': {
-      const items = sets.creatures.map((it) => {
-        const u = usage.get(it.id);
-        const badges: PickerBadge[] = [];
-        if (u) {
-          if (u.primary.length) badges.push({ label: `Slot ${u.primary.map((n) => pad2(n + 1)).join(', ')}`, tone: 'info' });
-          if (u.fusion.length) badges.push({ label: `Fusion ${u.fusion.map((n) => pad2(n + 1)).join(', ')}`, tone: 'violet' });
-        }
-        if (slot.fusionId && it.id === slot.fusionId && slot.creatureId !== it.id) {
-          badges.push({ label: 'Current partner · swaps roles', tone: 'warning' });
-        }
-        return badges.length ? withBadges(it, badges) : it;
-      });
-      return {
-        title: 'Choose a creature',
-        subtitle: `${at} · the primary creature for this slot — ${formatNumber(data.creatures.length)} creatures in this snapshot`,
-        placeholder: 'Search by name, class, family, trait, material or source…',
-        items,
-        selectedId: slot.creatureId,
-        quickMode: 'multi',
-        quickFilters: creatureQuickFilters('creature'),
-        selectFilters: creatureSelectFilters(),
-        sortOptions: creatureSortOptions(),
-        defaultSort: 'name-asc',
-        defaultHidden: { label: 'statless', match: isStatlessPickerItem },
-        recentKey,
-        variant: 'wide',
-        hideGroups: true,
-        compact: true,
-        useNext: true,
-      };
-    }
-    case 'fusion': {
-      const items = sets.creatures.map((it) => {
-        const badges: PickerBadge[] = [];
-        if (slot.creatureId && it.id === slot.creatureId) badges.push({ label: 'Same as primary', tone: 'red' });
-        const u = usage.get(it.id);
-        if (u) {
-          const primOther = u.primary.filter((n) => n !== req.slotIndex);
-          const fusOther = u.fusion.filter((n) => n !== req.slotIndex);
-          if (primOther.length) badges.push({ label: `Primary in Slot ${primOther.map((n) => pad2(n + 1)).join(', ')}`, tone: 'info' });
-          if (fusOther.length) badges.push({ label: `Fusion in Slot ${fusOther.map((n) => pad2(n + 1)).join(', ')}`, tone: 'violet' });
-        }
-        return badges.length ? withBadges(it, badges) : it;
-      });
-      return {
-        title: 'Choose a fusion partner',
-        subtitle: `${at} · its innate trait becomes ${creature ? creature.name : 'the creature'}’s Fused trait`,
-        placeholder: 'Search by name, class, family, trait, material or source…',
-        items,
-        selectedId: slot.fusionId,
-        quickMode: 'multi',
-        quickFilters: creatureQuickFilters('fusion'),
-        selectFilters: creatureSelectFilters(),
-        sortOptions: creatureSortOptions(),
-        defaultSort: 'name-asc',
-        defaultHidden: { label: 'statless', match: isStatlessPickerItem },
-        isDisabled: (it) => !!slot.creatureId && it.id === slot.creatureId,
-        recentKey,
-        variant: 'wide',
-        hideGroups: true,
-        compact: true,
-        useNext: true,
-      };
-    }
-    case 'artifactTrait': {
-      const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
-      const { items, activeMap } = annotateTraitItems(sets.traits, slot, index, 'artifact');
-      const unlocked = slot.artifact.tier >= tierRules.artifactTraitTier;
-      const quickFilters: PickerQuickFilter[] = [];
-      if (partyTraitIds.size > 0) {
-        quickFilters.push({ id: 'party-traits', label: 'Party traits', title: 'Innate or fused traits of creatures in this party', match: (it) => partyTraitIds.has(it.id) });
-      }
-      quickFilters.push({
-        id: 'not-active',
-        label: 'Not on creature',
-        match: (it) => !activeMap.has(it.id) && it.id !== slot.artifactTraitId,
-      });
-      return {
-        title: 'Artifact Trait Slot — choose a trait',
-        subtitle: `${at} · ${artType ? `${artType.name} · ` : ''}tier ${slot.artifact.tier} — unlocks at Artifact tier ${tierRules.artifactTraitTier}`,
-        placeholder: 'Search traits by name, class, creature, material or source…',
-        items,
-        selectedId: slot.artifactTraitId,
-        quickFilters,
-        recentKey,
-        contextBanner: (
-          <div className="wb-pick-context">
-            <span>
-              <strong>Artifact Trait Slot</strong> · {unlocked ? 'Unlocked' : `Locked — needs Artifact tier ${tierRules.artifactTraitTier}`}
-              {' '}· selected: <strong>{slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId)?.name ?? 'Unknown trait' : 'none'}</strong>
-            </span>
-            <span className="wb-pick-context-note">The socketed trait material adds one extra trait. Planning ahead is allowed; Checks flags a locked choice.</span>
-          </div>
-        ),
-      };
-    }
-    case 'stat': {
-      const rule = data.rules.artifactSlots.filter((r) => r.type === 'stat')[req.index];
-      const used = new Map<string, number[]>();
-      slot.artifact.statSlots.forEach((id, i) => {
-        if (!id || i === req.index) return;
-        const arr = used.get(id) ?? [];
-        arr.push(i);
-        used.set(id, arr);
-      });
-      const items = sets.statMods.map((it) => {
-        const others = used.get(it.id);
-        if (!others) return it;
-        return withBadges(it, [{ label: `Also in Stat Slot ${others.map((i) => ROMAN[i] ?? i + 1).join(', ')}`, tone: 'info' }]);
-      });
-      const unlocked = slot.artifact.tier >= (rule?.tier ?? tierRules.statSlotTiers[req.index] ?? 3);
-      return {
-        title: `${rule?.label ?? `Stat Slot ${ROMAN[req.index] ?? req.index + 1}`} — choose a stat material`,
-        subtitle: `${at} · unlocks at Artifact tier ${rule?.tier ?? tierRules.statSlotTiers[req.index] ?? 3}`,
-        placeholder: 'Search stat materials by name, stat or source…',
-        items,
-        selectedId: slot.artifact.statSlots[req.index] ?? null,
-        recentKey,
-        contextBanner: (
-          <div className="wb-pick-context">
-            <span><strong>{rule?.label ?? `Stat Slot ${ROMAN[req.index] ?? req.index + 1}`}</strong> · {unlocked ? 'Unlocked' : `Locked — needs Artifact tier ${rule?.tier ?? tierRules.statSlotTiers[req.index] ?? 3}`}</span>
-            <span className="wb-pick-context-note">Stat Amber materials slot into Stat Slots; the same material can appear in more than one slot.</span>
-          </div>
-        ),
-      };
-    }
-    case 'trick': {
-      const rule = data.rules.artifactSlots.filter((r) => r.type === 'trick')[req.index];
-      const used = new Map<string, number[]>();
-      slot.artifact.trickSlots.forEach((id, i) => {
-        if (!id || i === req.index) return;
-        const arr = used.get(id) ?? [];
-        arr.push(i);
-        used.set(id, arr);
-      });
-      const items = sets.trickMods.map((it) => {
-        const others = used.get(it.id);
-        if (!others) return it;
-        return withBadges(it, [{ label: `Also in Trick Slot ${others.map((i) => ROMAN[i] ?? i + 1).join(', ')}`, tone: 'info' }]);
-      });
-      const unlocked = slot.artifact.tier >= (rule?.tier ?? tierRules.trickSlotTiers[req.index] ?? 5);
-      return {
-        title: `${rule?.label ?? `Trick Slot ${ROMAN[req.index] ?? req.index + 1}`} — choose a trick material`,
-        subtitle: `${at} · unlocks at Artifact tier ${rule?.tier ?? tierRules.trickSlotTiers[req.index] ?? 5}`,
-        placeholder: 'Search trick materials by effect, material or source…',
-        items,
-        selectedId: slot.artifact.trickSlots[req.index] ?? null,
-        recentKey,
-        contextBanner: (
-          <div className="wb-pick-context">
-            <span><strong>{rule?.label ?? `Trick Slot ${ROMAN[req.index] ?? req.index + 1}`}</strong> · {unlocked ? 'Unlocked' : `Locked — needs Artifact tier ${rule?.tier ?? tierRules.trickSlotTiers[req.index] ?? 5}`}</span>
-            <span className="wb-pick-context-note">“Spell Gem Slots” trick materials each add +1 Spell Gem slot to this creature.</span>
-          </div>
-        ),
-      };
-    }
-    case 'artifactSpell': {
-      const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
-      const gemUsage = new Map<string, number[]>();
-      slot.gems.forEach((g, gi) => {
-        if (!g.spellId) return;
-        const arr = gemUsage.get(g.spellId) ?? [];
-        arr.push(gi);
-        gemUsage.set(g.spellId, arr);
-      });
-      const recommendations = recommendationsForPicker('artifact', req.slotIndex, build, data, index, {
-        effectiveClass: effectiveKlass,
-        gemSpellUsage: gemUsage,
-        currentSpellId: slot.artifact.spellSlotId,
-      });
-      const cfg = buildSpellPickerConfig({
-        kind: 'artifact',
-        spells: data.spells,
-        spellById: index.spellById,
-        effectiveClass: effectiveKlass,
-        gemSpellUsage: gemUsage,
-        currentSpellId: slot.artifact.spellSlotId,
-        recommendations,
-        recentKey,
-      });
-      const extras = new Map<string, PickerBadge[]>();
-      for (const it of sets.spells) {
-        const spell = index.spellById.get(it.id);
-        const badges: PickerBadge[] = [];
-        const gemsUsing = gemUsage.get(it.id) ?? [];
-        if (gemsUsing.length) badges.push({ label: `In Gem ${gemsUsing.map((g) => g + 1).join(', ')}`, tone: 'info' });
-        if (spell?.klass && effectiveKlass && spell.klass !== effectiveKlass) {
-          badges.push({ label: `Off-class · ${spell.klass}`, tone: 'neutral' });
-        }
-        if (badges.length) extras.set(it.id, badges);
-      }
-      const items = cfg.items.map((it) => {
-        const extra = extras.get(it.id);
-        return extra ? withBadges(it, extra) : it;
-      });
-      return {
-        title: 'Spell Slot — choose a spell',
-        subtitle: `${at} · auto-casts on the Artifact’s trigger; gem tier and properties are ignored here`,
-        placeholder: cfg.placeholder ?? 'Search spells by name, class, effect or source…',
-        items,
-        selectedId: slot.artifact.spellSlotId,
-        quickMode: cfg.quickMode,
-        quickFilters: cfg.quickFilters,
-        facets: cfg.facets,
-        sortOptions: cfg.sortOptions,
-        defaultSort: cfg.defaultSort,
-        recommended: cfg.recommended,
-        recentKey: cfg.recentKey ?? recentKey,
-        contextBanner: (
-          <div className="wb-pick-context">
-            <span>
-              <strong>Artifact Spell Slot</strong> · {artType ? `${artType.proc}% chance to cast after ${artType.trigger.toLowerCase()}` : 'choose an Artifact type to define the trigger'}
-            </span>
-            <span className="wb-pick-context-note">Class and duplicate badges are informational only — this slot ignores class, gem tier and gem properties.</span>
-          </div>
-        ),
-      };
-    }
-    case 'gemSpell': {
-      const gem = slot.gems[req.gemIndex];
-      if (!gem) return null;
-      const swapped = gemSwappedClass(gem, index.gemPropById);
-      const duplicateBySpell = new Map<string, number[]>();
-      slot.gems.forEach((g, gi) => {
-        if (!g.spellId) return;
-        const arr = duplicateBySpell.get(g.spellId) ?? [];
-        arr.push(gi);
-        duplicateBySpell.set(g.spellId, arr);
-      });
-      const recommendations = recommendationsForPicker('gem', req.slotIndex, build, data, index, {
-        effectiveClass: effectiveKlass,
-        swappedClass: swapped,
-        currentGemIndex: req.gemIndex,
-        currentSpellId: gem.spellId,
-        duplicateBySpell,
-      });
-      const cfg = buildSpellPickerConfig({
-        kind: 'gem',
-        spells: data.spells,
-        spellById: index.spellById,
-        effectiveClass: effectiveKlass,
-        swappedClass: swapped,
-        duplicateBySpell,
-        currentGemIndex: req.gemIndex,
-        currentSpellId: gem.spellId,
-        recommendations,
-        recentKey,
-      });
-      const extras = new Map<string, PickerBadge[]>();
-      for (const it of sets.spells) {
-        const spell = index.spellById.get(it.id);
-        const badges: PickerBadge[] = [];
-        const others = (duplicateBySpell.get(it.id) ?? []).filter((i) => i !== req.gemIndex);
-        if (others.length) badges.push({ label: `Duplicate · Gem ${others.map((i) => i + 1).join(', ')}`, tone: 'warning' });
-        const checkedClass = swapped ?? spell?.klass ?? null;
-        if (checkedClass && effectiveKlass && checkedClass !== effectiveKlass) {
-          badges.push({ label: swapped ? `Off-class · Swap → ${swapped}` : `Off-class · ${spell?.klass}`, tone: 'warning' });
-        } else if (swapped && checkedClass === effectiveKlass) {
-          badges.push({ label: `Class Swap → ${swapped}`, tone: 'info' });
-        }
-        if (badges.length) extras.set(it.id, badges);
-      }
-      const items = cfg.items.map((it) => {
-        const extra = extras.get(it.id);
-        return extra ? withBadges(it, extra) : it;
-      });
-      const openProps = propSlotsForTier(gem.tier);
-      return {
-        title: `Gem ${req.gemIndex + 1} — choose a spell`,
-        subtitle: `${at} · off-class spells and duplicates are allowed; Checks flags them`,
-        placeholder: cfg.placeholder ?? 'Search spells by name, class, effect or source…',
-        items,
-        selectedId: gem.spellId,
-        quickMode: cfg.quickMode,
-        quickFilters: cfg.quickFilters,
-        facets: cfg.facets,
-        sortOptions: cfg.sortOptions,
-        defaultSort: cfg.defaultSort,
-        recommended: cfg.recommended,
-        recentKey: cfg.recentKey ?? recentKey,
-        contextBanner: (
-          <div className="wb-pick-context">
-            <span>
-              <strong>Gem {req.gemIndex + 1}</strong> · tier {gem.tier} · {openProps}/3 properties open · effective class{' '}
-              <strong>{effectiveKlass || 'unknown'}</strong>
-              {swapped ? ` (Class Swap → ${swapped})` : fusion ? ` (from ${fusion.name})` : creature ? ` (${creature.name})` : ''}
-            </span>
-            <span className="wb-pick-context-note">
-              {effectiveKlass ? `Spells of class ${effectiveKlass} are a clean match. ` : ''}Off-class and duplicate picks are saved and flagged in Checks.
-            </span>
-          </div>
-        ),
-      };
-    }
-    case 'gemProp': {
-      const gem = slot.gems[req.gemIndex];
-      if (!gem) return null;
-      const propTiers = data.rules.spellGemRules.propertyTiers?.length ? data.rules.spellGemRules.propertyTiers : [5, 10, 15];
-      const unlockTier = propTiers[req.propIndex] ?? (req.propIndex + 1) * 5;
-      const openProps = propSlotsForTier(gem.tier);
-      const items = sets.gemProps.map((it) => {
-        const badges: PickerBadge[] = [];
-        gem.propertyIds.forEach((pid, pi) => {
-          if (pid === it.id && pi !== req.propIndex) badges.push({ label: `Duplicate in this gem · P${pi + 1}`, tone: 'warning' });
-        });
-        const otherGems: number[] = [];
-        slot.gems.forEach((g, gi) => {
-          if (gi !== req.gemIndex && g.propertyIds.includes(it.id)) otherGems.push(gi);
-        });
-        if (otherGems.length) badges.push({ label: `In Gem ${otherGems.map((g) => g + 1).join(', ')}`, tone: 'info' });
-        if (it.id === gem.propertyIds[req.propIndex]) badges.push({ label: 'Current', tone: 'gold' });
-        return withBadges(it, badges);
-      });
-      const inGem = new Set(gem.propertyIds.filter((pid, pi): pid is string => !!pid && pi !== req.propIndex));
-      return {
-        title: `Gem ${req.gemIndex + 1} · Property ${req.propIndex + 1}`,
-        subtitle: `${at} · ${openProps} of 3 property slots open at gem tier ${gem.tier}`,
-        placeholder: 'Search properties by effect, jewel, god or source…',
-        items,
-        selectedId: gem.propertyIds[req.propIndex] ?? null,
-        quickFilters: [{ id: 'not-in-gem', label: 'Not in this gem', match: (it) => !inGem.has(it.id) }],
-        recentKey,
-        contextBanner: (
-          <div className="wb-pick-context">
-            <span>
-              <strong>P{req.propIndex + 1} of Gem {req.gemIndex + 1}</strong> ·{' '}
-              {req.propIndex < openProps ? 'Open' : `Locked — opens at gem tier ${unlockTier}`} · grouped by property family
-            </span>
-            <span className="wb-pick-context-note">Effect text is the base roll and scales with gem tier; jewel and god are shown on every row. The same property cannot be chosen twice in one gem.</span>
-          </div>
-        ),
-      };
-    }
-    case 'netherTrait': {
-      const { items, activeMap } = annotateTraitItems(sets.traits, slot, index, 'nether');
-      const quickFilters: PickerQuickFilter[] = [];
-      if (partyTraitIds.size > 0) {
-        quickFilters.push({ id: 'party-traits', label: 'Party traits', title: 'Innate or fused traits of creatures in this party', match: (it) => partyTraitIds.has(it.id) });
-      }
-      quickFilters.push({ id: 'not-on-creature', label: 'Not on creature', match: (it) => !activeMap.has(it.id) });
-      return {
-        title: `Nether Stone · Trait ${req.index + 1} (random roll)`,
-        subtitle: `${at} · records a target for a random Nether Stone roll — not a guaranteed pick`,
-        placeholder: 'Search traits by name, class, creature, material or source…',
-        items,
-        selectedId: slot.nether.traitIds[req.index] ?? null,
-        quickFilters,
-        recentKey,
-        contextBanner: (
-          <div className="wb-pick-context">
-            <span><strong>Nether Stone trait roll {req.index + 1}</strong> · random target, not a guarantee</span>
-            <span className="wb-pick-context-note">Trait rolls can duplicate; flags in Checks cover no-stack duplicates with the creature’s other traits while the blueprint is on.</span>
-          </div>
-        ),
-      };
-    }
-    case 'netherSpell': {
-      const currentSpellId = slot.nether.spellIds[req.index] ?? null;
-      const usedSpellIds = new Set<string>();
-      build.party.forEach((s, si) => {
-        if (!s.nether?.enabled) return;
-        s.nether.spellIds.forEach((sid, k) => {
-          if (!sid) return;
-          if (si === req.slotIndex && k === req.index) return;
-          usedSpellIds.add(sid);
-        });
-      });
-      const recommendations = recommendationsForPicker('nether', req.slotIndex, build, data, index, {
-        currentSpellId,
-        usedSpellIds,
-      });
-      const cfg = buildSpellPickerConfig({
-        kind: 'nether',
-        spells: data.spells,
-        spellById: index.spellById,
-        currentSpellId,
-        usedSpellIds,
-        recommendations,
-        recentKey,
-      });
-      return {
-        title: `Nether Stone · Spell ${req.index + 1} (random trigger)`,
-        subtitle: `${at} · the trigger is rolled randomly; the bearer is treated as the caster`,
-        placeholder: cfg.placeholder ?? 'Search spells by name, class, effect or source…',
-        items: cfg.items,
-        selectedId: currentSpellId,
-        quickMode: cfg.quickMode,
-        quickFilters: cfg.quickFilters,
-        facets: cfg.facets,
-        sortOptions: cfg.sortOptions,
-        defaultSort: cfg.defaultSort,
-        recommended: cfg.recommended,
-        recentKey: cfg.recentKey ?? recentKey,
-        contextBanner: (
-          <div className="wb-pick-context">
-            <span><strong>Nether Stone spell roll {req.index + 1}</strong> · random trigger — not a guaranteed pick</span>
-            <span className="wb-pick-context-note">The bearer is treated as the caster; class restrictions are not checked for Nether Stone spells.</span>
-          </div>
-        ),
-      };
-    }
-    default:
-      return null;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Page
-// ---------------------------------------------------------------------------
+type EditMode = 'sheet' | 'team';
 
 interface Notice {
   text: string;
@@ -1160,57 +508,6 @@ interface Notice {
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-/** Open native <details> and Obsidian <Accordion> wrappers that hide a jump target. Returns true when something opened. */
-function openDisclosuresFor(el: HTMLElement | null, field?: string): boolean {
-  if (!el) return false;
-  let opened = false;
-  const clickHead = (acc: Element | null) => {
-    const node = acc?.classList.contains('obs-acc') ? acc : acc?.querySelector<HTMLElement>('.obs-acc');
-    if (!node || node.classList.contains('is-open') || node.classList.contains('is-disabled')) return;
-    const head = node.querySelector<HTMLButtonElement>(':scope > .obs-acc-head');
-    if (head && head.getAttribute('aria-expanded') !== 'true') {
-      head.click();
-      opened = true;
-    }
-  };
-  if (el instanceof HTMLDetailsElement && !el.open) {
-    el.open = true;
-    opened = true;
-  }
-  if (el.classList.contains('obs-acc')) clickHead(el);
-  // Ancestor details + accordions.
-  let parent: HTMLElement | null = el.parentElement;
-  const seen = new Set<Element>();
-  while (parent) {
-    const details = parent.closest('details');
-    if (details && !details.open) {
-      details.open = true;
-      opened = true;
-    }
-    const acc = parent.closest('.obs-acc');
-    if (acc && !seen.has(acc)) {
-      seen.add(acc);
-      clickHead(acc);
-    }
-    parent = parent.parentElement;
-  }
-  el.querySelectorAll<HTMLDetailsElement>('details.wb-collapsible-details, details.wb-subdetails, details.wb-gem-props-details').forEach((child) => {
-    if (!child.open) {
-      child.open = true;
-      opened = true;
-    }
-  });
-  if (field === 'artifact') {
-    const acc = el.querySelector<HTMLElement>('[data-acc="artifactSlots"]');
-    if (acc) clickHead(acc);
-  } else if (field === 'gems') {
-    el.querySelectorAll<HTMLElement>('.wb-gem .obs-acc').forEach((acc) => clickHead(acc));
-  } else if (field === 'nether') {
-    el.querySelectorAll<HTMLElement>('.obs-acc').forEach((acc) => clickHead(acc));
-  }
-  return opened;
 }
 
 export function WorkbenchPage() {
@@ -1228,11 +525,16 @@ export function WorkbenchPage() {
   const redoAvailable = buildId ? canRedo(buildId) : false;
   const saveStatus = useBuildSaveStatus(buildId);
 
-  const [activeSlot, setActiveSlot] = useState<ActiveSlot>(0);
-  const [asideTab, setAsideTab] = useState<AsideTab>('sources');
+  // --- Layout state ---
+  const [mode, setMode] = useState<EditMode>('sheet');
+  const [activeSlot, setActiveSlot] = useState(0);
+  const [activeTrait, setActiveTrait] = useState<TraitSlotKind>('innate');
+  const [hoverTrait, setHoverTrait] = useState<{ slotIndex: number; kind: TraitSlotKind } | null>(null);
+  const [expandedSlots, setExpandedSlots] = useState<Set<string>>(() => new Set());
+  const [flash, setFlash] = useState<RosterFlash | null>(null);
+  const [asideTab, setAsideTab] = useState<AsideTab>('inspector');
   const [sourceFocus, setSourceFocus] = useState<SourceFocus | null>(null);
   const [picker, setPicker] = useState<PickerRequest | null>(null);
-  const [pickerActiveId, setPickerActiveId] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -1241,26 +543,26 @@ export function WorkbenchPage() {
   const [maxConfirm, setMaxConfirm] = useState<MaxResolved | null>(null);
   const [bulkPulse, setBulkPulse] = useState<MaxPulse | null>(null);
   const [specSealKey, setSpecSealKey] = useState(0);
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [savedPulsing, setSavedPulsing] = useState(false);
 
   const lastSlotRef = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
-  const asideRef = useRef<HTMLElement>(null);
-  const drawerRef = useRef<HTMLDivElement>(null);
   const helpRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const noticeSeqRef = useRef(0);
   const toolSeqRef = useRef(0);
   const bulkSeqRef = useRef(0);
-  const specChooserAutoRef = useRef(true);
+  const flashSeqRef = useRef(0);
+  const flashTimerRef = useRef<number | null>(null);
+  const fieldFlashRef = useRef<{ el: HTMLElement; timer: number } | null>(null);
   const jumpTimerRef = useRef<number | null>(null);
-  const flashRef = useRef<{ el: HTMLElement; timer: number } | null>(null);
+  const specChooserAutoRef = useRef(true);
   const prevSaveStateRef = useRef(saveStatus.state);
 
   const pickerSets = usePickerItemSets(data, index);
+  const creatureIndex = useCreatureSearchIndex(data, index);
   const [fallbackAdvisorBuild] = useState(() => createEmptyBuild(data.meta.snapshot, 'advisor-preview'));
   const advisorHook = useAdvisorReport({ build: build ?? fallbackAdvisorBuild, data, index });
   const advisorCount = build ? advisorHook.counts.total : 0;
@@ -1272,12 +574,7 @@ export function WorkbenchPage() {
     () => (picker && build ? describePicker(picker, build, data, index, pickerSets) : null),
     [picker, build, data, index, pickerSets],
   );
-  const slotSourceCount = useMemo(() => {
-    if (!build || typeof activeSlot !== 'number') return 0;
-    const slot = build.party[activeSlot];
-    return slot ? buildSlotSourceEntries(slot, data, index).length : 0;
-  }, [build, activeSlot, data, index]);
-  const sourcesAvailable = !!sourceFocus || slotSourceCount > 0;
+  const slotParam = useMemo(() => parseSlotParam(location.search, build?.party.length ?? 6), [location.search, build?.party.length]);
 
   const showNotice = useCallback((text: string, opts?: { undo?: boolean }) => {
     noticeSeqRef.current += 1;
@@ -1317,52 +614,6 @@ export function WorkbenchPage() {
     }
   }, [saveStatus.state, saveStatus.at]);
 
-  // Slide-over drawer (Advisor / Checks / Sources): Esc, focus trap, body scroll lock, focus restore.
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const focusTimer = window.setTimeout(() => drawerRef.current?.focus({ preventScroll: true }), 0);
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        setDrawerOpen(false);
-        return;
-      }
-      if (ev.key !== 'Tab') return;
-      const panel = drawerRef.current;
-      if (!panel) return;
-      const focusables = Array.from(panel.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      )).filter((node) => node.offsetParent !== null || node === document.activeElement);
-      if (focusables.length === 0) {
-        ev.preventDefault();
-        panel.focus({ preventScroll: true });
-        return;
-      }
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const active = document.activeElement;
-      if (ev.shiftKey) {
-        if (active === first || active === panel || !panel.contains(active)) {
-          ev.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !panel.contains(active)) {
-        ev.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      window.clearTimeout(focusTimer);
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previousOverflow;
-      previousFocus?.focus?.({ preventScroll: true });
-    };
-  }, [drawerOpen]);
-
   // Shortcuts help popover: close on outside click.
   useEffect(() => {
     if (!helpOpen) return;
@@ -1380,18 +631,21 @@ export function WorkbenchPage() {
     };
   }, [helpOpen]);
 
-  // Opening a different build starts fresh at slot 01.
+  // Opening a different build starts fresh at Slot 01 on the Sheet.
   useEffect(() => {
     lastSlotRef.current = 0;
+    setMode('sheet');
     setActiveSlot(0);
-    setAsideTab('sources');
+    setActiveTrait('innate');
+    setHoverTrait(null);
+    setExpandedSlots(new Set());
+    setFlash(null);
+    setAsideTab('inspector');
     setSourceFocus(null);
     setPicker(null);
-    setPickerActiveId(null);
     setShareOpen(false);
     setActionsOpen(false);
     setNotice(null);
-    setDrawerOpen(false);
     setHelpOpen(false);
     setSpecChooserOpen(false);
     setMaxConfirm(null);
@@ -1426,98 +680,167 @@ export function WorkbenchPage() {
       setSpecChooserOpen(true);
     }
     if (wantsAdvisor) {
+      setMode('sheet');
+      setPicker(null);
       setAsideTab('advisor');
-      setDrawerOpen(true);
     }
     navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
   }, [routeState, build?.id, navigate, location.pathname, location.search, location.hash]);
 
+  // Legacy deep links: `/build/:id/fusion?slot=N` redirects here; `?slot=N` selects that slot.
+  useEffect(() => {
+    if (!build || slotParam == null) return;
+    lastSlotRef.current = slotParam;
+    setActiveSlot(slotParam);
+    setMode('sheet');
+    setHoverTrait(null);
+    navigate(location.pathname, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slotParam, build?.id]);
+
   // Clean up any pending highlight/timer on unmount.
   useEffect(() => () => {
-    if (flashRef.current) window.clearTimeout(flashRef.current.timer);
+    if (fieldFlashRef.current) window.clearTimeout(fieldFlashRef.current.timer);
+    if (flashTimerRef.current != null) window.clearTimeout(flashTimerRef.current);
     if (jumpTimerRef.current != null) window.clearTimeout(jumpTimerRef.current);
   }, []);
 
-  const selectSlot = useCallback((slotIndex: number) => {
+  const selectSlot = useCallback((slotIndex: number, kind?: TraitSlotKind) => {
     lastSlotRef.current = slotIndex;
     setActiveSlot(slotIndex);
-    setSourceFocus(null);
+    setHoverTrait(null);
+    if (kind) setActiveTrait(kind);
     setPicker(null);
-  }, []);
-
-  const selectTeam = useCallback(() => {
-    if (typeof activeSlot === 'number') lastSlotRef.current = activeSlot;
-    setActiveSlot('team');
     setSourceFocus(null);
-    setPicker(null);
-    setPickerActiveId(null);
-  }, [activeSlot]);
-
-  const handleTabChange = useCallback((next: AsideTab) => {
-    setAsideTab(next);
+    setAsideTab((prev) => (prev === 'sources' ? 'inspector' : prev));
   }, []);
 
-  const openChecks = useCallback(() => {
-    setAsideTab('checks');
-    setDrawerOpen(true);
+  const selectTrait = useCallback((kind: TraitSlotKind) => {
+    setActiveTrait(kind);
+    setHoverTrait(null);
   }, []);
 
-  const openAdvisor = useCallback(() => {
-    setAsideTab('advisor');
-    setDrawerOpen(true);
+  const handleOpenPicker = useCallback((req: PickerRequest) => {
+    lastSlotRef.current = req.slotIndex;
+    setActiveSlot(req.slotIndex);
+    setHoverTrait(null);
+    setSourceFocus(null);
+    setPicker(req);
   }, []);
-
-  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
   const clearRouteState = useCallback(() => {
     if (!routeState) return;
     navigate(`${location.pathname}${location.search}${location.hash}`, { replace: true, state: null });
   }, [routeState, navigate, location.pathname, location.search, location.hash]);
 
+  const triggerFlash = useCallback((slotIndex: number, kind: TraitSlotKind) => {
+    flashSeqRef.current += 1;
+    setFlash({ slotIndex, kind, key: `flash-${kind}-${flashSeqRef.current}` });
+    if (flashTimerRef.current != null) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => {
+      setFlash(null);
+      flashTimerRef.current = null;
+    }, 900);
+  }, []);
+
+  // --- Mode + tabs ---
+  const goToSheet = useCallback(() => {
+    setMode('sheet');
+    setPicker(null);
+  }, []);
+
+  const openTeam = useCallback(() => {
+    setMode('team');
+    setPicker(null);
+    setHoverTrait(null);
+    setSourceFocus(null);
+  }, []);
+
+  const openChecks = useCallback(() => {
+    setMode('sheet');
+    setPicker(null);
+    setAsideTab('checks');
+  }, []);
+
+  const openAdvisor = useCallback(() => {
+    setMode('sheet');
+    setPicker(null);
+    setAsideTab('advisor');
+  }, []);
+
   const openSources = useCallback((focus: SourceFocus) => {
+    setMode('sheet');
+    setPicker(null);
     setAsideTab('sources');
     setSourceFocus(focus);
-    setDrawerOpen(true);
   }, []);
 
   const clearFocus = useCallback(() => setSourceFocus(null), []);
 
-  const goToSlot = useCallback((slotIndex: number) => {
-    selectSlot(slotIndex);
-  }, [selectSlot]);
-
-  const goToTeam = useCallback(() => {
-    selectTeam();
-  }, [selectTeam]);
+  const toggleMore = useCallback((slotId: string) => {
+    setExpandedSlots((prev) => {
+      const next = new Set(prev);
+      if (next.has(slotId)) next.delete(slotId);
+      else next.add(slotId);
+      return next;
+    });
+  }, []);
 
   const openSpecChooser = useCallback(() => {
     specChooserAutoRef.current = false;
     setSpecChooserOpen(true);
   }, []);
 
+  // --- Spec chooser flow ---
+  const finishSpecFlow = (firstRun: boolean) => {
+    const action = specChooserFlow(firstRun);
+    specChooserAutoRef.current = false;
+    setSpecChooserOpen(false);
+    clearRouteState();
+    if (action.openSheet) {
+      setMode('sheet');
+      setSourceFocus(null);
+      setHoverTrait(null);
+      if (action.selectSlot != null) {
+        lastSlotRef.current = action.selectSlot;
+        setActiveSlot(action.selectSlot);
+      }
+      if (action.openCreaturePicker && action.selectSlot != null) {
+        setActiveTrait('innate');
+        setAsideTab('inspector');
+        setPicker({ kind: 'creature', slotIndex: action.selectSlot });
+      } else {
+        setPicker(null);
+      }
+    }
+  };
+
   const handleSpecChoose = (specId: string) => {
     if (!buildId) return;
+    const firstRun = specChooserAutoRef.current;
     const specName = index.specById.get(specId)?.name ?? 'Specialization';
     toolSeqRef.current += 1;
     updateBuild(buildId, (b) => prunePerkOrderForSpec({ ...b, specializationId: specId }, data), {
       coalesceKey: `wb-tool-${toolSeqRef.current}`,
     });
     clearSpecSkipMarker(buildId);
-    specChooserAutoRef.current = false;
-    setSpecChooserOpen(false);
     setSpecSealKey((n) => n + 1);
-    clearRouteState();
-    selectTeam();
-    showNotice(`${specName} selected — its perk tree and Anointments are ready in Team & rules.`, { undo: true });
+    finishSpecFlow(firstRun);
+    showNotice(
+      firstRun
+        ? `${specName} selected — choose the creature for Slot 01 to get started.`
+        : `${specName} selected — its perk tree and Anointments are ready in Team.`,
+      { undo: true },
+    );
   };
 
   const handleSpecSkip = () => {
-    if (buildId) setSpecSkipMarker(buildId);
-    specChooserAutoRef.current = false;
-    setSpecChooserOpen(false);
-    clearRouteState();
-    goToSlot(0);
-    showNotice('Any specialization is legal — choose one anytime from the header, Team & rules, or the slot CTA.');
+    const firstRun = specChooserAutoRef.current;
+    if (firstRun && buildId) setSpecSkipMarker(buildId);
+    finishSpecFlow(firstRun);
+    showNotice(firstRun
+      ? 'Skipped specialization — choose a creature for Slot 01; any specialization is legal later.'
+      : 'Closed the specialization chooser.');
   };
 
   const handleSpecChooserClose = () => {
@@ -1529,16 +852,7 @@ export function WorkbenchPage() {
     clearRouteState();
   };
 
-  const navigateFusionBoard = useCallback((slotIndex?: number) => {
-    if (!buildId) return;
-    navigate(slotIndex != null ? `/build/${buildId}/fusion?slot=${slotIndex + 1}` : `/build/${buildId}/fusion`);
-  }, [buildId, navigate]);
-
-  const handleOpenPicker = useCallback((req: PickerRequest) => {
-    setPickerActiveId(null);
-    setPicker(req);
-  }, []);
-
+  // --- Slot patching + picker apply ---
   const patchSlot = useCallback((slotIndex: number, updater: (slot: PartySlot) => PartySlot) => {
     if (!buildId) return;
     updateBuild(buildId, (b) => ({
@@ -1660,6 +974,13 @@ export function WorkbenchPage() {
     return { slot: synced, message };
   };
 
+  const flashForPicker = (req: PickerRequest, changed: boolean) => {
+    if (!changed) return;
+    if (req.kind === 'fusion') triggerFlash(req.slotIndex, 'fused');
+    else if (req.kind === 'creature') triggerFlash(req.slotIndex, 'innate');
+    else if (req.kind === 'artifactTrait') triggerFlash(req.slotIndex, 'artifact');
+  };
+
   const handlePickerSelect = (value: string) => {
     const req = picker;
     if (!req || !build) return;
@@ -1667,19 +988,25 @@ export function WorkbenchPage() {
       const slot = build.party[req.slotIndex];
       if (slot && slot.creatureId === value) return; // never self-fuse
     }
+    const before = build.party[req.slotIndex];
+    const changed = req.kind === 'creature' ? before?.creatureId !== value
+      : req.kind === 'fusion' ? before?.fusionId !== value
+        : req.kind === 'artifactTrait' ? before?.artifactTraitId !== value
+          : true;
+    const applied = applyPickerValue(req, value);
     setPicker(null);
-    setPickerActiveId(null);
     setSourceFocus(null);
-    applyPickerValue(req, value);
+    setAsideTab('inspector');
+    flashForPicker(req, changed && !!applied);
   };
 
   const handlePickerClear = () => {
     const req = picker;
     if (!req) return;
-    setPicker(null);
-    setPickerActiveId(null);
-    setSourceFocus(null);
     applyPickerValue(req, null);
+    setPicker(null);
+    setSourceFocus(null);
+    setAsideTab('inspector');
   };
 
   const handlePickerUseNext = (value: string) => {
@@ -1691,25 +1018,32 @@ export function WorkbenchPage() {
     }
     const applied = applyPickerValue(req, value);
     if (!applied) return;
+    flashForPicker(req, true);
     const party = build.party.map((s, i) => (i === req.slotIndex ? applied.slot : s));
     const nextIdx = nextUnfilledTargetSlot(party, req.kind, req.slotIndex);
     if (nextIdx != null) {
-      setPicker((prev) => (prev && prev.kind === req.kind ? { ...prev, slotIndex: nextIdx } : prev));
-    } else if (!applied.message) {
-      showNotice(`Applied to Slot ${pad2(req.slotIndex + 1)} — no unfilled ${req.kind === 'fusion' ? 'fusion partner' : 'creature'} slots remain.`);
+      lastSlotRef.current = nextIdx;
+      setActiveSlot(nextIdx);
+      setAsideTab('inspector');
+      setPicker((prev) => (prev && prev.kind === req.kind ? { ...prev, slotIndex: nextIdx, reason: undefined } : prev));
+    } else {
+      setPicker(null);
+      setAsideTab('inspector');
+      if (!applied.message) {
+        showNotice(`Applied to Slot ${pad2(req.slotIndex + 1)} — no unfilled ${req.kind === 'fusion' ? 'fusion partner' : 'creature'} slots remain.`);
+      }
     }
   };
 
   const closePicker = useCallback(() => {
     setPicker(null);
-    setPickerActiveId(null);
+    setAsideTab('inspector');
   }, []);
 
-  // --- All slot/gear operations run through updateBuild so the header Undo/Redo covers them. ---
+  // --- Slot/gear operations (Undo/Redo covers all of them) ---
   const runToolUpdate = (updater: (b: Build) => Build, message?: string) => {
     if (!buildId) return;
     toolSeqRef.current += 1;
-    // A fresh coalesce key per explicit tool action keeps every click its own undo step.
     updateBuild(buildId, updater, { coalesceKey: `wb-tool-${toolSeqRef.current}` });
     if (message) showNotice(message, { undo: true });
   };
@@ -1818,7 +1152,6 @@ export function WorkbenchPage() {
         };
         return syncGemSlots(next, data, index, false);
       });
-      // The destination's old creature is gone; a Relic attuned to that slot loses its bearer.
       const relics = i === from ? b.relics : remapRelicBearers(b.relics, (bearer) => (bearer === i ? null : bearer));
       return { ...b, party, relics };
     }, `Pasted ${fromName} into Slot ${pad2(i + 1)}.`);
@@ -1833,7 +1166,6 @@ export function WorkbenchPage() {
       const party = b.party.slice();
       party[a] = { ...sb, id: sa.id };
       party[bIdx] = { ...sa, id: sb.id };
-      // Relic bearer indices move with the creatures they are attuned to.
       const relics = remapRelicBearers(b.relics, (bearer) => (bearer === a ? bIdx : bearer === bIdx ? a : bearer));
       return { ...b, party, relics };
     }, `Swapped Slot ${pad2(a + 1)} with Slot ${pad2(bIdx + 1)}.`);
@@ -1847,7 +1179,6 @@ export function WorkbenchPage() {
       if (!src || !dest) return b;
       const copy: PartySlot = { ...cloneJson(src), id: dest.id };
       const party = b.party.map((s, k) => (k === to ? syncGemSlots(copy, data, index, false) : s));
-      // Relic bearers are slot indices; the duplicate keeps from's Relics on from and to's Relics on to.
       return { ...b, party };
     }, `Duplicated Slot ${pad2(from + 1)} into Slot ${pad2(to + 1)}.`);
   };
@@ -1864,7 +1195,6 @@ export function WorkbenchPage() {
         if (k === from) return blankSlot(src, baseGems);
         return s;
       });
-      // Carriers move from -> to; the old creature at `to` is overwritten, so its Relic loses its bearer.
       const relics = remapRelicBearers(b.relics, (bearer) => {
         if (bearer === from) return to;
         if (bearer === to) return null;
@@ -1879,7 +1209,7 @@ export function WorkbenchPage() {
     if (!build || from === to) return;
     const { indexMap } = reorderPartySlots(build.party, from, to);
     runToolUpdate((b) => applyPartyReorder(b, from, to), `Moved Slot ${pad2(from + 1)} to Slot ${pad2(to + 1)}.`);
-    if (typeof activeSlot === 'number' && indexMap[activeSlot] != null) {
+    if (indexMap[activeSlot] != null) {
       const nextActive = indexMap[activeSlot];
       lastSlotRef.current = nextActive;
       setActiveSlot(nextActive);
@@ -2015,62 +1345,59 @@ export function WorkbenchPage() {
     }), `Reset Gem ${gi + 1} in Slot ${pad2(slotIndex + 1)}.`);
   };
 
-  // --- Checks: jump to the exact section + unambiguous quick fixes ---
-  const flashAndScroll = (el: HTMLElement | null, fallback: HTMLElement | null, field?: string) => {
+  // --- Checks: jump to the exact field (expands More or opens the right picker) + quick fixes ---
+  const flashAndScroll = (el: HTMLElement | null, fallback: HTMLElement | null) => {
     const target = el ?? fallback;
     if (!target) return;
-    if (flashRef.current) {
-      flashRef.current.el.classList.remove('is-field-flash');
-      window.clearTimeout(flashRef.current.timer);
-      flashRef.current = null;
+    if (fieldFlashRef.current) {
+      fieldFlashRef.current.el.classList.remove('is-field-flash');
+      window.clearTimeout(fieldFlashRef.current.timer);
+      fieldFlashRef.current = null;
     }
-    const opened = openDisclosuresFor(target, field);
-    const reveal = () => {
-      if (!document.contains(target)) return;
-      const reduce = prefersReducedMotion();
-      target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    const reduce = prefersReducedMotion();
+    target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+    target.classList.remove('is-field-flash');
+    target.getBoundingClientRect();
+    target.classList.add('is-field-flash');
+    const timer = window.setTimeout(() => {
       target.classList.remove('is-field-flash');
-      target.getBoundingClientRect();
-      target.classList.add('is-field-flash');
-      if (flashRef.current?.el === target) window.clearTimeout(flashRef.current.timer);
-      const timer = window.setTimeout(() => {
-        target.classList.remove('is-field-flash');
-        if (flashRef.current?.el === target) flashRef.current = null;
-      }, 1900);
-      flashRef.current = { el: target, timer };
-    };
-    if (opened) {
-      window.setTimeout(reveal, 120);
-      window.setTimeout(() => {
-        if (document.contains(target)) {
-          target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
-        }
-      }, 460);
-    } else {
-      reveal();
-    }
+      if (fieldFlashRef.current?.el === target) fieldFlashRef.current = null;
+    }, 1900);
+    fieldFlashRef.current = { el: target, timer };
   };
 
-  const scrollSlotField = (field: string | undefined) => {
-    const root = document.querySelector<HTMLElement>('.wb-slot-editor');
-    if (!root) return;
-    let el: HTMLElement | null = null;
-    if (field) {
-      el = root.matches(`[data-wb-anchor="${field}"]`) ? root : root.querySelector<HTMLElement>(`[data-wb-anchor="${field}"]`);
+  const openMoreAndFlash = (slotIndex: number, field?: string) => {
+    const slot = build?.party[slotIndex];
+    if (!slot) return;
+    const targetField = field ?? 'artifact';
+    if (MORE_FIELDS.has(targetField)) {
+      setExpandedSlots((prev) => (prev.has(slot.id) ? prev : new Set(prev).add(slot.id)));
     }
-    if (!el) el = root.querySelector<HTMLElement>('[data-wb-anchor="slot"]') ?? root;
-    flashAndScroll(el, root, field);
+    if (jumpTimerRef.current != null) window.clearTimeout(jumpTimerRef.current);
+    jumpTimerRef.current = window.setTimeout(() => {
+      const row = rootRef.current?.querySelector<HTMLElement>(`[data-slot-index="${slotIndex}"]`);
+      if (!row) return;
+      const anchorSel = targetField === 'artifactTrait' ? '[data-wb-anchor="artifactTrait"]'
+        : targetField === 'artifact' || targetField === 'traits' ? '[data-wb-anchor="artifact"]'
+          : targetField === 'nether' ? '[data-wb-anchor="nether"]'
+            : targetField === 'gems' ? '[data-wb-anchor="gems"]'
+              : targetField === 'notes' ? '[data-wb-anchor="notes"]'
+                : targetField === 'creature' ? '.wb-row-creature'
+                  : targetField === 'fusion' ? '[data-trait-slot="fused"]'
+                    : null;
+      const anchor = anchorSel ? row.querySelector<HTMLElement>(anchorSel) : null;
+      flashAndScroll(anchor, row);
+    }, 90);
   };
 
   const scrollTeamSection = (key: string) => {
     const headingId = TEAM_SECTION_IDS[key];
     const heading = headingId ? document.getElementById(headingId) : null;
     const section = heading?.closest<HTMLElement>('.team-section') ?? heading ?? null;
-    flashAndScroll(section, workspaceRef.current, key);
+    flashAndScroll(section, workspaceRef.current);
   };
 
   const jumpToIssue = (issue: ValidationIssue) => {
-    setDrawerOpen(false);
     if (jumpTimerRef.current != null) {
       window.clearTimeout(jumpTimerRef.current);
       jumpTimerRef.current = null;
@@ -2078,35 +1405,47 @@ export function WorkbenchPage() {
     const key = issueSectionKey(issue);
     const isTeam = issue.scope === 'team' || issue.scope === 'build';
     if (isTeam && key === 'party') {
+      setMode('sheet');
       selectSlot(0);
-      jumpTimerRef.current = window.setTimeout(() => scrollSlotField('creature'), 90);
+      jumpTimerRef.current = window.setTimeout(() => openMoreAndFlash(0, 'creature'), 90);
       return;
     }
     if (isTeam) {
-      selectTeam();
+      openTeam();
       jumpTimerRef.current = window.setTimeout(() => scrollTeamSection(key), 90);
       return;
     }
-    const si = issue.slotIndex ?? (typeof activeSlot === 'number' ? activeSlot : 0);
-    selectSlot(si);
-    jumpTimerRef.current = window.setTimeout(() => scrollSlotField(key), 90);
+    const si = issue.slotIndex ?? activeSlot;
+    if (key === 'fusion') {
+      setMode('sheet');
+      lastSlotRef.current = si;
+      setActiveSlot(si);
+      setActiveTrait('fused');
+      setAsideTab('inspector');
+      setPicker({ kind: 'fusion', slotIndex: si });
+      return;
+    }
+    setMode('sheet');
+    selectSlot(si, key === 'creature' ? 'innate' : activeTrait);
+    openMoreAndFlash(si, key);
   };
 
   const goToSlotAnchor = (slotIndex: number, anchor?: string) => {
-    setDrawerOpen(false);
+    setMode('sheet');
     if (anchor === 'fusion') {
-      selectSlot(slotIndex);
-      navigateFusionBoard(slotIndex);
+      lastSlotRef.current = slotIndex;
+      setActiveSlot(slotIndex);
+      setActiveTrait('fused');
+      setAsideTab('inspector');
+      setPicker({ kind: 'fusion', slotIndex });
       return;
     }
     selectSlot(slotIndex);
-    if (jumpTimerRef.current != null) window.clearTimeout(jumpTimerRef.current);
-    jumpTimerRef.current = window.setTimeout(() => scrollSlotField(anchor), 90);
+    openMoreAndFlash(slotIndex, anchor);
   };
 
   const goToTeamSection = (section?: string) => {
-    setDrawerOpen(false);
-    selectTeam();
+    openTeam();
     if (jumpTimerRef.current != null) window.clearTimeout(jumpTimerRef.current);
     const key = section === 'relics' ? 'relic' : section;
     jumpTimerRef.current = window.setTimeout(() => {
@@ -2116,17 +1455,13 @@ export function WorkbenchPage() {
   };
 
   const handleAdvisorPicker = (target: AdvicePickerTarget) => {
-    setDrawerOpen(false);
-    if (target.kind === 'fusion') {
-      selectSlot(target.slotIndex);
-      navigateFusionBoard(target.slotIndex);
-      return;
-    }
     const req = advicePickerToRequest(target);
     if (!req) return;
-    selectSlot(req.slotIndex);
-    setPickerActiveId(null);
+    lastSlotRef.current = req.slotIndex;
+    setActiveSlot(req.slotIndex);
+    setAsideTab('inspector');
     setPicker(req);
+    if (req.kind === 'fusion' || req.kind === 'artifactTrait') setActiveTrait(req.kind === 'fusion' ? 'fused' : 'artifact');
   };
 
   const handleAdvisorApplyBuild = (nextBuild: Build, message: string) => {
@@ -2136,14 +1471,13 @@ export function WorkbenchPage() {
     showNotice(message, { undo: true });
   };
 
-  const navigateBuildTab = (tab: 'numbers' | 'optimize', notice?: string) => {
+  const navigateBuildTab = (tab: 'numbers' | 'optimize', noticeText?: string) => {
     if (!buildId) return;
-    navigate(`/build/${buildId}/${tab}`, notice ? { state: { notice } } : undefined);
+    navigate(`/build/${buildId}/${tab}`, noticeText ? { state: { notice: noticeText } } : undefined);
   };
 
   const quickActionsForIssue = (issue: ValidationIssue): IssueQuickAction[] => {
     if (!build) return [];
-    // Team/build issues use the section-aware "Go to …" button (and the card itself) to jump; no extra quick fix.
     if (issue.scope === 'team' || issue.scope === 'build') return [];
     if (issue.scope !== 'slot' || issue.slotIndex == null) return [];
     const slot = build.party[issue.slotIndex];
@@ -2183,7 +1517,7 @@ export function WorkbenchPage() {
       actions.push({ id: `trick-clear:${i}`, label: 'Clear trick slot' });
     } else if (suffix === 'fusion-self' || suffix === 'fusion-bad') {
       actions.push({ id: 'fusion-clear', label: 'Clear fusion', primary: true });
-      actions.push({ id: 'fusion-choose', label: 'Open Fusion Board' });
+      actions.push({ id: 'fusion-choose', label: 'Choose fusion partner' });
     } else if (suffix === 'creature-bad') {
       actions.push({ id: 'creature-choose', label: 'Choose creature', primary: true }, { id: 'creature-clear', label: 'Clear creature' });
     } else if (suffix === 'artifact-tier') {
@@ -2231,7 +1565,7 @@ export function WorkbenchPage() {
         }
       } else if (gemDup) {
         const gi = Number(gemDup[1]);
-        actions.push({ id: `gem-dedupe:${gi}`, label: `Remove duplicate properties`, primary: true });
+        actions.push({ id: `gem-dedupe:${gi}`, label: 'Remove duplicate properties', primary: true });
       } else if (gemBad) {
         const gi = Number(gemBad[1]);
         actions.push({ id: `gem-clear:${gi}`, label: `Clear Gem ${gi + 1}`, primary: true });
@@ -2258,15 +1592,19 @@ export function WorkbenchPage() {
     if (!slot) return;
     const slotName = `Slot ${pad2(si + 1)}`;
     if (actionId === 'creature-choose') {
-      setDrawerOpen(false);
-      selectSlot(si);
+      lastSlotRef.current = si;
+      setActiveSlot(si);
+      setActiveTrait('innate');
+      setAsideTab('inspector');
       setPicker({ kind: 'creature', slotIndex: si });
       return;
     }
     if (actionId === 'fusion-choose') {
-      setDrawerOpen(false);
-      selectSlot(si);
-      navigateFusionBoard(si);
+      lastSlotRef.current = si;
+      setActiveSlot(si);
+      setActiveTrait('fused');
+      setAsideTab('inspector');
+      setPicker({ kind: 'fusion', slotIndex: si });
       return;
     }
     const patchWith = (message: string, updater: (s: PartySlot) => PartySlot) => {
@@ -2444,11 +1782,11 @@ export function WorkbenchPage() {
     }
   };
 
-  // --- Global keyboard shortcuts (ignored while typing or while a modal is open) ---
+  // --- Global keyboard shortcuts (ignored while typing or while a modal/picker/input is open) ---
   useEffect(() => {
     if (!buildId) return;
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (picker || shareOpen || maxConfirm || specChooserOpen || drawerOpen) return;
+      if (picker || shareOpen || maxConfirm || specChooserOpen) return;
       if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return;
       const shortcut = matchWorkbenchShortcut(ev);
       if (!shortcut) return;
@@ -2456,14 +1794,15 @@ export function WorkbenchPage() {
       if (isTypingTarget(target)) return;
       if (target instanceof Element && target.closest('[role="dialog"]')) return;
       const len = build?.party.length || 6;
-      const rawCurrent = typeof activeSlot === 'number' ? activeSlot : lastSlotRef.current;
-      const current = Math.max(0, Math.min(len - 1, rawCurrent));
+      const current = Math.max(0, Math.min(len - 1, lastSlotRef.current));
       if (shortcut === 'prev-slot') {
         ev.preventDefault();
-        goToSlot((current - 1 + len) % len);
+        setMode('sheet');
+        selectSlot((current - 1 + len) % len);
       } else if (shortcut === 'next-slot') {
         ev.preventDefault();
-        goToSlot((current + 1) % len);
+        setMode('sheet');
+        selectSlot((current + 1) % len);
       } else if (shortcut === 'copy-gear') {
         ev.preventDefault();
         copyGear(current);
@@ -2487,8 +1826,8 @@ export function WorkbenchPage() {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [
-    buildId, picker, shareOpen, maxConfirm, specChooserOpen, drawerOpen, activeSlot, build, slotClipboard,
-    undoAvailable, redoAvailable, undoBuild, redoBuild, goToSlot, copyGear, pasteGear, showNotice,
+    buildId, picker, shareOpen, maxConfirm, specChooserOpen, build, slotClipboard,
+    undoAvailable, redoAvailable, undoBuild, redoBuild, selectSlot, copyGear, pasteGear, showNotice,
   ]);
 
   // --- Not found ---
@@ -2513,15 +1852,10 @@ export function WorkbenchPage() {
   }
 
   const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
-  const activeIsTeam = activeSlot === 'team';
-  const safeSlotIndex = typeof activeSlot === 'number'
-    ? Math.max(0, Math.min(Math.max(0, build.party.length - 1), activeSlot))
-    : null;
-  const activeSlotData = safeSlotIndex != null ? build.party[safeSlotIndex] ?? null : null;
-  const slotIssues = safeSlotIndex != null
-    ? issues.filter((i) => i.scope === 'slot' && i.slotIndex === safeSlotIndex)
-    : [];
-  const showTeam = activeIsTeam || !activeSlotData;
+  const safeSlotIndex = Math.max(0, Math.min(Math.max(0, build.party.length - 1), activeSlot));
+  const activeSlotData = build.party[safeSlotIndex] ?? null;
+  const slotIssues = issues.filter((i) => i.scope === 'slot' && i.slotIndex === safeSlotIndex);
+  const teamIssues = issues.filter((i) => i.scope !== 'slot');
   const savedLabel = saveStatus.state === 'saving'
     ? 'Saving…'
     : saveStatus.state === 'error'
@@ -2534,13 +1868,7 @@ export function WorkbenchPage() {
     : saveStatus.state === 'saving'
       ? 'Saving changes to this device…'
       : 'Changes save automatically on this device.';
-  const submitHref = `/submit?build=${encodeURIComponent(build.id)}`;
-  const drawerTab: 'sources' | 'checks' | 'advisor' = asideTab === 'sources' && sourcesAvailable
-    ? 'sources'
-    : asideTab === 'advisor'
-      ? 'advisor'
-      : 'checks';
-  const drawerTitle = drawerTab === 'advisor' ? 'Build advisor' : drawerTab === 'checks' ? 'Legality checks' : 'Slot sources';
+  const submitHref = `/build/${encodeURIComponent(build.id)}/submit`;
 
   const handleExport = () => {
     setActionsOpen(false);
@@ -2553,16 +1881,16 @@ export function WorkbenchPage() {
     if (copy) navigate(`/build/${copy.id}`);
   };
 
-  // --- Slot tools passed to the editor ---
+  // --- Slot tools passed to the More expander ---
   const partyLen = build.party.length || 6;
-  const currentSlotIndex = safeSlotIndex ?? Math.max(0, Math.min(partyLen - 1, lastSlotRef.current));
+  const currentSlotIndex = safeSlotIndex;
   const tools: SlotTools = {
     clipboard: { slot: !!slotClipboard, gear: !!slotClipboard },
     clipboardLabel: slotClipboard
       ? `${slotClipboard.kind === 'slot' ? 'Slot copy' : 'Gear copy'} · ${slotClipboard.fromLabel}`
       : null,
-    prevSlot: () => goToSlot((currentSlotIndex - 1 + partyLen) % partyLen),
-    nextSlot: () => goToSlot((currentSlotIndex + 1) % partyLen),
+    prevSlot: () => selectSlot((currentSlotIndex - 1 + partyLen) % partyLen),
+    nextSlot: () => selectSlot((currentSlotIndex + 1) % partyLen),
     copySlot,
     pasteSlot,
     duplicateSlot,
@@ -2578,70 +1906,7 @@ export function WorkbenchPage() {
     resetGems,
     duplicateGem,
     resetGem,
-    jumpField: (field: string) => scrollSlotField(field),
-  };
-
-  // --- Wide picker helpers (fusion + creature pickers) ---
-  const pickerTargetBar = picker && (picker.kind === 'fusion' || picker.kind === 'creature') ? (
-    <div className="wb-pick-targets" role="group" aria-label="Target slot">
-      {build.party.map((s, i) => {
-        const hasPrimary = !!s.creatureId;
-        const fused = hasPrimary && !!s.fusionId && s.fusionId !== s.creatureId;
-        let status: string;
-        if (fused) status = '✓ fused';
-        else if (picker.kind === 'fusion') status = hasPrimary ? '● needs partner' : '○ no primary';
-        else status = hasPrimary ? '● current' : '○ needs creature';
-        const isCurrent = picker.slotIndex === i;
-        return (
-          <button
-            key={s.id}
-            type="button"
-            className={`chip wb-pick-target${isCurrent ? ' is-active' : ''}${fused ? ' is-fused' : ''}`}
-            aria-pressed={isCurrent}
-            title={`Edit Slot ${pad2(i + 1)} — ${status}`}
-            onClick={() => {
-              if (isCurrent) return;
-              setPicker((prev) => (prev && (prev.kind === 'fusion' || prev.kind === 'creature') ? { ...prev, slotIndex: i } : prev));
-            }}
-          >
-            <span className="wb-pick-target-no">{pad2(i + 1)}</span>
-            <span className="wb-pick-target-state">{status}</span>
-          </button>
-        );
-      })}
-    </div>
-  ) : undefined;
-
-  const renderPickerSidePanel = (activeItem: PickerItem | null): ReactNode => {
-    if (!picker || (picker.kind !== 'fusion' && picker.kind !== 'creature')) return null;
-    const slot = build.party[picker.slotIndex];
-    if (!slot) return null;
-    const activeId = activeItem?.id ?? null;
-    let primaryId: string | null;
-    let partnerId: string | null;
-    if (picker.kind === 'fusion') {
-      primaryId = slot.creatureId ?? null;
-      partnerId = activeId && activeId !== slot.creatureId ? activeId : (slot.fusionId ?? null);
-    } else if (!activeId) {
-      primaryId = slot.creatureId ?? null;
-      partnerId = slot.fusionId ?? null;
-    } else if (activeId === slot.fusionId) {
-      // Choosing the current fusion partner as primary swaps roles in one step.
-      primaryId = activeId;
-      partnerId = slot.creatureId && slot.creatureId !== activeId ? slot.creatureId : null;
-    } else {
-      primaryId = activeId;
-      partnerId = slot.fusionId && slot.fusionId !== activeId ? slot.fusionId : null;
-    }
-    const preview = fusionPreview(primaryId, partnerId, slot, index, data, {
-      build,
-      slotIndex: picker.slotIndex,
-    });
-    return (
-      <div className="wb-picker-preview" data-active-id={pickerActiveId ?? undefined}>
-        <FusionCandidatePreview preview={preview} index={index} compact />
-      </div>
-    );
+    jumpField: (field: string) => openMoreAndFlash(currentSlotIndex, field),
   };
 
   const pickerBanner = pickerView
@@ -2655,15 +1920,39 @@ export function WorkbenchPage() {
     ) : pickerView.contextBanner)
     : undefined;
 
+  const renderMore = (slotIndex: number) => {
+    const slot = build.party[slotIndex];
+    if (!slot) return null;
+    return (
+      <SlotMore
+        slot={slot}
+        slotIndex={slotIndex}
+        slotCount={build.party.length}
+        build={build}
+        data={data}
+        index={index}
+        issues={issues.filter((i) => i.scope === 'slot' && i.slotIndex === slotIndex)}
+        patchSlot={patchSlot}
+        openPicker={handleOpenPicker}
+        openSources={openSources}
+        onOpenChecks={openChecks}
+        tools={tools}
+        onRunMax={runMaxAction}
+        maxPulse={bulkPulse}
+      />
+    );
+  };
+
+  const pickerIsCreature = picker && (picker.kind === 'creature' || picker.kind === 'fusion');
+
   return (
     <div className="wb" ref={rootRef}>
       <BuildWorkspaceNav
         build={build}
         renderBar={(tabs) => (
           <header className="wb-head">
-            <EmberField count={6} variant={spec ? 'violet' : 'gold'} seed={5} className="wb-head-embers" />
-            <Link to="/" className="wb-back" title="Back to all builds" aria-label="Back to all builds">
-              <ArrowLeft size={15} aria-hidden="true" /><span>Builds</span>
+            <Link to="/" className="wb-back" title="All builds" aria-label="All builds">
+              <ArrowLeft size={14} aria-hidden="true" />
             </Link>
 
             <div className="wb-name-field">
@@ -2682,18 +1971,18 @@ export function WorkbenchPage() {
                 aria-label="Build name"
                 spellCheck={false}
               />
-              <Pencil size={13} className="wb-name-icon" aria-hidden="true" />
+              <Pencil size={12} className="wb-name-icon" aria-hidden="true" />
             </div>
 
             <button
               type="button"
-              className={`wb-spec-chip motion-press${spec ? '' : ' is-empty'}${spec?.isChallenge ? ' is-challenge' : ''}`}
-              onClick={spec ? goToTeam : openSpecChooser}
-              title={spec ? `${spec.name} — edit Team & rules` : 'Choose a specialization (any specialization is legal)'}
+              className={`wb-spec-chip${spec ? '' : ' is-empty'}${spec?.isChallenge ? ' is-challenge' : ''}`}
+              onClick={openSpecChooser}
+              title={spec ? `${spec.name} — change specialization` : 'Choose a specialization (any specialization is legal)'}
             >
               {spec ? (
-                <span className="wb-spec-seal" aria-hidden="true">
-                  <SpecSeal abbr={specAbbr(spec)} name={spec.name} size={20} active animateKey={`${spec.id}:${specSealKey}`} />
+                <span className="wb-spec-ico" key={`${spec.id}:${specSealKey}`} aria-hidden="true">
+                  <GameIcon kind="spec" id={spec.id} size={16} label={spec.name} />
                 </span>
               ) : (
                 <Sparkles size={13} aria-hidden="true" />
@@ -2704,85 +1993,75 @@ export function WorkbenchPage() {
             {tabs}
 
             <div className="wb-head-undo" role="group" aria-label="Edit history">
-            <button
-              type="button"
-              className="wb-icon-btn"
-              onClick={() => undoBuild(build.id)}
-              disabled={!undoAvailable}
-              aria-label="Undo last change"
-              title={undoAvailable ? 'Undo (Ctrl+Z)' : 'Nothing to undo'}
-            >
-              <Undo2 size={15} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="wb-icon-btn"
-              onClick={() => redoBuild(build.id)}
-              disabled={!redoAvailable}
-              aria-label="Redo last undone change"
-              title={redoAvailable ? 'Redo (Ctrl+Shift+Z or Ctrl+Y)' : 'Nothing to redo'}
-            >
-              <Redo2 size={15} aria-hidden="true" />
-            </button>
-          </div>
-
-          <div
-            className={`wb-saved is-${saveStatus.state}${savedPulsing ? ' is-pulsing' : ''}`}
-            title={saveStatusTitle}
-            data-save-pulse={savedPulsing ? 'on' : 'off'}
-          >
-            <InkSaveSigil
-              key={`${saveStatus.state}:${saveStatus.at ?? 0}:${savedPulsing ? 'p' : 's'}`}
-              state={saveStatus.state === 'saving' ? 'saving' : saveStatus.state === 'error' ? 'error' : 'saved'}
-              size={18}
-              aria-hidden
-            />
-            {saveStatus.state === 'error' ? (
               <button
                 type="button"
-                className="wb-saved-text wb-saved-export"
-                onClick={handleExport}
-                title={`${saveStatusTitle} Click to export this build as JSON.`}
+                className="icon-btn"
+                onClick={() => undoBuild(build.id)}
+                disabled={!undoAvailable}
+                aria-label="Undo last change"
+                title={undoAvailable ? 'Undo (Ctrl+Z)' : 'Nothing to undo'}
               >
-                {savedLabel}
+                <Undo2 size={14} aria-hidden="true" />
               </button>
-            ) : (
-              <span className="wb-saved-text" role="status" aria-live="polite">{savedLabel}</span>
-            )}
-          </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => redoBuild(build.id)}
+                disabled={!redoAvailable}
+                aria-label="Redo last undone change"
+                title={redoAvailable ? 'Redo (Ctrl+Shift+Z or Ctrl+Y)' : 'Nothing to redo'}
+              >
+                <Redo2 size={14} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div
+              className={`wb-saved is-${saveStatus.state}${savedPulsing ? ' is-pulsing' : ''}`}
+              title={saveStatusTitle}
+              data-save-pulse={savedPulsing ? 'on' : 'off'}
+            >
+              <InkSaveSigil
+                key={`${saveStatus.state}:${saveStatus.at ?? 0}:${savedPulsing ? 'p' : 's'}`}
+                state={saveStatus.state === 'saving' ? 'saving' : saveStatus.state === 'error' ? 'error' : 'saved'}
+                size={16}
+                aria-hidden
+              />
+              {saveStatus.state === 'error' ? (
+                <button
+                  type="button"
+                  className="wb-saved-text wb-saved-export"
+                  onClick={handleExport}
+                  title={`${saveStatusTitle} Click to export this build as JSON.`}
+                >
+                  {savedLabel}
+                </button>
+              ) : (
+                <span className="wb-saved-text" role="status" aria-live="polite">{savedLabel}</span>
+              )}
+            </div>
 
             <div className="wb-head-checks" role="group" aria-label="Legality check summary">
               <button
                 type="button"
-                className={`wb-count wb-status-pill${sum.error > 0 ? ' is-error' : sum.warning > 0 ? ' is-warn' : ' is-ok'}`}
+                className={`wb-legal-pill${sum.error > 0 ? ' is-error' : sum.warning > 0 ? ' is-warn' : ' is-ok'}`}
                 onClick={openChecks}
                 aria-label={`${sum.error} error${sum.error === 1 ? '' : 's'}, ${sum.warning} warning${sum.warning === 1 ? '' : 's'} — open Checks`}
                 title={`${sum.error} error${sum.error === 1 ? '' : 's'}, ${sum.warning} warning${sum.warning === 1 ? '' : 's'} — open Checks`}
               >
                 {sum.error > 0
-                  ? <XCircle size={14} aria-hidden="true" />
-                  : <CheckCircle2 size={14} aria-hidden="true" />}
+                  ? <XCircle size={13} aria-hidden="true" />
+                  : <CheckCircle2 size={13} aria-hidden="true" />}
                 {sum.error > 0 ? (
-                  <span className="wb-status-text">
-                    <strong key={`err-${sum.error}`} className="motion-count-settle">{sum.error}</strong>{' '}
-                    <span className="wb-count-word">error{sum.error === 1 ? '' : 's'}</span>
-                    {sum.warning > 0 ? (
-                      <> · <strong key={`warn-${sum.warning}`} className="motion-count-settle">{sum.warning}</strong>{' '}
-                        <span className="wb-count-word">warning{sum.warning === 1 ? '' : 's'}</span></>
-                    ) : null}
+                  <span>
+                    <strong key={`err-${sum.error}`}>{sum.error}</strong> error{sum.error === 1 ? '' : 's'}
+                    {sum.warning > 0 ? <> · <strong key={`warn-${sum.warning}`}>{sum.warning}</strong> warn</> : null}
                   </span>
                 ) : (
-                  <span className="wb-status-text">
+                  <span>
                     Legal
-                    {sum.warning > 0 ? (
-                      <span className="wb-status-warn">
-                        {' '}· <strong key={`warn-${sum.warning}`} className="motion-count-settle">{sum.warning}</strong>{' '}
-                        <span className="wb-count-word">warning{sum.warning === 1 ? '' : 's'}</span>
-                      </span>
-                    ) : null}
+                    {sum.warning > 0 ? <> · <strong key={`warn-${sum.warning}`}>{sum.warning}</strong> warning{sum.warning === 1 ? '' : 's'}</> : null}
                   </span>
                 )}
-                <span className="sr-only">{sum.error} errors, {sum.warning} warnings</span>
               </button>
             </div>
 
@@ -2790,51 +2069,36 @@ export function WorkbenchPage() {
               <MaximizeMenu build={build} data={data} onRun={(optionId) => runMaxAction(optionId)} className="wb-head-maximize" />
               <button
                 type="button"
-                className="wb-icon-btn wb-head-share"
+                className="icon-btn wb-head-share"
                 onClick={() => setShareOpen(true)}
                 aria-label="Share build"
                 title="Share build link or code"
               >
-                <Share2 size={15} aria-hidden="true" />
+                <Share2 size={14} aria-hidden="true" />
               </button>
             </div>
 
             <div className="wb-head-more" ref={actionsRef}>
               <button
                 type="button"
-                className="wb-icon-btn wb-head-more-btn"
+                className="icon-btn wb-head-more-btn"
                 aria-label="More build actions"
                 aria-haspopup="menu"
                 aria-expanded={actionsOpen}
                 onClick={() => setActionsOpen((v) => !v)}
                 title="More build actions"
               >
-                <MoreHorizontal size={16} aria-hidden="true" />
+                <MoreHorizontal size={15} aria-hidden="true" />
               </button>
               {actionsOpen && (
                 <div className="wb-head-more-pop" role="menu" aria-label="More build actions">
-                  <div className="wb-head-more-maximize">
-                    <MaximizeMenu
-                      build={build}
-                      data={data}
-                      onRun={(optionId) => { setActionsOpen(false); runMaxAction(optionId); }}
-                    />
-                  </div>
                   <button
                     type="button"
                     role="menuitem"
                     className="wb-head-more-item"
                     onClick={() => { setActionsOpen(false); openSpecChooser(); }}
                   >
-                    <Sparkles size={14} aria-hidden="true" /><span>{spec ? 'Change specialization' : 'Choose specialization'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="wb-head-more-item"
-                    onClick={() => { setActionsOpen(false); openAdvisor(); }}
-                  >
-                    <Sparkles size={14} aria-hidden="true" /><span>Advisor · {advisorCount} item{advisorCount === 1 ? '' : 's'}</span>
+                    <Sparkles size={13} aria-hidden="true" /><span>{spec ? 'Change specialization' : 'Choose specialization'}</span>
                   </button>
                   <button
                     type="button"
@@ -2842,47 +2106,19 @@ export function WorkbenchPage() {
                     className="wb-head-more-item"
                     onClick={() => { setActionsOpen(false); setHelpOpen(true); }}
                   >
-                    <Keyboard size={14} aria-hidden="true" /><span>Keyboard shortcuts</span>
+                    <Keyboard size={13} aria-hidden="true" /><span>Keyboard shortcuts</span>
+                    <span className="wb-head-more-kbd"><Kbd>?</Kbd></span>
                   </button>
                   <div className="wb-head-more-sep" role="separator" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="wb-head-more-item"
-                    onClick={() => { setActionsOpen(false); setShareOpen(true); }}
-                  >
-                    <Share2 size={14} aria-hidden="true" /><span>Share</span>
-                  </button>
                   <button type="button" role="menuitem" className="wb-head-more-item" onClick={handleExport}>
-                    <Download size={14} aria-hidden="true" /><span>Export JSON</span>
+                    <Download size={13} aria-hidden="true" /><span>Export JSON</span>
                   </button>
                   <button type="button" role="menuitem" className="wb-head-more-item" onClick={handleDuplicate}>
-                    <Copy size={14} aria-hidden="true" /><span>Duplicate build</span>
+                    <Copy size={13} aria-hidden="true" /><span>Duplicate build</span>
                   </button>
                   <Link role="menuitem" to={submitHref} className="wb-head-more-item" onClick={() => setActionsOpen(false)}>
-                    <Send size={14} aria-hidden="true" /><span>Submit for review</span>
+                    <Send size={13} aria-hidden="true" /><span>Submit for review</span>
                   </Link>
-                  <div className="wb-head-more-sep" role="separator" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="wb-head-more-item"
-                    disabled={!undoAvailable}
-                    onClick={() => { setActionsOpen(false); undoBuild(build.id); }}
-                  >
-                    <Undo2 size={14} aria-hidden="true" /><span>Undo</span>
-                    <span className="wb-head-more-kbd"><Kbd>Ctrl+Z</Kbd></span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="wb-head-more-item"
-                    disabled={!redoAvailable}
-                    onClick={() => { setActionsOpen(false); redoBuild(build.id); }}
-                  >
-                    <Redo2 size={14} aria-hidden="true" /><span>Redo</span>
-                    <span className="wb-head-more-kbd"><Kbd>Ctrl+Shift+Z</Kbd></span>
-                  </button>
                 </div>
               )}
             </div>
@@ -2891,235 +2127,154 @@ export function WorkbenchPage() {
       />
       <h1 className="sr-only">{build.name} — build workbench</h1>
 
-      <div className="wb-main">
-        <div className="wb-workspace wb-scroll-anchor" ref={workspaceRef}>
-          <div className="wb-strip-wrap">
-            <PartyNav
-              variant="strip"
-              build={build}
-              activeSlot={activeSlot}
-              issues={issues}
-              data={data}
-              index={index}
-              onSelectSlot={goToSlot}
-              onSelectTeam={goToTeam}
-              onOpenFusionBoard={() => navigateFusionBoard()}
-              onReorderSlot={reorderSlot}
-            />
+      <div className="wb-shell" ref={workspaceRef}>
+        <div className="wb-modebar">
+          <div className="wb-mode-switch" role="tablist" aria-label="Edit mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'sheet'}
+              className={`wb-mode-btn${mode === 'sheet' ? ' is-active' : ''}`}
+              onClick={goToSheet}
+            >
+              Sheet
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'team'}
+              className={`wb-mode-btn${mode === 'team' ? ' is-active' : ''}`}
+              onClick={openTeam}
+            >
+              Team
+              {teamIssues.length > 0 ? <span className="wb-mode-badge">{teamIssues.length}</span> : null}
+            </button>
           </div>
-
-          <div className="wb-grid">
-            <div className="wb-rail-wrap">
-              <PartyNav
-                variant="rail"
-                build={build}
-                activeSlot={activeSlot}
-                issues={issues}
-                data={data}
-                index={index}
-                onSelectSlot={selectSlot}
-                onSelectTeam={goToTeam}
-                onOpenFusionBoard={() => navigateFusionBoard()}
-                onReorderSlot={reorderSlot}
-              />
-            </div>
-
-            <div className="wb-editor">
-              <div className="wb-strips" role="group" aria-label="Advisor, checks and sources">
-                <button
-                  type="button"
-                  className={`wb-strip wb-strip-advisor${drawerOpen && drawerTab === 'advisor' ? ' is-active' : ''}`}
-                  onClick={openAdvisor}
-                  aria-haspopup="dialog"
-                  title={`Advisor: ${advisorCount} item${advisorCount === 1 ? '' : 's'} — open panel`}
-                >
-                  <Sparkles size={14} aria-hidden="true" />
-                  <span className="wb-strip-k">Advisor</span>
-                  <strong className="wb-strip-num">{advisorCount}</strong>
-                  <span className="wb-strip-sub">{advisorCount === 1 ? 'item' : 'items'}</span>
-                  <span className="wb-strip-chev" aria-hidden="true">→</span>
-                </button>
-                <button
-                  type="button"
-                  className={`wb-strip wb-strip-checks${sum.error > 0 ? ' is-error' : sum.warning > 0 ? ' is-warn' : ' is-ok'}${drawerOpen && drawerTab === 'checks' ? ' is-active' : ''}`}
-                  onClick={openChecks}
-                  aria-haspopup="dialog"
-                  title={`Checks: ${sum.error} error${sum.error === 1 ? '' : 's'}, ${sum.warning} warning${sum.warning === 1 ? '' : 's'}, ${sum.info} info — open panel`}
-                >
-                  {sum.error > 0 ? <XCircle size={14} aria-hidden="true" /> : <ShieldCheck size={14} aria-hidden="true" />}
-                  <span className="wb-strip-k">Checks</span>
-                  <strong className="wb-strip-num">{issues.length}</strong>
-                  <span className="wb-strip-sub">
-                    {sum.error > 0 ? `${sum.error} error${sum.error === 1 ? '' : 's'}` : sum.warning > 0 ? `${sum.warning} warning${sum.warning === 1 ? '' : 's'}` : 'Legal'}
-                  </span>
-                  <span className="wb-strip-chev" aria-hidden="true">→</span>
-                </button>
-                {sourcesAvailable ? (
-                  <button
-                    type="button"
-                    className={`wb-strip wb-strip-sources${drawerOpen && drawerTab === 'sources' ? ' is-active' : ''}`}
-                    onClick={() => { setSourceFocus(null); setAsideTab('sources'); setDrawerOpen(true); }}
-                    aria-haspopup="dialog"
-                    title="Open collected source cards"
-                  >
-                    <BookOpen size={14} aria-hidden="true" />
-                    <span className="wb-strip-k">Sources</span>
-                    <strong className="wb-strip-num">{sourceFocus ? 1 : slotSourceCount}</strong>
-                    <span className="wb-strip-chev" aria-hidden="true">→</span>
-                  </button>
-                ) : null}
-                <div className="wb-help" ref={helpRef}>
-                  <button
-                    type="button"
-                    className={`wb-strip wb-strip-help${helpOpen ? ' is-active' : ''}`}
-                    onClick={() => setHelpOpen((v) => !v)}
-                    aria-label="Keyboard shortcuts"
-                    aria-haspopup="dialog"
-                    aria-expanded={helpOpen}
-                    title="Keyboard shortcuts (?)"
-                  >
-                    <Keyboard size={15} aria-hidden="true" />
-                  </button>
-                  {helpOpen ? (
-                    <div className="wb-help-pop" role="dialog" aria-label="Keyboard shortcuts">
-                      <div className="wb-help-head">
-                        <span className="wb-kicker">Keyboard shortcuts</span>
-                      </div>
-                      <ul className="wb-help-list">
-                        {WORKBENCH_SHORTCUTS.map((s) => (
-                          <li key={s.id}>
-                            <span>{s.label}</span>
-                            <span className="wb-help-keys">
-                              {s.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                      <p className="wb-help-note">Shortcuts ignore text fields and open dialogs.</p>
-                    </div>
-                  ) : null}
+          <span className="wb-mode-meta">
+            {mode === 'team'
+              ? 'Team & rules — specialization, perks, Anointments, Relics, cards, guilds and notes'
+              : picker
+                ? 'Docked picker — choose to apply immediately; Esc returns to the inspector'
+                : 'Unified build sheet — 6 creatures · Innate / Fused / Artifact trait slots · docked inspector'}
+          </span>
+          <div className="wb-help" ref={helpRef}>
+            <button
+              type="button"
+              className={`icon-btn wb-help-btn${helpOpen ? ' is-active' : ''}`}
+              onClick={() => setHelpOpen((v) => !v)}
+              aria-label="Keyboard shortcuts"
+              aria-haspopup="dialog"
+              aria-expanded={helpOpen}
+              title="Keyboard shortcuts (?)"
+            >
+              <Keyboard size={14} aria-hidden="true" />
+            </button>
+            {helpOpen ? (
+              <div className="wb-help-pop" role="dialog" aria-label="Keyboard shortcuts">
+                <div className="wb-help-head">
+                  <span className="wb-kicker">Keyboard shortcuts</span>
                 </div>
+                <ul className="wb-help-list">
+                  {WORKBENCH_SHORTCUTS.map((s) => (
+                    <li key={s.id}>
+                      <span>{s.label}</span>
+                      <span className="wb-help-keys">
+                        {s.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="wb-help-note">Shortcuts ignore text fields and open dialogs.</p>
               </div>
-
-              {showTeam ? (
-                <TeamPanel
-                  build={build}
-                  onRunMax={(actionId) => runMaxAction(actionId)}
-                  maxPulse={bulkPulse}
-                />
-              ) : activeSlotData && safeSlotIndex != null ? (
-                <SlotEditor
-                  key={activeSlotData.id}
-                  slot={activeSlotData}
-                  slotIndex={safeSlotIndex}
-                  slotCount={build.party.length}
-                  data={data}
-                  index={index}
-                  issues={slotIssues}
-                  patchSlot={patchSlot}
-                  openPicker={handleOpenPicker}
-                  openSources={openSources}
-                  onOpenChecks={openChecks}
-                  onClearFocus={clearFocus}
-                  tools={tools}
-                  hasSpec={!!spec}
-                  onChooseSpec={openSpecChooser}
-                  buildId={build.id}
-                  onRunMax={runMaxAction}
-                  maxPulse={bulkPulse}
-                />
-              ) : null}
-            </div>
+            ) : null}
           </div>
         </div>
-      </div>
 
-      {drawerOpen && typeof document !== 'undefined' ? createPortal(
-        <div className="wb wb-drawer-layer" role="presentation">
-          <div className="wb-drawer-backdrop" onClick={closeDrawer} />
-          <div className="wb-drawer" ref={drawerRef} role="dialog" aria-modal="true" aria-label={drawerTitle} tabIndex={-1}>
-            <header className="wb-drawer-head">
-              <div className="wb-drawer-head-main">
-                <span className="wb-kicker">{drawerTab === 'sources' ? 'Sources' : drawerTab === 'advisor' ? 'Advisor' : 'Checks'}</span>
-                <span className="wb-drawer-title">{drawerTitle}</span>
-              </div>
-              <button type="button" className="wb-drawer-close" onClick={closeDrawer} aria-label="Close panel" title="Close (Esc)">
-                <X size={17} aria-hidden="true" />
-              </button>
-            </header>
-            <div className="wb-drawer-body">
-              <SourcesAside
-                asideRef={asideRef}
+        {mode === 'team' ? (
+          <TeamPanel
+            build={build}
+            onRunMax={(actionId) => runMaxAction(actionId)}
+            maxPulse={bulkPulse}
+            onChooseSpec={openSpecChooser}
+          />
+        ) : (
+          <div className="wb-sheet">
+            <div className="wb-roster-col">
+              <Roster
                 build={build}
                 data={data}
                 index={index}
-                activeSlot={activeSlot}
-                tab={asideTab}
-                onTabChange={handleTabChange}
-                sourceFocus={sourceFocus}
-                onClearFocus={clearFocus}
                 issues={issues}
-                onGoToIssue={jumpToIssue}
-                issueQuickActions={quickActionsForIssue}
-                onIssueQuickAction={runIssueQuickAction}
-                issueGoLabel={issueGoLabel}
-                advisorCount={advisorCount}
-                advisorView={(
-                  <AdvisorPanel
-                    build={build}
-                    data={data}
-                    index={index}
-                    activeSlot={safeSlotIndex}
-                    onApplyBuild={handleAdvisorApplyBuild}
-                    onGoToSlot={goToSlotAnchor}
-                    onGoToTeam={goToTeamSection}
-                    onOpenPicker={handleAdvisorPicker}
-                    onOpenCoverage={() => navigateBuildTab('numbers', 'Coverage and unmodeled clauses are listed on the Numbers tab below.')}
-                    onOpenOptimizer={() => navigateBuildTab('optimize')}
-                    onOpenNumbers={() => navigateBuildTab('numbers')}
-                    onUndo={() => undoBuild(build.id)}
-                  />
-                )}
+                activeSlot={safeSlotIndex}
+                activeTrait={activeTrait}
+                expandedSlots={expandedSlots}
+                flash={flash}
+                hoverTrait={hoverTrait}
+                onSelectSlot={selectSlot}
+                onHoverTrait={(slotIndex, kind) => setHoverTrait(kind ? { slotIndex, kind } : null)}
+                onOpenPicker={handleOpenPicker}
+                onToggleMore={toggleMore}
+                onReorderSlot={reorderSlot}
+                renderMore={renderMore}
+                onChooseSpec={openSpecChooser}
+                hasSpec={!!spec}
               />
             </div>
+            <aside className={`wb-dock${picker && pickerView ? ' is-picking' : ''}`} aria-label={picker && pickerView ? 'Docked picker' : 'Inspector'}>
+              {picker && pickerView ? (
+                <DockPicker
+                  request={picker}
+                  view={pickerView}
+                  build={build}
+                  data={data}
+                  index={index}
+                  creatureIndex={creatureIndex}
+                  banner={pickerBanner}
+                  onSelect={handlePickerSelect}
+                  onClear={handlePickerClear}
+                  onClose={closePicker}
+                  onUseNext={pickerIsCreature && pickerView.useNext ? handlePickerUseNext : undefined}
+                />
+              ) : (
+                <InspectorPanel
+                  build={build}
+                  data={data}
+                  index={index}
+                  activeSlot={safeSlotIndex}
+                  activeTrait={activeTrait}
+                  hoverTrait={picker ? null : hoverTrait}
+                  tab={asideTab}
+                  onTabChange={(tab) => { setAsideTab(tab); if (tab !== 'sources') setSourceFocus(null); }}
+                  onSelectTrait={selectTrait}
+                  onOpenPicker={handleOpenPicker}
+                  onOpenMore={(slotIndex) => openMoreAndFlash(slotIndex)}
+                  issues={issues}
+                  slotIssues={slotIssues}
+                  onGoToIssue={jumpToIssue}
+                  issueQuickActions={quickActionsForIssue}
+                  onIssueQuickAction={runIssueQuickAction}
+                  issueGoLabel={issueGoLabel}
+                  sourceFocus={sourceFocus}
+                  onClearFocus={clearFocus}
+                  onOpenSources={openSources}
+                  advisorCount={advisorCount}
+                  advisorHook={advisorHook}
+                  onAdvisorApplyBuild={handleAdvisorApplyBuild}
+                  onGoToSlot={goToSlotAnchor}
+                  onGoToTeam={goToTeamSection}
+                  onOpenAdvisorPicker={handleAdvisorPicker}
+                  onOpenCoverage={() => navigateBuildTab('numbers', 'Coverage and unmodeled clauses are listed on the Numbers tab below.')}
+                  onOpenOptimizer={() => navigateBuildTab('optimize')}
+                  onOpenNumbers={() => navigateBuildTab('numbers')}
+                  onUndo={() => undoBuild(build.id)}
+                  onChooseSpec={openSpecChooser}
+                  hasSpec={!!spec}
+                />
+              )}
+            </aside>
           </div>
-        </div>,
-        document.body,
-      ) : null}
-
-      {/* One shared Picker modal for every field on the page */}
-      <Picker
-        open={!!picker && !!pickerView}
-        onClose={closePicker}
-        title={pickerView?.title ?? ''}
-        subtitle={pickerView?.subtitle}
-        items={pickerView?.items ?? NO_ITEMS}
-        onSelect={handlePickerSelect}
-        selectedId={pickerView?.selectedId ?? null}
-        allowClear={!!pickerView?.selectedId}
-        onClear={handlePickerClear}
-        placeholder={pickerView?.placeholder}
-        groupFilterLabel="All"
-        quickMode={pickerView?.quickMode}
-        initialQuick={pickerView?.initialQuick}
-        quickFilters={pickerView?.quickFilters}
-        selectFilters={pickerView?.selectFilters}
-        facets={pickerView?.facets}
-        sortOptions={pickerView?.sortOptions}
-        defaultSort={pickerView?.defaultSort}
-        recommended={pickerView?.recommended}
-        contextBanner={pickerBanner}
-        targetBar={pickerView?.variant === 'wide' ? pickerTargetBar : undefined}
-        variant={pickerView?.variant}
-        sidePanel={pickerView?.variant === 'wide' ? renderPickerSidePanel : undefined}
-        onActiveChange={(item) => setPickerActiveId(item?.id ?? null)}
-        hideGroups={pickerView?.hideGroups}
-        compact={pickerView?.compact}
-        onUseNext={pickerView?.useNext ? handlePickerUseNext : undefined}
-        defaultHidden={pickerView?.defaultHidden}
-        recentKey={pickerView?.recentKey}
-        isDisabled={pickerView?.isDisabled}
-      />
+        )}
+      </div>
 
       <SpecChooser
         open={specChooserOpen}
@@ -3138,7 +2293,7 @@ export function WorkbenchPage() {
         footer={(
           <div className="wb-confirm-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setMaxConfirm(null)}>Cancel</button>
-            <button type="button" className="btn btn-primary motion-press" onClick={confirmMaxAction}>
+            <button type="button" className="btn btn-primary" onClick={confirmMaxAction}>
               {maxConfirm?.confirmLabel ?? 'Apply'}
             </button>
           </div>

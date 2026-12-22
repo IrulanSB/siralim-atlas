@@ -5,7 +5,7 @@ import type { AppData, Build } from '../types';
 import { createEmptyBuild, makeEmptyGem, validateBuild } from '../build';
 import { buildIndexes } from './dataCore';
 import { defaultOptimizeConfig, resolveOptimizerGearCaps, runOptimization } from './optimizer';
-import { STAGE_ENVELOPES } from '../atlasGuides';
+import { STAGE_ENVELOPES } from '../stagePresets';
 import { createMemoryStorage, loadOptimizeConfig, saveOptimizeConfig } from '../optimizeStore';
 import type { OptimizerRequest } from './types';
 import type { OptimizerRequestExtras } from './optimizerTypes';
@@ -21,7 +21,7 @@ const data: AppData = {
   spells: readShard('spells'), specs: readShard('specs'), perks: readShard('perks'), relics: readShard('relics'),
   cards: readShard('cards'), artifactMods: readShard('artifactMods'), gemProps: readShard('gemProps'),
   reference: readShard('reference'), rules: readShard('rules'), sharedBuilds: readShard('sharedBuilds'),
-  scenarios: readShard('scenarios'), atlasGuides: readShard('atlasGuides'),
+  scenarios: readShard('scenarios'),
 };
 const index = buildIndexes(data);
 
@@ -201,7 +201,7 @@ describe('optimizer stage caps enforcement', () => {
     expect(result.infeasible).toBe(false);
     expect(result.stageId).toBe('early');
     expect(result.gearCaps).toEqual(STAGE_ENVELOPES.early);
-    expect(result.notes.some((n) => /Early · RD 1–25 Atlas planning envelope/.test(n))).toBe(true);
+    expect(result.notes.some((n) => /Early · RD 1–25 stage planning envelope/.test(n))).toBe(true);
     expect(result.notes.some((n) => /not a game restriction/i.test(n))).toBe(true);
     expect(result.notSearchedFields.join(' ')).toMatch(/active gear caps/);
     const best = result.best.build;

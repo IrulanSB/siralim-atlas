@@ -1,10 +1,10 @@
 import type {
-  AppData, ArtifactMod, ArtifactType, AtlasGuideStageId, Build, CardSet, Creature, DataIndexes, GemProp, PartySlot, Perk, Relic, Spell, Trait,
+  AppData, ArtifactMod, ArtifactType, Build, CardSet, Creature, DataIndexes, GemProp, PartySlot, Perk, Relic, Spell, StagePresetId, Trait,
 } from '../types';
 import {
   anointmentCap, artifactCost, artifactTierRules, effectiveCreatureClass, propSlotsForTier, relicCostTotal, specPerks,
 } from '../build';
-import { ATLAS_STAGE_META, STAGE_ENVELOPES, isAtlasGuideStageId } from '../atlasGuides';
+import { STAGE_ENVELOPES, STAGE_META, isStagePresetId } from '../stagePresets';
 import { SIM_CONSTANTS, SPELL_TIERS } from './assumptions';
 import {
   analyzeArtifactMod, analyzeGemProp, analyzeGenericText, analyzePerk, analyzeRelic, analyzeSpell, analyzeTrait,
@@ -20,7 +20,7 @@ import { deriveParty } from './derive';
 import { simulate } from './engine';
 import {
   benchmarkMetricsFromRuns, benchmarkOptionsLabel, buildBenchmarkResult, buildDummyBenchmarkOptions,
-  buildEnemyBenchmarkOptions, controlQualityFrom, coverageTierCountsOf, emptyBenchmarkMetrics, emptyFastBenchmarkRun,
+  buildEnemyBenchmarkOptions, controlQualityFrom, controlRawFrom, coverageTierCountsOf, emptyBenchmarkMetrics, emptyFastBenchmarkRun,
   ENEMY_BENCHMARK_LABEL, fastBenchmarkRun, selectEnemyAttackBenchmark, ttkValueFrom, withLightweightOptions,
   RESEARCH_DUMMY_LABEL,
 } from './optimizerBenchmarks';
@@ -56,13 +56,120 @@ const ARCHIVE_LIMIT = 40;
 const INTERNAL_SAFETY_GUARD_MS = 10 * 60 * 1000;
 const MAX_STRUCT_ROUNDS = 4;
 const MAX_GEAR_PASSES = 4;
-const MAX_OUTER_REFINE = 2;
+const MAX_OUTER_REFINE = 1;
+
+/* -------------------------------------------------------------------------- */
+/* Stage 2 quality upgrades: wider effective pools, staged option windows,     */
+/* multi-start trajectories and parallel search variants.                       */
+/* -------------------------------------------------------------------------- */
+
+/** Effective widened pools used by challenger rounds (metadata shortlists stay unchanged). */
+const WIDE_PRIMARY_POOL_MAX = 96;
+const WIDE_PARTNER_POOL_MAX = 96;
+
+/** Per-pass base option windows and widened challenger chunks (indexed after base). */
+const TRAIT_TRIES_FULL = 8;
+const TRAIT_WIDE_CHUNK = 4;
+const SPELL_TRIES_FULL = 4;
+const SPELL_WIDE_CHUNK = 2;
+const GEM_PROP_TRIES_FULL = 5;
+const GEM_PROP_WIDE_CHUNK = 2;
+const ART_TYPE_TRIES_FULL = 8;
+const ART_TYPE_WIDE_CHUNK = 2;
+const STAT_MOD_RANK = 8;
+const STAT_MOD_TRIES_FULL = 4;
+const STAT_MOD_WIDE_CHUNK = 2;
+const TRICK_MOD_RANK = 6;
+const TRICK_MOD_TRIES_FULL = 2;
+const TRICK_MOD_WIDE_CHUNK = 1;
+const ART_SPELL_TRIES_FULL = 4;
+const ART_SPELL_WIDE_CHUNK = 2;
+const RELIC_TRIES_FULL = 5;
+const RELIC_WIDE_CHUNK = 2;
+const ANOINT_TRIES_FULL = 8;
+const ANOINT_WIDE_CHUNK = 2;
+const CARD_TRIES_FULL = 8;
+const CARD_WIDE_CHUNK = 2;
+const GUILD_TRIES_FULL = 12;
+const GUILD_WIDE_CHUNK = 2;
+
+export type OptimizerVariantId = 'balanced' | 'fusion' | 'roster' | 'gear';
+
+export const OPTIMIZER_VARIANTS: { id: OptimizerVariantId; label: string; hint: string }[] = [
+  { id: 'balanced', label: 'Balanced', hint: 'Balanced multi-start search across roster, fusions and all gear.' },
+  { id: 'fusion', label: 'Fusion-focused', hint: 'Extra fusion seeds, wider partner pools and dedicated primary×partner pairing.' },
+  { id: 'roster', label: 'Roster-focused', hint: 'Wider creature pooling, party exchanges and order passes.' },
+  { id: 'gear', label: 'Gear-focused', hint: 'Deeper gear refinement with extra widened challenger windows.' },
+];
+
+interface VariantConfig {
+  id: OptimizerVariantId;
+  seed: number;
+  /** Structural trajectories (multi-start / restarts). */
+  starts: number;
+  structRounds: number;
+  orderPasses: number;
+  gearPasses: number;
+  gearWideRounds: number;
+  rosterWideRounds: number;
+  fusionWideRounds: number;
+  /** Base per-slot candidates and widened challenger chunk sizes. */
+  rosterTries: number;
+  rosterWideChunk: number;
+  fusionTries: number;
+  fusionWideChunk: number;
+  /** Dedicated primary×partner pairing depth. */
+  fusionPairAlts: number;
+  fusionPairPartners: number;
+  /** Extra dedicated pair phase after the first gear pass. */
+  extraFusionPair: boolean;
+}
+
+const VARIANT_CONFIGS: Record<OptimizerVariantId, VariantConfig> = {
+  balanced: {
+    id: 'balanced', seed: 1, starts: 1, structRounds: 4, orderPasses: 3, gearPasses: 4,
+    gearWideRounds: 1, rosterWideRounds: 1, fusionWideRounds: 1,
+    rosterTries: 16, rosterWideChunk: 8, fusionTries: 12, fusionWideChunk: 10,
+    fusionPairAlts: 1, fusionPairPartners: 3, extraFusionPair: false,
+  },
+  fusion: {
+    id: 'fusion', seed: 7, starts: 2, structRounds: 3, orderPasses: 2, gearPasses: 2,
+    gearWideRounds: 1, rosterWideRounds: 1, fusionWideRounds: 1,
+    rosterTries: 12, rosterWideChunk: 8, fusionTries: 16, fusionWideChunk: 10,
+    fusionPairAlts: 2, fusionPairPartners: 5, extraFusionPair: true,
+  },
+  roster: {
+    id: 'roster', seed: 13, starts: 2, structRounds: 3, orderPasses: 3, gearPasses: 2,
+    gearWideRounds: 1, rosterWideRounds: 1, fusionWideRounds: 1,
+    rosterTries: 18, rosterWideChunk: 10, fusionTries: 10, fusionWideChunk: 8,
+    fusionPairAlts: 2, fusionPairPartners: 3, extraFusionPair: false,
+  },
+  gear: {
+    id: 'gear', seed: 21, starts: 1, structRounds: 2, orderPasses: 2, gearPasses: 3,
+    gearWideRounds: 2, rosterWideRounds: 0, fusionWideRounds: 0,
+    rosterTries: 10, rosterWideChunk: 6, fusionTries: 10, fusionWideChunk: 6,
+    fusionPairAlts: 1, fusionPairPartners: 2, extraFusionPair: false,
+  },
+};
+
+function resolveVariant(variant?: OptimizerVariantId | VariantConfig | null): VariantConfig {
+  if (variant && typeof variant === 'object') return variant;
+  if (variant && variant in VARIANT_CONFIGS) return VARIANT_CONFIGS[variant];
+  return VARIANT_CONFIGS.balanced;
+}
 
 export const FUSION_POLICY_COEFFICIENTS = {
-  preferPerFusedSlot: 0.05,
-  preferPerPreservedExistingPair: 0.05,
+  /**
+   * Strong default fusion preference (Stage 2): each fused slot is worth +0.75 score and each
+   * preserved existing pair +0.25, so the optimizer actively seeks synergy fusions instead of
+   * only using them as a near-tie tiebreak. Other policies remain available for callers/tests.
+   */
+  preferPerFusedSlot: 0.75,
+  preferPerPreservedExistingPair: 0.25,
   requireAllMissingSlotPenalty: 0.15,
 } as const;
+
+const FUSION_PREFERENCE_SCORE_CAP = MAX_PARTY * FUSION_POLICY_COEFFICIENTS.preferPerFusedSlot;
 
 export const CLEAR_SCORE_COEFFICIENTS = {
   overkillWeight: 0.15,
@@ -108,10 +215,28 @@ interface EvalRecord {
   enriched?: boolean;
 }
 
+interface PartialEval {
+  sig: string;
+  build: Build;
+  stats: FusionStats;
+  violates: boolean;
+  cost: number | null;
+  costKnown: boolean;
+  dummyExpected?: SimMetrics;
+  dummyCoverage?: CoverageSummary;
+  dummyEnemyCoverage?: CoverageSummary;
+  enemyExpected?: SimMetrics;
+  enemyWorst?: SimMetrics;
+  enemyCoverage?: CoverageSummary;
+  simError?: string | null;
+  counted: boolean;
+}
+
 interface Ctx {
   req: OptimizerFullRequest;
   data: AppData;
   index: DataIndexes;
+  variant: VariantConfig;
   gear: Gear;
   sourceBuild: Build;
   snapshotScenarioName: string;
@@ -122,8 +247,10 @@ interface Ctx {
   enemyDefinition: EnemyBenchmarkDefinition;
   baseline: EvalRecord | null;
   cache: Map<string, EvalRecord>;
+  partialCache: Map<string, PartialEval>;
   archive: EvalRecord[];
   judged: number;
+  screenSkips: number;
   startTime: number;
   guardDeadline: number;
   guardTripped: boolean;
@@ -131,7 +258,15 @@ interface Ctx {
   existingFusionPairCounts: Map<string, number>;
   existingFusionPairs: { primaryId: string; partnerId: string }[];
   shortlist: Creature[];
+  widePrimaryPool: Creature[];
   partnerShortlist: Creature[];
+  widePartnerPool: Creature[];
+  /** 0 = normal windows; 1..N = widened challenger round index. */
+  wideRound: number;
+  /** First gear pass evaluates the full base option lists; later convergence passes use narrow top windows. */
+  gearFullWindows: boolean;
+  /** Max options per field in narrow convergence passes (defaults to 2; can drop to 1 for quick post-wide re-converge). */
+  gearNarrowCap: number;
   partnerCategoryLists: Map<string, Creature[]>;
   poolIds: Set<string>;
   poolLabel: string;
@@ -175,7 +310,7 @@ interface Ctx {
   maxCost: number | null;
   /** Resolved stage/gear caps; null = default uncapped behavior. */
   caps: ResolvedOptimizerGearCaps | null;
-  stageId: AtlasGuideStageId | null;
+  stageId: StagePresetId | null;
   progress?: (p: OptimizerProgress) => void;
 }
 
@@ -247,12 +382,12 @@ function capsInputHasValue(caps: OptimizerGearCaps | null | undefined): boolean 
  * Returns null when no stage/caps were supplied so default optimizer behavior is unchanged.
  */
 export function resolveOptimizerGearCaps(
-  input: { gearCaps?: OptimizerGearCaps | null; stageCaps?: OptimizerGearCaps | null; stageId?: AtlasGuideStageId | null } | null | undefined,
+  input: { gearCaps?: OptimizerGearCaps | null; stageCaps?: OptimizerGearCaps | null; stageId?: StagePresetId | null } | null | undefined,
   sim?: Pick<SimOptions, 'realmDepth'> | null,
   data?: Pick<AppData, 'rules'> | null,
 ): ResolvedOptimizerGearCaps | null {
   if (!input) return null;
-  const stageId = isAtlasGuideStageId(input.stageId) ? input.stageId : null;
+  const stageId = isStagePresetId(input.stageId) ? input.stageId : null;
   if (!stageId && !capsInputHasValue(input.gearCaps) && !capsInputHasValue(input.stageCaps)) return null;
   const defaultArtifactMax = finiteCap(data?.rules?.artifactRules?.maxTier, 50, 1, 50);
   const defaultGemMax = finiteCap(data?.rules?.spellGemRules?.maxTier, 15, 1, 15);
@@ -384,9 +519,9 @@ function capsNote(ctx: Ctx): string | null {
   if (!c.allowAscension) parts.push('no Ascension perks/flag');
   if (c.maxCreatureRd != null) parts.push(`creatures available by RD ${c.maxCreatureRd}`);
   if (!c.allowExotics) parts.push('no Exotic creatures');
-  const stageMeta = ctx.stageId ? ATLAS_STAGE_META[ctx.stageId] : null;
+  const stageMeta = ctx.stageId ? STAGE_META[ctx.stageId] : null;
   const label = stageMeta
-    ? `Stage caps active (${stageMeta.stageLabel} Atlas planning envelope — not a game restriction; override with custom caps if intended):`
+    ? `Stage caps active (${stageMeta.stageLabel} stage planning envelope — not a game restriction; override with custom caps if intended):`
     : 'Gear caps active:';
   return `${label} ${parts.join(' · ')}.`;
 }
@@ -1145,7 +1280,9 @@ function buildContext(
   index: DataIndexes,
   startTime: number,
   progress: Ctx['progress'],
+  variantInput?: OptimizerVariantId | VariantConfig | null,
 ): Ctx {
+  const variant = resolveVariant(variantInput);
   const goals = normalizeGoals(reqInput.goals);
   const fusionPolicyRaw = reqInput.fusionPolicy;
   const fusionPolicy: FusionPolicy = fusionPolicyRaw === 'any' || fusionPolicyRaw === 'prefer'
@@ -1156,7 +1293,7 @@ function buildContext(
   const partnerPoolScope: PartnerPoolScope = reqInput.partnerPoolScope === 'any' || reqInput.partnerPoolScope === 'current' ? reqInput.partnerPoolScope : 'same';
   const locks = normalizeLocks(reqInput.locks);
   const constraints: OptimizerConstraintsExtended = { ...EMPTY_OPTIMIZER_CONSTRAINTS, ...(reqInput.constraints ?? {}) };
-  const stageId: AtlasGuideStageId | null = isAtlasGuideStageId(reqInput.stageId) ? reqInput.stageId : null;
+  const stageId: StagePresetId | null = isStagePresetId(reqInput.stageId) ? reqInput.stageId : null;
   const caps = resolveOptimizerGearCaps(
     { gearCaps: reqInput.gearCaps, stageCaps: reqInput.stageCaps, stageId },
     reqInput.sim,
@@ -1186,7 +1323,7 @@ function buildContext(
   const scoringGoals = { ...goals } as GoalWeights & { control: number };
 
   const ctx: Ctx = {
-    req, data, index, gear,
+    req, data, index, variant, gear,
     sourceBuild: deepClone(req.build),
     snapshotScenarioName: resolvedSnapshot.name,
     dummyOptions,
@@ -1196,8 +1333,10 @@ function buildContext(
     enemyDefinition,
     baseline: null,
     cache: new Map(),
+    partialCache: new Map(),
     archive: [],
     judged: 0,
+    screenSkips: 0,
     startTime,
     guardDeadline: startTime + INTERNAL_SAFETY_GUARD_MS,
     guardTripped: false,
@@ -1205,7 +1344,12 @@ function buildContext(
     existingFusionPairCounts: new Map(),
     existingFusionPairs: [],
     shortlist: [],
+    widePrimaryPool: [],
     partnerShortlist: [],
+    widePartnerPool: [],
+    wideRound: 0,
+    gearFullWindows: true,
+    gearNarrowCap: 3,
     partnerCategoryLists: new Map(),
     poolIds: new Set(),
     poolLabel: 'All creatures',
@@ -1550,6 +1694,31 @@ function buildContext(
     }
   }
   ctx.partnerShortlist = partners;
+
+  // Effective widened pools for staged challenger rounds. Metadata shortlists stay untouched
+  // (notes/shortlistSize keep reporting the initial shortlist), while challenger sweeps can reach
+  // strong options outside the initial heuristic shortlist.
+  const widePrimaries: Creature[] = [...short];
+  const widePrimarySeen = new Set(widePrimaries.map((c) => c.id));
+  for (const { c } of scored) {
+    if (widePrimaries.length >= WIDE_PRIMARY_POOL_MAX) break;
+    if (widePrimarySeen.has(c.id)) continue;
+    if (ctx.bannedCreatureIds.has(c.id) || creatureHasBannedInnateTrait(ctx, c)) continue;
+    widePrimarySeen.add(c.id);
+    widePrimaries.push(c);
+  }
+  ctx.widePrimaryPool = widePrimaries;
+
+  const widePartners: Creature[] = [...partners];
+  const widePartnerSeen = new Set(widePartners.map((c) => c.id));
+  for (const { c } of partnerRanked) {
+    if (widePartners.length >= WIDE_PARTNER_POOL_MAX) break;
+    if (widePartnerSeen.has(c.id)) continue;
+    if (ctx.bannedCreatureIds.has(c.id) || creatureHasBannedInnateTrait(ctx, c)) continue;
+    widePartnerSeen.add(c.id);
+    widePartners.push(c);
+  }
+  ctx.widePartnerPool = widePartners;
 
   // Trait pool: modeled traits only unless required; theme pools scope traits; required force-added.
   const traitCandidates: Trait[] = [];
@@ -1934,7 +2103,278 @@ function applyRecordScores(ctx: Ctx, record: EvalRecord): void {
   });
 }
 
-function evaluateRecordCtx(ctx: Ctx, build: Build, assess = true, archive = true): EvalRecord {
+const SCREEN_MARGIN = 0.01;
+
+function zeroSummaryMetrics(): EvalRecord['summary'] {
+  return {
+    expectedDamage: 0, bestDamage: 0, worstDamage: 0, ttkTurns: null, survivabilityPct: 0, consistencyPct: 0,
+    coveragePct: 0, speedScore: 0, acquisitionCost: null, objective: 'dummy', targetHp: 1,
+    rawDamage: 0, overkillDamage: 0, objectiveScore: 0, fusedCount: 0,
+  };
+}
+
+/** Lightweight sentinel returned when a candidate is screened out before full evaluation. Never archived/cached. */
+function makeScreenedRecord(build: Build, sig: string): EvalRecord {
+  const empty = emptyFastBenchmarkRun();
+  const dummy: FastBenchRecord = { ...empty, best: empty.expected, metrics: emptyBenchmarkMetrics('dummy', 0) };
+  const enemy: FastBenchRecord = { ...empty, best: empty.expected, metrics: emptyBenchmarkMetrics('enemy', 0) };
+  return {
+    build,
+    sig,
+    score: 0,
+    objectiveScore: 0,
+    components: [],
+    dummy,
+    enemy,
+    coverageTiers: coverageTierCountsOf(empty.coverage),
+    cost: null,
+    summary: zeroSummaryMetrics(),
+    violates: true,
+    policySatisfied: false,
+    fusedCount: 0,
+    preservedExistingPairs: 0,
+    rawDamage: 0,
+    unmodeledPicks: [],
+    inertPicks: [],
+    approxPicks: [],
+    warnings: [],
+    unmodeledCount: 0,
+  };
+}
+
+function makeDummyBenchRecord(
+  expected: SimMetrics,
+  coverage: CoverageSummary,
+  enemyCoverage: CoverageSummary,
+  fusedCount: number,
+): FastBenchRecord {
+  const metrics = benchmarkMetricsFromRuns({
+    id: 'dummy',
+    expected,
+    best: expected,
+    worst: expected,
+    coveragePct: coverage.pct,
+    fusedCount,
+  });
+  return { expected, best: expected, worst: expected, coverage, enemyCoverage, metrics };
+}
+
+function makeEnemyBenchRecord(
+  expected: SimMetrics,
+  worst: SimMetrics,
+  coverage: CoverageSummary,
+  enemyCoverage: CoverageSummary,
+  fusedCount: number,
+): FastBenchRecord {
+  const metrics = benchmarkMetricsFromRuns({
+    id: 'enemy',
+    expected,
+    best: expected,
+    worst,
+    coveragePct: coverage.pct,
+    fusedCount,
+  });
+  return { expected, best: expected, worst, coverage, enemyCoverage, metrics };
+}
+
+/** Lightweight expected-only dummy run (identical metrics to fastBenchmarkRun(..., false).expected). */
+function simulateDummyExpected(ctx: Ctx, build: Build): { expected: SimMetrics; coverage: CoverageSummary; enemyCoverage: CoverageSummary } {
+  const derived = deriveParty(build, ctx.data, ctx.index, ctx.dummyOptionsLight);
+  const seed = `optimizer|${build.id}`;
+  const expected = simulate(cloneDerivedForSimulation(derived), ctx.data, ctx.index, 'expected', seed, true).metrics;
+  return { expected, coverage: derived.coverage, enemyCoverage: derived.enemyCoverage };
+}
+
+/** Lightweight enemy expected run; worst can be run in a second pass reusing the derived party. */
+function simulateEnemyRun(
+  ctx: Ctx,
+  build: Build,
+  includeWorst: boolean,
+): { expected: SimMetrics; worst: SimMetrics; coverage: CoverageSummary; enemyCoverage: CoverageSummary } {
+  const derived = deriveParty(build, ctx.data, ctx.index, ctx.enemyOptionsLight);
+  const seed = `optimizer|${build.id}`;
+  const expected = simulate(cloneDerivedForSimulation(derived), ctx.data, ctx.index, 'expected', seed, true).metrics;
+  const worst = includeWorst
+    ? simulate(cloneDerivedForSimulation(derived), ctx.data, ctx.index, 'worst', seed, true).metrics
+    : expected;
+  return { expected, worst, coverage: derived.coverage, enemyCoverage: derived.enemyCoverage };
+}
+
+function needsCostEstimate(ctx: Ctx): boolean {
+  return ctx.req.acquisition.softCost || (ctx.req.goals.acquisition ?? 0) > 0 || ctx.maxCost != null;
+}
+
+function acquisitionUpperContribution(ctx: Ctx, cost: number | null, costKnown: boolean): number {
+  const w = ctx.req.goals.acquisition ?? 0;
+  if (w <= 0 || !ctx.req.acquisition.softCost) return 0;
+  if (!costKnown || cost == null) return w * 3;
+  const baselineCost = ctx.baseline?.cost ?? null;
+  const denom = baselineCost != null && baselineCost > 0 ? baselineCost : Math.max(1, cost);
+  return w * Math.max(0, Math.min(3, denom / Math.max(1, cost)));
+}
+
+/**
+ * Optimistic objective upper bound from partial benchmark data. Dummy damage/TTK/Speed are exact;
+ * enemy survival/control are exact when enemy expected is known (otherwise assumed max) and enemy
+ * reliability is assumed 100% (worst == expected) until the worst-case run is executed. Acquisition
+ * uses the max quality (3x) until the cost is known. The margin covers 6-decimal score rounding.
+ */
+function partialObjectiveUpperBound(
+  ctx: Ctx,
+  dummyMetrics: OptimizerBenchmarkMetrics,
+  enemy: { survivabilityPct: number; controlQuality: number } | null,
+  cost: number | null,
+  costKnown: boolean,
+): number {
+  const w = ctx.req.goals;
+  const controlWeight = w.control ?? DEFAULT_CONTROL_WEIGHT;
+  const baselineDummy = ctx.baseline?.dummy.metrics;
+  const baseDamage = Math.max(1, baselineDummy?.expectedDamage ?? Math.max(1, dummyMetrics.expectedDamage));
+  const damageQuality = Math.max(0, dummyMetrics.expectedDamage / baseDamage);
+  const ttkQuality = ttkValueFrom(dummyMetrics.ttkTurns, ctx.req.sim.horizon);
+  const canonicalRef = Math.max(1, ctx.req.sim.level * 10);
+  const speedQuality = Math.max(0, Math.min(3, Math.log2(1 + dummyMetrics.speedScore / canonicalRef)));
+  const dummyPart = w.damage * damageQuality + w.ttk * ttkQuality + w.speed * speedQuality;
+  const enemyPart = enemy
+    ? w.survivability * clamp01(enemy.survivabilityPct / 100)
+      + controlWeight * Math.max(0, Math.min(3, enemy.controlQuality))
+      + w.consistency * 1
+    : w.survivability * 1 + controlWeight * 3 + w.consistency * 1;
+  return dummyPart + enemyPart + acquisitionUpperContribution(ctx, cost, costKnown) + SCREEN_MARGIN;
+}
+
+function ensurePartialEval(ctx: Ctx, build: Build, sig: string, stats: FusionStats, violates: boolean): PartialEval {
+  const existing = ctx.partialCache.get(sig);
+  if (existing) return existing;
+  const partial: PartialEval = {
+    sig,
+    build: deepClone(build),
+    stats,
+    violates,
+    cost: null,
+    costKnown: false,
+    counted: true,
+  };
+  ctx.partialCache.set(sig, partial);
+  ctx.judged += 1;
+  try {
+    const d = simulateDummyExpected(ctx, partial.build);
+    partial.dummyExpected = d.expected;
+    partial.dummyCoverage = d.coverage;
+    partial.dummyEnemyCoverage = d.enemyCoverage;
+  } catch (err) {
+    partial.simError = err instanceof Error ? err.message : String(err);
+    const empty = emptyFastBenchmarkRun();
+    partial.dummyExpected = empty.expected;
+    partial.dummyCoverage = empty.coverage;
+    partial.dummyEnemyCoverage = empty.enemyCoverage;
+  }
+  return partial;
+}
+
+function completeEvalRecord(ctx: Ctx, partial: PartialEval, assess: boolean, archive: boolean): EvalRecord {
+  const stats = partial.stats;
+  const build = partial.build;
+  const sig = partial.sig;
+  // Enemy expected + worst (computed lazily; failures mirror old zero-metric fallback).
+  if (!partial.enemyExpected || !partial.enemyWorst) {
+    if (partial.simError) {
+      const empty = emptyFastBenchmarkRun();
+      partial.enemyExpected = empty.expected;
+      partial.enemyWorst = empty.expected;
+      partial.enemyCoverage = empty.coverage;
+    } else {
+      try {
+        if (partial.enemyExpected && !partial.enemyWorst) {
+          // Reuse cached expected metrics; only the worst run + coverage need re-deriving.
+          const run = simulateEnemyRun(ctx, build, true);
+          partial.enemyWorst = run.worst;
+          partial.enemyCoverage = run.coverage;
+          partial.dummyEnemyCoverage = partial.dummyEnemyCoverage ?? run.enemyCoverage;
+        } else {
+          const run = simulateEnemyRun(ctx, build, true);
+          partial.enemyExpected = run.expected;
+          partial.enemyWorst = run.worst;
+          partial.enemyCoverage = run.coverage;
+          partial.dummyEnemyCoverage = partial.dummyEnemyCoverage ?? run.enemyCoverage;
+        }
+      } catch (err) {
+        partial.simError = err instanceof Error ? err.message : String(err);
+        const empty = emptyFastBenchmarkRun();
+        partial.enemyExpected = empty.expected;
+        partial.enemyWorst = empty.expected;
+        partial.enemyCoverage = empty.coverage;
+      }
+    }
+  }
+  if (!partial.costKnown) {
+    partial.cost = needsCostEstimate(ctx) ? estimateAcquisitionCost(build, ctx.data) : null;
+    partial.costKnown = true;
+  }
+  const dummyExpected = partial.dummyExpected ?? emptyFastBenchmarkRun().expected;
+  const dummyCoverage = partial.dummyCoverage ?? emptyFastBenchmarkRun().coverage;
+  const dummyEnemyCoverage = partial.dummyEnemyCoverage ?? emptyFastBenchmarkRun().enemyCoverage;
+  const enemyExpected = partial.enemyExpected ?? emptyFastBenchmarkRun().expected;
+  const enemyWorst = partial.enemyWorst ?? enemyExpected;
+  const enemyCoverage = partial.enemyCoverage ?? emptyFastBenchmarkRun().coverage;
+  const simError = partial.simError ?? null;
+  const dummy: FastBenchRecord = simError
+    ? { ...emptyFastBenchmarkRun(), best: emptyFastBenchmarkRun().expected, metrics: emptyBenchmarkMetrics('dummy', stats.fusedCount) }
+    : makeDummyBenchRecord(dummyExpected, dummyCoverage, dummyEnemyCoverage, stats.fusedCount);
+  const enemy: FastBenchRecord = simError
+    ? { ...emptyFastBenchmarkRun(), best: emptyFastBenchmarkRun().expected, metrics: emptyBenchmarkMetrics('enemy', stats.fusedCount) }
+    : makeEnemyBenchRecord(enemyExpected, enemyWorst, enemyCoverage, enemyCoverage, stats.fusedCount);
+  if (simError) addWarning(ctx, `Simulation error for a candidate (${simError}); candidate scored 0.`);
+  const covWarn = coverageWarnings(build, dummyCoverage, ctx);
+  const coverageTiers = coverageTierCountsOf(dummyCoverage);
+  const record: EvalRecord = {
+    build,
+    sig,
+    score: 0,
+    objectiveScore: 0,
+    components: [],
+    dummy,
+    enemy,
+    coverageTiers,
+    cost: partial.cost ?? 0,
+    summary: {
+      expectedDamage: 0, bestDamage: 0, worstDamage: 0, ttkTurns: null, survivabilityPct: 0, consistencyPct: 0,
+      coveragePct: dummyCoverage.pct, speedScore: 0, acquisitionCost: partial.cost, objective: 'dummy', targetHp: 1,
+      rawDamage: 0, overkillDamage: 0, objectiveScore: 0, fusedCount: stats.fusedCount,
+    },
+    violates: partial.violates,
+    policySatisfied: stats.policySatisfied,
+    fusedCount: stats.fusedCount,
+    preservedExistingPairs: stats.preservedExistingPairs,
+    rawDamage: rawDamageOf(dummyExpected),
+    unmodeledPicks: covWarn.unmodeledPicks,
+    inertPicks: covWarn.inertPicks,
+    approxPicks: covWarn.approxPicks,
+    warnings: covWarn.warnings,
+    unmodeledCount: covWarn.unmodeledPicks.length + covWarn.inertPicks.length,
+  };
+  record.summary = summarizeMetrics(record, ctx);
+  if (assess) applyRecordScores(ctx, record);
+  ctx.cache.set(sig, record);
+  ctx.partialCache.delete(sig);
+  if (archive && !partial.violates) insertArchive(ctx, record);
+  return record;
+}
+
+function screenGateAllows(ctx: Ctx, stats: FusionStats, target: EvalRecord): boolean {
+  if (!ctx.baseline || target.violates) return false;
+  const gate = ctx.fusionPolicy === 'require-all' || ctx.fusionPolicy === 'preserve-existing';
+  if (gate && stats.policySatisfied && !target.policySatisfied) return false;
+  return true;
+}
+
+function evaluateRecordCtx(
+  ctx: Ctx,
+  build: Build,
+  assess = true,
+  archive = true,
+  screenAgainst?: EvalRecord | null,
+): EvalRecord {
   const sig = buildSignature(build);
   const cached = ctx.cache.get(sig);
   if (cached) {
@@ -1945,63 +2385,60 @@ function evaluateRecordCtx(ctx: Ctx, build: Build, assess = true, archive = true
     return cached;
   }
   const stats = fusionStats(ctx, build);
-  const clone = deepClone(build);
-  let fastDummy: ReturnType<typeof fastBenchmarkRun>;
-  let fastEnemy: ReturnType<typeof fastBenchmarkRun>;
-  let simError: string | null = null;
-  try {
-    // Dummy search needs expected only (worst/best are enriched for finalists); enemy reliability needs worst.
-    fastDummy = fastBenchmarkRun(clone, ctx.data, ctx.index, ctx.dummyOptionsLight, 'optimizer', false);
-    fastEnemy = fastBenchmarkRun(clone, ctx.data, ctx.index, ctx.enemyOptionsLight, 'optimizer', true);
-  } catch (err) {
-    simError = err instanceof Error ? err.message : String(err);
-    fastDummy = emptyFastBenchmarkRun();
-    fastEnemy = emptyFastBenchmarkRun();
+  const violates = violatesConstraints(build, ctx);
+  const canScreen = !!screenAgainst && assess && screenGateAllows(ctx, stats, screenAgainst);
+  if (canScreen && violates) {
+    ctx.screenSkips += 1;
+    return makeScreenedRecord(deepClone(build), sig);
   }
-  ctx.judged += 1;
-  const needsCost = ctx.req.acquisition.softCost || (ctx.req.goals.acquisition ?? 0) > 0 || ctx.maxCost != null;
-  const cost = needsCost ? estimateAcquisitionCost(clone, ctx.data) : null;
-  const violates = violatesConstraints(clone, ctx);
-  const dummy: FastBenchRecord = simError
-    ? { ...emptyFastBenchmarkRun(), best: emptyFastBenchmarkRun().expected, metrics: emptyBenchmarkMetrics('dummy', stats.fusedCount) }
-    : makeBenchFromFast('dummy', fastDummy, stats.fusedCount);
-  const enemy: FastBenchRecord = simError
-    ? { ...emptyFastBenchmarkRun(), best: emptyFastBenchmarkRun().expected, metrics: emptyBenchmarkMetrics('enemy', stats.fusedCount) }
-    : makeBenchFromFast('enemy', fastEnemy, stats.fusedCount);
-  if (simError) addWarning(ctx, `Simulation error for a candidate (${simError}); candidate scored 0.`);
-  const covWarn = coverageWarnings(clone, fastDummy.coverage, ctx);
-  const coverageTiers = coverageTierCountsOf(fastDummy.coverage);
-  const record: EvalRecord = {
-    build: clone,
-    sig,
-    score: 0,
-    objectiveScore: 0,
-    components: [],
-    dummy,
-    enemy,
-    coverageTiers,
-    cost: cost ?? 0,
-    summary: {
-      expectedDamage: 0, bestDamage: 0, worstDamage: 0, ttkTurns: null, survivabilityPct: 0, consistencyPct: 0,
-      coveragePct: fastDummy.coverage.pct, speedScore: 0, acquisitionCost: cost, objective: 'dummy', targetHp: 1,
-      rawDamage: 0, overkillDamage: 0, objectiveScore: 0, fusedCount: stats.fusedCount,
-    },
-    violates,
-    policySatisfied: stats.policySatisfied,
-    fusedCount: stats.fusedCount,
-    preservedExistingPairs: stats.preservedExistingPairs,
-    rawDamage: rawDamageOf(fastDummy.expected),
-    unmodeledPicks: covWarn.unmodeledPicks,
-    inertPicks: covWarn.inertPicks,
-    approxPicks: covWarn.approxPicks,
-    warnings: covWarn.warnings,
-    unmodeledCount: covWarn.unmodeledPicks.length + covWarn.inertPicks.length,
-  };
-  record.summary = summarizeMetrics(record, ctx);
-  if (assess) applyRecordScores(ctx, record);
-  ctx.cache.set(sig, record);
-  if (archive && !violates) insertArchive(ctx, record);
-  return record;
+  const partial = ensurePartialEval(ctx, build, sig, stats, violates);
+  if (!partial.simError) {
+    const dummy = partial.dummyCoverage && partial.dummyExpected && partial.dummyEnemyCoverage
+      ? makeDummyBenchRecord(partial.dummyExpected, partial.dummyCoverage, partial.dummyEnemyCoverage, stats.fusedCount)
+      : null;
+    if (canScreen && screenAgainst && dummy) {
+      const policy = policyBonusFor(ctx, stats);
+      const acqKnown = partial.costKnown;
+      // Stage 1: optimistic enemy (perfect survival/control/reliability) after dummy-only sim.
+      const ub1 = partialObjectiveUpperBound(ctx, dummy.metrics, null, partial.cost, acqKnown) + policy;
+      if (ub1 < screenAgainst.score) {
+        ctx.screenSkips += 1;
+        return makeScreenedRecord(deepClone(partial.build), sig);
+      }
+      if (!partial.enemyExpected && !partial.simError) {
+        try {
+          const run = simulateEnemyRun(ctx, partial.build, false);
+          partial.enemyExpected = run.expected;
+          partial.enemyCoverage = run.coverage;
+          partial.dummyEnemyCoverage = partial.dummyEnemyCoverage ?? run.enemyCoverage;
+        } catch (err) {
+          partial.simError = err instanceof Error ? err.message : String(err);
+        }
+      }
+      if (partial.enemyExpected && !partial.simError) {
+        // Stage 2: exact expected enemy survival/control, assuming perfect consistency until worst runs.
+        const enemyPart = {
+          survivabilityPct: partial.enemyExpected.teamHpRemainingPct,
+          controlQuality: controlQualityFrom(controlRawFrom(partial.enemyExpected)),
+        };
+        const ub2 = partialObjectiveUpperBound(ctx, dummy.metrics, enemyPart, partial.cost, acqKnown) + policy;
+        if (ub2 < screenAgainst.score) {
+          ctx.screenSkips += 1;
+          return makeScreenedRecord(deepClone(partial.build), sig);
+        }
+      }
+      if (!partial.costKnown && needsCostEstimate(ctx)) {
+        // Cost only affects the feasibility check (`maxCost`) and acquisition score; estimate before accepting.
+        try {
+          partial.cost = estimateAcquisitionCost(partial.build, ctx.data);
+          partial.costKnown = true;
+        } catch {
+          // leave unknown; completeEvalRecord will retry
+        }
+      }
+    }
+  }
+  return completeEvalRecord(ctx, partial, assess, archive);
 }
 
 function trimArchive(ctx: Ctx): void {
@@ -3616,6 +4053,19 @@ function buildFusionSeeds(ctx: Ctx, baseBuild: Build): Build[] {
     }
     return topLegalPartner(slot, i)?.id ?? undefined;
   }));
+  // Multiple deterministic rotation seeds per slot (seed-aware) so every slot can try different
+  // partner ranks and category-biased assignments instead of one shared top choice.
+  const offsetBase = (ctx.variant.seed % 3) + 1;
+  for (let rot = 0; rot < 2; rot += 1) {
+    const offset = offsetBase + rot;
+    pushSeed(makeSeed((slot, i) => topLegalPartner(slot, i * offset + rot)?.id ?? undefined));
+  }
+  pushSeed(makeSeed((slot, i) => {
+    const cat = categoryOrder[(i + offsetBase + ctx.variant.seed) % categoryOrder.length];
+    const picks = ctx.partnerCategoryLists.get(cat) ?? [];
+    for (const p of picks) if (partnerLegalForSlot(ctx, slot, p.id)) return p.id;
+    return topLegalPartner(slot, i + offsetBase)?.id ?? undefined;
+  }));
   if (ctx.fusionPolicy !== 'preserve-existing' && ctx.fusionPolicy !== 'require-all') {
     pushSeed(makeSeed((slot) => (slot.fusionId ? null : undefined)));
   }
@@ -3644,26 +4094,93 @@ function costMatters(ctx: Ctx): boolean {
   return ctx.maxCost != null || (ctx.req.acquisition.softCost && (ctx.req.goals.acquisition ?? 0) > 0);
 }
 
+function optionWindow<T>(ctx: Ctx, list: readonly T[], base: number, wideChunk: number): T[] {
+  if (ctx.wideRound <= 0) return list.slice(0, Math.max(0, base));
+  const start = base + (ctx.wideRound - 1) * wideChunk;
+  return list.slice(start, start + Math.max(0, wideChunk));
+}
+
+/**
+ * Gear option window: first pass uses the full base list (same coverage as the original search),
+ * later convergence passes evaluate only the top narrow options, and widened challenger rounds
+ * evaluate the next chunks beyond the full base list.
+ */
+function gearWindow<T>(ctx: Ctx, list: readonly T[], fullBase: number, wideChunk: number): T[] {
+  if (ctx.wideRound > 0) {
+    const start = fullBase + (ctx.wideRound - 1) * wideChunk;
+    return list.slice(start, start + Math.max(0, wideChunk));
+  }
+  if (ctx.gearFullWindows) return list.slice(0, Math.max(0, fullBase));
+  const narrow = Math.max(1, Math.min(fullBase, ctx.gearNarrowCap));
+  return list.slice(0, narrow);
+}
+
 function fusionSearchCandidates(ctx: Ctx): Creature[] {
   const out: Creature[] = [];
   const seen = new Set<string>();
   const add = (c: Creature | undefined | null) => {
     if (!c || seen.has(c.id)) return;
     if (ctx.bannedCreatureIds.has(c.id) || creatureHasBannedInnateTrait(ctx, c)) return;
+    if (!c.baseStats) return;
     seen.add(c.id);
     out.push(c);
   };
-  for (const c of ctx.partnerShortlist.slice(0, FUSION_TRIES_CAP)) add(c);
+  for (const c of ctx.widePartnerPool) add(c);
   for (const list of ctx.partnerCategoryLists.values()) for (const c of list) add(c);
   for (const id of ctx.requiredCreatureIds) add(ctx.index.creatureById.get(id));
   for (const slot of ctx.sourceBuild.party) if (slot.fusionId) add(ctx.index.creatureById.get(slot.fusionId));
-  return out.slice(0, FUSION_TRIES_CAP + 6);
+  return out;
+}
+
+function buildAlternateStarts(ctx: Ctx, baseBuild: Build): Build[] {
+  const out: Build[] = [];
+  const baseSig = buildSignature(baseBuild);
+  if (moveEnabled(ctx, 'fusions') && ctx.partnerShortlist.length > 0) {
+    const seeds = buildFusionSeeds(ctx, baseBuild);
+    for (const seed of seeds) {
+      if (buildSignature(seed) === baseSig) continue;
+      if (violatesConstraints(seed, ctx)) continue;
+      out.push(seed);
+      break;
+    }
+  }
+  if (moveEnabled(ctx, 'roster') && ctx.widePrimaryPool.length > 0) {
+    const used = new Set<string>();
+    for (const s of baseBuild.party) if (s.creatureId) used.add(s.creatureId);
+    const fresh = ctx.widePrimaryPool.filter((c) => !used.has(c.id) && !ctx.bannedCreatureIds.has(c.id) && !creatureHasBannedInnateTrait(ctx, c));
+    if (fresh.length > 0) {
+      const alt = fresh[0];
+      for (let i = MAX_PARTY - 1; i >= 0; i -= 1) {
+        const slot = baseBuild.party[i];
+        if (!slot || !slot.creatureId) continue;
+        if (slotCreatureLocked(ctx, i)) continue;
+        if (ctx.requiredCreatureIds.includes(slot.creatureId)) continue;
+        if (slotHasProtectedExistingPair(ctx, slot)) continue;
+        const cand = deepClone(baseBuild);
+        const partner = cand.party[i].fusionId ?? null;
+        cand.party[i].creatureId = alt.id;
+        if (partner) {
+          const illegal = partner === alt.id || !partnerLegalForSlot(ctx, cand.party[i], partner);
+          if (illegal) {
+            if (slotFusionLocked(ctx, i)) continue;
+            cand.party[i].fusionId = null;
+          }
+        }
+        repairBuild(cand, ctx);
+        if (buildSignature(cand) === baseSig) continue;
+        if (violatesConstraints(cand, ctx)) continue;
+        out.push(cand);
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 function rosterSweep(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'roster')) return false;
-  if (ctx.shortlist.length === 0) return false;
-  const tries = ctx.shortlist.slice(0, ROSTER_TRIES_ALL);
+  if (ctx.widePrimaryPool.length === 0) return false;
+  const tries = optionWindow(ctx, ctx.widePrimaryPool, ctx.variant.rosterTries, ctx.variant.rosterWideChunk);
   let improved = false;
   for (let i = 0; i < MAX_PARTY; i += 1) {
     if (!continueSearch(ctx)) break;
@@ -3691,7 +4208,7 @@ function rosterSweep(ctx: Ctx, state: SearchState): boolean {
       slot.fusionId = slotFusionLocked(ctx, i) ? oldFusion : (oldFusion && oldFusion !== c.id ? oldFusion : null);
       repairBuild(cand, ctx);
       if (violatesConstraints(cand, ctx)) continue;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
       if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestId = c.id; }
     }
     if (bestId !== (state.working.party[i].creatureId ?? null) && bestRec !== state.current) {
@@ -3705,6 +4222,8 @@ function rosterSweep(ctx: Ctx, state: SearchState): boolean {
 
 function fusionSweep(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'fusions')) return false;
+  const fusionCandidates = optionWindow(ctx, fusionSearchCandidates(ctx), ctx.variant.fusionTries, ctx.variant.fusionWideChunk);
+  if (fusionCandidates.length === 0 && ctx.wideRound > 0) return false;
   let improved = false;
   for (let i = 0; i < MAX_PARTY; i += 1) {
     if (!continueSearch(ctx)) break;
@@ -3714,25 +4233,21 @@ function fusionSweep(ctx: Ctx, state: SearchState): boolean {
     if (!primaryId) continue;
     if (slotHasProtectedExistingPair(ctx, slot)) continue;
     const currentPartner = slot.fusionId ?? null;
-    const existingPairsForPrimary = ctx.fusionPolicy === 'preserve-existing'
-      ? ctx.existingFusionPairCounts.has(fusionPairKey(primaryId, currentPartner ?? ''))
-      : false;
-    if (existingPairsForPrimary) continue;
     let bestRec = state.current;
     let bestPartner = currentPartner;
     const consider = (nextPartner: string | null) => {
       if (!continueSearch(ctx)) return;
       if (wouldRemoveOnlyRequiredPartner(ctx, state.working, i, nextPartner)) return;
-      if (ctx.fusionPolicy === 'preserve-existing' && currentPartner && ctx.existingFusionPairCounts.has(fusionPairKey(primaryId, currentPartner))) return;
+      if (ctx.fusionPolicy === 'preserve-existing' && currentPartner && ctx.existingFusionPairCounts.has(fusionPairKey(primaryId, currentPartner)) && nextPartner !== currentPartner) return;
       const cand = deepClone(state.working);
       cand.party[i].fusionId = nextPartner;
       repairBuild(cand, ctx);
       if (violatesConstraints(cand, ctx)) return;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
       if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestPartner = nextPartner; }
     };
     if (currentPartner !== null && ctx.fusionPolicy !== 'require-all') consider(null);
-    for (const c of fusionSearchCandidates(ctx)) {
+    for (const c of fusionCandidates) {
       if (!continueSearch(ctx)) break;
       if (c.id === primaryId) continue;
       if (ctx.bannedCreatureIds.has(c.id)) continue;
@@ -3751,9 +4266,9 @@ function fusionSweep(ctx: Ctx, state: SearchState): boolean {
 
 function jointSweep(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'roster') || !moveEnabled(ctx, 'fusions')) return false;
-  if (ctx.shortlist.length === 0 || ctx.partnerShortlist.length === 0) return false;
-  const primaryPool = ctx.shortlist.slice(0, ctx.req.candidateMode === 'all' ? 4 : 5);
-  const partnerPool = fusionSearchCandidates(ctx).slice(0, 6);
+  if (ctx.widePrimaryPool.length === 0 || ctx.widePartnerPool.length === 0) return false;
+  const primaryPool = optionWindow(ctx, ctx.widePrimaryPool, ctx.req.candidateMode === 'all' ? 4 : 5, 4);
+  const partnerPool = optionWindow(ctx, fusionSearchCandidates(ctx), ctx.variant.fusionTries, ctx.variant.fusionWideChunk).slice(0, 6);
   let improved = false;
   for (let i = 0; i < MAX_PARTY; i += 1) {
     if (!continueSearch(ctx)) break;
@@ -3788,7 +4303,7 @@ function jointSweep(ctx: Ctx, state: SearchState): boolean {
       cand.party[i].fusionId = nextPartner;
       repairBuild(cand, ctx);
       if (violatesConstraints(cand, ctx)) return;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
       if (shouldAcceptCandidate(ctx, rec, bestRec)) {
         bestRec = rec;
         bestPrimary = nextPrimary;
@@ -3821,10 +4336,212 @@ function jointSweep(ctx: Ctx, state: SearchState): boolean {
   return improved;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Stage 2 structural moves: partner/role swaps, roster exchanges, pair phase */
+/* -------------------------------------------------------------------------- */
+
+function swapFusionPartnersSweep(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'fusions')) return false;
+  let any = false;
+  for (let i = 0; i < MAX_PARTY; i += 1) {
+    if (!continueSearch(ctx)) break;
+    if (slotFusionLocked(ctx, i)) continue;
+    for (let j = i + 1; j < MAX_PARTY; j += 1) {
+      if (!continueSearch(ctx)) break;
+      if (slotFusionLocked(ctx, j)) continue;
+      const si = state.working.party[i];
+      const sj = state.working.party[j];
+      if (!si.creatureId || !sj.creatureId) continue;
+      if (slotHasProtectedExistingPair(ctx, si) || slotHasProtectedExistingPair(ctx, sj)) continue;
+      const pi = si.fusionId ?? null;
+      const pj = sj.fusionId ?? null;
+      if (pi === pj) continue;
+      if (pj !== null && !partnerLegalForSlot(ctx, { ...si, creatureId: si.creatureId }, pj)) continue;
+      if (pi !== null && !partnerLegalForSlot(ctx, { ...sj, creatureId: sj.creatureId }, pi)) continue;
+      if (wouldRemoveOnlyRequiredPartner(ctx, state.working, i, pj)) continue;
+      if (wouldRemoveOnlyRequiredPartner(ctx, state.working, j, pi)) continue;
+      const cand = deepClone(state.working);
+      cand.party[i].fusionId = pj;
+      cand.party[j].fusionId = pi;
+      repairBuild(cand, ctx);
+      if (violatesConstraints(cand, ctx)) continue;
+      const rec = evaluateRecordCtx(ctx, cand, true, true, state.current);
+      if (shouldAcceptCandidate(ctx, rec, state.current)) {
+        acceptRecord(state, rec);
+        any = true;
+      }
+    }
+  }
+  return any;
+}
+
+function swapFusionRolesSweep(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'roster') || !moveEnabled(ctx, 'fusions')) return false;
+  let any = false;
+  for (let i = 0; i < MAX_PARTY; i += 1) {
+    if (!continueSearch(ctx)) break;
+    if (slotCreatureLocked(ctx, i) || slotFusionLocked(ctx, i)) continue;
+    const slot = state.working.party[i];
+    if (!slot.creatureId || !slot.fusionId) continue;
+    if (slotHasProtectedExistingPair(ctx, slot)) continue;
+    const nextPrimary = slot.fusionId;
+    const nextPartner = slot.creatureId;
+    if (nextPrimary === nextPartner) continue;
+    if (!partnerLegalForSlot(ctx, { ...slot, creatureId: nextPrimary }, nextPartner)) continue;
+    if (wouldRemoveOnlyRequiredPartner(ctx, state.working, i, nextPartner)) continue;
+    const cand = deepClone(state.working);
+    cand.party[i].creatureId = nextPrimary;
+    cand.party[i].fusionId = nextPartner;
+    repairBuild(cand, ctx);
+    if (violatesConstraints(cand, ctx)) continue;
+    const rec = evaluateRecordCtx(ctx, cand, true, true, state.current);
+    if (shouldAcceptCandidate(ctx, rec, state.current)) {
+      acceptRecord(state, rec);
+      any = true;
+    }
+  }
+  return any;
+}
+
+function rosterExchangeSweep(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'roster')) return false;
+  let any = false;
+  for (let i = 0; i < MAX_PARTY; i += 1) {
+    if (!continueSearch(ctx)) break;
+    if (slotCreatureLocked(ctx, i) || lockAt(ctx, 'position', i)) continue;
+    for (let j = i + 1; j < MAX_PARTY; j += 1) {
+      if (!continueSearch(ctx)) break;
+      if (slotCreatureLocked(ctx, j) || lockAt(ctx, 'position', j)) continue;
+      const si = state.working.party[i];
+      const sj = state.working.party[j];
+      if (!si.creatureId || !sj.creatureId) continue;
+      if (si.creatureId === sj.creatureId) continue;
+      if (slotHasProtectedExistingPair(ctx, si) || slotHasProtectedExistingPair(ctx, sj)) continue;
+      const newPi = sj.creatureId;
+      const newPj = si.creatureId;
+      const pi = si.fusionId ?? null;
+      const pj = sj.fusionId ?? null;
+      if (pi && !partnerLegalForSlot(ctx, { ...si, creatureId: newPi }, pi)) continue;
+      if (pj && !partnerLegalForSlot(ctx, { ...sj, creatureId: newPj }, pj)) continue;
+      const cand = deepClone(state.working);
+      cand.party[i].creatureId = newPi;
+      cand.party[j].creatureId = newPj;
+      repairBuild(cand, ctx);
+      if (violatesConstraints(cand, ctx)) continue;
+      const rec = evaluateRecordCtx(ctx, cand, true, true, state.current);
+      if (shouldAcceptCandidate(ctx, rec, state.current)) {
+        acceptRecord(state, rec);
+        any = true;
+      }
+    }
+  }
+  return any;
+}
+
+function alternatePrimaryPool(ctx: Ctx, state: SearchState): Creature[] {
+  const current = new Set<string>();
+  for (const s of state.working.party) if (s.creatureId) current.add(s.creatureId);
+  const fresh: Creature[] = [];
+  const present: Creature[] = [];
+  for (const c of ctx.widePrimaryPool) {
+    if (current.has(c.id)) present.push(c);
+    else fresh.push(c);
+  }
+  return [...fresh, ...present];
+}
+
+/**
+ * Dedicated fusion-pair optimization: evaluate primary×partner pairs with the current (default)
+ * gear, including alternate primary creatures paired with each partner and optional unfusing.
+ */
+function fusionPairSweep(ctx: Ctx, state: SearchState): boolean {
+  if (!moveEnabled(ctx, 'fusions')) return false;
+  const allPartners = fusionSearchCandidates(ctx);
+  if (allPartners.length === 0) return false;
+  const partnerBase = Math.max(1, ctx.variant.fusionPairPartners);
+  const partners = optionWindow(ctx, allPartners, partnerBase, partnerBase).slice(0, partnerBase);
+  if (partners.length === 0) return false;
+  const altBase = Math.max(0, ctx.variant.fusionPairAlts);
+  const altPrimaries = altBase > 0 && moveEnabled(ctx, 'roster')
+    ? (() => {
+      const ordered = ctx.wideRound > 0
+        ? ctx.widePrimaryPool
+        : alternatePrimaryPool(ctx, state);
+      return optionWindow(ctx, ordered, altBase, altBase).slice(0, altBase);
+    })()
+    : [];
+  let any = false;
+  for (let i = 0; i < MAX_PARTY; i += 1) {
+    if (!continueSearch(ctx)) break;
+    const slot = state.working.party[i];
+    if (!slot.creatureId) continue;
+    if (slotHasProtectedExistingPair(ctx, slot)) continue;
+    const fusionLocked = slotFusionLocked(ctx, i);
+    const creatureLocked = slotCreatureLocked(ctx, i);
+    const curPrimary = slot.creatureId;
+    const curPartner = slot.fusionId ?? null;
+    const primaryIds: string[] = [curPrimary];
+    if (!creatureLocked && moveEnabled(ctx, 'roster')) {
+      for (const c of altPrimaries) {
+        if (primaryIds.length > altBase) break;
+        if (c.id === curPrimary || primaryIds.includes(c.id)) continue;
+        if (ctx.bannedCreatureIds.has(c.id) || creatureHasBannedInnateTrait(ctx, c)) continue;
+        primaryIds.push(c.id);
+      }
+    }
+    for (const primaryId of primaryIds) {
+      if (!continueSearch(ctx)) break;
+      const baseCand = deepClone(state.working);
+      baseCand.party[i].creatureId = primaryId;
+      const partnerOpts: (string | null)[] = [];
+      let slotAccepted = false;
+      if (!fusionLocked) {
+        for (const p of partners) {
+          if (p.id === primaryId) continue;
+          if (primaryId === curPrimary && p.id === curPartner) continue;
+          if (!partnerLegalForSlot(ctx, baseCand.party[i], p.id)) continue;
+          partnerOpts.push(p.id);
+        }
+        if (primaryId === curPrimary) {
+          if (ctx.fusionPolicy !== 'require-all' && curPartner !== null) partnerOpts.push(null);
+        } else {
+          if (curPartner && curPartner !== primaryId && partnerLegalForSlot(ctx, baseCand.party[i], curPartner) && !partnerOpts.includes(curPartner)) {
+            partnerOpts.unshift(curPartner);
+          }
+          if (ctx.fusionPolicy !== 'require-all') partnerOpts.push(null);
+        }
+      } else {
+        if (primaryId === curPrimary) continue;
+        if (curPartner && !partnerLegalForSlot(ctx, baseCand.party[i], curPartner)) continue;
+        partnerOpts.push(curPartner);
+      }
+      for (const partnerId of partnerOpts) {
+        if (!continueSearch(ctx)) break;
+        if (slotAccepted) break;
+        if (primaryId === curPrimary && partnerId === curPartner) continue;
+        if (wouldRemoveOnlyRequiredPartner(ctx, state.working, i, partnerId)) continue;
+        if (partnerId !== null && !partnerLegalForSlot(ctx, baseCand.party[i], partnerId)) continue;
+        const cand = deepClone(baseCand);
+        cand.party[i].fusionId = partnerId;
+        repairBuild(cand, ctx);
+        if (violatesConstraints(cand, ctx)) continue;
+        const rec = evaluateRecordCtx(ctx, cand, true, true, state.current);
+        if (shouldAcceptCandidate(ctx, rec, state.current)) {
+          acceptRecord(state, rec);
+          any = true;
+          slotAccepted = true;
+        }
+      }
+      if (slotAccepted) break;
+    }
+  }
+  return any;
+}
+
 function searchOrder(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'order')) return false;
   let any = false;
-  for (let pass = 0; pass < 4; pass += 1) {
+  for (let pass = 0; pass < Math.max(1, ctx.variant.orderPasses); pass += 1) {
     let improved = false;
     for (let a = 0; a < MAX_PARTY; a += 1) {
       if (!continueSearch(ctx)) break;
@@ -3840,7 +4557,7 @@ function searchOrder(ctx: Ctx, state: SearchState): boolean {
         }
         repairBuild(cand, ctx);
         if (violatesConstraints(cand, ctx)) continue;
-        const rec = evaluateRecordCtx(ctx, cand);
+        const rec = evaluateRecordCtx(ctx, cand, true, true, state.current);
         if (shouldAcceptCandidate(ctx, rec, state.current)) {
           state.working = deepClone(rec.build);
           state.current = rec;
@@ -3866,7 +4583,8 @@ function acceptRecord(state: SearchState, rec: EvalRecord): void {
 function searchTraits(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'traits') || ctx.req.gearPolicy !== 'free') return false;
   if (ctx.traitPool.length === 0) return false;
-  const candidates = ctx.traitPool.slice(0, 8);
+  const candidates = gearWindow(ctx, ctx.traitPool, TRAIT_TRIES_FULL, TRAIT_WIDE_CHUNK);
+  if (candidates.length === 0) return false;
   let any = false;
   const cfg = artifactTierConfig(ctx);
   for (let i = 0; i < MAX_PARTY; i += 1) {
@@ -3917,7 +4635,7 @@ function searchTraits(ctx: Ctx, state: SearchState): boolean {
         if (target.kind === 'artifact') cand.party[i].artifactTraitId = t.id;
         else cand.party[i].nether.traitIds[target.index] = t.id;
         if (violatesConstraints(cand, ctx)) continue;
-        const rec = evaluateRecordCtx(ctx, cand);
+        const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
         if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestTrait = t.id; }
       }
       if (bestTrait !== (cur ?? null) && bestRec !== state.current) {
@@ -3955,7 +4673,7 @@ function searchGemSpells(ctx: Ctx, state: SearchState): boolean {
     if (!state.working.party[i].creatureId) continue;
     if (!canFreeEdit(ctx, i, 'gems', 'gems')) continue;
     const klass = effectiveClass(state.working.party[i], ctx.index);
-    const pool = classSpellsFor(ctx, klass).slice(0, 4);
+    const pool = gearWindow(ctx, classSpellsFor(ctx, klass), SPELL_TRIES_FULL, SPELL_WIDE_CHUNK);
     if (pool.length === 0) continue;
     const gemCount = Math.min(3, state.working.party[i].gems.length || 3);
     for (let gi = 0; gi < gemCount; gi += 1) {
@@ -3973,7 +4691,7 @@ function searchGemSpells(ctx: Ctx, state: SearchState): boolean {
         cand.party[i].gems[gi].spellId = sp.id;
         repairGemSlotFree(cand.party[i], ctx);
         if (violatesConstraints(cand, ctx)) continue;
-        const rec = evaluateRecordCtx(ctx, cand);
+        const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
         if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestSpell = sp.id; }
       }
       if (bestSpell !== (state.working.party[i].gems[gi]?.spellId ?? null) && bestRec !== state.current) {
@@ -3987,6 +4705,7 @@ function searchGemSpells(ctx: Ctx, state: SearchState): boolean {
 
 function searchGemTiers(ctx: Ctx, state: SearchState): boolean {
   if (ctx.req.gearPolicy !== 'free') return false;
+  if (ctx.wideRound > 0) return false;
   const maxTier = gemTierCap(ctx);
   const cost = costMatters(ctx);
   const tiers = Array.from(new Set([1, ...(ctx.data.rules.spellGemRules.propertyTiers ?? [5, 10, 15]), maxTier]))
@@ -4022,7 +4741,7 @@ function searchGemTiers(ctx: Ctx, state: SearchState): boolean {
           }
         }
         if (violatesConstraints(cand, ctx)) continue;
-        const rec = evaluateRecordCtx(ctx, cand);
+        const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
         if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestTier = t; }
       }
       if (bestTier !== (state.working.party[i].gems[gi]?.tier ?? 1) && bestRec !== state.current) {
@@ -4047,11 +4766,13 @@ function searchGemProperties(ctx: Ctx, state: SearchState): boolean {
       const gemState = state.working.party[i].gems[gi];
       if (!gemState?.spellId) continue;
       const allowed = propSlotsForTier(gemState.tier);
-      const propCandidates = ctx.gemProps.slice(0, 5);
+      const propCandidates = gearWindow(ctx, ctx.gemProps, GEM_PROP_TRIES_FULL, GEM_PROP_WIDE_CHUNK);
+      if (propCandidates.length === 0) continue;
       const topSet = ctx.gemProps.slice(0, Math.min(allowed, ctx.gemProps.length)).map((p) => p.id);
       const currentSet = (gemState.propertyIds || []).slice(0, allowed).filter(Boolean) as string[];
       const modeledIds = new Set(ctx.gemProps.map((p) => p.id));
-      if (currentSet.length === Math.min(allowed, ctx.gemProps.length)
+      if (ctx.wideRound === 0
+        && currentSet.length === Math.min(allowed, ctx.gemProps.length)
         && topSet.every((id) => currentSet.includes(id))
         && currentSet.every((id) => modeledIds.has(id))) continue;
       for (let pi = 0; pi < allowed; pi += 1) {
@@ -4067,7 +4788,7 @@ function searchGemProperties(ctx: Ctx, state: SearchState): boolean {
           cand.party[i].gems[gi].propertyIds[pi] = prop.id;
           sanitizeSlotGems(cand.party[i], ctx);
           if (violatesConstraints(cand, ctx)) continue;
-          const rec = evaluateRecordCtx(ctx, cand);
+          const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
           if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestProp = prop.id; }
         }
         if (bestProp !== current && bestRec !== state.current) {
@@ -4082,7 +4803,8 @@ function searchGemProperties(ctx: Ctx, state: SearchState): boolean {
 
 function searchArtifactTypes(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'artifacts') || ctx.req.gearPolicy !== 'free') return false;
-  const types = allowedArtifactTypes(ctx);
+  const types = gearWindow(ctx, allowedArtifactTypes(ctx), ART_TYPE_TRIES_FULL, ART_TYPE_WIDE_CHUNK);
+  if (types.length === 0) return false;
   let any = false;
   for (let i = 0; i < MAX_PARTY; i += 1) {
     if (!continueSearch(ctx)) break;
@@ -4097,7 +4819,7 @@ function searchArtifactTypes(ctx: Ctx, state: SearchState): boolean {
       const cand = deepClone(state.working);
       cand.party[i].artifact.typeId = typeId;
       if (violatesConstraints(cand, ctx)) continue;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
       if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestType = typeId; }
     }
     if (bestType !== cur && bestRec !== state.current) {
@@ -4110,6 +4832,7 @@ function searchArtifactTypes(ctx: Ctx, state: SearchState): boolean {
 
 function searchArtifactTiers(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'artifacts') || ctx.req.gearPolicy !== 'free') return false;
+  if (ctx.wideRound > 0) return false;
   const cfg = artifactTierConfig(ctx);
   const cost = costMatters(ctx);
   const tiers = Array.from(new Set([
@@ -4138,7 +4861,7 @@ function searchArtifactTiers(ctx: Ctx, state: SearchState): boolean {
       cand.party[i].artifact.extraUpgrade = opt.extra;
       sanitizeSlotArtifact(cand.party[i], ctx);
       if (violatesConstraints(cand, ctx)) continue;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
       if (shouldAcceptCandidate(ctx, rec, bestRec)) {
         bestRec = rec;
         bestCombo = `${opt.tier}|${opt.extra ? 1 : 0}`;
@@ -4164,22 +4887,25 @@ function searchArtifactMods(ctx: Ctx, state: SearchState): boolean {
     if (!slot.creatureId || !slot.artifact.typeId) continue;
     if (!canFreeEdit(ctx, i, 'artifact', 'artifacts')) continue;
     const slotRole = roleStat(slot, ctx.index);
-    const statRanked = [...ctx.statMods].sort((a, b) => statModScore(b, slotRole) - statModScore(a, slotRole) || a.name.localeCompare(b.name)).slice(0, 4);
-    const trickRanked = [...ctx.trickMods].sort((a, b) => trickModScore(b, slotRole) - trickModScore(a, slotRole) || a.name.localeCompare(b.name)).slice(0, 2);
+    const statRanked = [...ctx.statMods].sort((a, b) => statModScore(b, slotRole) - statModScore(a, slotRole) || a.name.localeCompare(b.name)).slice(0, STAT_MOD_RANK);
+    const trickRanked = [...ctx.trickMods].sort((a, b) => trickModScore(b, slotRole) - trickModScore(a, slotRole) || a.name.localeCompare(b.name)).slice(0, TRICK_MOD_RANK);
+    const statOptions = gearWindow(ctx, statRanked, STAT_MOD_TRIES_FULL, STAT_MOD_WIDE_CHUNK);
+    const trickOptions = gearWindow(ctx, trickRanked, TRICK_MOD_TRIES_FULL, TRICK_MOD_WIDE_CHUNK);
     // Stat slots
     for (let si = 0; si < 3; si += 1) {
       if (!continueSearch(ctx)) break;
       if (slot.artifact.tier < (cfg.statSlots[si] ?? 999)) continue;
+      if (statOptions.length === 0) continue;
       const cur = state.working.party[i].artifact.statSlots[si] ?? null;
       let bestRec = state.current;
       let bestVal = cur;
-      for (const mod of statRanked) {
+      for (const mod of statOptions) {
         if (!continueSearch(ctx)) break;
         if (mod.id === cur) continue;
         const cand = deepClone(state.working);
         cand.party[i].artifact.statSlots[si] = mod.id;
         if (violatesConstraints(cand, ctx)) continue;
-        const rec = evaluateRecordCtx(ctx, cand);
+        const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
         if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestVal = mod.id; }
       }
       if (bestVal !== cur && bestRec !== state.current) { acceptRecord(state, bestRec); any = true; }
@@ -4188,16 +4914,17 @@ function searchArtifactMods(ctx: Ctx, state: SearchState): boolean {
     for (let ti = 0; ti < 2; ti += 1) {
       if (!continueSearch(ctx)) break;
       if (slot.artifact.tier < (cfg.trickSlots[ti] ?? 999)) continue;
+      if (trickOptions.length === 0) continue;
       const cur = state.working.party[i].artifact.trickSlots[ti] ?? null;
       let bestRec = state.current;
       let bestVal = cur;
-      for (const mod of trickRanked) {
+      for (const mod of trickOptions) {
         if (!continueSearch(ctx)) break;
         if (mod.id === cur) continue;
         const cand = deepClone(state.working);
         cand.party[i].artifact.trickSlots[ti] = mod.id;
         if (violatesConstraints(cand, ctx)) continue;
-        const rec = evaluateRecordCtx(ctx, cand);
+        const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
         if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestVal = mod.id; }
       }
       if (bestVal !== cur && bestRec !== state.current) { acceptRecord(state, bestRec); any = true; }
@@ -4209,12 +4936,14 @@ function searchArtifactMods(ctx: Ctx, state: SearchState): boolean {
 function searchArtifactSpellSlot(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'artifacts') || ctx.req.gearPolicy !== 'free') return false;
   const cfg = artifactTierConfig(ctx);
-  const spells = [...ctx.topSpellsAll].filter((s) => !ctx.bannedSpellIds.has(s.id)).slice(0, 4);
+  const spells = [...ctx.topSpellsAll].filter((s) => !ctx.bannedSpellIds.has(s.id)).slice(0, 16);
   for (const sid of ctx.requiredSpellIds) {
     const sp = ctx.index.spellById.get(sid);
     if (sp && !ctx.bannedSpellIds.has(sid) && !spells.some((x) => x.id === sp.id)) spells.unshift(sp);
   }
   if (spells.length === 0) return false;
+  const spellOptions = gearWindow(ctx, spells, ART_SPELL_TRIES_FULL, ART_SPELL_WIDE_CHUNK);
+  if (spellOptions.length === 0) return false;
   let any = false;
   for (let i = 0; i < MAX_PARTY; i += 1) {
     if (!continueSearch(ctx)) break;
@@ -4225,13 +4954,13 @@ function searchArtifactSpellSlot(ctx: Ctx, state: SearchState): boolean {
     const cur = slot.artifact.spellSlotId ?? null;
     let bestRec = state.current;
     let bestVal = cur;
-    for (const sp of spells) {
+    for (const sp of spellOptions) {
       if (!continueSearch(ctx)) break;
       if (sp.id === cur) continue;
       const cand = deepClone(state.working);
       cand.party[i].artifact.spellSlotId = sp.id;
       if (violatesConstraints(cand, ctx)) continue;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
       if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestVal = sp.id; }
     }
     if (bestVal !== cur && bestRec !== state.current) { acceptRecord(state, bestRec); any = true; }
@@ -4274,10 +5003,11 @@ function searchRelics(ctx: Ctx, state: SearchState): boolean {
     let bestRank = curPlan?.rank ?? targetRank;
     const slotRelicOptions = [...allowed]
       .sort((a, b) => relicScoreForSlot(state.working.party[i], b) - relicScoreForSlot(state.working.party[i], a) || a.localeCompare(b));
+    const windowedRelics = gearWindow(ctx, slotRelicOptions, RELIC_TRIES_FULL, RELIC_WIDE_CHUNK);
     const candidateIds = Array.from(new Set([
       ...ctx.requiredRelicIds.filter((id) => allowed.includes(id)),
       ...(curId ? [curId] : []),
-      ...slotRelicOptions.slice(0, 5),
+      ...windowedRelics,
     ]));
     for (const relicId of candidateIds) {
       if (!continueSearch(ctx)) break;
@@ -4291,11 +5021,11 @@ function searchRelics(ctx: Ctx, state: SearchState): boolean {
         cand.relics.push({ id: `relic_opt_${i}`, relicId, bearer: i, rank: targetRank });
       }
       if (violatesConstraints(cand, ctx)) continue;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
       if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestId = relicId; bestRank = targetRank; }
     }
     // Rank options for current identity (free initial fill uses max rank unless cost-aware).
-    if (curId && (costMatters(ctx) || (state.working.relics[planIdx]?.rank ?? 1) < targetRank)) {
+    if (ctx.wideRound === 0 && curId && (costMatters(ctx) || (state.working.relics[planIdx]?.rank ?? 1) < targetRank)) {
       const rankOptions = Array.from(new Set([1, 25, 50, 100, targetRank]))
         .filter((r) => r >= 1 && r <= rankCap)
         .sort((a, b) => a - b);
@@ -4305,7 +5035,7 @@ function searchRelics(ctx: Ctx, state: SearchState): boolean {
         const cand = deepClone(state.working);
         cand.relics[planIdx].rank = rank;
         if (violatesConstraints(cand, ctx)) continue;
-        const rec = evaluateRecordCtx(ctx, cand);
+        const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
         if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestRank = rank; }
       }
     }
@@ -4315,8 +5045,8 @@ function searchRelics(ctx: Ctx, state: SearchState): boolean {
       void bestId; void bestRank;
     }
   }
-  // Bearer swaps between unlocked slots.
-  for (let i = 0; i < MAX_PARTY; i += 1) {
+  // Bearer swaps between unlocked slots (normal windows only; identity ranking is revisited in wide rounds).
+  if (ctx.wideRound === 0) for (let i = 0; i < MAX_PARTY; i += 1) {
     if (!continueSearch(ctx)) break;
     if (relicSlotLocked(ctx, i)) continue;
     for (let j = i + 1; j < MAX_PARTY; j += 1) {
@@ -4332,7 +5062,7 @@ function searchRelics(ctx: Ctx, state: SearchState): boolean {
       const ar = a.relicId; const br = b.relicId;
       a.relicId = br; b.relicId = ar;
       if (violatesConstraints(cand, ctx)) continue;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, state.current);
       if (shouldAcceptCandidate(ctx, rec, state.current)) {
         acceptRecord(state, rec);
         any = true;
@@ -4344,6 +5074,7 @@ function searchRelics(ctx: Ctx, state: SearchState): boolean {
 
 function searchSpecPerkRanks(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'perks') || ctx.req.gearPolicy !== 'free') return false;
+  if (ctx.wideRound > 0) return false;
   const spec = state.working.specializationId ? ctx.index.specById.get(state.working.specializationId) : null;
   if (!spec) return false;
   const perks = specPerks(state.working, ctx.data);
@@ -4363,7 +5094,7 @@ function searchSpecPerkRanks(ctx: Ctx, state: SearchState): boolean {
       if (rank === 0) delete cand.perkRanks[p.id];
       else cand.perkRanks[p.id] = rank;
       if (violatesConstraints(cand, ctx)) continue;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
       if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestRank = rank; }
     }
     if (bestRank !== cur && bestRec !== state.current) {
@@ -4395,7 +5126,13 @@ function searchAnointments(ctx: Ctx, state: SearchState): boolean {
   if (hardRd != null && hardRd < 415) return false;
   const cap = Math.max(0, anointmentCap(state.working, ctx.data));
   if (cap === 0) return false;
-  const candidates = ctx.topPerks.filter((p) => p.anointmentEligible && !p.ascension && !ctx.bannedPerkIds.has(p.id)).slice(0, 8);
+  const candidates = gearWindow(
+    ctx,
+    ctx.topPerks.filter((p) => p.anointmentEligible && !p.ascension && !ctx.bannedPerkIds.has(p.id)),
+    ANOINT_TRIES_FULL,
+    ANOINT_WIDE_CHUNK,
+  );
+  if (candidates.length === 0) return false;
   let any = false;
   for (let pass = 0; pass < 2; pass += 1) {
     if (!continueSearch(ctx)) break;
@@ -4418,7 +5155,7 @@ function searchAnointments(ctx: Ctx, state: SearchState): boolean {
         cand.anointments = deduped.slice(0, cap);
         if (!cand.anointments.includes(p.id)) continue;
         if (violatesConstraints(cand, ctx)) continue;
-        const rec = evaluateRecordCtx(ctx, cand);
+        const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
         if (shouldAcceptCandidate(ctx, rec, bestRec)) bestRec = rec;
       }
       if (bestRec !== state.current) {
@@ -4443,7 +5180,7 @@ function allowedCardsForSearch(ctx: Ctx): CardSet[] {
     if (seen.has(card.id) || ctx.bannedCardIds.has(card.id)) continue;
     seen.add(card.id);
     out.push(card);
-    if (out.length >= 8) break;
+    if (out.length >= 12) break;
   }
   return out;
 }
@@ -4454,6 +5191,8 @@ function searchCards(ctx: Ctx, state: SearchState): boolean {
   if (cardCap <= 0) return false;
   const allowed = allowedCardsForSearch(ctx);
   if (allowed.length === 0) return false;
+  const cardPool = gearWindow(ctx, allowed, CARD_TRIES_FULL, CARD_WIDE_CHUNK);
+  if (cardPool.length === 0) return false;
   let any = false;
   const maxTierFor = (card: CardSet) => Math.max(1, Math.min(cardCap, card.tiers.length || 1));
   for (let slot = 0; slot < 6; slot += 1) {
@@ -4463,7 +5202,7 @@ function searchCards(ctx: Ctx, state: SearchState): boolean {
     const curId = slot < entries.length ? entries[slot][0] : null;
     const curTier = curId ? entries[slot][1] : null;
     let bestRec = state.current;
-    for (const card of allowed) {
+    for (const card of cardPool) {
       if (!continueSearch(ctx)) break;
       if (card.id === curId) continue;
       if (entries.some(([id]) => id === card.id)) continue;
@@ -4480,7 +5219,7 @@ function searchCards(ctx: Ctx, state: SearchState): boolean {
         cand.cardTargets = { ...(cand.cardTargets || {}), [card.id]: tier };
       }
       if (violatesConstraints(cand, ctx)) continue;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
       if (shouldAcceptCandidate(ctx, rec, bestRec)) bestRec = rec;
     }
     // Removal option for incumbent (never required).
@@ -4488,7 +5227,7 @@ function searchCards(ctx: Ctx, state: SearchState): boolean {
       const cand = deepClone(state.working);
       if (cand.cardTargets) delete cand.cardTargets[curId];
       if (!violatesConstraints(cand, ctx)) {
-        const rec = evaluateRecordCtx(ctx, cand);
+        const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
         if (shouldAcceptCandidate(ctx, rec, bestRec)) bestRec = rec;
       }
     }
@@ -4498,7 +5237,7 @@ function searchCards(ctx: Ctx, state: SearchState): boolean {
     }
   }
   // Tier search on current targets (free initial fills max tier; only useful when tier is below max or cost-aware).
-  for (const [cid, curTier] of Object.entries(state.working.cardTargets || {})) {
+  if (ctx.wideRound === 0) for (const [cid, curTier] of Object.entries(state.working.cardTargets || {})) {
     if (!continueSearch(ctx)) break;
     if (!((curTier ?? 0) > 0)) continue;
     const card = ctx.index.cardById.get(cid);
@@ -4513,7 +5252,7 @@ function searchCards(ctx: Ctx, state: SearchState): boolean {
       const cand = deepClone(state.working);
       cand.cardTargets[cid] = tier;
       if (violatesConstraints(cand, ctx)) continue;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
       if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestTier = tier; }
     }
     if (bestTier !== curTier && bestRec !== state.current) {
@@ -4530,14 +5269,16 @@ function searchGuilds(ctx: Ctx, state: SearchState): boolean {
   const hardRd = ctx.req.acquisition.hardMaxRd;
   if (hardRd != null && hardRd < 415) return false;
   if (!ctx.req.sim.baseline.guildBonuses && ctx.requiredGuildIds.length === 0) return false;
-  const guilds = ctx.data.reference.guilds.filter((g) => !ctx.bannedGuildIds.has(g.id));
+  const allGuilds = ctx.data.reference.guilds.filter((g) => !ctx.bannedGuildIds.has(g.id));
+  if (allGuilds.length === 0) return false;
+  const guilds = gearWindow(ctx, allGuilds, GUILD_TRIES_FULL, GUILD_WIDE_CHUNK);
   if (guilds.length === 0) return false;
   let any = false;
   // Ensure at least one guild target exists when guild baseline is on.
-  if (ctx.req.sim.baseline.guildBonuses && ctx.requiredGuildIds.length === 0) {
+  if (ctx.wideRound === 0 && ctx.req.sim.baseline.guildBonuses && ctx.requiredGuildIds.length === 0) {
     const entries = Object.entries(state.working.guildTargets || {}).filter(([, r]) => (r ?? 0) > 0);
     if (entries.length === 0) {
-      for (const g of guilds) {
+      for (const g of allGuilds) {
         if (!continueSearch(ctx)) break;
         const cand = deepClone(state.working);
         cand.guildTargets = { ...(cand.guildTargets || {}), [g.id]: 50 };
@@ -4569,21 +5310,21 @@ function searchGuilds(ctx: Ctx, state: SearchState): boolean {
         cand.guildTargets = { ...(cand.guildTargets || {}), [g.id]: 50 };
       }
       if (violatesConstraints(cand, ctx)) continue;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
       if (shouldAcceptCandidate(ctx, rec, bestRec)) bestRec = rec;
     }
     if (curId && !ctx.requiredGuildIds.includes(curId)) {
       const cand = deepClone(state.working);
       if (cand.guildTargets) delete cand.guildTargets[curId];
       if (!violatesConstraints(cand, ctx)) {
-        const rec = evaluateRecordCtx(ctx, cand);
+        const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
         if (shouldAcceptCandidate(ctx, rec, bestRec)) bestRec = rec;
       }
     }
     if (bestRec !== state.current) { acceptRecord(state, bestRec); any = true; }
   }
   // Rank search (free initial fills rank 50; only useful when below max or cost-aware).
-  for (const [gid, curRank] of Object.entries(state.working.guildTargets || {})) {
+  if (ctx.wideRound === 0) for (const [gid, curRank] of Object.entries(state.working.guildTargets || {})) {
     if (!continueSearch(ctx)) break;
     if (!((curRank ?? 0) > 0)) continue;
     if (curRank >= 50 && !costMatters(ctx)) continue;
@@ -4595,7 +5336,7 @@ function searchGuilds(ctx: Ctx, state: SearchState): boolean {
       const cand = deepClone(state.working);
       cand.guildTargets[gid] = rank;
       if (violatesConstraints(cand, ctx)) continue;
-      const rec = evaluateRecordCtx(ctx, cand);
+      const rec = evaluateRecordCtx(ctx, cand, true, true, bestRec);
       if (shouldAcceptCandidate(ctx, rec, bestRec)) { bestRec = rec; bestRank = rank; }
     }
     if (bestRank !== curRank && bestRec !== state.current) { acceptRecord(state, bestRec); any = true; }
@@ -4605,12 +5346,13 @@ function searchGuilds(ctx: Ctx, state: SearchState): boolean {
 
 function refineGearAfterStructure(ctx: Ctx, state: SearchState): void {
   if (!continueSearch(ctx)) return;
+  ctx.gearFullWindows = false;
   if (moveEnabled(ctx, 'traits')) searchTraits(ctx, state);
   if (!continueSearch(ctx)) return;
   if (moveEnabled(ctx, 'gems')) {
-    searchGemSpells(ctx, state);
     searchGemTiers(ctx, state);
     searchGemProperties(ctx, state);
+    searchGemSpells(ctx, state);
   }
   if (!continueSearch(ctx)) return;
   if (moveEnabled(ctx, 'artifacts')) {
@@ -4633,10 +5375,47 @@ function refineGearAfterStructure(ctx: Ctx, state: SearchState): void {
   }
 }
 
+function runGearPlan(ctx: Ctx, state: SearchState, pct: number): boolean {
+  const before = state.current.sig;
+  if (!continueSearch(ctx)) return false;
+  if (moveEnabled(ctx, 'traits')) { emit(ctx, 'Searching trait placement', pct, `pool ${ctx.traitPool.length}`); searchTraits(ctx, state); }
+  if (continueSearch(ctx) && moveEnabled(ctx, 'gems')) {
+    emit(ctx, 'Searching Spell Gems', pct + 2, 'spells, tiers, properties');
+    searchGemTiers(ctx, state);
+    searchGemProperties(ctx, state);
+    searchGemSpells(ctx, state);
+  }
+  if (continueSearch(ctx) && moveEnabled(ctx, 'artifacts')) {
+    emit(ctx, 'Searching Artifacts', pct + 5, 'type, tier, stat/trick mods, spell slot');
+    searchArtifactTypes(ctx, state);
+    searchArtifactTiers(ctx, state);
+    searchArtifactMods(ctx, state);
+    searchArtifactSpellSlot(ctx, state);
+  }
+  if (continueSearch(ctx) && moveEnabled(ctx, 'relics')) {
+    emit(ctx, 'Searching Relics', pct + 8, 'identity, bearer, rank');
+    searchRelics(ctx, state);
+  }
+  if (continueSearch(ctx) && moveEnabled(ctx, 'perks')) {
+    emit(ctx, 'Searching Perks & Anointments', pct + 10, 'spec perk ranks, anointments');
+    searchSpecPerkRanks(ctx, state);
+    searchAnointments(ctx, state);
+  }
+  if (continueSearch(ctx) && moveEnabled(ctx, 'cards')) {
+    emit(ctx, 'Searching Cards & Guilds', pct + 12, 'sets, tiers, guilds');
+    searchCards(ctx, state);
+    searchGuilds(ctx, state);
+  }
+  return state.current.sig !== before;
+}
+
 function structuralRefinePass(ctx: Ctx, state: SearchState): boolean {
   let changed = false;
-  if (moveEnabled(ctx, 'roster') && rosterSweep(ctx, state)) changed = true;
+  if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && rosterSweep(ctx, state)) changed = true;
   if (continueSearch(ctx) && moveEnabled(ctx, 'fusions') && fusionSweep(ctx, state)) changed = true;
+  if (continueSearch(ctx) && moveEnabled(ctx, 'fusions') && swapFusionPartnersSweep(ctx, state)) changed = true;
+  if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && moveEnabled(ctx, 'fusions') && swapFusionRolesSweep(ctx, state)) changed = true;
+  if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && rosterExchangeSweep(ctx, state)) changed = true;
   if (continueSearch(ctx) && changed && moveEnabled(ctx, 'roster') && moveEnabled(ctx, 'fusions') && jointSweep(ctx, state)) changed = true;
   return changed;
 }
@@ -5136,15 +5915,22 @@ function constraintSummaryLine(ctx: Ctx): string {
 /* Main optimizer                                                             */
 /* -------------------------------------------------------------------------- */
 
+export interface RunOptimizationOptions {
+  /** Search variant (defaults to balanced). Used by the parallel job orchestrator. */
+  variant?: OptimizerVariantId;
+}
+
 export function runOptimization(
   reqInput: OptimizerRequestInput | OptimizerRequest,
   data: AppData,
   index: DataIndexes,
   onProgress?: (p: OptimizerProgress) => void,
+  options?: RunOptimizationOptions,
 ): OptimizerResultV2 {
   const start = Date.now();
   const reqAsInput = reqInput as OptimizerRequestInput;
-  const ctx = buildContext(reqAsInput, data, index, start, onProgress);
+  const variant = resolveVariant(options?.variant);
+  const ctx = buildContext(reqAsInput, data, index, start, onProgress, variant);
   const log = (phase: string, pct: number, detail?: string) => emit(ctx, phase, pct, detail);
   emitContextNotes(ctx);
   log('Scoring candidate pools', 3, `${ctx.shortlist.length} shortlist / ${ctx.partnerShortlist.length} partners from ${ctx.poolLabel} (${ctx.poolEligible} eligible, ${ctx.allCreatureCount} statted)`);
@@ -5152,7 +5938,7 @@ export function runOptimization(
   // Baseline from the source build (legality sanitized, no auto-fill).
   const baselineBuild = deepClone(ctx.sourceBuild);
   sanitizeBuildLegality(baselineBuild, ctx);
-  let baseline = scoreBaseline(ctx, baselineBuild);
+  const baseline = scoreBaseline(ctx, baselineBuild);
 
   if (ctx.hardInfeasibleReasons.length > 0) {
     log('No candidate satisfies requirements', 100, ctx.hardInfeasibleReasons[0]);
@@ -5161,101 +5947,152 @@ export function runOptimization(
   }
 
   // Initial working build.
-  let working = deepClone(ctx.sourceBuild);
+  const working = deepClone(ctx.sourceBuild);
   const primaries = initialPrimaries(working, ctx);
   applyPrimaries(working, primaries, ctx);
   ensureRequiredCreatures(working, ctx);
   ensureRequiredArchetypes(working, ctx);
   prepareGear(working, ctx, 'initial');
   ensureRequiredCreatures(working, ctx);
-  let current = evaluateRecordCtx(ctx, working);
-  const state: SearchState = { working: deepClone(current.build), current };
+  const initialRec = evaluateRecordCtx(ctx, working);
+  const baseState: SearchState = { working: deepClone(initialRec.build), current: initialRec };
 
   // Specialization selection early so structural search runs under the chosen spec.
   let topSpecIds: string[] = [];
   if (ctx.req.specMode === 'choose') {
-    log('Checking specializations', 8, `${allowedSpecs(ctx).length} allowed`);
-    topSpecIds = chooseBestSpecification(ctx, state);
+    log('Checking specializations', 7, `${allowedSpecs(ctx).length} allowed`);
+    topSpecIds = chooseBestSpecification(ctx, baseState);
   }
 
-  if (moveEnabled(ctx, 'fusions')) seedFusions(ctx, state);
+  const structuralEnabled = moveEnabled(ctx, 'roster') || moveEnabled(ctx, 'fusions');
+  let state: SearchState | null = null;
+  const considerState = (st: SearchState) => {
+    if (!state) { state = st; return; }
+    if (st.current.violates && !state.current.violates) return;
+    if (!st.current.violates && state.current.violates) { state = st; return; }
+    if (compareRecords(st.current, state.current, ctx) < 0) state = st;
+  };
 
-  log('Searching creature roster & fusions', 12, `shortlist ${ctx.shortlist.length} from ${ctx.poolLabel} (${ctx.poolSize} in pool)`);
-  if (moveEnabled(ctx, 'roster') || moveEnabled(ctx, 'fusions')) {
-    for (let round = 0; round < MAX_STRUCT_ROUNDS; round += 1) {
-      if (!continueSearch(ctx)) break;
-      let roundImproved = false;
-      if (moveEnabled(ctx, 'fusions') && fusionSweep(ctx, state)) roundImproved = true;
-      if (!continueSearch(ctx)) break;
-      if (moveEnabled(ctx, 'roster') && rosterSweep(ctx, state)) roundImproved = true;
-      if (!continueSearch(ctx)) break;
-      if (!roundImproved) break;
-      emit(ctx, 'Searching creature roster & fusions', 14 + round * 4, `round ${round + 1} converged: ${ctx.judged} evaluated`);
+  if (!structuralEnabled) {
+    state = baseState;
+  } else {
+    // Multi-start trajectories: standard initial build plus alternate fusion/roster seeds
+    // (shared cache + archive, so revisits are cache hits and non-winning trajectories still
+    // contribute evaluated candidates/alternatives to the archive).
+    const startBuilds: Build[] = [deepClone(baseState.working)];
+    if (variant.starts > 1) {
+      const alts = buildAlternateStarts(ctx, baseState.working);
+      for (const alt of alts.slice(0, variant.starts - 1)) startBuilds.push(alt);
     }
-    if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && moveEnabled(ctx, 'fusions')) {
-      jointSweep(ctx, state);
+    log('Searching creature roster & fusions', 12, `shortlist ${ctx.shortlist.length} from ${ctx.poolLabel} (${ctx.poolSize} in pool) · ${startBuilds.length} start${startBuilds.length === 1 ? '' : 's'}`);
+    for (let si = 0; si < startBuilds.length; si += 1) {
+      if (!continueSearch(ctx)) break;
+      let st: SearchState;
+      if (si === 0) {
+        st = { working: deepClone(baseState.working), current: baseState.current };
+      } else {
+        const rec = evaluateRecordCtx(ctx, startBuilds[si]);
+        if (rec.violates) continue;
+        st = { working: deepClone(rec.build), current: rec };
+        emit(ctx, 'Searching creature roster & fusions', 13 + si * 2, `alternate start ${si + 1}/${startBuilds.length}`);
+      }
+      if (moveEnabled(ctx, 'fusions')) seedFusions(ctx, st);
+      for (let round = 0; round < variant.structRounds; round += 1) {
+        if (!continueSearch(ctx)) break;
+        let roundImproved = false;
+        if (moveEnabled(ctx, 'fusions') && fusionSweep(ctx, st)) roundImproved = true;
+        if (!continueSearch(ctx)) break;
+        if (moveEnabled(ctx, 'roster') && rosterSweep(ctx, st)) roundImproved = true;
+        if (!continueSearch(ctx)) break;
+        if (!roundImproved) break;
+        emit(ctx, 'Searching creature roster & fusions', 16 + round * 2 + si * 2, `round ${round + 1} converged: ${ctx.judged} evaluated`);
+      }
+    if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && moveEnabled(ctx, 'fusions')) jointSweep(ctx, st);
+      considerState(st);
+    }
+  }
+  const activeState: SearchState = state ?? { working: deepClone(baseState.working), current: baseState.current };
+  if (structuralEnabled) {
+    // Dedicated fusion-aware moves on the best structural incumbent: primary×partner pairing,
+    // partner exchanges between slots, primary/partner role swaps and two-slot roster exchanges.
+    if (continueSearch(ctx) && moveEnabled(ctx, 'fusions')) {
+      log('Pairing fusion partners', 26, `partners ${ctx.partnerShortlist.length} / wide ${ctx.widePartnerPool.length}`);
+      let changed = fusionPairSweep(ctx, activeState);
+      if (continueSearch(ctx) && swapFusionPartnersSweep(ctx, activeState)) changed = true;
+      if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && swapFusionRolesSweep(ctx, activeState)) changed = true;
+      if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && rosterExchangeSweep(ctx, activeState)) changed = true;
+      if (changed && continueSearch(ctx) && moveEnabled(ctx, 'roster')) rosterSweep(ctx, activeState);
+      if (changed && continueSearch(ctx) && moveEnabled(ctx, 'roster') && moveEnabled(ctx, 'fusions')) jointSweep(ctx, activeState);
     }
   }
 
   log('Searching party order', 34);
-  searchOrder(ctx, state);
+  searchOrder(ctx, activeState);
 
-  // Gear local search to convergence.
-  const runGearPlan = (label: string, pct: number) => {
-    const before = state.current.sig;
-    if (!continueSearch(ctx)) return false;
-    if (moveEnabled(ctx, 'traits')) { emit(ctx, 'Searching trait placement', pct, `pool ${ctx.traitPool.length}`); searchTraits(ctx, state); }
-    if (continueSearch(ctx) && moveEnabled(ctx, 'gems')) {
-      emit(ctx, 'Searching Spell Gems', pct + 2, 'spells, tiers, properties');
-      searchGemSpells(ctx, state);
-      searchGemTiers(ctx, state);
-      searchGemProperties(ctx, state);
-    }
-    if (continueSearch(ctx) && moveEnabled(ctx, 'artifacts')) {
-      emit(ctx, 'Searching Artifacts', pct + 5, 'type, tier, stat/trick mods, spell slot');
-      searchArtifactTypes(ctx, state);
-      searchArtifactTiers(ctx, state);
-      searchArtifactMods(ctx, state);
-      searchArtifactSpellSlot(ctx, state);
-    }
-    if (continueSearch(ctx) && moveEnabled(ctx, 'relics')) {
-      emit(ctx, 'Searching Relics', pct + 8, 'identity, bearer, rank');
-      searchRelics(ctx, state);
-    }
-    if (continueSearch(ctx) && moveEnabled(ctx, 'perks')) {
-      emit(ctx, 'Searching Perks & Anointments', pct + 10, 'spec perk ranks, anointments');
-      searchSpecPerkRanks(ctx, state);
-      searchAnointments(ctx, state);
-    }
-    if (continueSearch(ctx) && moveEnabled(ctx, 'cards')) {
-      emit(ctx, 'Searching Cards & Guilds', pct + 12, 'sets, tiers, guilds');
-      searchCards(ctx, state);
-      searchGuilds(ctx, state);
-    }
-    return state.current.sig !== before;
-  };
-
-  for (let pass = 0; pass < MAX_GEAR_PASSES; pass += 1) {
-    const changed = runGearPlan(`Gear pass ${pass + 1}`, 55 + pass * 4);
-    if (!changed) break;
+  // Gear local search to convergence (first pass full base options, later passes narrow top
+  // windows; widened challenger rounds later evaluate the next chunks beyond the full base list).
+  let gearFirstPass = true;
+  for (let pass = 0; pass < variant.gearPasses; pass += 1) {
     if (!continueSearch(ctx)) break;
+    ctx.gearFullWindows = gearFirstPass;
+    const changed = runGearPlan(ctx, activeState, 40 + pass * 5);
+    gearFirstPass = false;
+    if (pass === 0 && variant.extraFusionPair && continueSearch(ctx) && moveEnabled(ctx, 'fusions')) {
+      log('Refining fusion pairings after gear', 56, `partners ${ctx.widePartnerPool.length}`);
+      let pairChanged = fusionPairSweep(ctx, activeState);
+      if (continueSearch(ctx) && swapFusionPartnersSweep(ctx, activeState)) pairChanged = true;
+      if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && swapFusionRolesSweep(ctx, activeState)) pairChanged = true;
+      if (pairChanged) refineGearAfterStructure(ctx, activeState);
+    }
+    if (!changed) break;
   }
 
   // Post-gear structural refinement + gear refinement to convergence.
   for (let pass = 0; pass < MAX_OUTER_REFINE; pass += 1) {
     if (!continueSearch(ctx)) break;
-    if (!(moveEnabled(ctx, 'roster') || moveEnabled(ctx, 'fusions'))) break;
-    log('Refining roster & fusions', 78 + pass * 5, `pass ${pass + 1} · partners ${ctx.partnerShortlist.length} · shortlist ${ctx.shortlist.length}`);
-    const changed = structuralRefinePass(ctx, state);
+    if (!structuralEnabled) break;
+    log('Refining roster & fusions', 64 + pass * 4, `pass ${pass + 1} · partners ${ctx.partnerShortlist.length} · shortlist ${ctx.shortlist.length}`);
+    const changed = structuralRefinePass(ctx, activeState);
     if (!changed) break;
-    log('Refining gear after structure', 82 + pass * 5, `pass ${pass + 1}`);
-    refineGearAfterStructure(ctx, state);
+    log('Refining gear after structure', 67 + pass * 4, `pass ${pass + 1}`);
+    refineGearAfterStructure(ctx, activeState);
   }
+
+  // Widened challenger rounds: reach creatures/partners/options outside the initial shortlists and
+  // base option windows. Screening keeps the extra evaluations cheap.
+  const widthRounds = Math.max(variant.fusionWideRounds, variant.rosterWideRounds, variant.gearWideRounds);
+  for (let round = 1; round <= widthRounds; round += 1) {
+    if (!continueSearch(ctx)) break;
+    emit(ctx, 'Refining roster & fusions', 72 + round * 3, `widened round ${round}: wider pools & option windows`);
+    ctx.wideRound = round;
+    ctx.gearFullWindows = false;
+    let changed = false;
+    if (round <= variant.fusionWideRounds && moveEnabled(ctx, 'fusions')) {
+      if (continueSearch(ctx) && fusionSweep(ctx, activeState)) changed = true;
+      if (continueSearch(ctx) && fusionPairSweep(ctx, activeState)) changed = true;
+      if (continueSearch(ctx) && swapFusionPartnersSweep(ctx, activeState)) changed = true;
+      if (continueSearch(ctx) && moveEnabled(ctx, 'roster') && swapFusionRolesSweep(ctx, activeState)) changed = true;
+    }
+    if (round <= variant.rosterWideRounds && moveEnabled(ctx, 'roster')) {
+      if (continueSearch(ctx) && rosterSweep(ctx, activeState)) changed = true;
+      if (continueSearch(ctx) && rosterExchangeSweep(ctx, activeState)) changed = true;
+    }
+    if (round <= variant.gearWideRounds) {
+      if (continueSearch(ctx) && runGearPlan(ctx, activeState, 74 + round * 3)) changed = true;
+    }
+    ctx.wideRound = 0;
+    if (changed && continueSearch(ctx)) {
+      log('Refining gear after structure', 82 + round * 2, `re-converge after widened round ${round}`);
+      if (structuralEnabled && continueSearch(ctx)) structuralRefinePass(ctx, activeState);
+      if (continueSearch(ctx)) runGearPlan(ctx, activeState, 84 + round * 2);
+    }
+  }
+  ctx.wideRound = 0;
 
   // Revisit top specializations on the optimized structure.
   if (ctx.req.specMode === 'choose') {
-    log('Revisiting specializations', 90);
-    revisitSpecifications(ctx, state, topSpecIds);
+    log('Revisiting specializations', 89);
+    revisitSpecifications(ctx, activeState, topSpecIds);
   }
 
   log('Ranking results', 94);
@@ -5325,6 +6162,125 @@ export function runOptimization(
   // Enrich warnings/notes; visible dedupe already applied.
   log('Done', 100, `${ctx.judged} builds evaluated; ${result.infeasible ? 'infeasible' : 'complete'}`);
   return result;
+}
+
+/** Run one named search variant (used by the parallel worker orchestrator). */
+export function runOptimizationVariant(
+  reqInput: OptimizerRequestInput | OptimizerRequest,
+  data: AppData,
+  index: DataIndexes,
+  variant: OptimizerVariantId,
+  onProgress?: (p: OptimizerProgress) => void,
+): OptimizerResultV2 {
+  return runOptimization(reqInput, data, index, onProgress, { variant });
+}
+
+function mergedCandidateBetter(a: OptimizerCandidateResultV2, b: OptimizerCandidateResultV2): number {
+  if (Math.abs(a.score - b.score) > 1e-9) return b.score - a.score;
+  const ad = a.benchmarks.dummy.metrics;
+  const bd = b.benchmarks.dummy.metrics;
+  const ae = a.benchmarks.enemy.metrics;
+  const be = b.benchmarks.enemy.metrics;
+  if (Math.abs(ad.expectedDamage - bd.expectedDamage) > 1e-9) return bd.expectedDamage - ad.expectedDamage;
+  if (ae.survivabilityPct !== be.survivabilityPct) return be.survivabilityPct - ae.survivabilityPct;
+  if (Math.abs(ae.controlQuality - be.controlQuality) > 1e-9) return be.controlQuality - ae.controlQuality;
+  if (ae.consistencyPct !== be.consistencyPct) return be.consistencyPct - ae.consistencyPct;
+  if (ad.ttkTurns !== bd.ttkTurns) {
+    if (ad.ttkTurns == null) return 1;
+    if (bd.ttkTurns == null) return -1;
+    return ad.ttkTurns - bd.ttkTurns;
+  }
+  return a.signature.localeCompare(b.signature);
+}
+
+function mergedVisibleKey(c: OptimizerCandidateResultV2): string {
+  const d = c.benchmarks.dummy.metrics;
+  const e = c.benchmarks.enemy.metrics;
+  return JSON.stringify({
+    changes: c.changes,
+    score: Math.round(c.score * 1000) / 1000,
+    dummy: Math.round(d.expectedDamage),
+    enemy: [e.survivabilityPct, e.deaths, Math.round(e.controlQuality * 100), e.consistencyPct, e.clearTurns],
+    fused: c.metrics.fusedCount ?? 0,
+  });
+}
+
+/**
+ * Merge parallel variant results into one OptimizerResultV2: choose the best overall candidate
+ * across variants, union unique alternatives (deduped by signature + visible diff/metrics, with
+ * fused/unfused diversity), take max elapsed time, sum judged counts and union warnings/notes.
+ * Deterministic regardless of the order results finish in.
+ */
+export function mergeOptimizerResults(results: OptimizerResultV2[]): OptimizerResultV2 {
+  if (!results || results.length === 0) throw new Error('mergeOptimizerResults requires at least one result');
+  const ordered = [...results].sort((a, b) => a.best.signature.localeCompare(b.best.signature));
+  const feasible = ordered.filter((r) => !r.infeasible);
+  if (feasible.length === 0) {
+    const winner = ordered[0];
+    const notes = [...new Set(ordered.flatMap((r) => r.notes))];
+    const warnings = [...new Set(ordered.flatMap((r) => r.warnings))];
+    return {
+      ...winner,
+      judged: ordered.reduce((sum, r) => sum + r.judged, 0),
+      elapsedMs: Math.max(...ordered.map((r) => r.elapsedMs)),
+      notes,
+      warnings,
+    };
+  }
+  const allCandidates: OptimizerCandidateResultV2[] = [];
+  for (const r of feasible) {
+    allCandidates.push(r.best, ...r.alternatives);
+  }
+  allCandidates.sort(mergedCandidateBetter);
+  const picked: OptimizerCandidateResultV2[] = [];
+  const seenSigs = new Set<string>();
+  const seenKeys = new Set<string>();
+  const pushCandidate = (c: OptimizerCandidateResultV2 | undefined) => {
+    if (!c || picked.length >= 10) return;
+    if (seenSigs.has(c.signature)) return;
+    const key = mergedVisibleKey(c);
+    if (seenKeys.has(key)) return;
+    seenSigs.add(c.signature);
+    seenKeys.add(key);
+    picked.push(c);
+  };
+  for (const c of allCandidates) {
+    if (picked.length >= 10) break;
+    pushCandidate(c);
+  }
+  // Ensure fused/unfused diversity when both categories were evaluated.
+  const ensureCategory = (wantFused: boolean) => {
+    if (picked.some((c) => ((c.metrics.fusedCount ?? 0) > 0) === wantFused)) return;
+    const alt = allCandidates.find((c) => ((c.metrics.fusedCount ?? 0) > 0) === wantFused && !seenSigs.has(c.signature));
+    if (!alt) return;
+    if (picked.length < 10) picked.push(alt);
+    else if (picked.length > 1) picked[picked.length - 1] = alt;
+    seenSigs.add(alt.signature);
+  };
+  ensureCategory(true);
+  ensureCategory(false);
+  picked.sort(mergedCandidateBetter);
+  const best = { ...picked[0], rank: 1 };
+  const alternatives = picked.slice(1).map((c, i) => ({ ...c, rank: i + 2 }));
+  const winner = feasible.find((r) => r.best.signature === best.signature) ?? feasible[0];
+  const notes = [...new Set(ordered.flatMap((r) => r.notes))];
+  const warnings = [...new Set([...ordered.flatMap((r) => r.warnings), ...best.warnings])];
+  const searchedFields = [...new Set(ordered.flatMap((r) => r.searchedFields))];
+  const notSearchedFields = [...new Set(ordered.flatMap((r) => r.notSearchedFields))];
+  return {
+    ...winner,
+    judged: ordered.reduce((sum, r) => sum + r.judged, 0),
+    elapsedMs: Math.max(...ordered.map((r) => r.elapsedMs)),
+    best,
+    alternatives,
+    notes,
+    warnings,
+    scoreBreakdown: best.scoreBreakdown,
+    coverageTiers: best.coverageTiers,
+    coverage: best.coverage,
+    searchedFields,
+    notSearchedFields,
+  };
 }
 
 /* -------------------------------------------------------------------------- */

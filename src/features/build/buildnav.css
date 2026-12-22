@@ -1,35 +1,30 @@
-/* Obsidian Codex build workspace bar — single sticky 36px row.
-   Order: build name · Edit · Fusion · Numbers · Optimize · Upgrade · Playbook · Compare · extra. */
+/* Siralim Industrial build workspace bar — single sticky 34px flat row.
+   Order: back · build name · spec · Edit · Numbers · Optimize · Upgrade · Playbook · Compare · status. */
 .build-nav {
   position: sticky;
   top: 0;
   z-index: 48;
-  height: var(--workspace-h, 36px);
-  background:
-    radial-gradient(680px 60px at 16% 0%, rgba(217, 181, 106, 0.09), transparent 72%),
-    linear-gradient(180deg, rgba(14, 18, 27, 0.97) 0%, rgba(9, 12, 18, 0.97) 100%);
-  border-bottom: 1px solid rgba(217, 181, 106, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 8px 20px -16px rgba(0, 0, 0, 0.9);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  height: var(--workspace-h, 34px);
+  background: #101310;
+  border-bottom: 1px solid #3a3d2c;
 }
 .build-nav-inner {
   max-width: var(--shell-max, 1280px);
   height: 100%;
   margin: 0 auto;
-  padding: 0 var(--shell-gutter, 16px);
+  padding: 0 var(--shell-gutter, 14px);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 .build-nav-name {
   flex: 0 1 190px;
   min-width: 0;
-  padding-right: 10px;
-  border-right: 1px solid var(--obs-line, rgba(255, 255, 255, 0.07));
-  font-family: var(--font-display, var(--font-sans));
-  font-size: 12.5px;
+  padding-right: 8px;
+  border-right: 1px solid var(--obs-line);
+  font-family: var(--font-display);
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: -0.005em;
   color: var(--ink-soft);
@@ -41,7 +36,7 @@
   position: relative;
   display: flex;
   align-items: stretch;
-  gap: 1px;
+  gap: 0;
   height: 100%;
   flex: 1 1 auto;
   min-width: 0;
@@ -56,50 +51,29 @@
   z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 100%;
-  padding: 0 9px;
+  padding: 0 8px;
   white-space: nowrap;
   flex: none;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.005em;
   text-decoration: none;
   border: 0;
   border-radius: 0;
   background: transparent;
-  transition: color var(--obs-d1, 180ms) ease, background var(--obs-d1, 180ms) ease;
+  transition: color var(--obs-d1) ease, background var(--obs-d1) ease;
 }
-.build-nav-tab svg {
-  flex: none;
-  opacity: 0.78;
-  transition: opacity var(--obs-d1, 180ms) ease, transform var(--obs-d2, 280ms) var(--obs-ease-spring, ease), color var(--obs-d1, 180ms) ease;
-}
-.build-nav-tab:hover {
-  color: var(--ink);
-  text-decoration: none;
-  background: rgba(255, 255, 255, 0.045);
-}
-.build-nav-tab:hover svg { opacity: 1; transform: translateY(-1px); }
-.build-nav-tab:active { transform: scale(0.97); }
-.build-nav-tab.is-active {
-  color: var(--gold-bright);
-  font-weight: 700;
-  background: linear-gradient(180deg, rgba(217, 181, 106, 0.11), rgba(217, 181, 106, 0.02));
-  text-shadow: 0 0 14px rgba(246, 215, 146, 0.32);
-}
-.build-nav-tab.is-active svg {
-  opacity: 1;
-  color: var(--gold-bright);
-  filter: drop-shadow(0 0 5px rgba(246, 215, 146, 0.45));
-}
-.build-nav-tab:focus-visible {
-  outline: 2px solid var(--gold-bright);
-  outline-offset: -3px;
-  border-radius: 6px;
-}
-/* Sliding glider underline — positioned by BuildWorkspaceNav via custom properties. */
+.build-nav-tab svg { flex: none; width: 12px; height: 12px; opacity: 0.72; transition: color var(--obs-d1) ease, opacity var(--obs-d1) ease; }
+.build-nav-tab:hover { color: var(--ink); text-decoration: none; background: rgba(192, 162, 92, 0.06); }
+.build-nav-tab:hover svg { opacity: 1; }
+.build-nav-tab:active { transform: scale(0.98); }
+.build-nav-tab.is-active { color: var(--gold-bright); font-weight: 700; background: rgba(192, 162, 92, 0.07); }
+.build-nav-tab.is-active svg { opacity: 1; color: var(--gold-bright); }
+.build-nav-tab:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -3px; }
+/* Sliding 2px brass underline glider — positioned by BuildWorkspaceNav via custom properties. */
 .build-nav-glider {
   position: absolute;
   left: 0;
@@ -107,16 +81,12 @@
   z-index: 2;
   width: var(--glider-w, 0px);
   height: 2px;
-  border-radius: 2px 2px 0 0;
+  border-radius: 0;
   pointer-events: none;
-  background: linear-gradient(90deg, var(--gold) 0%, var(--gold-bright) 60%, #fff2cf 100%);
-  box-shadow: 0 0 11px rgba(246, 215, 146, 0.68), 0 0 2px rgba(255, 255, 255, 0.5);
+  background: var(--gold-bright);
   transform: translate3d(var(--glider-x, 0px), 0, 0);
   opacity: var(--glider-o, 0);
-  transition:
-    transform var(--obs-d2, 280ms) var(--obs-ease-spring, cubic-bezier(0.22, 1.2, 0.36, 1)),
-    width var(--obs-d2, 280ms) var(--obs-ease-spring, cubic-bezier(0.22, 1.2, 0.36, 1)),
-    opacity var(--obs-d1, 180ms) ease;
+  transition: transform var(--obs-d2) var(--obs-ease-out), width var(--obs-d2) var(--obs-ease-out), opacity var(--obs-d1) ease;
   will-change: transform, width;
 }
 .build-nav-extra {
@@ -128,31 +98,22 @@
   min-width: 0;
 }
 /* Pages that merge their own controls (Workbench) own the inner padding. */
-.build-nav.build-nav-has-head .build-nav-inner { padding: 0; gap: 0; }
+.build-nav.build-nav-has-head .build-nav-inner { padding: 0; gap: 0; display: block; }
+.build-nav.build-nav-has-head .build-nav-inner > .wb-head { height: 100%; }
 
-@media (max-width: 1400px) {
-  .build-nav-tab { padding: 0 7px; font-size: 11.5px; gap: 4px; }
-}
 @media (max-width: 900px) {
-  .build-nav-name { flex-basis: 140px; font-size: 12px; padding-right: 8px; }
-  .build-nav-inner { gap: 8px; }
-  .build-nav-tab { padding: 0 7px; font-size: 11.5px; gap: 3px; }
+  .build-nav-name { flex-basis: 140px; font-size: 11.5px; padding-right: 6px; }
+  .build-nav-inner { gap: 6px; }
+  .build-nav-tab { padding: 0 6px; font-size: 11px; gap: 3px; }
 }
 @media (max-width: 720px) {
   .build-nav-inner { padding: 0 8px; gap: 4px; }
   .build-nav-name { display: none; }
-  .build-nav-tab { padding: 0 8px; font-size: 11.5px; gap: 4px; }
-  .build-nav-tab svg { width: 12px; height: 12px; }
+  .build-nav-tab { padding: 0 7px; font-size: 11px; }
   .build-nav-extra { display: none; }
 }
-@media (max-width: 420px) {
-  .build-nav-tab { padding: 0 7px; font-size: 11px; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .build-nav-tab,
-  .build-nav-tab svg,
-  .build-nav-glider { transition: none !important; }
-  .build-nav-tab:hover svg { transform: none; }
+  .build-nav-tab, .build-nav-tab svg, .build-nav-glider { transition: none !important; }
 }
 @media print {
   .build-nav { display: none !important; }

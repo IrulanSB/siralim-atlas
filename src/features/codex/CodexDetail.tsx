@@ -9,21 +9,29 @@ import {
   Medal, ScrollText, Sparkles, Star,
 } from 'lucide-react';
 import { GameIcon } from '../../components/GameIcon';
+import { SourceList } from '../../components/SourceCard';
 import { CreatureSprite, Modal } from '../../components/ui';
 import { getClaims, useAppData } from '../../lib/data';
 import { classColor, formatNumber } from '../../lib/format';
+import { neutralizeWording } from '../../lib/sourceLabels';
 import { renderStatusText } from '../../lib/statusText';
 import type {
-  AppData, ArtifactMod, CardSet, Creature, DataIndexes, GemProp, Material, Perk, Relic, Spec, Spell, Trait,
+  AppData, ArtifactMod, CardSet, Creature, DataIndexes, GemProp, Material, Perk, Relic, ScenarioDef, SourceClaim,
+  Spec, Spell, Trait,
 } from '../../lib/types';
 import {
-  CodexClassBadge, DetailLabel, MetaCell, PerkBadges, SlotTags, SourceGroups, TagGroups, TextConfidence,
+  CodexClassBadge, CodexSourceChip, DetailLabel, MetaCell, PerkBadges, SlotTags, SourceGroups, TagGroups, TextConfidence,
 } from './CodexBits';
 import {
   artifactGroupLabel, artifactModGroup, artifactSlotLabel, classStatAverages, hashHue, isDuplicateEffectText,
   orderedSpecPerks, perkFullCost, perkRankLabel, specStamp, tierLabel, traitOwnerInfo,
   type DetailRef,
 } from './codexUtils';
+import {
+  MATERIAL_ACQUISITION_LABELS, SCENARIO_POLICY_NOTES, SCENARIO_POLICY_TONES, SCENARIO_CATEGORY_TONES,
+  materialAcquisition, materialSourceTone, scenarioCategoryLabel, scenarioConfidenceLabel,
+  scenarioSourceTone, sourceLabelForTone, statsPolicyLabel, summarizeScenarioEnemy,
+} from './codexCollections';
 import { entryShareUrl } from './codexUrl';
 
 type FollowFn = (ref: DetailRef) => void;
@@ -190,9 +198,9 @@ function resolveDetail(ref: DetailRef, data: AppData, index: DataIndexes, onFoll
       const item = index.spellById.get(ref.id);
       return item ? buildSpell(item) : null;
     }
-    case 'materials': {
+    case 'artifacts': {
       const item = index.artModById.get(ref.id);
-      return item ? buildMaterial(item, data) : null;
+      return item ? buildArtifact(item, data) : null;
     }
     case 'gems': {
       const item = index.gemPropById.get(ref.id);
@@ -217,6 +225,10 @@ function resolveDetail(ref: DetailRef, data: AppData, index: DataIndexes, onFoll
     case 'ingredients': {
       const item = index.materialById.get(ref.id);
       return item ? buildIngredient(item, data, index, onFollow) : null;
+    }
+    case 'scenarios': {
+      const item = index.scenarioById.get(ref.id);
+      return item ? buildScenario(item, index, onFollow) : null;
     }
   }
 }
@@ -310,7 +322,7 @@ function StatGrid({
               <span
                 style={{
                   width: `${width}%`,
-                  background: isTotal ? 'linear-gradient(90deg, var(--gold), var(--gold-bright))' : accent,
+                  background: isTotal ? 'var(--gold)' : accent,
                 }}
               />
             </span>
@@ -580,7 +592,7 @@ function buildSpell(s: Spell): ResolvedDetail {
 /* Artifact properties                                                 */
 /* ------------------------------------------------------------------ */
 
-function buildMaterial(m: ArtifactMod, data: AppData): ResolvedDetail {
+function buildArtifact(m: ArtifactMod, data: AppData): ResolvedDetail {
   const group = artifactModGroup(m);
   const groupLabel = artifactGroupLabel(group);
   const slotLabel = artifactSlotLabel(m);
@@ -630,7 +642,7 @@ function buildMaterial(m: ArtifactMod, data: AppData): ResolvedDetail {
             <span>{slotExplanation}</span>
           </p>
           <div className="codex-detail-links">
-            <Link to="/data" className="btn btn-secondary btn-sm">
+            <Link to="/codex?tab=data" className="btn btn-secondary btn-sm">
               Artifact rules on Data <ArrowUpRight size={13} aria-hidden="true" />
             </Link>
           </div>
@@ -922,13 +934,43 @@ function buildCardSet(set: CardSet): ResolvedDetail {
 /* Trait materials (ingredients)                                        */
 /* ------------------------------------------------------------------ */
 
+function RecordLine({ id }: { id: string }) {
+  return (
+    <p className="codex-record-line">
+      <span className="codex-k">Record id</span>
+      <code>{id}</code>
+    </p>
+  );
+}
+
 function buildIngredient(m: Material, data: AppData, index: DataIndexes, onFollow: FollowFn): ResolvedDetail {
   const traitByName = new Map(data.traits.map((trait) => [trait.name, trait]));
+  const acquisition = materialAcquisition(m);
+  const sourceTone = materialSourceTone(m);
+  const sourceClaimCount = m.acquisition.filter((claim) => claim.kind !== 'traitSlot').length;
   const body = (
     <div className="codex-detail">
       <div className="codex-material-hero">
-        <GameIcon kind="material" id={m.id} size={44} animate="hover" label={m.name} />
-        <p className="codex-reading is-tight">{data.rules.traitRules.materialUse}</p>
+        <GameIcon kind="material" id={m.id} size={44} animate="none" label={m.name} />
+        <div className="codex-material-hero-text">
+          <div className="codex-badges">
+            <span className="mini-tag mini-gold">Trait material</span>
+            <span className="mini-tag">{MATERIAL_ACQUISITION_LABELS[acquisition]}</span>
+            <CodexSourceChip
+              label={sourceLabelForTone(sourceTone)}
+              tone={sourceTone}
+              title="Source label derived from acquisition claims"
+            />
+          </div>
+          <p className="codex-reading is-tight">{data.rules.traitRules.materialUse}</p>
+        </div>
+      </div>
+
+      <div className="codex-metagrid">
+        <MetaCell label="Granted traits" value={formatNumber(m.traits.length)} />
+        <MetaCell label="Creature owners" value={formatNumber(m.owners.length)} />
+        <MetaCell label="Acquisition" value={MATERIAL_ACQUISITION_LABELS[acquisition]} />
+        <MetaCell label="Source claims" value={`${formatNumber(sourceClaimCount)} recorded`} />
       </div>
 
       <section className="codex-detail-section">
@@ -984,12 +1026,256 @@ function buildIngredient(m: Material, data: AppData, index: DataIndexes, onFollo
       </section>
 
       <SourceGroups claims={getClaims(m)} />
+      <RecordLine id={m.id} />
     </div>
   );
   return {
     title: m.name,
     subtitle: 'Trait material',
     copyText: m.name,
+    body,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Scenarios                                                            */
+/* ------------------------------------------------------------------ */
+
+function ScenarioWaveList({
+  scenario, index, onFollow,
+}: {
+  scenario: ScenarioDef;
+  index: DataIndexes;
+  onFollow: FollowFn;
+}) {
+  const waves = scenario.waves ?? [];
+  if (waves.length === 0) {
+    return (
+      <p className="codex-note">
+        <Info size={14} aria-hidden="true" />
+        <span>
+          {scenario.statsPolicy === 'profile-only'
+            ? 'Profile-only scenario: no waves are documented, so it is not simulator-ready.'
+            : 'No waves are documented for this scenario.'}
+        </span>
+      </p>
+    );
+  }
+  const creatureName = (id: string) => index.creatureById.get(id)?.name;
+  return (
+    <div className="codex-wave-list">
+      {waves.map((wave, waveIndex) => {
+        const enemies = wave.enemies ?? [];
+        return (
+          <div className="codex-wave" key={`wave-${waveIndex}`}>
+            <div className="codex-wave-head">
+              <span className="codex-wave-title">Wave {waveIndex + 1}</span>
+              {wave.label && <span className="mini-tag">{wave.label}</span>}
+              <span className="codex-k">{formatNumber(enemies.length)} {enemies.length === 1 ? 'enemy' : 'enemies'}</span>
+            </div>
+            {enemies.length > 0 ? (
+              <ul className="codex-wave-enemies">
+                {enemies.map((enemy, enemyIndex) => {
+                  const info = summarizeScenarioEnemy(enemy, enemyIndex, creatureName);
+                  const baseName = info.creatureName ?? info.creatureId ?? info.label ?? 'Unspecified enemy';
+                  const fusionName = info.fusionId ? (info.fusionName ?? info.fusionId) : null;
+                  const canOpenBase = !!info.creatureId && !!info.creatureName;
+                  const canOpenFusion = !!info.fusionId && !!info.fusionName;
+                  return (
+                    <li className="codex-wave-enemy" key={info.key}>
+                      {canOpenBase ? (
+                        <button
+                          type="button"
+                          className="codex-inline-link"
+                          onClick={() => onFollow({ tab: 'creatures', id: info.creatureId as string })}
+                        >
+                          {baseName}
+                        </button>
+                      ) : (
+                        <span>{baseName}</span>
+                      )}
+                      {fusionName && (
+                        <>
+                          <span className="codex-k">+</span>
+                          {canOpenFusion ? (
+                            <button
+                              type="button"
+                              className="codex-inline-link"
+                              onClick={() => onFollow({ tab: 'creatures', id: info.fusionId as string })}
+                            >
+                              {fusionName}
+                            </button>
+                          ) : <span>{fusionName}</span>}
+                        </>
+                      )}
+                      {info.label && info.creatureId && <span className="codex-k">({info.label})</span>}
+                      {info.level != null && <span className="codex-k">Lv {info.level}</span>}
+                      {info.isBoss && <span className="mini-tag mini-gold">Boss</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="codex-note"><span>No enemies listed for this wave.</span></p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function buildScenario(s: ScenarioDef, index: DataIndexes, onFollow: FollowFn): ResolvedDetail {
+  const categoryTone = SCENARIO_CATEGORY_TONES[s.category] ?? '';
+  const policyTone = SCENARIO_POLICY_TONES[s.statsPolicy] ?? '';
+  const sourceTone = scenarioSourceTone(s);
+  const claims: SourceClaim[] = (s.provenance ?? []).map((claim) => ({
+    kind: claim.kind,
+    label: neutralizeWording(claim.label),
+    detail: claim.detail ? neutralizeWording(claim.detail) : undefined,
+    evidence: claim.evidence,
+    confidence: claim.confidence as SourceClaim['confidence'],
+    ...(claim.sourceUrl ? { evidenceUrl: claim.sourceUrl } : {}),
+  }));
+  const hasText = (value: string | null | undefined): value is string => !!value && value.trim().length > 0;
+  const tags = s.tags ?? [];
+  const metaCells: Array<{ label: string; value: ReactNode }> = [
+    { label: 'Category', value: scenarioCategoryLabel(s.category) },
+    ...(hasText(s.group) ? [{ label: 'Group', value: s.group }] : []),
+    ...(hasText(s.realm) ? [{ label: 'Realm', value: s.realm }] : []),
+    { label: 'Realm depth', value: s.realmDepth != null ? `RD ${formatNumber(s.realmDepth)}` : 'Not documented' },
+    ...(s.tier != null ? [{ label: 'Tier', value: formatNumber(s.tier) }] : []),
+    ...(s.difficulty != null ? [{ label: 'Difficulty', value: formatNumber(s.difficulty) }] : []),
+    { label: 'Data backing', value: statsPolicyLabel(s.statsPolicy) },
+    { label: 'Confidence', value: scenarioConfidenceLabel(s.confidence) },
+    { label: 'Objective', value: s.objective === 'clear' ? 'Clear the encounter' : String(s.objective) },
+    ...(s.allyLevel != null ? [{ label: 'Ally level', value: formatNumber(s.allyLevel) }] : []),
+    ...(s.enemyLevel != null ? [{ label: 'Enemy level', value: formatNumber(s.enemyLevel) }] : []),
+  ];
+
+  const body = (
+    <div className="codex-detail">
+      <div className="codex-badges codex-badges-lead">
+        <span className={`mini-tag${categoryTone ? ` ${categoryTone}` : ''}`}>{scenarioCategoryLabel(s.category)}</span>
+        <span className={`mini-tag${policyTone ? ` ${policyTone}` : ''}`}>{statsPolicyLabel(s.statsPolicy)}</span>
+        <span className="mini-tag">{scenarioConfidenceLabel(s.confidence)}</span>
+        <CodexSourceChip
+          label={sourceLabelForTone(sourceTone)}
+          tone={sourceTone}
+          title="Source label derived from scenario provenance claims"
+        />
+      </div>
+
+      <p className="codex-note">
+        <Info size={14} aria-hidden="true" />
+        <span>{SCENARIO_POLICY_NOTES[s.statsPolicy] ?? 'Readiness is derived from the scenario stats policy.'}</span>
+      </p>
+
+      {hasText(s.description) && (
+        <section className="codex-detail-section">
+          <DetailLabel>Scenario description</DetailLabel>
+          <p className="codex-reading">{renderStatusText(neutralizeWording(s.description))}</p>
+        </section>
+      )}
+
+      <div className="codex-metagrid">
+        {metaCells.map((cell) => (
+          <MetaCell key={cell.label} label={cell.label} value={cell.value} />
+        ))}
+      </div>
+
+      <section className="codex-detail-section">
+        <DetailLabel>Waves &amp; enemies</DetailLabel>
+        <ScenarioWaveList scenario={s} index={index} onFollow={onFollow} />
+      </section>
+
+      {hasText(s.strategy) && (
+        <section className="codex-detail-section">
+          <DetailLabel>Strategy</DetailLabel>
+          <p className="codex-reading">{renderStatusText(neutralizeWording(s.strategy))}</p>
+        </section>
+      )}
+
+      {s.mechanics && s.mechanics.length > 0 && (
+        <section className="codex-detail-section">
+          <DetailLabel>Mechanics</DetailLabel>
+          <ul className="codex-detail-list">
+            {s.mechanics.map((line, i) => (
+              <li key={i}>{renderStatusText(neutralizeWording(line))}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {s.fixedTeamNotes && s.fixedTeamNotes.length > 0 && (
+        <section className="codex-detail-section">
+          <DetailLabel>Fixed team notes</DetailLabel>
+          <ul className="codex-detail-list">
+            {s.fixedTeamNotes.map((line, i) => (
+              <li key={i}>{renderStatusText(neutralizeWording(line))}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {hasText(s.notes) && (
+        <section className="codex-detail-section">
+          <DetailLabel>Notes</DetailLabel>
+          <p className="codex-reading">{renderStatusText(neutralizeWording(s.notes))}</p>
+        </section>
+      )}
+
+      {s.unmodeled && s.unmodeled.length > 0 && (
+        <section className="codex-detail-section">
+          <DetailLabel>Unmodeled</DetailLabel>
+          <ul className="codex-detail-list is-warn">
+            {s.unmodeled.map((line, i) => (
+              <li key={i}>{renderStatusText(neutralizeWording(line))}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {tags.length > 0 && (
+        <section className="codex-detail-section">
+          <DetailLabel>Tags</DetailLabel>
+          <div className="codex-tag-values">
+            {tags.map((tag) => (
+              <span className="codex-tag" key={tag}>{tag}</span>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="codex-detail-section">
+        <div className="codex-source-head">
+          <DetailLabel icon={<Info size={14} aria-hidden="true" />}>Provenance &amp; sources</DetailLabel>
+          <span className="source-count">
+            {claims.length > 0 ? `${claims.length} claim${claims.length === 1 ? '' : 's'}` : 'No claims recorded'}
+          </span>
+        </div>
+        {claims.length > 0 ? (
+          <SourceList claims={claims} />
+        ) : (
+          <p className="codex-note">
+            <Info size={14} aria-hidden="true" />
+            <span>No provenance claims are documented for this scenario.</span>
+          </p>
+        )}
+      </section>
+
+      <RecordLine id={s.id} />
+
+      <details className="codex-raw-json">
+        <summary>Raw record JSON</summary>
+        <pre>{JSON.stringify(s, null, 2)}</pre>
+      </details>
+    </div>
+  );
+  return {
+    title: s.name,
+    subtitle: `Scenario · ${scenarioCategoryLabel(s.category)}`,
+    copyText: s.name,
     body,
   };
 }

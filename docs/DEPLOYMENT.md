@@ -1,6 +1,14 @@
 # Deployment and release
 
-Siralim Atlas (current release **v2.1.0**, Obsidian Codex) is a static Vite + React PWA hosted on GitHub Pages at https://irulansb.github.io/siralim-atlas/. Deployment is **manual from a local machine** by pushing a built `dist/` snapshot to the `gh-pages` branch. There are **no GitHub Actions, no CI pipeline and no PR checks**; run the local checks yourself before deploying.
+Siralim Atlas (current release **v3.0.0**, Siralim Industrial) is a static Vite + React PWA hosted on GitHub Pages at https://irulansb.github.io/siralim-atlas/. Deployment is **manual from a local machine** by pushing a built `dist/` snapshot to the `gh-pages` branch. There are **no GitHub Actions, no CI pipeline and no PR checks**; run the local checks yourself before deploying.
+
+This release spans three separate public repositories, each deployed manually:
+
+| Repo | Role | Deploy |
+| --- | --- | --- |
+| `IrulanSB/siralim-atlas` (this repo) | Static Atlas PWA | `npm run deploy` -> `gh-pages` branch |
+| `IrulanSB/iru-api` | Optional cloud backend Worker + KV + cron | `npx wrangler deploy` (see [BACKEND.md](BACKEND.md)) |
+| Root portfolio repo (`IrulanSB/IrulanSB.github.io`) | Trimmed landing page with live project cards and anonymous daily visit counter | Existing local Pages deploy; root has its own `api-config.json` |
 
 ## One-time GitHub Pages setup
 
@@ -18,22 +26,24 @@ The site is served from the `gh-pages` branch root of `IrulanSB/siralim-atlas` a
 
 If you fork and rename the repository or use a user site, update `base` in `vite.config.ts` (currently `./` so relative asset paths work on any subpath) and the absolute URLs in `index.html` (canonical/Open Graph/Twitter/JSON-LD), `public/404.html`, `public/robots.txt` and `public/sitemap.xml`.
 
-## Deploying
+## Deploying Atlas
 
 ```bash
 # Local checks first
-npm test                 # 1,173 Vitest tests across 87 files
-python -m unittest discover -s pipeline -p "test_*.py"   # 74 Python tests
+npm test                 # 1,269 Vitest tests across 94 files
+python -m unittest discover -s pipeline -p "test_*.py"   # 84 Python tests
 # or run them individually:
-python pipeline/test_approve_submission.py        # 36
-python pipeline/test_build_shared_library.py      # 11
-python pipeline/test_build_atlas_guides.py        # 12
+python pipeline/test_approve_submission.py        # 40
+python pipeline/test_build_shared_library.py      # 13
 python pipeline/test_extract_icons.py             # 15
-python pipeline/validate_data.py                  # 6,609 records + 0 shared + 12 guides + 708 scenarios
+python pipeline/test_publish_submission.py        # 7
+python pipeline/test_sim_evidence.py              # 2
+python pipeline/test_submission_queue.py          # 7
+python pipeline/validate_data.py                  # 6609 records + 0 shared builds + 708 scenarios
 python pipeline/extract_icons.py --check          # 209 committed icons + manifest + gameIcons.ts
 npm run build            # tsc --noEmit + vite build -> dist/
 npm run preview -- --host 127.0.0.1 --port 4173   # optional preview
-npm run smoke            # Playwright browser suite in scripts/smoke.mjs (set BASE_URL against the preview)
+npm run smoke            # 52-check Playwright browser suite in scripts/smoke.mjs (BASE_URL for the preview)
 ```
 
 Then publish:
@@ -48,19 +58,27 @@ npm run deploy -- --dry-run    # build/prepare the gh-pages commit locally and p
 
 After pushing, allow a few seconds for GitHub Pages. If the first deployment fails to appear, confirm the Pages source points at `gh-pages` root, then re-run `npm run deploy`.
 
+## Community backend and root portfolio
+
+- **Atlas runtime config:** `public/api-config.json` ships as `{ "apiBaseUrl": "" }`. Empty means the app is fully static/offline: no community API calls, Shared builds use the bundled `sharedBuilds.json` snapshot (including vote snapshots and Simulated evidence). To enable live votes and In-review rows, deploy `iru-api` once (https://github.com/IrulanSB/iru-api) with Wrangler, paste the free `https://iru-api.<subdomain>.workers.dev` URL into `public/api-config.json` (no trailing slash), then build/deploy Atlas. Never put a GitHub token or secret in `api-config.json` or any static file.
+- **`iru-api` deploy summary:** `npm install && npm test && npm run typecheck` -> `npx wrangler login` -> `npx wrangler kv namespace create IRU_KV` (paste id into `wrangler.toml`) -> optional `npx wrangler secret put GITHUB_TOKEN` (fine-grained read-only PAT; raises GitHub limit to 5,000/h) -> `npx wrangler deploy`. Free plan includes Worker + KV + hourly Cron Trigger `17 * * * *`; no GitHub Actions. Full endpoint, cache, privacy and troubleshooting details: [BACKEND.md](BACKEND.md).
+- **Root portfolio repo:** keeps its own `api-config.json` (empty = static fallback). With a configured Worker URL it renders trimmed live project cards (latest releases, last-updated timestamp, top-voted Shared build for Atlas) from `GET /v1/site/summary` and an anonymous daily visit counter (`POST /v1/site/hit` once per browser per day with a localStorage pending marker; no cookies/IP/path stored; `GET /v1/site/stats` for display). Live cards/counter stay hidden until configured; static cards remain the fallback. There is no other root analytics. Changing the root site uses its own local Pages deploy, separate from Atlas.
+- **FE Field Guide / future apps:** reuse the same Worker through `GET /v1/repos/:repo/releases` and `/v1/repos/:repo/issues` (roadmap/reaction voting) after adding the public repo to `ALLOWED_REPOS`; see [BACKEND.md](BACKEND.md). Optional sync codes remain deferred.
+- **No tokens in static sites:** the Worker holds any optional `GITHUB_TOKEN` secret; visitors need no credentials.
+
 ## Build output and PWA caching
 
-`vite.config.ts` uses `base: './'`, React and `vite-plugin-pwa` with `registerType: 'autoUpdate'`, a manifest (`start_url: ./`, `scope: ./`, standalone display, maskable/any icons) and shortcuts for **Builds** (`./#/`), **Codex** (`./#/codex`) and **Data** (`./#/data`).
+`vite.config.ts` uses `base: './'`, React and `vite-plugin-pwa` with `registerType: 'autoUpdate'`, a manifest (`start_url: ./`, `scope: ./`, standalone display, maskable/any icons) and shortcuts for **Builds** (`./#/`), **Codex** (`./#/codex`) and **Data** (`./#/codex?tab=data`, the merged Codex Data tab).
 
 Workbox precache:
 
-- `globPatterns: ['**/*.{js,css,html,svg,png,json,woff2}']` precaches the app shell, every lazy route chunk (Home, Workbench, Fusion Board, Numbers, Optimize, Compare, Playbook, Codex, Data, Submit, guides, Upgrade, Tutorial), and the committed `public/data/*.json` shards (all gameplay catalogs, `reference.json`, `rules.json`, `meta.json`, `scenarios.json`, `atlasGuides.json`, `sharedBuilds.json`, etc.) so Home, Codex, Numbers, Optimize, Compare, Atlas guides, Upgrade, Playbook and Data work offline after first load. The precache now has more entries than v2.0 because of the added routes/chunks and generated shards. `maximumFileSizeToCacheInBytes` is 8 MB per file (largest shard `traits.json` ~3.8 MB, `scenarios.json` ~3.7 MB).
+- `globPatterns: ['**/*.{js,css,html,svg,png,json,woff2}']` precaches the app shell, every lazy route chunk (Home, Workbench, Numbers, Optimize, Compare, Playbook, Codex including the Data tab, build-context Submit, Upgrade, Tutorial), and all committed `public/data/*.json` shards (all gameplay catalogs, `reference.json`, `rules.json`, `meta.json`, `scenarios.json`, `sharedBuilds.json`, etc.) plus `api-config.json`, so Home, Codex/Data, Numbers, Optimize, Compare, Upgrade, Playbook and Submit work offline after first load. The exact precache entry list is generated dynamically from the built assets at build time (route chunks and hashed filenames change with code), not hard-coded in this document. `maximumFileSizeToCacheInBytes` is 8 MB per file (largest shard `traits.json` ~3.8 MB, `scenarios.json` ~3.7 MB).
 - `globIgnores: ['sprites/**', 'media/tutorial/**', '404.html', 'og-image.png', 'social-preview.png', 'apple-touch-icon.png']`: sprites, **in-game icons** (`public/sprites/icons/**` is under `sprites/**`), tutorial videos/posters/captions, social images and the 404 page are **not** in the install-time precache.
-- **Sprites and icons** (`public/sprites/*.png`, 1,198 battle sprites + `public/sprites/icons/**`, 209 PNGs + manifest) share the runtime `CacheFirst` cache (`atlas-sprites-v1`, up to 2,500 entries, 30-day max age), matched by `/\/sprites\/.*\.png$/` and filled on demand as Codex, Workbench, Fusion Board, Data and other pages show them. Icons work offline after they have been viewed online; the app shell and text labels still render without them.
+- **Sprites and icons** (`public/sprites/*.png`, 1,198 battle sprites + `public/sprites/icons/**`, 209 PNGs + manifest) share the runtime `CacheFirst` cache (`atlas-sprites-v1`, up to 2,500 entries, 30-day max age), matched by `/\/sprites\/.*\.png$/` and filled on demand as Codex, Workbench, Data and other pages show them. Icons work offline after they have been viewed online; the app shell and text labels still render without them.
 - **Tutorial media** (`public/media/tutorial/**`) is not precached; the Tutorial page streams MP4s on demand when online (or from the browser cache). The 404 fallback, social preview and apple-touch-icon are not needed offline.
 - `cleanupOutdatedCaches: true` and `navigateFallback: 'index.html'` keep old deploys from serving stale assets; the app uses hash routing (`HashRouter`) so deep routes work on static Pages without server rewrites.
 
-`public/.nojekyll` is committed and the deploy script also ensures `dist/.nojekyll` exists. Static files include `public/robots.txt`, `public/sitemap.xml`, `public/404.html`, `favicon.svg`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `og-image.png` and `social-preview.png`.
+`public/.nojekyll` is committed and the deploy script also ensures `dist/.nojekyll` exists. Static files include `public/robots.txt`, `public/sitemap.xml`, `public/404.html`, `favicon.svg`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `og-image.png`, `social-preview.png` and `api-config.json`.
 
 ## Social preview and metadata
 
@@ -70,24 +88,24 @@ Workbox precache:
 
 ## Documentation screenshots
 
-Screenshots referenced by `README.md`, `docs/USAGE.md` and `docs/screenshots/README.md` live in `docs/screenshots/`. They were captured in v2.1.0 from the Obsidian Codex UI with the 2026-12-19 snapshot and four seeded Atlas stage builds (`scripts/tutorial/seed.mjs`). Desktop captures are 1440×900 at 1×; `mobile-home.png` is 390×844 at 2×; every PNG is kept under 350 kB.
+Screenshots referenced by `README.md`, `docs/USAGE.md` and `docs/screenshots/README.md` live in `docs/screenshots/`. They were captured for v3.0.0 from the Siralim Industrial UI with the 2026-12-19 snapshot and four seeded saved builds from the guide-free `scripts/tutorial/seed.mjs` (Hell Knight Endgame/Mid, Animator Endgame, Pyromancer Endgame). Desktop captures are 1440x900 at 1x; `mobile-home.png` is 390x844 at 2x; every PNG is kept under 350 kB.
 
 | File | View |
 | --- | --- |
-| `home.png` | Home Saved builds in Cards (4 seeded Atlas builds) with Atlas builds tab |
-| `workbench.png` | Workbench Edit slot 01: party rail, six-section flow, Advisor/Checks/Sources strip |
-| `fusion-board.png` | Full-screen Fusion Board route (`/build/demo_hk_end/fusion`): slots, trait-first browser/shelf and fused-trait preview |
-| `optimize.png` | Optimize Safe + Efreet family results: Results header, dual benchmark tiles with Replay sim and Resulting party |
-| `compare.png` | Compare arena verdict board: 3 auto-picked saved builds, arena scenarios and contenders |
-| `playbook.png` | Playbook Full (70 pages) chrome, pager and cover sheet |
-| `codex.png` | Codex Creatures compact grouped list with in-game icons and trait previews |
-| `guide.png` | Atlas guide Endgame hero, party lineup, stage stepper and stage plan |
-| `upgrade.png` | Upgrade plan Mid build targeting Late: target selects, target summary, cost tiles and action toolbar |
-| `data.png` | Data Overview trust dashboard |
-| `tutorial.png` | Tutorial video-first page: cut switcher, poster/player, chapters and quick start |
-| `mobile-home.png` | Phone Home (390×844 @2×): Saved cards and bottom navigation |
+| `home.png` | Home Builds dense table (4 seeded saved builds) with Shared tab, toolbar actions and mini party sprites |
+| `workbench.png` | Workbench Edit slot 01: unified roster with Innate/Fused/Artifact trait slots and docked Inspector |
+| `fusion-picker.png` | Docked fusion partner picker with live fusion preview (fused trait, effective class, averaged stats) |
+| `optimize.png` | Optimize after a fast Safe + Efreet family background run: results header, dual benchmark tiles with Replay sim and Resulting party |
+| `compare.png` | Compare arena verdict board: 3 auto-picked saved builds, Arena scenarios (3 auto-picked), contender cards and verdict |
+| `playbook.png` | Playbook Full with sticky desktop options rail scrolled to detail levels/sections and paper/sheet chrome |
+| `codex.png` | Codex Creatures with all 13 flat category tabs visible and compact creature rows with icons |
+| `codex-data.png` | Codex Data tab: Overview trust dashboard with coverage hero, snapshot tiles and coverage table |
+| `upgrade.png` | Upgrade Mid -> Endgame saved target: target bar, before/after diff across slots, costs and apply bar |
+| `submit.png` | Build-context Submit (`/build/demo_hk_end/submit`): Describe step, fixed build summary, live preview and Checks rail |
+| `tutorial.png` | Tutorial: cut switcher, poster/player, chapters rail and quick start |
+| `mobile-home.png` | Phone Home (390x844 @2x): dense build rows and bottom navigation |
 
-Regenerate from a running dev or preview server (the script defaults to `http://127.0.0.1:4342/`; use `--base` or `BASE_URL` for another port):
+Regenerate from a running dev or preview server. The script defaults to `http://127.0.0.1:4342/`; use `--base` or `BASE_URL` for another port:
 
 ```bash
 # Option A: Vite dev server on 4342
@@ -95,21 +113,23 @@ node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4342 --strictPort
 node scripts/tutorial/capture-docs-screenshots.mjs
 
 # Option B: production preview on another port
+npm run build
 npm run preview -- --host 127.0.0.1 --port 4173 --strictPort
 node scripts/tutorial/capture-docs-screenshots.mjs --base=http://127.0.0.1:4173/
 ```
 
-Optional flags: `--only=home,codex`, `--out=<directory>` and `--base=<url>`. The script runs a real local optimizer search for `optimize.png` and waits for Compare evaluations to settle. Large captures are palette-quantized with Pillow (256-colour median cut, then a 128-colour octree fallback) to stay under 350 kB. See [`screenshots/README.md`](screenshots/README.md) for captions. Screenshots are documentation assets only (not part of `dist/`).
+Optional flags: `--only=home,codex`, `--out=<directory>` and `--base=<url>`. The script seeds builds through `localStorage`, runs a real fast-pool background optimizer job for `optimize.png`, waits for Compare evaluations, selects the saved Upgrade target, opens the docked fusion picker with live preview, scrolls the Playbook rail and keeps every PNG under 350 kB. Large captures are palette-quantized with Pillow (256-colour median cut, then a 128-colour octree fallback). See [`screenshots/README.md`](screenshots/README.md) for captions. Screenshots are documentation assets only (not part of `dist/`).
 
-The tutorial videos/posters/captions come from the tutorial production scripts and live in `public/media/tutorial/` (see [TUTORIAL.md](TUTORIAL.md)); they are built into `dist/` and published with the site, while the MP4 cuts can also be attached to a GitHub Release (`v2.1.0`). Tutorial videos: Feature Tour 4:30 + Complete Tutorial 12:50 (music + captions, no voice-over); asset names stay the same if the cuts are re-captured against the redesigned UI.
+The tutorial videos/posters/captions come from the tutorial production scripts and live in `public/media/tutorial/` (see [TUTORIAL.md](TUTORIAL.md)); they are built into `dist/` and published with the site, while the MP4 cuts can also be attached to a GitHub Release (`v3.0.0`). Tutorial videos: ~3:30 Feature Tour + ~10:00 Complete Tutorial, music + bold captions, no voice-over; asset names stay the same when cuts are re-captured.
 
 ## Release checklist
 
-1. Refresh data snapshots if needed (`data/snapshots/<date>/`, curated files, `data/guides/`, `data/shared/approved/`), run `npm run data` and review `public/data/meta.json`. If the game install or icons changed, run `python pipeline/extract_icons.py` and check with `--check`; commit the regenerated assets, manifest and `src/lib/gameIcons.ts`.
-2. Run Vitest (`npm test` - 1,173 tests / 87 files), Python tests (74), `python pipeline/validate_data.py`, `npm run build` and (against a preview) `npm run smoke`.
+1. Refresh data snapshots if needed (`data/snapshots/<date>/`, curated files, `data/shared/approved/`), run `npm run data` and review `public/data/meta.json`. If the game install or icons changed, run `python pipeline/extract_icons.py` and check with `--check`; commit the regenerated assets, manifest and `src/lib/gameIcons.ts`.
+2. Run Vitest (`npm test` - 1,269 tests / 94 files), Python tests (84), `python pipeline/validate_data.py` (`Validated 6609 records across 10 shards + 0 shared builds + 708 scenarios`), `python pipeline/extract_icons.py --check`, `npm run build` and (against a preview) `npm run smoke`.
 3. Confirm tutorial media, `docs/screenshots/` and docs counts are current; regenerate screenshots with `node scripts/tutorial/capture-docs-screenshots.mjs` when the UI changed. Local backup/import/reset behavior is documented in [USAGE.md](USAGE.md).
-4. `npm run deploy` (or `npm run deploy -- --skip-build` for the exact previewed build). The script creates a fresh single-commit `gh-pages` branch and force-pushes to `origin`; no GitHub Actions or CI is involved.
-5. Update the GitHub repository social preview image manually if branding/copy changed; publish a GitHub Release (`v2.1.0`) with tutorial MP4 downloads if desired.
-6. Verify the live site, Tutorial route `#/tutorial`, PWA install/offline behavior (shell/data precached, sprites/icons cached on demand), Settings backup/import/reset and `docs/screenshots/` links.
+4. If enabling live community data, deploy `iru-api` (once or for updates) and set `public/api-config.json` (and root repo `api-config.json`) to the Worker URL; otherwise keep `apiBaseUrl` empty for static/offline mode. No backend is required to ship Atlas.
+5. `npm run deploy` (or `npm run deploy -- --skip-build` for the exact previewed build). The script creates a fresh single-commit `gh-pages` branch and force-pushes to `origin`; no GitHub Actions or CI is involved.
+6. Update the GitHub repository social preview image manually if branding/copy changed; publish a GitHub Release (`v3.0.0`) with tutorial MP4 downloads and release notes.
+7. Verify the live site, Tutorial route `#/tutorial`, PWA install/offline behavior (shell/data precached, sprites/icons cached on demand), Settings hub defaults/tools, build-context Submit, Shared/In-review fallback (with empty and configured `api-config.json`) and `docs/screenshots/` links.
 
 No release step runs in GitHub Actions; every build and publish action happens locally.

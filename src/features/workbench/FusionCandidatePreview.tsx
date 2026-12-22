@@ -8,7 +8,7 @@ import { Chip, TraitBlock } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
 import { FusionSigil } from '../../components/Motion';
 import { deltaClass, formatDelta } from './fusionBoardHelpers';
-import './fusionBoard.css';
+import './fusionPreview.css';
 
 // ---------------------------------------------------------------------------
 // Shared preview subcomponents (used by FusionCandidatePreview and other pickers)

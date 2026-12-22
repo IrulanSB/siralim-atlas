@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Search, X } from 'lucide-react';
+import { ChevronDown, Search, X } from 'lucide-react';
 import type { AppData, Build, Perk, Spec } from '../../lib/types';
-import { Accordion } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
 import {
   DEFAULT_SPEC_FILTER, SPEC_FILTERS, filterSpecs, perkCostLabel, specCategory, specFilterCounts, specMeta,
@@ -27,9 +26,9 @@ const FOCUSABLE_SELECTOR = [
 ].join(',');
 
 /**
- * Specialization chooser modal. Selecting a card only highlights it; the primary Choose
- * button calls `onChoose`, while Skip for now calls `onSkip`. Closing via X / backdrop /
- * Escape calls `onClose` when provided, otherwise `onSkip`.
+ * Compact list + detail specialization chooser. Selecting a row only highlights it; the
+ * primary "Choose <Name>" button calls `onChoose`, while Skip for now calls `onSkip`.
+ * Closing via X / backdrop / Escape calls `onClose` when provided, otherwise `onSkip`.
  */
 export function SpecChooser(props: SpecChooserProps) {
   if (!props.open) return null;
@@ -51,13 +50,12 @@ function SpecSealIcon({
       style={{ width: size, height: size, '--acc': meta.acc } as CSSProperties}
       aria-hidden="true"
     >
-      <span className="fsc-seal-halo" />
       <span className="fsc-seal-icon" key={animateKey ?? 'seal'}>
-        <GameIcon kind="spec" id={spec.id} size={Math.max(16, Math.round(size * 0.58))} label={spec.name} />
+        <GameIcon kind="spec" id={spec.id} size={Math.max(16, Math.round(size * 0.56))} animate="none" label={spec.name} />
       </span>
       <svg className="fsc-seal-ring" viewBox="0 0 64 64" focusable="false" aria-hidden="true">
-        <circle className="fsc-seal-track" cx="32" cy="32" r="29" />
-        <circle className="fsc-seal-draw" cx="32" cy="32" r="29" pathLength={1} />
+        <rect className="fsc-seal-track" x="3" y="3" width="58" height="58" rx="4" />
+        <rect className="fsc-seal-draw" x="3" y="3" width="58" height="58" rx="4" pathLength={1} />
       </svg>
       <span className="fsc-seal-tick is-n" />
       <span className="fsc-seal-tick is-e" />
@@ -96,7 +94,6 @@ function SpecChooserSession({ build, data, onChoose, onSkip, onClose }: SpecChoo
   const [descOpen, setDescOpen] = useState(false);
   const [perksOpen, setPerksOpen] = useState(false);
   const [stampNonce, setStampNonce] = useState(0);
-  const [gridNonce, setGridNonce] = useState(0);
 
   const layerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -196,28 +193,15 @@ function SpecChooserSession({ build, data, onChoose, onSkip, onClose }: SpecChoo
     setStampNonce((n) => n + 1);
   };
 
-  const setFilterAndAnimate = (next: SpecFilterId) => {
-    if (next === filter) return;
-    setFilter(next);
-    setGridNonce((n) => n + 1);
-  };
-
-  const onQueryChange = (value: string) => {
-    setQuery(value);
-    setGridNonce((n) => n + 1);
-  };
-
   const clearQuery = () => {
     if (query === '') return;
     setQuery('');
-    setGridNonce((n) => n + 1);
     searchRef.current?.focus();
   };
 
   const resetSearch = () => {
     setQuery('');
     setFilter(DEFAULT_SPEC_FILTER);
-    setGridNonce((n) => n + 1);
     window.setTimeout(() => searchRef.current?.focus(), 0);
   };
 
@@ -225,56 +209,40 @@ function SpecChooserSession({ build, data, onChoose, onSkip, onClose }: SpecChoo
     if (selectedSpec) onChoose(selectedSpec.id);
   };
 
-  const renderCard = (spec: Spec, index: number) => {
+  const renderRow = (spec: Spec) => {
     const meta = specMeta(spec.id);
     const perks = perksBySpecId.get(spec.id) ?? [];
     const category = specCategory(spec);
     const isSelected = selectedId === spec.id;
     const isCurrent = currentId === spec.id;
-    const style = {
-      '--acc': meta.acc,
-      '--i': Math.min(index, 12),
-    } as CSSProperties;
     return (
-      <li
-        key={`${spec.id}-${gridNonce}`}
-        className={`fsc-card${isSelected ? ' is-selected' : ''}${isCurrent ? ' is-current' : ''}`}
-        style={style}
-      >
+      <li key={spec.id} className="fsc-row-item">
         <button
           type="button"
-          className="fsc-card-pick"
+          className={`fsc-row${isSelected ? ' is-selected' : ''}${isCurrent ? ' is-current' : ''}`}
+          style={{ '--acc': meta.acc } as CSSProperties}
           aria-pressed={isSelected}
           onClick={() => selectSpec(spec.id)}
           aria-label={`Select ${spec.name}${isCurrent ? ' (current specialization)' : ''}${isSelected ? ', selected' : ''}`}
         >
-          <span className="fsc-card-seal">
-            <SpecSealIcon
-              spec={spec}
-              meta={meta}
-              size={42}
-              stamped={isSelected}
-              animateKey={isSelected ? `sel-${stampNonce}` : 'idle'}
-            />
+          <span className="fsc-row-ico" aria-hidden="true">
+            <GameIcon kind="spec" id={spec.id} size={20} animate="none" />
           </span>
-          <span className="fsc-card-name">
-            {spec.name}
-            {isCurrent ? <span className="fsc-cur-tag">Current</span> : null}
+          <span className="fsc-row-body">
+            <span className="fsc-row-top">
+              <span className="fsc-row-name">{spec.name}</span>
+              {isCurrent ? <span className="fsc-tag is-current">Current</span> : null}
+              {spec.isNew2_0 ? <span className="fsc-tag is-new">2.0</span> : null}
+              <span className={`fsc-cat is-${category.id}`}>{category.label}</span>
+            </span>
+            <span className="fsc-row-tags">
+              <span className="fsc-tag is-acc">{meta.tags[0]}</span>
+              <span className="fsc-tag">{meta.tags[1]}</span>
+            </span>
+            <span className="fsc-row-hook">{meta.hook}</span>
           </span>
-          <span className="fsc-card-tags">
-            <span className="fsc-tag is-acc">{meta.tags[0]}</span>
-            <span className="fsc-tag">{meta.tags[1]}</span>
-            {spec.isNew2_0 ? <span className="fsc-tag is-new">New in 2.0</span> : null}
-          </span>
-          <span className="fsc-card-hook">{meta.hook}</span>
-          <span className="fsc-card-foot">
+          <span className="fsc-row-side">
             <span className="fsc-chip">{perks.length} perk{perks.length === 1 ? '' : 's'}</span>
-            <span className={`fsc-chip is-cat is-${category.id}`}>{category.label}</span>
-            {isSelected ? (
-              <span className="fsc-check" aria-hidden="true">
-                <Check size={11} strokeWidth={3} />
-              </span>
-            ) : null}
           </span>
         </button>
       </li>
@@ -287,10 +255,13 @@ function SpecChooserSession({ build, data, onChoose, onSkip, onClose }: SpecChoo
         <aside className="fsc-detail is-empty" aria-label="Specialization details">
           <div className="fsc-detail-empty">
             <span className="fsc-detail-empty-seal" aria-hidden="true">
-              <GameIcon kind="spec" id="spec:hell-knight" size={38} label="Specializations" />
+              <GameIcon kind="spec" id="spec:hell-knight" size={30} animate="none" label="Specializations" />
             </span>
             <h3>Select a specialization</h3>
-            <p>Choose a card to preview its perks, rules and role.</p>
+            <p>Pick a specialization from the list to preview its perks, rules and role.</p>
+            <button type="button" className="fsc-skip" onClick={onSkip} title="Any specialization is legal — skip for now">
+              Skip for now
+            </button>
           </div>
         </aside>
       );
@@ -301,12 +272,12 @@ function SpecChooserSession({ build, data, onChoose, onSkip, onClose }: SpecChoo
     const detailStyle = { '--acc': selectedMeta.acc } as CSSProperties;
     return (
       <aside className="fsc-detail" style={detailStyle} aria-label={`${selectedSpec.name} specialization details`}>
-        <div className="fsc-detail-body" key={`${selectedSpec.id}-${stampNonce}`}>
+        <div className="fsc-detail-body" key={selectedSpec.id}>
           <div className="fsc-detail-head">
             <SpecSealIcon
               spec={selectedSpec}
               meta={selectedMeta}
-              size={78}
+              size={54}
               stamped
               animateKey={`detail-${selectedSpec.id}-${stampNonce}`}
             />
@@ -315,8 +286,8 @@ function SpecChooserSession({ build, data, onChoose, onSkip, onClose }: SpecChoo
               <div className="fsc-detail-tags">
                 <span className="fsc-tag is-acc">{selectedMeta.tags[0]}</span>
                 <span className="fsc-tag">{selectedMeta.tags[1]}</span>
-                <span className={`fsc-chip is-cat is-${selectedCategory.id}`}>{selectedCategory.label}</span>
-                {isCurrent ? <span className="fsc-chip is-current">Current</span> : null}
+                <span className={`fsc-cat is-${selectedCategory.id}`}>{selectedCategory.label}</span>
+                {isCurrent ? <span className="fsc-tag is-current">Current</span> : null}
                 {selectedSpec.isNew2_0 ? <span className="fsc-tag is-new">New in 2.0</span> : null}
               </div>
             </div>
@@ -364,58 +335,35 @@ function SpecChooserSession({ build, data, onChoose, onSkip, onClose }: SpecChoo
                 </ul>
               ) : null}
               {showAllPerksButton ? (
-                <Accordion
-                  className="fsc-perks-acc"
-                  title={`View all ${selectedPerks.length} perks`}
-                  meta={perksOpen ? `${selectedPerks.length} perks` : undefined}
-                  open={perksOpen}
-                  onOpenChange={setPerksOpen}
+                <button
+                  type="button"
+                  className={`fsc-perks-toggle${perksOpen ? ' is-open' : ''}`}
+                  aria-expanded={perksOpen}
+                  onClick={() => setPerksOpen((v) => !v)}
                 >
-                  <ul className="fsc-perk-list is-all" aria-label={`All ${selectedSpec.name} perks`}>
-                    {selectedPerks.map((perk) => <PerkItem perk={perk} key={perk.id} />)}
-                  </ul>
-                </Accordion>
+                  <span>{perksOpen ? `Hide full perk list` : `View all ${selectedPerks.length} perks`}</span>
+                  <ChevronDown size={13} aria-hidden="true" />
+                </button>
+              ) : null}
+              {perksOpen ? (
+                <ul className="fsc-perk-list is-all" aria-label={`All ${selectedSpec.name} perks`}>
+                  {selectedPerks.map((perk) => <PerkItem perk={perk} key={perk.id} />)}
+                </ul>
               ) : null}
             </>
           )}
-          <div className="fsc-detail-actions">
-            <button type="button" className="fsc-cta fsc-choose-inline" onClick={chooseSelected}>
-              Choose {selectedSpec.name}
-            </button>
-            <button type="button" className="fsc-skip" onClick={onSkip} title="Any specialization is legal — skip for now">
-              Skip for now
-            </button>
-          </div>
+        </div>
+        <div className="fsc-detail-actions">
+          <button type="button" className="btn btn-primary fsc-cta fsc-choose-inline" onClick={chooseSelected} disabled={!selectedSpec}>
+            Choose {selectedSpec.name}
+          </button>
+          <button type="button" className="btn btn-ghost fsc-skip" onClick={onSkip} title="Any specialization is legal — skip for now">
+            Skip for now
+          </button>
         </div>
       </aside>
     );
   };
-
-  const footer = (
-    <footer className="fsc-foot">
-      <div className="fsc-foot-left" aria-live="polite">
-        <span className={`fsc-foot-dot${selectedSpec && selectedSpec.id === currentId ? ' is-current' : ''}`} aria-hidden="true" />
-        {selectedSpec ? (
-          <span>{selectedSpec.name} selected{selectedSpec.id === currentId ? ' · current' : ''}</span>
-        ) : (
-          <span className="fsc-foot-none">Select a specialization to continue.</span>
-        )}
-      </div>
-      <div className="fsc-foot-right">
-        <button type="button" className="fsc-btn fsc-btn-ghost fsc-skip" onClick={onSkip} title="Any specialization is legal — skip for now">
-          Skip for now
-        </button>
-        <button
-          type="button"
-          className="fsc-btn fsc-btn-gold fsc-choose-btn"
-          disabled={!selectedSpec}
-          onClick={chooseSelected}
-        >
-          {selectedSpec ? `Choose ${selectedSpec.name}` : 'Choose specialization'}
-        </button>
-      </div>
-    </footer>
-  );
 
   const layer = (
     <div
@@ -435,26 +383,17 @@ function SpecChooserSession({ build, data, onChoose, onSkip, onClose }: SpecChoo
       >
         <header className="fsc-head">
           <span className="fsc-crest" aria-hidden="true">
-            <svg viewBox="0 0 48 48" focusable="false">
-              <defs>
-                <linearGradient id={`fsc-gold-${uid}`} x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0" stopColor="#fbe4ae" />
-                  <stop offset="0.55" stopColor="#d9b56a" />
-                  <stop offset="1" stopColor="#a27d3e" />
-                </linearGradient>
-              </defs>
-              <circle cx="24" cy="24" r="21" fill="none" stroke={`url(#fsc-gold-${uid})`} strokeWidth="1.5" strokeDasharray="3 4" />
-              <path d="M24 4.5 42 24 24 43.5 6 24Z" fill="rgba(217,181,106,.16)" stroke={`url(#fsc-gold-${uid})`} strokeWidth="1.8" strokeLinejoin="round" />
-              <path d="M24 12.5 33.5 24 24 35.5 14.5 24Z" fill={`url(#fsc-gold-${uid})`} />
-              <circle cx="24" cy="24" r="2.8" fill="#0b0f17" />
-              <path d="M24 0.8v3.4M24 43.8v3.4M0.8 24h3.4M43.8 24h3.4" stroke={`url(#fsc-gold-${uid})`} strokeWidth="1.6" strokeLinecap="round" />
+            <svg viewBox="0 0 24 24" width="18" height="18" focusable="false">
+              <path d="M12 2.5 21 12l-9 9.5L3 12Z" fill="rgba(192,162,92,.14)" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+              <path d="M12 7.2 16.4 12 12 16.8 7.6 12Z" fill="currentColor" />
             </svg>
           </span>
           <div className="fsc-head-text">
             <h2 className="fsc-title" id={titleId}>Choose specialization</h2>
             <p className="fsc-sub" id={subId}>Sets your team rules, perks and advisor.</p>
           </div>
-          <button type="button" className="fsc-close" onClick={handleClose} aria-label="Close specialization chooser" title="Close">
+          <span className="fsc-head-count" role="status" aria-live="polite">{resultSummary}</span>
+          <button type="button" className="icon-btn fsc-close" onClick={handleClose} aria-label="Close specialization chooser" title="Close (Esc)">
             <X size={15} aria-hidden="true" />
           </button>
         </header>
@@ -462,15 +401,15 @@ function SpecChooserSession({ build, data, onChoose, onSkip, onClose }: SpecChoo
         <div className="fsc-body">
           <div className="fsc-main">
             <div className="fsc-controls">
-              <div className="fsc-search">
-                <Search size={15} aria-hidden="true" className="fsc-search-ico" />
+              <div className="search-field fsc-search">
+                <Search size={14} aria-hidden="true" />
                 <input
                   ref={searchRef}
                   data-autofocus
                   type="search"
                   className="fsc-search-input"
                   value={query}
-                  onChange={(e) => onQueryChange(e.target.value)}
+                  onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Escape' && query) {
                       e.preventDefault();
@@ -485,7 +424,7 @@ function SpecChooserSession({ build, data, onChoose, onSkip, onClose }: SpecChoo
                   spellCheck={false}
                 />
                 {query ? (
-                  <button type="button" className="fsc-search-clear" onClick={clearQuery} aria-label="Clear specialization search">
+                  <button type="button" className="search-clear fsc-search-clear" onClick={clearQuery} aria-label="Clear specialization search">
                     <X size={11} aria-hidden="true" />
                   </button>
                 ) : null}
@@ -498,29 +437,28 @@ function SpecChooserSession({ build, data, onChoose, onSkip, onClose }: SpecChoo
                       type="button"
                       className={`fsc-filter${filter === item.id ? ' is-active' : ''}`}
                       aria-pressed={filter === item.id}
-                      onClick={() => setFilterAndAnimate(item.id)}
+                      onClick={() => setFilter(item.id)}
                     >
                       {item.label}{' '}
                       <span className="fsc-fc">{counts[item.id]}</span>
                     </button>
                   ))}
                 </div>
-                <span className="fsc-count" role="status" aria-live="polite">{resultSummary}</span>
               </div>
             </div>
 
             {list.length === 0 ? (
               <div className="fsc-empty">
                 <div className="fsc-empty-seal" aria-hidden="true">
-                  <GameIcon kind="spec" id="spec:hell-knight" size={34} label="Specializations" />
+                  <GameIcon kind="spec" id="spec:hell-knight" size={28} animate="none" label="Specializations" />
                 </div>
                 <b>No specialization matches{trimmedQuery ? ` “${trimmedQuery}”` : ''}.</b>
                 <span>Try another name or clear the filters.</span>
-                <button type="button" className="fsc-mini" onClick={resetSearch}>Clear search &amp; filters</button>
+                <button type="button" className="btn btn-secondary btn-sm fsc-mini" onClick={resetSearch}>Clear search &amp; filters</button>
               </div>
             ) : (
-              <ul className="fsc-grid" key={gridNonce} aria-label="Specializations">
-                {list.map((spec, index) => renderCard(spec, index))}
+              <ul className="fsc-list" aria-label="Specializations">
+                {list.map((spec) => renderRow(spec))}
               </ul>
             )}
             <span className="sr-only" role="status" aria-live="polite">
@@ -529,8 +467,6 @@ function SpecChooserSession({ build, data, onChoose, onSkip, onClose }: SpecChoo
           </div>
           {renderDetail()}
         </div>
-
-        {footer}
       </section>
     </div>
   );

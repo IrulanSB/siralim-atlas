@@ -9,6 +9,8 @@ import {
   type PickerRowItem,
 } from '../../lib/pickerUtils';
 import { spellPickerItem } from './spellPicker';
+import { buildCreatureSearchIndex } from '../../lib/pickerUtils';
+import type { CreatureSearchIndex } from '../../lib/pickerUtils';
 
 /** Searchable text built from an item's source claims: kinds, labels, locations and costs. */
 function claimSearch(claims: SourceClaim[] | undefined): string {
@@ -145,4 +147,21 @@ export function buildPickerItemSets(data: AppData, index: DataIndexes): PickerIt
  */
 export function usePickerItemSets(data: AppData, index: DataIndexes): PickerItemSets {
   return useMemo<PickerItemSets>(() => buildPickerItemSets(data, index), [data, index]);
+}
+
+// The creature search index is heavy to normalize (1,362 rows): build once per data snapshot
+// and reuse across picker open/close and slot switches (module-level WeakMap cache).
+const creatureIndexCache = new WeakMap<AppData, { index: DataIndexes; value: CreatureSearchIndex }>();
+
+export function getCreatureSearchIndex(data: AppData, index: DataIndexes): CreatureSearchIndex {
+  const hit = creatureIndexCache.get(data);
+  if (hit && hit.index === index) return hit.value;
+  const value = buildCreatureSearchIndex(data, index);
+  creatureIndexCache.set(data, { index, value });
+  return value;
+}
+
+/** Memoized creature search index for the docked creature/fusion picker. */
+export function useCreatureSearchIndex(data: AppData, index: DataIndexes): CreatureSearchIndex {
+  return useMemo<CreatureSearchIndex>(() => getCreatureSearchIndex(data, index), [data, index]);
 }

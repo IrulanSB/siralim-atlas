@@ -2,8 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Activity, BookOpen, Clock, Command, Compass, Database, Download, FileText, Gem, GraduationCap, Hammer, Library,
-  PawPrint, Plus, Scale, Send, Settings, Shield, Sparkles, Upload, Wand2,
+  Activity, Clock, Command, Compass, Download, FileText, Gem, Hammer, Library,
+  PawPrint, Plus, Scale, Settings, Shield, Sparkles, Upload, Wand2,
   type LucideIcon,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
@@ -23,12 +23,8 @@ const LUCIDE_ICONS: Record<LucideIconName, LucideIcon> = {
   compass: Compass,
   command: Command,
   hammer: Hammer,
-  'book-open': BookOpen,
   scale: Scale,
   library: Library,
-  database: Database,
-  send: Send,
-  'graduation-cap': GraduationCap,
   plus: Plus,
   upload: Upload,
   settings: Settings,
@@ -264,8 +260,8 @@ export function CommandPalette({ open, onClose, onOpenSettings }: CommandPalette
             aria-controls={listboxId}
             aria-activedescendant={effectiveActive >= 0 ? `${optionPrefix}-${effectiveActive}` : undefined}
             aria-autocomplete="list"
-            aria-label="Search pages, builds, creatures, traits, spells, and guides"
-            placeholder="Search pages, builds, creatures, traits, spells, guides…"
+            aria-label="Search pages, builds, creatures, traits, spells"
+            placeholder="Search pages, builds, creatures, traits, spells…"
             value={query}
             onChange={(e) => { setQuery(e.target.value); setActiveIndex(0); }}
             autoComplete="off"
@@ -329,7 +325,7 @@ export function CommandPalette({ open, onClose, onOpenSettings }: CommandPalette
           {groups.length === 0 ? (
             <div className="cmdk-empty" role="status">
               <div className="cmdk-empty-title">No matches</div>
-              <div className="cmdk-empty-line">Try a creature, trait, spell, relic, build, or guide name.</div>
+              <div className="cmdk-empty-line">Try a creature, trait, spell, relic, or build name.</div>
             </div>
           ) : null}
         </div>

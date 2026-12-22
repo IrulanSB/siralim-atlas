@@ -103,8 +103,6 @@ export interface SaveAndCompareNavigation {
 function stripOriginForCompare(build: Build): Build {
   const clone = JSON.parse(JSON.stringify(build)) as Build;
   delete clone.originSharedId;
-  delete clone.originGuideId;
-  delete clone.originStageId;
   return clone;
 }
 

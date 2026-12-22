@@ -1,893 +1,529 @@
 WEBVTT
 
 1
-00:00:03.113 --> 00:00:04.113
+00:00:03.003 --> 00:00:03.764
 Plan a party. Test the fight. Print the Playbook.
 
 2
-00:00:04.113 --> 00:00:05.331
-12 Atlas-curated guides. 60 stage snapshots.
+00:00:03.764 --> 00:00:05.417
+One unified Workbench: sheet, traits, fusions and gear.
 
 3
-00:00:05.331 --> 00:00:07.321
-Workbench: every slot, fusion, artifact and gem.
+00:00:05.417 --> 00:00:06.631
+Numbers simulates modeled fights — then replays them.
 
 4
-00:00:07.321 --> 00:00:08.794
-Fusion Board searches trait text with highlights.
-
-5
-00:00:08.794 --> 00:00:10.386
-Numbers simulates modeled fights across 708 scenarios.
-
-6
-00:00:10.386 --> 00:00:12.164
+00:00:06.631 --> 00:00:08.214
 Compare three builds on an arena verdict board.
 
+5
+00:00:08.214 --> 00:00:09.348
+The optimizer runs in the background while you browse.
+
+6
+00:00:09.348 --> 00:00:10.431
+Upgrade plans diff before and after — apply what you choose.
+
 7
-00:00:12.164 --> 00:00:13.495
-Search better fusions and gear with the optimizer.
+00:00:10.431 --> 00:00:11.697
+Print a 68-page Playbook with a sticky options rail.
 
 8
-00:00:13.495 --> 00:00:14.962
-Print a 70-page Playbook.
+00:00:11.697 --> 00:00:13.149
+Look up 1,362 creatures, 747 spells and 13 tabs.
 
 9
-00:00:14.962 --> 00:00:16.520
-Look up 1,362 creatures and 747 spells.
-
-10
-00:00:16.520 --> 00:00:17.811
+00:00:13.149 --> 00:00:14.281
 See where every record comes from.
 
-11
-00:00:17.811 --> 00:00:18.630
+10
+00:00:14.281 --> 00:00:15.813
 Then submit a build for owner review.
 
-12
-00:00:18.630 --> 00:00:22.179
+11
+00:00:16.600 --> 00:00:18.771
 Four real builds saved on this device — no account needed.
 
+12
+00:00:18.771 --> 00:00:20.951
+Each row keeps spec, party sprites, legality, origin, date and actions.
+
 13
-00:00:22.179 --> 00:00:23.890
-Spec seals, party tiles and one-click Open, Playbook and Numbers.
+00:00:20.951 --> 00:00:21.893
+Open, Playbook, Numbers and the ⋯ menu live on every row.
 
 14
-00:00:23.890 --> 00:00:27.520
-The ⋯ menu holds Submit, Share, Optimize, Upgrade, Compare, Export and Delete.
+00:00:21.893 --> 00:00:23.937
+Tutorial sits in the Home toolbar beside Import and New build.
 
 15
-00:00:27.520 --> 00:00:31.542
-Search, filter by legality or specialization, or flip to Rows.
+00:00:29.300 --> 00:00:32.009
+Search narrows the table as you type — try hell.
 
 16
-00:00:31.542 --> 00:00:33.230
-Rows view keeps the same tools compact.
+00:00:32.009 --> 00:00:34.857
+Filters narrow by specialization and legality; sort by date or name.
 
 17
-00:00:35.230 --> 00:00:39.556
-Saved builds opens as roomy cards: spec seal, badges, party tiles and fusion pins.
+00:00:34.857 --> 00:00:39.924
+The ⋯ menu holds Submit for review, Share, Optimize, Upgrade plan, Compare, Duplicate, Export and Delete.
 
 18
-00:00:39.556 --> 00:00:41.809
-Rows view tightens the same info for long libraries.
+00:00:39.924 --> 00:00:44.866
+Delete always asks first — nothing leaves this browser unless you share or submit it.
 
 19
-00:00:41.809 --> 00:00:43.522
-Back to Cards — the choice is remembered on this device.
+00:00:48.200 --> 00:00:50.314
+Shared holds owner-approved community builds — it starts honestly empty.
 
 20
-00:00:43.522 --> 00:00:47.218
-Filter by specialization or legality, or search creatures and notes.
+00:00:50.314 --> 00:00:51.377
+No in-review or live-API list appears while the voting backend is not configured.
 
 21
-00:00:47.218 --> 00:00:48.730
-Search narrows the list as you type.
+00:00:51.377 --> 00:00:55.769
+Import a share code, share link or exported .atlas.json from the toolbar.
 
 22
-00:00:48.730 --> 00:00:52.921
-Every card has a quick menu: Submit, Share, Optimize, Upgrade, Compare, Duplicate, Export.
-
-23
-00:00:52.921 --> 00:00:57.403
-Duplicate, export JSON or delete — deleting asks first.
-
-24
-00:00:57.403 --> 00:00:59.730
-Nothing leaves this browser unless you share or submit it.
-
-25
-00:00:59.730 --> 00:01:04.858
-Import a share code, a share link or an exported .atlas.json file.
-
-26
-00:01:04.858 --> 00:01:07.800
-Paste, drop a file or browse — Atlas reads it and opens the build.
-
-27
-00:01:07.800 --> 00:01:10.330
+00:00:55.769 --> 00:00:56.570
 Saved builds stay on this device. No accounts. No tracking.
 
+23
+00:01:00.100 --> 00:01:02.116
+A fresh browser starts empty: New build or Import build.
+
+24
+00:01:02.116 --> 00:01:07.847
+Import accepts a share code, a full share link or an exported JSON file.
+
+25
+00:01:13.100 --> 00:01:15.600
+New build opens a compact specialization chooser: a list with a detail pane.
+
+26
+00:01:15.600 --> 00:01:18.894
+Search or filter, then select a row to preview its role, key mechanics and perks.
+
+27
+00:01:18.894 --> 00:01:22.918
+Choose: Slot 01 is selected and the docked creature picker opens for it.
+
 28
-00:01:10.330 --> 00:01:12.922
-Atlas builds: 12 curated guides with 60 stage snapshots.
+00:01:26.400 --> 00:01:27.807
+The picker docks beside the roster — no modal to lose your place.
 
 29
-00:01:12.922 --> 00:01:15.730
-Showcase cards fan the endgame party, tags, evidence and difficulty.
+00:01:27.807 --> 00:01:30.002
+Filter by Class, Family, Race, Theme, Source, Usage and stat minimums; sort with Relevance auto.
 
 30
-00:01:15.730 --> 00:01:19.327
-Filter by specialization, stage, difficulty or tag.
+00:01:30.002 --> 00:01:33.622
+Every candidate spells out its full innate trait; hover to preview stats and trait here.
 
 31
-00:01:19.327 --> 00:01:20.822
-Search narrows the grid instantly — try hell.
+00:01:33.622 --> 00:01:36.828
+Pick the result — Slot 05 fills and the build stays a legal 5 of 6.
 
 32
-00:01:20.822 --> 00:01:26.270
-Two Hell Knight guides, shown instantly.
+00:01:40.300 --> 00:01:42.916
+Click the FUSED slot — the picker becomes a fusion partner search for that creature.
 
 33
-00:01:26.270 --> 00:01:28.630
-Twelve guides across every specialization, each labelled Atlas curated and Simulated.
+00:01:42.916 --> 00:01:45.462
+Search a trait like burning: matches highlight while full innate text stays readable.
 
 34
-00:01:30.630 --> 00:01:34.567
-Hell Knight — Infernal Vanguard: an Atlas curated guide.
+00:01:45.462 --> 00:01:47.764
+Hover a candidate for the live fusion preview: fused trait, effective class and averaged stats.
 
 35
-00:01:34.567 --> 00:01:38.050
-The hero strip fans the endgame party with each fused trait.
+00:01:47.764 --> 00:01:50.353
+Pick a partner to fuse instantly — the fused trait and class update on the row.
 
 36
-00:01:38.050 --> 00:01:41.360
-Five stages run Early → Endgame. Each one is a complete snapshot.
+00:01:50.353 --> 00:01:53.475
+Undo restores the previous partner exactly — every change autosaves.
 
 37
-00:01:41.360 --> 00:01:43.521
-Jump stages with the stepper — hero, loadout, rules and commentary update.
+00:01:57.000 --> 00:02:01.003
+The docked Inspector shows the full trait text, stats and the fusion pair.
 
 38
-00:01:43.521 --> 00:01:46.520
-Stage envelopes are planning targets, not game restrictions.
+00:02:01.003 --> 00:02:03.660
+Inspector, Advisor, Checks and Sources share the same docked tabs.
 
 39
-00:01:46.520 --> 00:01:50.433
-Every stage lists the full loadout: creature, fusion, artifact and gems.
+00:02:03.660 --> 00:02:09.077
+Checks validates legality; Sources lists every citation behind the slot.
 
 40
-00:01:50.433 --> 00:01:51.793
-Fusion and innate traits are spelled out in full for every slot.
+00:02:12.600 --> 00:02:18.379
+Open More on Slot 01: Artifact, Nether blueprint, Spell Gems, Notes and slot operations.
 
 41
-00:01:51.793 --> 00:01:56.213
-Open Artifact & gems for stat slots, trick slots, Artifact trait, Spell Gems and Nether.
+00:02:18.379 --> 00:02:23.929
+Slot notes autosave as you type — Undo brings any change back.
 
 42
-00:01:56.213 --> 00:01:57.820
-Spell Gems show the exact spell, tier and properties per slot.
+00:02:27.400 --> 00:02:30.182
+Switch the sheet to Team for specialization, perks, Anointments, Relics, cards and guilds.
 
 43
-00:01:57.820 --> 00:02:02.201
-Team rules folds the specialization, perks, Anointments, Relics, cards and guilds into one accordion.
+00:02:30.182 --> 00:02:32.192
+The perk tree carries ranks, pick order and points spent.
 
 44
-00:02:02.201 --> 00:02:06.809
-Upgrade priorities turn the previous stage into an actionable plan.
+00:02:32.192 --> 00:02:37.418
+Anointments borrow other trees; Relics, card targets and guild ranks finish the rules.
 
 45
-00:02:06.809 --> 00:02:08.520
-Then the page drops into the full stage loadout and pick order.
+00:02:40.900 --> 00:02:42.455
+One build bar: name, spec chip, tabs, Undo/Redo, Saved, Legal, Maximize, Share and More.
 
 46
-00:02:08.520 --> 00:02:12.848
-How to play covers turn order, macros, stat priorities and matchups.
+00:02:42.455 --> 00:02:46.883
+More holds change specialization, keyboard shortcuts, Export, Duplicate and Submit for review.
 
 47
-00:02:12.848 --> 00:02:14.215
-Weaknesses, gates and mandatory pieces are spelled out.
+00:02:46.883 --> 00:02:49.953
+Share copies a link, a share code or an exported .atlas.json.
 
 48
-00:02:14.215 --> 00:02:18.187
-Evidence & known gaps show how far the simulator backs each claim.
+00:02:49.953 --> 00:02:51.742
+Maximize caps one target group at a time and confirms before costly steps.
 
 49
-00:02:18.187 --> 00:02:21.320
-Acquisition route and shopping list close every guide.
+00:02:51.742 --> 00:02:53.201
+Undo and Redo sit beside the Saved and Legal pills — every change autosaves.
 
 50
-00:02:21.320 --> 00:02:25.009
-Save stage copies this snapshot into Saved builds on your device.
+00:02:58.500 --> 00:03:02.892
+Numbers opens on an auto-picked scenario — every number is labelled modeled.
 
 51
-00:02:25.009 --> 00:02:28.601
-The banner links straight to Edit, Numbers, Playbook and Upgrade.
-
-52
-00:02:28.601 --> 00:02:30.470
-Or walk a saved build to this stage with Upgrade my build.
-
-53
-00:02:32.470 --> 00:02:36.019
-The Workbench edits one slot at a time — every change autosaves.
-
-54
-00:02:36.019 --> 00:02:38.585
-Six numbered sections: Creature, Fusion, Extra traits, Artifact, Spell Gems, Notes.
-
-55
-00:02:38.585 --> 00:02:43.070
-Toolbar: slot arrows, Copy gear, More — and shortcuts like ] for the next slot.
-
-56
-00:02:43.070 --> 00:02:46.267
-A slot shows base stats, innate trait, fusion, artifact, gems and notes.
-
-57
-00:02:46.267 --> 00:02:49.982
-Innate and fused traits spell out the full effect — inline status icons included.
-
-58
-00:02:49.982 --> 00:02:53.228
-Edit in Fusion Board opens the full-screen pair board for this slot.
-
-59
-00:02:53.228 --> 00:02:56.670
-Pick any slot on the rail to keep editing.
-
-60
-00:02:56.670 --> 00:02:59.137
-Empty slots wait for a primary creature — click Choose a creature.
-
-61
-00:02:59.137 --> 00:03:02.865
-The picker previews stats, class and fused trait before you commit.
-
-62
-00:03:02.865 --> 00:03:05.230
-Search 1,362 creatures by name, trait, family or source.
-
-63
-00:03:05.230 --> 00:03:07.842
-Quick filters scope party class, party family or unused creatures.
-
-64
-00:03:07.842 --> 00:03:11.311
-Ancient Automaton appears at the top — click to choose.
-
-65
-00:03:11.311 --> 00:03:12.810
-The slot fills in and legality stays green.
-
-66
-00:03:12.810 --> 00:03:15.638
-Quick filters slice the list: party class, party family, unused, not in roster.
-
-67
-00:03:15.638 --> 00:03:19.438
-Class, family and theme selects narrow it further.
-
-68
-00:03:19.438 --> 00:03:22.700
-Reset filters or press Esc — nothing changes until you pick.
-
-69
-00:03:22.700 --> 00:03:25.508
-The Fusion Board is a full-screen workshop — six slot-anchored pairs, saved automatically.
-
-70
-00:03:25.508 --> 00:03:30.889
-The Recommended shelf suggests partners for this slot — search a trait like burning.
-
-71
-00:03:30.889 --> 00:03:33.519
-Matches highlight in trait text — status keywords keep their in-game icons.
-
-72
-00:03:33.519 --> 00:03:36.221
-Click Fuse: the pair merges into a full fused-trait preview with stat deltas.
-
-73
-00:03:36.221 --> 00:03:38.131
-A toast confirms the fusion and offers Undo — everything autosaves.
-
-74
-00:03:38.131 --> 00:03:42.100
-Replay the merge, then undo it — the previous partner returns at once.
-
-75
-00:03:42.100 --> 00:03:43.850
-Every Spell Gem opens a spell picker tuned to this creature.
-
-76
-00:03:43.850 --> 00:03:46.660
-Recommended picks sit first (heuristic), with quick chips for matching class or damage.
-
-77
-00:03:46.660 --> 00:03:51.725
-Filter to matching class, then pick a spell to socket it.
-
-78
-00:03:51.725 --> 00:03:55.050
-Tier presets unlock more property slots — the save sigil pulses as it writes.
-
-79
-00:03:55.050 --> 00:03:59.239
-Artifact slots open as an accordion — type, tier, stat and trick slots in one place.
-
-80
-00:03:59.239 --> 00:04:01.970
-Tier presets, the slider and post-50 upgrades price themselves in Brimstone.
-
-81
-00:04:01.970 --> 00:04:05.940
-Advisor scans the whole build and groups quick wins by category.
-
-82
-00:04:05.940 --> 00:04:08.922
-Each card explains why, shows confidence and links to the right slot.
-
-83
-00:04:08.922 --> 00:04:12.468
-Filter by scope or confidence, then apply a fix with one click.
-
-84
-00:04:12.468 --> 00:04:15.170
-Close the drawer and the Workbench is right where you left it.
-
-85
-00:04:15.170 --> 00:04:22.965
-The More menu gathers specialization, Advisor, shortcuts, Share, Export, Duplicate and Submit.
-
-86
-00:04:22.965 --> 00:04:27.893
-Maximize fills sensible caps from the current build — one target group at a time.
-
-87
-00:04:27.893 --> 00:04:29.270
-Cancel leaves the build untouched — Undo stays one click away.
-
-88
-00:04:29.270 --> 00:04:33.628
-Checks validates legality against the 2.0 ruleset — here: 0 errors, 0 warnings.
-
-89
-00:04:33.628 --> 00:04:37.369
-Sources opens every citation for this slot — Game, Wiki or both.
-
-90
-00:04:37.369 --> 00:04:41.215
-Type a note and the ink sigil pulses as the build autosaves.
-
-91
-00:04:41.215 --> 00:04:44.920
-Share exports a link, share code or .atlas.json.
-
-92
-00:04:46.920 --> 00:04:49.326
-Upgrade plan starts on the build’s current stage — here, Mid.
-
-93
-00:04:49.326 --> 00:04:53.371
-Choose any Atlas guide stage as the target — let’s pick Late.
-
-94
-00:04:53.371 --> 00:04:56.490
-Or target another saved build — or jump straight with Next stage.
-
-95
-00:04:56.490 --> 00:04:59.603
-Atlas diffs your build against the target and lists every change.
-
-96
-00:04:59.603 --> 00:05:02.326
-Cost tiles total Brimstone, Piety, perk points, cards and guild ranks.
-
-97
-00:05:02.326 --> 00:05:06.045
-Perks, creature swaps, fusions, artifacts, gems and more — each with a cost chip.
-
-98
-00:05:06.045 --> 00:05:10.537
-Uncheck anything you don’t want — Select all and None reset the list.
-
-99
-00:05:10.537 --> 00:05:13.750
-Apply all, apply only selected, or save the target as a new build.
-
-100
-00:05:13.750 --> 00:05:21.408
-Apply all turns the checklist into the target stage in one undo-able step.
-
-101
-00:05:21.408 --> 00:05:23.943
-The header flips to On target and the plan collapses.
-
-102
-00:05:23.943 --> 00:05:26.750
-Open Edit, Numbers or Playbook — or Optimize straight for this stage.
-
-103
-00:05:26.750 --> 00:05:29.821
-Changed your mind? Undo reverts the whole upgrade in one click.
-
-104
-00:05:29.821 --> 00:05:33.680
-The original Mid-stage build is back exactly as it was.
-
-105
-00:05:35.680 --> 00:05:38.703
-Numbers opens on an auto-picked scenario — and every number is labelled modeled.
-
-106
-00:05:38.703 --> 00:05:42.439
+00:03:02.892 --> 00:03:05.179
 Hero tiles headline the fight: damage, turns, survivability, consistency, triggers and speed.
 
-107
-00:05:42.439 --> 00:05:45.866
+52
+00:03:05.179 --> 00:03:07.388
 The battle timeline draws HP curves, actions, statuses and deaths — click any event.
 
-108
-00:05:45.866 --> 00:05:48.930
-Every tab stays one click away: Breakdown, Replay, Log, Advisor and Coverage.
+53
+00:03:07.388 --> 00:03:09.581
+Tabs stay one click away: Breakdown, Replay, Log, Advisor and Coverage.
 
-109
-00:05:48.930 --> 00:05:51.743
-Breakdown is the default tab: damage per turn, party stats and what each slot brings.
+54
+00:03:13.100 --> 00:03:17.758
+Open the Scenario library — 708 fights across realms, story, Nether, gates and masters.
 
-110
-00:05:51.743 --> 00:05:54.356
-The party table lists fused final HP, Attack, Intellect, Defense and Speed per ally.
+55
+00:03:17.758 --> 00:03:21.989
+Pick a scenario, Apply, and Numbers recomputes instantly.
 
-111
-00:05:54.356 --> 00:05:58.542
-By source shows where damage comes from; coverage stays a tab away.
-
-112
-00:05:58.542 --> 00:05:59.540
-Scroll on for enemies, statuses, coverage tiers and assumptions.
-
-113
-00:05:59.540 --> 00:06:02.977
-Numbers opens on an auto-picked scenario — open Why this scenario? for the reasons.
-
-114
-00:06:02.977 --> 00:06:05.065
-Change the scenario to test a different fight.
-
-115
-00:06:05.065 --> 00:06:08.088
-The Scenario library holds 708 fights — filter to Gate of the Gods.
-
-116
-00:06:08.088 --> 00:06:13.903
-Pick a card and Apply — Numbers recomputes instantly.
-
-117
-00:06:13.903 --> 00:06:18.780
+56
+00:03:21.989 --> 00:03:26.140
 Coverage separates exact, approximate and unmodeled clauses for the new fight.
 
-118
-00:06:18.780 --> 00:06:25.390
-Switch to a quick preset: a six-enemy Realm pack.
+57
+00:03:29.500 --> 00:03:33.139
+Click any event dot — Replay opens at that beat with the Simulated badge.
 
-119
-00:06:25.390 --> 00:06:28.002
-Now the party faces six benchmark enemies that act and attack.
+58
+00:03:33.139 --> 00:03:37.581
+Choose speed, press Play and watch the stage animate.
 
-120
-00:06:28.002 --> 00:06:29.740
-Hero tiles and the battle timeline recompute for the new fight.
+59
+00:03:37.581 --> 00:03:39.994
+Scrub events and turns, switch Expected / Best / Worst, then jump back to Breakdown.
 
-121
-00:06:29.740 --> 00:06:33.819
-Click any event dot to open the Replay at that beat.
+60
+00:03:43.500 --> 00:03:46.403
+Simulation settings tune level, Realm Depth, turns, gear and baselines.
 
-122
-00:06:33.819 --> 00:06:38.980
-Scrub events, change speed and press Play to watch the stage animate.
-
-123
-00:06:38.980 --> 00:06:42.305
-Open Settings to tune level, Realm Depth, turns, gear and baselines.
-
-124
-00:06:42.305 --> 00:06:46.627
+61
+00:03:46.403 --> 00:03:49.375
 Change turns from 5 to 10 and the model recomputes instantly.
 
-125
-00:06:46.627 --> 00:06:47.680
+62
+00:03:49.375 --> 00:03:50.602
 Settings persist locally for Numbers, Optimize and Compare.
 
-126
-00:06:49.680 --> 00:06:52.288
-Optimize searches better fusions, order, gems and gear — no scenario picker needed.
+63
+00:03:55.900 --> 00:03:57.657
+Open Compare and the arena fills itself — three contenders at a time.
 
-127
-00:06:52.288 --> 00:06:55.203
-Scoring presets: Balanced, Max damage, Safe, Control or Budget.
-
-128
-00:06:55.203 --> 00:06:58.118
-What may change toggles whole move groups; locks and rules sit under Advanced.
-
-129
-00:06:58.118 --> 00:07:01.711
-Lock the specialization and choose how fusions and gear are treated.
-
-130
-00:07:01.711 --> 00:07:02.380
-Advanced caps and allowed specializations stay one scroll away.
-
-131
-00:07:02.380 --> 00:07:05.088
-Pool · locks · rules decides which creatures the optimizer may search.
-
-132
-00:07:05.088 --> 00:07:08.497
-Browse archetype presets or filter by family, class, theme or origin.
-
-133
-00:07:08.497 --> 00:07:12.574
-Search pools by name, family or tag — pick a focused theme like Frozen.
-
-134
-00:07:12.574 --> 00:07:19.580
-Click to scope the pool, then check Required & banned and Locks & gear.
-
-135
-00:07:19.580 --> 00:07:22.715
-Run optimizer searches alternatives in a background worker.
-
-136
-00:07:22.715 --> 00:07:26.744
-Every candidate is scored on both benchmarks: dummy damage and enemy-attack survival.
-
-137
-00:07:26.744 --> 00:07:34.201
-A focused 15-creature theme runs in about 13 seconds — orb, phase and percent stay live.
-
-138
-00:07:34.201 --> 00:07:36.110
-Results arrive ranked on both benchmarks — the original build is untouched.
-
-139
-00:07:36.110 --> 00:07:38.880
-Replay sim runs a full battle for a candidate; Save as new build keeps the original.
-
-140
-00:07:38.880 --> 00:07:41.500
-Results compare the best candidate against your build on both benchmarks.
-
-141
-00:07:41.500 --> 00:07:44.212
-Resulting party shows all six slots, fused traits, artifacts and gems.
-
-142
-00:07:44.212 --> 00:07:49.550
-Top changes list what moved; alternatives let you compare ranked candidates.
-
-143
-00:07:49.550 --> 00:07:54.251
-Happy with a candidate? Save it as a new build — the original is never touched.
-
-144
-00:07:54.251 --> 00:07:59.427
-Or Save & Compare opens it beside the original with the same scenarios.
-
-145
-00:07:59.427 --> 00:08:04.508
-The optimized copy sits beside the original; picks and settings travel in the link.
-
-146
-00:08:04.508 --> 00:08:05.910
-Use Save a copy on either contender to keep it in Saved builds.
-
-147
-00:08:07.910 --> 00:08:10.519
-Open Compare with saved builds and the arena fills itself — three contenders at a time.
-
-148
-00:08:10.519 --> 00:08:14.334
+64
+00:03:57.657 --> 00:04:00.763
 Smart scenarios are auto-picked: dummy, enemy attack and a realm pack.
 
-149
-00:08:14.334 --> 00:08:19.632
-Share builds a link that carries picks, settings and the scenario set (set=).
+65
+00:04:00.763 --> 00:04:04.087
+Edit scenarios opens the arena setup drawer with base settings.
 
-150
-00:08:19.632 --> 00:08:23.400
-Edit scenarios opens the set editor drawer with base settings.
+66
+00:04:04.087 --> 00:04:09.061
+Share builds a link carrying picks, settings and the scenario set.
 
-151
-00:08:23.400 --> 00:08:27.910
-Each scenario tab carries its actor summary; the arena board explains why it was picked.
-
-152
-00:08:27.910 --> 00:08:36.164
-Edit scenarios opens the set editor drawer with base settings.
-
-153
-00:08:36.164 --> 00:08:37.200
-Change, reorder or remove up to four picks — or re-pick auto.
-
-154
-00:08:37.200 --> 00:08:39.910
+67
+00:04:12.500 --> 00:04:14.828
 Every scenario gets an arena verdict: leader, margin, caveats and Why cards.
 
-155
-00:08:39.910 --> 00:08:44.230
-Bars compare focus metrics; Exact numbers switches to raw values.
+68
+00:04:14.828 --> 00:04:17.921
+Raw numbers flips exact values; vs start compares against the first build.
 
-156
-00:08:44.230 --> 00:08:50.680
-Why cards spell out the overall verdict, profiles, Pareto front and caveats.
+69
+00:04:17.921 --> 00:04:20.274
+Why cards spell out the verdict, profiles, Pareto front and caveats.
 
-157
-00:08:50.680 --> 00:08:55.171
-Switch scenario tabs for rationale, focus metrics, mechanisms and coverage.
+70
+00:04:20.274 --> 00:04:23.927
+The at-a-glance matrix lines up every build against every scenario.
 
-158
-00:08:55.171 --> 00:09:00.031
-Build details opens full metrics and modeled coverage for that contender.
+71
+00:04:23.927 --> 00:04:33.546
+Build details opens full numbers and coverage; Replay runs a fresh battle.
 
-159
-00:09:00.031 --> 00:09:07.180
-Replay runs a fresh simulated battle for any contender and scenario.
+72
+00:04:38.300 --> 00:04:40.057
+Optimize searches better fusions, order, gems and gear — no scenario picker or effort slider.
 
-160
-00:09:09.181 --> 00:09:11.501
-Playbook turns a saved build into a print-ready guide.
+73
+00:04:40.057 --> 00:04:42.172
+Scoring presets set the goal; custom weights stay underneath.
 
-161
-00:09:11.501 --> 00:09:14.822
-Jump straight to a section from the contents — Party slots.
+74
+00:04:42.172 --> 00:04:44.485
+What may change toggles whole move groups.
 
-162
-00:09:14.822 --> 00:09:21.096
-Full runs 70 A4 pages: contents, slots, team rules, acquisition, shopping and commentary.
+75
+00:04:44.485 --> 00:04:56.134
+Pool · locks · rules scopes the search — pick a focused theme like Frozen.
 
-163
-00:09:21.096 --> 00:09:23.050
-Every sheet prints cleanly to A4 or US Letter.
+76
+00:04:59.100 --> 00:05:01.414
+Run optimizer searches candidates in a background worker.
 
-164
-00:09:23.050 --> 00:09:27.117
-Compact squeezes the same plan into 23 pages for quick reference.
+77
+00:05:01.414 --> 00:05:03.046
+The bottom job strip follows you across routes with progress and Cancel.
 
-165
-00:09:27.117 --> 00:09:31.640
-Switch back to Full whenever you want every source.
+78
+00:05:03.046 --> 00:05:26.038
+Browse Home while it runs — completion still reaches you.
 
-166
-00:09:31.640 --> 00:09:35.132
-Jump to a section: party slots, team rules, acquisition, shopping, sources or commentary.
+79
+00:05:26.038 --> 00:05:30.665
+Done: Open results from the toast, or use the strip’s Results ready.
 
-167
-00:09:35.132 --> 00:09:39.104
-Acquisition route and shopping list turn the build into a step-by-step to-do list.
+80
+00:05:33.900 --> 00:05:35.508
+Results compare the best candidate with your build on both benchmarks.
 
-168
-00:09:39.104 --> 00:09:42.299
-Author commentary and macros print right beside the loadout.
+81
+00:05:35.508 --> 00:05:37.625
+Benchmark tiles carry expected value, speed and consistency — Replay sim runs a battle.
 
-169
-00:09:42.299 --> 00:09:45.790
-Each section starts on its own page and keeps evidence attached.
+82
+00:05:37.625 --> 00:05:39.735
+The resulting party shows all six slots with fused traits, artifacts and gems.
 
-170
-00:09:45.790 --> 00:09:50.192
-On the shopping list, tick items off as you collect them.
+83
+00:05:39.735 --> 00:05:44.792
+Top changes list what moved; alternatives switch between ranked candidates.
 
-171
-00:09:50.192 --> 00:09:53.724
-Progress is saved in this browser — close the tab and come back later.
+84
+00:05:48.300 --> 00:05:51.225
+Save a candidate as a new build — the original stays untouched.
 
-172
-00:09:53.724 --> 00:09:59.240
-Options control sections, ticks, margins, ink and page size.
+85
+00:05:51.225 --> 00:05:58.751
+Or Save & Compare opens the copy beside the original with the same scenarios.
 
-173
-00:09:59.240 --> 00:10:02.244
-Print / Save PDF hands the sheets to your browser’s print dialog.
+86
+00:06:04.000 --> 00:06:05.656
+Upgrade starts from any saved build — choose a Saved or Shared target, or paste a code.
 
-174
-00:10:02.244 --> 00:10:06.431
-Export offers Markdown, HTML, JSON and the print document.
+87
+00:06:05.656 --> 00:06:08.482
+Select the Endgame build as target — the target summary and diff appear at once.
 
-175
-00:10:06.431 --> 00:10:10.990
-Share creates a snapshot link so the Playbook travels with its build.
+88
+00:06:08.482 --> 00:06:11.492
+Paste accepts a share code, import link or JSON too.
 
-176
-00:10:12.990 --> 00:10:16.491
-Codex is the searchable sourcebook: creatures, traits, spells, artifacts, gems, relics, perks, cards and Reference.
+89
+00:06:15.000 --> 00:06:19.091
+Before → After cards show every slot and the team; filter to a single slot.
 
-177
-00:10:16.491 --> 00:10:20.685
+90
+00:06:19.091 --> 00:06:22.835
+Quick presets pick All, Non-destructive, Gear, Creatures+team or None.
+
+91
+00:06:22.835 --> 00:06:26.551
+Grouped costs total Brimstone, Piety, perk points, cards and guild ranks.
+
+92
+00:06:30.000 --> 00:06:32.389
+Pick a preset — Non-destructive previews the safe subset and its costs.
+
+93
+00:06:32.389 --> 00:06:37.324
+Apply all takes the remaining actions after one destructive-confirm dialog.
+
+94
+00:06:37.324 --> 00:06:41.227
+Undo reverts the whole upgrade — the original Mid build returns exactly.
+
+95
+00:06:46.500 --> 00:06:48.107
+Playbook turns a build into print-ready A4 sheets — with a sticky options rail.
+
+96
+00:06:48.107 --> 00:06:51.711
+Presets live in the toolbar only; the pager stays pinned while you jump.
+
+97
+00:06:51.711 --> 00:06:57.673
+Full is 68 A4 pages: slots, team rules, acquisition, shopping, sources and commentary.
+
+98
+00:07:01.200 --> 00:07:03.523
+Jump to any section: team rules, shopping list, sources and author commentary.
+
+99
+00:07:03.523 --> 00:07:07.979
+Shopping list check-offs are stored per build on this device.
+
+100
+00:07:07.979 --> 00:07:08.909
+Rail options update the sheets live — paper, detail levels, sections and order.
+
+101
+00:07:08.909 --> 00:07:14.029
+Export Markdown, HTML or JSON; Share copies a snapshot link and code.
+
+102
+00:07:19.300 --> 00:07:22.133
+Codex is 13 flat scrollable tabs: creatures through cards, then Materials, Scenarios, Reference and Data.
+
+103
+00:07:22.133 --> 00:07:25.162
 Search by name, family, trait text, material or source — try automaton.
 
-178
-00:10:20.685 --> 00:10:22.010
-Every row carries a sprite, stats, innate trait preview and source count.
+104
+00:07:25.162 --> 00:07:31.478
+Open a creature for base stats, innate trait, sources and links.
 
-179
-00:10:22.010 --> 00:10:26.120
-Class chips, favorites, recents and sort keep results tidy.
+105
+00:07:35.000 --> 00:07:41.216
+Materials lists 1,738 trait materials with source badges and acquisition filters.
 
-180
-00:10:26.120 --> 00:10:28.528
-Open a creature for base stats, innate trait, sources and where to find it.
+106
+00:07:41.216 --> 00:07:45.779
+Scenarios: 708 entries filter by category and data backing.
 
-181
-00:10:28.528 --> 00:10:31.476
-Traits link to their own entries; Favorite and Copy link save the page.
+107
+00:07:45.779 --> 00:07:48.328
+Reference tables cover gods, avatars, guilds, status effects, nemeses and favor.
 
-182
-00:10:31.476 --> 00:10:34.034
-Sources stay attached to every record.
+108
+00:07:53.500 --> 00:07:54.506
+The Data tab shows what Atlas knows and how it knows it.
 
-183
-00:10:34.034 --> 00:10:36.530
-Close and keep browsing with Previous / Next entry.
+109
+00:07:54.506 --> 00:07:57.069
+Source labels: Game only, Wiki only, Game + Wiki or Unknown — never invented.
 
-184
-00:10:36.530 --> 00:10:39.730
-Spells have their own filters: class, charges, tags and More filters.
-
-185
-00:10:39.730 --> 00:10:42.807
-Search by effect or source, and sort by charges or name.
-
-186
-00:10:42.807 --> 00:10:47.139
-Open any spell for charges, class, effect and sources.
-
-187
-00:10:47.139 --> 00:10:49.480
-Status terms render with animated inline icons throughout.
-
-188
-00:10:49.480 --> 00:10:52.641
-Reference tables cover gods, avatars, guilds, statuses, realms, nemeses and favor.
-
-189
-00:10:52.641 --> 00:10:58.030
-Jump to Status effects — each row carries its animated in-game icon.
-
-190
-00:11:00.030 --> 00:11:02.339
-The Data ledger shows what Atlas knows and how it knows it.
-
-191
-00:11:02.339 --> 00:11:04.250
-Source labels: Game, Wiki, Game + Wiki or Unknown — never invented.
-
-192
-00:11:04.250 --> 00:11:06.831
-Snapshot tiles count ruleset, build, creatures, scenarios, Shared builds and Atlas guides.
-
-193
-00:11:06.831 --> 00:11:10.659
-Coverage by record type shows sourced % — unknowns stay explicit.
-
-194
-00:11:10.659 --> 00:11:11.860
-Scenario readiness, open gaps and Shared builds follow below.
-
-195
-00:11:11.860 --> 00:11:16.102
+110
+00:07:57.069 --> 00:07:59.506
 Switch to Data explorer to search all 7,317 indexed records.
 
-196
-00:11:16.102 --> 00:11:19.251
-Search by name, trait or source — try burning.
+111
+00:07:59.506 --> 00:08:08.126
+Search burning and open any record for fields, sources and raw JSON.
 
-197
-00:11:19.251 --> 00:11:26.145
-Open any record for fields, sources and acquisition in a drawer.
+112
+00:08:13.400 --> 00:08:14.958
+Submit is a build-context route — the workspace bar stays and three steps guide you.
 
-198
-00:11:26.145 --> 00:11:28.060
-Filter by source badges or category chips to audit any slice.
+113
+00:08:14.958 --> 00:08:16.315
+Partial parties are allowed — this 4/6 Mid build is legal.
 
-199
-00:11:30.060 --> 00:11:33.491
-Submit starts from any saved build — here a partial 4-of-6 Mid party.
+114
+00:08:16.315 --> 00:08:23.068
+Describe: title, credit, era, tags, summary and strategy.
 
-200
-00:11:33.491 --> 00:11:34.609
-Partial parties of 1–6 creatures are allowed when they are legal.
+115
+00:08:23.068 --> 00:08:27.425
+The Checks rail turns from blockers to ticks as fields fill.
 
-201
-00:11:34.609 --> 00:11:38.950
-Or paste a share code, link or JSON export instead.
+116
+00:08:30.900 --> 00:08:32.455
+The live preview shows the Public card exactly as readers will see it.
 
-202
-00:11:38.950 --> 00:11:42.670
-Fill the public card: credit name, era, tags, short summary and strategy.
-
-203
-00:11:42.670 --> 00:11:44.576
-Watch the Checks rail: blockers turn into ticks as fields are filled.
-
-204
-00:11:44.576 --> 00:11:49.911
-The strategy field wants setup, turn order, gear priorities and caveats.
-
-205
-00:11:49.911 --> 00:11:53.484
-Open More commentary for optional guide sections and content notes.
-
-206
-00:11:53.484 --> 00:11:56.650
-Toggle Public card and Reviewer snapshot in the live preview.
-
-207
-00:11:56.650 --> 00:11:58.857
-The live preview shows the Public card exactly as reviewers will see it.
-
-208
-00:11:58.857 --> 00:12:02.578
+117
+00:08:32.455 --> 00:08:34.963
 Switch to Reviewer snapshot for full commentary and provenance.
 
-209
-00:12:02.578 --> 00:12:05.075
-Scroll on for the full slot snapshot and validation issues.
-
-210
-00:12:05.075 --> 00:12:08.350
-The GitHub issue and packet are public — never include private details.
-
-211
-00:12:08.350 --> 00:12:11.269
-Preflight green? Copy the packet and open the GitHub issue form.
-
-212
-00:12:11.269 --> 00:12:12.570
-The packet carries metadata, public credit, commentary and the build snapshot.
-
-213
-00:12:12.570 --> 00:12:17.053
+118
+00:08:34.963 --> 00:08:40.576
 Open Packet JSON preview to inspect exactly what gets posted.
 
-214
-00:12:17.053 --> 00:12:19.963
-Nothing publishes automatically: the issue is the public review thread.
+119
+00:08:44.100 --> 00:08:47.593
+Preflight green? Copy the packet, save a local receipt and open the prefilled GitHub issue.
 
-215
-00:12:19.963 --> 00:12:21.850
-Shared builds starts empty — no seeded records, nothing publishes without owner review.
+120
+00:08:47.593 --> 00:08:49.099
+Packet copied — finish on GitHub; the packet JSON is the source of truth.
 
-216
-00:12:23.850 --> 00:12:26.952
-On a 390-pixel phone, the same app reflows: compact toolbars and roomy saved cards.
+121
+00:08:49.099 --> 00:08:54.263
+Revisiting the build shows the local In review receipt — and blocks an exact duplicate.
 
-217
-00:12:26.952 --> 00:12:29.287
-Five bottom tabs: Builds, Compare, Codex, Data and Tutorial.
+122
+00:08:59.501 --> 00:09:04.875
+Settings is a hub drawer with nine sections, from backup to shortcuts and updates.
 
-218
-00:12:29.287 --> 00:12:33.381
-Tap Tutorial for cuts, chapters, quick start and downloads.
+123
+00:09:04.875 --> 00:09:11.212
+Change a default and it saves immediately for Numbers, Optimize and Compare.
 
-219
-00:12:33.381 --> 00:12:37.250
-Everything fits without horizontal scroll — cuts, chapters and quick start.
+124
+00:09:14.500 --> 00:09:20.528
+Ctrl+K opens the command palette: pages, builds, creatures and commands.
 
-220
-00:12:37.250 --> 00:12:39.464
+125
+00:09:20.528 --> 00:09:22.587
+Jumping to Compare — the same pages are reachable from the topbar.
+
+126
+00:09:22.587 --> 00:09:25.056
+Tutorial page: two cuts, chapters, quick start and transcript — no autoplay.
+
+127
+00:09:30.800 --> 00:09:33.690
+On a 390-pixel phone the same app reflows: dense rows and a concise toolbar.
+
+128
+00:09:33.690 --> 00:09:38.212
+Three bottom tabs: Builds, Compare and Codex — Tutorial lives in the Home toolbar.
+
+129
+00:09:38.212 --> 00:09:39.819
+Tutorial keeps two cuts, chapters, quick start and downloads without horizontal scroll.
+
+130
+00:09:43.300 --> 00:09:45.511
 Install Atlas as a PWA — the app shell and core data are precached for offline use.
 
-221
-00:12:39.464 --> 00:12:42.208
-The mobile Workbench keeps the party rail, six sections and drawers.
+131
+00:09:45.511 --> 00:09:48.599
+The mobile Workbench keeps roster rows, trait slots and row More gear.
 
-222
-00:12:42.208 --> 00:12:43.580
-25 precache entries cover the shell and data; sprites load on demand.
-
-223
-00:12:43.580 --> 00:12:45.750
-Tutorial videos stay online — nothing heavy is forced into the install.
+132
+00:09:48.599 --> 00:09:50.519
+Sprites load on demand; Tutorial videos stay online — nothing heavy is forced into the install.

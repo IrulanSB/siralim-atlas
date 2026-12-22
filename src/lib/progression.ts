@@ -7,7 +7,7 @@
  * preserving the current build's id/name/createdAt/user notes/slot ids.
  */
 import type {
-  AppData, AtlasGuideStageId, Build, DataIndexes, GemPlan, PartySlot, RelicPlan, ValidationIssue,
+  AppData, Build, DataIndexes, GemPlan, PartySlot, RelicPlan, ValidationIssue,
 } from './types';
 import {
   artifactCost, artifactTierRules, createEmptySlot, defaultGemSlots, makeEmptyArtifact, makeEmptyGem, makeEmptyNether,
@@ -15,14 +15,11 @@ import {
 } from './build';
 import { NETHER_RARITY_SPELL_COST, NETHER_RARITY_TRAIT_COST } from './maximize';
 import { normalizePerkOrder } from './perkOrder';
-import {
-  ATLAS_STAGE_META, ATLAS_STAGE_RD_BANDS, STAGE_ENVELOPES, buildsShareLoadout, isAtlasGuideStageId,
-  loadoutFingerprint, stageEnvelopeSummary, stageEnvelopeViolations,
-} from './atlasGuides';
+import { buildsShareLoadout, loadoutFingerprint } from './stagePresets';
 
 export {
   ATLAS_STAGE_META, ATLAS_STAGE_RD_BANDS, STAGE_ENVELOPES, stageEnvelopeSummary, stageEnvelopeViolations,
-} from './atlasGuides';
+} from './stagePresets';
 
 export type UpgradeCategory =
   | 'specialization'
@@ -1215,11 +1212,6 @@ export function expandPrerequisites(
 // Applying selected actions
 // ---------------------------------------------------------------------------
 export interface ApplyUpgradeOptions {
-  /**
-   * Guide origin to stamp when the applied result exactly matches the target loadout.
-   * Defaults to the target build's own originGuideId/originStageId when present; pass null to skip.
-   */
-  targetOrigin?: { guideId: string; stageId: AtlasGuideStageId } | null;
   /** Override updatedAt for deterministic tests; defaults to now. */
   now?: string | Date;
 }
@@ -1393,15 +1385,6 @@ export function applyUpgradeActions(
   const errors = validation.filter((v) => v.severity === 'error').map((v) => v.message);
   const warnings = validation.filter((v) => v.severity === 'warning');
   const exact = buildsShareLoadout(build, target, data);
-
-  const defaultOrigin = target.originGuideId && isAtlasGuideStageId(target.originStageId)
-    ? { guideId: target.originGuideId, stageId: target.originStageId }
-    : null;
-  const targetOrigin = opts.targetOrigin !== undefined ? opts.targetOrigin : defaultOrigin;
-  if (exact && targetOrigin) {
-    build.originGuideId = targetOrigin.guideId;
-    build.originStageId = targetOrigin.stageId;
-  }
 
   return {
     build,

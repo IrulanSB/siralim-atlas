@@ -1,9 +1,13 @@
 import type { PartySlot, SourceClaim } from '../../lib/types';
 
-/** Which editor the center column shows: a party slot index (0–5) or the team/overview panel. */
+/** Which editor the main workspace shows: the Sheet (roster + docked panel) or Team rules. */
 export type ActiveSlot = number | 'team';
 
-export type AsideTab = 'sources' | 'checks' | 'advisor';
+/** Tabs inside the docked Inspector panel. */
+export type AsideTab = 'inspector' | 'advisor' | 'checks' | 'sources';
+
+/** Trait slot kinds shown side-by-side on every roster row. */
+export type TraitSlotKind = 'innate' | 'fused' | 'artifact';
 
 /** A focused source card: opened from a "Sources" button inside the editor. */
 export interface SourceFocus {
@@ -12,7 +16,7 @@ export interface SourceFocus {
   claims: SourceClaim[];
 }
 
-/** Which field the shared Picker modal is currently editing. */
+/** Which field the docked picker is currently editing. */
 export type PickerRequest = (
   | { kind: 'creature'; slotIndex: number }
   | { kind: 'fusion'; slotIndex: number }

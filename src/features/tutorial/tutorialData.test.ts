@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import metaJson from '../../../public/data/meta.json';
-import guidesJson from '../../../public/data/atlasGuides.json';
 import {
-  CUT_IDS, CUT_SHORT_TAGLINES, DEFAULT_CUT, EXTERNAL_LINKS, GUIDE_FACTS, QUICK_START_STEPS, TIMELINE,
+  CUT_IDS, CUT_SHORT_TAGLINES, DEFAULT_CUT, EXTERNAL_LINKS, QUICK_START_STEPS, TIMELINE,
   chapterAtTime, chapterById, clampSeek, downloadsForCut, formatBytes, formatTime, getCut, isCutId, mediaUrl,
-  parseCutParam, resolveTutorialQuery, transcriptLineCount, tutorialHref,
+  parseCutParam, resolveTutorialQuery, sanitizeTutorialRoute, transcriptLineCount, tutorialHref,
 } from './tutorialData';
 
 describe('tutorial helpers', () => {
@@ -12,8 +10,8 @@ describe('tutorial helpers', () => {
     expect(formatTime(0)).toBe('0:00');
     expect(formatTime(59.99)).toBe('0:59');
     expect(formatTime(60)).toBe('1:00');
-    expect(formatTime(270)).toBe('4:30');
-    expect(formatTime(770)).toBe('12:50');
+    expect(formatTime(210)).toBe('3:30');
+    expect(formatTime(600)).toBe('10:00');
     expect(formatTime(-5)).toBe('0:00');
     expect(formatTime(Number.NaN)).toBe('0:00');
   });
@@ -43,12 +41,12 @@ describe('tutorial helpers', () => {
 
   it('looks up chapters by id and clamps seeks', () => {
     const chapters = getCut('highlight').chapters;
-    expect(chapterById(chapters, 'workbench')?.title).toMatch(/Workbench/);
+    expect(chapterById(chapters, 'workbench')?.title).toMatch(/Sheet, traits & fusion/);
     expect(chapterById(chapters, 'missing')).toBeNull();
     expect(chapterById(chapters, null)).toBeNull();
-    expect(clampSeek(-10, 270)).toBe(0);
-    expect(clampSeek(500, 270)).toBeCloseTo(269.95, 5);
-    expect(clampSeek(30, 270)).toBe(30);
+    expect(clampSeek(-10, 210)).toBe(0);
+    expect(clampSeek(500, 210)).toBeCloseTo(209.95, 5);
+    expect(clampSeek(30, 210)).toBe(30);
     expect(clampSeek(12, Number.NaN)).toBe(12);
   });
 
@@ -116,11 +114,11 @@ describe('tutorial helpers', () => {
 describe('tutorial timeline data', () => {
   it('ships both cuts with the exact target durations and stable asset names', () => {
     expect(TIMELINE.cuts.highlight.label).toBe('Feature Tour');
-    expect(TIMELINE.cuts.highlight.duration).toBe(270);
-    expect(TIMELINE.cuts.highlight.durationLabel).toBe('4:30');
+    expect(TIMELINE.cuts.highlight.duration).toBe(210);
+    expect(TIMELINE.cuts.highlight.durationLabel).toBe('3:30');
     expect(TIMELINE.cuts.full.label).toBe('Complete Tutorial');
-    expect(TIMELINE.cuts.full.duration).toBe(770);
-    expect(TIMELINE.cuts.full.durationLabel).toBe('12:50');
+    expect(TIMELINE.cuts.full.duration).toBe(600);
+    expect(TIMELINE.cuts.full.durationLabel).toBe('10:00');
 
     for (const id of CUT_IDS) {
       const cut = getCut(id);
@@ -159,29 +157,35 @@ describe('tutorial timeline data', () => {
     }
   });
 
-  it('links every chapter to a real, non-demo app route', () => {
+  it('links every chapter to a live app route (retired recorded routes remapped)', () => {
     const validRoutes = [
-      /^\/$/, /^\/\?tab=guides$/, /^\/compare$/, /^\/codex$/, /^\/data$/, /^\/submit$/, /^\/tutorial$/,
-      /^\/guides\/[a-z0-9-]+(\/(early|mid|late|gate|endgame))?$/,
+      /^\/$/, /^\/compare$/, /^\/codex$/, /^\/codex\?tab=data$/, /^\/tutorial$/,
     ];
     for (const id of CUT_IDS) {
       for (const ch of getCut(id).chapters) {
         expect(ch.route.startsWith('/'), `${id}/${ch.id} route`).toBe(true);
         expect(ch.route, 'no demo build ids in chapter links').not.toMatch(/demo_|\/build\//);
+        expect(ch.route, 'no retired guide routes').not.toMatch(/^\/guides/);
+        expect(ch.route, 'no legacy data/submit routes').not.toMatch(/^\/(?:data|submit)(?:[?#]|$)/);
         expect(validRoutes.some((r) => r.test(ch.route)), `${id}/${ch.id} -> ${ch.route}`).toBe(true);
         expect(ch.linkLabel.length).toBeGreaterThan(2);
       }
     }
+    expect(sanitizeTutorialRoute('/guides/hell-knight-infernal-vanguard/endgame')).toBe('/');
+    expect(sanitizeTutorialRoute('/?tab=guides')).toBe('/');
+    expect(sanitizeTutorialRoute('/data')).toBe('/codex?tab=data');
+    expect(sanitizeTutorialRoute('/submit')).toBe('/');
+    expect(sanitizeTutorialRoute('/codex')).toBe('/codex');
   });
 
-  it('keeps highlight chapter ids a subset aligned with full chapters', () => {
+  it('ships the shorter cuts with the expected chapter ids', () => {
     const fullIds = new Set(getCut('full').chapters.map((c) => c.id));
     for (const ch of getCut('highlight').chapters) {
       expect(fullIds.has(ch.id), `highlight/${ch.id} missing from full`).toBe(true);
     }
-    expect(getCut('highlight').chapters.map((c) => c.id)).toEqual(['start', 'builds', 'workbench', 'numbers', 'compare', 'playbook', 'submit']);
+    expect(getCut('highlight').chapters.map((c) => c.id)).toEqual(['start', 'builds', 'workbench', 'numbers', 'compare', 'optimize', 'playbook', 'codex', 'submit']);
     expect(getCut('full').chapters.map((c) => c.id)).toEqual([
-      'start', 'builds', 'guides', 'workbench', 'upgrade', 'numbers', 'optimize', 'compare', 'playbook', 'codex', 'data', 'submit', 'mobile',
+      'start', 'builds', 'workbench', 'numbers', 'compare', 'optimize', 'upgrade', 'playbook', 'codex', 'data', 'submit', 'extras', 'mobile',
     ]);
   });
 
@@ -206,31 +210,21 @@ describe('tutorial timeline data', () => {
   it('provides five short quick-start steps on stable routes and short cut taglines', () => {
     expect(QUICK_START_STEPS).toHaveLength(5);
     expect(QUICK_START_STEPS.map((s) => s.title)).toEqual([
-      'Pick a guide', 'Save or import', 'Shape the party', 'Test and optimize', 'Upgrade and submit',
+      'Pick or import a build', 'Pick a specialization', 'Fill traits and fuse inline', 'Simulate and replay', 'Playbook and submit',
     ]);
     for (const step of QUICK_START_STEPS) {
       expect(step.title.length).toBeGreaterThan(5);
       expect(step.text.split(/\s+/).length).toBeLessThanOrEqual(10);
       expect(step.text.endsWith('.')).toBe(true);
-      expect(step.route?.startsWith('/'), `${step.title} route`).toBe(true);
-      expect((step.linkLabel ?? '').length).toBeGreaterThan(2);
+      if (step.route) {
+        expect(step.route.startsWith('/'), `${step.title} route`).toBe(true);
+        expect(step.route).not.toMatch(/^\/guides|^\/data$|^\/submit$/);
+        expect((step.linkLabel ?? '').length).toBeGreaterThan(2);
+      }
     }
     expect(CUT_SHORT_TAGLINES).toEqual({ highlight: 'Quick tour', full: 'Full walkthrough' });
-    expect(transcriptLineCount(getCut('highlight'))).toBe(81);
-    expect(transcriptLineCount(getCut('full'))).toBe(223);
-  });
-
-  it('matches the published data counts quoted by the tutorial copy', () => {
-    const meta = metaJson as { counts: Record<string, number> };
-    const guides = guidesJson as { guides: { stages?: unknown[] }[] };
-    const stages = guides.guides.reduce((n, g) => n + (g.stages?.length ?? 0), 0);
-    expect(guides.guides).toHaveLength(GUIDE_FACTS.guides);
-    expect(stages).toBe(GUIDE_FACTS.stages);
-    expect(meta.counts.creatures).toBe(GUIDE_FACTS.creatures);
-    expect(meta.counts.spells).toBe(GUIDE_FACTS.spells);
-    expect(meta.counts.scenarios).toBe(GUIDE_FACTS.scenarios);
-    expect(meta.counts.sharedBuilds).toBe(0);
-    expect(meta.counts.atlasGuides).toBe(GUIDE_FACTS.guides);
+    expect(transcriptLineCount(getCut('highlight'))).toBe(73);
+    expect(transcriptLineCount(getCut('full'))).toBe(132);
   });
 
   it('exposes the expected external links', () => {

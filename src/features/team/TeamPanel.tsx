@@ -120,9 +120,11 @@ export interface TeamPanelProps {
   onRunMax?: (actionId: MaximizeOptionId) => void;
   /** One-shot pulse after a bulk maximize action so the affected list plays sweep feedback. */
   maxPulse?: MaxPulse | null;
+  /** Opens the Workbench's compact SpecChooser (falls back to the in-panel picker when omitted). */
+  onChooseSpec?: () => void;
 }
 
-export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
+export function TeamPanel({ build, onRunMax, maxPulse, onChooseSpec }: TeamPanelProps) {
   const { data, index } = useAppData();
   const { updateBuild } = useBuilds();
   const update = (updater: (b: Build) => Build) => updateBuild(build.id, updater);
@@ -750,7 +752,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
                   </div>
                 </div>
                 <div className="team-row-actions">
-                  <Button size="sm" variant="gold" className="motion-press" onClick={() => setSpecPickerOpen(true)}>Change</Button>
+                  <Button size="sm" variant="gold" className="motion-press" onClick={() => (onChooseSpec ? onChooseSpec() : setSpecPickerOpen(true))}>Change</Button>
                   <Button size="sm" variant="ghost" onClick={clearSpec}>Clear</Button>
                 </div>
               </div>
@@ -768,7 +770,7 @@ export function TeamPanel({ build, onRunMax, maxPulse }: TeamPanelProps) {
                     : 'Pick one to open its perk tree and Anointments.'}
                 </p>
               </div>
-              <Button variant="primary" onClick={() => setSpecPickerOpen(true)}>
+              <Button variant="primary" onClick={() => (onChooseSpec ? onChooseSpec() : setSpecPickerOpen(true))}>
                 <Sparkles size={15} aria-hidden="true" /> Choose specialization
               </Button>
             </div>

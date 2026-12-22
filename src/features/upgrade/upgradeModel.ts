@@ -1,34 +1,26 @@
 /**
  * Upgrade planner model helpers (pure, unit-testable):
- * target build conversion, initial target resolution (query → persisted → origin/spec default),
- * target change / revision degradation, action grouping, selection with prerequisite expansion
- * and cascade unchecking, and cost chip formatting.
+ * target build conversion + paste parsing, saved/shared/pasted target state, action grouping,
+ * selection with prerequisite expansion, quick presets, slot filtering, grouped cost totals and
+ * cost chip formatting.
+ *
+ * Upgrade targets are Saved builds, Shared builds, or a pasted share code / import link / exported
+ * build JSON. Atlas guide targets were retired from this page.
  */
-import type {
-  AppData, AtlasGuideRecord, AtlasGuideStage, AtlasGuideStageId, Build, DataIndexes, SharedBuildRecord,
-} from '../../lib/types';
-import { ATLAS_STAGE_META, atlasGuideStage, buildsShareLoadout, evidenceLabel, resolveGuideOrigin, stageLabelFor } from '../../lib/atlasGuides';
+import type { AppData, Build, DataIndexes, SharedBuildRecord } from '../../lib/types';
+import { buildsShareLoadout } from '../../lib/stagePresets';
+import { migrateLegacyBuild } from '../../lib/buildMigration';
+import { decodeBuild } from '../../lib/codec';
 import {
   expandPrerequisites, upgradePlanSummary,
   type ApplyUpgradeResult, type UpgradeAction, type UpgradeCategory, type UpgradeCostDelta, type UpgradeCostTotals,
   type UpgradePlan, type UpgradePlanSummary,
 } from '../../lib/progression';
-import { sharedBuildEntry, sharedBuildsOf } from '../../lib/sharedBuilds';
-import type { AtlasPlanTargetSelection } from './upgradeLinks';
+import { sharedBuildEntry, sharedBuildsOf, sharedSpecLabel } from '../../lib/sharedBuilds';
 
 // ---------------------------------------------------------------------------
 // Target model
 // ---------------------------------------------------------------------------
-export interface AtlasUpgradeTarget {
-  kind: 'atlas';
-  key: string;
-  guide: AtlasGuideRecord;
-  stage: AtlasGuideStage;
-  build: Build;
-  label: string;
-  sublabel: string;
-}
-
 export interface SavedUpgradeTarget {
   kind: 'saved';
   key: string;
@@ -46,28 +38,23 @@ export interface SharedUpgradeTarget {
   sublabel: string;
 }
 
-export type UpgradeTarget = AtlasUpgradeTarget | SavedUpgradeTarget | SharedUpgradeTarget;
+export interface PastedUpgradeTarget {
+  kind: 'pasted';
+  key: string;
+  build: Build;
+  label: string;
+  sublabel: string;
+}
+
+export type UpgradeTarget = SavedUpgradeTarget | SharedUpgradeTarget | PastedUpgradeTarget;
 
 export type UpgradeTargetState =
-  | { kind: 'atlas'; guideId: string; stageId: AtlasGuideStageId }
   | { kind: 'saved'; buildId: string }
-  | { kind: 'shared'; recordId: string };
+  | { kind: 'shared'; recordId: string }
+  | { kind: 'pasted'; build: Build };
 
 export function targetKey(target: UpgradeTarget): string {
   return target.key;
-}
-
-export function buildAtlasTarget(guide: AtlasGuideRecord, stage: AtlasGuideStage): AtlasUpgradeTarget {
-  const meta = ATLAS_STAGE_META[stage.id];
-  return {
-    kind: 'atlas',
-    key: `atlas:${guide.id}:${stage.id}`,
-    guide,
-    stage,
-    build: stage.build,
-    label: guide.name,
-    sublabel: `${meta.label} · ${meta.band} · RD target ${stage.rdTarget}`,
-  };
 }
 
 export function buildSavedTarget(build: Build): SavedUpgradeTarget {
@@ -98,28 +85,92 @@ export function buildSharedTarget(record: SharedBuildRecord): SharedUpgradeTarge
   };
 }
 
-/** Origin stamped by applyUpgradeActions when the result exactly matches the target (null = don't stamp). */
-export function targetOriginFor(target: UpgradeTarget): { guideId: string; stageId: AtlasGuideStageId } | null {
-  if (target.kind === 'atlas') return { guideId: target.guide.id, stageId: target.stage.id };
-  const originGuideId = typeof target.build.originGuideId === 'string' && target.build.originGuideId.trim()
-    ? target.build.originGuideId.trim()
-    : null;
-  const originStageId = target.build.originStageId;
-  if (originGuideId && originStageId && ATLAS_STAGE_META[originStageId]) {
-    return { guideId: originGuideId, stageId: originStageId };
+/** Wrap a decoded/imported build snapshot as a pasted upgrade target. */
+export function buildPastedTarget(build: Build, label?: string | null): PastedUpgradeTarget {
+  const name = (label ?? build.name ?? '').trim() || 'Pasted build';
+  const keyPart = (build.id || '').trim() || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'build';
+  return {
+    kind: 'pasted',
+    key: `pasted:${keyPart}`,
+    build,
+    label: name,
+    sublabel: 'Pasted share code / JSON',
+  };
+}
+
+export interface ParsedUpgradeTargetResult {
+  target: PastedUpgradeTarget | null;
+  error: string | null;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function looksLikeBuildJson(value: Record<string, unknown>): boolean {
+  return Array.isArray(value.party)
+    || typeof value.specializationId === 'string'
+    || typeof value.dataVersion === 'string'
+    || 'perkRanks' in value
+    || 'anointments' in value
+    || 'relics' in value
+    || 'cardTargets' in value
+    || 'guildTargets' in value;
+}
+
+/**
+ * Parse pasted input as an upgrade target. Accepts:
+ *  - a share code (`SA1…`),
+ *  - a share/import link containing `#/import/SA1…` (or `?code=SA1…`),
+ *  - exported build JSON (`{ … }`, Atlas build JSON).
+ * Uses the shared codec + legacy migration helpers. Returns a clear inline error when invalid.
+ */
+export function parseUpgradeTargetPaste(
+  rawInput: string,
+  data: AppData,
+  index: DataIndexes,
+): ParsedUpgradeTargetResult {
+  const raw = (rawInput ?? '').trim();
+  if (!raw) {
+    return { target: null, error: 'Paste a share code, import link, or build JSON first.' };
   }
-  return null;
+  if (raw.startsWith('{')) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { target: null, error: 'That JSON could not be parsed. Check for missing quotes or braces.' };
+    }
+    if (!isPlainObject(parsed) || !looksLikeBuildJson(parsed)) {
+      return { target: null, error: 'This JSON does not look like a Siralim Atlas build.' };
+    }
+  }
+  let decoded: ReturnType<typeof decodeBuild>;
+  try {
+    decoded = decodeBuild(raw, data, index);
+  } catch {
+    return { target: null, error: 'That code could not be decoded. It may be truncated or from a different app.' };
+  }
+  if (!decoded.build) {
+    return { target: null, error: decoded.error ?? 'Could not read that build.' };
+  }
+  let migrated: Build;
+  try {
+    migrated = migrateLegacyBuild(decoded.build) ?? decoded.build;
+  } catch {
+    return { target: null, error: 'That build could not be migrated for importing.' };
+  }
+  return { target: buildPastedTarget(migrated), error: null };
 }
 
 export function targetCoalesceKey(target: UpgradeTarget): string {
-  if (target.kind === 'atlas') return `upgrade:${target.guide.slug}:${target.stage.id}`;
   if (target.kind === 'saved') return `upgrade:saved:${target.build.id}`;
-  return `upgrade:shared:${target.record.id}`;
+  if (target.kind === 'shared') return `upgrade:shared:${target.record.id}`;
+  return `upgrade:pasted:${target.key.slice('pasted:'.length)}`;
 }
 
 /** Short target name used in copy names and notices. */
 export function targetShortName(target: UpgradeTarget): string {
-  if (target.kind === 'atlas') return `${target.guide.name} · ${ATLAS_STAGE_META[target.stage.id].label}`;
   return target.label;
 }
 
@@ -129,258 +180,55 @@ export function upgradeCopyName(buildName: string, target: UpgradeTarget, hasCha
   return raw.length > 80 ? `${raw.slice(0, 77).trimEnd()}…` : raw;
 }
 
+/** Return `base` if unused, otherwise append " (2)", " (3)"… (case-insensitive). */
+export function uniqueUpgradeName(existingNames: Iterable<string>, base: string): string {
+  const cleaned = (base || '').trim() || 'Untitled build';
+  const existing = new Set<string>();
+  for (const name of existingNames) existing.add(String(name ?? '').trim().toLowerCase());
+  if (!existing.has(cleaned.toLowerCase())) return cleaned;
+  let n = 2;
+  while (existing.has(`${cleaned} (${n})`.toLowerCase())) n += 1;
+  return `${cleaned} (${n})`;
+}
+
 /**
- * Finalize a preview/applied build: when exact, stamp the target's Atlas/shared origin (or clear a stale
- * Atlas origin for a plain target); when partial, keep the original origin so the copy stays attributed
- * as locally edited.
+ * Finalize a preview/applied build: when exact, stamp the shared-build origin (or clear a stale
+ * shared origin for a plain target); when partial, keep the original origin so the copy stays
+ * attributed as locally edited.
  */
 export function finalizeUpgradeBuild(result: ApplyUpgradeResult, target: UpgradeTarget): Build {
   const next: Build = { ...result.build };
   if (result.exact) {
-    const origin = targetOriginFor(target);
-    if (origin) {
-      next.originGuideId = origin.guideId;
-      next.originStageId = origin.stageId;
-      delete next.originSharedId;
-    } else {
-      delete next.originGuideId;
-      delete next.originStageId;
-      if (target.kind === 'shared') next.originSharedId = target.record.id;
-      else if (target.build.originSharedId) next.originSharedId = target.build.originSharedId;
-      else delete next.originSharedId;
-    }
+    if (target.kind === 'shared') next.originSharedId = target.record.id;
+    else if (target.build.originSharedId) next.originSharedId = target.build.originSharedId;
+    else delete next.originSharedId;
   }
   return next;
 }
 
-// ---------------------------------------------------------------------------
-// Guide selection & default target
-// ---------------------------------------------------------------------------
-export interface GuideOption {
-  guide: AtlasGuideRecord;
-  specMatched: boolean;
-}
-
-/** Atlas guides ordered for a build: specialization matches first, then other guides. */
-export function guideOptionsForBuild(guides: readonly AtlasGuideRecord[], build: Pick<Build, 'specializationId'>): GuideOption[] {
-  const specId = build.specializationId ?? null;
-  const matched: GuideOption[] = [];
-  const other: GuideOption[] = [];
-  for (const guide of guides) {
-    const specMatched = !!specId && guide.specializationId === specId;
-    (specMatched ? matched : other).push({ guide, specMatched });
-  }
-  return [...matched, ...other];
-}
-
-/** Guides of the library with valid stage objects. */
-export function guideStagesOf(guide: AtlasGuideRecord): AtlasGuideStage[] {
-  return Array.isArray(guide.stages) ? guide.stages.filter((s): s is AtlasGuideStage => !!s && !!ATLAS_STAGE_META[s.id]) : [];
-}
-
-export function nextGuideStageId(guide: AtlasGuideRecord, afterStageId: AtlasGuideStageId): AtlasGuideStageId | null {
-  const stages = guideStagesOf(guide);
-  const idx = stages.findIndex((s) => s.id === afterStageId);
-  if (idx < 0) return null;
-  return stages[idx + 1]?.id ?? null;
-}
-
-/**
- * Default stage for a guide and current build: the present stage after the build's matched/origin
- * stage when it belongs to this guide (or stays on the exact stage when already at the latest stage),
- * otherwise endgame when present.
- */
-export function defaultStageIdForGuide(
-  guide: AtlasGuideRecord,
-  build: Build,
-  data: AppData,
-  _index?: DataIndexes,
-): AtlasGuideStageId | null {
-  const stages = guideStagesOf(guide);
-  if (stages.length === 0) return null;
-  const origin = resolveGuideOrigin(build, data);
-  if (origin && origin.guide.id === guide.id && origin.stageId) {
-    const next = nextGuideStageId(guide, origin.stageId);
-    if (next) return next;
-    if (stages.some((s) => s.id === origin.stageId)) return origin.stageId;
-  }
-  const endgame = stages.find((s) => s.id === 'endgame');
-  return endgame?.id ?? stages[stages.length - 1].id;
-}
-
-function findGuide(guides: readonly AtlasGuideRecord[], idOrSlug: string | null | undefined): AtlasGuideRecord | null {
-  if (!idOrSlug) return null;
-  const direct = guides.find((g) => g.id === idOrSlug || g.slug === idOrSlug);
-  if (direct) return direct;
-  return guides.find((g) => g.id === `atlas:${idOrSlug}`) ?? null;
-}
-
-function stageForGuideOrFallback(
-  guide: AtlasGuideRecord,
-  requestedStage: string | null | undefined,
-  build: Build,
-  data: AppData,
-  index: DataIndexes,
-): { stage: AtlasGuideStage | null; fallbackNotice: string | null } {
-  const stages = guideStagesOf(guide);
-  if (stages.length === 0) return { stage: null, fallbackNotice: null };
-  const raw = typeof requestedStage === 'string' ? requestedStage.trim() : '';
-  if (raw) {
-    const direct = stages.find((s) => s.id === raw);
-    if (direct) return { stage: direct, fallbackNotice: null };
-  }
-  const defaultId = defaultStageIdForGuide(guide, build, data, index) ?? stages[0].id;
-  const stage = stages.find((s) => s.id === defaultId) ?? stages[0];
-  const fallbackNotice = raw
-    ? `Stage "${raw}" is not part of ${guide.name}; showing ${ATLAS_STAGE_META[stage.id].label}.`
-    : null;
-  return { stage, fallbackNotice };
-}
-
-export interface InitialUpgradeTargetInput {
-  queryGuide?: string | null;
-  queryStage?: string | null;
-  persisted?: AtlasPlanTargetSelection | null;
-  guides: readonly AtlasGuideRecord[];
-  build: Build;
-  data: AppData;
-  index: DataIndexes;
-}
-
-export interface InitialUpgradeTargetResult {
-  target: UpgradeTarget | null;
-  notice: string | null;
-  source: 'query' | 'persisted' | 'origin' | 'spec' | 'none';
-  guideId: string | null;
-  stageId: AtlasGuideStageId | null;
-}
-
-function defaultTargetForBuild(
-  guides: readonly AtlasGuideRecord[],
-  build: Build,
-  data: AppData,
-  index: DataIndexes,
-): { target: UpgradeTarget | null; source: 'origin' | 'spec' | 'none'; guideId: string | null; stageId: AtlasGuideStageId | null } {
-  if (guides.length === 0) return { target: null, source: 'none', guideId: null, stageId: null };
-  const origin = resolveGuideOrigin(build, data);
-  const originGuide = origin ? guides.find((g) => g.id === origin.guide.id) ?? null : null;
-  const guide = originGuide ?? guideOptionsForBuild(guides, build)[0]?.guide ?? guides[0];
-  const stageId = defaultStageIdForGuide(guide, build, data, index) ?? guideStagesOf(guide)[0]?.id ?? null;
-  const stage = stageId ? atlasGuideStage(guide, stageId) : null;
-  if (!guide || !stage) return { target: null, source: 'none', guideId: null, stageId: null };
-  return {
-    target: buildAtlasTarget(guide, stage),
-    source: originGuide ? 'origin' : 'spec',
-    guideId: guide.id,
-    stageId: stage.id,
-  };
-}
-
-/**
- * Resolve the initial target for the Upgrade page.
- * Priority: explicit query params → persisted per-build selection → origin/spec default.
- * Missing guides, invalid stages and changed guide revisions degrade to a sensible default with a notice.
- */
-export function resolveInitialUpgradeTarget(input: InitialUpgradeTargetInput): InitialUpgradeTargetResult {
-  const { guides, build, data, index } = input;
-  const queryGuide = typeof input.queryGuide === 'string' ? input.queryGuide.trim() : '';
-  const queryStage = typeof input.queryStage === 'string' ? input.queryStage.trim() : '';
-
-  if (queryGuide || queryStage) {
-    const guide = findGuide(guides, queryGuide);
-    if (guide) {
-      const { stage, fallbackNotice } = stageForGuideOrFallback(guide, queryStage, build, data, index);
-      if (stage) {
-        return {
-          target: buildAtlasTarget(guide, stage),
-          notice: fallbackNotice,
-          source: 'query',
-          guideId: guide.id,
-          stageId: stage.id,
-        };
-      }
-    }
-    const fallback = defaultTargetForBuild(guides, build, data, index);
-    const missingNotice = queryGuide
-      ? `Atlas guide "${queryGuide}" was not found; showing a different target.`
-      : `Stage "${queryStage}" is not part of this guide; showing the default target.`;
-    return { ...fallback, notice: missingNotice };
-  }
-
-  const persisted = input.persisted ?? null;
-  if (persisted) {
-    const guide = findGuide(guides, persisted.guideId);
-    if (!guide) {
-      const fallback = defaultTargetForBuild(guides, build, data, index);
-      return { ...fallback, notice: 'Saved upgrade target guide is no longer available; picked a new target.' };
-    }
-    const revisionChanged = persisted.guideRevision !== guide.revision;
-    if (revisionChanged) {
-      const stageId = defaultStageIdForGuide(guide, build, data, index) ?? guideStagesOf(guide)[0]?.id ?? null;
-      const stage = stageId ? atlasGuideStage(guide, stageId) : null;
-      if (stage) {
-        return {
-          target: buildAtlasTarget(guide, stage),
-          notice: `${guide.name} was updated since you last picked this target (revision ${persisted.guideRevision} → ${guide.revision}); showing ${ATLAS_STAGE_META[stage.id].label}.`,
-          source: 'persisted',
-          guideId: guide.id,
-          stageId: stage.id,
-        };
-      }
-    }
-    const requested = guideStagesOf(guide).find((s) => s.id === persisted.targetStageId) ?? null;
-    if (requested) {
-      return {
-        target: buildAtlasTarget(guide, requested),
-        notice: null,
-        source: 'persisted',
-        guideId: guide.id,
-        stageId: requested.id,
-      };
-    }
-    const stageId = defaultStageIdForGuide(guide, build, data, index) ?? guideStagesOf(guide)[0]?.id ?? null;
-    const stage = stageId ? atlasGuideStage(guide, stageId) : null;
-    if (stage) {
-      return {
-        target: buildAtlasTarget(guide, stage),
-        notice: `Stage "${persisted.targetStageId}" is no longer part of ${guide.name}; showing ${ATLAS_STAGE_META[stage.id].label}.`,
-        source: 'persisted',
-        guideId: guide.id,
-        stageId: stage.id,
-      };
-    }
-  }
-
-  const fallback = defaultTargetForBuild(guides, build, data, index);
-  return { ...fallback, notice: null };
-}
-
-/** Convert an explicit target state (from selectors) back to an UpgradeTarget, or null when vanished. */
+/** Convert an explicit target state (from selectors/paste) back to an UpgradeTarget, or null when vanished. */
 export function resolveTargetState(
   state: UpgradeTargetState | null,
-  guides: readonly AtlasGuideRecord[],
   builds: readonly Build[],
   data: AppData,
 ): UpgradeTarget | null {
   if (!state) return null;
-  if (state.kind === 'atlas') {
-    const guide = guides.find((g) => g.id === state.guideId) ?? null;
-    const stage = guide ? atlasGuideStage(guide, state.stageId) : null;
-    return guide && stage ? buildAtlasTarget(guide, stage) : null;
-  }
   if (state.kind === 'saved') {
     const found = builds.find((b) => b.id === state.buildId);
     return found ? buildSavedTarget(found) : null;
   }
-  const record = sharedBuildsOf(data).find((r) => r.id === state.recordId);
-  return record ? buildSharedTarget(record) : null;
+  if (state.kind === 'shared') {
+    const record = sharedBuildsOf(data).find((r) => r.id === state.recordId);
+    return record ? buildSharedTarget(record) : null;
+  }
+  return state.build ? buildPastedTarget(state.build) : null;
 }
 
 export function targetStateFromTarget(target: UpgradeTarget | null): UpgradeTargetState | null {
   if (!target) return null;
-  if (target.kind === 'atlas') return { kind: 'atlas', guideId: target.guide.id, stageId: target.stage.id };
   if (target.kind === 'saved') return { kind: 'saved', buildId: target.build.id };
-  return { kind: 'shared', recordId: target.record.id };
+  if (target.kind === 'shared') return { kind: 'shared', recordId: target.record.id };
+  return { kind: 'pasted', build: target.build };
 }
 
 /** Saved and Shared targets ordered for the picker: spec matches first. */
@@ -390,13 +238,10 @@ export interface BuildTargetOption {
 }
 
 export function buildTargetOptions(
-  guides: readonly AtlasGuideRecord[],
   builds: readonly Build[],
   data: AppData,
   specId: string | null,
 ): BuildTargetOption[] {
-  // Keep the guides param for API symmetry/future promotion; saved/shared are listed after guides separately.
-  void guides;
   const saved = builds.map((b) => ({ target: buildSavedTarget(b) as UpgradeTarget, specMatched: !!specId && b.specializationId === specId }));
   const shared = sharedBuildsOf(data).map((r) => ({
     target: buildSharedTarget(r) as UpgradeTarget,
@@ -404,6 +249,13 @@ export function buildTargetOptions(
   }));
   const ordered = (list: BuildTargetOption[]) => [...list.filter((o) => o.specMatched), ...list.filter((o) => !o.specMatched)];
   return [...ordered(saved), ...ordered(shared)];
+}
+
+export function targetSpecLabel(target: UpgradeTarget, index: DataIndexes): string {
+  if (target.kind === 'shared') return sharedSpecLabel(target.record);
+  const specId = target.build.specializationId;
+  if (!specId) return 'No specialization';
+  return index.specById.get(specId)?.name ?? 'Unknown specialization';
 }
 
 // ---------------------------------------------------------------------------
@@ -505,7 +357,115 @@ export function toggleUpgradeAction(
 }
 
 // ---------------------------------------------------------------------------
-// Categories & cost chips
+// Quick presets and slot filtering
+// ---------------------------------------------------------------------------
+export type UpgradePresetId = 'all' | 'non-destructive' | 'gear' | 'creatures-team' | 'none';
+
+export interface UpgradePresetDef {
+  id: UpgradePresetId;
+  label: string;
+  title: string;
+}
+
+export const UPGRADE_PRESETS: readonly UpgradePresetDef[] = [
+  { id: 'all', label: 'All', title: 'Select every upgrade action' },
+  { id: 'non-destructive', label: 'Non-destructive', title: 'Select actions that neither replace/remove content nor downgrade (including prerequisites)' },
+  { id: 'gear', label: 'Gear', title: 'Select artifact, Spell Gem and Nether Stone actions' },
+  { id: 'creatures-team', label: 'Creatures+team', title: 'Select creature/fusion and team-rule actions' },
+  { id: 'none', label: 'None', title: 'Clear the selection' },
+];
+
+export const UPGRADE_GEAR_CATEGORIES: readonly UpgradeCategory[] = [
+  'artifact-type', 'artifact-tier', 'artifact-extra', 'artifact-stat', 'artifact-trick', 'artifact-trait',
+  'artifact-spell', 'gem-spell', 'gem-tier', 'gem-property', 'gem-slots', 'nether',
+];
+
+export const UPGRADE_CREATURE_TEAM_CATEGORIES: readonly UpgradeCategory[] = [
+  'specialization', 'perk', 'perk-order', 'ascension', 'anointment', 'creature', 'fusion',
+  'relic', 'card', 'guild',
+];
+
+/**
+ * Deterministic raw selection set for a quick preset (`null` = all actions selected).
+ * - non-destructive: excludes both destructive and downgrade actions.
+ * - gear: all artifact / Spell Gem / Nether categories.
+ * - creatures-team: all creature / fusion / team-rule categories (the complement of gear).
+ */
+export function upgradePresetSelection(plan: UpgradePlan, preset: UpgradePresetId): Set<string> | null {
+  if (preset === 'all') return null;
+  if (preset === 'none') return new Set<string>();
+  if (preset === 'non-destructive') {
+    // Only keep actions whose full transitive prerequisite closure is non-destructive and non-downgrade,
+    // otherwise auto-selected prerequisites would reintroduce destructive/downgrade actions.
+    const byId = new Map(plan.actions.map((a) => [a.id, a]));
+    const safe: string[] = [];
+    for (const action of plan.actions) {
+      if (action.destructive || action.downgrade) continue;
+      const closure = expandPrerequisites(plan, [action.id]);
+      const closureSafe = closure.every((id) => {
+        const dep = byId.get(id);
+        return !!dep && !dep.destructive && !dep.downgrade;
+      });
+      if (closureSafe) safe.push(action.id);
+    }
+    return new Set(safe);
+  }
+  const categories = preset === 'gear' ? UPGRADE_GEAR_CATEGORIES : UPGRADE_CREATURE_TEAM_CATEGORIES;
+  const allowed = new Set<UpgradeCategory>(categories);
+  return new Set(plan.actions.filter((a) => allowed.has(a.category)).map((a) => a.id));
+}
+
+export type UpgradeSlotFilterId = 'all' | 'slot-1' | 'slot-2' | 'slot-3' | 'slot-4' | 'slot-5' | 'slot-6' | 'team';
+
+export interface UpgradeSlotFilterDef {
+  id: UpgradeSlotFilterId;
+  label: string;
+}
+
+export const UPGRADE_SLOT_FILTERS: readonly UpgradeSlotFilterDef[] = [
+  { id: 'all', label: 'All' },
+  { id: 'slot-1', label: 'Slot 1' },
+  { id: 'slot-2', label: 'Slot 2' },
+  { id: 'slot-3', label: 'Slot 3' },
+  { id: 'slot-4', label: 'Slot 4' },
+  { id: 'slot-5', label: 'Slot 5' },
+  { id: 'slot-6', label: 'Slot 6' },
+  { id: 'team', label: 'Team' },
+];
+
+/** Slot bucket for one action: slotIndex 0..5 → slot-N, otherwise team. */
+export function actionSlotFilter(action: Pick<UpgradeAction, 'slotIndex'>): Exclude<UpgradeSlotFilterId, 'all'> {
+  if (typeof action.slotIndex === 'number' && Number.isInteger(action.slotIndex) && action.slotIndex >= 0 && action.slotIndex < 6) {
+    return `slot-${action.slotIndex + 1}` as Exclude<UpgradeSlotFilterId, 'all'>;
+  }
+  return 'team';
+}
+
+export function actionMatchesSlotFilter(action: Pick<UpgradeAction, 'slotIndex'>, filter: UpgradeSlotFilterId): boolean {
+  return filter === 'all' || actionSlotFilter(action) === filter;
+}
+
+export function filterUpgradeActionsBySlot(
+  actions: readonly UpgradeAction[],
+  filter: UpgradeSlotFilterId,
+): UpgradeAction[] {
+  if (filter === 'all') return [...actions];
+  return actions.filter((a) => actionMatchesSlotFilter(a, filter));
+}
+
+/** Filter grouped actions by slot/team; empty groups are dropped, category order is preserved. */
+export function filterUpgradeGroupsBySlot(
+  groups: readonly UpgradeActionGroup[],
+  filter: UpgradeSlotFilterId,
+): UpgradeActionGroup[] {
+  if (filter === 'all') return groups.map((g) => ({ ...g, actions: [...g.actions] }));
+  return groups
+    .map((g) => ({ ...g, actions: g.actions.filter((a) => actionMatchesSlotFilter(a, filter)) }))
+    .filter((g) => g.actions.length > 0);
+}
+
+// ---------------------------------------------------------------------------
+// Categories, costs & grouping
 // ---------------------------------------------------------------------------
 export const UPGRADE_CATEGORY_ORDER: UpgradeCategory[] = [
   'specialization', 'perk', 'perk-order', 'ascension', 'anointment',
@@ -560,6 +520,24 @@ export function groupUpgradeActions(actions: readonly UpgradeAction[]): UpgradeA
     .map((cat) => ({ category: cat, label: UPGRADE_CATEGORY_LABELS[cat] ?? cat, actions: byCategory.get(cat)! }));
 }
 
+/** Sum modeled cost totals for any action list (unmodeled notes are deduped). */
+export function sumUpgradeCosts(actions: readonly UpgradeAction[]): UpgradeCostTotals {
+  return upgradePlanSummary(actions).cost;
+}
+
+/** Cost totals for the selected actions inside one group (empty selection → all zeros). */
+export function groupSelectedCosts(
+  group: UpgradeActionGroup,
+  effectiveSet: ReadonlySet<string> | null | undefined,
+): UpgradeCostTotals {
+  return sumUpgradeCosts(group.actions.filter((a) => !!effectiveSet && effectiveSet.has(a.id)));
+}
+
+/** Full cost totals for one group regardless of selection. */
+export function groupTotalCosts(group: UpgradeActionGroup): UpgradeCostTotals {
+  return sumUpgradeCosts(group.actions);
+}
+
 export interface UpgradeCostChip {
   key: 'brimstone' | 'piety' | 'perkPoints' | 'cardCopies' | 'guildRanks' | 'netherRarity';
   label: string;
@@ -599,12 +577,7 @@ export function actionWarningLabels(action: UpgradeAction): string[] {
   return out;
 }
 
-export function formatEvidenceForTarget(guide: AtlasGuideRecord): string {
-  return evidenceLabel(guide.evidence);
-}
-
 export function targetStageLabel(target: UpgradeTarget): string {
-  if (target.kind === 'atlas') return stageLabelFor(target.stage.id);
   return target.sublabel;
 }
 
