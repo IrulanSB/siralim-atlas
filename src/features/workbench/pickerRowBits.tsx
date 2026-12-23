@@ -1,12 +1,66 @@
 import React from 'react';
 import type { ReactNode } from 'react';
 import type { PickerItem } from '../../lib/types';
-import { hasGameIcon, resolveGameIconKey } from '../../lib/gameIcons';
+import { gameIconUrl, hasGameIcon, resolveGameIconKey, type IconKind } from '../../lib/gameIcons';
 import { pickerItemExtra, pickerSearchFields } from '../../lib/pickerUtils';
 import { highlightText, tokenizeQuery } from '../../lib/searchText';
 import { renderStatusText } from '../../lib/statusText';
 import { GameIcon } from '../../components/GameIcon';
 import { IconWell, klassSlug } from '../../components/obsidian';
+
+function resolveIconSrc(url: string): string {
+  if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(url) || url.startsWith('data:') || url.startsWith('blob:')) return url;
+  const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  return `${base}${url.replace(/^\//, '')}`;
+}
+
+/**
+ * Decorative inline game icon for picker surfaces (rows, chips, previews).
+ * Deliberately renders no native `title` tooltip: callers always pair it with visible
+ * text (or mark it aria-hidden), so the browser never pops a redundant tooltip.
+ */
+export function PickerGameIcon({
+  kind, id, size = 11, className = '',
+}: {
+  kind: IconKind;
+  id: string;
+  size?: number;
+  className?: string;
+}) {
+  const url = gameIconUrl(kind, id);
+  if (!url) return null;
+  return (
+    <span
+      className={`picker-inline-gi${className ? ` ${className}` : ''}`}
+      aria-hidden="true"
+      style={{ width: size, height: size }}
+    >
+      <img src={resolveIconSrc(url)} alt="" width={size} height={size} loading="lazy" draggable={false} />
+    </span>
+  );
+}
+
+/** Swap GameIcon leaves (which emit native title tooltips) for title-less picker icons. */
+function stripGameIconTitles(node: ReactNode): ReactNode {
+  if (Array.isArray(node)) {
+    return node.map((child, i) => <React.Fragment key={i}>{stripGameIconTitles(child)}</React.Fragment>);
+  }
+  if (!React.isValidElement<{ children?: ReactNode; kind?: IconKind; id?: string; size?: number; label?: string }>(node)) {
+    return node;
+  }
+  if (node.type === GameIcon) {
+    const { kind, id, size } = node.props;
+    return kind && id ? <PickerGameIcon kind={kind} id={id} size={size ?? 16} /> : null;
+  }
+  if (node.props.children == null) return node;
+  const children = React.Children.map(node.props.children, (child) => stripGameIconTitles(child));
+  return React.cloneElement(node, undefined, children);
+}
+
+/** Status-highlighted text with title-less inline icons for docked picker surfaces. */
+export function renderPickerStatusText(text: string, iconSize = 12): ReactNode {
+  return stripGameIconTitles(renderStatusText(text, { iconSize }));
+}
 
 const CLASS_NAMES = ['Chaos', 'Life', 'Death', 'Nature', 'Sorcery'] as const;
 const CLASS_PATTERNS: ReadonlyArray<{ name: string; re: RegExp }> = CLASS_NAMES.map((name) => ({
@@ -28,7 +82,7 @@ export function highlightNode(node: ReactNode, query: string): ReactNode {
 
 /** Render full trait/spell/effect text with inline status icons and search term highlights. */
 export function renderRichText(text: string, query: string): ReactNode {
-  const statusNodes = renderStatusText(text, { iconSize: 14 });
+  const statusNodes = renderPickerStatusText(text, 14);
   if (!query.trim()) return statusNodes;
   return highlightNode(statusNodes, query);
 }
@@ -53,7 +107,7 @@ export function badgeIconFor(label: string): ReactNode {
   if (!entry) return null;
   return (
     <span className="picker-badge-ico" aria-hidden="true">
-      <GameIcon kind={entry.kind} id={entry.id} size={11} animate="none" />
+      <PickerGameIcon kind={entry.kind} id={entry.id} size={10} />
     </span>
   );
 }
@@ -74,19 +128,19 @@ export function PickerRowIcon({ item, compact = true }: { item: PickerItem; comp
   let wellClass = 'picker-row-well';
   if (extras.icon && hasGameIcon(extras.icon.kind, extras.icon.id)) {
     wellClass += ` picker-row-well-${extras.icon.kind}`;
-    content = <GameIcon kind={extras.icon.kind} id={extras.icon.id} size={compact ? 15 : 22} animate="none" />;
+    content = <PickerGameIcon kind={extras.icon.kind} id={extras.icon.id} size={compact ? 15 : 22} />;
   } else if (klassSlug(klass)) {
     wellClass += ' picker-row-well-class';
-    content = <GameIcon kind="class" id={klass as string} size={compact ? 15 : 22} animate="none" />;
+    content = <PickerGameIcon kind="class" id={klass as string} size={compact ? 15 : 22} />;
   } else {
     const specKey = resolveGameIconKey('spec', item.id);
     const relicKey = specKey ? null : resolveGameIconKey('relic', item.id);
     if (specKey) {
       wellClass += ' picker-row-well-spec';
-      content = <GameIcon kind="spec" id={specKey} size={compact ? 15 : 22} animate="none" />;
+      content = <PickerGameIcon kind="spec" id={specKey} size={compact ? 15 : 22} />;
     } else if (relicKey) {
       wellClass += ' picker-row-well-relic';
-      content = <GameIcon kind="relic" id={relicKey} size={compact ? 15 : 22} animate="none" />;
+      content = <PickerGameIcon kind="relic" id={relicKey} size={compact ? 15 : 22} />;
     } else {
       wellClass += ' picker-row-well-plain';
       content = <span className="picker-row-glyph">{(item.title.trim().charAt(0) || '?').toUpperCase()}</span>;

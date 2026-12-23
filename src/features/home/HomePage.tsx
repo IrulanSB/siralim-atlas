@@ -195,7 +195,6 @@ export function SavedBuildRow({
         aria-expanded={menuOpen}
         aria-controls={`saved-card-menu-${b.id}`}
         aria-label={`More actions for ${b.name}`}
-        title="Share, Export JSON, Duplicate, Submit, Delete"
         onClick={() => onToggleMenu(b)}
       >
         <MoreHorizontal size={14} aria-hidden="true" />
@@ -230,7 +229,6 @@ export function SavedBuildRow({
             role="menuitem"
             to={`/build/${b.id}/submit`}
             className="card-menu-item home-submit-link home-submit-action"
-            title="Submit this build for owner review"
             aria-label={`Submit ${b.name} for review`}
             onClick={onCloseMenu}
           >
@@ -281,7 +279,6 @@ export function SavedBuildRow({
             <Link
               to={`/build/${b.id}`}
               className="build-card-title hl-name-link"
-              title={`${b.name} — open build (double-click the name to rename)`}
               onClick={(e) => onTitleClick(e, b)}
               onDoubleClick={(e) => onTitleDoubleClick(e, b)}
             >
@@ -291,7 +288,6 @@ export function SavedBuildRow({
               type="button"
               className="build-rename-btn hl-rename-btn"
               aria-label={`Rename ${b.name}`}
-              title="Rename build"
               onClick={(e) => { e.preventDefault(); e.stopPropagation(); onBeginRename(b); }}
             >
               <Pencil size={11} aria-hidden="true" />
@@ -301,7 +297,7 @@ export function SavedBuildRow({
       </div>
 
       <div className="hl-cell hl-col-spec" role="cell">
-        <span className="hl-spec-inline" title={specName}>
+        <span className="hl-spec-inline">
           <GameIcon kind="spec" id={b.specializationId || 'spec:deprived'} size={16} label={specName} />
           <span className="hl-spec-name">{specName}</span>
         </span>
@@ -313,24 +309,16 @@ export function SavedBuildRow({
 
       <div className="hl-cell hl-col-status" role="cell">
         {sum.error > 0 ? (
-          <Chip
-            tone="danger"
-            className="h-badge hl-chip hl-chip-error"
-            title={`${sum.error} legality error${sum.error === 1 ? '' : 's'}`}
-          >
+          <Chip tone="danger" className="h-badge hl-chip hl-chip-error">
             <XCircle size={10} aria-hidden="true" /> {sum.error} error{sum.error === 1 ? '' : 's'}
           </Chip>
         ) : (
-          <Chip tone="success" className="h-badge hl-chip hl-legal" title="No legality errors">
-            <span className="h-dot h-dot-ok" aria-hidden="true" /> Legal
+          <Chip tone="success" className="h-badge hl-chip hl-legal">
+            <span className="h-dot h-dot-ok" aria-hidden="true" /><span className="sr-only">No legality errors </span>Legal
           </Chip>
         )}
         {sum.warning > 0 && (
-          <Chip
-            tone="ember"
-            className="h-badge hl-chip hl-chip-warn"
-            title={`${sum.warning} validation warning${sum.warning === 1 ? '' : 's'}`}
-          >
+          <Chip tone="ember" className="h-badge hl-chip hl-chip-warn">
             <AlertTriangle size={10} aria-hidden="true" /> {sum.warning} warning{sum.warning === 1 ? '' : 's'}
           </Chip>
         )}
@@ -338,18 +326,20 @@ export function SavedBuildRow({
           <Chip
             tone={savedSubmissionTone(submissionStatus)}
             className={`h-badge hl-chip hl-submission-chip ${savedSubmissionChipClass(submissionStatus)}`}
-            title={submissionStatus === 'Approved'
-              ? 'A receipt on this device matches an approved Shared build'
-              : submissionStatus === 'In review'
-                ? 'Submitted from this device; awaiting review'
-                : submissionStatus === 'Needs changes'
-                  ? 'Reviewer requested changes; open Submissions to resubmit a revision'
-                  : 'Submission was declined; open Submissions for the reviewer note'}
           >
             <ShieldCheck size={10} aria-hidden="true" /> {submissionStatus}
+            <span className="sr-only">
+              {submissionStatus === 'Approved'
+                ? ' — a receipt on this device matches an approved Shared build'
+                : submissionStatus === 'In review'
+                  ? ' — submitted from this device; awaiting review'
+                  : submissionStatus === 'Needs changes'
+                    ? ' — reviewer requested changes; open Submissions to resubmit a revision'
+                    : ' — submission declined; open Submissions for the reviewer note'}
+            </span>
           </Chip>
         )}
-        <span className="hl-chip-quiet h-slots" title={`${filled} of 6 party slots filled`}>{filled}/6 slots</span>
+        <span className="hl-chip-quiet h-slots">{filled}/6 slots</span>
       </div>
 
       <div className={`hl-cell hl-col-origin${originEmpty ? ' is-empty' : ''}`} role="cell">
@@ -358,28 +348,24 @@ export function SavedBuildRow({
             tone="gold"
             className="h-badge hl-chip hl-origin-chip h-origin"
             icon={<Sparkles size={9} aria-hidden="true" />}
-            title={originInfo.tooltip}
           >
             <span className="hl-chip-label">{originInfo.chipLabel}</span>
+            <span className="sr-only"> — {originInfo.tooltip}</span>
           </Chip>
         )}
         {originInfo.edited && (
-          <Chip
-            tone="ember"
-            className="h-badge hl-chip hl-edited-chip h-edited"
-            title="This copy's loadout differs from its origin snapshot"
-          >
+          <Chip tone="ember" className="h-badge hl-chip hl-edited-chip h-edited">
             <span className="h-dot h-dot-amber" aria-hidden="true" /> Locally edited
           </Chip>
         )}
-        {originEmpty && <span className="hl-origin-local" title="Saved locally on this device">Local</span>}
+        {originEmpty && <span className="hl-origin-local">Local</span>}
       </div>
 
       <div className="hl-cell hl-col-updated" role="cell">
         <time
           className="hl-updated"
           dateTime={b.updatedAt || undefined}
-          title={`Updated ${formatDate(b.updatedAt)}`}
+          aria-label={`Updated ${formatDate(b.updatedAt)}`}
         >
           {shortUpdated(b.updatedAt)}
         </time>
@@ -387,7 +373,11 @@ export function SavedBuildRow({
 
       <div className="hl-cell hl-col-actions" role="cell">
         <div className="hl-actions lib-row-actions">
-          <Link to={`/build/${b.id}`} className="btn btn-sm btn-primary home-open-link" title={`Open ${b.name} in the workbench`}>
+          <Link
+            to={`/build/${b.id}`}
+            className="btn btn-sm btn-primary home-open-link"
+            aria-label={`Open ${b.name} in the workbench`}
+          >
             Open <ChevronRight size={12} aria-hidden="true" />
           </Link>
           {menu}
@@ -421,6 +411,7 @@ export function SharedBuildRow({ rec, tiles, position, vote, onSaveCopy }: Share
   const specLabel = sharedSpecLabel(rec);
   const shownVote = vote !== undefined ? vote : mergedVoteForShared(rec, null);
   const href = `/shared/${encodeURIComponent(sharedBuildRef(rec))}`;
+  const extraTags = rec.tags.slice(2).map(tagLabel);
   return (
     <article
       className="hl-row hl-tr hl-shared-row shared-row"
@@ -429,32 +420,28 @@ export function SharedBuildRow({ rec, tiles, position, vote, onSaveCopy }: Share
       style={{ '--i': position } as CSSProperties}
     >
       <div className="hl-cell hl-col-name" role="cell">
-        <Link to={href} className="lib-row-name hl-name-link" title="Open full shared build page">
+        <Link to={href} className="lib-row-name hl-name-link">
           {rec.name}
         </Link>
-        <span className="approved-badge" title={`Reviewed and approved by ${reviewer}`}>
+        <span className="approved-badge">
           <ShieldCheck size={10} aria-hidden="true" /> Approved
+          <span className="sr-only"> — reviewed and approved by {reviewer}</span>
         </span>
         <RevisionBadge rec={rec} />
-        {rec.experimental && <span className="shared-exp-tag" title="Experimental shared build">Experimental</span>}
+        {rec.experimental && <span className="shared-exp-tag">Experimental</span>}
       </div>
 
       <div className="hl-cell hl-col-byline" role="cell">
-        <span
-          className="lib-byline hl-byline-inner"
-          title={`Submitted by ${author} · Reviewed and approved by ${reviewer}`}
-        >
+        <span className="lib-byline hl-byline-inner">
           <strong>{specLabel}</strong><span className="hl-byline-stage"> · {stageLabel}</span> · {author} · {approvedDate}
         </span>
       </div>
 
       <div className="hl-cell hl-col-party" role="cell">
         <MiniParty tiles={tiles} />
-        <span
-          className={`shared-party-badge hl-party-count${partyBadge.partial ? ' is-partial' : ' is-full'}`}
-          title={partyBadge.text}
-        >
+        <span className={`shared-party-badge hl-party-count${partyBadge.partial ? ' is-partial' : ' is-full'}`}>
           {count}/6
+          {partyBadge.partial ? <span className="sr-only"> · {partyBadge.text}</span> : null}
         </span>
       </div>
 
@@ -465,14 +452,15 @@ export function SharedBuildRow({ rec, tiles, position, vote, onSaveCopy }: Share
       <div className="hl-cell hl-col-stage" role="cell">
         <span className={`stage-tag stage-${rec.stage}`}>{stageLabel}</span>
         {rec.rd != null && (
-          <span className="depth-tag" title="Reported Realm Depth">RD {rec.rd}</span>
+          <span className="depth-tag"><span className="sr-only">Reported Realm Depth </span>RD {rec.rd}</span>
         )}
         {rec.tags.length > 0 && (
           <span className="shared-tags-inline">
             {rec.tags.slice(0, 2).map((tag) => <span className="shared-tag" key={tag}>{tagLabel(tag)}</span>)}
             {rec.tags.length > 2 && (
-              <span className="shared-tag shared-tag-more" title={rec.tags.slice(2).map(tagLabel).join(', ')}>
+              <span className="shared-tag shared-tag-more">
                 +{rec.tags.length - 2}
+                {extraTags.length > 0 ? <span className="sr-only"> {extraTags.join(', ')}</span> : null}
               </span>
             )}
           </span>
@@ -481,7 +469,7 @@ export function SharedBuildRow({ rec, tiles, position, vote, onSaveCopy }: Share
 
       <div className="hl-cell hl-col-actions" role="cell">
         <div className="hl-actions lib-row-actions">
-          <Link to={href} className="btn btn-sm btn-gold shared-open-link" title={`Open ${rec.name}`}>
+          <Link to={href} className="btn btn-sm btn-gold shared-open-link" aria-label={`Open ${rec.name}`}>
             Open <ChevronRight size={12} aria-hidden="true" />
           </Link>
           <button type="button" className="btn btn-sm btn-ghost shared-save-copy-btn" onClick={() => onSaveCopy(rec)}>
@@ -501,7 +489,6 @@ export function HomeHeadActions({ onImport, onNew }: { onImport: () => void; onN
         to="/tutorial"
         className="btn btn-sm btn-ghost home-tutorial-link"
         aria-label="Open the Tutorial"
-        title="Tutorial: walkthrough and feature guide"
       >
         <GraduationCap size={13} aria-hidden="true" /><span className="home-act-label">Tutorial</span>
       </Link>
@@ -510,7 +497,6 @@ export function HomeHeadActions({ onImport, onNew }: { onImport: () => void; onN
         className="btn btn-ghost home-import-btn"
         onClick={onImport}
         aria-label="Import build"
-        title="Import a build from a share code, link or JSON file"
       >
         <Upload size={13} aria-hidden="true" /><span className="home-act-label">Import</span>
       </button>
@@ -1289,7 +1275,6 @@ export function HomePage() {
           type="button"
           className="btn btn-sm btn-ghost home-submissions-btn"
           onClick={openSubmissions}
-          title="Local submission receipts on this device"
         >
           <Inbox size={12} aria-hidden="true" /> Submissions{submissionsCount > 0 ? ` (${formatNumber(submissionsCount)})` : ''}
         </button>
@@ -1319,7 +1304,6 @@ export function HomePage() {
                 aria-selected={activeTab === 'shared'}
                 className={`home-tab${activeTab === 'shared' ? ' is-active' : ''}`}
                 onClick={() => selectTab('shared')}
-                title="Approved community builds and in-review submissions"
               >
                 <ShieldCheck size={12} aria-hidden="true" /> Shared <span className="home-tab-count">{formatNumber(sharedBadgeCount)}</span>
               </button>
@@ -1347,7 +1331,6 @@ export function HomePage() {
                       value={savedSort}
                       onChange={(e) => setSavedSort(e.target.value as 'updated' | 'name')}
                       aria-label="Sort saved builds"
-                      title="Sort saved builds"
                     >
                       <option value="updated">Recently updated</option>
                       <option value="name">Name (A–Z)</option>
@@ -1359,7 +1342,6 @@ export function HomePage() {
                       value={sharedSort}
                       onChange={(e) => setSharedSort(e.target.value as SharedSort)}
                       aria-label="Sort shared builds"
-                      title="Sort approved and in-review submissions"
                     >
                       <option value="default">Curated order</option>
                       <option value="most-upvoted">Most upvoted</option>
@@ -1373,7 +1355,6 @@ export function HomePage() {
                       aria-expanded={filtersOpen}
                       aria-controls={filtersPopoverId}
                       onClick={() => setFiltersOpen((v) => !v)}
-                      title={filtersLabel}
                     >
                       <SlidersHorizontal size={12} aria-hidden="true" />
                       <span>Filters{filterCount > 0 ? ` (${filterCount})` : ''}</span>
@@ -1450,14 +1431,11 @@ export function HomePage() {
                                 <option value="warnings">Has warnings ({formatNumber(savedValidation.withWarnings)})</option>
                               </select>
                             </label>
-                            <div className="home-filters-foot">
-                              <span className="lib-count">
-                                Showing <strong>{formatNumber(filteredBuilds.length)}</strong> of <strong>{formatNumber(builds.length)}</strong>
-                              </span>
-                              {savedFilterCount > 0 && (
+                            {savedFilterCount > 0 && (
+                              <div className="home-filters-foot is-end">
                                 <button type="button" className="link-btn" onClick={clearSavedFilters}>Clear filters</button>
-                              )}
-                            </div>
+                              </div>
+                            )}
                           </>
                         )}
                       </div>
@@ -1645,7 +1623,7 @@ export function HomePage() {
         open={submissionsOpen}
         onClose={() => setSubmissionsOpen(false)}
         title="Submissions"
-        subtitle="Receipts on this device — status, reviewer notes, links and revisions."
+        subtitle="Status, reviewer notes, links and revisions."
         size="lg"
       >
         <SubmissionsPanel
@@ -1654,7 +1632,6 @@ export function HomePage() {
           existingBuildIds={existingBuildIds}
           onRemove={handleRemoveReceipt}
           onResubmit={handleResubmitReceipt}
-          onClose={() => setSubmissionsOpen(false)}
         />
       </Modal>
 

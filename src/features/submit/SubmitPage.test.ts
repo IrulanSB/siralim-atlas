@@ -188,6 +188,13 @@ describe('SubmitPage contract', () => {
     expect(src).toContain('Open submission');
   });
 
+  it('removes duplicate build-route actions and stale required-field blocker copy', () => {
+    expect(src).not.toContain('Five required fields');
+    expect(src).not.toContain('Edit in workbench');
+    expect(src).not.toContain('blockers — review');
+    expect(src).toContain('Review blockers');
+  });
+
   it('exports the page component and keeps Turnstile optional when no site key is configured', () => {
     expect(typeof SubmitPage).toBe('function');
     const html = renderToStaticMarkup(createElement(TurnstileBox, { siteKey: null, onToken: noop }));

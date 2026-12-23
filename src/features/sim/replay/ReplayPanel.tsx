@@ -1,8 +1,13 @@
 import {
   useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode,
 } from 'react';
-import { FlaskConical, Info } from 'lucide-react';
-import type { SimResult, SimTrace } from '../../../lib/sim/types';
+import {
+  AlertTriangle, CheckCircle2, FlaskConical, Info, Loader2, Skull,
+} from 'lucide-react';
+import {
+  SIM_TRACE_FULL_MAX_EVENTS,
+  type ResolvedScenario, type SimResult, type SimTrace,
+} from '../../../lib/sim/types';
 import {
   buildReplayPlan,
   findBeatIndexBySeq,
@@ -17,6 +22,8 @@ import {
   type ReplayRngMode,
   type ReplaySpeed,
 } from './plan';
+import { buildReplayOutcome, replayTruncationMessage } from './outcome';
+import { InfoTip } from '../../../components/InfoTip';
 import { ReplayStage } from './ReplayStage';
 import { ReplayControls } from './ReplayControls';
 import './replay.css';
@@ -27,6 +34,14 @@ export interface ReplaySource {
   trace?: SimTrace | null;
   /** Full `evaluateBuild` result: supplies Expected/Best/Worst traces + assumptions/coverage. */
   result?: SimResult | null;
+  /** Optional resolved scenario (dummy detection for the outcome banner). */
+  resolved?: Pick<ResolvedScenario, 'kind' | 'objective'> | null;
+  /**
+   * Load a higher-cap full trace on demand ("Load full log"). The host
+   * re-evaluates the same run with `traceLimit: SIM_TRACE_FULL_MAX_EVENTS`;
+   * numeric results are identical to the capped run.
+   */
+  onLoadFullTrace?: () => Promise<SimResult | null> | SimResult | null;
   /** Controlled RNG mode; omit for an internal switch. */
   rngMode?: ReplayRngMode;
 }
@@ -87,6 +102,8 @@ const RNG_MODES: { id: ReplayRngMode; label: string }[] = [
 export function ReplayPanel({
   trace,
   result,
+  resolved,
+  onLoadFullTrace,
   rngMode,
   onRngModeChange,
   showRngSwitch,
@@ -109,13 +126,61 @@ export function ReplayPanel({
   const [internalRng, setInternalRng] = useState<ReplayRngMode>('expected');
   const activeRng: ReplayRngMode = rngMode ?? internalRng;
 
+  // On-demand full trace ("Load full log"): held locally so hosts stay simple.
+  const [fullResult, setFullResult] = useState<{ source: SimResult | null | undefined; result: SimResult } | null>(null);
+  const [fullLoading, setFullLoading] = useState(false);
+  const [fullError, setFullError] = useState<string | null>(null);
+  const loadReqRef = useRef(0);
+
+  useEffect(() => {
+    loadReqRef.current += 1;
+    setFullLoading(false);
+    setFullError(null);
+  }, [result]);
+
+  const effectiveResult = result && fullResult && fullResult.source === result ? fullResult.result : result;
+
+  const triggerLoadFullTrace = useCallback(() => {
+    if (!onLoadFullTrace || fullLoading) return;
+    const req = loadReqRef.current + 1;
+    loadReqRef.current = req;
+    setFullLoading(true);
+    setFullError(null);
+    Promise.resolve()
+      .then(() => onLoadFullTrace())
+      .then((loaded) => {
+        if (req !== loadReqRef.current) return;
+        if (loaded && loaded.expected) {
+          setFullResult({ source: result, result: loaded });
+        } else {
+          setFullError('Full log is unavailable for this run — showing the capped trace.');
+        }
+      })
+      .catch((err) => {
+        if (req !== loadReqRef.current) return;
+        const message = err instanceof Error ? err.message : String(err || 'Unknown error');
+        setFullError(`Could not load the full log (${message}) — showing the capped trace.`);
+      })
+      .finally(() => {
+        if (req === loadReqRef.current) setFullLoading(false);
+      });
+  }, [onLoadFullTrace, fullLoading, result]);
+
   const selected = useMemo(() => {
-    if (result) {
-      const picked = replayTraceForMode(result, activeRng);
+    if (effectiveResult) {
+      const picked = replayTraceForMode(effectiveResult, activeRng);
       return { trace: picked.trace ?? trace ?? null, metrics: picked.metrics };
     }
     return { trace: trace ?? null, metrics: null };
-  }, [result, trace, activeRng]);
+  }, [effectiveResult, trace, activeRng]);
+
+  const outcomeInfo = useMemo(() => buildReplayOutcome({
+    metrics: selected.metrics,
+    result: effectiveResult ?? null,
+    mode: activeRng,
+    trace: selected.trace,
+    resolved: resolved ?? null,
+  }), [selected.metrics, selected.trace, effectiveResult, activeRng, resolved]);
 
   const selectedTraceRef = useRef<SimTrace | null | undefined>(undefined);
   const initialSeqRef = useRef<number | null>(initialEventSeq);
@@ -134,7 +199,7 @@ export function ReplayPanel({
   const [playing, setPlaying] = useState(() => Boolean(autoPlay && plan.beats.length > 0));
   const lastInitialRef = useRef<number | null>(initialEventSeq);
 
-  // New trace (RNG switch / different run): pause and re-seek to the requested beat.
+  // New trace (RNG switch / different run / full log): pause and re-seek to the requested beat.
   useEffect(() => {
     if (selectedTraceRef.current === selected.trace) return;
     selectedTraceRef.current = selected.trace;
@@ -294,11 +359,18 @@ export function ReplayPanel({
 
   const showRng = showRngSwitch ?? Boolean(result);
   const showAssumptionBlock = showAssumptions ?? false;
-  const cov = coverageCounts(result);
+  const cov = coverageCounts(effectiveResult);
   const heading = title === undefined ? 'Battle replay' : title;
   const regionLabel = typeof heading === 'string' && heading ? `${heading} — simulated sequence` : 'Simulated battle replay';
   const hasBeats = total > 0;
-  const assumptions = result?.assumptions ?? [];
+  const assumptions = effectiveResult?.assumptions ?? [];
+  const truncated = plan.truncated || outcomeInfo?.truncated === true;
+  const traceLimit = outcomeInfo?.traceLimit ?? plan.traceLimit;
+  const truncationMessage = outcomeInfo
+    ? replayTruncationMessage(outcomeInfo)
+    : (truncated ? `Trace truncated at ${traceLimit.toLocaleString('en-US')} events — simulation outcome unavailable for this trace.` : null);
+  const canLoadFullTrace = !!onLoadFullTrace && !fullLoading && traceLimit < SIM_TRACE_FULL_MAX_EVENTS;
+  const currentBeatIsCausal = currentBeat?.causalKind != null;
 
   return (
     <section
@@ -310,6 +382,8 @@ export function ReplayPanel({
       aria-label={regionLabel}
       data-rng={activeRng}
       data-beats={total}
+      data-outcome={outcomeInfo?.status ?? undefined}
+      data-truncated={truncated ? 'true' : 'false'}
     >
       <header className="replay-head">
         <div className="replay-head-main">
@@ -325,15 +399,16 @@ export function ReplayPanel({
             </div>
           )}
           <div className="replay-head-sub">
-            <span className="replay-sim-badge" title="Deterministic output from the combat simulator.">
+            <span className="replay-sim-badge">
               <FlaskConical size={11} aria-hidden="true" />
               Simulated
+              <span className="sr-only"> — deterministic output from the combat simulator.</span>
             </span>
             {subtitle && <span className="replay-subtitle">{subtitle}</span>}
           </div>
         </div>
         <div className="replay-head-actions">
-          {result && showRng && (
+          {effectiveResult && showRng && (
             <div className="replay-rng-switch" role="group" aria-label="RNG mode">
               {RNG_MODES.map((m) => (
                 <button
@@ -341,13 +416,19 @@ export function ReplayPanel({
                   type="button"
                   className={`replay-rng-btn${activeRng === m.id ? ' is-active' : ''}`}
                   aria-pressed={activeRng === m.id}
+                  aria-label={`${m.label} mode — ${replayModeDescription(m.id)}`}
                   onClick={() => changeRng(m.id)}
-                  title={replayModeDescription(m.id)}
                 >
                   {m.label}
                 </button>
               ))}
             </div>
+          )}
+          {effectiveResult && showRng && (
+            <InfoTip
+              content="Expected weights random effects by chance; Best forces random procs on; Worst forces them off."
+              label="RNG mode help"
+            />
           )}
           {onAssumptions && (
             <button type="button" className="link-btn replay-assumptions-link" onClick={onAssumptions}>
@@ -360,6 +441,61 @@ export function ReplayPanel({
         </div>
       </header>
 
+      {outcomeInfo && (
+        <div
+          className={`replay-outcome is-${outcomeInfo.tone}`}
+          role="status"
+          aria-live="polite"
+          aria-label={`${outcomeInfo.modeTag}: ${outcomeInfo.title}, ${outcomeInfo.detail}${outcomeInfo.objective ? `, ${outcomeInfo.objective.text}` : ''}`}
+        >
+          <span className="replay-outcome-icon" aria-hidden="true">
+            {outcomeInfo.status === 'cleared'
+              ? <CheckCircle2 size={15} />
+              : outcomeInfo.status === 'wiped' ? <Skull size={15} /> : <AlertTriangle size={15} />}
+          </span>
+          <span className="replay-outcome-main">
+            <strong>{outcomeInfo.title}</strong>
+            <span className="replay-outcome-detail"> · {outcomeInfo.detail}</span>
+          </span>
+          {outcomeInfo.objective && (
+            <InfoTip
+              plain
+              content={outcomeInfo.objective.detail}
+              label={`${outcomeInfo.objective.text} details`}
+              triggerClassName={`replay-outcome-obj is-${outcomeInfo.objective.status}`}
+            >
+              {outcomeInfo.objective.text}
+            </InfoTip>
+          )}
+          <span className="replay-outcome-mode">{outcomeInfo.modeTag}</span>
+        </div>
+      )}
+
+      {truncated && (
+        <div className="replay-trunc" role="alert" data-trace-limit={traceLimit}>
+          <span className="replay-trunc-icon" aria-hidden="true"><AlertTriangle size={15} /></span>
+          <span className="replay-trunc-text">
+            <strong>{truncationMessage}</strong>
+            <span>
+              The stage only shows the partial snapshot captured before the cap; the outcome above reflects the full simulation.
+            </span>
+            {fullError && <em className="replay-trunc-error">{fullError}</em>}
+          </span>
+          {onLoadFullTrace && (
+            <button
+              type="button"
+              className="btn btn-sm btn-gold replay-trunc-btn"
+              onClick={triggerLoadFullTrace}
+              disabled={fullLoading || !canLoadFullTrace}
+              aria-busy={fullLoading}
+            >
+              {fullLoading ? <Loader2 size={13} className="replay-spin" aria-hidden="true" /> : null}
+              {fullLoading ? 'Loading full log…' : canLoadFullTrace ? 'Load full log' : `Capped at ${SIM_TRACE_FULL_MAX_EVENTS.toLocaleString('en-US')}`}
+            </button>
+          )}
+        </div>
+      )}
+
       {!hasBeats ? (
         <div className="replay-empty" role="status">
           <span className="obs-well obs-well-lg" aria-hidden="true"><Info size={20} /></span>
@@ -368,10 +504,10 @@ export function ReplayPanel({
             <p>
               {selected.trace
                 ? 'The simulation finished without recording any events for this scenario.'
-                : 'Replays need a full evaluation trace. Lightweight optimizer/Compare runs skip event capture; the events appear here once a full trace or result is supplied.'}
+                : 'Replays need a full evaluation trace. Lightweight runs skip event capture.'}
             </p>
-            {result && (
-              <p className="replay-empty-meta" id={hintId}>{replayModeLabel(activeRng)} mode · {result.expected.totalDamage.toLocaleString('en-US')} expected damage</p>
+            {effectiveResult && (
+              <p className="replay-empty-meta" id={hintId}>{replayModeLabel(activeRng)} mode · {effectiveResult.expected.totalDamage.toLocaleString('en-US')} expected damage</p>
             )}
           </div>
         </div>
@@ -381,12 +517,16 @@ export function ReplayPanel({
             plan={plan}
             beatIndex={safeIndex}
             playing={playing}
+            totalTurns={outcomeInfo?.totalTurns}
+            truncated={truncated}
           />
           <ReplayControls
             plan={plan}
             beatIndex={safeIndex}
             playing={playing}
             speed={speed}
+            totalTurns={outcomeInfo?.totalTurns}
+            truncated={truncated}
             onTogglePlay={togglePlay}
             onSeek={seekTo}
             onScrubStart={() => setPlaying(false)}
@@ -399,15 +539,15 @@ export function ReplayPanel({
             <div className="replay-foot-now">
               <span className={`replay-kind-chip is-${currentBeat?.tone ?? 'neutral'}`}>{currentBeat?.kind ?? 'event'}</span>
               {currentBeat?.source && <span className="replay-source">Source: {currentBeat.source}</span>}
-              {currentBeat?.note && <span className="replay-source">Note: {currentBeat.note}</span>}
+              {currentBeat?.note && !currentBeatIsCausal && <span className="replay-source">Note: {currentBeat.note}</span>}
               {plan.approxCount > 0 && (
-                <span className="replay-approx-summary" title="Approximate modeling">
+                <span className="replay-approx-summary">
                   <i aria-hidden="true" /> {plan.approxCount} approx
+                  <span className="sr-only"> approximate modeling events</span>
                 </span>
               )}
-              {plan.truncated && <span className="replay-approx-summary">Truncated</span>}
             </div>
-            {showAssumptionBlock && result && (
+            {showAssumptionBlock && effectiveResult && (
               <details className="replay-assumptions">
                 <summary>
                   <Info size={13} aria-hidden="true" />

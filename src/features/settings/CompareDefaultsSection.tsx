@@ -115,7 +115,7 @@ export function CompareDefaultsSection({ refreshKey, onNotify }: CompareDefaults
       session: readCompareSessionSummary(sessionStore),
     });
     const message = `Cleared ${removed.length} saved Compare entr${removed.length === 1 ? 'y' : 'ies'}.`;
-    setNote(message);
+    setNote(null);
     onNotify({
       message,
       undo: () => { restoreStorageSnapshot(getLocalStorageSafe(), getSessionStorageSafe(), snapshot); },
@@ -147,7 +147,7 @@ export function CompareDefaultsSection({ refreshKey, onNotify }: CompareDefaults
       scenarioSet: null,
       session: readCompareSessionSummary(getSessionStorageSafe()),
     });
-    setNote('Compare defaults reset.');
+    setNote(null);
     onNotify({
       message: 'Compare restored to defaults.',
       undo: () => { restoreStorageSnapshot(getLocalStorageSafe(), null, snapshot); },

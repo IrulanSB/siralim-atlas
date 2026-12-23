@@ -86,13 +86,12 @@ export function EvidenceCharts({
       <div className="ev-head">
         <div className="ev-head-main">
           <h3>Simulated evidence</h3>
-          <span className="ev-kind" title="Model estimate from the deterministic Atlas engine — not an in-game measurement">Simulated</span>
         </div>
         {score != null && (
           <span
             className="ev-score"
-            title="0–100 normalized benchmark score using optimizer weights; coverage is not scored"
-            aria-label={`Simulated engine score ${formatEvidenceScore(score)} out of 100`}
+            role="img"
+            aria-label={`Simulated engine score ${formatEvidenceScore(score)} out of 100. Normalized 0–100 benchmark using optimizer weights; coverage is not scored.`}
           >
             <span className="ev-score-num">{formatEvidenceScore(score)}</span>
             <span className="ev-score-cap">score</span>

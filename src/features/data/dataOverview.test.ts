@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTrustSummary, visibleSnapshotNotes } from './DataOverview';
+import { buildTrustSummary, proseTeaser, visibleSnapshotNotes } from './DataOverview';
 import metaJson from '../../../public/data/meta.json';
 import scenariosJson from '../../../public/data/scenarios.json';
 import creaturesJson from '../../../public/data/creatures.json';
@@ -37,6 +37,16 @@ describe('DataOverview snapshot notes', () => {
   it('tolerates missing snapshot notes', () => {
     expect(visibleSnapshotNotes(undefined)).toEqual([]);
     expect(visibleSnapshotNotes(null)).toEqual([]);
+  });
+
+  it('teases long gap/note prose down to one compact line without losing facts when expanded', () => {
+    const long = 'Creature data comes from the Siralim Wiki creature infoboxes and the installed 2.0 game strings: all 1362 creatures are covered by the snapshot.';
+    const teaser = proseTeaser(long, 64);
+    expect(teaser.length).toBeLessThanOrEqual(65);
+    expect(teaser.endsWith('…')).toBe(true);
+    expect(proseTeaser('Short note.', 64)).toBe('Short note.');
+    expect(proseTeaser('', 64)).toBe('');
+    expect(proseTeaser(null, 64)).toBe('');
   });
 });
 

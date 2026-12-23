@@ -263,6 +263,7 @@
 }
 .submit-foot-note { font-size: 11px; line-height: 1.4; color: var(--muted); }
 .submit-next-btn, .submit-submit-btn { display: inline-flex; align-items: center; gap: 5px; }
+.submit-step-foot > .submit-next-btn { margin-left: auto; }
 .submit-step-foot .btn { min-height: 32px; }
 
 /* Preview step: public card */

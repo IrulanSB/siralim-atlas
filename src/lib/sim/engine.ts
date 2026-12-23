@@ -5,11 +5,11 @@ import {
   MODELED_STATUSES, statusesFromList, summarizeIgnoredText, analyzeSpell, analyzeTrait, type BasePassiveModel, type PerkModel, type SimStatus, type SpellModel, type TraitModel,
 } from './effects';
 import type {
-  CombatantSummary, ContributionRow, PerTurnMetrics, ResolvedScenario, RngMode, SimMetrics, SimOptions, StatBlock, StatKey, DamageKind,
+  CombatantSummary, ContributionRow, PerTurnMetrics, ResolvedScenario, RngMode, SimMetrics, SimOutcome, SimOptions, StatBlock, StatKey, DamageKind,
 } from './types';
 import type { Build } from '../types';
 import { effectiveClauseTier } from './ir';
-import { SIM_TRACE_MAX_EVENTS, type SimEventKind, type SimTraceCombatant, type SimTraceEvent } from './trace';
+import { normalizeTraceLimit, SIM_TRACE_MAX_EVENTS, type SimEventKind, type SimTraceCombatant, type SimTraceControl, type SimTraceEvent } from './trace';
 import {
   STATUS_IDS, STATUS_REGISTRY, normalizeStatusId, getStatusDefinition,
   type StatusId, type StatusDuration,
@@ -276,6 +276,9 @@ interface ExecCtx {
   sourceIR?: EffectIR;
   /** Confusion-redirected attack/action (used for Oulala). */
   confusedRedirect?: boolean;
+  /** Causal control modifier applied to this execution's targeting (annotation only). */
+  control?: SimTraceControl;
+  controlNote?: string;
   binding?: IrBindingRuntime | null;
   clauseTargetKind?: string;
   /** Original target before redirection. */
@@ -556,6 +559,7 @@ class Battle {
   private traceEvents: SimTraceEvent[] | null = null;
   private traceCombatants: SimTraceCombatant[] | null = null;
   private traceTruncated = false;
+  private traceLimit = SIM_TRACE_MAX_EVENTS;
   private traceSeq = 0;
   private damageTakenTotal = 0;
   private rawDamageTotal = 0;
@@ -634,6 +638,7 @@ class Battle {
     ]);
     this.rand = makeRng(hashSeed(`${seedKey}|${scenarioSignature}`));
     this.lightweight = lightweight || derived.options.lightweight === true;
+    this.traceLimit = normalizeTraceLimit(derived.options.traceLimit);
     if (!this.lightweight) {
       this.traceEvents = [];
       this.traceCombatants = this.allFighterStates().map((f): SimTraceCombatant => ({
@@ -1810,12 +1815,13 @@ class Battle {
       crit?: boolean;
       dodge?: boolean;
       approx?: boolean;
+      control?: SimTraceControl;
       note?: string;
     } = {},
   ): void {
     const events = this.traceEvents;
     if (!events) return;
-    if (events.length >= SIM_TRACE_MAX_EVENTS) {
+    if (events.length >= this.traceLimit) {
       this.traceTruncated = true;
       return;
     }
@@ -1839,6 +1845,7 @@ class Battle {
       ...(opts.crit ? { crit: true } : {}),
       ...(opts.dodge ? { dodge: true } : {}),
       ...(opts.approx ? { approx: true } : {}),
+      ...(opts.control ? { control: opts.control } : {}),
       ...(opts.note != null ? { note: opts.note } : {}),
     };
     if (targetF) {
@@ -1878,6 +1885,7 @@ class Battle {
       statusId?: string;
       spellName?: string;
       approx?: boolean;
+      control?: SimTraceControl;
       traceActor?: FighterState | null;
     },
     amount: number,
@@ -1899,8 +1907,20 @@ class Battle {
       ...(spellName ? { spellName } : {}),
       crit,
       approx: opts.approx,
+      control: opts.control,
       note,
     });
+  }
+
+  /** Human-readable causal annotation for an actually applied targeting control modifier. */
+  private controlNoteFor(control: SimTraceControl | undefined): string | undefined {
+    if (control === 'confused') {
+      return this.rngMode === 'expected' ? 'Confused → redirected to ally (weighted)' : 'Confused → redirected to ally';
+    }
+    if (control === 'blind') {
+      return this.rngMode === 'expected' ? 'Blinded → random target (weighted)' : 'Blinded → random target';
+    }
+    return undefined;
   }
 
   private alive(list: FighterState[]): FighterState[] { return list.filter((x) => x.alive); }
@@ -2171,9 +2191,12 @@ class Battle {
     rawAmount = 0,
     overkillAmount = 0,
   ): void {
+    // Pre-battle / battle-start setup runs at turn 0; attribute that damage to turn 1
+    // (same convention as trace events) so per-turn totals are never written to index -1.
+    const turnIndex = Math.max(0, this.turn - 1);
     if (targetSide === 'enemy') {
       if (amount > 0) {
-        this.damagePerTurn[this.turn - 1] = (this.damagePerTurn[this.turn - 1] ?? 0) + amount;
+        this.damagePerTurn[turnIndex] = (this.damagePerTurn[turnIndex] ?? 0) + amount;
         const cur = this.breakdown.get(source) ?? { source, kind, amount: 0 };
         cur.amount += amount;
         this.breakdown.set(source, cur);
@@ -2183,7 +2206,7 @@ class Battle {
       if (overkillAmount > 0) this.overkillDamageTotal += overkillAmount;
     } else if (amount > 0) {
       this.damageTakenTotal += amount;
-      this.damageTakenPerTurn[this.turn - 1] = (this.damageTakenPerTurn[this.turn - 1] ?? 0) + amount;
+      this.damageTakenPerTurn[turnIndex] = (this.damageTakenPerTurn[turnIndex] ?? 0) + amount;
     }
   }
 
@@ -2368,7 +2391,7 @@ class Battle {
     return true;
   }
 
-  private applyDamage(target: FighterState, amount: number, sourceName: string, kind: ContributionRow['kind'], opts: { attacker?: FighterState | null; action?: string; silent?: boolean; damageKind?: DamageKind; noReflect?: boolean; noLeech?: boolean; depth?: number; cannotKill?: boolean; traceKind?: SimEventKind; statusId?: string; spellName?: string; approx?: boolean; crit?: boolean; traceActor?: FighterState | null } = {}): number {
+  private applyDamage(target: FighterState, amount: number, sourceName: string, kind: ContributionRow['kind'], opts: { attacker?: FighterState | null; action?: string; silent?: boolean; damageKind?: DamageKind; noReflect?: boolean; noLeech?: boolean; depth?: number; cannotKill?: boolean; traceKind?: SimEventKind; statusId?: string; spellName?: string; approx?: boolean; crit?: boolean; control?: SimTraceControl; traceNote?: string; traceActor?: FighterState | null } = {}): number {
     if (!target.alive || amount <= 0) return 0;
     let dmg = Math.round(amount);
     if (dmg <= 0) return 0;
@@ -2393,7 +2416,10 @@ class Battle {
     }
     if (dmg <= 0) {
       if (!opts.silent) this.addLog(this.turn, sourceName, `${opts.action ?? 'damage'} => ${target.name}`, { target: target.name, amount: 0, note: 'prevented', side: target.side === 'ally' ? 'enemy' : 'ally' });
-      if (this.traceEvents) this.traceDamageEvent(target, sourceName, kind, damageKind, opts, 0, 'prevented');
+      if (this.traceEvents) {
+        const blockedNote = opts.traceNote ? `${opts.traceNote} · prevented` : 'prevented';
+        this.traceDamageEvent(target, sourceName, kind, damageKind, opts, 0, blockedNote);
+      }
       return 0;
     }
     const hpBefore = target.hp;
@@ -2421,7 +2447,10 @@ class Battle {
       }
       if (dmg <= 0) {
         if (!opts.silent) this.addLog(this.turn, sourceName, `${opts.action ?? 'damage'} => ${target.name}`, { target: target.name, amount, note: `absorbed by Barrier (${Math.round(target.barrier)} left)`, side: target.side === 'ally' ? 'enemy' : 'ally' });
-        if (this.traceEvents) this.traceDamageEvent(target, sourceName, kind, damageKind, opts, 0, `absorbed by Barrier (${Math.round(target.barrier)} left)`);
+        if (this.traceEvents) {
+          const absorbedNote = `absorbed by Barrier (${Math.round(target.barrier)} left)`;
+          this.traceDamageEvent(target, sourceName, kind, damageKind, opts, 0, opts.traceNote ? `${opts.traceNote} · ${absorbedNote}` : absorbedNote);
+        }
         return 0;
       }
     }
@@ -2463,7 +2492,7 @@ class Battle {
     }
     if (this.traceEvents) {
       const critApplied = opts.crit === true && (hpDamage > 0 || (target.isDummy && dmg > 0));
-      this.traceDamageEvent(target, sourceName, kind, damageKind, opts, credited, undefined, critApplied);
+      this.traceDamageEvent(target, sourceName, kind, damageKind, opts, credited, opts.traceNote, critApplied);
       if (critApplied) {
         const actor: FighterState | string = opts.traceActor ?? opts.attacker ?? sourceName;
         const spellName = opts.spellName ?? this.spellNameFromSource(sourceName);
@@ -2477,6 +2506,8 @@ class Battle {
           ...(spellName ? { spellName } : {}),
           crit: true,
           approx: opts.approx,
+          control: opts.control,
+          note: opts.traceNote,
         });
       }
     }
@@ -3417,6 +3448,9 @@ class Battle {
     ignoreAvoid?: boolean;
     spellName?: string;
     approx?: boolean;
+    /** Causal control annotation when targeting was altered by Confusion/Blind. */
+    note?: string;
+    control?: SimTraceControl;
   }): { dealt: number; hpDamage: number; dodged: boolean; crit: boolean; blocked: boolean; finalDamage: number; critBonus: number; attempted: boolean } {
     const { attacker, target, kind } = opts;
     const zero = { dealt: 0, hpDamage: 0, dodged: false, crit: false, blocked: false, finalDamage: 0, critBonus: 0, attempted: false };
@@ -3458,7 +3492,8 @@ class Battle {
             spellName: opts.spellName ?? this.spellNameFromSource(opts.sourceName),
             dodge: true,
             approx: opts.approx,
-            note: 'avoided',
+            control: opts.control,
+            note: opts.note ? `${opts.note} · avoided` : 'avoided',
           });
         }
         this.emitEvent('after_dodged', { actor: attacker, subject: target, target: attacker, outcome: 'miss', weight: probWeight });
@@ -3501,7 +3536,8 @@ class Battle {
             spellName: opts.spellName ?? this.spellNameFromSource(opts.sourceName),
             dodge: true,
             approx: opts.approx,
-            note: 'dodged',
+            control: opts.control,
+            note: opts.note ? `${opts.note} · dodged` : 'dodged',
           });
         }
         const evW = probWeight;
@@ -3568,6 +3604,8 @@ class Battle {
       damageOpts.spellName = opts.spellName ?? this.spellNameFromSource(opts.sourceName);
       damageOpts.approx = opts.approx ?? opts.ctx?.approx;
       damageOpts.crit = crit;
+      damageOpts.traceNote = opts.note;
+      damageOpts.control = opts.control;
     }
     const dealt = this.applyDamage(target, weightedDamage, opts.sourceName, contribKind, damageOpts);
     const hpDamage = Math.max(0, hpBefore - target.hp);
@@ -3736,7 +3774,7 @@ class Battle {
     this.executeClauseActions(owner, binding.ir, clause, { ...ctx, weight: baseWeight }, binding);
   }
 
-  private executeIRClauseDirect(owner: FighterState, ir: EffectIR, clause: EffectClause, event: TriggerEvent, sourceName: string, opts?: { weight?: number; automatic?: boolean; gem?: GemRuntime | null; spellModel?: SpellModel | null; sourceIR?: EffectIR }): void {
+  private executeIRClauseDirect(owner: FighterState, ir: EffectIR, clause: EffectClause, event: TriggerEvent, sourceName: string, opts?: { weight?: number; automatic?: boolean; gem?: GemRuntime | null; spellModel?: SpellModel | null; sourceIR?: EffectIR; control?: SimTraceControl; controlNote?: string }): void {
     const ctx: ExecCtx = {
       actor: owner,
       owner,
@@ -3750,6 +3788,7 @@ class Battle {
       spellModel: opts?.spellModel ?? null,
       sourceIR: opts?.sourceIR ?? ir,
       approx: this.traceEvents ? effectiveClauseTier(clause) === 'approx' : undefined,
+      ...(opts?.control ? { control: opts.control, controlNote: opts.controlNote } : {}),
     };
     if (!this.evalConditions(clause.conditions, ctx)) return;
     if (!this.addOnceFlagCheck(clause.conditions, `once:${owner.uid}:${ir.sourceId}:${clause.id}`)) return;
@@ -3821,7 +3860,7 @@ class Battle {
 
       // Action-level conditions may depend on the target; evaluate per target below.
       // Pre-select targets once for action (Confusion/Blind redirection applied to primary/spellTarget via helpers).
-      let targets = this.selectTargetsDetailed(selector, actCtxBase, harmful);
+      let targets: { target: FighterState; weight: number; control?: SimTraceControl }[] = this.selectTargetsDetailed(selector, actCtxBase, harmful);
       // Apply Blind random targeting and Confusion redirect for primary/spell target actions.
       targets = this.applyTargetingControl(owner, action, selector, targets, actCtxBase);
       if (targets.length === 0 && (selector.kind === 'primaryTarget' || selector.kind === 'spellTarget')) {
@@ -3830,7 +3869,13 @@ class Battle {
       }
       for (const tw of targets) {
         if (!tw.target || tw.weight <= 0) continue;
-        const tCtx: ExecCtx = { ...actCtxBase, target: tw.target, primaryTarget: tw.target, weight: weight * tw.weight };
+        const tCtx: ExecCtx = {
+          ...actCtxBase,
+          target: tw.target,
+          primaryTarget: tw.target,
+          weight: weight * tw.weight,
+          ...(tw.control ? { control: tw.control, controlNote: this.controlNoteFor(tw.control) } : {}),
+        };
         if (action.conditions?.length && !this.evalConditions(action.conditions, tCtx)) continue;
         this.executeIRAction(owner, binding, ir, action, tCtx);
       }
@@ -3843,9 +3888,9 @@ class Battle {
     actor: FighterState,
     action: EffectAction,
     selector: TargetSelector,
-    targets: { target: FighterState; weight: number }[],
+    targets: { target: FighterState; weight: number; control?: SimTraceControl }[],
     ctx: ExecCtx,
-  ): { target: FighterState; weight: number }[] {
+  ): { target: FighterState; weight: number; control?: SimTraceControl }[] {
     const singleManual = selector.kind === 'primaryTarget' || selector.kind === 'spellTarget';
     const harmful = this.actionIsHarmful(action) && action.type !== 'heal';
     const confused = actor.statuses.confused;
@@ -3871,7 +3916,7 @@ class Battle {
       if (!needsFilter) return targets;
     }
     // Invisible manual targeting filter (for enemy targeting and primary/spell targets; AoE bypasses).
-    let out = targets;
+    let out: { target: FighterState; weight: number; control?: SimTraceControl }[] = targets;
     if (singleManual) {
       const visible = out.filter((tw) => !(tw.target.side !== actor.side && this.hasStatus(tw.target, 'invisible')));
       if (visible.length > 0) out = visible;
@@ -3893,14 +3938,18 @@ class Battle {
             const orig = out;
             // 1-redirectProb normal targets weighted; redirectProb spread evenly across living allies.
             const normal = orig.map((tw) => ({ target: tw.target, weight: tw.weight * (1 - redirectProb) }));
-            const redirect = allies.flatMap((ally) => orig.map((tw) => ({ target: ally, weight: tw.weight * redirectProb / allies.length })));
+            const redirect = allies.flatMap((ally) => orig.map((tw) => ({
+              target: ally,
+              weight: tw.weight * redirectProb / allies.length,
+              control: 'confused' as SimTraceControl,
+            })));
             out = [...normal, ...redirect].filter((tw) => tw.weight > 0);
           }
         } else {
           const redirects = actor.side === 'ally' ? this.rngMode === 'worst' : this.rngMode === 'best';
           if (redirects && harmfulTarget) {
             const chosen = [...allies].sort((a, b) => a.hp - b.hp || (a.slot ?? 0) - (b.slot ?? 0))[0]!;
-            out = [{ target: chosen, weight: 1 }];
+            out = [{ target: chosen, weight: 1, control: 'confused' }];
             ctx.confusedRedirect = true;
           }
         }
@@ -3914,13 +3963,13 @@ class Battle {
         if (this.rngMode === 'expected') {
           out = [{ target: pool[0]!, weight: 1 / pool.length }];
           // For multiple enemies, spread damage across all targets to preserve expectation.
-          out = pool.map((f) => ({ target: f, weight: 1 / pool.length }));
+          out = pool.map((f) => ({ target: f, weight: 1 / pool.length, control: 'blind' as SimTraceControl }));
         } else {
           // Choose favorable/adverse target deterministically.
           const sorted = [...pool].sort((a, b) => a.hp + a.barrier - (b.hp + b.barrier) || (a.slot ?? 0) - (b.slot ?? 0));
           const actorIsPlayer = actor.side === 'ally';
           const chooseLow = actorIsPlayer ? this.rngMode === 'best' : this.rngMode === 'worst';
-          out = [{ target: chooseLow ? sorted[0]! : sorted[sorted.length - 1]!, weight: 1 }];
+          out = [{ target: chooseLow ? sorted[0]! : sorted[sorted.length - 1]!, weight: 1, control: 'blind' }];
         }
       }
     }
@@ -4031,6 +4080,9 @@ class Battle {
               attacker: owner, target: hitTarget, baseDamage: base, kind, canDodge: !!canDodge, canCrit: !!canCrit,
               sourceName, actionName: label, contributionKind, weight, ignoreShelled: true, ctx,
               spellName: ctx.spellModel?.name, approx: ctx.approx,
+              ...(ctx.control && (ctx.control !== 'confused' || hitTarget.side === owner.side)
+                ? { note: ctx.controlNote, control: ctx.control }
+                : {}),
             });
             if (res.dealt > 0 || res.blocked === false) dealtAny = dealtAny || res.dealt > 0;
             if (kind === 'attack') {
@@ -4530,11 +4582,13 @@ class Battle {
             && opponentHasOulala && this.hasStatus(owner, 'confused')
             && (ctx.confusedRedirect || this.rngMode === 'expected') ? 2.5 : 1;
           if (oulalaMult !== 1) base = Math.round(base * oulalaMult);
+          const attackControl = ctx.control && (ctx.control !== 'confused' || target.side === owner.side) ? ctx.control : undefined;
           const res = this.resolveDamageHit({
             attacker: owner, target, baseDamage: base, kind: 'attack', canDodge, canCrit,
             sourceName: ctx.sourceName, actionName: 'attacks', contributionKind: 'attack',
             weight: weight * tw.weight, ignoreShelled: true, ctx,
             approx: ctx.approx,
+            ...(attackControl ? { note: ctx.controlNote, control: attackControl } : {}),
           });
           if (res.attempted && !res.dodged && !res.blocked) anyDealtIR = true;
           if (target.alive || res.dealt > 0) {
@@ -5557,7 +5611,7 @@ class Battle {
     } else {
       const singleTargetSpell = model.damage ? model.damage.targets === 'single' : !/^enemies|all enemies/i.test(model.text);
       const harmfulSpell = !!model.damage || model.applies.some((s) => getStatusDefinition(s)?.harmful === true);
-      let branches: { target: FighterState; weight: number }[] = targets[0] ? [{ target: targets[0], weight: 1 }] : [];
+      let branches: { target: FighterState; weight: number; control?: SimTraceControl }[] = targets[0] ? [{ target: targets[0], weight: 1 }] : [];
       if (singleTargetSpell && harmfulSpell && targets[0]) {
         const cctx: ExecCtx = { actor: caster, owner: caster, sourceName: sourceLabel, weight: 1, primaryTarget: targets[0] };
         const synthetic: EffectAction = { type: 'dealDamage', damageKind: 'spell', amount: { scaling: 'flat', value: 1 } };
@@ -5569,6 +5623,7 @@ class Battle {
         const ordered = br.target === targets[0] ? targets : [br.target, ...targets.filter((t) => t !== br.target)];
         this.executeLegacySpell(caster, model, {
           gem, automatic, sourceLabel, expectedChance, targets: ordered, opposingWord, manual, weight: br.weight, approx: spellApprox,
+          ...(br.control ? { control: br.control, controlNote: this.controlNoteFor(br.control) } : {}),
         });
       }
     }
@@ -5616,7 +5671,7 @@ class Battle {
         if (clause.actions.some((a) => this.actionIsHarmful(a))) harmful = true;
       }
     }
-    let branches: { target: FighterState; weight: number }[] = [{ target: primaryBase, weight: opts.chanceWeight }];
+    let branches: { target: FighterState; weight: number; control?: SimTraceControl }[] = [{ target: primaryBase, weight: opts.chanceWeight }];
     if (!isAoe && harmful) {
       const ctxForControl: ExecCtx = {
         actor: caster, owner: caster, sourceName: opts.sourceLabel, weight: opts.chanceWeight,
@@ -5645,6 +5700,7 @@ class Battle {
           };
           this.executeIRClauseDirect(caster, ir, clause, event, opts.sourceLabel, {
             weight: br.weight, automatic: opts.automatic, gem: opts.gem, spellModel: model, sourceIR: ir,
+            ...(br.control ? { control: br.control, controlNote: this.controlNoteFor(br.control) } : {}),
           });
           this.emitEvent('after_targeted_by_cast', { actor: caster, subject: br.target, target: caster, spellModel: model, weight: br.weight });
         }
@@ -5655,6 +5711,7 @@ class Battle {
   private executeLegacySpell(caster: FighterState, model: SpellModel, opts: {
     gem: GemRuntime | null; automatic: boolean; sourceLabel: string; expectedChance: number;
     targets: FighterState[]; opposingWord: string; manual: boolean; weight?: number; approx?: boolean;
+    control?: SimTraceControl; controlNote?: string;
   }): void {
     const { gem, sourceLabel, expectedChance, targets, opposingWord } = opts;
     const spellApprox = opts.approx === true;
@@ -5694,6 +5751,7 @@ class Battle {
         weight: 1,
         spellName: model.name,
         approx: spellApprox,
+        ...(opts.control ? { note: opts.controlNote, control: opts.control } : {}),
       });
       if (res.dealt > 0 || res.blocked === false) {
         // Track barrier/dodge-inclusive spell damage for Cursed (damage-to-barrier still counts).
@@ -5934,6 +5992,7 @@ class Battle {
             sourceName: 'Attack', actionName: attacks > 1 ? `attacks (${a + 1}/${attacks})` : 'attacks',
             contributionKind: 'attack', weight: br.weight, ignoreShelled: true,
             ctx: { ...controlCtx, confusedRedirect: controlCtx.confusedRedirect },
+            ...(br.control ? { note: this.controlNoteFor(br.control), control: br.control } : {}),
           });
           this.emitEvent('after_attacked', {
             actor: attacker, subject: branchTarget, target: attacker,
@@ -6601,40 +6660,52 @@ class Battle {
 
     for (let t = 1; t <= horizon; t += 1) {
       this.turn = t;
-      this.damagePerTurn[t - 1] = 0;
-      this.damageTakenPerTurn[t - 1] = 0;
+      if (t > 1) {
+        this.damagePerTurn[t - 1] = 0;
+        this.damageTakenPerTurn[t - 1] = 0;
+      } else {
+        // Preserve pre-battle (turn-0 setup) damage attributed to turn 1.
+        this.damagePerTurn[0] = this.damagePerTurn[0] ?? 0;
+        this.damageTakenPerTurn[0] = this.damageTakenPerTurn[0] ?? 0;
+      }
 
       // Next wave enters at the start of the turn after the active wave is fully cleared.
       if (this.clearObjective && this.wavesTotal > 1 && this.activeWave < this.wavesTotal - 1 && this.activeWaveCleared()) {
+        // The previous wave was cleared (possibly during pre-battle setup before turn 1).
+        wavesCleared = Math.max(wavesCleared, this.activeWave + 1);
         this.activeWave += 1;
         this.spawnWave(this.activeWave);
       }
 
-      if (this.aliveEnemies().length === 0) break;
-      if (this.aliveAllies().length === 0) break;
-      this.refreshAlwaysBurning();
-      this.refreshAlwaysStatuses(true);
+      // Pre-battle setup kills (or a wave-start trigger when the next wave enters) can end the
+      // battle before any creature acts on turn 1. Do not skip turn/per-turn/clear accounting:
+      // still record this turn from actual engine state and resolve clear/wipe/timeout below.
+      const endedBeforeActions = this.aliveEnemies().length === 0 || this.aliveAllies().length === 0;
+      if (!endedBeforeActions) {
+        this.refreshAlwaysBurning();
+        this.refreshAlwaysStatuses(true);
 
-      const order = this.buildRoundOrder();
-      this.roundOrder = order;
-      const scheduled = new Set<string>();
-      let actorSafety = 0;
-      for (let idx = 0; idx < this.roundOrder.length && actorSafety < 200; idx += 1, actorSafety += 1) {
-        const f = this.roundOrder[idx];
-        if (!f || !f.alive || !f.spawned || scheduled.has(f.uid)) continue;
-        scheduled.add(f.uid);
-        if (this.aliveEnemies().length === 0) break;
-        if (this.aliveAllies().length === 0) break;
-        this.runActorTurn(f);
-      }
-      // Resolve extra turns granted to other creatures.
-      let extraSafety = 0;
-      while (this.pendingExtraTurnActors.length > 0 && extraSafety < 20) {
-        extraSafety += 1;
-        const extraActor = this.pendingExtraTurnActors.shift()!;
-        if (!extraActor.alive || !extraActor.spawned) continue;
-        if (this.aliveEnemies().length === 0 || this.aliveAllies().length === 0) break;
-        this.performExtraActionForOther(extraActor);
+        const order = this.buildRoundOrder();
+        this.roundOrder = order;
+        const scheduled = new Set<string>();
+        let actorSafety = 0;
+        for (let idx = 0; idx < this.roundOrder.length && actorSafety < 200; idx += 1, actorSafety += 1) {
+          const f = this.roundOrder[idx];
+          if (!f || !f.alive || !f.spawned || scheduled.has(f.uid)) continue;
+          scheduled.add(f.uid);
+          if (this.aliveEnemies().length === 0) break;
+          if (this.aliveAllies().length === 0) break;
+          this.runActorTurn(f);
+        }
+        // Resolve extra turns granted to other creatures.
+        let extraSafety = 0;
+        while (this.pendingExtraTurnActors.length > 0 && extraSafety < 20) {
+          extraSafety += 1;
+          const extraActor = this.pendingExtraTurnActors.shift()!;
+          if (!extraActor.alive || !extraActor.spawned) continue;
+          if (this.aliveEnemies().length === 0 || this.aliveAllies().length === 0) break;
+          this.performExtraActionForOther(extraActor);
+        }
       }
       this.pendingExtraTurnActors = [];
       this.roundOrder = [];
@@ -6668,6 +6739,31 @@ class Battle {
         break;
       }
       if (this.aliveAllies().length === 0) break;
+    }
+
+    // Final truth from engine state (single place; objectives/UI consume `outcome`):
+    //  - clear: every enemy in every wave is defeated (pre-battle setup kills count)
+    //  - wipe: all allies are dead before the encounter was cleared
+    //  - timeout: horizon reached with at least one ally alive and encounter not cleared
+    const allEnemiesDefeated = this.enemies.length > 0 && this.enemies.every((e) => !e.alive || e.hp <= 0);
+    const encounterCleared = this.clearObjective && allEnemiesDefeated;
+    const dummyTargetDefeated = this.dummyMode && allEnemiesDefeated;
+    const outcome: SimOutcome = encounterCleared || dummyTargetDefeated
+      ? 'clear'
+      : (this.aliveAllies().length === 0 ? 'wipe' : 'timeout');
+    if (this.clearObjective) {
+      // Count sequentially cleared waves from actual enemy state; a cleared encounter is all waves.
+      let clearedFromState = 0;
+      for (let w = 0; w < this.wavesTotal; w += 1) {
+        const waveEnemies = this.enemies.filter((e) => e.wave === w);
+        if (waveEnemies.length > 0 && waveEnemies.every((e) => !e.alive || e.hp <= 0)) clearedFromState += 1;
+        else break;
+      }
+      wavesCleared = encounterCleared ? this.wavesTotal : clearedFromState;
+      if (encounterCleared && ttk == null) {
+        // Defensive fallback: a clear always occurs inside the turn loop; use the last recorded turn.
+        ttk = this.perTurn[this.perTurn.length - 1]?.turn ?? 1;
+      }
     }
 
     // If the battle ended before the horizon, pad per-turn arrays with zeros for stable charts.
@@ -6706,6 +6802,7 @@ class Battle {
       events: this.traceEvents,
       combatants: this.traceCombatants ?? [],
       truncated: this.traceTruncated,
+      limit: this.traceLimit,
     } : undefined;
 
     return {
@@ -6724,6 +6821,7 @@ class Battle {
       deaths: this.deaths,
       firstActor: this.firstActor,
       allyOrder: this.allyOrder,
+      outcome,
       breakdown,
       log: logLines,
       combatants,
@@ -6744,7 +6842,11 @@ class Battle {
         damageByKind: { ...this.damageKindTotals },
       },
       ...(this.clearObjective
-        ? { waves: this.wavesTotal, wavesCleared, clearTurns: ttk }
+        ? {
+          waves: this.wavesTotal,
+          wavesCleared,
+          clearTurns: outcome === 'clear' ? ttk : null,
+        }
         : {}),
     };
   }

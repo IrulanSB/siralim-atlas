@@ -5,12 +5,18 @@ import type { InstabilityMetadata } from './instability';
 import type { ObjectiveEvaluation } from './objectives';
 
 export type { ClauseCoverage, CoverageTier, EffectCoverage } from './ir';
-export type { SimEventKind, SimTrace, SimTraceCombatant, SimTraceEvent } from './trace';
-export { SIM_TRACE_MAX_EVENTS, hasTrace, traceEventsOf } from './trace';
+export type {
+  SimEventKind, SimTrace, SimTraceCombatant, SimTraceControl, SimTraceEvent,
+} from './trace';
+export {
+  SIM_TRACE_MAX_EVENTS, SIM_TRACE_FULL_MAX_EVENTS, normalizeTraceLimit, hasTrace, traceEventsOf,
+} from './trace';
 
 export type StatKey = 'health' | 'attack' | 'intelligence' | 'defense' | 'speed';
 export type DamageKind = 'attack' | 'spell' | 'indirect';
 export type RngMode = 'expected' | 'best' | 'worst';
+/** Explicit battle outcome computed once by the engine from actual battle state. */
+export type SimOutcome = 'clear' | 'wipe' | 'timeout';
 export type SimScenario = 'dummy' | 'realm' | 'boss' | 'library' | 'custom';
 export type GearMode = 'max' | 'benchmark';
 /** Objective modes: Clear (default), No-loss clear, Survival N turns. */
@@ -169,6 +175,8 @@ export interface SimOptions {
   objective?: SimObjectiveMode;
   /** Survival N turns target (1-20). */
   survivalTurns?: number;
+  /** Optional structured-trace event cap for full evaluations (default 1200; high cap for "Load full log"). */
+  traceLimit?: number;
   /** Lightweight evaluation mode (optimizer): skips log/coverage-detail string overhead where safe. */
   lightweight?: boolean;
 }
@@ -321,6 +329,8 @@ export interface SimMetrics {
   healingDone: number;
   teamHpRemainingPct: number;
   deaths: number;
+  /** Explicit engine outcome: clear (all waves defeated), wipe (all allies dead first), or timeout (horizon). */
+  outcome?: SimOutcome;
   firstActor: string | null;
   allyOrder: string[];
   breakdown: ContributionRow[];
@@ -376,6 +386,8 @@ export interface SimResult {
   enemyCoverage?: CoverageSummary;
   assumptions: string[];
   options: SimOptions;
+  /** Explicit outcome of the expected run (same as expected.outcome). */
+  outcome?: SimOutcome;
   /** PASS/FAIL evaluation for Clear / No-loss / Survival N (evaluated in evaluateBuild). */
   objectiveEvaluation?: ObjectiveEvaluation;
 }

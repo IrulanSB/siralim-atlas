@@ -286,6 +286,107 @@ export function targetSpecLabel(target: UpgradeTarget, index: DataIndexes): stri
   return index.specById.get(specId)?.name ?? 'Unknown specialization';
 }
 
+/** Exact badge copy for the open build in the target picker (never selectable as a target). */
+export const CURRENT_BUILD_TARGET_LABEL = 'This build — current';
+
+/** True when a target is the build currently open in the Upgrade workspace. */
+export function isSelfUpgradeTarget(target: UpgradeTarget, currentBuildId: string): boolean {
+  return target.kind === 'saved' && !!currentBuildId && target.build.id === currentBuildId;
+}
+
+/** Saved target options with the currently open build removed from selection. */
+export function excludeSelfUpgradeTargets(
+  options: readonly BuildTargetOption[],
+  currentBuildId: string,
+): BuildTargetOption[] {
+  return options.filter((option) => !isSelfUpgradeTarget(option.target, currentBuildId));
+}
+
+/** Non-selectable picker row describing the currently open build. */
+export function currentBuildTargetOption(build: Build): BuildTargetOption {
+  return { target: buildSavedTarget(build), specMatched: true };
+}
+
+// ---------------------------------------------------------------------------
+// Target reached (matched) next steps + proof
+// ---------------------------------------------------------------------------
+export type UpgradeTargetReachedMode = 'reached' | 'already';
+
+export type UpgradeTargetReachedActionId = 'optimize' | 'compare' | 'choose-target' | 'save-new';
+
+export interface UpgradeTargetReachedAction {
+  id: UpgradeTargetReachedActionId;
+  label: string;
+  /** Router path for navigation actions; omitted for in-page actions. */
+  to?: string;
+  primary?: boolean;
+}
+
+/** Ordered next-step actions shown when the current build matches the selected target. */
+export function targetReachedActions(buildId: string): UpgradeTargetReachedAction[] {
+  const base = `/build/${buildId}`;
+  return [
+    { id: 'optimize', label: 'Run Optimize on this build', to: `${base}/optimize`, primary: true },
+    { id: 'compare', label: 'Compare with target', to: `${base}/compare` },
+    { id: 'choose-target', label: 'Choose another target' },
+    { id: 'save-new', label: 'Save as new build' },
+  ];
+}
+
+const UPGRADE_SNAPSHOT_MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+] as const;
+
+/** Format a snapshot timestamp as a short UTC date (e.g. "Dec 20, 2026"), or null when invalid. */
+export function formatUpgradeSnapshotDate(value: string | null | undefined): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const ms = Date.parse(value);
+  if (!Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  return `${UPGRADE_SNAPSHOT_MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
+}
+
+/** Snapshot date of a target build (updatedAt, falling back to createdAt). */
+export function targetSnapshotDate(target: UpgradeTarget): string | null {
+  return formatUpgradeSnapshotDate(target.build.updatedAt || target.build.createdAt);
+}
+
+export interface UpgradeTargetReachedProof {
+  mode: UpgradeTargetReachedMode;
+  headline: string;
+  proofLine: string;
+  sectionCount: number;
+  snapshotDate: string | null;
+}
+
+/**
+ * Derive the target-reached headline + proof line from real diff data: `sectionCount` is the
+ * number of diff sections compared (Slot I–VI + Team) and the snapshot date comes from the target.
+ * Invalid/missing metadata is omitted rather than invented.
+ */
+export function buildTargetReachedProof(input: {
+  target: UpgradeTarget;
+  mode: UpgradeTargetReachedMode;
+  sectionCount: number;
+  /** Optional override timestamp; pass null to omit the snapshot date. */
+  snapshotAt?: string | null;
+}): UpgradeTargetReachedProof {
+  const { target, mode } = input;
+  const headline = mode === 'reached'
+    ? `Target reached — matches ${target.label}`
+    : `Already matches ${target.label}`;
+  const sectionCount = Number.isFinite(input.sectionCount) ? Math.max(0, Math.round(input.sectionCount)) : 0;
+  const sectionText = `${sectionCount} section${sectionCount === 1 ? '' : 's'}`;
+  const snapshotDate = input.snapshotAt !== undefined
+    ? formatUpgradeSnapshotDate(input.snapshotAt)
+    : targetSnapshotDate(target);
+  const proofLine = snapshotDate
+    ? `0 differences across ${sectionText} · snapshot ${snapshotDate}`
+    : `0 differences across ${sectionText}`;
+  return { mode, headline, proofLine, sectionCount, snapshotDate };
+}
+
 // ---------------------------------------------------------------------------
 // Selection with prerequisites
 // ---------------------------------------------------------------------------
@@ -588,7 +689,7 @@ export interface UpgradeSlotFilterDef {
 }
 
 export const UPGRADE_SLOT_FILTERS: readonly UpgradeSlotFilterDef[] = [
-  { id: 'all', label: 'All' },
+  { id: 'all', label: 'All sections' },
   { id: 'slot-1', label: 'Slot 1' },
   { id: 'slot-2', label: 'Slot 2' },
   { id: 'slot-3', label: 'Slot 3' },

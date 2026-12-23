@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { HashRouter, Link, NavLink, Navigate, Route, Routes, matchPath, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Hammer, Library, Scale, Search, Settings } from 'lucide-react';
 import { DataProvider, useAppData } from './lib/data';
-import { BuildsProvider } from './lib/store';
+import { BuildsProvider, useBuilds } from './lib/store';
 import { OptimizeJobsProvider } from './lib/optimizeJobs';
 import { RouteFallback } from './components/RouteFallback';
+import { InfoTip } from './components/InfoTip';
 import { Kbd } from './components/obsidian';
 import { HomePage } from './features/home/HomePage';
 import { EXTERNAL_LINKS } from './features/tutorial/tutorialData';
@@ -136,6 +137,19 @@ function BrandMark() {
   );
 }
 
+/**
+ * Primary nav Compare target: inside a live build route (`/build/:id` and subroutes) it points
+ * to that build's Compare page; outside builds (or when the build is missing) it points to
+ * global `/compare`. `active` mirrors NavLink's prefix matching for the resolved target.
+ */
+function compareNavTarget(pathname: string, builds: readonly { id: string }[]): { to: string; active: boolean } {
+  const buildMatch = matchPath('/build/:id/*', pathname);
+  const buildId = buildMatch?.params.id;
+  const to = buildId && builds.some((build) => build.id === buildId) ? `/build/${buildId}/compare` : '/compare';
+  const active = matchPath({ path: to, end: false }, pathname) != null;
+  return { to, active };
+}
+
 function Topbar({
   inBuild, buildsSection, settingsRoute, modKey, onOpenPalette, onOpenSettings,
 }: {
@@ -147,8 +161,10 @@ function Topbar({
   onOpenSettings: () => void;
 }) {
   const { data } = useAppData();
+  const { builds } = useBuilds();
   const { pathname } = useLocation();
-  const glider = useSlidingGlider('.topnav-link.is-active', [pathname, buildsSection], 'bottom', 10);
+  const compare = compareNavTarget(pathname, builds);
+  const glider = useSlidingGlider('.topnav-link.is-active', [pathname, buildsSection, compare.to, compare.active], 'bottom', 10);
   const paletteShortcutLabel = modKey === '⌘' ? '⌘K' : 'Ctrl+K';
   const settingsShortcutLabel = modKey === '⌘' ? '⌘,' : 'Ctrl+,';
   return (
@@ -161,10 +177,10 @@ function Topbar({
           </span>
         </NavLink>
         <nav ref={glider.ref} className="topnav" aria-label="Primary">
-          <NavLink to="/" end className={({ isActive }) => `topnav-link${isActive || buildsSection ? ' is-active' : ''}`}>
+          <NavLink to="/" end className={({ isActive }) => `topnav-link${isActive || (buildsSection && !compare.active) ? ' is-active' : ''}`}>
             <Hammer size={15} aria-hidden="true" /> <span>Builds</span>
           </NavLink>
-          <NavLink to="/compare" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
+          <NavLink to={compare.to} className={({ isActive }) => `topnav-link${isActive || compare.active ? ' is-active' : ''}`}>
             <Scale size={15} aria-hidden="true" /> <span>Compare</span>
           </NavLink>
           <NavLink to="/codex" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
@@ -173,17 +189,31 @@ function Topbar({
           <span className="topnav-glider" aria-hidden="true" style={glider.style} />
         </nav>
         <div className="topbar-meta">
-          <span className="snapshot-pill" title={`Data snapshot ${data.meta.snapshot} · Steam build ${data.meta.steamBuildId}`}>
-            <span className="live-dot" /> 2.0 · build <strong>{data.meta.steamBuildId || '20548371'}</strong>
-          </span>
+          <InfoTip
+            content={`Data snapshot ${data.meta.snapshot} · Steam build ${data.meta.steamBuildId || 'unknown'}`}
+            label={`Data snapshot ${data.meta.snapshot}, Steam build ${data.meta.steamBuildId || 'unknown'}`}
+            placement="bottom"
+          >
+            <span className="snapshot-pill">
+              <span className="live-dot" aria-hidden="true" /> 2.0 · build <strong>{data.meta.steamBuildId || '20548371'}</strong>
+            </span>
+          </InfoTip>
         </div>
         <div className="topbar-tools">
+          {inBuild && (
+            <NavLink
+              to={compare.to}
+              className={({ isActive }) => `topbar-tool topbar-compare${isActive || compare.active ? ' is-active' : ''}`}
+              aria-label="Compare"
+            >
+              <Scale size={17} aria-hidden="true" />
+            </NavLink>
+          )}
           <button
             type="button"
             className="topbar-tool cmdk-trigger"
             aria-label={`Search and jump (${paletteShortcutLabel})`}
             aria-haspopup="dialog"
-            title={`Search and jump (${paletteShortcutLabel})`}
             onClick={onOpenPalette}
           >
             <Search size={15} aria-hidden="true" />
@@ -195,7 +225,7 @@ function Topbar({
             className={`topbar-tool topbar-settings${settingsRoute ? ' is-active' : ''}`}
             aria-label="Settings"
             aria-current={settingsRoute ? 'page' : undefined}
-            title={`Settings (${settingsShortcutLabel})`}
+            aria-keyshortcuts={settingsShortcutLabel === '⌘,' ? 'Meta+,' : 'Control+,'}
             onClick={onOpenSettings}
           >
             <Settings size={15} aria-hidden="true" />
@@ -207,15 +237,17 @@ function Topbar({
 }
 
 function MobileNav() {
+  const { builds } = useBuilds();
   const { pathname } = useLocation();
+  const compare = compareNavTarget(pathname, builds);
   const buildsSection = pathname === '/' || pathname.startsWith('/build/') || pathname.startsWith('/import/') || pathname.startsWith('/shared/');
-  const glider = useSlidingGlider('.mobile-nav-link.is-active', [pathname, buildsSection], 'top', 12);
+  const glider = useSlidingGlider('.mobile-nav-link.is-active', [pathname, buildsSection, compare.to, compare.active], 'top', 12);
   return (
     <nav ref={glider.ref} className="mobile-nav" aria-label="Primary mobile">
-      <NavLink to="/" end className={({ isActive }) => `mobile-nav-link${isActive || buildsSection ? ' is-active' : ''}`}>
+      <NavLink to="/" end className={({ isActive }) => `mobile-nav-link${isActive || (buildsSection && !compare.active) ? ' is-active' : ''}`}>
         <Hammer size={18} aria-hidden="true" /><span>Builds</span>
       </NavLink>
-      <NavLink to="/compare" className={({ isActive }) => `mobile-nav-link${isActive ? ' is-active' : ''}`}>
+      <NavLink to={compare.to} className={({ isActive }) => `mobile-nav-link${isActive || compare.active ? ' is-active' : ''}`}>
         <Scale size={18} aria-hidden="true" /><span>Compare</span>
       </NavLink>
       <NavLink to="/codex" className={({ isActive }) => `mobile-nav-link${isActive ? ' is-active' : ''}`}>
@@ -239,7 +271,7 @@ function ShellFooter() {
           </div>
           <nav className="footer-links" aria-label="Project and app links">
             <a className="footer-link" href={EXTERNAL_LINKS.github.href} target="_blank" rel="noreferrer noopener">GitHub</a>
-            <a className="footer-link" href={EXTERNAL_LINKS.releases.href} target="_blank" rel="noreferrer noopener">Releases</a>
+            <a className="footer-link" href={EXTERNAL_LINKS.changelog.href} target="_blank" rel="noreferrer noopener">Changelog</a>
             <a className="footer-link" href={EXTERNAL_LINKS.wiki.href} target="_blank" rel="noreferrer noopener">Siralim Wiki</a>
             <Link className="footer-link" to="/tutorial">Tutorial</Link>
             <Link className="footer-link" to="/codex?tab=data">Data</Link>

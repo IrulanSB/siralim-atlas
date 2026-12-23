@@ -13,6 +13,7 @@ import { deriveParty } from './derive';
 import { simulate } from './engine';
 import { debuffsAppliedFrom } from './optimizerBenchmarks';
 import { eventCountsOf } from './metrics';
+import { evaluateObjective, normalizeObjectiveMode, normalizeSurvivalTurns, prepareOptionsForObjective } from './objectives';
 import type { CompareMetricProfile } from './compareScenarios';
 import type { CoverageSummary, RngMode, SimMetrics, SimOptions, SimResult } from './types';
 
@@ -47,6 +48,10 @@ export function compareOptionsSignature(options: SimOptions): string {
     [dummy.hp ?? null, dummy.defense ?? null],
     options.realmDepth,
     options.enemyLevel ?? null,
+    options.difficulty ?? 0,
+    options.instability ?? 0,
+    normalizeObjectiveMode(options.objective),
+    normalizeSurvivalTurns(options.survivalTurns),
     encounter
       ? {
         label: encounter.label ?? null,
@@ -176,7 +181,8 @@ export function evaluateCompareBuild(
       cache.set(key, empty);
       return empty;
     }
-    const derived = deriveParty(build, data, index, options);
+    const prepared = prepareOptionsForObjective(options);
+    const derived = deriveParty(build, data, index, prepared);
     const quickOptions: SimOptions = derived.options.lightweight
       ? derived.options
       : { ...derived.options, lightweight: true };
@@ -193,6 +199,12 @@ export function evaluateCompareBuild(
     const expected = run('expected');
     const best = run('best');
     const worst = run('worst');
+    // Same objective evaluation path as evaluateBuild/Numbers for identical options.
+    const objectiveEvaluation = evaluateObjective({
+      options: prepared,
+      resolved: derived.resolvedScenario,
+      metrics: expected,
+    });
     const result: SimResult = {
       expected,
       best,
@@ -201,7 +213,9 @@ export function evaluateCompareBuild(
       coverage: derived.coverage,
       enemyCoverage: derived.enemyCoverage,
       assumptions: buildAssumptions(derived),
-      options,
+      options: prepared,
+      outcome: expected.outcome,
+      objectiveEvaluation,
     };
     const outcome: CompareEvalOutcome = { result, error: null, empty: false };
     cache.set(key, outcome);

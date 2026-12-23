@@ -22,7 +22,7 @@
 import type { Build } from './types';
 import { migrateStoredBuilds } from './buildMigration';
 
-export const APP_VERSION = '4.0.0';
+export const APP_VERSION = '4.1.0';
 
 export const BACKUP_FORMAT = 'siralim-atlas-backup' as const;
 export const BACKUP_VERSION = 1 as const;

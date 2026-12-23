@@ -193,12 +193,21 @@ export function votesFixture() {
   };
 }
 
+/** Blocks live backend reads with honest empty responses (never writes anything). */
+export async function installEmptyBackend(page) {
+  const json = (body) => ({ status: 200, contentType: 'application/json; charset=utf-8', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+  await page.route('**/v1/atlas/pending*', (route) => route.fulfill(json({ ok: true, pending: [], generatedAt: '2026-12-22T00:00:00.000Z', cached: false, stale: false, repo: 'IrulanSB/siralim-atlas' })));
+  await page.route('**/v1/atlas/votes?*', (route) => route.fulfill(json({ ok: true, votes: {} })));
+  await page.route('**/v1/atlas/votes', (route) => route.fulfill(json({ ok: true, votes: {} })));
+}
+
 /** Removes the Shared fixture route interceptors again. */
 export async function removeSharedFixtures(page) {
   await page.unroute('**/data/sharedBuilds.json').catch(() => {});
   await page.unroute('**/v1/atlas/pending*').catch(() => {});
   await page.unroute('**/v1/atlas/votes?ids=*').catch(() => {});
   await page.unroute('**/v1/atlas/votes?*').catch(() => {});
+  await page.unroute('**/v1/atlas/votes').catch(() => {});
 }
 
 /** Installs Playwright route interceptors for Shared fixtures. Call before page.goto. */
@@ -211,6 +220,7 @@ export async function installSharedFixtures(page, { shard = true, pending = true
     await page.route('**/v1/atlas/pending*', (route) => route.fulfill(json(pendingFeedFixture())));
     await page.route('**/v1/atlas/votes?ids=*', (route) => route.fulfill(json(votesFixture())));
     await page.route('**/v1/atlas/votes?*', (route) => route.fulfill(json(votesFixture())));
+    await page.route('**/v1/atlas/votes', (route) => route.fulfill(json(votesFixture())));
   }
 }
 

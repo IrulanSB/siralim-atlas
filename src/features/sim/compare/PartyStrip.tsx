@@ -5,8 +5,8 @@ import type { Build, DataIndexes } from '../../../lib/types';
 
 /**
  * Compact 6-slot party sprite strip for a contender card.
- * Primary creature sprite + partner (fusion) pin; the full fusion/trait detail
- * lives in the native title tooltip.
+ * Primary creature sprite + partner (fusion) pin; each tile carries an
+ * accessible label, and full fusion/trait detail lives in the Compare details drawer.
  */
 export function PartyStrip({ build, index }: { build: Build; index: DataIndexes }) {
   const slots = Array.from({ length: 6 }, (_, i) => build.party?.[i]);
@@ -21,7 +21,6 @@ export function PartyStrip({ build, index }: { build: Build; index: DataIndexes 
               key={i}
               role="listitem"
               className="compare-party-tile is-empty"
-              title={`Slot ${i + 1}: empty`}
               aria-label={`Slot ${i + 1}: empty`}
             >
               <span className="compare-party-empty-mark" aria-hidden="true">–</span>
@@ -44,7 +43,6 @@ export function PartyStrip({ build, index }: { build: Build; index: DataIndexes 
             key={i}
             role="listitem"
             className={`compare-party-tile${fusionName ? ' has-fusion' : ''}`}
-            title={tooltip}
             aria-label={tooltip}
             data-klass={creature?.klass ?? undefined}
             style={style}
@@ -63,7 +61,7 @@ export function PartyStrip({ build, index }: { build: Build; index: DataIndexes 
               </span>
             )}
             {fusionName && (
-              <span className="compare-party-pin" title={`Partner: ${fusionName}`} aria-hidden="true">
+              <span className="compare-party-pin" aria-hidden="true">
                 <CreatureSprite
                   name={fusionName}
                   sprite={fusion?.sprite ?? null}

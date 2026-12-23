@@ -5,15 +5,15 @@
 | Chapter | Start |
 | --- | --- |
 | Home & command center | 0:00 |
-| Workbench: roster, gear & setup | 0:09 |
-| Numbers & benchmark ladder | 0:24 |
-| Replay | 0:32 |
-| Compare builds | 0:37 |
-| Optimize: Q44 live stage | 0:44 |
-| Upgrade plans | 0:57 |
+| Workbench: Sheet, Team Gear & Spec | 0:09 |
+| Numbers & benchmark ladder | 0:22 |
+| Replay: outcome & annotated truth | 0:29 |
+| Compare builds | 0:34 |
+| Optimize: live theatre | 0:40 |
+| Upgrade: target reached | 0:54 |
 | Playbook | 1:04 |
 | Codex & Data trust | 1:09 |
-| Settings hub | 1:17 |
+| Settings hub | 1:18 |
 | Shared & voting | 1:22 |
 | Submit a build | 1:27 |
 
@@ -22,54 +22,55 @@
 - `0:02` Builds home lists saved parties, with Shared and Import beside the table.
 - `0:04` Ctrl+K opens the command center: pages, builds, Codex entries and actions.
 
-## Workbench: roster, gear & setup (0:09)
+## Workbench: Sheet, Team Gear & Spec (0:09)
 
-- `0:09` The roster shows six slots with innate, fused and artifact traits.
-- `0:11` Trait slots open the docked picker with a live fusion preview.
-- `0:15` Open gear inline for artifact, Nether, spell gems and notes.
-- `0:19` Setup edits the specialization, perk ranks and Anointments on one screen.
-- `0:21` Team plans Relics, Cards, Guilds and notes.
+- `0:09` The Sheet shows six slots with innate, fused and artifact trait slots.
+- `0:11` Artifact traits open the docked picker right on the Sheet.
+- `0:16` Gear lives in Team: choose a slot on the party strip, then edit in one fixed panel.
+- `0:20` Spec & Perks edits specialization, perk ranks and Anointments on one screen.
 
-## Numbers & benchmark ladder (0:24)
+## Numbers & benchmark ladder (0:22)
 
-- `0:24` Numbers: modeled damage, turns to clear, survivability and consistency.
-- `0:27` Run overrides checks a suggested benchmark ladder from target pack to anchor depth.
+- `0:22` Numbers: modeled damage, turns to clear, survivability and consistency.
+- `0:24` Run overrides checks a suggested benchmark ladder from target pack to anchor depth.
 
-## Replay (0:32)
+## Replay: outcome & annotated truth (0:29)
 
-- `0:32` Replay walks the simulated turn event by event.
-- `0:36` Scrub events, switch turns and compare Expected, Best and Worst runs.
+- `0:29` Replay walks the run event by event — the banner reports the real outcome.
+- `0:32` Expected, Best and Worst each get truthful turns, Defeated overlays and enemy-turn markers.
 
-## Compare builds (0:37)
+## Compare builds (0:34)
 
-- `0:37` Compare scores saved builds against auto-picked scenarios.
-- `0:39` Details explains the verdict, tradeoffs and coverage behind it.
+- `0:34` Compare lives in the top bar and scores saved builds across auto-picked scenarios.
+- `0:36` Details explains the verdict, tradeoffs and coverage behind it.
 
-## Optimize: Q44 live stage (0:44)
+## Optimize: live theatre (0:40)
 
-- `0:44` Optimize: pick a goal, a candidate pool and what may change.
-- `0:48` Run it: the Q44 Phase Pipeline live stage tracks every worker phase.
-- `0:54` Results show before/after metrics and the resulting party.
+- `0:40` Optimize: pick a goal, a candidate pool and what may change.
+- `0:45` Run it: the full-width theatre stages every phase while the job runs in the background.
+- `0:53` Results show before/after metrics and the resulting party.
 
-## Upgrade plans (0:57)
+## Upgrade: target reached (0:54)
 
-- `0:57` Upgrade targets a saved or Shared build, or a pasted share code.
-- `1:00` Before → after diffs group by slot, with presets, costs and selected counts.
+- `0:54` Upgrade targets a saved or Shared build, or a pasted share code.
+- `0:57` Before → after diffs group by slot, with presets, costs and selected counts.
+- `1:02` Apply the full target: the Target reached panel confirms what changed.
 
 ## Playbook (1:04)
 
 - `1:04` Playbook prints the build as a Compact or Full sheet with check-offs.
-- `1:05` Export HTML, Markdown, build JSON or a Playbook bundle.
+- `1:06` On phones: compact toolbar, pager and Options sheet. Export HTML, Markdown, JSON or a bundle.
 
 ## Codex & Data trust (1:09)
 
 - `1:09` Codex: 1,362 creatures with stats, traits and source labels.
-- `1:12` Open any row for stats, trait text and acquisition sources.
-- `1:14` The Data tab adds a trust dashboard: sources, coverage and gaps.
+- `1:11` Hover a trait for the passive preview right below the row.
+- `1:13` Open any row for the lean drawer: stats, trait, usage and sources.
+- `1:15` The Data tab adds a trust dashboard: sources, coverage and gaps.
 
-## Settings hub (1:17)
+## Settings hub (1:18)
 
-- `1:17` Settings hub: Sim & replay defaults, Optimize, Playbook, Advisor and Compare.
+- `1:18` Settings hub: Sim & replay defaults, Optimize, Playbook, Advisor and Compare.
 - `1:19` Storage & backup exports builds and preferences; no account needed.
 
 ## Shared & voting (1:22)

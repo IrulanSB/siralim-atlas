@@ -5,7 +5,7 @@ import type { Perk, Spec } from '../../lib/types';
 import {
   DEFAULT_SPEC_FILTER, SPEC_FILTERS, filterSpecs, perkCostLabel, sortSpecsForChooser, specAbbr, specCategory,
   specFilterCounts, specIsAdvanced, specMatchesFilter, specMatchesQuery, specMeta, specMetaSlugs, specPerksFor,
-  specPreviewPerks, specSearchHaystack, specTags,
+  specSearchHaystack, specTags,
 } from './specChooserHelpers';
 
 function readShard<T>(name: string): T {
@@ -140,22 +140,6 @@ describe('spec metadata coverage', () => {
       expect(meta.keys.length, `${s.name} mechanics`).toBeGreaterThan(0);
       expect(meta.keys.every((key) => key.trim().length > 0 && key.length <= 32), `${s.name} key lengths`).toBe(true);
       expect(meta.acc, `${s.name} accent`).toMatch(/^#[0-9a-f]{6}$/i);
-    }
-  });
-
-  it('resolves curated preview picks to real perks of the same spec', () => {
-    const hellKnight = specs.find((s) => s.id === 'spec:hell-knight')!;
-    const preview = specPreviewPerks(hellKnight, perks);
-    expect(preview.map((p) => p.name)).toEqual([
-      'Enduring Rage', 'Reckless Abandon', 'Magma Diver', 'Death Sentence',
-    ]);
-    for (const s of specs) {
-      const picks = specPreviewPerks(s, perks);
-      expect(picks.length, s.name).toBeGreaterThan(0);
-      expect(picks.length, s.name).toBeLessThanOrEqual(4);
-      expect(picks.every((p) => p.specId === s.id), `${s.name} picks belong to spec`).toBe(true);
-      const all = specPerksFor(s, perks);
-      expect(picks.length, s.name).toBeLessThanOrEqual(all.length);
     }
   });
 

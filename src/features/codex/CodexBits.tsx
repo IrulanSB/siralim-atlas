@@ -1,15 +1,29 @@
 /* Small shared view pieces used by lists, detail sheets and reference tables. */
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import { Info, Layers, MapPin } from 'lucide-react';
-import { GameIcon } from '../../components/GameIcon';
+import { GameIcon, type GameIconProps } from '../../components/GameIcon';
 import { klassClass } from '../../components/obsidian';
 import { SourceList } from '../../components/SourceCard';
 import { evidenceKind, sourceLabel, type EvidenceKind, type SourceLabel } from '../../lib/sourceLabels';
 import type { Perk, SourceClaim, Trait } from '../../lib/types';
 import { highlightText } from '../../lib/searchText';
+import { renderStatusText, type RenderStatusTextOptions } from '../../lib/statusText';
 import {
-  SLOT_LABELS, SLOT_LONG, humanizeTag, orderedSlots, sourceSummary, splitSources,
+  SLOT_LABELS, SLOT_LONG, humanizeTag, normalizeCodexClaims, orderedSlots, sourceSummary, splitSources,
 } from './codexUtils';
+
+/* ------------------------------------------------------------------ */
+/* Game icon without a native browser title (Codex keeps aria-label)    */
+/* ------------------------------------------------------------------ */
+
+export function CodexGameIcon(props: Omit<GameIconProps, 'nativeTitle'>) {
+  return <GameIcon {...props} nativeTitle={false} />;
+}
+
+/** Status text renderer for Codex surfaces: inline icons keep aria-label but no native title. */
+export function renderCodexStatusText(text: string, opts: Omit<RenderStatusTextOptions, 'nativeTitle'> = {}): ReactNode {
+  return renderStatusText(text, { ...opts, nativeTitle: false });
+}
 
 /* ------------------------------------------------------------------ */
 /* Search highlighting                                                   */
@@ -52,7 +66,7 @@ export function CodexClassBadge({ klass, className = '' }: { klass?: string | nu
       className={`codex-classbadge${slug ? ` ${slug}` : ''}${className ? ` ${className}` : ''}`}
       data-klass={klass}
     >
-      <GameIcon kind="class" id={klass} size={14} label={klass} />
+      <CodexGameIcon kind="class" id={klass} size={14} label={klass} />
       <span className="codex-classbadge-name">{klass}</span>
     </span>
   );
@@ -63,18 +77,17 @@ export function CodexClassBadge({ klass, className = '' }: { klass?: string | nu
 /* ------------------------------------------------------------------ */
 
 export function CodexSourceChip({
-  value, label, tone, title, className = '',
+  value, label, tone, className = '',
 }: {
   value?: unknown;
   label?: SourceLabel;
   tone?: EvidenceKind;
-  title?: string;
   className?: string;
 }) {
   const resolvedTone = tone ?? evidenceKind(value);
   const resolvedLabel = label ?? sourceLabel(value);
   return (
-    <span className={`codex-source-chip is-${resolvedTone}${className ? ` ${className}` : ''}`} title={title}>
+    <span className={`codex-source-chip is-${resolvedTone}${className ? ` ${className}` : ''}`}>
       <span className="codex-source-dot" aria-hidden="true" />
       {resolvedLabel}
     </span>
@@ -132,7 +145,6 @@ export function TextConfidence({ value }: { value: Trait['textConfidence'] }) {
     <CodexSourceChip
       label={label}
       tone={tone}
-      title={`Text source: ${label}`}
       className="codex-conf-pill"
     />
   );
@@ -160,54 +172,107 @@ export function MetaCell({ label, value }: { label: string; value: ReactNode }) 
   );
 }
 
+/** Native, accessible disclosure used to collapse secondary drawer content. Closed by default. */
+export function Disclosure({
+  title, meta, className = '', children,
+}: {
+  title: ReactNode;
+  meta?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className={`codex-disclosure${className ? ` ${className}` : ''}`}>
+      <summary className="codex-disclosure-summary">
+        <span className="codex-disclosure-chev" aria-hidden="true" />
+        <span className="codex-disclosure-title">{title}</span>
+        {meta ? <span className="codex-disclosure-meta">{meta}</span> : null}
+      </summary>
+      <div className="codex-disclosure-body">{children}</div>
+    </details>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Sources                                                              */
 /* ------------------------------------------------------------------ */
 
 /** Source count that keeps generic mechanics out of the "sources" tally. */
 export function CodexSourceCount({ claims }: { claims: SourceClaim[] }) {
-  const { primary, mechanics } = splitSources(claims);
   const text = sourceSummary(claims);
-  const title = `Specific sources: ${primary.length} · Generic mechanics: ${mechanics.length}`;
-  return <span className="source-count" title={title}>{text}</span>;
+  return <span className="source-count">{text}</span>;
 }
 
-/** "Where to get it" (specific sources) followed by "Also available via" (generic mechanics). */
-export function SourceGroups({ claims }: { claims: SourceClaim[] }) {
-  const { primary, mechanics } = splitSources(claims);
+/** "Where to get it" section (specific acquisition claims only). */
+export function PrimarySourceSection({
+  claims, mechanicsCount = 0, mechanicsCollapsed = false,
+}: {
+  claims: SourceClaim[];
+  mechanicsCount?: number;
+  mechanicsCollapsed?: boolean;
+}) {
+  return (
+    <section className="codex-detail-section codex-source-section">
+      <div className="codex-source-head">
+        <DetailLabel icon={<MapPin size={14} aria-hidden="true" />}>Where to get it</DetailLabel>
+        <span className="source-count">
+          {claims.length > 0 ? `${claims.length} source${claims.length === 1 ? '' : 's'}` : 'No direct source'}
+        </span>
+      </div>
+      {claims.length > 0 ? (
+        <SourceList claims={claims} nativeTitle={false} />
+      ) : (
+        <p className="codex-note">
+          <Info size={14} aria-hidden="true" />
+          <span>
+            No specific acquisition is documented for this entry
+            {mechanicsCount > 0
+              ? mechanicsCollapsed
+                ? ` — ${mechanicsCount} generic method${mechanicsCount === 1 ? ' is' : 's are'} listed under More details.`
+                : ' — it is only available through the methods below.'
+              : ' in this snapshot.'}
+          </span>
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** "Also available via" section (generic acquisition mechanics). */
+export function MechanicsSourceSection({ claims }: { claims: SourceClaim[] }) {
+  if (claims.length === 0) return null;
+  return (
+    <section className="codex-detail-section codex-source-section">
+      <div className="codex-source-head">
+        <DetailLabel icon={<Layers size={14} aria-hidden="true" />}>Also available via</DetailLabel>
+        <span className="source-count">
+          {claims.length} generic method{claims.length === 1 ? '' : 's'}
+        </span>
+      </div>
+      <p className="codex-source-note">Generic acquisition mechanics, not a specific place or drop.</p>
+      <SourceList claims={claims} nativeTitle={false} />
+    </section>
+  );
+}
+
+export function CodexBuildNote({ label }: { label: string }) {
+  return <p className="codex-build-note">{label}</p>;
+}
+
+/** "Where to get it" followed by "Also available via" and one build/source note (not per card). */
+export function SourceGroups({
+  claims, buildLabel,
+}: {
+  claims: SourceClaim[];
+  buildLabel?: string | null;
+}) {
+  const normalized = normalizeCodexClaims(claims);
+  const { primary, mechanics } = splitSources(normalized.claims);
   return (
     <>
-      <section className="codex-detail-section codex-source-section">
-        <div className="codex-source-head">
-          <DetailLabel icon={<MapPin size={14} aria-hidden="true" />}>Where to get it</DetailLabel>
-          <span className="source-count">
-            {primary.length > 0 ? `${primary.length} source${primary.length === 1 ? '' : 's'}` : 'No direct source'}
-          </span>
-        </div>
-        {primary.length > 0 ? (
-          <SourceList claims={primary} />
-        ) : (
-          <p className="codex-note">
-            <Info size={14} aria-hidden="true" />
-            <span>
-              No specific acquisition is documented for this entry
-              {mechanics.length > 0 ? ' — it is only available through the methods below.' : ' in this snapshot.'}
-            </span>
-          </p>
-        )}
-      </section>
-      {mechanics.length > 0 && (
-        <section className="codex-detail-section codex-source-section">
-          <div className="codex-source-head">
-            <DetailLabel icon={<Layers size={14} aria-hidden="true" />}>Also available via</DetailLabel>
-            <span className="source-count">
-              {mechanics.length} generic method{mechanics.length === 1 ? '' : 's'}
-            </span>
-          </div>
-          <p className="codex-source-note">Generic acquisition mechanics, not a specific place or drop.</p>
-          <SourceList claims={mechanics} />
-        </section>
-      )}
+      <PrimarySourceSection claims={primary} mechanicsCount={mechanics.length} />
+      <MechanicsSourceSection claims={mechanics} />
+      {normalized.hasGameEvidence && buildLabel ? <CodexBuildNote label={buildLabel} /> : null}
     </>
   );
 }

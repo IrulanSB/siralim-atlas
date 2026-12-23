@@ -135,7 +135,6 @@ export function ScenarioAddModal({
                 className={`compare-scenario-builtin${active ? ' is-selected' : ''}${reason ? ' is-disabled' : ''}`}
                 aria-pressed={active}
                 disabled={!!reason}
-                title={reason ?? b.desc}
                 onClick={() => choose(b.spec)}
               >
                 <span className="compare-scenario-builtin-head">
@@ -207,7 +206,6 @@ export function ScenarioAddModal({
                 className={`compare-scenario-lib-row${active ? ' is-selected' : ''}${reason ? ' is-disabled' : ''}`}
                 aria-pressed={active}
                 disabled={!!reason}
-                title={reason ?? def.description}
                 onClick={() => choose(spec)}
               >
                 <span className="compare-scenario-lib-icon" aria-hidden="true">
@@ -216,6 +214,7 @@ export function ScenarioAddModal({
                 <span className="compare-scenario-lib-main">
                   <strong>{def.name}</strong>
                   <span className="compare-scenario-lib-meta">{bits.join(' · ')}</span>
+                  <span className="sr-only"> — {reason ?? def.description}</span>
                 </span>
                 <span className="compare-scenario-lib-state">
                   {reason ? <><Lock size={11} aria-hidden="true" /> {reason}</> : active ? 'Selected' : simulatable ? 'Select' : ''}

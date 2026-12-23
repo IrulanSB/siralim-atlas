@@ -9,20 +9,38 @@ import { describeScenario, resolveSimScenario } from '../../../lib/sim/scenarios
 import { BuildWorkspaceNav } from '../../build/BuildWorkspaceNav';
 import { EmptyState } from '../../../components/ui';
 import { ReplayPanel } from './ReplayPanel';
-import { resolveInitialNumbersScenario } from './numbersScenario';
+import {
+  applyRunOptionsPatch,
+  encodeRunOptionsParam,
+  extractRunOptionsPatch,
+  readRunOptionsPatchFromSearch,
+  resolveReplayRouteOptions,
+  writeStoredNumbersRun,
+} from './numbersScenario';
 import { parseRngMode, readNumbersUrlState, setSearchParam, writeNumbersUrlState } from './urlState';
+import { readRunControls } from './runContext';
+import { objectiveLabel } from '../../../lib/sim/objectives';
+import { SIM_TRACE_FULL_MAX_EVENTS, type SimOptions, type SimResult } from '../../../lib/sim/types';
 import type { ReplayRngMode } from './plan';
-import type { SimOptions } from '../../../lib/sim/types';
 import './replay.css';
 
 /**
- * Direct replay route shell (`/build/:id/replay?beat=&rng=&scenario=`).
- * Uses the same ReplayPanel as the Numbers Replay tab and Compare/Optimize modal.
- * Route registration lives in App.tsx (shell agent).
+ * Direct replay route shell (`/build/:id/replay?run=&beat=&rng=&scenario=`).
+ * Restores the full run context from Numbers (`run=` token or session) and
+ * evaluates with those exact options. Uses the same ReplayPanel as the Numbers
+ * Replay tab and Compare/Optimize modal.
  */
 export function ReplayPage() {
   const { id } = useParams<{ id: string }>();
   return <ReplayRoute key={id ?? 'missing'} id={id} />;
+}
+
+function sameRunOptions(a: SimOptions, b: SimOptions): boolean {
+  try {
+    return JSON.stringify(extractRunOptionsPatch(a)) === JSON.stringify(extractRunOptionsPatch(b));
+  } catch {
+    return false;
+  }
 }
 
 function ReplayRoute({ id }: { id?: string }) {
@@ -33,29 +51,38 @@ function ReplayRoute({ id }: { id?: string }) {
   const searchRef = useRef(location.search);
   searchRef.current = location.search;
 
-  const [initial] = useState(() => resolveInitialNumbersScenario({
+  const [initial] = useState(() => resolveReplayRouteOptions({
     baseOptions: loadSimOptions(),
     build,
     buildId: build?.id ?? id ?? '',
     data,
     index,
-    routeState: null,
     search: location.search,
   }));
-  const [options] = useState<SimOptions>(initial.options);
+  const [options, setOptions] = useState<SimOptions>(initial.options);
   const [seekSeq, setSeekSeq] = useState<number | null>(() => readNumbersUrlState(location.search).beat);
   const lastObservedRef = useRef(location.search);
   const lastWrittenRef = useRef<string | null>(null);
 
   const rng = parseRngMode(readNumbersUrlState(location.search).rng);
 
-  // External URL changes (back/forward, pasted link) re-seek to the beat param.
+  // Keep the session run context aligned with the direct replay route.
+  useEffect(() => {
+    if (build) writeStoredNumbersRun(build.id, options);
+  }, [build, options]);
+
+  // External URL changes (back/forward, pasted link) re-seek / restore run context.
   useEffect(() => {
     if (location.search === lastObservedRef.current) return;
     lastObservedRef.current = location.search;
     if (location.search === lastWrittenRef.current) return;
     const beat = readNumbersUrlState(location.search).beat;
     if (beat != null) setSeekSeq(beat);
+    const runPatch = readRunOptionsPatchFromSearch(location.search);
+    if (runPatch) {
+      const merged = applyRunOptionsPatch(loadSimOptions(), runPatch);
+      setOptions((cur) => (sameRunOptions(cur, merged) ? cur : merged));
+    }
   }, [location.search]);
 
   const result = useMemo(() => {
@@ -65,6 +92,18 @@ function ReplayRoute({ id }: { id?: string }) {
 
   const resolved = useMemo(() => resolveSimScenario(options, data, index), [options, data, index]);
   const summary = useMemo(() => describeScenario(resolved), [resolved]);
+
+  const loadFullTrace = useCallback((): Promise<SimResult | null> => new Promise((resolve) => {
+    if (!build) { resolve(null); return; }
+    // Defer so the loading state paints; same options + seed key, higher trace cap.
+    window.setTimeout(() => {
+      try {
+        resolve(evaluateBuild(build, data, index, { ...options, traceLimit: SIM_TRACE_FULL_MAX_EVENTS }, 'numbers'));
+      } catch {
+        resolve(null);
+      }
+    }, 30);
+  }), [build, data, index, options]);
 
   const replaceSearch = useCallback((nextSearch: string) => {
     lastWrittenRef.current = nextSearch;
@@ -97,12 +136,17 @@ function ReplayRoute({ id }: { id?: string }) {
     );
   }
 
+  const original = readNumbersUrlState(location.search);
+  const runToken = encodeRunOptionsParam(options);
   const numbersSearch = writeNumbersUrlState({
     tab: 'replay',
     rng,
     beat: seekSeq,
-    scenario: readNumbersUrlState(location.search).scenario,
+    scenario: original.scenario ?? undefined,
+    run: runToken,
   });
+  const controls = readRunControls(options);
+  const objectiveText = objectiveLabel(controls.objective, controls.survivalTurns);
 
   return (
     <div className="numbers-page replay-page">
@@ -114,13 +158,24 @@ function ReplayRoute({ id }: { id?: string }) {
             <h1>{build.name || 'Saved build'}</h1>
             <span className="replay-page-scenario">{summary.label}</span>
           </div>
-          <Link to={`/build/${build.id}/numbers${numbersSearch}`} className="btn btn-sm">
-            <BarChart3 size={13} aria-hidden="true" /> Numbers
-          </Link>
+          <div className="replay-page-actions">
+            <span className="replay-page-context" aria-label="Run context">
+              <span className="replay-context-chip">{options.horizon} turn{options.horizon === 1 ? '' : 's'} horizon</span>
+              <span className="replay-context-chip">Objective {objectiveText}</span>
+              {controls.difficulty > 0 && <span className="replay-context-chip">Difficulty {controls.difficulty}</span>}
+              {controls.instability > 0 && <span className="replay-context-chip">Instability {controls.instability} (not modeled)</span>}
+              <span className="replay-context-chip">{options.gearMode === 'max' ? 'Max gear' : 'Benchmark gear'}</span>
+              {initial.restoredFromRunParam && <span className="replay-context-chip is-restored">Run context preserved</span>}
+            </span>
+            <Link to={`/build/${build.id}/numbers${numbersSearch}`} className="btn btn-sm">
+              <BarChart3 size={13} aria-hidden="true" /> Numbers
+            </Link>
+          </div>
         </header>
         {result ? (
           <ReplayPanel
             result={result}
+            resolved={resolved}
             rngMode={rng}
             onRngModeChange={handleRng}
             showRngSwitch
@@ -129,6 +184,7 @@ function ReplayRoute({ id }: { id?: string }) {
             buildName={build.name || 'Saved build'}
             initialEventSeq={seekSeq}
             onEventChange={handleEventChange}
+            onLoadFullTrace={loadFullTrace}
           />
         ) : null}
       </div>

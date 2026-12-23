@@ -255,7 +255,6 @@ export function TutorialPage() {
                         onClick={() => seekToChapter(ch)}
                         aria-label={`Seek to chapter ${i + 1}: ${ch.title} at ${formatTime(ch.start)}`}
                         aria-current={active ? 'true' : undefined}
-                        title={`${formatTime(ch.start)} — ${ch.title}`}
                         data-chapter-id={ch.id}
                       />
                     );
@@ -279,7 +278,6 @@ export function TutorialPage() {
                     className="obs-chip tut-dl"
                     href={chip.href}
                     download=""
-                    title={chip.detail}
                     aria-label={`${chip.label} — ${chip.detail}`}
                   >
                     <Download size={12} aria-hidden="true" /> {chip.label}
@@ -288,7 +286,6 @@ export function TutorialPage() {
                 <a
                   className="obs-chip tut-dl tut-captions-link"
                   href={mediaUrl(timeline.captionsVtt)}
-                  title="Open the English WebVTT captions"
                   aria-label="Open captions (WebVTT)"
                 >
                   <Captions size={12} aria-hidden="true" /> Captions
@@ -322,7 +319,7 @@ export function TutorialPage() {
                       <span className="tut-chapter-time">{formatTime(ch.start)}</span>
                       <span className="tut-chapter-title">{ch.title}</span>
                     </button>
-                    <Link to={ch.route} className="tut-chapter-link" title={`Open ${ch.route}`}>
+                    <Link to={ch.route} className="tut-chapter-link">
                       {ch.linkLabel} <ArrowRight size={10} aria-hidden="true" />
                     </Link>
                   </li>
@@ -445,7 +442,6 @@ export function TutorialPage() {
                             type="button"
                             className="tut-ts"
                             onClick={() => seekToTime(line.start)}
-                            title="Jump to this line"
                             aria-label={`Jump to ${formatTime(line.start)}`}
                           >
                             {formatTime(line.start)}
@@ -480,7 +476,8 @@ export function TutorialPage() {
         <p className="tut-footnote">
           The video and screenshots were recorded from the app with four seeded demo builds. Shared builds,
           in-review submissions and votes shown in the video and docs screenshots use deterministic fixture
-          responses; no test data is written to the live backend.
+          responses; no test data is written to the live backend. The owner console is a separate local PC tool
+          and is not part of the public site.
         </p>
       </div>
     </div>

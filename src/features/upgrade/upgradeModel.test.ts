@@ -5,14 +5,16 @@ import { encodeBuild } from '../../lib/codec';
 import { applyUpgradeActions, buildUpgradePlan, expandPrerequisites, type ApplyUpgradeResult } from '../../lib/progression';
 import { testData, testIndex, makeTestSharedRecord, dataWithShared } from '../playbook/playbookTestFixtures';
 import {
+  CURRENT_BUILD_TARGET_LABEL,
   UPGRADE_CREATURE_TEAM_CATEGORIES, UPGRADE_GEAR_CATEGORIES, UPGRADE_PRESETS,
   actionMatchesSlotFilter, actionSlotFilter, buildPastedTarget, buildSavedTarget, buildSharedTarget, buildTargetOptions,
-  defaultUpgradeSelection, dependentActionIds, filterUpgradeActionsBySlot, filterUpgradeGroupsBySlot, finalizeUpgradeBuild,
-  groupSelectedCosts, groupTotalCosts, groupUpgradeActions, groupUpgradeTargetOptions, parseUpgradeTargetPaste,
-  readUpgradeRecentKeys, rememberUpgradeTargetKey, resolveTargetState,
-  resolveUpgradeSelection, sumUpgradeCosts, targetCoalesceKey, targetSpecLabel, targetStateFromTarget,
-  toggleUpgradeAction, uniqueUpgradeName, upgradeCopyName, upgradeCostChips, upgradePresetForSelection,
-  upgradePresetSelection, filterUpgradeTargetOptions,
+  buildTargetReachedProof, currentBuildTargetOption, defaultUpgradeSelection, dependentActionIds,
+  excludeSelfUpgradeTargets, filterUpgradeActionsBySlot, filterUpgradeGroupsBySlot, filterUpgradeTargetOptions,
+  finalizeUpgradeBuild, formatUpgradeSnapshotDate, groupSelectedCosts, groupTotalCosts, groupUpgradeActions,
+  groupUpgradeTargetOptions, isSelfUpgradeTarget, parseUpgradeTargetPaste, readUpgradeRecentKeys,
+  rememberUpgradeTargetKey, resolveTargetState, resolveUpgradeSelection, sumUpgradeCosts, targetCoalesceKey,
+  targetReachedActions, targetSnapshotDate, targetSpecLabel, targetStateFromTarget, toggleUpgradeAction,
+  uniqueUpgradeName, upgradeCopyName, upgradeCostChips, upgradePresetForSelection, upgradePresetSelection,
   UPGRADE_CATEGORY_ORDER,
 } from './upgradeModel';
 
@@ -547,5 +549,83 @@ describe('quick presets and slot filtering', () => {
     expect(rememberUpgradeTargetKey('saved:b', fake)).toEqual(['saved:b', 'saved:a']);
     expect(rememberUpgradeTargetKey('saved:a', fake)).toEqual(['saved:a', 'saved:b']);
     expect(readUpgradeRecentKeys(fake)).toEqual(['saved:a', 'saved:b']);
+  });
+});
+
+describe('self-target exclusion and current-build row', () => {
+  const core = fixtureCore();
+  const current: Build = {
+    ...createEmptyBuild(core.data.meta.snapshot, 'Current'),
+    id: 'build_current',
+    name: 'Current Build',
+    specializationId: core.spec.id,
+  };
+  const other: Build = { ...current, id: 'build_other', name: 'Other Build' };
+  const options = [current, other].map((build) => ({ target: buildSavedTarget(build), specMatched: true }));
+
+  it('identifies only the open saved build as self and excludes it from selectable targets', () => {
+    expect(isSelfUpgradeTarget(options[0].target, current.id)).toBe(true);
+    expect(isSelfUpgradeTarget(options[1].target, current.id)).toBe(false);
+    expect(isSelfUpgradeTarget(buildPastedTarget(current), current.id)).toBe(false);
+    expect(isSelfUpgradeTarget(buildSavedTarget(current), '')).toBe(false);
+
+    const selectable = excludeSelfUpgradeTargets(options, current.id);
+    expect(selectable.map((o) => o.target.kind === 'saved' ? o.target.build.id : '')).toEqual(['build_other']);
+    expect(excludeSelfUpgradeTargets(options, 'some_other_build')).toHaveLength(2);
+  });
+
+  it('labels the non-selectable current-build picker row distinctly', () => {
+    expect(CURRENT_BUILD_TARGET_LABEL).toBe('This build — current');
+    const row = currentBuildTargetOption(current);
+    expect(row.target.kind).toBe('saved');
+    expect(row.target.key).toBe('saved:build_current');
+    expect(targetSpecLabel(row.target, core.index)).toBe(core.spec.name);
+  });
+});
+
+describe('target reached next steps and proof', () => {
+  const core = fixtureCore();
+  const targetBuild = makeTargetBuild(core);
+  targetBuild.id = 'target_build';
+  targetBuild.updatedAt = '2026-12-20T18:40:00.000Z';
+  const target = buildSavedTarget(targetBuild);
+
+  it('returns the locked action set with Optimize primary and build-scoped Compare route', () => {
+    const actions = targetReachedActions('demo_hk_mid');
+    expect(actions.map((a) => [a.id, a.label, a.to ?? null, !!a.primary])).toEqual([
+      ['optimize', 'Run Optimize on this build', '/build/demo_hk_mid/optimize', true],
+      ['compare', 'Compare with target', '/build/demo_hk_mid/compare', false],
+      ['choose-target', 'Choose another target', null, false],
+      ['save-new', 'Save as new build', null, false],
+    ]);
+    expect(actions.filter((a) => a.primary)).toHaveLength(1);
+  });
+
+  it('builds reached/already headlines and proof from real section + snapshot data', () => {
+    const reached = buildTargetReachedProof({ target, mode: 'reached', sectionCount: 7 });
+    expect(reached.headline).toBe(`Target reached — matches ${target.label}`);
+    expect(reached.proofLine).toBe('0 differences across 7 sections · snapshot Dec 20, 2026');
+    expect(reached.snapshotDate).toBe('Dec 20, 2026');
+    expect(reached.sectionCount).toBe(7);
+
+    const already = buildTargetReachedProof({ target, mode: 'already', sectionCount: 7 });
+    expect(already.headline).toBe(`Already matches ${target.label}`);
+    expect(already.proofLine).toBe('0 differences across 7 sections · snapshot Dec 20, 2026');
+  });
+
+  it('formats snapshot dates in UTC and omits missing/invalid metadata instead of inventing it', () => {
+    expect(formatUpgradeSnapshotDate('2026-12-20T23:59:00.000Z')).toBe('Dec 20, 2026');
+    expect(formatUpgradeSnapshotDate('not-a-date')).toBeNull();
+    expect(formatUpgradeSnapshotDate('')).toBeNull();
+    expect(formatUpgradeSnapshotDate(null)).toBeNull();
+    expect(targetSnapshotDate(target)).toBe('Dec 20, 2026');
+
+    const noDateTarget = buildPastedTarget({ ...targetBuild, updatedAt: '', createdAt: '' });
+    expect(targetSnapshotDate(noDateTarget)).toBeNull();
+    const proof = buildTargetReachedProof({ target: noDateTarget, mode: 'already', sectionCount: 1 });
+    expect(proof.proofLine).toBe('0 differences across 1 section');
+    expect(proof.snapshotDate).toBeNull();
+    const override = buildTargetReachedProof({ target, mode: 'reached', sectionCount: 7, snapshotAt: null });
+    expect(override.proofLine).toBe('0 differences across 7 sections');
   });
 });

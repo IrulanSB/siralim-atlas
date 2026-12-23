@@ -29,11 +29,18 @@ function siteLabel(url: string): string {
   }
 }
 
-export function SourceBadge({ source, small = false }: { source: unknown; small?: boolean }) {
+export function SourceBadge({
+  source, small = false,
+}: {
+  source: unknown;
+  small?: boolean;
+  /** @deprecated Native `title` is never emitted; accepted for compatibility. */
+  nativeTitle?: boolean;
+}) {
   const label = sourceLabel(source);
   const tone = sourceTone(source);
   return (
-    <span className={`source-badge source-badge-${tone}${small ? ' is-small' : ''}`} title={`Source: ${label}`}>
+    <span className={`source-badge source-badge-${tone}${small ? ' is-small' : ''}`}>
       <span className="source-badge-mark" aria-hidden="true" />
       {label}
     </span>
@@ -50,7 +57,14 @@ function usefulConfidenceNote(confidence: unknown, evidence: unknown, label: str
   return note;
 }
 
-export function ClaimCard({ claim, compact = false }: { claim: SourceClaim; compact?: boolean }) {
+export function ClaimCard({
+  claim, compact = false,
+}: {
+  claim: SourceClaim;
+  compact?: boolean;
+  /** @deprecated Native `title` is never emitted; accepted for compatibility. */
+  nativeTitle?: boolean;
+}) {
   const { data } = useAppData();
   const registry = formatSourceRegistry(data.meta.sourceRegistry ?? data.rules.sourceRegistry ?? []);
   const evidence = registry.find((s) => s.id === claim.evidence);
@@ -85,7 +99,7 @@ export function ClaimCard({ claim, compact = false }: { claim: SourceClaim; comp
       <div className="claim-foot">
         {confidenceNote && <span className="claim-confidence-note">{confidenceNote}</span>}
         {evidenceUrl ? (
-          <a href={evidenceUrl} target="_blank" rel="noreferrer noopener" className="evidence-link" title={evidence?.label ?? footerText}>
+          <a href={evidenceUrl} target="_blank" rel="noreferrer noopener" className="evidence-link">
             {siteLabel(evidenceUrl)} <ExternalLink size={11} aria-hidden="true" />
           </a>
         ) : evidence ? (
@@ -100,7 +114,14 @@ export function ClaimCard({ claim, compact = false }: { claim: SourceClaim; comp
   );
 }
 
-export function SourceList({ claims, emptyText = 'No sources recorded for this item.' }: { claims: SourceClaim[]; emptyText?: string }) {
+export function SourceList({
+  claims, emptyText = 'No sources recorded for this item.',
+}: {
+  claims: SourceClaim[];
+  emptyText?: string;
+  /** @deprecated Native `title` is never emitted; accepted for compatibility. */
+  nativeTitle?: boolean;
+}) {
   if (!claims?.length) {
     return <div className="source-empty"><Dices size={16} /> {emptyText}</div>;
   }

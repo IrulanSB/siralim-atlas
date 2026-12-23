@@ -12,6 +12,7 @@ export interface SavedTile {
   fusionName: string | null;
   fusionSprite: string | null;
   fusionKlass: string | null;
+  /** Accessible slot description (also used by the Submit live-preview tiles). */
   title: string;
 }
 
@@ -105,19 +106,18 @@ function partyAriaLabel(tiles: SavedTile[], label?: string): string {
  * hover/focus preview card (absolute overlay — the table row never grows).
  */
 export function MiniParty({ tiles, label }: { tiles: SavedTile[]; label?: string }) {
-  const filled = tiles.filter((t) => t.name);
   const aria = partyAriaLabel(tiles, label);
   const previewTiles = tiles.filter((t) => t.name);
   return (
     <span className="hl-party-wrap">
-      <span className="hl-party" role="img" aria-label={aria} tabIndex={0} title={previewTiles.length > 0 ? 'Focus for party preview' : undefined}>
+      <span className="hl-party" role="img" aria-label={aria} tabIndex={0}>
         {tiles.map((t) => (t.name ? (
-          <span className={`hl-mini${t.fusionName ? ' has-fusion' : ''}`} key={t.slot} title={t.title}>
+          <span className={`hl-mini${t.fusionName ? ' has-fusion' : ''}`} key={t.slot} aria-hidden="true">
             <CreatureSprite name={t.name} sprite={t.sprite} klass={t.klass} size="xs" />
-            {t.fusionName ? <span className="hl-fusion-pin" aria-hidden="true" /> : null}
+            {t.fusionName ? <span className="hl-fusion-pin" /> : null}
           </span>
         ) : (
-          <span className="hl-mini is-empty" key={t.slot} title={`Empty slot ${ROMAN_SLOTS[t.slot - 1]}`} aria-hidden="true">
+          <span className="hl-mini is-empty" key={t.slot} aria-hidden="true">
             {ROMAN_SLOTS[t.slot - 1]}
           </span>
         )))}
@@ -148,7 +148,6 @@ export function PartyLineup({ tiles, label }: { tiles: SavedTile[]; label?: stri
         <li
           key={t.slot}
           className={`shared-lineup-slot${t.name ? (t.fusionName ? ' has-fusion' : '') : ' is-empty'}`}
-          title={t.title}
         >
           <span className="shared-lineup-no" aria-hidden="true">{ROMAN_SLOTS[t.slot - 1]}</span>
           {t.name ? (

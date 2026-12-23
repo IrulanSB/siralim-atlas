@@ -119,7 +119,8 @@ describe('Home dense table components', () => {
     expect((html.match(/class="hl-mini/g) ?? []).length).toBe(6);
     if (partner) {
       expect(html).toContain('hl-fusion-pin');
-      expect(html).toContain('Fusion:');
+      expect(html).toContain(`+ ${partner.name}`);
+      expect(html).toContain(`Party: Aegis Angel + ${partner.name}`);
     }
     expect((html.match(/role="img"/g) ?? []).length).toBe(1);
     expect(html).toContain('hl-party-preview');
@@ -774,7 +775,7 @@ describe('Community vote + evidence + revision components', () => {
     const details = renderToStaticMarkup(createElement(RevisionDetails, { rec: revised }));
     expect(details).toContain('rev-timeline');
     expect(details).toContain('Revision timeline');
-    expect(details).toContain('Current v2');
+    expect(details).toContain('<strong>v2</strong>');
     expect(details).toContain('v1');
     expect(details).toContain('Original cut');
     expect(details).toContain('Balance pass');

@@ -126,13 +126,36 @@ describe('app shell integration (src/App.tsx)', () => {
   it('renders the full footer with external + in-app links, disclaimer and pinned shell wrapper', () => {
     expect(appSource).toContain('app-shell');
     expect(appSource).toContain('>GitHub</a>');
-    expect(appSource).toContain('>Releases</a>');
+    expect(appSource).toContain('>Changelog</a>');
+    expect(appSource).toContain('EXTERNAL_LINKS.changelog.href');
+    expect(appSource).not.toContain('>Releases</a>');
+    expect(appSource).not.toContain('EXTERNAL_LINKS.releases');
+    expect(appSource).not.toContain('/releases');
     expect(appSource).toContain('>Siralim Wiki</a>');
     expect(appSource).toContain('to="/tutorial">Tutorial</Link>');
     expect(appSource).toContain('to="/codex?tab=data">Data</Link>');
     expect(appSource).toContain('to="/settings">Settings</Link>');
     expect(appSource).toContain('An unofficial fan-made planner. Not affiliated with or endorsed by Thylacine Studios.');
     expect(appSource).toContain('No accounts. No tracking. Saved builds stay on this device.');
+  });
+
+  it('points the primary Compare tab at the build Compare route on live build routes', () => {
+    expect(appSource).toContain('function compareNavTarget');
+    expect(appSource).toContain("matchPath('/build/:id/*', pathname)");
+    expect(appSource).toContain('`/build/${buildId}/compare`');
+    expect(appSource).toContain(": '/compare'");
+    expect(appSource).toContain('const compare = compareNavTarget(pathname, builds);');
+    expect(appSource).toContain('<NavLink to={compare.to}');
+    expect(appSource).toContain('buildsSection && !compare.active');
+    expect(appSource).toContain('compare.to, compare.active');
+  });
+
+  it('keeps one in-build Compare entry on phones as a 44px topbar link', () => {
+    expect(appSource).toContain('topbar-tool topbar-compare');
+    expect(appSource).toContain('aria-label="Compare"');
+    expect(shellCss).toMatch(/\.topbar-tools \.topbar-tool\.topbar-compare\s*\{[^}]*display:\s*none/);
+    expect(shellCss).toMatch(/\.topbar-tools \.topbar-tool\.topbar-compare\.is-active\s*\{/);
+    expect(shellCss).toMatch(/@media \(max-width: 720px\)[\s\S]*?\.topbar\.is-build \.topbar-tools \.topbar-tool\.topbar-compare\s*\{[^}]*display:\s*inline-flex;[^}]*height:\s*44px;[^}]*min-width:\s*44px/);
   });
 
   it('passes only open/onClose to the rewritten CommandPalette', () => {

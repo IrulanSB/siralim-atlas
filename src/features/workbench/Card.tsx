@@ -38,19 +38,17 @@ export function Card({ step, title, meta, actions, children, className = '', anc
 export function SectionIssues({ errors, warnings, label = 'this section' }: { errors: number; warnings: number; label?: string }) {
   if (errors === 0 && warnings === 0) {
     return (
-      <span className="wb-card-issues is-ok" title={`No issues in ${label}`}>
+      <span className="wb-card-issues is-ok">
         <CheckCircle2 size={14} aria-hidden="true" />
         <span className="sr-only">No issues in {label}</span>
       </span>
     );
   }
   return (
-    <span
-      className="wb-card-issues"
-      title={`${errors} error${errors === 1 ? '' : 's'}, ${warnings} warning${warnings === 1 ? '' : 's'} in ${label}`}
-    >
-      {errors > 0 && <span className="wb-card-issue is-error"><XCircle size={13} aria-hidden="true" />{errors}</span>}
-      {warnings > 0 && <span className="wb-card-issue is-warn"><AlertTriangle size={13} aria-hidden="true" />{warnings}</span>}
+    <span className="wb-card-issues">
+      <span className="sr-only">{errors} error{errors === 1 ? '' : 's'}, {warnings} warning{warnings === 1 ? '' : 's'} in {label}</span>
+      {errors > 0 && <span className="wb-card-issue is-error" aria-hidden="true"><XCircle size={13} aria-hidden="true" />{errors}</span>}
+      {warnings > 0 && <span className="wb-card-issue is-warn" aria-hidden="true"><AlertTriangle size={13} aria-hidden="true" />{warnings}</span>}
     </span>
   );
 }
@@ -59,7 +57,8 @@ export function SectionIssues({ errors, warnings, label = 'this section' }: { er
 export function SourceChip({ claims }: { claims?: SourceClaim[] | null }) {
   const label = claimsSourceLabel(claims);
   return (
-    <span className="wb-source" data-src={label} title={`Source: ${label}`}>
+    <span className="wb-source" data-src={label}>
+      <span className="sr-only">Source: </span>
       {label}
     </span>
   );

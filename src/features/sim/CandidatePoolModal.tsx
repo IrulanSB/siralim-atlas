@@ -26,6 +26,7 @@ import {
 } from '../../lib/sim/optimizerTypes';
 import type { Build, DataIndexes } from '../../lib/types';
 import { Modal } from '../../components/ui';
+import { InfoTip } from '../../components/InfoTip';
 import { spellFacts, type SpellFacts } from '../../lib/sim/effectTaxonomy';
 import {
   SPELL_ROLE_LABELS,
@@ -481,6 +482,7 @@ function CandidatePoolModalInner({
 
   const tabId = (name: 'pool' | 'constraints' | 'locks') => `${baseId}-tab-${name}`;
   const panelId = `${baseId}-panel`;
+  const lockHintId = (key: OptimizerLockKey) => `${baseId}-lock-hint-${key}`;
   const constraintsBadge = constraintTotal;
   const lockCount = LOCK_ROWS.reduce((n, row) => n + (locks[row.key] ?? []).filter(Boolean).length, 0);
   const gearPolicyLabel = GEAR_POLICIES.find((p) => p.id === gearPolicy)?.label ?? gearPolicy;
@@ -569,9 +571,15 @@ function CandidatePoolModalInner({
                 {constraints.bannedCreatures.length > 0 && <span className="sim-pill is-bad">{constraints.bannedCreatures.length} banned creature{constraints.bannedCreatures.length === 1 ? '' : 's'}</span>}
                 {constraints.requiredCreatures.length > 0 && <span className="sim-pill is-good">{constraints.requiredCreatures.length} required creature{constraints.requiredCreatures.length === 1 ? '' : 's'}</span>}
                 {activeArchetypeReady && (
-                  <span className="sim-pill" title={`${activeArchetypeReady.candidates} matching creatures; clauses exact ${activeArchetypeReady.clauseExact}, approx ${activeArchetypeReady.clauseApprox}, unmodeled ${activeArchetypeReady.clauseUnmodeled}`}>
+                  <InfoTip
+                    plain
+                    placement="top"
+                    triggerClassName="sim-pill"
+                    label="Archetype readiness details"
+                    content={`${activeArchetypeReady.candidates} matching creatures; clauses exact ${activeArchetypeReady.clauseExact}, approx ${activeArchetypeReady.clauseApprox}, unmodeled ${activeArchetypeReady.clauseUnmodeled}.`}
+                  >
                     {activeArchetypeReady.exactCandidates} exact · {activeArchetypeReady.approxCandidates} approx · {activeArchetypeReady.unmodeledCandidates} unmodeled
-                  </span>
+                  </InfoTip>
                 )}
               </span>
             </div>
@@ -594,7 +602,9 @@ function CandidatePoolModalInner({
                       type="button"
                       className={`cnp-preset${selected ? ' is-selected' : ''}`}
                       aria-pressed={selected}
-                      title={ready ? `${ready.description}\nCandidates: ${ready.candidates}\nClauses: exact ${ready.clauseExact}, approx ${ready.clauseApprox}, unmodeled ${ready.clauseUnmodeled}` : def.description}
+                      aria-label={ready
+                        ? `${def.shortLabel} archetype pool — ${ready.description}. ${ready.candidates} candidates; clause coverage exact ${ready.clauseExact}, approx ${ready.clauseApprox}, unmodeled ${ready.clauseUnmodeled}.`
+                        : `${def.shortLabel} archetype pool — ${def.description}`}
                       onClick={() => selectMode(`theme:${def.id}` as CandidateMode)}
                     >
                       <span className="cnp-preset-name">{def.shortLabel}</span>
@@ -662,13 +672,15 @@ function CandidatePoolModalInner({
                             </span>
                             <span className="cnp-row-desc">{def.description}</span>
                             {ready && (
-                              <span className="cnp-readiness" title={`Clause coverage across ${ready.candidates} matching creatures: exact ${ready.clauseExact}, approx ${ready.clauseApprox}, unmodeled ${ready.clauseUnmodeled} (${ready.readinessPct}% modeled)`}>
+                              <span className="cnp-readiness">
                                 {ready.candidates} candidates · {ready.exactCandidates} exact / {ready.approxCandidates} approx / {ready.unmodeledCandidates} unmodeled creatures
+                                <span className="sr-only"> Clause coverage across {ready.candidates} matching creatures: exact {ready.clauseExact}, approx {ready.clauseApprox}, unmodeled {ready.clauseUnmodeled} ({ready.readinessPct}% modeled).</span>
                               </span>
                             )}
                           </span>
-                          <span className={`cnp-count${count === 0 ? ' is-zero' : ''}`} title={`${count.toLocaleString('en-US')} eligible creatures`}>
+                          <span className={`cnp-count${count === 0 ? ' is-zero' : ''}`}>
                             {count.toLocaleString('en-US')}
+                            <span className="sr-only"> eligible creatures</span>
                           </span>
                         </button>
                       );
@@ -704,8 +716,9 @@ function CandidatePoolModalInner({
                         Pick any creatures with base stats from the checklist. Starts from the current build when empty; required creatures are added even if outside the pool.
                       </span>
                     </span>
-                    <span className={`cnp-count${customEligible === 0 ? ' is-zero' : ''}`} title={`${customEligible.toLocaleString('en-US')} eligible creatures`}>
+                    <span className={`cnp-count${customEligible === 0 ? ' is-zero' : ''}`}>
                       {customEligible.toLocaleString('en-US')}
+                      <span className="sr-only"> eligible creatures</span>
                     </span>
                   </button>
 
@@ -719,8 +732,8 @@ function CandidatePoolModalInner({
                           <button
                             type="button"
                             className="btn btn-sm"
+                            aria-label="Replace the custom pool with the creatures in the current build"
                             onClick={() => onChangeCustomPoolIds(buildCreaturePoolIds(build, index))}
-                            title="Replace the custom selection with the creatures in the current build"
                           >
                             Use current build
                           </button>
@@ -843,7 +856,6 @@ function CandidatePoolModalInner({
                           <span
                             className={`cnp-chip${tone}${known ? '' : ' is-unknown'}`}
                             key={name}
-                            title={known ? label : `“${label}” is not in the current data snapshot`}
                           >
                             <span className="cnp-chip-text">{label}{!known && <em> (not in data)</em>}</span>
                             <button
@@ -1003,7 +1015,16 @@ function CandidatePoolModalInner({
                     <th scope="col">Slot</th>
                     <th scope="col">Creature + fusion</th>
                     {LOCK_ROWS.map((row) => (
-                      <th scope="col" key={row.key} title={row.hint}>{row.label}</th>
+                      <th scope="col" key={row.key}>
+                        <InfoTip
+                          plain
+                          placement="top"
+                          label={`${row.label} lock: ${row.hint}`}
+                          content={row.hint}
+                        >
+                          {row.label}
+                        </InfoTip>
+                      </th>
                     ))}
                   </tr>
                 </thead>
@@ -1027,7 +1048,7 @@ function CandidatePoolModalInner({
                                 type="checkbox"
                                 checked={checked}
                                 aria-label={`Lock ${row.label} in slot ${i + 1}`}
-                                title={row.hint}
+                                aria-describedby={lockHintId(row.key)}
                                 onChange={(e) => {
                                   const next: OptimizerSlotLocks = { ...locks };
                                   const arr = Array.from({ length: 6 }, (_, idx) => (locks[row.key] ?? [])[idx] === true);
@@ -1044,6 +1065,11 @@ function CandidatePoolModalInner({
                   })}
                 </tbody>
               </table>
+            </div>
+            <div className="sr-only">
+              {LOCK_ROWS.map((row) => (
+                <span key={row.key} id={lockHintId(row.key)}>{row.label}: {row.hint}</span>
+              ))}
             </div>
 
             <div className="cnp-locks-actions">

@@ -111,6 +111,8 @@ describe('buildUpgradeDiff', () => {
     const diff = buildUpgradeDiff(current, { ...current, name: 'Renamed', notes: 'Other note' }, testData, testIndex);
     expect(diff.changed).toBe(0);
     expect(diff.slotsChanged).toBe(0);
+    expect(diff.slots).toHaveLength(7);
+    expect(diff.slots.every((s) => s.changed === 0 && s.fields.length > 0)).toBe(true);
     expect(diff.unchanged).toBeGreaterThan(0);
     expect(collectUpgradeDiffChanges(diff)).toEqual([]);
   });

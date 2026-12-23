@@ -167,7 +167,7 @@ export function ChecksBody({
                     type="button"
                     className="wb-issuecard-msg wb-issuecard-jump"
                     onClick={() => onGoToIssue(issue)}
-                    title="Jump to this field"
+                    aria-label={`Jump to this field: ${issue.message}`}
                   >
                     {issue.message}
                   </button>
@@ -380,8 +380,9 @@ export function SourcesAside({
           onClick={() => onTabChange('advisor')}
         >
           <Sparkles size={14} aria-hidden="true" /> Advisor
-          <span className={`wb-tab-count${advisorCount === 0 ? ' is-ok' : ''}`} title={`${advisorCount} advisor item${advisorCount === 1 ? '' : 's'}`}>
+          <span className={`wb-tab-count${advisorCount === 0 ? ' is-ok' : ''}`}>
             {advisorCount}
+            <span className="sr-only"> advisor item{advisorCount === 1 ? '' : 's'}</span>
           </span>
         </button>
         <button
@@ -394,8 +395,9 @@ export function SourcesAside({
           onClick={() => onTabChange('checks')}
         >
           <AlertTriangle size={14} aria-hidden="true" /> Checks
-          <span className={`wb-tab-count${countClass}`} title={`${sum.error} errors · ${sum.warning} warnings · ${sum.info} info`}>
+          <span className={`wb-tab-count${countClass}`}>
             {issues.length}
+            <span className="sr-only"> — {sum.error} errors · {sum.warning} warnings · {sum.info} info</span>
           </span>
         </button>
         <button

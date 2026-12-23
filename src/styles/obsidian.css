@@ -687,7 +687,15 @@ button.obs-tile, a.obs-tile, .obs-tile.is-interactive { cursor: pointer; text-al
    Tooltip variant is hover/focus/tap, non-interactive content; dialog variant
    holds rich/interactive content and click-pins open. Flat surface, no glow. */
 .info-tip { position: relative; display: inline-flex; align-items: center; vertical-align: middle; }
-.info-tip-trigger {
+:where(.info-tip-trigger) {
+  appearance: none;
+  background: none;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.info-tip-trigger:not(.is-plain) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -700,15 +708,14 @@ button.obs-tile, a.obs-tile, .obs-tile.is-interactive { cursor: pointer; text-al
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--muted);
-  font: inherit;
   line-height: 1;
   flex: none;
   transition: background var(--obs-d1) ease, border-color var(--obs-d1) ease, color var(--obs-d1) ease, transform var(--motion-micro) ease;
 }
-.info-tip-trigger:hover { background: rgba(192, 162, 92, 0.1); border-color: var(--obs-gold-line); color: var(--gold-bright); }
-.info-tip-trigger:active { transform: scale(0.97); }
-.info-tip-trigger[aria-expanded="true"] { color: var(--gold-bright); border-color: var(--obs-gold-line); background: rgba(192, 162, 92, 0.12); }
-.info-tip-trigger.is-custom {
+.info-tip-trigger:not(.is-plain):hover { background: rgba(192, 162, 92, 0.1); border-color: var(--obs-gold-line); color: var(--gold-bright); }
+.info-tip-trigger:not(.is-plain):active { transform: scale(0.97); }
+.info-tip-trigger:not(.is-plain)[aria-expanded="true"] { color: var(--gold-bright); border-color: var(--obs-gold-line); background: rgba(192, 162, 92, 0.12); }
+.info-tip-trigger.is-custom:not(.is-plain) {
   width: auto;
   min-width: var(--control-h);
   height: auto;
@@ -716,13 +723,49 @@ button.obs-tile, a.obs-tile, .obs-tile.is-interactive { cursor: pointer; text-al
   padding: 0 4px;
   color: inherit;
 }
-.info-tip-trigger.is-custom:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
+.info-tip-trigger:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
+/* Plain trigger: wraps text/chips without adding button chrome. Resets live in
+   :where() so any consumer class (chip, marker, badge…) can restyle the button. */
+:where(.info-tip-trigger.is-plain) {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  vertical-align: baseline;
+  cursor: help;
+}
+:where(.info-tip-trigger.is-plain:hover),
+:where(.info-tip-trigger.is-plain[aria-expanded="true"]) {
+  background: transparent;
+  border-color: transparent;
+  color: inherit;
+}
+:where(.info-tip-trigger.is-plain:active) { transform: none; }
+.info-tip-trigger.is-plain[aria-expanded="true"] { text-decoration: underline dotted; text-underline-offset: 2px; }
+.info-tip-trigger.is-plain:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+:where(.info-tip.is-plain) { display: inline-flex; vertical-align: baseline; max-width: 100%; }
 .info-tip-glyph { flex: none; opacity: 0.8; }
 .info-tip-pop {
   position: fixed;
-  z-index: 150;
+  z-index: 150; /* above topbar 60 / jobstrip 76 / palette 97 / modal 100 / toast 120 */
   width: max-content;
-  max-width: min(300px, calc(100vw - 16px));
+  max-width: min(300px, var(--tip-max-w, calc(100vw - 16px)));
+  max-height: var(--tip-max-h, calc(100vh - 16px));
+  max-height: var(--tip-max-h, calc(100dvh - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 7px 9px;
   border: 1px solid #6a623c;
   border-radius: var(--radius-sm);
@@ -736,7 +779,14 @@ button.obs-tile, a.obs-tile, .obs-tile.is-interactive { cursor: pointer; text-al
   animation: info-tip-in var(--motion-micro) var(--obs-ease-out) both;
 }
 .info-tip-pop[data-variant="tooltip"] { pointer-events: none; }
-.info-tip-pop[data-variant="dialog"] { pointer-events: auto; max-width: min(340px, calc(100vw - 16px)); }
+.info-tip-pop[data-variant="dialog"] { pointer-events: auto; max-width: min(340px, var(--tip-max-w, calc(100vw - 16px))); }
+/* Rich anchored card (Workbench roster peek) shares the measured tooltip shell. */
+.info-tip-pop.is-rich {
+  width: min(372px, var(--tip-max-w, calc(100vw - 16px)));
+  max-width: var(--tip-max-w, calc(100vw - 16px));
+  padding: 8px 9px;
+  pointer-events: auto;
+}
 .info-tip-pop:focus { outline: none; }
 .info-tip-title {
   font-family: var(--font-display);
@@ -753,6 +803,9 @@ button.obs-tile, a.obs-tile, .obs-tile.is-interactive { cursor: pointer; text-al
 .info-tip-body a { color: var(--gold-bright); text-decoration: underline; }
 .info-tip-body code { font-family: var(--font-mono); font-size: 11px; color: var(--ink); }
 @keyframes info-tip-in { from { opacity: 0; } }
+@media print {
+  .info-tip-pop { display: none !important; }
+}
 
 .obs-kbd { font-family: var(--font-mono); }
 
@@ -930,7 +983,7 @@ details.obs-acc[open] > summary::after { transform: rotate(-135deg); color: var(
 
 @media (pointer: coarse) {
   .obs-chip { height: var(--touch-target); padding-inline: 10px; }
-  .info-tip-trigger.is-custom { min-height: var(--touch-target); }
+  .info-tip-trigger.is-custom:not(.is-plain) { min-height: var(--touch-target); }
 }
 
 @media (max-width: 480px) {

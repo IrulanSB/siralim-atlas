@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react';
 import {
   AlertTriangle, CheckCircle2, ChevronDown, Info,
 } from 'lucide-react';
+import { InfoTip } from '../../../components/InfoTip';
 import type { DataIndexes, PartySlot, RelicPlan } from '../../../lib/types';
 import {
   coverageInfoFromSummary,
@@ -96,8 +97,9 @@ export function MetricComparisonTable({
                         </span>
                       )}
                       {showDeltas && i > 0 && !pending && cell?.delta && (
-                        <span className={`compare-delta is-${cell.delta.tone}`} title={`Change vs starting build (${entries[0]?.name ?? ''})`}>
+                        <span className={`compare-delta is-${cell.delta.tone}`}>
                           {cell.delta.text}
+                          <span className="sr-only"> change vs starting build ({entries[0]?.name ?? ''})</span>
                         </span>
                       )}
                     </span>
@@ -143,10 +145,10 @@ export function SingleBuildMetricTable({
                 key={row.key}
                 data-metric={row.key}
                 className={`compare-metric-row${row.grade !== 'outcome' ? ' is-secondary' : ''}`}
-                title={row.definition}
               >
                 <th scope="row">
                   {row.label}
+                  <InfoTip content={row.definition} label={`${row.label} definition`} />
                   {row.grade !== 'outcome' && (
                     <span className="compare-def-tag">{row.grade === 'quality' ? 'plan quality · not scored' : 'info · not scored'}</span>
                   )}
@@ -196,13 +198,15 @@ export function MechanismChips({ outcome, entries }: { outcome: CompareScenarioO
                   <span className="compare-mech-chip is-muted">—</span>
                 ) : (
                   MECHANISM_FIELDS.map((field) => (
-                    <span
+                    <InfoTip
                       key={field.key}
-                      className={`compare-mech-chip${mech[field.key] === 0 ? ' is-zero' : ''}`}
-                      title={field.title}
+                      plain
+                      content={field.title}
+                      label={`${field.label} details`}
+                      triggerClassName={`compare-mech-chip${mech[field.key] === 0 ? ' is-zero' : ''}`}
                     >
                       {field.label} <strong>{fmtInt(mech[field.key])}</strong>
-                    </span>
+                    </InfoTip>
                   ))
                 )}
               </span>

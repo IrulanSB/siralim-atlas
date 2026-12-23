@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  CheckCircle2, ChevronDown, ClipboardPaste, Copy, MoreHorizontal, Trash2, X,
+  CheckCircle2, ChevronDown, ClipboardPaste, Copy, MoreHorizontal, Trash2,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, ValidationIssue } from '../../lib/types';
 import type { MaximizeOptionId } from '../../lib/maximize';
@@ -18,8 +18,6 @@ import type { GearTab, MaxPulse, OpenPicker, OpenSources, PatchSlot } from './ty
 export interface SlotTools {
   clipboard: { slot: boolean; gear: boolean };
   clipboardLabel: string | null;
-  prevSlot: () => void;
-  nextSlot: () => void;
   copySlot: (slotIndex: number) => void;
   pasteSlot: (slotIndex: number) => void;
   duplicateSlot: (from: number, to: number) => void;
@@ -35,7 +33,6 @@ export interface SlotTools {
   resetGems: (slotIndex: number) => void;
   duplicateGem: (slotIndex: number, gemIndex: number) => void;
   resetGem: (slotIndex: number, gemIndex: number) => void;
-  jumpField: (field: string) => void;
 }
 
 type TargetOp = 'duplicate' | 'move' | 'swap' | 'copyGear' | 'swapGear';
@@ -105,7 +102,8 @@ export interface SlotMoreProps {
   maxPulse?: MaxPulse | null;
   activeTab?: GearTab;
   onTabChange?: (tab: GearTab) => void;
-  onCloseMore?: () => void;
+  /** Switch to the Sheet with this slot selected and open the artifact-trait picker. */
+  onChangeArtifactTraitOnSheet?: (slotIndex: number) => void;
 }
 
 const GEAR_TABS: { id: GearTab; label: string }[] = [
@@ -116,12 +114,11 @@ const GEAR_TABS: { id: GearTab; label: string }[] = [
 ];
 
 function SlotMenu({
-  slotIndex, slotCount, tools, onClose,
+  slotIndex, slotCount, tools,
 }: {
   slotIndex: number;
   slotCount: number;
   tools: SlotTools;
-  onClose: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [pendingOp, setPendingOp] = useState<TargetOp | null>(null);
@@ -173,7 +170,6 @@ function SlotMenu({
     else if (confirmOp === 'clearGear') tools.clearGear(slotIndex);
     else if (confirmOp === 'clearSlot') tools.clearSlot(slotIndex);
     setConfirmOp(null);
-    onClose();
   };
 
   const copy = confirmOp ? CONFIRM_COPY[confirmOp] : null;
@@ -185,8 +181,8 @@ function SlotMenu({
         className={`btn btn-secondary btn-sm wb-slot-menu-btn${open ? ' is-open' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={`Slot ${pad2(slotIndex + 1)} menu — slot operations`}
         onClick={() => { setOpen((v) => !v); setPendingOp(null); }}
-        title={`Slot ${pad2(slotIndex + 1)} menu — slot operations`}
       >
         <MoreHorizontal size={13} aria-hidden="true" /> Slot
       </button>
@@ -214,7 +210,7 @@ function SlotMenu({
             <div className="wb-slot-menu-targets" role="group" aria-label={TARGET_LABEL[pendingOp]}>
               <span className="wb-slot-menu-targets-label">{TARGET_LABEL[pendingOp]}:</span>
               {otherSlots.map((i) => (
-                <button key={i} type="button" className="chip dp-chip-sm" onClick={() => chooseTarget(pendingOp, i)} title={`${TARGET_LABEL[pendingOp]} Slot ${pad2(i + 1)}`}>
+                <button key={i} type="button" className="chip dp-chip-sm" onClick={() => chooseTarget(pendingOp, i)} aria-label={`${TARGET_LABEL[pendingOp]} Slot ${pad2(i + 1)}`}>
                   {pad2(i + 1)}
                 </button>
               ))}
@@ -279,10 +275,10 @@ function MoreCard({
   );
 }
 
-/** Inline gear panel for one roster row: fixed-height tabbed Artifact | Nether | Spell Gems | Notes. */
+/** Tabbed gear panel for one slot (Team → Gear): fixed Artifact | Nether | Spell Gems | Notes. */
 export function SlotMore({
   slot, slotIndex, slotCount, build, data, index, issues, patchSlot, openPicker, openSources, onOpenChecks, tools,
-  onRunMax, maxPulse, activeTab, onTabChange, onCloseMore,
+  onRunMax, maxPulse, activeTab, onTabChange, onChangeArtifactTraitOnSheet,
 }: SlotMoreProps) {
   const [localTab, setLocalTab] = useState<GearTab>(activeTab ?? 'artifact');
   const tab: GearTab = activeTab ?? localTab;
@@ -336,7 +332,7 @@ export function SlotMore({
           ))}
         </div>
         <div className="wb-gear-actions">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => tools.copyGear(slotIndex)} title="Copy Artifact, Artifact trait, Nether blueprint and Spell Gems (Alt+C)">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => tools.copyGear(slotIndex)} aria-label="Copy gear — copy Artifact, Artifact trait, Nether blueprint and Spell Gems (Alt+C)">
             <Copy size={12} aria-hidden="true" /> Copy gear
           </button>
           <button
@@ -344,16 +340,13 @@ export function SlotMore({
             className="btn btn-secondary btn-sm"
             onClick={() => tools.pasteGear(slotIndex)}
             disabled={!tools.clipboard.gear}
-            title={tools.clipboard.gear ? `Paste ${tools.clipboardLabel ?? 'copied gear'} (Alt+V)` : 'Copy gear from a slot first (Alt+C)'}
+            aria-label={tools.clipboard.gear
+              ? `Paste gear — ${tools.clipboardLabel ?? 'copied gear'} (Alt+V)`
+              : 'Paste gear — copy gear from a slot first (Alt+C)'}
           >
             <ClipboardPaste size={12} aria-hidden="true" /> Paste gear
           </button>
-          <SlotMenu slotIndex={slotIndex} slotCount={slotCount} tools={tools} onClose={() => onCloseMore?.()} />
-          {onCloseMore ? (
-            <button type="button" className="icon-btn wb-gear-close" onClick={onCloseMore} aria-label={`Close gear panel for Slot ${number}`} title="Close">
-              <X size={14} aria-hidden="true" />
-            </button>
-          ) : null}
+          <SlotMenu slotIndex={slotIndex} slotCount={slotCount} tools={tools} />
         </div>
       </div>
 
@@ -373,6 +366,7 @@ export function SlotMore({
               onRequestMax={onRunMax}
               maxPulse={artifactPulseKey || maxPulse ? maxPulse : null}
               onOpenNetherTab={() => setTab('nether')}
+              onOpenTraitOnSheet={onChangeArtifactTraitOnSheet ? () => onChangeArtifactTraitOnSheet(slotIndex) : undefined}
             />
           </div>
         ) : null}
@@ -428,7 +422,7 @@ export function SlotMore({
               anchor="notes"
               meta={slot.notes.trim() ? `${slot.notes.trim().length} chars` : 'Empty'}
               actions={slot.notes ? (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => padPatch((s) => ({ ...s, notes: '' }))} title="Clear slot notes">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => padPatch((s) => ({ ...s, notes: '' }))} aria-label="Clear slot notes">
                   Clear
                 </button>
               ) : undefined}

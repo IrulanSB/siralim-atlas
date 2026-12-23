@@ -122,9 +122,10 @@ export function BattleTimeline({
         className={`numbers-tl-lane is-${lane.combatant.side} ${klassClass(lane.combatant.klass)}`.trim()}
         data-lane={lane.combatant.name}
       >
-        <div className="numbers-tl-label" title={laneTitle(lane)}>
+        <div className="numbers-tl-label">
           <span className="numbers-tl-side-dot" aria-hidden="true" />
           <span className="numbers-tl-name">{lane.combatant.name}</span>
+          <span className="sr-only">{laneTitle(lane)}</span>
         </div>
         <div
           className="numbers-tl-track"
@@ -212,10 +213,10 @@ export function BattleTimeline({
                     key={`turn-${t.turn}-${t.firstBeatIndex}`}
                     className={`numbers-tl-turnband${count <= 1 ? ' is-narrow' : ''}${onSelectTurn ? ' is-clickable' : ''}`}
                     style={{ left: `${left}%`, width: `${width}%` }}
-                    title={`Turn ${t.turn} — ${count} event${count === 1 ? '' : 's'}`}
                     onClick={onSelectTurn ? () => onSelectTurn(t.turn, t.firstBeatIndex) : undefined}
                   >
-                    <span>T{t.turn}</span>
+                    <span aria-hidden="true">T{t.turn}</span>
+                    <span className="sr-only">Turn {t.turn} — {count} event{count === 1 ? '' : 's'}</span>
                   </span>
                 );
               })}
@@ -230,7 +231,6 @@ export function BattleTimeline({
                   key={`dot-${beat.seq}`}
                   className={`numbers-tl-dot is-${toneSlug(beat.tone)}${i === currentBeatIndex ? ' is-current' : ''}${beat.approx ? ' is-approx' : ''}${onSelectBeat ? ' is-clickable' : ''}`}
                   style={{ left: `${((i + 0.5) / beatCount) * 100}%` }}
-                  title={`Turn ${beat.turn} · Event ${i + 1}: ${beat.label}${beat.approx ? ' · Approximate modeling' : ''}`}
                   aria-hidden="true"
                   onClick={onSelectBeat ? () => onSelectBeat(i, beat) : undefined}
                 />

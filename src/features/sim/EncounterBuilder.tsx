@@ -10,6 +10,7 @@ import {
 } from '../../lib/sim/settings';
 import type { ScenarioEnemySpec, SimEncounter, SimEnemyGem } from '../../lib/sim/types';
 import { ClassDot } from '../../components/ui';
+import { InfoTip } from '../../components/InfoTip';
 import { spellFacts, type SpellFacts } from '../../lib/sim/effectTaxonomy';
 import {
   SPELL_CHARGES_OPTIONS, SPELL_COVERAGE_OPTIONS, SPELL_ROLE_OPTIONS, SPELL_SORT_OPTIONS,
@@ -30,14 +31,13 @@ export interface DraftNumberInputProps {
   allowBlank?: boolean;
   placeholder?: string;
   ariaLabel?: string;
-  title?: string;
   className?: string;
   id?: string;
   disabled?: boolean;
 }
 
 export function DraftNumberInput({
-  value, onChange, min, max, allowBlank = false, placeholder, ariaLabel, title, className = '', id, disabled = false,
+  value, onChange, min, max, allowBlank = false, placeholder, ariaLabel, className = '', id, disabled = false,
 }: DraftNumberInputProps) {
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState(value == null ? '' : String(value));
@@ -87,7 +87,6 @@ export function DraftNumberInput({
       value={shown}
       placeholder={placeholder}
       aria-label={ariaLabel}
-      title={title}
       disabled={disabled}
       onFocus={handleFocus}
       onChange={(e) => handleChange(e.target.value)}
@@ -278,7 +277,6 @@ function SearchSelect({
           type="button"
           className="enb-combo-clear"
           aria-label={clearLabel}
-          title={clearLabel}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => { onChange(''); setText(''); setOpen(false); inputRef.current?.blur(); }}
         >
@@ -631,7 +629,7 @@ function EnemyEditor({
             patch({ label: raw.trim() ? raw : undefined });
           }}
         />
-        <label className="sim-check enb-boss" title={BOSS_MULTIPLIER_NOTE}>
+        <label className="sim-check enb-boss">
           <input
             type="checkbox"
             checked={enemy.isBoss === true}
@@ -643,8 +641,9 @@ function EnemyEditor({
         <button
           type="button"
           className="icon-btn enb-icon-btn"
-          aria-label={`Remove enemy ${index + 1}`}
-          title={canRemove ? `Remove enemy ${index + 1}` : 'Each wave needs at least one enemy slot (remove the wave instead)'}
+          aria-label={canRemove
+            ? `Remove enemy ${index + 1}`
+            : `Remove enemy ${index + 1} — each wave needs at least one enemy slot; remove the wave instead`}
           disabled={!canRemove}
           onClick={onRemove}
         >
@@ -679,7 +678,14 @@ function EnemyEditor({
           />
         </label>
         <label className="enb-field enb-field-level">
-          <span className="enb-field-label">Level override</span>
+          <span className="enb-field-label">
+            Level override
+            <InfoTip
+              content="Optional level override (1–100000). Blank uses the simulator's enemy level."
+              label="About level override"
+              placement="bottom"
+            />
+          </span>
           <DraftNumberInput
             className="input enb-num"
             value={enemy.level ?? null}
@@ -688,7 +694,6 @@ function EnemyEditor({
             allowBlank
             placeholder="auto"
             ariaLabel={`Enemy ${index + 1} level override`}
-            title="Optional level override (1–100000). Blank uses the simulator's enemy level."
             onChange={(v) => patch({ level: v })}
           />
         </label>
@@ -753,8 +758,7 @@ function EnemyEditor({
                 <select
                   className="select select-sm enb-tier-select"
                   value={Math.max(1, Math.min(15, gem.tier || 10))}
-                  aria-label={`Enemy ${index + 1} gem ${gi + 1} tier`}
-                  title="Spell Gem tier (1–15)"
+                  aria-label={`Enemy ${index + 1} gem ${gi + 1} tier (1–15)`}
                   onChange={(e) => updateGem(gi, { tier: Math.max(1, Math.min(15, Number(e.target.value) || 1)) })}
                 >
                   {GEM_TIERS.map((t) => <option key={t} value={t}>T{t}</option>)}
@@ -763,7 +767,6 @@ function EnemyEditor({
                   type="button"
                   className="icon-btn enb-icon-btn"
                   aria-label={`Remove spell gem ${gi + 1} from enemy ${index + 1}`}
-                  title="Remove Spell Gem"
                   onClick={() => removeGem(gi)}
                 >
                   <X size={14} aria-hidden="true" />
@@ -926,7 +929,6 @@ export function EncounterBuilder({ value, onChange }: EncounterBuilderProps) {
                   type="button"
                   className="btn btn-sm"
                   disabled={wave.length >= MAX_ENCOUNTER_ENEMIES_PER_WAVE}
-                  title={wave.length >= MAX_ENCOUNTER_ENEMIES_PER_WAVE ? `Maximum ${MAX_ENCOUNTER_ENEMIES_PER_WAVE} enemies per wave` : 'Add an enemy slot to this wave'}
                   onClick={() => addEnemy(wi)}
                 >
                   <Plus size={13} aria-hidden="true" /> Add enemy
@@ -935,8 +937,9 @@ export function EncounterBuilder({ value, onChange }: EncounterBuilderProps) {
                   type="button"
                   className="btn btn-sm btn-ghost enb-remove-wave"
                   disabled={waves.length <= 1}
-                  title={waves.length <= 1 ? 'An encounter needs at least one wave' : `Remove wave ${wi + 1}`}
-                  aria-label={`Remove wave ${wi + 1}`}
+                  aria-label={waves.length <= 1
+                    ? `Remove wave ${wi + 1} — an encounter needs at least one wave`
+                    : `Remove wave ${wi + 1}`}
                   onClick={() => removeWave(wi)}
                 >
                   <Trash2 size={13} aria-hidden="true" /> Remove wave
@@ -968,7 +971,6 @@ export function EncounterBuilder({ value, onChange }: EncounterBuilderProps) {
           type="button"
           className="btn btn-sm"
           disabled={waves.length >= MAX_ENCOUNTER_WAVES}
-          title={waves.length >= MAX_ENCOUNTER_WAVES ? `Maximum ${MAX_ENCOUNTER_WAVES} waves` : 'Add another wave'}
           onClick={addWave}
         >
           <Plus size={13} aria-hidden="true" /> Add wave ({waves.length}/{MAX_ENCOUNTER_WAVES})

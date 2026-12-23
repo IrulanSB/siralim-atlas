@@ -1,6 +1,6 @@
 # Community backend (`iru-api` v4)
 
-Siralim Atlas is static-first, but its v4 community features — backend-native submissions, owner moderation, anonymous voting/reactions and the In-review feed — are served by a companion Cloudflare Worker, **`iru-api`**, at [github.com/IrulanSB/iru-api](https://github.com/IrulanSB/iru-api). The live service is deployed at **`https://iru-api.iru-api.workers.dev`** and is currently healthy (`GET /health` reports `ok: true`, `atlasDb: true`, `turnstileRequired: true`). The repository is public and has **no GitHub Actions or CI**; deployment is manual with Wrangler on the Cloudflare free plan (Worker + D1 + Workers KV + hourly Cron Trigger, using the free `*.workers.dev` URL, no custom domain).
+Siralim Atlas is static-first, but its v4 community features — backend-native submissions, owner moderation, anonymous voting/reactions and the In-review feed — are served by a companion Cloudflare Worker, **`iru-api`**, at [github.com/IrulanSB/iru-api](https://github.com/IrulanSB/iru-api). The live service is deployed at **`https://iru-api.iru-api.workers.dev`** and is currently healthy (`GET /health` reports `ok: true`, `atlasDb: true`, `turnstileRequired: true`). The repository is public and has **no GitHub Actions or CI**; deployment is manual with Wrangler on the Cloudflare free plan (Worker + D1 + Workers KV + hourly Cron Trigger, using the free `*.workers.dev` URL, no custom domain). **No `iru-api` deploy or schema change is required for Atlas v4.1.0.** GitHub Releases are no longer used for Atlas: release notes live in the repository `CHANGELOG.md`, the app/root landing link to Changelog, and `/v1/site/summary` returns `latestRelease: null` cleanly.
 
 ## Live configuration
 
@@ -19,7 +19,7 @@ The Atlas repo ships `public/api-config.json` pointing at the live backend and i
 
 Live infrastructure: Worker **`iru-api`**, D1 database **`iru-api-atlas`** (binding `ATLAS_DB`, id `6729e4dc-588f-4a1e-94d7-b3b1b70d70e2`), KV namespace **`IRU_KV`** (binding `IRU_KV`), cron trigger `17 * * * *`. Configured Worker secrets: `ADMIN_TOKEN`, `TURNSTILE_SECRET`, `BALLOT_SECRET`; `GITHUB_TOKEN` is **unset** at the time of writing (legacy GitHub reads then use unauthenticated limits).
 
-Related docs: [USAGE.md](USAGE.md) for the app flows, [SUBMISSIONS.md](../SUBMISSIONS.md) for the submission schema, moderation flow and owner pipeline, [DEPLOYMENT.md](DEPLOYMENT.md) for release steps.
+Related docs: [USAGE.md](USAGE.md) for the app flows, [SUBMISSIONS.md](../SUBMISSIONS.md) for the submission schema, moderation flow and owner pipeline, [tools/owner-console/README.md](../tools/owner-console/README.md) for the local owner console, [DEPLOYMENT.md](DEPLOYMENT.md) for release steps.
 
 ## Architecture (v4)
 
@@ -136,6 +136,15 @@ All `/v1/admin/*` routes require `Authorization: Bearer <ADMIN_TOKEN>` (or `X-Ad
 
 Aliases: `/v1/admin/submissions` (queue list), admin detail by slug. The owner pipeline uses these endpoints via `pipeline/iru_api.py`; see [SUBMISSIONS.md](../SUBMISSIONS.md#owner-pipeline).
 
+### Local owner console (PC-only, optional)
+
+The owner console in [tools/owner-console/README.md](../tools/owner-console/README.md) is a local Node 18+ server (`npm run owner-console` → `http://127.0.0.1:8788/`, bound to loopback only, never built or deployed) that fronts these admin endpoints and the existing pipeline:
+
+- **Admin API usage:** `GET /health` (no token), `GET /v1/admin/stats`, `GET /v1/admin/queue?status=…`, `GET /v1/admin/submissions/{id}`, `POST /v1/admin/rebuild-cache`; `Authorization: Bearer ADMIN_TOKEN` is added server-side only.
+- **Pipeline usage:** **Approve & publish** runs `submission_queue.py` → `publish_submission.py` (validates, computes Simulated evidence, rebuilds the Shared shard, validates, creates a local commit, then PATCHes `approved`); **Needs changes** / **Decline** require a note and PATCH the status + reviewer note; **Delete** calls `DELETE`; **Merge** calls `POST …/merge`.
+- **Token handling:** resolves `ADMIN_TOKEN` from the environment or the same local fallback token file as `pipeline/iru_api.py` (env → `IRU_API_TOKEN_FILE` → `IRU_API_ADMIN_TOKEN_FILE` → default file), never sends it to the browser, URLs, argv, logs or error output, and redacts it from captured pipeline output. Requests are serialized; POSTs require loopback Host, exact Origin, `X-Owner-Console: 1` and JSON; static assets use CSP and `textContent`-only rendering.
+- **Never deploys:** the console only creates a local commit; review it and run `npm run deploy` (Atlas) separately. **No `iru-api` backend or D1/KV changes are needed** for the console or the feedback update; the Worker deploy steps below are unchanged.
+
 ## Content filter (`src/filter.ts`)
 
 Deterministic, no network, no AI:
@@ -153,17 +162,17 @@ These remain for compatibility and auxiliary features; they are not part of the 
 | --- | --- | --- |
 | `GET` | `/v1/atlas/votes?issues=12,34` and `/v1/atlas/votes/{n}` | GitHub issue reaction counts (aliases `/votes`, `/votes/{n}`); max 100 issues, reactions capped at 5 pages/500 per issue, `up = +1`, `down = -1`, `net = up - down`; comments never counted. Fresh/stale consolidated KV doc `v1:atlas:votes`, 1-hour fresh TTL, 30-day retention |
 | `GET` | `/v1/atlas/pending` | Only when no D1 binding is present: legacy GitHub open issues labeled `submission` + `status:pending` with bounded previews and GitHub reaction counts (max 40 rows, 2 pages). With D1 bound (live), this path serves the D1-backed pending/in-review feed |
-| `GET` | `/v1/site/summary` | Root homepage live project cards from GitHub repo/releases + `sharedBuilds.json`, cached in `v1:site:summary` |
+| `GET` | `/v1/site/summary` | Root landing live tiles (creature/scenario counts, updated timestamp, top-voted Shared build from `sharedBuilds.json`); **`latestRelease` is `null`** now that GitHub Releases are removed, and the root landing uses only the updated date; cached in `v1:site:summary` |
 | `POST` | `/v1/site/hit` | Anonymous aggregate daily page-hit increment in `v1:site:hits` (≤1 KB JSON body `{ path? }`, path validated but never stored; 1 KV write/hit) |
 | `GET` | `/v1/site/stats` | Read-only daily/total hit stats |
-| `GET` | `/v1/repos/{repo}/releases?limit=10` | Allowlisted repo releases (limit 1–30, body excerpts 600 chars, KV doc `v1:repo:<repo>:releases`) |
+| `GET` | `/v1/repos/{repo}/releases?limit=10` | Legacy generic allowlisted repo releases (limit 1–30, body excerpts 600 chars, KV doc `v1:repo:<repo>:releases`); kept for other allowlisted repos, never linked from Atlas or the root landing |
 | `GET` | `/v1/repos/{repo}/issues?labels=...&state=...&sort=...&limit=...` | Allowlisted repo issue feed (≤5 labels, state `open\|closed\|all`, sort `reactions\|created\|updated`, limit 1–30; one 50-issue page; KV doc `v1:repo:<repo>:issues:<hash>`) |
 | `GET` | `/v1/repos/{repo}/issues/{number}` | Single allowlisted issue detail (body excerpt 800 chars; KV doc `v1:repo:<repo>:issue:<number>`) |
 
 - **Allowlist:** `ALLOWED_REPOS` defaults to `siralim-atlas,FE-Field-Guide,IrulanSB.github.io,iru-api` (case-insensitive; optional `owner/repo`). Invalid repo → `400 invalid_repo`; valid-looking but unlisted → `403 repo_not_allowed`. This is a proxy boundary, not authentication.
 - **Cache fallback:** legacy endpoints return `cached`, `stale`, `ttlSeconds` and `warning` on stale fallback; `refresh=1` bypasses fresh cache and forces live reads. Pending/approved D1 feeds likewise serve cached KV data with stale markers when D1 is unavailable.
 - **Cron warm-up:** hourly at `17 * * * *`, failure-isolated sequential warm-up of legacy pending/votes/summary/Atlas+FE feeds (bounded KV puts, never site hits). D1-backed pending/approved feeds use their own cache paths and admin rebuilds.
-- **Root portfolio:** when its own `api-config.json` is configured, the root site reads `/v1/site/summary` for project cards (latest releases, updated timestamp, top-voted Shared build) and displays the anonymous daily visit counter (`/v1/site/hit` once per browser per day, `/v1/site/stats` read-only). Root has no other analytics. Atlas itself has no hit counter or analytics.
+- **Root portfolio:** the compact bento landing at https://irulansb.github.io/ (separate root-site repo, Industrial palette) reads `/v1/site/summary` when its own `api-config.json` is configured: an Atlas hero tile with a real Workbench screenshot and Open Siralim Atlas / Watch the 1:35 tutorial CTAs, live stat tiles (1,362 creatures, 1,003 scenarios, LIVE updated date — no release line because `latestRelease` is `null`), FE Field Guide and About tiles, and the anonymous daily visit counter (`/v1/site/hit` once per browser per day, `/v1/site/stats` read-only). It keeps live rows/counter as the configured experience, falls back to static content when unconfigured, has no hardcoded version/release links and no analytics beyond the counter. Atlas itself has no hit counter or analytics; Changelog links point at https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md.
 
 ## Configuration
 
@@ -224,6 +233,7 @@ curl "https://iru-api.iru-api.workers.dev/v1/atlas/votes?issues=12"
 curl "https://iru-api.iru-api.workers.dev/v1/atlas/submissions?status=approved"
 curl https://iru-api.iru-api.workers.dev/v1/atlas/pending
 curl https://iru-api.iru-api.workers.dev/v1/site/summary
+# optional legacy generic endpoint (not used by Atlas/root landing):
 curl "https://iru-api.iru-api.workers.dev/v1/repos/FE-Field-Guide/releases?limit=5"
 ```
 
@@ -239,6 +249,8 @@ npx wrangler dev  # local Worker with simulated KV; D1 local binding
 ```
 
 Copy `.dev.vars.example` to `.dev.vars` (gitignored) for local secrets (`GITHUB_TOKEN`, `ADMIN_TOKEN`, `TURNSTILE_SECRET`, `BALLOT_SECRET`, `TURNSTILE_SITE_KEY`). Tests never hit the network or deploy.
+
+The Atlas repo's local owner console (`npm run owner-console`, 48 Node tests via `node --test tools/owner-console`) talks to this deployed or local Worker through the same admin endpoints. Point it elsewhere with `--api-url` / `IRU_API_URL` (https only except localhost) and set `ADMIN_TOKEN` in the environment or the local token file; it is not part of the Worker deploy and requires no schema changes.
 
 ## Security, privacy and CORS
 

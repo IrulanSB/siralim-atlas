@@ -12,10 +12,19 @@ export interface GameIconProps {
   /** Status icons default to 'idle'; other kinds default to 'none'. */
   animate?: 'idle' | 'hover' | 'none';
   className?: string;
-  /** Accessible name / tooltip override. */
+  /** Accessible name override (no native title tooltip is emitted). */
   title?: string;
   /** Fallback label and accessible-name hint (monogram derives from it). */
   label?: string;
+  /**
+   * @deprecated Accepted for backwards compatibility only. Native `title`
+   * browser tooltips are never emitted; use InfoTip around the icon/label when
+   * a hover explanation is needed, or `decorative` when a visible label already
+   * names the icon.
+   */
+  nativeTitle?: boolean;
+  /** Mark the icon decorative (aria-hidden, no role/alt name) when adjacent text/controls already label it. */
+  decorative?: boolean;
 }
 
 export const DEFAULT_GAME_ICON_SIZE: Readonly<Record<IconKind, number>> = Object.freeze({
@@ -65,6 +74,8 @@ export function GameIcon({
   className = '',
   title,
   label,
+  nativeTitle: _nativeTitle = false,
+  decorative = false,
 }: GameIconProps) {
   const key = resolveGameIconKey(kind, id);
   const url = gameIconUrl(kind, id);
@@ -84,15 +95,14 @@ export function GameIcon({
 
   const style = { '--gi-size': `${px}px` } as CSSProperties;
   const showImg = Boolean(url) && !failed;
-  const tooltip = title ?? accessibleName;
 
   return (
     <span
       className={classes.join(' ')}
       style={style}
-      role="img"
-      aria-label={accessibleName}
-      title={tooltip}
+      role={decorative ? undefined : 'img'}
+      aria-label={decorative ? undefined : accessibleName}
+      aria-hidden={decorative ? true : undefined}
       data-icon-kind={kind}
       data-icon-id={key ?? id}
       data-animate={animateMode}
@@ -102,8 +112,7 @@ export function GameIcon({
           <img
             className="gi-img"
             src={url as string}
-            alt={accessibleName}
-            title={tooltip}
+            alt={decorative ? '' : accessibleName}
             loading="lazy"
             draggable={false}
             onError={() => setFailed(true)}

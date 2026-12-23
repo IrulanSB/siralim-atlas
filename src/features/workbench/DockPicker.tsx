@@ -8,7 +8,6 @@ import type { PickerQuickFilter } from '../../lib/pickerUtils';
 import { fusionPreview } from '../../lib/fusionPlan';
 import type { FusionPreview } from '../../lib/fusionPlan';
 import { formatNumber } from '../../lib/format';
-import { renderStatusText } from '../../lib/statusText';
 import { highlightText } from '../../lib/searchText';
 import {
   CREATURE_SORT_OPTIONS, CREATURE_SOURCE_OPTIONS, CREATURE_THEMES, DEFAULT_CREATURE_FILTERS,
@@ -18,12 +17,13 @@ import {
   queryCreatureEntries,
   type CreatureFilterState, type CreatureSearchEntry, type CreatureSearchIndex, type CreatureSortId, type CreatureUsageContext,
 } from '../../lib/pickerUtils';
-import { GameIcon } from '../../components/GameIcon';
 import { Chip, IconWell } from '../../components/obsidian';
+import { InfoTip } from '../../components/InfoTip';
 import { buildCreatureUsageContext } from './pickerConfig';
 import type { PickerView } from './pickerConfig';
 import {
-  PickerRowIcon, badgeIconFor, highlightNode, itemMatchesTerms, pickerItemHaystack, renderRichText, tokenizeQuery,
+  PickerGameIcon, PickerRowIcon, badgeIconFor, highlightNode, itemMatchesTerms, pickerItemHaystack,
+  renderPickerStatusText, renderRichText, tokenizeQuery,
 } from './pickerRowBits';
 import type { PickerRequest } from './types';
 import { pickerContextTitle, pickerKickerLabel } from './workbenchHelpers';
@@ -55,15 +55,48 @@ function pad2(n: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// Fixed-height preview band (78px) — light on hover, full on keyboard selection
+// Fixed-height preview band (150px) — light on hover, full on keyboard selection.
+// Layout: 58px sprite/FX well + identity column on row 1, full-width 2-line
+// trait text on row 2, full-width 6-cell stats strip on row 3. Every state
+// (empty, light, full, fusion, generic) occupies the same fixed height so the
+// results list never reflows on hover or cursor changes.
 // ---------------------------------------------------------------------------
+
+const PREVIEW_FX_SIZE = 56;
+
+function PreviewWell({ children, anim }: { children: ReactNode; anim: ReactNode }) {
+  return (
+    <div className="dp-preview-well" aria-hidden="true">
+      {children}
+      {anim}
+    </div>
+  );
+}
+
+function PreviewTraitLine({ label, name, noStack }: { label: string; name: string; noStack: boolean }) {
+  return (
+    <div className="dp-preview-trait-line">
+      <span className="dp-innate">{label}</span>
+      <span className="dp-preview-trait-name">{name}</span>
+      {noStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
+    </div>
+  );
+}
+
+function LightPreviewNote({ kind }: { kind: 'creature' | 'generic' }) {
+  return (
+    <div className="dp-preview-light-note">
+      Quick look — {kind === 'creature' ? 'the active row shows the full trait text and base stats.' : 'the active row shows the full effect text.'}
+    </div>
+  );
+}
 
 function StatCells({ preview, showDelta }: { preview: FusionPreview; showDelta: boolean }) {
   const stats = preview.baseStats;
   if (!stats) return null;
   const cells: { label: string; key: 'health' | 'attack' | 'intelligence' | 'defense' | 'speed' | 'total' }[] = [
     { label: 'HP', key: 'health' }, { label: 'ATK', key: 'attack' }, { label: 'INT', key: 'intelligence' },
-    { label: 'DEF', key: 'defense' }, { label: 'SPD', key: 'speed' }, { label: 'Tot', key: 'total' },
+    { label: 'DEF', key: 'defense' }, { label: 'SPD', key: 'speed' }, { label: 'TOT', key: 'total' },
   ];
   return (
     <div className="dp-preview-stats" role="list" aria-label="Base stats">
@@ -88,13 +121,15 @@ function PreviewWarnCount({ preview }: { preview: FusionPreview }) {
     + (preview.primaryId && preview.partnerId && preview.primaryId === preview.partnerId ? 1 : 0);
   if (count === 0) return null;
   return (
-    <span className="dp-warn-pill" title="Conflicts flagged in Checks">
-      <AlertTriangle size={10} aria-hidden="true" /> {count}
+    <span className="dp-warn-pill">
+      <AlertTriangle size={10} aria-hidden="true" />
+      <span aria-hidden="true">{count}</span>
+      <span className="sr-only">{count === 1 ? '1 conflict' : `${count} conflicts`} flagged in Checks</span>
     </span>
   );
 }
 
-/** Compact 78px preview for a creature/fusion candidate. `light` = hover (sprite/name/tags only). */
+/** Fixed-height preview for a creature/fusion candidate. `light` = hover (identity + trait name only). */
 const CreaturePreview = React.memo(function CreaturePreview({
   kind, candidate, mode, slot, build, data, index, slotIndex,
 }: {
@@ -121,43 +156,62 @@ const CreaturePreview = React.memo(function CreaturePreview({
     const light = mode === 'light';
     return (
       <section className={`dp-preview is-fusion${light ? ' is-light' : ' is-full'}`} aria-label="Fusion preview">
-        <OneShotAnim query={{ category: 'creature', id: candidate.id, family: candidate.family }} playKey={`${candidate.id}:${light ? 'l' : 'f'}`} fallbackRing />
-        <IconWell className="dp-preview-sprite" src={candidate.sprite} alt="" klass={candidate.klass} size="md" />
-        <div className="dp-preview-main">
+        <PreviewWell
+          anim={(
+            <OneShotAnim
+              query={{ category: 'creature', id: candidate.id, family: candidate.family }}
+              playKey={`${candidate.id}:${light ? 'l' : 'f'}`}
+              fallbackRing
+              size={PREVIEW_FX_SIZE}
+            />
+          )}
+        >
+          <IconWell className="dp-preview-sprite" src={candidate.sprite} alt="" klass={candidate.klass} size="md" />
+        </PreviewWell>
+        <div className="dp-preview-head">
           <div className="dp-preview-line">
             <strong className="dp-preview-name">{candidate.name}</strong>
-            <span className="dp-preview-tags">
-              <Chip klass={candidate.klass} icon={<GameIcon kind="class" id={candidate.klass} size={11} />}>{candidate.klass}</Chip>
-              {preview.effectiveClass && preview.effectiveClass !== candidate.klass ? <span className="mini-tag mini-gold">→ {preview.effectiveClass}</span> : null}
-              {candidate.family}{candidate.race !== candidate.family ? ` · ${candidate.race}` : ''}
-              {candidate.realmDepth != null ? ` · RD ${candidate.realmDepth}` : ''}
-            </span>
             <PreviewWarnCount preview={preview} />
           </div>
-          {light ? (
-            <div className="dp-preview-lightline">
-              <span className="dp-innate">Fused trait</span>
-              <span className="dp-preview-trait-name">{trait.name ?? candidate.traitName}</span>
-              {trait.doesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
-            </div>
-          ) : (
-            <>
-              <div className="dp-preview-trait-line">
-                <span className="dp-innate">Fused · via {candidate.name}</span>
-                <span className="dp-preview-trait-name">{trait.name ?? 'Trait not documented'}</span>
-                {trait.doesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
-              </div>
-              <div className="dp-preview-trait-text" title={trait.text ?? undefined}>
-                {trait.text ? renderStatusText(trait.text, { iconSize: 12 }) : 'Trait text is not documented in this snapshot.'}
-              </div>
-            </>
-          )}
-        </div>
-        {!light && preview.baseStats ? (
-          <div className="dp-preview-side">
-            <StatCells preview={preview} showDelta={!!primaryId} />
+          <div className="dp-preview-tags">
+            <Chip klass={candidate.klass} icon={<PickerGameIcon kind="class" id={candidate.klass} size={11} />}>{candidate.klass}</Chip>
+            {preview.effectiveClass && preview.effectiveClass !== candidate.klass ? <span className="mini-tag mini-gold">→ {preview.effectiveClass}</span> : null}
+            <span className="dp-preview-tag-text">
+              {candidate.family}{candidate.race !== candidate.family ? ` · ${candidate.race}` : ''}
+            </span>
+            {candidate.realmDepth != null ? <span className="dp-preview-rd">RD {candidate.realmDepth}</span> : null}
           </div>
-        ) : null}
+          <PreviewTraitLine
+            label={light ? 'Fused trait' : `Fused · via ${candidate.name}`}
+            name={trait.name ?? candidate.traitName ?? 'Trait not documented'}
+            noStack={!!trait.doesNotStack}
+          />
+        </div>
+        {light ? (
+          <LightPreviewNote kind="creature" />
+        ) : (
+          <>
+            {trait.text ? (
+              <InfoTip
+                plain
+                placement="top"
+                className="dp-preview-trait-tip"
+                triggerClassName="dp-preview-trait-text"
+                label={`Full fused trait text: ${trait.name ?? candidate.traitName ?? 'trait'}`}
+                content={trait.text}
+              >
+                {renderPickerStatusText(trait.text, 12)}
+              </InfoTip>
+            ) : (
+              <div className="dp-preview-trait-text is-missing">Trait text is not documented in this snapshot.</div>
+            )}
+            <div className="dp-preview-side">
+              {preview.baseStats
+                ? <StatCells preview={preview} showDelta={!!primaryId} />
+                : <span className="dp-preview-note">No documented base stats.</span>}
+            </div>
+          </>
+        )}
       </section>
     );
   }
@@ -173,49 +227,66 @@ const CreaturePreview = React.memo(function CreaturePreview({
   const light = mode === 'light';
   return (
     <section className={`dp-preview is-creature${light ? ' is-light' : ' is-full'}`} aria-label="Creature preview">
-      <OneShotAnim query={{ category: 'creature', id: candidate.id, family: candidate.family }} playKey={`${candidate.id}:${light ? 'l' : 'f'}`} fallbackRing />
-      <IconWell className="dp-preview-sprite" src={candidate.sprite} alt="" klass={candidate.klass} size="md" />
-      <div className="dp-preview-main">
+      <PreviewWell
+        anim={(
+          <OneShotAnim
+            query={{ category: 'creature', id: candidate.id, family: candidate.family }}
+            playKey={`${candidate.id}:${light ? 'l' : 'f'}`}
+            fallbackRing
+            size={PREVIEW_FX_SIZE}
+          />
+        )}
+      >
+        <IconWell className="dp-preview-sprite" src={candidate.sprite} alt="" klass={candidate.klass} size="md" />
+      </PreviewWell>
+      <div className="dp-preview-head">
         <div className="dp-preview-line">
           <strong className="dp-preview-name">{candidate.name}</strong>
-          <span className="dp-preview-tags">
-            {candidate.klass && <Chip klass={candidate.klass} icon={<GameIcon kind="class" id={candidate.klass} size={11} />}>{candidate.klass}</Chip>}
-            <span>{candidate.family}{candidate.race !== candidate.family ? ` · ${candidate.race}` : ''}</span>
-            {candidate.realmDepth != null ? <span>RD {candidate.realmDepth}</span> : null}
-          </span>
           <PreviewWarnCount preview={preview} />
         </div>
-        {light ? (
-          <div className="dp-preview-lightline">
-            <span className="dp-innate">Innate</span>
-            <span className="dp-preview-trait-name">{trait?.name ?? candidate.traitName}</span>
-            {trait?.doesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
-          </div>
-        ) : (
-          <>
-            <div className="dp-preview-trait-line">
-              <span className="dp-innate">Innate</span>
-              <span className="dp-preview-trait-name">{trait?.name ?? candidate.traitName ?? 'Trait not documented'}</span>
-              {trait?.doesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
-            </div>
-            <div className="dp-preview-trait-text" title={trait?.text ?? undefined}>
-              {trait?.text ? renderStatusText(trait.text, { iconSize: 12 }) : 'Trait text is not documented in this snapshot.'}
-            </div>
-          </>
-        )}
-      </div>
-      {!light ? (
-        <div className="dp-preview-side">
-          {stats ? (
-            <StatCells preview={preview} showDelta={false} />
-          ) : <span className="dp-preview-note">No documented base stats.</span>}
+        <div className="dp-preview-tags">
+          {candidate.klass && <Chip klass={candidate.klass} icon={<PickerGameIcon kind="class" id={candidate.klass} size={11} />}>{candidate.klass}</Chip>}
+          <span className="dp-preview-tag-text">
+            {candidate.family}{candidate.race !== candidate.family ? ` · ${candidate.race}` : ''}
+          </span>
+          {candidate.realmDepth != null ? <span className="dp-preview-rd">RD {candidate.realmDepth}</span> : null}
         </div>
-      ) : null}
+        <PreviewTraitLine
+          label="Innate"
+          name={trait?.name ?? candidate.traitName ?? 'Trait not documented'}
+          noStack={!!trait?.doesNotStack}
+        />
+      </div>
+      {light ? (
+        <LightPreviewNote kind="creature" />
+      ) : (
+        <>
+          {trait?.text ? (
+            <InfoTip
+              plain
+              placement="top"
+              className="dp-preview-trait-tip"
+              triggerClassName="dp-preview-trait-text"
+              label={`Full innate trait text: ${trait.name ?? candidate.traitName ?? 'trait'}`}
+              content={trait.text}
+            >
+              {renderPickerStatusText(trait.text, 12)}
+            </InfoTip>
+          ) : (
+            <div className="dp-preview-trait-text is-missing">Trait text is not documented in this snapshot.</div>
+          )}
+          <div className="dp-preview-side">
+            {stats
+              ? <StatCells preview={preview} showDelta={false} />
+              : <span className="dp-preview-note">No documented base stats.</span>}
+          </div>
+        </>
+      )}
     </section>
   );
 });
 
-/** Compact 78px preview for generic (trait/spell/relic/card/…) items. */
+/** Fixed-height preview for generic (trait/spell/relic/card/…) items. */
 function GenericPreview({ item, mode, animKind }: { item: PickerItem | null; mode: 'full' | 'light'; animKind: 'relic' | 'spell' | null }) {
   if (!item) {
     return (
@@ -226,44 +297,69 @@ function GenericPreview({ item, mode, animKind }: { item: PickerItem | null; mod
   }
   const extras = pickerItemExtra(item);
   const desc = extras.descriptionText ?? item.description;
+  const light = mode === 'light';
   return (
-    <section className={`dp-preview is-generic${mode === 'light' ? ' is-light' : ' is-full'}`} aria-label="Item preview">
-      <OneShotAnim
-        query={animKind ? ({ category: animKind, id: item.id, name: item.title } as AnimQuery) : { category: 'creature', id: null }}
-        playKey={`${animKind ?? 'none'}:${item.id}:${mode}`}
-        fallbackRing
-      />
-      <div className="dp-preview-main">
+    <section className={`dp-preview is-generic${light ? ' is-light' : ' is-full'}`} aria-label="Item preview">
+      <PreviewWell
+        anim={(
+          <OneShotAnim
+            query={animKind ? ({ category: animKind, id: item.id, name: item.title } as AnimQuery) : { category: 'creature', id: null }}
+            playKey={`${animKind ?? 'none'}:${item.id}:${mode}`}
+            fallbackRing
+            size={PREVIEW_FX_SIZE}
+          />
+        )}
+      >
+        <PickerRowIcon item={item} compact={false} />
+      </PreviewWell>
+      <div className="dp-preview-head">
         <div className="dp-preview-line">
           <strong className="dp-preview-name">{item.title}</strong>
-          {item.badges && item.badges.length > 0 ? (
-            <span className="dp-preview-tags">
-              {item.badges.map((b, i) => (
-                <span key={`${b.label}-${i}`} className={`mini-tag mini-${b.tone ?? 'neutral'}`}>{badgeIconFor(b.label)}{b.label}</span>
-              ))}
-            </span>
-          ) : null}
           {extras.costLabel ? <span className="dp-cost">{extras.costLabel}</span> : null}
         </div>
-        {item.subtitle ? <div className="dp-preview-sub">{item.subtitle}</div> : null}
-        {!mode || mode === 'full' ? (
-          <>
-            {extras.descriptionTitle ? (
-              <div className="dp-preview-trait-line">
-                <span className="dp-innate">{item.sprite ? 'Innate' : 'Effect'}</span>
-                <span className="dp-preview-trait-name">{extras.descriptionTitle}</span>
-              </div>
-            ) : null}
-            {desc ? <div className="dp-preview-trait-text">{renderStatusText(desc, { iconSize: 12 })}</div> : null}
-            {extras.why ? <div className="dp-preview-why"><Sparkles size={10} aria-hidden="true" /> {extras.why}</div> : null}
-          </>
+        {(item.badges && item.badges.length > 0) || item.subtitle ? (
+          <div className="dp-preview-tags">
+            {item.badges?.map((b, i) => (
+              <span key={`${b.label}-${i}`} className={`mini-tag mini-${b.tone ?? 'neutral'}`}>{badgeIconFor(b.label)}{b.label}</span>
+            ))}
+            {item.subtitle ? <span className="dp-preview-tag-text">{item.subtitle}</span> : null}
+          </div>
+        ) : null}
+        {extras.descriptionTitle ? (
+          <div className="dp-preview-trait-line">
+            <span className="dp-innate">{item.sprite ? 'Innate' : 'Effect'}</span>
+            <span className="dp-preview-trait-name">{extras.descriptionTitle}</span>
+          </div>
         ) : null}
       </div>
-      {!mode || mode === 'full' ? (extras.icon || item.sprite ? (
-        <div className="dp-preview-side is-icon" aria-hidden="true">
-          <IconWell src={item.sprite} alt="" klass={item.accent ?? ''} size="md" />
-        </div>
-      ) : item.meta ? <div className="dp-preview-side"><span className="dp-preview-meta-big">{item.meta}</span></div> : null) : null}
+      {light ? (
+        <LightPreviewNote kind="generic" />
+      ) : (
+        <>
+          {desc ? (
+            <InfoTip
+              plain
+              placement="top"
+              className="dp-preview-trait-tip"
+              triggerClassName="dp-preview-trait-text"
+              label={`Full ${extras.descriptionTitle ? `${extras.descriptionTitle} ` : ''}text`}
+              content={desc}
+            >
+              {renderPickerStatusText(desc, 12)}
+            </InfoTip>
+          ) : null}
+          {extras.why || item.meta ? (
+            <div className="dp-preview-side">
+              {extras.why ? (
+                <div className="dp-preview-why">
+                  <Sparkles size={10} aria-hidden="true" />
+                  <span className="dp-preview-tag-text">{extras.why}</span>
+                </div>
+              ) : <span className="dp-preview-note">{item.meta}</span>}
+            </div>
+          ) : null}
+        </>
+      )}
     </section>
   );
 }
@@ -313,7 +409,6 @@ function PickerSearch({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => { onClear(); inputRef.current?.focus(); }}
             aria-label="Clear search"
-            title="Clear search"
           >
             <X size={12} aria-hidden="true" />
           </button>
@@ -398,7 +493,6 @@ const CreatureRow = React.memo(function CreatureRow({
       onMouseLeave={() => onHover(null)}
       onFocus={() => onHover(null)}
       onClick={() => onPick(entry)}
-      title={disabled ? 'A creature cannot be fused with itself' : undefined}
     >
       <IconWell className="dp-row-icon" src={entry.sprite} alt="" klass={entry.klass} size="sm" />
       <span className="dp-row-text">
@@ -420,6 +514,7 @@ const CreatureRow = React.memo(function CreatureRow({
       <span className={`dp-row-act${selected ? ' is-on' : ''}${disabled ? ' is-disabled' : ''}`} aria-hidden="true">
         {selected ? <Check size={11} /> : null}{actionLabel}
       </span>
+      {disabled ? <span className="sr-only">Cannot fuse a creature with itself</span> : null}
     </button>
   );
 });
@@ -462,9 +557,9 @@ function MinStatInput({ label, value, onChange, ariaLabel }: { label: string; va
 }
 
 function FilterOverlay({
-  title, count, onClose, onClear, activeChips, children,
+  label, count, onClose, onClear, activeChips, children,
 }: {
-  title: string;
+  label: string;
   count: number;
   onClose: () => void;
   onClear: () => void;
@@ -472,9 +567,9 @@ function FilterOverlay({
   children: ReactNode;
 }) {
   return (
-    <div className="dp-filter-overlay" role="dialog" aria-label={`${title} filters`}>
+    <div className="dp-filter-overlay" role="dialog" aria-label={`${label} filters`}>
       <div className="dp-filter-head">
-        <strong>{title} filters{count > 0 ? ` (${count})` : ''}</strong>
+        <strong>{label} filters{count > 0 ? ` (${count})` : ''}</strong>
         <span className="dp-filter-head-actions">
           <button type="button" className="link-btn dp-reset" onClick={onClear}>Clear</button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>Done</button>
@@ -834,7 +929,7 @@ function CreaturePickerBody({
 
         {filtersOpen ? (
           <FilterOverlay
-            title="Creature"
+            label="Creature"
             count={activeFilterCount}
             onClose={() => setFiltersOpen(false)}
             onClear={clearFilters}
@@ -846,7 +941,6 @@ function CreaturePickerBody({
                 className={`chip dp-chip${recentOnly ? ' is-active' : ''}`}
                 aria-pressed={recentOnly}
                 disabled={recents.length === 0 && !recentOnly}
-                title="Recently chosen in this picker"
                 onClick={() => setRecentOnly((v) => !v)}
               >
                 Recent picks <span className="chip-count">{recents.length}</span>
@@ -883,7 +977,7 @@ function CreaturePickerBody({
               <MinStatInput label="Speed" value={filters.minSpeed} onChange={(v) => setFilter('minSpeed', v)} ariaLabel="Minimum speed" />
             </div>
             {creatureQueryTerms(deferredQuery).length > 0 ? (
-              <span className="dp-relevance" data-relevance="auto" title="Search results rank by relevance; the selected sort breaks ties.">
+              <span className="dp-relevance" data-relevance="auto">
                 <Sparkles size={11} aria-hidden="true" /> Relevance breaks ties while searching
               </span>
             ) : null}
@@ -895,13 +989,12 @@ function CreaturePickerBody({
         <span className="dp-hint">↑↓ move · Enter choose · Esc close</span>
         <span className="dp-foot-actions">
           {view.selectedId ? (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onClear} title="Clear this field">Clear selection</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onClear}>Clear selection</button>
           ) : null}
           <button
             type="button"
             className="btn btn-secondary btn-sm dp-use-next"
             disabled={!activeEntry || disabledEntry(activeEntry)}
-            title={activeEntry ? `Apply ${activeEntry.name} and open the next unfilled slot` : 'Choose a creature first'}
             onClick={() => {
               if (activeEntry && onUseNext) {
                 if (view.recentKey) setRecents(rememberPickerRecent(view.recentKey, activeEntry.id));
@@ -1421,7 +1514,7 @@ function GenericPickerBody({
 
         {filtersOpen ? (
           <FilterOverlay
-            title="Picker"
+            label="Picker"
             count={filterCount}
             onClose={() => setFiltersOpen(false)}
             onClear={clearFilters}
@@ -1440,10 +1533,10 @@ function GenericPickerBody({
                       type="button"
                       className={`chip dp-chip${active ? ' is-active' : ''}${qf.id === PICKER_RECOMMENDED ? ' dp-chip-rec' : ''}`}
                       aria-pressed={active}
-                      title={qf.title ?? qf.label}
                       onClick={() => toggleQuick(qf.id)}
                     >
                       {qf.label} <span className="chip-count">{quickCounts[qf.id] ?? 0}</span>
+                      {qf.title && qf.title !== qf.label ? <span className="sr-only">: {qf.title}</span> : null}
                     </button>
                   );
                 })}
@@ -1486,7 +1579,6 @@ function GenericPickerBody({
                               type="button"
                               className={`chip dp-chip dp-chip-sm${active ? ' is-active' : ''}`}
                               aria-pressed={active}
-                              title={opt.title}
                               onClick={() => setFacetSelection((prev) => {
                                 const cur = prev[fg.id] ?? [];
                                 return { ...prev, [fg.id]: cur.includes(opt.id) ? cur.filter((v) => v !== opt.id) : [...cur, opt.id] };
@@ -1511,7 +1603,7 @@ function GenericPickerBody({
             ) : null}
 
             {searching ? (
-              <span className="dp-relevance" data-relevance="auto" title="Search results rank by relevance; the selected sort breaks ties.">
+              <span className="dp-relevance" data-relevance="auto">
                 <Sparkles size={11} aria-hidden="true" /> Relevance breaks ties while searching
               </span>
             ) : null}
@@ -1523,7 +1615,7 @@ function GenericPickerBody({
         <span className="dp-hint">↑↓ move · Enter choose · Esc close</span>
         <span className="dp-foot-actions">
           {view.selectedId ? (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onClear} title="Clear this field">Clear selection</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onClear}>Clear selection</button>
           ) : null}
           {onUseNext ? (
             <button
@@ -1600,7 +1692,7 @@ export function DockPicker({
           <span className="dp-kicker">{pickerKickerLabel(request)}</span>
           <h2 className="dp-title">{heading}</h2>
         </div>
-        <button type="button" className="icon-btn dp-close" onClick={onClose} aria-label="Close picker" title="Close picker (Esc)">
+        <button type="button" className="icon-btn dp-close" onClick={onClose} aria-label="Close picker">
           <X size={16} aria-hidden="true" />
         </button>
       </header>

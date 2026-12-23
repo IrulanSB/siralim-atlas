@@ -1,0 +1,281 @@
+// @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
+import fs from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it } from 'vitest';
+import type { AppData, Build, PartySlot } from '../../lib/types';
+import { buildIndexes } from '../../lib/data';
+import { createEmptyBuild, createEmptySlot } from '../../lib/build';
+import { TeamWorkspace } from './TeamWorkspace';
+import type { TeamWorkspaceProps } from './TeamWorkspace';
+import { Roster } from './Roster';
+import { SlotMore } from './SlotMore';
+import type { SlotTools } from './SlotMore';
+import { ArtifactEditor } from './ArtifactEditor';
+import { SetupWorkspace } from './SetupWorkspace';
+
+function readShard<T>(name: string): T {
+  const url = new URL(`../../../public/data/${name}.json`, import.meta.url);
+  return JSON.parse(fs.readFileSync(url, 'utf8')) as T;
+}
+
+const data: AppData = {
+  meta: readShard<AppData['meta']>('meta'),
+  creatures: readShard<AppData['creatures']>('creatures'),
+  traits: readShard<AppData['traits']>('traits'),
+  materials: readShard<AppData['materials']>('materials'),
+  spells: readShard<AppData['spells']>('spells'),
+  specs: readShard<AppData['specs']>('specs'),
+  perks: readShard<AppData['perks']>('perks'),
+  relics: readShard<AppData['relics']>('relics'),
+  cards: readShard<AppData['cards']>('cards'),
+  artifactMods: readShard<AppData['artifactMods']>('artifactMods'),
+  gemProps: readShard<AppData['gemProps']>('gemProps'),
+  reference: readShard<AppData['reference']>('reference'),
+  rules: readShard<AppData['rules']>('rules'),
+  sharedBuilds: readShard<AppData['sharedBuilds']>('sharedBuilds'),
+  scenarios: readShard<AppData['scenarios']>('scenarios'),
+};
+const index = buildIndexes(data);
+
+const AEGIS = data.creatures.find((c) => c.name === 'Aegis Angel')!;
+const SMOKE = data.creatures.find((c) => c.name === 'Smoke Devil')!;
+const FIREBALL = data.spells.find((s) => s.name === 'Fireball')!;
+const SPEC = data.specs.find((s) => s.name === 'Cleric') ?? data.specs[0]!;
+const ART_TYPE = data.rules.artifactTypes[0]!.id;
+
+function emptyTools(): SlotTools {
+  const noop = () => {};
+  return {
+    clipboard: { slot: false, gear: false },
+    clipboardLabel: null,
+    copySlot: noop,
+    pasteSlot: noop,
+    duplicateSlot: noop,
+    moveSlot: noop,
+    swapSlots: noop,
+    clearSlot: noop,
+    copyGear: noop,
+    pasteGear: noop,
+    copyGearToSlot: noop,
+    swapGear: noop,
+    clearGear: noop,
+    applyArtifactToEmpty: noop,
+    resetGems: noop,
+    duplicateGem: noop,
+    resetGem: noop,
+  };
+}
+
+function slotWith(creatureId: string | null, fusionId: string | null = null, patch: Partial<PartySlot> = {}): PartySlot {
+  return { ...createEmptySlot(3), creatureId, fusionId, ...patch };
+}
+
+function teamProps(build: Build, overrides: Partial<TeamWorkspaceProps> = {}): TeamWorkspaceProps {
+  return {
+    build,
+    data,
+    index,
+    issues: [],
+    onUpdate: () => {},
+    onOpenPicker: () => {},
+    openSources: () => {},
+    onOpenChecks: () => {},
+    patchSlot: () => {},
+    tools: emptyTools(),
+    activeSlot: 0,
+    onSelectSlot: () => {},
+    activeTab: 'gear',
+    onSetupConfirm: () => {},
+    onSetupSaveExit: () => {},
+    onSetupSkip: () => {},
+    onChangeArtifactTraitOnSheet: () => {},
+    ...overrides,
+  };
+}
+
+function render(node: ReturnType<typeof createElement>): string {
+  return renderToStaticMarkup(createElement(MemoryRouter, null, node));
+}
+
+describe('Edit workspace split (Sheet vs Team)', () => {
+  it('Team tabs are Gear · Spec & Perks · Relics · Cards · Guilds · Notes with no Setup tab', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Tabs');
+    build.specializationId = SPEC.id;
+    const html = render(createElement(TeamWorkspace, teamProps(build, { activeTab: 'relics' })));
+    const tabs = [...html.matchAll(/role="tab"[^>]*>([^<]+)/g)].map((m) => m[1]!.trim());
+    expect(tabs).toEqual(['Gear', 'Spec &amp; Perks', 'Relics', 'Cards', 'Guilds', 'Notes']);
+    expect(html).not.toContain('>Setup<');
+    expect(html).not.toContain('Edit → Setup');
+    expect(html).toContain('Spec &amp; Perks');
+    expect(html).toContain('data-team-panel="relics"');
+  });
+
+  it('Team Gear renders a 6-slot party strip and one fixed tabbed gear editor for the selected slot', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Gear Strip');
+    build.party[0] = slotWith(AEGIS.id, SMOKE.id, {
+      artifact: {
+        typeId: ART_TYPE,
+        tier: 10,
+        extraUpgrade: false,
+        statSlots: [null, null, null],
+        trickSlots: [null, null],
+        spellSlotId: null,
+      },
+      artifactTraitId: data.traits[0].id,
+      nether: { enabled: true, rarity: 0, traitIds: [data.traits[0].id, null, null], spellIds: [FIREBALL.id, null, null], extraGemSlots: 1, note: '' },
+    });
+    build.party[2] = slotWith(SMOKE.id, null, {
+      gems: [{ spellId: FIREBALL.id, tier: 5, propertyIds: [null, null, null] }, { spellId: null, tier: 1, propertyIds: [null, null, null] }, { spellId: null, tier: 1, propertyIds: [null, null, null] }],
+    });
+    const html = render(createElement(TeamWorkspace, teamProps(build, { activeSlot: 2, gearTab: 'gems' })));
+    expect(html).toContain('data-team-panel="gear"');
+    expect(html).toContain('teamw-party');
+    expect((html.match(/data-team-slot="/g) ?? []).length).toBe(6);
+    expect((html.match(/class="teamw-slot[ "]/g) ?? []).length).toBe(6);
+    expect((html.match(/teamw-slot is-selected/g) ?? []).length).toBe(1);
+    expect(html).toContain('Slot 03: Smoke Devil');
+    expect(html).toContain('Slot 01: Aegis Angel');
+    expect(html).toContain('Slot 04: Empty slot');
+    // Real creature sprites render in the party strip.
+    expect(html).toContain('sprite-sm');
+    // One fixed editor below, reusing the tabbed gear panel with the active Gems tab.
+    expect((html.match(/wb-gear-panel/g) ?? []).length).toBe(1);
+    expect(html).toContain('data-gear-panel="gems"');
+    expect(html).toContain('data-gear-tab="artifact"');
+    expect(html).toContain('Spell Gems');
+    expect(html).toContain('Copy gear');
+    expect(html).toContain('Paste gear');
+    expect(html).toContain('wb-slot-menu-btn');
+    expect(html).not.toContain('wb-row-more');
+    expect(html).not.toContain('wb-gear-close');
+  });
+
+  it('Team Gear Artifact tab shows the chosen artifact trait with a Change on Sheet link', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Artifact Trait');
+    const trait = data.traits[0]!;
+    build.party[0] = slotWith(AEGIS.id, null, {
+      artifact: {
+        typeId: ART_TYPE,
+        tier: 20,
+        extraUpgrade: false,
+        statSlots: [null, null, null],
+        trickSlots: [null, null],
+        spellSlotId: null,
+      },
+      artifactTraitId: trait.id,
+    });
+    const html = render(createElement(TeamWorkspace, teamProps(build, { activeSlot: 0, gearTab: 'artifact' })));
+    expect(html).toContain('Change on Sheet');
+    expect(html).toContain(trait.name);
+    expect(html).toContain('data-gear-panel="artifact"');
+
+    // Direct ArtifactEditor without the callback renders no Sheet link.
+    const editor = renderToStaticMarkup(createElement(ArtifactEditor, {
+      slot: build.party[0]!, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {},
+    }));
+    expect(editor).not.toContain('Change on Sheet');
+  });
+
+  it('Spec & Perks tab embeds the in-page setup workspace without Recommended picks', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Spec Tab');
+    build.specializationId = SPEC.id;
+    const html = render(createElement(TeamWorkspace, teamProps(build, { activeTab: 'spec' })));
+    expect(html).toContain('data-team-panel="spec"');
+    expect(html).toContain('setup-body');
+    expect(html).toContain('Spec &amp; Perks');
+    expect(html).toContain('Max normal');
+    expect(html).toContain('Include Ascension');
+    expect(html).toContain('Clear');
+    expect(html).not.toContain('Recommended picks');
+    expect(html).not.toContain('>Setup<');
+  });
+
+  it('Sheet roster keeps trait slots but has no inline gear panel or More expander', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Sheet Only');
+    build.party[0] = slotWith(AEGIS.id, SMOKE.id);
+    const html = render(createElement(Roster, {
+      build,
+      data,
+      index,
+      issues: [],
+      activeSlot: 0,
+      activeTrait: 'artifact',
+      flash: null,
+      hoverTrait: null,
+      onSelectSlot: () => {},
+      onHoverTrait: () => {},
+      onOpenPicker: () => {},
+      onReorderSlot: () => {},
+      hasSpec: true,
+    }));
+    expect((html.match(/data-trait-slot="artifact"/g) ?? []).length).toBe(6);
+    expect(html).not.toContain('wb-row-more-btn');
+    expect(html).not.toContain('wb-row-more');
+    expect(html).not.toContain('wb-gear-panel');
+    expect(html).not.toContain('data-gear-panel');
+    expect(html).toContain('gear lives in Team → Gear');
+  });
+
+  it('SlotMore renders the gear tabs and slot tools without an expander close button', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'SlotMore');
+    build.party[0] = slotWith(AEGIS.id, null, { artifact: { typeId: ART_TYPE, tier: 10, extraUpgrade: false, statSlots: [null, null, null], trickSlots: [null, null], spellSlotId: null } });
+    const html = renderToStaticMarkup(createElement(SlotMore, {
+      slot: build.party[0]!,
+      slotIndex: 0,
+      slotCount: 6,
+      build,
+      data,
+      index,
+      issues: [],
+      patchSlot: () => {},
+      openPicker: () => {},
+      openSources: () => {},
+      onOpenChecks: () => {},
+      tools: emptyTools(),
+      onRunMax: () => {},
+      activeTab: 'artifact',
+    }));
+    expect((html.match(/data-gear-tab="/g) ?? []).length).toBe(4);
+    expect(html).toContain('Artifact');
+    expect(html).toContain('Nether');
+    expect(html).toContain('Spell Gems');
+    expect(html).toContain('Notes');
+    expect(html).toContain('data-gear-panel="artifact"');
+    expect(html).not.toContain('wb-gear-close');
+  });
+
+  it('SetupWorkspace keeps Max normal / Max all helper path / Clear but has no Recommended picks', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Setup Workspace');
+    build.specializationId = SPEC.id;
+    const html = renderToStaticMarkup(createElement(SetupWorkspace, {
+      build, data, index, onConfirm: () => {}, onSaveExit: () => {}, onSkip: () => {},
+    }));
+    expect(html).toContain('Spec &amp; Perks');
+    expect(html).not.toContain('Recommended picks');
+    expect(html).toContain('Max normal');
+    expect(html).toContain('Clear');
+    expect(html).toContain('Include Ascension');
+  });
+
+  it('Team Relics subtitle does not repeat the god name already inside the relic title', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Relic Subtitle');
+    build.specializationId = SPEC.id;
+    const relic = data.relics[0]!;
+    expect(relic.title.toLowerCase()).toContain(relic.god.toLowerCase());
+    build.relics = [{ id: 'relic_plan_0', relicId: relic.id, bearer: 0, rank: 10 }];
+    const html = render(createElement(TeamWorkspace, teamProps(build, { activeTab: 'relics' })));
+    expect(html).toContain(`${relic.title}`);
+    expect(html).not.toContain(`${relic.god} · ${relic.god}`);
+    expect(html).not.toContain(`${relic.title} · ${relic.god}`);
+    expect(html).toContain(`+${data.rules.relicRules.statBonusPerRankPct}% ${relic.statBonus}/rank`);
+  });
+
+  it('Mobile dock hides its generic bar while a picker renders its own header + close button', () => {
+    const css = fs.readFileSync(new URL('./workbench.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.wb-dock\.is-picking\s*>\s*\.wb-dock-mobile-bar[^{]*\{\s*display:\s*none\s*!important;/);
+    // Accordion meta takes the remaining width (basis 0) so the chevron never wraps onto a lone row.
+    expect(css).toMatch(/\.wb-acc-wrap\s+\.obs-acc-head\s+\.obs-acc-meta\s*\{[^}]*flex:\s*1 1 0;/);
+  });
+});

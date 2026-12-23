@@ -208,10 +208,29 @@ describe('visual tutorial content', () => {
     }
   });
 
+  it('describes the refreshed feedback-update UI without stale workflows', () => {
+    const quick = QUICK_START_STEPS.map((s) => `${s.title} ${s.text} ${s.alt}`).join('\n');
+    const guides = STEP_TUTORIALS.map((g) => `${g.title} ${g.summary} ${g.imageAlt} ${g.steps.map((s) => s.text).join(' ')}`).join('\n');
+    const all = `${quick}\n${guides}`;
+    // New UI vocabulary is covered across the cards and guides.
+    for (const needle of [/Sheet/, /Team → Gear|Team Gear/, /Spec & Perks/, /Artifact/, /hover/i, /Target reached/i, /theatre/i, /phone/i, /owner console/]) {
+      expect(all, `copy mentions ${needle}`).toMatch(needle);
+    }
+    // Retired v4.0.0 workflows/pages are gone from the copy.
+    expect(all).not.toMatch(/Setup tab|inline gear|Recommended picks|Q44|sheet-by-sheet|open a row for gear/i);
+    expect(all).not.toMatch(/\b(releases|official|verified|unverified|patch notes)\b/i);
+    expect(all).not.toMatch(/\/releases\b/);
+  });
+
   it('exposes the expected external links', () => {
     expect(EXTERNAL_LINKS.live.href).toBe('https://irulansb.github.io/siralim-atlas/');
     expect(EXTERNAL_LINKS.github.href).toBe('https://github.com/IrulanSB/siralim-atlas');
-    expect(EXTERNAL_LINKS.releases.href).toBe('https://github.com/IrulanSB/siralim-atlas/releases');
+    expect(EXTERNAL_LINKS.changelog).toEqual({
+      label: 'Changelog',
+      href: 'https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md',
+    });
     expect(EXTERNAL_LINKS.wiki.href).toBe('https://siralimultimate.wiki.gg/');
+    expect(EXTERNAL_LINKS).not.toHaveProperty('releases');
+    expect(Object.values(EXTERNAL_LINKS).every((link) => !/\/releases\b/.test(link.href))).toBe(true);
   });
 });

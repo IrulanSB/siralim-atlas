@@ -313,7 +313,6 @@ export function AdvisorPanelView({
             type="button"
             className={`adv-stat is-${cat}${hiddenCategories.includes(cat) ? ' is-off' : ''}${counts.byCategory[cat] > 0 ? '' : ' is-zero'}`}
             aria-pressed={!hiddenCategories.includes(cat)}
-            title={hiddenCategories.includes(cat) ? `Show ${ADVICE_CATEGORY_LABELS[cat]}` : `Hide ${ADVICE_CATEGORY_LABELS[cat]}`}
             onClick={() => toggleCategory(cat)}
           >
             <strong>{counts.byCategory[cat]}</strong>
@@ -331,7 +330,7 @@ export function AdvisorPanelView({
           className={`chip${scope === 'slot' ? ' is-active' : ''}`}
           aria-pressed={scope === 'slot'}
           disabled={activeSlot == null}
-          title={activeSlot == null ? 'Open a slot to filter advice to it' : `Only Slot ${activeSlot + 1}`}
+          aria-label={activeSlot == null ? 'This slot (open a slot to filter advice to it)' : `Only Slot ${activeSlot + 1}`}
           onClick={() => setScope('slot')}
         >
           This slot <span className="chip-count">{scopeCounts.slot}</span>
@@ -349,10 +348,10 @@ export function AdvisorPanelView({
           type="button"
           className={`chip${modeledOnly ? ' is-active' : ''}`}
           aria-pressed={modeledOnly}
-          title="Hide heuristic advice; keep rules, modeled coverage and measured items"
           onClick={() => setModeledOnly(true)}
         >
           Modeled &amp; measured {counts.byConfidence.rules + counts.byConfidence.modeled + counts.byConfidence.measured}
+          <span className="sr-only"> — hide heuristic advice; keep rules, modeled coverage and measured items</span>
         </button>
       </div>
 
@@ -406,8 +405,9 @@ export function AdvisorPanelView({
                         data-evidence-hash={item.evidenceHash}
                       >
                         <div className="adv-card-top">
-                          <span className={`adv-priority is-${item.priority}`} title={`Priority ${item.priority} (tier ${item.tier})`}>
+                          <span className={`adv-priority is-${item.priority}`}>
                             {ADVICE_PRIORITY_LABELS[item.priority]}
+                            <span className="sr-only"> (priority {item.priority}, tier {item.tier})</span>
                           </span>
                           <span className="adv-scope-tag">{scopeLabel(item)}</span>
                           <span className={`adv-conf is-${item.confidence}`}>{CONFIDENCE_LABEL[item.confidence]}</span>
@@ -429,10 +429,10 @@ export function AdvisorPanelView({
                                   type="button"
                                   className={`${cls} adv-action`}
                                   data-action-kind={action.kind}
-                                  title={action.kind === 'picker' ? `Open picker (${pickerLabel(action)})` : action.label}
                                   onClick={() => handleAction(item, action)}
                                 >
                                   {action.label}
+                                  {action.kind === 'picker' ? <span className="sr-only"> — open picker: {pickerLabel(action)}</span> : null}
                                   {action.kind === 'picker' && <ArrowRight size={12} aria-hidden="true" />}
                                 </button>
                               );
@@ -504,7 +504,6 @@ export function AdvisorPanelView({
                           type="button"
                           className="adv-dismiss"
                           aria-label={`Dismiss advice: ${item.title}`}
-                          title="Dismiss until the evidence changes"
                           onClick={() => handleDismiss(item)}
                         >
                           <X size={13} aria-hidden="true" />

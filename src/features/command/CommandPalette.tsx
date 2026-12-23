@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, BarChart3, BookOpen, Clock, Command, Compass, Database, Download, FileText, FlaskConical,
   Gem, GraduationCap, Hammer, HardDrive, History, Keyboard, Lightbulb, Library, PawPrint, Plus, RefreshCw,
-  Scale, Search, Send, Settings, Share2, Shield, SlidersHorizontal, Sparkles, Star, Upload, Wand2, Wrench,
+  Scale, Search, Send, Settings, Share2, Shield, SlidersHorizontal, Sparkles, Star, Upload, Wand2, Wrench, X,
   type LucideIcon,
 } from 'lucide-react';
 import type { Build } from '../../lib/types';
@@ -579,7 +579,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                   spellCheck={false}
                 />
                 <button type="button" className="cmdk-close" onClick={onClose} aria-label="Close command palette">
-                  <Kbd>esc</Kbd>
+                  <X size={15} aria-hidden="true" />
                 </button>
               </div>
 
@@ -593,7 +593,6 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                       role="tab"
                       aria-selected={active}
                       tabIndex={active ? 0 : -1}
-                      title={tab.hint}
                       className={`cmdk-tab${active ? ' is-active' : ''}`}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => selectScope(tab.id)}

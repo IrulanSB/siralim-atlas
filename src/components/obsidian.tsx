@@ -656,14 +656,17 @@ export function RuneDivider({
 export { classColor };
 
 /* Accessible InfoTip/popover primitive (src/components/InfoTip.tsx). */
-export { InfoTip } from './InfoTip';
+export { InfoTip, measureViewport, useTipPosition } from './InfoTip';
 export type {
   InfoTipAction,
   InfoTipPlacement,
   InfoTipProps,
   InfoTipState,
   InfoTipVariant,
+  TipLayout,
   TipPosition,
   TipPositionInput,
   TipRect,
+  TipViewport,
+  UseTipPositionOptions,
 } from './InfoTip';

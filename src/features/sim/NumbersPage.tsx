@@ -21,18 +21,24 @@ import {
   COMPARE_SCENARIO_SET_VERSION, classifyCurrentScenario, pickKeyOf, type CompareScenarioPickSpec,
 } from '../../lib/sim/compareScenarios';
 import type {
-  CombatantSummary, CoverageSummary, PerTurnMetrics, ResolvedScenario, SimMetrics, SimOptions,
+  CombatantSummary, CoverageSummary, PerTurnMetrics, ResolvedScenario, SimMetrics, SimOptions, SimResult,
 } from '../../lib/sim/types';
+import { SIM_TRACE_FULL_MAX_EVENTS } from '../../lib/sim/types';
 import type { ScenarioDef } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
 import { ScenarioNotices, ScenarioPickerModal, ScenarioBadges, resolvedScenarioDef, scenarioGateTag } from './ScenarioPicker';
 import { EmptyState, CreatureSprite } from '../../components/ui';
+import { InfoTip } from '../../components/InfoTip';
 import { GameIcon } from '../../components/GameIcon';
 import { SegmentedTabs, StatTile, type SegmentedTab } from '../../components/obsidian';
 import { renderStatusText } from '../../lib/statusText';
 import { CLASS_SLUG, classColor, formatNumber } from '../../lib/format';
 import {
+  applyRunOptionsPatch,
+  encodeRunOptionsParam,
+  readRunOptionsPatchFromSearch,
+  writeStoredNumbersRun,
   BattleTimeline, ReplayPanel,
   buildReplayPlan, clearStoredNumbersScenario, findBeatIndexBySeq, numbersScenarioSourceLabel,
   readNumbersRouteSelection, resolveInitialNumbersScenario, resolveNumbersPick, suggestNumbersAutoPick,
@@ -241,9 +247,9 @@ function coverageEntryDetails(coverage: CoverageSummary): CoverageDetails {
 function CoverageStackedBar({ tiers, label }: { tiers: CoverageTierInfo; label: string }) {
   return (
     <div className="numbers-cov-bar" role="img" aria-label={`${label}: ${tiers.exactPct}% exact, ${tiers.approxPct}% approx, ${tiers.unmodeledPct}% unmodeled`}>
-      <span className="is-exact" style={{ width: `${tiers.exactPct}%` }} title={`Exact ${tiers.exactPct}%`} />
-      <span className="is-approx" style={{ width: `${tiers.approxPct}%` }} title={`Approx ${tiers.approxPct}%`} />
-      <span className="is-unmodeled" style={{ width: `${tiers.unmodeledPct}%` }} title={`Unmodeled ${tiers.unmodeledPct}%`} />
+      <span className="is-exact" style={{ width: `${tiers.exactPct}%` }} />
+      <span className="is-approx" style={{ width: `${tiers.approxPct}%` }} />
+      <span className="is-unmodeled" style={{ width: `${tiers.unmodeledPct}%` }} />
     </div>
   );
 }
@@ -402,7 +408,7 @@ function MiniEnemyArt({ row }: { row: EnemyRow }) {
   if (row.sprite) {
     return <CreatureSprite name={row.name} sprite={row.sprite} klass={row.klass} size="xs" className="numbers-mini-sprite" />;
   }
-  if (row.isDummy) return <span className="numbers-mini-dummy" title="Training Dummy" aria-hidden="true"><i /></span>;
+  if (row.isDummy) return <span className="numbers-mini-dummy" aria-hidden="true"><i /></span>;
   return (
     <span className="numbers-mini-sigil">
       <GameIcon kind="class" id={row.klass || 'chaos'} size={20} animate="none" title={`${row.klass || 'Enemy'} class sigil`} />
@@ -459,7 +465,7 @@ function TurnChart({
             {perTurn.map((pt, idx) => {
               const wave = wavesTotal > 1 ? waveTurnNumbers[idx] : null;
               return (
-                <div className="numbers-chart-col" key={pt.turn} title={`Turn ${pt.turn}${wave ? ` · Wave ${wave}` : ''}: ${formatNumber(pt.damage)} damage, ${formatNumber(pt.damageTaken)} taken, enemy HP ${pt.enemyHpRemainingPct}%, team HP ${pt.teamHpRemainingPct}%`}>
+                <div className="numbers-chart-col" key={pt.turn}>
                   <span className="numbers-chart-bar is-dmg" style={{ height: `${Math.max(2, (pt.damage / maxDamage) * 100)}%` }} />
                   <span className="numbers-chart-bar is-taken" style={{ height: `${Math.max(2, (pt.damageTaken / maxDamage) * 100)}%` }} />
                 </div>
@@ -502,7 +508,7 @@ function OutcomeBars({
         <strong>{formatNumber(teamHpRemainingPct)}%</strong>
       </div>
       <div className="numbers-outcome-facts">
-        <span title="Credited / raw damage">DMG {fmtDmg(metrics.totalDamage)}{metrics.rawDamage != null && metrics.rawDamage > metrics.totalDamage ? ` / raw ${fmtDmg(metrics.rawDamage)}` : ''}</span>
+        <span><span className="sr-only">Credited / raw damage: </span>DMG {fmtDmg(metrics.totalDamage)}{metrics.rawDamage != null && metrics.rawDamage > metrics.totalDamage ? ` / raw ${fmtDmg(metrics.rawDamage)}` : ''}</span>
         <span>Took {fmtDmg(metrics.damageTaken)}</span>
         <span>{metrics.deaths} death{metrics.deaths === 1 ? '' : 's'}</span>
         {isClear && <span>HP {fmtDmg(targetHp)}{encounterHp > targetHp ? ` / ${fmtDmg(encounterHp)}` : ''}</span>}
@@ -582,13 +588,13 @@ function RunOverridesDrawer({
             <div className="obs-kicker">This run only</div>
             <h2 id="numbers-overrides-title" className="numbers-drawer-title">Run overrides</h2>
           </div>
-          <button ref={closeRef} type="button" className="icon-btn numbers-drawer-close" onClick={onClose} aria-label="Close run overrides" title="Close (Esc)">
+          <button ref={closeRef} type="button" className="icon-btn numbers-drawer-close" onClick={onClose} aria-label="Close run overrides (Esc)">
             <X size={18} aria-hidden="true" />
           </button>
         </header>
         <div className="numbers-drawer-body">
           <div className="numbers-overrides-top">
-            <span className="numbers-overrides-count" title={overrideItems.join(' · ') || 'Matches Settings defaults'}>
+            <span className="numbers-overrides-count">
               {overrideCount} override{overrideCount === 1 ? '' : 's'}
             </span>
             <Link to="/settings?section=sim" className="numbers-settings-link" onClick={onClose}>
@@ -601,8 +607,11 @@ function RunOverridesDrawer({
 
           <section className="numbers-overrides-section" aria-label="Difficulty, objective and instability">
             <div className="numbers-override-grid">
-              <label className="numbers-override-field" title={describeDifficultySetting(controls.difficulty)}>
-                <span>Difficulty 0–10 · Gate only</span>
+              <div className="numbers-override-field">
+                <span className="numbers-override-field-label">
+                  Difficulty 0–10 · Gate only
+                  <InfoTip content={describeDifficultySetting(controls.difficulty)} label="Difficulty details" />
+                </span>
                 <select
                   className="select select-sm"
                   value={controls.difficulty}
@@ -612,9 +621,12 @@ function RunOverridesDrawer({
                 >
                   {difficultyOptions().map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                 </select>
-              </label>
-              <label className="numbers-override-field" title="Objective PASS/FAIL evaluated on the expected run.">
-                <span>Objective</span>
+              </div>
+              <div className="numbers-override-field">
+                <span className="numbers-override-field-label">
+                  Objective
+                  <InfoTip content="Objective PASS/FAIL is evaluated on the Expected run." label="Objective details" />
+                </span>
                 <select
                   className="select select-sm"
                   value={objective}
@@ -624,7 +636,7 @@ function RunOverridesDrawer({
                 >
                   {objectiveOptions().map((opt) => <option key={opt.mode} value={opt.mode}>{opt.label}</option>)}
                 </select>
-              </label>
+              </div>
               {objective === 'survival' && (
                 <label className="numbers-override-field">
                   <span>Survive turns</span>
@@ -639,8 +651,11 @@ function RunOverridesDrawer({
                   />
                 </label>
               )}
-              <label className="numbers-override-field numbers-instability-field" title={INSTABILITY_HONEST_STATE}>
-                <span>Instability 0–5</span>
+              <div className="numbers-override-field numbers-instability-field">
+                <span className="numbers-override-field-label">
+                  Instability 0–5
+                  <InfoTip content={INSTABILITY_HONEST_STATE} label="Instability details" />
+                </span>
                 <select
                   className="select select-sm"
                   value={controls.instability}
@@ -651,7 +666,7 @@ function RunOverridesDrawer({
                   {instabilityOptions().map((opt) => <option key={opt.value} value={opt.value}>{opt.label} · not modeled</option>)}
                 </select>
                 <em>{describeInstability(controls.instability)}</em>
-              </label>
+              </div>
             </div>
           </section>
 
@@ -669,13 +684,14 @@ function RunOverridesDrawer({
             ) : (
               <ul className="numbers-ladder-list">
                 {ladderChecks.map((check) => (
-                  <li key={check.id} className={`numbers-ladder-item is-${check.pass === true ? 'pass' : check.pass === false ? 'fail' : 'na'}`} title={`${check.detail} · ${check.why.join(' ')}`}>
+                  <li key={check.id} className={`numbers-ladder-item is-${check.pass === true ? 'pass' : check.pass === false ? 'fail' : 'na'}`}>
                     <span className="numbers-ladder-dot" aria-hidden="true">{check.pass === true ? '✓' : check.pass === false ? '✕' : '–'}</span>
                     <span className="numbers-ladder-main">
                       <strong>{check.label}</strong>
                       <em>{check.scenarioLabel}</em>
                     </span>
                     <span className={`numbers-ladder-status is-${check.pass === true ? 'pass' : check.pass === false ? 'fail' : 'na'}`}>{check.status}</span>
+                    <span className="sr-only">{check.detail} {check.why.join(' ')}</span>
                   </li>
                 ))}
               </ul>
@@ -796,17 +812,25 @@ function NumbersCockpit({ id }: { id?: string }) {
       beat: nextTab === 'replay' ? nextBeat : null,
       rng: nextRng,
       scenario: nextScenario ?? undefined,
+      run: encodeRunOptionsParam(optionsRef.current),
     });
     if (search === location.search && lastWrittenRef.current === location.search) return;
     lastWrittenRef.current = search;
     navigate({ pathname: location.pathname, search, hash: location.hash }, { replace: true });
   }, [navigate, location.pathname, location.hash, location.search]);
 
-  // Canonicalize the URL once after applying any handoff (`pick=` → `scenario=`).
+  // Canonicalize the URL once after applying any handoff (`pick=` → `scenario=` + `run=`).
   useEffect(() => {
     syncUrl();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Persist the full run context for direct replay / session restore + keep the URL in sync.
+  useEffect(() => {
+    if (build) writeStoredNumbersRun(build.id, options);
+    syncUrl();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [options, build]);
 
   // External URL changes (back/forward, pasted links).
   useEffect(() => {
@@ -822,6 +846,23 @@ function NumbersCockpit({ id }: { id?: string }) {
       setTimelineCursorSeq(url.beat);
       setReplayRequest((n) => n + 1);
     }
+    const runPatch = readRunOptionsPatchFromSearch(location.search);
+    if (runPatch) {
+      const token = encodeRunOptionsParam(optionsRef.current);
+      const runRaw = new URLSearchParams(location.search ?? '').get('run');
+      if (runRaw && token && runRaw === token) return;
+      const merged = applyRunOptionsPatch(optionsRef.current, runPatch);
+      optionsRef.current = merged;
+      setOptions(merged);
+      const key = scenarioKeyFromOptions(merged, dataIndexRef.current.data, dataIndexRef.current.index);
+      if (key) {
+        scenarioRef.current = key;
+        setScenarioParam(key);
+      }
+      setScenarioSource('link');
+      setScenarioReasons(['Restored run context from the link.']);
+      return;
+    }
     if (url.scenario !== scenarioRef.current) {
       const selection = readNumbersRouteSelection(null, location.search);
       if (selection?.kind === 'pick') {
@@ -834,7 +875,9 @@ function NumbersCockpit({ id }: { id?: string }) {
           setScenarioReasons(resolved.reasons.length ? resolved.reasons : ['Applied scenario from the link.']);
         }
       } else if (selection?.kind === 'options') {
-        setOptions({ ...optionsRef.current, ...selection.patch });
+        const merged = applyRunOptionsPatch(optionsRef.current, selection.patch);
+        optionsRef.current = merged;
+        setOptions(merged);
         setScenarioSource('link');
         setScenarioReasons(selection.reasons);
       }
@@ -1159,6 +1202,17 @@ function NumbersCockpit({ id }: { id?: string }) {
     syncUrl({ beat: seq });
   }, [syncUrl]);
 
+  const loadFullReplayTrace = useCallback((): Promise<SimResult | null> => new Promise((resolve) => {
+    if (!build) { resolve(null); return; }
+    window.setTimeout(() => {
+      try {
+        resolve(evaluateBuild(build, data, index, { ...options, traceLimit: SIM_TRACE_FULL_MAX_EVENTS }, 'numbers'));
+      } catch {
+        resolve(null);
+      }
+    }, 30);
+  }), [build, data, index, options]);
+
   if (!build) {
     return (
       <div className="sim-page">
@@ -1285,8 +1339,8 @@ function NumbersCockpit({ id }: { id?: string }) {
                 className={`numbers-scenario-chip is-${scenarioSource}`}
                 aria-haspopup="dialog"
                 aria-expanded={scenarioPopoverOpen}
+                aria-label={`${summary.label} — ${summary.detail} (scenario details)`}
                 onClick={() => setScenarioPopoverOpen((v) => !v)}
-                title={`${summary.label} — ${summary.detail}`}
               >
                 <span className="numbers-scenario-chip-text">{chipLabelBits.join(' · ')}</span>
                 <ChevronDown size={13} aria-hidden="true" />
@@ -1307,9 +1361,10 @@ function NumbersCockpit({ id }: { id?: string }) {
                         ['Affinity', fit.breakdown.affinity],
                         ['Goal', fit.breakdown.goal],
                       ] as [string, number][]).map(([label, value]) => (
-                        <span key={label} title={`${label} ${Math.round(value * 100)}%`}>
+                        <span key={label}>
                           <em>{label}</em>
                           <span><i style={{ width: `${Math.max(4, Math.round(value * 100))}%` }} /></span>
+                          <span className="sr-only">{Math.round(value * 100)}%</span>
                         </span>
                       ))}
                     </div>
@@ -1337,8 +1392,9 @@ function NumbersCockpit({ id }: { id?: string }) {
                   {ladderChecks.length > 0 && (
                     <div className="numbers-pop-ladder" aria-label="Suggested ladder">
                       {ladderChecks.map((check) => (
-                        <span key={check.id} className={`numbers-pop-ladder-chip is-${check.pass === true ? 'pass' : check.pass === false ? 'fail' : 'na'}`} title={`${check.label}: ${check.detail} · ${check.scenarioLabel}`}>
+                        <span key={check.id} className={`numbers-pop-ladder-chip is-${check.pass === true ? 'pass' : check.pass === false ? 'fail' : 'na'}`}>
                           {check.label} {check.status}
+                          <span className="sr-only"> — {check.detail} · {check.scenarioLabel}</span>
                         </span>
                       ))}
                     </div>
@@ -1347,7 +1403,7 @@ function NumbersCockpit({ id }: { id?: string }) {
                     <button type="button" className="btn btn-sm btn-gold" onClick={() => { setScenarioPopoverOpen(false); setPickerOpen(true); }}>
                       Change scenario
                     </button>
-                    <button type="button" className="btn btn-sm" onClick={handleResetAuto} title="Auto-pick again from build context">
+                    <button type="button" className="btn btn-sm" onClick={handleResetAuto} aria-label="Re-pick scenarios automatically from build context">
                       <RotateCcw size={12} aria-hidden="true" /> Re-pick
                     </button>
                   </div>
@@ -1356,18 +1412,17 @@ function NumbersCockpit({ id }: { id?: string }) {
             </div>
           </div>
           <div className="numbers-strip-actions">
-            <span className="numbers-context-meta" title="Current simulation settings">
-              <span>{options.horizon} turn{options.horizon === 1 ? '' : 's'}</span>
+            <span className="numbers-context-meta">
+              <span>{options.horizon} turn{options.horizon === 1 ? '' : 's'} horizon</span>
               <span>{options.gearMode === 'max' ? 'Max gear' : 'Benchmark'}</span>
             </span>
             <Link
               to={compareInScenarioPath}
               className="btn btn-sm btn-ghost numbers-context-compare"
-              title="Compare in this scenario"
-              aria-label="Compare in this scenario"
+              aria-label="Compare this scenario (keeps this scenario and run options)"
             >
               <Scale size={12} aria-hidden="true" />
-              <span className="numbers-context-compare-label">Compare</span>
+              <span className="numbers-context-compare-label">Compare scenario</span>
             </Link>
             <button
               ref={settingsBtnRef}
@@ -1375,8 +1430,7 @@ function NumbersCockpit({ id }: { id?: string }) {
               className="btn btn-sm numbers-settings-trigger"
               aria-expanded={settingsOpen}
               aria-controls="numbers-overrides-drawer"
-              aria-label={`Run overrides${overlaySummary.count > 0 ? ` (${overlaySummary.count})` : ''}`}
-              title={overlaySummary.count > 0 ? overlaySummary.items.join(' · ') : 'Run overrides (defaults from Settings)'}
+              aria-label={`Run overrides${overlaySummary.count > 0 ? ` (${overlaySummary.count}: ${overlaySummary.items.join(' · ')})` : ' (defaults from Settings)'}`}
               onClick={() => setSettingsOpen(true)}
             >
               <Settings size={13} aria-hidden="true" />
@@ -1438,31 +1492,53 @@ function NumbersCockpit({ id }: { id?: string }) {
                   className="numbers-hero-tile"
                   tone="gold"
                   icon={<Swords size={12} aria-hidden="true" />}
-                  label="Damage to clear"
+                  label={(
+                    <InfoTip
+                      plain
+                      content={`Credited ${formatDamage(credit.credited)} of raw ${formatDamage(credit.raw)}${credit.hasOverkill ? ` (${formatDamage(credit.overkill)} overkill)` : ''}. Credited damage is capped at remaining enemy HP for clear scoring.`}
+                      label="Damage to clear details"
+                    >
+                      Damage to clear
+                    </InfoTip>
+                  )}
                   value={<CountUp value={e.totalDamage} format={fmtDmg} />}
                   delta={credit.hasOverkill
                     ? `raw ${fmtDmg(credit.raw)} · ${fmtDmg(credit.overkill)} overkill`
                     : `${turnsUsed} turn${turnsUsed === 1 ? '' : 's'} · raw ${fmtDmg(credit.raw)}`}
                   animateKey={`${heroAnimKey}-dmg`}
-                  title={`Credited ${formatDamage(credit.credited)} of raw ${formatDamage(credit.raw)}${credit.hasOverkill ? ` (${formatDamage(credit.overkill)} overkill)` : ''}. Credited damage is capped at remaining enemy HP for clear scoring.`}
                 />
               ) : (
                 <StatTile
                   className="numbers-hero-tile"
                   tone="gold"
                   icon={<Swords size={12} aria-hidden="true" />}
-                  label={`Damage · ${options.horizon} turn${options.horizon === 1 ? '' : 's'}`}
+                  label={(
+                    <InfoTip
+                      plain
+                      content={`Expected damage ${formatDamage(credit.credited)} of raw ${formatDamage(credit.raw)} against target HP ${formatDamage(e.targetHp)}.`}
+                      label="Damage details"
+                    >
+                      Damage · {options.horizon} turn{options.horizon === 1 ? '' : 's'}
+                    </InfoTip>
+                  )}
                   value={<CountUp value={e.totalDamage} format={fmtDmg} />}
                   delta={`worst ${formatDamage(result.worst.totalDamage)} · best ${formatDamage(result.best.totalDamage)}`}
                   animateKey={`${heroAnimKey}-dmg`}
-                  title={`Expected damage ${formatDamage(credit.credited)} of raw ${formatDamage(credit.raw)} against target HP ${formatDamage(e.targetHp)}.`}
                 />
               )}
               <StatTile
                 className={`numbers-hero-tile${clearTurns === 1 ? ' is-strong' : clearTurns == null && isClear ? ' is-weak' : ''}`}
                 tone={clearTurns === 1 ? 'success' : isClear && clearTurns == null ? 'danger' : undefined}
                 icon={<Timer size={12} aria-hidden="true" />}
-                label={isClear ? 'Turns to clear' : 'Time to kill'}
+                label={(
+                  <InfoTip
+                    plain
+                    content={isClear ? 'Turns used to clear every wave in this scenario.' : 'First turn the training dummy reaches zero HP.'}
+                    label={isClear ? 'Turns to clear details' : 'Time to kill details'}
+                  >
+                    {isClear ? 'Turns to clear' : 'Time to kill'}
+                  </InfoTip>
+                )}
                 value={isClear
                   ? (clearTurns != null ? <CountUp value={clearTurns} format={(n) => `${fmtInt(n)} turn${Math.round(n) === 1 ? '' : 's'}`} /> : 'Not cleared')
                   : (e.ttkTurns != null ? `${fmtInt(e.ttkTurns)} turn${e.ttkTurns === 1 ? '' : 's'}` : '—')}
@@ -1472,42 +1548,80 @@ function NumbersCockpit({ id }: { id?: string }) {
                     : `not cleared in ${options.horizon} turns · ${formatNumber(e.enemyHpRemainingPct)}% HP left`)
                   : `${formatNumber(e.enemyHpRemainingPct)}% HP left`}
                 animateKey={`${heroAnimKey}-turns`}
-                title={isClear ? 'Turns used to clear every wave in this scenario.' : 'First turn the training dummy reaches zero HP.'}
               />
               <StatTile
                 className="numbers-hero-tile"
                 tone={e.teamHpRemainingPct >= 99 ? 'success' : e.teamHpRemainingPct < 50 ? 'danger' : undefined}
                 icon={<HeartPulse size={12} aria-hidden="true" />}
-                label="Survivability"
+                label={(
+                  <InfoTip
+                    plain
+                    content={`Team HP remaining ${formatNumber(e.teamHpRemainingPct)}% · damage taken ${formatDamage(e.damageTaken)} · healing ${formatDamage(e.healingDone)} · ${e.deaths} death${e.deaths === 1 ? '' : 's'}.`}
+                    label="Survivability details"
+                  >
+                    Survivability
+                  </InfoTip>
+                )}
                 value={<CountUp value={e.teamHpRemainingPct} format={fmtPct} />}
                 delta={`took ${formatDamage(e.damageTaken)} · ${e.deaths} death${e.deaths === 1 ? '' : 's'}`}
                 animateKey={`${heroAnimKey}-hp`}
-                title={`Team HP remaining ${formatNumber(e.teamHpRemainingPct)}% · damage taken ${formatDamage(e.damageTaken)} · healing ${formatDamage(e.healingDone)} · ${e.deaths} death${e.deaths === 1 ? '' : 's'}.`}
               />
               <StatTile
                 className="numbers-hero-tile"
                 tone={sharedMetrics ? consistencyToneOf(sharedMetrics.consistency) : undefined}
                 icon={<Activity size={12} aria-hidden="true" />}
-                label="Consistency"
+                label={(
+                  <InfoTip
+                    plain
+                    content="Worst-case floor divided by expected damage, capped 0–100%."
+                    label="Consistency details"
+                  >
+                    Consistency
+                  </InfoTip>
+                )}
                 value={<CountUp value={sharedMetrics?.consistency.pct ?? 0} format={(n) => `${fmtInt(n)}%`} />}
                 delta={`floor · worst ${formatDamage(result.worst.totalDamage)}`}
                 animateKey={`${heroAnimKey}-cons`}
-                title="Worst-case floor divided by expected damage, capped 0–100%."
               />
             </div>
 
             <div className="numbers-meta-line" aria-label="Run details">
               {objectiveOutcome && (
-                <span className={`numbers-objective-chip is-${objectiveOutcome.label === 'PASS' ? 'pass' : objectiveOutcome.label === 'FAIL' ? 'fail' : 'na'}`} title={objectiveOutcome.detail}>
+                <InfoTip
+                  plain
+                  content={objectiveOutcome.detail}
+                  label={`${objectiveLabel} ${objectiveOutcome.label} details`}
+                  triggerClassName={`numbers-objective-chip is-${objectiveOutcome.label === 'PASS' ? 'pass' : objectiveOutcome.label === 'FAIL' ? 'fail' : 'na'}`}
+                >
                   {objectiveLabel} {objectiveOutcome.label}
-                </span>
+                </InfoTip>
               )}
-              <span className="numbers-meta-item" title={e.allyOrder.length ? `Ally order: ${e.allyOrder.join(' → ')}` : undefined}>
+              {objectiveOutcome && (
+                <InfoTip
+                  plain
+                  content="This objective chip applies to the Expected run only. Best/Worst runs are available in Replay."
+                  label="Expected run objective scope"
+                  triggerClassName="numbers-objective-scope"
+                >
+                  Expected run
+                </InfoTip>
+              )}
+              <InfoTip
+                plain
+                content={e.allyOrder.length ? `Ally order: ${e.allyOrder.join(' → ')}` : 'No ally order recorded.'}
+                label={`Speed details: ${e.firstActor ?? 'unknown first actor'}`}
+                triggerClassName="numbers-meta-item"
+              >
                 <Gauge size={12} aria-hidden="true" /> Speed <strong>{e.firstActor ?? '—'}</strong>
-              </span>
-              <span className="numbers-meta-item" title={`${statusApps} statuses applied · ${triggers} triggers fired · ${statusTicks} ticks · ${critCount} crits · ${dodgeCount} dodges`}>
+              </InfoTip>
+              <InfoTip
+                plain
+                content={`${statusApps} statuses applied · ${triggers} triggers fired · ${statusTicks} ticks · ${critCount} crits · ${dodgeCount} dodges`}
+                label="Simulation event counts"
+                triggerClassName="numbers-meta-item"
+              >
                 <Zap size={12} aria-hidden="true" /> {fmtInt(statusApps)} statuses · {fmtInt(triggers)} triggers
-              </span>
+              </InfoTip>
               <details className="numbers-meta-more">
                 <summary>Best/Worst</summary>
                 <span>
@@ -1521,7 +1635,12 @@ function NumbersCockpit({ id }: { id?: string }) {
                 <FlaskConical size={12} aria-hidden="true" /> Sequence
               </span>
               <span className="numbers-tl-strip-meta">
-                {timelinePlan.beats.length} event{timelinePlan.beats.length === 1 ? '' : 's'} · {timelinePlan.turns.length || 1} turn{(timelinePlan.turns.length || 1) === 1 ? '' : 's'}
+                {timelinePlan.beats.length} event{timelinePlan.beats.length === 1 ? '' : 's'}
+                {timelinePlan.truncated ? ` captured (truncated at ${timelinePlan.traceLimit.toLocaleString('en-US')})` : ''}
+                {' · '}
+                {timelinePlan.truncated
+                  ? `${turnsUsed} turn${turnsUsed === 1 ? '' : 's'} from outcome`
+                  : `${timelinePlan.turns.length || 1} turn${(timelinePlan.turns.length || 1) === 1 ? '' : 's'}`}
                 {approxEvents > 0 ? ` · ${approxEvents} approx` : ''} · {formatDurationMs(timelineDurationMs)}
               </span>
               <span className="numbers-tl-strip-actions">
@@ -1640,8 +1759,11 @@ function NumbersCockpit({ id }: { id?: string }) {
                       ) : (
                         <div className="numbers-breakdown">
                           {e.breakdown.slice(0, 10).map((b) => (
-                            <div className="sim-bar-row" key={b.source} title={`${b.source} · ${b.kind} · ${formatDamage(b.amount)} (${b.pct}%)`}>
-                              <span className="sim-bar-label" title={b.source}>{b.source}</span>
+                            <div className="sim-bar-row" key={b.source}>
+                              <span className="sim-bar-label">
+                                {b.source}
+                                <span className="sr-only"> ({b.kind})</span>
+                              </span>
                               <span className="sim-bar-track"><span className="sim-bar-fill" style={{ width: `${Math.max(1, b.pct)}%` }} /></span>
                               <span className="sim-bar-val">{formatDamage(b.amount)} · {b.pct}%</span>
                             </div>
@@ -1669,7 +1791,14 @@ function NumbersCockpit({ id }: { id?: string }) {
                               <strong>{c.name}</strong>
                               <ClassChip klass={c.klass} />
                             </span>
-                            <span className="numbers-party-hp" title={`${formatNumber(c.hpRemaining)} / ${formatNumber(c.maxHp)} HP`}>
+                            <span
+                              className="numbers-party-hp"
+                              role="progressbar"
+                              aria-label={`${c.name} health`}
+                              aria-valuemin={0}
+                              aria-valuemax={Math.round(c.maxHp)}
+                              aria-valuenow={Math.round(c.hpRemaining)}
+                            >
                               <span style={{ width: `${hpPct}%` }} />
                             </span>
                           </div>
@@ -1715,7 +1844,7 @@ function NumbersCockpit({ id }: { id?: string }) {
                       </div>
                       <div className="numbers-enemy-visual" role="list">
                         {enemyRows.map((row) => (
-                          <div className="numbers-enemy-row" role="listitem" key={row.key} title={`${row.name} — ${row.hpPct}% HP`}>
+                          <div className="numbers-enemy-row" role="listitem" key={row.key}>
                             <MiniEnemyArt row={row} />
                             <span className="numbers-enemy-name">
                               <strong>{row.name}</strong>
@@ -1763,23 +1892,39 @@ function NumbersCockpit({ id }: { id?: string }) {
               </div>
             )}
 
-            {tab === 'replay' && (
-              <div {...tabPanelProps('replay')} className="numbers-tab-panel obs-enter numbers-replay-tab">
-                <ReplayPanel
-                  key={`replay-${replayRequest}`}
-                  result={result}
-                  trace={expectedTrace}
-                  rngMode={replayRng}
-                  onRngModeChange={handleRngChange}
-                  initialEventSeq={replaySeekSeq}
-                  title={null}
-                  scenarioLabel={summary.label}
-                  buildName={build.name || 'Saved build'}
-                  onAssumptions={() => changeTab('coverage')}
-                  onEventChange={handleReplayEventChange}
-                />
-              </div>
-            )}
+            {tab === 'replay' && (() => {
+              const replayDeepSearch = writeNumbersUrlState({
+                tab: 'replay',
+                rng: replayRng,
+                beat: replaySeekSeq,
+                scenario: scenarioParam ?? undefined,
+                run: encodeRunOptionsParam(options),
+              });
+              return (
+                <div {...tabPanelProps('replay')} className="numbers-tab-panel obs-enter numbers-replay-tab">
+                  <div className="numbers-replay-topbar">
+                    <Link to={`/build/${build.id}/replay${replayDeepSearch}`} className="link-btn numbers-replay-deeplink">
+                      Open full-page replay
+                    </Link>
+                  </div>
+                  <ReplayPanel
+                    key={`replay-${replayRequest}`}
+                    result={result}
+                    trace={expectedTrace}
+                    resolved={displayResolved}
+                    onLoadFullTrace={loadFullReplayTrace}
+                    rngMode={replayRng}
+                    onRngModeChange={handleRngChange}
+                    initialEventSeq={replaySeekSeq}
+                    title={null}
+                    scenarioLabel={summary.label}
+                    buildName={build.name || 'Saved build'}
+                    onAssumptions={() => changeTab('coverage')}
+                    onEventChange={handleReplayEventChange}
+                  />
+                </div>
+              );
+            })()}
 
             {tab === 'log' && (
               <div {...tabPanelProps('log')}>
@@ -1867,9 +2012,14 @@ function NumbersCockpit({ id }: { id?: string }) {
                           </div>
                           <p className="numbers-advisor-reason">{renderStatusText(item.reason, { iconSize: 13 })}</p>
                           {item.evidence.benchmark && (
-                            <span className="numbers-advisor-bench" title={item.evidence.benchmark.settings}>
+                            <InfoTip
+                              plain
+                              content={item.evidence.benchmark.settings}
+                              label="Benchmark settings"
+                              triggerClassName="numbers-advisor-bench"
+                            >
                               {item.evidence.benchmark.name}{item.evidence.benchmark.summary ? ` · ${item.evidence.benchmark.summary}` : ''}
-                            </span>
+                            </InfoTip>
                           )}
                         </li>
                       ))}
@@ -1931,7 +2081,6 @@ function NumbersCockpit({ id }: { id?: string }) {
 
             <div className="row-wrap numbers-foot-links">
               <Link to={`/build/${build.id}/optimize`} className="btn btn-sm btn-gold"><FlaskConical size={13} aria-hidden="true" /> Optimize</Link>
-              <Link to={`/build/${build.id}/compare`} className="btn btn-sm"><Scale size={13} aria-hidden="true" /> Compare</Link>
               <Link to={`/build/${build.id}/playbook`} className="btn btn-sm"><FileText size={13} aria-hidden="true" /> Playbook</Link>
             </div>
           </>

@@ -25,10 +25,29 @@ describe('v4 CSS cleanup (bundled + standalone Playbook export sources)', () => 
     expect(playbookCss).toContain('.pb-rail');
   });
 
-  it('uses 11–12px chrome type and compact mobile sticky toolbar row', () => {
-    expect(playbookCss).toMatch(/\.pb-toolbar-inner\s*\{[^}]*min-height:\s*44px/s);
+  it('uses 11–12px chrome type, labelled mobile controls and single-row 44px sticky toolbar/pager', () => {
+    expect(playbookCss).toMatch(/\.pb-toolbar-inner\s*\{[^}]*min-height:\s*33px/s);
     expect(playbookCss).toMatch(/\.pb-inline-options-summary\s*\{[^}]*min-height:\s*34px/s);
-    expect(playbookCss).toContain('.pb-btn-label { display: none; }');
+    // Mobile actions keep visible labels instead of collapsing to unlabeled 32px icons.
+    expect(playbookCss).not.toMatch(/\.pb-btn-label\s*\{\s*display:\s*none/);
+    expect(playbookCss).not.toMatch(/\.pb-print-btn\s*\{\s*width:\s*32px/);
+    expect(playbookCss).toMatch(/@media screen and \(max-width: 720px\)[\s\S]*?\.pb-toolbar-inner\s*\{[^}]*height:\s*44px/s);
+    expect(playbookCss).toMatch(/@media screen and \(max-width: 720px\)[\s\S]*?\.pb-pager-jump\s*\{\s*display:\s*none/s);
+    expect(playbookCss).toMatch(/@media screen and \(max-width: 720px\)[\s\S]*?\.pb-pager-btn\s*\{[^}]*min-height:\s*44px/s);
+    expect(playbookCss).toMatch(/\.pb-overflow-item\s*\{[^}]*min-height:\s*48px/s);
+    expect(playbookCss).toMatch(/\.pb-jump-item\s*\{[^}]*min-height:\s*32px/s);
     expect(playbookCss).not.toMatch(/\.pb-toolbar[^{]*\{[^}]*font-size:\s*(?:9|10)(?:\.\d+)?px/s);
+  });
+
+  it('stacks the At a glance overview table on phone screens only and keeps print/desktop table styles', () => {
+    expect(playbookCss).toMatch(/@media screen and \(max-width: 720px\)\s*\{[\s\S]*?\.pb-overview \.plan-overview-table thead\s*\{\s*display:\s*none/s);
+    expect(playbookCss).toMatch(/\.pb-overview \.plan-overview-table td::before\s*\{[^}]*content:\s*attr\(data-label\)/s);
+    const pageSource = fs.readFileSync(path.join(root, 'src/features/playbook/PlaybookPage.tsx'), 'utf8');
+    for (const label of ['Slot', 'Creature', 'Artifact', 'Traits', 'Relic']) {
+      expect(pageSource).toContain(`data-label="${label}"`);
+    }
+    // Mobile sticky stack uses the 0px mobile workspace offset; desktop keeps the 34px nav offset.
+    expect(playbookCss).toContain('--pb-workspace-h: var(--workspace-h, 34px)');
+    expect(playbookCss).toMatch(/@media screen and \(max-width: 720px\)[\s\S]*?--pb-workspace-h:\s*0px/);
   });
 });

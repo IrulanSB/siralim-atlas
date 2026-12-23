@@ -1,4 +1,5 @@
-import type { ResolvedScenario, SimMetrics, SimOptions, SimResult } from './types';
+import type { ResolvedScenario, SimMetrics, SimOptions, SimOutcome, SimResult } from './types';
+import { clearedFromMetrics, isSimOutcome } from './metrics';
 
 /** Objective modes: Clear (default), No-loss clear, Survival N turns. */
 export type SimObjectiveMode = 'clear' | 'no-loss' | 'survival';
@@ -93,6 +94,8 @@ export interface ObjectiveEvaluation {
   summary: string;
   survivalTurns: number | null;
   cleared: boolean;
+  /** Explicit engine outcome when available (clear / wipe / timeout). */
+  outcome?: SimOutcome | null;
   clearTurns: number | null;
   deaths: number;
   teamHpRemainingPct: number;
@@ -108,7 +111,7 @@ export interface EvaluateObjectiveArgs {
   resolved?: Pick<ResolvedScenario, 'kind' | 'objective' | 'name' | 'id'> | null;
   metrics: Pick<SimMetrics,
     'totalDamage' | 'targetHp' | 'enemyHpRemainingPct' | 'teamHpRemainingPct' | 'deaths' |
-    'clearTurns' | 'ttkTurns' | 'waves' | 'wavesCleared' | 'perTurn'
+    'clearTurns' | 'ttkTurns' | 'waves' | 'wavesCleared' | 'perTurn' | 'outcome'
   >;
   /** Party size used for survival-at-least-one-alive checks (defaults to 6). */
   partySize?: number;
@@ -133,15 +136,17 @@ export function evaluateObjective(args: EvaluateObjectiveArgs): ObjectiveEvaluat
     : (typeof m.ttkTurns === 'number' && Number.isFinite(m.ttkTurns) ? m.ttkTurns : null);
   const waves = m.waves ?? null;
   const wavesCleared = m.wavesCleared ?? null;
-  const cleared = waves != null
-    ? (wavesCleared ?? 0) >= waves
-    : (clearTurns != null || enemyHp <= 0 || (m.targetHp > 0 && m.totalDamage >= m.targetHp));
+  const outcome: SimOutcome | null = isSimOutcome(m.outcome) ? m.outcome : null;
+  // Engine `outcome` is authoritative when present (pre-battle clears, multi-wave clears,
+  // wipes/timeouts); legacy synthetic metrics fall back to the shared clear-state inference.
+  const cleared = clearedFromMetrics(m);
 
   const base = {
     mode,
     label,
     survivalTurns: mode === 'survival' ? turns : null,
     cleared,
+    outcome,
     clearTurns,
     deaths,
     teamHpRemainingPct: teamHp,
@@ -168,7 +173,7 @@ export function evaluateObjective(args: EvaluateObjectiveArgs): ObjectiveEvaluat
       passed: cleared,
       detail: cleared
         ? (clearTurns != null ? `Cleared in ${clearTurns} turn${clearTurns === 1 ? '' : 's'}.` : 'All enemies defeated.')
-        : `Not cleared within horizon (enemy HP left ${enemyHp}%${waves != null ? `, waves ${wavesCleared ?? 0}/${waves}` : ''}).`,
+        : `${outcome === 'wipe' ? 'Party wiped before clearing' : 'Not cleared within horizon'} (enemy HP left ${enemyHp}%${waves != null ? `, waves ${wavesCleared ?? 0}/${waves}` : ''}).`,
     }];
     const passed = cleared;
     return {
@@ -210,29 +215,34 @@ export function evaluateObjective(args: EvaluateObjectiveArgs): ObjectiveEvaluat
     };
   }
 
-  // Survival N turns: requires evidence through turn N (at least one ally alive
-  // after turn N or a clear on/after turn N). Clearing before turn N ends the test
-  // early and does not prove N-turn survival (keeps PASS/FAIL consistent with horizon).
+  // Survival N turns: "Keep at least one ally alive through N turns (or clear the encounter earlier)."
+  // - Any clear passes (clearing early satisfies the OR clause; clearing on/after N also passes).
+  // - If not cleared, require per-turn evidence through N with at least one ally alive after turn N.
   const perTurn = Array.isArray(m.perTurn) ? m.perTurn : [];
   const horizonCovered = perTurn.length >= turns;
   const teamHpAtN: number | null = horizonCovered ? (perTurn[turns - 1]?.teamHpRemainingPct ?? null) : null;
   const aliveAtN = teamHpAtN != null && teamHpAtN > 0;
-  const clearedOnOrAfterN = cleared && clearTurns != null && clearTurns >= turns && teamHp > 0;
-  const survivalPassed = clearedOnOrAfterN || (horizonCovered && aliveAtN);
   const clearedEarly = cleared && clearTurns != null && clearTurns < turns;
+  const clearedOnOrAfterN = cleared && !clearedEarly;
+  const survivedThroughN = horizonCovered && aliveAtN;
+  const survivalPassed = cleared || survivedThroughN;
   const checks: ObjectiveCheck[] = [{
     id: 'survival',
     label: `Survive ${turns} turn${turns === 1 ? '' : 's'}`,
     passed: survivalPassed,
-    detail: clearedOnOrAfterN
-      ? `Survived ${turns} turn${turns === 1 ? '' : 's'} and cleared at turn ${clearTurns} (team HP ${teamHp}%).`
-      : survivalPassed && aliveAtN
-        ? `Party alive after turn ${turns} (team HP ${teamHpAtN}%).`
-        : clearedEarly
-          ? `Cleared on turn ${clearTurns}, before the Survival ${turns} target; test a tougher encounter to prove ${turns} turns.`
-          : !horizonCovered
-            ? `Simulation horizon (${perTurn.length} turn${perTurn.length === 1 ? '' : 's'}) is shorter than Survival ${turns}; increase horizon to evaluate.`
-            : `Party wiped before/at turn ${turns} (team HP ${teamHpAtN ?? 0}%).`,
+    detail: clearedEarly
+      ? `Cleared on turn ${clearTurns}, before the Survival ${turns} target (encounter cleared early; team HP ${teamHp}%).`
+      : clearedOnOrAfterN
+        ? (clearTurns != null
+          ? `Survived ${turns} turn${turns === 1 ? '' : 's'} and cleared at turn ${clearTurns} (team HP ${teamHp}%).`
+          : `Encounter cleared (team HP ${teamHp}%).`)
+        : survivedThroughN
+          ? `Party alive after turn ${turns} (team HP ${teamHpAtN}%).`
+          : outcome === 'wipe'
+            ? `Party wiped before/at turn ${turns} (team HP ${teamHpAtN ?? 0}%).`
+            : !horizonCovered
+              ? `Simulation horizon (${perTurn.length} turn${perTurn.length === 1 ? '' : 's'}) is shorter than Survival ${turns}; increase horizon to evaluate.`
+              : `Party wiped before/at turn ${turns} (team HP ${teamHpAtN ?? 0}%).`,
   }];
   return {
     ...base,

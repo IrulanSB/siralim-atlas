@@ -111,6 +111,112 @@ export function prefersReducedMotionNow(): boolean {
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+// ---------------------------------------------------------------------------
+// One-shot FX readability tuning
+// ---------------------------------------------------------------------------
+
+/** CSS-pixel breakpoint treated as a phone for one-shot FX playback tuning. */
+export const PHONE_FX_MAX_WIDTH = 720;
+/** Phone playback caps fast 12fps summon FX so silhouettes stay legible at 56px. */
+export const PHONE_FX_MAX_FPS = 8;
+/** Extra time the clearest frame is held on phones before the dissolve resumes. */
+export const PHONE_FX_HOLD_MS = 650;
+
+export function isPhoneViewportNow(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia(`(max-width: ${PHONE_FX_MAX_WIDTH}px)`).matches;
+}
+
+export interface OneShotStep {
+  /** Source frame index into sprite.frames. */
+  frame: number;
+  /** Time this frame stays on screen, including any readability hold. */
+  durationMs: number;
+  /** True for the held hero frame on phones. */
+  hold: boolean;
+}
+
+export interface OneShotSchedule {
+  steps: OneShotStep[];
+  /** Base frame interval before any hold. */
+  frameMs: number;
+  /** Extra hold time on the hero frame (0 on desktop). */
+  holdMs: number;
+  /** Index of the held frame, or -1 when nothing is held. */
+  holdFrame: number;
+  /** Total playback duration in milliseconds. */
+  totalMs: number;
+  /** Effective frame rate after phone slowdown. */
+  fps: number;
+  phone: boolean;
+}
+
+/**
+ * Best frame to pause on: silhouette coverage peaks in the mid-late half of
+ * every extracted summon one-shot (median ~56% of frames), so hold there.
+ */
+export function oneShotHoldFrame(frameCount: number): number {
+  const count = Math.max(1, Math.floor(frameCount));
+  if (count < 4) return count - 1;
+  return Math.min(count - 1, Math.max(0, Math.round((count - 1) * 0.55)));
+}
+
+/**
+ * Build one-shot frame timing. Desktop keeps the source fps and plays straight
+ * through (unchanged). Phones slow playback to <= 8fps and add a longer pause on
+ * the clearest frame so the effect reads inside the small preview well.
+ */
+export function buildOneShotSchedule(frameCount: number, fps: number, phone: boolean): OneShotSchedule {
+  const count = Math.max(1, Math.floor(frameCount));
+  const sourceFps = Number.isFinite(fps) && fps > 0 ? fps : 12;
+  const effectiveFps = phone ? Math.min(sourceFps, PHONE_FX_MAX_FPS) : sourceFps;
+  const frameMs = 1000 / Math.max(1, effectiveFps);
+  const holdMs = phone && count >= 4 ? PHONE_FX_HOLD_MS : 0;
+  const holdFrame = holdMs > 0 ? oneShotHoldFrame(count) : -1;
+  const steps: OneShotStep[] = [];
+  let totalMs = 0;
+  for (let i = 0; i < count; i += 1) {
+    const hold = i === holdFrame;
+    const durationMs = frameMs + (hold ? holdMs : 0);
+    steps.push({ frame: i, durationMs, hold });
+    totalMs += durationMs;
+  }
+  return { steps, frameMs, holdMs, holdFrame, totalMs, fps: effectiveFps, phone };
+}
+
+/**
+ * Warm the atlas image before its frames play so the first painted frame is
+ * actually frame 0 (never a blank layer while the WebP is still fetching).
+ * Resolves false only on a hard image error; a timeout resolves true so
+ * playback still attempts to paint once bytes arrive.
+ */
+export function waitForAnimAtlas(url: string, timeoutMs = 1800): Promise<boolean> {
+  if (typeof Image === 'undefined') return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer: number | null = null;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (timer != null && typeof window !== 'undefined') window.clearTimeout(timer);
+      resolve(ok);
+    };
+    const img = new Image();
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(() => finish(true)).catch(() => finish(true));
+      } else {
+        finish(true);
+      }
+    };
+    img.onerror = () => finish(false);
+    if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+      timer = window.setTimeout(() => finish(true), Math.max(0, timeoutMs));
+    }
+    img.src = url;
+  });
+}
+
 export function resetFxStateForTests(): void {
   activeFx = 0;
   fxQueue.length = 0;

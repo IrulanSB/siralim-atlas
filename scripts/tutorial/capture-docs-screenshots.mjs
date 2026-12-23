@@ -1,16 +1,21 @@
 ﻿#!/usr/bin/env node
 /**
- * Captures the v4.0.0 documentation screenshots in docs/screenshots/ from a running dev or
+ * Captures the v4.1 documentation screenshots in docs/screenshots/ from a running dev or
  * preview build, then derives the lightweight step-*.jpg visuals used by the Tutorial page
  * (public/media/tutorial/step-*.jpg).
  *
  *   node scripts/tutorial/capture-docs-screenshots.mjs
  *   node scripts/tutorial/capture-docs-screenshots.mjs --only=home,codex --out=C:/Windows/Temp/opencode/shots-draft
  *   node scripts/tutorial/capture-docs-screenshots.mjs --base=http://127.0.0.1:4195/ --skip-visuals
+ *   node scripts/tutorial/capture-docs-screenshots.mjs --only=owner-console --owner-url=http://127.0.0.1:8788/
  *
  * Defaults to BASE_URL or http://127.0.0.1:4342/. Uses the guide-free seeded demo Saved builds
  * from scripts/tutorial/seed.mjs and deterministic fixture responses for Shared/Backend pages
- * (no test data is written to the live backend). Every PNG stays under 350 kB.
+ * (no test data is written to the live backend). Every PNG stays at or under ~300 kB.
+ *
+ * owner-console.png comes from the local PC-only owner console (tools/owner-console, default
+ * http://127.0.0.1:8788/). It only reads real local data (GET requests + selecting a queue row);
+ * if the console is not running the shot is skipped with a warning.
  */
 import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
@@ -18,7 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { seedBuilds, STORE_KEY } from './seed.mjs';
-import { installSharedFixtures } from './fixtures.mjs';
+import { installEmptyBackend, installSharedFixtures } from './fixtures.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const args = process.argv.slice(2);
@@ -29,6 +34,7 @@ const opt = (name, fallback = '') => {
 const hasFlag = (name) => args.includes(`--${name}`);
 const rawBase = process.env.BASE_URL || opt('base', 'http://127.0.0.1:4342/');
 const BASE = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+const OWNER_URL = (process.env.OWNER_CONSOLE_URL || opt('owner-url', 'http://127.0.0.1:8788/')).replace(/\/?$/, '/');
 const OUT = path.resolve(opt('out', path.join(ROOT, 'docs', 'screenshots')));
 const ONLY = opt('only') ? new Set(opt('only').split(',').map((s) => s.trim()).filter(Boolean)) : null;
 const want = (id) => !ONLY || ONLY.has(id);
@@ -38,7 +44,7 @@ const PYTHON = process.env.PYTHON || [
   'C:/Users/iru/AppData/Roaming/uv/python/cpython-3.13-windows-x86_64-none/python.exe',
   'python',
 ].find((p) => p === 'python' || fs.existsSync(p));
-const TARGET_MAX_BYTES = 350 * 1024;
+const TARGET_MAX_BYTES = 300 * 1024;
 
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -60,6 +66,8 @@ async function newPage({ width = 1440, height = 900, scale = 1, mobile = false, 
     try { window.localStorage.setItem(key, JSON.stringify(data)); } catch { /* about:blank */ }
   }, [STORE_KEY, SEEDS]);
   const page = await context.newPage();
+  // Honest, deterministic empty backend reads unless the shot explicitly installs fixtures.
+  await installEmptyBackend(page);
   if (fixtures) await installSharedFixtures(page);
   const errors = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
@@ -88,7 +96,14 @@ async function waitImages(page, timeout = 10000) {
 
 async function top(page) {
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(220);
+  // Sticky/focus scrolling can leave a tiny offset; make sure captures start at the top.
+  await page.evaluate(() => {
+    if (window.scrollY !== 0) window.scrollTo(0, 0);
+    const main = document.querySelector('.wb-shell, .page-wrap, .setup-body');
+    if (main && window.scrollY > 0) window.scrollTo(0, 0);
+  });
+  await page.waitForTimeout(180);
 }
 
 async function scrollToSel(page, selector, block = 'start') {
@@ -100,18 +115,27 @@ function runPython(code, extraArgs) {
   return spawnSync(PYTHON, ['-c', code, ...extraArgs], { encoding: 'utf8' });
 }
 
-/** Keep docs screenshots under the 350 kB budget: palette-quantize with Pillow when needed. */
+/** Keep docs screenshots at or under ~300 kB: palette-quantize with Pillow when needed. */
 function shrinkPngIfNeeded(file, bytes) {
   if (bytes <= TARGET_MAX_BYTES) return bytes;
-  const body = `from PIL import Image; import sys; p=sys.argv[1]; im=Image.open(p).convert('RGB'); im.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.FLOYDSTEINBERG).save(p, optimize=True)`;
-  const first = runPython(body, [file]);
-  if (first.status !== 0) {
-    console.warn(`  warning: ${path.basename(file)} is ${(bytes / 1024).toFixed(1)} kB and Pillow quantization failed: ${(first.stderr || '').trim().slice(0, 160)}`);
-    return bytes;
+  const attempts = [
+    [256, 'Image.Quantize.MEDIANCUT'],
+    [192, 'Image.Quantize.MEDIANCUT'],
+    [128, 'Image.Quantize.MEDIANCUT'],
+    [96, 'Image.Quantize.FASTOCTREE'],
+    [64, 'Image.Quantize.FASTOCTREE'],
+  ];
+  for (const [colors, method] of attempts) {
+    const body = `from PIL import Image; import sys; p=sys.argv[1]; im=Image.open(p).convert('RGB'); im.quantize(colors=${colors}, method=${method}, dither=Image.Dither.FLOYDSTEINBERG).save(p, optimize=True)`;
+    const res = runPython(body, [file]);
+    if (res.status !== 0) {
+      console.warn(`  warning: ${path.basename(file)} quantization failed: ${(res.stderr || '').trim().slice(0, 160)}`);
+      break;
+    }
+    if (fs.statSync(file).size <= TARGET_MAX_BYTES) break;
   }
   if (fs.statSync(file).size > TARGET_MAX_BYTES) {
-    const second = runPython(`from PIL import Image; import sys; p=sys.argv[1]; im=Image.open(p).convert('RGB'); im.quantize(colors=128, method=Image.Quantize.FASTOCTREE).save(p, optimize=True)`, [file]);
-    if (second.status !== 0) console.warn(`  warning: ${path.basename(file)} still over budget; fallback failed`);
+    console.warn(`  warning: ${path.basename(file)} is still ${(fs.statSync(file).size / 1024).toFixed(1)} kB after quantization`);
   }
   return fs.statSync(file).size;
 }
@@ -122,11 +146,11 @@ async function shot(page, name) {
   const raw = fs.statSync(file).size;
   const bytes = shrinkPngIfNeeded(file, raw);
   results.push({ name, bytes, rawBytes: raw });
-  console.log(`  ${name.padEnd(24)} ${(bytes / 1024).toFixed(1)} kB${bytes !== raw ? ` (quantized from ${(raw / 1024).toFixed(1)} kB)` : ''}`);
+  console.log(`  ${name.padEnd(26)} ${(bytes / 1024).toFixed(1)} kB${bytes !== raw ? ` (quantized from ${(raw / 1024).toFixed(1)} kB)` : ''}`);
 }
 
-/** Opens the Optimize pool modal and selects the fast Efreet family pool + Safe preset. */
-async function setupFastOptimize(page) {
+/** Opens the Optimize pool modal and selects the fast Efreet family pool. */
+async function pickEfreetPool(page) {
   await page.locator('.opt-preset-row button').filter({ hasText: 'Safe' }).first().click();
   await page.waitForTimeout(300);
   await page.locator('button.opt-pool-card').click();
@@ -168,6 +192,15 @@ async function fillSubmitMeta(page) {
   await page.fill('#submit-strategy', 'Open with Asura Bonebreaker to spread Pyre, then let the fused Asura line chain Sword Dance procs into Flame Lash spell gems. Keep party order so the fastest attackers act first and Shadow Reaper cleans up survivors with Revenant Toll.');
 }
 
+async function openTeamTab(page, tabLabel) {
+  await page.locator('.wb-mode-btn').filter({ hasText: 'Team' }).click();
+  await page.waitForSelector('.teamw');
+  if (tabLabel && tabLabel !== 'Gear') {
+    await page.locator('.teamw-tab').filter({ hasText: tabLabel }).first().click();
+    await page.waitForTimeout(450);
+  }
+}
+
 const SHOTS = {
   async home() {
     if (!want('home')) return;
@@ -175,7 +208,7 @@ const SHOTS = {
     try {
       await open(page, '/', '.hl-saved-row[data-build-id="demo_hk_end"]');
       await waitImages(page);
-      await settle(page, 700);
+      await settle(page, 650);
       await top(page);
       await shot(page, 'home.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -203,10 +236,10 @@ const SHOTS = {
     try {
       await open(page, '/build/demo_hk_end', '.wb-row');
       await page.waitForSelector('.wb-roster');
-      await page.waitForSelector('.wb-inspector-panel');
+      await page.waitForSelector('.wb-dock');
       await page.waitForSelector('.wb-row [data-trait-slot="fused"]');
       await waitImages(page);
-      await settle(page, 700);
+      await settle(page, 650);
       await top(page);
       await shot(page, 'workbench.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -218,10 +251,10 @@ const SHOTS = {
     const { context, page, errors } = await newPage();
     try {
       await open(page, '/build/demo_hk_end', '.wb-row');
-      await page.locator('.wb-mode-btn').filter({ hasText: 'Setup' }).click();
+      await openTeamTab(page, 'Spec & Perks');
       await page.waitForSelector('.setup-perk-list');
       await waitImages(page);
-      await settle(page, 700);
+      await settle(page, 650);
       await top(page);
       await shot(page, 'setup-perks.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -233,14 +266,33 @@ const SHOTS = {
     const { context, page, errors } = await newPage();
     try {
       await open(page, '/build/demo_hk_end', '.wb-row');
-      await waitImages(page);
-      await settle(page, 500);
-      await page.locator('.wb-row-more-btn').first().click();
-      await page.waitForSelector('.wb-row-more');
+      await openTeamTab(page, 'Gear');
+      await page.waitForSelector('.teamw-party');
+      await page.waitForSelector('.wb-gear-panel');
       await waitImages(page);
       await settle(page, 700);
       await top(page);
       await shot(page, 'inline-gear.png');
+      console.log('    errors:', errors.join(' | ') || 'none');
+    } finally { await context.close(); }
+  },
+
+  async 'sheet-artifact-picker'() {
+    if (!want('sheet-artifact-picker')) return;
+    const { context, page, errors } = await newPage();
+    try {
+      await open(page, '/build/demo_hk_end', '.wb-row');
+      await page.locator('.wb-row[data-slot-index="0"] [data-trait-slot="artifact"]').click();
+      await page.waitForSelector('.dp-controls', { timeout: 10000 });
+      await page.waitForTimeout(450);
+      const search = page.locator('.dp-search input');
+      await search.fill('dance');
+      await page.waitForFunction(() => document.querySelectorAll('.dp-row').length > 0, null, { timeout: 10000 });
+      await page.locator('.dp-row').first().hover();
+      await waitImages(page);
+      await settle(page, 550);
+      await top(page);
+      await shot(page, 'sheet-artifact-picker.png');
       console.log('    errors:', errors.join(' | ') || 'none');
     } finally { await context.close(); }
   },
@@ -250,10 +302,10 @@ const SHOTS = {
     const { context, page, errors } = await newPage();
     try {
       await open(page, '/build/demo_hk_end', '.wb-row');
-      await page.locator('.wb-mode-btn').filter({ hasText: 'Team' }).click();
-      await page.waitForSelector('.teamw');
+      await openTeamTab(page, 'Relics');
+      await page.waitForSelector('.teamw-relic');
       await waitImages(page);
-      await settle(page, 700);
+      await settle(page, 650);
       await top(page);
       await shot(page, 'team-planning.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -272,9 +324,9 @@ const SHOTS = {
       await search.fill('efreet');
       await page.waitForFunction(() => document.querySelectorAll('.dp-row').length > 0, null, { timeout: 10000 });
       await page.locator('.dp-row').first().hover();
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(650);
       await waitImages(page);
-      await settle(page, 600);
+      await settle(page, 550);
       await top(page);
       await shot(page, 'docked-picker.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -292,9 +344,9 @@ const SHOTS = {
       await search.fill('asura');
       await page.waitForFunction(() => document.querySelectorAll('.dp-row').length > 0, null, { timeout: 10000 });
       await page.locator('.dp-row').first().hover();
-      await page.waitForTimeout(800);
+      await page.waitForTimeout(750);
       await waitImages(page);
-      await settle(page, 700);
+      await settle(page, 650);
       await top(page);
       await shot(page, 'fusion-picker.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -323,7 +375,7 @@ const SHOTS = {
       await page.locator('.numbers-settings-trigger').click();
       await page.waitForSelector('.numbers-overrides-drawer');
       await page.waitForSelector('.numbers-ladder-list', { timeout: 15000 }).catch(() => {});
-      await settle(page, 700);
+      await settle(page, 650);
       await top(page);
       await shot(page, 'numbers-ladder.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -335,12 +387,13 @@ const SHOTS = {
     const { context, page, errors } = await newPage();
     try {
       await open(page, '/build/demo_hk_end/replay', '.replay-ctl-play');
-      await settle(page, 500);
+      await page.waitForSelector('.replay-outcome');
+      await settle(page, 550);
       await page.locator('.replay-speed-btn').filter({ hasText: '2×' }).click();
       await page.locator('.replay-ctl-play').click();
       await page.waitForTimeout(1100);
       await page.locator('.replay-ctl-play').click().catch(() => {});
-      await settle(page, 350);
+      await settle(page, 320);
       await waitImages(page);
       await top(page);
       await shot(page, 'replay.png');
@@ -389,14 +442,14 @@ const SHOTS = {
     const { context, page, errors } = await newPage();
     try {
       await open(page, '/build/demo_pyro_end/optimize', '.opt-runbar');
-      await setupFastOptimize(page);
+      await pickEfreetPool(page);
       await page.locator('.opt-runbar-action button').filter({ hasText: /Run optimizer/i }).first().click();
       await page.waitForFunction(() => !!document.querySelector('.opt-outcome-block') && !document.querySelector('.opt-live-panel'), null, { timeout: 180000 });
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(800);
       const dismissToast = page.locator('.opt-job-toast .opt-job-x');
       if (await dismissToast.count()) await dismissToast.first().click().catch(() => {});
       await waitImages(page);
-      await settle(page, 800);
+      await settle(page, 700);
       await top(page);
       await shot(page, 'optimize.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -408,16 +461,30 @@ const SHOTS = {
     const { context, page, errors } = await newPage();
     try {
       await open(page, '/build/demo_pyro_end/optimize', '.opt-runbar');
-      await setupFastOptimize(page);
-      // Enable the full move set for a longer, realistic live-stage run.
-      await page.locator('.opt-moves-section .link-btn').filter({ hasText: /^All$/ }).click().catch(() => {});
-      await page.waitForTimeout(250);
+      await pickEfreetPool(page);
       await page.locator('.opt-runbar-action button').filter({ hasText: /Run optimizer/i }).first().click();
       await page.waitForSelector('.opt-live-panel', { timeout: 15000 });
       await page.waitForTimeout(4200);
       await waitImages(page);
       await top(page);
       await shot(page, 'optimize-live.png');
+      console.log('    errors:', errors.join(' | ') || 'none');
+    } finally { await context.close(); }
+  },
+
+  async 'optimize-mobile'() {
+    if (!want('optimize-mobile')) return;
+    const { context, page, errors } = await newPage({ width: 390, height: 844, scale: 2, mobile: true });
+    try {
+      await open(page, '/build/demo_pyro_end/optimize', '.opt-runbar');
+      await pickEfreetPool(page);
+      await page.locator('.opt-runbar-action button').filter({ hasText: /Run optimizer/i }).first().click();
+      await page.waitForSelector('.opt-live-panel', { timeout: 15000 });
+      // Capture mid-run: the full 9/9 move set takes ~15 s, so 2.2 s lands around 20-45%.
+      await page.waitForTimeout(2200);
+      await waitImages(page);
+      await top(page);
+      await shot(page, 'optimize-mobile.png');
       console.log('    errors:', errors.join(' | ') || 'none');
     } finally { await context.close(); }
   },
@@ -433,7 +500,7 @@ const SHOTS = {
       await page.waitForSelector('.up-diff', { timeout: 15000 });
       await page.waitForSelector('.up-sticky', { timeout: 15000 }).catch(() => {});
       await waitImages(page);
-      await settle(page, 800);
+      await settle(page, 750);
       await top(page);
       await shot(page, 'upgrade.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -477,6 +544,34 @@ const SHOTS = {
     } finally { await context.close(); }
   },
 
+  async 'upgrade-reached'() {
+    if (!want('upgrade-reached')) return;
+    const { context, page, errors } = await newPage();
+    try {
+      await open(page, '/build/demo_hk_mid/upgrade', '.up-target-trigger');
+      await page.locator('.up-target-trigger').click();
+      await page.waitForSelector('.up-target-panel');
+      await page.locator('.up-target-option').filter({ hasText: 'Endgame' }).first().click();
+      await page.waitForSelector('.up-diff', { timeout: 15000 });
+      await page.locator('.up-preset').filter({ hasText: /^All/ }).click();
+      await settle(page, 350);
+      await page.locator('[data-testid="upgrade-apply-primary"]').click();
+      const dialog = page.locator('[role="dialog"]').first();
+      await dialog.waitFor({ state: 'visible', timeout: 8000 });
+      await dialog.locator('button').filter({ hasText: /Apply \d+ changes/ }).click();
+      await page.waitForSelector('[data-testid="on-target-panel"]', { timeout: 15000 });
+      await page.waitForTimeout(700);
+      const viewChanges = page.locator('[data-testid="applied-view-changes"]');
+      if (await viewChanges.count()) await viewChanges.first().click().catch(() => {});
+      await page.waitForSelector('[data-testid="reached-diff"]', { timeout: 8000 }).catch(() => {});
+      await waitImages(page);
+      await settle(page, 550);
+      await top(page);
+      await shot(page, 'upgrade-reached.png');
+      console.log('    errors:', errors.join(' | ') || 'none');
+    } finally { await context.close(); }
+  },
+
   async playbook() {
     if (!want('playbook')) return;
     const { context, page, errors } = await newPage();
@@ -486,7 +581,7 @@ const SHOTS = {
       await page.waitForSelector('.plan-page-sheet');
       await page.waitForSelector('.pb-rail');
       await waitImages(page);
-      await settle(page, 800);
+      await settle(page, 750);
       await top(page);
       await shot(page, 'playbook.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -509,6 +604,46 @@ const SHOTS = {
     } finally { await context.close(); }
   },
 
+  async 'playbook-mobile'() {
+    if (!want('playbook-mobile')) return;
+    const { context, page, errors } = await newPage({ width: 390, height: 844, scale: 2, mobile: true });
+    try {
+      await open(page, '/build/demo_hk_end/playbook', '.pb-pager');
+      await page.waitForSelector('.pb-toolbar');
+      await page.waitForSelector('.plan-page-sheet');
+      await waitImages(page);
+      await settle(page, 750);
+      // Scroll so the sticky compact toolbar + pager sit above the stacked At-a-glance overview cards.
+      await page.evaluate(() => {
+        const el = document.querySelector('.pb-overview');
+        if (el) {
+          const top = el.getBoundingClientRect().top + window.scrollY;
+          window.scrollTo(0, Math.max(0, top - 170));
+        }
+      });
+      await page.waitForTimeout(450);
+      await shot(page, 'playbook-mobile.png');
+      console.log('    errors:', errors.join(' | ') || 'none');
+    } finally { await context.close(); }
+  },
+
+  async 'playbook-mobile-options'() {
+    if (!want('playbook-mobile-options')) return;
+    const { context, page, errors } = await newPage({ width: 390, height: 844, scale: 2, mobile: true });
+    try {
+      await open(page, '/build/demo_hk_end/playbook', '.pb-pager');
+      await page.waitForSelector('.pb-toolbar');
+      await page.waitForSelector('.plan-page-sheet');
+      await waitImages(page);
+      await settle(page, 650);
+      await page.locator('[data-testid="pb-inline-options-toggle"]').click();
+      await page.waitForSelector('[data-testid="pb-options-sheet"]');
+      await settle(page, 500);
+      await shot(page, 'playbook-mobile-options.png');
+      console.log('    errors:', errors.join(' | ') || 'none');
+    } finally { await context.close(); }
+  },
+
   async codex() {
     if (!want('codex')) return;
     const { context, page, errors } = await newPage();
@@ -516,9 +651,25 @@ const SHOTS = {
       await open(page, '/codex', '.codex-row');
       await page.waitForFunction(() => document.querySelectorAll('.codex-tab').length >= 5, null, { timeout: 10000 });
       await waitImages(page);
-      await settle(page, 700);
+      await settle(page, 650);
       await top(page);
       await shot(page, 'codex.png');
+      console.log('    errors:', errors.join(' | ') || 'none');
+    } finally { await context.close(); }
+  },
+
+  async 'codex-hover'() {
+    if (!want('codex-hover')) return;
+    const { context, page, errors } = await newPage();
+    try {
+      await open(page, '/codex', '.codex-creature-row');
+      await waitImages(page);
+      await settle(page, 550);
+      await top(page);
+      await page.locator('.codex-creature-row .codex-creature-trait').first().hover();
+      await page.waitForSelector('.codex-trait-preview', { timeout: 5000 });
+      await page.waitForTimeout(420);
+      await shot(page, 'codex-hover.png');
       console.log('    errors:', errors.join(' | ') || 'none');
     } finally { await context.close(); }
   },
@@ -532,7 +683,7 @@ const SHOTS = {
       await page.locator('.codex-creature-open').first().click();
       await page.waitForSelector('.codex-drawer');
       await waitImages(page);
-      await settle(page, 700);
+      await settle(page, 650);
       await top(page);
       await shot(page, 'codex-drawer.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -544,7 +695,7 @@ const SHOTS = {
     const { context, page, errors } = await newPage();
     try {
       await open(page, '/codex?tab=data&dataView=overview', '.data-overview .data-trust-tile');
-      await settle(page, 700);
+      await settle(page, 650);
       await waitImages(page);
       await top(page);
       await shot(page, 'codex-data.png');
@@ -573,7 +724,7 @@ const SHOTS = {
     const { context, page, errors } = await newPage();
     try {
       await open(page, '/codex?tab=scenarios', '.codex-scenario-open');
-      await settle(page, 700);
+      await settle(page, 650);
       await waitImages(page);
       await top(page);
       await shot(page, 'scenarios.png');
@@ -587,7 +738,7 @@ const SHOTS = {
     try {
       await open(page, '/settings', '.settings-page');
       await page.waitForSelector('.settings-data-table');
-      await settle(page, 700);
+      await settle(page, 650);
       await top(page);
       await shot(page, 'settings-hub.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -599,7 +750,7 @@ const SHOTS = {
     const { context, page, errors } = await newPage();
     try {
       await open(page, '/settings?section=sim', '.settings-page');
-      await settle(page, 700);
+      await settle(page, 650);
       await top(page);
       await shot(page, 'settings-sim.png');
       console.log('    errors:', errors.join(' | ') || 'none');
@@ -611,7 +762,7 @@ const SHOTS = {
     const { context, page, errors } = await newPage({ fixtures: true });
     try {
       await open(page, '/?tab=shared', '.shared-row');
-      await settle(page, 1000);
+      await settle(page, 900);
       await waitImages(page);
       await top(page);
       await shot(page, 'shared.png');
@@ -626,7 +777,7 @@ const SHOTS = {
       await open(page, '/?tab=shared', '.shared-segment');
       await page.locator('.shared-segment').filter({ hasText: 'In review' }).click();
       await page.waitForSelector('.hl-pending-row', { timeout: 15000 });
-      await settle(page, 800);
+      await settle(page, 750);
       await waitImages(page);
       await top(page);
       await shot(page, 'shared-inreview.png');
@@ -640,7 +791,7 @@ const SHOTS = {
     try {
       await open(page, '/build/demo_hk_end/submit', '.submit-main');
       await page.waitForSelector('.submit-rail');
-      await settle(page, 700);
+      await settle(page, 650);
       await waitImages(page);
       await top(page);
       await shot(page, 'submit.png');
@@ -657,7 +808,7 @@ const SHOTS = {
       await fillSubmitMeta(page);
       await page.locator('.submit-step-controls button').filter({ hasText: 'Next' }).click();
       await page.waitForSelector('.submit-readiness, .submit-rail');
-      await settle(page, 900);
+      await settle(page, 850);
       await waitImages(page);
       await top(page);
       await shot(page, 'submit-preview.png');
@@ -672,7 +823,7 @@ const SHOTS = {
       await open(page, '/', '.hl-saved-row[data-build-id="demo_hk_end"]');
       await page.waitForSelector('.mobile-nav-link');
       await waitImages(page);
-      await settle(page, 700);
+      await settle(page, 650);
       await top(page);
       const overflow = await page.evaluate(() => ({
         scrollWidth: document.documentElement.scrollWidth,
@@ -682,6 +833,47 @@ const SHOTS = {
       await shot(page, 'mobile-home.png');
       console.log('    errors:', errors.join(' | ') || 'none');
     } finally { await context.close(); }
+  },
+
+  async 'owner-console'() {
+    if (!want('owner-console')) return;
+    let context;
+    try {
+      const probe = await fetch(`${OWNER_URL}api/health`, { signal: AbortSignal.timeout(2500) });
+      if (!probe.ok) throw new Error(`HTTP ${probe.status}`);
+    } catch (e) {
+      console.warn(`  skip owner-console.png: local owner console not reachable at ${OWNER_URL} (${e.message})`);
+      return;
+    }
+    try {
+      context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        colorScheme: 'dark',
+        reducedMotion: 'no-preference',
+        locale: 'en-US',
+        serviceWorkers: 'block',
+      });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+      page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+      await page.goto(OWNER_URL, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#queue-list', { timeout: 15000 });
+      await settle(page, 1400);
+      const firstRow = page.locator('#queue-list li').first();
+      if (await firstRow.count()) {
+        await firstRow.click();
+        await page.waitForSelector('#detail-content:not([hidden])', { timeout: 12000 }).catch(() => {});
+        await settle(page, 900);
+      }
+      await top(page);
+      await shot(page, 'owner-console.png');
+      console.log('    errors:', errors.filter((e) => !/favicon/.test(e)).join(' | ') || 'none');
+    } catch (e) {
+      console.warn(`  skip owner-console.png: ${e.message}`);
+    } finally {
+      await context?.close().catch(() => {});
+    }
   },
 
   // Captured after the step-*.jpg visuals are derived from the main screenshots.
@@ -696,7 +888,7 @@ const SHOTS = {
         return !!v && v.readyState >= 1 && v.paused;
       }, null, { timeout: 20000 }).catch(() => {});
       await waitImages(page);
-      await settle(page, 800);
+      await settle(page, 750);
       await top(page);
       await shot(page, 'tutorial.png');
       await page.evaluate(() => {
@@ -741,17 +933,22 @@ function buildStepVisuals() {
 }
 
 const AFTER_IDS = new Set(['tutorial']);
+const MAIN_IDS = [
+  'home', 'command-palette', 'workbench', 'setup-perks', 'inline-gear', 'sheet-artifact-picker', 'team-planning',
+  'docked-picker', 'fusion-picker', 'numbers', 'numbers-ladder', 'replay', 'compare', 'compare-drawer',
+  'optimize', 'optimize-live', 'optimize-mobile', 'upgrade', 'upgrade-picker', 'upgrade-paste', 'upgrade-reached',
+  'playbook', 'playbook-export', 'playbook-mobile', 'playbook-mobile-options', 'codex', 'codex-hover', 'codex-drawer',
+  'codex-data', 'data-explorer', 'scenarios', 'settings-hub', 'settings-sim', 'shared', 'shared-inreview',
+  'submit', 'submit-preview', 'mobile-home', 'owner-console',
+];
 try {
   if (hasFlag('visuals-only')) {
     buildStepVisuals();
   } else {
-    const MAIN_IDS = 'home,command-palette,workbench,setup-perks,inline-gear,team-planning,docked-picker,fusion-picker,numbers,numbers-ladder,replay,compare,compare-drawer,optimize,optimize-live,upgrade,upgrade-picker,upgrade-paste,playbook,playbook-export,codex,codex-drawer,codex-data,data-explorer,scenarios,settings-hub,settings-sim,shared,shared-inreview,submit,submit-preview,mobile-home';
-    for (const [id, run] of Object.entries(SHOTS)) {
-      if (AFTER_IDS.has(id)) continue;
+    for (const id of MAIN_IDS) {
       if (ONLY && !ONLY.has(id)) continue;
-      if (!ONLY && !MAIN_IDS.split(',').includes(id)) continue;
       console.log(`Capturing ${id}...`);
-      await run();
+      await SHOTS[id]();
     }
     buildStepVisuals();
     for (const id of AFTER_IDS) {
@@ -764,4 +961,4 @@ try {
   await browser.close();
 }
 console.log(`\nDone — ${results.length} screenshot(s) in ${OUT}`);
-for (const r of results) console.log(`  ${r.name.padEnd(24)} ${(r.bytes / 1024).toFixed(1)} kB`);
+for (const r of results) console.log(`  ${r.name.padEnd(26)} ${(r.bytes / 1024).toFixed(1)} kB`);

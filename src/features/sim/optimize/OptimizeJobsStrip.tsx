@@ -191,12 +191,12 @@ function JobRow({
       <div className="opt-jobs-row-main">
         <div className="opt-jobs-row-head">
           <JobStatusIcon status={job.status} />
-          <strong className="opt-jobs-name" title={name}>{name}</strong>
+          <strong className="opt-jobs-name">{name}</strong>
           <span className={`opt-jobs-status is-${job.status}`}>{phase}</span>
           {job.status === 'running' && (
             <>
               <span className="opt-jobs-pct">{pct}%</span>
-              {elapsed && <span className="opt-jobs-elapsed" title="Elapsed time">{elapsed}</span>}
+              {elapsed && <span className="opt-jobs-elapsed"><span className="sr-only">Elapsed time </span>{elapsed}</span>}
             </>
           )}
           {job.status === 'paused' && job.progress?.pct != null && (
@@ -209,7 +209,7 @@ function JobRow({
         <div className="opt-jobs-row-meta">
           <span>{job.presetLabel || 'Optimizer'}</span>
           {job.poolLabel && <span>Pool: {job.poolLabel}</span>}
-          {job.movesSummary && <span title={job.movesSummary}>Moves: {job.movesSummary}</span>}
+          {job.movesSummary && <span>Moves: {job.movesSummary}</span>}
         </div>
         {job.status === 'running' && (
           <div
@@ -271,7 +271,6 @@ function JobRow({
               onClick={() => onMoveQueuedJob(job.id, -1)}
               disabled={queuedIndex <= 0}
               aria-label={`Move queued job ${name} up`}
-              title="Move up in queue"
             >
               <ArrowUp size={12} aria-hidden="true" />
             </button>
@@ -281,7 +280,6 @@ function JobRow({
               onClick={() => onMoveQueuedJob(job.id, 1)}
               disabled={queuedIndex >= queuedCount - 1}
               aria-label={`Move queued job ${name} down`}
-              title="Move down in queue"
             >
               <ArrowDown size={12} aria-hidden="true" />
             </button>
@@ -310,7 +308,6 @@ function JobRow({
             className="btn btn-sm btn-ghost opt-jobs-icon-btn"
             onClick={() => onDismissJob(job.id)}
             aria-label={`Dismiss ${job.status === 'done' ? 'results ready notice' : job.status === 'error' ? 'failed job' : 'cancelled job'} for ${name}`}
-            title="Dismiss"
           >
             <X size={12} aria-hidden="true" />
           </button>
@@ -378,8 +375,9 @@ export function OptimizeJobsStrip({
                 {activeJob.status === 'paused'
                   ? <Pause size={12} aria-hidden="true" className="opt-job-status-icon" />
                   : <span className="opt-job-dot" aria-hidden="true" />}
-                <span className="opt-job-name" title={activeJob.buildName}>{activeJob.buildName || 'Build'}</span>
-                <span className="opt-job-phase" title={detail || phase}>{phase}</span>
+                <span className="opt-job-name">{activeJob.buildName || 'Build'}</span>
+                <span className="opt-job-phase">{phase}</span>
+                {detail && detail !== phase ? <span className="sr-only"> — {detail}</span> : null}
                 {activeJob.status === 'running' && (
                   <>
                     <span
@@ -393,7 +391,7 @@ export function OptimizeJobsStrip({
                       <span style={{ width: `${pct}%` }} />
                     </span>
                     <span className="opt-job-pct">{pct}%</span>
-                    {elapsed && <span className="opt-job-elapsed" title="Elapsed time">{elapsed}</span>}
+                    {elapsed && <span className="opt-job-elapsed"><span className="sr-only">Elapsed time </span>{elapsed}</span>}
                   </>
                 )}
               </div>
@@ -404,17 +402,18 @@ export function OptimizeJobsStrip({
                   ? <CheckCircle2 size={12} aria-hidden="true" className="opt-job-status-icon" />
                   : <AlertTriangle size={12} aria-hidden="true" className="opt-job-status-icon" />}
                 <span className="opt-job-done-label">{latestTerminal.status === 'done' ? 'Results ready' : 'Failed'}</span>
-                <span className="opt-job-name" title={latestTerminal.buildName}>{latestTerminal.buildName || 'Build'}</span>
+                <span className="opt-job-name">{latestTerminal.buildName || 'Build'}</span>
               </div>
             )}
             {firstQueued && (
-              <div className="opt-job-queued-chip" title={firstQueued.buildName}>
+              <div className="opt-job-queued-chip">
                 <span className="opt-job-queue-count">Next</span>
                 <span className="opt-job-name">{firstQueued.buildName || 'Build'}</span>
               </div>
             )}
-            <span className="opt-job-workers" title="Background worker pool scales automatically up to 4 workers">
+            <span className="opt-job-workers">
               Workers {workerLimit}/4
+              <span className="sr-only"> — background worker pool scales automatically up to 4 workers</span>
             </span>
             <button
               type="button"
@@ -455,7 +454,7 @@ export function OptimizeJobsStrip({
               Open results
             </Link>
           )}
-          <button type="button" className="opt-job-x" aria-label="Dismiss notification" title="Dismiss" onClick={onDismissToast}>
+          <button type="button" className="opt-job-x" aria-label="Dismiss notification" onClick={onDismissToast}>
             <X size={12} aria-hidden="true" />
           </button>
         </div>

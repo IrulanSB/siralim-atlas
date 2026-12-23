@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { ArrowLeft, Check, Minus, Plus, Search, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Check, Minus, Plus, Search, X } from 'lucide-react';
 import type { AppData, Build, DataIndexes, Perk, Spec } from '../../lib/types';
 import { GameIcon } from '../../components/GameIcon';
+import { InfoTip } from '../../components/InfoTip';
 import { Modal } from '../../components/ui';
 import {
   DEFAULT_SPEC_FILTER, SPEC_FILTERS, filterSpecs, perkCostLabel, specCategory, specFilterCounts, specMeta,
-  specPerksFor, specPreviewPerks,
+  specPerksFor,
 } from './specChooserHelpers';
 import type { SpecFilterId } from './specChooserHelpers';
 import {
   applySetupDraft, clearDraftPerks, createSetupDraft, draftPerkRank, fillDraftPerks, lowerDraftAnointmentsToCap,
-  setDraftPerkRank, setupAnointmentCap, setupDraftChanged, setupPerkPoints, specPerksForDraft, switchDraftSpec,
+  setDraftPerkRank, setupAnointmentCap, setupDraftChanged, setupPerkPoints, switchDraftSpec,
   toggleDraftAnointment,
 } from './setupHelpers';
 import type { SetupDraft } from './setupHelpers';
@@ -23,7 +24,7 @@ export interface SetupWorkspaceProps {
   index: DataIndexes;
   /** True when this is the first-run setup for a build that has no specialization yet. */
   firstRun?: boolean;
-  /** Save valid picks and open the Slot 01 creature picker. */
+  /** Save valid picks and open the Slot 01 creature picker when Slot 01 is empty. */
   onConfirm: (draft: SetupDraft) => void;
   /** Save valid picks and return to the sheet with no forced picker (Esc / × / Back / CTA-less exit). */
   onSaveExit: (draft: SetupDraft) => void;
@@ -85,10 +86,6 @@ export function SetupWorkspace({
   const selectedMeta = selectedSpec ? specMeta(selectedSpec.id) : null;
   const selectedCategory = selectedSpec ? specCategory(selectedSpec) : null;
   const perks = useMemo(() => (selectedSpec ? specPerksFor(selectedSpec, data.perks, perkById) : []), [selectedSpec, data.perks, perkById]);
-  const recommended = useMemo(
-    () => (selectedSpec ? specPreviewPerks(selectedSpec, data.perks, perkById) : []),
-    [selectedSpec, data.perks, perkById],
-  );
   const cap = setupAnointmentCap(build, draft, data);
   const pointsSpent = setupPerkPoints(build, draft, data);
   const changed = setupDraftChanged(build, draft);
@@ -97,10 +94,6 @@ export function SetupWorkspace({
   const titleId = `setup-title-${uid}`;
 
   const selectedInList = draft.specId && list.some((s) => s.id === draft.specId) ? draft.specId : null;
-
-  const commitDraft = useCallback((next: SetupDraft) => {
-    setDraft(next);
-  }, []);
 
   const requestSpecChange = useCallback((specId: string) => {
     setDraft((prev) => {
@@ -231,22 +224,22 @@ export function SetupWorkspace({
   return (
     <div className="setup" role="region" aria-labelledby={titleId}>
       <header className="setup-head">
-        <button type="button" className="btn btn-ghost btn-sm setup-back" onClick={handleSaveExit} title="Back to sheet (saves valid picks)">
+        <button type="button" className="btn btn-ghost btn-sm setup-back" onClick={handleSaveExit} aria-label="Back to sheet (saves valid picks)">
           <ArrowLeft size={14} aria-hidden="true" /> Back
         </button>
         <div className="setup-head-title">
-          <h2 id={titleId}>Setup</h2>
+          <h2 id={titleId}>Spec &amp; Perks</h2>
           <span className="setup-head-sub">
             {selectedSpec ? `${selectedSpec.name} · ${pointsSpent} pts · Anointments ${draft.anointments.length}/${cap}` : 'Choose a specialization'}
           </span>
         </div>
         <div className="setup-head-actions">
           {firstRun || !build.specializationId ? (
-            <button type="button" className="btn btn-ghost btn-sm setup-skip" onClick={onSkip} title="Any specialization is legal — choose later">
+            <button type="button" className="btn btn-ghost btn-sm setup-skip" onClick={onSkip} aria-label="Skip for now — any specialization is legal, choose later">
               Skip for now
             </button>
           ) : (
-            <button type="button" className="btn btn-ghost btn-sm setup-skip setup-discard" onClick={onSkip} title="Leave the current specialization and return to the sheet without saving changes">
+            <button type="button" className="btn btn-ghost btn-sm setup-skip setup-discard" onClick={onSkip} aria-label="Skip for now — leave the current specialization and return to the sheet without saving changes">
               Skip for now
             </button>
           )}
@@ -255,11 +248,13 @@ export function SetupWorkspace({
             className="btn btn-primary btn-sm setup-cta"
             onClick={handleConfirm}
             disabled={!canConfirm}
-            title={canConfirm ? 'Save specialization and perks, then choose a creature for Slot 01 (Ctrl/⌘+Enter)' : 'Select a specialization or edit a perk to continue'}
+            aria-label={canConfirm
+              ? 'Choose & add creatures — save specialization and perks, then choose a creature for Slot 01 (Ctrl/⌘+Enter)'
+              : 'Choose & add creatures — select a specialization or edit a perk to continue'}
           >
             Choose &amp; add creatures
           </button>
-          <button type="button" className="icon-btn setup-close" onClick={handleSaveExit} aria-label="Close setup and save valid picks" title="Close (Esc) — saves valid picks">
+          <button type="button" className="icon-btn setup-close" onClick={handleSaveExit} aria-label="Close Spec & Perks and save valid picks (Esc)">
             <X size={15} aria-hidden="true" />
           </button>
         </div>
@@ -425,18 +420,9 @@ export function SetupWorkspace({
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    onClick={() => applyDraft((prev) => fillDraftPerks(prev, data, 'recommended', recommended))}
-                    disabled={recommended.length === 0}
-                    title={recommended.length ? `Max recommended picks: ${recommended.map((p) => p.name).join(', ')}` : 'No recommended picks documented'}
-                  >
-                    <Sparkles size={12} aria-hidden="true" /> Recommended picks
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
                     onClick={() => applyDraft((prev) => fillDraftPerks(prev, data, 'max-normal'))}
                     disabled={perks.length === 0}
-                    title="Max every non-Ascension perk in this tree"
+                    aria-label="Max normal — max every non-Ascension perk in this tree"
                   >
                     Max normal
                   </button>
@@ -445,12 +431,12 @@ export function SetupWorkspace({
                     className="btn btn-ghost btn-sm"
                     onClick={() => applyDraft((prev) => clearDraftPerks(prev, data))}
                     disabled={!perks.some((p) => rankOf(p) > 0)}
-                    title="Clear every rank in this specialization"
+                    aria-label="Clear — clear every rank in this specialization"
                   >
                     Clear
                   </button>
                 </div>
-                <label className="setup-asc-toggle" title="Royal Highborn counts all specs as ascended (+5 instead of +3 Anointment cap); Max also fills Ascension perks">
+                <label className="setup-asc-toggle">
                   <input
                     type="checkbox"
                     checked={draft.ascensionAllSpecs}
@@ -458,7 +444,13 @@ export function SetupWorkspace({
                   />
                   <span className="setup-asc-box" aria-hidden="true"><Check size={12} /></span>
                   <span>Include Ascension</span>
+                  <span className="sr-only"> — Royal Highborn counts all specs as ascended (+5 instead of +3 Anointment cap); Max also fills Ascension perks</span>
                 </label>
+                <InfoTip
+                  label="About Include Ascension"
+                  content="Royal Highborn counts all specs as ascended (+5 instead of +3 Anointment cap); Max also fills Ascension perks."
+                  placement="top"
+                />
               </div>
 
               {perks.length === 0 ? (
@@ -487,9 +479,15 @@ export function SetupWorkspace({
                             {perk.ascension ? <span className="setup-tag is-asc">Ascension</span> : null}
                             {isAnointed ? <span className="setup-tag is-anoint">Anointed</span> : null}
                           </span>
-                          <span className="setup-perk-cost" title={perkCostLabel(perk)}>
+                          <InfoTip
+                            plain
+                            placement="top"
+                            triggerClassName="setup-perk-cost"
+                            label={`Point cost for ${perk.name}: ${perkCostLabel(perk)}`}
+                            content={perkCostLabel(perk)}
+                          >
                             {subtotal > 0 ? `${subtotal} pts` : `${perk.costPerRank} pts/rank`} · max {maxTotal}
-                          </span>
+                          </InfoTip>
                         </div>
                         <p className="setup-perk-text">{perk.text}</p>
                         <div className="setup-perk-controls">
@@ -530,7 +528,7 @@ export function SetupWorkspace({
                               className="setup-mini-btn"
                               onClick={() => applyDraft((prev) => setDraftPerkRank(prev, perk, perk.ranks))}
                               disabled={rank >= perk.ranks}
-                              title={`Set ${perk.name} to max rank (${perk.ranks})`}
+                              aria-label={`Set ${perk.name} to max rank (${perk.ranks})`}
                             >
                               Max
                             </button>
@@ -540,7 +538,7 @@ export function SetupWorkspace({
                             className={`setup-anoint-btn${isAnointed ? ' is-on' : ''}`}
                             aria-pressed={isAnointed}
                             disabled={anointDisabled}
-                            title={anointTitle}
+                            aria-label={anointTitle}
                             onClick={() => applyDraft((prev) => toggleDraftAnointment(prev, perk.id, cap))}
                           >
                             {isAnointed ? '− Anoint' : '+ Anoint'}

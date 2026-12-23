@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import type { CSSProperties, ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FileCode2,
+  ArrowDown, ArrowLeft, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Ellipsis, ExternalLink, FileCode2,
   FileText, ListChecks, Printer, RefreshCw, RotateCcw, Share2, ShieldCheck, SlidersHorizontal, X,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
@@ -43,6 +43,7 @@ import {
   buildCitationMap, claimCitationKey,
 } from './PlaybookSheets';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
+import { InfoTip } from '../../components/InfoTip';
 import { EmptyDiorama } from '../../components/obsidian';
 import { PrintSeal } from '../../components/Motion';
 import { ClassBadge, CreatureSprite, Modal } from '../../components/ui';
@@ -310,7 +311,10 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
           <PrintSeal size={50} className="pb-cover-seal is-ink" label="Siralim Atlas playbook seal" />
           <div className="plan-head-top">
             <div className="plan-doc-eyebrow">Siralim Atlas — Playbook</div>
-            <span className="pb-updated-chip" title={`Build updated ${formatDateTime(build.updatedAt)}`}>Updated {formatUpdatedClock(build.updatedAt)}</span>
+            <span className="pb-updated-chip">
+              Updated {formatUpdatedClock(build.updatedAt)}
+              <span className="sr-only"> (build updated {formatDateTime(build.updatedAt)})</span>
+            </span>
           </div>
           <h1 className="plan-title">{build.name || 'Untitled build'}</h1>
           <div className="plan-head-badges">
@@ -335,14 +339,15 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
                   <>
                     <span className="plan-pill-muted">Shared build{origin.stageLabel ? ` · ${origin.stageLabel}` : ''}</span>
                     {shared.approved && (
-                      <span className="approved-badge" title="Reviewed and approved by the site owner">
+                      <span className="approved-badge">
                         <ShieldCheck size={11} aria-hidden="true" /> Approved build
+                        <span className="sr-only"> — reviewed and approved by the site owner</span>
                       </span>
                     )}
                   </>
                 )}
                 {partialShared && (
-                  <span className="plan-pill-muted pb-partial-badge" title="This shared build fills fewer than six party slots">
+                  <span className="plan-pill-muted pb-partial-badge">
                     Partial party · {sharedPartyCount}/6 creatures
                   </span>
                 )}
@@ -557,11 +562,11 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
                   <tbody>
                     {rows.map((r) => (
                       <tr key={r.i}>
-                        <td className="plan-num">{r.i + 1}</td>
-                        <td>{r.creature === 'empty' ? <span className="plan-muted-inline">empty</span> : <strong>{r.creature}</strong>}</td>
-                        <td>{r.artText}</td>
-                        <td>{r.traitText}</td>
-                        <td>{r.relic}</td>
+                        <td className="plan-num" data-label="Slot">{r.i + 1}</td>
+                        <td data-label="Creature">{r.creature === 'empty' ? <span className="plan-muted-inline">empty</span> : <strong>{r.creature}</strong>}</td>
+                        <td data-label="Artifact">{r.artText}</td>
+                        <td data-label="Traits">{r.traitText}</td>
+                        <td data-label="Relic">{r.relic}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1556,6 +1561,7 @@ export function PlaybookPage() {
   const printMedia = useMediaQuery('print');
   const showAllPages = printMedia || printing || exportRendering;
   const [inlineOptionsOpen, setInlineOptionsOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toolbarHeight, setToolbarHeight] = useState(33);
   const [pagerHeight, setPagerHeight] = useState(30);
   const generatedAt = useMemo(() => new Date().toISOString(), [id]);
@@ -1565,6 +1571,7 @@ export function PlaybookPage() {
   const pagesRef = useRef<HTMLDivElement>(null);
   const pagerRef = useRef<HTMLDivElement>(null);
   const pagerAnchorRef = useRef<HTMLDivElement>(null);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
   const pageNavRef = useRef<Array<{ key: string; sectionId: string; pageInSection: number }>>([]);
   const pendingJumpRef = useRef<{ domId: string; sectionId: PlaybookSectionId } | null>(null);
   const toggleStepRef = useRef<(key: string) => void>(() => {});
@@ -1590,6 +1597,24 @@ export function PlaybookPage() {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [inlineOptionsOpen]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setMobileMenuOpen(false); };
+    const onPointer = (ev: PointerEvent) => {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(ev.target as Node)) setMobileMenuOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointer);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointer);
+    };
+  }, [mobileMenuOpen]);
+
+  useEffect(() => {
+    if (!isMobileViewport) setMobileMenuOpen(false);
+  }, [isMobileViewport]);
 
   /* Force all sheets into the DOM synchronously for native print (Ctrl+P) and print media. */
   useEffect(() => {
@@ -1662,6 +1687,7 @@ export function PlaybookPage() {
     setUndoProgress(null);
     setActivePageKey(null);
     setInlineOptionsOpen(false);
+    setMobileMenuOpen(false);
     pendingJumpRef.current = null;
   }, [build?.id]);
 
@@ -1840,16 +1866,23 @@ export function PlaybookPage() {
     pageNavRef.current = (docModel?.pages ?? []).map((p) => ({ key: p.key, sectionId: p.sectionId, pageInSection: p.pageInSection }));
   }, [docModel]);
 
-  useEffect(() => {
-    if (!activePageKey) return;
+  const scrollToPageTop = useCallback(() => {
     const anchor = pagerAnchorRef.current;
     if (!anchor) return;
     const rootEl = rootRef.current;
-    const rawWorkspace = rootEl ? getComputedStyle(rootEl).getPropertyValue('--workspace-h') : '';
-    const workspaceH = Number.parseFloat(rawWorkspace) || 34;
+    // --pb-workspace-h is 34px while the workspace nav is sticky (desktop/tablet) and 0px
+    // when the Playbook mobile layout lets the nav scroll away so only toolbar + pager stick.
+    const rawWorkspace = rootEl ? getComputedStyle(rootEl).getPropertyValue('--pb-workspace-h') : '';
+    const parsedWorkspace = Number.parseFloat(rawWorkspace);
+    const workspaceH = Number.isFinite(parsedWorkspace) ? parsedWorkspace : 34;
     const top = anchor.getBoundingClientRect().top + window.scrollY - (workspaceH + toolbarHeightRef.current);
     window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
-  }, [activePageKey]);
+  }, []);
+
+  useEffect(() => {
+    if (!activePageKey) return;
+    scrollToPageTop();
+  }, [activePageKey, scrollToPageTop]);
 
   // Measure the sticky toolbar/pager so the pager offset, rail offset and jump scroll margins
   // stay accurate when the toolbar wraps (small screens) or the snapshot note appears.
@@ -2112,6 +2145,7 @@ export function PlaybookPage() {
   const openShare = async () => {
     if (!build) return;
     captureSnapshot('share');
+    setMobileMenuOpen(false);
     setExportSheetOpen(false);
     setShareOpen(true);
   };
@@ -2177,11 +2211,24 @@ export function PlaybookPage() {
   } as CSSProperties;
   const pageSizeLabel = effectiveConfig.pageSize === 'letter' ? 'Letter' : 'A4';
   const openOptionsPanel = () => {
+    setMobileMenuOpen(false);
     if (isDesktopRail) {
       railRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     setInlineOptionsOpen(true);
+  };
+
+  const jumpFromOptions = (index: number) => {
+    const target = pages[index];
+    setMobileMenuOpen(false);
+    setInlineOptionsOpen(false);
+    if (!target) return;
+    goToPage(index);
+    // Same-page jumps do not change activePageKey, so scroll explicitly once the sheet closes.
+    if (target.key === activePageKey) {
+      window.requestAnimationFrame(() => scrollToPageTop());
+    }
   };
 
   const progressPanel = (
@@ -2195,7 +2242,13 @@ export function PlaybookPage() {
         <span><strong>{progressSummary.doneShop}</strong>/{progressSummary.totalShop} shopping</span>
       </div>
       <div className="pb-progress-actions">
-        <button type="button" className="btn btn-sm pb-next-btn" onClick={jumpToNext} disabled={!nextUnchecked} title={nextUnchecked ? nextUnchecked.label : 'All checklist items are checked'}>
+        <button
+          type="button"
+          className="btn btn-sm pb-next-btn"
+          onClick={jumpToNext}
+          disabled={!nextUnchecked}
+          aria-label={nextUnchecked ? `Next unchecked — ${nextUnchecked.label}` : 'Next unchecked — all checklist items are checked'}
+        >
           <ListChecks size={12} aria-hidden="true" /> Next unchecked
         </button>
         {resetConfirm ? (
@@ -2257,9 +2310,10 @@ export function PlaybookPage() {
             </select>
           </label>
         </div>
-        <label className="pb-opt-check" title="Printed boxes stay blank by default; enable to print current ticks.">
+        <label className="pb-opt-check">
           <input type="checkbox" checked={effectiveConfig.detail.printTicks} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, printTicks: e.target.checked } }))} />
           <span>Print current ticks</span>
+          <span className="sr-only"> — printed boxes stay blank by default; enable to print current ticks.</span>
         </label>
         <label className="pb-opt-check">
           <input type="checkbox" checked={effectiveConfig.hideCompleted} onChange={(e) => updateConfig({ hideCompleted: e.target.checked })} />
@@ -2328,19 +2382,22 @@ export function PlaybookPage() {
             const empty = checked && count === 0;
             const commentaryEmpty = s.id === 'commentary' && !hasPilotNotes;
             const orderIndex = sections.indexOf(s.id);
+            const hintText = commentaryEmpty ? 'No author commentary on this build.' : s.hint;
             return (
-              <div className={`pb-option${checked ? ' is-on' : ''}${commentaryEmpty ? ' is-unavailable' : ''}`} key={s.id} title={commentaryEmpty ? 'No author commentary on this build.' : s.hint}>
+              <div className={`pb-option${checked ? ' is-on' : ''}${commentaryEmpty ? ' is-unavailable' : ''}`} key={s.id}>
                 <input
                   id={`pb-sec-${s.id}`}
                   type="checkbox"
                   checked={checked}
                   disabled={commentaryEmpty}
                   aria-label={`Include ${s.label}`}
+                  aria-describedby={`pb-sec-hint-${s.id}`}
                   onChange={() => toggleSection(s.id)}
                 />
                 <label className="pb-option-text" htmlFor={`pb-sec-${s.id}`}>
                   <strong>{s.label}</strong>
                 </label>
+                <span id={`pb-sec-hint-${s.id}`} className="sr-only">{hintText}</span>
                 {checked && !commentaryEmpty && (
                   <span className="pb-option-order">
                     <button type="button" className="pb-order-btn" aria-label={`Move ${s.label} up`} disabled={orderIndex <= 0} onClick={() => moveSection(s.id, -1)}>
@@ -2376,7 +2433,7 @@ export function PlaybookPage() {
       </summary>
       <div className="pb-opt-body">
         <div className="pb-options-actions">
-          <button type="button" className="btn btn-sm" onClick={useGlobalDefault} disabled={!selection.isOverride} title="Clear this build’s override and use the global default">
+          <button type="button" className="btn btn-sm" onClick={useGlobalDefault} disabled={!selection.isOverride} aria-label="Clear override — clear this build’s override and use the global default">
             <RotateCcw size={13} aria-hidden="true" /> Clear override
           </button>
           <span className="pb-options-state">
@@ -2387,31 +2444,98 @@ export function PlaybookPage() {
     </details>
   );
 
+  const optionsMeta = (
+    <div className="pb-rail-head-meta">
+      {selection.isOverride ? (
+        <span className="pb-override-chip" data-testid="pb-override-chip">
+          Build override
+          <button type="button" className="pb-override-clear" onClick={useGlobalDefault} aria-label="Clear build override and use the global default">Clear</button>
+        </span>
+      ) : (
+        <span className="pb-default-chip">Global default</span>
+      )}
+      <button
+        type="button"
+        className="pb-settings-link"
+        onClick={() => navigate('/settings?section=playbook')}
+        data-testid="pb-settings-link"
+      >
+        Settings › Playbook <ExternalLink size={11} aria-hidden="true" />
+      </button>
+    </div>
+  );
+
   const optionsHead = (
     <div className="pb-rail-head">
       <div className="pb-rail-head-top">
         <span className="pb-options-eyebrow">Sheet options</span>
         <span className="pb-options-size" data-testid="pb-page-count">{totalPages} {pageSizeLabel} page{totalPages === 1 ? '' : 's'}</span>
       </div>
-      <div className="pb-rail-head-meta">
-        {selection.isOverride ? (
-          <span className="pb-override-chip" data-testid="pb-override-chip">
-            Build override
-            <button type="button" className="pb-override-clear" onClick={useGlobalDefault} title="Clear build override and use the global default">Clear</button>
-          </span>
-        ) : (
-          <span className="pb-default-chip">Global default</span>
-        )}
+      {optionsMeta}
+    </div>
+  );
+
+  const sheetPresetGroup = (
+    <section className="pb-sheet-presets" aria-label="Playbook preset" data-testid="pb-sheet-presets">
+      <div className="pb-sheet-presets-head">
+        <span className="pb-opt-label">Preset</span>
+        <span className="pb-opt-summary-meta">{effectiveConfig.preset === 'compact' ? 'Field guide' : 'Complete reference'}</span>
+      </div>
+      <div
+        className="pb-preset-chips pb-preset-chips-sheet"
+        data-preset={effectiveConfig.preset}
+        role="group"
+        aria-label="Playbook preset"
+      >
+        <span className="pb-preset-glider" aria-hidden="true" />
         <button
           type="button"
-          className="pb-settings-link"
-          onClick={() => navigate('/settings?section=playbook')}
-          data-testid="pb-settings-link"
+          className={`pb-preset-chip${effectiveConfig.preset === 'compact' ? ' is-active' : ''}`}
+          aria-pressed={effectiveConfig.preset === 'compact'}
+          onClick={() => applyPreset('compact')}
+          data-testid="pb-sheet-preset-compact"
         >
-          Settings › Playbook <ExternalLink size={11} aria-hidden="true" />
+          Compact · {docModel.compactCount}<span className="pb-preset-pages"> page{docModel.compactCount === 1 ? '' : 's'}</span>
+        </button>
+        <button
+          type="button"
+          className={`pb-preset-chip${effectiveConfig.preset === 'full' ? ' is-active' : ''}`}
+          aria-pressed={effectiveConfig.preset === 'full'}
+          onClick={() => applyPreset('full')}
+          data-testid="pb-sheet-preset-full"
+        >
+          Full · {docModel.fullCount}<span className="pb-preset-pages"> page{docModel.fullCount === 1 ? '' : 's'}</span>
         </button>
       </div>
-    </div>
+    </section>
+  );
+
+  const sheetJumpGroup = (
+    <section className="pb-jump-group" aria-label="Jump to section" data-testid="pb-jump-group">
+      <div className="pb-jump-head">
+        <span className="pb-opt-label">Jump to section</span>
+        <span className="pb-jump-meta">Page {activeIndex + 1} / {totalPages}</span>
+      </div>
+      <div className="pb-jump-list" data-testid="pb-jump-list">
+        {docModel.toc.map((entry) => {
+          const pageIndex = Math.max(0, Math.min(totalPages - 1, entry.page - 1));
+          const current = pageIndex === activeIndex;
+          return (
+            <button
+              key={`${entry.sectionId}-${entry.page}`}
+              type="button"
+              className={`pb-jump-item${current ? ' is-active' : ''}`}
+              aria-current={current ? 'page' : undefined}
+              onClick={() => jumpFromOptions(pageIndex)}
+              data-testid="pb-jump-item"
+            >
+              <span className="pb-jump-label">{entry.label}</span>
+              <span className="pb-jump-page">p. {entry.page}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 
   const optionsNote = (
@@ -2460,12 +2584,15 @@ export function PlaybookPage() {
       <section className="pb-options-sheet" role="dialog" aria-modal="true" aria-label="Playbook sheet options" data-testid="pb-options-sheet">
         <header className="pb-options-sheet-head">
           <span className="pb-options-sheet-title"><SlidersHorizontal size={13} aria-hidden="true" /> Sheet options</span>
+          <span className="pb-options-size" data-testid="pb-page-count">{totalPages} {pageSizeLabel} page{totalPages === 1 ? '' : 's'}</span>
           <button type="button" className="btn btn-sm btn-ghost pb-options-sheet-close" onClick={() => setInlineOptionsOpen(false)} aria-label="Close options">
-            <X size={14} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
           </button>
         </header>
         <div className="pb-options-sheet-body">
-          {optionsHead}
+          <div className="pb-rail-head pb-rail-head-sheet">{optionsMeta}</div>
+          {sheetPresetGroup}
+          {sheetJumpGroup}
           {progressPanel}
           {paperPrintGroup}
           {detailLevelsGroup}
@@ -2483,11 +2610,92 @@ export function PlaybookPage() {
       className="btn btn-sm btn-primary pb-print-btn"
       onClick={() => void printPlaybook()}
       disabled={totalPages === 0}
-      aria-label="Print / Save PDF"
-      title={`Print ${totalPages} page${totalPages === 1 ? '' : 's'} (${pageSizeLabel})`}
+      aria-label={`Print / Save PDF — Print ${totalPages} page${totalPages === 1 ? '' : 's'} (${pageSizeLabel})`}
     >
       <Printer size={14} aria-hidden="true" /> <span className="pb-print-label">Print / Save PDF</span>
     </button>
+  );
+
+  const mobileActions = (
+    <div className="pb-toolbar-actions pb-toolbar-actions-mobile">
+      <button
+        type="button"
+        className="btn btn-sm pb-mobile-options-btn"
+        aria-haspopup="dialog"
+        aria-expanded={inlineOptionsOpen}
+        onClick={openOptionsPanel}
+        data-testid="pb-inline-options-toggle"
+      >
+        <SlidersHorizontal size={15} aria-hidden="true" /> <span>Options</span>
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm btn-primary pb-print-btn"
+        onClick={() => void printPlaybook()}
+        disabled={totalPages === 0}
+        aria-label="Print / Save PDF"
+      >
+        <Printer size={15} aria-hidden="true" /> <span>Print / PDF</span>
+      </button>
+      <div className="pb-overflow" ref={mobileMenuRef}>
+        <button
+          type="button"
+          className={`btn btn-sm pb-overflow-toggle${mobileMenuOpen ? ' is-open' : ''}`}
+          aria-haspopup="menu"
+          aria-expanded={mobileMenuOpen}
+          aria-controls="pb-mobile-actions-menu"
+          onClick={() => setMobileMenuOpen((open) => !open)}
+          data-testid="pb-mobile-menu-toggle"
+        >
+          <Ellipsis size={16} aria-hidden="true" /> <span>More</span>
+        </button>
+        {mobileMenuOpen && (
+          <div className="pb-overflow-menu" id="pb-mobile-actions-menu" role="menu" aria-label="Playbook actions" data-testid="pb-mobile-menu">
+            <button
+              type="button"
+              role="menuitem"
+              className="pb-overflow-item"
+              onClick={() => { setMobileMenuOpen(false); void openShare(); }}
+            >
+              <Share2 size={15} aria-hidden="true" />
+              <span className="pb-overflow-item-text"><strong>Share</strong><em>Copy link or share code</em></span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="pb-overflow-item"
+              aria-haspopup="dialog"
+              onClick={() => { setMobileMenuOpen(false); setExportSheetOpen(true); }}
+            >
+              <Download size={15} aria-hidden="true" />
+              <span className="pb-overflow-item-text"><strong>Export</strong><em>HTML, Markdown, JSON</em></span>
+            </button>
+            <div className="pb-overflow-sep" role="separator" />
+            <div className={`pb-overflow-snapshot${snapshotStale ? ' is-stale' : ''}`} data-testid="pb-mobile-snapshot">
+              <span className="pb-snapshot-dot" aria-hidden="true" />
+              <span className="pb-overflow-snapshot-text">
+                {snapshot ? (
+                  <>
+                    <strong>{snapshotChipLabel(snapshot.meta, snapshotStale)}</strong>
+                    <em>{snapshotStale ? 'Build or output changed since capture.' : `Source: ${snapshotSourceName(snapshot.meta.source)} · frozen for print and export.`}</em>
+                  </>
+                ) : (
+                  <>
+                    <strong>No snapshot yet</strong>
+                    <em>Captured on print, share or export.</em>
+                  </>
+                )}
+              </span>
+              {snapshotStale && (
+                <button type="button" className="btn btn-sm pb-refresh-snapshot" onClick={refreshSnapshot}>
+                  <RefreshCw size={13} aria-hidden="true" /> Refresh from build
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 
   return (
@@ -2495,86 +2703,102 @@ export function PlaybookPage() {
       <BuildWorkspaceNav
         build={build}
         extra={(
-          <span className="pb-updated-chip pb-toolbar-updated" title={`Build updated ${formatDateTime(build.updatedAt)}`}>
+          <span className="pb-updated-chip pb-toolbar-updated">
             Updated {formatUpdatedClock(build.updatedAt)}
+            <span className="sr-only"> (build updated {formatDateTime(build.updatedAt)})</span>
           </span>
         )}
       />
       <header className="pb-toolbar" ref={toolbarRef}>
         <div className="pb-toolbar-inner">
-          <div
-            className="pb-preset-chips"
-            data-preset={effectiveConfig.preset}
-            role="group"
-            aria-label="Playbook preset"
-          >
-            <span className="pb-preset-glider" aria-hidden="true" />
-            <button
-              type="button"
-              className={`pb-preset-chip${effectiveConfig.preset === 'compact' ? ' is-active' : ''}`}
-              aria-pressed={effectiveConfig.preset === 'compact'}
-              title={PLAYBOOK_PRESETS.compact.hint}
-              onClick={() => applyPreset('compact')}
-              data-testid="pb-preset-compact"
+          {!isMobileViewport && (
+            <div
+              className="pb-preset-chips"
+              data-preset={effectiveConfig.preset}
+              role="group"
+              aria-label="Playbook preset"
             >
-              Compact · {docModel.compactCount}<span className="pb-preset-pages"> page{docModel.compactCount === 1 ? '' : 's'}</span>
-            </button>
-            <button
-              type="button"
-              className={`pb-preset-chip${effectiveConfig.preset === 'full' ? ' is-active' : ''}`}
-              aria-pressed={effectiveConfig.preset === 'full'}
-              title={PLAYBOOK_PRESETS.full.hint}
-              onClick={() => applyPreset('full')}
-              data-testid="pb-preset-full"
-            >
-              Full · {docModel.fullCount}<span className="pb-preset-pages"> page{docModel.fullCount === 1 ? '' : 's'}</span>
-            </button>
-          </div>
-          <div className="pb-toolbar-actions">
-            <details className={`pb-snapshot-chip${snapshotStale ? ' is-stale' : ''}`} data-testid="pb-snapshot-chip">
-              <summary title={snapshot ? `Snapshot captured ${formatClockTime(snapshot.meta.capturedAt)} · ${snapshotSourceName(snapshot.meta.source)}` : 'Snapshot is captured on print, share or export'}>
-                <span className="pb-snapshot-dot" aria-hidden="true" />
-                <span className="pb-snapshot-chip-label">{snapshotChipLabel(snapshot?.meta, snapshotStale)}</span>
-              </summary>
-              <div className="pb-snapshot-pop" role="status">
-                {snapshot ? (
-                  <>
-                    <strong>Snapshot captured {formatClockTime(snapshot.meta.capturedAt)}</strong>
-                    <span>Source: {snapshotSourceName(snapshot.meta.source)} · frozen metadata for print and export.</span>
-                    {snapshotStale ? (
-                      <>
-                        <span className="pb-snapshot-state">Build or output changed since capture.</span>
-                        <button type="button" className="btn btn-sm pb-refresh-snapshot" onClick={refreshSnapshot}>
-                          <RefreshCw size={12} aria-hidden="true" /> Refresh from build
-                        </button>
-                      </>
-                    ) : null}
-                  </>
-                ) : (
-                  <span>No snapshot yet — captured on print, share or export.</span>
-                )}
-              </div>
-            </details>
-            <button type="button" className="btn btn-sm pb-share-btn" onClick={() => void openShare()} aria-label="Share">
-              <Share2 size={14} aria-hidden="true" /> <span className="pb-btn-label">Share</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm pb-export-btn"
-              aria-haspopup="dialog"
-              aria-expanded={exportSheetOpen}
-              aria-label="Export Playbook"
-              onClick={() => setExportSheetOpen(true)}
-            >
-              <Download size={14} aria-hidden="true" /> <span className="pb-btn-label">Export</span>
-            </button>
-            {primaryActions}
-          </div>
+              <span className="pb-preset-glider" aria-hidden="true" />
+              <button
+                type="button"
+                className={`pb-preset-chip${effectiveConfig.preset === 'compact' ? ' is-active' : ''}`}
+                aria-pressed={effectiveConfig.preset === 'compact'}
+                onClick={() => applyPreset('compact')}
+                data-testid="pb-preset-compact"
+              >
+                Compact · {docModel.compactCount}<span className="pb-preset-pages"> page{docModel.compactCount === 1 ? '' : 's'}</span>
+                <span className="sr-only"> — {PLAYBOOK_PRESETS.compact.hint}</span>
+              </button>
+              <button
+                type="button"
+                className={`pb-preset-chip${effectiveConfig.preset === 'full' ? ' is-active' : ''}`}
+                aria-pressed={effectiveConfig.preset === 'full'}
+                onClick={() => applyPreset('full')}
+                data-testid="pb-preset-full"
+              >
+                Full · {docModel.fullCount}<span className="pb-preset-pages"> page{docModel.fullCount === 1 ? '' : 's'}</span>
+                <span className="sr-only"> — {PLAYBOOK_PRESETS.full.hint}</span>
+              </button>
+            </div>
+          )}
+          {isMobileViewport ? mobileActions : (
+            <div className="pb-toolbar-actions">
+              <span className={`pb-snapshot-chip${snapshotStale ? ' is-stale' : ''}`} data-testid="pb-snapshot-chip">
+                <InfoTip
+                  variant="dialog"
+                  placement="bottom"
+                  plain
+                  triggerClassName="pb-snapshot-trigger"
+                  className="pb-snapshot-tip"
+                  label={snapshot
+                    ? `Snapshot captured ${formatClockTime(snapshot.meta.capturedAt)} · ${snapshotSourceName(snapshot.meta.source)}`
+                    : 'Snapshot is captured on print, share or export'}
+                  content={(
+                    <div className="pb-snapshot-pop" role="status">
+                      {snapshot ? (
+                        <>
+                          <strong>Snapshot captured {formatClockTime(snapshot.meta.capturedAt)}</strong>
+                          <span>Source: {snapshotSourceName(snapshot.meta.source)} · frozen metadata for print and export.</span>
+                          {snapshotStale ? (
+                            <>
+                              <span className="pb-snapshot-state">Build or output changed since capture.</span>
+                              <button type="button" className="btn btn-sm pb-refresh-snapshot" onClick={refreshSnapshot}>
+                                <RefreshCw size={12} aria-hidden="true" /> Refresh from build
+                              </button>
+                            </>
+                          ) : null}
+                        </>
+                      ) : (
+                        <span>No snapshot yet — captured on print, share or export.</span>
+                      )}
+                    </div>
+                  )}
+                >
+                  <span className="pb-snapshot-dot" aria-hidden="true" />
+                  <span className="pb-snapshot-chip-label">{snapshotChipLabel(snapshot?.meta, snapshotStale)}</span>
+                </InfoTip>
+              </span>
+              <button type="button" className="btn btn-sm pb-share-btn" onClick={() => void openShare()} aria-label="Share">
+                <Share2 size={14} aria-hidden="true" /> <span className="pb-btn-label">Share</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm pb-export-btn"
+                aria-haspopup="dialog"
+                aria-expanded={exportSheetOpen}
+                aria-label="Export Playbook"
+                onClick={() => setExportSheetOpen(true)}
+              >
+                <Download size={14} aria-hidden="true" /> <span className="pb-btn-label">Export</span>
+              </button>
+              {primaryActions}
+            </div>
+          )}
         </div>
       </header>
 
       <div className="pb-layout">
-        {!isDesktopRail && inlineOptionsNode}
+        {!isDesktopRail && !isMobileViewport && inlineOptionsNode}
         <main className="pb-main">
           {totalPages === 0 ? (
             <div className="pb-empty">
@@ -2607,7 +2831,10 @@ export function PlaybookPage() {
                   >
                     <ChevronLeft size={14} aria-hidden="true" /> Prev
                   </button>
-                  <span className="pb-pager-count" aria-live="polite">Page <b key={activeIndex}>{activeIndex + 1}</b> / {totalPages}</span>
+                  <span className="pb-pager-count" aria-live="polite">
+                    <span className="pb-pager-page">Page <b key={activeIndex}>{activeIndex + 1}</b> / {totalPages}</span>
+                    <span className="pb-pager-section">{activePage?.label ?? ''}</span>
+                  </span>
                   <button
                     type="button"
                     className="btn btn-sm pb-pager-btn"

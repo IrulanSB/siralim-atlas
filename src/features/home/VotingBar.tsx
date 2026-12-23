@@ -50,13 +50,6 @@ export function VotingBar({
   const reactions = voteReactionBreakdown(vote);
   const canVote = apiEnabled && !!submissionId && !!onVote && !busy;
   const canReact = apiEnabled && !!submissionId && !!onReaction && !busy;
-  const voteDisabledReason = !apiEnabled
-    ? 'Voting is offline — showing saved counts'
-    : !submissionId
-      ? 'Voting is unavailable for this submission'
-      : busy
-        ? 'Saving your vote…'
-        : undefined;
   const sourceLabel = !apiEnabled
     ? 'Snapshot'
     : vote?.error
@@ -64,6 +57,13 @@ export function VotingBar({
       : vote?.source === 'snapshot'
         ? 'Snapshot'
         : 'Live';
+  const sourceDetail = !apiEnabled
+    ? 'Bundled snapshot counts; live voting is offline.'
+    : vote?.error
+      ? 'Live votes are unavailable; showing saved counts.'
+      : vote?.source === 'snapshot'
+        ? 'Bundled snapshot counts.'
+        : 'Live anonymous votes from the Atlas backend.';
 
   const handleVote = (choice: 'up' | 'down') => {
     if (!canVote || !onVote) return;
@@ -80,8 +80,9 @@ export function VotingBar({
       <div className="vote-bar-top">
         <div className="vote-bar-title">
           <span className="obs-kicker">Community votes</span>
-          <span className={`vote-bar-source is-${sourceLabel.toLowerCase()}`} title={apiEnabled ? 'Live anonymous votes from the Atlas backend' : 'Bundled snapshot counts; live voting is offline'}>
+          <span className={`vote-bar-source is-${sourceLabel.toLowerCase()}`}>
             {!apiEnabled && <WifiOff size={11} aria-hidden="true" />} {sourceLabel}
+            <span className="sr-only"> — {sourceDetail}</span>
           </span>
         </div>
         <div className="vote-bar-net" aria-live="polite">
@@ -99,7 +100,6 @@ export function VotingBar({
           className={`vote-choice is-up${myVote === 'up' ? ' is-selected' : ''}`}
           aria-pressed={myVote === 'up'}
           disabled={!canVote}
-          title={voteDisabledReason ?? (myVote === 'up' ? 'Remove your up vote' : 'Vote up')}
           onClick={() => handleVote('up')}
         >
           <ThumbsUp size={15} aria-hidden="true" />
@@ -111,7 +111,6 @@ export function VotingBar({
           className={`vote-choice is-down${myVote === 'down' ? ' is-selected' : ''}`}
           aria-pressed={myVote === 'down'}
           disabled={!canVote}
-          title={voteDisabledReason ?? (myVote === 'down' ? 'Remove your down vote' : 'Vote down')}
           onClick={() => handleVote('down')}
         >
           <ThumbsDown size={15} aria-hidden="true" />
@@ -129,9 +128,6 @@ export function VotingBar({
                 className={`vote-reaction-chip${selected ? ' is-selected' : ''}${entry.count > 0 ? ' has-count' : ''}`}
                 aria-pressed={selected}
                 disabled={!canReact}
-                title={canReact
-                  ? `${entry.label} reaction${entry.count > 0 ? ` · ${entry.count}` : ''}${selected ? ' (click to remove)' : ''}`
-                  : voteDisabledReason ?? entry.label}
                 onClick={() => handleReaction(entry.field)}
               >
                 <span className="vote-reaction-emoji" aria-hidden="true">{entry.emoji}</span>

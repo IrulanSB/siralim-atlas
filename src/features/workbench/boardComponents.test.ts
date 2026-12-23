@@ -151,10 +151,12 @@ describe('SetupWorkspace (SSR markup)', () => {
     expect(html).toContain('Healing');
     expect(html).toContain('Support');
     expect(html).toContain('Key mechanics');
+    expect(html).toContain('Spec &amp; Perks');
     expect(html).toMatch(/class="btn btn-primary btn-sm setup-cta"[^>]*disabled/);
-    // Inline perk editor controls.
-    expect(html).toContain('Recommended picks');
+    // Inline perk editor controls (Recommended picks removed).
+    expect(html).not.toContain('Recommended picks');
     expect(html).toContain('Max normal');
+    expect(html).toContain('Clear');
     expect(html).toContain('Include Ascension');
     expect(html).toContain('+ Anoint');
     expect(html).toContain('setup-rank-input');
@@ -199,20 +201,37 @@ describe('SetupWorkspace (SSR markup)', () => {
 });
 
 describe('BuildWorkspaceNav (SSR markup)', () => {
-  it('renders 7 tabs with Submit at /build/:id/submit and a mobile dropdown', () => {
-    const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(BuildWorkspaceNav, { build: richBuild() })));
-    expect((html.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(7);
+  it('renders 6 tabs with Submit at /build/:id/submit and a mobile dropdown (no Compare tab)', () => {
+    const build = richBuild();
+    const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(BuildWorkspaceNav, { build })));
+    expect((html.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((html.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
     expect(html).toContain('Edit');
     expect(html).toContain('Numbers');
     expect(html).toContain('Optimize');
     expect(html).toContain('Upgrade');
     expect(html).toContain('Playbook');
-    expect(html).toContain('Compare');
     expect(html).toContain('Submit');
+    expect(html).not.toContain('Compare');
+    expect(html).not.toContain(`/build/${build.id}/compare`);
     expect(html).toContain('/build/build_');
     expect(html).toContain('/submit"');
     expect(html).toContain('build-nav-mobile');
     expect(html).toContain('build-nav-mobile-menu');
     expect(html).not.toContain('Integrated picker');
+  });
+
+  it('leaves no workspace tab active on the build Compare route', () => {
+    const build = richBuild();
+    const html = renderToStaticMarkup(createElement(
+      MemoryRouter,
+      { initialEntries: [`/build/${build.id}/compare`] },
+      createElement(BuildWorkspaceNav, { build }),
+    ));
+    expect((html.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((html.match(/class="build-nav-tab is-active"/g) ?? []).length).toBe(0);
+    expect((html.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((html.match(/class="build-nav-mobile-item is-active"/g) ?? []).length).toBe(0);
+    expect(html).toContain('Workspace tabs — Tabs');
   });
 });

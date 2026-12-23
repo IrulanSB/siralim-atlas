@@ -94,6 +94,8 @@ export interface Spec {
   isNew2_0: boolean;
   isChallenge: boolean;
   starterAllowed: boolean;
+  /** Unique party creature guaranteed while this specialization is active (e.g. Animator → Animatus). */
+  signatureCreatureId?: string;
 }
 
 export interface Perk {

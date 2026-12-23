@@ -4,6 +4,7 @@
  */
 import { FUSION_POLICIES } from '../../../lib/sim/types';
 import type { FusionPolicy, SimOptions } from '../../../lib/sim/types';
+import { normalizeObjectiveMode, normalizeSurvivalTurns } from '../../../lib/sim/objectives';
 import type {
   OptimizerCandidateResultV2, OptimizerRequestInput, OptimizerResultV2, OptimizerScoreComponent,
   ResolvedOptimizerGearCaps,
@@ -302,6 +303,10 @@ export function replayOptionsKey(options: SimOptions): string {
     realmDepth: options.realmDepth,
     enemyLevel: options.enemyLevel ?? null,
     encounter: options.encounter ?? null,
+    difficulty: options.difficulty ?? 0,
+    instability: options.instability ?? 0,
+    objective: normalizeObjectiveMode(options.objective),
+    survivalTurns: normalizeSurvivalTurns(options.survivalTurns),
   });
 }
 

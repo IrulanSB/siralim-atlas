@@ -449,8 +449,9 @@ export function PartySlotCard({ slot, slotIndex, data, index }: { slot: PartySlo
                       <td className="plan-num">{gem.tier}</td>
                       <td>
                         {props.length ? props.map((prop, pi) => (
-                          <div key={pi} title={prop?.text}>
+                          <div key={pi}>
                             {prop ? prop.name : <em>Unknown property</em>}
+                            {prop?.text ? <span className="sr-only"> — {prop.text}</span> : null}
                           </div>
                         )) : '—'}
                       </td>

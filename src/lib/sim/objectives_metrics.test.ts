@@ -153,11 +153,13 @@ describe('objective modes Clear / No-loss / Survival N + PASS/FAIL', () => {
     expect(wiped.checks[0]?.detail).toContain('shorter than Survival 5');
     const clearedEarly = evaluateObjective({
       mode: 'survival', survivalTurns: 5,
-      metrics: metrics({ clearTurns: 2, wavesCleared: 1, enemyHpRemainingPct: 0, teamHpRemainingPct: 55, perTurn: perTurn5.slice(0, 2) }),
+      metrics: metrics({ outcome: 'clear', clearTurns: 2, wavesCleared: 1, enemyHpRemainingPct: 0, teamHpRemainingPct: 55, perTurn: perTurn5.slice(0, 2) }),
       resolved: { kind: 'library', objective: 'clear', name: 'Pack', id: 'x' },
     });
-    expect(clearedEarly.passed).toBe(false);
-    expect(clearedEarly.checks[0]?.detail).toContain('before the Survival 5 target');
+    expect(clearedEarly.passed).toBe(true);
+    expect(clearedEarly.status).toBe('pass');
+    expect(clearedEarly.checks[0]?.detail).toContain('Cleared on turn 2');
+    expect(clearedEarly.checks[0]?.detail).toContain('encounter cleared early');
     const clearedOnN = evaluateObjective({
       mode: 'survival', survivalTurns: 5,
       metrics: metrics({ clearTurns: 5, ttkTurns: 5, wavesCleared: 1, enemyHpRemainingPct: 0, teamHpRemainingPct: 55, perTurn: perTurn5 }),

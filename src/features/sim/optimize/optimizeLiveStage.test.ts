@@ -463,6 +463,27 @@ describe('OptimizeLiveStage live rendering', () => {
     assertOnlyRealSemanticAssets(html);
   });
 
+  it('keeps the decorative stage aria-hidden and renders accessible playback controls outside it', () => {
+    const html = render();
+    expect(html).toContain('class="ols-shell"');
+    expect(html).toMatch(/<div class="ols-controls" role="group" aria-label="Live stage playback controls">/);
+    expect(html).toContain('aria-label="Pause stage animation"');
+    expect(html).toContain('aria-label="Previous phase"');
+    expect(html).toContain('aria-label="Next phase"');
+    expect(html).toContain('aria-label="Replay stage animation"');
+    expect(html).toContain('aria-pressed="false"');
+    // Controls sit after the aria-hidden stage block (not inside it).
+    expect(html.indexOf('class="ols-controls"')).toBeGreaterThan(html.indexOf('class="ols-sr"'));
+    // Live mode describes the follow-live replay action instead of the showcase replay.
+    const live = render(liveProps('Searching Spell Gems', 42));
+    expect(live).toContain('aria-label="Replay stage — follow live progress"');
+    expect(live).toContain('Following live');
+    // Reduced motion labels the static frame state while keeping controls usable.
+    const reduced = render({ reducedMotion: true });
+    expect(reduced).toContain('Reduced motion · static');
+    expect(reduced).toContain('aria-label="Next phase"');
+  });
+
   it('shows the real pct prop in the hub and fills the 8-segment rule', () => {
     const html = render(liveProps('Searching Spell Gems', 42.4));
     expect(html).toContain('data-pct="42"');
@@ -895,6 +916,15 @@ describe('OptimizeLiveStage reduced motion + performance guards', () => {
     expect(css).toContain('.ols.is-reduced');
     expect(css).toContain('height: 140px');
     expect(css).toContain('max-width: 720px');
+    // Desktop theatre tokens + phone stacked layout + accessible playback controls.
+    expect(css).toContain('@container (min-width: 900px)');
+    expect(css).toContain('@media (min-width: 721px)');
+    expect(css).toContain('"hub lanes"');
+    expect(css).toContain('grid-template-rows: auto 24px 62px 92px 94px auto;');
+    expect(css).toContain('.ols-shell');
+    expect(css).toContain('.ols-controls');
+    expect(css).toContain('.ols-ctrl-btn');
+    expect(css).toContain('outline: 2px solid var(--ols-brass-bright)');
     // Selector hygiene: every style rule is scoped under .ols (plus the single
     // .opt-orb-panel integration hook and @-rules / keyframe stops).
     const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');

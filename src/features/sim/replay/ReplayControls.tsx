@@ -12,6 +12,10 @@ export interface ReplayControlsProps {
   beatIndex: number;
   playing: boolean;
   speed: ReplaySpeed;
+  /** True run length in turns (engine outcome); defaults to the trace's last turn. */
+  totalTurns?: number;
+  /** True when the trace hit its event cap. */
+  truncated?: boolean;
   onTogglePlay: () => void;
   onSeek: (index: number) => void;
   onStepEvent: (delta: -1 | 1) => void;
@@ -43,12 +47,13 @@ function toneClass(tone: string): string {
 }
 
 export function ReplayControls({
-  plan, beatIndex, playing, speed,
+  plan, beatIndex, playing, speed, totalTurns, truncated = false,
   onTogglePlay, onSeek, onStepEvent, onStepTurn, onRestart, onSpeedChange, onScrubStart,
 }: ReplayControlsProps) {
   const n = plan.beats.length;
   const safeIndex = Math.max(0, Math.min(Math.max(0, n - 1), beatIndex));
   const beat = plan.beats[safeIndex] ?? null;
+  const turnsTotal = Math.max(beat?.turn ?? 1, totalTurns ?? plan.maxTurn ?? 1);
   const scrollRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
@@ -62,12 +67,9 @@ export function ReplayControls({
   const singleTurn = plan.turns.length <= 1;
   const prevTurnDisabled = singleTurn || turnIdx <= 0;
   const nextTurnDisabled = singleTurn || turnIdx < 0 || turnIdx >= plan.turns.length - 1;
-  const turnTitle = singleTurn
-    ? 'Single-turn run — step events with ← / →'
-    : 'Previous turn (↑)';
-  const nextTurnTitle = singleTurn
-    ? 'Single-turn run — step events with ← / →'
-    : 'Next turn (↓)';
+  const smallTurnLabel = 'Single-turn run — step events with left/right arrows';
+  const prevTurnAria = singleTurn ? smallTurnLabel : 'Previous turn';
+  const nextTurnAria = singleTurn ? smallTurnLabel : 'Next turn';
 
   // Keep the active beat inside the horizontally scrolled strip while playing.
   useEffect(() => {
@@ -98,13 +100,13 @@ export function ReplayControls({
     <div className="replay-controls">
       <div className="replay-transport" role="group" aria-label="Replay controls">
         <div className="replay-transport-main">
-          <button type="button" className="replay-ctl-btn" onClick={onRestart} disabled={atStart && !playing} aria-label="Restart replay" title="Restart (Home)">
+          <button type="button" className="replay-ctl-btn" onClick={onRestart} disabled={atStart && !playing} aria-label="Restart replay (Home)">
             <RotateCcw size={15} aria-hidden="true" />
           </button>
-          <button type="button" className="replay-ctl-btn" onClick={() => onStepTurn(-1)} disabled={prevTurnDisabled} aria-label="Previous turn" title={turnTitle}>
+          <button type="button" className="replay-ctl-btn" onClick={() => onStepTurn(-1)} disabled={prevTurnDisabled} aria-label={prevTurnAria}>
             <ChevronsLeft size={16} aria-hidden="true" />
           </button>
-          <button type="button" className="replay-ctl-btn" onClick={() => onStepEvent(-1)} disabled={atStart} aria-label="Previous event" title="Previous event (←)">
+          <button type="button" className="replay-ctl-btn" onClick={() => onStepEvent(-1)} disabled={atStart} aria-label="Previous event (Left arrow)">
             <ChevronLeft size={17} aria-hidden="true" />
           </button>
           <button
@@ -112,16 +114,15 @@ export function ReplayControls({
             className={`replay-ctl-play${playing ? ' is-playing' : ''}`}
             onClick={onTogglePlay}
             disabled={n === 0}
-            aria-label={playing ? 'Pause replay' : 'Play replay'}
-            title={playing ? 'Pause (Space)' : 'Play (Space)'}
+            aria-label={playing ? 'Pause replay (Space)' : 'Play replay (Space)'}
           >
             {playing ? <Pause size={17} aria-hidden="true" fill="currentColor" /> : <Play size={17} aria-hidden="true" fill="currentColor" />}
             <span>{playing ? 'Pause' : 'Play'}</span>
           </button>
-          <button type="button" className="replay-ctl-btn" onClick={() => onStepEvent(1)} disabled={atEnd} aria-label="Next event" title="Next event (→)">
+          <button type="button" className="replay-ctl-btn" onClick={() => onStepEvent(1)} disabled={atEnd} aria-label="Next event (Right arrow)">
             <ChevronRight size={17} aria-hidden="true" />
           </button>
-          <button type="button" className="replay-ctl-btn" onClick={() => onStepTurn(1)} disabled={nextTurnDisabled} aria-label="Next turn" title={nextTurnTitle}>
+          <button type="button" className="replay-ctl-btn" onClick={() => onStepTurn(1)} disabled={nextTurnDisabled} aria-label={nextTurnAria}>
             <ChevronsRight size={16} aria-hidden="true" />
           </button>
         </div>
@@ -132,8 +133,8 @@ export function ReplayControls({
               type="button"
               className={`replay-speed-btn${speed === s ? ' is-active' : ''}`}
               aria-pressed={speed === s}
+              aria-label={`Replay speed ${speedLabel(s)}`}
               onClick={() => onSpeedChange(s)}
-              title={`Replay speed ${speedLabel(s)}`}
             >
               {speedLabel(s)}
             </button>
@@ -141,14 +142,20 @@ export function ReplayControls({
         </div>
       </div>
 
-      <div className={`replay-timeline${dense ? ' is-dense' : ''}${singleTurn ? ' is-single-turn' : ''}`}>
+      <div className={`replay-timeline${dense ? ' is-dense' : ''}${singleTurn ? ' is-single-turn' : ''}${truncated ? ' is-truncated' : ''}`}>
         <div className="replay-tl-head">
           <span className="replay-tl-pos">
-            {beat ? <>Turn <strong>{beat.turn}</strong> · Event <strong>{safeIndex + 1}</strong> / {n}</> : 'No events'}
+            {beat ? (
+              <>
+                Turn <strong>{beat.turn}</strong> of {turnsTotal} · Event <strong>{safeIndex + 1}</strong> / {n}
+                {beat.enemyPhase && <span className="replay-tl-enemy-tag">Enemy turn</span>}
+                {truncated && <span className="replay-tl-partial">Partial trace</span>}
+              </>
+            ) : 'No events'}
           </span>
           {singleTurn && (
             <span className="replay-tl-hint replay-tl-single-turn">
-              1-turn clear: all {n} events resolved in Turn 1. Step events with ← / →.
+              All {n} event{n === 1 ? '' : 's'} occurred in Turn 1 · ← / → steps events.
             </span>
           )}
           <span className={`replay-tl-hint${singleTurn ? ' is-secondary' : ''}`}>
@@ -169,7 +176,7 @@ export function ReplayControls({
                       width: `${(count / Math.max(1, n)) * 100}%`,
                     }}
                     onClick={() => onSeek(t.firstBeatIndex)}
-                    title={`Turn ${t.turn} — ${count} event${count === 1 ? '' : 's'}`}
+                    aria-label={`Turn ${t.turn} — ${count} event${count === 1 ? '' : 's'}`}
                   >
                     <span>T{t.turn}</span>
                   </span>
@@ -208,12 +215,19 @@ export function ReplayControls({
               {plan.beats.map((b, i) => (
                 <span
                   key={`dot-${b.seq}`}
-                  className={`replay-dot ${toneClass(b.tone)}${i === safeIndex ? ' is-current' : ''}${b.approx ? ' is-approx' : ''}`}
+                  className={`replay-dot ${toneClass(b.tone)}${i === safeIndex ? ' is-current' : ''}${b.approx ? ' is-approx' : ''}${b.enemyPhase ? ' is-enemy' : ''}${b.enemyTurnStart ? ' is-enemy-start' : ''}`.trim()}
                   style={{ left: `${((i + 0.5) / Math.max(1, n)) * 100}%` }}
-                  title={`Turn ${b.turn} · Event ${i + 1}: ${b.label}${b.approx ? ' · Approximate modeling' : ''}`}
                   aria-hidden="true"
                 />
               ))}
+              {plan.beats.map((b, i) => (b.enemyTurnStart ? (
+                <span
+                  key={`enemy-mark-${b.seq}`}
+                  className="replay-tl-enemy-mark"
+                  style={{ left: `${((i + 0.5) / Math.max(1, n)) * 100}%` }}
+                  aria-hidden="true"
+                />
+              ) : null))}
             </div>
           </div>
         </div>
@@ -222,6 +236,7 @@ export function ReplayControls({
           <span><i className="replay-dot is-heal" aria-hidden="true" /> Heal</span>
           <span><i className="replay-dot is-status" aria-hidden="true" /> Status</span>
           <span><i className="replay-dot is-neutral is-approx" aria-hidden="true" /> Approx</span>
+          <span><i className="replay-tl-enemy-mark is-legend" aria-hidden="true" /> Enemy turn</span>
         </div>
       </div>
     </div>

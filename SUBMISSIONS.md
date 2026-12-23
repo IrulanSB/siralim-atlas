@@ -1,11 +1,11 @@
 # Shared builds — submission, moderation, voting and owner pipeline
 
-**Shared builds** is the owner-approved player-built library. It starts empty in every fresh snapshot (`public/data/sharedBuilds.json` has 0 approved builds); no builds are seeded and nothing is published automatically. In v4 the public workflow is **backend-native**: the app posts submissions, revision targets and anonymous votes directly to the `iru-api` v4 service (`POST /v1/atlas/submissions`, `POST /v1/atlas/submissions/{id}/vote`, …), backed by Cloudflare D1. Users never need a GitHub account and are never sent to a GitHub issue. GitHub issues remain only as an **admin/legacy fallback** in the owner pipeline when no API URL is configured.
+**Shared builds** is the owner-approved player-built library. It starts empty in every fresh snapshot (`public/data/sharedBuilds.json` has 0 approved builds); no builds are seeded and nothing is published automatically. In v4 the public workflow is **backend-native**: the app posts submissions, revision targets and anonymous votes directly to the `iru-api` v4 service (`POST /v1/atlas/submissions`, `POST /v1/atlas/submissions/{id}/vote`, …), backed by Cloudflare D1. Users never need a GitHub account and are never sent to a GitHub issue. GitHub issues remain only as an **admin/legacy fallback** in the owner pipeline when no API URL is configured. The owner can moderate from the pipeline CLI or from the optional local PC-only **owner console** (`tools/owner-console`, `npm run owner-console`).
 
 ## Public submission flow (v4)
 
 1. **Build or edit a Saved build** in the Workbench. Partial parties of **1–6** resolving creatures are allowed; any unfilled slot must be **pristine** (see [Quality bar and party rules](#quality-bar-and-party-rules)). Open Submit from the workspace bar **Submit** tab, the Workbench/Home build **⋯ Build actions** menu (Submit build… / Submit build for review), or a Submissions receipt's actions. The route is **`/build/<id>/submit`** with the build workspace bar; the build is fixed on this route (edit it in the Workbench or use **Edit in workbench** if you need another). `/submit` redirects to Home.
-2. **Step 1 · Describe.** Five required fields:
+2. **Step 1 · Describe.** Required fields:
 
    | Field | Rule / UI |
    | --- | --- |
@@ -15,8 +15,8 @@
    | **Short summary** | 20–160 characters for the public card |
    | **Strategy & game plan** | 80–4,000 characters (plain text) |
 
-   A collapsed **More detail (optional)** accordion holds **Turn order** (≤1,200), **Macros** (≤1,200), **Stat priorities** (≤800), **Realm depth** (optional tested RD 1–600) and **Tags** (up to 4 from the fixed 15-tag vocabulary). The same step has an optional **Supersedes** revision selector (see [Revisions](#revisions-and-resubmission)) with a live changed-fields diff against the selected published revision. Drafts persist per build in local storage while you edit. Nothing is public until you reach Submit.
-3. **Step 2 · Preview.** Shows the public card as readers will see it (In review preview, title, credit, era/band, realm depth, tags, summary, commentary, party strip), the locally computed **Simulated evidence** charts (deterministic engine; labeled Simulated, not an in-game measurement) and the **Checks** rail: Ready/blocker count and five checks — **Roster**, **Spec**, **Legal**, **Duplicate**, **Evidence**. Blockers jump to the field or step that needs attention; warnings are listed separately as reviewer-visible notes.
+   A truncated **More detail (optional)** accordion holds **Turn order** (≤1,200), **Macros** (≤1,200), **Stat priorities** (≤800), **Realm depth** (optional tested RD 1–600) and **Tags** (up to 4 from the fixed 15-tag vocabulary). The same step has an optional **Supersedes** revision selector (see [Revisions](#revisions-and-resubmission)) with a live changed-fields diff against the selected published revision. Drafts persist per build in local storage while you edit. Nothing is public until you reach Submit. The Describe panel shows one **Back to build** link and the plain-text note **"Plain text shown on the public card."** instead of a required-field banner.
+3. **Step 2 · Preview.** Shows the public card as readers will see it (In review preview, title, credit, era/band, realm depth, tags, summary, commentary, party strip), the locally computed **Simulated evidence** charts (deterministic engine; labeled Simulated, not an in-game measurement) and the **Checks** rail: Ready/blocker count (shown once) and five checks — **Roster**, **Spec**, **Legal**, **Duplicate**, **Evidence**. Blockers jump to the field or step that needs attention; warnings are listed separately as reviewer-visible notes.
 4. **Step 3 · Submit.** Summarizes the build, era/RD, Supersedes target (if any), backend status and any warnings, then renders the Cloudflare **Turnstile** widget when the backend requires it. **Submit build** / **Submit revision vN** sends `{ build, meta, turnstileToken }` directly to `POST /v1/atlas/submissions`. The button is disabled offline/without `apiBaseUrl` (`Submissions are offline — review backend is not configured`) and whenever blockers or duplicate checks fail. The first submission returns `201` with status **In review**; no GitHub issue is opened, copied or posted.
 5. **Confirmation and receipt.** The success view shows **Submission received / In review**, the title, submission ID, submitted time, revision/supersedes details, the current reviewer note (if any), status chip, total count and actions **Open submission** (public `/shared/<slug-or-id>`), **Copy link**, **Submit another**, **Back to build**. A local receipt is saved on the device (`siralim-atlas.submissions.v1`). **Revisions:** if an approved receipt exists for this build, the page offers **Submit revision vN** and auto-selects the approved target in Supersedes unless you change it.
 6. **Review.** The receipt starts as **In review** and is refreshed from `GET /v1/atlas/submissions/{id}` when the app syncs receipts (status, reviewer note, slug). Saved rows on Home and the **Submissions** panel show **In review**, **Approved**, **Needs changes** or **Declined**; Home's Shared tab lists **Approved** builds and (when the API is configured) **In review** builds with cached support and Retry. The `/shared/<slug>` page shows approved builds publicly, and pending/in-review submissions resolve by ID or slug for their submitter/anyone holding the link (no private data or internal filter codes are returned).
@@ -186,7 +186,7 @@ Statuses: `pending` (clean, waiting for first review), `in_review` (publicly **I
 ### Local storage
 
 - **Receipts:** `siralim-atlas.submissions.v1` → `{ id (submissionId), title, slugHint, slug?, buildId?, buildHash?, createdAt, revision?, supersedes?, reviewerNote?, status?, updatedAt?, snapshot? }` (max 100; malformed data ignored safely). Status starts `in-review`; `syncReceiptsWithBackend` refreshes status/reviewer note/slug from `GET /v1/atlas/submissions/{id}` (up to 12 per call) and never deletes a receipt just because the backend lacks it. An approved Shared build in the loaded shard also wins as `approved`.
-- **Drafts:** `siralim-atlas.submit-drafts.v2` stores per-build Describe drafts (no build payload); `siralim-atlas.submit-draft.v1` remains read for single-draft fallback. Backup export includes submission drafts and receipts under the local-preference namespaces (except API caches and session data); see [USAGE.md](docs/USAGE.md#settings-hub).
+- **Drafts:** `siralim-atlas.submit-drafts.v2` stores per-build Describe drafts (no build payload); `siralim-atlas.submit-draft.v1` remains read for single-draft fallback. Backup export includes submission drafts and receipts under the local-preference namespaces (except API caches and session data); see [USAGE.md](docs/USAGE.md#settings-hub-settings).
 - **Ballots and API caches:** ballot tokens live under `siralim-atlas.iru.ballots.v1:<id>`; API response caches live under `siralim-atlas.iru.*`; both are excluded from Settings backups, and Clear cached community data removes them.
 
 ## Moderation and content filter
@@ -202,6 +202,28 @@ The public `POST /v1/atlas/submissions` handler (`src/atlas.ts` + `src/filter.ts
 - **Owner actions:** list queue by status, inspect, publish/approve (with note/evidence/slug), request changes, decline, delete, merge duplicate votes/submissions, rebuild cache. `needs_changes` and `declined` are set with an optional explanation stored as `reviewer_note` and displayed on the receipt/Shared page; deletes remove votes/reactions; merging copies votes/reactions into the target and deletes the source.
 
 ## Owner pipeline
+
+### Local owner console (PC-only, optional)
+
+`npm run owner-console` starts a zero-dependency Node 18+ server (`tools/owner-console/server.mjs`) on **`http://127.0.0.1:8788/`** that wraps the live admin API and the existing pipeline. It is **never part of the Vite build, `dist/` or GitHub Pages**, binds `127.0.0.1` only, and never pushes or deploys (run `npm run deploy` separately after reviewing the local commit).
+
+- **Token and config:** reads `ADMIN_TOKEN` server-side using the same resolution order as `pipeline/iru_api.py` (env → `IRU_API_TOKEN_FILE` → `IRU_API_ADMIN_TOKEN_FILE` → default local token file `C:\Windows\Temp\opencode\iru-api\.admin-token.txt`). The token is never sent to the browser, URLs, argv or logs and is redacted from captured pipeline output. `IRU_API_URL` defaults to `https://iru-api.iru-api.workers.dev`.
+- **Read/proxy:** health, admin stats, queue by status (All / Pending / In review / Held / Needs changes / Approved / Declined), and admin submission detail enriched locally with creature/spell names and sprites; admin-only fields are shown separately from public fields.
+- **Actions (serialized, one mutation at a time):**
+
+  | Console action | Pipeline/API call | Effect |
+  | --- | --- | --- |
+  | **Approve & publish** | `python pipeline/submission_queue.py approve <id> [--note] [--slug] [--reviewer]` → `publish_submission.py --submission <id>` | Validates packet, computes Simulated evidence, writes `data/shared/approved/<slug>.json`, rebuilds `public/data/sharedBuilds.json` + `meta.json`, validates data, creates a **local git commit**, then PATCHes status `approved`. Never pushes/deploys. |
+  | **Needs changes** (note required) | `submission_queue.py needs-changes <id> --note <note>` | PATCH `needs_changes` + reviewer note. |
+  | **Decline** (note required) | `submission_queue.py reject <id> --note <note>` | PATCH `declined` + reviewer note. |
+  | **Delete** | `submission_queue.py delete <id>` | `DELETE /v1/admin/submissions/{id}` with votes/reactions. |
+  | **Merge duplicate** | `submission_queue.py merge <id> --target <target>` | Copies votes/reactions to the target and deletes the source. |
+  | **Rebuild cache** | `POST /v1/admin/rebuild-cache` | Forces pending/approved KV feed caches. |
+
+- **Security:** loopback Host check, exact Origin + `X-Owner-Console: 1` + JSON content-type on POST, strict id/slug/note/reviewer validation, 64 KiB body cap, argument-array `spawn(..., { shell: false })`, no CORS/OPTIONS, strict CSP, fixed static file whitelist, `textContent`-only rendering, token redaction. See [tools/owner-console/README.md](tools/owner-console/README.md) for options, HTTP status codes, security model and troubleshooting.
+- **Tests:** **48 Node tests** (`node --test tools/owner-console`) cover token resolution, validation, argv builders, admin client, Host/Origin/header/body checks, CSP, redaction, locking and CLI; no live API calls or real mutations are made.
+
+No backend change is required for the console: it uses the existing admin endpoints below and the existing `ADMIN_TOKEN`.
 
 ### Backend admin mode (v4, default when configured)
 
@@ -270,16 +292,17 @@ All admin routes require `Authorization: Bearer <ADMIN_TOKEN>` (or `X-Admin-Toke
 | `POST` | `/v1/admin/rebuild-cache` | Force pending + approved KV feed writes |
 | `GET` | `/v1/admin/stats` | Queue/table stats |
 
-Public endpoints are documented in [docs/BACKEND.md](docs/BACKEND.md).
+Public endpoints are documented in [docs/BACKEND.md](docs/BACKEND.md). The local owner console (`tools/owner-console`, see [tools/owner-console/README.md](tools/owner-console/README.md)) is an optional front-end over this same admin API and the pipeline scripts above; it adds no deployed backend surface.
 
 ## Tests
 
 - `src/lib/submissions.test.ts`, `src/features/submit/SubmitPage.test.ts` — packet build/validation, v2 partial parties and pristine slots, commentary bounds/cap, public text/contact rules, URLs/provenance, source decoding, slug/receipts, duplicate blocking, revisions/supersedes diff, Turnstile-aware submit flow, draft/receipt persistence.
 - `src/lib/iruApi.test.ts`, `src/lib/communitySync.test.ts`, `src/features/home/SharedBuildPage.test.ts`, `src/features/home/HomePage.test.ts` — backend client, caches, receipt sync, Shared page voting/reactions/revisions, Home segments/menus.
 - `pipeline/test_approve_submission.py` — **40 tests**: packet extraction, strict allowlists, v2 partial parties, legacy v1 six-creature requirement, null-slot/relic-bearer rejection, commentary bounds/cap, legality, CLI dry-run/write, duplicate/force/slug, revision increment, issue fetch, record shape.
-- `pipeline/test_build_shared_library.py` — **13 tests**: normalization, allowlists/lengths, optional fields, deterministic rebuild, whole-batch failure, validator checks.
+- `pipeline/test_build_shared_library.py` — **14 tests**: normalization, allowlists/lengths, optional fields, deterministic rebuild, whole-batch failure, validator checks including `signatureCreatureId` validation.
 - `pipeline/test_publish_submission.py` — **11 tests**: approve/decline/needs-changes, evidence safety, reaction snapshots, supersedes/revision history, dry-run/no-commit/no-gh, rollback, backend `--submission` paths.
 - `pipeline/test_sim_evidence.py` — **2 tests**: deterministic evidence shape and validation against `shared_fields`.
 - `pipeline/test_submission_queue.py` — **10 tests**: API-mode list/check/show/approve/status/delete/merge dispatch and legacy queue behavior.
 - `pipeline/test_iru_api.py` — **8 tests**: admin client auth/query/body/error handling (never leaks token), local token-file fallback, backend detail → packet conversion, vote-summary → reaction snapshot.
-- Full suite at v4.0.0: **1,576 Vitest tests across 122 files**; **123 Python tests** (`approve_submission` 40, `build_shared_library` 13, `extract_animations` 11, `extract_icons` 15, `extract_sprites` 13, `iru_api` 8, `publish_submission` 11, `sim_evidence` 2, `submission_queue` 10); `npm run data` validates `Validated 6609 records across 10 shards + 0 shared builds + 1003 scenarios`; browser smoke suite 23 checks; optional backend `iru-api` 140 tests. There is no CI.
+- `tools/owner-console/lib.test.mjs` + `server.test.mjs` — **48 Node tests** (`node --test tools/owner-console`): token resolution precedence, API URL/port/Python selection, id/slug/reviewer/note validation, argv builders (no shell, single-element notes, injection rejection), admin client, lookups/enrichment, process capture/tails, static MIME/CSP, Host/Origin/custom-header/CSRF checks, body limits, unknown actions, action plumbing, upstream error redaction, concurrency locking and CLI parsing. No live API calls or real mutations.
+- Full suite at v4.1.0: **1,682 Vitest tests across 133 files**; **48 owner-console Node tests**; **124 Python tests** (`approve_submission` 40, `build_shared_library` 14, `extract_animations` 11, `extract_icons` 15, `extract_sprites` 13, `iru_api` 8, `publish_submission` 11, `sim_evidence` 2, `submission_queue` 10); `npm run data` validates `Validated 6609 records across 10 shards + 0 shared builds + 1003 scenarios`; browser smoke suite 23 checks; tutorial verification **205/205**; optional backend `iru-api` 140 tests. There is no CI and no GitHub Releases.

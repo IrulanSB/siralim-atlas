@@ -1414,7 +1414,102 @@
 }
 
 /* --------------------------------------------------------------------------
-   Responsive — narrow container (stage is container) + stacked mobile
+   Shell + accessible playback controls (controls sit OUTSIDE the aria-hidden
+   decorative stage so they stay focusable and readable).
+   -------------------------------------------------------------------------- */
+.ols-shell {
+  --ols-brass: var(--gold, #c0a25c);
+  --ols-brass-bright: var(--gold-bright, #e2c47a);
+  --ols-ink: var(--ink, #e6e9e0);
+  --ols-soft: var(--ink-soft, #c4c9bc);
+  --ols-muted: var(--muted, #99a190);
+  --ols-faint: var(--faint, #6f7768);
+  --ols-line: rgba(176, 170, 140, 0.18);
+  --ols-line-strong: rgba(176, 170, 140, 0.3);
+  --ols-panel: #101410;
+  --ols-inset: #0a0d0a;
+  --ols-mono: var(--font-mono, 'Cascadia Code', Consolas, monospace);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+.ols-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+  font-family: var(--ols-mono);
+}
+.ols-controls-state {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  color: var(--ols-muted);
+}
+.ols-controls-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.ols-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--ols-line-strong);
+  border-radius: 2px;
+  background: #11160f;
+  color: var(--ols-soft);
+  font-family: var(--ols-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.ols-ctrl-btn svg { flex: none; display: block; }
+.ols-ctrl-btn:hover:not(:disabled) {
+  border-color: var(--ols-brass);
+  color: var(--ols-brass-bright);
+  background: #151b12;
+}
+.ols-ctrl-btn:active:not(:disabled) { background: #1a2115; }
+.ols-ctrl-btn.is-on {
+  border-color: var(--ols-brass-bright);
+  background: rgba(192, 162, 92, 0.18);
+  color: var(--ols-brass-bright);
+}
+.ols-ctrl-btn:focus-visible {
+  outline: 2px solid var(--ols-brass-bright);
+  outline-offset: 1px;
+}
+.ols-ctrl-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* --------------------------------------------------------------------------
+   Responsive — narrow container (stage is container), medium/wide desktop
+   theatre (>=721px viewports; container queries on the stage), and the
+   stacked phone layout (<=720px).
    -------------------------------------------------------------------------- */
 @container (max-width: 380px) {
   .ols-bay {
@@ -1455,50 +1550,424 @@
   .ols-variants-text { font-size: 11px; }
 }
 
+/* Desktop theatre: medium containers (440–679px) fill the 240–340px stage. */
+@media (min-width: 721px) {
+  @container (min-width: 440px) {
+    .ols-bay {
+      grid-template-columns: minmax(190px, 27%) 100px minmax(0, 1fr);
+      gap: 6px;
+    }
+    .ols-matrix { width: calc((100% - 12px) * 0.27); left: 0; top: 0; bottom: 0; gap: 3px; padding: 4px; }
+    .ols-party { gap: 3px; }
+    .ols-tile-num { font-size: 11px; left: 3px; top: 2px; }
+    .ols-tile-sprite,
+    .ols-tile-incoming { width: 38px; height: 38px; top: 45%; }
+    .ols-tile-partner { width: 20px; height: 20px; right: 2px; bottom: 13px; }
+    .ols-tile-partner .ols-sprite-img { width: 17px; height: 17px; }
+    .ols-tile-partner .ols-monogram { font-size: 11px; }
+    .ols-plus { font-size: 11px; left: -5px; top: -6px; }
+    .ols-tile-relic { width: 15px; height: 15px; right: 2px; top: 2px; padding: 1px; }
+    .ols-tile-strip { left: 3px; right: 3px; bottom: 3px; height: 9px; gap: 1.5px; }
+    .ols-cell { height: 9px; font-size: 8px; }
+    .ols-cell-a { width: 16px; }
+    .ols-cell-g { width: 5px; }
+    .ols-cell-t,
+    .ols-cell-n { width: 9px; }
+    .ols-hub { gap: 4px; }
+    .ols-hub-ring { width: 80px; height: 80px; }
+    .ols-hub-pct { font-size: 30px; padding: 1px 4px; }
+    .ols-hub-pct small { font-size: 12px; }
+    .ols-segs { width: 64px; height: 5px; gap: 1.5px; }
+    .ols-hub-cap { max-width: 88px; font-size: 11px; }
+    .ols-bench { gap: 2px; padding: 0 2px; }
+    .ols-bench-top { height: 24px; gap: 4px; align-items: center; }
+    .ols-bench-label {
+      font-size: 11px;
+      line-height: 1.05;
+      white-space: normal;
+      overflow: hidden;
+      text-overflow: clip;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow-wrap: anywhere;
+    }
+    .ols-verdict { height: 16px; padding: 0 4px; font-size: 11px; }
+    .ols-verdict .ols-status { font-size: 10px; padding: 1px 3px; }
+    .ols-bench-body { grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); gap: 3px; }
+    .ols-pan { max-height: none; padding: 4px 5px; gap: 5px; }
+    .ols-pan-well { width: 38px; height: 38px; }
+    .ols-pan-well .ols-sprite-img { width: 36px; height: 36px; }
+    .ols-pan-well .ols-monogram { width: 35px; height: 35px; font-size: 13px; }
+    .ols-pan-well .ols-glyph { font-size: 15px; }
+    .ols-pan-text { gap: 2px; }
+    .ols-pan-text b {
+      font-size: 12px;
+      line-height: 1.08;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+    .ols-pan-text em { font-size: 11px; }
+    .ols-causal svg { width: 14px; height: 16px; }
+    .ols-bench-foot { height: 15px; font-size: 11px; }
+    .ols-bench-cap { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.15; }
+    .ols-mini { height: 16px; gap: 3px; }
+    .ols-mini-slot { width: 18px; height: 16px; }
+    .ols-mini-slot .ols-sprite-img,
+    .ols-mini-slot .ols-monogram { width: 14px; height: 14px; }
+    .ols-status-card { max-height: none; padding: 4px 6px; gap: 6px; }
+    .ols-status-card .ols-pan-well { width: 38px; height: 38px; }
+    .ols-status-card .ols-pan-text b { font-size: 12px; }
+    .ols-bench-body.is-merge { max-height: none; gap: 8px; }
+    .ols-merge-chip { width: 20px; height: 20px; font-size: 12px; }
+    .ols-merge-out { width: 22px; height: 22px; font-size: 13px; }
+    .ols-rb-cell { font-size: 11px; padding: 0 7px 2px; }
+    .ols-ribbon-track { gap: 3px; }
+    .ols-lane { gap: 4px; padding: 0 4px; }
+    .ols-lane-key { width: 12px; height: 12px; font-size: 9px; }
+    .ols-lane-track { height: 4px; }
+    .ols-lane-label { font-size: 11px; letter-spacing: 0.02em; }
+    .ols-rail { font-size: 11px; }
+    .ols-scan { animation-name: ols-scan-mid; }
+  }
+  @keyframes ols-scan-mid {
+    0% { transform: translateY(0); opacity: 0; }
+    12% { opacity: 1; }
+    88% { opacity: 1; }
+    100% { transform: translateY(170px); opacity: 0; }
+  }
+
+  /* Desktop theatre: wide containers (>=900px, e.g. 1234px at 1440 viewport). */
+  @container (min-width: 900px) {
+    .ols-rail { font-size: 12px; gap: 10px; letter-spacing: 0.06em; }
+    .ols-pool { gap: 6px; }
+    .ols-pool-icon { width: 15px; height: 15px; }
+    .ols-variants { gap: 7px; }
+    .ols-vpins { gap: 3px; }
+    .ols-vpin { width: 15px; height: 15px; font-size: 9px; border-radius: 2px; }
+    .ols-ribbon-track { gap: 4px; padding: 0 4px; }
+    .ols-rb-cell { font-size: 12px; padding: 0 11px 3px; gap: 5px; border-radius: 2px; }
+    .ols-rb-tick { font-size: 12px; }
+    .ols-ribbon-marker { height: 3px; }
+    .ols-lanes { gap: 6px; }
+    .ols-lane { gap: 7px; padding: 0 7px; border-radius: 2px; }
+    .ols-lane-key { width: 19px; height: 19px; font-size: 10px; border-radius: 2px; }
+    .ols-lane-track { flex: 1 1 36px; height: 5px; min-width: 24px; border-radius: 2px; }
+    .ols-lane-pin { width: 3px; height: 11px; top: -3px; }
+    .ols-lane-label { font-size: 12px; letter-spacing: 0.04em; }
+
+    .ols-bay {
+      grid-template-columns: 28.5% 14.5% minmax(0, 1fr);
+      gap: 10px;
+    }
+    .ols-matrix {
+      width: calc((100% - 20px) * 0.285 + 4px);
+      left: 0;
+      top: 0;
+      bottom: 0;
+      gap: 4px;
+      padding: 5px;
+    }
+    .ols-matrix-row { gap: 4px; }
+    .ols-link-base { stroke-width: 1.4; }
+    .ols-link-dash { stroke-width: 1.8; }
+
+    .ols-party { gap: 4px; }
+    .ols-tile { border-radius: 2px; }
+    .ols-tile-num { font-size: 12px; left: 4px; top: 3px; }
+    .ols-tile-sprite,
+    .ols-tile-incoming { width: 56px; height: 56px; top: 45%; }
+    .ols-tile-partner { width: 26px; height: 26px; right: 4px; bottom: 18px; border-radius: 2px; }
+    .ols-tile-partner .ols-sprite-img { width: 22px; height: 22px; }
+    .ols-tile-partner .ols-monogram { font-size: 12px; }
+    .ols-plus { font-size: 12px; left: -6px; top: -8px; }
+    .ols-tile-relic { width: 21px; height: 21px; right: 4px; top: 4px; padding: 2px; border-radius: 2px; }
+    .ols-relic-letter { font-size: 12px; }
+    .ols-tile-strip { left: 4px; right: 4px; bottom: 4px; height: 12px; gap: 2px; }
+    .ols-cell { height: 12px; font-size: 9px; border-radius: 1px; }
+    .ols-cell-a { width: 21px; }
+    .ols-cell-g { width: 7px; }
+    .ols-cell-t,
+    .ols-cell-n { width: 12px; }
+    .ols-lock-tag { right: 4px; bottom: 4px; padding: 2px 4px; font-size: 11px; }
+    .ols-scan { animation-name: ols-scan-wide; }
+
+    .ols-hub { gap: 5px; }
+    .ols-hub-ring { width: 122px; height: 122px; transform: translate(-50%, -54%); }
+    .ols-hub-pct { font-size: 40px; padding: 2px 6px; border-radius: 2px; }
+    .ols-hub-pct small { font-size: 14px; }
+    .ols-segs { width: 94px; height: 7px; gap: 2px; }
+    .ols-hub-cap { max-width: 122px; font-size: 12px; letter-spacing: 0.1em; }
+
+    .ols-bench { gap: 4px; padding: 0 2px; }
+    .ols-bench-top { height: 20px; gap: 6px; }
+    .ols-bench-label { font-size: 11px; letter-spacing: 0.06em; }
+    .ols-verdict { height: 20px; padding: 0 7px; font-size: 12px; gap: 4px; border-radius: 2px; }
+    .ols-verdict .ols-status { font-size: 10px; padding: 2px 4px; }
+    .ols-bench-body { grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr); gap: 6px; }
+    .ols-pan { max-height: none; padding: 6px 9px; gap: 9px; border-radius: 2px; }
+    .ols-pan-well { width: 56px; height: 56px; border-radius: 2px; }
+    .ols-pan-well .ols-sprite-img { width: 52px; height: 52px; }
+    .ols-pan-well .ols-monogram { width: 50px; height: 50px; font-size: 18px; }
+    .ols-glyph { font-size: 20px; }
+    .ols-glyph.is-gem,
+    .ols-glyph.is-order,
+    .ols-glyph.is-empty { font-size: 20px; }
+    .ols-relic-img.is-lg { width: 44px; height: 44px; }
+    .ols-pan-text { gap: 4px; }
+    .ols-pan-text b { font-size: 14px; line-height: 1.15; }
+    .ols-pan-text em { font-size: 12px; line-height: 1.25; -webkit-line-clamp: 3; }
+    .ols-causal svg { width: 20px; height: 22px; }
+    .ols-bench-foot { height: 18px; font-size: 12px; }
+    .ols-bench-body.is-press .ols-pan-cur { animation-name: ols-jaw-left-wide; }
+    .ols-bench-body.is-press .ols-pan-cand { animation-name: ols-jaw-right-wide; }
+    .ols-mini { height: 20px; gap: 4px; }
+    .ols-mini-slot { width: 22px; height: 20px; }
+    .ols-mini-slot .ols-sprite-img,
+    .ols-mini-slot .ols-monogram { width: 18px; height: 18px; }
+    .ols-mini-n { font-size: 9px; }
+
+    .ols-status-card { max-height: none; padding: 8px 12px; gap: 10px; border-radius: 2px; }
+    .ols-status-card .ols-pan-well { width: 52px; height: 52px; }
+    .ols-status-card .ols-pan-text b { font-size: 14px; }
+    .ols-bench-body.is-merge { max-height: none; gap: 12px; border-radius: 2px; }
+    .ols-merge-chips { gap: 4px; }
+    .ols-merge-chip { width: 26px; height: 26px; font-size: 13px; border-radius: 2px; }
+    .ols-merge-arrow { font-size: 16px; }
+    .ols-merge-out { width: 28px; height: 28px; font-size: 16px; }
+
+    .ols-rail-bottom { gap: 16px; }
+    .ols-evaluated,
+    .ols-focus { font-size: 12px; }
+  }
+  @keyframes ols-scan-wide {
+    0% { transform: translateY(0); opacity: 0; }
+    12% { opacity: 1; }
+    88% { opacity: 1; }
+    100% { transform: translateY(184px); opacity: 0; }
+  }
+  @keyframes ols-jaw-left-wide {
+    0% { transform: translateX(0); }
+    32% { transform: translateX(22px); }
+    58% { transform: translateX(22px); }
+    100% { transform: translateX(0); }
+  }
+  @keyframes ols-jaw-right-wide {
+    0% { transform: translateX(0); }
+    32% { transform: translateX(-22px); }
+    58% { transform: translateX(-22px); }
+    100% { transform: translateX(0); }
+  }
+}
+
+/* Phone (<=720px): stacked readable theatre — ribbon, hub + lanes, 3x2 bay,
+   Swap Bench card under it, result/status line. */
 @media (max-width: 720px) {
+  .ols-shell { gap: 5px; }
+  .ols-controls { gap: 4px; }
+  .ols-controls-state { flex: 1 1 100%; font-size: 11px; height: 15px; line-height: 15px; }
+  .ols-controls-btns { flex: 1 1 100%; gap: 4px; }
+  .ols-ctrl-btn { flex: 1 1 0; height: 36px; min-height: 36px; padding: 0 6px; font-size: 12px; gap: 4px; }
+
   .ols {
+    display: grid;
+    grid-template-columns: 118px minmax(0, 1fr);
+    grid-template-rows: auto 24px 62px 92px 94px auto;
+    grid-template-areas:
+      "rail rail"
+      "ribbon ribbon"
+      "hub lanes"
+      "party party"
+      "bench bench"
+      "bottom bottom";
+    column-gap: 5px;
+    row-gap: 3px;
     flex: 0 0 auto;
     width: 100%;
     max-width: 100%;
-    height: 168px;
-    grid-template-rows: 11px 22px 13px minmax(0, 1fr) 11px;
-    padding: 3px 4px;
+    height: auto;
+    min-height: 0;
+    padding: 4px 6px;
+    font-size: 12px;
   }
-  .ols-rail { font-size: 11px; }
-  .ols-lane-label { font-size: 11px; }
+  .ols-rail-top { grid-area: rail; height: auto; min-height: 18px; font-size: 10px; letter-spacing: 0.02em; flex-wrap: wrap; row-gap: 2px; white-space: normal; }
+  .ols-rail-bottom { grid-area: bottom; height: auto; min-height: 16px; font-size: 11px; gap: 2px; align-items: stretch; white-space: normal; flex-direction: column; }
+  .ols-pool { flex: 1 1 auto; min-width: 0; gap: 3px; font-size: 10px; }
+  .ols-pool-text { font-size: 10px; }
+  .ols-pool-icon { width: 13px; height: 13px; }
+  .ols-pool-text { white-space: normal; line-height: 1.15; overflow: visible; text-overflow: clip; }
+  .ols-variants { flex: 0 0 auto; }
+  .ols-variants-text { display: none; }
+  .ols-vpins { gap: 1.5px; }
+  .ols-vpin { width: 12px; height: 12px; font-size: 8px; }
+
+  .ols-ribbon { grid-area: ribbon; height: 24px; }
+  .ols-rb-cell { font-size: 12px; padding: 0 8px 2px; gap: 4px; }
+  .ols-rb-tick { font-size: 12px; }
+  .ols-ribbon-track { gap: 2px; padding: 0 2px; }
+  .ols-rb-label { white-space: nowrap; }
+
+  .ols-bay { display: contents; }
+  .ols-matrix,
+  .ols-links { display: none; }
+
+  .ols-hub {
+    grid-area: hub;
+    height: 62px;
+    gap: 2px;
+    justify-content: center;
+  }
+  .ols-hub-ring { width: 54px; height: 54px; transform: translate(-50%, -54%); }
+  .ols-hub-pct { font-size: 26px; padding: 1px 3px; border-radius: 2px; }
+  .ols-hub-pct small { font-size: 11px; }
+  .ols-segs { width: 54px; height: 5px; gap: 1.5px; }
+  .ols-hub-cap { max-width: 100px; font-size: 10px; letter-spacing: 0.08em; }
+
+  .ols-lanes {
+    grid-area: lanes;
+    height: 62px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .ols-lane {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: auto;
+    padding: 1px 4px 6px;
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .ols-lane-key { flex: none; width: 13px; height: 13px; font-size: 8px; }
+  .ols-lane-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 10px;
+    line-height: 1.05;
+    letter-spacing: 0;
+    white-space: normal;
+    overflow: hidden;
+    text-overflow: clip;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .ols-lane-track {
+    position: absolute;
+    left: 3px;
+    right: 3px;
+    bottom: 2px;
+    height: 3px;
+    min-width: 0;
+    flex: none;
+  }
+  .ols-lane-pin { top: -1.5px; height: 6px; width: 2px; }
+
+  .ols-party { grid-area: party; height: 92px; gap: 3px; }
   .ols-tile-sprite,
-  .ols-tile-incoming { width: 26px; height: 26px; top: 45%; }
-  .ols-cell { height: 6.5px; }
-  .ols-tile-strip { height: 6.5px; bottom: 2px; }
-  .ols-pan { max-height: 56px; }
-  .ols-bench-body.is-merge { max-height: 56px; }
-  .ols-status-card { max-height: 56px; }
-  .ols-pan-well { width: 30px; height: 30px; }
-  .ols-pan-well .ols-sprite-img { width: 28px; height: 28px; }
-  .ols-pan-text b { font-size: 11px; }
-  .ols-pan-text em { font-size: 11px; }
-  .ols-mini { height: 14px; }
-  .ols-mini-slot { width: 15px; height: 14px; }
-  .ols-mini-slot .ols-sprite-img,
-  .ols-mini-slot .ols-monogram { width: 12px; height: 12px; }
-  .ols-bench-top { height: 10px; }
-  .ols-verdict { height: 10px; font-size: 11px; }
-  .ols-bench-foot { height: 9px; font-size: 11px; }
+  .ols-tile-incoming { width: 32px; height: 32px; top: 39%; }
+  .ols-tile-num { font-size: 11px; left: 3px; top: 2px; }
+  .ols-tile-partner { width: 17px; height: 17px; right: 2px; bottom: 11px; }
+  .ols-tile-partner .ols-sprite-img { width: 14px; height: 14px; }
+  .ols-tile-partner .ols-monogram { font-size: 9px; }
+  .ols-plus { font-size: 10px; left: -4px; top: -6px; }
+  .ols-tile-relic { width: 14px; height: 14px; right: 2px; top: 2px; padding: 1px; }
+  .ols-relic-letter { font-size: 10px; }
+  .ols-tile-strip { left: 3px; right: 3px; bottom: 2px; height: 8.5px; gap: 1.5px; }
+  .ols-cell { height: 8.5px; font-size: 8px; }
+  .ols-cell-a { width: 15px; }
+  .ols-cell-g { width: 5px; }
+  .ols-cell-t,
+  .ols-cell-n { width: 9px; }
+  .ols-lock-tag { font-size: 10px; padding: 1px 3px; }
+
+  .ols-bench { grid-area: bench; height: 94px; gap: 2px; padding: 0 1px; overflow: hidden; }
+  .ols-bench-top { height: 22px; gap: 4px; align-items: center; }
+  .ols-bench-label {
+    font-size: 10px;
+    line-height: 1.05;
+    letter-spacing: 0.02em;
+    white-space: normal;
+    overflow: hidden;
+    text-overflow: clip;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+  .ols-verdict { height: 17px; padding: 0 5px; font-size: 12px; gap: 3px; }
+  .ols-verdict .ols-status { font-size: 9px; padding: 1px 2px; }
+  .ols-bench-body { grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr); gap: 2px; }
+  .ols-pan { max-height: none; padding: 2px 4px; gap: 5px; align-items: center; border-radius: 2px; }
+  .ols-pan-well { width: 34px; height: 34px; border-radius: 2px; }
+  .ols-pan-well .ols-sprite-img { width: 32px; height: 32px; }
+  .ols-pan-well .ols-monogram { width: 31px; height: 31px; font-size: 12px; }
+  .ols-glyph { font-size: 15px; }
+  .ols-glyph.is-gem,
+  .ols-glyph.is-order,
+  .ols-glyph.is-empty { font-size: 15px; }
+  .ols-relic-img.is-lg { width: 28px; height: 28px; }
+  .ols-pan-text { gap: 1px; }
+  .ols-pan-text b {
+    font-size: 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.08;
+  }
+  .ols-pan-text em { font-size: 11px; line-height: 1.12; -webkit-line-clamp: 2; }
+  .ols-causal svg { width: 12px; height: 14px; }
+  .ols-bench-foot { height: 28px; font-size: 12px; align-items: center; }
+  .ols-bench-cap {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.15;
+    font-size: 12px;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .ols-mini { display: none; }
+  .ols-status-card { max-height: none; padding: 4px 6px; gap: 6px; border-radius: 2px; }
+  .ols-status-card .ols-pan-well { width: 34px; height: 34px; }
+  .ols-status-card .ols-pan-text b { font-size: 12px; }
+  .ols-bench-body.is-merge { max-height: none; gap: 8px; border-radius: 2px; }
+  .ols-merge-chip { width: 20px; height: 20px; font-size: 12px; }
+  .ols-merge-arrow { font-size: 13px; }
+  .ols-merge-out { width: 22px; height: 22px; font-size: 13px; }
+
+  .ols-evaluated { flex: none; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .ols-focus {
+    flex: none;
+    min-width: 0;
+    white-space: normal;
+    text-align: left;
+    display: block;
+    overflow: visible;
+    overflow-wrap: anywhere;
+  }
   .ols-scan { animation-name: ols-scan-tall; }
   @keyframes ols-scan-tall {
     0% { transform: translateY(0); opacity: 0; }
     12% { opacity: 1; }
     88% { opacity: 1; }
-    100% { transform: translateY(99px); opacity: 0; }
+    100% { transform: translateY(100px); opacity: 0; }
   }
 }
 
-/* Integration helper: if the parent keeps .opt-orb-panel flex row, the stage
-   sits flush where the 132px orb used to be and shrinks before the copy column. */
-.opt-orb-panel > .ols {
+/* Integration helper for legacy orb-panel shells. */
+.opt-orb-panel > .ols-shell > .ols {
   margin: -2px 0;
   align-self: center;
 }
 @media (max-width: 720px) {
-  .opt-orb-panel > .ols { margin: 0; align-self: stretch; }
+  .opt-orb-panel > .ols-shell > .ols { margin: 0; align-self: stretch; }
 }

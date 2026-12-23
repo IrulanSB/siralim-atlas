@@ -4,7 +4,6 @@
    hover/keyboard focus. Group headers are plain non-interactive elements. */
 import { memo, useRef, type CSSProperties } from 'react';
 import { Anvil, ChevronRight, Compass, Gem, Star } from 'lucide-react';
-import { GameIcon } from '../../components/GameIcon';
 import { CreatureSprite } from '../../components/ui';
 import { classColor, formatNumber } from '../../lib/format';
 import { hasGameIcon } from '../../lib/gameIcons';
@@ -12,7 +11,7 @@ import type { ArtifactMod, CardSet, Creature, GemProp, Perk, Relic, Spec, Spell,
 import { creatureHasStats, firstLetter } from './codexSearch';
 import { traitPreviewSource } from './codexTraitPreview';
 import {
-  CodexClassBadge, CodexSourceCount, Highlight, PerkBadges, SlotTags,
+  CodexClassBadge, CodexGameIcon, CodexSourceCount, Highlight, PerkBadges, SlotTags,
 } from './CodexBits';
 import {
   TraitPreviewCard, TraitPreviewPortal, useTraitPreview,
@@ -52,7 +51,7 @@ export function stagger(index: number): CSSProperties {
 
 function FavMark() {
   return (
-    <span className="codex-fav-ind" title="Favorite">
+    <span className="codex-fav-ind">
       <Star size={12} fill="currentColor" aria-hidden="true" />
       <span className="sr-only">Favorite</span>
     </span>
@@ -138,9 +137,9 @@ function CreatureGridHead() {
     <div className="codex-grid-head" role="row">
       <span role="columnheader" className="codex-cg-h-name">Creature</span>
       {MINI_STATS.map((stat) => (
-        <span key={stat.key} role="columnheader" className="codex-cg-h-stat" title={stat.name}>{stat.label}</span>
+        <span key={stat.key} role="columnheader" className="codex-cg-h-stat">{stat.label}</span>
       ))}
-      <span role="columnheader" className="codex-cg-h-stat codex-cg-h-total" title="Total base stats">Total</span>
+      <span role="columnheader" className="codex-cg-h-stat codex-cg-h-total">Total</span>
       <span role="columnheader" className="codex-cg-h-trait">Trait</span>
     </div>
   );
@@ -148,6 +147,7 @@ function CreatureGridHead() {
 
 function CreatureRow({ creature, index, tokens, favorite, trait, statMax, onOpen }: CreatureRowProps) {
   const preview = useTraitPreview();
+  const rowRef = useRef<HTMLDivElement>(null);
   const stats = creatureHasStats(creature) ? creature.baseStats : null;
   const accent = creature.klass ? classColor(creature.klass) : 'var(--gold)';
   const traitName = creature.traitName || trait?.name || '';
@@ -167,11 +167,12 @@ function CreatureRow({ creature, index, tokens, favorite, trait, statMax, onOpen
     if (trait) onOpen({ tab: 'traits', id: trait.id });
     else onOpen({ tab: 'creatures', id: creature.id });
   };
-  const traitTrigger = preview.triggerHandlers();
+  const traitTrigger = preview.triggerHandlers(() => rowRef.current);
 
   return (
     <>
       <div
+        ref={rowRef}
         data-letter={firstLetter(creature.name)}
         className={`codex-row codex-creature-row${creature.isNew2_0 ? ' is-new' : ''}${stats ? '' : ' is-statless'}${favorite ? ' is-favorite' : ''}`}
         style={{ ...stagger(index), '--row-accent': accent } as CSSProperties}
@@ -220,7 +221,6 @@ function CreatureRow({ creature, index, tokens, favorite, trait, statMax, onOpen
                 key={stat.key}
                 role="cell"
                 className="codex-cg-stat"
-                title={`${stat.name}: ${formatNumber(stats[stat.key])}`}
                 aria-label={`${stat.name} ${stats[stat.key]}`}
               >
                 <b className="codex-cg-num">{formatNumber(stats[stat.key])}</b>
@@ -232,7 +232,6 @@ function CreatureRow({ creature, index, tokens, favorite, trait, statMax, onOpen
             <span
               role="cell"
               className="codex-cg-stat is-total"
-              title={`Total: ${formatNumber(stats.total)}`}
               aria-label={`Total ${stats.total}`}
             >
               <b className="codex-cg-num">{formatNumber(stats.total)}</b>
@@ -263,7 +262,7 @@ function CreatureRow({ creature, index, tokens, favorite, trait, statMax, onOpen
           </span>
           <span className="codex-cg-trait-meta">
             {showMaterialIcon && (
-              <GameIcon kind="material" id={materialId || materialName} size={12} label={materialName} />
+              <CodexGameIcon kind="material" id={materialId || materialName} size={12} label={materialName} />
             )}
             <span>
               <Highlight text={materialName || 'No material recorded'} tokens={tokens} />
@@ -281,9 +280,6 @@ function CreatureRow({ creature, index, tokens, favorite, trait, statMax, onOpen
             materialName={materialName}
             materialId={materialId}
             source={source}
-            onOpenTrait={trait ? openTrait : undefined}
-            onOpenCreature={openCreature}
-            onClose={preview.close}
           />
         </TraitPreviewPortal>
       ) : null}
@@ -371,7 +367,6 @@ function TraitRow({
   trait, index, tokens, favorite, isKnownCreature, ownerCreature, onOpen,
 }: TraitRowProps) {
   const preview = useTraitPreview();
-  const titleRef = useRef<HTMLSpanElement>(null);
   const owner = traitOwnerInfo(trait.creature, isKnownCreature);
   const source = traitPreviewSource(trait);
   const materialId = trait.materialId || trait.materialName || '';
@@ -380,13 +375,7 @@ function TraitRow({
     preview.close();
     onOpen({ tab: 'traits', id: trait.id });
   };
-  const openOwner = ownerCreature
-    ? () => {
-      preview.close();
-      onOpen({ tab: 'creatures', id: ownerCreature.id });
-    }
-    : undefined;
-  const triggerHandlers = preview.triggerHandlers((current) => titleRef.current ?? current);
+  const triggerHandlers = preview.triggerHandlers();
 
   return (
     <>
@@ -402,7 +391,7 @@ function TraitRow({
         {...triggerHandlers}
       >
         <span className="codex-row-top">
-          <span className="codex-row-title" ref={titleRef}>
+          <span className="codex-row-title">
             <Highlight text={trait.name} tokens={tokens} />
           </span>
           {favorite && <FavMark />}
@@ -420,7 +409,7 @@ function TraitRow({
             <span className="codex-meta-item">
               <span className="codex-k">Material</span>
               {showMaterialIcon && (
-                <GameIcon kind="material" id={materialId} size={14} label={trait.materialName} />
+                <CodexGameIcon kind="material" id={materialId} size={14} label={trait.materialName} />
               )}
               <Highlight text={trait.materialName} tokens={tokens} />
             </span>
@@ -440,9 +429,6 @@ function TraitRow({
             materialName={trait.materialName}
             materialId={trait.materialId}
             source={source}
-            onOpenTrait={openTrait}
-            onOpenCreature={openOwner}
-            onClose={preview.close}
           />
         </TraitPreviewPortal>
       ) : null}
@@ -524,7 +510,7 @@ function SpellResultsInner({ items, tokens, favorites, onOpen }: ResultListProps
                 {roleBadges.map((badge) => (
                   <span key={badge.label} className={`mini-tag mini-${badge.tone}`}>{badge.label}</span>
                 ))}
-                <span className={`mini-tag mini-${coverageBadge.tone}`} title={coverageBadge.title}>{coverageBadge.label}</span>
+                <span className={`mini-tag mini-${coverageBadge.tone}`}>{coverageBadge.label}</span>
               </span>
             </span>
             <span className="codex-row-text clamp-2"><Highlight text={spell.text} tokens={tokens} /></span>
@@ -583,7 +569,7 @@ function MaterialResultsInner({ items, tokens, favorites, onOpen }: ResultListPr
             {group !== 'slot' && (
               <span className="codex-card-sub codex-card-material">
                 {mod.materialName && (
-                  <GameIcon kind="material" id={mod.materialName} size={16} label={mod.materialName} />
+                  <CodexGameIcon kind="material" id={mod.materialName} size={16} label={mod.materialName} />
                 )}
                 <span className="codex-card-material-text">
                   <span className="codex-k">Material</span>
@@ -599,7 +585,7 @@ function MaterialResultsInner({ items, tokens, favorites, onOpen }: ResultListPr
               <span className="codex-inline-tags">
                 {mod.stats.map((stat) => (
                   <span className="mini-tag codex-stat-tag" key={stat}>
-                    <GameIcon kind="stat" id={stat} size={12} label={stat} />
+                    <CodexGameIcon kind="stat" id={stat} size={12} label={stat} />
                     {stat}
                   </span>
                 ))}
@@ -643,7 +629,7 @@ function GemResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<G
                 {gem.god ? (
                   <>
                     {' · '}
-                    <GameIcon kind="emblem" id={gem.god} size={14} label={gem.god} animate="hover" className="codex-inline-gi" />
+                    <CodexGameIcon kind="emblem" id={gem.god} size={14} label={gem.god} animate="hover" className="codex-inline-gi" />
                     {gem.god}
                   </>
                 ) : ''}
@@ -696,10 +682,10 @@ function RelicResultsInner({ items, tokens, favorites, onOpen }: ResultListProps
         >
           <span className="codex-card-top">
             <span className="codex-relic-identity">
-              <GameIcon kind="relic" id={relic.id} size={28} animate="hover" label={relic.name} />
+              <CodexGameIcon kind="relic" id={relic.id} size={28} animate="hover" label={relic.name} />
               <span className="codex-relic-god">
                 {relic.god && (
-                  <GameIcon kind="emblem" id={relic.god} size={15} animate="hover" label={relic.god} />
+                  <CodexGameIcon kind="emblem" id={relic.god} size={15} animate="hover" label={relic.god} />
                 )}
                 <span>God · {relic.god || 'Not documented'}</span>
               </span>
@@ -714,7 +700,7 @@ function RelicResultsInner({ items, tokens, favorites, onOpen }: ResultListProps
           {relic.ranks.length > 0 && (
             <span className="codex-relic-preview" aria-label="Representative rank effects">
               {representativeRanks(relic.ranks).map((rank) => (
-                <span className="codex-relic-preview-row" key={rank.rank} title={rank.text}>
+                <span className="codex-relic-preview-row" key={rank.rank}>
                   <b>R{rank.rank}</b>
                   <span className="clamp-2"><Highlight text={rank.text} tokens={tokens} /></span>
                 </span>
@@ -754,7 +740,7 @@ function SpecResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<
         >
           <span className="codex-spec-head">
             <span className="codex-spec-stamp has-icon" aria-hidden="true">
-              <GameIcon kind="spec" id={spec.id} size={30} animate="hover" label={spec.name} />
+              <CodexGameIcon kind="spec" id={spec.id} size={30} animate="hover" label={spec.name} />
             </span>
             <span className="codex-spec-headmain">
               <span className="codex-card-title">
@@ -765,7 +751,7 @@ function SpecResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<
                 {spec.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
                 {spec.isChallenge && <span className="mini-tag mini-red">Challenge</span>}
                 {!spec.starterAllowed && <span className="mini-tag">Not starter-eligible</span>}
-                <span className="mini-tag codex-spec-code" title="Specialization stamp">{spec.abbreviation || specStamp(spec)}</span>
+                <span className="mini-tag codex-spec-code">{spec.abbreviation || specStamp(spec)}</span>
               </span>
             </span>
           </span>
@@ -814,7 +800,7 @@ function PerkResultsInner({ items, tokens, favorites, onOpen }: ResultListProps<
           <span className="codex-row-text clamp-3"><Highlight text={perk.text} tokens={tokens} /></span>
           <span className="codex-row-foot">
             <span className="codex-spec-tag">
-              <GameIcon kind="spec" id={perk.specName} size={14} label={perk.specName} />
+              <CodexGameIcon kind="spec" id={perk.specName} size={14} label={perk.specName} />
               {perk.specName}
             </span>
             <span className="codex-row-foot-right">

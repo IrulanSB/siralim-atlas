@@ -31,9 +31,10 @@ export function ConfidenceBadge({
     ? sourceLabel(evidence)
     : (CONFIDENCE_LABEL[confidence] ?? sourceLabel(confidence));
   return (
-    <span className={`conf-badge conf-${confidence}${small ? ' is-small' : ''}`} title={help ? CONFIDENCE_HELP[confidence] : undefined}>
+    <span className={`conf-badge conf-${confidence}${small ? ' is-small' : ''}`}>
       <span className="conf-mark" aria-hidden="true" />
       {label}
+      {help ? <span className="sr-only">: {CONFIDENCE_HELP[confidence]}</span> : null}
     </span>
   );
 }
@@ -57,8 +58,15 @@ export function CreatureSprite({
   );
 }
 
-export function StatusPill({ tone = 'neutral', children, title }: { tone?: 'neutral' | 'gold' | 'red' | 'green' | 'blue' | 'violet'; children: React.ReactNode; title?: string }) {
-  return <span className={`pill pill-${tone}`} title={title}>{children}</span>;
+export function StatusPill({
+  tone = 'neutral', children,
+}: {
+  tone?: 'neutral' | 'gold' | 'red' | 'green' | 'blue' | 'violet';
+  children: React.ReactNode;
+  /** @deprecated Native `title` is never emitted; accepted for compatibility. */
+  title?: string;
+}) {
+  return <span className={`pill pill-${tone}`}>{children}</span>;
 }
 
 export function EmptyState({
@@ -315,7 +323,7 @@ export function Kbd({ children }: { children: React.ReactNode }) {
 
 /* Foundation barrels: InfoTip + typography primitives are also exported here
    so feature agents can keep importing shared UI from components/ui. */
-export { BodyText, InfoTip, Kicker, MetaText } from './obsidian';
+export { BodyText, InfoTip, Kicker, MetaText, measureViewport, useTipPosition } from './obsidian';
 export type {
   BodyTextProps,
   InfoTipAction,
@@ -325,7 +333,10 @@ export type {
   InfoTipVariant,
   KickerProps,
   MetaTextProps,
+  TipLayout,
   TipPosition,
   TipPositionInput,
   TipRect,
+  TipViewport,
+  UseTipPositionOptions,
 } from './obsidian';

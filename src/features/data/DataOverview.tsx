@@ -59,6 +59,18 @@ export function visibleSnapshotNotes(notes: Record<string, string> | null | unde
   return Object.entries(notes ?? {}).filter(([key]) => !/atlas/i.test(key));
 }
 
+/** Short single-line teaser used for collapsed prose rows (gaps and snapshot notes). */
+export function proseTeaser(text: string | null | undefined, max = 110): string {
+  const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  const sentenceEnd = clean.search(/\.(?:\s|$)/);
+  const base = sentenceEnd > 24 ? clean.slice(0, sentenceEnd + 1) : clean;
+  if (base.length <= max) return base;
+  const cut = base.slice(0, max - 1);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${(lastSpace > max * 0.55 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
 export interface TrustSummary {
   totalRecords: number;
   sourced: number;
@@ -238,6 +250,8 @@ export function DataOverview({ data }: { data: AppData }) {
   const snapshotNotes = visibleSnapshotNotes(meta.snapshotNotes);
   const unknownFoot = `${formatNumber(totals.unknownOnly)} records have an explicit Unknown source${unknownSummary ? ` (${unknownSummary})` : ''}.`;
   const gaps = meta.gaps ?? [];
+  const scenarioList = data.scenarios?.scenarios ?? [];
+  const waveTotal = scenarioList.reduce((n, scenario) => n + (scenario.waves?.length ?? 0), 0);
 
   return (
     <div className="data-overview">
@@ -337,7 +351,9 @@ export function DataOverview({ data }: { data: AppData }) {
             <span className="is-proxy" style={{ width: share(trust.proxy, scenarioTotal) }} />
             <span className="is-profileOnly" style={{ width: share(trust.profileOnly, scenarioTotal) }} />
           </div>
-          <p className="data-trust-sub">Snapshot {meta.snapshot} · build {meta.steamBuildId || '—'}</p>
+          <p className="data-trust-sub">
+            {waveTotal > 0 ? `${formatNumber(waveTotal)} documented wave${waveTotal === 1 ? '' : 's'}` : 'Waves and reference profiles'}
+          </p>
         </article>
       </section>
 
@@ -502,10 +518,13 @@ export function DataOverview({ data }: { data: AppData }) {
             <p className="data-section-sub">Remaining limits in the snapshot, generated with the data.</p>
             <div className="gap-list">
               {gaps.map((g, i) => (
-                <article className={`gap-item${i === 0 ? ' is-wide' : ''}`} key={i}>
-                  <span className="gap-num">{String(i + 1).padStart(2, '0')}</span>
+                <details className={`gap-item${i === 0 ? ' is-wide' : ''}`} key={i}>
+                  <summary className="gap-item-summary">
+                    <span className="gap-num">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="gap-teaser">{proseTeaser(neutralizeWording(g), 104)}</span>
+                  </summary>
                   <p>{neutralizeWording(g)}</p>
-                </article>
+                </details>
               ))}
             </div>
           </div>
@@ -520,37 +539,62 @@ export function DataOverview({ data }: { data: AppData }) {
             <div className="rules-grid">
               <Panel as="article" className="rule-card">
                 <div className="rule-card-head"><ShieldCheck size={16} aria-hidden="true" /><h3>Artifacts</h3></div>
-                <p>Each creature can equip one Artifact. Documented slot schedule: Stat at tiers 3, 10 and 35; Trick at 5 and 25; Trait at 15; Spell at 50; Nether after the post-50 extra upgrade.</p>
-                <p className="rule-note"><AlertTriangle size={13} aria-hidden="true" /> {neutralizeWording(rules.artifactRules.statSlotDiscrepancy)}</p>
-                <p className="rule-note">
-                  <GameIcon kind="resource" id="brimstone" size={15} label="Brimstone" />
-                  <span>Costs: {formatNumber(rules.artifactCosts.craft)} Brimstone to craft, {formatNumber(rules.artifactCosts.cumulativeTo50)} cumulative to tier 50, plus {formatNumber(rules.artifactCosts.extraUpgrade)} for the Nether upgrade. Class Strength properties cap at 80% in 2.0. {neutralizeWording(rules.artifactRules.unsocketing)}</span>
-                </p>
+                <p>One Artifact per creature. Socketed slots unlock at tiers: Stat 3, 10, 35 · Trick 5, 25 · Trait 15 · Spell 50 · Nether after the post-50 upgrade.</p>
+                <details className="rule-more">
+                  <summary>Costs &amp; slot notes</summary>
+                  <p>Each creature has one innate artifact stat plus 3 socketable Stat Slots. {neutralizeWording(rules.artifactRules.statSlotExplanation)}</p>
+                  <p className="rule-note"><AlertTriangle size={13} aria-hidden="true" /> {neutralizeWording(rules.artifactRules.statSlotDiscrepancy)}</p>
+                  <p className="rule-note">
+                    <GameIcon kind="resource" id="brimstone" size={15} label="Brimstone" />
+                    <span>Costs: {formatNumber(rules.artifactCosts.craft)} Brimstone to craft, {formatNumber(rules.artifactCosts.cumulativeTo50)} cumulative to tier 50, plus {formatNumber(rules.artifactCosts.extraUpgrade)} for the Nether upgrade. {rules.artifactRules.classStrengthCap2_0} {neutralizeWording(rules.artifactRules.unsocketing)}</span>
+                  </p>
+                </details>
               </Panel>
               <Panel as="article" className="rule-card">
                 <div className="rule-card-head"><Sparkles size={16} aria-hidden="true" /><h3>Spell Gems</h3></div>
-                <p>Default 3 gems per creature, own class only, no duplicate spells. Gems cap at tier 15; property slots open at tiers 5, 10 and 15. The workbench warns when a pick breaks a default rule so overrides can be noted.</p>
-                <p className="rule-note">Artifact Spell Slot: {neutralizeWording(rules.artifactRules.artifactSpellSlot)}</p>
+                <p>Default 3 gems per creature, own class only, no duplicate spells. Gems cap at tier 15; property slots open at tiers 5, 10 and 15.</p>
+                <details className="rule-more">
+                  <summary>Overrides &amp; artifact casting</summary>
+                  <p>The workbench warns when a pick breaks a default rule so overrides can be noted. Limits can be changed by traits, perks, relics or gem properties.</p>
+                  <p className="rule-note">Artifact Spell Slot: {neutralizeWording(rules.artifactRules.artifactSpellSlot)}</p>
+                </details>
               </Panel>
               <Panel as="article" className="rule-card">
                 <div className="rule-card-head"><Database size={16} aria-hidden="true" /><h3>Relics &amp; Piety</h3></div>
-                <p>Unlock cost {formatNumber(rules.relicRules.unlockCostPiety)} Piety; rank upgrades follow (target rank) &minus; 100 Piety. Every 10 ranks up to 100 unlocks the next listed effect. One Relic per creature, and the same Relic cannot be attuned twice in a party.</p>
-                <p className="rule-note">{neutralizeWording(rules.relicRules.attunement)}</p>
+                <p>Unlock cost {formatNumber(rules.relicRules.unlockCostPiety)} Piety; every 10 ranks up to 100 unlocks the next listed effect. One Relic per creature, and the same Relic cannot be attuned twice in a party.</p>
+                <details className="rule-more">
+                  <summary>Rank costs &amp; attunement</summary>
+                  <p>{rules.relicRules.upgradeCostFormula}. {rules.relicRules.upgradeNote}</p>
+                  <p className="rule-note">{neutralizeWording(rules.relicRules.attunement)}</p>
+                  <p className="rule-note">{neutralizeWording(rules.relicRules.pietySources)}</p>
+                </details>
               </Panel>
               <Panel as="article" className="rule-card">
                 <div className="rule-card-head"><CheckCircle2 size={16} aria-hidden="true" /><h3>Anointments &amp; perks</h3></div>
-                <p>Base Anointment cap is {rules.anointmentRules.baseCap}. Royal&apos;s Highborn adds {rules.anointmentRules.royal.highbornExtra} (or {rules.anointmentRules.royal.highbornAscensionExtra} if all other non-challenge specs are ascended); Master of All adds {rules.anointmentRules.royal.masterOfAllExtra}. Perk points are earned from Realm Quests and not tracked here.</p>
-                <p className="rule-note">2.0.36 rule: every standard perk is Anointment-eligible except 12 explicit exclusions (Inertia, Controlled Anger, Life After Death, Masochistic Tendencies, Hemostasis, Sleight of Hand, Somnus, Superstition, Kill &apos;Em With Kindness, Derelict Blockade, Last of the Ancients, Renounce the Light) and Royal&apos;s Master of All. Ascension perks are never Anointments. {neutralizeWording(rules.anointmentRules.nonAnointmentNote)}</p>
+                <p>Base Anointment cap is {rules.anointmentRules.baseCap}. Royal&apos;s Highborn adds {rules.anointmentRules.royal.highbornExtra} (or {rules.anointmentRules.royal.highbornAscensionExtra} if all other non-challenge specs are ascended); Master of All adds {rules.anointmentRules.royal.masterOfAllExtra}.</p>
+                <details className="rule-more">
+                  <summary>2.0.36 exclusions &amp; notes</summary>
+                  <p>2.0.36 rule: every standard perk is Anointment-eligible except 12 explicit exclusions ({rules.anointmentRules.excludedPerks.join(', ')}) and Royal&apos;s Master of All. Ascension perks are never Anointments. {neutralizeWording(rules.anointmentRules.nonAnointmentNote)}</p>
+                  <p className="rule-note">Use of an Anointment does not require the specialization that owns the perk. Perk points are earned from Realm Quests and not tracked here.</p>
+                </details>
               </Panel>
               <Panel as="article" className="rule-card">
                 <div className="rule-card-head"><Database size={16} aria-hidden="true" /><h3>Nether Stones</h3></div>
-                <p>Random rolls, not fixed items. Hard caps: up to {rules.netherStoneRules.maxTraits} traits and {rules.netherStoneRules.maxSpells} spells. The workbench records a target blueprint (rarity number, planned traits/spells, extra gem slots 0&ndash;8) and warns outside stated caps.</p>
-                <p className="rule-note">All Nether Stone notes, including Zantai&apos;s merchant and 2.0 Nether Synthesis, are shown on the blueprint panel.</p>
+                <p>Random rolls, not fixed items. Hard caps: up to {rules.netherStoneRules.maxTraits} traits and {rules.netherStoneRules.maxSpells} spells.</p>
+                <details className="rule-more">
+                  <summary>Blueprint &amp; source notes</summary>
+                  <p>The workbench records a target blueprint (rarity number, planned traits/spells, extra gem slots 0&ndash;8) and warns outside stated caps.</p>
+                  <p className="rule-note">All Nether Stone notes, including Zantai&apos;s merchant and 2.0 Nether Synthesis, are shown on the blueprint panel.</p>
+                </details>
               </Panel>
               <Panel as="article" className="rule-card">
                 <div className="rule-card-head"><FileCheck2 size={16} aria-hidden="true" /><h3>Traits &amp; fusions</h3></div>
-                <p>Traits can be innate, inherited through fusion, socketed via an Artifact Trait Slot using the trait&apos;s material, or rolled randomly on a Nether Stone. Trait text saying it does not stack drives duplicate warnings.</p>
-                <p className="rule-note">{neutralizeWording(rules.traitRules.materialUse)}</p>
+                <p>Traits can be innate, inherited through fusion, socketed via an Artifact Trait Slot using the trait&apos;s material, or rolled randomly on a Nether Stone.</p>
+                <details className="rule-more">
+                  <summary>Material &amp; stacking notes</summary>
+                  <p>{neutralizeWording(rules.traitRules.materialUse)}</p>
+                  <p className="rule-note">{neutralizeWording(rules.traitRules.stackNote)}</p>
+                </details>
               </Panel>
             </div>
           </div>
@@ -614,16 +658,24 @@ export function DataOverview({ data }: { data: AppData }) {
         <details className="data-details data-detail-block">
           <summary>
             <span className="data-detail-title"><FileCheck2 size={14} aria-hidden="true" /> Snapshot details</span>
-            <span className="data-detail-meta">{meta.snapshot} · build {meta.steamBuildId || '—'}</span>
+            <span className="data-detail-meta">{formatNumber(snapshotNotes.length)} notes · {formatNumber(gameTables.length)} tables</span>
           </summary>
           <div className="data-detail-body">
             <p className="data-section-sub">Generated {formatDateTime(meta.generatedAt)} from committed snapshots; no live lookups.</p>
             <div className="ledger-grid">
               <div className="ledger-card">
                 <h3>Snapshot notes</h3>
-                <ul>
-                  {snapshotNotes.map(([k, v]) => <li key={k}><strong>{k}</strong> &mdash; {neutralizeWording(v)}</li>)}
-                </ul>
+                <div className="snapshot-notes">
+                  {snapshotNotes.map(([k, v]) => (
+                    <details className="snapshot-note" key={k}>
+                      <summary>
+                        <strong>{k}</strong>
+                        <span className="snapshot-note-teaser">{proseTeaser(neutralizeWording(v), 64)}</span>
+                      </summary>
+                      <p>{neutralizeWording(v)}</p>
+                    </details>
+                  ))}
+                </div>
               </div>
               <div className="ledger-card">
                 <h3>In-game string tables captured</h3>

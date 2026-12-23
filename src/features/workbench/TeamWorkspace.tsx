@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
-  AlertTriangle, Check, ChevronDown, Pencil, Plus, Sparkles, Trash2,
+  AlertTriangle, Check, ChevronDown, Plus, Sparkles, Trash2,
 } from 'lucide-react';
-import type { AppData, Build, DataIndexes, Perk, RelicPlan } from '../../lib/types';
+import type { AppData, Build, DataIndexes, PartySlot, RelicPlan, ValidationIssue } from '../../lib/types';
 import type { MaximizeOptionId } from '../../lib/maximize';
 import {
   activePerkPoints, anointmentCap, relicCostTotal, specPerks,
@@ -11,25 +11,49 @@ import {
 import { formatNumber } from '../../lib/format';
 import { renderStatusText } from '../../lib/statusText';
 import { GameIcon } from '../../components/GameIcon';
-import { Stepper } from '../../components/ui';
+import { InfoTip } from '../../components/InfoTip';
+import { CreatureSprite, Stepper } from '../../components/ui';
 import { specMeta } from './specChooserHelpers';
-import type { OpenPicker, TeamTab } from './types';
+import { SetupWorkspace } from './SetupWorkspace';
+import type { SetupDraft } from './setupHelpers';
+import { SlotMore } from './SlotMore';
+import type { SlotTools } from './SlotMore';
+import type {
+  GearTab, MaxPulse, OpenPicker, OpenSources, PatchSlot, TeamTab,
+} from './types';
 import './teamWorkspace.css';
 
 export interface TeamWorkspaceProps {
   build: Build;
   data: AppData;
   index: DataIndexes;
+  issues: ValidationIssue[];
   onUpdate: (updater: (b: Build) => Build, message?: string) => void;
   onOpenPicker: OpenPicker;
-  onEditSetup: () => void;
+  openSources: OpenSources;
+  onOpenChecks: () => void;
+  patchSlot: PatchSlot;
+  tools: SlotTools;
+  /** Selected Team → Gear slot (shared with the Sheet selection). */
+  activeSlot: number;
+  onSelectSlot: (slotIndex: number) => void;
   activeTab?: TeamTab;
   onTabChange?: (tab: TeamTab) => void;
-  onRunMax?: (actionId: MaximizeOptionId) => void;
-  maxPulseKey?: string | null;
+  gearTab?: GearTab;
+  onGearTabChange?: (tab: GearTab) => void;
+  onRunMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
+  maxPulse?: MaxPulse | null;
+  /** Switch to the Sheet with this slot selected and open the artifact-trait picker. */
+  onChangeArtifactTraitOnSheet?: (slotIndex: number) => void;
+  setupFirstRun?: boolean;
+  onSetupConfirm: (draft: SetupDraft) => void;
+  onSetupSaveExit: (draft: SetupDraft) => void;
+  onSetupSkip: () => void;
 }
 
 const TEAM_TABS: { id: TeamTab; label: string }[] = [
+  { id: 'gear', label: 'Gear' },
+  { id: 'spec', label: 'Spec & Perks' },
   { id: 'relics', label: 'Relics' },
   { id: 'cards', label: 'Cards' },
   { id: 'guilds', label: 'Guilds' },
@@ -42,21 +66,25 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-function newRelicPlanId(): string {
-  return `relic_plan_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`;
+function slotGearBits(slot: PartySlot): string[] {
+  const bits: string[] = [];
+  if (slot.artifact.typeId) bits.push(`T${slot.artifact.tier}`);
+  if (slot.nether.enabled) bits.push('Nether');
+  const gems = slot.gems.filter((g) => !!g.spellId).length;
+  if (gems > 0) bits.push(`${gems} gem${gems === 1 ? '' : 's'}`);
+  if (slot.notes.trim()) bits.push('Notes');
+  return bits;
 }
 
-export function TeamWorkspace({
-  build, data, index, onUpdate, onOpenPicker, onEditSetup, activeTab, onTabChange, onRunMax,
-}: TeamWorkspaceProps) {
-  const [localTab, setLocalTab] = useState<TeamTab>(activeTab ?? 'relics');
-  const tab = activeTab ?? localTab;
-  const setTab = (next: TeamTab) => {
-    setLocalTab(next);
-    onTabChange?.(next);
-  };
+interface TeamSummaryProps {
+  build: Build;
+  data: AppData;
+  index: DataIndexes;
+  onOpenSpec: () => void;
+}
 
-  const spec = build.specializationId ? data.specs.find((s) => s.id === build.specializationId) ?? null : null;
+function TeamSummary({ build, data, index, onOpenSpec }: TeamSummaryProps) {
+  const spec = build.specializationId ? index.specById.get(build.specializationId) ?? null : null;
   const meta = spec ? specMeta(spec.id) : null;
   const perks = useMemo(() => specPerks(build, data), [build, data]);
   const points = useMemo(() => activePerkPoints(build, data), [build, data]);
@@ -65,9 +93,84 @@ export function TeamWorkspace({
     .map((p) => ({ perk: p, rank: Math.max(0, Math.min(p.ranks, points.ranks[p.id] ?? 0)) }))
     .filter((entry) => entry.rank > 0);
 
+  return (
+    <section className="teamw-summary" aria-label="Team summary">
+      <div className="teamw-summary-main">
+        {spec ? (
+          <>
+            <span className="teamw-seal" aria-hidden="true">
+              <GameIcon kind="spec" id={spec.id} size={26} animate="none" label={spec.name} />
+            </span>
+            <div className="teamw-summary-id">
+              <div className="teamw-summary-title">
+                <h2>{spec.name}</h2>
+                {meta ? (
+                  <span className="teamw-tags">
+                    <span className="setup-tag is-acc" style={{ '--acc': meta.acc } as CSSProperties}>{meta.tags[0]}</span>
+                    <span className="setup-tag">{meta.tags[1]}</span>
+                  </span>
+                ) : null}
+              </div>
+              <div className="teamw-metrics">
+                <span><strong>{formatNumber(points.spent)}</strong> pts</span>
+                <span><strong>{build.anointments.length}</strong> / {cap} Anointments</span>
+                <span><strong>{selectedPerks.length}</strong> / {perks.length} perks ranked</span>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="teamw-summary-id">
+            <div className="teamw-summary-title"><h2>No specialization</h2></div>
+            <div className="teamw-metrics"><span>Specs, perks and Anointments live in Spec &amp; Perks.</span></div>
+          </div>
+        )}
+      </div>
+      <button type="button" className="btn btn-secondary btn-sm teamw-edit" onClick={onOpenSpec}>
+        <Sparkles size={12} aria-hidden="true" /> Spec &amp; Perks
+      </button>
+      <div className="teamw-perk-chips" aria-label="Selected perks">
+        {selectedPerks.length > 0 ? selectedPerks.map(({ perk, rank }) => (
+          <InfoTip
+            key={perk.id}
+            plain
+            placement="top"
+            triggerClassName={`teamw-chip${build.anointments.includes(perk.id) ? ' is-anointed' : ''}`}
+            label={`${perk.name} rank ${rank} of ${perk.ranks}: ${perk.text}`}
+            content={perk.text}
+          >
+            {perk.name} <b>{rank}/{perk.ranks}</b>
+          </InfoTip>
+        )) : (
+          <span className="teamw-chip is-muted">No perks ranked yet — open Spec &amp; Perks</span>
+        )}
+        {build.anointments.length > 0 ? (
+          <span className="teamw-anoint-line">
+            <Sparkles size={11} aria-hidden="true" /> {build.anointments.length}/{cap} anointed
+          </span>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+export function TeamWorkspace({
+  build, data, index, issues, onUpdate, onOpenPicker, openSources, onOpenChecks, patchSlot, tools,
+  activeSlot, onSelectSlot, activeTab, onTabChange, gearTab, onGearTabChange, onRunMax, maxPulse,
+  onChangeArtifactTraitOnSheet, setupFirstRun = false, onSetupConfirm, onSetupSaveExit, onSetupSkip,
+}: TeamWorkspaceProps) {
+  const [localTab, setLocalTab] = useState<TeamTab>(activeTab ?? 'gear');
+  const tab = activeTab ?? localTab;
+  const setTab = (next: TeamTab) => {
+    setLocalTab(next);
+    if (next !== tab) onTabChange?.(next);
+  };
+
   const relicTotal = build.relics.reduce((sum, rp) => sum + (rp.relicId ? relicCostTotal(rp.rank, data).total : 0), 0);
   const cardEntries = Object.entries(build.cardTargets).filter(([, tier]) => (tier ?? 0) > 0);
   const guildEntries = Object.entries(build.guildTargets).filter(([, rank]) => (rank ?? 0) > 0);
+  const selectedSlotIndex = Math.max(0, Math.min(Math.max(0, build.party.length - 1), activeSlot));
+  const selectedSlot = build.party[selectedSlotIndex] ?? null;
+  const slotIssues = issues.filter((i) => i.scope === 'slot' && i.slotIndex === selectedSlotIndex);
 
   const updateRelic = (planId: string, patch: Partial<RelicPlan>) => {
     onUpdate((b) => ({ ...b, relics: b.relics.map((r) => (r.id === planId ? { ...r, ...patch } : r)) }));
@@ -99,64 +202,19 @@ export function TeamWorkspace({
     });
   };
 
+  const tabCount = (id: TeamTab): number => {
+    if (id === 'relics') return build.relics.length;
+    if (id === 'cards') return cardEntries.length;
+    if (id === 'guilds') return guildEntries.length;
+    if (id === 'notes') return build.notes.trim() ? 1 : 0;
+    return 0;
+  };
+
   return (
     <div className="teamw">
-      <section className="teamw-summary" aria-label="Team summary">
-        <div className="teamw-summary-main">
-          {spec ? (
-            <>
-              <span className="teamw-seal" aria-hidden="true">
-                <GameIcon kind="spec" id={spec.id} size={26} animate="none" label={spec.name} />
-              </span>
-              <div className="teamw-summary-id">
-                <div className="teamw-summary-title">
-                  <h2>{spec.name}</h2>
-                  {meta ? (
-                    <span className="teamw-tags">
-                      <span className="setup-tag is-acc" style={{ '--acc': meta.acc } as CSSProperties}>{meta.tags[0]}</span>
-                      <span className="setup-tag">{meta.tags[1]}</span>
-                    </span>
-                  ) : null}
-                </div>
-                <div className="teamw-metrics">
-                  <span><strong>{formatNumber(points.spent)}</strong> pts</span>
-                  <span><strong>{build.anointments.length}</strong> / {cap} Anointments</span>
-                  <span><strong>{selectedPerks.length}</strong> / {perks.length} perks ranked</span>
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="teamw-summary-id">
-              <div className="teamw-summary-title"><h2>No specialization</h2></div>
-              <div className="teamw-metrics"><span>Team rules and perks live in Setup.</span></div>
-            </div>
-          )}
-        </div>
-        <button type="button" className="btn btn-secondary btn-sm teamw-edit" onClick={onEditSetup}>
-          <Pencil size={12} aria-hidden="true" /> Edit → Setup
-        </button>
-        <div className="teamw-perk-chips" aria-label="Selected perks">
-          {selectedPerks.length > 0 ? selectedPerks.map(({ perk, rank }) => (
-            <span key={perk.id} className={`teamw-chip${build.anointments.includes(perk.id) ? ' is-anointed' : ''}`} title={perk.text}>
-              {perk.name} <b>{rank}/{perk.ranks}</b>
-            </span>
-          )) : (
-            <span className="teamw-chip is-muted">No perks ranked yet — Edit → Setup</span>
-          )}
-          {build.anointments.length > 0 ? (
-            <span className="teamw-anoint-line">
-              <Sparkles size={11} aria-hidden="true" /> {build.anointments.length}/{cap} anointed
-            </span>
-          ) : null}
-        </div>
-      </section>
-
-      <div className="teamw-tabs" role="tablist" aria-label="Team planning">
+      <div className="teamw-tabs" role="tablist" aria-label="Team workspace">
         {TEAM_TABS.map((t) => {
-          const count = t.id === 'relics' ? build.relics.length
-            : t.id === 'cards' ? cardEntries.length
-              : t.id === 'guilds' ? guildEntries.length
-                : build.notes.trim() ? 1 : 0;
+          const count = tabCount(t.id);
           return (
             <button
               key={t.id}
@@ -175,6 +233,94 @@ export function TeamWorkspace({
         })}
       </div>
 
+      {tab === 'gear' ? (
+        <section className="teamw-panel teamw-gear" id="team-panel-gear" role="tabpanel" aria-labelledby="team-tab-gear" data-team-panel="gear">
+          <div className="teamw-panel-head">
+            <div className="teamw-panel-title">
+              <h3>Gear</h3>
+              <span className="teamw-panel-meta">Slot {pad2(selectedSlotIndex + 1)} · choose a slot, edit its Artifact, Nether, Spell Gems &amp; Notes below</span>
+            </div>
+          </div>
+          <div className="teamw-party" role="group" aria-label="Party slots">
+            {build.party.map((slot, i) => {
+              const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+              const name = creature?.name ?? (slot.creatureId ? 'Unknown creature' : 'Empty slot');
+              const gearBits = slotGearBits(slot);
+              const sub = creature
+                ? (gearBits.length ? gearBits.join(' · ') : 'No gear planned')
+                : (slot.creatureId ? 'Not in this snapshot' : 'No creature');
+              const selected = i === selectedSlotIndex;
+              return (
+                <button
+                  key={slot.id}
+                  type="button"
+                  data-team-slot={i}
+                  className={`teamw-slot${selected ? ' is-selected' : ''}${creature ? '' : ' is-empty'}`}
+                  aria-pressed={selected}
+                  aria-label={`Slot ${pad2(i + 1)}: ${name}`}
+                  onClick={() => onSelectSlot(i)}
+                >
+                  <span className="teamw-slot-idx" aria-hidden="true">{pad2(i + 1)}</span>
+                  <span className={`teamw-slot-sprite${creature ? '' : ' is-empty'}`} aria-hidden="true">
+                    {creature ? (
+                      <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="sm" />
+                    ) : (
+                      <Plus size={14} />
+                    )}
+                  </span>
+                  <span className="teamw-slot-text">
+                    <span className="teamw-slot-name">{name}</span>
+                    <span className="teamw-slot-sub">{sub}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {selectedSlot ? (
+            <div className="teamw-gear-editor">
+              <SlotMore
+                slot={selectedSlot}
+                slotIndex={selectedSlotIndex}
+                slotCount={build.party.length}
+                build={build}
+                data={data}
+                index={index}
+                issues={slotIssues}
+                patchSlot={patchSlot}
+                openPicker={onOpenPicker}
+                openSources={openSources}
+                onOpenChecks={onOpenChecks}
+                tools={tools}
+                onRunMax={onRunMax}
+                maxPulse={maxPulse}
+                activeTab={gearTab ?? 'artifact'}
+                onTabChange={(next) => onGearTabChange?.(next)}
+                onChangeArtifactTraitOnSheet={onChangeArtifactTraitOnSheet}
+              />
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {tab === 'spec' ? (
+        <section className="teamw-panel teamw-spec" id="team-panel-spec" role="tabpanel" aria-labelledby="team-tab-spec" data-team-panel="spec">
+          <SetupWorkspace
+            key={build.id}
+            build={build}
+            data={data}
+            index={index}
+            firstRun={setupFirstRun || !build.specializationId}
+            onConfirm={onSetupConfirm}
+            onSaveExit={onSetupSaveExit}
+            onSkip={onSetupSkip}
+          />
+        </section>
+      ) : null}
+
+      {(tab === 'relics' || tab === 'cards' || tab === 'guilds' || tab === 'notes') ? (
+        <TeamSummary build={build} data={data} index={index} onOpenSpec={() => setTab('spec')} />
+      ) : null}
+
       {tab === 'relics' ? (
         <section className="teamw-panel" id="team-panel-relics" role="tabpanel" aria-labelledby="team-tab-relics" data-team-panel="relics">
           <div className="teamw-panel-head">
@@ -188,7 +334,7 @@ export function TeamWorkspace({
                 className="btn btn-secondary btn-sm"
                 onClick={() => onRunMax?.('max-relics')}
                 disabled={!onRunMax || build.relics.length === 0}
-                title="Raise every planned Relic to rank 100"
+                aria-label="Max relic ranks — raise every planned Relic to rank 100"
               >
                 Max relic ranks
               </button>
@@ -224,7 +370,11 @@ export function TeamWorkspace({
                       <div className="teamw-relic-id">
                         <h4>{relic ? relic.name : rp.relicId ? 'Unknown Relic' : 'Relic not chosen'}</h4>
                         {relic ? (
-                          <p>{relic.title} · {relic.god} · +{data.rules.relicRules.statBonusPerRankPct}% {relic.statBonus}/rank</p>
+                          <p>
+                            {relic.title}
+                            {relic.god && !relic.title.toLowerCase().includes(relic.god.toLowerCase()) ? ` · ${relic.god}` : ''}
+                            {' '}· +{data.rules.relicRules.statBonusPerRankPct}% {relic.statBonus}/rank
+                          </p>
                         ) : (
                           <p className="is-warn"><AlertTriangle size={12} aria-hidden="true" /> Not in this data snapshot — choose another Relic.</p>
                         )}
@@ -233,7 +383,7 @@ export function TeamWorkspace({
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenPicker({ kind: 'teamRelic', slotIndex: 0, planId: rp.id })}>
                           Change
                         </button>
-                        <button type="button" className="icon-btn" onClick={() => removeRelic(rp.id, relic?.name ?? 'relic')} aria-label={`Remove ${relic?.name ?? 'relic'}`} title="Remove Relic">
+                        <button type="button" className="icon-btn" onClick={() => removeRelic(rp.id, relic?.name ?? 'relic')} aria-label={`Remove ${relic?.name ?? 'relic'}`}>
                           <Trash2 size={13} aria-hidden="true" />
                         </button>
                       </div>
@@ -319,7 +469,7 @@ export function TeamWorkspace({
                 className="btn btn-secondary btn-sm"
                 onClick={() => onRunMax?.('max-cards')}
                 disabled={!onRunMax || cardEntries.length === 0}
-                title="Raise every targeted card set to its highest tier"
+                aria-label="Max to Tier III — raise every targeted card set to its highest tier"
               >
                 Max to Tier III
               </button>
@@ -370,7 +520,7 @@ export function TeamWorkspace({
                             </button>
                           ))}
                         </div>
-                        <button type="button" className="icon-btn" onClick={() => removeCardSet(set.id, `${set.family} cards`)} aria-label={`Remove ${set.family} cards target`} title="Remove card target">
+                        <button type="button" className="icon-btn" onClick={() => removeCardSet(set.id, `${set.family} cards`)} aria-label={`Remove ${set.family} cards target`}>
                           <Trash2 size={13} aria-hidden="true" />
                         </button>
                       </div>
@@ -413,7 +563,7 @@ export function TeamWorkspace({
                 className="btn btn-secondary btn-sm"
                 onClick={() => onRunMax?.('max-guilds')}
                 disabled={!onRunMax || guildEntries.length === 0}
-                title="Raise every targeted guild to rank 50"
+                aria-label="Max to 50 — raise every targeted guild to rank 50"
               >
                 Max to 50
               </button>

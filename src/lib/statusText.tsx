@@ -7,6 +7,8 @@ export interface RenderStatusTextOptions {
   iconSize?: number;
   /** Optional wrapper class applied to the returned output. */
   className?: string;
+  /** @deprecated Native `title` tooltips are never emitted; accepted for compatibility. */
+  nativeTitle?: boolean;
 }
 
 function escapeRegExp(value: string): string {
@@ -76,7 +78,8 @@ export function renderStatusText(text: string, opts: RenderStatusTextOptions = {
     const def = STATUS_REGISTRY[id];
     nodes.push(
       <span key={`status-term-${key}`} className="status-term" data-kind={def.kind} data-status={id}>
-        <GameIcon kind="status" id={id} size={iconSize} animate="hover" label={def.name} />
+        {/* The matched word right beside the icon already names the status — keep the icon decorative. */}
+        <GameIcon kind="status" id={id} size={iconSize} animate="hover" label={def.name} decorative />
         {matched}
       </span>,
     );

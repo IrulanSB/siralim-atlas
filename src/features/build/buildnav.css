@@ -1,5 +1,6 @@
 /* Siralim Industrial build workspace bar — single sticky 34px flat row.
-   Order: back · build name · spec · Edit · Numbers · Optimize · Upgrade · Playbook · Compare · status. */
+   Order: back · build name · spec · Edit · Numbers · Optimize · Upgrade · Playbook · Submit · status.
+   Compare lives in the primary top bar (build-scoped on build routes). */
 .build-nav {
   position: sticky;
   top: 0;

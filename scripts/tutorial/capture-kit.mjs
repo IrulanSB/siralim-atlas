@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { installTutorialOverlay, installMiniCursor, cardHtml, mobileStageHtml } from './overlay.mjs';
+import { installEmptyBackend } from './fixtures.mjs';
 import { seedBuilds, STORE_KEY } from './seed.mjs';
 
 export { installTutorialOverlay, installMiniCursor, cardHtml, mobileStageHtml };
@@ -61,6 +62,8 @@ export async function newAppPage(browser) {
     serviceWorkers: 'block',
   });
   const page = await context.newPage();
+  // Deterministic + honest: live backend reads return empty unless a scene installs fixtures.
+  await installEmptyBackend(page);
   // The Submit chapter opens the GitHub issue form in a new tab; close extra tabs so the
   // recording page keeps focus and nothing lingers after a scene.
   context.on('page', (extra) => {

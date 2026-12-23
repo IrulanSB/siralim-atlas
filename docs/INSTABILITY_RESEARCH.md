@@ -1,6 +1,6 @@
 # Realm Instability research (Siralim Ultimate 2.0, build 20548371)
 
-Status in the Atlas simulator (v4.0.0): **`not_modeled`**. The scale is real (0–5) and is accepted as a setting in **Settings → Sim & replay** and in Numbers' local **Run overrides** drawer, but no
+Status in the Atlas simulator (v4.1.0): **`not_modeled`**. The scale is real (0–5) and is accepted as a setting in **Settings → Sim & replay** and in Numbers' local **Run overrides** drawer, but no
 simulator modifiers are applied and no numeric assumptions were invented. The Run overrides control is labeled
 **"Not modeled in snapshot"** and selecting a value above 0 adds an explicit simulation warning that no modifiers were applied.
 

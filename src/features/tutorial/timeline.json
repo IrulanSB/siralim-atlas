@@ -1,7 +1,7 @@
 {
   "version": 2,
   "source": "build-video",
-  "generatedAt": "2026-12-23T03:54:14.900Z",
+  "generatedAt": "2026-12-23T17:31:01.193Z",
   "id": "walkthrough",
   "label": "Feature walkthrough",
   "tagline": "A short tour of planning, simulation, and community tools",
@@ -17,88 +17,88 @@
       "id": "home",
       "title": "Home & command center",
       "start": 0,
-      "end": 9.6,
-      "summary": "The Builds home table, Shared tab, import, and the Ctrl+K command center.",
+      "end": 9.2,
+      "summary": "The Builds home table, Shared and Import, and the Ctrl+K command center.",
       "route": "/",
       "linkLabel": "Open Builds"
     },
     {
       "id": "workbench",
-      "title": "Workbench: roster, gear & setup",
-      "start": 9.6,
-      "end": 24.8,
-      "summary": "Roster traits, docked fusion picker preview, inline gear panel, Setup perks and Team planning.",
+      "title": "Workbench: Sheet, Team Gear & Spec",
+      "start": 9.2,
+      "end": 22.6,
+      "summary": "Sheet trait slots and Artifact picker, Team Gear party strip with the fixed Artifact / Nether / Spell Gems / Notes editor, and Spec & Perks.",
       "route": "/",
       "linkLabel": "Open Builds"
     },
     {
       "id": "numbers",
       "title": "Numbers & benchmark ladder",
-      "start": 24.8,
-      "end": 32,
+      "start": 22.6,
+      "end": 29.1,
       "summary": "Hero outcome tiles, damage and HP chart, run overrides and the suggested benchmark ladder.",
       "route": "/",
       "linkLabel": "Open a build"
     },
     {
       "id": "replay",
-      "title": "Replay",
-      "start": 32,
-      "end": 37.8,
-      "summary": "Event-by-event replay of the simulated turn with HP, statuses and event timeline.",
+      "title": "Replay: outcome & annotated truth",
+      "start": 29.1,
+      "end": 34.9,
+      "summary": "Event-by-event replay with a mode-aware CLEARED / FAILED / WIPED outcome banner, truthful turns, Defeated overlays and enemy turn markers.",
       "route": "/",
       "linkLabel": "Open a build"
     },
     {
       "id": "compare",
       "title": "Compare builds",
-      "start": 37.8,
-      "end": 44,
-      "summary": "Arena board across auto-picked scenarios, verdict banner and the comparison details drawer.",
+      "start": 34.9,
+      "end": 40.6,
+      "summary": "Arena board across auto-picked scenarios, verdict banner, comparison details drawer and topbar Compare.",
       "route": "/compare",
       "linkLabel": "Open Compare"
     },
     {
       "id": "optimize",
-      "title": "Optimize: Q44 live stage",
-      "start": 44,
-      "end": 57.2,
-      "summary": "Goal, pool and change rules, then the Q44 Phase Pipeline live stage and before/after results.",
+      "title": "Optimize: live theatre",
+      "start": 40.6,
+      "end": 54.8,
+      "summary": "Full-width live theatre with Pause / Prev / Next / Replay stage controls, background jobs, and before/after results.",
       "route": "/",
       "linkLabel": "Open a build"
     },
     {
       "id": "upgrade",
-      "title": "Upgrade plans",
-      "start": 57.2,
-      "end": 64.1,
-      "summary": "Saved, Shared or pasted targets with a before/after diff, presets, costs and safe apply.",
+      "title": "Upgrade: target reached",
+      "start": 54.8,
+      "end": 64.7,
+      "summary": "Saved, Shared or pasted targets with a grouped Before → After diff, presets and costs, then a Target reached panel with what changed.",
       "route": "/",
       "linkLabel": "Open a build"
     },
     {
       "id": "playbook",
       "title": "Playbook",
-      "start": 64.1,
-      "end": 69.5,
-      "summary": "Compact and Full print sheets with check-offs, export formats and print/PDF output.",
+      "start": 64.7,
+      "end": 69.8,
+      "summary": "Compact and Full print sheets with check-offs, export formats, and a compact mobile toolbar, pager and Options sheet.",
       "route": "/",
       "linkLabel": "Open a build"
     },
     {
       "id": "codex",
       "title": "Codex & Data trust",
-      "start": 69.5,
-      "end": 77.7,
-      "summary": "Creature stat grid with detail drawer, then the Data trust dashboard with sources, coverage and gaps.",
+      "start": 69.8,
+      "end": 78.2,
+      "summary": "Creature stat grid with passive trait hover preview, lean detail drawer, then the Data trust dashboard.",
       "route": "/codex",
       "linkLabel": "Open Codex"
     },
     {
       "id": "settings",
       "title": "Settings hub",
-      "start": 77.7,
-      "end": 82.1,
+      "start": 78.2,
+      "end": 82.4,
       "summary": "A full-page Settings hub with Sim & replay defaults, storage and backup, shortcuts and updates.",
       "route": "/settings",
       "linkLabel": "Open Settings"
@@ -106,7 +106,7 @@
     {
       "id": "shared",
       "title": "Shared & voting",
-      "start": 82.1,
+      "start": 82.4,
       "end": 87.7,
       "summary": "Approved builds with reaction votes and the in-review submissions queue (sample fixture data).",
       "route": "/?tab=shared",
@@ -129,174 +129,179 @@
       "start": 0,
       "lines": [
         {
-          "start": 2.2,
-          "end": 4.971,
+          "start": 2.201,
+          "end": 4.865,
           "text": "Builds home lists saved parties, with Shared and Import beside the table."
         },
         {
-          "start": 4.971,
-          "end": 8.937,
+          "start": 4.865,
+          "end": 8.871,
           "text": "Ctrl+K opens the command center: pages, builds, Codex entries and actions."
         }
       ]
     },
     {
       "chapterId": "workbench",
-      "title": "Workbench: roster, gear & setup",
-      "start": 9.6,
+      "title": "Workbench: Sheet, Team Gear & Spec",
+      "start": 9.2,
       "lines": [
         {
-          "start": 9.6,
-          "end": 11.231,
-          "text": "The roster shows six slots with innate, fused and artifact traits."
+          "start": 9.2,
+          "end": 11.462,
+          "text": "The Sheet shows six slots with innate, fused and artifact trait slots."
         },
         {
-          "start": 11.231,
-          "end": 15.886,
-          "text": "Trait slots open the docked picker with a live fusion preview."
+          "start": 11.462,
+          "end": 16.626,
+          "text": "Artifact traits open the docked picker right on the Sheet."
         },
         {
-          "start": 15.886,
-          "end": 19.187,
-          "text": "Open gear inline for artifact, Nether, spell gems and notes."
+          "start": 16.626,
+          "end": 20.075,
+          "text": "Gear lives in Team: choose a slot on the party strip, then edit in one fixed panel."
         },
         {
-          "start": 19.187,
-          "end": 21.626,
-          "text": "Setup edits the specialization, perk ranks and Anointments on one screen."
-        },
-        {
-          "start": 21.626,
-          "end": 24.029,
-          "text": "Team plans Relics, Cards, Guilds and notes."
+          "start": 20.075,
+          "end": 22.29,
+          "text": "Spec & Perks edits specialization, perk ranks and Anointments on one screen."
         }
       ]
     },
     {
       "chapterId": "numbers",
       "title": "Numbers & benchmark ladder",
-      "start": 24.8,
+      "start": 22.6,
       "lines": [
         {
-          "start": 24.8,
-          "end": 27.008,
+          "start": 22.6,
+          "end": 24.366,
           "text": "Numbers: modeled damage, turns to clear, survivability and consistency."
         },
         {
-          "start": 27.008,
-          "end": 31.405,
+          "start": 24.366,
+          "end": 28.252,
           "text": "Run overrides checks a suggested benchmark ladder from target pack to anchor depth."
         }
       ]
     },
     {
       "chapterId": "replay",
-      "title": "Replay",
-      "start": 32,
+      "title": "Replay: outcome & annotated truth",
+      "start": 29.1,
       "lines": [
         {
-          "start": 32,
-          "end": 36.192,
-          "text": "Replay walks the simulated turn event by event."
+          "start": 29.1,
+          "end": 32.49,
+          "text": "Replay walks the run event by event — the banner reports the real outcome."
         },
         {
-          "start": 36.192,
-          "end": 37.294,
-          "text": "Scrub events, switch turns and compare Expected, Best and Worst runs."
+          "start": 32.49,
+          "end": 34.724,
+          "text": "Expected, Best and Worst each get truthful turns, Defeated overlays and enemy-turn markers."
         }
       ]
     },
     {
       "chapterId": "compare",
       "title": "Compare builds",
-      "start": 37.8,
+      "start": 34.9,
       "lines": [
         {
-          "start": 37.8,
-          "end": 39.507,
-          "text": "Compare scores saved builds against auto-picked scenarios."
+          "start": 34.9,
+          "end": 36.414,
+          "text": "Compare lives in the top bar and scores saved builds across auto-picked scenarios."
         },
         {
-          "start": 39.507,
-          "end": 43.128,
+          "start": 36.414,
+          "end": 39.673,
           "text": "Details explains the verdict, tradeoffs and coverage behind it."
         }
       ]
     },
     {
       "chapterId": "optimize",
-      "title": "Optimize: Q44 live stage",
-      "start": 44,
+      "title": "Optimize: live theatre",
+      "start": 40.6,
       "lines": [
         {
-          "start": 44,
-          "end": 48.677,
+          "start": 40.6,
+          "end": 45.401,
           "text": "Optimize: pick a goal, a candidate pool and what may change."
         },
         {
-          "start": 48.677,
-          "end": 54.776,
-          "text": "Run it: the Q44 Phase Pipeline live stage tracks every worker phase."
+          "start": 45.401,
+          "end": 53.029,
+          "text": "Run it: the full-width theatre stages every phase while the job runs in the background."
         },
         {
-          "start": 54.776,
-          "end": 56.484,
+          "start": 53.029,
+          "end": 54.747,
           "text": "Results show before/after metrics and the resulting party."
         }
       ]
     },
     {
       "chapterId": "upgrade",
-      "title": "Upgrade plans",
-      "start": 57.2,
+      "title": "Upgrade: target reached",
+      "start": 54.8,
       "lines": [
         {
-          "start": 57.2,
-          "end": 60.791,
+          "start": 54.8,
+          "end": 57.833,
           "text": "Upgrade targets a saved or Shared build, or a pasted share code."
         },
         {
-          "start": 60.791,
-          "end": 63.498,
+          "start": 57.833,
+          "end": 62.614,
           "text": "Before → after diffs group by slot, with presets, costs and selected counts."
+        },
+        {
+          "start": 62.614,
+          "end": 64.532,
+          "text": "Apply the full target: the Target reached panel confirms what changed."
         }
       ]
     },
     {
       "chapterId": "playbook",
       "title": "Playbook",
-      "start": 64.1,
+      "start": 64.7,
       "lines": [
         {
-          "start": 64.1,
-          "end": 65.605,
+          "start": 64.7,
+          "end": 66.018,
           "text": "Playbook prints the build as a Compact or Full sheet with check-offs."
         },
         {
-          "start": 65.605,
-          "end": 68.934,
-          "text": "Export HTML, Markdown, build JSON or a Playbook bundle."
+          "start": 66.018,
+          "end": 68.908,
+          "text": "On phones: compact toolbar, pager and Options sheet. Export HTML, Markdown, JSON or a bundle."
         }
       ]
     },
     {
       "chapterId": "codex",
       "title": "Codex & Data trust",
-      "start": 69.5,
+      "start": 69.8,
       "lines": [
         {
-          "start": 69.5,
-          "end": 72.109,
+          "start": 69.8,
+          "end": 71.414,
           "text": "Codex: 1,362 creatures with stats, traits and source labels."
         },
         {
-          "start": 72.109,
-          "end": 74.569,
-          "text": "Open any row for stats, trait text and acquisition sources."
+          "start": 71.414,
+          "end": 73.911,
+          "text": "Hover a trait for the passive preview right below the row."
         },
         {
-          "start": 74.569,
-          "end": 76.903,
+          "start": 73.911,
+          "end": 75.89,
+          "text": "Open any row for the lean drawer: stats, trait, usage and sources."
+        },
+        {
+          "start": 75.89,
+          "end": 77.994,
           "text": "The Data tab adds a trust dashboard: sources, coverage and gaps."
         }
       ]
@@ -304,16 +309,16 @@
     {
       "chapterId": "settings",
       "title": "Settings hub",
-      "start": 77.7,
+      "start": 78.2,
       "lines": [
         {
-          "start": 77.7,
-          "end": 79.005,
+          "start": 78.2,
+          "end": 79.355,
           "text": "Settings hub: Sim & replay defaults, Optimize, Playbook, Advisor and Compare."
         },
         {
-          "start": 79.005,
-          "end": 81.497,
+          "start": 79.355,
+          "end": 81.675,
           "text": "Storage & backup exports builds and preferences; no account needed."
         }
       ]
@@ -321,16 +326,16 @@
     {
       "chapterId": "shared",
       "title": "Shared & voting",
-      "start": 82.1,
+      "start": 82.4,
       "lines": [
         {
-          "start": 82.1,
-          "end": 84.005,
+          "start": 82.4,
+          "end": 84.207,
           "text": "Shared lists approved builds with reaction votes, tags and saved copies."
         },
         {
-          "start": 84.005,
-          "end": 87.067,
+          "start": 84.207,
+          "end": 87.18,
           "text": "The In review queue shows pending submissions before approval."
         }
       ]
@@ -342,23 +347,23 @@
       "lines": [
         {
           "start": 87.7,
-          "end": 89.209,
+          "end": 89.162,
           "text": "Submit builds a public card, readiness checks and simulated evidence."
         },
         {
-          "start": 89.209,
-          "end": 90.829,
+          "start": 89.162,
+          "end": 90.722,
           "text": "Send directly to review; status starts as In review."
         }
       ]
     }
   ],
   "files": {
-    "tutorial-walkthrough-1080p.mp4": 16494995,
-    "tutorial-walkthrough-720p.mp4": 8311650,
-    "poster-walkthrough.jpg": 100399,
-    "tutorial-walkthrough.en.vtt": 2889,
-    "tutorial-walkthrough.en.srt": 2881,
-    "transcript.md": 3075
+    "tutorial-walkthrough-1080p.mp4": 16448753,
+    "tutorial-walkthrough-720p.mp4": 8252874,
+    "poster-walkthrough.jpg": 106143,
+    "tutorial-walkthrough.en.vtt": 3174,
+    "tutorial-walkthrough.en.srt": 3166,
+    "transcript.md": 3411
   }
 }

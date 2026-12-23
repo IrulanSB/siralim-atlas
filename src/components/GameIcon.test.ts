@@ -13,7 +13,8 @@ describe('GameIcon', () => {
     expect(html).toContain('class="gi gi-status is-anim"');
     expect(html).toContain('role="img"');
     expect(html).toContain('aria-label="Burning"');
-    expect(html).toContain('title="Burning"');
+    // Native browser tooltips are never emitted (InfoTip is the single tooltip system).
+    expect(html).not.toMatch(/\btitle=/);
     expect(html).toContain('alt="Burning"');
     expect(html).toContain('class="gi-well"');
     expect(html).toContain('class="gi-img"');
@@ -72,10 +73,19 @@ describe('GameIcon', () => {
   it('honours title/label overrides for accessible text', () => {
     const html = render({ kind: 'status', id: 'burning', title: 'Burning (3 turns)', label: 'Burn' });
     expect(html).toContain('aria-label="Burning (3 turns)"');
-    expect(html).toContain('title="Burning (3 turns)"');
+    expect(html).not.toMatch(/\btitle=/);
     const labelOnly = render({ kind: 'status', id: 'definitely-not-a-status', label: 'Hell Knight' });
     expect(labelOnly).toContain('aria-label="Hell Knight"');
     expect(labelOnly).toContain('>HK</text>');
+  });
+
+  it('renders decorative icons without redundant role/name for labeled controls or visible status text', () => {
+    const html = render({ kind: 'status', id: 'burning', decorative: true });
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).not.toContain('role="img"');
+    expect(html).not.toContain('aria-label=');
+    expect(html).toContain('alt=""');
+    expect(html).not.toMatch(/\btitle=/);
   });
 
   it('renders an inline-SVG monogram fallback when no icon exists', () => {
@@ -85,7 +95,7 @@ describe('GameIcon', () => {
     expect(html).toContain('class="gi-fallback"');
     expect(html).toContain('>MB</text>');
     expect(html).toContain('aria-label="Mystery Buff"');
-    expect(html).toContain('title="Mystery Buff"');
+    expect(html).not.toMatch(/\btitle=/);
   });
 
   it('infers readable names and monograms from ids', () => {

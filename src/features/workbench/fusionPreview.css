@@ -72,3 +72,29 @@
   font: 600 11px/1.2 var(--font-mono); color: var(--muted);
   border: 1px solid var(--obs-line-strong); border-radius: var(--radius-sm); padding: 1px 4px;
 }
+
+/* Phone readability: gently enlarge the fusion sigil (no layout shift) and slow
+   its one-shot merge/split so the two class rings stay legible between parents. */
+@media (max-width: 720px) {
+  .fb-cand .fb-cand-sigil {
+    transform: scale(1.12);
+    transform-origin: center;
+  }
+  .fb-cand .fb-cand-sigil.is-fused .motion-fusion-primary,
+  .fb-cand .fb-cand-sigil.is-fused .motion-fusion-partner {
+    animation-duration: 520ms;
+  }
+  .fb-cand .fb-cand-sigil.is-unfused .motion-fusion-primary,
+  .fb-cand .fb-cand-sigil.is-unfused .motion-fusion-partner {
+    animation-duration: 420ms;
+  }
+  .fb-cand .fb-cand-sigil .motion-fusion-core { animation-duration: 380ms; animation-delay: 120ms; }
+  .fb-cand .fb-cand-sigil .motion-fusion-burst { animation-duration: 480ms; animation-delay: 90ms; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-cand .fb-cand-sigil,
+  .fb-cand .fb-cand-sigil * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -2,6 +2,7 @@ import {
   useCallback, useEffect, useLayoutEffect, useRef, useState,
   type CSSProperties, type RefObject,
 } from 'react';
+import { Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
 import { RELIC_ICONS } from '../../../lib/gameIcons';
 import './optimizeLiveStage.css';
 
@@ -2017,7 +2018,7 @@ function buildBenchModel(ctx: BenchContext): BenchModel {
       kind: 'status', verdict: 'START', status: '', curLabel: '', candLabel: '',
       current: { kind: 'none', title: '', sub: '' },
       candidate: plateGlyph('»', 'Starting workers', 'Loading simulator data once per worker.', 'neutral'),
-      caption: detail || 'Starting background optimizer workers (data loads once per worker).',
+      caption: 'Starting background optimizer workers · data loads once per worker.',
     };
   }
   if (beat === 'infeasible') {
@@ -2912,7 +2913,6 @@ function PhaseRibbon({
                 data-state={state}
                 data-gated={cell.gated ? 'true' : undefined}
                 data-policy={cell.policy}
-                title={cell.phase}
               >
                 {state === 'passed' ? <i className="ols-rb-tick" aria-hidden="true">✓</i> : null}
                 <span className="ols-rb-label">{isActive ? cell.phase : cell.short}</span>
@@ -3264,7 +3264,11 @@ function useStagePaused(ref: RefObject<HTMLDivElement | null>): boolean {
   return paused;
 }
 
-function useDemoClock(active: boolean, stop: boolean, fixedMs: number | undefined): number {
+function useDemoClock(
+  active: boolean,
+  stop: boolean,
+  fixedMs: number | undefined,
+): { ms: number; replay: () => void } {
   const [ms, setMs] = useState(0);
   useEffect(() => {
     if (!active || stop || fixedMs != null) return undefined;
@@ -3274,11 +3278,12 @@ function useDemoClock(active: boolean, stop: boolean, fixedMs: number | undefine
     }, step);
     return () => window.clearInterval(id);
   }, [active, stop, fixedMs]);
+  const replay = useCallback(() => setMs(0), []);
   if (fixedMs != null) {
     const safe = Number.isFinite(fixedMs) ? fixedMs : 0;
-    return ((safe % DEMO_LOOP_MS) + DEMO_LOOP_MS) % DEMO_LOOP_MS;
+    return { ms: ((safe % DEMO_LOOP_MS) + DEMO_LOOP_MS) % DEMO_LOOP_MS, replay };
   }
-  return ms;
+  return { ms, replay };
 }
 
 /* --------------------------------------------------------------------------
@@ -3298,18 +3303,30 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const prefersReduced = useReducedMotion();
   const reduced = reducedMotion ?? prefersReduced;
-  const paused = useStagePaused(rootRef);
-  const isDemo = demo === true || !(phase && phase.trim());
-  const demoMs = useDemoClock(isDemo, paused || reduced, demoAtMs);
-  const isDemoDone = isDemo && reduced && demoAtMs == null;
-  const frame = isDemo ? demoFrameAt(isDemoDone ? DEMO_DONE_AT : demoMs) : null;
+  const offscreenPaused = useStagePaused(rootRef);
+
+  // Playback controls: Pause holds the displayed frame; Prev/Next step the phase
+  // pipeline (never landing on Done unless the run is actually Done); Replay restarts
+  // the showcase loop or returns a live stage to following real optimizer progress.
+  const [heldByUser, setHeldByUser] = useState(false);
+  const [manualIndex, setManualIndex] = useState<number | null>(null);
+  const [frozen, setFrozen] = useState<{ phase: string; pct: number | undefined; detail: string | undefined } | null>(null);
+
+  const realPhase = String(phase ?? '').trim();
+  const isDemoBase = demo === true || !realPhase;
+  const manualActive = manualIndex != null;
+  const held = heldByUser || manualActive;
+  const animPaused = offscreenPaused || held;
+  const demoClock = useDemoClock(isDemoBase, offscreenPaused || reduced || held, demoAtMs);
+  const isDemoDone = isDemoBase && reduced && demoAtMs == null && !manualActive;
+  const demoFrame = isDemoBase ? demoFrameAt(isDemoDone ? DEMO_DONE_AT : demoClock.ms) : null;
 
   // Cache pool counts parsed from earlier progress details (details drop them later).
   const poolCacheRef = useRef<{ eligible: number | null; statted: number | null }>({ eligible: null, statted: null });
   const dataIdx = useMemoDataIndex(data);
-  const model = deriveStageModel({
-    isDemo,
-    demoFrame: frame,
+  const baseArgs = {
+    isDemo: isDemoBase,
+    demoFrame,
     pctProp: pct,
     phaseProp: phase,
     detailProp: detail,
@@ -3321,9 +3338,81 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
     dataIdx,
     poolLabelProp: poolLabel,
     cachedPool: poolCacheRef.current,
-  });
+  };
+  const baseModel = deriveStageModel(baseArgs);
+  const cells = baseModel.cells;
+  const realDone = baseModel.isDone;
+  const doneCellIndex = cells.findIndex((c) => c.phase === 'Done');
+  // Done gating: stepping never lands on Done unless the real run is actually Done.
+  const maxStepIndex = realDone
+    ? Math.max(0, cells.length - 1)
+    : (doneCellIndex >= 0 ? Math.max(0, doneCellIndex - 1) : Math.max(0, cells.length - 1));
+  const stepIndex = manualActive ? clampInt(manualIndex as number, 0, maxStepIndex) : null;
+  const frozenActive = !isDemoBase && !manualActive && heldByUser && frozen != null;
+
+  let model = baseModel;
+  if (stepIndex != null) {
+    const cell = cells[stepIndex] ?? cells[0];
+    const stepPct = maxStepIndex > 0 ? Math.round((stepIndex / maxStepIndex) * (realDone ? 100 : 96)) : 0;
+    const stepIsDone = cell?.phase === 'Done';
+    model = deriveStageModel({
+      ...baseArgs,
+      isDemo: false,
+      demoFrame: null,
+      pctProp: stepPct,
+      phaseProp: cell?.phase ?? baseModel.phase,
+      detailProp: '',
+      variantsProp: variants,
+      resultProp: stepIsDone ? (isDemoBase ? DEMO_RESULT : (realDone ? resultInput : undefined)) : undefined,
+      runningProp: false,
+      cachedPool: poolCacheRef.current,
+    });
+  } else if (frozenActive && frozen) {
+    model = deriveStageModel({
+      ...baseArgs,
+      isDemo: false,
+      demoFrame: null,
+      pctProp: frozen.pct,
+      phaseProp: frozen.phase,
+      detailProp: frozen.detail,
+      runningProp: running,
+      cachedPool: poolCacheRef.current,
+    });
+  }
   if (model.pool.detailEligible != null) poolCacheRef.current.eligible = model.pool.detailEligible;
   if (model.pool.detailStatted != null) poolCacheRef.current.statted = model.pool.detailStatted;
+
+  // Step from the frame currently on screen (frozen / manual), not the advancing live props.
+  const stepBaseIndex = stepIndex ?? (model.activeIndex >= 0 ? clampInt(model.activeIndex, 0, maxStepIndex) : 0);
+  const paused = animPaused;
+  const togglePause = () => {
+    if (held) {
+      setHeldByUser(false);
+      setManualIndex(null);
+      setFrozen(null);
+      return;
+    }
+    if (!isDemoBase) {
+      setFrozen({
+        phase: realPhase,
+        pct: typeof pct === 'number' && Number.isFinite(pct) ? pct : undefined,
+        detail,
+      });
+    }
+    setHeldByUser(true);
+  };
+  const stepPhase = (delta: number) => {
+    const next = clampInt(stepBaseIndex + delta, 0, maxStepIndex);
+    setManualIndex(next);
+    setHeldByUser(false);
+    setFrozen(null);
+  };
+  const replayStage = () => {
+    setManualIndex(null);
+    setHeldByUser(false);
+    setFrozen(null);
+    if (isDemoBase) demoClock.replay();
+  };
 
   const activeCell = model.activeIndex >= 0 ? model.cells[model.activeIndex] : null;
   const phaseKey = `${model.activeIndex}:${model.phase}`;
@@ -3342,10 +3431,11 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
     `ols-beat-${model.beat}`,
     model.isDone ? 'is-done' : '',
     model.isDone && model.accepted ? 'is-accepted' : '',
-    isDemo ? 'is-demo' : 'is-live',
+    isDemoBase ? 'is-demo' : 'is-live',
     model.bench.kind === 'press' ? 'is-fusing' : '',
     reduced ? 'is-reduced' : '',
     paused ? 'is-paused' : '',
+    held ? 'is-held' : '',
     !model.isDone && model.bench.status ? 'is-probing' : '',
     className,
   ].filter(Boolean).join(' ');
@@ -3357,135 +3447,194 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
     pool.statted != null ? `${fmtInt(pool.statted)} STATTED` : '',
   ].filter(Boolean).join(' · ');
 
+  const controlState = stepIndex != null
+    ? `Step ${stepIndex + 1}/${maxStepIndex + 1} · ${cells[stepIndex]?.phase ?? model.phase}`
+    : held
+      ? `Paused · ${model.phase}`
+      : reduced
+        ? 'Reduced motion · static'
+        : model.isDone
+          ? (model.accepted ? 'Done · accepted result' : 'Done')
+          : isDemoBase
+            ? 'Showcase replay'
+            : 'Following live';
+
   return (
-    <div
-      ref={rootRef}
-      className={classes}
-      style={rootStyle}
-      aria-hidden="true"
-      data-ols="live-stage"
-      data-phase={model.phase}
-      data-beat={model.beat}
-      data-active-index={model.activeIndex}
-      data-pct={model.pctDisplay}
-      data-mode={model.variantMode}
-      data-pool-burning={pool.isBurning ? 'true' : 'false'}
-      data-pool-label={pool.label}
-      data-verdict={model.bench.verdict}
-      data-bench={model.bench.kind}
-      data-focus-slot={model.focusSlot + 1}
-      data-evaluated={model.evaluated ?? ''}
-      data-reduced={reduced ? 'true' : undefined}
-      data-paused={paused ? 'true' : undefined}
-      data-accepted={model.isDone && model.accepted ? 'true' : undefined}
-      data-running={model.isDone || phase === 'Queued' ? 'false' : (running === false ? 'false' : 'true')}
-    >
-      {/* Top rail: pool (left) · variants (right) — data readouts only */}
-      <div className="ols-rail ols-rail-top">
-        <span className={`ols-pool${pool.isBurning ? ' is-burning' : ''}`} data-pool={pool.isBurning ? 'burning' : 'other'}>
-          {pool.isBurning ? (
-            <img
-              className="ols-pool-icon"
-              src={assetUrl(BURNING_STATUS_ICON)}
-              alt=""
-              draggable={false}
-              data-icon="burning"
-            />
-          ) : null}
-          <span className="ols-pool-text">{poolText}</span>
-        </span>
-        <span className="ols-variants" data-variants-readout={model.variantsReadout}>
-          <span className="ols-variants-text">{model.variantsReadout}</span>
-          <span className="ols-vpins">
-            {model.lanes.map((lane) => (
-              <i
-                key={lane.key}
-                className={`ols-vpin is-${lane.state}${lane.lead ? ' is-lead' : ''}`}
-                data-variant={lane.key}
-                data-state={lane.state}
-                data-lead={lane.lead ? 'true' : undefined}
-                title={lane.label}
-              >
-                {lane.initial}
-              </i>
-            ))}
+    <div className="ols-shell">
+      <div
+        ref={rootRef}
+        className={classes}
+        style={rootStyle}
+        aria-hidden="true"
+        data-ols="live-stage"
+        data-phase={model.phase}
+        data-beat={model.beat}
+        data-active-index={model.activeIndex}
+        data-pct={model.pctDisplay}
+        data-mode={model.variantMode}
+        data-pool-burning={pool.isBurning ? 'true' : 'false'}
+        data-pool-label={pool.label}
+        data-verdict={model.bench.verdict}
+        data-bench={model.bench.kind}
+        data-focus-slot={model.focusSlot + 1}
+        data-evaluated={model.evaluated ?? ''}
+        data-reduced={reduced ? 'true' : undefined}
+        data-paused={paused ? 'true' : undefined}
+        data-held={held ? 'true' : undefined}
+        data-accepted={model.isDone && model.accepted ? 'true' : undefined}
+        data-running={model.isDone || model.phase === 'Queued' ? 'false' : (running === false ? 'false' : 'true')}
+      >
+        {/* Top rail: pool (left) · variants (right) — data readouts only */}
+        <div className="ols-rail ols-rail-top">
+          <span className={`ols-pool${pool.isBurning ? ' is-burning' : ''}`} data-pool={pool.isBurning ? 'burning' : 'other'}>
+            {pool.isBurning ? (
+              <img
+                className="ols-pool-icon"
+                src={assetUrl(BURNING_STATUS_ICON)}
+                alt=""
+                draggable={false}
+                data-icon="burning"
+              />
+            ) : null}
+            <span className="ols-pool-text">{poolText}</span>
           </span>
-        </span>
-      </div>
-
-      {/* Phase Pipeline ribbon (verbatim phases; active cell + measured bar) */}
-      <PhaseRibbon cells={model.cells} activeIndex={model.activeIndex} phase={model.phase} reduced={reduced} />
-
-      {/* Four real variant lanes (B/F/R/G) */}
-      <div className="ols-lanes" data-lanes="4">
-        {model.lanes.map((lane) => (
-          <span
-            key={lane.key}
-            className={`ols-lane is-${lane.state}${lane.lead ? ' is-lead' : ''}`}
-            data-variant={lane.key}
-            data-state={lane.state}
-            data-phase={lane.phase}
-            data-pct={Math.round(lane.pct)}
-            data-done={lane.done ? 'true' : undefined}
-            title={`${lane.label}${lane.phase ? ` · ${lane.phase}` : ''}`}
-          >
-            <i className="ols-lane-key">{lane.initial}</i>
-            <span className="ols-lane-track">
-              <span className="ols-lane-fill" style={{ width: `${clampNum(lane.pct, 0, 100)}%` }} />
-              <span className="ols-lane-pin" style={{ left: `${clampNum(lane.pct, 0, 100)}%` }} />
+          <span className="ols-variants" data-variants-readout={model.variantsReadout}>
+            <span className="ols-variants-text">{model.variantsReadout}</span>
+            <span className="ols-vpins">
+              {model.lanes.map((lane) => (
+                <i
+                  key={lane.key}
+                  className={`ols-vpin is-${lane.state}${lane.lead ? ' is-lead' : ''}`}
+                  data-variant={lane.key}
+                  data-state={lane.state}
+                  data-lead={lane.lead ? 'true' : undefined}
+                >
+                  {lane.initial}
+                </i>
+              ))}
             </span>
-            <span className="ols-lane-label">{shortLabelForPhase(lane.phase) || (lane.state === 'pending' ? 'queued' : '')}</span>
           </span>
-        ))}
+        </div>
+
+        {/* Phase Pipeline ribbon (verbatim phases; active cell + measured bar) */}
+        <PhaseRibbon cells={model.cells} activeIndex={model.activeIndex} phase={model.phase} reduced={reduced} />
+
+        {/* Four real variant lanes (B/F/R/G) */}
+        <div className="ols-lanes" data-lanes="4">
+          {model.lanes.map((lane) => (
+            <span
+              key={lane.key}
+              className={`ols-lane is-${lane.state}${lane.lead ? ' is-lead' : ''}`}
+              data-variant={lane.key}
+              data-state={lane.state}
+              data-phase={lane.phase}
+              data-pct={Math.round(lane.pct)}
+              data-done={lane.done ? 'true' : undefined}
+            >
+              <i className="ols-lane-key">{lane.initial}</i>
+              <span className="ols-lane-track">
+                <span className="ols-lane-fill" style={{ width: `${clampNum(lane.pct, 0, 100)}%` }} />
+                <span className="ols-lane-pin" style={{ left: `${clampNum(lane.pct, 0, 100)}%` }} />
+              </span>
+              <span className="ols-lane-label">{shortLabelForPhase(lane.phase) || (lane.state === 'pending' ? 'queued' : '')}</span>
+            </span>
+          ))}
+        </div>
+
+        {/* Operation bay */}
+        <div className="ols-bay" data-beat={model.beat}>
+          <CausalArt
+            activeIndex={model.activeIndex}
+            party={model.isDone && model.accepted?.party ? model.accepted.party : model.workingParty}
+            focusSlot={model.focusSlot}
+            beat={model.beat}
+            phaseKey={phaseKey}
+            reduced={reduced}
+            cells={model.cells}
+          />
+
+          <PartyGrid
+            party={tileParty}
+            sourceParty={tileSourceParty}
+            focusSlot={model.focusSlot}
+            beat={model.beat}
+            moves={model.moves}
+            locks={model.locks}
+            phaseKey={phaseKey}
+            reduced={reduced}
+            accepted={hasAcceptedParty}
+            focusLocked={model.focusLocked}
+          />
+
+          <Hub pct={model.pct} pctDisplay={model.pctDisplay} caption={model.hubCaption} />
+
+          <BenchView
+            bench={model.bench}
+            party={model.isDone && model.accepted?.party ? model.accepted.party : model.workingParty}
+            focusSlot={model.focusSlot}
+            beat={model.beat}
+            tilesState={{ isDone: model.isDone, accepted: hasAcceptedParty }}
+          />
+        </div>
+
+        {/* Bottom rail: evaluated (left) · active phase + object / real outcome on Done (right) */}
+        <div className="ols-rail ols-rail-bottom">
+          <span className="ols-evaluated" data-evaluated-text={model.blText}>{model.blText}</span>
+          <span className={`ols-focus${showResultOutcome ? ' is-outcome' : ''}`} data-outcome={showResultOutcome ? 'true' : undefined}>
+            {model.brText}
+          </span>
+        </div>
+
+        {/* Screen-reader-only live summary: the visible parent already provides accessible copy,
+            this keeps the hidden stage's current state inspectable for tests/devtools. */}
+        <span className="ols-sr" data-phase-label={phaseLabel} data-state={model.variantMode} />
       </div>
 
-      {/* Operation bay */}
-      <div className="ols-bay" data-beat={model.beat}>
-        <CausalArt
-          activeIndex={model.activeIndex}
-          party={model.isDone && model.accepted?.party ? model.accepted.party : model.workingParty}
-          focusSlot={model.focusSlot}
-          beat={model.beat}
-          phaseKey={phaseKey}
-          reduced={reduced}
-          cells={model.cells}
-        />
-
-        <PartyGrid
-          party={tileParty}
-          sourceParty={tileSourceParty}
-          focusSlot={model.focusSlot}
-          beat={model.beat}
-          moves={model.moves}
-          locks={model.locks}
-          phaseKey={phaseKey}
-          reduced={reduced}
-          accepted={hasAcceptedParty}
-          focusLocked={model.focusLocked}
-        />
-
-        <Hub pct={model.pct} pctDisplay={model.pctDisplay} caption={model.hubCaption} />
-
-        <BenchView
-          bench={model.bench}
-          party={model.isDone && model.accepted?.party ? model.accepted.party : model.workingParty}
-          focusSlot={model.focusSlot}
-          beat={model.beat}
-          tilesState={{ isDone: model.isDone, accepted: hasAcceptedParty }}
-        />
+      {/* Accessible playback controls live OUTSIDE the aria-hidden decorative stage. */}
+      <div className="ols-controls" role="group" aria-label="Live stage playback controls">
+        <span className="ols-controls-state">{controlState}</span>
+        <div className="ols-controls-btns">
+          <button
+            type="button"
+            className={`ols-ctrl-btn${held ? ' is-on' : ''}`}
+            aria-label={held ? 'Resume stage animation' : 'Pause stage animation'}
+            aria-pressed={held}
+            onClick={togglePause}
+          >
+            {held ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
+            <span>{held ? 'Resume' : 'Pause'}</span>
+          </button>
+          <button
+            type="button"
+            className="ols-ctrl-btn"
+            aria-label="Previous phase"
+            onClick={() => stepPhase(-1)}
+            disabled={maxStepIndex <= 0}
+          >
+            <SkipBack size={13} aria-hidden="true" />
+            <span>Prev</span>
+          </button>
+          <button
+            type="button"
+            className="ols-ctrl-btn"
+            aria-label="Next phase"
+            onClick={() => stepPhase(1)}
+            disabled={maxStepIndex <= 0}
+          >
+            <SkipForward size={13} aria-hidden="true" />
+            <span>Next</span>
+          </button>
+          <button
+            type="button"
+            className="ols-ctrl-btn"
+            aria-label={isDemoBase ? 'Replay stage animation' : 'Replay stage — follow live progress'}
+            onClick={replayStage}
+          >
+            <RotateCcw size={13} aria-hidden="true" />
+            <span>Replay</span>
+          </button>
+        </div>
       </div>
-
-      {/* Bottom rail: evaluated (left) · active phase + object / real outcome on Done (right) */}
-      <div className="ols-rail ols-rail-bottom">
-        <span className="ols-evaluated" data-evaluated-text={model.blText}>{model.blText}</span>
-        <span className={`ols-focus${showResultOutcome ? ' is-outcome' : ''}`} data-outcome={showResultOutcome ? 'true' : undefined}>
-          {model.brText}
-        </span>
-      </div>
-
-      {/* Screen-reader-only live summary: the visible parent already provides accessible copy,
-          this keeps the hidden stage's current state inspectable for tests/devtools. */}
-      <span className="ols-sr" data-phase-label={phaseLabel} data-state={model.variantMode} />
     </div>
   );
 }

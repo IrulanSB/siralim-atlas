@@ -130,8 +130,7 @@ function RecordDrawer({
               type="button"
               className="data-drawer-close"
               onClick={onClose}
-              aria-label="Close record details"
-              title="Close (Esc)"
+              aria-label="Close record details (Esc)"
             >
               <X size={16} aria-hidden="true" />
             </button>
@@ -279,8 +278,9 @@ export function DataExplorer({ data }: { data: AppData }) {
             <strong>{formatNumber(counts.indexed)}</strong> indexed records = {formatNumber(catalogCount)} catalog records + {formatNumber(counts.byCategory.scenarios)} scenarios.
           </p>
         </div>
-        <p className="data-explorer-refnote" title="Reference tables sit outside the indexed record count.">
+        <p className="data-explorer-refnote">
           Reference <strong>{formatNumber(refCounts.total)}</strong> = Codex <strong>{formatNumber(refCounts.codex)}</strong> + <strong>{formatNumber(refCounts.realms)}</strong> realms
+          <span className="sr-only"> — reference tables sit outside the indexed record count.</span>
         </p>
       </header>
 
@@ -298,8 +298,8 @@ export function DataExplorer({ data }: { data: AppData }) {
               type="button"
               className={`data-cat-btn${active ? ' is-active' : ''}${option.id === 'reference' ? ' is-reference' : ''}`}
               aria-pressed={active}
+              aria-label={option.id === 'reference' ? `Reference ${formatNumber(refCounts.total)} = Codex ${formatNumber(refCounts.codex)} + ${formatNumber(refCounts.realms)} realms (outside the indexed record count)` : undefined}
               onClick={() => selectCategory(option.id)}
-              title={option.id === 'reference' ? `Reference ${formatNumber(refCounts.total)} = Codex ${formatNumber(refCounts.codex)} + ${formatNumber(refCounts.realms)} realms (outside the indexed record count)` : undefined}
             >
               <span className="data-cat-icon" aria-hidden="true"><Icon size={13} /></span>
               <span className="data-cat-label">{option.label}</span>
@@ -345,7 +345,6 @@ export function DataExplorer({ data }: { data: AppData }) {
               className="data-explorer-clear"
               onClick={() => setQuery('')}
               aria-label="Clear search"
-              title="Clear search"
             >
               <X size={13} aria-hidden="true" />
             </button>

@@ -1,9 +1,10 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Crown } from 'lucide-react';
+import { Crown, Skull } from 'lucide-react';
 import { useAppData } from '../../../lib/data';
 import { CreatureSprite } from '../../../components/ui';
 import { GameIcon } from '../../../components/GameIcon';
+import { InfoTip } from '../../../components/InfoTip';
 import { klassClass } from '../../../components/obsidian';
 import { formatNumber } from '../../../lib/format';
 import { renderStatusText } from '../../../lib/statusText';
@@ -26,7 +27,32 @@ export interface ReplayStageProps {
   plan: ReplayPlan;
   beatIndex: number;
   playing: boolean;
+  /** True run length in turns (engine outcome); defaults to the trace's last turn. */
+  totalTurns?: number;
+  /** True when the trace hit its event cap and is a partial snapshot. */
+  truncated?: boolean;
   className?: string;
+}
+
+function kindLabel(kind: ReplayBeat['kind']): string {
+  switch (kind) {
+    case 'attack': return 'Attack';
+    case 'cast': return 'Cast';
+    case 'statusApply': return 'Status';
+    case 'statusTick': return 'Tick';
+    case 'statusExpire': return 'Expire';
+    case 'heal': return 'Heal';
+    case 'barrier': return 'Barrier';
+    case 'proc': return 'Proc';
+    case 'extraTurn': return 'Extra turn';
+    case 'timeline': return 'Timeline';
+    case 'death': return 'Death';
+    case 'summon': return 'Summon';
+    case 'revive': return 'Revive';
+    case 'dodge': return 'Dodge';
+    case 'crit': return 'Crit';
+    default: return 'Event';
+  }
 }
 
 function prettifyStatus(id: string): string {
@@ -61,7 +87,7 @@ function TrainingDummySvg() {
 function ClassSigil({ klass, label }: { klass: string; label: string }) {
   const slug = klassClass(klass).replace('klass-', '') || 'unknown';
   return (
-    <span className={`replay-sigil ${klassClass(klass)}`} title={`${label} · ${klass || 'Unknown class'}`}>
+    <span className={`replay-sigil ${klassClass(klass)}`}>
       <GameIcon kind="class" id={klass || 'chaos'} size={30} animate="none" title={klass || 'Class sigil'} label={label} />
       <span className="replay-sigil-label">{klass || label}</span>
     </span>
@@ -230,12 +256,14 @@ function OrderPips({ plan, beat }: { plan: ReplayPlan; beat: ReplayBeat | null }
         if (!c) return null;
         const active = key === beat?.actorKey;
         const done = currentIdx >= 0 && i < currentIdx;
+        const out = beat?.deadAfter.includes(key) ?? false;
+        const state = out ? 'defeated' : active ? 'acting now' : done ? 'acted' : '';
         return (
           <span
             key={`${turn}-${key}`}
             role="listitem"
-            className={`replay-order-pip is-${c.side} ${klassClass(c.klass)}${active ? ' is-active' : ''}${done ? ' is-done' : ''}`.trim()}
-            title={`${c.name}${active ? ' — acting now' : done ? ' — acted' : ''}`}
+            className={`replay-order-pip is-${c.side} ${klassClass(c.klass)}${active ? ' is-active' : ''}${done ? ' is-done' : ''}${out ? ' is-out' : ''}`.trim()}
+            aria-label={`${c.name}${state ? ` — ${state}` : ''}`}
           >
             <i aria-hidden="true" />
             <span>{c.name}</span>
@@ -477,7 +505,7 @@ function AtlasFxLayer({ beat, plan, playing, fallback }: {
   return <AtlasFxCanvas sheet={sheet} beatKey={`${beat.seq}-${beat.kind}`} playing={playing} fallback={fallback} />;
 }
 
-export function ReplayStage({ plan, beatIndex, playing, className = '' }: ReplayStageProps) {
+export function ReplayStage({ plan, beatIndex, playing, totalTurns, truncated = false, className = '' }: ReplayStageProps) {
   const { index } = useAppData();
   const beats = plan.beats;
   const safeIndex = beats.length > 0 ? Math.max(0, Math.min(beats.length - 1, beatIndex)) : 0;
@@ -491,10 +519,13 @@ export function ReplayStage({ plan, beatIndex, playing, className = '' }: Replay
   }
   const beat = beats[safeIndex]!;
   const maxTurn = Math.max(1, plan.maxTurn);
+  const turnsTotal = Math.max(beat.turn, totalTurns ?? maxTurn);
+  const isPartial = truncated || plan.truncated;
 
   const allyLanes = plan.lanes.filter((l) => l.combatant.side === 'ally').slice(0, 6);
   const allEnemyLanes = plan.lanes.filter((l) => l.combatant.side === 'enemy');
   const enemyWaves = new Set(allEnemyLanes.map((l) => l.combatant.wave).filter((w): w is number => w != null));
+  const waveTotal = enemyWaves.size > 0 ? Math.max(...enemyWaves) + 1 : 1;
   let activeWave: number | null = null;
   if (allEnemyLanes.length > 6 || enemyWaves.size > 1) {
     const byKey = new Map(plan.combatants.map((c) => [c.key, c]));
@@ -510,7 +541,7 @@ export function ReplayStage({ plan, beatIndex, playing, className = '' }: Replay
       }
     }
   }
-  let enemyLanes = activeWave != null
+  let enemyLanes = allEnemyLanes.length > 6 && activeWave != null
     ? allEnemyLanes.filter((l) => l.combatant.wave == null || l.combatant.wave === activeWave)
     : allEnemyLanes;
   if (enemyLanes.length === 0) enemyLanes = allEnemyLanes;
@@ -570,8 +601,13 @@ export function ReplayStage({ plan, beatIndex, playing, className = '' }: Replay
           <div key={animKey} className={`replay-unit-motion ${motion}`.trim()}>
             <UnitArt c={c} sprite={sprite} />
           </div>
+          {dead && (
+            <span className="replay-unit-kia" aria-hidden="true">
+              <Skull size={18} />
+            </span>
+          )}
           {c.isBoss && !c.isDummy && (
-            <span className="replay-crown" title="Boss" aria-label="Boss">
+            <span className="replay-crown" aria-label="Boss">
               <Crown size={12} aria-hidden="true" />
             </span>
           )}
@@ -587,22 +623,30 @@ export function ReplayStage({ plan, beatIndex, playing, className = '' }: Replay
             </span>
           )}
         </div>
-        <div className="replay-unit-name" title={c.name}>{c.name}</div>
+        <div className="replay-unit-name">{c.name}</div>
         <div
           className="replay-hp"
           role="img"
-          aria-label={`${c.name} health ${Math.round(hp)} of ${maxHp}`}
-          title={`${formatNumber(Math.round(hp))} / ${formatNumber(maxHp)} HP`}
+          aria-label={`${c.name} health ${formatNumber(Math.round(hp))} of ${formatNumber(maxHp)}`}
         >
-          <span className="replay-hp-fill" style={{ width: `${pct}%` }} />
+          <span className="replay-hp-fill" style={{ width: `${dead ? 0 : pct}%` }} />
         </div>
         <div className="replay-unit-meta">
-          <span className="replay-unit-tag">{c.klass || 'Unknown'}</span>
-          {c.isDummy && <span className="replay-unit-tag is-dummy">Dummy</span>}
-          {c.isProxy && <span className="replay-unit-tag is-proxy">Proxy</span>}
-          {c.level != null && <span className="replay-unit-tag">Lv {formatNumber(c.level)}</span>}
+          {dead ? (
+            <>
+              <span className="replay-unit-tag is-dead">Defeated</span>
+              <span className="replay-unit-tag is-dead">HP 0</span>
+            </>
+          ) : (
+            <>
+              <span className="replay-unit-tag">{c.klass || 'Unknown'}</span>
+              {c.isDummy && <span className="replay-unit-tag is-dummy">Dummy</span>}
+              {c.isProxy && <span className="replay-unit-tag is-proxy">Proxy</span>}
+              {c.level != null && <span className="replay-unit-tag">Lv {formatNumber(c.level)}</span>}
+            </>
+          )}
         </div>
-        {laneStatuses.length > 0 && (
+        {laneStatuses.length > 0 && !dead && (
           <div className="replay-statuses" aria-label={`${c.name} statuses`}>
             {laneStatuses.map((id) => (
               <GameIcon key={id} kind="status" id={id} size={16} animate="idle" title={prettifyStatus(id)} label={prettifyStatus(id)} />
@@ -615,25 +659,62 @@ export function ReplayStage({ plan, beatIndex, playing, className = '' }: Replay
 
   return (
     <div
-      className={`replay-stage${playing ? ' is-playing' : ''} ${className}`.trim()}
+      className={`replay-stage${playing ? ' is-playing' : ''}${isPartial ? ' is-partial' : ''} ${className}`.trim()}
       style={{ '--replay-beat-ms': `${beatMs}ms` } as CSSProperties}
       data-beat-seq={beat.seq}
       data-beat-index={safeIndex}
       data-turn={beat.turn}
       data-kind={beat.kind}
+      data-enemy-phase={beat.enemyPhase ? 'true' : 'false'}
+      data-truncated={isPartial ? 'true' : 'false'}
     >
       <div className="replay-stage-top">
-        <span className="replay-turn-chip" title="Simulated turn">
-          Turn <strong>{beat.turn}</strong><span>/{maxTurn}</span>
+        <span className={`replay-turn-chip${beat.enemyPhase ? ' is-enemy' : ''}`}>
+          <span className="sr-only">Simulated </span>Turn <strong>{beat.turn}</strong><span> of {turnsTotal}</span>
         </span>
-        {activeWave != null && allEnemyLanes.length > 6 && (
-          <span className="replay-wave-chip">Wave {activeWave + 1}</span>
+        {waveTotal > 1 && (
+          <span className="replay-wave-chip">Wave {activeWave != null ? activeWave + 1 : 1}/{waveTotal}</span>
+        )}
+        {isPartial && (
+          <InfoTip
+            plain
+            content="Trace hit the event cap; later events are not captured. The outcome banner shows the true result."
+            label="Partial trace snapshot details"
+            triggerClassName="replay-partial-chip"
+          >
+            Partial snapshot
+          </InfoTip>
         )}
         <OrderPips plan={plan} beat={beat} />
-        <span className="replay-run-chip" title={plan.rngMode === 'best' ? 'Best-case simulated run (random procs on)' : plan.rngMode === 'worst' ? 'Worst-case simulated run (random procs off)' : 'Expected simulated run'}>
+        <InfoTip
+          plain
+          content={
+            plan.rngMode === 'best'
+              ? 'Best-case simulated run (random procs on).'
+              : plan.rngMode === 'worst'
+                ? 'Worst-case simulated run (random procs off).'
+                : 'Expected simulated run (random effects weighted by chance).'
+          }
+          label="Replay mode details"
+          className="replay-run-tip"
+          triggerClassName="replay-run-chip"
+        >
           {plan.rngMode === 'best' ? 'Best case' : plan.rngMode === 'worst' ? 'Worst case' : 'Expected'}
-        </span>
+        </InfoTip>
       </div>
+
+      {beat.enemyPhase && (
+        <div className="replay-turn-boundary" role="note">
+          <span className="replay-turn-boundary-tag">Enemy turn {beat.turn}</span>
+          <span className="replay-turn-boundary-text">{renderStatusText(beat.label, { iconSize: 13 })}</span>
+          {beat.approx && (
+            <span className="replay-approx-dot">
+              <i aria-hidden="true" />
+              Approx
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="replay-arena">
         <div className="replay-side is-ally" aria-label="Allies">
@@ -663,10 +744,28 @@ export function ReplayStage({ plan, beatIndex, playing, className = '' }: Replay
         </div>
       </div>
 
+      {beat.causalKind && beat.note && (
+        <div className="replay-causal" role="note" aria-label={`Control effect: ${beat.note}`}>
+          <span className={`replay-causal-bubble is-${beat.causalKind}`}>
+            <GameIcon
+              kind="status"
+              id={beat.causalKind}
+              size={15}
+              animate="idle"
+              title={beat.causalKind === 'confused' ? 'Confused' : 'Blinded'}
+            />
+            <span>{beat.note}</span>
+          </span>
+        </div>
+      )}
+
       <div className="replay-stage-foot">
+        <span className={`replay-kind-chip is-${beat.tone}`}>{kindLabel(beat.kind)}</span>
+        {beat.actorSide === 'enemy' && <span className="replay-side-tag is-enemy">Enemy</span>}
+        {beat.actorSide === 'ally' && <span className="replay-side-tag is-ally">Ally</span>}
         <span className="replay-beat-narration" aria-live="polite">{renderStatusText(beat.label, { iconSize: 14 })}</span>
-        {beat.approx && (
-          <span className="replay-approx-dot" title="Approximate modeling">
+        {beat.approx && !beat.enemyPhase && (
+          <span className="replay-approx-dot">
             <i aria-hidden="true" />
             Approx modeling
           </span>

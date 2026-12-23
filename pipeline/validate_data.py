@@ -149,12 +149,23 @@ for p in perks:
         err(f"perk {p['name']}: anointmentEligible and excluded")
 
 perk_ids = {p["id"] for p in perks}
+signature_owners: dict[str, str] = {}
 for s in specs:
     if not s["perkIds"]:
         err(f"spec {s['name']}: no perks")
     for pid in s["perkIds"]:
         if pid not in perk_ids:
             err(f"spec {s['name']}: unknown perk {pid}")
+    if "signatureCreatureId" in s:
+        sig = s.get("signatureCreatureId")
+        if not isinstance(sig, str) or not sig.strip():
+            err(f"spec {s['name']}: signatureCreatureId must be a non-empty creature id")
+        elif sig not in id_sets["creature"]:
+            err(f"spec {s['name']}: unknown signatureCreatureId {sig}")
+        elif sig in signature_owners:
+            err(f"spec {s['name']}: signatureCreatureId {sig} already assigned to {signature_owners[sig]}")
+        else:
+            signature_owners[sig] = s["name"]
 if len(specs) != 43:
     err(f"specs: expected 43, got {len(specs)}")
 if sum(1 for p in perks if p["specName"] == "Unassigned"):

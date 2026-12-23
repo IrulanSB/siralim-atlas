@@ -121,6 +121,7 @@ export function ScenarioTabs({
         const active = tab.key === activeKey;
         const short = shortScenarioLabel(tab.label, 28);
         const rd = scenarioDepthTag(tab.label);
+        const tabAria = `${tab.label} · ${tab.typeLabel}${tab.leaderText ? ` · ${tab.leaderText}` : ''}${tab.isProxy ? ' · Proxy scenario' : ''}${tab.warningCount > 0 ? ` · ${tab.warningCount} warning${tab.warningCount === 1 ? '' : 's'}` : ''}`;
         return (
           <button
             key={tab.key}
@@ -131,10 +132,10 @@ export function ScenarioTabs({
             aria-selected={active}
             aria-controls={`${idPrefix}-panel-${i}`}
             tabIndex={active ? 0 : -1}
+            aria-label={tabAria}
             className={`compare-scenario-tab${active ? ' is-active' : ''}`}
             data-scenario-key={tab.key}
             data-scenario-profile={tab.profile}
-            title={`${tab.label} · ${tab.typeLabel}${tab.leaderText ? ` · ${tab.leaderText}` : ''}`}
             onClick={() => onChange(tab.key)}
           >
             <span className="compare-scenario-tab-icon" aria-hidden="true">
@@ -151,7 +152,6 @@ export function ScenarioTabs({
             {(tab.isProxy || tab.warningCount > 0) && (
               <span
                 className={`compare-scenario-tab-flag${tab.warningCount > 0 ? ' is-warn' : ' is-proxy'}`}
-                title={`${tab.isProxy ? 'Proxy scenario' : ''}${tab.warningCount > 0 ? ` · ${tab.warningCount} warning${tab.warningCount === 1 ? '' : 's'}` : ''}`}
                 aria-hidden="true"
               >!</span>
             )}

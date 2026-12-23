@@ -87,7 +87,7 @@ function GemCard({
               type="button"
               className="btn btn-ghost btn-sm wb-gem-act"
               onClick={() => onDuplicate(gi)}
-              title="Add a copy of this gem as the next Spell Gem; past the slot count, Checks flags the overflow"
+              aria-label="Duplicate — add a copy of this gem as the next Spell Gem; past the slot count, Checks flags the overflow"
             >
               <Copy size={13} aria-hidden="true" /> Duplicate
             </button>
@@ -98,7 +98,6 @@ function GemCard({
               className="icon-btn wb-iconbtn-sm wb-clear-btn"
               onClick={() => onReset(gi)}
               aria-label={`Reset Gem ${gi + 1}`}
-              title="Reset this gem (clear spell, tier and properties)"
             >
               <RotateCcw size={14} aria-hidden="true" />
             </button>
@@ -136,7 +135,6 @@ function GemCard({
                 className="icon-btn wb-clear-btn"
                 onClick={() => onSpell(gi, null)}
                 aria-label={`Clear the spell in Gem ${gi + 1}`}
-                title="Clear spell"
               >
                 <X size={15} aria-hidden="true" />
               </button>
@@ -173,7 +171,7 @@ function GemCard({
                   type="button"
                   className={`chip wb-preset-chip${tier === t ? ' is-active' : ''}`}
                   aria-pressed={tier === t}
-                  title={`Tier ${t}${t > 1 ? ` — ${propSlotsForTier(t)} of 3 property slots open` : ' — no property slots yet'}`}
+                  aria-label={`Tier ${t}${t > 1 ? ` — ${propSlotsForTier(t)} of 3 property slots open` : ' — no property slots yet'}`}
                   onClick={() => onTier(gi, t)}
                 >
                   T{t}
@@ -197,7 +195,7 @@ function GemCard({
             meta={(
               <span className="wb-props-meta">
                 <span className="wb-props-count">{openProps} of 3 open</span>
-                <span className="wb-props-summary-text" title={propSummary}>{propSummary}</span>
+                <span className="wb-props-summary-text">{propSummary}</span>
               </span>
             )}
             defaultOpen={false}
@@ -247,7 +245,6 @@ function GemCard({
                               className="icon-btn wb-iconbtn-sm"
                               onClick={() => openSources(propFocus(`Gem ${gi + 1} · property ${pi + 1}`, prop))}
                               aria-label={`Sources for ${prop.name}`}
-                              title="Sources"
                             >
                               <BookOpen size={14} aria-hidden="true" />
                             </button>
@@ -257,7 +254,6 @@ function GemCard({
                             className="icon-btn wb-iconbtn-sm wb-clear-btn"
                             onClick={() => onProp(gi, pi, null)}
                             aria-label={`Clear property ${pi + 1} in Gem ${gi + 1}`}
-                            title="Clear property"
                           >
                             <X size={15} aria-hidden="true" />
                           </button>
@@ -394,9 +390,9 @@ export function GemEditor({
               className="btn btn-secondary btn-sm wb-gem-maxall motion-press"
               onClick={onMaxGems}
               disabled={!anyGemBelowMax}
-              title={anyGemBelowMax
-                ? `Raise every gem with a chosen spell in this slot to tier ${maxTier}`
-                : `No gem with a spell is below tier ${maxTier}`}
+              aria-label={anyGemBelowMax
+                ? `All gems → tier ${maxTier} — raise every gem with a chosen spell in this slot to tier ${maxTier}`
+                : `All gems → tier ${maxTier} — no gem with a spell is below tier ${maxTier}`}
             >
               All gems → T{maxTier}
             </button>
@@ -407,7 +403,7 @@ export function GemEditor({
               className="btn btn-ghost btn-sm wb-gem-resetall"
               onClick={onResetGems}
               disabled={!anyGemDirty}
-              title="Clear every spell, property and tier in this slot's Spell Gems"
+              aria-label="Reset gems — clear every spell, property and tier in this slot's Spell Gems"
             >
               <RotateCcw size={13} aria-hidden="true" /> Reset gems
             </button>

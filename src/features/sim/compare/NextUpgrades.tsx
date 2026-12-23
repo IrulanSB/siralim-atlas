@@ -142,7 +142,7 @@ export function NextUpgradesDetails({
             ) : advisorItems.length > 0 ? (
               <ul className="compare-advisor-list">
                 {advisorItems.map((item) => (
-                  <li key={item.id} title={item.reason}>
+                  <li key={item.id}>
                     <span className={`compare-priority is-p${item.tier}`}>P{item.tier}</span>
                     <span><strong>{item.title}</strong> — {item.reason}</span>
                   </li>

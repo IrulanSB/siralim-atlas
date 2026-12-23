@@ -49,6 +49,31 @@ export function extractScenarioPatch(options: SimOptions): ScenarioPatch {
   };
 }
 
+/** Full run-context patch: scenario + every SimOptions override (no transient lightweight/traceLimit). */
+export function extractRunOptionsPatch(options: SimOptions): Partial<SimOptions> {
+  const cloned = cloneOptions(options);
+  const objective = cloned.objective === 'no-loss' || cloned.objective === 'survival' ? cloned.objective : 'clear';
+  return {
+    ...extractScenarioPatch(cloned),
+    horizon: Math.max(1, Math.min(20, Math.round(cloned.horizon ?? 5))),
+    gearMode: cloned.gearMode === 'max' ? 'max' : 'benchmark',
+    baseline: {
+      guildBonuses: cloned.baseline?.guildBonuses === true,
+      mastery: cloned.baseline?.mastery === true,
+      knowledge: cloned.baseline?.knowledge === true,
+      personality: cloned.baseline?.personality === true,
+    },
+    dummy: {
+      hp: typeof cloned.dummy?.hp === 'number' && Number.isFinite(cloned.dummy.hp) ? cloned.dummy.hp : null,
+      defense: typeof cloned.dummy?.defense === 'number' && Number.isFinite(cloned.dummy.defense) ? cloned.dummy.defense : null,
+    },
+    difficulty: Math.max(0, Math.min(10, Math.round(cloned.difficulty ?? 0))),
+    instability: Math.max(0, Math.min(5, Math.round(cloned.instability ?? 0))),
+    objective,
+    survivalTurns: Math.max(1, Math.min(20, Math.round(cloned.survivalTurns ?? 5))),
+  };
+}
+
 const SIM_SCENARIOS = new Set<SimOptions['scenario']>(['dummy', 'realm', 'boss', 'library', 'custom']);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -100,6 +125,18 @@ function validSimOptionsPatch(raw: Record<string, unknown>, scenarioFieldsOnly =
       patch.dummy = { hp: d.hp as number | null, defense: d.defense as number | null };
     }
   }
+  if (typeof raw.difficulty === 'number' && Number.isFinite(raw.difficulty)) {
+    patch.difficulty = Math.max(0, Math.min(10, Math.round(raw.difficulty)));
+  }
+  if (typeof raw.instability === 'number' && Number.isFinite(raw.instability)) {
+    patch.instability = Math.max(0, Math.min(5, Math.round(raw.instability)));
+  }
+  if (raw.objective === 'clear' || raw.objective === 'no-loss' || raw.objective === 'survival') {
+    patch.objective = raw.objective;
+  }
+  if (typeof raw.survivalTurns === 'number' && Number.isFinite(raw.survivalTurns)) {
+    patch.survivalTurns = Math.max(1, Math.min(20, Math.round(raw.survivalTurns)));
+  }
   return patch;
 }
 
@@ -119,6 +156,132 @@ function cloneOptions(options: SimOptions): SimOptions {
     return JSON.parse(JSON.stringify(options)) as SimOptions;
   } catch {
     return { ...options };
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * Full run-context URL token + session restore
+ * -------------------------------------------------------------------------- */
+
+const RUN_TOKEN_PARAM = 'run';
+
+function base64UrlEncode(text: string): string | null {
+  try {
+    if (typeof btoa !== 'function') return null;
+    const bytes = new TextEncoder().encode(text);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]!);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  } catch {
+    return null;
+  }
+}
+
+function base64UrlDecode(token: string): string | null {
+  try {
+    if (typeof atob !== 'function') return null;
+    const normalized = token.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+/** Encode the full run context (scenario + overrides) for a URL `run=` param. */
+export function encodeRunOptionsParam(options: SimOptions): string | null {
+  try {
+    const patch = extractRunOptionsPatch(options);
+    return base64UrlEncode(JSON.stringify(patch));
+  } catch {
+    return null;
+  }
+}
+
+/** Decode + validate a URL `run=` token; returns a validated patch or null. */
+export function decodeRunOptionsParam(value: string | null | undefined): Partial<SimOptions> | null {
+  const token = (value ?? '').trim();
+  if (!token) return null;
+  const json = base64UrlDecode(token);
+  if (!json) return null;
+  try {
+    const raw: unknown = JSON.parse(json);
+    if (!isPlainObject(raw)) return null;
+    const patch = validSimOptionsPatch(raw, false);
+    if (!isValidScenarioPatch(patch)) return null;
+    return patch;
+  } catch {
+    return null;
+  }
+}
+
+function searchParamsOf(search: string | null | undefined): URLSearchParams {
+  const raw = (search ?? '').trim();
+  if (!raw) return new URLSearchParams();
+  const q = raw.indexOf('?');
+  return new URLSearchParams(q >= 0 ? raw.slice(q + 1) : raw);
+}
+
+/** Read + decode the `run=` run-context param from a search string. */
+export function readRunOptionsPatchFromSearch(search: string | null | undefined): Partial<SimOptions> | null {
+  return decodeRunOptionsParam(searchParamsOf(search).get(RUN_TOKEN_PARAM));
+}
+
+/** Merge a validated run-context patch onto base options (strips transient lightweight). */
+export function applyRunOptionsPatch(base: SimOptions, patch: Partial<SimOptions>): SimOptions {
+  return mergeScenarioPatch(base, patch);
+}
+
+export interface StoredNumbersRun {
+  patch: Partial<SimOptions>;
+}
+
+export const NUMBERS_RUN_STORAGE_PREFIX = 'siralim-atlas.numbers.run.v1:';
+
+export function numbersRunStorageKey(buildId: string): string {
+  return `${NUMBERS_RUN_STORAGE_PREFIX}${buildId}`;
+}
+
+export function readStoredNumbersRun(buildId: string): Partial<SimOptions> | null {
+  if (!buildId) return null;
+  const store = storageAvailable('session');
+  if (!store) return null;
+  try {
+    const raw = store.getItem(numbersRunStorageKey(buildId));
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed) || !isPlainObject(parsed.patch)) return null;
+    const patch = validSimOptionsPatch(parsed.patch, false);
+    if (!isValidScenarioPatch(patch)) return null;
+    return patch;
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredNumbersRun(buildId: string, options: SimOptions): void {
+  if (!buildId) return;
+  const store = storageAvailable('session');
+  if (!store) return;
+  try {
+    const payload: StoredNumbersRun = { patch: extractRunOptionsPatch(options) };
+    store.setItem(numbersRunStorageKey(buildId), JSON.stringify(payload));
+  } catch {
+    /* storage unavailable / full — URL context still applies */
+  }
+}
+
+export function clearStoredNumbersRun(buildId: string): void {
+  if (!buildId) return;
+  const store = storageAvailable('session');
+  if (!store) return;
+  try {
+    store.removeItem(numbersRunStorageKey(buildId));
+  } catch {
+    /* ignore */
   }
 }
 
@@ -510,6 +673,11 @@ export function readNumbersRouteSelection(routeState: unknown, search: string): 
   }
   try {
     const params = new URLSearchParams(search ?? '');
+    // Full run-context token (`run=`) wins over partial scenario-only params.
+    const fromRun = readRunOptionsPatchFromSearch(search ?? '');
+    if (fromRun) {
+      return { kind: 'options', patch: fromRun, reasons: ['Restored run context from the link.'] };
+    }
     const pickParam = params.get('pick') ?? params.get('scenarioPick');
     if (pickParam) {
       const fromPick = selectionFromValue(pickParam);
@@ -681,6 +849,86 @@ export function resolveInitialNumbersScenario(args: NumbersInitialArgs): Numbers
     reasons: ['Saved simulator scenario (auto-pick unavailable).'],
     notes: [],
     routeApplied: false,
+  };
+}
+
+export interface ResolveReplayRouteArgs {
+  baseOptions: SimOptions;
+  build: Build | null | undefined;
+  buildId: string;
+  data: AppData;
+  index: DataIndexes;
+  search?: string;
+}
+
+export interface ReplayRouteResolution {
+  options: SimOptions;
+  source: 'link' | 'session' | 'auto';
+  restoredFromRunParam: boolean;
+  reasons: string[];
+}
+
+/**
+ * Resolve the exact options for the direct `/build/:id/replay` route:
+ * 1) explicit `run=` token → exact scenario + all SimOptions overrides from Numbers;
+ * 2) legacy scenario/pick params → existing route selection (backwards compatible);
+ * 3) session run context saved by Numbers for this build;
+ * 4) existing scenario resolution fallback (stored scenario → auto-pick → settings).
+ */
+export function resolveReplayRouteOptions(args: ResolveReplayRouteArgs): ReplayRouteResolution {
+  const base = cloneOptions(args.baseOptions);
+  delete base.lightweight;
+  const search = args.search ?? '';
+  const runPatch = readRunOptionsPatchFromSearch(search);
+  if (runPatch) {
+    return {
+      options: applyRunOptionsPatch(base, runPatch),
+      source: 'link',
+      restoredFromRunParam: true,
+      reasons: ['Restored the full run context from the link.'],
+    };
+  }
+  const route = readNumbersRouteSelection(null, search);
+  if (route) {
+    const resolved = resolveInitialNumbersScenario({
+      baseOptions: base,
+      build: args.build,
+      buildId: args.buildId,
+      data: args.data,
+      index: args.index,
+      routeState: null,
+      search,
+    });
+    return {
+      options: resolved.options,
+      source: 'link',
+      restoredFromRunParam: false,
+      reasons: resolved.reasons,
+    };
+  }
+  const storedRun = readStoredNumbersRun(args.buildId);
+  if (storedRun) {
+    return {
+      options: applyRunOptionsPatch(base, storedRun),
+      source: 'session',
+      restoredFromRunParam: false,
+      reasons: ['Restored the Numbers run context from this session.'],
+    };
+  }
+  const resolved = resolveInitialNumbersScenario({
+    baseOptions: base,
+    build: args.build,
+    buildId: args.buildId,
+    data: args.data,
+    index: args.index,
+    routeState: null,
+    search,
+  });
+  return {
+    options: resolved.options,
+    source: resolved.source === 'link' ? 'link' : 'auto',
+    restoredFromRunParam: false,
+    reasons: resolved.reasons,
   };
 }
 

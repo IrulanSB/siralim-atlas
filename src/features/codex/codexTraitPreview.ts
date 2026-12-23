@@ -1,5 +1,5 @@
 /* Pure helpers for the floating Codex trait preview: trigger eligibility/delay,
-   viewport-aware placement and the visible source label. */
+   whole-row placement that never covers the hovered row, and the visible source label. */
 import { evidenceKind, sourceLabel, type EvidenceKind, type SourceLabel } from '../../lib/sourceLabels';
 import type { SourceClaim } from '../../lib/types';
 
@@ -45,6 +45,8 @@ export interface TraitPreviewPosition {
   left: number;
   top: number;
   placement: 'top' | 'bottom';
+  /** Available height when the card must shrink to stay clear of the hovered row. */
+  maxHeight?: number;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -53,9 +55,18 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
+/** True when two viewport-space rectangles share any area. */
+export function traitPreviewRectsOverlap(a: TraitPreviewAnchor, b: TraitPreviewAnchor): boolean {
+  const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return width > 0.01 && height > 0.01;
+}
+
 /**
- * Place the preview card under the anchor when it fits, otherwise flip above it,
- * clamp horizontally inside the viewport and keep it vertically on-screen.
+ * Place the passive preview card under the hovered row when it fits, otherwise flip above it.
+ * The card is clamped horizontally inside the viewport (margin) and is guaranteed to never
+ * overlap the anchor row vertically: if neither side fits the full card, it chooses the roomier
+ * side and returns a maxHeight that shrinks the card clear of the row instead of covering it.
  */
 export function computeTraitPreviewPosition(input: {
   anchor: TraitPreviewAnchor;
@@ -74,19 +85,42 @@ export function computeTraitPreviewPosition(input: {
   const maxLeft = Math.max(margin, viewportWidth - cardWidth - margin);
   const left = clamp(input.anchor.left, margin, maxLeft);
 
-  const spaceBelow = viewportHeight - input.anchor.bottom - gap - margin;
-  const spaceAbove = input.anchor.top - gap - margin;
+  const spaceBelow = viewportHeight - margin - (input.anchor.bottom + gap);
+  const spaceAbove = (input.anchor.top - gap) - margin;
   let placement: 'top' | 'bottom';
   if (spaceBelow >= cardHeight) placement = 'bottom';
   else if (spaceAbove >= cardHeight) placement = 'top';
   else placement = spaceBelow >= spaceAbove ? 'bottom' : 'top';
 
-  const preferredTop = placement === 'bottom'
-    ? input.anchor.bottom + gap
-    : input.anchor.top - gap - cardHeight;
-  const maxTop = Math.max(margin, viewportHeight - cardHeight - margin);
-  const top = clamp(preferredTop, margin, maxTop);
-  return { left: Math.round(left), top: Math.round(top), placement };
+  if (placement === 'bottom') {
+    const top = input.anchor.bottom + gap;
+    const available = Math.max(0, viewportHeight - margin - top);
+    if (available < cardHeight) {
+      return {
+        left: Math.round(left),
+        top: Math.round(top),
+        placement,
+        maxHeight: Math.max(0, Math.floor(available)),
+      };
+    }
+    return { left: Math.round(left), top: Math.round(top), placement };
+  }
+
+  const available = Math.max(0, input.anchor.top - gap - margin);
+  if (available < cardHeight) {
+    const top = input.anchor.top - gap - available;
+    return {
+      left: Math.round(left),
+      top: Math.round(top),
+      placement,
+      maxHeight: Math.max(0, Math.floor(available)),
+    };
+  }
+  return {
+    left: Math.round(left),
+    top: Math.round(input.anchor.top - gap - cardHeight),
+    placement,
+  };
 }
 
 export interface TraitPreviewSourceInfo {

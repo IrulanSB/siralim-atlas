@@ -2,7 +2,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  ArrowUpRight, BarChart3, ChevronDown, FileText, FlaskConical, PencilRuler, Scale, Send,
+  ArrowUpRight, BarChart3, ChevronDown, FileText, FlaskConical, List, PencilRuler, Send,
 } from 'lucide-react';
 import type { Build } from '../../lib/types';
 import './buildnav.css';
@@ -27,9 +27,10 @@ type GliderVars = CSSProperties & {
 const EMPTY_GLIDER: GliderVars = { '--glider-x': '0px', '--glider-w': '0px', '--glider-o': 0 };
 
 /**
- * Shared build workspace bar: build name, Edit · Numbers · Optimize · Upgrade · Playbook · Compare · Submit.
- * Fusion lives inline in the Edit sheet (no Fusion tab). The active tab's brass underline is a
- * measured sliding glider (reduced-motion safe). ≤720px the tabs collapse into a dropdown.
+ * Shared build workspace bar: build name, Edit · Numbers · Optimize · Upgrade · Playbook · Submit.
+ * Compare lives in the primary top bar (build-scoped on build routes), not here. Fusion lives
+ * inline in the Edit sheet (no Fusion tab). The active tab's brass underline is a measured
+ * sliding glider (reduced-motion safe). ≤720px the tabs collapse into a dropdown.
  */
 export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
   const base = `/build/${build.id}`;
@@ -43,13 +44,16 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
     { to: `${base}/optimize`, label: 'Optimize', icon: <FlaskConical size={13} aria-hidden="true" /> },
     { to: `${base}/upgrade`, label: 'Upgrade', icon: <ArrowUpRight size={13} aria-hidden="true" /> },
     { to: `${base}/playbook`, label: 'Playbook', icon: <FileText size={13} aria-hidden="true" /> },
-    { to: `${base}/compare`, label: 'Compare', icon: <Scale size={13} aria-hidden="true" /> },
     { to: `${base}/submit`, label: 'Submit', icon: <Send size={13} aria-hidden="true" /> },
   ];
   const tabKey = tabs.map((tab) => `${tab.to}|${tab.label}`).join('|');
+  // Routes outside the tab set (build Compare, Replay) highlight no workspace tab; Compare is
+  // marked active in the primary top bar instead.
   const activeTab = tabs.find((tab) => (
     tab.end ? location.pathname === tab.to || location.pathname === `${tab.to}/` : location.pathname === tab.to || location.pathname.startsWith(`${tab.to}/`)
-  )) ?? tabs[0];
+  )) ?? null;
+  const mobileTabLabel = activeTab?.label ?? 'Tabs';
+  const mobileTabIcon = activeTab?.icon ?? <List size={13} aria-hidden="true" />;
 
   useEffect(() => {
     const wrap = tabsRef.current;
@@ -114,9 +118,9 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
         <span className="build-nav-glider" aria-hidden="true" style={glider} />
       </div>
       <details className="build-nav-mobile">
-        <summary className="build-nav-mobile-btn" aria-label={`Workspace tabs — ${activeTab.label}`}>
-          {activeTab.icon}
-          <span>{activeTab.label}</span>
+        <summary className="build-nav-mobile-btn" aria-label={`Workspace tabs — ${mobileTabLabel}`}>
+          {mobileTabIcon}
+          <span>{mobileTabLabel}</span>
           <ChevronDown size={12} aria-hidden="true" />
         </summary>
         <div className="build-nav-mobile-menu" role="menu" aria-label="Workspace tabs">
@@ -142,7 +146,7 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
       <div className="build-nav-inner">
         {renderBar ? renderBar(tabsNode) : (
           <>
-            <span className="build-nav-name" title={build.name || 'Untitled build'}>{build.name || 'Untitled build'}</span>
+            <span className="build-nav-name">{build.name || 'Untitled build'}</span>
             {tabsNode}
             {extra && <div className="build-nav-extra">{extra}</div>}
           </>

@@ -1,4 +1,6 @@
-import type { SimMetrics, SimResult } from './types';
+import type { SimMetrics, SimOutcome, SimResult } from './types';
+
+export type { SimOutcome } from './types';
 
 /**
  * Single shared metric calculation for Numbers / Replay / Compare / Optimize.
@@ -94,6 +96,65 @@ export interface SharedMetricsInput {
 function num(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0;
 }
+
+const SIM_OUTCOMES: readonly SimOutcome[] = ['clear', 'wipe', 'timeout'];
+
+/** Runtime guard for the explicit engine outcome enum. */
+export function isSimOutcome(value: unknown): value is SimOutcome {
+  return value === 'clear' || value === 'wipe' || value === 'timeout';
+}
+
+/** Minimal metrics fields needed to decide whether an encounter was cleared (legacy fallback when `outcome` is absent). */
+export interface ClearStateMetrics {
+  outcome?: SimOutcome;
+  waves?: number;
+  wavesCleared?: number;
+  clearTurns?: number | null;
+  ttkTurns?: number | null;
+  enemyHpRemainingPct?: number;
+  targetHp?: number;
+  totalDamage?: number;
+  teamHpRemainingPct?: number;
+}
+
+/**
+ * Single shared clear-state rule used by objectives and UI helpers.
+ * - Engine metrics always carry explicit `outcome`; when present it is authoritative
+ *   (pre-battle setup clears, multi-wave clears, wipes and timeouts all come from engine state).
+ * - Legacy/synthetic metrics without `outcome` fall back to the historical field inference.
+ */
+export function clearedFromMetrics(metrics: ClearStateMetrics | null | undefined): boolean {
+  if (!metrics) return false;
+  if (isSimOutcome(metrics.outcome)) return metrics.outcome === 'clear';
+  const clearTurns = typeof metrics.clearTurns === 'number' && Number.isFinite(metrics.clearTurns)
+    ? metrics.clearTurns
+    : (typeof metrics.ttkTurns === 'number' && Number.isFinite(metrics.ttkTurns) ? metrics.ttkTurns : null);
+  const enemyHp = typeof metrics.enemyHpRemainingPct === 'number' && Number.isFinite(metrics.enemyHpRemainingPct)
+    ? Math.max(0, metrics.enemyHpRemainingPct)
+    : 0;
+  const waves = metrics.waves ?? null;
+  if (waves != null) return (metrics.wavesCleared ?? 0) >= waves;
+  const targetHp = typeof metrics.targetHp === 'number' && Number.isFinite(metrics.targetHp) ? metrics.targetHp : 0;
+  const totalDamage = typeof metrics.totalDamage === 'number' && Number.isFinite(metrics.totalDamage) ? metrics.totalDamage : 0;
+  return clearTurns != null || enemyHp <= 0 || (targetHp > 0 && totalDamage >= targetHp);
+}
+
+/**
+ * Explicit outcome of a metrics object: the engine `outcome` when present, otherwise a
+ * conservative legacy inference for older/synthetic metrics (clear / wipe on 0 team HP / timeout).
+ */
+export function outcomeOf(metrics: ClearStateMetrics | null | undefined): SimOutcome | null {
+  if (!metrics) return null;
+  if (isSimOutcome(metrics.outcome)) return metrics.outcome;
+  if (clearedFromMetrics(metrics)) return 'clear';
+  const teamHp = typeof metrics.teamHpRemainingPct === 'number' && Number.isFinite(metrics.teamHpRemainingPct)
+    ? metrics.teamHpRemainingPct
+    : null;
+  if (teamHp != null && teamHp <= 0) return 'wipe';
+  return 'timeout';
+}
+
+export const SIM_OUTCOME_VALUES: readonly SimOutcome[] = SIM_OUTCOMES;
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;

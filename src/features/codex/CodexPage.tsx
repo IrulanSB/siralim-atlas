@@ -16,11 +16,11 @@ import { useBuilds } from '../../lib/store';
 import { formatNumber } from '../../lib/format';
 import { Button } from '../../components/ui';
 import { EmptyDiorama, Kbd } from '../../components/obsidian';
-import { GameIcon } from '../../components/GameIcon';
 import type {
   ArtifactMod, CardSet, Creature, GemProp, Material, Perk, Relic, ScenarioDef, Spec, Spell, Trait,
 } from '../../lib/types';
 import { CodexDetail } from './CodexDetail';
+import { CodexGameIcon } from './CodexBits';
 import { CodexReference } from './CodexReference';
 import {
   ArtifactResults, CardResults, CreatureResults, GemResults, PerkResults, RelicResults, SpellResults,
@@ -41,8 +41,8 @@ import {
 } from './codexUtils';
 import {
   MATERIAL_ACQUISITION_FILTERS, MATERIAL_ACQUISITION_LABELS, MATERIAL_SOURCE_FILTERS,
-  SCENARIO_CATEGORIES, SCENARIO_CATEGORY_LABELS, SCENARIO_POLICY_FILTERS, SCENARIO_POLICY_LABELS,
-  SCENARIO_POLICY_NOTES, SCENARIO_SORT_LABELS, SCENARIO_SORTS,
+  SCENARIO_CATEGORIES, SCENARIO_POLICY_FILTERS, SCENARIO_POLICY_LABELS,
+  SCENARIO_SORT_LABELS, SCENARIO_SORTS,
   SOURCE_FILTER_LABELS, claimsSourceTone, compareScenarioSort, materialAcquisition as materialAcquisitionBucket,
   materialSourceTone, pickSimulateBuildId, scenarioCategoryShortLabel, type MaterialAcquisitionFilter,
   type MaterialSourceFilter, type ScenarioCategoryFilter, type ScenarioPolicyFilter, type ScenarioSort,
@@ -1434,13 +1434,10 @@ export function CodexPage() {
           type="button"
           className={chipClass(value === filter)}
           aria-pressed={value === filter}
-          title={filter === 'Other'
-            ? (tabKey === 'traits' ? 'Traits usable by any class' : 'Entries without one of the five classes')
-            : undefined}
           onClick={() => onChange(filter)}
         >
           {CLASS_ICON_FILTERS.has(filter) && (
-            <GameIcon kind="class" id={filter} size={13} label={filter} />
+            <CodexGameIcon kind="class" id={filter} size={13} label={filter} />
           )}
           {classFilterLabel(tabKey, filter)}
           <span className="chip-count">{formatNumber(counts[filter])}</span>
@@ -1825,7 +1822,6 @@ export function CodexPage() {
                       type="button"
                       className={chipClass(active)}
                       aria-pressed={active}
-                      title={SCENARIO_CATEGORY_LABELS[category]}
                       onClick={() => setFilter({ scenarioCategory: category as ScenarioCategoryFilter })}
                     >
                       {scenarioCategoryShortLabel(category)}
@@ -1847,7 +1843,6 @@ export function CodexPage() {
                       type="button"
                       className={chipClass(scenarioPolicy === key)}
                       aria-pressed={scenarioPolicy === key}
-                      title={key === 'all' ? undefined : SCENARIO_POLICY_NOTES[key as keyof typeof SCENARIO_POLICY_NOTES]}
                       onClick={() => setFilter({ scenarioPolicy: key as ScenarioPolicyFilter })}
                     >
                       {key === 'all' ? 'All backing' : SCENARIO_POLICY_LABELS[key as keyof typeof SCENARIO_POLICY_LABELS]}

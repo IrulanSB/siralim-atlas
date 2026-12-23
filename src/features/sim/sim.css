@@ -13,6 +13,7 @@
 .sim-baselines { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; font-size: 11px; color: var(--muted); flex-basis: 100%; }
 .sim-baselines-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); font-family: var(--font-mono); }
 .sim-check { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; white-space: nowrap; }
+.sim-check > span { display: inline-flex; align-items: center; gap: 2px; }
 .sim-check input { accent-color: var(--gold); width: 12px; height: 12px; }
 .sim-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 5px; margin: 6px 0 8px; }
 .sim-stat { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); padding: 5px 7px; min-width: 0; }
@@ -159,8 +160,10 @@ button.scn-card-trigger:hover { background: #1f242e; border-color: var(--border-
 /* Modal footer preview */
 .scn-foot { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .scn-foot-preview { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
-.scn-foot-label { font-size: 12px; font-weight: 650; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.scn-foot-detail { font-size: 11px; color: var(--muted); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.scn-foot-tip { display: flex; width: 100%; min-width: 0; }
+.scn-foot-tip .info-tip-trigger { width: 100%; min-width: 0; text-align: left; }
+.scn-foot-label { font-size: 12px; font-weight: 650; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; width: 100%; min-width: 0; text-align: left; }
+.scn-foot-detail { font-size: 11px; color: var(--muted); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; width: 100%; min-width: 0; text-align: left; }
 .scn-foot-preview .scn-badges { max-height: 18px; overflow: hidden; }
 .scn-foot-preview.is-empty { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
 .scn-foot-warn { display: flex; align-items: flex-start; gap: 4px; font-size: 11px; color: var(--gold-bright); line-height: 1.35; overflow-wrap: anywhere; }
@@ -241,6 +244,7 @@ button.scn-card-trigger:hover { background: #1f242e; border-color: var(--border-
 .scn-card-state { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; flex: none; }
 .scn-card-badges { display: inline-flex; flex-wrap: wrap; gap: 3px 4px; }
 .scn-card-meta { font-family: var(--font-mono); font-size: 11px; color: var(--faint); line-height: 1.4; overflow-wrap: anywhere; }
+.scn-card-rd-tip { flex: none; align-self: flex-start; margin-top: 2px; }
 .scn-card-desc { font-size: 11.5px; color: var(--muted); line-height: 1.42; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .scn-card-blocked { display: inline-flex; align-items: flex-start; gap: 4px; font-size: 11px; font-weight: 600; color: #c9b8f2; line-height: 1.38; }
 .scn-card-blocked svg { flex: none; margin-top: 1px; }
@@ -406,6 +410,8 @@ button.scn-card-trigger:hover { background: #1f242e; border-color: var(--border-
 .sim-scenario-levels { font-family: var(--font-mono); font-size: 11px; color: var(--gold-bright); overflow-wrap: anywhere; }
 .sim-scenario-warnline { flex: 1 1 100%; min-width: 0; display: flex; align-items: flex-start; gap: 4px; font-size: 11px; color: var(--gold-bright); line-height: 1.38; overflow-wrap: anywhere; }
 .sim-scenario-warnline svg { flex: none; margin-top: 1px; color: var(--warning); }
+.sim-scenario-warnline .info-tip { min-width: 0; }
+.sim-scenario-warnline .info-tip-trigger { white-space: normal; text-align: left; }
 .sim-settings-hints { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .sim-settings-hint { margin: 0; font-size: 11px; color: var(--muted); line-height: 1.42; overflow-wrap: anywhere; }
 .sim-settings-hint strong { color: var(--ink-soft); font-weight: 650; }

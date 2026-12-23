@@ -93,8 +93,8 @@ export function FusionTraitBlock({ preview }: FusionTraitBlockProps) {
         meta={!trait.traitId ? 'No trait record was found for this partner in the data snapshot.' : undefined}
       >
         {trait.doesNotStack ? (
-          <span className="pill pill-red fb-nostack" title="This trait does not stack when it appears in multiple trait slots.">
-            Does not stack
+          <span className="pill pill-red fb-nostack">
+            Does not stack<span className="sr-only"> when it appears in multiple trait slots</span>
           </span>
         ) : null}
       </TraitBlock>
@@ -208,7 +208,7 @@ export function FusionPreviewWarnings({ preview, showEmptyHint = false }: Fusion
         </div>
       ) : null}
       {gemWarnings.map((warning) => (
-        <div className="fb-warn-item is-gem" key={`gem-${warning.gemIndex}-${warning.spellId}`} title={warning.message}>
+        <div className="fb-warn-item is-gem" key={`gem-${warning.gemIndex}-${warning.spellId}`}>
           <AlertTriangle size={13} aria-hidden="true" />
           <div>
             <strong>Spell Gem off-class: {warning.spellName}</strong>
@@ -220,7 +220,7 @@ export function FusionPreviewWarnings({ preview, showEmptyHint = false }: Fusion
         </div>
       ))}
       {conflicts.map((conflict) => (
-        <div className="fb-warn-item is-trait" key={`trait-${conflict.traitId}`} title={conflict.message}>
+        <div className="fb-warn-item is-trait" key={`trait-${conflict.traitId}`}>
           <AlertTriangle size={13} aria-hidden="true" />
           <div>
             <strong>No-stack conflict: {conflict.traitName} ×{conflict.count}</strong>
@@ -236,14 +236,17 @@ function UsageChips({ usage }: { usage: FusionIdUsage | undefined }) {
   const u = usage ?? { draftSeats: 0, draftRoster: 0, buildSeats: 0 };
   return (
     <>
-      <span className="fb-usage-chip" title="Copies across fusion seats (primary and partner)">
+      <span className="fb-usage-chip">
         {u.draftSeats} seat{u.draftSeats === 1 ? '' : 's'}
+        <span className="sr-only"> across fusion seats (primary and partner)</span>
       </span>
-      <span className="fb-usage-chip" title="Copies waiting in the roster tray">
+      <span className="fb-usage-chip">
         {u.draftRoster} in roster
+        <span className="sr-only"> tray (copies waiting in the roster)</span>
       </span>
-      <span className="fb-usage-chip" title="Copies currently in the saved build party">
+      <span className="fb-usage-chip">
         {u.buildSeats} in current build
+        <span className="sr-only"> party (copies in the saved build)</span>
       </span>
     </>
   );
@@ -325,8 +328,8 @@ export function FusionCandidatePreview({
         <div className="fb-cand-toprow">
           <span className="obs-kicker">Fusion Preview</span>
           {warningCount > 0 ? (
-            <span className="fb-cand-warnpill" title={`${warningCount} conflict${warningCount === 1 ? '' : 's'} on this slot`}>
-              <AlertTriangle size={11} aria-hidden="true" /> {warningCount} conflict{warningCount === 1 ? '' : 's'}
+            <span className="fb-cand-warnpill">
+              <AlertTriangle size={11} aria-hidden="true" /> {warningCount} conflict{warningCount === 1 ? '' : 's'}<span className="sr-only"> on this slot</span>
             </span>
           ) : null}
         </div>
@@ -359,6 +362,7 @@ export function FusionCandidatePreview({
             fused={hasPrimary && hasPartner && preview.primaryId !== preview.partnerId}
             size={compact ? 26 : 32}
             animateKey={`${preview.primaryId ?? ''}|${preview.partnerId ?? ''}`}
+            className="fb-cand-sigil"
           />
           <div className="fb-cand-parent fb-cand-parent-partner">
             {hasPartner ? (

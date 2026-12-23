@@ -189,6 +189,7 @@
   font-size: 11px;
 }
 .home-filters-foot .lib-count { margin-left: 0; white-space: normal; }
+.home-filters-foot.is-end { justify-content: flex-end; }
 .home-filters-foot .link-btn { font-size: 11px; }
 .lib-count { font-family: var(--font-mono); font-size: 11px; color: var(--faint); white-space: nowrap; }
 .lib-count strong { color: var(--ink-soft); font-weight: 700; }

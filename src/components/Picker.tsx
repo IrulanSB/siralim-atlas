@@ -703,7 +703,6 @@ export function Picker({
         className={`picker-row${idx === activeCursor ? ' is-cursor' : ''}${selected ? ' is-selected' : ''}${disabled ? ' is-disabled' : ''}${opts.pinned ? ' is-pinned' : ''}${recommendedRow ? ' is-recommended' : ''}`}
         onMouseMove={() => { if (!disabled && idx !== activeCursor) setCursor(idx); }}
         onClick={() => choose(it)}
-        title={disabled ? 'Not available for this picker' : undefined}
       >
         <div className="picker-row-main">
           <PickerRowIcon item={it} />
@@ -785,13 +784,10 @@ export function Picker({
               )}
             </div>
             {searching && (
-              <span
-                className="picker-relevance-chip"
-                data-relevance="auto"
-                title="Search results are sorted by relevance first; the selected sort breaks ties."
-              >
+              <span className="picker-relevance-chip" data-relevance="auto">
                 <Sparkles size={12} aria-hidden="true" />
                 Auto: Relevance{tieSortLabel ? ` · ties: ${tieSortLabel}` : ''}
+                <span className="sr-only"> Search results are sorted by relevance first; the selected sort breaks ties.</span>
               </span>
             )}
           </div>
@@ -816,10 +812,10 @@ export function Picker({
                     type="button"
                     className={`chip${active ? ' is-active' : ''} picker-quick-chip`}
                     aria-pressed={active}
-                    title={qf.title}
                     onClick={() => toggleQuick(qf.id)}
                   >
                     {qf.label} <span className="chip-count">{quickCounts[qf.id] ?? 0}</span>
+                    {qf.title && qf.title !== qf.label ? <span className="sr-only"> — {qf.title}</span> : null}
                   </button>
                 );
               })}
@@ -828,10 +824,10 @@ export function Picker({
                   type="button"
                   className={`chip picker-recommended-chip${quickIds.includes(RECOMMENDED_FILTER) ? ' is-active' : ''}`}
                   aria-pressed={quickIds.includes(RECOMMENDED_FILTER)}
-                  title={recommendedConfig?.heuristic ? 'Heuristic recommended spells for this slot' : 'Recommended spells for this slot'}
                   onClick={() => toggleQuick(RECOMMENDED_FILTER)}
                 >
                   Recommended{recommendedConfig?.heuristic ? ' (heuristic)' : ''} <span className="chip-count">{recommendedCount}</span>
+                  <span className="sr-only"> — {recommendedConfig?.heuristic ? 'Heuristic recommended spells for this slot' : 'Recommended spells for this slot'}</span>
                 </button>
               )}
               {recentKey && recents.length > 0 && (
@@ -839,10 +835,10 @@ export function Picker({
                   type="button"
                   className={`chip${quickIds.includes(RECENT_FILTER) ? ' is-active' : ''}`}
                   aria-pressed={quickIds.includes(RECENT_FILTER)}
-                  title="Recently chosen in this picker"
                   onClick={() => toggleQuick(RECENT_FILTER)}
                 >
                   Recent <span className="chip-count">{recentCount}</span>
+                  <span className="sr-only"> — Recently chosen in this picker</span>
                 </button>
               )}
             </div>
@@ -896,10 +892,10 @@ export function Picker({
                             type="button"
                             className={`chip picker-facet-chip${active ? ' is-active' : ''}`}
                             aria-pressed={active}
-                            title={opt.title}
                             onClick={() => toggleFacet(fg.id, opt.id)}
                           >
                             {opt.label} <span className="chip-count">{count}</span>
+                            {opt.title && opt.title !== opt.label ? <span className="sr-only"> — {opt.title}</span> : null}
                           </button>
                         );
                       })}
@@ -952,9 +948,9 @@ export function Picker({
                 className={`chip picker-hidden-toggle${showHidden ? ' is-active' : ''}`}
                 aria-pressed={showHidden}
                 onClick={toggleHidden}
-                title={showHidden ? `Hide ${defaultHidden.label}` : `Show ${defaultHidden.label} (hidden by default)`}
               >
                 {showHidden ? 'Hide' : 'Show'} {defaultHidden.label} <span className="chip-count">{hiddenCount}</span>
+                {!showHidden ? <span className="sr-only"> (hidden by default)</span> : null}
               </button>
             )}
             <span className="picker-hint">↑↓ to move · Enter to choose · Esc to close</span>
@@ -1038,10 +1034,9 @@ export function Picker({
                 type="button"
                 className="btn btn-secondary btn-sm picker-use-next"
                 disabled={disabledAt(activeItem)}
-                title={`Use ${activeItem.title} and choose the next target`}
                 onClick={() => useNext(activeItem)}
               >
-                Use &amp; choose next
+                Use &amp; choose next<span className="sr-only">: Use {activeItem.title} and choose the next target</span>
               </button>
             )}
           </div>

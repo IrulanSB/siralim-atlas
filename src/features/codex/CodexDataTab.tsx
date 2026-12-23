@@ -17,7 +17,6 @@ interface CodexDataTabProps {
 }
 
 export function CodexDataTab({ data, dataView, onDataViewChange }: CodexDataTabProps) {
-  const { meta } = data;
   const trust = buildTrustSummary(data);
 
   return (
@@ -40,7 +39,7 @@ export function CodexDataTab({ data, dataView, onDataViewChange }: CodexDataTabP
           idPrefix="codex-data-view"
         />
         <details className="data-about codex-data-about">
-          <summary className="data-about-btn" title="About this data">
+          <summary className="data-about-btn">
             <Info size={13} aria-hidden="true" /> About
           </summary>
           <p>
@@ -48,7 +47,6 @@ export function CodexDataTab({ data, dataView, onDataViewChange }: CodexDataTabP
             source coverage, game-file text matches and open gaps.
           </p>
         </details>
-        <span className="data-toolbar-meta">Snapshot {meta.snapshot} &middot; build {meta.steamBuildId || '—'}</span>
       </div>
 
       <div

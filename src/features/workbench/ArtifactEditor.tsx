@@ -16,6 +16,7 @@ import { Stepper } from '../../components/ui';
 import { BulkSweep, ForgeMark } from '../../components/Motion';
 import { Accordion } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
+import { InfoTip } from '../../components/InfoTip';
 import { renderStatusText } from '../../lib/statusText';
 import { Card, SectionIssues, SourceChip } from './Card';
 import { spellFocus, traitFocus } from './sources';
@@ -72,6 +73,8 @@ interface ArtSlotRowProps {
   chooseLabel: string;
   onChoose?: () => void;
   onClear?: () => void;
+  /** Extra action rendered beside Change/Clear (e.g. Change on Sheet). */
+  extraAction?: ReactNode;
   warningText?: string;
   /** Optional DOM anchor for Checks "Go to …" jumps (e.g. artifactTrait). */
   anchor?: string;
@@ -80,7 +83,7 @@ interface ArtSlotRowProps {
   children: ReactNode;
 }
 
-function ArtSlotRow({ rule, locked, hasValue, chooseLabel, onChoose, onClear, warningText, anchor, unseal = false, children }: ArtSlotRowProps) {
+function ArtSlotRow({ rule, locked, hasValue, chooseLabel, onChoose, onClear, extraAction, warningText, anchor, unseal = false, children }: ArtSlotRowProps) {
   return (
     <div
       className={`wb-artslot ${locked ? 'is-locked' : 'is-open'}${hasValue ? ' has-value' : ''}${locked && hasValue ? ' is-warn' : ''}`}
@@ -100,18 +103,20 @@ function ArtSlotRow({ rule, locked, hasValue, chooseLabel, onChoose, onClear, wa
           <p className="wb-hint is-warn"><AlertTriangle size={12} aria-hidden="true" /> {warningText}</p>
         ) : null}
       </div>
-      {onChoose ? (
+      {onChoose || extraAction ? (
         <div className="wb-artslot-actions">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onChoose}>
-            {hasValue ? 'Change' : chooseLabel}
-          </button>
-          {hasValue && onClear ? (
+          {extraAction}
+          {onChoose ? (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onChoose}>
+              {hasValue ? 'Change' : chooseLabel}
+            </button>
+          ) : null}
+          {onChoose && hasValue && onClear ? (
             <button
               type="button"
               className="icon-btn wb-clear-btn"
               onClick={onClear}
               aria-label={`Clear ${rule.label}`}
-              title={`Clear ${rule.label}`}
             >
               <X size={15} aria-hidden="true" />
             </button>
@@ -139,13 +144,15 @@ export interface ArtifactEditorProps {
   onOpenChecks?: () => void;
   /** Route maximize actions through the WorkbenchPage (single snapshot, Undo toast/confirm). */
   onRequestMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
-  /** Switch the inline gear panel to its Nether tab. */
+  /** Switch the gear panel to its Nether tab. */
   onOpenNetherTab?: () => void;
+  /** Switch to the Sheet with this slot selected and open the artifact-trait picker. */
+  onOpenTraitOnSheet?: () => void;
   /** One-shot pulse after a bulk maximize action so the affected sections play sweep feedback. */
   maxPulse?: MaxPulse | null;
 }
 
-export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker, openSources, issues, onRequestMax, maxPulse, onOpenNetherTab }: ArtifactEditorProps) {
+export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker, openSources, issues, onRequestMax, maxPulse, onOpenNetherTab, onOpenTraitOnSheet }: ArtifactEditorProps) {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [artifactSlotsOpen, setArtifactSlotsOpen] = useState(true);
   const [unlockFlash, setUnlockFlash] = useState<Set<string>>(() => new Set());
@@ -351,6 +358,15 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           chooseLabel="Choose"
           onChoose={choose}
           onClear={() => setArtifactTrait(null)}
+          extraAction={onOpenTraitOnSheet ? (
+            <button
+              type="button"
+              className="link-btn wb-artslot-sheet-link"
+              onClick={onOpenTraitOnSheet}
+            >
+              Change on Sheet
+            </button>
+          ) : undefined}
           anchor="artifactTrait"
           unseal={unlockFlash.has(rule.id)}
           warningText={locked && valueId ? `Planned while locked (opens at tier ${rule.tier}). Checks flags it.` : undefined}
@@ -415,7 +431,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
       );
     }
 
-    // Nether slot summary row — editing happens in the Nether Stone accordion below.
+    // Nether slot summary row — editing happens in the Nether Stone tab/panel.
     const nether = slot.nether;
     const netherSpells = nether.spellIds.filter(Boolean).length;
     return (
@@ -465,7 +481,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
     >
       {/* --- Summary row --- */}
       <div className="wb-art-summary">
-        <span className="wb-forge" title={`Forge tier ${tier}`}>
+        <span className="wb-forge">
           <ForgeMark tier={tier} size={42} className="wb-art-forge" />
         </span>
         <div className="wb-art-main">
@@ -481,16 +497,19 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
               : 'No slots chosen yet — open Artifact slots to plan.'}
           </div>
         </div>
-        <span
-          className="wb-cost-pill"
-          title={`Tier ${tier}: ${formatNumber(cost.tierCost)}${art.extraUpgrade ? ` + post-${netherTier} upgrade: ${formatNumber(cost.extraUpgrade)}` : ''} = ${formatNumber(cost.total)} Brimstone`}
+        <InfoTip
+          plain
+          placement="top"
+          triggerClassName="wb-cost-pill"
+          label={`Artifact cost at tier ${tier}`}
+          content={`Tier ${tier}: ${formatNumber(cost.tierCost)}${art.extraUpgrade ? ` + post-${netherTier} upgrade: ${formatNumber(cost.extraUpgrade)}` : ''} = ${formatNumber(cost.total)} Brimstone`}
         >
-          <GameIcon kind="resource" id="brimstone" size={15} />
+          <GameIcon kind="resource" id="brimstone" size={15} decorative />
           <span>
             <strong key={`cost-${cost.total}-${art.extraUpgrade}`} className="motion-tier-pop wb-cost-num">{formatNumber(cost.total)}</strong>
             <small>Brimstone</small>
           </span>
-        </span>
+        </InfoTip>
         {hasContent ? (
           <div className="wb-art-remove">
             {confirmRemove ? (
@@ -541,8 +560,8 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
                   type="button"
                   className={`wb-type${selected ? ' is-active' : ''}`}
                   aria-pressed={selected}
+                  aria-label={`${t.name} — ${t.note}`}
                   onClick={() => chooseType(t.id)}
-                  title={t.note}
                 >
                   <span className="wb-type-top">
                     <span className="wb-type-icon" aria-hidden="true"><Icon size={18} /></span>
@@ -608,7 +627,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
                     type="button"
                     className={`chip wb-preset-chip${tier === t ? ' is-active' : ''}`}
                     aria-pressed={tier === t}
-                    title={tierUnlockHint(t)}
+                    aria-label={`${tierLabel(t)} — ${tierUnlockHint(t)}`}
                     onClick={() => setTier(t)}
                   >
                     {tierLabel(t)}
@@ -619,8 +638,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
                   className={`chip wb-preset-chip wb-preset-complete motion-press${tier >= maxTier && art.extraUpgrade ? ' is-active' : ''}`}
                   onClick={() => onRequestMax?.('max-artifact-complete', slotIndex)}
                   disabled={!onRequestMax || (tier >= maxTier && art.extraUpgrade)}
-                  title={`Max to T${maxTier} and add the post-${netherTier} upgrade (+${formatNumber(extraCost)} Brimstone). Confirms the cost first.`}
-                  aria-label={`Set Artifact to tier ${maxTier} plus the post-${netherTier} upgrade`}
+                  aria-label={`Set Artifact to tier ${maxTier} plus the post-${netherTier} upgrade (${formatNumber(extraCost)} Brimstone, confirms cost first)`}
                 >
                   T{maxTier} + post-{netherTier}
                 </button>

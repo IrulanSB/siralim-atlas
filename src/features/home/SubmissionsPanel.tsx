@@ -11,14 +11,12 @@ import {
   sharedPageUrl,
 } from '../../lib/submissions';
 import { formatDate } from '../../lib/format';
+import { InfoTip } from '../../components/InfoTip';
 import './shared.css';
 
-export function ReceiptStatusChip({ status, title }: { status: SubmissionReceiptStatus; title?: string }) {
+export function ReceiptStatusChip({ status }: { status: SubmissionReceiptStatus }) {
   return (
-    <span
-      className={`receipt-chip is-${status}`}
-      title={title ?? receiptStatusLabel(status)}
-    >
+    <span className={`receipt-chip is-${status}`}>
       {receiptStatusLabel(status)}
     </span>
   );
@@ -63,7 +61,9 @@ export function SubmissionReceiptRow({
   const status: SubmissionReceiptStatus = effectiveStatus
     ?? (effectiveReceiptStatus(receipt, sharedBuilds) as SubmissionReceiptStatus);
   const ref = receiptViewRef(receipt, sharedBuilds);
+  const fullNote = (receipt.reviewerNote ?? '').replace(/\s+/g, ' ').trim();
   const note = reviewerNoteSnippet(receipt.reviewerNote, 120);
+  const noteTruncated = !!note && note.endsWith('…') && fullNote.length > note.length;
   const canResubmit = !!onResubmit && hasBuild && !!receipt.buildId
     && (status === 'approved' || status === 'needs-changes' || status === 'declined');
   const openLabel = status === 'approved' ? 'View shared' : 'Open detail';
@@ -83,24 +83,27 @@ export function SubmissionReceiptRow({
           <strong>{receipt.title}</strong>
           <ReceiptStatusChip status={status} />
           {typeof receipt.revision === 'number' && receipt.revision > 1 && (
-            <span className="receipt-rev-chip" title={`Revision ${receipt.revision}`}>
+            <span className="receipt-rev-chip">
               <History size={10} aria-hidden="true" /> Revision {receipt.revision}
             </span>
           )}
           {receipt.supersedes && (
-            <span className="receipt-super-chip" title={`Supersedes ${receipt.supersedes}`}>
+            <span className="receipt-super-chip">
               supersedes {receipt.supersedes}
             </span>
           )}
         </div>
         <div className="receipt-row-meta">
-          <span className="mono receipt-id" title="Submission ID">{receipt.id}</span>
+          <span className="mono receipt-id"><span className="sr-only">Submission ID </span>{receipt.id}</span>
           <span>Submitted {formatDate(receipt.createdAt)}</span>
           {!hasBuild && receipt.buildId ? <span className="receipt-orphan-note">Saved build deleted</span> : null}
         </div>
         {note && (
-          <p className="receipt-note" title={receipt.reviewerNote ?? note}>
+          <p className="receipt-note">
             <span className="receipt-note-cap">Reviewer:</span> {note}
+            {noteTruncated ? (
+              <InfoTip content={fullNote} label={`Full reviewer note for ${receipt.title}`} placement="top" />
+            ) : null}
           </p>
         )}
       </div>
@@ -108,11 +111,11 @@ export function SubmissionReceiptRow({
         <Link
           to={`/shared/${encodeURIComponent(ref)}`}
           className="btn btn-sm btn-gold receipt-open-link"
-          title={`${openLabel}: /shared/${ref}`}
+          aria-label={`${openLabel} for ${receipt.title}`}
         >
           <ExternalLink size={12} aria-hidden="true" /> {openLabel}
         </Link>
-        <button type="button" className="btn btn-sm btn-ghost receipt-copy-link" onClick={() => void copyLink()} title="Copy share link">
+        <button type="button" className="btn btn-sm btn-ghost receipt-copy-link" onClick={() => void copyLink()}>
           {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
           {copied ? 'Copied' : 'Copy link'}
         </button>
@@ -121,7 +124,6 @@ export function SubmissionReceiptRow({
             type="button"
             className="btn btn-sm btn-ghost receipt-resubmit-btn"
             onClick={() => onResubmit?.(receipt)}
-            title="Open Submit to send a revised build"
           >
             <RotateCcw size={12} aria-hidden="true" /> Resubmit revision
           </button>
@@ -131,7 +133,6 @@ export function SubmissionReceiptRow({
             type="button"
             className="btn btn-sm btn-ghost receipt-remove-btn"
             onClick={() => onRemove(receipt)}
-            title="Remove this receipt from this device"
             aria-label={`Remove receipt for ${receipt.title}`}
           >
             <Trash2 size={12} aria-hidden="true" /> Remove
@@ -148,7 +149,6 @@ export interface SubmissionsPanelProps {
   existingBuildIds?: ReadonlySet<string>;
   onRemove?: (receipt: SubmissionReceipt) => void;
   onResubmit?: (receipt: SubmissionReceipt) => void;
-  onClose?: () => void;
   origin?: string;
 }
 
@@ -159,7 +159,6 @@ export function SubmissionsPanel({
   existingBuildIds,
   onRemove,
   onResubmit,
-  onClose,
   origin,
 }: SubmissionsPanelProps) {
   const approvedMap = useMemo(
@@ -169,15 +168,9 @@ export function SubmissionsPanel({
   return (
     <div className="submissions-panel">
       <div className="submissions-panel-head">
-        <div>
-          <span className="obs-kicker">Submissions</span>
-          <p className="submissions-panel-note">
-            Receipts stay on this device even if the saved build is deleted.
-          </p>
-        </div>
-        {onClose && (
-          <button type="button" className="btn btn-sm btn-ghost submissions-close-btn" onClick={onClose}>Close</button>
-        )}
+        <p className="submissions-panel-note">
+          Stored on this device even if the saved build is deleted.
+        </p>
       </div>
       {receipts.length === 0 ? (
         <p className="submissions-empty">No submissions yet.</p>

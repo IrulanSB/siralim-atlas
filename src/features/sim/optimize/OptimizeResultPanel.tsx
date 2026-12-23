@@ -77,10 +77,28 @@ function ResultHeader({
   const [exportOpen, setExportOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const isPinned = pins.has(view.signature);
-  const policyLabel = fusionPolicyLabel(snapshot.fusionPolicy ?? result.fusionPolicy ?? request.fusionPolicy);
-  const gearLabel = GEAR_POLICIES.find((p) => p.id === (result.gearPolicy ?? request.gearPolicy))?.label ?? 'Optimize freely';
   const rawChanges = view.changes.filter((c) => c.trim().length > 0 && !/^Fusions:\s*$/i.test(c.trim()));
   const isNoChange = rawChanges.length === 0 || rawChanges.every((c) => /^No changes\b/i.test(c.trim()));
+  // Pool / fusion / gear / spec defaults already live in the config rail and run bar;
+  // only snapshot-specific constraints that change the search space stay in the header.
+  const constraintChips = [
+    request.acquisition.hardMaxRd != null
+      ? <Chip key="rd" tone="info">Hard RD ≤ {request.acquisition.hardMaxRd}</Chip>
+      : null,
+    request.acquisition.maxCost != null
+      ? <Chip key="cost" tone="info">Cost cap ≤ {fmtInt(request.acquisition.maxCost)}</Chip>
+      : null,
+    result.stageId
+      ? <Chip key="stage" tone="violet">Stage · {STAGE_META[result.stageId]?.label ?? result.stageId}</Chip>
+      : null,
+    result.gearCaps
+      ? (
+        <Chip key="caps" tone="violet">
+          Gear caps active<span className="sr-only"> — {gearCapsSummary(result.gearCaps)}</span>
+        </Chip>
+      )
+      : null,
+  ].filter(Boolean);
 
   useEffect(() => {
     if (!exportOpen) return undefined;
@@ -108,29 +126,27 @@ function ResultHeader({
               Training Dummy + Enemy attack
             </Chip>
           </div>
-          <div className="opt-head-chips">
-            <Chip>Pool · {snapshot.poolLabel ?? '—'}</Chip>
-            <Chip>Fusion · {policyLabel}</Chip>
-            <Chip>Gear · {gearLabel}</Chip>
-            {request.acquisition.hardMaxRd != null && <Chip tone="info">Hard RD ≤ {request.acquisition.hardMaxRd}</Chip>}
-            {request.acquisition.maxCost != null && <Chip tone="info">Cost cap ≤ {fmtInt(request.acquisition.maxCost)}</Chip>}
-            <Chip>Spec · {result.chosenSpecName ?? 'Any'}</Chip>
-            {result.stageId && <Chip tone="violet">Stage · {STAGE_META[result.stageId]?.label ?? result.stageId}</Chip>}
-            {result.gearCaps && (
-              <Chip tone="violet" title={gearCapsSummary(result.gearCaps)}>Gear caps active</Chip>
-            )}
-          </div>
+          {constraintChips.length > 0 && (
+            <div className="opt-head-chips">{constraintChips}</div>
+          )}
         </div>
         <div className="opt-actions-row">
-          <button type="button" className="btn btn-primary" onClick={() => onSave(view)}>
-            <Save size={14} aria-hidden="true" /> {isNoChange ? 'Save separate build anyway' : 'Save as new build'}
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => onSave(view)}
+            aria-label="Save copy — save optimized copy as a new build; original stays untouched"
+          >
+            <Save size={14} aria-hidden="true" /> {isNoChange ? 'Save copy anyway' : 'Save copy'}
           </button>
           <button
             type="button"
             className="btn btn-gold"
             onClick={() => { if (made) onSaveAndCompare(view, made); }}
             disabled={!made}
-            title={made ? `Save optimized copy and open Compare against ${made.label}` : 'Choose a made build in Details & trust first'}
+            aria-label={made
+              ? `Save & Compare — save optimized copy and open Compare against ${made.label}`
+              : 'Save & Compare — choose a made build in Details & trust first'}
           >
             <Scale size={14} aria-hidden="true" /> Save &amp; Compare
           </button>
@@ -220,8 +236,9 @@ function OutcomeDashboard({
             className="btn btn-sm opt-replay-btn"
             onClick={() => onReplay('dummy')}
             disabled={!dummyReady || dummyBusy}
-            aria-label={dummySpec.buttonAriaLabel}
-            title={!dummyReady ? 'Replay unavailable — benchmark settings missing.' : 'Replay Training Dummy simulation'}
+            aria-label={!dummyReady
+              ? `${dummySpec.buttonAriaLabel} — replay unavailable, benchmark settings missing`
+              : dummySpec.buttonAriaLabel}
           >
             {dummyBusy ? <Loader2 size={12} className="opt-spin" aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
             {dummyBusy ? 'Replaying…' : 'Replay dummy'}
@@ -231,8 +248,9 @@ function OutcomeDashboard({
             className="btn btn-sm opt-replay-btn"
             onClick={() => onReplay('enemy')}
             disabled={!enemyReady || enemyBusy}
-            aria-label={enemySpec.buttonAriaLabel}
-            title={!enemyReady ? 'Replay unavailable — benchmark settings missing.' : 'Replay Enemy attack simulation'}
+            aria-label={!enemyReady
+              ? `${enemySpec.buttonAriaLabel} — replay unavailable, benchmark settings missing`
+              : enemySpec.buttonAriaLabel}
           >
             {enemyBusy ? <Loader2 size={12} className="opt-spin" aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
             {enemyBusy ? 'Replaying…' : 'Replay enemy'}
@@ -242,14 +260,15 @@ function OutcomeDashboard({
 
       <div className="opt-delta-grid">
         {tiles.map((tile) => (
-          <article className={`opt-delta-tile is-${tile.tone}`} data-tile={tile.id} key={tile.id} title={tile.hint}>
+          <article className={`opt-delta-tile is-${tile.tone}`} data-tile={tile.id} key={tile.id}>
             <span className="opt-delta-label">{tile.label}</span>
             <span className="opt-delta-values">
-              <span className="opt-delta-before" title="Starting build">{tile.before}</span>
+              <span className="opt-delta-before"><span className="sr-only">Starting build: </span>{tile.before}</span>
               <span className="opt-delta-arrow" aria-hidden="true">→</span>
               <strong className="opt-delta-after">{tile.after}</strong>
             </span>
             <span className={`opt-delta-badge is-${tile.tone}`}>{tile.delta}</span>
+            <span className="sr-only"> {tile.hint}</span>
           </article>
         ))}
       </div>
@@ -337,7 +356,6 @@ function PartyStrip({
             <article
               key={slot.id || i}
               className={`opt-party-slot${empty ? ' is-empty' : ''}${f ? ' is-fused' : ''}`}
-              title={cardTitle}
               aria-label={cardTitle}
             >
               <span className="opt-party-slot-top">
@@ -349,12 +367,12 @@ function PartyStrip({
               ) : (
                 <span className="opt-party-strip-body">
                   <span className="opt-party-sprites">
-                    <span className="opt-party-primary" title={p.name}>
+                    <span className="opt-party-primary">
                       <CreatureSprite name={p.name} sprite={p.sprite} klass={p.klass} size="sm" />
                     </span>
                     <span className={`opt-party-link${f ? '' : ' is-muted'}`} aria-hidden="true">＋</span>
                     {f ? (
-                      <span className="opt-party-partner is-fused" title={`Fusion partner: ${f.name}`}>
+                      <span className="opt-party-partner is-fused">
                         <CreatureSprite name={f.name} sprite={f.sprite} klass={f.klass} size="xs" />
                       </span>
                     ) : (
@@ -365,11 +383,11 @@ function PartyStrip({
                     <strong>{p.name}</strong>
                     <span className="opt-party-sub">{f ? `+ ${f.name}` : 'No fusion'}</span>
                     {fusedTraitName && (
-                      <span className="opt-party-sub is-trait" title={traitTooltip}>
+                      <span className="opt-party-sub is-trait">
                         <Sparkles size={10} aria-hidden="true" /> {fusedTraitName}
                       </span>
                     )}
-                    <span className="opt-party-gear-line" title={`${artTitle} · ${gemTitle}`}>
+                    <span className="opt-party-gear-line">
                       {artText} · {(slot.gems || []).filter((g) => !!g.spellId).length} gem{(slot.gems || []).filter((g) => !!g.spellId).length === 1 ? '' : 's'}
                       {artTrait ? ` · ${artTrait.name}` : ''}
                     </span>
@@ -484,18 +502,16 @@ function TopChangesPanel({ rows, isNoChange }: { rows: ChangeRow[]; isNoChange: 
 /* -------------------------------------------------------------------------- */
 
 function AlternativesPanel({
-  rows, frontier, view, pins, made, onSelect, onTogglePin, onSave, onExport, onSaveAndCompare, hasAlternatives,
+  rows, frontier, view, pins, onSelect, onTogglePin, onSave, onExport, hasAlternatives,
 }: {
   rows: OptimizerCandidateResultV2[];
   frontier: Set<OptimizerCandidateResultV2>;
   view: OptimizerCandidateResultV2;
   pins: Set<string>;
-  made: MadeBuildOption | null;
   onSelect: (candidate: OptimizerCandidateResultV2 | null) => void;
   onTogglePin: (sig: string) => void;
   onSave: (candidate: OptimizerCandidateResultV2) => void;
   onExport: (candidate: OptimizerCandidateResultV2) => void;
-  onSaveAndCompare: (candidate: OptimizerCandidateResultV2, made: MadeBuildOption) => void;
   hasAlternatives: boolean;
 }) {
   const [altsExpanded, setAltsExpanded] = useState(false);
@@ -559,7 +575,6 @@ function AlternativesPanel({
                   className={`btn btn-sm opt-row-icon opt-pin-btn${pinned ? ' is-pinned' : ''}`}
                   aria-label={pinned ? `Unpin candidate ${idx + 1}` : `Pin candidate ${idx + 1}`}
                   aria-pressed={pinned}
-                  title={pinned ? 'Unpin candidate' : 'Pin candidate'}
                   onClick={() => onTogglePin(r.signature)}
                 >
                   <Star size={13} fill={pinned ? 'currentColor' : 'none'} aria-hidden="true" />
@@ -568,7 +583,6 @@ function AlternativesPanel({
                   type="button"
                   className="btn btn-sm opt-row-icon"
                   aria-label={`Save candidate ${idx + 1} as new build`}
-                  title="Save copy"
                   onClick={() => onSave(r)}
                 >
                   <Save size={13} aria-hidden="true" />
@@ -577,20 +591,9 @@ function AlternativesPanel({
                   type="button"
                   className="btn btn-sm opt-row-icon"
                   aria-label={`Export candidate ${idx + 1} JSON`}
-                  title="Export JSON"
                   onClick={() => onExport(r)}
                 >
                   <Download size={13} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm opt-row-icon"
-                  aria-label={`Save and compare candidate ${idx + 1}`}
-                  title="Save & Compare"
-                  onClick={() => { if (made) onSaveAndCompare(r, made); }}
-                  disabled={!made}
-                >
-                  <Scale size={13} aria-hidden="true" />
                 </button>
               </div>
             </article>
@@ -655,7 +658,7 @@ function MadeBenchmarkTable({ bench }: { bench: MadeBenchmarkComparison }) {
 }
 
 function MadeCompareBlock({
-  view, madeOptions, made, madeKey, onMadeChange, madeComparison, onSaveAndCompare,
+  view, madeOptions, made, madeKey, onMadeChange, madeComparison,
 }: {
   view: OptimizerCandidateResultV2;
   madeOptions: MadeBuildOption[];
@@ -663,7 +666,6 @@ function MadeCompareBlock({
   madeKey: string;
   onMadeChange: (key: string) => void;
   madeComparison: MadeBuildComparison | null;
-  onSaveAndCompare: (candidate: OptimizerCandidateResultV2, made: MadeBuildOption) => void;
 }) {
   return (
     <div className="opt-trust-block">
@@ -715,11 +717,9 @@ function MadeCompareBlock({
             <MadeBenchmarkTable bench={madeComparison.dummy} />
             <MadeBenchmarkTable bench={madeComparison.enemy} />
           </div>
-          <div className="opt-made-actions">
-            <button type="button" className="btn btn-sm btn-gold" onClick={() => onSaveAndCompare(view, made)}>
-              <Scale size={13} aria-hidden="true" /> Save optimized copy &amp; open full Compare
-            </button>
-          </div>
+          <p className="sim-panel-note opt-made-note">
+            <strong>Save &amp; Compare</strong> at the top of Results saves optimized #{view.rank} as a new copy and opens Compare against this made build.
+          </p>
         </>
       ) : null}
     </div>
@@ -829,18 +829,22 @@ function NextStepsBlock({
         <button type="button" className="btn btn-sm btn-ghost" onClick={onOpenCoverage}>Coverage details</button>
       </div>
       <div className="opt-next-chips">
-        <span className={`opt-flag-chip${view.unmodeledPicks.length > 0 ? ' is-warn' : ' is-quiet'}`} title={view.unmodeledPicks.length ? view.unmodeledPicks.join(' · ') : 'No unmodeled picks'}>
+        <span className={`opt-flag-chip${view.unmodeledPicks.length > 0 ? ' is-warn' : ' is-quiet'}`}>
           Unmodeled {view.unmodeledPicks.length}
+          <span className="sr-only">: {view.unmodeledPicks.length ? view.unmodeledPicks.join(', ') : 'no unmodeled picks'}</span>
         </span>
-        <span className={`opt-flag-chip${view.inertPicks.length > 0 ? ' is-warn' : ' is-quiet'}`} title={view.inertPicks.length ? view.inertPicks.join(' · ') : 'No inert picks'}>
+        <span className={`opt-flag-chip${view.inertPicks.length > 0 ? ' is-warn' : ' is-quiet'}`}>
           Inert {view.inertPicks.length}
+          <span className="sr-only">: {view.inertPicks.length ? view.inertPicks.join(', ') : 'no inert picks'}</span>
         </span>
-        <span className={`opt-flag-chip${view.approxPicks.length > 0 ? ' is-info' : ' is-quiet'}`} title={view.approxPicks.length ? view.approxPicks.join(' · ') : 'No approx picks'}>
+        <span className={`opt-flag-chip${view.approxPicks.length > 0 ? ' is-info' : ' is-quiet'}`}>
           Approx {view.approxPicks.length}
+          <span className="sr-only">: {view.approxPicks.length ? view.approxPicks.join(', ') : 'no approx picks'}</span>
         </span>
         {view.warnings.length > 0 && (
-          <span className="opt-flag-chip is-warn" title={view.warnings.slice(0, 5).join(' · ')}>
+          <span className="opt-flag-chip is-warn">
             Warnings {view.warnings.length}
+            <span className="sr-only">: {view.warnings.slice(0, 5).join(', ')}{view.warnings.length > 5 ? `, plus ${view.warnings.length - 5} more` : ''}</span>
           </span>
         )}
         {isNoChange && <span className="opt-flag-chip is-good">No changes — current build already wins</span>}
@@ -873,8 +877,9 @@ function NextStepsBlock({
                 </div>
                 <p>{item.reason}</p>
                 {item.evidence.benchmark && (
-                  <span className="opt-next-measured-bench" title={item.evidence.benchmark.settings}>
+                  <span className="opt-next-measured-bench">
                     {item.evidence.benchmark.name}
+                    <span className="sr-only"> — benchmark settings: {item.evidence.benchmark.settings}</span>
                   </span>
                 )}
               </div>
@@ -1114,12 +1119,10 @@ export function OptimizeResultPanel({
         frontier={frontier}
         view={view}
         pins={pins}
-        made={made}
         onSelect={onSelect}
         onTogglePin={onTogglePin}
         onSave={onSave}
         onExport={onExport}
-        onSaveAndCompare={onSaveAndCompare}
         hasAlternatives={result.alternatives.length > 0}
       />
 
@@ -1172,7 +1175,6 @@ export function OptimizeResultPanel({
             madeKey={madeKey}
             onMadeChange={setMadeKey}
             madeComparison={madeComparison}
-            onSaveAndCompare={onSaveAndCompare}
           />
 
           <div className="opt-trust-block">
@@ -1335,7 +1337,7 @@ export function OptimizeResultPanel({
               <div className="numbers-breakdown opt-contribution">
                 {contributionRows.map((b, i) => (
                   <div className="sim-bar-row" key={`${b.source}-${i}`}>
-                    <span className="sim-bar-label" title={b.source}>{b.source}</span>
+                    <span className="sim-bar-label">{b.source}</span>
                     <span className="sim-bar-track"><span className="sim-bar-fill" style={{ width: `${Math.max(1, Math.min(100, b.pct))}%` }} /></span>
                     <span className="sim-bar-val">{formatDamage(b.amount)} · {fmtPct(b.pct)}%</span>
                   </div>

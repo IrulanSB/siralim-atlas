@@ -1518,9 +1518,11 @@ describe('validateBuild: perk ranks', () => {
   it('validates rank 1 perks and every specialization boundary', () => {
     for (const spec of data.specs) {
       const perkIds = spec.perkIds.map((id) => [id, index.perkById.get(id)!] as const);
-      // Every perk at exactly max rank is legal.
+      // Every perk at exactly max rank is legal. Include the guaranteed party creature for
+      // signature specs so this boundary fixture stays otherwise warning-free.
       const atMax = legalBuild();
       atMax.specializationId = spec.id;
+      if (spec.signatureCreatureId) atMax.party[1].creatureId = spec.signatureCreatureId;
       for (const [id, p] of perkIds) atMax.perkRanks[id] = p.ranks;
       expect(run(atMax), `${spec.id} at max ranks`).toEqual([]);
 

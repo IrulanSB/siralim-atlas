@@ -152,6 +152,9 @@
   white-space: nowrap;
 }
 .snapshot-pill strong { font-family: var(--font-mono); font-weight: 700; color: var(--gold-bright); }
+/* Snapshot pill is an InfoTip custom trigger: keep it flush with the 22–24px pill instead of control sizing. */
+.topbar-meta .info-tip-trigger.is-custom { padding: 0; margin-block: 0; }
+.topbar-meta .info-tip-trigger.is-custom:hover { background: transparent; border-color: transparent; }
 .live-dot {
   width: 5px;
   height: 5px;
@@ -186,6 +189,18 @@
 .topbar-tools .topbar-tool.cmdk-trigger { padding: 0 6px 0 7px; }
 .topbar-tools .topbar-tool.topbar-settings { width: 28px; padding: 0; }
 .topbar-tools .topbar-tool.topbar-settings.is-active {
+  color: var(--gold-bright);
+  background: #1b211c;
+  border-color: var(--obs-gold-line-strong);
+}
+/* In-build Compare shortcut for phones: the primary topnav is hidden ≤720px, so the
+   topbar keeps exactly one Compare entry (this compact 44px link) on build routes. */
+.topbar-tools .topbar-tool.topbar-compare {
+  display: none;
+  width: 44px;
+  padding: 0;
+}
+.topbar-tools .topbar-tool.topbar-compare.is-active {
   color: var(--gold-bright);
   background: #1b211c;
   border-color: var(--obs-gold-line-strong);
@@ -337,6 +352,12 @@
   .topbar-tools .topbar-tool svg { width: 17px; height: 17px; }
   .topbar-tools .topbar-tool.cmdk-trigger { padding: 0 8px 0 9px; gap: 6px; }
   .topbar-tools .topbar-tool.topbar-settings { width: 40px; padding: 0; }
+  .topbar.is-build .topbar-tools .topbar-tool.topbar-compare {
+    display: inline-flex;
+    height: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
   .cmdk-trigger-label { font-size: 11.5px; }
   .topbar-tools .cmdk-trigger-hint .kbd { height: 20px; min-width: 20px; padding: 0 4px; font-size: 11px; }
 

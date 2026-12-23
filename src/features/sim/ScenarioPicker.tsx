@@ -11,6 +11,7 @@ import type {
 } from '../../lib/sim/types';
 import type { AppData, DataIndexes, ScenarioDef } from '../../lib/types';
 import { Modal } from '../../components/ui';
+import { InfoTip } from '../../components/InfoTip';
 import { EncounterBuilder, cloneEncounterForBuilder, countEncounterValid } from './EncounterBuilder';
 import './sim.css';
 
@@ -519,17 +520,39 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
   const draftBadges = draftSummary
     ? [...draftSummary.badges, ...(draftRdTag?.above ? [SCENARIO_ABOVE_RD_LABEL] : [])]
     : [];
+  const draftFootDetail = draftSummary
+    ? `${draftSummary.detail}${gateTag ? ` · ${gateTag}` : ''}${draftOverride ? ' · enemy Lv override' : ''}`
+    : '';
+  const draftFootDetailTip = draftResolved && draftSummary
+    ? (draftResolved.warnings.length > 0
+      ? `${draftFootDetail} — Warnings: ${draftResolved.warnings.join(' ')}`
+      : draftFootDetail)
+    : '';
 
   const footer = (
     <div className="scn-foot">
       {draftResolved && draftSummary ? (
-        <div className="scn-foot-preview" title={draftResolved.warnings.join(' ') || draftSummary.detail}>
-          <span className="scn-foot-label">{draftSummary.label}</span>
-          <span className="scn-foot-detail">
-            {draftSummary.detail}
-            {gateTag ? ` · ${gateTag}` : ''}
-            {draftOverride ? ' · enemy Lv override' : ''}
-          </span>
+        <div className="scn-foot-preview">
+          <InfoTip
+            plain
+            placement="top"
+            className="scn-foot-tip"
+            triggerClassName="scn-foot-label"
+            label={`Full scenario name: ${draftSummary.label}`}
+            content={draftSummary.label}
+          >
+            {draftSummary.label}
+          </InfoTip>
+          <InfoTip
+            plain
+            placement="top"
+            className="scn-foot-tip"
+            triggerClassName="scn-foot-detail"
+            label={`Full scenario summary for ${draftSummary.label}`}
+            content={draftFootDetailTip}
+          >
+            {draftFootDetail}
+          </InfoTip>
           <ScenarioBadges badges={draftBadges} />
           {draftRdTag?.above && draftRdTag.libraryRd != null && (
             <span className="scn-foot-warn">
@@ -714,9 +737,15 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
                     {DEPTH_BANDS.map((b) => <option key={b.id} value={b.id}>{b.label}{b.id === '100-239' ? ' · proxy packs' : ''}</option>)}
                   </select>
                 </label>
-                <span className="scn-instability-honest" title="Realm Instability 0–5 is not modeled in this snapshot; no modifiers are applied.">
+                <InfoTip
+                  plain
+                  placement="top"
+                  triggerClassName="scn-instability-honest"
+                  label="Realm Instability is not modeled in this snapshot"
+                  content="Realm Instability 0–5 is not modeled in this snapshot; no modifiers are applied."
+                >
                   Instability 0–5: Not modeled in snapshot
-                </span>
+                </InfoTip>
               </div>
 
               {category === 'gate' && gateGroups.length > 0 && (
@@ -1125,10 +1154,7 @@ function ScenarioCard({
         <span className={`sim-badge is-${confidenceTone(def.confidence)}`}>{confidenceLabel}</span>
         <span className={`sim-badge is-${statsPolicyTone(def.statsPolicy)}`}>{statsPolicyLabel}</span>
         {rdAbove && (
-          <span
-            className="sim-badge is-warn"
-            title={`Scenario depth RD ${def.realmDepth} is above the current Realm Depth (${currentRd}). Still selectable; RD never scales enemy level.`}
-          >
+          <span className="sim-badge is-warn">
             {SCENARIO_ABOVE_RD_LABEL}
           </span>
         )}
@@ -1162,11 +1188,20 @@ function ScenarioCard({
             type="button"
             className="scn-card-select"
             aria-pressed={selected}
-            aria-label={`Select ${def.name}${meta.length > 0 ? ` — ${meta.join(', ')}` : ''}`}
+            aria-label={`Select ${def.name}${meta.length > 0 ? ` — ${meta.join(', ')}` : ''}${rdAbove ? ` (scenario depth RD ${def.realmDepth} is above the current Realm Depth ${currentRd}; still selectable, and RD never scales enemy level)` : ''}`}
             onClick={onSelect}
           >
             {content}
           </button>
+        )}
+        {rdAbove && (
+          <InfoTip
+            plain
+            placement="top"
+            className="scn-card-rd-tip"
+            label={`About above selected RD for ${def.name}`}
+            content={`Scenario depth RD ${def.realmDepth} is above the current Realm Depth (${currentRd}). Still selectable; RD never scales enemy level.`}
+          />
         )}
         <button
           type="button"

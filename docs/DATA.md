@@ -3,7 +3,7 @@
 Siralim Atlas is built from committed offline snapshots. No page load, build step or rebuild calls the network; only optional capture scripts do (local game extraction and wiki cache refresh) and, when configured, the community backend for live submissions/votes. This document records what is in the snapshot, how it is sourced, exact counts, known gaps and how to rebuild/validate.
 
 - **Snapshot:** 2026-12-19 · **ruleset:** Siralim Ultimate 2.0 only · **Steam build:** `20548371`.
-- **App version:** `4.0.0` (**Siralim Industrial**, final public release; version shown in-app only in Settings → About & updates).
+- **App version:** `4.1.0` (feedback update for **Siralim Industrial**; see [CHANGELOG.md](../CHANGELOG.md); version shown in-app only in Settings → About & updates).
 - **Live app:** https://irulansb.github.io/siralim-atlas/ · **Data tab:** `#/codex?tab=data` · **Settings:** `#/settings` · **Tutorial:** `#/tutorial`.
 - **Source labels:** **Game** (installed 2.0 game files), **Wiki** (Siralim Ultimate Wiki, wiki.gg), **Game + Wiki**, and explicit **Unknown**. Unknown is never counted as sourced.
 
@@ -105,6 +105,16 @@ No third-party gameplay spreadsheets or gameplay data APIs are used. External pl
 | Scenarios | **1,003** | Separate compiled scenario shard (see below) |
 | Shared builds | 0 | Owner-approved submissions only; public shard starts empty |
 
+### Specialization signature creatures (`signatureCreatureId`)
+
+Three of the 43 specializations in `public/data/specs.json` carry an optional `signatureCreatureId` (the guaranteed unique party creature for that specialization in the installed 2.0 game):
+
+- `spec:animator` → `creature:animatus` (Animatus)
+- `spec:grovetender` → `creature:herbling` (Herbling)
+- `spec:mermaid` → `creature:benthic-guardian` (Benthic Guardian)
+
+The field is typed on `Spec` in `src/lib/types.ts`. `pipeline/validate_data.py` validates each optional value: it must be a non-empty creature id, must reference an existing creature, and no two specializations may claim the same creature. These links are metadata only — they add no records and leave counts, coverage and the 10 gaps unchanged. They drive the Workbench spec-switch auto-insert and Checks warnings (`src/features/workbench/setupHelpers.ts`, `src/lib/build.ts`); see [USAGE.md](USAGE.md#team-mode). Validator coverage lives in `pipeline/test_build_shared_library.py`.
+
 ### Indexed records and source coverage
 
 `meta.json` indexes **7,612 records** = **6,609** catalog records across 10 shards + **1,003** scenarios. **7,578 (99.6%)** are sourced; **34** are explicit Unknown.
@@ -176,6 +186,7 @@ Additional resolved data policy: the Artifact **fourth stat slot** question is s
 - `sharedBuilds`: owner-approved Shared builds compiled from `data/shared/approved/*.json`; only reviewed/approved content with public credit, reviewer, dates and public provenance; no private details. Optional `issueNumber`, `evidence`, `reactions`, `supersedes`, `revisionHistory` and `publishedRevision` fields included when present.
 - `scenarios`: 1,003-entry scenario catalog — 5 derived roster samples for documented 6-of-race realm object encounters, 111 data-backed realm representative packs, 180 labeled proxy depth packs filling RD 100–239 (real data-backed creatures in synthetic rosters), 156 Siralim Wiki Rodian Master teams (legacy template; canonical names; 33 intentional duplicate-ID teams; off-race guests recorded), 21 story boss profiles (7 with documented JP mechanics; final Caliban at Realm Depth 63 per installed 2.0 achievement), 105 Nether Boss profiles + 105 labeled proxy templates, 300 Gate of the Gods Avatar-backed template encounters, and 10 False God profiles + 10 labeled proxy False God templates. The 136 original profile-only entries stay profile-only; proxy templates are additional labeled coverage.
 - `meta.json` carries no editorial guide entries; any legacy guide key in older snapshots is ignored/filtered by the Codex Data tab.
+- **v4.1.0 (no data changes):** counts, shards, snapshots and the 10 gaps are unchanged. `public/data/specs.json` adds the three `signatureCreatureId` links validated above; the Codex **Data → Overview** shows the snapshot/build line once with compact disclosures, and all trust tiles and source totals still derive from loaded shards/`meta.json`. `meta.json` and app version metadata report `4.1.0`.
 
 ## Pipeline and commands
 
@@ -199,15 +210,16 @@ npm run data                           # wiki_refresh -> build_scenarios -> buil
 - `wiki_refresh.py`, `build_scenarios.py`, `build_shared_library.py` and `validate_data.py` take no subcommand arguments (the earlier four scripts do not use argparse); do not pass `--help` to them. `validate_data.py` honors the `SIRALIM_ATLAS_DATA_DIR` environment variable (default `public/data`) for alternate data directories.
 - `pipeline/build_shared_library.py` reads only `data/shared/approved/*.json` and public data, never pending/raw/private data; it canonicalizes ids, regenerates notes/provenance and validates optional shared fields via `pipeline/shared_fields.py`. Its shard timestamp is deterministic (latest `approvedAt`, or snapshot date when empty).
 - `pipeline/approve_submission.py` validates an owner-approved format-v1/v2 packet; `pipeline/publish_submission.py` is the one-command approve/publish flow (Simulated evidence via `pipeline/sim_evidence.mjs`, reaction snapshot, rebuild/validate/local commit, admin API PATCH); `pipeline/submission_queue.py` triages the backend queue. See [../SUBMISSIONS.md](../SUBMISSIONS.md).
-- `npm run data` currently validates: **Validated 6609 records across 10 shards + 0 shared builds + 1003 scenarios** (`OK - no hard errors.`).
+- `npm run data` validates: **Validated 6609 records across 10 shards + 0 shared builds + 1003 scenarios** (`OK - no hard errors.`), including the optional `signatureCreatureId` links in `specs.json`.
 
 ## Checks and local verification
 
-- `npm test` — **1,576 Vitest tests across 122 files** (build rules, codec/import/export, backup, data counts/coverage/integrity, submissions, simulator/Effect IR/engine/trace/replay, optimizer quality/stage caps/variants, background jobs, Compare, Upgrade diff, Playbook, Advisor, Settings/Data tools, Codex/Data, command palette, InfoTip, visual foundation, icons and animations, backend client). Simulator and trace/replay suites live under `src/lib/sim/` and `src/features/sim/`.
-- Python tests — **123 tests**: `pipeline/test_approve_submission.py` (40), `test_build_shared_library.py` (13), `test_extract_animations.py` (11), `test_extract_icons.py` (15), `test_extract_sprites.py` (13), `test_iru_api.py` (8), `test_publish_submission.py` (11), `test_sim_evidence.py` (2), `test_submission_queue.py` (10).
+- `npm test` — **1,682 Vitest tests across 133 files** (build rules, codec/import/export, backup, data counts/coverage/integrity, submissions, simulator/Effect IR/engine/trace/truth, optimizer quality/stage caps/variants/theatre, background jobs, Compare, Upgrade diff/target-reached, Playbook, Codex hover preview, Advisor, Settings/Data tools, Codex/Data, command palette, InfoTip + native-title AST guard, workbench split/picker preview/animation readability/signature auto-insert, visual foundation, icons and animations, backend client). Simulator and trace/replay suites live under `src/lib/sim/` and `src/features/sim/`.
+- Owner console — **48 Node tests** (`node --test tools/owner-console`); local PC-only tooling, not part of the data pipeline.
+- Python tests — **124 tests**: `pipeline/test_approve_submission.py` (40), `test_build_shared_library.py` (14, including `signatureCreatureId` validation), `test_extract_animations.py` (11), `test_extract_icons.py` (15), `test_extract_sprites.py` (13), `test_iru_api.py` (8), `test_publish_submission.py` (11), `test_sim_evidence.py` (2), `test_submission_queue.py` (10).
 - `python pipeline/validate_data.py` — `Validated 6609 records across 10 shards + 0 shared builds + 1003 scenarios.` / `OK - no hard errors.`
 - `python pipeline/extract_icons.py --check` — `OK: 209 icons, 54,773 bytes` (status=38, class=5, stat=6, resource=5, spec=43, relic=31, minion=17, emblem=30, material=34).
 - `python pipeline/extract_sprites.py --check` — `OK: 1358 battle sprites (161 extracted + 1197 repo-existing), 2,670,266 bytes; 1362/1362 creatures mapped`.
 - `python pipeline/extract_animations.py --check` — `OK: 1080 animation sprites / 11327 frames in 23 lossless WebP atlases (2,898,094 bytes); mappings: creature 197 direct + 148 family (46 unmapped), relic 31/31, spell 593/658`.
-- Browser smoke suite — **23 checks** in `scripts/smoke.mjs` (`npm run smoke`) against a preview/dev server (`BASE_URL`, optional `SMOKE_ONLY`). Tutorial verification (`scripts/tutorial/verify-tutorial.mjs`) reports 197/197 checks against the Tutorial page/media contract. The optional `iru-api` backend has **140 tests across 4 files** in its repository (see [BACKEND.md](BACKEND.md)).
+- Browser smoke suite — **23 checks** in `scripts/smoke.mjs` (`npm run smoke`) against a preview/dev server (`BASE_URL`, optional `SMOKE_ONLY`). Tutorial verification (`scripts/tutorial/verify-tutorial.mjs`) passes **205/205 checks** against the Tutorial page/media contract (see [TUTORIAL.md](TUTORIAL.md)). The optional `iru-api` backend has **140 tests across 4 files** in its repository (see [BACKEND.md](BACKEND.md)).
 - No GitHub Actions or CI runs these; run them locally before opening a PR or deploying. Deploy with `npm run deploy` (see [DEPLOYMENT.md](DEPLOYMENT.md)).

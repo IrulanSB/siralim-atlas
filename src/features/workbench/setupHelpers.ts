@@ -1,5 +1,5 @@
-import { activePerkPoints, anointmentCap } from '../../lib/build';
-import type { AppData, Build, Perk } from '../../lib/types';
+import { activePerkPoints, anointmentCap, partyHasCreature } from '../../lib/build';
+import type { AppData, Build, PartySlot, Perk, Spec } from '../../lib/types';
 import { specPerksFor } from './specChooserHelpers';
 
 export interface SetupDraft {
@@ -91,25 +91,17 @@ export function switchDraftSpec(draft: SetupDraft, specId: string | null): Setup
   return { ...draft, specId };
 }
 
-export type QuickFillMode = 'max-normal' | 'max-all' | 'recommended';
+export type QuickFillMode = 'max-normal' | 'max-all';
 
 /** Fill the selected spec's perk ranks for a quick-fill action. Other specs' ranks stay untouched. */
 export function fillDraftPerks(
   draft: SetupDraft,
   data: AppData,
   mode: QuickFillMode,
-  recommended: readonly Perk[] = [],
 ): SetupDraft {
   const perks = specPerksForDraft(draft, data);
   if (perks.length === 0) return draft;
   const perkRanks = { ...draft.perkRanks };
-  if (mode === 'recommended') {
-    if (recommended.length === 0) return draft;
-    for (const perk of recommended) {
-      if (perk.ranks > 0) perkRanks[perk.id] = perk.ranks;
-    }
-    return { ...draft, perkRanks };
-  }
   const includeAscension = mode === 'max-all' || draft.ascensionAllSpecs;
   for (const perk of perks) {
     if (perk.ascension && !includeAscension) continue;
@@ -201,4 +193,107 @@ export function applySetupDraft(build: Build, draft: SetupDraft, data: AppData, 
 
 export function setupConfirmLabel(): string {
   return 'Choose & add creatures';
+}
+
+// ---------------------------------------------------------------------------
+// Signature (guaranteed) specialization creatures
+// ---------------------------------------------------------------------------
+
+export interface SignatureCreatureInfo {
+  specId: string;
+  specName: string;
+  creatureId: string;
+  creatureName: string;
+}
+
+/** The unique party creature guaranteed by a specialization (data-driven via specs.json), if any. */
+export function signatureCreatureForSpec(
+  specId: string | null | undefined,
+  data: Pick<AppData, 'specs' | 'creatures'>,
+): SignatureCreatureInfo | null {
+  if (!specId) return null;
+  const spec: Spec | undefined = data.specs.find((s) => s.id === specId);
+  const creatureId = spec?.signatureCreatureId;
+  if (!spec || !creatureId) return null;
+  const creature = data.creatures.find((c) => c.id === creatureId);
+  if (!creature) return null;
+  return { specId: spec.id, specName: spec.name, creatureId: creature.id, creatureName: creature.name };
+}
+
+export type SignatureCreatureStatus =
+  | 'not-applicable'
+  | 'unchanged-spec'
+  | 'already-in-party'
+  | 'inserted'
+  | 'party-full';
+
+export interface SignatureCreatureOutcome {
+  /** Party after the signature-creature rule (the original array when unchanged). */
+  party: PartySlot[];
+  changed: boolean;
+  status: SignatureCreatureStatus;
+  specId: string | null;
+  specName: string | null;
+  creatureId: string | null;
+  creatureName: string | null;
+  /** Slot that received the signature creature, or null. */
+  slotIndex: number | null;
+}
+
+/**
+ * Apply the always-run signature-creature rule for a saved setup draft:
+ * - only when the saved spec actually changes to a spec with a signature creature
+ * - no duplicate when the creature is already anywhere in the party (primary or fusion)
+ * - inserts into the first empty slot (creatureId null), keeping all other slot fields untouched
+ * - party full: never replaces a creature (Checks warns about the missing signature creature)
+ */
+export function applySignatureCreature(
+  build: Pick<Build, 'specializationId' | 'party'>,
+  draft: Pick<SetupDraft, 'specId'>,
+  data: Pick<AppData, 'specs' | 'creatures'>,
+): SignatureCreatureOutcome {
+  const info = signatureCreatureForSpec(draft.specId, data);
+  const base = {
+    party: build.party,
+    changed: false,
+    specId: draft.specId,
+    specName: info?.specName ?? null,
+    creatureId: info?.creatureId ?? null,
+    creatureName: info?.creatureName ?? null,
+    slotIndex: null,
+  };
+  if (!info) return { ...base, status: 'not-applicable' };
+  if ((build.specializationId ?? null) === (draft.specId ?? null)) {
+    return { ...base, status: 'unchanged-spec' };
+  }
+  if (partyHasCreature(build.party, info.creatureId)) {
+    return { ...base, status: 'already-in-party' };
+  }
+  const emptyIndex = build.party.findIndex((slot) => !slot.creatureId);
+  if (emptyIndex < 0) return { ...base, status: 'party-full' };
+  const party = build.party.map((slot, i) => (
+    i === emptyIndex ? { ...slot, creatureId: info.creatureId, fusionId: null } : slot
+  ));
+  return { ...base, party, changed: true, status: 'inserted', slotIndex: emptyIndex };
+}
+
+function indefiniteArticle(word: string): string {
+  return /^[aeiou]/i.test(word.trim()) ? 'an' : 'a';
+}
+
+/** Toast/notice copy for a signature-creature save outcome; null when the save needs no signature message. */
+export function signatureCreatureNotice(outcome: SignatureCreatureOutcome | null | undefined): string | null {
+  if (!outcome || !outcome.creatureId || !outcome.creatureName || !outcome.specName) return null;
+  switch (outcome.status) {
+    case 'inserted': {
+      const slot = String((outcome.slotIndex ?? 0) + 1).padStart(2, '0');
+      return `${outcome.specName} saved — ${outcome.creatureName} added to Slot ${slot}.`;
+    }
+    case 'already-in-party':
+      return `${outcome.specName} saved — ${outcome.creatureName} is already in the party.`;
+    case 'party-full':
+      return `Party full — ${outcome.creatureName} belongs in ${indefiniteArticle(outcome.specName)} ${outcome.specName} party.`;
+    default:
+      return null;
+  }
 }

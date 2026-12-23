@@ -154,8 +154,8 @@ export function AboutSection() {
       <div className="settings-subblock">
         <div className="settings-sub-label">Links</div>
         <div className="settings-link-list">
-          <a className="settings-link-row" href={EXTERNAL_LINKS.releases.href} target="_blank" rel="noreferrer noopener">
-            <span className="settings-link-main"><Tag size={14} aria-hidden="true" /> Releases</span>
+          <a className="settings-link-row" href={EXTERNAL_LINKS.changelog.href} target="_blank" rel="noreferrer noopener">
+            <span className="settings-link-main"><Tag size={14} aria-hidden="true" /> Changelog</span>
             <span className="settings-link-meta">Version notes <ExternalLink size={12} aria-hidden="true" /></span>
           </a>
           <a className="settings-link-row" href={DOCS_URL} target="_blank" rel="noreferrer noopener">

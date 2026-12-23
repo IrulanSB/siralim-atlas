@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, ExternalLink, History, Info,
-  ListChecks, Pencil, RefreshCw, RotateCcw, Send, ShieldCheck, WifiOff, XCircle,
+  ListChecks, RefreshCw, RotateCcw, Send, ShieldCheck, WifiOff, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
@@ -636,7 +636,7 @@ function SubmitPageInner({ build }: { build: Build }) {
             <div className="submit-confirm-head">
               <div className="submit-confirm-icon" aria-hidden="true"><CheckCircle2 size={20} /></div>
               <div>
-                <h2 id="submit-confirm-title">In review</h2>
+                <h2 id="submit-confirm-title">Status</h2>
                 <p className="submit-confirm-sub">
                   <strong>{receipt.title}</strong> · ID <span className="mono">{receipt.id}</span>
                   {receipt.revision != null && receipt.revision > 1 ? ` · revision v${receipt.revision}` : ''}
@@ -646,7 +646,6 @@ function SubmitPageInner({ build }: { build: Build }) {
             </div>
 
             <dl className="submit-confirm-facts">
-              <div><dt>Status</dt><dd><ReceiptStatusChip status={receipt.status ?? 'in-review'} /></dd></div>
               <div><dt>Submitted</dt><dd>{formatDateTime(receipt.createdAt)}</dd></div>
               <div><dt>Spec</dt><dd>{chosenSpecName ?? 'Any specialization'}</dd></div>
               <div><dt>Roster</dt><dd>{filledCreatures}/6 creatures</dd></div>
@@ -660,7 +659,7 @@ function SubmitPageInner({ build }: { build: Build }) {
             </dl>
 
             <p className="submit-confirm-note">
-              Status starts as In review. Approved builds publish to Shared.
+              Approved builds publish to Shared.
             </p>
 
             {submitted.submission.status && submitted.submission.status !== 'in_review' && submitted.submission.status !== 'pending' && (
@@ -679,9 +678,6 @@ function SubmitPageInner({ build }: { build: Build }) {
               <button type="button" className="btn btn-ghost" onClick={startAnother}>
                 <RotateCcw size={13} aria-hidden="true" /> Submit another
               </button>
-              <Link to={`/build/${build.id}`} className="btn btn-ghost">
-                <ArrowLeft size={13} aria-hidden="true" /> Back to build
-              </Link>
             </div>
             {confirmNotice && <div className="submit-notice" role="status"><Info size={13} aria-hidden="true" /> {confirmNotice}</div>}
           </section>
@@ -745,7 +741,7 @@ function SubmitPageInner({ build }: { build: Build }) {
         <header className="submit-head">
           <div className="submit-head-main">
             <span className="eyebrow">Shared builds</span>
-            <h1 title={build.name}>Submit: {build.name || 'Untitled build'}</h1>
+            <h1>Submit: {build.name || 'Untitled build'}</h1>
           </div>
           <div className="submit-head-actions">
             <Link to={`/build/${build.id}`} className="btn btn-sm">
@@ -823,7 +819,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <span className="submit-step" aria-hidden="true">1</span>
                   <div>
                     <h2 id="submit-describe-title">Describe the build</h2>
-                    <p className="submit-panel-note">Five required fields; plain text for the public card.</p>
+                    <p className="submit-panel-note">Plain text shown on the public card.</p>
                   </div>
                 </div>
 
@@ -838,9 +834,6 @@ function SubmitPageInner({ build }: { build: Build }) {
                         {buildSum.error > 0 && <span className="submit-build-err">{buildSum.error} legality error{buildSum.error === 1 ? '' : 's'}</span>}
                       </span>
                     </div>
-                    <Link to={`/build/${build.id}`} className="btn btn-sm">
-                      <Pencil size={12} aria-hidden="true" /> Edit in workbench
-                    </Link>
                   </div>
                   <PartyLineup tiles={partyTiles} label={`Party for ${build.name}`} />
                   {buildSum.error > 0 && (
@@ -931,7 +924,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                     onBlur={() => touch('summary')}
                     aria-invalid={showError('summary') || undefined}
                   />
-                  <p className="submit-hint">{SUBMISSION_LIMITS.summaryMin}–{SUBMISSION_LIMITS.summaryMax} characters, plain text.</p>
+                  <p className="submit-hint">{SUBMISSION_LIMITS.summaryMin}–{SUBMISSION_LIMITS.summaryMax} characters.</p>
                   {renderMetaError('summary')}
                 </div>
 
@@ -951,7 +944,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                     onBlur={() => touch('strategy')}
                     aria-invalid={showError('strategy') || undefined}
                   />
-                  <p className="submit-hint">{SUBMISSION_LIMITS.strategyMin}–{SUBMISSION_LIMITS.strategyMax} characters, plain text.</p>
+                  <p className="submit-hint">{SUBMISSION_LIMITS.strategyMin}–{SUBMISSION_LIMITS.strategyMax} characters.</p>
                   {renderMetaError('strategy')}
                 </div>
 
@@ -1006,8 +999,8 @@ function SubmitPageInner({ build }: { build: Build }) {
                               className={`chip${active ? ' is-active' : ''}`}
                               aria-pressed={active}
                               disabled={disabled}
+                              aria-label={disabled ? `${SUBMISSION_TAG_LABELS[tag]} (max ${SUBMISSION_LIMITS.tagsMax} tags)` : undefined}
                               onClick={() => toggleTag(tag)}
-                              title={disabled ? `Remove a tag before adding another (max ${SUBMISSION_LIMITS.tagsMax})` : SUBMISSION_TAG_LABELS[tag]}
                             >
                               {SUBMISSION_TAG_LABELS[tag]}
                             </button>
@@ -1058,9 +1051,9 @@ function SubmitPageInner({ build }: { build: Build }) {
                           {changedDiffRows.map((row) => (
                             <li key={row.field} className={`submit-diff-row is-${row.field}`}>
                               <span className="submit-diff-label">{row.label}</span>
-                              <span className="submit-diff-from" title={row.from}>{row.from}</span>
+                              <span className="submit-diff-from">{row.from}</span>
                               <span className="submit-diff-arrow" aria-hidden="true">→</span>
-                              <span className="submit-diff-to" title={row.to}>{row.to}</span>
+                              <span className="submit-diff-to">{row.to}</span>
                             </li>
                           ))}
                         </ul>
@@ -1070,9 +1063,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                 </div>
 
                 <div className="submit-step-foot">
-                  <span className="submit-foot-note">
-                    {ready ? 'No blockers — continue to Preview.' : `${blockerCount} blocker${blockerCount === 1 ? '' : 's'} to clear.`}
-                  </span>
+                  {ready && <span className="submit-foot-note">No blockers — continue to Preview.</span>}
                   <button type="button" className="btn btn-primary submit-next-btn" onClick={() => goToStep(1)}>
                     Preview build <ChevronRight size={13} aria-hidden="true" />
                   </button>
@@ -1192,7 +1183,6 @@ function SubmitPageInner({ build }: { build: Build }) {
                     type="button"
                     className="btn btn-primary submit-next-btn submit-zero-blocker-cta"
                     disabled={!ready}
-                    title={ready ? 'Continue to Submit' : `Clear ${blockerCount} blocker${blockerCount === 1 ? '' : 's'} first`}
                     onClick={() => goToStep(2)}
                   >
                     Continue to Submit <ChevronRight size={13} aria-hidden="true" />
@@ -1217,7 +1207,6 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <div><dt>Credit</dt><dd>{meta.credit.trim() || '—'}</dd></div>
                   <div><dt>Era</dt><dd>{isSubmissionStage(meta.stage) ? `${SUBMISSION_STAGES.find((s) => s.id === meta.stage)?.label} · ${SUBMISSION_STAGES.find((s) => s.id === meta.stage)?.band}` : '—'}</dd></div>
                   <div><dt>Spec</dt><dd>{chosenSpecName ?? 'Any specialization'}</dd></div>
-                  <div><dt>Roster</dt><dd>{filledCreatures}/6 creatures</dd></div>
                   <div><dt>Realm depth</dt><dd>{meta.rd.trim() ? `RD ${meta.rd.trim()}` : 'Not stated'}</dd></div>
                   {selectedTarget && (
                     <div className="is-wide">
@@ -1225,7 +1214,10 @@ function SubmitPageInner({ build }: { build: Build }) {
                       <dd>{selectedTarget.title} ({selectedTarget.ref}) · publishing as v{selectedTarget.nextRevision} · {changedDiffRows.length} changed field{changedDiffRows.length === 1 ? '' : 's'}</dd>
                     </div>
                   )}
-                  <div className="is-wide"><dt>Roster</dt><dd>{partySummary(build, index)}</dd></div>
+                  <div className="is-wide">
+                    <dt>Roster</dt>
+                    <dd>{filledCreatures}/6 creatures · {partySummary(build, index)}</dd>
+                  </div>
                 </dl>
 
                 {!ready && (
@@ -1289,16 +1281,12 @@ function SubmitPageInner({ build }: { build: Build }) {
                     type="button"
                     className="btn btn-primary btn-lg submit-submit-btn"
                     disabled={!ready || submitting || !apiBase || !!duplicateBlocker}
-                    title={!apiBase ? 'Submissions are offline — review backend is not configured' : undefined}
                     onClick={() => void handleSubmit()}
                   >
                     <Send size={14} aria-hidden="true" /> {submitting
                       ? (selectedTarget ? `Submitting revision v${selectedTarget.nextRevision}…` : 'Submitting…')
                       : (selectedTarget ? `Submit revision v${selectedTarget.nextRevision}` : 'Submit build')}
                   </button>
-                  <span className="submit-foot-note">
-                    {selectedTarget ? `Revision v${selectedTarget.nextRevision} supersedes ${selectedTarget.ref}.` : 'A new submission starts In review.'}
-                  </span>
                 </div>
 
                 <div className="submit-step-foot">
@@ -1321,7 +1309,6 @@ function SubmitPageInner({ build }: { build: Build }) {
                       ? <StatusPill tone="green"><Check size={11} aria-hidden="true" /> Ready</StatusPill>
                       : <StatusPill tone="gold">{blockerCount} blocker{blockerCount === 1 ? '' : 's'}</StatusPill>}
                     <StatusPill tone={preflight.errorCount ? 'red' : 'green'}>{preflight.errorCount} error{preflight.errorCount === 1 ? '' : 's'}</StatusPill>
-                    <StatusPill tone={filledCreatures === 0 ? 'red' : filledCreatures === 6 ? 'green' : 'gold'}>{filledCreatures}/6 creatures</StatusPill>
                   </div>
                 </header>
                 <article className="submit-preview-card">
@@ -1348,7 +1335,7 @@ function SubmitPageInner({ build }: { build: Build }) {
                   )}
                   <div className="submit-preview-mini-party" aria-label={`Party: ${filledCreatures} creatures`}>
                     {partyTiles.map((tile) => (tile.name ? (
-                      <span key={tile.slot} className="submit-preview-mini-slot" title={tile.title}>
+                      <span key={tile.slot} className="submit-preview-mini-slot" role="img" aria-label={tile.title}>
                         <CreatureSprite name={tile.name} sprite={tile.sprite} klass={tile.klass} size="xs" />
                       </span>
                     ) : (
@@ -1366,20 +1353,13 @@ function SubmitPageInner({ build }: { build: Build }) {
                     className="submit-rail-blockers-btn"
                     onClick={() => focusField(preflight.blockers[0].field)}
                   >
-                    <ListChecks size={12} aria-hidden="true" /> {preflight.blockers.length} blocker{preflight.blockers.length === 1 ? '' : 's'} — review
+                    <ListChecks size={12} aria-hidden="true" /> Review blockers
                   </button>
                 )}
               </section>
             ) : (
               <section className="obs-panel submit-rail-summary" aria-label="Readiness">
                 <span className="obs-kicker">Readiness</span>
-                <div className="submit-live-chips">
-                  {ready
-                    ? <StatusPill tone="green"><Check size={11} aria-hidden="true" /> Ready</StatusPill>
-                    : <StatusPill tone="gold">{blockerCount} blocker{blockerCount === 1 ? '' : 's'}</StatusPill>}
-                  <StatusPill tone={preflight.errorCount ? 'red' : 'green'}>{preflight.errorCount} error{preflight.errorCount === 1 ? '' : 's'}</StatusPill>
-                  <StatusPill tone={preflight.warningCount ? 'gold' : 'neutral'}>{preflight.warningCount} warning{preflight.warningCount === 1 ? '' : 's'}</StatusPill>
-                </div>
                 <dl className="preset-facts shared-facts">
                   <div><dt>Required fields</dt><dd>{REQUIRED_DESCRIBE_FIELDS.filter((f) => {
                     if (f.key === 'title') return !!meta.title.trim();
@@ -1392,17 +1372,6 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <div><dt>Revision</dt><dd>{selectedTarget ? `v${selectedTarget.nextRevision} · supersedes ${selectedTarget.ref}` : 'New submission'}</dd></div>
                   <div><dt>Backend</dt><dd>{apiBase === null ? 'Checking…' : apiBase ? 'Connected' : 'Offline'}</dd></div>
                 </dl>
-                {stepIndex === 1 && preflight.blockers.length > 0 && (
-                  <ul className="submit-blocker-list">
-                    {preflight.blockers.slice(0, 5).map((blocker, i) => (
-                      <li key={`${blocker.field}-${i}`}>
-                        <button type="button" className="submit-blocker-btn" onClick={() => focusField(blocker.field)}>
-                          <AlertTriangle size={12} aria-hidden="true" /><span>{blocker.message}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
               </section>
             )}
           </aside>

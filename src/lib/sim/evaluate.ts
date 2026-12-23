@@ -58,6 +58,7 @@ export function evaluateBuild(
     enemyCoverage: derived.enemyCoverage,
     assumptions,
     options: prepared,
+    outcome: expected.outcome,
     objectiveEvaluation,
   };
 }
@@ -65,7 +66,8 @@ export function evaluateBuild(
 export function evaluateExpected(build: Build, data: AppData, index: DataIndexes, options: SimOptions, seedKey = 'atlas'): {
   metrics: SimMetrics; coverage: CoverageSummary; enemyCoverage: CoverageSummary; derived: ReturnType<typeof deriveParty>;
 } {
-  const derived = deriveParty(build, data, index, options);
+  const prepared = prepareOptionsForObjective(options);
+  const derived = deriveParty(build, data, index, prepared);
   const metrics = simulate(derived, data, index, 'expected', `${seedKey}|${build.id}`).metrics;
   return { metrics, coverage: derived.coverage, enemyCoverage: derived.enemyCoverage, derived };
 }

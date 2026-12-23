@@ -21,6 +21,11 @@ import { Info } from 'lucide-react';
    <InfoTip content={<p>Rich help with a <a href="#/settings">Settings</a> link.</p>}
             variant="dialog" title="Source labels" label="About source labels" />
 
+   Inline text / chips (no icon chrome; trigger is still a real button):
+   <InfoTip plain label="Full trait text" content={trait.text}>
+     <span className="dp-preview-trait-text">…clamped text…</span>
+   </InfoTip>
+
    Props
    - content (required): tooltip/popover body. Keep it 1–2 short plain sentences.
    - label: accessible name for the trigger button when using the default
@@ -31,8 +36,14 @@ import { Info } from 'lucide-react';
    - variant: 'tooltip' (default; plain informational text, hover/focus/tap) or
      'dialog' (click/focus-pinned popover for rich/interactive content).
    - title: optional heading for the dialog variant.
+   - plain: render the trigger without chrome so text/chips look untouched
+     (use this to wrap truncated text or read-only labels; never nest inside a
+     <button> or <a> — trigger is a real button).
+   - triggerClassName: extra class on the trigger button.
+   - hoverOpen: open on pointer hover (default true for tooltip, false for dialog).
+   - focusOpen: open on keyboard focus (default true; keep true for tooltips).
    - open / defaultOpen / onOpenChange: optional controlled or initial state.
-   - disabled, id, className, contentClassName.
+   - disabled, id, className, contentClassName, gap, padding.
 
    Behavior & a11y
    - Opens on pointer hover (mouse/pen), keyboard focus, and tap/click.
@@ -44,6 +55,9 @@ import { Info } from 'lucide-react';
      content; tooltip content must not contain focusable/interactive nodes.
    - Rendering only uses flat surfaces/tokens from obsidian.css; motion is
      micro (120ms) and disabled under prefers-reduced-motion.
+   - Portals to <body>, position: fixed, measured + clamped (8px safe margin,
+     visualViewport aware), repositions on scroll/resize/ResizeObserver, and
+     caps height to the visible viewport so it never runs out of bounds.
    ========================================================================== */
 
 export type InfoTipPlacement = 'top' | 'bottom' | 'left' | 'right';
@@ -90,7 +104,8 @@ function round2(value: number): number {
 /**
  * Pure placement resolver: prefers `placement`, flips to the opposite side when
  * the preferred side does not fit, otherwise uses whichever side has more room,
- * and clamps the popup inside the viewport with `padding`.
+ * and clamps the popup inside the viewport with `padding`. Oversized popups are
+ * pinned to the top-left padding edge rather than overflowing.
  */
 export function resolveTipPosition({
   trigger,
@@ -233,6 +248,153 @@ export function infoTipReducer(state: InfoTipState, action: InfoTipAction): Info
 }
 
 /* ==========================================================================
+   Viewport measurement + anchored positioning hook (shared with rich peeks)
+   ========================================================================== */
+
+export interface TipViewport {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Visible viewport in layout-viewport coordinates. Prefers visualViewport so
+ * pinch-zoom / mobile browser chrome (and on-screen keyboard) stay in bounds;
+ * falls back to window.innerWidth/Height in older or test environments.
+ */
+export function measureViewport(): TipViewport {
+  if (typeof window === 'undefined') {
+    return { left: 0, top: 0, width: 1024, height: 768 };
+  }
+  const vv = window.visualViewport;
+  if (vv && Number.isFinite(vv.width) && Number.isFinite(vv.height) && vv.width > 0 && vv.height > 0) {
+    return { left: vv.offsetLeft || 0, top: vv.offsetTop || 0, width: vv.width, height: vv.height };
+  }
+  return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+}
+
+export interface TipLayout {
+  pos: TipPosition;
+  /** Max popup size that fits inside the visible viewport minus padding. */
+  maxWidth: number;
+  maxHeight: number;
+}
+
+export interface UseTipPositionOptions {
+  open: boolean;
+  /** Element the popup is anchored to (re-read every scroll/resize). */
+  anchorRef: React.RefObject<HTMLElement | null>;
+  /** The rendered popup element (measured with offsetWidth/offsetHeight). */
+  popRef: React.RefObject<HTMLElement | null>;
+  placement?: InfoTipPlacement;
+  gap?: number;
+  padding?: number;
+  /** Extra dependency values that should trigger a re-measure (content changes, anchor swap). */
+  deps?: readonly unknown[];
+}
+
+function sameLayout(a: TipLayout | null, b: TipLayout | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.pos.placement === b.pos.placement
+    && a.pos.top === b.pos.top
+    && a.pos.left === b.pos.left
+    && a.pos.arrowOffset === b.pos.arrowOffset
+    && a.maxWidth === b.maxWidth
+    && a.maxHeight === b.maxHeight;
+}
+
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+/**
+ * Measures the anchor + popup, flips/clamps inside the visible viewport and
+ * keeps the result fresh on scroll (capture), resize, visualViewport changes
+ * and ResizeObserver updates. Shared by InfoTip and the Workbench roster peek.
+ */
+export function useTipPosition({
+  open,
+  anchorRef,
+  popRef,
+  placement = 'top',
+  gap = 6,
+  padding = 8,
+  deps = [],
+}: UseTipPositionOptions): TipLayout | null {
+  const [layout, setLayout] = useState<TipLayout | null>(null);
+  const depsKey = deps.map((value) => String(value)).join('|');
+
+  useIsoLayoutEffect(() => {
+    if (!open) {
+      setLayout((prev) => (prev === null ? prev : null));
+      return;
+    }
+    let frame = 0;
+    const measure = () => {
+      const anchor = anchorRef.current;
+      const pop = popRef.current;
+      if (!anchor || !pop) return;
+      const vp = measureViewport();
+      const bounds = {
+        maxWidth: Math.max(120, Math.floor(vp.width - padding * 2)),
+        maxHeight: Math.max(96, Math.floor(vp.height - padding * 2)),
+      };
+      const ar = anchor.getBoundingClientRect();
+      const tipW = pop.offsetWidth || pop.getBoundingClientRect().width;
+      const tipH = pop.offsetHeight || pop.getBoundingClientRect().height;
+      const pos = resolveTipPosition({
+        trigger: {
+          top: ar.top - vp.top,
+          left: ar.left - vp.left,
+          right: ar.right - vp.left,
+          bottom: ar.bottom - vp.top,
+          width: ar.width,
+          height: ar.height,
+        },
+        tip: { width: tipW, height: tipH },
+        viewport: { width: vp.width, height: vp.height },
+        placement,
+        gap,
+        padding,
+      });
+      pos.top = round2(pos.top + vp.top);
+      pos.left = round2(pos.left + vp.left);
+      const next: TipLayout = { pos, ...bounds };
+      setLayout((prev) => (sameLayout(prev, next) ? prev : next));
+    };
+    const schedule = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    measure();
+    window.addEventListener('resize', schedule);
+    window.addEventListener('scroll', schedule, true);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', schedule);
+    vv?.addEventListener('scroll', schedule);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+    if (observer) {
+      if (popRef.current) observer.observe(popRef.current);
+      if (anchorRef.current) observer.observe(anchorRef.current);
+    }
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('scroll', schedule, true);
+      vv?.removeEventListener('resize', schedule);
+      vv?.removeEventListener('scroll', schedule);
+      observer?.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, placement, gap, padding, depsKey]);
+
+  return open ? layout : null;
+}
+
+/* ==========================================================================
    Component
    ========================================================================== */
 
@@ -247,6 +409,14 @@ export interface InfoTipProps {
   title?: React.ReactNode;
   placement?: InfoTipPlacement;
   variant?: InfoTipVariant;
+  /** Render the trigger with no icon-button chrome (for text/chips; trigger stays a real button). */
+  plain?: boolean;
+  /** Extra class applied to the trigger button. */
+  triggerClassName?: string;
+  /** Open on pointer hover (default: true for tooltip, false for dialog). */
+  hoverOpen?: boolean;
+  /** Open on keyboard focus (default true). Keep true for tooltips. */
+  focusOpen?: boolean;
   /** Initial open state (uncontrolled). Mainly for stories/tests. */
   defaultOpen?: boolean;
   /** Controlled open state; pair with onOpenChange. */
@@ -256,9 +426,11 @@ export interface InfoTipProps {
   id?: string;
   className?: string;
   contentClassName?: string;
+  /** Gap between trigger and popup in px (default 6). */
+  gap?: number;
+  /** Minimum viewport margin in px (default 8). */
+  padding?: number;
 }
-
-const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ');
@@ -271,6 +443,10 @@ export function InfoTip({
   title,
   placement = 'top',
   variant = 'tooltip',
+  plain = false,
+  triggerClassName = '',
+  hoverOpen,
+  focusOpen = true,
   defaultOpen = false,
   open: controlledOpen,
   onOpenChange,
@@ -278,12 +454,15 @@ export function InfoTip({
   id,
   className = '',
   contentClassName = '',
+  gap = 6,
+  padding = 8,
 }: InfoTipProps) {
   const reactId = useId();
   const safeId = (id ?? `info-tip-${reactId}`).replace(/[^a-zA-Z0-9_-]/g, '');
   const tipId = safeId;
   const triggerId = `${safeId}-trigger`;
   const titleId = `${safeId}-title`;
+  const allowHover = hoverOpen ?? variant === 'tooltip';
 
   const controlled = controlledOpen !== undefined;
   const [state, setState] = useState<InfoTipState>(() => ({
@@ -311,62 +490,21 @@ export function InfoTip({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
-  const [pos, setPos] = useState<TipPosition | null>(null);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Measure and place the popup, flipping sides near viewport edges.
-  useIsoLayoutEffect(() => {
-    if (!isOpen) {
-      setPos(null);
-      return;
-    }
-    let frame = 0;
-    const update = () => {
-      const trigger = triggerRef.current;
-      const tip = popRef.current;
-      if (!trigger || !tip) return;
-      const tr = trigger.getBoundingClientRect();
-      const tipW = tip.offsetWidth || tip.getBoundingClientRect().width;
-      const tipH = tip.offsetHeight || tip.getBoundingClientRect().height;
-      const next = resolveTipPosition({
-        trigger: {
-          top: tr.top,
-          left: tr.left,
-          right: tr.right,
-          bottom: tr.bottom,
-          width: tr.width,
-          height: tr.height,
-        },
-        tip: { width: tipW, height: tipH },
-        viewport: { width: window.innerWidth, height: window.innerHeight },
-        placement,
-      });
-      setPos(next);
-    };
-    const schedule = () => {
-      if (frame) return;
-      frame = window.requestAnimationFrame(() => {
-        frame = 0;
-        update();
-      });
-    };
-    update();
-    window.addEventListener('resize', schedule);
-    window.addEventListener('scroll', schedule, true);
-    const observer = typeof ResizeObserver !== 'undefined' && popRef.current
-      ? new ResizeObserver(schedule)
-      : null;
-    if (popRef.current) observer?.observe(popRef.current);
-    return () => {
-      if (frame) window.cancelAnimationFrame(frame);
-      window.removeEventListener('resize', schedule);
-      window.removeEventListener('scroll', schedule, true);
-      observer?.disconnect();
-    };
-  }, [isOpen, placement, content]);
+  const layout = useTipPosition({
+    open: isOpen,
+    anchorRef: triggerRef,
+    popRef,
+    placement,
+    gap,
+    padding,
+    deps: [content],
+  });
+  const pos = layout?.pos ?? null;
 
   // Esc closes and restores focus to the trigger when focus was inside the popup.
   useEffect(() => {
@@ -381,8 +519,8 @@ export function InfoTip({
         triggerRef.current?.focus({ preventScroll: true });
       }
     };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
   }, [isOpen, apply]);
 
   // Pointer-down outside the trigger/popup closes the popup.
@@ -400,7 +538,7 @@ export function InfoTip({
   }, [isOpen, apply]);
 
   const onPointerEnter = (event: React.PointerEvent) => {
-    if (event.pointerType === 'touch') return;
+    if (!allowHover || event.pointerType === 'touch') return;
     apply({ type: 'pointerEnter' });
   };
   const onPointerLeave = (event: React.PointerEvent) => {
@@ -408,6 +546,7 @@ export function InfoTip({
     apply({ type: 'pointerLeave' });
   };
   const onFocus = (event: React.FocusEvent) => {
+    if (!focusOpen) return;
     const next = event.relatedTarget as Node | null;
     if (next && !rootRef.current?.contains(next) && popRef.current?.contains(next)) return;
     apply({ type: 'focus' });
@@ -421,6 +560,7 @@ export function InfoTip({
   const ariaLabel = label ?? (children ? undefined : 'More info');
 
   const onTriggerClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
     event.stopPropagation();
     if (!disabled) apply({ type: 'triggerClick' });
   };
@@ -433,6 +573,16 @@ export function InfoTip({
     }
   };
 
+  const popupStyle: React.CSSProperties = pos
+    ? ({
+      top: pos.top,
+      left: pos.left,
+      '--tip-arrow': `${pos.arrowOffset}px`,
+      '--tip-max-w': `${layout?.maxWidth ?? 300}px`,
+      '--tip-max-h': `${layout?.maxHeight ?? 600}px`,
+    } as React.CSSProperties)
+    : { visibility: 'hidden' };
+
   const popup = isOpen ? (
     <div
       ref={popRef}
@@ -444,9 +594,7 @@ export function InfoTip({
       data-state="open"
       aria-labelledby={variant === 'dialog' ? (title ? titleId : triggerId) : undefined}
       tabIndex={variant === 'dialog' ? -1 : undefined}
-      style={pos
-        ? ({ top: pos.top, left: pos.left, '--tip-arrow': `${pos.arrowOffset}px` } as React.CSSProperties)
-        : { visibility: 'hidden' }}
+      style={popupStyle}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
       onFocus={onFocus}
@@ -460,10 +608,12 @@ export function InfoTip({
   const portalTarget = mounted && typeof document !== 'undefined' ? document.body : null;
   const tooltipNode = popup ? (portalTarget ? createPortal(popup, portalTarget) : popup) : null;
 
+  const triggerClasses = cx('info-tip-trigger', children ? 'is-custom' : 'is-icon', plain && 'is-plain', triggerClassName);
+
   return (
     <span
       ref={rootRef}
-      className={cx('info-tip', className)}
+      className={cx('info-tip', plain && 'is-plain', className)}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
       onFocus={onFocus}
@@ -473,7 +623,7 @@ export function InfoTip({
         ref={triggerRef}
         id={triggerId}
         type="button"
-        className={cx('info-tip-trigger', children ? 'is-custom' : 'is-icon')}
+        className={triggerClasses}
         aria-label={ariaLabel}
         aria-describedby={isOpen ? tipId : undefined}
         aria-expanded={isOpen}
@@ -483,7 +633,7 @@ export function InfoTip({
         onClick={onTriggerClick}
         onKeyDown={onTriggerKeyDown}
       >
-        {children ?? <Info size={14} aria-hidden="true" focusable="false" />}
+        {children ?? <Info size={14} aria-hidden="true" focusable="false" className="info-tip-glyph" />}
       </button>
       {tooltipNode}
     </span>

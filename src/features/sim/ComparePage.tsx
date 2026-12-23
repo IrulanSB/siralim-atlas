@@ -1,5 +1,5 @@
 import {
-  Fragment, useEffect, useId, useMemo, useRef, useState,
+  Fragment, useCallback, useEffect, useId, useMemo, useRef, useState,
   type KeyboardEvent as ReactKeyboardEvent, type ReactNode,
 } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -68,6 +68,7 @@ import { deriveParty } from '../../lib/sim/derive';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
 import type { SimOptions, SimResult } from '../../lib/sim/types';
+import { SIM_TRACE_FULL_MAX_EVENTS } from '../../lib/sim/types';
 import { resolveCompareDefaults, type ResolvedCompareDefaults } from '../settings/settingsDefaults';
 import {
   COMPARE_MAX_SCENARIO_PICKS,
@@ -113,6 +114,7 @@ import type { AppData, Build, DataIndexes, PartySlot, RelicPlan, ScenarioDef, Sh
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
 import { EmptyState, Modal } from '../../components/ui';
+import { InfoTip } from '../../components/InfoTip';
 import { Accordion, Chip, SectionHead } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
 import { copyTextToClipboard } from '../../lib/submissions';
@@ -658,13 +660,12 @@ function mergeScenarioDiagnostics(a: CompareScenarioDiagnostic[], b: CompareScen
 }
 
 function RecoveryBanner({
-  diagnostics, onDismiss, onAdd, onAutoFill, onOpenGlobal,
+  diagnostics, onDismiss, onAdd, onAutoFill,
 }: {
   diagnostics: ComparePickDiagnostic[];
   onDismiss: () => void;
   onAdd?: () => void;
   onAutoFill?: () => void;
-  onOpenGlobal?: () => void;
 }) {
   if (diagnostics.length === 0) return null;
   return (
@@ -689,11 +690,6 @@ function RecoveryBanner({
           {onAutoFill && (
             <button type="button" className="btn btn-sm btn-gold" onClick={onAutoFill}>
               <Sparkles size={12} aria-hidden="true" /> Auto-fill picks instead
-            </button>
-          )}
-          {onOpenGlobal && (
-            <button type="button" className="btn btn-sm" onClick={onOpenGlobal}>
-              Open global Compare
             </button>
           )}
           <button type="button" className="btn btn-sm btn-ghost" onClick={onDismiss}>Dismiss</button>
@@ -895,6 +891,7 @@ export function ComparePage() {
   const [replayView, setReplayView] = useState<ReplayViewState | null>(null);
   const [replayError, setReplayError] = useState<string | null>(null);
   const replayCacheRef = useRef<Map<string, SimResult>>(new Map());
+  const replaySourceRef = useRef<{ entry: CompareEntry; options: SimOptions; cacheKey: string } | null>(null);
   const replayReqRef = useRef(0);
   const replayTimerRef = useRef<number | null>(null);
   const reopenScenariosDrawerRef = useRef(false);
@@ -2205,10 +2202,7 @@ export function ComparePage() {
           icon={<Scale size={20} />}
           title="Build not found"
           action={(
-            <div className="compare-empty-actions">
-              <Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Builds</Link>
-              <Link to="/compare" className="btn">Compare</Link>
-            </div>
+            <Link to="/" className="btn btn-primary"><ArrowLeft size={15} aria-hidden="true" /> Builds</Link>
           )}
         >
           This build isn't in Saved builds. It may have been removed, or saved on another device.
@@ -2339,6 +2333,7 @@ export function ComparePage() {
       cacheKey = `${entry.key}|${pick.key}`;
     }
     const cached = replayCacheRef.current.get(cacheKey);
+    replaySourceRef.current = { entry, options, cacheKey };
     if (cached) {
       setReplayError(null);
       setReplayView({
@@ -2382,6 +2377,24 @@ export function ComparePage() {
     // Defer so the loading state paints before the synchronous simulation starts.
     replayTimerRef.current = window.setTimeout(work, 120);
   };
+
+  const loadCompareFullTrace = useCallback((): Promise<SimResult | null> => new Promise((resolve) => {
+    const source = replaySourceRef.current;
+    if (!source) { resolve(null); return; }
+    window.setTimeout(() => {
+      try {
+        // Same prepared options + seed key as Compare/Replay, only the trace cap is raised.
+        const full = evaluateBuild(source.entry.build, data, index, {
+          ...source.options,
+          traceLimit: SIM_TRACE_FULL_MAX_EVENTS,
+        }, 'compare');
+        replayCacheRef.current.set(source.cacheKey, full);
+        resolve(full);
+      } catch {
+        resolve(null);
+      }
+    }, 30);
+  }), [data, index]);
 
   const detailsSection: CompareDetailsSection | null = drawer?.kind === 'details' ? drawer.section : null;
   const drawerBuildIndex = detailsSection === 'build' ? (drawer?.kind === 'details' ? drawer.buildIndex ?? 0 : 0) : -1;
@@ -2534,10 +2547,10 @@ export function ComparePage() {
             onChange={(key) => setActiveScenarioKey(key)}
           />
           <div className="compare-scenario-actions">
-            <button type="button" className="btn btn-sm" onClick={repickAuto} title="Reset to auto-picked scenarios" aria-label="Re-pick scenarios">
+            <button type="button" className="btn btn-sm" onClick={repickAuto} aria-label="Re-pick scenarios automatically">
               <Sparkles size={12} aria-hidden="true" /> Re-pick
             </button>
-            <button type="button" className="btn btn-sm" onClick={() => setDrawer({ kind: 'scenarios' })} aria-label="Edit scenarios and base settings" title="Edit scenarios and base settings">
+            <button type="button" className="btn btn-sm" onClick={() => setDrawer({ kind: 'scenarios' })} aria-label="Edit scenarios and base settings">
               <Layers size={12} aria-hidden="true" /> Scenarios
             </button>
           </div>
@@ -2604,6 +2617,7 @@ export function ComparePage() {
                 });
                 const cardReplayKey = activePanel ? `${activePanel.pick.key}|${entry.key}` : '';
                 const cardReplayLoading = !!replayLoading && replayLoading.key === cardReplayKey;
+                const cardIsLeaderReplay = !!activePanel && replayLeaderTarget != null && replayLeaderTarget.key === entry.key;
                 const replayDisabled = !activePanel || !!replayLoading || activePanel.outcome.pending || !hasParty || !!errorsForEntry.length;
                 const metaBits = [specName, `${partyCount}/6`];
                 if (signal?.testedRd != null) metaBits.push(`RD ${signal.testedRd}`);
@@ -2620,8 +2634,8 @@ export function ComparePage() {
                         <GameIcon kind="spec" id={specId} size={14} label={specName} animate="none" />
                       </span>
                       <div className="compare-contender-title">
-                        <strong title={entry.name}>{entry.name}</strong>
-                        <span title={metaBits.join(' · ')}>{metaBits.join(' · ')}</span>
+                        <strong>{entry.name}</strong>
+                        <span>{metaBits.join(' · ')}</span>
                       </div>
                       <div className="compare-contender-tools">
                         <button
@@ -2629,7 +2643,6 @@ export function ComparePage() {
                           className="icon-btn"
                           onClick={() => openPicker({ mode: 'swap', index: i })}
                           aria-label={`Swap ${entry.name}`}
-                          title="Swap build"
                         >
                           <ArrowLeftRight size={13} aria-hidden="true" />
                         </button>
@@ -2638,7 +2651,6 @@ export function ComparePage() {
                           className="icon-btn"
                           onClick={() => removeEntry(entry)}
                           aria-label={`Remove ${entry.name} from comparison`}
-                          title="Remove"
                         >
                           <X size={14} aria-hidden="true" />
                         </button>
@@ -2646,29 +2658,31 @@ export function ComparePage() {
                     </header>
                     <PartyStrip build={entry.build} index={index} />
                     {errorsForEntry.length > 0 && (
-                      <p className="compare-contender-error" title={errorsForEntry.join(' | ')}>
+                      <p className="compare-contender-error">
                         <AlertTriangle size={11} aria-hidden="true" /> Error in {errorsForEntry.length} scenario{errorsForEntry.length === 1 ? '' : 's'}
+                        <span className="sr-only">: {errorsForEntry.join(' | ')}</span>
                       </p>
                     )}
-                    <footer className="compare-contender-foot">
-                      <button
-                        type="button"
-                        className={`btn btn-sm compare-replay-btn${cardReplayLoading ? ' is-loading' : ''}`}
-                        onClick={() => { if (activePanel) triggerReplay(entry, activePanel.pick); }}
-                        disabled={replayDisabled}
-                        aria-busy={cardReplayLoading}
-                        aria-label={cardReplayLoading ? `Simulating replay for ${entry.name}` : `Replay ${entry.name}`}
-                        title={
-                          !hasParty ? 'Add creatures to replay'
-                            : !activePanel ? 'Select a scenario'
-                              : activePanel.outcome.pending ? 'Replay becomes available when evaluation finishes'
-                                : `Replay ${entry.name} in ${activePanel.pick.label}`
-                        }
-                      >
-                        {cardReplayLoading ? <Loader2 size={13} className="compare-spin" aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
-                        <span>{cardReplayLoading ? 'Simulating…' : 'Replay'}</span>
-                      </button>
-                    </footer>
+                    {!cardIsLeaderReplay && (
+                      <footer className="compare-contender-foot">
+                        <button
+                          type="button"
+                          className={`btn btn-sm compare-replay-btn${cardReplayLoading ? ' is-loading' : ''}`}
+                          onClick={() => { if (activePanel) triggerReplay(entry, activePanel.pick); }}
+                          disabled={replayDisabled}
+                          aria-busy={cardReplayLoading}
+                          aria-label={cardReplayLoading
+                            ? `Simulating replay for ${entry.name}`
+                            : !hasParty ? 'Add creatures to replay'
+                              : !activePanel ? 'Select a scenario'
+                                : activePanel.outcome.pending ? 'Replay becomes available when evaluation finishes'
+                                  : `Replay ${entry.name} in ${activePanel.pick.label}`}
+                        >
+                          {cardReplayLoading ? <Loader2 size={13} className="compare-spin" aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
+                          <span>{cardReplayLoading ? 'Simulating…' : 'Replay'}</span>
+                        </button>
+                      </footer>
+                    )}
                   </article>
                 );
               })}
@@ -2724,7 +2738,7 @@ export function ComparePage() {
                 <div className="compare-verdict-row">
                   <span className="compare-verdict-kicker">Scenario leader</span>
                   <strong className="compare-verdict-leader">{activeLeader ? activeLeader.title : (activePanel ? 'Evaluating…' : 'No scenario selected')}</strong>
-                  {scenarioLeaderDetail && <span className="compare-verdict-detail" title={scenarioLeaderDetail}>{scenarioLeaderDetail}</span>}
+                  {scenarioLeaderDetail && <span className="compare-verdict-detail">{scenarioLeaderDetail}</span>}
                 </div>
                 <div className="compare-verdict-row is-overall">
                   <span className="compare-verdict-kicker">Overall</span>
@@ -2739,7 +2753,9 @@ export function ComparePage() {
                   onClick={replayLeader}
                   disabled={!activePanel || !replayLeaderTarget || !!replayLoading || activePanel.outcome.pending}
                   aria-busy={leaderReplayLoading}
-                  title={activePanel?.outcome.pending ? 'Replay becomes available when evaluation finishes' : `Replay ${replayLeaderTarget?.name ?? 'leader'} in ${activePanel?.pick.label ?? 'scenario'}`}
+                  aria-label={activePanel?.outcome.pending
+                    ? 'Replay leader becomes available when evaluation finishes'
+                    : replayLeaderTarget ? `Replay leader ${replayLeaderTarget.name} in ${activePanel?.pick.label ?? 'scenario'}` : 'Replay leader'}
                 >
                   {leaderReplayLoading
                     ? <Loader2 size={13} className="compare-spin" aria-hidden="true" />
@@ -2805,7 +2821,7 @@ export function ComparePage() {
               type="button"
               className="btn btn-sm"
               onClick={resetSettings}
-              title="Reset base simulator settings to Compare defaults"
+              aria-label="Reset base simulator settings to Compare defaults"
             >
               <RotateCcw size={12} aria-hidden="true" /> Reset
             </button>
@@ -3119,8 +3135,8 @@ export function ComparePage() {
                 type="button"
                 className={`btn btn-sm compare-toggle${showDiffOnly ? ' is-active' : ''}`}
                 aria-pressed={showDiffOnly}
+                aria-label="Show only rows that differ from the starting build"
                 onClick={() => setShowDiffOnly((v) => !v)}
-                title="Show only rows that differ from the starting build"
               >
                 <ArrowLeftRight size={12} aria-hidden="true" /> Differences only
               </button>
@@ -3245,7 +3261,7 @@ export function ComparePage() {
                             const r = turnDetailEntries[i]?.result;
                             const col = turnDetailEntries[i];
                             return (
-                              <td key={entry.key} data-label={entry.name} className={`compare-turns${col?.error ? ' is-error-cell' : ''}`} title={col?.error ?? undefined}>
+                              <td key={entry.key} data-label={entry.name} className={`compare-turns${col?.error ? ' is-error-cell' : ''}`}>
                                 {r ? (
                                   <ol className="compare-turn-list" aria-label={`${entry.name} damage per turn`}>
                                     {r.expected.damagePerTurn.map((d, ti) => (
@@ -3256,6 +3272,7 @@ export function ComparePage() {
                                     ))}
                                   </ol>
                                 ) : (col?.error ? 'Error' : '—')}
+                                {col?.error && <span className="sr-only">: {col.error}</span>}
                               </td>
                             );
                           })}
@@ -3266,7 +3283,7 @@ export function ComparePage() {
                             const r = turnDetailEntries[i]?.result;
                             const col = turnDetailEntries[i];
                             return (
-                              <td key={entry.key} data-label={entry.name} className={`compare-order${col?.error ? ' is-error-cell' : ''}`} title={col?.error ?? undefined}>
+                              <td key={entry.key} data-label={entry.name} className={`compare-order${col?.error ? ' is-error-cell' : ''}`}>
                                 {r ? (
                                   <ol className="compare-order-list" aria-label={`${entry.name} party order`}>
                                     {r.expected.combatants.filter((c) => c.side === 'ally').map((c, ci) => (
@@ -3277,6 +3294,7 @@ export function ComparePage() {
                                     ))}
                                   </ol>
                                 ) : (col?.error ? 'Error' : '—')}
+                                {col?.error && <span className="sr-only">: {col.error}</span>}
                               </td>
                             );
                           })}
@@ -3329,6 +3347,7 @@ export function ComparePage() {
           buildName={replayView?.buildName}
           scenarioLabel={replayView?.scenarioLabel}
           title={replayView ? `${replayView.buildName} · ${replayView.scenarioLabel}` : 'Replay'}
+          onLoadFullTrace={loadCompareFullTrace}
         />
       </Portal>
 
@@ -3448,11 +3467,23 @@ export function ComparePage() {
                       <div className="compare-picker-main">
                         <div className="compare-picker-title-row">
                           <strong className="compare-picker-title">{rec.name}</strong>
-                          <span className="compare-badge is-approved" title={`Approved build · Reviewed & approved by ${reviewer}`}>
+                          <InfoTip
+                            plain
+                            content={`Approved build · Reviewed & approved by ${reviewer}`}
+                            label={`Approved build review details: ${reviewer}`}
+                            triggerClassName="compare-badge is-approved"
+                          >
                             <ShieldCheck size={11} aria-hidden="true" /> Approved build
-                          </span>
+                          </InfoTip>
                           {rec.experimental && (
-                            <span className="compare-badge is-experimental" title="Submitter flagged experimental">Experimental</span>
+                            <InfoTip
+                              plain
+                              content="Submitter flagged experimental."
+                              label="Experimental build details"
+                              triggerClassName="compare-badge is-experimental"
+                            >
+                              Experimental
+                            </InfoTip>
                           )}
                         </div>
                         <span className="compare-picker-meta">{sharedMeta(rec)}</span>
@@ -3488,7 +3519,6 @@ export function ComparePage() {
                           className="btn btn-sm"
                           disabled
                           aria-label={`${rec.name}: ${reason ?? 'Already included'}`}
-                          title={reason ?? undefined}
                         >
                           <CheckCircle2 size={13} aria-hidden="true" /> In compare
                         </button>
@@ -3512,11 +3542,23 @@ export function ComparePage() {
                     <div className="compare-picker-main">
                       <div className="compare-picker-title-row">
                         <strong className="compare-picker-title">{rec.name}</strong>
-                        <span className="compare-badge is-approved" title={`Approved build · Reviewed & approved by ${reviewer}`}>
+                        <InfoTip
+                          plain
+                          content={`Approved build · Reviewed & approved by ${reviewer}`}
+                          label={`Approved build review details: ${reviewer}`}
+                          triggerClassName="compare-badge is-approved"
+                        >
                           <ShieldCheck size={11} aria-hidden="true" /> Approved build
-                        </span>
+                        </InfoTip>
                         {rec.experimental && (
-                          <span className="compare-badge is-experimental" title="Submitter flagged experimental">Experimental</span>
+                          <InfoTip
+                            plain
+                            content="Submitter flagged experimental."
+                            label="Experimental build details"
+                            triggerClassName="compare-badge is-experimental"
+                          >
+                            Experimental
+                          </InfoTip>
                         )}
                       </div>
                       <span className="compare-picker-meta">{sharedMeta(rec)}</span>
@@ -3549,7 +3591,6 @@ export function ComparePage() {
                         className="btn btn-sm"
                         disabled
                         aria-label={`${rec.name}: ${reason ?? 'Already included'}`}
-                        title={reason ?? undefined}
                       >
                         <CheckCircle2 size={13} aria-hidden="true" /> In compare
                       </button>
@@ -3618,7 +3659,6 @@ export function ComparePage() {
                             className="btn btn-sm"
                             disabled
                             aria-label={`${name}: ${reason ?? 'Already included'}`}
-                            title={reason ?? undefined}
                           >
                             <CheckCircle2 size={13} aria-hidden="true" /> In compare
                           </button>

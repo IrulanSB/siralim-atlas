@@ -358,6 +358,28 @@ describe('referential integrity', () => {
     expect(listed).toBe(perks.length);
   });
 
+  it('three specializations declare their guaranteed unique party creature', () => {
+    const creatureById = new Map(creatures.map((c) => [c.id, c]));
+    const expected: Array<[string, string, string]> = [
+      ['spec:animator', 'creature:animatus', 'Animatus'],
+      ['spec:grovetender', 'creature:herbling', 'Herbling'],
+      ['spec:mermaid', 'creature:benthic-guardian', 'Benthic Guardian'],
+    ];
+    const withSignature = specs.filter((s) => s.signatureCreatureId);
+    expect(withSignature.map((s) => s.id).sort()).toEqual(expected.map(([id]) => id).sort());
+    for (const [specId, creatureId, creatureName] of expected) {
+      const spec = specs.find((s) => s.id === specId);
+      expect(spec?.signatureCreatureId, specId).toBe(creatureId);
+      expect(creatureById.get(creatureId)?.name, creatureId).toBe(creatureName);
+    }
+    // Every signature creature id resolves to a real creature and is unique to one spec.
+    const ids = withSignature.map((s) => s.signatureCreatureId!);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.every((id) => creatureById.has(id))).toBe(true);
+    // Engineer's Minibot is a battle minion, not a guaranteed party creature.
+    expect(specs.find((s) => s.id === 'spec:engineer')?.signatureCreatureId).toBeUndefined();
+  });
+
   it('perks have valid rank and cost values', () => {
     for (const p of perks) {
       expect(Number.isInteger(p.ranks), `${p.id} ranks`).toBe(true);

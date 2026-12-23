@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowRight, ArrowUpRight, Check, CheckCircle2, ChevronDown, ClipboardPaste, Copy, FlaskConical,
-  Gem, Info, Layers, Search, Shield, Sparkles, Star, Undo2, X,
+  Gem, Info, Layers, Scale, Search, Shield, Sparkles, Star, Undo2, X,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds } from '../../lib/store';
@@ -16,15 +16,21 @@ import { Chip } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import {
+  CURRENT_BUILD_TARGET_LABEL,
   UPGRADE_PRESETS,
   UPGRADE_SLOT_FILTERS,
   actionWarningLabels,
+  buildTargetReachedProof,
+  currentBuildTargetOption,
   defaultUpgradeSelection,
+  excludeSelfUpgradeTargets,
   filterUpgradeGroupsBySlot,
+  filterUpgradeTargetOptions,
   finalizeUpgradeBuild,
   groupSelectedCosts,
   groupUpgradeActions,
   groupUpgradeTargetOptions,
+  isSelfUpgradeTarget,
   parseUpgradeTargetPaste,
   readUpgradeRecentKeys,
   rememberUpgradeTargetKey,
@@ -32,6 +38,7 @@ import {
   resolveUpgradeSelection,
   targetCoalesceKey,
   targetKey,
+  targetReachedActions,
   targetSpecLabel,
   targetStateFromTarget,
   toggleUpgradeAction,
@@ -43,6 +50,7 @@ import {
   type UpgradePresetId,
   type UpgradeSlotFilterId,
   type UpgradeTarget,
+  type UpgradeTargetReachedMode,
   type UpgradeTargetState,
   type UpgradeTargetTab,
 } from './upgradeModel';
@@ -53,6 +61,7 @@ import {
   filterUpgradeDiffSlots,
   groupUpgradeDiffByCost,
   groupUpgradeDiffByKind,
+  type UpgradeDiff,
   type UpgradeDiffChange,
   type UpgradeDiffField,
   type UpgradeDiffView,
@@ -163,8 +172,13 @@ function ArrowLeftIcon() {
 interface ApplyNotice {
   text: string;
   undoable: boolean;
+}
+
+interface AppliedProof {
+  targetKey: string;
+  actions: number;
+  diff: UpgradeDiff;
   changes: UpgradeDiffChange[];
-  changeTotal: number;
 }
 
 interface PastePreviewState {
@@ -206,8 +220,11 @@ function UpgradeWorkspace({ build }: { build: Build }) {
   const [slotFilter, setSlotFilter] = useState<UpgradeSlotFilterId>('all');
   const [changesOnly, setChangesOnly] = useState(true);
   const [diffView, setDiffView] = useState<UpgradeDiffView>('slot');
-  const [collapsedDiffGroups, setCollapsedDiffGroups] = useState<Set<string>>(new Set());
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const [expandedDiffGroups, setExpandedDiffGroups] = useState<Set<string>>(new Set());
+  /** null = default (first visible action group expanded); Set = explicit user state. */
+  const [expandedGroups, setExpandedGroups] = useState<Set<string> | null>(null);
+  const [appliedProof, setAppliedProof] = useState<AppliedProof | null>(null);
+  const [reachedDiffOpen, setReachedDiffOpen] = useState(false);
 
   const target: UpgradeTarget | null = useMemo(
     () => resolveTargetState(targetState, builds, data),
@@ -234,8 +251,10 @@ function UpgradeWorkspace({ build }: { build: Build }) {
     setSlotFilter('all');
     setChangesOnly(true);
     setDiffView('slot');
-    setCollapsedDiffGroups(new Set());
-    setCollapsedGroups(new Set());
+    setExpandedDiffGroups(new Set());
+    setExpandedGroups(null);
+    setAppliedProof(null);
+    setReachedDiffOpen(false);
   }, [target ? targetKey(target) : 'none']);
 
   useEffect(() => {
@@ -290,16 +309,20 @@ function UpgradeWorkspace({ build }: { build: Build }) {
   const targetErrors = useMemo(() => targetIssues.filter((i) => i.severity === 'error'), [targetIssues]);
   const targetSpec = target ? targetSpecLabel(target, index) : '';
 
-  const savedOptions = useMemo(() => {
+  const savedRows = useMemo(() => {
     const specId = build.specializationId;
     const rows = builds.map((b) => ({
-      build: b,
       target: { kind: 'saved', key: `saved:${b.id}`, build: b, label: b.name || 'Untitled build', sublabel: 'Saved build' } as UpgradeTarget,
-      matched: !!specId && b.specializationId === specId,
-      specLabel: b.specializationId ? index.specById.get(b.specializationId)?.name ?? 'Unknown specialization' : 'No specialization',
+      specMatched: !!specId && b.specializationId === specId,
     }));
-    return [...rows.filter((r) => r.matched), ...rows.filter((r) => !r.matched)];
-  }, [builds, build.specializationId, index]);
+    return [...rows.filter((r) => r.specMatched), ...rows.filter((r) => !r.specMatched)];
+  }, [builds, build.specializationId]);
+  const savedOptions = useMemo(() => excludeSelfUpgradeTargets(savedRows, build.id), [savedRows, build.id]);
+  const savedSelfOption = useMemo(() => currentBuildTargetOption(build), [build]);
+  const savedSelfVisible = useMemo(
+    () => targetTab === 'saved' && filterUpgradeTargetOptions([savedSelfOption], targetQuery).length > 0,
+    [savedSelfOption, targetTab, targetQuery],
+  );
 
   const sharedOptions = useMemo(() => {
     const specId = build.specializationId;
@@ -318,11 +341,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
   }, [sharedBuilds, build]);
 
   const savedOptionGroups = useMemo(
-    () => groupUpgradeTargetOptions(
-      savedOptions.map((o) => ({ target: o.target, specMatched: o.matched })),
-      targetQuery,
-      recentKeys,
-    ),
+    () => groupUpgradeTargetOptions(savedOptions, targetQuery, recentKeys),
     [savedOptions, targetQuery, recentKeys],
   );
   const sharedOptionGroups = useMemo(
@@ -392,6 +411,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
   const costChips = selection ? upgradeCostChips(selection.summary.cost) : [];
 
   const selectTarget = (picked: UpgradeTarget) => {
+    if (isSelfUpgradeTarget(picked, build.id)) return;
     let next: UpgradeTargetState;
     if (picked.kind === 'saved') next = { kind: 'saved', buildId: picked.build.id };
     else if (picked.kind === 'shared') next = { kind: 'shared', recordId: picked.record.id };
@@ -402,6 +422,8 @@ function UpgradeWorkspace({ build }: { build: Build }) {
     setTargetQuery('');
     setApplyErrors([]);
     setApplyNotice(null);
+    setAppliedProof(null);
+    setReachedDiffOpen(false);
     setPasteError(null);
   };
 
@@ -429,6 +451,8 @@ function UpgradeWorkspace({ build }: { build: Build }) {
     setRecentKeys(rememberUpgradeTargetKey(parsed.target.key));
     setApplyErrors([]);
     setApplyNotice(null);
+    setAppliedProof(null);
+    setReachedDiffOpen(false);
   };
 
   const toggleAction = (actionId: string) => {
@@ -443,9 +467,15 @@ function UpgradeWorkspace({ build }: { build: Build }) {
     setApplyErrors([]);
   };
 
+  const defaultExpandedGroups = useMemo(
+    () => new Set(filteredGroups.length > 0 ? [filteredGroups[0].category] : []),
+    [filteredGroups],
+  );
+  const effectiveExpandedGroups = expandedGroups ?? defaultExpandedGroups;
   const toggleGroup = (category: string) => {
-    setCollapsedGroups((cur) => {
-      const next = new Set(cur);
+    setExpandedGroups((cur) => {
+      const base = cur ?? defaultExpandedGroups;
+      const next = new Set(base);
       if (next.has(category)) next.delete(category);
       else next.add(category);
       return next;
@@ -453,7 +483,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
   };
 
   const toggleDiffGroup = (groupKey: string) => {
-    setCollapsedDiffGroups((cur) => {
+    setExpandedDiffGroups((cur) => {
       const next = new Set(cur);
       if (next.has(groupKey)) next.delete(groupKey);
       else next.add(groupKey);
@@ -470,7 +500,8 @@ function UpgradeWorkspace({ build }: { build: Build }) {
       return;
     }
     const next = finalizeUpgradeBuild(result, target);
-    const appliedChanges = collectUpgradeDiffChanges(buildUpgradeDiff(build, result.build, data, index));
+    const appliedDiff = buildUpgradeDiff(build, result.build, data, index);
+    const appliedChanges = collectUpgradeDiffChanges(appliedDiff);
     updateBuild(build.id, () => next, { coalesceKey: targetCoalesceKey(target) });
     setPendingApply(false);
     setApplyErrors([]);
@@ -478,9 +509,14 @@ function UpgradeWorkspace({ build }: { build: Build }) {
     setApplyNotice({
       text: `Applied ${count} action${count === 1 ? '' : 's'}${result.exact ? ' — now on target.' : ' — partially upgraded.'}`,
       undoable: true,
-      changes: appliedChanges.slice(0, 8),
-      changeTotal: appliedChanges.length,
     });
+    setReachedDiffOpen(false);
+    setAppliedProof(result.exact && count > 0 ? {
+      targetKey: targetKey(target),
+      actions: count,
+      diff: appliedDiff,
+      changes: appliedChanges,
+    } : null);
   };
 
   const requestApply = () => {
@@ -513,7 +549,9 @@ function UpgradeWorkspace({ build }: { build: Build }) {
   const handleUndo = () => {
     undoBuild(build.id);
     setApplyErrors([]);
-    setApplyNotice({ text: 'Last upgrade undone.', undoable: false, changes: [], changeTotal: 0 });
+    setApplyNotice({ text: 'Last upgrade undone.', undoable: false });
+    setAppliedProof(null);
+    setReachedDiffOpen(false);
   };
 
   const pendingSelection = pendingApply && plan ? selection : null;
@@ -522,10 +560,30 @@ function UpgradeWorkspace({ build }: { build: Build }) {
   const destructiveCount = selection?.destructiveActions.length ?? 0;
   const planDestructiveCount = plan?.actions.filter((a) => a.destructive).length ?? 0;
   const targetSourceLabel = target ? (target.kind === 'saved' ? 'Saved' : target.kind === 'shared' ? 'Shared' : 'Pasted') : '';
-  const activeFilterLabel = UPGRADE_SLOT_FILTERS.find((f) => f.id === slotFilter)?.label ?? 'All';
+  const activeFilterLabel = UPGRADE_SLOT_FILTERS.find((f) => f.id === slotFilter)?.label ?? 'All sections';
   const showPlan = !!target && !!plan && !!selection && !isOnTarget;
   const pasteErrorMessage = pasteError ?? (pasteInput.trim() && pastePreview && !pastePreview.target ? pastePreview.error : null);
   const pastePreviewTarget = pastePreview?.target ?? null;
+  const targetKeyValue = target ? targetKey(target) : '';
+  const matchedAppliedProof = appliedProof && targetKeyValue && appliedProof.targetKey === targetKeyValue ? appliedProof : null;
+  const reachedMode: UpgradeTargetReachedMode = matchedAppliedProof ? 'reached' : 'already';
+  const reachedProof = target && isOnTarget && diff
+    ? buildTargetReachedProof({ target, mode: reachedMode, sectionCount: diff.slots.length })
+    : null;
+  const reachedActions = useMemo(() => targetReachedActions(build.id), [build.id]);
+  const bannerShowsViewChanges = !!(applyNotice?.undoable && matchedAppliedProof && matchedAppliedProof.changes.length > 0);
+  const showTargetBarUndo = canUndo(build.id) && !applyNotice?.undoable;
+  const reachedDiffSlots = useMemo(() => {
+    if (!matchedAppliedProof) return [];
+    return matchedAppliedProof.diff.slots
+      .map((slot) => ({ slot, fields: slot.fields.filter((field) => field.status !== 'unchanged') }))
+      .filter((group) => group.fields.length > 0);
+  }, [matchedAppliedProof]);
+  const actionGroupKeys = useMemo(() => filteredGroups.map((g) => g.category), [filteredGroups]);
+  const allActionGroupsCollapsed = actionGroupKeys.length > 0 && actionGroupKeys.every((key) => !effectiveExpandedGroups.has(key));
+  const toggleAllActionGroups = () => {
+    setExpandedGroups(allActionGroupsCollapsed ? new Set(actionGroupKeys) : new Set());
+  };
 
   const renderActionRow = (action: UpgradeAction) => {
     if (!plan || !selection) return null;
@@ -562,7 +620,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
             {isPerk ? (
               <>
                 <span className="upgrade-action-title">{perk?.name ?? action.title}</span>
-                <span className="up-rank-pill" title={`Rank ${fromRank} → ${toRank}`}>
+                <span className="up-rank-pill">
                   <span>{fromRank}</span>
                   <ArrowRight size={9} aria-hidden="true" />
                   <span>{toRank}</span>
@@ -600,13 +658,15 @@ function UpgradeWorkspace({ build }: { build: Build }) {
             </span>
           )}
           {unpriced.length > 0 && (
-            <span className="upgrade-badge upgrade-badge-unpriced" title={unpriced.join(' ')}>
+            <span className="upgrade-badge upgrade-badge-unpriced">
               unpriced
+              {unpriced.length > 0 ? <span className="sr-only"> — {unpriced.join(', ')}</span> : null}
             </span>
           )}
           {isAuto && (
-            <span className="upgrade-badge upgrade-badge-auto" title="Auto-selected because another selected action requires it">
+            <span className="upgrade-badge upgrade-badge-auto">
               Prerequisite · auto
+              <span className="sr-only"> — auto-selected because another selected action requires it</span>
             </span>
           )}
           {warnings.map((warning) => (
@@ -631,7 +691,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
         data-field-key={field.key}
         data-status={field.status}
         data-affected={affected ? 'true' : 'false'}
-        title={`${slotLabel ? `${slotLabel} · ` : ''}${field.label}: ${field.from ?? '—'} → ${field.to ?? '—'}`}
+        aria-label={`${slotLabel ? `${slotLabel} · ` : ''}${field.label}: ${field.from ?? '—'} → ${field.to ?? '—'}`}
       >
         {slotLabel && <span className="up-diff-slot-tag">{slotLabel}</span>}
         <span className="up-diff-label">{field.label}</span>
@@ -664,12 +724,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
       ? group.entries.filter((entry) => entry.field.status !== 'unchanged')
       : group.entries,
   })).filter((group) => group.visibleEntries.length > 0);
-  const activeDiffGroupKeys = diffView === 'slot'
-    ? diffSlotGroups.map((g) => `slot:${g.slot.key}`)
-    : diffView === 'kind'
-      ? diffKindViewGroups.map((g) => `kind:${g.key}`)
-      : diffCostViewGroups.map((g) => `cost:${g.key}`);
-  const allDiffGroupsCollapsed = activeDiffGroupKeys.length > 0 && activeDiffGroupKeys.every((key) => collapsedDiffGroups.has(key));
+  const targetOptionGroups = targetTab === 'saved' ? savedOptionGroups : sharedOptionGroups;
 
   return (
     <div className="upgrade-page">
@@ -744,15 +799,37 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                       {targetTab === 'shared' && sharedOptions.length === 0 ? (
                         <div className="up-target-empty" data-testid="upgrade-shared-empty">
                           <strong>No approved Shared builds yet.</strong>
-                          <span>Approved builds appear here when published. Paste a share code or link instead.</span>
+                          <span>Paste a share code or link instead.</span>
                         </div>
                       ) : (
                         <div className={`up-target-list${targetTab === 'saved' ? ' is-saved' : ' is-shared'}`} role="listbox" aria-label={`${targetTab} build targets`}>
-                          {(targetTab === 'saved' ? savedOptionGroups : sharedOptionGroups).length === 0 ? (
+                          {targetTab === 'saved' && savedSelfVisible && (
+                            <button
+                              type="button"
+                              role="option"
+                              aria-selected={false}
+                              aria-disabled="true"
+                              disabled
+                              className="up-target-option is-current"
+                              data-testid="upgrade-current-target"
+                              data-target-key={savedSelfOption.target.key}
+                            >
+                              <span className="up-target-option-main">
+                                <strong>{savedSelfOption.target.label}</strong>
+                                <span className="up-target-option-spec">{targetSpecLabel(savedSelfOption.target, index)}</span>
+                              </span>
+                              <span className="up-target-cue is-current">{CURRENT_BUILD_TARGET_LABEL}</span>
+                            </button>
+                          )}
+                          {targetOptionGroups.length === 0 ? (
                             <div className="up-target-empty">
-                              <span>No {targetTab} builds match “{targetQuery}”.</span>
+                              <span>
+                                {targetTab === 'saved' && savedSelfVisible
+                                  ? (targetQuery ? `No other saved builds match “${targetQuery}”.` : 'No other saved builds yet.')
+                                  : `No ${targetTab} builds match “${targetQuery}”.`}
+                              </span>
                             </div>
-                          ) : (targetTab === 'saved' ? savedOptionGroups : sharedOptionGroups).map((group) => (
+                          ) : targetOptionGroups.map((group) => (
                             <div className="up-target-group" key={group.key} role="group" aria-label={group.label}>
                               <div className="up-target-group-label">{group.label}</div>
                               {group.options.map(({ target: optionTarget, specMatched }) => {
@@ -861,12 +938,13 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                 </div>
               )}
             </div>
-            {canUndo(build.id) && (
+            {showTargetBarUndo && (
               <button
                 type="button"
                 className="btn btn-sm btn-ghost up-undo-btn"
                 onClick={handleUndo}
-                title="Undo the last change to this build"
+                aria-label="Undo — undo the last change to this build"
+                data-testid="target-bar-undo"
               >
                 <Undo2 size={12} aria-hidden="true" /> Undo
               </button>
@@ -881,8 +959,9 @@ function UpgradeWorkspace({ build }: { build: Build }) {
               <strong>Target legality:</strong> {targetErrors.length} error{targetErrors.length === 1 ? '' : 's'} — {targetErrors[0]?.message}
               {targetErrors.length > 1 ? ` (+${targetErrors.length - 1} more)` : ''}
             </span>
-            <span className="up-target-invalid-more" title={targetErrors.map((e) => e.message).join('\n')}>
+            <span className="up-target-invalid-more">
               Applying it may be blocked.
+              {targetErrors.length > 1 ? <span className="sr-only"> Errors: {targetErrors.map((e) => e.message).join('; ')}</span> : null}
             </span>
           </div>
         )}
@@ -895,35 +974,38 @@ function UpgradeWorkspace({ build }: { build: Build }) {
           </section>
         ) : (
           <>
-            <section className="up-target-summary" data-target-kind={target.kind} aria-label="Selected target summary">
-              <div className="up-target-summary-main">
-                <span className={`up-source-badge is-${target.kind}`}>{targetSourceLabel}</span>
-                <h2>{target.label}</h2>
-                <Chip className="up-spec-chip">{targetSpec}</Chip>
-                {targetValidation && (targetValidation.error > 0 ? (
-                  <Chip tone="danger" className="up-chip">{targetValidation.error} error{targetValidation.error === 1 ? '' : 's'}</Chip>
-                ) : (
-                  <Chip tone="success" className="up-chip" title={targetValidation.warning > 0 ? `${targetValidation.warning} warning${targetValidation.warning === 1 ? '' : 's'}` : undefined}>
-                    <Check size={10} aria-hidden="true" /> Legal
-                  </Chip>
-                ))}
-              </div>
-              <div className="up-target-summary-meta">
-                <span className="up-target-counts" data-testid="target-counts">
-                  <strong>{diff?.changed ?? 0}</strong> changes · <strong>{diff?.slotsChanged ?? 0}</strong> slot{(diff?.slotsChanged ?? 0) === 1 ? '' : 's'}
-                </span>
-                {unmodeledShort.length > 0 && (
-                  <details className="up-unmodeled-details">
-                    <summary title={unmodeledFull.join(' ')}>
-                      <Info size={11} aria-hidden="true" /> Unmodeled: {unmodeledShort.length}
-                    </summary>
-                    <div className="up-unmodeled-body">
-                      {unmodeledShort.map((note, i) => <div key={i}>{note}</div>)}
-                    </div>
-                  </details>
-                )}
-              </div>
-            </section>
+            {!isOnTarget && (
+              <section className="up-target-summary" data-target-kind={target.kind} aria-label="Selected target summary">
+                <div className="up-target-summary-main">
+                  <span className={`up-source-badge is-${target.kind}`}>{targetSourceLabel}</span>
+                  <h2>{target.label}</h2>
+                  <Chip className="up-spec-chip">{targetSpec}</Chip>
+                  {targetValidation && (targetValidation.error > 0 ? (
+                    <Chip tone="danger" className="up-chip">{targetValidation.error} error{targetValidation.error === 1 ? '' : 's'}</Chip>
+                  ) : (
+                    <Chip tone="success" className="up-chip">
+                      <Check size={10} aria-hidden="true" /> Legal
+                      {targetValidation.warning > 0 ? <span className="sr-only"> — {targetValidation.warning} warning{targetValidation.warning === 1 ? '' : 's'}</span> : null}
+                    </Chip>
+                  ))}
+                </div>
+                <div className="up-target-summary-meta">
+                  <span className="up-target-counts" data-testid="target-counts">
+                    <strong>{diff?.changed ?? 0}</strong> changes · <strong>{diff?.slotsChanged ?? 0}</strong> slot{(diff?.slotsChanged ?? 0) === 1 ? '' : 's'}
+                  </span>
+                  {unmodeledShort.length > 0 && (
+                    <details className="up-unmodeled-details">
+                      <summary>
+                        <Info size={11} aria-hidden="true" /> Unmodeled: {unmodeledShort.length}
+                      </summary>
+                      <div className="up-unmodeled-body">
+                        {unmodeledShort.map((note, i) => <div key={i}>{note}</div>)}
+                      </div>
+                    </details>
+                  )}
+                </div>
+              </section>
+            )}
 
             {showPlan && plan && selection && (
               <div className="up-sticky" data-testid="upgrade-apply-bar" role="region" aria-label="Apply upgrades">
@@ -934,18 +1016,21 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                         <strong>{selectedCount}</strong><span className="up-selected-sep"> / </span><span>{totalCount}</span><span className="up-selected-word"> selected</span>
                       </span>
                       {selection.autoIds.length > 0 && (
-                        <span className="up-auto-count" title="Prerequisites auto-selected by the current selection">
+                        <span className="up-auto-count">
                           {selection.autoIds.length} auto
+                          <span className="sr-only"> prerequisites auto-selected by the current selection</span>
                         </span>
                       )}
                       {destructiveCount > 0 && (
-                        <span className="up-sticky-destructive" title={`${destructiveCount} destructive action${destructiveCount === 1 ? '' : 's'} included — confirmation required`}>
+                        <span className="up-sticky-destructive">
                           <AlertTriangle size={11} aria-hidden="true" /> {destructiveCount} destructive
+                          <span className="sr-only"> action{destructiveCount === 1 ? '' : 's'} included — confirmation required</span>
                         </span>
                       )}
                       {preview && !preview.ok && (
-                        <span className="up-sticky-invalid" title={preview.errors.join('\n')}>
+                        <span className="up-sticky-invalid">
                           <AlertTriangle size={11} aria-hidden="true" /> {preview.errors.length} error{preview.errors.length === 1 ? '' : 's'}
+                          <span className="sr-only">: {preview.errors.join('; ')}</span>
                         </span>
                       )}
                     </div>
@@ -964,18 +1049,9 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                         className="btn btn-sm upgrade-save-new"
                         onClick={saveAsNew}
                         aria-label="Save as new build"
-                        title="Save as new build"
                       >
                         <Copy size={12} aria-hidden="true" /> <span className="up-btn-label">Save as new build</span>
                       </button>
-                      <Link
-                        to={`/build/${build.id}/optimize`}
-                        className="btn btn-sm btn-ghost upgrade-optimize-btn"
-                        title="Open Optimize for this build"
-                        aria-label="Optimize"
-                      >
-                        <FlaskConical size={12} aria-hidden="true" /> <span className="up-btn-label">Optimize</span>
-                      </Link>
                     </div>
                   </div>
                   <div className="up-sticky-row up-sticky-row-options">
@@ -987,7 +1063,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                           className={`up-preset${preset.id === 'none' ? ' is-clear' : ''}${activePreset === preset.id ? ' is-active' : ''}`}
                           data-preset={preset.id}
                           aria-pressed={activePreset === preset.id}
-                          title={preset.title}
+                          aria-label={`${preset.label} — ${preset.title}`}
                           onClick={() => applyPreset(preset.id)}
                         >
                           {preset.label}
@@ -1000,7 +1076,6 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                         className="up-cost-toggle"
                         aria-expanded={costPopOpen}
                         onClick={() => setCostPopOpen((open) => !open)}
-                        title={selectedUnmodeled.join(' ')}
                       >
                         <Sparkles size={12} aria-hidden="true" /> Costs
                       </button>
@@ -1008,10 +1083,11 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                         {costChips.length === 0 ? (
                           <span className="up-no-cost">No modeled cost</span>
                         ) : costChips.map((chip) => (
-                          <span className="up-cost-chip" key={chip.key} data-cost-key={chip.key} title={`${chip.label}: ${chip.text}`}>
+                          <span className="up-cost-chip" key={chip.key} data-cost-key={chip.key}>
                             {costIcon(chip.key, 12)}
                             <strong>{chip.text}</strong>
                             <span>{costShortLabel(chip.key)}</span>
+                            <span className="sr-only"> {chip.label}</span>
                           </span>
                         ))}
                         {selectedUnmodeledShort.length > 0 && (
@@ -1021,7 +1097,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                     </div>
                     {selectedUnmodeledShort.length > 0 && (
                       <details className="up-unmodeled-pop">
-                        <summary className="up-unpriced-chip" title={selectedUnmodeled.join(' ')}>
+                        <summary className="up-unpriced-chip">
                           <Info size={11} aria-hidden="true" /> {selectedUnmodeledShort.length} unpriced
                         </summary>
                         <div className="up-unmodeled-pop-body">
@@ -1038,36 +1114,38 @@ function UpgradeWorkspace({ build }: { build: Build }) {
               {applyNotice && (
                 <div className="upgrade-banner upgrade-banner-ok up-applied-banner" role="status" data-testid="applied-banner">
                   <CheckCircle2 size={14} aria-hidden="true" />
-                  <div className="up-applied-main">
-                    <span>{applyNotice.text}</span>
-                    {applyNotice.changes.length > 0 && (
-                      <div className="up-applied-changes">
-                        {applyNotice.changes.map((change) => (
-                          <span
-                            key={change.key}
-                            className={`up-applied-change is-${change.status}`}
-                            title={`${change.slotLabel} · ${change.label}: ${change.from ?? '—'} → ${change.to ?? '—'}`}
-                          >
-                            <b>{change.slotLabel} · {change.label}:</b> {change.from ?? '—'} → {change.to ?? '—'}
-                          </span>
-                        ))}
-                        {applyNotice.changeTotal > applyNotice.changes.length && (
-                          <span className="up-applied-more">+{applyNotice.changeTotal - applyNotice.changes.length} more</span>
-                        )}
-                      </div>
+                  <span className="up-applied-text">{applyNotice.text}</span>
+                  <div className="up-applied-actions">
+                    {applyNotice.undoable && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-gold upgrade-notice-undo"
+                        onClick={handleUndo}
+                        disabled={!canUndo(build.id)}
+                      >
+                        <Undo2 size={11} aria-hidden="true" /> Undo
+                      </button>
                     )}
-                  </div>
-                  {applyNotice.undoable && (
+                    {bannerShowsViewChanges && (
+                      <button
+                        type="button"
+                        className="link-btn upgrade-notice-view"
+                        aria-expanded={reachedDiffOpen}
+                        onClick={() => setReachedDiffOpen((open) => !open)}
+                        data-testid="applied-view-changes"
+                      >
+                        {reachedDiffOpen ? 'Hide what changed' : 'View what changed'}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className="btn btn-sm btn-gold upgrade-notice-undo"
-                      onClick={handleUndo}
-                      disabled={!canUndo(build.id)}
+                      className="upgrade-banner-dismiss"
+                      onClick={() => setApplyNotice(null)}
+                      aria-label="Dismiss notice"
                     >
-                      <Undo2 size={11} aria-hidden="true" /> Undo
+                      <X size={11} aria-hidden="true" />
                     </button>
-                  )}
-                  <button type="button" className="link-btn upgrade-banner-dismiss" onClick={() => setApplyNotice(null)}>Dismiss</button>
+                  </div>
                 </div>
               )}
 
@@ -1083,20 +1161,101 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                 </div>
               )}
 
-              {isOnTarget && plan && (
-                <section className="upgrade-panel upgrade-on-target" role="status" aria-label="Already on target" data-testid="on-target-panel">
-                  <div className="upgrade-on-target-head">
+              {isOnTarget && target && reachedProof && (
+                <section
+                  className="upgrade-panel upgrade-target-reached"
+                  role="status"
+                  aria-label="Target reached"
+                  data-testid="on-target-panel"
+                  data-reached-mode={reachedMode}
+                >
+                  <div className="up-reached-head">
                     <CheckCircle2 size={18} aria-hidden="true" />
-                    <div>
-                      <h2>On target</h2>
-                      <p>This build’s loadout matches the selected target snapshot. No upgrade actions remain.</p>
-                    </div>
-                    <div className="row-wrap upgrade-on-target-actions">
-                      <button type="button" className="btn upgrade-save-new" onClick={saveAsNew}>
-                        <Copy size={12} aria-hidden="true" /> Save copy
-                      </button>
+                    <div className="up-reached-main">
+                      <h2 data-testid="target-reached-headline">{reachedProof.headline}</h2>
+                      <div className="up-reached-meta" data-testid="target-reached-proof">
+                        <span className={`up-source-badge is-${target.kind}`}>{targetSourceLabel}</span>
+                        <Chip className="up-spec-chip">{targetSpec}</Chip>
+                        {targetValidation && (targetValidation.error > 0 ? (
+                          <Chip tone="danger" className="up-chip">{targetValidation.error} error{targetValidation.error === 1 ? '' : 's'}</Chip>
+                        ) : (
+                          <Chip tone="success" className="up-chip">
+                            <Check size={10} aria-hidden="true" /> Legal
+                          </Chip>
+                        ))}
+                        <span className="up-reached-proof-line">{reachedProof.proofLine}</span>
+                      </div>
                     </div>
                   </div>
+                  <div className="up-reached-actions" role="group" aria-label="Next steps">
+                    {reachedActions.map((action) => (
+                      action.to ? (
+                        <Link
+                          key={action.id}
+                          to={action.to}
+                          className={`btn btn-sm ${action.primary ? 'btn-primary' : 'btn-ghost'} up-reached-action${action.primary ? ' is-primary' : ''}`}
+                          data-testid={`target-reached-${action.id}`}
+                        >
+                          {action.id === 'optimize' && <FlaskConical size={12} aria-hidden="true" />}
+                          {action.id === 'compare' && <Scale size={12} aria-hidden="true" />}
+                          {action.label}
+                        </Link>
+                      ) : (
+                        <button
+                          key={action.id}
+                          type="button"
+                          className="btn btn-sm btn-ghost up-reached-action"
+                          data-testid={`target-reached-${action.id}`}
+                          onClick={() => {
+                            if (action.id === 'choose-target') {
+                              setTargetPickerOpen(true);
+                              setPasteError(null);
+                            } else if (action.id === 'save-new') {
+                              saveAsNew();
+                            }
+                          }}
+                        >
+                          {action.id === 'choose-target' && <ChevronDown size={12} aria-hidden="true" />}
+                          {action.id === 'save-new' && <Copy size={12} aria-hidden="true" />}
+                          {action.label}
+                        </button>
+                      )
+                    ))}
+                  </div>
+                  {matchedAppliedProof && matchedAppliedProof.changes.length > 0 && (
+                    <div className="up-reached-proof">
+                      {!bannerShowsViewChanges && (
+                        <button
+                          type="button"
+                          className="link-btn up-reached-toggle"
+                          aria-expanded={reachedDiffOpen}
+                          onClick={() => setReachedDiffOpen((open) => !open)}
+                          data-testid="reached-view-changes"
+                        >
+                          {reachedDiffOpen ? 'Hide what changed' : 'View what changed'}
+                        </button>
+                      )}
+                      {reachedDiffOpen && (
+                        <div className="up-reached-diff" data-testid="reached-diff">
+                          <div className="up-reached-diff-summary">
+                            <strong>{matchedAppliedProof.changes.length}</strong> changed field{matchedAppliedProof.changes.length === 1 ? '' : 's'} ·{' '}
+                            <strong>{matchedAppliedProof.actions}</strong> action{matchedAppliedProof.actions === 1 ? '' : 's'} applied
+                          </div>
+                          {reachedDiffSlots.map(({ slot, fields }) => (
+                            <section className="up-reached-slot" key={slot.key}>
+                              <div className="up-reached-slot-head">
+                                <span>{slot.label}</span>
+                                <span>{fields.length} change{fields.length === 1 ? '' : 's'}</span>
+                              </div>
+                              <div className="up-reached-slot-fields">
+                                {fields.map((field) => renderDiffField(field, slot.label))}
+                              </div>
+                            </section>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </section>
               )}
 
@@ -1138,8 +1297,6 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                         </div>
                       </div>
                       <div className="up-diff-summary" data-testid="diff-summary">
-                        <span className="up-diff-stat"><strong>{diff.changed}</strong> changes</span>
-                        <span className="up-diff-stat"><strong>{diff.slotsChanged}</strong> slots</span>
                         <span className="up-diff-stat is-added"><strong>{diff.added}</strong> added</span>
                         <span className="up-diff-stat is-modified"><strong>{diff.modified}</strong> modified</span>
                         {diff.removed > 0 && <span className="up-diff-stat is-removed"><strong>{diff.removed}</strong> removed</span>}
@@ -1160,20 +1317,11 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                             </button>
                           ))}
                         </div>
-                        {activeDiffGroupKeys.length > 0 && (
-                          <button
-                            type="button"
-                            className="link-btn up-groups-toggle"
-                            onClick={() => setCollapsedDiffGroups(allDiffGroupsCollapsed ? new Set() : new Set(activeDiffGroupKeys))}
-                          >
-                            {allDiffGroupsCollapsed ? 'Expand all' : 'Collapse all'}
-                          </button>
-                        )}
                       </div>
                       <div className="up-diff-groups">
                         {diffView === 'slot' && diffSlotGroups.map(({ slot, fields }) => {
                           const groupKey = `slot:${slot.key}`;
-                          const collapsed = collapsedDiffGroups.has(groupKey);
+                          const collapsed = !expandedDiffGroups.has(groupKey);
                           return (
                             <section
                               className={`up-diff-group${slot.changed > 0 ? ' has-changes' : ''}${collapsed ? ' is-collapsed' : ''}`}
@@ -1203,7 +1351,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                         })}
                         {diffView === 'kind' && diffKindViewGroups.map((group) => {
                           const groupKey = `kind:${group.key}`;
-                          const collapsed = collapsedDiffGroups.has(groupKey);
+                          const collapsed = !expandedDiffGroups.has(groupKey);
                           return (
                             <section className={`up-diff-group has-changes${collapsed ? ' is-collapsed' : ''}`} key={group.key} data-kind={group.key}>
                               <button
@@ -1226,7 +1374,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                         })}
                         {diffView === 'cost' && diffCostViewGroups.map((group) => {
                           const groupKey = `cost:${group.key}`;
-                          const collapsed = collapsedDiffGroups.has(groupKey);
+                          const collapsed = !expandedDiffGroups.has(groupKey);
                           return (
                             <section className={`up-diff-group has-changes${collapsed ? ' is-collapsed' : ''}`} key={group.key} data-cost-group={group.key}>
                               <button
@@ -1265,54 +1413,37 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                     <div className="up-section-head">
                       <h2 className="up-section-title">Changes</h2>
                       <span className="up-section-count">
-                        {filteredActionCount} of {plan.actions.length} action{plan.actions.length === 1 ? '' : 's'}
-                        {slotFilter !== 'all' ? ` · ${activeFilterLabel}` : ''}
+                        {filteredActionCount} action{filteredActionCount === 1 ? '' : 's'}
+                        {slotFilter !== 'all' ? ` of ${plan.actions.length} · ${activeFilterLabel}` : ''}
                       </span>
-                      <div className="up-section-controls">
-                        {collapsedGroups.size > 0 && (
-                          <button type="button" className="link-btn up-groups-toggle" onClick={() => setCollapsedGroups(new Set())}>
-                            Expand all
-                          </button>
-                        )}
-                        {groups.length > 1 && (
+                      {filteredGroups.length > 0 && (
+                        <div className="up-section-controls">
                           <button
                             type="button"
                             className="link-btn up-groups-toggle"
-                            onClick={() => setCollapsedGroups(new Set(groups.map((g) => g.category)))}
+                            onClick={toggleAllActionGroups}
+                            data-testid="action-groups-toggle"
                           >
-                            Collapse all
+                            {allActionGroupsCollapsed ? 'Expand all' : 'Collapse all'}
                           </button>
-                        )}
-                      </div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="upgrade-alerts">
-                      {selection.summary.requiresConfirmation && (
-                        <div className="upgrade-warning-strip" role="note">
-                          <AlertTriangle size={12} aria-hidden="true" />
-                          <span>
-                            <strong>{selection.summary.destructiveCount} destructive</strong> ·{' '}
-                            <strong>{selection.summary.downgradeCount} downgrade</strong> — you’ll confirm before applying.
-                          </span>
-                        </div>
-                      )}
                       {preview && (
                         <div className={`upgrade-preview-line${preview.ok ? '' : ' is-error'}`} role="status">
                           <span className="up-prev-text">
                             <span className={`up-prev-check${preview.ok ? ' is-ok' : ' is-bad'}`} aria-hidden="true">
                               {preview.ok ? <Check size={10} /> : <AlertTriangle size={10} />}
                             </span>
-                            Preview: <strong>{preview.appliedActionIds.length}</strong> action{preview.appliedActionIds.length === 1 ? '' : 's'} ·{' '}
-                            {preview.exact ? 'matches target' : 'partial upgrade'} · legality{' '}
+                            Preview: {preview.exact ? 'matches target' : 'partial upgrade'} · legality{' '}
                             <strong className={preview.ok ? 'up-prev-ok' : 'up-prev-bad'}>
                               {preview.ok
                                 ? `OK${preview.warnings.length > 0 ? ` · ${preview.warnings.length} warning${preview.warnings.length === 1 ? '' : 's'}` : ''}`
                                 : `${preview.errors.length} error${preview.errors.length === 1 ? '' : 's'}`}
                             </strong>
                           </span>
-                          {isOnTarget && (
-                            <span className="upgrade-on-target-inline"><CheckCircle2 size={11} aria-hidden="true" /> On target</span>
-                          )}
                         </div>
                       )}
                     </div>
@@ -1335,7 +1466,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                       ) : filteredGroups.map((group) => {
                         const selectedInGroup = group.actions.filter((a) => selection.effectiveSet.has(a.id)).length;
                         const groupCostChips = upgradeCostChips(groupSelectedCosts(group, selection.effectiveSet));
-                        const collapsed = collapsedGroups.has(group.category);
+                        const collapsed = !effectiveExpandedGroups.has(group.category);
                         const isPerkOrder = group.category === 'perk-order';
                         const orderAction = isPerkOrder ? group.actions[0] : null;
                         const orderIds = orderAction && Array.isArray(orderAction.to)
@@ -1381,7 +1512,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                                 {isPerkOrder && orderNames.length > 0 && (
                                   <div className="upgrade-order-body">
                                     <p className="upgrade-order-hint">
-                                      Pick order for the {orderNames.length} {spec?.name ?? 'specialization'} perk{orderNames.length === 1 ? '' : 's'} in the target snapshot.
+                                      Target order for {orderNames.length} {spec?.name ?? 'specialization'} perk{orderNames.length === 1 ? '' : 's'}.
                                     </p>
                                     <ol className="upg-order-list">
                                       {orderNames.map((name, i) => (

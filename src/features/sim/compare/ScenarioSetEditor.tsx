@@ -28,7 +28,7 @@ export function ScenarioSetEditor({
           (Gate: Ally Lv 100 + difficulty table; realm/master: base hero level); RD is metadata only.
         </p>
         <div className="compare-set-editor-actions">
-          <button type="button" className="btn btn-sm" onClick={onRepick} title="Reset scenarios to auto-picked benchmarks">
+          <button type="button" className="btn btn-sm" onClick={onRepick} aria-label="Reset scenarios to auto-picked benchmarks">
             <Sparkles size={12} aria-hidden="true" /> Re-pick auto
           </button>
           <button type="button" className="btn btn-sm btn-gold" onClick={onAdd} disabled={full}>
@@ -109,7 +109,6 @@ export function ScenarioSetEditor({
                   onClick={() => onMove(i, -1)}
                   disabled={i === 0}
                   aria-label={`Move scenario ${pick.label} earlier`}
-                  title="Move earlier"
                 >
                   <ArrowUp size={12} aria-hidden="true" />
                 </button>
@@ -119,7 +118,6 @@ export function ScenarioSetEditor({
                   onClick={() => onMove(i, 1)}
                   disabled={i === picks.length - 1}
                   aria-label={`Move scenario ${pick.label} later`}
-                  title="Move later"
                 >
                   <ArrowDown size={12} aria-hidden="true" />
                 </button>
@@ -128,7 +126,6 @@ export function ScenarioSetEditor({
                   className="btn btn-sm btn-ghost compare-scenario-action compare-scenario-remove"
                   onClick={() => onRemove(i)}
                   aria-label={`Remove scenario ${pick.label} from comparison`}
-                  title="Remove scenario"
                 >
                   <Trash2 size={12} aria-hidden="true" /> Remove
                 </button>

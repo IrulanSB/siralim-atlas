@@ -28,8 +28,6 @@ export function specAbbr(spec: Pick<Spec, 'name' | 'abbreviation'>): string {
 
 /* --------------------------------------------------------------------------
    Chooser copy + factual metadata for all specializations.
-   `picks` are real perk names from the data snapshot (used for the 4-perk preview);
-   specs without curated picks fall back to their first four real perks.
    -------------------------------------------------------------------------- */
 
 export interface SpecMeta {
@@ -41,8 +39,6 @@ export interface SpecMeta {
   hook: string;
   /** Short factual mechanic labels (empty when nothing is documented). */
   keys: string[];
-  /** Real perk names for the 4-perk preview; resolved against data.perks. */
-  picks?: string[];
 }
 
 const SPEC_META: Readonly<Record<string, SpecMeta>> = {
@@ -52,119 +48,102 @@ const SPEC_META: Readonly<Record<string, SpecMeta>> = {
     tags: ['Fury', 'Striker'],
     hook: 'Charge first, ask questions never.',
     keys: ['Critical damage', 'Attack triggers', 'Spell backup'],
-    picks: ['Enduring Rage', 'Reckless Abandon', 'Magma Diver', 'Death Sentence'],
   },
   animator: {
     acc: '#a78bfa',
     tags: ['Arcane', 'Summoner'],
     hook: 'One perfect creature, built by dark science.',
     keys: ['Unique Animatus', 'Start-of-battle buffs', 'Ally support'],
-    picks: ['Cogmind', "Damnation's Edge", 'Anguish Through Awareness', 'Dancing Blade'],
   },
   pyromancer: {
     acc: '#ffb057',
     tags: ['Flame', 'Burn'],
     hook: 'Burn everything — allies included.',
     keys: ['Burning debuff', 'Damage over time', 'Allies heal from Burning'],
-    picks: ['Firestarter', 'Burn Out', 'Cauterize', 'Conflagration'],
   },
   shadowbringer: {
     acc: '#8b7bf0',
     tags: ['Shadow', 'Attrition'],
     hook: 'Healing magic turned to quiet ruin.',
     keys: ['Blighted debuff', 'Healing triggers', 'Attrition'],
-    picks: ['Arrogance Is Confidence', 'Ascent of the Damned', 'Shadow Mending', 'Doomsday'],
   },
   warden: {
     acc: '#6fcf97',
     tags: ['Boon', 'Support'],
     hook: 'Every buff in existence, on everyone.',
     keys: ['Every buff', 'Buff scaling', 'Boon triggers'],
-    picks: ['Awareness', 'Convocation', 'Eternal Guardian', 'Earthen Frenzy'],
   },
   monk: {
     acc: '#7fd6b8',
     tags: ['Wind', 'Duelist'],
     hook: 'Dodge, then answer with steel.',
     keys: ['Dodge chance', 'Counter-attacks', 'Speed'],
-    picks: ['Celerity', 'Crosswinds', 'Fake Out', 'Dampen Harm'],
   },
   siegemaster: {
     acc: '#b9c4d8',
     tags: ['Bulwark', 'Guardian'],
     hook: 'Hold the line, return the blow.',
     keys: ['Defend command', 'Damage reflection', 'Damage reduction'],
-    picks: ['Barricade', 'Defensive Stance', 'Explosive Armor', 'In Formation'],
   },
   toxicologist: {
     acc: '#8fdc7a',
     tags: ['Venom', 'Attrition'],
     hook: 'Poison foes and friends alike.',
     keys: ['Poisoned debuff', 'Self-poison', 'Damage over time'],
-    picks: ['Carcinogen', 'Addictive Effect', 'Bioassay', 'Chronic Illness'],
   },
   sorcerer: {
     acc: '#c0a8ff',
     tags: ['Control', 'Caster'],
     hook: 'Enemies never get a turn.',
     keys: ['Enemy delay', 'Timeline control', 'Debuffs'],
-    picks: ['Fade', 'Flabbergast', 'Mental Fortitude', 'Calcify'],
   },
   demonologist: {
     acc: '#e08888',
     tags: ['Hellfire', 'Summoner'],
     hook: "Summon hell's legions to do your bidding.",
     keys: ['Greater Demons', 'Lesser Demons', 'Summon synergy'],
-    picks: ['Demonic Pact', 'Brim Fiends', 'Final Summoning', 'Demonic Consumption'],
   },
   necromancer: {
     acc: '#9aa5b8',
     tags: ['Undead', 'Summoner'],
     hook: 'Bury them under an undead tide.',
     keys: ['Minions', 'Undead summons', 'Stat support'],
-    picks: ['Army of the Damned', 'Animated Dead', "Conquest's Triumph", 'Cruel Creation'],
   },
   paladin: {
     acc: '#f6d792',
     tags: ['Radiance', 'Guardian'],
     hook: 'Take the hit, repay it tenfold.',
     keys: ['Retribution', 'Damage return', 'Endurance'],
-    picks: ['Art of War', 'Divine Intervention', 'Retribution', 'Crusade'],
   },
   antiquarian: {
     acc: '#d9b56a',
     tags: ['Relic', 'Scholar'],
     hook: 'Wake the relics the gods forgot.',
     keys: ['Relics', 'Reliquary upgrades', 'Unique blessings'],
-    picks: ['Bygone Enhancement', 'Abandoned Altar', 'Forgotten Blessing', 'Idolatry'],
   },
   fanatic: {
     acc: '#f0c987',
     tags: ['Divine', 'Commander'],
     hook: 'Serve the gods; borrow their power.',
     keys: ['Avatars', 'Godspawn', 'Ultimate Spell Gems'],
-    picks: ['Army of Gods', 'Deified Armaments', 'Martyr', 'Apostle'],
   },
   royal: {
     acc: '#e6c27a',
     tags: ['Anointment', 'Hybrid'],
     hook: 'Build your own specialization.',
     keys: ['Anointments', 'Extra Anointments', 'Custom spec'],
-    picks: ['Master of All', 'Highborn'],
   },
   deprived: {
     acc: '#7e889b',
     tags: ['Challenge', 'Bare'],
     hook: 'No fused traits. No relics. No mercy.',
     keys: ['No fused traits', 'No Avatars', 'No relic effects'],
-    picks: ['Total Deprivation', 'Simple Life'],
   },
   pariah: {
     acc: '#e08888',
     tags: ['Challenge', 'Solo'],
     hook: 'Three creatures against the world.',
     keys: ['3 creatures only', 'Limited party', 'Challenge'],
-    picks: ['Introversion', 'Lifelong Respite'],
   },
 
   astrologer: {
@@ -440,26 +419,6 @@ export function specPerksFor(
     .filter((perk): perk is Perk => !!perk);
   if (fromIds.length > 0) return fromIds;
   return allPerks.filter((perk) => perk.specId === spec.id);
-}
-
-/**
- * Four real perks for the detail preview. Curated picks resolve against the spec's own
- * perks when available; otherwise the first four real perks are used.
- */
-export function specPreviewPerks(
-  spec: Pick<Spec, 'id' | 'perkIds'>,
-  allPerks: readonly Perk[],
-  perkById?: ReadonlyMap<string, Perk>,
-): Perk[] {
-  const perks = specPerksFor(spec, allPerks, perkById);
-  const meta = specMeta(spec.id);
-  if (meta.picks && meta.picks.length > 0) {
-    const picked = meta.picks
-      .map((name) => perks.find((perk) => perk.name === name))
-      .filter((perk): perk is Perk => !!perk);
-    if (picked.length > 0) return picked.slice(0, 4);
-  }
-  return perks.slice(0, 4);
 }
 
 /** Short perk cost/rank label, e.g. "3 pts × 30 ranks" or "100 pts". */

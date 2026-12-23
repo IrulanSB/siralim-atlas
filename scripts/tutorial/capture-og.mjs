@@ -127,9 +127,9 @@ const VARIANTS = [
   {
     file: 'social-preview.png',
     shotFile: 'optimize-live.png',
-    shotAlt: 'Siralim Atlas optimizer running the Q44 Phase Pipeline live stage',
+    shotAlt: 'Siralim Atlas optimizer running the full-width live theatre during a background job',
     tagline: 'Build planner, simulator & 1,003-scenario encounter library. Modeled outcomes, background optimizer, Codex and honest source labels.',
-    chips: ['1,362 creatures', '747 spells', '1,003 scenarios', 'Q44 live optimizer'],
+    chips: ['1,362 creatures', '747 spells', '1,003 scenarios', 'Live optimizer theatre'],
     badge: 'Optimize live',
   },
 ];

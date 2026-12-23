@@ -822,6 +822,57 @@ class TestValidatorDirectShardEdits(SharedBuildBase):
             for needle in ("https", "at least 80", "email"):
                 self.assertIn(needle, combined)
 
+    def test_validator_spec_signature_creature_field(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            (tmp_root / "pipeline").mkdir(parents=True)
+            shutil.copy2(PIPELINE_DIR / "validate_data.py", tmp_root / "pipeline" / "validate_data.py")
+            shutil.copy2(PIPELINE_DIR / "shared_fields.py", tmp_root / "pipeline" / "shared_fields.py")
+            shutil.copytree(ROOT / "public" / "data", tmp_root / "public" / "data")
+            data_dir = tmp_root / "public" / "data"
+            specs_path = data_dir / "specs.json"
+            specs = json.loads(specs_path.read_text(encoding="utf-8"))
+
+            # Current data validates and declares the three guaranteed party creatures on their specs.
+            result = self._run_validator(tmp_root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            sig = {s["id"]: s["signatureCreatureId"] for s in specs if s.get("signatureCreatureId")}
+            self.assertEqual(sig, {
+                "spec:animator": "creature:animatus",
+                "spec:grovetender": "creature:herbling",
+                "spec:mermaid": "creature:benthic-guardian",
+            })
+
+            def write_specs(items):
+                specs_path.write_text(json.dumps(items, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                return self._run_validator(tmp_root)
+
+            # Unknown creature id is rejected.
+            bad = copy.deepcopy(specs)
+            next(s for s in bad if s["id"] == "spec:animator")["signatureCreatureId"] = "creature:not-a-creature"
+            result = write_specs(bad)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("unknown signatureCreatureId", result.stdout + result.stderr)
+
+            # Empty or non-string values are rejected.
+            bad = copy.deepcopy(specs)
+            next(s for s in bad if s["id"] == "spec:animator")["signatureCreatureId"] = ""
+            result = write_specs(bad)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("non-empty creature id", result.stdout + result.stderr)
+            bad = copy.deepcopy(specs)
+            next(s for s in bad if s["id"] == "spec:animator")["signatureCreatureId"] = ["creature:animatus"]
+            result = write_specs(bad)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("non-empty creature id", result.stdout + result.stderr)
+
+            # Two specs cannot claim the same signature creature.
+            bad = copy.deepcopy(specs)
+            next(s for s in bad if s["id"] == "spec:engineer")["signatureCreatureId"] = "creature:animatus"
+            result = write_specs(bad)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("already assigned", result.stdout + result.stderr)
+
     def test_validator_partial_party_and_commentary_direct_edits(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_root = Path(tmp)

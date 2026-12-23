@@ -22,12 +22,10 @@ export function AdvisorDefaultsSection({ refreshKey, onNotify }: AdvisorDefaults
   const [dismissals, setDismissals] = useState<AdvisorDismissalStats>(
     () => readAdvisorDismissalStats(getLocalStorageSafe()),
   );
-  const [clearNote, setClearNote] = useState<string | null>(null);
 
   useEffect(() => {
     setPrefs(readAdvisorDefaults(getLocalStorageSafe()));
     setDismissals(readAdvisorDismissalStats(getLocalStorageSafe()));
-    setClearNote(null);
   }, [refreshKey]);
 
   const commit = (next: Partial<AdvisorPrefs>) => {
@@ -55,10 +53,8 @@ export function AdvisorDefaultsSection({ refreshKey, onNotify }: AdvisorDefaults
     const snapshot = snapshotLocalKeys(local, [ADVISOR_PREFS_KEY], [ADVISOR_DISMISSED_PREFIX]);
     const removed = clearAdvisorDismissals(local);
     setDismissals(readAdvisorDismissalStats(local));
-    const note = `Cleared dismissals on ${removed.length} build${removed.length === 1 ? '' : 's'}.`;
-    setClearNote(note);
     onNotify({
-      message: note,
+      message: `Cleared dismissals on ${removed.length} build${removed.length === 1 ? '' : 's'}.`,
       undo: () => { restoreStorageSnapshot(getLocalStorageSafe(), null, snapshot); },
     });
   };
@@ -158,7 +154,6 @@ export function AdvisorDefaultsSection({ refreshKey, onNotify }: AdvisorDefaults
             ariaLabel="Clear dismissed advice"
           />
         </div>
-        {clearNote ? <p className="settings-hint" role="status">{clearNote}</p> : null}
       </div>
     </section>
   );

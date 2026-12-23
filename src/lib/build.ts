@@ -314,6 +314,11 @@ function issue(
   return { id, severity, scope, message, ...extra };
 }
 
+/** True when a creature is anywhere in the party (primary or fusion partner). */
+export function partyHasCreature(party: Pick<PartySlot, 'creatureId' | 'fusionId'>[], creatureId: string): boolean {
+  return party.some((slot) => slot.creatureId === creatureId || slot.fusionId === creatureId);
+}
+
 export function swapClassFromProp(key: string): string | null {
   switch (key) {
     case 'SWAPCHAOS': return 'Chaos';
@@ -342,6 +347,16 @@ export function validateBuild(build: Build, data: AppData, index: DataIndexes): 
   } else if (!index.specById.has(build.specializationId)) {
     issues.push(issue('error', 'team', 'team-bad-spec', 'The chosen specialization does not exist in this data snapshot.', { field: 'specialization' }));
   } else {
+    const spec = index.specById.get(build.specializationId);
+    const signatureId = spec?.signatureCreatureId;
+    if (signatureId && !partyHasCreature(build.party, signatureId)) {
+      const creatureName = index.creatureById.get(signatureId)?.name ?? signatureId;
+      const specName = spec?.name ?? 'This specialization';
+      const partyFull = build.party.length > 0 && build.party.every((slot) => !!slot.creatureId);
+      issues.push(partyFull
+        ? issue('warning', 'team', 'team-signature-party-full', `${specName} runs with ${creatureName} — party is full.`, { field: 'party' })
+        : issue('warning', 'team', 'team-signature-missing', `${specName} runs with ${creatureName} — add ${creatureName} to the party.`, { field: 'party' }));
+    }
     for (const p of specPerks(build, data)) {
       const r = build.perkRanks[p.id] ?? 0;
       if (r < 0 || r > p.ranks) {

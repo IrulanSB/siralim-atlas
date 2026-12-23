@@ -84,8 +84,8 @@ describe('objective pass/fail helper', () => {
     expect(evaluateObjectiveOutcome(base, 'no-loss', 5)).toMatchObject({ pass: true, label: 'PASS' });
     expect(evaluateObjectiveOutcome({ ...base, deaths: 1 }, 'no-loss', 5)).toMatchObject({ pass: false, label: 'FAIL' });
     expect(evaluateObjectiveOutcome(base, 'survival', 2)).toMatchObject({ pass: true, label: 'PASS' });
-    // Engine rule: clearing before turn N does not prove N-turn survival.
-    expect(evaluateObjectiveOutcome(base, 'survival', 5)).toMatchObject({ pass: false, label: 'FAIL' });
+    // Engine rule (recent core fix): clearing early satisfies Survival N (clear OR survive N turns).
+    expect(evaluateObjectiveOutcome(base, 'survival', 5)).toMatchObject({ pass: true, label: 'PASS' });
     const wiped = {
       ...base,
       clearTurns: null,

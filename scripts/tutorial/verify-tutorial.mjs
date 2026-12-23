@@ -238,28 +238,30 @@ if (fs.existsSync(v1080)) {
 // ---------------------------------------------------------------------------
 console.log('\n== Docs screenshots & share images ==');
 const DOCS = [
-  'codex-data.png', 'codex-drawer.png', 'codex.png', 'command-palette.png', 'compare-drawer.png', 'compare.png',
+  'codex-data.png', 'codex-drawer.png', 'codex-hover.png', 'codex.png', 'command-palette.png', 'compare-drawer.png', 'compare.png',
   'data-explorer.png', 'docked-picker.png', 'fusion-picker.png', 'home.png', 'inline-gear.png', 'mobile-home.png',
-  'numbers-ladder.png', 'numbers.png', 'optimize-live.png', 'optimize.png', 'playbook-export.png', 'playbook.png',
+  'numbers-ladder.png', 'numbers.png', 'optimize-live.png', 'optimize-mobile.png', 'optimize.png', 'owner-console.png',
+  'playbook-export.png', 'playbook-mobile-options.png', 'playbook-mobile.png', 'playbook.png',
   'replay.png', 'scenarios.png', 'settings-hub.png', 'settings-sim.png', 'setup-perks.png', 'shared-inreview.png',
-  'shared.png', 'submit-preview.png', 'submit.png', 'team-planning.png', 'tutorial-steps.png', 'tutorial.png',
-  'upgrade-paste.png', 'upgrade-picker.png', 'upgrade.png', 'workbench.png',
+  'shared.png', 'sheet-artifact-picker.png', 'submit-preview.png', 'submit.png', 'team-planning.png', 'tutorial-steps.png', 'tutorial.png',
+  'upgrade-paste.png', 'upgrade-picker.png', 'upgrade-reached.png', 'upgrade.png', 'workbench.png',
 ];
+const MOBILE_DOCS = new Set(['mobile-home.png', 'optimize-mobile.png', 'playbook-mobile.png', 'playbook-mobile-options.png']);
 {
   const actual = fs.readdirSync(SHOTS).filter((f) => f.endsWith('.png')).sort();
-  check('docs/screenshots has exactly the 34 documented PNGs', JSON.stringify(actual) === JSON.stringify([...DOCS].sort()), `${actual.length} files`);
+  check(`docs/screenshots has exactly the ${DOCS.length} documented PNGs`, JSON.stringify(actual) === JSON.stringify([...DOCS].sort()), `${actual.length} files`);
   for (const f of DOCS) {
     const p = path.join(SHOTS, f);
     if (!fs.existsSync(p)) { check(`docs ${f} exists`, false); continue; }
     const kb = fs.statSync(p).size / 1024;
     const size = pngSize(p);
-    const wantW = f === 'mobile-home.png' ? 780 : 1440;
-    const wantH = f === 'mobile-home.png' ? 1688 : 900;
-    check(`docs ${f} PNG ${wantW}x${wantH} <= 350 KB`, size && size.width === wantW && size.height === wantH && kb <= 350, size ? `${size.width}x${size.height}, ${kb.toFixed(0)} KB` : 'not PNG');
+    const wantW = MOBILE_DOCS.has(f) ? 780 : 1440;
+    const wantH = MOBILE_DOCS.has(f) ? 1688 : 900;
+    check(`docs ${f} PNG ${wantW}x${wantH} <= 300 KB`, size && size.width === wantW && size.height === wantH && kb <= 300, size ? `${size.width}x${size.height}, ${kb.toFixed(0)} KB` : 'not PNG');
   }
   const readme = fs.readFileSync(path.join(SHOTS, 'README.md'), 'utf8');
   check('docs/screenshots/README.md lists every screenshot', DOCS.every((f) => readme.includes('`' + f + '`')), `${DOCS.filter((f) => !readme.includes('`' + f + '`')).join(', ') || 'all listed'}`);
-  check('docs README calls out fixture Shared data + tutorial video', /fixture/i.test(readme) && readme.includes('tutorial-walkthrough-1080p.mp4'));
+  check('docs README calls out fixture Shared data + tutorial video + owner console', /fixture/i.test(readme) && readme.includes('tutorial-walkthrough-1080p.mp4') && readme.includes('owner-console.png'));
 }
 for (const [f, label] of [['og-image.png', 'OG image'], ['social-preview.png', 'social preview']]) {
   const p = path.join(ROOT, 'public', f);
@@ -284,8 +286,11 @@ async function serverAlive() {
 }
 async function ensureServer() {
   if (await serverAlive()) return null;
-  const child = spawn(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], { cwd: ROOT, shell: true, stdio: 'ignore', windowsHide: true });
+  // Spawn Vite's Node entry directly (no shell wrapper) so killTree stops the actual server process.
+  const viteBin = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
+  const child = spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], { cwd: ROOT, stdio: 'ignore', windowsHide: true });
   for (let i = 0; i < 50; i++) { await sleep(400); if (await serverAlive()) return child; }
+  killTree(child);
   throw new Error('vite preview did not start');
 }
 function killTree(child) {
@@ -400,6 +405,9 @@ if (!assetsOnly) {
     {
       const txt = (await page.locator('.tutorial-page').innerText()).toLowerCase();
       check('tutorial page copy avoids banned wording / retired cuts', !/\b(official|verified|unverified|patch notes)\b|two cuts|complete tutorial|feature tour/.test(txt));
+      const hasNew = ['spec & perks', 'target reached', 'theatre', 'hover', 'owner console', 'sheet'].every((needle) => txt.includes(needle));
+      const noStale = !/setup tab|inline gear|recommended picks|q44|releases\b/.test(txt);
+      check('tutorial copy reflects the feedback-update UI (no stale Setup tab / inline gear / Recommended picks / Q44 / Releases)', hasNew && noStale, `new=${hasNew} staleGone=${noStale}`);
     }
     check('tutorial page does not overflow horizontally at 1440px', await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth <= 0));
 
@@ -526,12 +534,12 @@ if (!assetsOnly) {
 
     // --- nav / footer / retired routes
     await goto('/', '.hl-saved-row[data-build-id="demo_hk_end"]');
-    const topLinks = await page.locator('.topnav-link').evaluateAll((els) => els.map((a) => ({ text: a.textContent.trim(), active: a.classList.contains('is-active') })));
-    check('topbar has exactly 3 links: Builds · Compare · Codex', topLinks.length === 3 && topLinks[0].text === 'Builds' && topLinks[1].text === 'Compare' && topLinks[2].text === 'Codex' && topLinks[0].active, topLinks.map((l) => l.text).join(' / '));
+    const topLinks = await page.locator('.topnav-link').evaluateAll((els) => els.map((a) => ({ text: a.textContent.trim(), href: a.getAttribute('href'), active: a.classList.contains('is-active') })));
+    check('topbar has exactly 3 links: Builds · Compare · Codex (outside builds Compare → global /compare)', topLinks.length === 3 && topLinks[0].text === 'Builds' && topLinks[1].text === 'Compare' && topLinks[2].text === 'Codex' && topLinks[0].active && topLinks[1].href === '#/compare' && !topLinks[1].active && topLinks[2].href === '#/codex', topLinks.map((l) => `${l.text}:${l.href}`).join(' / '));
     check('no Tutorial tab in topbar', !topLinks.some((l) => /tutorial/i.test(l.text)));
     check('Home toolbar keeps Tutorial, Import and New build', (await page.locator('.home-tutorial-link').count()) === 1 && (await page.locator('.home-head-actions').innerText()).includes('Tutorial') && (await page.locator('.home-import-btn').count()) === 1 && (await page.locator('.home-new-btn').count()) === 1);
     const footerLinks = await page.locator('.footer-links a').evaluateAll((els) => els.map((a) => ({ text: a.textContent.trim(), href: a.getAttribute('href') })));
-    check('footer links GitHub / Releases / Siralim Wiki / Tutorial / Data / Settings', footerLinks.length === 6 && footerLinks[0].href === 'https://github.com/IrulanSB/siralim-atlas' && footerLinks[1].href.endsWith('/releases') && footerLinks[2].href === 'https://siralimultimate.wiki.gg/' && footerLinks[3].href === '#/tutorial' && footerLinks[4].href === '#/codex?tab=data' && footerLinks[5].href === '#/settings', footerLinks.map((f) => f.text).join(', '));
+    check('footer links GitHub / Changelog / Siralim Wiki / Tutorial / Data / Settings', footerLinks.length === 6 && footerLinks[0].href === 'https://github.com/IrulanSB/siralim-atlas' && footerLinks[1].text === 'Changelog' && footerLinks[1].href === 'https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md' && footerLinks[2].href === 'https://siralimultimate.wiki.gg/' && footerLinks[3].href === '#/tutorial' && footerLinks[4].href === '#/codex?tab=data' && footerLinks[5].href === '#/settings' && footerLinks.every((f) => !/\/releases\b/.test(f.href || '')), footerLinks.map((f) => f.text).join(', '));
     await goto('/data', '.settings-page, .data-explorer, .codex-page');
     await page.waitForTimeout(400);
     check('/data redirects to /codex?tab=data', page.url().includes('#/codex?tab=data'), page.url().split('#')[1]);
@@ -562,14 +570,39 @@ if (!assetsOnly) {
     for (const hash of ['/', '/?tab=shared', '/tutorial', '/compare', '/codex', '/codex?tab=data', '/settings']) {
       await mp.goto(BASE + '#' + hash, { waitUntil: 'domcontentloaded' });
       await mp.waitForTimeout(900);
-      const o = await mp.evaluate(() => ({ over: document.documentElement.scrollWidth - window.innerWidth, nav: [...document.querySelectorAll('.mobile-nav-link')].map((a) => a.textContent.trim()) }));
-      check(`mobile 390px ${hash}: no horizontal overflow, 3-tab nav`, o.over <= 0 && o.nav.length === 3 && o.nav.join('/') === 'Builds/Compare/Codex', `overflow=${o.over}px nav=${o.nav.join('/')}`);
+      const o = await mp.evaluate(() => ({ over: document.documentElement.scrollWidth - window.innerWidth, nav: [...document.querySelectorAll('.mobile-nav-link')].map((a) => a.textContent.trim()), compact: document.querySelectorAll('.topbar-compare').length }));
+      check(`mobile 390px ${hash}: no horizontal overflow, 3-tab nav (no build-only topbar Compare)`, o.over <= 0 && o.nav.length === 3 && o.nav.join('/') === 'Builds/Compare/Codex' && o.compact === 0, `overflow=${o.over}px nav=${o.nav.join('/')} compact=${o.compact}`);
     }
     for (const hash of ['/build/demo_hk_mid/upgrade', '/build/demo_hk_end/submit']) {
       await mp.goto(BASE + '#' + hash, { waitUntil: 'domcontentloaded' });
       await mp.waitForTimeout(900);
-      const o = await mp.evaluate(() => ({ over: document.documentElement.scrollWidth - window.innerWidth, nav: [...document.querySelectorAll('.mobile-nav-link')].filter((a) => a.getBoundingClientRect().width > 0).length, bar: !!document.querySelector('.build-nav') }));
-      check(`mobile 390px ${hash}: no horizontal overflow, workspace bar replaces mobile nav`, o.over <= 0 && o.nav === 0 && o.bar, `overflow=${o.over}px visibleNav=${o.nav} buildBar=${o.bar}`);
+      const buildId = hash.split('/')[2];
+      const o = await mp.evaluate(() => {
+        const cmp = Array.from(document.querySelectorAll('.topnav-link')).find((a) => (a.textContent || '').trim() === 'Compare');
+        const compact = document.querySelector('.topbar-compare');
+        const cr = compact?.getBoundingClientRect();
+        const visibleCompareEntries = [...document.querySelectorAll('.topnav-link, .topbar-compare, .mobile-nav-link')].filter((a) => {
+          const r = a.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && ((a.getAttribute('aria-label') || '').trim() === 'Compare' || (a.textContent || '').trim() === 'Compare');
+        }).length;
+        return {
+          over: document.documentElement.scrollWidth - window.innerWidth,
+          nav: [...document.querySelectorAll('.mobile-nav-link')].filter((a) => a.getBoundingClientRect().width > 0).length,
+          bar: !!document.querySelector('.build-nav'),
+          tabs: [...document.querySelectorAll('.build-nav-tab')].map((a) => (a.textContent || '').trim()),
+          mobileTabs: [...document.querySelectorAll('.build-nav-mobile-item')].map((a) => (a.textContent || '').trim()),
+          compareHref: cmp?.getAttribute('href') ?? '',
+          compareActive: !!cmp?.classList.contains('is-active'),
+          compactVisible: !!cr && cr.width > 0 && cr.height > 0,
+          compactHref: compact?.getAttribute('href') ?? '',
+          compactLabel: compact?.getAttribute('aria-label') ?? '',
+          compactW: cr ? Math.round(cr.width) : 0,
+          compactH: cr ? Math.round(cr.height) : 0,
+          compactActive: !!compact?.classList.contains('is-active'),
+          visibleCompareEntries,
+        };
+      });
+      check(`mobile 390px ${hash}: no horizontal overflow, workspace bar (6 tabs) + single 44px compact topbar Compare replace mobile nav`, o.over <= 0 && o.nav === 0 && o.bar && o.tabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit' && o.mobileTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit' && o.compareHref === `#/build/${buildId}/compare` && !o.compareActive && o.compactVisible && o.compactHref === `#/build/${buildId}/compare` && o.compactLabel === 'Compare' && o.compactW >= 44 && o.compactH >= 44 && !o.compactActive && o.visibleCompareEntries === 1, `overflow=${o.over}px visibleNav=${o.nav} buildBar=${o.bar} tabs=${o.tabs.join('/')} compare=${o.compactHref} target=${o.compactW}x${o.compactH} visible=${o.visibleCompareEntries}`);
     }
     await mp.goto(BASE + '#/', { waitUntil: 'domcontentloaded' });
     await mp.waitForTimeout(900);

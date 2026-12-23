@@ -69,10 +69,23 @@ import type { SimMetrics } from './types';
  *
  * Caps & determinism
  * ------------------
- * At most `SIM_TRACE_MAX_EVENTS` (1200) events are appended; once the cap is
- * hit further events are dropped and `truncated: true` is set while the
- * legacy `log` keeps its own 400-entry / 220-line caps untouched. For the same
- * build, options, RNG mode and seed key the trace is byte-for-byte stable.
+ * At most `SIM_TRACE_MAX_EVENTS` (1200) events are appended by default; when
+ * `options.traceLimit` is supplied (e.g. `SIM_TRACE_FULL_MAX_EVENTS` = 6000 for
+ * an explicit "Load full log" request) that cap is used instead. Once the cap
+ * is hit further events are dropped and `truncated: true` is set while the
+ * legacy `log` keeps its own 400-entry / 220-line caps untouched. `trace.limit`
+ * records the cap that was applied. For the same build, options, RNG mode and
+ * seed key the trace is byte-for-byte stable.
+ *
+ * Causal control annotations
+ * --------------------------
+ * Engine behavior that alters targeting is annotated on the resulting damage
+ * event where it is actually applied: a Confused attacker redirected to an ally
+ * carries `note: 'Confused → redirected to ally'` (+ `' (weighted)'` in Expected
+ * mode) and `control: 'confused'`; a Blinded attacker's randomized target
+ * carries `note: 'Blinded → random target'` (+ `' (weighted)'`) and
+ * `control: 'blind'`. Only real modeled behavior is annotated — Blinded
+ * randomizes the target pool in this engine (it does not cause a miss).
  *
  * Getting a trace on demand (optimizer/Compare options)
  * -----------------------------------------------------
@@ -89,6 +102,8 @@ import type { SimMetrics } from './types';
 export type SimEventKind =
   | 'attack' | 'cast' | 'statusApply' | 'statusTick' | 'statusExpire' | 'heal' | 'barrier'
   | 'proc' | 'extraTurn' | 'timeline' | 'death' | 'summon' | 'revive' | 'dodge' | 'crit' | 'other';
+
+export type SimTraceControl = 'confused' | 'blind';
 
 export interface SimTraceEvent {
   /** Strictly increasing append order, starting at 0. */
@@ -119,6 +134,8 @@ export interface SimTraceEvent {
   dodge?: boolean;
   /** True when the event source relies on approximate coverage modeling. */
   approx?: boolean;
+  /** Causal control modifier actually applied to this event's targeting, when any. */
+  control?: SimTraceControl;
   note?: string;
   /** Post-event current HP of actor when known. */
   actorHp?: number;
@@ -145,12 +162,23 @@ export interface SimTraceCombatant {
 export interface SimTrace {
   events: SimTraceEvent[];
   combatants: SimTraceCombatant[];
-  /** True when more than `SIM_TRACE_MAX_EVENTS` events were produced (excess dropped). */
+  /** True when more than the applied event cap were produced (excess dropped). */
   truncated?: boolean;
+  /** Event cap applied to this trace (`options.traceLimit`, default 1200). */
+  limit?: number;
 }
 
-/** Maximum number of structured events retained per simulation (legacy log cap unchanged). */
+/** Maximum number of structured events retained per simulation by default (legacy log cap unchanged). */
 export const SIM_TRACE_MAX_EVENTS = 1200;
+
+/** Cap used when the user explicitly asks for a full replay log ("Load full log"). */
+export const SIM_TRACE_FULL_MAX_EVENTS = 6000;
+
+/** Clamp an optional trace cap to a safe positive integer (defaults to SIM_TRACE_MAX_EVENTS). */
+export function normalizeTraceLimit(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return SIM_TRACE_MAX_EVENTS;
+  return Math.max(1, Math.min(100_000, Math.floor(value)));
+}
 
 /** True when a full (non-lightweight) evaluation produced a structured trace. */
 export function hasTrace(metrics: Pick<SimMetrics, 'trace'> | null | undefined): boolean {

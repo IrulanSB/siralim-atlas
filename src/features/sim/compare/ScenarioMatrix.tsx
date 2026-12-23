@@ -38,7 +38,7 @@ export function ScenarioMatrix({
                     type="button"
                     className="compare-matrix-scenario-btn"
                     onClick={() => onSelectScenario(pick.key)}
-                    title={`Open ${pick.label} in the arena board`}
+                    aria-label={`Open ${pick.label} in the arena board`}
                   >
                     <span className="compare-th-name">{pick.label}</span>
                     <span className="compare-th-sub">

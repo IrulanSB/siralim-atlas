@@ -57,7 +57,7 @@ function NetherTraitTile({ i, slotIndex, dataIndex, valueId, openPicker, openSou
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherTrait', slotIndex, index: i })}>
               Change
             </button>
-            <button type="button" className="icon-btn wb-clear-btn" onClick={onClear} aria-label={`Clear Nether trait ${i + 1}`} title="Clear">
+            <button type="button" className="icon-btn wb-clear-btn" onClick={onClear} aria-label={`Clear Nether trait ${i + 1}`}>
               <X size={15} aria-hidden="true" />
             </button>
           </div>
@@ -102,7 +102,7 @@ function NetherSpellTile({ i, slotIndex, dataIndex, valueId, openPicker, openSou
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherSpell', slotIndex, index: i })}>
               Change
             </button>
-            <button type="button" className="icon-btn wb-clear-btn" onClick={onClear} aria-label={`Clear Nether spell ${i + 1}`} title="Clear">
+            <button type="button" className="icon-btn wb-clear-btn" onClick={onClear} aria-label={`Clear Nether spell ${i + 1}`}>
               <X size={15} aria-hidden="true" />
             </button>
           </div>
@@ -206,11 +206,11 @@ export function NetherEditor({ slot, slotIndex, data, index, patch, openPicker, 
               className="btn btn-secondary btn-sm motion-press"
               onClick={() => onRequestMax?.('estimate-nether-rarity', slotIndex)}
               disabled={!onRequestMax || !canMatchRarity}
-              title={rarityEstimate <= 0
-                ? 'Add trait or spell rolls to estimate a rarity budget'
+              aria-label={rarityEstimate <= 0
+                ? 'Match rarity to estimate — add trait or spell rolls to estimate a rarity budget'
                 : canMatchRarity
-                  ? `Raise rarity to the estimated budget (${formatNumber(rarityEstimate)})`
-                  : 'Rarity is already at or above the estimate'}
+                  ? `Match rarity to estimate — raise rarity to the estimated budget (${formatNumber(rarityEstimate)})`
+                  : 'Match rarity to estimate — rarity is already at or above the estimate'}
             >
               Match rarity to estimate{rarityEstimate > 0 ? ` (${formatNumber(rarityEstimate)})` : ''}
             </button>
@@ -219,9 +219,9 @@ export function NetherEditor({ slot, slotIndex, data, index, patch, openPicker, 
               className="btn btn-secondary btn-sm motion-press"
               onClick={() => onRequestMax?.('max-nether-extra-gems', slotIndex)}
               disabled={!onRequestMax || !canMaxExtraSlots}
-              title={canMaxExtraSlots
-                ? `Set this Nether Stone's extra Spell Gem slots to ${extraSlotsMax}`
-                : `Already at ${extraSlotsMax} extra Spell Gem slots`}
+              aria-label={canMaxExtraSlots
+                ? `Extra gem slots → ${extraSlotsMax} — set this Nether Stone's extra Spell Gem slots to ${extraSlotsMax}`
+                : `Extra gem slots → ${extraSlotsMax} — already at ${extraSlotsMax} extra Spell Gem slots`}
             >
               Extra gem slots → {extraSlotsMax}
             </button>

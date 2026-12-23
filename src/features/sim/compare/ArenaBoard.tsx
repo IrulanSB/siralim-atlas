@@ -3,6 +3,7 @@ import {
   AlertTriangle, CheckCircle2, ChevronDown, Info, Loader2, Trophy,
 } from 'lucide-react';
 import { GameIcon } from '../../../components/GameIcon';
+import { InfoTip } from '../../../components/InfoTip';
 import type { CompareEntry } from '../../../lib/compare';
 import type { DataIndexes } from '../../../lib/types';
 import {
@@ -88,9 +89,14 @@ export function ArenaBoard({
             <span>{pick.options.gearMode === 'max' ? 'Max gear' : 'Benchmark gear'}</span>
             {isClear && targetHp != null && <span>HP {fmtDamage(targetHp)}</span>}
             {flags.length > 0 && (
-              <span className="compare-scenario-flag" title={flags.join(' · ')}>
+              <InfoTip
+                plain
+                content={flags.join(' · ')}
+                label={`${flags.length} scenario note${flags.length === 1 ? '' : 's'}`}
+                triggerClassName="compare-scenario-flag"
+              >
                 <AlertTriangle size={11} aria-hidden="true" /> {flags.length} note{flags.length === 1 ? '' : 's'}
-              </span>
+              </InfoTip>
             )}
           </div>
         </div>
@@ -100,8 +106,8 @@ export function ArenaBoard({
               type="button"
               className={`btn btn-sm compare-toggle compare-raw-toggle${showRawNumbers ? ' is-active' : ''}`}
               aria-pressed={showRawNumbers}
+              aria-label="Show exact raw values on arena bars"
               onClick={onToggleRaw}
-              title="Show exact raw values on arena bars"
             >
               <span aria-hidden="true">#</span> Raw
             </button>
@@ -109,8 +115,8 @@ export function ArenaBoard({
               type="button"
               className={`btn btn-sm compare-toggle compare-delta-toggle${showDeltas ? ' is-active' : ''}`}
               aria-pressed={showDeltas}
+              aria-label="Show change vs starting build in metric tables"
               onClick={onToggleDeltas}
-              title="Show change vs starting build in metric tables"
             >
               <span aria-hidden="true">Δ</span> vs start
             </button>
@@ -184,8 +190,8 @@ export function ArenaBoard({
                       key={row.key}
                       className={`arena-metric-row${bar.isBest ? ' is-best' : ''}${bar.isTiedBest ? ' is-tied' : ''}${!bar.available ? ' is-na' : ''}`}
                       data-metric={row.key}
-                      title={bar.tooltip}
                     >
+                      <span className="sr-only">{bar.tooltip}</span>
                       <div className="arena-metric-head">
                         <span className="arena-metric-label">
                           {row.label}

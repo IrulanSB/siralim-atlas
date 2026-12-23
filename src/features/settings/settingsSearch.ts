@@ -103,7 +103,7 @@ export const SETTINGS_SEARCH_FIELDS: Readonly<Record<SettingsSectionId, readonly
     { id: 'ruleset', label: 'Ruleset', keywords: ['2.0', 'rules'] },
     { id: 'updates', label: 'Check for updates', keywords: ['update', 'service worker', 'offline cache'] },
     { id: 'offline-cache', label: 'Offline cache status', keywords: ['offline', 'cache', 'app shell', 'clear app-shell cache'] },
-    { id: 'links', label: 'Releases, Docs, GitHub, Tutorial', keywords: ['releases', 'docs', 'documentation', 'github', 'tutorial', 'links', 'help'] },
+    { id: 'links', label: 'Changelog, Docs, GitHub, Tutorial', keywords: ['changelog', 'docs', 'documentation', 'github', 'tutorial', 'links', 'help'] },
   ],
 };
 

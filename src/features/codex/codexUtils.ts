@@ -1,5 +1,6 @@
 /* Pure helpers for the Codex: tabs, classes, wording, sorting, sources, paging and reference data. */
 import { formatNumber } from '../../lib/format';
+import { evidenceKind } from '../../lib/sourceLabels';
 import type { ArtifactMod, Creature, DataIndexes, Perk, ReferenceData, SourceClaim, Spec, Trait } from '../../lib/types';
 
 export const CODEX_TABS = [
@@ -537,6 +538,47 @@ export function splitSources(claims: readonly SourceClaim[] | null | undefined):
     else primary.push(claim);
   }
   return { primary, mechanics };
+}
+
+const PERK_BUILD_SENTENCE = /\s*Perk text is \w+ from the installed 2\.0 game build[^.]*\./gi;
+const BUILD_MENTION = /\s*\(?\s*(?:Steam\s+)?build\s+\d{4,}\s*\)?\.?/gi;
+const MATERIAL_SOURCES_SENTENCE = /\s*Material sources are listed below\.?/gi;
+
+/** Remove per-claim build stamps and the false "Material sources are listed below." pointer. */
+export function stripClaimBuildText(text: string | null | undefined): string {
+  if (!text) return text ?? '';
+  return String(text)
+    .replace(PERK_BUILD_SENTENCE, '')
+    .replace(BUILD_MENTION, '')
+    .replace(MATERIAL_SOURCES_SENTENCE, '')
+    .replace(/\s+([.,;:])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * Normalise claim copies for Codex detail rendering: game-file evidence drops the registry's
+ * per-card build label (the drawer states the build once instead), and build/material pointer
+ * noise is stripped from claim details.
+ */
+export function normalizeCodexClaims(claims: readonly SourceClaim[] | null | undefined): {
+  claims: SourceClaim[];
+  hasGameEvidence: boolean;
+} {
+  let hasGameEvidence = false;
+  const out: SourceClaim[] = [];
+  for (const claim of claims ?? []) {
+    if (!claim) continue;
+    const gameOnly = evidenceKind(claim.evidence) === 'game';
+    if (gameOnly) hasGameEvidence = true;
+    const detail = typeof claim.detail === 'string' ? stripClaimBuildText(claim.detail) : claim.detail;
+    out.push({
+      ...claim,
+      ...(gameOnly ? { evidence: 'game' } : {}),
+      ...(detail !== undefined ? { detail } : {}),
+    });
+  }
+  return { claims: out, hasGameEvidence };
 }
 
 /** Some gem properties have effect text identical to their name; showing it twice is noise. */

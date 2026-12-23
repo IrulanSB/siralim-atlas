@@ -57,6 +57,8 @@ export interface WriteNumbersUrlArgs {
   beat?: number | null;
   rng?: ReplayRngMode;
   scenario?: string | null;
+  /** Full run-context token (`run=`); null removes it, undefined preserves an existing one. */
+  run?: string | null;
   /** Existing search string to preserve unrelated params (e.g. `pick=`). */
   search?: string;
   remove?: string[];
@@ -74,8 +76,15 @@ export function writeNumbersUrlState(args: WriteNumbersUrlArgs): string {
   else params.delete('rng');
   if (args.scenario && args.scenario.trim()) params.set('scenario', args.scenario.trim());
   else if (args.scenario === null) params.delete('scenario');
+  if (args.run && args.run.trim()) params.set('run', args.run.trim());
+  else if (args.run === null) params.delete('run');
   const s = params.toString();
   return s ? `?${s}` : '';
+}
+
+/** Read the raw run-context token from a search string (validated by decodeRunOptionsParam). */
+export function readRunParam(search: string): string | null {
+  return readSearchParam(search, 'run');
 }
 
 /** Replace one query param in an existing search string (empty value removes it). */

@@ -1342,3 +1342,121 @@
   .data-page .data-detail-block > summary { flex-wrap: wrap; min-height: 34px; }
   .data-detail-meta { text-align: left; }
 }
+
+/* ==========================================================================
+   Wave B Data: compact collapsible gaps, rule details and snapshot notes
+   ========================================================================== */
+
+.gap-item { display: block; }
+.gap-item > summary.gap-item-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  cursor: pointer;
+}
+.gap-item > summary.gap-item-summary::-webkit-details-marker { display: none; }
+.gap-teaser {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+.gap-item[open] > summary.gap-item-summary .gap-teaser { display: none; }
+.gap-item[open] > summary.gap-item-summary::after {
+  content: '−';
+  margin-left: auto;
+  color: var(--gold);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.gap-item:not([open]) > summary.gap-item-summary::after {
+  content: '+';
+  margin-left: auto;
+  flex: none;
+  color: var(--gold);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.gap-item > p {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--border);
+  color: var(--muted);
+}
+.rule-more {
+  border-top: 1px dashed var(--border);
+  padding-top: 3px;
+  min-width: 0;
+}
+.rule-more > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--gold);
+}
+.rule-more > summary::-webkit-details-marker { display: none; }
+.rule-more > summary::before { content: '▸'; font-size: 11px; }
+.rule-more[open] > summary::before { content: '▾'; }
+.rule-more[open] { display: flex; flex-direction: column; gap: 4px; }
+.rule-more > summary:hover { color: var(--gold-bright); }
+.snapshot-notes { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.snapshot-note {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #121612;
+  padding: 2px 6px;
+  min-width: 0;
+}
+.snapshot-note > summary {
+  list-style: none;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 24px;
+  cursor: pointer;
+  min-width: 0;
+}
+.snapshot-note > summary::-webkit-details-marker { display: none; }
+.snapshot-note > summary::before { content: '▸'; color: var(--gold); flex: none; font-size: 11px; }
+.snapshot-note[open] > summary::before { content: '▾'; }
+.snapshot-note > summary strong {
+  flex: none;
+  font-size: 11px;
+  text-transform: capitalize;
+  color: var(--ink-soft);
+}
+.snapshot-note-teaser {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--faint);
+}
+.snapshot-note[open] .snapshot-note-teaser { display: none; }
+.snapshot-note > p {
+  margin: 4px 0 2px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+  font-size: 11px;
+  line-height: 1.42;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .gap-item > summary.gap-item-summary,
+  .rule-more > summary,
+  .snapshot-note > summary { min-height: 44px; }
+}

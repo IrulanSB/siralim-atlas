@@ -1,15 +1,13 @@
-/* Floating trait preview for Codex list rows.
-   Portaled to document.body (so overflow containers never clip it), fixed-positioned
-   near the hovered/focused trigger, delayed on hover, and closed on leave/blur/Escape/scroll.
-   The owning row keeps its own state so hovering one row never re-renders the list. */
+/* Passive floating trait preview for Codex list rows.
+   Portaled to document.body (so overflow containers never clip it) and fixed-positioned
+   below the whole hovered/focused row (or above it when there is no room below). The card
+   is informational only: pointer-events: none, no buttons/links, never covers its row, and
+   closes on row leave/blur/Escape/scroll. One preview is shown at a time across rows. */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUpRight, X } from 'lucide-react';
-import { GameIcon } from '../../components/GameIcon';
 import { CreatureSprite } from '../../components/ui';
-import { renderStatusText } from '../../lib/statusText';
-import { CodexClassBadge } from './CodexBits';
+import { CodexClassBadge, CodexGameIcon, renderCodexStatusText } from './CodexBits';
 import {
   TRAIT_PREVIEW_CARD_WIDTH, TRAIT_PREVIEW_CLOSE_DELAY_MS,
   computeTraitPreviewPosition, previewTriggerKindForFocus, previewTriggerKindForPointer,
@@ -17,6 +15,9 @@ import {
   type TraitPreviewAnchor, type TraitPreviewPosition, type TraitPreviewSourceInfo,
   type TraitPreviewTriggerKind,
 } from './codexTraitPreview';
+
+/** Module-level guard: only one row preview may be open at a time. */
+let activePreview: { token: object; close: () => void } | null = null;
 
 export interface TraitPreviewTriggerHandlers {
   onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -33,15 +34,7 @@ export interface TraitPreviewController {
   cardRef: RefObject<HTMLDivElement | null>;
   openFrom: (anchorEl: HTMLElement | null, kind: TraitPreviewTriggerKind, triggerEl?: HTMLElement | null) => void;
   close: () => void;
-  scheduleClose: () => void;
-  cancelClose: () => void;
   triggerHandlers: (getAnchor?: (current: HTMLElement) => HTMLElement | null) => TraitPreviewTriggerHandlers;
-  cardHandlers: {
-    onPointerEnter: () => void;
-    onPointerLeave: () => void;
-    onBlur: (event: ReactFocusEvent<HTMLDivElement>) => void;
-    onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
-  };
 }
 
 function focusVisible(el: HTMLElement): boolean {
@@ -58,10 +51,9 @@ export function useTraitPreview(): TraitPreviewController {
   const [anchor, setAnchor] = useState<TraitPreviewAnchor | null>(null);
   const anchorRef = useRef<TraitPreviewAnchor | null>(null);
   const anchorElRef = useRef<HTMLElement | null>(null);
-  const triggerElRef = useRef<HTMLElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const openTimerRef = useRef<number | null>(null);
-  const closeTimerRef = useRef<number | null>(null);
+  const tokenRef = useRef<object>({});
   const lastPointerRef = useRef<'mouse' | 'touch' | 'pen'>('mouse');
 
   const clearOpenTimer = useCallback(() => {
@@ -71,28 +63,21 @@ export function useTraitPreview(): TraitPreviewController {
     }
   }, []);
 
-  const clearCloseTimer = useCallback(() => {
-    if (closeTimerRef.current != null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-  }, []);
+  const close = useCallback(() => {
+    clearOpenTimer();
+    if (activePreview?.token === tokenRef.current) activePreview = null;
+    anchorElRef.current = null;
+    anchorRef.current = null;
+    setAnchor((prev) => (prev == null ? prev : null));
+  }, [clearOpenTimer]);
 
   const commitAnchor = useCallback(() => {
     const el = anchorElRef.current;
     if (!el || !el.isConnected) {
-      anchorRef.current = null;
-      setAnchor(null);
+      close();
       return;
     }
-    if (anchorRef.current) {
-      const rect = el.getBoundingClientRect();
-      const same = Math.abs(anchorRef.current.left - rect.left) < 0.5
-        && Math.abs(anchorRef.current.top - rect.top) < 0.5
-        && Math.abs(anchorRef.current.bottom - rect.bottom) < 0.5
-        && Math.abs(anchorRef.current.right - rect.right) < 0.5;
-      if (same) return;
-    }
+    if (activePreview && activePreview.token !== tokenRef.current) activePreview.close();
     const rect = el.getBoundingClientRect();
     const next: TraitPreviewAnchor = {
       left: rect.left,
@@ -100,38 +85,22 @@ export function useTraitPreview(): TraitPreviewController {
       right: rect.right,
       bottom: rect.bottom,
     };
+    activePreview = { token: tokenRef.current, close };
+    if (anchorRef.current) {
+      const same = Math.abs(anchorRef.current.left - next.left) < 0.5
+        && Math.abs(anchorRef.current.top - next.top) < 0.5
+        && Math.abs(anchorRef.current.bottom - next.bottom) < 0.5
+        && Math.abs(anchorRef.current.right - next.right) < 0.5;
+      if (same) return;
+    }
     anchorRef.current = next;
     setAnchor(next);
-  }, []);
-
-  const close = useCallback(() => {
-    clearOpenTimer();
-    clearCloseTimer();
-    anchorElRef.current = null;
-    anchorRef.current = null;
-    setAnchor((prev) => (prev == null ? prev : null));
-  }, [clearOpenTimer, clearCloseTimer]);
-
-  const cancelClose = useCallback(() => {
-    clearCloseTimer();
-  }, [clearCloseTimer]);
-
-  const scheduleClose = useCallback(() => {
-    clearOpenTimer();
-    if (!anchorRef.current) return;
-    clearCloseTimer();
-    closeTimerRef.current = window.setTimeout(() => {
-      closeTimerRef.current = null;
-      anchorElRef.current = null;
-      anchorRef.current = null;
-      setAnchor(null);
-    }, TRAIT_PREVIEW_CLOSE_DELAY_MS);
-  }, [clearOpenTimer, clearCloseTimer]);
+  }, [close]);
 
   const openFrom = useCallback((
     el: HTMLElement | null,
     kind: TraitPreviewTriggerKind,
-    triggerEl?: HTMLElement | null,
+    _triggerEl?: HTMLElement | null,
   ) => {
     const delay = traitPreviewOpenDelay(kind);
     if (delay == null) {
@@ -139,8 +108,7 @@ export function useTraitPreview(): TraitPreviewController {
       return;
     }
     if (!el) return;
-    clearCloseTimer();
-    triggerElRef.current = triggerEl ?? el;
+    if (activePreview && activePreview.token !== tokenRef.current) activePreview.close();
     if (anchorRef.current && anchorElRef.current === el) {
       clearOpenTimer();
       return;
@@ -155,7 +123,7 @@ export function useTraitPreview(): TraitPreviewController {
       openTimerRef.current = null;
       commitAnchor();
     }, delay);
-  }, [clearCloseTimer, clearOpenTimer, close, commitAnchor]);
+  }, [clearOpenTimer, close, commitAnchor]);
 
   /* Escape closes the preview without reaching other handlers; scrolling/resizing closes it. */
   useEffect(() => {
@@ -166,11 +134,7 @@ export function useTraitPreview(): TraitPreviewController {
       event.stopPropagation();
       close();
     };
-    const onScroll = (event: Event) => {
-      const target = event.target;
-      if (target instanceof Node && cardRef.current?.contains(target)) return;
-      close();
-    };
+    const onScroll = () => close();
     const onResize = () => close();
     document.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('scroll', onScroll, true);
@@ -184,7 +148,7 @@ export function useTraitPreview(): TraitPreviewController {
 
   useEffect(() => () => {
     if (openTimerRef.current != null) window.clearTimeout(openTimerRef.current);
-    if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
+    if (activePreview?.token === tokenRef.current) activePreview = null;
   }, []);
 
   const triggerHandlers = useCallback((getAnchor?: (current: HTMLElement) => HTMLElement | null): TraitPreviewTriggerHandlers => ({
@@ -199,7 +163,7 @@ export function useTraitPreview(): TraitPreviewController {
       openFrom(target, kind, trigger);
     },
     onPointerLeave: () => {
-      scheduleClose();
+      close();
     },
     onFocus: (event) => {
       const trigger = event.currentTarget;
@@ -208,9 +172,7 @@ export function useTraitPreview(): TraitPreviewController {
       const target = getAnchor ? getAnchor(trigger) : trigger;
       openFrom(target, kind, trigger);
     },
-    onBlur: (event) => {
-      const related = event.relatedTarget as Node | null;
-      if (related && cardRef.current?.contains(related)) return;
+    onBlur: () => {
       close();
     },
     onKeyDown: (event) => {
@@ -220,33 +182,9 @@ export function useTraitPreview(): TraitPreviewController {
         close();
       }
     },
-  }), [openFrom, scheduleClose, close]);
+  }), [openFrom, close]);
 
-  const cardHandlers = {
-    onPointerEnter: () => {
-      cancelClose();
-    },
-    onPointerLeave: () => {
-      scheduleClose();
-    },
-    onBlur: (event: ReactFocusEvent<HTMLDivElement>) => {
-      const related = event.relatedTarget as Node | null;
-      if (related && (event.currentTarget.contains(related) || triggerElRef.current?.contains(related))) return;
-      close();
-    },
-    onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-      triggerElRef.current?.focus?.({ preventScroll: true });
-    },
-  };
-
-  return {
-    anchor, cardId, cardRef, openFrom, close, scheduleClose, cancelClose,
-    triggerHandlers, cardHandlers,
-  };
+  return { anchor, cardId, cardRef, openFrom, close, triggerHandlers };
 }
 
 export function TraitPreviewPortal({
@@ -256,7 +194,7 @@ export function TraitPreviewPortal({
   ariaLabel: string;
   children: ReactNode;
 }) {
-  const { anchor, cardRef, cardId, cardHandlers } = controller;
+  const { anchor, cardRef, cardId } = controller;
   const [pos, setPos] = useState<TraitPreviewPosition | null>(null);
 
   useLayoutEffect(() => {
@@ -272,12 +210,13 @@ export function TraitPreviewPortal({
         anchor,
         card: {
           width: rect.width || TRAIT_PREVIEW_CARD_WIDTH,
-          height: rect.height || 220,
+          height: Math.max(rect.height, card.scrollHeight) || 220,
         },
         viewport: { width: window.innerWidth, height: window.innerHeight },
       });
       setPos((prev) => (
-        prev && prev.left === next.left && prev.top === next.top && prev.placement === next.placement
+        prev && prev.left === next.left && prev.top === next.top
+          && prev.placement === next.placement && prev.maxHeight === next.maxHeight
           ? prev
           : next
       ));
@@ -298,22 +237,20 @@ export function TraitPreviewPortal({
     left: pos?.left ?? 0,
     top: pos?.top ?? 0,
     width: `min(${TRAIT_PREVIEW_CARD_WIDTH}px, calc(100vw - 24px))`,
+    maxHeight: pos?.maxHeight != null ? `${pos.maxHeight}px` : 'calc(100vh - 24px)',
     visibility: pos ? 'visible' : 'hidden',
     zIndex: 95,
+    pointerEvents: 'none',
   };
 
   return createPortal(
     <div
       ref={cardRef}
       id={cardId}
-      role="dialog"
+      role="tooltip"
       aria-label={ariaLabel}
       className={`codex-trait-preview obs-panel obs-panel-3 obs-ornate is-${pos?.placement ?? 'bottom'}`}
       style={style}
-      onPointerEnter={cardHandlers.onPointerEnter}
-      onPointerLeave={cardHandlers.onPointerLeave}
-      onBlur={cardHandlers.onBlur}
-      onKeyDown={cardHandlers.onKeyDown}
     >
       {children}
     </div>,
@@ -337,14 +274,10 @@ export interface TraitPreviewCardProps {
   materialName?: string | null;
   materialId?: string | null;
   source?: TraitPreviewSourceInfo | null;
-  onOpenTrait?: () => void;
-  onOpenCreature?: () => void;
-  onClose?: () => void;
 }
 
 export function TraitPreviewCard({
   traitName, traitText, creature, materialName, materialId, source,
-  onOpenTrait, onOpenCreature, onClose,
 }: TraitPreviewCardProps) {
   const text = typeof traitText === 'string' && traitText.trim() ? traitText : null;
   const materialLabel = materialName || 'Not recorded';
@@ -386,28 +319,18 @@ export function TraitPreviewCard({
             <span className="codex-preview-kicker">{creature ? 'Innate trait' : 'Trait'}</span>
             <span className="codex-preview-trait-name">{traitName}</span>
           </div>
-          {onClose ? (
-            <button
-              type="button"
-              className="codex-preview-close"
-              onClick={onClose}
-              aria-label="Close trait preview"
-            >
-              <X size={13} aria-hidden="true" />
-            </button>
-          ) : null}
         </div>
       </div>
 
       <p className="codex-preview-text">
         {text
-          ? renderStatusText(text, { iconSize: 16 })
+          ? renderCodexStatusText(text, { iconSize: 16 })
           : <span className="codex-preview-missing">Trait text is not documented in this snapshot.</span>}
       </p>
 
       <div className="codex-preview-meta">
         <span className="codex-preview-material">
-          <GameIcon
+          <CodexGameIcon
             kind="material"
             id={materialId || materialName || 'unknown'}
             size={22}
@@ -419,26 +342,11 @@ export function TraitPreviewCard({
           </span>
         </span>
         {source ? (
-          <span className={`codex-source-chip is-${source.tone}`} title="Trait text source">
+          <span className={`codex-source-chip is-${source.tone}`}>
             {source.label}
           </span>
         ) : null}
       </div>
-
-      {(onOpenTrait || onOpenCreature) ? (
-        <div className="codex-preview-actions">
-          {onOpenTrait ? (
-            <button type="button" className="codex-preview-action" onClick={onOpenTrait}>
-              Open trait <ArrowUpRight size={12} aria-hidden="true" />
-            </button>
-          ) : null}
-          {onOpenCreature ? (
-            <button type="button" className="codex-preview-action" onClick={onOpenCreature}>
-              Open creature <ArrowUpRight size={12} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-      ) : null}
     </div>
   );
 }

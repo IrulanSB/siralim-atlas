@@ -12,6 +12,7 @@ import { SlotMore } from './SlotMore';
 import type { SlotTools } from './SlotMore';
 import { NetherEditor } from './NetherEditor';
 import { TeamWorkspace } from './TeamWorkspace';
+import type { TeamWorkspaceProps } from './TeamWorkspace';
 import { describePicker, buildCreatureUsageContext } from './pickerConfig';
 import { buildPickerItemSets } from './pickerItems';
 import { buildCreatureSearchIndex } from '../../lib/pickerUtils';
@@ -59,8 +60,6 @@ function emptyTools(): SlotTools {
   return {
     clipboard: { slot: false, gear: false },
     clipboardLabel: null,
-    prevSlot: noop,
-    nextSlot: noop,
     copySlot: noop,
     pasteSlot: noop,
     duplicateSlot: noop,
@@ -76,7 +75,6 @@ function emptyTools(): SlotTools {
     resetGems: noop,
     duplicateGem: noop,
     resetGem: noop,
-    jumpField: noop,
   };
 }
 
@@ -86,6 +84,28 @@ function slotWith(creatureId: string | null, fusionId: string | null = null, pat
 
 function inRouter(node: ReturnType<typeof createElement>) {
   return createElement(MemoryRouter, null, node);
+}
+
+function teamProps(build: Build, overrides: Partial<TeamWorkspaceProps> = {}): TeamWorkspaceProps {
+  return {
+    build,
+    data,
+    index,
+    issues: [],
+    onUpdate: () => {},
+    onOpenPicker: () => {},
+    openSources: () => {},
+    onOpenChecks: () => {},
+    patchSlot: () => {},
+    tools: emptyTools(),
+    activeSlot: 0,
+    onSelectSlot: () => {},
+    activeTab: 'gear',
+    onSetupConfirm: () => {},
+    onSetupSaveExit: () => {},
+    onSetupSkip: () => {},
+    ...overrides,
+  };
 }
 
 function stubAdvisorHook(count = 2): UseAdvisorReportResult {
@@ -120,7 +140,7 @@ function inspectorProps(overrides: Partial<InspectorPanelProps> = {}): Inspector
     onTabChange: () => {},
     onSelectTrait: () => {},
     onOpenPicker: () => {},
-    onOpenMore: () => {},
+    onOpenGear: () => {},
     issues: [],
     slotIssues: [],
     onGoToIssue: () => {},
@@ -155,15 +175,12 @@ describe('Roster (SSR markup)', () => {
       issues: [],
       activeSlot: 0,
       activeTrait: 'fused',
-      expandedSlots: new Set<string>(),
       flash: null,
       hoverTrait: null,
       onSelectSlot: () => {},
       onHoverTrait: () => {},
       onOpenPicker: () => {},
-      onToggleMore: () => {},
       onReorderSlot: () => {},
-      renderMore: () => null,
       hasSpec: true,
     })));
     expect(html).toContain('Party roster');
@@ -188,7 +205,8 @@ describe('Roster (SSR markup)', () => {
     expect(html).toContain('draggable="true"');
     expect(html).toContain('wb-row-grip');
     expect(html).toContain('wb-legaldot');
-    expect(html).toContain('wb-row-more-btn');
+    expect(html).not.toContain('wb-row-more-btn');
+    expect(html).not.toContain('wb-row-more');
     expect(html).not.toContain('Plan fusions');
     expect(html).not.toContain('Fusion Board');
     expect(html).not.toContain('/fusion');
@@ -201,9 +219,9 @@ describe('Roster (SSR markup)', () => {
     build.party = build.party.map((s, i) => slotWith(AEGIS.id, i === 3 ? null : SMOKE.id));
     const html = renderToStaticMarkup(inRouter(createElement(Roster, {
       build, data, index, issues: [], activeSlot: 1, activeTrait: 'innate',
-      expandedSlots: new Set<string>(), flash: null, hoverTrait: null,
-      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onToggleMore: () => {},
-      onReorderSlot: () => {}, renderMore: () => null, hasSpec: true,
+      flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {},
+      onReorderSlot: () => {}, hasSpec: true,
     })));
     expect(html).not.toContain('Start here');
     expect(html).toContain('＋ Fusion');
@@ -219,9 +237,9 @@ describe('Roster (SSR markup)', () => {
     build.party[0].gems[0] = { spellId: FIREBALL.id, tier: 5, propertyIds: [null, null, null] };
     const html = renderToStaticMarkup(inRouter(createElement(Roster, {
       build, data, index, issues: [], activeSlot: 0, activeTrait: 'innate',
-      expandedSlots: new Set<string>(), flash: null, hoverTrait: null,
-      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onToggleMore: () => {},
-      onReorderSlot: () => {}, renderMore: () => null, hasSpec: true,
+      flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {},
+      onReorderSlot: () => {}, hasSpec: true,
     })));
     expect(html).toContain('wb-marker is-nether');
     expect(html).toContain('wb-marker is-gems');
@@ -363,41 +381,44 @@ describe('SlotMore + ArtifactEditor + GemEditor + NetherEditor', () => {
 });
 
 describe('Roster + TeamWorkspace + picker config (v4 behaviors)', () => {
-  it('Roster labels More with Nether and trims duplicate legend/footer copy', () => {
+  it('Roster omits the old More gear expander and points gear to Team → Gear', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Roster v4');
     build.party[0] = slotWith(AEGIS.id, SMOKE.id);
     const html = renderToStaticMarkup(inRouter(createElement(Roster, {
       build, data, index, issues: [], activeSlot: 0, activeTrait: 'innate',
-      expandedSlots: new Set<string>(), flash: null, hoverTrait: null,
-      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onToggleMore: () => {},
-      onReorderSlot: () => {}, renderMore: () => null, hasSpec: true,
+      flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {},
+      onReorderSlot: () => {}, hasSpec: true,
     })));
-    expect(html).toContain('Show Artifact, Nether, Spell Gems and Notes for Slot 01');
+    expect(html).not.toContain('wb-row-more-btn');
+    expect(html).not.toContain('Show Artifact, Nether, Spell Gems and Notes');
+    expect(html).not.toContain('wb-row-more');
     expect(html).toContain('wb-row-fusion-sprite');
+    expect(html).toContain('gear lives in Team → Gear');
     expect(html).not.toContain('wb-roster-legend');
     expect(html).not.toContain('Trait slots: Innate');
   });
 
-  it('TeamWorkspace renders read-only summary + Relics | Cards | Guilds | Notes planning tabs', () => {
+  it('TeamWorkspace renders Gear · Spec & Perks · Relics · Cards · Guilds · Notes with summary under planning tabs', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Team v4');
     build.specializationId = SPEC.id;
     const perks = data.perks.filter((p) => p.specId === SPEC.id);
     build.perkRanks = { [perks[0].id]: 3 };
     build.anointments = [perks[0].id];
     build.relics = [{ id: 'relic_plan_0', relicId: data.relics[0].id, bearer: 0, rank: 10 }];
-    const html = renderToStaticMarkup(inRouter(createElement(TeamWorkspace, {
-      build, data, index,
-      onUpdate: () => {}, onOpenPicker: () => {}, onEditSetup: () => {},
-    })));
+    const html = renderToStaticMarkup(inRouter(createElement(TeamWorkspace, teamProps(build, { activeTab: 'relics' }))));
     expect(html).toContain('teamw-summary');
-    expect(html).toContain('Edit → Setup');
+    expect(html).not.toContain('Edit → Setup');
+    expect(html).not.toContain('>Setup<');
     expect(html).toContain('pts');
     expect(html).toContain('Anointments');
+    expect(html).toContain('Gear');
+    expect(html).toContain('Spec &amp; Perks');
     expect(html).toContain('Relics');
     expect(html).toContain('Cards');
     expect(html).toContain('Guilds');
     expect(html).toContain('Notes');
-    expect((html.match(/role="tab"/g) ?? []).length).toBe(4);
+    expect((html.match(/role="tab"/g) ?? []).length).toBe(6);
     expect(html).toContain('Add Relic');
     expect(html).toContain('Max relic ranks');
     expect(html).toContain('data-team-panel="relics"');
@@ -498,6 +519,8 @@ describe('InspectorPanel (SSR markup)', () => {
     const artifact = renderToStaticMarkup(inRouter(createElement(InspectorPanel, inspectorProps({ activeTrait: 'artifact' }))));
     expect(artifact).toContain('Artifact trait not set');
     expect(artifact).toContain('＋ Choose artifact trait');
+    expect(artifact).toContain('Artifact &amp; gear');
+    expect(artifact).toContain('Edit gear →');
   });
 
   it('renders advisor tab content when selected', () => {

@@ -1,16 +1,16 @@
 import type { PartySlot, SourceClaim } from '../../lib/types';
 
-/** Which editor the main workspace shows: the Sheet (roster + docked panel), Team rules or Setup. */
+/** Which editor the main workspace shows: the Sheet (roster + docked panel) or Team. */
 export type ActiveSlot = number | 'team';
 
 /** Tabs inside the docked Inspector panel. */
 export type AsideTab = 'inspector' | 'advisor' | 'checks' | 'sources';
 
-/** Tabs inside the inline gear panel (replaces the old More dump). */
+/** Tabs inside the tabbed gear panel (Team → Gear). */
 export type GearTab = 'artifact' | 'nether' | 'gems' | 'notes';
 
-/** Planning tabs inside Team. */
-export type TeamTab = 'relics' | 'cards' | 'guilds' | 'notes';
+/** Tabs inside Team. */
+export type TeamTab = 'gear' | 'spec' | 'relics' | 'cards' | 'guilds' | 'notes';
 
 /** Trait slot kinds shown side-by-side on every roster row. */
 export type TraitSlotKind = 'innate' | 'fused' | 'artifact';

@@ -653,14 +653,14 @@ export function SharedBuildPage() {
   const showSnapshotBadge = !backendConfigured || showOfflineRetry || detailOffline || (!!approved && detailState === 'not_found');
   const snapshotChip = (
     <span className="shared-snapshot-chip-wrap">
-      <span
-        className={`shared-snapshot-chip${showOfflineRetry ? ' is-offline' : ''}`}
-        title={showOfflineRetry
-          ? 'Live backend unreachable — showing the last saved snapshot'
-          : 'Showing saved snapshot data; live actions are unavailable'}
-      >
+      <span className={`shared-snapshot-chip${showOfflineRetry ? ' is-offline' : ''}`}>
         {showOfflineRetry ? <WifiOff size={11} aria-hidden="true" /> : <ShieldCheck size={11} aria-hidden="true" />}
         {showOfflineRetry ? 'Offline snapshot' : 'Snapshot'}
+        <span className="sr-only">
+          {showOfflineRetry
+            ? ' — live backend unreachable; showing the last saved snapshot.'
+            : ' — showing saved snapshot data; live actions are unavailable.'}
+        </span>
       </span>
       {showOfflineRetry && (
         <button
@@ -668,7 +668,7 @@ export function SharedBuildPage() {
           className="btn btn-sm btn-ghost shared-retry-btn"
           onClick={retry}
           disabled={detailState === 'loading'}
-          title="Retry loading the latest status and votes"
+          aria-label="Retry loading the latest status and votes"
         >
           <RefreshCw size={11} aria-hidden="true" /> {detailState === 'loading' ? 'Retrying…' : 'Retry'}
         </button>
@@ -680,11 +680,9 @@ export function SharedBuildPage() {
   const teamFacts = approved ? computeTeamFacts(approved, data, index) : [];
   const sourceUrl = safeHttpsUrl(approved?.sourceUrl);
   const plannerUrl = safeHttpsUrl(approved?.plannerUrl);
+  const submissionId = detail?.id ?? (localReceipt && !localReceipt.issueUrl ? localReceipt.id : approved?.submissionId) ?? cachedPending?.submissionId ?? '—';
+  // Details & sources only carries record facts not already shown in the hero or side card.
   const recordFacts: { label: string; value: string }[] = [];
-  recordFacts.push({ label: 'Submission', value: detail?.id ?? (localReceipt && !localReceipt.issueUrl ? localReceipt.id : approved?.submissionId) ?? cachedPending?.submissionId ?? '—' });
-  if (reviewer) recordFacts.push({ label: 'Reviewer', value: reviewer });
-  if (approvedDate) recordFacts.push({ label: 'Published', value: formatDate(approvedDate) });
-  else if (submittedDate) recordFacts.push({ label: 'Submitted', value: formatDate(submittedDate) });
   if (revisionNumber != null) recordFacts.push({ label: 'Revision', value: `v${revisionNumber}` });
   if (supersedes) recordFacts.push({ label: 'Supersedes', value: supersedes });
 
@@ -716,7 +714,7 @@ export function SharedBuildPage() {
               )}
               {!approved && supersedes && <span className="shared-rev-tag">supersedes {supersedes}</span>}
               {eraInfo && <span className={`stage-tag stage-${eraInfo.id}`}>{eraLabel || eraInfo.label}</span>}
-              {rd != null && <span className="depth-tag" title="Reported Realm Depth">RD {rd}</span>}
+              {rd != null && <span className="depth-tag"><span className="sr-only">Reported Realm Depth </span>RD {rd}</span>}
               {(approved?.experimental || preview?.experimental) && <span className="shared-exp-tag">Experimental</span>}
             </div>
             <h1 className="shared-title">{title}</h1>
@@ -747,16 +745,16 @@ export function SharedBuildPage() {
           <div className="shared-hero-actions">
             {canSaveCopy && (
               savedCopyId ? (
-                <Link to={`/build/${savedCopyId}`} className="btn btn-primary shared-primary-btn shared-open-editor-btn" title="Open your saved copy in the workbench">
+                <Link to={`/build/${savedCopyId}`} className="btn btn-primary shared-primary-btn shared-open-editor-btn">
                   Open in editor <ArrowRight size={14} aria-hidden="true" />
                 </Link>
               ) : (
-                <button type="button" className="btn btn-primary shared-primary-btn shared-save-copy-btn" onClick={saveCopy} title="Save a copy to Builds on this device">
+                <button type="button" className="btn btn-primary shared-primary-btn shared-save-copy-btn" onClick={saveCopy}>
                   <Save size={14} aria-hidden="true" /> Save a copy
                 </button>
               )
             )}
-            <button type="button" className="btn btn-sm btn-ghost shared-copy-link-btn" onClick={() => void copyLink()} title="Copy share link">
+            <button type="button" className="btn btn-sm btn-ghost shared-copy-link-btn" onClick={() => void copyLink()}>
               <Copy size={12} aria-hidden="true" /> Copy link
             </button>
           </div>
@@ -858,9 +856,6 @@ export function SharedBuildPage() {
               <section className="rev-timeline shared-card obs-panel" aria-label="Revision timeline">
                 <div className="rev-timeline-head">
                   <h3>Revision timeline</h3>
-                  <span className="rev-timeline-meta">
-                    Current v{revisionNumber ?? 1}{supersedes ? ` · supersedes ${supersedes}` : ''}
-                  </span>
                 </div>
                 <ol className="rev-timeline-list">
                   {(detail?.revisionHistory ?? [])
@@ -930,17 +925,6 @@ export function SharedBuildPage() {
                   </section>
                 )}
 
-                {previewOnly && detail && (
-                  <section className="shared-section">
-                    <h3>Submitted snapshot</h3>
-                    <dl className="preset-facts shared-facts">
-                      {recordFacts.map((fact) => (
-                        <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value || '—'}</dd></div>
-                      ))}
-                    </dl>
-                  </section>
-                )}
-
                 <section className="shared-section">
                   <h3>Sources</h3>
                   {(sourceUrl || plannerUrl) ? (
@@ -963,40 +947,32 @@ export function SharedBuildPage() {
                   ) : (
                     <p className="lib-detail-prov">No external source link provided.</p>
                   )}
-                  <dl className="preset-facts shared-facts shared-record-facts">
-                    {recordFacts.map((fact) => (
-                      <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value || '—'}</dd></div>
-                    ))}
-                  </dl>
+                  {recordFacts.length > 0 && (
+                    <dl className="preset-facts shared-facts shared-record-facts">
+                      {recordFacts.map((fact) => (
+                        <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value || '—'}</dd></div>
+                      ))}
+                    </dl>
+                  )}
                 </section>
               </div>
             </details>
           </main>
 
           <aside className="shared-side-col">
-            <section className="shared-card obs-panel shared-status-card" aria-label="Submission status">
+            <section className="shared-card obs-panel shared-status-card" aria-label="Submission details">
               <div className="shared-card-head">
-                <h2>Status</h2>
-                <span className={`receipt-chip is-${approved ? 'approved' : (normalizeReceiptClass(statusId))}`}>{statusLabel}</span>
+                <h2>Submission</h2>
               </div>
               <dl className="preset-facts shared-facts">
-                <div><dt>Author</dt><dd>{credit}</dd></div>
-                {reviewer && <div><dt>Reviewer</dt><dd>{reviewer}</dd></div>}
-                {approvedDate && <div><dt>Published</dt><dd>{formatDate(approvedDate)}</dd></div>}
-                {!approvedDate && submittedDate && <div><dt>Submitted</dt><dd>{formatDate(submittedDate)}</dd></div>}
-                {typeof revisionNumber === 'number' && <div><dt>Revision</dt><dd>v{revisionNumber}{supersedes ? ` · supersedes ${supersedes}` : ''}</dd></div>}
-                <div><dt>Submission</dt><dd className="mono shared-sub-id">{detail?.id ?? approved?.submissionId ?? cachedPending?.submissionId ?? localReceipt?.id ?? '—'}</dd></div>
+                {reviewer && !reviewerNote && <div><dt>Reviewer</dt><dd>{reviewer}</dd></div>}
+                <div><dt>ID</dt><dd className="mono shared-sub-id">{submissionId}</dd></div>
               </dl>
               {isPendingLike && !reviewerNote && (
                 <p className="shared-side-note">Awaiting review. Published builds appear under Approved.</p>
               )}
               {approved && !canSaveCopy && (
                 <p className="shared-side-note">This record has no readable build to copy.</p>
-              )}
-              {savedCopyId && (
-                <p className="shared-saved-note" role="status">
-                  <CheckCircle2 size={12} aria-hidden="true" /> Saved to Builds.
-                </p>
               )}
               {!apiBase && (
                 <p className="shared-side-note">Offline mode — counts come from the bundled snapshot.</p>
@@ -1012,13 +988,4 @@ export function SharedBuildPage() {
       )}
     </div>
   );
-}
-
-function normalizeReceiptClass(status: string): string {
-  switch (status) {
-    case 'approved': return 'approved';
-    case 'needs_changes': return 'needs-changes';
-    case 'declined': return 'declined';
-    default: return 'in-review';
-  }
 }

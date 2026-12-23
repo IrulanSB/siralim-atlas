@@ -32,7 +32,8 @@ export interface InspectorPanelProps {
   onTabChange: (tab: AsideTab) => void;
   onSelectTrait: (kind: TraitSlotKind) => void;
   onOpenPicker: (req: PickerRequest) => void;
-  onOpenMore: (slotIndex: number) => void;
+  /** Navigate to Team → Gear with this slot selected. */
+  onOpenGear: (slotIndex: number) => void;
   issues: ValidationIssue[];
   slotIssues: ValidationIssue[];
   onGoToIssue: (issue: ValidationIssue) => void;
@@ -171,9 +172,9 @@ function StatGrid({ stats, fused, primaryTotal }: { stats: EffectiveBaseStats; f
     <>
       <div className="wb-insp-stats" role="list" aria-label={fused ? 'Effective fused base stats' : 'Base stats'}>
         {rows.map(({ label, key, icon }) => (
-          <div key={key} role="listitem" className={`wb-insp-stat${key === 'total' ? ' is-total' : ''}`} title={`${label}: ${stats[key]}`}>
+          <div key={key} role="listitem" className={`wb-insp-stat${key === 'total' ? ' is-total' : ''}`}>
             <span className="wb-insp-stat-k">
-              {icon ? <GameIcon kind="stat" id={icon} size={11} /> : <Sparkles size={11} aria-hidden="true" />}
+              {icon ? <GameIcon kind="stat" id={icon} size={11} decorative /> : <Sparkles size={11} aria-hidden="true" />}
               {label}
             </span>
             <span className="wb-insp-stat-v">{stats[key].toLocaleString('en-US')}</span>
@@ -191,7 +192,7 @@ function StatGrid({ stats, fused, primaryTotal }: { stats: EffectiveBaseStats; f
 
 const InspectorBody = React.memo(function InspectorBody({
   slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index, issues, slotIssues,
-  onSelectTrait, onOpenPicker, onOpenMore, onOpenSources, onTabChange, onChooseSpec, hasSpec,
+  onSelectTrait, onOpenPicker, onOpenGear, onOpenSources, onTabChange, onChooseSpec, hasSpec,
 }: {
   slot: PartySlot;
   slotIndex: number;
@@ -204,7 +205,7 @@ const InspectorBody = React.memo(function InspectorBody({
   slotIssues: ValidationIssue[];
   onSelectTrait: (kind: TraitSlotKind) => void;
   onOpenPicker: (req: PickerRequest) => void;
-  onOpenMore: (slotIndex: number) => void;
+  onOpenGear: (slotIndex: number) => void;
   onOpenSources: (focus: SourceFocus) => void;
   onTabChange: (tab: AsideTab) => void;
   onChooseSpec?: () => void;
@@ -289,8 +290,8 @@ const InspectorBody = React.memo(function InspectorBody({
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenPicker({ kind: 'creature', slotIndex })}>
                 <Search size={12} aria-hidden="true" /> Change creature
               </button>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenMore(slotIndex)} title="Open the More expander for Artifact, Nether, Spell Gems and Notes">
-                Artifact &amp; gear ↓
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenGear(slotIndex)}>
+                Artifact &amp; gear
               </button>
             </div>
           </div>
@@ -320,7 +321,6 @@ const InspectorBody = React.memo(function InspectorBody({
                 className={`wb-insp-trait-tab${activeTrait === k ? ' is-active' : ''}${info.hasTrait ? ' has-trait' : ''}`}
                 aria-pressed={activeTrait === k}
                 onClick={() => onSelectTrait(k)}
-                title={`Show ${k} trait details`}
               >
                 <span>{k === 'innate' ? 'Innate' : k === 'fused' ? 'Fused' : 'Artifact'}</span>
               </button>
@@ -337,7 +337,7 @@ const InspectorBody = React.memo(function InspectorBody({
               meta={(
                 <span className="wb-insp-trait-meta">
                   <span><span className="wb-mat-label">Material</span> <b>{traitInfo.material || 'not documented'}</b></span>
-                  <button type="button" className="wb-src-link" onClick={() => onOpenSources(traitInfo.focus)} title="Open sources for this trait">
+                  <button type="button" className="wb-src-link" onClick={() => onOpenSources(traitInfo.focus)}>
                     <BookOpen size={11} aria-hidden="true" /> Sources
                   </button>
                   <button type="button" className="link-btn wb-insp-trait-change" onClick={() => onOpenPicker(traitInfo.pickerReq)}>
@@ -391,7 +391,7 @@ const InspectorBody = React.memo(function InspectorBody({
               {hasFusion ? 'Change partner' : '＋ Choose partner'}
             </button>
             {slot.fusionId ? (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenPicker({ kind: 'fusion', slotIndex })} title="Open the fusion partner picker to replace or clear it">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenPicker({ kind: 'fusion', slotIndex })}>
                 Edit fusion
               </button>
             ) : null}
@@ -401,7 +401,7 @@ const InspectorBody = React.memo(function InspectorBody({
           <span><Gem size={12} aria-hidden="true" /> {slot.gems.filter((g) => !!g.spellId).length}/{slot.gems.length} gems socketed</span>
           <span><Sparkles size={12} aria-hidden="true" /> {slot.nether.enabled ? 'Nether blueprint on' : 'Nether off'}</span>
           <span><BookOpen size={12} aria-hidden="true" /> {buildSlotSourceEntries(slot, data, index).length} sources</span>
-          <button type="button" className="link-btn" onClick={() => onOpenMore(slotIndex)}>Edit gear ↓</button>
+          <button type="button" className="link-btn" onClick={() => onOpenGear(slotIndex)}>Edit gear →</button>
         </div>
       </section>
 
@@ -457,7 +457,7 @@ function SlotIssueList({ issues, onTabChange, limit }: { issues: ValidationIssue
 }
 
 export function InspectorPanel({
-  build, data, index, activeSlot, activeTrait, hoverTrait, tab, onTabChange, onSelectTrait, onOpenPicker, onOpenMore,
+  build, data, index, activeSlot, activeTrait, hoverTrait, tab, onTabChange, onSelectTrait, onOpenPicker, onOpenGear,
   issues, slotIssues, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
   sourceFocus, onClearFocus, onOpenSources, advisorCount, advisorHook,
   onAdvisorApplyBuild, onGoToSlot, onGoToTeam, onOpenAdvisorPicker, onOpenCoverage, onOpenOptimizer, onOpenNumbers, onUndo,
@@ -530,7 +530,7 @@ export function InspectorPanel({
             slotIssues={slotIssues}
             onSelectTrait={onSelectTrait}
             onOpenPicker={onOpenPicker}
-            onOpenMore={onOpenMore}
+            onOpenGear={onOpenGear}
             onOpenSources={onOpenSources}
             onTabChange={onTabChange}
             onChooseSpec={onChooseSpec}

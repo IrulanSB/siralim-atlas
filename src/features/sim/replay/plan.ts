@@ -1,4 +1,4 @@
-import type { RngMode, SimMetrics, SimResult, SimTrace, SimTraceEvent } from '../../../lib/sim/types';
+import { SIM_TRACE_MAX_EVENTS, type RngMode, type SimMetrics, type SimResult, type SimTrace, type SimTraceEvent } from '../../../lib/sim/types';
 
 /* ==========================================================================
  * Battle Replay planning
@@ -97,6 +97,12 @@ export interface ReplayBeat {
   dodge: boolean;
   approx: boolean;
   note: string | null;
+  /** Causal control modifier actually applied to this beat (Confusion / Blind), if any. */
+  causalKind: 'confused' | 'blind' | null;
+  /** True when this beat opens an enemy action phase within its turn (first enemy action after allies). */
+  enemyTurnStart: boolean;
+  /** True while the active action phase of this turn is the enemy's. */
+  enemyPhase: boolean;
   wave: number | null;
   /** Base duration at 1x, already divided by replay speed and clamped. */
   durationMs: number;
@@ -190,6 +196,8 @@ export interface ReplayPlan {
   turnOrder: Record<number, string[]>;
   stats: ReplayStats;
   truncated: boolean;
+  /** Event cap recorded on the source trace (default 1200 for legacy traces). */
+  traceLimit: number;
 }
 
 /* --------------------------------------------------------------------------
@@ -340,6 +348,25 @@ function beatToneOf(ev: SimTraceEvent, isHeal: boolean): ReplayBeatTone {
 function fmtAmount(n: number): string {
   return Math.round(n).toLocaleString('en-US');
 }
+
+/** Detect a causal control annotation note emitted by the engine. */
+export function causalKindForNote(note: string | null | undefined): 'confused' | 'blind' | null {
+  if (!note) return null;
+  if (/^Confused\b/.test(note)) return 'confused';
+  if (/^Blinded\b/.test(note)) return 'blind';
+  return null;
+}
+
+/** Prefer the structured control field; fall back to the note text for older traces. */
+export function causalKindForEvent(ev: Pick<SimTraceEvent, 'note' | 'control'> | null | undefined): 'confused' | 'blind' | null {
+  if (!ev) return null;
+  if (ev.control === 'confused' || ev.control === 'blind') return ev.control;
+  return causalKindForNote(ev.note);
+}
+
+const PHASE_SWITCH_KINDS = new Set<SimTraceEvent['kind']>([
+  'attack', 'cast', 'other', 'summon', 'extraTurn', 'timeline',
+]);
 
 function describeBeat(ev: SimTraceEvent, actorName: string, targetName: string | null, tone: ReplayBeatTone, isHeal: boolean): string {
   const actor = actorName || 'System';
@@ -548,6 +575,9 @@ export function buildReplayPlan(trace: SimTrace | null | undefined, opts: BuildR
   const speed = normalizeReplaySpeed(opts.speed ?? 1);
   const events = Array.isArray(trace?.events) ? trace!.events : [];
   const truncated = trace?.truncated === true;
+  const traceLimit = typeof trace?.limit === 'number' && Number.isFinite(trace.limit) && trace.limit > 0
+    ? Math.floor(trace.limit)
+    : SIM_TRACE_MAX_EVENTS;
 
   if (!trace || events.length === 0) {
     return {
@@ -564,6 +594,7 @@ export function buildReplayPlan(trace: SimTrace | null | undefined, opts: BuildR
       turnOrder: {},
       stats: emptyStats(),
       truncated,
+      traceLimit,
     };
   }
 
@@ -679,6 +710,8 @@ export function buildReplayPlan(trace: SimTrace | null | undefined, opts: BuildR
   let approxis = 0;
   let critFlagged = 0;
   let critEvents = 0;
+  let phaseTurn = -1;
+  let lastPhaseActorSide: 'ally' | 'enemy' | null = null;
 
   for (let i = 0; i < events.length; i += 1) {
     const ev = events[i]!;
@@ -881,10 +914,27 @@ export function buildReplayPlan(trace: SimTrace | null | undefined, opts: BuildR
       ?? null;
 
     const targetSide: ReplayBeat['targetSide'] = target?.side ?? ev.targetSide ?? null;
+    const beatTurn = Number.isFinite(ev.turn) && ev.turn > 0 ? Math.floor(ev.turn) : 1;
+    if (beatTurn !== phaseTurn) {
+      phaseTurn = beatTurn;
+      lastPhaseActorSide = null;
+    }
+    let enemyTurnStart = false;
+    if (PHASE_SWITCH_KINDS.has(ev.kind) && (actor?.side === 'ally' || actor?.side === 'enemy')) {
+      if (actor.side === 'enemy' && lastPhaseActorSide !== 'enemy') enemyTurnStart = true;
+      lastPhaseActorSide = actor.side;
+    } else if (!actor && ev.actorSide === 'enemy' && PHASE_SWITCH_KINDS.has(ev.kind)) {
+      if (lastPhaseActorSide !== 'enemy') enemyTurnStart = true;
+      lastPhaseActorSide = 'enemy';
+    }
+    const enemyPhase = enemyTurnStart || lastPhaseActorSide === 'enemy';
+    const causalKind = causalKindForEvent(ev);
+    const baseLabel = describeBeat(ev, actorName, targetName, tone, isHeal);
+    const label = causalKind && ev.note ? `${baseLabel} — ${ev.note}` : baseLabel;
     const beat: ReplayBeat = {
       index: i,
       seq: ev.seq,
-      turn: Number.isFinite(ev.turn) && ev.turn > 0 ? Math.floor(ev.turn) : 1,
+      turn: beatTurn,
       kind: ev.kind,
       tone,
       event: ev,
@@ -907,12 +957,15 @@ export function buildReplayPlan(trace: SimTrace | null | undefined, opts: BuildR
       dodge,
       approx,
       note: ev.note ?? null,
+      causalKind,
+      enemyTurnStart,
+      enemyPhase,
       wave,
       durationMs: beatDurationMs(ev.kind, speed),
       hpAfter,
       deadAfter,
       statusEvents,
-      label: describeBeat(ev, actorName, targetName, tone, isHeal),
+      label,
     };
     beats.push(beat);
   }
@@ -961,6 +1014,7 @@ export function buildReplayPlan(trace: SimTrace | null | undefined, opts: BuildR
     turnOrder,
     stats,
     truncated,
+    traceLimit,
   };
 }
 

@@ -62,14 +62,12 @@ export function SpecSeal({
   const text = String(abbr ?? '').trim().slice(0, 4).toUpperCase();
   const fontSize = text.length <= 1 ? 30 : text.length === 2 ? 24 : text.length === 3 ? 19.5 : 15.5;
   const label = title ?? (name ? (text ? `${name} \u2014 ${text}` : name) : text ? `Specialization seal ${text}` : 'Specialization seal');
-  const tooltip = title ?? name;
   return (
     <span
       className={cx('motion-glyph', 'motion-seal', active && 'is-active', className)}
       style={{ width: px, height: px }}
       role="img"
       aria-label={label}
-      title={tooltip}
     >
       <span className="motion-seal-crest" key={animateKey ?? 'seal'}>
         <svg viewBox="0 0 100 100" width={px} height={px} aria-hidden="true" focusable="false">
@@ -535,7 +533,6 @@ export function InkSaveSigil({
     <span
       className={cx('motion-glyph', 'ink-save-sigil', `is-${safeState}`, className)}
       style={{ width: px, height: px }}
-      title={ariaHidden ? undefined : aria}
       {...a11y}
     >
       <svg key={safeState} viewBox="0 0 24 24" width={px} height={px} aria-hidden="true" focusable="false">
@@ -584,7 +581,6 @@ export function OrderBadge({ n, animateKey, className = '', label }: OrderBadgeP
       className={cx('motion-order-badge', className)}
       role="img"
       aria-label={aria}
-      title={aria}
     >
       <span key={animateKey ?? 'order'} className="motion-order-pop motion-order-badge-num" aria-hidden="true">
         {`#${num}`}
@@ -675,12 +671,12 @@ export interface AnointmentPipsProps {
   className?: string;
   /** Overrides the accessible label. */
   label?: string;
-  /** Tooltip text override. */
+  /** @deprecated Native `title` is never emitted; accepted for compatibility. */
   title?: string;
 }
 
 export function AnointmentPips({
-  count, cap, bonus = 0, size = 8, className = '', label, title,
+  count, cap, bonus = 0, size = 8, className = '', label,
 }: AnointmentPipsProps) {
   const n = Math.max(0, Math.floor(finiteOr(count, 0)));
   const c = Math.max(0, Math.floor(finiteOr(cap, 0)));
@@ -690,7 +686,6 @@ export function AnointmentPips({
   const pipSize = Math.max(4, Math.min(24, positiveSize(size, 8)));
   const summary = `${n} of ${c} Anointments${b > 0 ? ` (${b} bonus slot${b === 1 ? '' : 's'})` : ''}${over > 0 ? `, ${over} over cap` : ''}`;
   const aria = label ?? `Anointments: ${summary}`;
-  const tooltip = title ?? summary;
   const style = { '--pip-size': `${pipSize}px` } as CSSProperties;
   return (
     <span
@@ -698,7 +693,6 @@ export function AnointmentPips({
       style={style}
       role="img"
       aria-label={aria}
-      title={tooltip}
     >
       {Array.from({ length: total }, (_, i) => {
         const filled = i < n;
@@ -752,7 +746,6 @@ export function PrintSeal({
       style={{ width: px, height: px }}
       role="img"
       aria-label={aria}
-      title={aria}
     >
       <svg viewBox="0 0 100 100" width={px} height={px} aria-hidden="true" focusable="false">
         <defs>

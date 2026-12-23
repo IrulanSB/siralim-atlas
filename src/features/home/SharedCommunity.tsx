@@ -26,7 +26,6 @@ import {
   sharedRevisionNumber,
   tagLabel,
   voteBreakdown,
-  voteTooltip,
   type VoteView,
 } from './communityHelpers';
 
@@ -47,7 +46,7 @@ export function VoteBadge({
 }) {
   if (!vote) {
     return (
-      <span className={`vote-badge is-empty${className ? ` ${className}` : ''}`} title="No votes yet" aria-label="No votes yet">
+      <span className={`vote-badge is-empty${className ? ` ${className}` : ''}`} aria-label="No votes yet">
         —
       </span>
     );
@@ -59,7 +58,6 @@ export function VoteBadge({
     : net < 0
       ? `▼ ${formatNumber(Math.abs(net))}`
       : '0';
-  const tooltip = voteTooltip(vote);
   const classes = `vote-badge ${tone}${vote.stale ? ' is-stale' : ''}${onClick ? ' is-clickable' : ''}${className ? ` ${className}` : ''}`;
   const inner = (
     <>
@@ -67,21 +65,23 @@ export function VoteBadge({
       {vote.stale ? <span className="vote-stale-dot" aria-hidden="true" /> : null}
     </>
   );
+  const signedNet = net > 0 ? `+${net}` : String(net);
+  const sourceLabel = vote.source === 'snapshot' ? 'snapshot counts' : 'live votes';
+  const accessibleLabel = `Votes: Net ${signedNet} · Up ${vote.up} · Down ${vote.down} · Total ${vote.total} · ${sourceLabel}${vote.stale ? ' · stale cached counts' : ''}${onClick ? '. Open details.' : ''}`;
   if (onClick) {
     return (
       <button
         type="button"
         className={classes}
         onClick={onClick}
-        title={tooltip}
-        aria-label={`Votes: net ${net}, up ${vote.up}, down ${vote.down}. Open details.`}
+        aria-label={accessibleLabel}
       >
         {inner}
       </button>
     );
   }
   return (
-    <span className={classes} title={tooltip} aria-label={`Votes: net ${net}, up ${vote.up}, down ${vote.down}`}>
+    <span className={classes} aria-label={accessibleLabel}>
       {inner}
     </span>
   );
@@ -97,7 +97,6 @@ export function ReactionBreakdown({ vote, className = '' }: { vote: VoteView | n
           className={`vote-react${entry.count > 0 ? ' has-count' : ' is-zero'}`}
           role="listitem"
           key={entry.field}
-          title={`${entry.label}: ${formatNumber(entry.count)}`}
         >
           <span className="vote-react-emoji" aria-hidden="true">{entry.emoji}</span>
           <span className="vote-react-label">{entry.label}</span>
@@ -128,11 +127,9 @@ export function RevisionBadge({ rec }: { rec: SharedBuildRecord }) {
   const revision = sharedRevisionNumber(rec);
   const supersedes = typeof rec.supersedes === 'string' && rec.supersedes.trim() ? rec.supersedes.trim() : '';
   return (
-    <span
-      className="shared-rev-tag"
-      title={`Published revision ${revision}${supersedes ? ` · supersedes ${supersedes}` : ''}`}
-    >
+    <span className="shared-rev-tag">
       <History size={10} aria-hidden="true" /> Revision {revision}
+      {supersedes ? <span className="sr-only"> · supersedes {supersedes}</span> : null}
     </span>
   );
 }
@@ -182,14 +179,10 @@ export function revisionTimelineFor(rec: SharedBuildRecord): RevisionTimelineEnt
 export function RevisionTimeline({ rec }: { rec: SharedBuildRecord }) {
   const entries = revisionTimelineFor(rec);
   if (entries.length === 0) return null;
-  const supersedes = typeof rec.supersedes === 'string' && rec.supersedes.trim() ? rec.supersedes.trim() : '';
   return (
     <section className="shared-section rev-timeline" aria-label="Revision timeline">
       <div className="rev-timeline-head">
         <h3>Revision timeline</h3>
-        <span className="rev-timeline-meta">
-          Current v{sharedRevisionNumber(rec)}{supersedes ? ` · supersedes ${supersedes}` : ''}
-        </span>
       </div>
       <ol className="rev-timeline-list">
         {entries.map((entry) => (
@@ -258,7 +251,7 @@ export function PendingRow({ item, index, position, onDetails }: PendingRowProps
   const partyCount = tiles
     ? tiles.filter((tile) => tile.name).length
     : (typeof preview?.partyCount === 'number' && Number.isFinite(preview.partyCount) ? preview.partyCount : 0);
-  const bylineTooltip = `Submitted by ${credit} · ${createdLabel} · ${idLabel}`;
+  const extraTags = tags.slice(2);
   return (
     <article
       className="hl-row hl-tr hl-shared-row hl-pending-row"
@@ -272,23 +265,23 @@ export function PendingRow({ item, index, position, onDetails }: PendingRowProps
             type="button"
             className="lib-row-name hl-name-link"
             onClick={() => onDetails(item)}
-            title="Open submission details"
           >
             {title}
           </button>
         ) : (
-          <Link to={`/shared/${encodeURIComponent(key)}`} className="lib-row-name hl-name-link" title="Open submission details">
+          <Link to={`/shared/${encodeURIComponent(key)}`} className="lib-row-name hl-name-link">
             {title}
           </Link>
         )}
-        <span className={`review-badge is-${status.id}`} title={`Submission ${idLabel} · ${status.label}`}>
+        <span className={`review-badge is-${status.id}`}>
           <ShieldCheck size={10} aria-hidden="true" /> {status.label}
+          <span className="sr-only"> · submission {idLabel}</span>
         </span>
-        {preview?.experimental && <span className="shared-exp-tag" title="Experimental submission">Experimental</span>}
+        {preview?.experimental && <span className="shared-exp-tag">Experimental</span>}
       </div>
 
       <div className="hl-cell hl-col-byline" role="cell">
-        <span className="lib-byline hl-byline-inner pending-byline" title={bylineTooltip}>
+        <span className="lib-byline hl-byline-inner pending-byline">
           {spec.iconId ? (
             <GameIcon kind="spec" id={spec.iconId} size={14} label={spec.name} />
           ) : null}
@@ -305,15 +298,13 @@ export function PendingRow({ item, index, position, onDetails }: PendingRowProps
         {tiles ? (
           <>
             <MiniParty tiles={tiles} label={`In-review party: ${tiles.filter((t) => t.name).map((t) => t.name).join(', ')}`} />
-            <span
-              className={`shared-party-badge hl-party-count${partyCount < 6 ? ' is-partial' : ' is-full'}`}
-              title={partyCount < 6 ? `Partial party · ${partyCount}/6 creatures` : `${partyCount}/6 creatures`}
-            >
+            <span className={`shared-party-badge hl-party-count${partyCount < 6 ? ' is-partial' : ' is-full'}`}>
               {partyCount}/6
+              {partyCount < 6 ? <span className="sr-only"> · Partial party · {partyCount}/6 creatures</span> : null}
             </span>
           </>
         ) : (
-          <span className="pending-party-empty" title="No readable party preview">—</span>
+          <span className="pending-party-empty">—<span className="sr-only">No readable party preview</span></span>
         )}
       </div>
 
@@ -324,20 +315,21 @@ export function PendingRow({ item, index, position, onDetails }: PendingRowProps
       <div className="hl-cell hl-col-stage" role="cell">
         {stage && <span className={`stage-tag stage-${stage.className}`}>{stage.label}</span>}
         {rd != null && (
-          <span className="depth-tag" title="Reported Realm Depth">RD {rd}</span>
+          <span className="depth-tag"><span className="sr-only">Reported Realm Depth </span>RD {rd}</span>
         )}
         {tags.length > 0 && (
           <span className="shared-tags-inline">
             {tags.slice(0, 2).map((label) => <span className="shared-tag" key={label}>{label}</span>)}
             {tags.length > 2 && (
-              <span className="shared-tag shared-tag-more" title={tags.slice(2).join(', ')}>
+              <span className="shared-tag shared-tag-more">
                 +{tags.length - 2}
+                {extraTags.length > 0 ? <span className="sr-only"> {extraTags.join(', ')}</span> : null}
               </span>
             )}
           </span>
         )}
         {!preview && item.parseError && (
-          <span className="shared-tag pending-parse-tag" title={item.parseError}>Unreadable packet</span>
+          <span className="shared-tag pending-parse-tag">Unreadable packet</span>
         )}
       </div>
 
@@ -346,7 +338,7 @@ export function PendingRow({ item, index, position, onDetails }: PendingRowProps
           <Link
             to={`/shared/${encodeURIComponent(key)}`}
             className="btn btn-sm btn-gold shared-open-link"
-            title={`Open ${title}`}
+            aria-label={`Open ${title}`}
           >
             Open <ArrowRight size={12} aria-hidden="true" />
           </Link>
@@ -391,7 +383,7 @@ export function PendingDetail({ item, index }: PendingDetailProps) {
         {preview?.experimental && <span className="shared-exp-tag">Experimental</span>}
         {stage && <span className={`stage-tag stage-${stage.className}`}>{stage.label}</span>}
         {rd != null && (
-          <span className="depth-tag" title="Reported Realm Depth">Tested RD {rd}</span>
+          <span className="depth-tag"><span className="sr-only">Reported Realm Depth </span>Tested RD {rd}</span>
         )}
       </div>
 

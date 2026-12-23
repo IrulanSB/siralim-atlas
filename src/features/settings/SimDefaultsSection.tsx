@@ -63,7 +63,7 @@ export function SimDefaultsSection({ refreshKey, onNotify }: SimDefaultsSectionP
         title="Sim & replay"
         titleId="settings-sim-heading"
         helper="Defaults for Numbers, Optimize and Compare."
-        tip="Pages keep one-off overrides for the current run. Replay speed applies to Battle Replay. Changes save on this device."
+        tip="Pages keep one-off overrides for the current run. Changes save on this device."
         actions={(
           <InlineConfirm
             label={<><RotateCcw size={13} aria-hidden="true" /> Restore defaults</>}

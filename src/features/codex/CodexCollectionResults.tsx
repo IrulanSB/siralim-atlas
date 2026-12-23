@@ -5,13 +5,12 @@
 import { Fragment, memo, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Star } from 'lucide-react';
-import { GameIcon } from '../../components/GameIcon';
 import { formatNumber } from '../../lib/format';
 import type { Material, ScenarioDef } from '../../lib/types';
-import { Highlight, CodexSourceChip } from './CodexBits';
+import { CodexGameIcon, Highlight, CodexSourceChip } from './CodexBits';
 import {
   MATERIAL_ACQUISITION_LABELS, SCENARIO_CATEGORIES, SCENARIO_CATEGORY_LABELS, SCENARIO_CATEGORY_TONES,
-  SCENARIO_POLICY_NOTES, SCENARIO_POLICY_TONES, isScenarioSimulatable, materialAcquisition,
+  SCENARIO_POLICY_TONES, isScenarioSimulatable, materialAcquisition,
   materialSourceTone, scenarioCategoryShortLabel, scenarioSourceTone, sourceLabelForTone,
   statsPolicyLabel, summarizeScenarioEnemies, simulateScenarioHref,
 } from './codexCollections';
@@ -19,7 +18,7 @@ import type { DetailRef } from './codexUtils';
 
 function FavMark() {
   return (
-    <span className="codex-fav-ind" title="Favorite">
+    <span className="codex-fav-ind">
       <Star size={12} fill="currentColor" aria-hidden="true" />
       <span className="sr-only">Favorite</span>
     </span>
@@ -54,7 +53,7 @@ function IngredientResultsInner({ items, tokens, favorites, onOpen }: Ingredient
             aria-label={`Open trait material ${material.name}`}
           >
             <span className="codex-material-glyph" aria-hidden="true">
-              <GameIcon kind="material" id={material.id} size={30} label={material.name} />
+              <CodexGameIcon kind="material" id={material.id} size={30} label={material.name} />
             </span>
             <span className="codex-material-body">
               <span className="codex-row-top">
@@ -69,7 +68,6 @@ function IngredientResultsInner({ items, tokens, favorites, onOpen }: Ingredient
                 <CodexSourceChip
                   tone={tone}
                   label={sourceLabelForTone(tone)}
-                  title="Source label derived from acquisition claims"
                 />
               </span>
             </span>
@@ -149,7 +147,6 @@ function ScenarioResultsInner({
                       {favorite && <FavMark />}
                       <span
                         className={`mini-tag codex-readiness${policyTone ? ` ${policyTone}` : ''}`}
-                        title={SCENARIO_POLICY_NOTES[policy]}
                       >
                         {statsPolicyLabel(policy)}
                       </span>
@@ -190,7 +187,6 @@ function ScenarioResultsInner({
                     <Link
                       to={href}
                       className="btn btn-sm btn-gold codex-simulate-btn"
-                      title="Open this scenario in Numbers for your latest build"
                     >
                       Simulate <span aria-hidden="true">&rarr;</span>
                     </Link>
@@ -198,7 +194,7 @@ function ScenarioResultsInner({
                     <span
                       className="btn btn-sm codex-simulate-btn is-disabled"
                       aria-disabled="true"
-                      title={simulateDisabledReason}
+                      aria-label={`Simulate — ${simulateDisabledReason}`}
                     >
                       Simulate <span aria-hidden="true">&rarr;</span>
                     </span>

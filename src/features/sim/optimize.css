@@ -167,7 +167,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  max-height: max(300px, calc(100vh - var(--workspace-h, 34px) - 14px));
+  max-height: max(300px, calc(100vh - var(--workspace-h, 34px) - var(--header-h, 36px) - 74px));
 }
 .opt-config-scroll {
   display: flex;
@@ -559,45 +559,93 @@
 .opt-empty-hint { display: inline-block; max-width: 62ch; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
 .opt-empty-hint strong { color: var(--ink-soft); }
 
-/* Live stage progress panel */
+/* Live theatre: full-width stage above the layout + status row underneath.
+   On finish it collapses to a compact replay/summary strip above results. */
+.opt-stage-slot {
+  min-width: 0;
+  margin: 0 0 10px;
+  scroll-margin-top: calc(var(--workspace-h, 34px) + var(--header-h, 36px) + 8px);
+}
 .opt-progress.opt-orb-panel.opt-live-panel {
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: stretch;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 8px 10px 9px;
   border: 1px solid var(--obs-gold-line);
   border-radius: var(--radius-sm);
   background: var(--panel);
   overflow: hidden;
+  scroll-margin-top: calc(var(--workspace-h, 34px) + var(--header-h, 36px) + 8px);
 }
-.opt-orb-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 5px; justify-content: center; }
-.opt-orb-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
-.opt-orb-head .obs-kicker { font-size: 11px; letter-spacing: 0.1em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.opt-orb-head .obs-kicker { color: var(--gold); }
+.opt-live-stage { display: flex; flex-direction: column; width: 100%; min-width: 0; }
+.opt-replay-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--gold);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  scroll-margin-top: calc(var(--workspace-h, 34px) + var(--header-h, 36px) + 8px);
+}
+.opt-replay-strip-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1px 10px; min-width: 0; flex: 1 1 220px; }
+.opt-replay-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+  line-height: 1.3;
+}
+.opt-replay-title { font-family: var(--font-display); font-size: 13px; font-weight: 700; color: var(--ink); line-height: 1.25; }
+.opt-replay-meta { font-size: 11.5px; color: var(--muted); line-height: 1.35; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.opt-replay-stage-btn.btn { height: 30px; min-height: 30px; padding: 0 10px; font-size: 11.5px; gap: 5px; }
+.opt-orb-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "head head"
+    "phase phase"
+    "bar bar"
+    "note actions";
+  gap: 5px 12px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.opt-orb-head { grid-area: head; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.opt-orb-head .obs-kicker { font-size: 11px; letter-spacing: 0.1em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gold); }
 .opt-orb-pct {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 21px;
+  font-size: 19px;
   font-weight: 700;
   line-height: 1;
   color: var(--gold-bright);
   font-variant-numeric: tabular-nums;
 }
-.opt-progress-phase { margin: 0; font-size: 12px; color: var(--ink-soft); line-height: 1.4; overflow-wrap: anywhere; }
+.opt-progress-phase { grid-area: phase; margin: 0; font-size: 12.5px; color: var(--ink-soft); line-height: 1.45; overflow-wrap: anywhere; }
 .opt-progress-phase strong { color: var(--ink); font-weight: 650; }
 .opt-orb-bar {
+  grid-area: bar;
   display: block;
-  height: 4px;
+  height: 5px;
   margin: 0;
   border-radius: 1px;
   background: #262c25;
   overflow: hidden;
 }
 .opt-orb-bar > span { display: block; height: 100%; border-radius: 1px; background: var(--gold); transition: width 120ms linear; }
-.opt-orb-note { margin: 0 !important; font-size: 11px !important; line-height: 1.4 !important; color: var(--muted); overflow-wrap: anywhere; }
-.opt-progress-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.opt-orb-note { grid-area: note; margin: 0 !important; font-size: 11px !important; line-height: 1.4 !important; color: var(--muted); overflow-wrap: anywhere; }
+.opt-progress-actions { grid-area: actions; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 0; }
 .opt-progress-actions .btn { height: 30px; min-height: 30px; padding: 0 10px; font-size: 11.5px; gap: 5px; }
 .opt-spin { animation: opt-spin 0.9s linear infinite; }
 @keyframes opt-spin { to { transform: rotate(360deg); } }
@@ -1496,18 +1544,49 @@
   .cnp-tabs .scn-tab { padding: 6px 8px; font-size: 11.5px; }
 }
 
-/* Match the live stage's <=720px stacked sizing (stage root becomes 168px tall / 100% wide). */
-@media (max-width: 720px) {
-  .opt-live-panel.opt-progress.opt-orb-panel {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    padding: 8px 9px;
+/* Desktop theatre stage: full workspace width, 240–340px tall, never shrinks
+   against the status copy or the config rail. */
+@media (min-width: 721px) {
+  .opt-live-panel .ols {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: none;
+    height: clamp(240px, 34vh, 340px);
+    grid-template-rows: 20px 30px 20px minmax(0, 1fr) 18px;
+    row-gap: 4px;
+    padding: 6px 10px;
   }
-  .opt-live-panel > .ols { width: 100%; max-width: 100%; }
-  .opt-orb-body { width: 100%; }
-  .opt-orb-pct { font-size: 22px; }
+}
+
+/* Phone: stacked readable stage with status row underneath. */
+@media (max-width: 720px) {
+  .opt-stage-slot { margin-bottom: 8px; }
+  .opt-live-panel.opt-progress.opt-orb-panel {
+    gap: 7px;
+    padding: 7px 8px 8px;
+  }
+  .opt-live-panel .ols { width: 100%; max-width: 100%; }
+  .opt-orb-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "head"
+      "phase"
+      "bar"
+      "note"
+      "actions";
+    gap: 5px;
+  }
+  .opt-orb-pct { font-size: 20px; }
+  .opt-progress-phase {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+  .opt-progress-actions { justify-content: stretch; }
   .opt-progress-actions .btn { height: 36px; min-height: 36px; font-size: 12px; flex: 1 1 auto; }
+  .opt-replay-strip { padding: 6px 8px; }
+  .opt-replay-stage-btn.btn { height: 36px; min-height: 36px; font-size: 12px; flex: 0 0 auto; }
 }
 
 @media (max-width: 680px) {
@@ -1518,12 +1597,19 @@
   .opt-runbar-action { width: 100%; }
   .opt-run-btn.btn { width: 100%; height: 40px; min-height: 40px; font-size: 13px; }
   .opt-run-status { width: 100%; height: 38px; }
-  .opt-mobile-switch { position: sticky; top: calc(var(--workspace-h, 34px) + var(--header-h, 36px) + 2px); z-index: 12; }
+  .opt-mobile-switch { position: sticky; top: calc(var(--workspace-h, 34px) + var(--header-h, 36px) + 2px); z-index: 12; margin-bottom: 8px; }
   .opt-mobile-tab { min-height: 40px; height: 40px; font-size: 12px; }
+  /* Sticky switch (~48px tall + 8px gap) sits above scroll targets so it never overlaps them. */
+  .opt-stage-slot,
+  .opt-live-panel,
+  .opt-replay-strip,
+  .opt-results {
+    scroll-margin-top: calc(var(--workspace-h, 34px) + var(--header-h, 36px) + 58px);
+  }
 
   .optimize-page .opt-layout { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
   .opt-config { position: static; top: auto; max-height: none; overflow: visible; order: 1; width: 100%; }
-  .opt-results { order: 2; width: 100%; scroll-margin-top: calc(var(--header-h, 36px) + var(--workspace-h, 34px) + 8px); padding-bottom: 4px; }
+  .opt-results { order: 2; width: 100%; padding-bottom: 4px; }
   .opt-config-scroll { overflow: visible; padding-right: 0; padding-bottom: 0; }
   .opt-section { padding: 9px; }
   .opt-section h2 { font-size: 11.5px; }
@@ -1542,8 +1628,10 @@
   .opt-advanced-actions .btn { height: 34px; min-height: 34px; }
 
   .opt-result-head, .opt-block { padding: 8px 9px; }
-  .opt-head-top { flex-direction: column; align-items: stretch; }
+  .opt-head-top { flex-direction: column; align-items: stretch; gap: 6px; }
+  .opt-head-titles { flex: 0 1 auto; width: 100%; gap: 4px; }
   .opt-head-title { font-size: 17px; }
+  .opt-head-chips { gap: 3px; }
   .opt-actions-row { width: 100%; }
   .opt-actions-row > .btn, .opt-actions-row > .opt-export-menu { flex: 1 1 140px; }
   .opt-actions-row > .opt-export-menu > .btn { width: 100%; }
@@ -1552,7 +1640,8 @@
   .opt-export-pop { left: 0; right: 0; top: calc(100% + 4px); min-width: 0; }
   .opt-export-pop button { min-height: 36px; font-size: 12px; }
 
-  .opt-live-panel.opt-progress.opt-orb-panel { gap: 8px; padding: 8px 9px; }
+  .opt-live-panel.opt-progress.opt-orb-panel { gap: 7px; padding: 7px 8px 8px; }
+  .opt-progress-phase { font-size: 12.5px; }
 
   .opt-delta-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
   .opt-delta-tile { padding: 7px 8px; }
