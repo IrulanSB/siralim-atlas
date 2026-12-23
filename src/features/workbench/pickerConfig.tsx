@@ -160,6 +160,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
         selectedId: slot.artifactTraitId,
         quickFilters,
         recentKey,
+        allowClear: true,
         contextBanner: (
           <div className="wb-pick-context">
             <span>
@@ -193,6 +194,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
         items,
         selectedId: slot.artifact.statSlots[req.index] ?? null,
         recentKey,
+        allowClear: true,
         contextBanner: (
           <div className="wb-pick-context">
             <span><strong>{rule?.label ?? `Stat Slot ${ROMAN[req.index] ?? req.index + 1}`}</strong> · {unlocked ? 'Unlocked' : `Locked — needs Artifact tier ${rule?.tier ?? tierRules.statSlotTiers[req.index] ?? 3}`}</span>
@@ -223,6 +225,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
         items,
         selectedId: slot.artifact.trickSlots[req.index] ?? null,
         recentKey,
+        allowClear: true,
         contextBanner: (
           <div className="wb-pick-context">
             <span><strong>{rule?.label ?? `Trick Slot ${ROMAN[req.index] ?? req.index + 1}`}</strong> · {unlocked ? 'Unlocked' : `Locked — needs Artifact tier ${rule?.tier ?? tierRules.trickSlotTiers[req.index] ?? 5}`}</span>
@@ -276,6 +279,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
         placeholder: cfg.placeholder ?? 'Search spells by name, class, effect or source…',
         items,
         selectedId: slot.artifact.spellSlotId,
+        allowClear: true,
         quickMode: cfg.quickMode,
         quickFilters: cfg.quickFilters,
         facets: cfg.facets,
@@ -348,6 +352,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
         placeholder: cfg.placeholder ?? 'Search spells by name, class, effect or source…',
         items,
         selectedId: gem.spellId,
+        allowClear: true,
         quickMode: cfg.quickMode,
         quickFilters: cfg.quickFilters,
         facets: cfg.facets,
@@ -397,6 +402,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
         selectedId: gem.propertyIds[req.propIndex] ?? null,
         quickFilters: [{ id: 'not-in-gem', label: 'Not in this gem', match: (it) => !inGem.has(it.id) }],
         recentKey,
+        allowClear: true,
         contextBanner: (
           <div className="wb-pick-context">
             <span>
@@ -414,6 +420,21 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
       if (partyTraitIds.size > 0) {
         quickFilters.push({ id: 'party-traits', label: 'Party traits', title: 'Innate or fused traits of creatures in this party', match: (it) => partyTraitIds.has(it.id) });
       }
+      const otherNetherTraits = new Set<string>();
+      build.party.forEach((s, si) => {
+        if (!s.nether?.enabled) return;
+        s.nether.traitIds.forEach((tid, k) => {
+          if (!tid) return;
+          if (si === req.slotIndex && k === req.index) return;
+          otherNetherTraits.add(tid);
+        });
+      });
+      quickFilters.push({
+        id: 'not-in-other-nether',
+        label: 'Not in other Nether slots',
+        title: 'Traits not already listed in another Nether Stone slot',
+        match: (it) => !otherNetherTraits.has(it.id),
+      });
       quickFilters.push({ id: 'not-on-creature', label: 'Not on creature', match: (it) => !activeMap.has(it.id) });
       return {
         title: `Nether Stone · Trait ${req.index + 1} (random roll)`,
@@ -423,6 +444,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
         selectedId: slot.nether.traitIds[req.index] ?? null,
         quickFilters,
         recentKey,
+        allowClear: true,
         contextBanner: (
           <div className="wb-pick-context">
             <span><strong>Nether Stone trait roll {req.index + 1}</strong> · random target, not a guarantee</span>
@@ -461,6 +483,7 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
         placeholder: cfg.placeholder ?? 'Search spells by name, class, effect or source…',
         items: cfg.items,
         selectedId: currentSpellId,
+        allowClear: true,
         quickMode: cfg.quickMode,
         quickFilters: cfg.quickFilters,
         facets: cfg.facets,
@@ -474,6 +497,62 @@ export function describePicker(req: PickerRequest, build: Build, data: AppData, 
             <span className="wb-pick-context-note">The bearer is treated as the caster; class restrictions are not checked for Nether Stone spells.</span>
           </div>
         ),
+      };
+    }
+    case 'teamRelic': {
+      const usedRelics = new Set(build.relics.filter((r) => r.relicId && r.id !== req.planId).map((r) => r.relicId!));
+      const currentPlan = req.planId ? build.relics.find((r) => r.id === req.planId) ?? null : null;
+      const relicRules = data.rules.relicRules;
+      const items: PickerItem[] = data.relics.map((r) => {
+        const sorted = [...r.ranks].sort((a, b) => a.rank - b.rank);
+        const badges: PickerBadge[] = [{ label: `${r.ranks.length} effects`, tone: 'gold' }];
+        if (usedRelics.has(r.id)) badges.push({ label: 'Already attuned', tone: 'warning' });
+        return {
+          id: r.id,
+          title: r.name,
+          subtitle: `${r.title} · ${r.god} · ${r.statBonus}`,
+          description: sorted.slice(0, 3).map((x) => `Rank ${x.rank}: ${x.text}`).join(' · '),
+          badges,
+          meta: `+${relicRules.statBonusPerRankPct}% ${r.statBonus}/rank`,
+          searchText: `${r.name} ${r.title} ${r.god} ${r.statBonus} ${r.ranks.map((x) => x.text).join(' ')}`,
+        };
+      });
+      return {
+        title: currentPlan ? 'Change Relic' : 'Add Relic',
+        subtitle: `${data.relics.length} relics · awaken ${formatNumber(relicRules.unlockCostPiety)} Piety`,
+        placeholder: 'Search relics by name, god, stat or effect…',
+        items,
+        selectedId: currentPlan?.relicId ?? null,
+        recentKey: 'wb-team-relic',
+        allowClear: true,
+      };
+    }
+    case 'teamCard': {
+      const items: PickerItem[] = data.cards.map((c) => {
+        const tiers = [...c.tiers].sort((a, b) => a.tier - b.tier);
+        const target = build.cardTargets[c.id] ?? 0;
+        const badges: PickerBadge[] = [{ label: `${tiers.length} tiers`, tone: 'neutral' }];
+        if (target > 0) badges.push({ label: `Target Tier ${target}`, tone: 'gold' });
+        return {
+          id: c.id,
+          title: `${c.family} cards`,
+          subtitle: tiers.every((t) => t.required > 0)
+            ? `Tiers at ${tiers.map((t) => t.required).join(' / ')} cards`
+            : `Tier counts: ${tiers.map((t) => (t.required > 0 ? t.required : 'unlisted')).join(' / ')}`,
+          description: tiers.map((t) => `Tier ${t.tier}: ${t.text}`).join(' · '),
+          badges,
+          meta: target > 0 ? `Tier ${target}` : undefined,
+          searchText: `${c.family} cards ${tiers.map((t) => t.text).join(' ')}`,
+        };
+      });
+      return {
+        title: 'Add Card',
+        subtitle: `${data.cards.length} card sets · selecting a set targets Tier I`,
+        placeholder: 'Search card sets by family or effect…',
+        items,
+        selectedId: null,
+        recentKey: 'wb-team-card',
+        allowClear: true,
       };
     }
     default:

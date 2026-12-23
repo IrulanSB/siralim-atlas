@@ -293,7 +293,7 @@ export function ReplayPanel({
   };
 
   const showRng = showRngSwitch ?? Boolean(result);
-  const showAssumptionBlock = showAssumptions ?? Boolean(result);
+  const showAssumptionBlock = showAssumptions ?? false;
   const cov = coverageCounts(result);
   const heading = title === undefined ? 'Battle replay' : title;
   const regionLabel = typeof heading === 'string' && heading ? `${heading} — simulated sequence` : 'Simulated battle replay';
@@ -329,9 +329,6 @@ export function ReplayPanel({
               <FlaskConical size={11} aria-hidden="true" />
               Simulated
             </span>
-            {result && (
-              <span className="replay-mode-line">{replayModeDescription(activeRng)}</span>
-            )}
             {subtitle && <span className="replay-subtitle">{subtitle}</span>}
           </div>
         </div>
@@ -384,7 +381,6 @@ export function ReplayPanel({
             plan={plan}
             beatIndex={safeIndex}
             playing={playing}
-            onPlayToggle={togglePlay}
           />
           <ReplayControls
             plan={plan}
@@ -406,16 +402,16 @@ export function ReplayPanel({
               {currentBeat?.note && <span className="replay-source">Note: {currentBeat.note}</span>}
               {plan.approxCount > 0 && (
                 <span className="replay-approx-summary" title="Approximate modeling">
-                  <i aria-hidden="true" /> {plan.approxCount} approximate event{plan.approxCount === 1 ? '' : 's'}
+                  <i aria-hidden="true" /> {plan.approxCount} approx
                 </span>
               )}
-              {plan.truncated && <span className="replay-approx-summary">Trace truncated at the event cap.</span>}
+              {plan.truncated && <span className="replay-approx-summary">Truncated</span>}
             </div>
             {showAssumptionBlock && result && (
               <details className="replay-assumptions">
                 <summary>
                   <Info size={13} aria-hidden="true" />
-                  Assumptions &amp; modeled coverage ({assumptions.length})
+                  Assumptions &amp; coverage ({assumptions.length})
                 </summary>
                 <div className="replay-assumptions-body">
                   {cov && (
@@ -423,7 +419,6 @@ export function ReplayPanel({
                       <span className="replay-cov-chip is-exact">Exact {cov.exact} · {pct(cov.exact, cov.total)}</span>
                       <span className="replay-cov-chip is-approx">Approx {cov.approx} · {pct(cov.approx, cov.total)}</span>
                       <span className="replay-cov-chip is-unmodeled">Unmodeled {cov.unmodeled} · {pct(cov.unmodeled, cov.total)}</span>
-                      <span className="replay-cov-note">Coverage is diagnostic only; it does not change damage or outcomes.</span>
                     </div>
                   )}
                   {assumptions.length === 0 ? (

@@ -4,6 +4,7 @@ import { deriveParty } from './derive';
 import { simulate } from './engine';
 import { SPELL_TIERS } from './assumptions';
 import { DEBUFF_STATUS_IDS } from './statusRegistry';
+import { consistencyOf } from './metrics';
 import type { EnemyBenchmarkDefinition, OptimizerBenchmarkMetrics, OptimizerBenchmarkResult, OptimizerScoreComponent } from './optimizerTypes';
 import type { CoverageSummary, CoverageTierCounts, ScenarioEnemySpec, SimMetrics, SimOptions } from './types';
 import { DEFAULT_GOALS } from './types';
@@ -226,9 +227,7 @@ export function benchmarkMetricsFromRuns(args: {
   const worstDamage = cap(worst.totalDamage);
   const rawDamage = Math.max(0, expected.rawDamage ?? expected.totalDamage);
   const overkillDamage = Math.max(0, expected.overkillDamage ?? (isClear ? Math.max(0, rawDamage - targetHp) : 0));
-  const consistencyPct = expected.totalDamage > 0
-    ? Math.max(0, Math.min(100, Math.round((worst.totalDamage / expected.totalDamage) * 100)))
-    : 0;
+  const consistencyPct = consistencyOf(expected.totalDamage, worst.totalDamage).pct;
   const controlRaw = isClear ? controlRawFrom(expected) : 0;
   const controlQuality = isClear ? controlQualityFrom(controlRaw) : 0;
   const clearTurns = isClear ? (expected.clearTurns ?? expected.ttkTurns ?? null) : null;

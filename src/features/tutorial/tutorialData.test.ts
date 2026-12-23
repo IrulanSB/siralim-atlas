@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CUT_IDS, CUT_SHORT_TAGLINES, DEFAULT_CUT, EXTERNAL_LINKS, QUICK_START_STEPS, TIMELINE,
-  chapterAtTime, chapterById, clampSeek, downloadsForCut, formatBytes, formatTime, getCut, isCutId, mediaUrl,
-  parseCutParam, resolveTutorialQuery, sanitizeTutorialRoute, transcriptLineCount, tutorialHref,
+  CHAPTERS, EXTERNAL_LINKS, QUICK_START_STEPS, SANITIZED_TIMELINE, STEP_TUTORIALS, TIMELINE, TUTORIAL_ROUTES,
+  chapterAtTime, chapterById, clampSeek, downloadsForTimeline, formatBytes, formatTime, isAllowedTutorialRoute,
+  mediaUrl, resolveTutorialQuery, sanitizeTutorialRoute, transcriptLineCount, tutorialHref,
 } from './tutorialData';
 
 describe('tutorial helpers', () => {
@@ -10,85 +10,58 @@ describe('tutorial helpers', () => {
     expect(formatTime(0)).toBe('0:00');
     expect(formatTime(59.99)).toBe('0:59');
     expect(formatTime(60)).toBe('1:00');
-    expect(formatTime(210)).toBe('3:30');
-    expect(formatTime(600)).toBe('10:00');
+    expect(formatTime(95)).toBe('1:35');
     expect(formatTime(-5)).toBe('0:00');
     expect(formatTime(Number.NaN)).toBe('0:00');
   });
 
-  it('parses cut aliases safely', () => {
-    expect(parseCutParam('full')).toBe('full');
-    expect(parseCutParam('complete')).toBe('full');
-    expect(parseCutParam('highlight')).toBe('highlight');
-    expect(parseCutParam('tour')).toBe('highlight');
-    expect(parseCutParam(null)).toBe(DEFAULT_CUT);
-    expect(parseCutParam('nonsense', 'full')).toBe('full');
-    expect(isCutId('full')).toBe(true);
-    expect(isCutId('other')).toBe(false);
-  });
-
   it('finds the chapter at a given time (start inclusive, end exclusive)', () => {
-    const chapters = getCut('full').chapters;
+    const chapters = CHAPTERS;
     const first = chapters[0];
     const second = chapters[1];
     expect(chapterAtTime(chapters, 0)?.id).toBe(first.id);
     expect(chapterAtTime(chapters, first.end - 0.01)?.id).toBe(first.id);
     expect(chapterAtTime(chapters, first.end)?.id).toBe(second.id);
-    expect(chapterAtTime(chapters, getCut('full').duration)?.id).toBe(chapters[chapters.length - 1].id);
+    expect(chapterAtTime(chapters, TIMELINE.duration)?.id).toBe(chapters[chapters.length - 1].id);
     expect(chapterAtTime(chapters, -3)?.id).toBe(first.id);
     expect(chapterAtTime([], 10)).toBeNull();
   });
 
   it('looks up chapters by id and clamps seeks', () => {
-    const chapters = getCut('highlight').chapters;
-    expect(chapterById(chapters, 'workbench')?.title).toMatch(/Sheet, traits & fusion/);
-    expect(chapterById(chapters, 'missing')).toBeNull();
-    expect(chapterById(chapters, null)).toBeNull();
-    expect(clampSeek(-10, 210)).toBe(0);
-    expect(clampSeek(500, 210)).toBeCloseTo(209.95, 5);
-    expect(clampSeek(30, 210)).toBe(30);
+    expect(chapterById(CHAPTERS, 'workbench')?.title).toMatch(/Workbench/);
+    expect(chapterById(CHAPTERS, 'missing')).toBeNull();
+    expect(chapterById(CHAPTERS, null)).toBeNull();
+    expect(clampSeek(-10, 95)).toBe(0);
+    expect(clampSeek(500, 95)).toBeCloseTo(94.95, 5);
+    expect(clampSeek(30, 95)).toBe(30);
     expect(clampSeek(12, Number.NaN)).toBe(12);
   });
 
-  it('builds tutorial deep links', () => {
-    expect(tutorialHref()).toBe('/tutorial?cut=highlight');
-    expect(tutorialHref('full')).toBe('/tutorial?cut=full');
-    expect(tutorialHref('full', 'compare')).toBe('/tutorial?cut=full&chapter=compare');
-    expect(tutorialHref('highlight', 'workbench')).toBe('/tutorial?cut=highlight&chapter=workbench');
+  it('builds single-video chapter deep links', () => {
+    expect(tutorialHref()).toBe('/tutorial');
+    expect(tutorialHref('workbench')).toBe('/tutorial?chapter=workbench');
   });
 
-  it('resolves ?cut and ?chapter, switching cuts when a chapter belongs to the other one', () => {
-    const plain = resolveTutorialQuery(null, null);
-    expect(plain.cut).toBe('highlight');
+  it('resolves ?chapter=, ignores legacy cut params and handles unknown ids safely', () => {
+    const plain = resolveTutorialQuery(null);
     expect(plain.chapter).toBeNull();
+    expect(plain.requestedMissing).toBe(false);
 
-    const fullCh = resolveTutorialQuery('full', 'playbook');
-    expect(fullCh.cut).toBe('full');
-    expect(fullCh.chapter?.id).toBe('playbook');
-    expect(fullCh.switchedForChapter).toBe(false);
+    const ch = resolveTutorialQuery('workbench');
+    expect(ch.chapter?.id).toBe('workbench');
+    expect(ch.requestedMissing).toBe(false);
 
-    // `data` only exists in the Complete Tutorial; a highlight link lands on full instead of failing.
-    const switched = resolveTutorialQuery('highlight', 'data');
-    expect(switched.cut).toBe('full');
-    expect(switched.chapter?.id).toBe('data');
-    expect(switched.switchedForChapter).toBe(true);
-
-    // `workbench` exists in both cuts, so the requested cut wins.
-    expect(resolveTutorialQuery('full', 'workbench').cut).toBe('full');
-    expect(resolveTutorialQuery('highlight', 'workbench').chapter?.id).toBe('workbench');
-
-    const bad = resolveTutorialQuery('tour', 'nope');
-    expect(bad.cut).toBe('highlight');
-    expect(bad.chapter).toBeNull();
+    const missing = resolveTutorialQuery('nope');
+    expect(missing.chapter).toBeNull();
+    expect(missing.requestedMissing).toBe(true);
   });
 
   it('resolves media URLs safely against Vite base paths', () => {
-    expect(mediaUrl('poster-full.jpg', './')).toBe('./media/tutorial/poster-full.jpg');
-    expect(mediaUrl('poster-full.jpg', '/')).toBe('/media/tutorial/poster-full.jpg');
-    expect(mediaUrl('/preview.gif', '/siralim-atlas/')).toBe('/siralim-atlas/media/tutorial/preview.gif');
+    expect(mediaUrl('poster-walkthrough.jpg', './')).toBe('./media/tutorial/poster-walkthrough.jpg');
+    expect(mediaUrl('poster-walkthrough.jpg', '/')).toBe('/media/tutorial/poster-walkthrough.jpg');
+    expect(mediaUrl('/transcript.md', '/siralim-atlas/')).toBe('/siralim-atlas/media/tutorial/transcript.md');
     expect(mediaUrl('x.mp4', '')).toBe('./media/tutorial/x.mp4');
-    // Default base in the Vite app resolves to a relative media path.
-    expect(mediaUrl('poster-highlight.jpg')).toMatch(/(^\.\/|\/)media\/tutorial\/poster-highlight\.jpg$/);
+    expect(mediaUrl('poster-walkthrough.jpg')).toMatch(/(^\.\/|\/)media\/tutorial\/poster-walkthrough\.jpg$/);
   });
 
   it('formats byte sizes for download rows', () => {
@@ -99,132 +72,140 @@ describe('tutorial helpers', () => {
     expect(formatBytes(5 * 1024 * 1024)).toBe('5.0 MB');
   });
 
-  it('describes downloads per cut with stable asset names', () => {
-    for (const id of CUT_IDS) {
-      const cut = getCut(id);
-      const items = downloadsForCut(cut);
-      expect(items).toHaveLength(7);
-      expect(items.map((d) => d.file)).toEqual([
-        cut.video, cut.video720, cut.captionsVtt, cut.captionsSrt, cut.poster, 'transcript.md', 'preview.gif',
-      ]);
-    }
-  });
-});
-
-describe('tutorial timeline data', () => {
-  it('ships both cuts with the exact target durations and stable asset names', () => {
-    expect(TIMELINE.cuts.highlight.label).toBe('Feature Tour');
-    expect(TIMELINE.cuts.highlight.duration).toBe(210);
-    expect(TIMELINE.cuts.highlight.durationLabel).toBe('3:30');
-    expect(TIMELINE.cuts.full.label).toBe('Complete Tutorial');
-    expect(TIMELINE.cuts.full.duration).toBe(600);
-    expect(TIMELINE.cuts.full.durationLabel).toBe('10:00');
-
-    for (const id of CUT_IDS) {
-      const cut = getCut(id);
-      const base = `tutorial-${id}`;
-      expect(cut.video).toBe(`${base}-1080p.mp4`);
-      expect(cut.video720).toBe(`${base}-720p.mp4`);
-      expect(cut.captionsVtt).toBe(`${base}.en.vtt`);
-      expect(cut.captionsSrt).toBe(`${base}.en.srt`);
-      expect(cut.poster).toBe(`poster-${id}.jpg`);
-    }
-  });
-
-  it('has contiguous, chronological chapters covering each cut exactly', () => {
-    for (const id of CUT_IDS) {
-      const cut = getCut(id);
-      expect(cut.chapters.length).toBeGreaterThanOrEqual(6);
-      expect(cut.chapters[0].start).toBe(0);
-      const lastEnd = cut.chapters[cut.chapters.length - 1].end;
-      expect(lastEnd).toBeLessThanOrEqual(cut.duration);
-      // The animated outro card follows the final chapter (4–10s).
-      expect(cut.duration - lastEnd).toBeGreaterThanOrEqual(4);
-      expect(cut.duration - lastEnd).toBeLessThanOrEqual(10.01);
-      const ids = new Set<string>();
-      let prevEnd = 0;
-      for (const ch of cut.chapters) {
-        expect(ids.has(ch.id), `duplicate chapter ${ch.id}`).toBe(false);
-        ids.add(ch.id);
-        expect(ch.title.length).toBeGreaterThan(2);
-        expect(ch.summary.length).toBeGreaterThan(10);
-        expect(ch.start).toBeCloseTo(prevEnd, 3);
-        expect(ch.end).toBeGreaterThan(ch.start);
-        expect(ch.end).toBeLessThanOrEqual(cut.duration + 1e-6);
-        expect(ch.start).toBeLessThan(cut.duration);
-        prevEnd = ch.end;
-      }
-    }
-  });
-
-  it('links every chapter to a live app route (retired recorded routes remapped)', () => {
-    const validRoutes = [
-      /^\/$/, /^\/compare$/, /^\/codex$/, /^\/codex\?tab=data$/, /^\/tutorial$/,
-    ];
-    for (const id of CUT_IDS) {
-      for (const ch of getCut(id).chapters) {
-        expect(ch.route.startsWith('/'), `${id}/${ch.id} route`).toBe(true);
-        expect(ch.route, 'no demo build ids in chapter links').not.toMatch(/demo_|\/build\//);
-        expect(ch.route, 'no retired guide routes').not.toMatch(/^\/guides/);
-        expect(ch.route, 'no legacy data/submit routes').not.toMatch(/^\/(?:data|submit)(?:[?#]|$)/);
-        expect(validRoutes.some((r) => r.test(ch.route)), `${id}/${ch.id} -> ${ch.route}`).toBe(true);
-        expect(ch.linkLabel.length).toBeGreaterThan(2);
-      }
-    }
+  it('remaps retired routes to live pages', () => {
     expect(sanitizeTutorialRoute('/guides/hell-knight-infernal-vanguard/endgame')).toBe('/');
     expect(sanitizeTutorialRoute('/?tab=guides')).toBe('/');
     expect(sanitizeTutorialRoute('/data')).toBe('/codex?tab=data');
     expect(sanitizeTutorialRoute('/submit')).toBe('/');
     expect(sanitizeTutorialRoute('/codex')).toBe('/codex');
+    expect(sanitizeTutorialRoute('/settings?section=sim')).toBe('/settings?section=sim');
+  });
+});
+
+describe('walkthrough timeline data', () => {
+  it('ships exactly one short walkthrough with stable asset names', () => {
+    expect(TIMELINE.id).toBe('walkthrough');
+    expect(TIMELINE.label).toBe('Feature walkthrough');
+    expect(TIMELINE.duration).toBe(95);
+    expect(TIMELINE.durationLabel).toBe('1:35');
+    expect(TIMELINE.duration).toBeGreaterThanOrEqual(60);
+    expect(TIMELINE.duration).toBeLessThanOrEqual(100);
+    expect(TIMELINE.video).toBe('tutorial-walkthrough-1080p.mp4');
+    expect(TIMELINE.video720).toBe('tutorial-walkthrough-720p.mp4');
+    expect(TIMELINE.captionsVtt).toBe('tutorial-walkthrough.en.vtt');
+    expect(TIMELINE.captionsSrt).toBe('tutorial-walkthrough.en.srt');
+    expect(TIMELINE.poster).toBe('poster-walkthrough.jpg');
+    // No second cut, no stale two-cut asset names.
+    const raw = JSON.stringify(TIMELINE);
+    expect(raw).not.toMatch(/tutorial-(full|highlight)|poster-(full|highlight)|preview\.gif/);
   });
 
-  it('ships the shorter cuts with the expected chapter ids', () => {
-    const fullIds = new Set(getCut('full').chapters.map((c) => c.id));
-    for (const ch of getCut('highlight').chapters) {
-      expect(fullIds.has(ch.id), `highlight/${ch.id} missing from full`).toBe(true);
-    }
-    expect(getCut('highlight').chapters.map((c) => c.id)).toEqual(['start', 'builds', 'workbench', 'numbers', 'compare', 'optimize', 'playbook', 'codex', 'submit']);
-    expect(getCut('full').chapters.map((c) => c.id)).toEqual([
-      'start', 'builds', 'workbench', 'numbers', 'compare', 'optimize', 'upgrade', 'playbook', 'codex', 'data', 'submit', 'extras', 'mobile',
+  it('has 12 contiguous, chronological chapters within the cut', () => {
+    expect(CHAPTERS.map((c) => c.id)).toEqual([
+      'home', 'workbench', 'numbers', 'replay', 'compare', 'optimize',
+      'upgrade', 'playbook', 'codex', 'settings', 'shared', 'submit',
     ]);
+    expect(CHAPTERS[0].start).toBe(0);
+    const lastEnd = CHAPTERS[CHAPTERS.length - 1].end;
+    expect(lastEnd).toBeLessThanOrEqual(TIMELINE.duration);
+    // Branded outro card follows the last chapter (2.5-6 s).
+    expect(TIMELINE.duration - lastEnd).toBeGreaterThanOrEqual(2.5);
+    expect(TIMELINE.duration - lastEnd).toBeLessThanOrEqual(6.01);
+    let prevEnd = 0;
+    for (const ch of CHAPTERS) {
+      expect(ch.title.length).toBeGreaterThan(3);
+      expect(ch.summary.length).toBeGreaterThan(15);
+      expect(ch.start).toBeCloseTo(prevEnd, 3);
+      expect(ch.end).toBeGreaterThan(ch.start);
+      expect(ch.end).toBeLessThanOrEqual(TIMELINE.duration + 1e-6);
+      prevEnd = ch.end;
+    }
   });
 
-  it('keeps generated transcript timestamps inside their chapter and cut', () => {
-    for (const id of CUT_IDS) {
-      const cut = getCut(id);
-      for (const section of cut.transcript) {
-        const ch = chapterById(cut.chapters, section.chapterId);
-        expect(ch, `transcript section ${section.chapterId}`).toBeTruthy();
-        if (!ch) continue;
-        expect(section.start).toBeCloseTo(ch.start, 3);
-        for (const line of section.lines) {
-          expect(line.start).toBeGreaterThanOrEqual(ch.start - 0.001);
-          expect(line.end).toBeLessThanOrEqual(ch.end + 0.05);
-          expect(line.start).toBeLessThan(line.end);
-          expect(line.text.trim().length).toBeGreaterThan(0);
-        }
+  it('links every chapter to a real, build-free route', () => {
+    expect(TUTORIAL_ROUTES).toEqual([
+      '/', '/?tab=shared', '/compare', '/codex', '/codex?tab=data', '/settings', '/settings?section=sim', '/tutorial',
+    ]);
+    for (const ch of CHAPTERS) {
+      expect(isAllowedTutorialRoute(ch.route), `${ch.id} -> ${ch.route}`).toBe(true);
+      expect(ch.route).not.toMatch(/demo_|\/build\/|^\/guides|^\/data$|^\/submit$/);
+      expect(ch.linkLabel.length).toBeGreaterThan(3);
+    }
+  });
+
+  it('keeps transcript timestamps inside their chapter and cut', () => {
+    expect(TIMELINE.transcript).toHaveLength(CHAPTERS.length);
+    for (const section of TIMELINE.transcript) {
+      const ch = chapterById(CHAPTERS, section.chapterId);
+      expect(ch, `transcript section ${section.chapterId}`).toBeTruthy();
+      if (!ch) continue;
+      expect(section.start).toBeCloseTo(ch.start, 3);
+      for (const line of section.lines) {
+        expect(line.start).toBeGreaterThanOrEqual(ch.start - 0.001);
+        expect(line.end).toBeLessThanOrEqual(ch.end + 0.05);
+        expect(line.start).toBeLessThan(line.end);
+        expect(line.text.trim().length).toBeGreaterThan(0);
       }
     }
+    expect(transcriptLineCount()).toBeGreaterThanOrEqual(24);
+    expect(transcriptLineCount(SANITIZED_TIMELINE)).toBe(transcriptLineCount());
   });
 
-  it('provides five short quick-start steps on stable routes and short cut taglines', () => {
-    expect(QUICK_START_STEPS).toHaveLength(5);
-    expect(QUICK_START_STEPS.map((s) => s.title)).toEqual([
-      'Pick or import a build', 'Pick a specialization', 'Fill traits and fuse inline', 'Simulate and replay', 'Playbook and submit',
+  it('describes walkthrough downloads with stable asset names', () => {
+    const items = downloadsForTimeline();
+    expect(items).toHaveLength(6);
+    expect(items.map((d) => d.file)).toEqual([
+      TIMELINE.video, TIMELINE.video720, TIMELINE.captionsVtt, TIMELINE.captionsSrt, TIMELINE.poster, 'transcript.md',
     ]);
+    expect(items.slice(0, 5).every((d) => d.download)).toBe(true);
+  });
+});
+
+describe('visual tutorial content', () => {
+  it('provides 8 visual quick-start steps, each on a real route with a screenshot', () => {
+    expect(QUICK_START_STEPS).toHaveLength(8);
+    const ids = new Set<string>();
     for (const step of QUICK_START_STEPS) {
+      expect(ids.has(step.id)).toBe(false);
+      ids.add(step.id);
       expect(step.title.length).toBeGreaterThan(5);
-      expect(step.text.split(/\s+/).length).toBeLessThanOrEqual(10);
+      expect(step.text.split(/\s+/).length).toBeLessThanOrEqual(16);
       expect(step.text.endsWith('.')).toBe(true);
-      if (step.route) {
-        expect(step.route.startsWith('/'), `${step.title} route`).toBe(true);
-        expect(step.route).not.toMatch(/^\/guides|^\/data$|^\/submit$/);
-        expect((step.linkLabel ?? '').length).toBeGreaterThan(2);
+      expect(isAllowedTutorialRoute(step.route), `${step.id} -> ${step.route}`).toBe(true);
+      expect(step.linkLabel.length).toBeGreaterThan(3);
+      expect(step.image).toMatch(/^step-[a-z0-9-]+\.jpg$/);
+      expect(step.alt.length).toBeGreaterThan(8);
+    }
+    expect(QUICK_START_STEPS.map((s) => s.route)).toContain('/compare');
+    expect(QUICK_START_STEPS.map((s) => s.route)).toContain('/codex');
+    expect(QUICK_START_STEPS.map((s) => s.route)).toContain('/settings');
+  });
+
+  it('provides visual step-by-step tutorials with concise steps and working route links', () => {
+    expect(STEP_TUTORIALS).toHaveLength(9);
+    const ids = new Set<string>();
+    for (const guide of STEP_TUTORIALS) {
+      expect(ids.has(guide.id)).toBe(false);
+      ids.add(guide.id);
+      expect(guide.title.length).toBeGreaterThan(8);
+      expect(guide.summary.length).toBeGreaterThan(12);
+      expect(guide.image).toMatch(/^step-[a-z0-9-]+\.jpg$/);
+      expect(guide.imageAlt.length).toBeGreaterThan(8);
+      expect(guide.steps.length).toBeGreaterThanOrEqual(3);
+      expect(guide.links.length).toBeGreaterThanOrEqual(1);
+      for (const link of guide.links) {
+        expect(isAllowedTutorialRoute(link.route), `${guide.id} link -> ${link.route}`).toBe(true);
+        expect(link.label.length).toBeGreaterThan(3);
+      }
+      for (const step of guide.steps) {
+        expect(step.text.length).toBeGreaterThan(20);
+        if (step.route) expect(isAllowedTutorialRoute(step.route)).toBe(true);
       }
     }
-    expect(CUT_SHORT_TAGLINES).toEqual({ highlight: 'Quick tour', full: 'Full walkthrough' });
-    expect(transcriptLineCount(getCut('highlight'))).toBe(73);
-    expect(transcriptLineCount(getCut('full'))).toBe(132);
+    const linkedRoutes = new Set(STEP_TUTORIALS.flatMap((g) => g.links.map((l) => l.route)));
+    for (const route of ['/', '/compare', '/codex', '/codex?tab=data', '/settings', '/settings?section=sim', '/?tab=shared']) {
+      expect(linkedRoutes.has(route), `guides link ${route}`).toBe(true);
+    }
   });
 
   it('exposes the expected external links', () => {

@@ -224,6 +224,40 @@ export function clearOptimizeResultState(buildId: string, storage: StorageLike |
   try { storage.removeItem(OPTIMIZE_RESULT_GLOBAL_KEY); } catch { /* ignore */ }
 }
 
+/**
+ * Clear every persisted optimizer result/pin snapshot (global last-result and all per-build keys).
+ * Iterates real Storage implementations when available; otherwise removes the global key.
+ */
+export function clearAllOptimizeResultState(storage: StorageLike | null = defaultStorage()): number {
+  if (!storage) return 0;
+  const keys: string[] = [];
+  const maybeStorage = storage as Partial<Storage>;
+  if (typeof maybeStorage.length === 'number' && typeof maybeStorage.key === 'function') {
+    try {
+      for (let i = 0; i < maybeStorage.length; i += 1) {
+        const key = maybeStorage.key(i);
+        if (key && (key === OPTIMIZE_RESULT_GLOBAL_KEY || key.startsWith(OPTIMIZE_RESULT_BUILD_PREFIX))) keys.push(key);
+      }
+    } catch {
+      // ignore iteration failures
+    }
+  }
+  const all = new Set<string>([OPTIMIZE_RESULT_GLOBAL_KEY, ...keys]);
+  let removed = 0;
+  for (const key of all) {
+    try {
+      if (storage.getItem(key) != null) removed += 1;
+      storage.removeItem(key);
+    } catch { /* ignore */ }
+  }
+  return removed;
+}
+
+/** True for optimizer result/pin keys (used by data-clear helpers/tests). */
+export function isOptimizeResultStorageKey(key: string): boolean {
+  return key === OPTIMIZE_RESULT_GLOBAL_KEY || key.startsWith(OPTIMIZE_RESULT_BUILD_PREFIX);
+}
+
 /** In-memory storage used by tests/callers without localStorage. */
 export function createMemoryStorage(): StorageLike {
   const map = new Map<string, string>();

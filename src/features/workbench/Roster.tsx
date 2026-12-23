@@ -1,14 +1,14 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { DragEvent as ReactDragEvent, ReactNode } from 'react';
 import {
-  ChevronDown, Dna, FileText, Gem, GripVertical, Plus, Sparkles,
+  ChevronDown, FileText, Gem, GripVertical, Plus, Sparkles,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } from '../../lib/types';
 import { effectiveCreatureClass } from '../../lib/build';
+import { formatNumber } from '../../lib/format';
 import { CreatureSprite } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
-import type { OpenPicker, PickerRequest, TraitSlotKind } from './types';
-import { pickerContextTitle } from './workbenchHelpers';
+import type { PickerRequest, TraitSlotKind } from './types';
 
 export interface RosterFlash {
   slotIndex: number;
@@ -69,6 +69,143 @@ export function nextStepCue(build: Build): { slotIndex: number; kind: 'creature'
   return null;
 }
 
+// ---------------------------------------------------------------------------
+// Fixed peek card (full creature / trait / gear info; never shifts layout)
+// ---------------------------------------------------------------------------
+
+interface PeekState {
+  slotIndex: number;
+  left: number;
+  top: number;
+}
+
+function peekPosition(anchor: HTMLElement): { left: number; top: number } {
+  const rect = anchor.getBoundingClientRect();
+  const cardW = 372;
+  const cardH = 420;
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+  let left = rect.right + 8;
+  if (left + cardW > vw - 8) left = Math.max(8, rect.left - cardW - 8);
+  let top = Math.max(8, Math.min(rect.top, vh - cardH - 8));
+  return { left, top };
+}
+
+function PeekCard({
+  slot, slotIndex, data, index, pos,
+}: {
+  slot: PartySlot;
+  slotIndex: number;
+  data: AppData;
+  index: DataIndexes;
+  pos: { left: number; top: number };
+}) {
+  const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
+  const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) ?? null : null;
+  const hasFusion = !!creature && !!fusion && fusion.id !== creature.id;
+  const innate = creature ? index.traitById.get(creature.traitId) ?? null : null;
+  const fused = hasFusion && fusion ? index.traitById.get(fusion.traitId) ?? null : null;
+  const artTrait = slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId) ?? null : null;
+  const artType = slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId) ?? null : null;
+  const statMods = slot.artifact.statSlots.filter(Boolean).map((id) => index.artModById.get(id!)?.name ?? id);
+  const trickMods = slot.artifact.trickSlots.filter(Boolean).map((id) => index.artModById.get(id!)?.name ?? id);
+  const artSpell = slot.artifact.spellSlotId ? index.spellById.get(slot.artifact.spellSlotId) ?? null : null;
+  const gemLines = slot.gems.map((g) => {
+    const spell = g.spellId ? index.spellById.get(g.spellId) ?? null : null;
+    const props = g.propertyIds.filter(Boolean).map((pid) => index.gemPropById.get(pid!)?.name ?? pid).join(', ');
+    return { spell: spell?.name ?? null, tier: g.tier, props };
+  }).filter((g) => g.spell);
+  const netherTraitNames = slot.nether.traitIds.filter(Boolean).map((id) => index.traitById.get(id!)?.name ?? 'Unknown trait');
+  const netherSpellNames = slot.nether.spellIds.filter(Boolean).map((id) => index.spellById.get(id!)?.name ?? 'Unknown spell');
+  const stats = creature?.baseStats ?? null;
+
+  return (
+    <div
+      className="wb-peek"
+      role="tooltip"
+      data-peek-slot={slotIndex}
+      style={{ left: pos.left, top: pos.top }}
+    >
+      <div className="wb-peek-head">
+        <span className="wb-peek-idx">Slot {pad2(slotIndex + 1)}</span>
+        <strong>{creature?.name ?? (slot.creatureId ? 'Unknown creature' : 'Empty slot')}</strong>
+        {creature ? (
+          <span className="wb-peek-meta">
+            {creature.klass} · {creature.family}{creature.race !== creature.family ? ` · ${creature.race}` : ''}
+            {creature.realmDepth != null ? ` · RD ${creature.realmDepth}` : ''}
+          </span>
+        ) : null}
+      </div>
+      {stats ? (
+        <div className="wb-peek-stats" aria-label="Base stats">
+          <span>HP <b>{formatNumber(stats.health)}</b></span>
+          <span>ATK <b>{formatNumber(stats.attack)}</b></span>
+          <span>INT <b>{formatNumber(stats.intelligence)}</b></span>
+          <span>DEF <b>{formatNumber(stats.defense)}</b></span>
+          <span>SPD <b>{formatNumber(stats.speed)}</b></span>
+          <span>Total <b>{formatNumber(stats.total)}</b></span>
+        </div>
+      ) : null}
+      {creature ? (
+        <div className="wb-peek-row">
+          <span className="wb-peek-k">Innate trait</span>
+          <b>{innate?.name ?? creature.traitName}</b>
+          <p>{innate?.text ?? 'Trait text is not documented in this snapshot.'}</p>
+        </div>
+      ) : null}
+      {hasFusion && fusion ? (
+        <div className="wb-peek-row">
+          <span className="wb-peek-k">Fused trait · via {fusion.name}</span>
+          <b>{fused?.name ?? fusion.traitName}</b>
+          <p>{fused?.text ?? 'Trait text is not documented in this snapshot.'}</p>
+        </div>
+      ) : null}
+      <div className="wb-peek-row">
+        <span className="wb-peek-k">Artifact</span>
+        <b>
+          {artType ? `${artType.name} · Tier ${slot.artifact.tier}${slot.artifact.extraUpgrade ? ' + post-50' : ''}` : 'No artifact type'}
+          {artTrait ? ` · ${artTrait.name}` : ''}
+        </b>
+        <p>{artTrait?.text ?? 'No Artifact trait planned.'}</p>
+        {statMods.length > 0 || trickMods.length > 0 || artSpell ? (
+          <p>
+            {statMods.length ? `Stat: ${statMods.join(', ')}` : ''}
+            {trickMods.length ? `${statMods.length ? ' · ' : ''}Trick: ${trickMods.join(', ')}` : ''}
+            {artSpell ? `${statMods.length || trickMods.length ? ' · ' : ''}Spell: ${artSpell.name}` : ''}
+          </p>
+        ) : null}
+      </div>
+      <div className="wb-peek-row">
+        <span className="wb-peek-k">Nether stone</span>
+        <b>{slot.nether.enabled ? `On · rarity ${formatNumber(slot.nether.rarity)} · +${slot.nether.extraGemSlots} gem slot${slot.nether.extraGemSlots === 1 ? '' : 's'}` : 'Off'}</b>
+        {slot.nether.enabled && (netherTraitNames.length > 0 || netherSpellNames.length > 0) ? (
+          <p>
+            {netherTraitNames.length ? `Traits: ${netherTraitNames.join(', ')}` : ''}
+            {netherSpellNames.length ? `${netherTraitNames.length ? ' · ' : ''}Spells: ${netherSpellNames.join(', ')}` : ''}
+          </p>
+        ) : null}
+        {slot.nether.note ? <p>Note: {slot.nether.note}</p> : null}
+      </div>
+      <div className="wb-peek-row">
+        <span className="wb-peek-k">Spell Gems</span>
+        {gemLines.length > 0 ? (
+          <ul className="wb-peek-gems">
+            {gemLines.map((g, i) => (
+              <li key={i}><b>{g.spell}</b> T{g.tier}{g.props ? ` · ${g.props}` : ''}</li>
+            ))}
+          </ul>
+        ) : <p>No Spell Gems socketed.</p>}
+      </div>
+      {slot.notes.trim() ? (
+        <div className="wb-peek-row">
+          <span className="wb-peek-k">Slot notes</span>
+          <p>{slot.notes.trim()}</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 interface TraitSlotProps {
   kind: TraitSlotKind;
   name: string;
@@ -84,11 +221,12 @@ interface TraitSlotProps {
   onActivate: () => void;
   onHover: () => void;
   onLeave: () => void;
+  onPeek: (el: HTMLElement | null) => void;
 }
 
 function TraitSlot({
   kind, name, subline, tag, cue = false, active, empty = false, missing = false, noStack = false, title, disabled = false,
-  onActivate, onHover, onLeave,
+  onActivate, onHover, onLeave, onPeek,
 }: TraitSlotProps) {
   const kicker = kind === 'innate' ? 'Innate' : kind === 'fused' ? 'Fused' : 'Artifact';
   return (
@@ -101,10 +239,10 @@ function TraitSlot({
       title={title}
       disabled={disabled}
       onClick={(e) => { e.stopPropagation(); onActivate(); }}
-      onMouseEnter={onHover}
-      onMouseLeave={onLeave}
-      onFocus={onHover}
-      onBlur={onLeave}
+      onMouseEnter={(e) => { onHover(); onPeek(e.currentTarget); }}
+      onMouseLeave={() => { onLeave(); onPeek(null); }}
+      onFocus={(e) => { onHover(); onPeek(e.currentTarget); }}
+      onBlur={() => { onLeave(); onPeek(null); }}
     >
       <span className="wb-tslot-head">
         <span className="wb-tslot-kicker">{kicker}</span>
@@ -134,11 +272,13 @@ interface RosterRowProps {
   isDropTarget: boolean;
   isFirst: boolean;
   isLast: boolean;
+  summonKey: number | null;
   onSelectSlot: (slotIndex: number, kind?: TraitSlotKind) => void;
   onHoverTrait: (slotIndex: number, kind: TraitSlotKind | null) => void;
   onOpenPicker: (req: PickerRequest) => void;
   onToggleMore: (slotId: string) => void;
   onReorderSlot: (from: number, to: number) => void;
+  onPeek: (slotIndex: number, el: HTMLElement | null) => void;
   onDragStart: (slotIndex: number, e: ReactDragEvent<HTMLElement>) => void;
   onDragOver: (slotIndex: number, e: ReactDragEvent<HTMLDivElement>) => void;
   onDrop: (slotIndex: number, e: ReactDragEvent<HTMLDivElement>) => void;
@@ -148,8 +288,8 @@ interface RosterRowProps {
 
 const RosterRow = React.memo(function RosterRow({
   slot, slotIndex, data, index, selected, activeTrait, hoverTrait, counts, expanded, flashKind, flashKey, cue,
-  isDragging, isDropTarget, onSelectSlot, onHoverTrait, onOpenPicker, onToggleMore, onReorderSlot,
-  onDragStart, onDragOver, onDrop, onDragEnd, more,
+  isDragging, isDropTarget, onSelectSlot, onHoverTrait, onOpenPicker, onToggleMore, onReorderSlot, onPeek,
+  onDragStart, onDragOver, onDrop, onDragEnd, summonKey, more,
 }: RosterRowProps) {
   const number = pad2(slotIndex + 1);
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
@@ -180,6 +320,7 @@ const RosterRow = React.memo(function RosterRow({
   const moreOpen = expanded;
   const hover = (kind: TraitSlotKind) => () => onHoverTrait(slotIndex, kind);
   const leave = () => onHoverTrait(slotIndex, null);
+  const peek = (el: HTMLElement | null) => onPeek(slotIndex, el);
 
   const openCreature = () => onOpenPicker({ kind: 'creature', slotIndex });
   const openFusion = () => {
@@ -230,12 +371,19 @@ const RosterRow = React.memo(function RosterRow({
     : (slot.artifactTraitId ? 'missing in snapshot' : '＋ Choose trait');
   const artifactEmpty = !artTrait;
 
-  // --- Preview titles (shown in the inspector on hover) ---
   const titleFor = (kind: TraitSlotKind) => {
     const trait = kind === 'innate' ? innateTrait : kind === 'fused' ? fusedTrait : artTrait;
     if (!trait) return undefined;
     return `${trait.name} — ${trait.text}`;
   };
+
+  const moreSummary = [
+    artType ? `${artType.name} T${slot.artifact.tier}` : 'No artifact',
+    slot.nether.enabled ? 'Nether on' : 'Nether off',
+    `${gemCount} gem${gemCount === 1 ? '' : 's'}`,
+    hasNotes ? 'Notes' : null,
+  ].filter(Boolean).join(' · ');
+  const moreLabel = `${moreOpen ? 'Hide' : 'Show'} Artifact, Nether, Spell Gems and Notes for Slot ${number}`;
 
   return (
     <div
@@ -271,12 +419,24 @@ const RosterRow = React.memo(function RosterRow({
           type="button"
           className="wb-row-creature"
           onClick={(e) => { e.stopPropagation(); openCreature(); }}
+          onMouseEnter={(e) => peek(e.currentTarget)}
+          onMouseLeave={() => peek(null)}
+          onFocus={(e) => peek(e.currentTarget)}
+          onBlur={() => peek(null)}
           title={creature ? `Slot ${number}: ${creature.name} — click to replace` : `Slot ${number}: choose a primary creature`}
           aria-label={creature ? `Slot ${number} creature ${creature.name}. Replace creature` : `Slot ${number}: choose a creature`}
         >
           <span className={`wb-row-sprite-wrap${creature ? '' : ' is-empty'}`}>
             {creature ? (
-              <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="sm" />
+              <>
+                <CreatureSprite name={creature.name} sprite={creature.sprite} klass={creature.klass} size="sm" />
+                {hasFusion && fusion ? (
+                  <span className="wb-row-fusion-sprite" title={`Fusion partner: ${fusion.name}`}>
+                    <CreatureSprite name={fusion.name} sprite={fusion.sprite} klass={fusion.klass} size="xs" />
+                  </span>
+                ) : null}
+                {summonKey != null ? <span key={summonKey} className="wb-row-sprite-ring" aria-hidden="true" /> : null}
+              </>
             ) : (
               <span className="wb-row-sprite-empty" aria-hidden="true"><Plus size={15} /></span>
             )}
@@ -285,7 +445,7 @@ const RosterRow = React.memo(function RosterRow({
             {creature ? (
               <>
                 <span className="wb-row-name">{creature.name}</span>
-                <span className="wb-row-meta">
+                <span className="wb-row-meta" title={`${effectiveKlass || 'Unknown'}${familyLine ? ` · ${familyLine}` : ''}${rd ? ` · ${rd}` : ''}`}>
                   {effectiveKlass ? <GameIcon kind="class" id={effectiveKlass} size={11} label={effectiveKlass} /> : null}
                   <span className="wb-row-meta-text">
                     {effectiveKlass || 'Unknown'}{familyLine ? ` · ${familyLine}` : ''}{rd ? ` · ${rd}` : ''}
@@ -316,6 +476,7 @@ const RosterRow = React.memo(function RosterRow({
             onActivate={() => { onSelectSlot(slotIndex, 'innate'); openCreature(); }}
             onHover={hover('innate')}
             onLeave={leave}
+            onPeek={peek}
           />
           <TraitSlot
             kind="fused"
@@ -331,6 +492,7 @@ const RosterRow = React.memo(function RosterRow({
             onActivate={() => { onSelectSlot(slotIndex, 'fused'); openFusion(); }}
             onHover={hover('fused')}
             onLeave={leave}
+            onPeek={peek}
           />
           <TraitSlot
             kind="artifact"
@@ -344,6 +506,7 @@ const RosterRow = React.memo(function RosterRow({
             onActivate={() => { onSelectSlot(slotIndex, 'artifact'); openArtifactTrait(); }}
             onHover={hover('artifact')}
             onLeave={leave}
+            onPeek={peek}
           />
         </div>
 
@@ -367,8 +530,8 @@ const RosterRow = React.memo(function RosterRow({
           className={`wb-row-more-btn${moreOpen ? ' is-open' : ''}`}
           aria-expanded={moreOpen}
           aria-controls={`wb-more-${slot.id}`}
-          aria-label={`${moreOpen ? 'Hide' : 'Show'} Artifact, Spell Gems and Notes for Slot ${number}`}
-          title={moreOpen ? 'Hide Artifact, Gems & Notes' : 'More: Artifact, Gems & Notes'}
+          aria-label={moreLabel}
+          title={`${moreSummary} — ${moreOpen ? 'Hide' : 'Open'} gear`}
           onClick={(e) => { e.stopPropagation(); onToggleMore(slot.id); }}
         >
           <ChevronDown size={15} aria-hidden="true" />
@@ -392,12 +555,55 @@ export function Roster({
   const dragFromRef = useRef<number | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
+  const [peek, setPeek] = useState<PeekState | null>(null);
+  const [summonRings, setSummonRings] = useState<Record<string, number>>({});
+  const prevCreaturesRef = useRef<Record<string, string | null> | null>(null);
+  const ringTimersRef = useRef<Record<string, number>>({});
 
   const counts = slotIssueCountsMap(build.party, issues);
   const cue = nextStepCue(build);
   const filled = build.party.filter((s) => !!s.creatureId).length;
   const fusedCount = build.party.filter((s) => !!s.creatureId && !!s.fusionId && s.fusionId !== s.creatureId).length;
-  const traitSlots = build.party.length * 3;
+
+  // One-shot summon ring when a slot's creature changes (not on first render).
+  useEffect(() => {
+    const prev = prevCreaturesRef.current;
+    const next: Record<string, string | null> = {};
+    for (const slot of build.party) next[slot.id] = slot.creatureId;
+    if (prev) {
+      for (const slot of build.party) {
+        const before = prev[slot.id];
+        if (before !== undefined && before !== slot.creatureId && !!slot.creatureId) {
+          const seq = Date.now() + Math.floor(Math.random() * 1000);
+          setSummonRings((rings) => ({ ...rings, [slot.id]: seq }));
+          if (ringTimersRef.current[slot.id] != null) window.clearTimeout(ringTimersRef.current[slot.id]);
+          ringTimersRef.current[slot.id] = window.setTimeout(() => {
+            setSummonRings((rings) => {
+              if (!(slot.id in rings)) return rings;
+              const copy = { ...rings };
+              delete copy[slot.id];
+              return copy;
+            });
+            delete ringTimersRef.current[slot.id];
+          }, 900);
+        }
+      }
+    }
+    prevCreaturesRef.current = next;
+  }, [build.party]);
+
+  useEffect(() => () => {
+    for (const timer of Object.values(ringTimersRef.current)) window.clearTimeout(timer);
+  }, []);
+
+  const showPeek = (slotIndex: number, el: HTMLElement | null) => {
+    if (!el) {
+      setPeek((cur) => (cur && cur.slotIndex === slotIndex ? null : cur));
+      return;
+    }
+    const pos = peekPosition(el);
+    setPeek({ slotIndex, left: pos.left, top: pos.top });
+  };
 
   const handleDragStart = (idx: number, e: ReactDragEvent<HTMLElement>) => {
     dragFromRef.current = idx;
@@ -430,6 +636,8 @@ export function Roster({
     setDragOver(null);
   };
 
+  const peekSlot = peek ? build.party[peek.slotIndex] : null;
+
   return (
     <section className="wb-roster" aria-label="Party roster">
       <header className="wb-roster-head">
@@ -437,23 +645,15 @@ export function Roster({
           <span className="obs-section-rune" aria-hidden="true" />
           <h2 className="wb-roster-title">Party roster</h2>
         </div>
-        <span className="wb-roster-legend" aria-hidden="true">
-          <span className="wb-legend-item"><i className="wb-legend-swatch is-innate" /> Innate</span>
-          <span className="wb-legend-item"><i className="wb-legend-swatch is-fused" /> Fused</span>
-          <span className="wb-legend-item"><i className="wb-legend-swatch is-artifact" /> Artifact</span>
-          <span className="wb-legend-item"><i className="wb-legend-swatch is-nether" /> Nether</span>
-          <span className="wb-legend-item"><i className="wb-legend-swatch is-gems" /> Gems</span>
-          <span className="wb-legend-item"><i className="wb-legend-swatch is-notes" /> Notes</span>
-        </span>
         <span className="wb-roster-count" title={`${fusedCount} of ${build.party.length} slots fused`}>
-          {filled}/{build.party.length} creatures · {fusedCount}/{build.party.length} fused · {traitSlots} trait slots
+          {filled}/{build.party.length} creatures · {fusedCount}/{build.party.length} fused
         </span>
       </header>
 
       {!hasSpec && onChooseSpec ? (
         <button type="button" className="wb-roster-spec-cue" onClick={onChooseSpec}>
           <Sparkles size={13} aria-hidden="true" />
-          <span><strong>Choose a specialization</strong> — sets the perk tree, Anointments and advisor. You can skip for now.</span>
+          <span><strong>Choose a specialization</strong> — sets perks, Anointments and checks.</span>
           <span className="wb-roster-spec-cue-cta">Choose →</span>
         </button>
       ) : null}
@@ -481,11 +681,13 @@ export function Roster({
                 isDropTarget={dragOver === idx && dragFrom != null && dragFrom !== idx}
                 isFirst={idx === 0}
                 isLast={idx === build.party.length - 1}
+                summonKey={summonRings[slot.id] ?? null}
                 onSelectSlot={onSelectSlot}
                 onHoverTrait={onHoverTrait}
                 onOpenPicker={onOpenPicker}
                 onToggleMore={onToggleMore}
                 onReorderSlot={onReorderSlot}
+                onPeek={showPeek}
                 onDragStart={handleDragStart}
                 onDragOver={handleDragOver}
                 onDrop={handleDrop}
@@ -499,10 +701,13 @@ export function Roster({
 
       <footer className="wb-roster-foot">
         <span className="wb-roster-foot-note">
-          <Dna size={12} aria-hidden="true" /> Trait slots: Innate · Fused · Artifact. Drag the grip to reorder slots; open More for Artifact, Nether, Spell Gems and Notes.
+          Open a slot for Artifact, Nether, Spell Gems &amp; Notes · drag the grip to reorder.
         </span>
-        <span className="wb-roster-foot-meta">{filled}/{build.party.length} filled · tap a creature to pick</span>
       </footer>
+
+      {peek && peekSlot ? (
+        <PeekCard slot={peekSlot} slotIndex={peek.slotIndex} data={data} index={index} pos={{ left: peek.left, top: peek.top }} />
+      ) : null}
     </section>
   );
 }

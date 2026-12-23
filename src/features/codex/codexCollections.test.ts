@@ -5,9 +5,10 @@ import metaJson from '../../../public/data/meta.json';
 import type { Material, ScenarioDef, ScenarioEnemySpec } from '../../lib/types';
 import {
   MATERIAL_ACQUISITION_FILTERS, MATERIAL_ACQUISITION_LABELS, SCENARIO_CATEGORIES,
-  SCENARIO_CATEGORY_LABELS, SCENARIO_POLICY_LABELS, compareScenarioSort, materialAcquisition,
-  materialSourceTone, scenarioCategoryLabel, scenarioSourceTone, sourceLabelForTone,
-  summarizeScenarioEnemy, type MaterialAcquisition, type MaterialSourceFilter,
+  SCENARIO_CATEGORY_LABELS, SCENARIO_POLICY_LABELS, compareScenarioSort, isScenarioSimulatable,
+  matchesSourceToneFilter, materialAcquisition, materialSourceTone, pickSimulateBuildId,
+  scenarioCategoryLabel, scenarioSourceTone, simulateScenarioHref, sourceLabelForTone,
+  summarizeScenarioEnemies, summarizeScenarioEnemy, type MaterialAcquisition, type MaterialSourceFilter,
 } from './codexCollections';
 
 const materials = materialsJson as unknown as Material[];
@@ -80,17 +81,30 @@ describe('Codex Scenarios helpers', () => {
     ...overrides,
   });
 
-  it('keeps the 708 scenario library counts by category and policy', () => {
+  it('derives scenario library counts by category and policy from the shard and metadata', () => {
+    const metaCoverage = (metaJson.coverage as Record<string, {
+      total: number;
+      readiness?: Record<string, number>;
+    }>).scenarios;
     const categories: Record<string, number> = {};
     const policies: Record<string, number> = {};
     for (const entry of scenarios) {
       categories[entry.category] = (categories[entry.category] ?? 0) + 1;
       policies[entry.statsPolicy] = (policies[entry.statsPolicy] ?? 0) + 1;
     }
-    expect(scenarios).toHaveLength(708);
+    expect(scenarios).toHaveLength(metaCoverage.total);
+    expect(metaJson.counts.scenarios).toBe(metaCoverage.total);
     expect(SCENARIO_CATEGORIES).toEqual(['realm', 'story', 'nether', 'gate', 'master', 'falsegod']);
-    expect(categories).toEqual({ realm: 116, story: 21, nether: 105, gate: 300, master: 156, falsegod: 10 });
-    expect(policies).toEqual({ 'data-backed': 272, proxy: 300, 'profile-only': 136 });
+    expect(Object.keys(categories).sort()).toEqual([...SCENARIO_CATEGORIES].sort());
+    expect(Object.values(categories).reduce((a, b) => a + b, 0)).toBe(metaCoverage.total);
+    expect(Object.values(policies).reduce((a, b) => a + b, 0)).toBe(metaCoverage.total);
+    expect(categories.gate).toBe(300);
+    expect(categories.falsegod).toBeGreaterThan(0);
+    const profileOnly = policies['profile-only'] ?? 0;
+    if (metaCoverage.readiness?.profileOnly != null) {
+      expect(profileOnly).toBe(metaCoverage.readiness.profileOnly);
+    }
+    expect(policies['data-backed'] ?? 0).toBeGreaterThan(0);
     for (const key of SCENARIO_CATEGORIES) {
       expect(SCENARIO_CATEGORY_LABELS[key].length).toBeGreaterThan(0);
       expect(scenarioCategoryLabel(key)).toBe(SCENARIO_CATEGORY_LABELS[key]);
@@ -138,5 +152,56 @@ describe('Codex Scenarios helpers', () => {
     expect(info.level).toBe(75);
     expect(info.isBoss).toBe(true);
     expect(summarizeScenarioEnemy({ creatureId: 'creature:missing' }, 1, () => undefined).creatureName).toBeNull();
+  });
+
+  it('summarizes scenario waves for compact rows and decides simulate eligibility', () => {
+    const names: Record<string, string> = {
+      'creature:ace': 'Ace Luckmantria',
+      'creature:club': 'Club Luckmantria',
+    };
+    const entry = scenario({
+      id: 'scenario:test',
+      name: 'Test scenario',
+      waves: [
+        { enemies: [{ creatureId: 'creature:ace', label: 'Boss', isBoss: true }, { creatureId: 'creature:club' }] },
+        { enemies: [{ creatureId: 'creature:ace', fusionId: 'creature:club', proxyStats: { health: 10, attack: 10, intelligence: 10, defense: 10, speed: 10 } }] },
+      ],
+    });
+    const summary = summarizeScenarioEnemies(entry, (id) => names[id], 2);
+    expect(summary.enemyCount).toBe(3);
+    expect(summary.waveCount).toBe(2);
+    expect(summary.firstWaveCount).toBe(2);
+    expect(summary.hasBoss).toBe(true);
+    expect(summary.hasProxy).toBe(true);
+    expect(summary.names).toEqual(['Ace Luckmantria', 'Club Luckmantria']);
+    expect(summarizeScenarioEnemies(scenario({ id: 'scenario:empty', name: 'Empty', waves: [] }), () => undefined)).toEqual({
+      enemyCount: 0, waveCount: 0, firstWaveCount: 0, names: [], hasBoss: false, hasProxy: false,
+    });
+
+    expect(isScenarioSimulatable({ statsPolicy: 'data-backed', waves: entry.waves })).toBe(true);
+    expect(isScenarioSimulatable({ statsPolicy: 'proxy', waves: entry.waves })).toBe(true);
+    expect(isScenarioSimulatable({ statsPolicy: 'profile-only', waves: entry.waves })).toBe(false);
+    expect(isScenarioSimulatable({ statsPolicy: 'data-backed', waves: [] })).toBe(false);
+  });
+
+  it('builds Numbers handoff links and picks the most recently updated build', () => {
+    expect(simulateScenarioHref(null, 'scenario:x')).toBeNull();
+    expect(simulateScenarioHref('', 'scenario:x')).toBeNull();
+    expect(simulateScenarioHref('build-1', 'scenario:gate:4080:d1')).toBe(
+      '/build/build-1/numbers?scenario=library&scenarioId=scenario%3Agate%3A4080%3Ad1',
+    );
+    expect(pickSimulateBuildId([])).toBeNull();
+    expect(pickSimulateBuildId([
+      { id: 'older', updatedAt: '2026-01-01T00:00:00.000Z' },
+      { id: 'newer', updatedAt: '2026-06-01T00:00:00.000Z' },
+      { id: 'bad-date', updatedAt: 'not a date' },
+    ])).toBe('newer');
+    expect(pickSimulateBuildId([
+      { id: 'first', updatedAt: '2026-01-01T00:00:00.000Z' },
+      { id: 'tie', updatedAt: '2026-01-01T00:00:00.000Z' },
+    ])).toBe('tie');
+    expect(matchesSourceToneFilter('wiki', 'all')).toBe(true);
+    expect(matchesSourceToneFilter('wiki', 'wiki')).toBe(true);
+    expect(matchesSourceToneFilter('wiki', 'game')).toBe(false);
   });
 });

@@ -18,11 +18,11 @@ function fakeStorage(): StorageLike & { map: Map<string, string> } {
 }
 
 describe('Playbook output config', () => {
-  it('defaults to the Full reference preset with all output settings persisted', () => {
+  it('defaults to the Compact preset with all output settings persisted', () => {
     const cfg = defaultPlaybookConfig();
-    expect(cfg.preset).toBe('full');
-    expect(cfg.assumptions).toBe('full');
-    expect(cfg.detail).toMatchObject({ slots: 'full', coverage: 'full', sources: 'full', turnLog: true, printTicks: false });
+    expect(cfg.preset).toBe('compact');
+    expect(cfg.assumptions).toBe('summary');
+    expect(cfg.detail).toMatchObject({ slots: 'compact', coverage: 'brief', sources: 'index', turnLog: false, printTicks: false });
     expect(cfg.pageSize).toBe('a4');
     expect(cfg.margins).toBe('standard');
     expect(cfg.colorMode).toBe('color');
@@ -105,16 +105,16 @@ describe('Playbook output config', () => {
     expect(readBuildConfig('b1', storage)).toEqual({ config: readGlobalConfig(storage), isOverride: false });
   });
 
-  it('migrates legacy v1 section preferences into the full config', () => {
+  it('migrates legacy v1 section preferences into the config while keeping Compact default', () => {
     const storage = fakeStorage();
     storage.setItem('atlas.playbook.defaults.v1', JSON.stringify(['summary', 'route']));
     storage.setItem('atlas.playbook.build.b1.v1', JSON.stringify(['numbers', 'summary']));
     expect(readGlobalConfig(storage).sections).toEqual(['summary', 'route']);
-    expect(readGlobalConfig(storage).preset).toBe('full');
+    expect(readGlobalConfig(storage).preset).toBe('compact');
     const b1 = readBuildConfig('b1', storage);
     expect(b1.isOverride).toBe(true);
     expect(b1.config.sections).toEqual(['summary', 'numbers']);
-    expect(b1.config.preset).toBe('full');
+    expect(b1.config.preset).toBe('compact');
   });
 
   it('dedupes reconciled progress ids and reports changed status', () => {

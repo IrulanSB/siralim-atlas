@@ -32,6 +32,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.build-nav-tabbar {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+}
 .build-nav-tabs {
   position: relative;
   display: flex;
@@ -45,6 +53,53 @@
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
+.build-nav-mobile { display: none; position: relative; height: 100%; align-items: center; }
+.build-nav-mobile-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--obs-line, #2b3026);
+  border-radius: 0;
+  background: #141814;
+  color: var(--ink-soft, #d8d6c8);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  list-style: none;
+}
+.build-nav-mobile-btn::-webkit-details-marker { display: none; }
+.build-nav-mobile-btn svg { width: 12px; height: 12px; flex: none; }
+.build-nav-mobile-btn:hover { color: var(--gold-bright, #e0c88f); border-color: var(--obs-gold-line-strong, #6a623c); }
+.build-nav-mobile-menu {
+  position: absolute;
+  top: calc(100% + 1px);
+  right: 0;
+  z-index: 70;
+  min-width: 176px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: #121612;
+  border: 1px solid #3a3d2c;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+}
+.build-nav-mobile-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 9px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-decoration: none;
+}
+.build-nav-mobile-item svg { width: 13px; height: 13px; opacity: 0.8; }
+.build-nav-mobile-item:hover { background: rgba(192, 162, 92, 0.1); color: var(--ink); text-decoration: none; }
+.build-nav-mobile-item.is-active { color: var(--gold-bright); background: rgba(192, 162, 92, 0.12); font-weight: 700; }
 .build-nav-tabs::-webkit-scrollbar { display: none; }
 .build-nav-tab {
   position: relative;
@@ -111,6 +166,12 @@
   .build-nav-name { display: none; }
   .build-nav-tab { padding: 0 7px; font-size: 11px; }
   .build-nav-extra { display: none; }
+  .build-nav-tabs { display: none; }
+  .build-nav-mobile { display: flex; }
+  .build-nav-tabbar { flex: 1 1 auto; }
+  /* Workbench merges controls into this bar: keep the mobile tabs menu in the row. */
+  .build-nav-has-head .build-nav-tabbar { flex: 1 1 auto; min-width: 0; justify-content: flex-end; }
+  .build-nav-has-head .build-nav-mobile { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .build-nav-tab, .build-nav-tab svg, .build-nav-glider { transition: none !important; }

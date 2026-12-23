@@ -1360,6 +1360,9 @@ if "\ufffd" in shared_blob:
 SCENARIO_CATEGORIES = ["realm", "story", "nether", "gate", "master", "falsegod"]
 SCENARIO_CONFIDENCE = {"verified", "template", "profile", "derived", "proxy"}
 SCENARIO_STATS_POLICY = {"data-backed", "mixed", "proxy", "profile-only"}
+SCENARIO_PROXY_KINDS = {"realm-rd-band-pack", "nether-boss-template", "false-god-template"}
+SCENARIO_SCHEMA_FLAG_KEYS = {"proxy", "syntheticRoster", "dataBackedEnemies", "profileReference"}
+REALM_PROXY_DEPTHS = {100, 125, 150, 175, 200, 225}
 SCENARIO_PROV_CONFIDENCE = {"verified", "official", "community", "profile", "template", "derived", "proxy"}
 SCENARIO_PROV_EVIDENCE = {"game-files", "wiki", "derived"}
 GATE_ENEMY_LEVELS = {1: 100, 2: 150, 3: 200, 4: 250, 5: 300, 6: 400, 7: 500, 8: 700, 9: 1000, 10: 1500}
@@ -1587,6 +1590,7 @@ else:
         err("scenarios: notes must be a list")
 
     sids = [s.get("id") for s in scenario_list]
+    all_sid_set = {x for x in sids if isinstance(x, str)}
     sdupes = [k for k, v in Counter(sids).items() if v > 1]
     if sdupes:
         err(f"scenarios: duplicate ids {sdupes[:5]}")
@@ -1595,7 +1599,7 @@ else:
     scounts = smeta.get("counts") or {}
     if scounts != expected_counts:
         err(f"scenarios: meta.counts {scounts} != actual {expected_counts}")
-    expected_category_totals = {"realm": 116, "story": 21, "nether": 105, "gate": 300, "master": 156, "falsegod": 10}
+    expected_category_totals = {"realm": 296, "story": 21, "nether": 210, "gate": 300, "master": 156, "falsegod": 20}
     if dict(cat_counts) != expected_category_totals:
         err(f"scenarios: category counts {dict(cat_counts)} != expected {expected_category_totals}")
 
@@ -1646,14 +1650,23 @@ else:
         "masterName", "wikiAuthor", "masteryTraitId", "masteryTraitName",
         "duplicateCreatureIds", "duplicateGroups", "duplicateCount",
         "offRaceGuests", "guestCount", "raceChangeTraitIds",
+        "proxy", "proxyKind", "proxySource", "sourceProfileId", "schemaFlags",
     }
     family_stack_count = 0
     realm_pack_count = 0
+    realm_proxy_pack_count = 0
+    nether_profile_count = 0
+    nether_proxy_count = 0
+    falsegod_profile_count = 0
+    falsegod_proxy_count = 0
+    profile_only_count = 0
     gate_keys = set()
     master_names = []
     master_duplicate_teams = 0
     nether_seen = {}
     nether_order_keys = []
+    nether_proxy_keys = {}
+    falsegod_proxy_ids = []
 
     for s in scenario_list:
         if not isinstance(s, dict):
@@ -1679,8 +1692,35 @@ else:
             err(f"scenario {owner}: bad statsPolicy {s.get('statsPolicy')!r}")
         if s.get("objective") != "clear":
             err(f"scenario {owner}: objective must be 'clear'")
-        if s.get("statsPolicy") == "profile-only" and s.get("waves") != []:
-            err(f"scenario {owner}: profile-only scenario must have empty waves")
+        if s.get("statsPolicy") == "profile-only":
+            profile_only_count += 1
+            if s.get("waves") != []:
+                err(f"scenario {owner}: profile-only scenario must have empty waves")
+        is_proxy = s.get("proxy") is True
+        if "proxy" in s and not isinstance(s.get("proxy"), bool):
+            err(f"scenario {owner}: proxy must be a boolean when present")
+        if is_proxy:
+            if s.get("confidence") != "proxy" or s.get("statsPolicy") != "proxy":
+                err(f"scenario {owner}: labeled proxy scenario must be confidence=proxy statsPolicy=proxy")
+            if s.get("proxyKind") not in SCENARIO_PROXY_KINDS:
+                err(f"scenario {owner}: proxyKind must be one of {sorted(SCENARIO_PROXY_KINDS)}, got {s.get('proxyKind')!r}")
+            if not isinstance(s.get("proxySource"), str) or not s.get("proxySource", "").strip():
+                err(f"scenario {owner}: proxy scenario missing proxySource")
+            sflags = s.get("schemaFlags")
+            if not isinstance(sflags, dict):
+                err(f"scenario {owner}: proxy scenario missing schemaFlags object")
+            else:
+                extra_flags = set(sflags) - SCENARIO_SCHEMA_FLAG_KEYS
+                if extra_flags:
+                    err(f"scenario {owner}: schemaFlags unexpected keys {sorted(extra_flags)}")
+                if sflags.get("proxy") is not True:
+                    err(f"scenario {owner}: schemaFlags.proxy must be true")
+            proxy_marker = f"{s.get('description') or ''} {s.get('notes') or ''}".lower()
+            if "proxy" not in proxy_marker:
+                err(f"scenario {owner}: proxy scenario description/notes must disclose proxy status")
+        else:
+            if "proxyKind" in s or "proxySource" in s or "schemaFlags" in s:
+                err(f"scenario {owner}: proxy fields require proxy=true")
         waves = s.get("waves")
         if not isinstance(waves, list):
             err(f"scenario {owner}: waves must be a list")
@@ -1705,9 +1745,10 @@ else:
                 err(f"scenario {owner}: {field} must be an integer in {lo}..{hi} or null, got {v!r}")
 
         tag_set = set(tags or [])
-        if cat in ("story", "nether", "falsegod"):
-            if s.get("confidence") != "profile" or s.get("statsPolicy") != "profile-only":
-                err(f"scenario {owner}: {cat} scenario must be confidence=profile statsPolicy=profile-only")
+        if cat == "story" or (cat in ("nether", "falsegod") and not is_proxy):
+            profile_only_count_check = s.get("statsPolicy") == "profile-only"
+            if s.get("confidence") != "profile" or not profile_only_count_check:
+                err(f"scenario {owner}: {cat} profile scenario must be confidence=profile statsPolicy=profile-only")
             if waves:
                 err(f"scenario {owner}: {cat} profile scenario must have no waves")
 
@@ -1732,7 +1773,50 @@ else:
                     err(f"scenario {owner}: final Caliban must carry an installed-achievement realm depth source note")
             if "mechanics" in s and (not isinstance(s["mechanics"], list) or any(not isinstance(m, str) or not m.strip() for m in s["mechanics"])):
                 err(f"scenario {owner}: mechanics must be a list of non-empty strings")
+        elif cat == "nether" and is_proxy:
+            nether_proxy_count += 1
+            m = re.match(r"^nether:proxy:(.+):t([123])$", sid or "")
+            if not m:
+                err(f"scenario {owner}: proxy nether id must look like nether:proxy:<key>:t<tier>")
+                nkey, t = "", 0
+            else:
+                nkey, t = m.group(1), int(m.group(2))
+            if s.get("tier") != t:
+                err(f"scenario {owner}: proxy nether id tier {t} != tier field {s.get('tier')}")
+            if s.get("proxyKind") != "nether-boss-template":
+                err(f"scenario {owner}: proxy nether proxyKind must be nether-boss-template")
+            expected_cr = NETHER_CLASS_RACE.get(nkey)
+            if not expected_cr:
+                err(f"scenario {owner}: unknown proxy Nether Boss key {nkey!r}")
+            else:
+                if s.get("klass") != expected_cr[0]:
+                    err(f"scenario {owner}: proxy nether klass {s.get('klass')!r} != {expected_cr[0]!r}")
+                if s.get("race") != expected_cr[1]:
+                    err(f"scenario {owner}: proxy nether race {s.get('race')!r} != {expected_cr[1]!r}")
+            profile_id = f"nether:{nkey}:t{t}"
+            if s.get("sourceProfileId") != profile_id or profile_id not in all_sid_set:
+                err(f"scenario {owner}: proxy nether sourceProfileId {s.get('sourceProfileId')!r} must reference existing profile {profile_id!r}")
+            if nether_seen.get(nkey, {}).get(t, {}).get("statsPolicy") != "profile-only":
+                err(f"scenario {owner}: proxy nether lacks its profile-only reference scenario")
+            nether_proxy_keys.setdefault(nkey, set()).add(t)
+            if len(waves) != 1 or not isinstance(waves[0], dict):
+                err(f"scenario {owner}: proxy nether must have 1 wave")
+            else:
+                resolved = check_scenario_enemies(owner, waves[0], allow_proxy=False)
+                if len(resolved) != 6:
+                    err(f"scenario {owner}: proxy nether needs 6 real creatures, got {len(resolved)}")
+                enemies = waves[0].get("enemies") or []
+                if not isinstance(enemies, list) or not any(isinstance(e, dict) and e.get("isBoss") is True for e in enemies[:2]):
+                    err(f"scenario {owner}: proxy nether must mark core boss enemy isBoss=true")
+            for field in ("traitTiers", "traitMaterials"):
+                if not isinstance(s.get(field), list) or len(s.get(field)) != 3:
+                    err(f"scenario {owner}: proxy nether {field} must keep 3 tiers")
+            if not isinstance(s.get("traitName"), str) or not s.get("traitName", "").strip():
+                err(f"scenario {owner}: proxy nether missing traitName")
+            if "benchmark boss multipliers" not in f"{s.get('description') or ''} {s.get('unmodeled') or ''}".lower():
+                err(f"scenario {owner}: proxy nether must disclose benchmark boss multipliers")
         elif cat == "nether":
+            nether_profile_count += 1
             if s.get("tier") not in (1, 2, 3):
                 err(f"scenario {owner}: bad nether tier {s.get('tier')!r}")
             m = re.match(r"^nether:(.+):t([123])$", sid or "")
@@ -1787,7 +1871,52 @@ else:
                 err(f"scenario {owner}: Kraynaks Tier 3 fixed-team note required")
             if not any(c.get("kind") == "jp-wiki-nether-boss" and str(c.get("sourceUrl", "")).startswith("https://wikiwiki.jp/") for c in (s.get("provenance") or [])):
                 err(f"scenario {owner}: missing JP Wiki Nether Boss provenance URL")
+        elif cat == "falsegod" and is_proxy:
+            falsegod_proxy_count += 1
+            m = re.match(r"^falsegod:proxy:(.+)$", sid or "")
+            if not m:
+                err(f"scenario {owner}: proxy falsegod id must look like falsegod:proxy:<slug>")
+                fg_slug = ""
+            else:
+                fg_slug = m.group(1)
+            profile_id = f"falsegod:{fg_slug}"
+            if s.get("sourceProfileId") != profile_id or profile_id not in all_sid_set:
+                err(f"scenario {owner}: proxy falsegod sourceProfileId {s.get('sourceProfileId')!r} must reference existing profile {profile_id!r}")
+            if s.get("proxyKind") != "false-god-template":
+                err(f"scenario {owner}: proxy falsegod proxyKind must be false-god-template")
+            if s.get("group") != "False Gods":
+                err(f"scenario {owner}: proxy falsegod group must be 'False Gods'")
+            if s.get("realmDepth") != 415:
+                err(f"scenario {owner}: proxy falsegod realmDepth must be 415")
+            if s.get("bodyPartCount") != 6:
+                err(f"scenario {owner}: proxy falsegod bodyPartCount must be 6")
+            parts = s.get("parts")
+            if not isinstance(parts, list) or len(parts) != 6:
+                err(f"scenario {owner}: proxy falsegod parts must be a list of 6 body parts")
+            if not isinstance(s.get("mechanics"), list) or not s.get("mechanics"):
+                err(f"scenario {owner}: proxy falsegod mechanics must be a non-empty list")
+            if "six-part" not in (s.get("notes") or "").lower():
+                err(f"scenario {owner}: proxy falsegod notes must mention six-part template")
+            if not isinstance(s.get("strategy"), str) or not s.get("strategy", "").strip():
+                err(f"scenario {owner}: proxy falsegod missing strategy")
+            if not isinstance(s.get("sourceUrl"), str) or "siralimultimate.wiki.gg/wiki/" not in s.get("sourceUrl", ""):
+                err(f"scenario {owner}: proxy falsegod missing wiki sourceUrl")
+            if len(waves) != 1 or not isinstance(waves[0], dict):
+                err(f"scenario {owner}: proxy falsegod must have 1 wave")
+            else:
+                resolved = check_scenario_enemies(owner, waves[0], allow_proxy=False)
+                if len(resolved) != 6:
+                    err(f"scenario {owner}: proxy falsegod needs 6 real creatures, got {len(resolved)}")
+                enemies = waves[0].get("enemies") or []
+                if not isinstance(enemies, list) or not all(isinstance(e, dict) and isinstance(e.get("label"), str) and e.get("label").strip() for e in enemies):
+                    err(f"scenario {owner}: proxy falsegod enemies must keep documented part names as labels")
+                if not any(isinstance(e, dict) and e.get("isBoss") is True for e in enemies):
+                    err(f"scenario {owner}: proxy falsegod must mark one core part isBoss=true")
+            if "benchmark boss multipliers" not in f"{s.get('description') or ''} {s.get('unmodeled') or ''}".lower():
+                err(f"scenario {owner}: proxy falsegod must disclose benchmark boss multipliers")
+            falsegod_proxy_ids.append(s.get("sourceProfileId"))
         elif cat == "falsegod":
+            falsegod_profile_count += 1
             if s.get("group") != "False Gods":
                 err(f"scenario {owner}: falsegod group must be 'False Gods'")
             if "six-part" not in (s.get("notes") or "").lower():
@@ -2101,6 +2230,58 @@ else:
                     err(f"scenario {owner}: realm pack tags must include realm filter")
                 if not any(isinstance(t, str) and (t.startswith("depth:") or t.startswith("rd:")) for t in (tags or [])):
                     err(f"scenario {owner}: realm pack tags must include depth filter")
+            elif isinstance(sid, str) and sid.startswith("realm:proxy:"):
+                realm_proxy_pack_count += 1
+                if not is_proxy or s.get("proxyKind") != "realm-rd-band-pack":
+                    err(f"scenario {owner}: realm proxy pack must set proxy=true and proxyKind=realm-rd-band-pack")
+                if s.get("confidence") != "proxy" or s.get("statsPolicy") != "proxy":
+                    err(f"scenario {owner}: realm proxy pack must be confidence=proxy statsPolicy=proxy")
+                realm = s.get("realm")
+                if realm not in realm_set:
+                    err(f"scenario {owner}: realm proxy pack unknown realm {realm!r}")
+                    rm_meta = {}
+                else:
+                    rm_meta = realm_meta_by_name.get(realm) or {}
+                rd = s.get("realmDepth")
+                if not isinstance(rd, int) or rd not in REALM_PROXY_DEPTHS:
+                    err(f"scenario {owner}: realm proxy pack realmDepth {rd!r} must be one of {sorted(REALM_PROXY_DEPTHS)}")
+                expected_slug = re.sub(r"[^a-z0-9]+", "-", str(realm or "").lower()).strip("-")
+                if sid != f"realm:proxy:{expected_slug}:rd{rd}":
+                    err(f"scenario {owner}: realm proxy pack id must be realm:proxy:{expected_slug}:rd{rd}")
+                if "proxy representative pack" not in (s.get("name") or "").lower():
+                    err(f"scenario {owner}: realm proxy pack name must include 'proxy representative pack'")
+                desc_lower = (s.get("description") or "").lower()
+                if "proxy" not in desc_lower or "not an exact" not in desc_lower:
+                    err(f"scenario {owner}: realm proxy pack description must disclose proxy status and non-exact roster")
+                if not isinstance(s.get("schemaFlags"), dict) or s["schemaFlags"].get("dataBackedEnemies") is not True or s["schemaFlags"].get("syntheticRoster") is not True:
+                    err(f"scenario {owner}: realm proxy pack schemaFlags must mark dataBackedEnemies and syntheticRoster")
+                pkind = s.get("packPoolKind")
+                if pkind not in ("roaming", "realm-claims-fallback"):
+                    err(f"scenario {owner}: realm proxy pack pool kind must be roaming or realm-claims-fallback, got {pkind!r}")
+                roaming_norm = {norm_key_v(r) for r in rm_meta.get("roamingRaces", [])}
+                if len(waves) != 1 or not isinstance(waves[0], dict):
+                    err(f"scenario {owner}: realm proxy pack must have 1 wave")
+                else:
+                    resolved = check_scenario_enemies(owner, waves[0], allow_proxy=False)
+                    if len(resolved) != 6 or len(set(resolved)) != 6:
+                        err(f"scenario {owner}: realm proxy pack needs 6 distinct real creature IDs")
+                    for cid in resolved:
+                        c = creature_by_id_v.get(cid)
+                        if not c:
+                            continue
+                        if not has_realm_claim(c, realm):
+                            err(f"scenario {owner}: proxy pack creature {cid} has no realm claim for {realm}")
+                        crd = c.get("realmDepth")
+                        if crd is not None and (not isinstance(rd, int) or crd > rd):
+                            err(f"scenario {owner}: proxy pack creature {cid} realmDepth {crd!r} > target {rd!r}")
+                        fam = norm_key_v(c.get("family"))
+                        rac = norm_key_v(c.get("race"))
+                        if fam in ("dumpling", "exotic") or rac in ("dumpling", "exotic"):
+                            err(f"scenario {owner}: proxy pack contains excluded Dumpling/Exotic {cid}")
+                        if pkind == "roaming" and (not roaming_norm or (fam not in roaming_norm and rac not in roaming_norm)):
+                            err(f"scenario {owner}: proxy roaming pack creature {cid} is not in documented Roaming races")
+                if "proxy" not in tag_set or "proxy-realm-pack" not in tag_set:
+                    err(f"scenario {owner}: realm proxy pack tags must include proxy and proxy-realm-pack")
             else:
                 err(f"scenario {owner}: realm scenario must be a family stack or representative pack")
         else:
@@ -2111,8 +2292,8 @@ else:
 
         if cat not in ("realm", "gate", "master") and not isinstance(s.get("waves"), list):
             err(f"scenario {owner}: waves must be a list")
-        # generic wave shape validation for story/nether/falsegod (empty) plus anything non-empty already covered
-        if cat in ("story", "nether", "falsegod") and s.get("waves") != []:
+        # generic wave shape validation for story/nether/falsegod profiles (empty) plus anything non-empty already covered
+        if (cat == "story" or (cat in ("nether", "falsegod") and not is_proxy)) and s.get("waves") != []:
             err(f"scenario {owner}: profile scenario waves must be []")
 
     # category-specific totals / cross-checks
@@ -2120,16 +2301,30 @@ else:
         err(f"scenarios: expected 5 family stacks, got {family_stack_count}")
     if realm_pack_count != 111:
         err(f"scenarios: expected 111 realm representative packs, got {realm_pack_count}")
+    if realm_proxy_pack_count != 180:
+        err(f"scenarios: expected 180 realm proxy depth packs, got {realm_proxy_pack_count}")
     if cat_counts.get("story", 0) != 21:
         err(f"scenarios: expected 21 story profiles, got {cat_counts.get('story', 0)}")
-    if cat_counts.get("nether", 0) != 105:
-        err(f"scenarios: expected 105 nether profiles, got {cat_counts.get('nether', 0)}")
+    if nether_profile_count != 105:
+        err(f"scenarios: expected 105 nether profile entries, got {nether_profile_count}")
+    if nether_proxy_count != 105:
+        err(f"scenarios: expected 105 proxy nether templates, got {nether_proxy_count}")
+    if cat_counts.get("nether", 0) != 210:
+        err(f"scenarios: expected 210 nether scenarios (105 profile + 105 proxy), got {cat_counts.get('nether', 0)}")
     if cat_counts.get("gate", 0) != 300:
         err(f"scenarios: expected 300 gate scenarios, got {cat_counts.get('gate', 0)}")
     if cat_counts.get("master", 0) != 156:
         err(f"scenarios: expected 156 master scenarios, got {cat_counts.get('master', 0)}")
-    if cat_counts.get("falsegod", 0) != 10:
-        err(f"scenarios: expected 10 falsegod profiles, got {cat_counts.get('falsegod', 0)}")
+    if falsegod_profile_count != 10:
+        err(f"scenarios: expected 10 falsegod profile entries, got {falsegod_profile_count}")
+    if falsegod_proxy_count != 10:
+        err(f"scenarios: expected 10 proxy falsegod templates, got {falsegod_proxy_count}")
+    if cat_counts.get("falsegod", 0) != 20:
+        err(f"scenarios: expected 20 falsegod scenarios (10 profile + 10 proxy), got {cat_counts.get('falsegod', 0)}")
+    if len(nether_proxy_keys) != 35 or any(v != {1, 2, 3} for v in nether_proxy_keys.values()):
+        err(f"scenarios: expected 35 Nether Boss proxy keys x 3 tiers, got {len(nether_proxy_keys)} keys")
+    if profile_only_count != 136:
+        err(f"scenarios: expected 136 profile-only entries preserved, got {profile_only_count}")
 
     if len(nether_order_keys) != 35:
         err(f"scenarios: expected 35 distinct Nether Boss keys, got {len(nether_order_keys)}")
@@ -2162,9 +2357,12 @@ else:
         err("scenarios: top-level notes must document intentional duplicate creature IDs in Master team waves")
     # false god names must match reference false gods
     fg_expected = {f["name"] for f in reference["falseGods"]}
-    fg_actual = {s.get("name") for s in scenario_list if s.get("category") == "falsegod"}
+    fg_actual = {s.get("name") for s in scenario_list if s.get("category") == "falsegod" and not s.get("proxy")}
     if fg_actual != fg_expected:
         err(f"scenarios: false god set mismatch {sorted(fg_actual ^ fg_expected)}")
+    expected_falsegod_profile_ids = {s.get("id") for s in scenario_list if s.get("category") == "falsegod" and not s.get("proxy")}
+    if set(falsegod_proxy_ids) != expected_falsegod_profile_ids:
+        err(f"scenarios: false god proxy sourceProfileIds mismatch {sorted(set(falsegod_proxy_ids) ^ expected_falsegod_profile_ids)}")
 
     # meta ledger consistency
     if meta.get("counts", {}).get("scenarios") != len(scenario_list):

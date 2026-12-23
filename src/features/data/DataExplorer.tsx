@@ -15,7 +15,8 @@ import { highlightText } from '../../lib/searchText';
 import { renderStatusText } from '../../lib/statusText';
 import {
   EXPLORER_CATEGORY_LABELS, buildExplorerRecords, explorerCategoryCounts,
-  explorerCategoryOptions, explorerSourceCounts, explorerSourceFilterLabel, filterExplorerRecords,
+  explorerCategoryOptions, explorerReferenceCounts, explorerSourceCounts, explorerSourceFilterLabel,
+  filterExplorerRecords,
   type ExplorerCategoryId, type ExplorerFilterCategory, type ExplorerRecord, type ExplorerSourceFilter,
   type ExplorerSortId,
 } from './explorer';
@@ -241,6 +242,7 @@ export function DataExplorer({ data }: { data: AppData }) {
 
   const records = useMemo(() => buildExplorerRecords(data), [data]);
   const counts = useMemo(() => explorerCategoryCounts(records), [records]);
+  const refCounts = useMemo(() => explorerReferenceCounts(data), [data]);
   const options = useMemo(() => explorerCategoryOptions(counts), [counts]);
   const sourceCounts = useMemo(() => explorerSourceCounts(records, category), [records, category]);
   const filtered = useMemo(
@@ -270,6 +272,18 @@ export function DataExplorer({ data }: { data: AppData }) {
 
   return (
     <div className="data-explorer">
+      <header className="data-explorer-head">
+        <div className="data-explorer-head-main">
+          <span className="obs-kicker">Data explorer</span>
+          <p className="data-explorer-note">
+            <strong>{formatNumber(counts.indexed)}</strong> indexed records = {formatNumber(catalogCount)} catalog records + {formatNumber(counts.byCategory.scenarios)} scenarios.
+          </p>
+        </div>
+        <p className="data-explorer-refnote" title="Reference tables sit outside the indexed record count.">
+          Reference <strong>{formatNumber(refCounts.total)}</strong> = Codex <strong>{formatNumber(refCounts.codex)}</strong> + <strong>{formatNumber(refCounts.realms)}</strong> realms
+        </p>
+      </header>
+
       <div className="data-cat-grid" role="group" aria-label="Explorer categories">
         {options.map((option) => {
           const active = option.id === category;
@@ -285,7 +299,7 @@ export function DataExplorer({ data }: { data: AppData }) {
               className={`data-cat-btn${active ? ' is-active' : ''}${option.id === 'reference' ? ' is-reference' : ''}`}
               aria-pressed={active}
               onClick={() => selectCategory(option.id)}
-              title={option.id === 'reference' ? 'Reference tables are outside the 7,317 indexed ledger' : undefined}
+              title={option.id === 'reference' ? `Reference ${formatNumber(refCounts.total)} = Codex ${formatNumber(refCounts.codex)} + ${formatNumber(refCounts.realms)} realms (outside the indexed record count)` : undefined}
             >
               <span className="data-cat-icon" aria-hidden="true"><Icon size={13} /></span>
               <span className="data-cat-label">{option.label}</span>
@@ -295,19 +309,18 @@ export function DataExplorer({ data }: { data: AppData }) {
         })}
       </div>
 
-      <p className="data-explorer-note">
+      <p className="data-explorer-scope">
         {category === 'all' ? (
           <>
-            <strong>{formatNumber(counts.indexed)}</strong> indexed records = {formatNumber(catalogCount)} catalog records + {formatNumber(counts.byCategory.scenarios)} scenarios.
-            {' '}Reference tables sit outside the indexed ledger; Shared builds are not in the explorer.
+            Reference tables sit outside the indexed record count; Shared builds are not in the explorer.
           </>
         ) : category === 'reference' ? (
           <>
-            <strong>{formatNumber(counts.byCategory.reference)}</strong> reference rows from <code>reference.json</code>; not part of the {formatNumber(counts.indexed)} indexed coverage count.
+            <strong>{formatNumber(counts.byCategory.reference)}</strong> reference rows from <code>reference.json</code> ({formatNumber(refCounts.codex)} Codex rows + {formatNumber(refCounts.realms)} realms); outside the {formatNumber(counts.indexed)} indexed records.
           </>
         ) : (
           <>
-            <strong>{formatNumber(counts.byCategory[category])}</strong> {EXPLORER_CATEGORY_LABELS[category].toLowerCase()} records from this shard, part of the {formatNumber(counts.indexed)} indexed ledger.
+            <strong>{formatNumber(counts.byCategory[category])}</strong> {EXPLORER_CATEGORY_LABELS[category].toLowerCase()} records from this shard, part of the {formatNumber(counts.indexed)} indexed records.
           </>
         )}
       </p>

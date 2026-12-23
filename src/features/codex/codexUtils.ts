@@ -12,6 +12,97 @@ export function isCodexTab(value: string | null | undefined): value is CodexTab 
   return value != null && (CODEX_TABS as readonly string[]).includes(value);
 }
 
+/** Locked v4 navigation: category switcher + active-category sub-tabs + pinned Data. */
+export const CODEX_CATEGORIES = [
+  {
+    id: 'creatures',
+    label: 'Creatures',
+    tabs: ['creatures', 'traits', 'spells', 'relics', 'specs', 'perks'],
+  },
+  {
+    id: 'equipment',
+    label: 'Equipment',
+    tabs: ['artifacts', 'gems', 'cards', 'materials'],
+  },
+  {
+    id: 'world',
+    label: 'World',
+    tabs: ['scenarios', 'reference'],
+  },
+] as const satisfies ReadonlyArray<{ id: string; label: string; tabs: readonly CodexTab[] }>;
+
+export type CodexCategory = (typeof CODEX_CATEGORIES)[number]['id'];
+
+const CODEX_CATEGORY_IDS: readonly string[] = CODEX_CATEGORIES.map((category) => category.id);
+
+export function isCodexCategory(value: string | null | undefined): value is CodexCategory {
+  return value != null && CODEX_CATEGORY_IDS.includes(value);
+}
+
+export function codexCategoryDef(category: CodexCategory): (typeof CODEX_CATEGORIES)[number] {
+  return CODEX_CATEGORIES.find((item) => item.id === category) ?? CODEX_CATEGORIES[0];
+}
+
+export function categoryTabs(category: CodexCategory): readonly CodexTab[] {
+  return codexCategoryDef(category).tabs;
+}
+
+export function firstTabForCategory(category: CodexCategory): CodexTab {
+  return codexCategoryDef(category).tabs[0];
+}
+
+/** Category that owns a tab, or null for the pinned Data tab. */
+export function categoryForCodexTab(tab: CodexTab): CodexCategory | null {
+  for (const category of CODEX_CATEGORIES) {
+    if ((category.tabs as readonly string[]).includes(tab)) return category.id;
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Realm depth bands (creature + scenario filters)                     */
+/* ------------------------------------------------------------------ */
+
+export const REALM_BANDS = ['all', '1-29', '30-74', '75-99', '100-239', '240+', 'unknown'] as const;
+export type RealmBandFilter = (typeof REALM_BANDS)[number];
+
+export function isRealmBandFilter(value: string | null | undefined): value is RealmBandFilter {
+  return value != null && (REALM_BANDS as readonly string[]).includes(value);
+}
+
+export const REALM_BAND_LABELS: Readonly<Record<RealmBandFilter, string>> = {
+  all: 'All realm depths',
+  '1-29': 'RD 1\u201329',
+  '30-74': 'RD 30\u201374',
+  '75-99': 'RD 75\u201399',
+  '100-239': 'RD 100\u2013239',
+  '240+': 'RD 240+',
+  unknown: 'Not documented',
+};
+
+export function realmBandLabel(band: RealmBandFilter): string {
+  return REALM_BAND_LABELS[band] ?? String(band);
+}
+
+export function realmBandForDepth(depth: number | null | undefined): RealmBandFilter {
+  if (depth == null || !Number.isFinite(depth)) return 'unknown';
+  if (depth <= 29) return '1-29';
+  if (depth <= 74) return '30-74';
+  if (depth <= 99) return '75-99';
+  if (depth <= 239) return '100-239';
+  return '240+';
+}
+
+export function matchesRealmBand(depth: number | null | undefined, band: RealmBandFilter): boolean {
+  if (band === 'all') return true;
+  if (depth == null || !Number.isFinite(depth)) return band === 'unknown';
+  if (band === 'unknown') return false;
+  if (band === '240+') return depth >= 240;
+  const [low, high] = band.split('-').map(Number);
+  if (!Number.isFinite(low) || !Number.isFinite(high)) return true;
+  return depth >= low && depth <= high;
+}
+
 /** Tabs that hold Codex entries other than the trait-material Materials tab (opened via `ingredients`). */
 export type CodexEntryTab = Exclude<CodexTab, 'reference' | 'data' | 'materials'>;
 /** Trait materials keep the legacy `ingredients` detail sheet; artifact properties use `artifacts`. */
@@ -319,6 +410,28 @@ export function compareCreatureSort(a: Creature, b: Creature, sort: CreatureSort
       return compareText(a.name, b.name);
     }
   }
+}
+
+export type CreatureStatKey = 'health' | 'attack' | 'intelligence' | 'defense' | 'speed' | 'total';
+export type CreatureStatMax = Record<CreatureStatKey, number>;
+
+/** Largest documented base stat per column, used for consistent visual stat bars. */
+export function creatureStatMax(creatures: readonly Creature[]): CreatureStatMax {
+  const max: CreatureStatMax = { health: 1, attack: 1, intelligence: 1, defense: 1, speed: 1, total: 1 };
+  for (const creature of creatures) {
+    if (!creature.hasStats || !creature.baseStats) continue;
+    for (const key of Object.keys(max) as CreatureStatKey[]) {
+      const value = Number(creature.baseStats[key]) || 0;
+      if (value > max[key]) max[key] = value;
+    }
+  }
+  return max;
+}
+
+/** Bar width percentage against a column max; 4% minimum so small values stay visible. */
+export function statBarPct(value: number, max: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0) return 0;
+  return Math.max(4, Math.min(100, Math.round((value / max) * 100)));
 }
 
 /** Creatures always list documented stats first; statless entries are grouped at the end. */

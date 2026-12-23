@@ -159,13 +159,29 @@ export function pickerContextTitle(req: PickerRequest, ctx: PickerTitleContext =
     case 'gemProp': return `${at} · Gem ${req.gemIndex + 1} property ${req.propIndex + 1}`;
     case 'netherTrait': return `${at} · Nether trait ${req.index + 1}`;
     case 'netherSpell': return `${at} · Nether spell ${req.index + 1}`;
+    case 'teamRelic': return req.planId ? 'Change Relic' : 'Add Relic';
+    case 'teamCard': return 'Add Card';
     default: return at;
   }
 }
 
-/** Kicker shown above the docked picker title (the title carries slot + field context). */
-export function pickerKickerLabel(_req: PickerRequest): string {
-  return 'Integrated picker';
+/** Short factual kicker shown above the picker title (title carries slot + field context). */
+export function pickerKickerLabel(req: PickerRequest): string {
+  switch (req.kind) {
+    case 'creature': return 'Creature';
+    case 'fusion': return 'Fusion partner';
+    case 'artifactTrait': return 'Artifact trait';
+    case 'stat': return 'Stat material';
+    case 'trick': return 'Trick material';
+    case 'artifactSpell': return 'Artifact spell';
+    case 'gemSpell': return 'Spell Gem';
+    case 'gemProp': return 'Gem property';
+    case 'netherTrait': return 'Nether Stone trait';
+    case 'netherSpell': return 'Nether Stone spell';
+    case 'teamRelic': return 'Relic';
+    case 'teamCard': return 'Card set';
+    default: return 'Picker';
+  }
 }
 
 /** Parse `?slot=N` (1-based) into a clamped 0-based slot index, or null when absent/invalid. */

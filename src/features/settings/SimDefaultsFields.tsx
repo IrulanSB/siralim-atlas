@@ -1,5 +1,5 @@
 import type { BaselineOptions, GearMode, SimOptions, SimScenario } from '../../lib/sim/types';
-import { NumberSettingField } from './SettingsControls';
+import { InfoTip, NumberSettingField } from './SettingsControls';
 
 const BASE_SCENARIOS: readonly { id: SimScenario; label: string }[] = [
   { id: 'dummy', label: 'Training dummy' },
@@ -20,7 +20,7 @@ export interface SimDefaultsFieldsProps {
   idPrefix?: string;
 }
 
-/** Compact controlled editor for SimOptions shared by Sim defaults and Compare custom base settings. */
+/** Controlled editor for SimOptions shared by Sim defaults and Compare custom base settings. */
 export function SimDefaultsFields({ options, onChange }: SimDefaultsFieldsProps) {
   const set = (patch: Partial<SimOptions>) => onChange({ ...options, ...patch });
   const setBaseline = (patch: Partial<BaselineOptions>) => onChange({
@@ -44,7 +44,7 @@ export function SimDefaultsFields({ options, onChange }: SimDefaultsFieldsProps)
           value={options.level}
           min={1}
           max={100000}
-          title="Ally level (1–100000). Library scenarios with a fixed ally level (e.g. Gate of the Gods = Lv 100) ignore this."
+          info="Ally level (1–100000). Library scenarios with a fixed ally level (e.g. Gate of the Gods = Lv 100) ignore this."
           onCommit={(v) => set({ level: v ?? 1 })}
         />
         <NumberSettingField
@@ -52,11 +52,14 @@ export function SimDefaultsFields({ options, onChange }: SimDefaultsFieldsProps)
           value={options.horizon}
           min={1}
           max={20}
-          title="Turn horizon (1–20) used by Numbers, Optimize and Compare."
+          info="Turn horizon (1–20) used by Numbers, Optimize and Compare."
           onCommit={(v) => set({ horizon: v ?? 1 })}
         />
-        <label className="settings-field" title="Benchmark gear assumes tier 25 / gem 10 / relic 25; max gear assumes tier 50+ / gem 15 / relic 100.">
-          <span>Gear assumed</span>
+        <label className="settings-field">
+          <span className="settings-field-label">
+            Gear assumed
+            <InfoTip label="Gear assumed">Benchmark gear assumes tier 25 / gem 10 / relic 25; max gear assumes tier 50+ / gem 15 / relic 100.</InfoTip>
+          </span>
           <select
             className="select settings-select"
             value={options.gearMode}
@@ -67,8 +70,11 @@ export function SimDefaultsFields({ options, onChange }: SimDefaultsFieldsProps)
             <option value="max">Max gear</option>
           </select>
         </label>
-        <label className="settings-field" title="Default scenario for Numbers, Optimize and Compare.">
-          <span>Default scenario</span>
+        <label className="settings-field">
+          <span className="settings-field-label">
+            Default scenario
+            <InfoTip label="Default scenario">Starting scenario for Numbers, Optimize and Compare.</InfoTip>
+          </span>
           <select
             className="select settings-select"
             value={options.scenario}
@@ -83,7 +89,7 @@ export function SimDefaultsFields({ options, onChange }: SimDefaultsFieldsProps)
           value={options.realmDepth}
           min={1}
           max={99999}
-          title="Realm Depth metadata (1–99999); never scales enemy level."
+          info="Realm Depth metadata (1–99999); never scales enemy level."
           onCommit={(v) => set({ realmDepth: v ?? 1 })}
         />
         {options.scenario === 'dummy' ? (
@@ -95,7 +101,7 @@ export function SimDefaultsFields({ options, onChange }: SimDefaultsFieldsProps)
               max={1000000000}
               allowBlank
               placeholder="auto"
-              title="Dummy Health override; blank uses the benchmark value."
+              info="Dummy Health override; blank uses the benchmark value."
               onCommit={(hp) => setDummy({ hp })}
             />
             <NumberSettingField
@@ -105,29 +111,35 @@ export function SimDefaultsFields({ options, onChange }: SimDefaultsFieldsProps)
               max={1000000000}
               allowBlank
               placeholder="auto"
-              title="Dummy Defense override; blank uses the benchmark value."
+              info="Dummy Defense override; blank uses the benchmark value."
               onCommit={(defense) => setDummy({ defense })}
             />
           </>
         ) : null}
       </div>
-      <div className="settings-subblock" title="Baseline bonuses assumed in derived stats.">
-        <div className="settings-sub-label">Baselines</div>
+      <div className="settings-subblock">
+        <div className="settings-sub-label">
+          Baselines
+          <InfoTip label="Baselines">Baseline bonuses assumed in derived stats.</InfoTip>
+        </div>
         <div className="settings-check-grid">
           {BASELINE_TOGGLES.map((b) => (
-            <label className="settings-check" key={b.key} title={b.hint}>
+            <label className="settings-check" key={b.key}>
               <input
                 type="checkbox"
                 checked={options.baseline[b.key] === true}
                 onChange={(e) => setBaseline({ [b.key]: e.target.checked })}
               />
-              <span>{b.label}</span>
+              <span>
+                {b.label}
+                <InfoTip label={b.label}>{b.hint}</InfoTip>
+              </span>
             </label>
           ))}
         </div>
       </div>
       {(options.scenario === 'library' || options.scenario === 'custom') ? (
-        <p className="settings-hint">Library and custom scenarios keep their saved scenario id / encounter from the page.</p>
+        <p className="settings-hint">Library and custom scenarios keep their saved scenario id or encounter from the page.</p>
       ) : null}
     </div>
   );

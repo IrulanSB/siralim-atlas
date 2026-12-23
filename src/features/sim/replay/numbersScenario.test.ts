@@ -17,6 +17,7 @@ import {
   suggestNumbersAutoPick,
   writeStoredNumbersScenario,
 } from './numbersScenario';
+import { evaluateBenchmarkLadder, suggestBenchmarkLadder } from './runContext';
 
 function readShard<T>(name: string): T {
   const url = new URL(`../../../../public/data/${name}.json`, import.meta.url);
@@ -86,7 +87,7 @@ afterEach(() => {
 });
 
 describe('Numbers scenario auto-pick', () => {
-  it('picks one context-relevant library scenario via Compare suggestion rules', () => {
+  it('picks one context-relevant library scenario with engine fit score / why / change hints', () => {
     const build = makeBuild();
     const auto = suggestNumbersAutoPick({ baseOptions: baseOptions(), build, data, index });
     expect(auto.spec.kind).toBe('library');
@@ -94,12 +95,18 @@ describe('Numbers scenario auto-pick', () => {
     expect(auto.options.scenario).toBe('library');
     const id = auto.options.scenarioId;
     expect(typeof id).toBe('string');
+    expect(id).toBeTruthy();
     expect(auto.pick.libraryDef?.id).toBe(id);
-    // No tested RD / stage hints on a plain saved build → the default mid-game representative pack.
-    expect(id).toBe('realm:pack:amalgam-gardens:rd64');
+    // Build-context picker returns a 0–100 fit score, Why lines and Change hints.
+    expect(typeof auto.fitScore).toBe('number');
+    expect(auto.fitScore!).toBeGreaterThanOrEqual(0);
+    expect(auto.fitScore!).toBeLessThanOrEqual(100);
+    expect(auto.fit?.total).toBe(auto.fitScore);
+    expect(auto.matchWhy?.length ?? 0).toBeGreaterThan(0);
+    expect(auto.changeHints?.length ?? 0).toBeGreaterThan(0);
     expect(auto.options.encounter).toBeNull();
     expect(auto.options.enemyLevel).toBeNull();
-    expect(auto.reasons.join(' ')).toMatch(/RD 64|mid-game|representative/i);
+    expect(auto.reasons.join(' ')).toMatch(/Fit \d+|party mix|Goal/i);
     expect(auto.label.length).toBeGreaterThan(0);
     expect(auto.detail.length).toBeGreaterThan(0);
     // Picked options keep caller simulation settings.
@@ -126,12 +133,13 @@ describe('Numbers scenario auto-pick', () => {
       record: fakeRecord({ stage: 'gotg', stageLabel: 'Gate of the Gods', rd: 240 }),
     });
     expect(gate.spec.kind).toBe('library');
-    expect(gate.options.scenarioId).toBe('gate:4080:d1');
+    expect(String(gate.options.scenarioId)).toMatch(/^gate:/);
     expect(gate.options.scenario).toBe('library');
     expect(gate.reasons.join(' ')).toMatch(/Gate/i);
     expect(gate.pick.isProxy).toBe(true);
     expect(gate.pick.caveats.length).toBeGreaterThan(0);
     expect(gate.pick.caveats.join(' ')).toMatch(/approximat/i);
+    expect(gate.fitScore).toBeGreaterThanOrEqual(0);
 
     const rd = suggestNumbersAutoPick({
       baseOptions: baseOptions(),
@@ -142,15 +150,18 @@ describe('Numbers scenario auto-pick', () => {
     });
     expect(rd.spec.kind).toBe('library');
     const libId = rd.options.scenarioId ?? '';
-    expect(libId).not.toBe('gate:4080:d1');
+    expect(libId).toMatch(/^realm:/);
     const def = rd.pick.libraryDef!;
     expect(def.category).toBe('realm');
-    // Nearest realm pack at or below tested RD 180 in this snapshot is a depth-64 representative pack.
-    expect(def.realmDepth).toBe(64);
-    expect(rd.options.realmDepth).toBe(64);
-    expect(rd.reasons.join(' ')).toMatch(/median tested RD 180/i);
+    // Engine target RD 180 picks the nearest realm pack / labeled proxy depth pack (no fixed RD 64 default).
+    expect(def.realmDepth).toBeGreaterThanOrEqual(100);
+    expect(def.realmDepth).toBeLessThanOrEqual(240);
+    expect(rd.options.realmDepth).toBe(def.realmDepth);
+    expect(rd.reasons.join(' ')).toMatch(/RD 180/i);
+    expect(rd.fitScore).toBeGreaterThanOrEqual(0);
 
-    // Tested RD >= 240 triggers the Gate proxy pick (Compare gate hint), overriding the realm pack.
+    // Tested RD 300 with no explicit Gate goal picks a library scenario via the engine context fit
+    // (never the fixed legacy RD 64 default) and reports the Target RD 300 reasoning / fit score.
     const highRd = suggestNumbersAutoPick({
       baseOptions: baseOptions(),
       build,
@@ -158,8 +169,31 @@ describe('Numbers scenario auto-pick', () => {
       index,
       record: fakeRecord({ rd: 300, tags: [], stage: 'unknown' }),
     });
-    expect(highRd.options.scenarioId).toBe('gate:4080:d1');
-    expect(highRd.reasons.join(' ')).toMatch(/tested RD 300/);
+    expect(highRd.spec.kind).toBe('library');
+    expect(highRd.pick.libraryDef).toBeTruthy();
+    expect(highRd.fitScore).toBeGreaterThanOrEqual(0);
+    expect(highRd.reasons.join(' ')).toMatch(/RD 300|Fit/i);
+  });
+
+  it('builds the 3-check engine benchmark ladder (target · boss/Nether · anchor) and evaluates pass/fail', () => {
+    const build = makeBuild();
+    const opts = baseOptions({ scenario: 'library', scenarioId: 'realm:pack:amalgam-gardens:rd64', realmDepth: 64 });
+    const suggestions = suggestBenchmarkLadder({
+      data, index, baseOptions: opts, currentLabel: 'Target', targetRd: 64, targetLevel: 100,
+    });
+    expect(suggestions.map((s) => s.id)).toEqual(['target', 'boss', 'anchor']);
+    expect(suggestions.every((s) => s.label.length > 0)).toBe(true);
+    expect(suggestions[0].spec?.kind).toBe('library');
+    expect(suggestions[2].label).toMatch(/Anchor depth/i);
+    const checks = evaluateBenchmarkLadder({
+      build, data, index, baseOptions: opts, suggestions, currentScenarioId: 'realm:pack:amalgam-gardens:rd64',
+    });
+    expect(checks).toHaveLength(3);
+    for (const check of checks) {
+      expect(['PASS', 'FAIL', 'N/A']).toContain(check.status);
+      if (check.evaluated) expect(typeof check.pass).toBe('boolean');
+    }
+    expect(checks.some((c) => c.evaluated)).toBe(true);
   });
 
   it('falls back to the Enemy attack benchmark when the scenario library is empty', () => {
@@ -333,7 +367,10 @@ describe('Numbers route selection ("Compare in this scenario" handoff)', () => {
     expect(readStoredNumbersScenario(build.id)).toBeNull();
     const auto = resolveInitialNumbersScenario({ baseOptions: baseOptions(), build, buildId: build.id, data, index });
     expect(auto.source).toBe('auto');
-    expect(auto.options.scenarioId).toBe('realm:pack:amalgam-gardens:rd64');
+    expect(auto.options.scenario).toBe('library');
+    expect(typeof auto.options.scenarioId).toBe('string');
+    expect(auto.options.scenarioId).toBeTruthy();
+    expect(auto.fitScore).toBeGreaterThanOrEqual(0);
   });
 
   it('ignores corrupt or invalid stored session payloads', () => {

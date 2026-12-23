@@ -11,6 +11,7 @@ import type { AppData, Build, DataIndexes, SharedBuildRecord } from '../../lib/t
 import { buildsShareLoadout } from '../../lib/stagePresets';
 import { migrateLegacyBuild } from '../../lib/buildMigration';
 import { decodeBuild } from '../../lib/codec';
+import { normalizePlaybookConfig, type PlaybookConfig } from '../../lib/playbookStore';
 import {
   expandPrerequisites, upgradePlanSummary,
   type ApplyUpgradeResult, type UpgradeAction, type UpgradeCategory, type UpgradeCostDelta, type UpgradeCostTotals,
@@ -98,9 +99,14 @@ export function buildPastedTarget(build: Build, label?: string | null): PastedUp
   };
 }
 
+export type UpgradePasteSourceFormat = 'share-code' | 'share-link' | 'build-json' | 'playbook-json';
+
 export interface ParsedUpgradeTargetResult {
   target: PastedUpgradeTarget | null;
   error: string | null;
+  sourceFormat?: UpgradePasteSourceFormat;
+  /** Optional Playbook config unwrapped from a `.playbook.json` bundle. */
+  playbookConfig?: PlaybookConfig | null;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -122,7 +128,8 @@ function looksLikeBuildJson(value: Record<string, unknown>): boolean {
  * Parse pasted input as an upgrade target. Accepts:
  *  - a share code (`SA1…`),
  *  - a share/import link containing `#/import/SA1…` (or `?code=SA1…`),
- *  - exported build JSON (`{ … }`, Atlas build JSON).
+ *  - exported build JSON (`{ … }`, Atlas `.atlas.json`),
+ *  - a `.playbook.json` bundle (`siralim-atlas-playbook-json`, build + optional playbook config).
  * Uses the shared codec + legacy migration helpers. Returns a clear inline error when invalid.
  */
 export function parseUpgradeTargetPaste(
@@ -134,6 +141,11 @@ export function parseUpgradeTargetPaste(
   if (!raw) {
     return { target: null, error: 'Paste a share code, import link, or build JSON first.' };
   }
+  let sourceFormat: UpgradePasteSourceFormat = raw.includes('#/import/') || /[?&]code=SA1/i.test(raw)
+    ? 'share-link'
+    : raw.startsWith('{') ? 'build-json' : 'share-code';
+  let decodeInput = raw;
+  let playbookConfig: PlaybookConfig | null = null;
   if (raw.startsWith('{')) {
     let parsed: unknown;
     try {
@@ -141,13 +153,29 @@ export function parseUpgradeTargetPaste(
     } catch {
       return { target: null, error: 'That JSON could not be parsed. Check for missing quotes or braces.' };
     }
-    if (!isPlainObject(parsed) || !looksLikeBuildJson(parsed)) {
+    let buildCandidate: unknown = parsed;
+    if (isPlainObject(parsed) && parsed.format === 'siralim-atlas-playbook-json') {
+      if (!isPlainObject(parsed.build)) {
+        return { target: null, error: 'This Playbook JSON bundle is missing its build.' };
+      }
+      sourceFormat = 'playbook-json';
+      buildCandidate = parsed.build;
+      if (parsed.playbookConfig != null) {
+        try {
+          playbookConfig = normalizePlaybookConfig(parsed.playbookConfig);
+        } catch {
+          playbookConfig = null;
+        }
+      }
+      decodeInput = JSON.stringify(parsed.build);
+    }
+    if (!isPlainObject(buildCandidate) || !looksLikeBuildJson(buildCandidate)) {
       return { target: null, error: 'This JSON does not look like a Siralim Atlas build.' };
     }
   }
   let decoded: ReturnType<typeof decodeBuild>;
   try {
-    decoded = decodeBuild(raw, data, index);
+    decoded = decodeBuild(decodeInput, data, index);
   } catch {
     return { target: null, error: 'That code could not be decoded. It may be truncated or from a different app.' };
   }
@@ -160,7 +188,7 @@ export function parseUpgradeTargetPaste(
   } catch {
     return { target: null, error: 'That build could not be migrated for importing.' };
   }
-  return { target: buildPastedTarget(migrated), error: null };
+  return { target: buildPastedTarget(migrated), error: null, sourceFormat, playbookConfig };
 }
 
 export function targetCoalesceKey(target: UpgradeTarget): string {
@@ -368,12 +396,14 @@ export interface UpgradePresetDef {
 }
 
 export const UPGRADE_PRESETS: readonly UpgradePresetDef[] = [
-  { id: 'all', label: 'All', title: 'Select every upgrade action' },
   { id: 'non-destructive', label: 'Non-destructive', title: 'Select actions that neither replace/remove content nor downgrade (including prerequisites)' },
+  { id: 'all', label: 'All', title: 'Select every upgrade action' },
   { id: 'gear', label: 'Gear', title: 'Select artifact, Spell Gem and Nether Stone actions' },
   { id: 'creatures-team', label: 'Creatures+team', title: 'Select creature/fusion and team-rule actions' },
   { id: 'none', label: 'None', title: 'Clear the selection' },
 ];
+
+export const DEFAULT_UPGRADE_PRESET: UpgradePresetId = 'non-destructive';
 
 export const UPGRADE_GEAR_CATEGORIES: readonly UpgradeCategory[] = [
   'artifact-type', 'artifact-tier', 'artifact-extra', 'artifact-stat', 'artifact-trick', 'artifact-trait',
@@ -413,6 +443,141 @@ export function upgradePresetSelection(plan: UpgradePlan, preset: UpgradePresetI
   const categories = preset === 'gear' ? UPGRADE_GEAR_CATEGORIES : UPGRADE_CREATURE_TEAM_CATEGORIES;
   const allowed = new Set<UpgradeCategory>(categories);
   return new Set(plan.actions.filter((a) => allowed.has(a.category)).map((a) => a.id));
+}
+
+/** Safe default raw selection: every action whose prerequisite closure is non-destructive and non-downgrade. */
+export function defaultUpgradeSelection(plan: UpgradePlan): Set<string> {
+  return upgradePresetSelection(plan, DEFAULT_UPGRADE_PRESET) ?? new Set<string>();
+}
+
+/** Identify which preset (if any) matches a raw selection (`null` = all actions). */
+export function upgradePresetForSelection(
+  plan: UpgradePlan,
+  rawSelected: ReadonlySet<string> | null | undefined,
+): UpgradePresetId | null {
+  if (rawSelected == null) return 'all';
+  for (const preset of UPGRADE_PRESETS) {
+    if (preset.id === 'all') continue;
+    const candidate = upgradePresetSelection(plan, preset.id);
+    if (!candidate) continue;
+    if (candidate.size !== rawSelected.size) continue;
+    let equal = true;
+    for (const id of candidate) {
+      if (!rawSelected.has(id)) { equal = false; break; }
+    }
+    if (equal) return preset.id;
+  }
+  return null;
+}
+
+export type UpgradeTargetTab = 'saved' | 'shared' | 'paste';
+
+export interface UpgradeTargetOptionGroup {
+  key: 'recent' | 'same-spec' | 'other';
+  label: string;
+  options: BuildTargetOption[];
+}
+
+/** Filter Saved/Shared target options by a free-text query (name, spec or source label). */
+export function filterUpgradeTargetOptions(
+  options: readonly BuildTargetOption[],
+  query: string,
+): BuildTargetOption[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...options];
+  return options.filter((o) => {
+    const haystack = [
+      o.target.label,
+      o.target.sublabel,
+      o.target.kind === 'shared' ? o.target.record.specName ?? '' : '',
+    ].join(' ').toLowerCase();
+    return q.split(/\s+/).every((part) => haystack.includes(part));
+  });
+}
+
+/**
+ * Group visible options into Recent → Same specialization → Other specialization, preserving input order
+ * (same-spec first) inside each group. Recent keys are shown first and never duplicated.
+ */
+export function groupUpgradeTargetOptions(
+  options: readonly BuildTargetOption[],
+  query: string,
+  recentKeys: readonly string[] = [],
+): UpgradeTargetOptionGroup[] {
+  const filtered = filterUpgradeTargetOptions(options, query);
+  const recentOrder = new Map<string, number>();
+  recentKeys.forEach((key, index) => { if (!recentOrder.has(key)) recentOrder.set(key, index); });
+  const recent = filtered
+    .filter((o) => recentOrder.has(o.target.key))
+    .sort((a, b) => (recentOrder.get(a.target.key) ?? 0) - (recentOrder.get(b.target.key) ?? 0));
+  const rest = filtered.filter((o) => !recentOrder.has(o.target.key));
+  const sameSpec = rest.filter((o) => o.specMatched);
+  const other = rest.filter((o) => !o.specMatched);
+  const groups: UpgradeTargetOptionGroup[] = [];
+  if (recent.length > 0) groups.push({ key: 'recent', label: 'Recent', options: recent });
+  if (sameSpec.length > 0) groups.push({ key: 'same-spec', label: 'Same specialization', options: sameSpec });
+  if (other.length > 0) {
+    groups.push({
+      key: 'other',
+      label: recent.length > 0 || sameSpec.length > 0 ? 'Other specializations' : 'All builds',
+      options: other,
+    });
+  }
+  return groups;
+}
+
+const UPGRADE_RECENTS_KEY = 'atlas.upgrade.recents.v1';
+const UPGRADE_RECENTS_LIMIT = 6;
+
+interface RecentStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+function defaultRecentStorage(): RecentStorage | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+  } catch {
+    // storage can be blocked
+  }
+  return null;
+}
+
+export function readUpgradeRecentKeys(storage: RecentStorage | null = defaultRecentStorage()): string[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(UPGRADE_RECENTS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: string[] = [];
+    for (const value of parsed) {
+      if (typeof value !== 'string' || !value.trim() || out.includes(value)) continue;
+      out.push(value);
+      if (out.length >= UPGRADE_RECENTS_LIMIT) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Move/insert a target key at the front of the persisted recents list and return the new list. */
+export function rememberUpgradeTargetKey(
+  key: string,
+  storage: RecentStorage | null = defaultRecentStorage(),
+): string[] {
+  const clean = (key ?? '').trim();
+  const existing = readUpgradeRecentKeys(storage).filter((k) => k !== clean);
+  const next = clean ? [clean, ...existing].slice(0, UPGRADE_RECENTS_LIMIT) : existing;
+  if (storage) {
+    try {
+      storage.setItem(UPGRADE_RECENTS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore quota/blocked storage
+    }
+  }
+  return next;
 }
 
 export type UpgradeSlotFilterId = 'all' | 'slot-1' | 'slot-2' | 'slot-3' | 'slot-4' | 'slot-5' | 'slot-6' | 'team';

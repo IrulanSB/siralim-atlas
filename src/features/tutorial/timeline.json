@@ -1,1434 +1,364 @@
 {
-  "version": 1,
+  "version": 2,
   "source": "build-video",
-  "generatedAt": "2026-12-22T21:01:09.164Z",
-  "cuts": {
-    "highlight": {
-      "id": "highlight",
-      "label": "Feature Tour",
-      "tagline": "Every headline feature in three and a half minutes",
-      "duration": 210,
-      "durationLabel": "3:30",
-      "video": "tutorial-highlight-1080p.mp4",
-      "video720": "tutorial-highlight-720p.mp4",
-      "poster": "poster-highlight.jpg",
-      "captionsVtt": "tutorial-highlight.en.vtt",
-      "captionsSrt": "tutorial-highlight.en.srt",
-      "chapters": [
-        {
-          "id": "start",
-          "title": "Start here",
-          "start": 0,
-          "end": 19.1,
-          "summary": "What Siralim Atlas is and the fastest route through Builds, the Workbench, Numbers, Compare and more.",
-          "route": "/",
-          "linkLabel": "Open builds"
-        },
-        {
-          "id": "builds",
-          "title": "Builds & Shared",
-          "start": 19.1,
-          "end": 37.9,
-          "summary": "Dense saved rows, the ⋯ action menu, filters, import and the honest empty Shared tab.",
-          "route": "/",
-          "linkLabel": "Open builds"
-        },
-        {
-          "id": "workbench",
-          "title": "Sheet, traits & fusion",
-          "start": 37.9,
-          "end": 77,
-          "summary": "Unified sheet with the compact spec chooser, docked picker, trait slots, live fusion preview and More gear.",
-          "route": "/",
-          "linkLabel": "Open builds"
-        },
-        {
-          "id": "numbers",
-          "title": "Numbers & Replay",
-          "start": 77,
-          "end": 99.8,
-          "summary": "Auto-picked scenario, Why reasons, modeled hero tiles, battle timeline and the animated Replay.",
-          "route": "/",
-          "linkLabel": "Open a build"
-        },
-        {
-          "id": "compare",
-          "title": "Compare builds",
-          "start": 99.8,
-          "end": 118.8,
-          "summary": "Arena verdict board with auto-filled contenders, smart scenarios, Why cards and a share link.",
-          "route": "/compare",
-          "linkLabel": "Open Compare"
-        },
-        {
-          "id": "optimize",
-          "title": "Optimize & Upgrade",
-          "start": 118.8,
-          "end": 151.9,
-          "summary": "Background optimizer jobs with a persistent strip, then diff-first upgrade plans with presets and Undo.",
-          "route": "/",
-          "linkLabel": "Open a build"
-        },
-        {
-          "id": "playbook",
-          "title": "Playbook",
-          "start": 151.9,
-          "end": 163.8,
-          "summary": "Sticky options rail, check-off progress, presets in the toolbar and print-ready sheets.",
-          "route": "/",
-          "linkLabel": "Open a build"
-        },
-        {
-          "id": "codex",
-          "title": "Codex & Data",
-          "start": 163.8,
-          "end": 182.5,
-          "summary": "13 flat Codex tabs, creature details and the honest Data ledger with its explorer.",
-          "route": "/codex",
-          "linkLabel": "Open Codex"
-        },
-        {
-          "id": "submit",
-          "title": "Submit, mobile & wrap-up",
-          "start": 182.5,
-          "end": 202.2,
-          "summary": "Submit a legal partial build for owner review, then the 390px phone layout and offline-ready PWA.",
-          "route": "/",
-          "linkLabel": "Open builds"
-        }
-      ],
-      "transcript": [
-        {
-          "chapterId": "start",
-          "title": "Start here",
-          "start": 0,
-          "lines": [
-            {
-              "start": 2.603,
-              "end": 3.364,
-              "text": "Plan a party. Test the fight. Print the Playbook."
-            },
-            {
-              "start": 3.364,
-              "end": 5.017,
-              "text": "One unified Workbench: sheet, traits, fusions and gear."
-            },
-            {
-              "start": 5.017,
-              "end": 6.231,
-              "text": "Numbers simulates modeled fights — then replays them."
-            },
-            {
-              "start": 6.231,
-              "end": 7.814,
-              "text": "Compare three builds on an arena verdict board."
-            },
-            {
-              "start": 7.814,
-              "end": 8.948,
-              "text": "The optimizer runs in the background while you browse."
-            },
-            {
-              "start": 8.948,
-              "end": 10.031,
-              "text": "Upgrade plans diff before and after — apply what you choose."
-            },
-            {
-              "start": 10.031,
-              "end": 11.297,
-              "text": "Print a 68-page Playbook with a sticky options rail."
-            },
-            {
-              "start": 11.297,
-              "end": 11.6,
-              "text": "Look up 1,362 creatures, 747 spells and 13 tabs."
-            },
-            {
-              "start": 11.6,
-              "end": 13.771,
-              "text": "Four real builds saved on this device — no account needed."
-            },
-            {
-              "start": 13.771,
-              "end": 15.951,
-              "text": "Each row keeps spec, party sprites, legality, origin, date and actions."
-            },
-            {
-              "start": 15.951,
-              "end": 16.893,
-              "text": "Open, Playbook, Numbers and the ⋯ menu live on every row."
-            },
-            {
-              "start": 16.893,
-              "end": 18.937,
-              "text": "Tutorial sits in the Home toolbar beside Import and New build."
-            }
-          ]
-        },
-        {
-          "chapterId": "builds",
-          "title": "Builds & Shared",
-          "start": 19.1,
-          "lines": [
-            {
-              "start": 20.7,
-              "end": 23.409,
-              "text": "Search narrows the table as you type — try hell."
-            },
-            {
-              "start": 23.409,
-              "end": 26.257,
-              "text": "Filters narrow by specialization and legality; sort by date or name."
-            },
-            {
-              "start": 26.257,
-              "end": 30.7,
-              "text": "The ⋯ menu holds Submit for review, Share, Optimize, Upgrade plan, Compare, Duplicate, Export and Delete."
-            },
-            {
-              "start": 30.7,
-              "end": 32.814,
-              "text": "Shared holds owner-approved community builds — it starts honestly empty."
-            },
-            {
-              "start": 32.814,
-              "end": 33.877,
-              "text": "No in-review or live-API list appears while the voting backend is not configured."
-            },
-            {
-              "start": 33.877,
-              "end": 37.9,
-              "text": "Import a share code, share link or exported .atlas.json from the toolbar."
-            }
-          ]
-        },
-        {
-          "chapterId": "workbench",
-          "title": "Sheet, traits & fusion",
-          "start": 37.9,
-          "lines": [
-            {
-              "start": 39.5,
-              "end": 42,
-              "text": "New build opens a compact specialization chooser: a list with a detail pane."
-            },
-            {
-              "start": 42,
-              "end": 45.294,
-              "text": "Search or filter, then select a row to preview its role, key mechanics and perks."
-            },
-            {
-              "start": 45.294,
-              "end": 48.7,
-              "text": "Choose: Slot 01 is selected and the docked creature picker opens for it."
-            },
-            {
-              "start": 48.7,
-              "end": 50.107,
-              "text": "The picker docks beside the roster — no modal to lose your place."
-            },
-            {
-              "start": 50.107,
-              "end": 52.302,
-              "text": "Filter by Class, Family, Race, Theme, Source, Usage and stat minimums; sort with Relevance auto."
-            },
-            {
-              "start": 52.302,
-              "end": 55.922,
-              "text": "Every candidate spells out its full innate trait; hover to preview stats and trait here."
-            },
-            {
-              "start": 55.922,
-              "end": 57.1,
-              "text": "Pick the result — Slot 05 fills and the build stays a legal 5 of 6."
-            },
-            {
-              "start": 57.1,
-              "end": 59.716,
-              "text": "Click the FUSED slot — the picker becomes a fusion partner search for that creature."
-            },
-            {
-              "start": 59.716,
-              "end": 62.262,
-              "text": "Search a trait like burning: matches highlight while full innate text stays readable."
-            },
-            {
-              "start": 62.262,
-              "end": 64.564,
-              "text": "Hover a candidate for the live fusion preview: fused trait, effective class and averaged stats."
-            },
-            {
-              "start": 64.564,
-              "end": 67.153,
-              "text": "Pick a partner to fuse instantly — the fused trait and class update on the row."
-            },
-            {
-              "start": 67.153,
-              "end": 68.7,
-              "text": "Undo restores the previous partner exactly — every change autosaves."
-            },
-            {
-              "start": 68.7,
-              "end": 74.479,
-              "text": "Open More on Slot 01: Artifact, Nether blueprint, Spell Gems, Notes and slot operations."
-            },
-            {
-              "start": 74.479,
-              "end": 77,
-              "text": "Slot notes autosave as you type — Undo brings any change back."
-            }
-          ]
-        },
-        {
-          "chapterId": "numbers",
-          "title": "Numbers & Replay",
-          "start": 77,
-          "lines": [
-            {
-              "start": 78.6,
-              "end": 82.992,
-              "text": "Numbers opens on an auto-picked scenario — every number is labelled modeled."
-            },
-            {
-              "start": 82.992,
-              "end": 85.279,
-              "text": "Hero tiles headline the fight: damage, turns, survivability, consistency, triggers and speed."
-            },
-            {
-              "start": 85.279,
-              "end": 87.488,
-              "text": "The battle timeline draws HP curves, actions, statuses and deaths — click any event."
-            },
-            {
-              "start": 87.488,
-              "end": 89.6,
-              "text": "Tabs stay one click away: Breakdown, Replay, Log, Advisor and Coverage."
-            },
-            {
-              "start": 89.6,
-              "end": 93.239,
-              "text": "Click any event dot — Replay opens at that beat with the Simulated badge."
-            },
-            {
-              "start": 93.239,
-              "end": 97.681,
-              "text": "Choose speed, press Play and watch the stage animate."
-            },
-            {
-              "start": 97.681,
-              "end": 99.8,
-              "text": "Scrub events and turns, switch Expected / Best / Worst, then jump back to Breakdown."
-            }
-          ]
-        },
-        {
-          "chapterId": "compare",
-          "title": "Compare builds",
-          "start": 99.8,
-          "lines": [
-            {
-              "start": 101.4,
-              "end": 103.157,
-              "text": "Open Compare and the arena fills itself — three contenders at a time."
-            },
-            {
-              "start": 103.157,
-              "end": 106.263,
-              "text": "Smart scenarios are auto-picked: dummy, enemy attack and a realm pack."
-            },
-            {
-              "start": 106.263,
-              "end": 109.587,
-              "text": "Edit scenarios opens the arena setup drawer with base settings."
-            },
-            {
-              "start": 109.587,
-              "end": 110.6,
-              "text": "Share builds a link carrying picks, settings and the scenario set."
-            },
-            {
-              "start": 110.6,
-              "end": 112.928,
-              "text": "Every scenario gets an arena verdict: leader, margin, caveats and Why cards."
-            },
-            {
-              "start": 112.928,
-              "end": 116.021,
-              "text": "Raw numbers flips exact values; vs start compares against the first build."
-            },
-            {
-              "start": 116.021,
-              "end": 118.374,
-              "text": "Why cards spell out the verdict, profiles, Pareto front and caveats."
-            },
-            {
-              "start": 118.374,
-              "end": 118.8,
-              "text": "The at-a-glance matrix lines up every build against every scenario."
-            }
-          ]
-        },
-        {
-          "chapterId": "optimize",
-          "title": "Optimize & Upgrade",
-          "start": 118.8,
-          "lines": [
-            {
-              "start": 120.4,
-              "end": 122.714,
-              "text": "Run optimizer searches candidates in a background worker."
-            },
-            {
-              "start": 122.714,
-              "end": 124.346,
-              "text": "The bottom job strip follows you across routes with progress and Cancel."
-            },
-            {
-              "start": 124.346,
-              "end": 131.3,
-              "text": "Browse Home while it runs — completion still reaches you."
-            },
-            {
-              "start": 131.3,
-              "end": 132.908,
-              "text": "Results compare the best candidate with your build on both benchmarks."
-            },
-            {
-              "start": 132.908,
-              "end": 135.025,
-              "text": "Benchmark tiles carry expected value, speed and consistency — Replay sim runs a battle."
-            },
-            {
-              "start": 135.025,
-              "end": 137.135,
-              "text": "The resulting party shows all six slots with fused traits, artifacts and gems."
-            },
-            {
-              "start": 137.135,
-              "end": 140.5,
-              "text": "Top changes list what moved; alternatives switch between ranked candidates."
-            },
-            {
-              "start": 140.5,
-              "end": 142.889,
-              "text": "Pick a preset — Non-destructive previews the safe subset and its costs."
-            },
-            {
-              "start": 142.889,
-              "end": 147.824,
-              "text": "Apply all takes the remaining actions after one destructive-confirm dialog."
-            },
-            {
-              "start": 147.824,
-              "end": 151.727,
-              "text": "Undo reverts the whole upgrade — the original Mid build returns exactly."
-            }
-          ]
-        },
-        {
-          "chapterId": "playbook",
-          "title": "Playbook",
-          "start": 151.9,
-          "lines": [
-            {
-              "start": 153.5,
-              "end": 155.107,
-              "text": "Playbook turns a build into print-ready A4 sheets — with a sticky options rail."
-            },
-            {
-              "start": 155.107,
-              "end": 158.711,
-              "text": "Presets live in the toolbar only; the pager stays pinned while you jump."
-            },
-            {
-              "start": 158.711,
-              "end": 163.8,
-              "text": "Full is 68 A4 pages: slots, team rules, acquisition, shopping, sources and commentary."
-            }
-          ]
-        },
-        {
-          "chapterId": "codex",
-          "title": "Codex & Data",
-          "start": 163.8,
-          "lines": [
-            {
-              "start": 165.4,
-              "end": 168.233,
-              "text": "Codex is 13 flat scrollable tabs: creatures through cards, then Materials, Scenarios, Reference and Data."
-            },
-            {
-              "start": 168.233,
-              "end": 171.262,
-              "text": "Search by name, family, trait text, material or source — try automaton."
-            },
-            {
-              "start": 171.262,
-              "end": 173.4,
-              "text": "Open a creature for base stats, innate trait, sources and links."
-            },
-            {
-              "start": 173.4,
-              "end": 174.406,
-              "text": "The Data tab shows what Atlas knows and how it knows it."
-            },
-            {
-              "start": 174.406,
-              "end": 176.969,
-              "text": "Source labels: Game only, Wiki only, Game + Wiki or Unknown — never invented."
-            },
-            {
-              "start": 176.969,
-              "end": 179.406,
-              "text": "Switch to Data explorer to search all 7,317 indexed records."
-            },
-            {
-              "start": 179.406,
-              "end": 182.5,
-              "text": "Search burning and open any record for fields, sources and raw JSON."
-            }
-          ]
-        },
-        {
-          "chapterId": "submit",
-          "title": "Submit, mobile & wrap-up",
-          "start": 182.5,
-          "lines": [
-            {
-              "start": 184.1,
-              "end": 185.456,
-              "text": "Submit starts from a build: three steps — Describe, Preview, Submit."
-            },
-            {
-              "start": 185.456,
-              "end": 188.75,
-              "text": "Partial parties are allowed — this 4/6 Mid build is legal."
-            },
-            {
-              "start": 188.75,
-              "end": 192.743,
-              "text": "The live preview toggles Public card and Reviewer snapshot; checks turn green."
-            },
-            {
-              "start": 193.8,
-              "end": 196.69,
-              "text": "On a 390-pixel phone the same app reflows: dense rows and a concise toolbar."
-            },
-            {
-              "start": 196.69,
-              "end": 201.212,
-              "text": "Three bottom tabs: Builds, Compare and Codex — Tutorial lives in the Home toolbar."
-            },
-            {
-              "start": 201.212,
-              "end": 202.2,
-              "text": "Tutorial keeps two cuts, chapters, quick start and downloads without horizontal scroll."
-            }
-          ]
-        }
-      ],
-      "files": {
-        "tutorial-highlight-1080p.mp4": 20827027,
-        "tutorial-highlight-720p.mp4": 10502550,
-        "poster-highlight.jpg": 111499,
-        "tutorial-highlight.en.vtt": 7814,
-        "tutorial-highlight.en.srt": 7806,
-        "transcript.md": 18600,
-        "preview.gif": 3703790
-      }
+  "generatedAt": "2026-12-23T03:54:14.900Z",
+  "id": "walkthrough",
+  "label": "Feature walkthrough",
+  "tagline": "A short tour of planning, simulation, and community tools",
+  "duration": 95,
+  "durationLabel": "1:35",
+  "video": "tutorial-walkthrough-1080p.mp4",
+  "video720": "tutorial-walkthrough-720p.mp4",
+  "poster": "poster-walkthrough.jpg",
+  "captionsVtt": "tutorial-walkthrough.en.vtt",
+  "captionsSrt": "tutorial-walkthrough.en.srt",
+  "chapters": [
+    {
+      "id": "home",
+      "title": "Home & command center",
+      "start": 0,
+      "end": 9.6,
+      "summary": "The Builds home table, Shared tab, import, and the Ctrl+K command center.",
+      "route": "/",
+      "linkLabel": "Open Builds"
     },
-    "full": {
-      "id": "full",
-      "label": "Complete Tutorial",
-      "tagline": "Every feature, end to end, in order",
-      "duration": 600,
-      "durationLabel": "10:00",
-      "video": "tutorial-full-1080p.mp4",
-      "video720": "tutorial-full-720p.mp4",
-      "poster": "poster-full.jpg",
-      "captionsVtt": "tutorial-full.en.vtt",
-      "captionsSrt": "tutorial-full.en.srt",
-      "chapters": [
-        {
-          "id": "start",
-          "title": "Start here",
-          "start": 0,
-          "end": 27.5,
-          "summary": "What Siralim Atlas is, the numbers behind it and the route through this tutorial.",
-          "route": "/",
-          "linkLabel": "Open builds"
-        },
-        {
-          "id": "builds",
-          "title": "Builds & Shared",
-          "start": 27.5,
-          "end": 71.3,
-          "summary": "Saved rows, the ⋯ menu, filters, search, the honest empty Shared tab, fresh empty state and import.",
-          "route": "/",
-          "linkLabel": "Open builds"
-        },
-        {
-          "id": "workbench",
-          "title": "The unified Workbench",
-          "start": 71.3,
-          "end": 176.7,
-          "summary": "Spec chooser, docked creature picker, fusion partner picker with live preview, Inspector tabs, More gear, Team, Share and Maximize.",
-          "route": "/",
-          "linkLabel": "Start a build"
-        },
-        {
-          "id": "numbers",
-          "title": "Numbers & Replay",
-          "start": 176.7,
-          "end": 234.1,
-          "summary": "Auto-picked scenario, Why reasons, hero tiles, battle timeline, Scenario library, Coverage, Replay and settings.",
-          "route": "/",
-          "linkLabel": "Open a build"
-        },
-        {
-          "id": "compare",
-          "title": "Compare builds",
-          "start": 234.1,
-          "end": 276.5,
-          "summary": "Auto-filled tray, smart scenarios, set editor, share link, Why cards, raw numbers, matrix, details and replay.",
-          "route": "/compare",
-          "linkLabel": "Open Compare"
-        },
-        {
-          "id": "optimize",
-          "title": "Optimize in the background",
-          "start": 276.5,
-          "end": 362.2,
-          "summary": "Scoring, move groups and pool rules, then a job that keeps running across routes, results and Save & Compare.",
-          "route": "/",
-          "linkLabel": "Open a build"
-        },
-        {
-          "id": "upgrade",
-          "title": "Upgrade plan",
-          "start": 362.2,
-          "end": 404.7,
-          "summary": "Saved, Shared or pasted targets, before/after diff cards, slot filter, presets, grouped costs, apply and Undo.",
-          "route": "/",
-          "linkLabel": "Open a build"
-        },
-        {
-          "id": "playbook",
-          "title": "Playbook",
-          "start": 404.7,
-          "end": 437.5,
-          "summary": "Sticky right rail, progress checklist, presets only in the toolbar, check-offs, options, export, share and print.",
-          "route": "/",
-          "linkLabel": "Open a build"
-        },
-        {
-          "id": "codex",
-          "title": "Codex",
-          "start": 437.5,
-          "end": 471.7,
-          "summary": "13 flat tabs, creature search and detail, Materials, Scenarios and Reference tables.",
-          "route": "/codex",
-          "linkLabel": "Open Codex"
-        },
-        {
-          "id": "data",
-          "title": "Data & sources",
-          "start": 471.7,
-          "end": 491.6,
-          "summary": "The Data tab: source labels, coverage, open gaps, the Data explorer and record drawers.",
-          "route": "/codex?tab=data",
-          "linkLabel": "Open Data & sources"
-        },
-        {
-          "id": "submit",
-          "title": "Submit a build",
-          "start": 491.6,
-          "end": 537.7,
-          "summary": "Build-context route: Describe, Preview and Submit steps, partial parties, checks rail, packet preview, receipt and duplicate blocking.",
-          "route": "/",
-          "linkLabel": "Open builds to submit"
-        },
-        {
-          "id": "extras",
-          "title": "Settings & command palette",
-          "start": 537.7,
-          "end": 569,
-          "summary": "Nine settings sections with live defaults, the Ctrl+K command palette and the simplified Tutorial page.",
-          "route": "/tutorial",
-          "linkLabel": "Open Tutorial"
-        },
-        {
-          "id": "mobile",
-          "title": "Mobile, PWA & wrap-up",
-          "start": 569,
-          "end": 594,
-          "summary": "The 390px phone layout with three tabs, the Tutorial page on mobile, the mobile Workbench and the offline-ready PWA.",
-          "route": "/tutorial",
-          "linkLabel": "Open Tutorial"
-        }
-      ],
-      "transcript": [
-        {
-          "chapterId": "start",
-          "title": "Start here",
-          "start": 0,
-          "lines": [
-            {
-              "start": 3.003,
-              "end": 3.764,
-              "text": "Plan a party. Test the fight. Print the Playbook."
-            },
-            {
-              "start": 3.764,
-              "end": 5.417,
-              "text": "One unified Workbench: sheet, traits, fusions and gear."
-            },
-            {
-              "start": 5.417,
-              "end": 6.631,
-              "text": "Numbers simulates modeled fights — then replays them."
-            },
-            {
-              "start": 6.631,
-              "end": 8.214,
-              "text": "Compare three builds on an arena verdict board."
-            },
-            {
-              "start": 8.214,
-              "end": 9.348,
-              "text": "The optimizer runs in the background while you browse."
-            },
-            {
-              "start": 9.348,
-              "end": 10.431,
-              "text": "Upgrade plans diff before and after — apply what you choose."
-            },
-            {
-              "start": 10.431,
-              "end": 11.697,
-              "text": "Print a 68-page Playbook with a sticky options rail."
-            },
-            {
-              "start": 11.697,
-              "end": 13.149,
-              "text": "Look up 1,362 creatures, 747 spells and 13 tabs."
-            },
-            {
-              "start": 13.149,
-              "end": 14.281,
-              "text": "See where every record comes from."
-            },
-            {
-              "start": 14.281,
-              "end": 15.813,
-              "text": "Then submit a build for owner review."
-            },
-            {
-              "start": 16.6,
-              "end": 18.771,
-              "text": "Four real builds saved on this device — no account needed."
-            },
-            {
-              "start": 18.771,
-              "end": 20.951,
-              "text": "Each row keeps spec, party sprites, legality, origin, date and actions."
-            },
-            {
-              "start": 20.951,
-              "end": 21.893,
-              "text": "Open, Playbook, Numbers and the ⋯ menu live on every row."
-            },
-            {
-              "start": 21.893,
-              "end": 23.937,
-              "text": "Tutorial sits in the Home toolbar beside Import and New build."
-            }
-          ]
-        },
-        {
-          "chapterId": "builds",
-          "title": "Builds & Shared",
-          "start": 27.5,
-          "lines": [
-            {
-              "start": 29.3,
-              "end": 32.009,
-              "text": "Search narrows the table as you type — try hell."
-            },
-            {
-              "start": 32.009,
-              "end": 34.857,
-              "text": "Filters narrow by specialization and legality; sort by date or name."
-            },
-            {
-              "start": 34.857,
-              "end": 39.924,
-              "text": "The ⋯ menu holds Submit for review, Share, Optimize, Upgrade plan, Compare, Duplicate, Export and Delete."
-            },
-            {
-              "start": 39.924,
-              "end": 44.866,
-              "text": "Delete always asks first — nothing leaves this browser unless you share or submit it."
-            },
-            {
-              "start": 48.2,
-              "end": 50.314,
-              "text": "Shared holds owner-approved community builds — it starts honestly empty."
-            },
-            {
-              "start": 50.314,
-              "end": 51.377,
-              "text": "No in-review or live-API list appears while the voting backend is not configured."
-            },
-            {
-              "start": 51.377,
-              "end": 55.769,
-              "text": "Import a share code, share link or exported .atlas.json from the toolbar."
-            },
-            {
-              "start": 55.769,
-              "end": 56.57,
-              "text": "Saved builds stay on this device. No accounts. No tracking."
-            },
-            {
-              "start": 60.1,
-              "end": 62.116,
-              "text": "A fresh browser starts empty: New build or Import build."
-            },
-            {
-              "start": 62.116,
-              "end": 67.847,
-              "text": "Import accepts a share code, a full share link or an exported JSON file."
-            }
-          ]
-        },
-        {
-          "chapterId": "workbench",
-          "title": "The unified Workbench",
-          "start": 71.3,
-          "lines": [
-            {
-              "start": 73.1,
-              "end": 75.6,
-              "text": "New build opens a compact specialization chooser: a list with a detail pane."
-            },
-            {
-              "start": 75.6,
-              "end": 78.894,
-              "text": "Search or filter, then select a row to preview its role, key mechanics and perks."
-            },
-            {
-              "start": 78.894,
-              "end": 82.918,
-              "text": "Choose: Slot 01 is selected and the docked creature picker opens for it."
-            },
-            {
-              "start": 86.4,
-              "end": 87.807,
-              "text": "The picker docks beside the roster — no modal to lose your place."
-            },
-            {
-              "start": 87.807,
-              "end": 90.002,
-              "text": "Filter by Class, Family, Race, Theme, Source, Usage and stat minimums; sort with Relevance auto."
-            },
-            {
-              "start": 90.002,
-              "end": 93.622,
-              "text": "Every candidate spells out its full innate trait; hover to preview stats and trait here."
-            },
-            {
-              "start": 93.622,
-              "end": 96.828,
-              "text": "Pick the result — Slot 05 fills and the build stays a legal 5 of 6."
-            },
-            {
-              "start": 100.3,
-              "end": 102.916,
-              "text": "Click the FUSED slot — the picker becomes a fusion partner search for that creature."
-            },
-            {
-              "start": 102.916,
-              "end": 105.462,
-              "text": "Search a trait like burning: matches highlight while full innate text stays readable."
-            },
-            {
-              "start": 105.462,
-              "end": 107.764,
-              "text": "Hover a candidate for the live fusion preview: fused trait, effective class and averaged stats."
-            },
-            {
-              "start": 107.764,
-              "end": 110.353,
-              "text": "Pick a partner to fuse instantly — the fused trait and class update on the row."
-            },
-            {
-              "start": 110.353,
-              "end": 113.475,
-              "text": "Undo restores the previous partner exactly — every change autosaves."
-            },
-            {
-              "start": 117,
-              "end": 121.003,
-              "text": "The docked Inspector shows the full trait text, stats and the fusion pair."
-            },
-            {
-              "start": 121.003,
-              "end": 123.66,
-              "text": "Inspector, Advisor, Checks and Sources share the same docked tabs."
-            },
-            {
-              "start": 123.66,
-              "end": 129.077,
-              "text": "Checks validates legality; Sources lists every citation behind the slot."
-            },
-            {
-              "start": 132.6,
-              "end": 138.379,
-              "text": "Open More on Slot 01: Artifact, Nether blueprint, Spell Gems, Notes and slot operations."
-            },
-            {
-              "start": 138.379,
-              "end": 143.929,
-              "text": "Slot notes autosave as you type — Undo brings any change back."
-            },
-            {
-              "start": 147.4,
-              "end": 150.182,
-              "text": "Switch the sheet to Team for specialization, perks, Anointments, Relics, cards and guilds."
-            },
-            {
-              "start": 150.182,
-              "end": 152.192,
-              "text": "The perk tree carries ranks, pick order and points spent."
-            },
-            {
-              "start": 152.192,
-              "end": 157.418,
-              "text": "Anointments borrow other trees; Relics, card targets and guild ranks finish the rules."
-            },
-            {
-              "start": 160.9,
-              "end": 162.455,
-              "text": "One build bar: name, spec chip, tabs, Undo/Redo, Saved, Legal, Maximize, Share and More."
-            },
-            {
-              "start": 162.455,
-              "end": 166.883,
-              "text": "More holds change specialization, keyboard shortcuts, Export, Duplicate and Submit for review."
-            },
-            {
-              "start": 166.883,
-              "end": 169.953,
-              "text": "Share copies a link, a share code or an exported .atlas.json."
-            },
-            {
-              "start": 169.953,
-              "end": 171.742,
-              "text": "Maximize caps one target group at a time and confirms before costly steps."
-            },
-            {
-              "start": 171.742,
-              "end": 173.201,
-              "text": "Undo and Redo sit beside the Saved and Legal pills — every change autosaves."
-            }
-          ]
-        },
-        {
-          "chapterId": "numbers",
-          "title": "Numbers & Replay",
-          "start": 176.7,
-          "lines": [
-            {
-              "start": 178.5,
-              "end": 182.892,
-              "text": "Numbers opens on an auto-picked scenario — every number is labelled modeled."
-            },
-            {
-              "start": 182.892,
-              "end": 185.179,
-              "text": "Hero tiles headline the fight: damage, turns, survivability, consistency, triggers and speed."
-            },
-            {
-              "start": 185.179,
-              "end": 187.388,
-              "text": "The battle timeline draws HP curves, actions, statuses and deaths — click any event."
-            },
-            {
-              "start": 187.388,
-              "end": 189.581,
-              "text": "Tabs stay one click away: Breakdown, Replay, Log, Advisor and Coverage."
-            },
-            {
-              "start": 193.1,
-              "end": 197.758,
-              "text": "Open the Scenario library — 708 fights across realms, story, Nether, gates and masters."
-            },
-            {
-              "start": 197.758,
-              "end": 201.989,
-              "text": "Pick a scenario, Apply, and Numbers recomputes instantly."
-            },
-            {
-              "start": 201.989,
-              "end": 206.14,
-              "text": "Coverage separates exact, approximate and unmodeled clauses for the new fight."
-            },
-            {
-              "start": 209.5,
-              "end": 213.139,
-              "text": "Click any event dot — Replay opens at that beat with the Simulated badge."
-            },
-            {
-              "start": 213.139,
-              "end": 217.581,
-              "text": "Choose speed, press Play and watch the stage animate."
-            },
-            {
-              "start": 217.581,
-              "end": 219.994,
-              "text": "Scrub events and turns, switch Expected / Best / Worst, then jump back to Breakdown."
-            },
-            {
-              "start": 223.5,
-              "end": 226.403,
-              "text": "Simulation settings tune level, Realm Depth, turns, gear and baselines."
-            },
-            {
-              "start": 226.403,
-              "end": 229.375,
-              "text": "Change turns from 5 to 10 and the model recomputes instantly."
-            },
-            {
-              "start": 229.375,
-              "end": 230.602,
-              "text": "Settings persist locally for Numbers, Optimize and Compare."
-            }
-          ]
-        },
-        {
-          "chapterId": "compare",
-          "title": "Compare builds",
-          "start": 234.1,
-          "lines": [
-            {
-              "start": 235.9,
-              "end": 237.657,
-              "text": "Open Compare and the arena fills itself — three contenders at a time."
-            },
-            {
-              "start": 237.657,
-              "end": 240.763,
-              "text": "Smart scenarios are auto-picked: dummy, enemy attack and a realm pack."
-            },
-            {
-              "start": 240.763,
-              "end": 244.087,
-              "text": "Edit scenarios opens the arena setup drawer with base settings."
-            },
-            {
-              "start": 244.087,
-              "end": 249.061,
-              "text": "Share builds a link carrying picks, settings and the scenario set."
-            },
-            {
-              "start": 252.5,
-              "end": 254.828,
-              "text": "Every scenario gets an arena verdict: leader, margin, caveats and Why cards."
-            },
-            {
-              "start": 254.828,
-              "end": 257.921,
-              "text": "Raw numbers flips exact values; vs start compares against the first build."
-            },
-            {
-              "start": 257.921,
-              "end": 260.274,
-              "text": "Why cards spell out the verdict, profiles, Pareto front and caveats."
-            },
-            {
-              "start": 260.274,
-              "end": 263.927,
-              "text": "The at-a-glance matrix lines up every build against every scenario."
-            },
-            {
-              "start": 263.927,
-              "end": 273.546,
-              "text": "Build details opens full numbers and coverage; Replay runs a fresh battle."
-            }
-          ]
-        },
-        {
-          "chapterId": "optimize",
-          "title": "Optimize in the background",
-          "start": 276.5,
-          "lines": [
-            {
-              "start": 278.3,
-              "end": 280.057,
-              "text": "Optimize searches better fusions, order, gems and gear — no scenario picker or effort slider."
-            },
-            {
-              "start": 280.057,
-              "end": 282.172,
-              "text": "Scoring presets set the goal; custom weights stay underneath."
-            },
-            {
-              "start": 282.172,
-              "end": 284.485,
-              "text": "What may change toggles whole move groups."
-            },
-            {
-              "start": 284.485,
-              "end": 296.134,
-              "text": "Pool · locks · rules scopes the search — pick a focused theme like Frozen."
-            },
-            {
-              "start": 299.1,
-              "end": 301.414,
-              "text": "Run optimizer searches candidates in a background worker."
-            },
-            {
-              "start": 301.414,
-              "end": 303.046,
-              "text": "The bottom job strip follows you across routes with progress and Cancel."
-            },
-            {
-              "start": 303.046,
-              "end": 326.038,
-              "text": "Browse Home while it runs — completion still reaches you."
-            },
-            {
-              "start": 326.038,
-              "end": 330.665,
-              "text": "Done: Open results from the toast, or use the strip’s Results ready."
-            },
-            {
-              "start": 333.9,
-              "end": 335.508,
-              "text": "Results compare the best candidate with your build on both benchmarks."
-            },
-            {
-              "start": 335.508,
-              "end": 337.625,
-              "text": "Benchmark tiles carry expected value, speed and consistency — Replay sim runs a battle."
-            },
-            {
-              "start": 337.625,
-              "end": 339.735,
-              "text": "The resulting party shows all six slots with fused traits, artifacts and gems."
-            },
-            {
-              "start": 339.735,
-              "end": 344.792,
-              "text": "Top changes list what moved; alternatives switch between ranked candidates."
-            },
-            {
-              "start": 348.3,
-              "end": 351.225,
-              "text": "Save a candidate as a new build — the original stays untouched."
-            },
-            {
-              "start": 351.225,
-              "end": 358.751,
-              "text": "Or Save & Compare opens the copy beside the original with the same scenarios."
-            }
-          ]
-        },
-        {
-          "chapterId": "upgrade",
-          "title": "Upgrade plan",
-          "start": 362.2,
-          "lines": [
-            {
-              "start": 364,
-              "end": 365.656,
-              "text": "Upgrade starts from any saved build — choose a Saved or Shared target, or paste a code."
-            },
-            {
-              "start": 365.656,
-              "end": 368.482,
-              "text": "Select the Endgame build as target — the target summary and diff appear at once."
-            },
-            {
-              "start": 368.482,
-              "end": 371.492,
-              "text": "Paste accepts a share code, import link or JSON too."
-            },
-            {
-              "start": 375,
-              "end": 379.091,
-              "text": "Before → After cards show every slot and the team; filter to a single slot."
-            },
-            {
-              "start": 379.091,
-              "end": 382.835,
-              "text": "Quick presets pick All, Non-destructive, Gear, Creatures+team or None."
-            },
-            {
-              "start": 382.835,
-              "end": 386.551,
-              "text": "Grouped costs total Brimstone, Piety, perk points, cards and guild ranks."
-            },
-            {
-              "start": 390,
-              "end": 392.389,
-              "text": "Pick a preset — Non-destructive previews the safe subset and its costs."
-            },
-            {
-              "start": 392.389,
-              "end": 397.324,
-              "text": "Apply all takes the remaining actions after one destructive-confirm dialog."
-            },
-            {
-              "start": 397.324,
-              "end": 401.227,
-              "text": "Undo reverts the whole upgrade — the original Mid build returns exactly."
-            }
-          ]
-        },
-        {
-          "chapterId": "playbook",
-          "title": "Playbook",
-          "start": 404.7,
-          "lines": [
-            {
-              "start": 406.5,
-              "end": 408.107,
-              "text": "Playbook turns a build into print-ready A4 sheets — with a sticky options rail."
-            },
-            {
-              "start": 408.107,
-              "end": 411.711,
-              "text": "Presets live in the toolbar only; the pager stays pinned while you jump."
-            },
-            {
-              "start": 411.711,
-              "end": 417.673,
-              "text": "Full is 68 A4 pages: slots, team rules, acquisition, shopping, sources and commentary."
-            },
-            {
-              "start": 421.2,
-              "end": 423.523,
-              "text": "Jump to any section: team rules, shopping list, sources and author commentary."
-            },
-            {
-              "start": 423.523,
-              "end": 427.979,
-              "text": "Shopping list check-offs are stored per build on this device."
-            },
-            {
-              "start": 427.979,
-              "end": 428.909,
-              "text": "Rail options update the sheets live — paper, detail levels, sections and order."
-            },
-            {
-              "start": 428.909,
-              "end": 434.029,
-              "text": "Export Markdown, HTML or JSON; Share copies a snapshot link and code."
-            }
-          ]
-        },
-        {
-          "chapterId": "codex",
-          "title": "Codex",
-          "start": 437.5,
-          "lines": [
-            {
-              "start": 439.3,
-              "end": 442.133,
-              "text": "Codex is 13 flat scrollable tabs: creatures through cards, then Materials, Scenarios, Reference and Data."
-            },
-            {
-              "start": 442.133,
-              "end": 445.162,
-              "text": "Search by name, family, trait text, material or source — try automaton."
-            },
-            {
-              "start": 445.162,
-              "end": 451.478,
-              "text": "Open a creature for base stats, innate trait, sources and links."
-            },
-            {
-              "start": 455,
-              "end": 461.216,
-              "text": "Materials lists 1,738 trait materials with source badges and acquisition filters."
-            },
-            {
-              "start": 461.216,
-              "end": 465.779,
-              "text": "Scenarios: 708 entries filter by category and data backing."
-            },
-            {
-              "start": 465.779,
-              "end": 468.328,
-              "text": "Reference tables cover gods, avatars, guilds, status effects, nemeses and favor."
-            }
-          ]
-        },
-        {
-          "chapterId": "data",
-          "title": "Data & sources",
-          "start": 471.7,
-          "lines": [
-            {
-              "start": 473.5,
-              "end": 474.506,
-              "text": "The Data tab shows what Atlas knows and how it knows it."
-            },
-            {
-              "start": 474.506,
-              "end": 477.069,
-              "text": "Source labels: Game only, Wiki only, Game + Wiki or Unknown — never invented."
-            },
-            {
-              "start": 477.069,
-              "end": 479.506,
-              "text": "Switch to Data explorer to search all 7,317 indexed records."
-            },
-            {
-              "start": 479.506,
-              "end": 488.126,
-              "text": "Search burning and open any record for fields, sources and raw JSON."
-            }
-          ]
-        },
-        {
-          "chapterId": "submit",
-          "title": "Submit a build",
-          "start": 491.6,
-          "lines": [
-            {
-              "start": 493.4,
-              "end": 494.958,
-              "text": "Submit is a build-context route — the workspace bar stays and three steps guide you."
-            },
-            {
-              "start": 494.958,
-              "end": 496.315,
-              "text": "Partial parties are allowed — this 4/6 Mid build is legal."
-            },
-            {
-              "start": 496.315,
-              "end": 503.068,
-              "text": "Describe: title, credit, era, tags, summary and strategy."
-            },
-            {
-              "start": 503.068,
-              "end": 507.425,
-              "text": "The Checks rail turns from blockers to ticks as fields fill."
-            },
-            {
-              "start": 510.9,
-              "end": 512.455,
-              "text": "The live preview shows the Public card exactly as readers will see it."
-            },
-            {
-              "start": 512.455,
-              "end": 514.963,
-              "text": "Switch to Reviewer snapshot for full commentary and provenance."
-            },
-            {
-              "start": 514.963,
-              "end": 520.576,
-              "text": "Open Packet JSON preview to inspect exactly what gets posted."
-            },
-            {
-              "start": 524.1,
-              "end": 527.593,
-              "text": "Preflight green? Copy the packet, save a local receipt and open the prefilled GitHub issue."
-            },
-            {
-              "start": 527.593,
-              "end": 529.099,
-              "text": "Packet copied — finish on GitHub; the packet JSON is the source of truth."
-            },
-            {
-              "start": 529.099,
-              "end": 534.263,
-              "text": "Revisiting the build shows the local In review receipt — and blocks an exact duplicate."
-            }
-          ]
-        },
-        {
-          "chapterId": "extras",
-          "title": "Settings & command palette",
-          "start": 537.7,
-          "lines": [
-            {
-              "start": 539.501,
-              "end": 544.875,
-              "text": "Settings is a hub drawer with nine sections, from backup to shortcuts and updates."
-            },
-            {
-              "start": 544.875,
-              "end": 551.212,
-              "text": "Change a default and it saves immediately for Numbers, Optimize and Compare."
-            },
-            {
-              "start": 554.5,
-              "end": 560.528,
-              "text": "Ctrl+K opens the command palette: pages, builds, creatures and commands."
-            },
-            {
-              "start": 560.528,
-              "end": 562.587,
-              "text": "Jumping to Compare — the same pages are reachable from the topbar."
-            },
-            {
-              "start": 562.587,
-              "end": 565.056,
-              "text": "Tutorial page: two cuts, chapters, quick start and transcript — no autoplay."
-            }
-          ]
-        },
-        {
-          "chapterId": "mobile",
-          "title": "Mobile, PWA & wrap-up",
-          "start": 569,
-          "lines": [
-            {
-              "start": 570.8,
-              "end": 573.69,
-              "text": "On a 390-pixel phone the same app reflows: dense rows and a concise toolbar."
-            },
-            {
-              "start": 573.69,
-              "end": 578.212,
-              "text": "Three bottom tabs: Builds, Compare and Codex — Tutorial lives in the Home toolbar."
-            },
-            {
-              "start": 578.212,
-              "end": 579.819,
-              "text": "Tutorial keeps two cuts, chapters, quick start and downloads without horizontal scroll."
-            },
-            {
-              "start": 583.3,
-              "end": 585.511,
-              "text": "Install Atlas as a PWA — the app shell and core data are precached for offline use."
-            },
-            {
-              "start": 585.511,
-              "end": 588.599,
-              "text": "The mobile Workbench keeps roster rows, trait slots and row More gear."
-            },
-            {
-              "start": 588.599,
-              "end": 590.519,
-              "text": "Sprites load on demand; Tutorial videos stay online — nothing heavy is forced into the install."
-            }
-          ]
-        }
-      ],
-      "files": {
-        "tutorial-full-1080p.mp4": 43792362,
-        "tutorial-full-720p.mp4": 25230304,
-        "poster-full.jpg": 122528,
-        "tutorial-full.en.vtt": 14158,
-        "tutorial-full.en.srt": 14150,
-        "transcript.md": 18600,
-        "preview.gif": 3703790
-      }
+    {
+      "id": "workbench",
+      "title": "Workbench: roster, gear & setup",
+      "start": 9.6,
+      "end": 24.8,
+      "summary": "Roster traits, docked fusion picker preview, inline gear panel, Setup perks and Team planning.",
+      "route": "/",
+      "linkLabel": "Open Builds"
+    },
+    {
+      "id": "numbers",
+      "title": "Numbers & benchmark ladder",
+      "start": 24.8,
+      "end": 32,
+      "summary": "Hero outcome tiles, damage and HP chart, run overrides and the suggested benchmark ladder.",
+      "route": "/",
+      "linkLabel": "Open a build"
+    },
+    {
+      "id": "replay",
+      "title": "Replay",
+      "start": 32,
+      "end": 37.8,
+      "summary": "Event-by-event replay of the simulated turn with HP, statuses and event timeline.",
+      "route": "/",
+      "linkLabel": "Open a build"
+    },
+    {
+      "id": "compare",
+      "title": "Compare builds",
+      "start": 37.8,
+      "end": 44,
+      "summary": "Arena board across auto-picked scenarios, verdict banner and the comparison details drawer.",
+      "route": "/compare",
+      "linkLabel": "Open Compare"
+    },
+    {
+      "id": "optimize",
+      "title": "Optimize: Q44 live stage",
+      "start": 44,
+      "end": 57.2,
+      "summary": "Goal, pool and change rules, then the Q44 Phase Pipeline live stage and before/after results.",
+      "route": "/",
+      "linkLabel": "Open a build"
+    },
+    {
+      "id": "upgrade",
+      "title": "Upgrade plans",
+      "start": 57.2,
+      "end": 64.1,
+      "summary": "Saved, Shared or pasted targets with a before/after diff, presets, costs and safe apply.",
+      "route": "/",
+      "linkLabel": "Open a build"
+    },
+    {
+      "id": "playbook",
+      "title": "Playbook",
+      "start": 64.1,
+      "end": 69.5,
+      "summary": "Compact and Full print sheets with check-offs, export formats and print/PDF output.",
+      "route": "/",
+      "linkLabel": "Open a build"
+    },
+    {
+      "id": "codex",
+      "title": "Codex & Data trust",
+      "start": 69.5,
+      "end": 77.7,
+      "summary": "Creature stat grid with detail drawer, then the Data trust dashboard with sources, coverage and gaps.",
+      "route": "/codex",
+      "linkLabel": "Open Codex"
+    },
+    {
+      "id": "settings",
+      "title": "Settings hub",
+      "start": 77.7,
+      "end": 82.1,
+      "summary": "A full-page Settings hub with Sim & replay defaults, storage and backup, shortcuts and updates.",
+      "route": "/settings",
+      "linkLabel": "Open Settings"
+    },
+    {
+      "id": "shared",
+      "title": "Shared & voting",
+      "start": 82.1,
+      "end": 87.7,
+      "summary": "Approved builds with reaction votes and the in-review submissions queue (sample fixture data).",
+      "route": "/?tab=shared",
+      "linkLabel": "Open Shared"
+    },
+    {
+      "id": "submit",
+      "title": "Submit a build",
+      "start": 87.7,
+      "end": 91.4,
+      "summary": "Describe, Preview and Submit with readiness checks, live simulated evidence and direct-to-review delivery.",
+      "route": "/",
+      "linkLabel": "Open Builds"
     }
+  ],
+  "transcript": [
+    {
+      "chapterId": "home",
+      "title": "Home & command center",
+      "start": 0,
+      "lines": [
+        {
+          "start": 2.2,
+          "end": 4.971,
+          "text": "Builds home lists saved parties, with Shared and Import beside the table."
+        },
+        {
+          "start": 4.971,
+          "end": 8.937,
+          "text": "Ctrl+K opens the command center: pages, builds, Codex entries and actions."
+        }
+      ]
+    },
+    {
+      "chapterId": "workbench",
+      "title": "Workbench: roster, gear & setup",
+      "start": 9.6,
+      "lines": [
+        {
+          "start": 9.6,
+          "end": 11.231,
+          "text": "The roster shows six slots with innate, fused and artifact traits."
+        },
+        {
+          "start": 11.231,
+          "end": 15.886,
+          "text": "Trait slots open the docked picker with a live fusion preview."
+        },
+        {
+          "start": 15.886,
+          "end": 19.187,
+          "text": "Open gear inline for artifact, Nether, spell gems and notes."
+        },
+        {
+          "start": 19.187,
+          "end": 21.626,
+          "text": "Setup edits the specialization, perk ranks and Anointments on one screen."
+        },
+        {
+          "start": 21.626,
+          "end": 24.029,
+          "text": "Team plans Relics, Cards, Guilds and notes."
+        }
+      ]
+    },
+    {
+      "chapterId": "numbers",
+      "title": "Numbers & benchmark ladder",
+      "start": 24.8,
+      "lines": [
+        {
+          "start": 24.8,
+          "end": 27.008,
+          "text": "Numbers: modeled damage, turns to clear, survivability and consistency."
+        },
+        {
+          "start": 27.008,
+          "end": 31.405,
+          "text": "Run overrides checks a suggested benchmark ladder from target pack to anchor depth."
+        }
+      ]
+    },
+    {
+      "chapterId": "replay",
+      "title": "Replay",
+      "start": 32,
+      "lines": [
+        {
+          "start": 32,
+          "end": 36.192,
+          "text": "Replay walks the simulated turn event by event."
+        },
+        {
+          "start": 36.192,
+          "end": 37.294,
+          "text": "Scrub events, switch turns and compare Expected, Best and Worst runs."
+        }
+      ]
+    },
+    {
+      "chapterId": "compare",
+      "title": "Compare builds",
+      "start": 37.8,
+      "lines": [
+        {
+          "start": 37.8,
+          "end": 39.507,
+          "text": "Compare scores saved builds against auto-picked scenarios."
+        },
+        {
+          "start": 39.507,
+          "end": 43.128,
+          "text": "Details explains the verdict, tradeoffs and coverage behind it."
+        }
+      ]
+    },
+    {
+      "chapterId": "optimize",
+      "title": "Optimize: Q44 live stage",
+      "start": 44,
+      "lines": [
+        {
+          "start": 44,
+          "end": 48.677,
+          "text": "Optimize: pick a goal, a candidate pool and what may change."
+        },
+        {
+          "start": 48.677,
+          "end": 54.776,
+          "text": "Run it: the Q44 Phase Pipeline live stage tracks every worker phase."
+        },
+        {
+          "start": 54.776,
+          "end": 56.484,
+          "text": "Results show before/after metrics and the resulting party."
+        }
+      ]
+    },
+    {
+      "chapterId": "upgrade",
+      "title": "Upgrade plans",
+      "start": 57.2,
+      "lines": [
+        {
+          "start": 57.2,
+          "end": 60.791,
+          "text": "Upgrade targets a saved or Shared build, or a pasted share code."
+        },
+        {
+          "start": 60.791,
+          "end": 63.498,
+          "text": "Before → after diffs group by slot, with presets, costs and selected counts."
+        }
+      ]
+    },
+    {
+      "chapterId": "playbook",
+      "title": "Playbook",
+      "start": 64.1,
+      "lines": [
+        {
+          "start": 64.1,
+          "end": 65.605,
+          "text": "Playbook prints the build as a Compact or Full sheet with check-offs."
+        },
+        {
+          "start": 65.605,
+          "end": 68.934,
+          "text": "Export HTML, Markdown, build JSON or a Playbook bundle."
+        }
+      ]
+    },
+    {
+      "chapterId": "codex",
+      "title": "Codex & Data trust",
+      "start": 69.5,
+      "lines": [
+        {
+          "start": 69.5,
+          "end": 72.109,
+          "text": "Codex: 1,362 creatures with stats, traits and source labels."
+        },
+        {
+          "start": 72.109,
+          "end": 74.569,
+          "text": "Open any row for stats, trait text and acquisition sources."
+        },
+        {
+          "start": 74.569,
+          "end": 76.903,
+          "text": "The Data tab adds a trust dashboard: sources, coverage and gaps."
+        }
+      ]
+    },
+    {
+      "chapterId": "settings",
+      "title": "Settings hub",
+      "start": 77.7,
+      "lines": [
+        {
+          "start": 77.7,
+          "end": 79.005,
+          "text": "Settings hub: Sim & replay defaults, Optimize, Playbook, Advisor and Compare."
+        },
+        {
+          "start": 79.005,
+          "end": 81.497,
+          "text": "Storage & backup exports builds and preferences; no account needed."
+        }
+      ]
+    },
+    {
+      "chapterId": "shared",
+      "title": "Shared & voting",
+      "start": 82.1,
+      "lines": [
+        {
+          "start": 82.1,
+          "end": 84.005,
+          "text": "Shared lists approved builds with reaction votes, tags and saved copies."
+        },
+        {
+          "start": 84.005,
+          "end": 87.067,
+          "text": "The In review queue shows pending submissions before approval."
+        }
+      ]
+    },
+    {
+      "chapterId": "submit",
+      "title": "Submit a build",
+      "start": 87.7,
+      "lines": [
+        {
+          "start": 87.7,
+          "end": 89.209,
+          "text": "Submit builds a public card, readiness checks and simulated evidence."
+        },
+        {
+          "start": 89.209,
+          "end": 90.829,
+          "text": "Send directly to review; status starts as In review."
+        }
+      ]
+    }
+  ],
+  "files": {
+    "tutorial-walkthrough-1080p.mp4": 16494995,
+    "tutorial-walkthrough-720p.mp4": 8311650,
+    "poster-walkthrough.jpg": 100399,
+    "tutorial-walkthrough.en.vtt": 2889,
+    "tutorial-walkthrough.en.srt": 2881,
+    "transcript.md": 3075
   }
 }

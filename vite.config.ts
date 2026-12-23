@@ -18,9 +18,9 @@ export default defineConfig({
       includeManifestIcons: false,
       manifest: {
         id: './',
-        name: 'Siralim Atlas — 2.0 Build Planner & Sourcebook',
+        name: 'Siralim Atlas — Siralim Ultimate Build Planner',
         short_name: 'Siralim Atlas',
-        description: 'Plan Siralim Ultimate 2.0 builds, check legality, and find every source.',
+        description: 'Plan Siralim Ultimate builds, compare parties, simulate fights, and browse every creature, trait, spell, relic, perk, and source.',
         lang: 'en',
         dir: 'ltr',
         theme_color: '#0d100d',
@@ -65,6 +65,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,json,woff2}'],
         globIgnores: [
           'sprites/**',
+          'anim/**',
           'media/tutorial/**',
           '404.html',
           'og-image.png',
@@ -85,6 +86,32 @@ export default defineConfig({
               expiration: {
                 maxEntries: 2500,
                 maxAgeSeconds: 60 * 60 * 24 * 30
+              },
+              cacheableResponse: { statuses: [0, 200] }
+            }
+          },
+          {
+            // Animation atlases stay out of the install-time precache (anim/** is ignored above);
+            // the manifest is revalidated in the background and WebP atlases are cached on demand.
+            urlPattern: /\/anim\/manifest\.json$/,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'atlas-anim-manifest-v1',
+              expiration: {
+                maxEntries: 4,
+                maxAgeSeconds: 86400
+              },
+              cacheableResponse: { statuses: [0, 200] }
+            }
+          },
+          {
+            urlPattern: /\/anim\/[^/]+\.webp$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'atlas-anim-v1',
+              expiration: {
+                maxEntries: 32,
+                maxAgeSeconds: 2592000
               },
               cacheableResponse: { statuses: [0, 200] }
             }

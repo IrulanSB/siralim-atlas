@@ -1,10 +1,10 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { CSSProperties, ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowDown, ArrowLeft, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, FileCode2,
-  FileText, ListChecks, Printer, RefreshCw, RotateCcw, Share2, ShieldCheck, SlidersHorizontal,
+  ArrowDown, ArrowLeft, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FileCode2,
+  FileText, ListChecks, Printer, RefreshCw, RotateCcw, Share2, ShieldCheck, SlidersHorizontal, X,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds } from '../../lib/store';
@@ -29,12 +29,13 @@ import {
   type PlannedTocEntry,
 } from './playbookPages';
 import {
-  buildGuideKeyIndex, configFingerprint, createPlaybookSnapshotMeta, findNextUnchecked, formatClockTime,
+  applyPlaybookContentDefaults, buildGuideKeyIndex, configFingerprint, createPlaybookSnapshotMeta, findNextUnchecked, formatClockTime,
   formatSharedAttribution, formatUpdatedClock, isSnapshotStale, keyPilotNotes, progressDomId, progressValidity,
-  resolveSharedOrigin, sharedPilotNotes, splitBuildNotes, snapshotStaleLabel, summarizeProgress,
+  resolveSharedOrigin, sharedPilotNotes, snapshotChipLabel, snapshotSourceName, splitBuildNotes, snapshotStaleLabel, summarizeProgress,
   type GuideKeyIndex, type PlaybookSnapshotMeta, type ProgressSummary,
   type SharedOriginState, type SnapshotSource,
 } from './playbookModel';
+import { PLAYBOOK_EXPORT_OPTIONS, type PlaybookExportOptionId } from './playbookExport';
 import { buildStandalonePlaybookHtml } from './playbookHtml';
 import {
   CompactSlotCard, CompactSourceItem, CompactTeamSummary, FullSourceClaim, InlineNotesEditor, PartySlotCard,
@@ -1526,6 +1527,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
 
 export function PlaybookPage() {
   const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
   const { data, index } = useAppData();
   const build = useBuild(id);
   const { patchBuild } = useBuilds();
@@ -1534,7 +1536,6 @@ export function PlaybookPage() {
     build ? readBuildConfig(build.id) : { config: normalizePlaybookConfig(null), isOverride: false }
   ));
   const config = selection.config;
-  const sections = config.sections;
   const [progress, setProgress] = useState<PlaybookProgress>({ steps: [], shop: [] });
   const [notice, setNotice] = useState<string | null>(null);
   const [undoProgress, setUndoProgress] = useState<PlaybookProgress | null>(null);
@@ -1543,9 +1544,8 @@ export function PlaybookPage() {
   const [markdownOpen, setMarkdownOpen] = useState(false);
   const [markdownText, setMarkdownText] = useState('');
   const [matchSelection, setMatchSelection] = useState(true);
-  const [includeConfigInJson, setIncludeConfigInJson] = useState(false);
+  const [exportSheetOpen, setExportSheetOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<CapturedSnapshot | null>(null);
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [exportRendering, setExportRendering] = useState(false);
   const [activePageKey, setActivePageKey] = useState<string | null>(null);
@@ -1556,19 +1556,15 @@ export function PlaybookPage() {
   const printMedia = useMediaQuery('print');
   const showAllPages = printMedia || printing || exportRendering;
   const [inlineOptionsOpen, setInlineOptionsOpen] = useState(false);
-  const [sectionsGroupOpen, setSectionsGroupOpen] = useState(true);
   const [toolbarHeight, setToolbarHeight] = useState(33);
   const [pagerHeight, setPagerHeight] = useState(30);
   const generatedAt = useMemo(() => new Date().toISOString(), [id]);
   const rootRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLElement>(null);
   const railRef = useRef<HTMLElement>(null);
-  const inlineOptionsRef = useRef<HTMLDetailsElement>(null);
-  const sectionsGroupRef = useRef<HTMLDetailsElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const pagerRef = useRef<HTMLDivElement>(null);
   const pagerAnchorRef = useRef<HTMLDivElement>(null);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
   const pageNavRef = useRef<Array<{ key: string; sectionId: string; pageInSection: number }>>([]);
   const pendingJumpRef = useRef<{ domId: string; sectionId: PlaybookSectionId } | null>(null);
   const toggleStepRef = useRef<(key: string) => void>(() => {});
@@ -1589,18 +1585,11 @@ export function PlaybookPage() {
   }, [undoProgress]);
 
   useEffect(() => {
-    if (!exportMenuOpen) return;
-    const onPointer = (ev: PointerEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(ev.target as Node)) setExportMenuOpen(false);
-    };
-    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setExportMenuOpen(false); };
-    document.addEventListener('pointerdown', onPointer);
+    if (!inlineOptionsOpen) return;
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setInlineOptionsOpen(false); };
     document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onPointer);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [exportMenuOpen]);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [inlineOptionsOpen]);
 
   /* Force all sheets into the DOM synchronously for native print (Ctrl+P) and print media. */
   useEffect(() => {
@@ -1654,13 +1643,13 @@ export function PlaybookPage() {
   const sources = useMemo(() => (build ? collectSourceItems(build, data, index) : null), [build, data, index]);
 
   const simResult = useMemo(() => {
-    if (!build || !sections.includes('numbers')) return null;
+    if (!build || !config.sections.includes('numbers')) return null;
     try {
       return evaluateBuild(build, data, index, simOptions, 'playbook');
     } catch {
       return null;
     }
-  }, [build, data, index, sections, simOptions]);
+  }, [build, data, index, config.sections, simOptions]);
 
   // Load config/progress/snapshot when navigating to a build or when the guide's stable keys change.
   useEffect(() => {
@@ -1673,7 +1662,6 @@ export function PlaybookPage() {
     setUndoProgress(null);
     setActivePageKey(null);
     setInlineOptionsOpen(false);
-    setSectionsGroupOpen(true);
     pendingJumpRef.current = null;
   }, [build?.id]);
 
@@ -1683,11 +1671,6 @@ export function PlaybookPage() {
     const reconciled = loadReconciledPlaybookProgress(build.id, valid);
     setProgress(reconciled);
   }, [build?.id, keyIndex]);
-
-  useEffect(() => {
-    if (!build) return;
-    setIncludeConfigInJson(readBuildConfig(build.id).config.includeConfigInJson);
-  }, [build?.id]);
 
   useEffect(() => {
     toggleStepRef.current = (key: string) => {
@@ -1705,6 +1688,19 @@ export function PlaybookPage() {
       record: null, isShared: false, isEdited: false, approved: false, badgeLabel: null,
     }
   ), [build, data, guide]);
+  const pilotNotes = useMemo(() => (guide ? sharedPilotNotes(guide.origin) : []), [guide]);
+  const hasPilotNotes = pilotNotes.length > 0;
+  const hasBuildNotes = useMemo(() => {
+    if (!build) return false;
+    const split = splitBuildNotes(build.notes);
+    return split.localParagraphs.length > 0 || split.optimizerLines.length > 0;
+  }, [build]);
+  const effectiveConfig = useMemo(() => applyPlaybookContentDefaults(config, {
+    hasBuildNotes,
+    hasPilotNotes,
+    isOverride: selection.isOverride,
+  }), [config, hasBuildNotes, hasPilotNotes, selection.isOverride]);
+  const sections = effectiveConfig.sections;
   const progressSummary = useMemo<ProgressSummary>(() => {
     if (!guide || !keyIndex) {
       return { phases: [], doneSteps: 0, totalSteps: 0, doneShop: 0, totalShop: 0, doneTotal: 0, totalTotal: 0, pct: 0 };
@@ -1717,8 +1713,8 @@ export function PlaybookPage() {
   ), [guide, keyIndex, progress]);
 
   const snapshotStale = useMemo(() => (
-    build ? isSnapshotStale(snapshot?.meta ?? null, build, config) : false
-  ), [snapshot, build, config]);
+    build ? isSnapshotStale(snapshot?.meta ?? null, build, effectiveConfig) : false
+  ), [snapshot, build, effectiveConfig]);
 
   // Hooks must be called before early return.
   const saveNotes = useCallback((notes: string) => {
@@ -1788,9 +1784,9 @@ export function PlaybookPage() {
       const plan = planDocument(built.sections.map((s) => s.input), budget);
       return { built, plan, cfg };
     };
-    const current = makeModel(config);
-    const compactCfg = applyPlaybookPreset(config, 'compact');
-    const fullCfg = applyPlaybookPreset(config, 'full');
+    const current = makeModel(effectiveConfig);
+    const compactCfg = applyPlaybookPreset(effectiveConfig, 'compact');
+    const fullCfg = applyPlaybookPreset(effectiveConfig, 'full');
     const compactPlan = planDocument(buildDocumentModel({
       build, config: compactCfg, data, index, guide, keyIndex, sources, issues, groupedIssues, simResult, simOptions,
       simResolved, simSummary, shared, progress, progressSummary, snapshotMeta: snapshot?.meta ?? null, generatedAt,
@@ -1838,7 +1834,7 @@ export function PlaybookPage() {
       fullCount: fullPlan.pages.length,
     };
     // toggleStepRef/toggleShopRef are stable refs; progressSummary depends on progress.
-  }, [build, config, data, index, guide, keyIndex, sources, issues, groupedIssues, simResult, simOptions, simResolved, simSummary, shared, progress, progressSummary, snapshot?.meta, generatedAt, saveNotes, jumpToSection]);
+  }, [build, effectiveConfig, data, index, guide, keyIndex, sources, issues, groupedIssues, simResult, simOptions, simResolved, simSummary, shared, progress, progressSummary, snapshot?.meta, generatedAt, saveNotes, jumpToSection]);
 
   useEffect(() => {
     pageNavRef.current = (docModel?.pages ?? []).map((p) => ({ key: p.key, sectionId: p.sectionId, pageInSection: p.pageInSection }));
@@ -1919,15 +1915,15 @@ export function PlaybookPage() {
   // Stable refs for toggle callbacks let the model memo call the latest implementation without extra rebuilds.
   const persistConfig = useCallback((next: PlaybookConfig) => {
     if (!build) return;
-    const normalized = normalizePlaybookConfig(next, config);
+    const normalized = normalizePlaybookConfig(next, effectiveConfig);
     setSelection({ config: normalized, isOverride: true });
     saveBuildConfig(build.id, normalized);
-  }, [build, config]);
+  }, [build, effectiveConfig]);
 
   const updateConfig = useCallback((patch: Partial<PlaybookConfig> | ((cfg: PlaybookConfig) => PlaybookConfig)) => {
-    const next = typeof patch === 'function' ? patch(config) : { ...config, ...patch };
+    const next = typeof patch === 'function' ? patch(effectiveConfig) : { ...effectiveConfig, ...patch };
     persistConfig(next);
-  }, [config, persistConfig]);
+  }, [effectiveConfig, persistConfig]);
 
   const toggleSection = (sid: PlaybookSectionId) => {
     const next = sections.includes(sid) ? sections.filter((x) => x !== sid) : [...sections, sid];
@@ -1955,7 +1951,7 @@ export function PlaybookPage() {
   const captureSnapshot = useCallback((source: SnapshotSource): CapturedSnapshot | null => {
     if (!build) return null;
     const snapBuild = cloneJson(build);
-    const snapConfig = normalizePlaybookConfig(cloneJson(config), config);
+    const snapConfig = normalizePlaybookConfig(cloneJson(effectiveConfig), effectiveConfig);
     const meta = createPlaybookSnapshotMeta({
       build: snapBuild,
       config: snapConfig,
@@ -1970,7 +1966,7 @@ export function PlaybookPage() {
     writeStoredSnapshot(build.id, captured);
     setSnapshotTick((n) => n + 1);
     return captured;
-  }, [build, config, data, simOptions, simResolved, simSummary]);
+  }, [build, effectiveConfig, data, simOptions, simResolved, simSummary]);
 
   const refreshSnapshot = () => {
     if (!snapshot) return;
@@ -1995,50 +1991,47 @@ export function PlaybookPage() {
     setNotice('Check-offs restored.');
   };
 
+  const buildMarkdownForSelection = (matching: boolean, meta: PlaybookSnapshotMeta | null): string => {
+    if (!build) return '';
+    return buildToMarkdown(build, data, index, issues, {
+      config: effectiveConfig,
+      matchSelection: matching,
+      guide,
+      simResult,
+      simOptions,
+      progress,
+      snapshotMeta: meta,
+    });
+  };
+
   const openMarkdown = async () => {
     if (!build) return;
     const captured = captureSnapshot('markdown');
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const md = buildToMarkdown(build, data, index, issues, {
-      config,
-      matchSelection,
-      guide,
-      simResult,
-      simOptions,
-      progress,
-      snapshotMeta: captured?.meta ?? null,
-    });
-    setMarkdownText(md);
+    setMarkdownText(buildMarkdownForSelection(matchSelection, captured?.meta ?? null));
+    setExportSheetOpen(false);
     setMarkdownOpen(true);
-  };
-
-  const exportMarkdownFile = () => {
-    if (!build) return;
-    captureSnapshot('markdown');
-    const md = buildToMarkdown(build, data, index, issues, {
-      config,
-      matchSelection,
-      guide,
-      simResult,
-      simOptions,
-      progress,
-      snapshotMeta: snapshotMetaForExport('markdown'),
-    });
-    downloadPlaybookMarkdown(build, md);
-    setNotice('Markdown downloaded (.playbook.md).');
   };
 
   const snapshotMetaForExport = (source: SnapshotSource): PlaybookSnapshotMeta | null => {
     if (!build) return null;
     return createPlaybookSnapshotMeta({
       build,
-      config,
+      config: effectiveConfig,
       data,
       simOptions,
       resolvedSim: simResolved,
       simSummary: { label: simSummary.label, detail: simSummary.detail },
       source,
     });
+  };
+
+  const exportMarkdownFile = () => {
+    if (!build) return;
+    captureSnapshot('markdown');
+    const md = buildMarkdownForSelection(matchSelection, snapshotMetaForExport('markdown'));
+    downloadPlaybookMarkdown(build, md);
+    setNotice('Markdown downloaded (.playbook.md).');
   };
 
   const exportHtmlFile = async () => {
@@ -2053,10 +2046,10 @@ export function PlaybookPage() {
         title: `${build.name || 'Siralim Atlas build'} — Playbook`,
         bodyHtml,
         css: `${planCssRaw}\n${playbookCssRaw}`,
-        pageSize: config.pageSize,
-        margins: config.margins,
-        colorMode: config.colorMode,
-        printTicks: config.detail.printTicks,
+        pageSize: effectiveConfig.pageSize,
+        margins: effectiveConfig.margins,
+        colorMode: effectiveConfig.colorMode,
+        printTicks: effectiveConfig.detail.printTicks,
         capturedAt: captured?.meta.capturedAt ?? null,
         buildUpdatedAt: build.updatedAt,
       });
@@ -2069,14 +2062,42 @@ export function PlaybookPage() {
 
   const exportJsonFile = () => {
     if (!build) return;
+    captureSnapshot('json');
+    const exportBuild = prunePerkOrderForSpec(build, data);
+    downloadBuildJson(exportBuild);
+    setNotice('Build JSON downloaded (.atlas.json).');
+  };
+
+  const exportPlaybookBundleFile = () => {
+    if (!build) return;
     const captured = captureSnapshot('json');
     const exportBuild = prunePerkOrderForSpec(build, data);
     downloadBuildJson(exportBuild, {
-      includeConfig: includeConfigInJson || config.includeConfigInJson,
-      config,
+      includeConfig: true,
+      config: effectiveConfig,
       snapshotMeta: captured?.meta ?? snapshotMetaForExport('json'),
     });
-    setNotice((includeConfigInJson || config.includeConfigInJson) ? 'Playbook JSON with config downloaded.' : 'Build exported as .atlas.json.');
+    setNotice('Playbook bundle downloaded (.playbook.json).');
+  };
+
+  const runExportOption = (optionId: PlaybookExportOptionId) => {
+    if (optionId === 'markdown') {
+      exportMarkdownFile();
+      setExportSheetOpen(false);
+      return;
+    }
+    if (optionId === 'html') {
+      setExportSheetOpen(false);
+      void exportHtmlFile();
+      return;
+    }
+    if (optionId === 'build-json') {
+      exportJsonFile();
+      setExportSheetOpen(false);
+      return;
+    }
+    exportPlaybookBundleFile();
+    setExportSheetOpen(false);
   };
 
   const printPlaybook = async () => {
@@ -2091,7 +2112,7 @@ export function PlaybookPage() {
   const openShare = async () => {
     if (!build) return;
     captureSnapshot('share');
-    setExportMenuOpen(false);
+    setExportSheetOpen(false);
     setShareOpen(true);
   };
 
@@ -2133,45 +2154,34 @@ export function PlaybookPage() {
     }
     return docModel.toc.find((t) => t.sectionId === sid)?.pageCount ?? 0;
   };
-  const sourceMode = config.detail.sources;
+  const sourceMode = effectiveConfig.detail.sources;
   const orderedOptionSections = [
     ...sections.map((sid) => PLAYBOOK_SECTIONS.find((s) => s.id === sid)).filter((s): s is NonNullable<typeof s> => !!s),
     ...PLAYBOOK_SECTIONS.filter((s) => !selectedSet.has(s.id)),
   ];
-  const includeJsonDefault = includeConfigInJson || config.includeConfigInJson;
 
   const paperClass = [
     'playbook-page',
-    config.pageSize === 'letter' ? 'pb-letter' : 'pb-a4',
-    config.margins === 'narrow' ? 'pb-narrow' : 'pb-margins-standard',
-    config.colorMode === 'ink' ? 'pb-ink' : 'pb-color',
-    config.detail.printTicks ? 'is-print-ticks' : '',
+    effectiveConfig.pageSize === 'letter' ? 'pb-letter' : 'pb-a4',
+    effectiveConfig.margins === 'narrow' ? 'pb-narrow' : 'pb-margins-standard',
+    effectiveConfig.colorMode === 'ink' ? 'pb-ink' : 'pb-color',
+    effectiveConfig.detail.printTicks ? 'is-print-ticks' : '',
   ].filter(Boolean).join(' ');
   const paperStyle = {
-    '--pb-paper-w': config.pageSize === 'letter' ? '8.5in' : '210mm',
-    '--pb-paper-h': config.pageSize === 'letter' ? '11in' : '297mm',
-    '--pb-pad-x': config.margins === 'narrow' ? '9mm' : '12mm',
-    '--pb-pad-y': config.margins === 'narrow' ? '9mm' : '12mm',
+    '--pb-paper-w': effectiveConfig.pageSize === 'letter' ? '8.5in' : '210mm',
+    '--pb-paper-h': effectiveConfig.pageSize === 'letter' ? '11in' : '297mm',
+    '--pb-pad-x': effectiveConfig.margins === 'narrow' ? '9mm' : '12mm',
+    '--pb-pad-y': effectiveConfig.margins === 'narrow' ? '9mm' : '12mm',
     '--pb-toolbar-h': `${toolbarHeight}px`,
     '--pb-pager-h': `${pagerHeight}px`,
   } as CSSProperties;
-  const pageSizeLabel = config.pageSize === 'letter' ? 'Letter' : 'A4';
-  const paperDims = config.pageSize === 'letter' ? '216 × 279 mm' : '210 × 297 mm';
+  const pageSizeLabel = effectiveConfig.pageSize === 'letter' ? 'Letter' : 'A4';
   const openOptionsPanel = () => {
-    setSectionsGroupOpen(true);
     if (isDesktopRail) {
       railRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-      const summary = railRef.current?.querySelector<HTMLElement>('.pb-sections-group > summary');
-      summary?.focus({ preventScroll: true });
       return;
     }
     setInlineOptionsOpen(true);
-    window.requestAnimationFrame(() => {
-      const details = inlineOptionsRef.current;
-      if (!details) return;
-      details.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      details.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
-    });
   };
 
   const progressPanel = (
@@ -2181,22 +2191,22 @@ export function PlaybookPage() {
         <span className="pb-progress-pct">{progressSummary.pct}%</span>
       </div>
       <div className="pb-progress-counts">
-        <span><strong>{progressSummary.doneSteps}</strong> route step{progressSummary.doneSteps === 1 ? '' : 's'} checked of {progressSummary.totalSteps}</span>
-        <span><strong>{progressSummary.doneShop}</strong> shopping item{progressSummary.doneShop === 1 ? '' : 's'} checked of {progressSummary.totalShop}</span>
+        <span><strong>{progressSummary.doneSteps}</strong>/{progressSummary.totalSteps} steps</span>
+        <span><strong>{progressSummary.doneShop}</strong>/{progressSummary.totalShop} shopping</span>
       </div>
       <div className="pb-progress-actions">
         <button type="button" className="btn btn-sm pb-next-btn" onClick={jumpToNext} disabled={!nextUnchecked} title={nextUnchecked ? nextUnchecked.label : 'All checklist items are checked'}>
-          <ListChecks size={12} aria-hidden="true" /> Continue to next unchecked
+          <ListChecks size={12} aria-hidden="true" /> Next unchecked
         </button>
         {resetConfirm ? (
           <div className="pb-reset-confirm">
-            <span>Reset all check-offs for this build?</span>
+            <span>Reset check-offs?</span>
             <button type="button" className="btn btn-sm btn-danger" onClick={resetProgressConfirmed}>Reset</button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setResetConfirm(false)}>Cancel</button>
           </div>
         ) : (
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => setResetConfirm(true)} disabled={progress.steps.length === 0 && progress.shop.length === 0}>
-            <RotateCcw size={12} aria-hidden="true" /> Reset check-offs
+            <RotateCcw size={12} aria-hidden="true" /> Reset
           </button>
         )}
       </div>
@@ -2207,24 +2217,24 @@ export function PlaybookPage() {
   );
 
   const paperPrintGroup = (
-    <details className="pb-opt-group" open>
+    <details className="pb-opt-group">
       <summary className="pb-opt-summary">
         <span className="pb-opt-label">Paper &amp; print</span>
-        <span className="pb-opt-summary-meta">{pageSizeLabel} · {config.margins === 'narrow' ? '9 mm' : '12 mm'}</span>
+        <span className="pb-opt-summary-meta">{pageSizeLabel} · {effectiveConfig.margins === 'narrow' ? '9 mm' : '12 mm'}</span>
         <ChevronDown size={12} className="pb-opt-chevron" aria-hidden="true" />
       </summary>
       <div className="pb-opt-body">
         <div className="pb-opt-row">
           <label className="pb-opt-field">
             <span>Page size</span>
-            <select className="obs-field obs-field-sm" value={config.pageSize} onChange={(e) => updateConfig({ pageSize: e.target.value as PlaybookPageSize })} aria-label="Page size">
+            <select className="obs-field obs-field-sm" value={effectiveConfig.pageSize} onChange={(e) => updateConfig({ pageSize: e.target.value as PlaybookPageSize })} aria-label="Page size">
               <option value="a4">A4 (210 × 297 mm)</option>
               <option value="letter">US Letter (8.5 × 11 in)</option>
             </select>
           </label>
           <label className="pb-opt-field">
             <span>Margins</span>
-            <select className="obs-field obs-field-sm" value={config.margins} onChange={(e) => updateConfig({ margins: e.target.value as PlaybookMargins })} aria-label="Page margins">
+            <select className="obs-field obs-field-sm" value={effectiveConfig.margins} onChange={(e) => updateConfig({ margins: e.target.value as PlaybookMargins })} aria-label="Page margins">
               <option value="standard">Standard · 12 mm</option>
               <option value="narrow">Narrow · 9 mm</option>
             </select>
@@ -2233,42 +2243,38 @@ export function PlaybookPage() {
         <div className="pb-opt-row">
           <label className="pb-opt-field">
             <span>Style</span>
-            <select className="obs-field obs-field-sm" value={config.colorMode} onChange={(e) => updateConfig({ colorMode: e.target.value as PlaybookColorMode })} aria-label="Print colour style">
+            <select className="obs-field obs-field-sm" value={effectiveConfig.colorMode} onChange={(e) => updateConfig({ colorMode: e.target.value as PlaybookColorMode })} aria-label="Print colour style">
               <option value="color">Colour paper</option>
               <option value="ink">Ink-friendly</option>
             </select>
           </label>
           <label className="pb-opt-field">
             <span>Assumptions</span>
-            <select className="obs-field obs-field-sm" value={config.assumptions} onChange={(e) => updateConfig({ assumptions: e.target.value as PlaybookAssumptionDepth })} aria-label="Assumption depth">
-              <option value="summary">Summary (5–7 lines)</option>
-              <option value="full">Full categorized appendix</option>
+            <select className="obs-field obs-field-sm" value={effectiveConfig.assumptions} onChange={(e) => updateConfig({ assumptions: e.target.value as PlaybookAssumptionDepth })} aria-label="Assumption depth">
+              <option value="summary">Summary</option>
+              <option value="full">Full appendix</option>
               <option value="none">None</option>
             </select>
           </label>
         </div>
-        <label className="pb-opt-check">
-          <input type="checkbox" checked={config.detail.printTicks} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, printTicks: e.target.checked } }))} />
-          <span>Print current ticks (default: blank boxes)</span>
+        <label className="pb-opt-check" title="Printed boxes stay blank by default; enable to print current ticks.">
+          <input type="checkbox" checked={effectiveConfig.detail.printTicks} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, printTicks: e.target.checked } }))} />
+          <span>Print current ticks</span>
         </label>
         <label className="pb-opt-check">
-          <input type="checkbox" checked={config.hideCompleted} onChange={(e) => updateConfig({ hideCompleted: e.target.checked })} />
-          <span>Hide completed rows on screen/print</span>
-        </label>
-        <label className="pb-opt-check">
-          <input type="checkbox" checked={includeJsonDefault} onChange={(e) => { setIncludeConfigInJson(e.target.checked); updateConfig({ includeConfigInJson: e.target.checked }); }} />
-          <span>Include Playbook config in JSON export</span>
+          <input type="checkbox" checked={effectiveConfig.hideCompleted} onChange={(e) => updateConfig({ hideCompleted: e.target.checked })} />
+          <span>Hide completed rows</span>
         </label>
       </div>
     </details>
   );
 
   const detailLevelsGroup = (
-    <details className="pb-opt-group" open>
+    <details className="pb-opt-group">
       <summary className="pb-opt-summary">
         <span className="pb-opt-label">Detail levels</span>
         <span className="pb-opt-summary-meta">
-          {config.detail.slots === 'compact' ? 'Compact slots' : 'Full slots'} · {config.detail.sources === 'off' ? 'No sources' : config.detail.sources === 'index' ? 'Index' : 'Full sources'}
+          {effectiveConfig.detail.slots === 'compact' ? 'Compact slots' : 'Full slots'} · {effectiveConfig.detail.sources === 'off' ? 'No sources' : effectiveConfig.detail.sources === 'index' ? 'Index (capped)' : 'Full sources'}
         </span>
         <ChevronDown size={12} className="pb-opt-chevron" aria-hidden="true" />
       </summary>
@@ -2276,14 +2282,14 @@ export function PlaybookPage() {
         <div className="pb-opt-row">
           <label className="pb-opt-field">
             <span>Slots</span>
-            <select className="obs-field obs-field-sm" value={config.detail.slots} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, slots: e.target.value as 'compact' | 'full' } }))} aria-label="Slot detail">
+            <select className="obs-field obs-field-sm" value={effectiveConfig.detail.slots} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, slots: e.target.value as 'compact' | 'full' } }))} aria-label="Slot detail">
               <option value="compact">Compact cards</option>
               <option value="full">Full slot pages</option>
             </select>
           </label>
           <label className="pb-opt-field">
             <span>Sources</span>
-            <select className="obs-field obs-field-sm" value={config.detail.sources} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, sources: e.target.value as PlaybookSourcesMode } }))} aria-label="Sources mode">
+            <select className="obs-field obs-field-sm" value={effectiveConfig.detail.sources} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, sources: e.target.value as PlaybookSourcesMode } }))} aria-label="Sources mode">
               <option value="off">Off</option>
               <option value="index">Index (citation numbers)</option>
               <option value="full">Full claim cards</option>
@@ -2293,13 +2299,13 @@ export function PlaybookPage() {
         <div className="pb-opt-row">
           <label className="pb-opt-field">
             <span>Coverage</span>
-            <select className="obs-field obs-field-sm" value={config.detail.coverage} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, coverage: e.target.value as 'brief' | 'full' } }))} aria-label="Coverage detail">
+            <select className="obs-field obs-field-sm" value={effectiveConfig.detail.coverage} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, coverage: e.target.value as 'brief' | 'full' } }))} aria-label="Coverage detail">
               <option value="brief">Brief</option>
               <option value="full">Full</option>
             </select>
           </label>
           <label className="pb-opt-check pb-opt-check-inline">
-            <input type="checkbox" checked={config.detail.turnLog} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, turnLog: e.target.checked } }))} />
+            <input type="checkbox" checked={effectiveConfig.detail.turnLog} onChange={(e) => updateConfig((cfg) => ({ ...cfg, detail: { ...cfg.detail, turnLog: e.target.checked } }))} />
             <span>Turn log appendix</span>
           </label>
         </div>
@@ -2308,15 +2314,7 @@ export function PlaybookPage() {
   );
 
   const sectionsOrderGroup = (
-    <details
-      className="pb-opt-group pb-sections-group"
-      open={sectionsGroupOpen}
-      ref={sectionsGroupRef}
-      onToggle={(ev) => {
-        const next = ev.currentTarget.open;
-        if (next !== sectionsGroupOpen) setSectionsGroupOpen(next);
-      }}
-    >
+    <details className="pb-opt-group pb-sections-group">
       <summary className="pb-opt-summary">
         <span className="pb-opt-label">Sections &amp; order</span>
         <span className="pb-opt-summary-meta">{sections.length} on · {totalPages}p</span>
@@ -2328,20 +2326,22 @@ export function PlaybookPage() {
             const checked = selectedSet.has(s.id);
             const count = pageCountFor(s.id);
             const empty = checked && count === 0;
+            const commentaryEmpty = s.id === 'commentary' && !hasPilotNotes;
             const orderIndex = sections.indexOf(s.id);
             return (
-              <div className={`pb-option${checked ? ' is-on' : ''}`} key={s.id} title={s.hint}>
+              <div className={`pb-option${checked ? ' is-on' : ''}${commentaryEmpty ? ' is-unavailable' : ''}`} key={s.id} title={commentaryEmpty ? 'No author commentary on this build.' : s.hint}>
                 <input
                   id={`pb-sec-${s.id}`}
                   type="checkbox"
                   checked={checked}
+                  disabled={commentaryEmpty}
                   aria-label={`Include ${s.label}`}
                   onChange={() => toggleSection(s.id)}
                 />
                 <label className="pb-option-text" htmlFor={`pb-sec-${s.id}`}>
                   <strong>{s.label}</strong>
                 </label>
-                {checked && (
+                {checked && !commentaryEmpty && (
                   <span className="pb-option-order">
                     <button type="button" className="pb-order-btn" aria-label={`Move ${s.label} up`} disabled={orderIndex <= 0} onClick={() => moveSection(s.id, -1)}>
                       <ArrowUp size={11} aria-hidden="true" />
@@ -2351,20 +2351,24 @@ export function PlaybookPage() {
                     </button>
                   </span>
                 )}
-                {checked && <span className={`pb-option-pages${empty ? ' is-empty' : ''}`}>{empty ? (s.id === 'sources' && sourceMode === 'off' ? 'off' : 'empty') : `${count}p`}</span>}
+                {commentaryEmpty ? (
+                  <span className="pb-option-pages is-empty">off</span>
+                ) : checked ? (
+                  <span className={`pb-option-pages${empty ? ' is-empty' : ''}`}>{empty ? (s.id === 'sources' && sourceMode === 'off' ? 'off' : 'empty') : `${count}p`}</span>
+                ) : null}
               </div>
             );
           })}
         </div>
         <p className="pb-opt-hint">
-          Sources mode: {sourceMode === 'off' ? 'off' : sourceMode === 'index' ? 'citation index' : 'full claim cards'}. Presets adjust detail levels, not the section list.
+          Sources: {sourceMode === 'off' ? 'off' : sourceMode === 'index' ? 'citation index (capped)' : 'full claim cards'}.
         </p>
       </div>
     </details>
   );
 
   const defaultsGroup = (
-    <details className="pb-opt-group" open>
+    <details className="pb-opt-group">
       <summary className="pb-opt-summary">
         <span className="pb-opt-label">Defaults</span>
         <span className="pb-opt-summary-meta">{selection.isOverride ? 'Build override' : 'Global default'}</span>
@@ -2373,22 +2377,45 @@ export function PlaybookPage() {
       <div className="pb-opt-body">
         <div className="pb-options-actions">
           <button type="button" className="btn btn-sm" onClick={useGlobalDefault} disabled={!selection.isOverride} title="Clear this build’s override and use the global default">
-            <RotateCcw size={13} aria-hidden="true" /> Use global default
+            <RotateCcw size={13} aria-hidden="true" /> Clear override
           </button>
           <span className="pb-options-state">
-            {selection.isOverride ? 'This build uses a custom saved override (locked per build).' : 'Using the global default for this build.'}
+            {selection.isOverride ? 'Build override active.' : 'Follows Settings › Playbook.'}
           </span>
         </div>
-        <p className="pb-opt-hint">Global defaults: Settings</p>
       </div>
     </details>
   );
 
   const optionsHead = (
     <div className="pb-rail-head">
-      <span className="pb-options-eyebrow">Sheet options</span>
-      <span className="pb-options-size">{totalPages} {pageSizeLabel} page{totalPages === 1 ? '' : 's'}</span>
+      <div className="pb-rail-head-top">
+        <span className="pb-options-eyebrow">Sheet options</span>
+        <span className="pb-options-size" data-testid="pb-page-count">{totalPages} {pageSizeLabel} page{totalPages === 1 ? '' : 's'}</span>
+      </div>
+      <div className="pb-rail-head-meta">
+        {selection.isOverride ? (
+          <span className="pb-override-chip" data-testid="pb-override-chip">
+            Build override
+            <button type="button" className="pb-override-clear" onClick={useGlobalDefault} title="Clear build override and use the global default">Clear</button>
+          </span>
+        ) : (
+          <span className="pb-default-chip">Global default</span>
+        )}
+        <button
+          type="button"
+          className="pb-settings-link"
+          onClick={() => navigate('/settings?section=playbook')}
+          data-testid="pb-settings-link"
+        >
+          Settings › Playbook <ExternalLink size={11} aria-hidden="true" />
+        </button>
+      </div>
     </div>
+  );
+
+  const optionsNote = (
+    <p className="pb-options-note">Live preview · check-offs stay on this device.</p>
   );
 
   const railNode = (
@@ -2401,46 +2428,65 @@ export function PlaybookPage() {
       {detailLevelsGroup}
       {sectionsOrderGroup}
       {defaultsGroup}
-      <p className="pb-options-note">
-        Preview updates live · {paperDims}. Check-offs stay on this device per build. Printed boxes remain blank unless Print current ticks is enabled.
-      </p>
+      {optionsNote}
     </aside>
   );
 
   const inlineOptionsNode = (
-    <details
-      className="pb-inline-options"
-      ref={inlineOptionsRef}
-      open={inlineOptionsOpen}
-      onToggle={(ev) => {
-        const next = ev.currentTarget.open;
-        if (next !== inlineOptionsOpen) setInlineOptionsOpen(next);
-      }}
-    >
-      <summary className="pb-inline-options-summary">
+    <div className="pb-inline-options">
+      <button
+        type="button"
+        className="pb-inline-options-summary"
+        aria-expanded={inlineOptionsOpen}
+        aria-haspopup="dialog"
+        onClick={() => setInlineOptionsOpen(true)}
+        data-testid="pb-inline-options-toggle"
+      >
         <span className="pb-inline-options-title">
           <SlidersHorizontal size={13} aria-hidden="true" /> Options
         </span>
-        <span className="pb-inline-options-meta">· {sections.length} on · {totalPages} page{totalPages === 1 ? '' : 's'}</span>
+        <span className="pb-inline-options-meta">{sections.length} on · {totalPages} page{totalPages === 1 ? '' : 's'}</span>
         <ChevronDown size={13} className="pb-inline-options-chevron" aria-hidden="true" />
-      </summary>
-      <div className="pb-inline-options-body">
-        {optionsHead}
-        {progressPanel}
-        {paperPrintGroup}
-        {detailLevelsGroup}
-        {sectionsOrderGroup}
-        {defaultsGroup}
-        <p className="pb-options-note">
-          Preview updates live · {paperDims}. Check-offs stay on this device per build. Printed boxes remain blank unless Print current ticks is enabled.
-        </p>
-      </div>
-    </details>
+      </button>
+    </div>
   );
 
+  const inlineOptionsSheet = !isDesktopRail && inlineOptionsOpen ? (
+    <div
+      className="pb-options-sheet-layer"
+      role="presentation"
+      onPointerDown={(ev) => { if (ev.target === ev.currentTarget) setInlineOptionsOpen(false); }}
+    >
+      <section className="pb-options-sheet" role="dialog" aria-modal="true" aria-label="Playbook sheet options" data-testid="pb-options-sheet">
+        <header className="pb-options-sheet-head">
+          <span className="pb-options-sheet-title"><SlidersHorizontal size={13} aria-hidden="true" /> Sheet options</span>
+          <button type="button" className="btn btn-sm btn-ghost pb-options-sheet-close" onClick={() => setInlineOptionsOpen(false)} aria-label="Close options">
+            <X size={14} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="pb-options-sheet-body">
+          {optionsHead}
+          {progressPanel}
+          {paperPrintGroup}
+          {detailLevelsGroup}
+          {sectionsOrderGroup}
+          {defaultsGroup}
+          {optionsNote}
+        </div>
+      </section>
+    </div>
+  ) : null;
+
   const primaryActions = (
-    <button type="button" className="btn btn-sm btn-primary pb-print-btn" onClick={() => void printPlaybook()} disabled={totalPages === 0}>
-      <Printer size={14} aria-hidden="true" /> Print / Save PDF
+    <button
+      type="button"
+      className="btn btn-sm btn-primary pb-print-btn"
+      onClick={() => void printPlaybook()}
+      disabled={totalPages === 0}
+      aria-label="Print / Save PDF"
+      title={`Print ${totalPages} page${totalPages === 1 ? '' : 's'} (${pageSizeLabel})`}
+    >
+      <Printer size={14} aria-hidden="true" /> <span className="pb-print-label">Print / Save PDF</span>
     </button>
   );
 
@@ -2458,91 +2504,73 @@ export function PlaybookPage() {
         <div className="pb-toolbar-inner">
           <div
             className="pb-preset-chips"
-            data-preset={config.preset}
+            data-preset={effectiveConfig.preset}
             role="group"
             aria-label="Playbook preset"
           >
             <span className="pb-preset-glider" aria-hidden="true" />
             <button
               type="button"
-              className={`pb-preset-chip${config.preset === 'compact' ? ' is-active' : ''}`}
-              aria-pressed={config.preset === 'compact'}
+              className={`pb-preset-chip${effectiveConfig.preset === 'compact' ? ' is-active' : ''}`}
+              aria-pressed={effectiveConfig.preset === 'compact'}
               title={PLAYBOOK_PRESETS.compact.hint}
               onClick={() => applyPreset('compact')}
+              data-testid="pb-preset-compact"
             >
-              Compact · {docModel.compactCount} page{docModel.compactCount === 1 ? '' : 's'}
+              Compact · {docModel.compactCount}<span className="pb-preset-pages"> page{docModel.compactCount === 1 ? '' : 's'}</span>
             </button>
             <button
               type="button"
-              className={`pb-preset-chip${config.preset === 'full' ? ' is-active' : ''}`}
-              aria-pressed={config.preset === 'full'}
+              className={`pb-preset-chip${effectiveConfig.preset === 'full' ? ' is-active' : ''}`}
+              aria-pressed={effectiveConfig.preset === 'full'}
               title={PLAYBOOK_PRESETS.full.hint}
               onClick={() => applyPreset('full')}
+              data-testid="pb-preset-full"
             >
-              Full · {docModel.fullCount} page{docModel.fullCount === 1 ? '' : 's'}
+              Full · {docModel.fullCount}<span className="pb-preset-pages"> page{docModel.fullCount === 1 ? '' : 's'}</span>
             </button>
           </div>
           <div className="pb-toolbar-actions">
-            <button type="button" className="btn btn-sm pb-share-btn" onClick={() => void openShare()}>
-              <Share2 size={14} aria-hidden="true" /> Share
+            <details className={`pb-snapshot-chip${snapshotStale ? ' is-stale' : ''}`} data-testid="pb-snapshot-chip">
+              <summary title={snapshot ? `Snapshot captured ${formatClockTime(snapshot.meta.capturedAt)} · ${snapshotSourceName(snapshot.meta.source)}` : 'Snapshot is captured on print, share or export'}>
+                <span className="pb-snapshot-dot" aria-hidden="true" />
+                <span className="pb-snapshot-chip-label">{snapshotChipLabel(snapshot?.meta, snapshotStale)}</span>
+              </summary>
+              <div className="pb-snapshot-pop" role="status">
+                {snapshot ? (
+                  <>
+                    <strong>Snapshot captured {formatClockTime(snapshot.meta.capturedAt)}</strong>
+                    <span>Source: {snapshotSourceName(snapshot.meta.source)} · frozen metadata for print and export.</span>
+                    {snapshotStale ? (
+                      <>
+                        <span className="pb-snapshot-state">Build or output changed since capture.</span>
+                        <button type="button" className="btn btn-sm pb-refresh-snapshot" onClick={refreshSnapshot}>
+                          <RefreshCw size={12} aria-hidden="true" /> Refresh from build
+                        </button>
+                      </>
+                    ) : null}
+                  </>
+                ) : (
+                  <span>No snapshot yet — captured on print, share or export.</span>
+                )}
+              </div>
+            </details>
+            <button type="button" className="btn btn-sm pb-share-btn" onClick={() => void openShare()} aria-label="Share">
+              <Share2 size={14} aria-hidden="true" /> <span className="pb-btn-label">Share</span>
             </button>
-            <div className="pb-more-wrap" ref={exportMenuRef}>
-              <button
-                type="button"
-                className="btn btn-sm pb-export-btn"
-                aria-haspopup="menu"
-                aria-expanded={exportMenuOpen}
-                aria-label="Export Playbook"
-                onClick={() => setExportMenuOpen((value) => !value)}
-              >
-                <Download size={14} aria-hidden="true" /> Export <ChevronDown size={12} aria-hidden="true" />
-              </button>
-              {exportMenuOpen && (
-                <div className="pb-export-menu" role="menu" aria-label="Export Playbook">
-                  <span className="pb-export-menu-label">Documents</span>
-                  <button type="button" role="menuitem" onClick={() => { setExportMenuOpen(false); void openMarkdown(); }}>
-                    <FileText size={14} aria-hidden="true" /> Markdown
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => { setExportMenuOpen(false); void exportHtmlFile(); }}>
-                    <FileCode2 size={14} aria-hidden="true" /> Export HTML
-                  </button>
-                  <span className="pb-export-menu-sep" aria-hidden="true" />
-                  <span className="pb-export-menu-label">Data</span>
-                  <button type="button" role="menuitem" onClick={() => { setExportMenuOpen(false); exportJsonFile(); }}>
-                    <Download size={14} aria-hidden="true" /> Export JSON
-                  </button>
-                </div>
-              )}
-            </div>
+            <button
+              type="button"
+              className="btn btn-sm pb-export-btn"
+              aria-haspopup="dialog"
+              aria-expanded={exportSheetOpen}
+              aria-label="Export Playbook"
+              onClick={() => setExportSheetOpen(true)}
+            >
+              <Download size={14} aria-hidden="true" /> <span className="pb-btn-label">Export</span>
+            </button>
             {primaryActions}
           </div>
         </div>
-        {(snapshot || snapshotStale) && (
-          <div className={`pb-snapshot-bar${snapshotStale ? ' is-stale' : ''}`} role="status">
-            <span className="pb-snapshot-text">
-              <strong>Snapshot captured {snapshot ? formatClockTime(snapshot.meta.capturedAt) : '—'}</strong>
-              {snapshotStale ? (
-                <>
-                  {' · '}
-                  <span className="pb-snapshot-state">Build or output changed.</span>
-                  <button
-                    type="button"
-                    className="btn btn-xs pb-refresh-snapshot"
-                    onClick={refreshSnapshot}
-                    title="Build or output settings changed since capture — refresh from the current build"
-                  >
-                    <RefreshCw size={12} aria-hidden="true" /> Refresh from build
-                  </button>
-                </>
-              ) : (
-                <>
-                  {' · '}
-                  <span className="pb-snapshot-state">Frozen metadata for print and export</span>
-                </>
-              )}
-            </span>
-          </div>
-        )}
       </header>
 
       <div className="pb-layout">
@@ -2612,7 +2640,7 @@ export function PlaybookPage() {
                     ))}
                   </select>
                 </label>
-                <span className="pb-pager-meta">{PLAYBOOK_PRESETS[config.preset].label} · {config.pageSize === 'letter' ? 'US Letter' : 'A4'}</span>
+                <span className="pb-pager-meta" data-testid="pb-pager-meta">{totalPages} page{totalPages === 1 ? '' : 's'} · {PLAYBOOK_PRESETS[effectiveConfig.preset].label} · {effectiveConfig.pageSize === 'letter' ? 'US Letter' : 'A4'}</span>
               </div>
               <div className="plan-sheet-wrap" ref={pagesRef}>
                 {renderedPages.map(({ pg, pi }) => {
@@ -2663,6 +2691,7 @@ export function PlaybookPage() {
 
         {isDesktopRail && railNode}
       </div>
+      {inlineOptionsSheet}
 
       <ShareBuildModal
         build={snapshot?.build ?? build}
@@ -2672,10 +2701,51 @@ export function PlaybookPage() {
       />
 
       <Modal
+        open={exportSheetOpen}
+        onClose={() => setExportSheetOpen(false)}
+        title="Export Playbook"
+        subtitle="Choose a format to download."
+        size="md"
+      >
+        <div className="pb-export-sheet" data-testid="pb-export-sheet">
+          <label className="pb-opt-check">
+            <input type="checkbox" checked={matchSelection} onChange={(e) => setMatchSelection(e.target.checked)} />
+            <span>Match current Playbook selection &amp; settings for documents</span>
+          </label>
+          <div className="pb-export-options">
+            {PLAYBOOK_EXPORT_OPTIONS.map((option) => (
+              <div className="pb-export-option" key={option.id} data-export-option={option.id}>
+                <div className="pb-export-option-main">
+                  <strong>{option.label} <span className="pb-export-ext">{option.extension}</span></strong>
+                  <span>{option.description}</span>
+                </div>
+                <div className="pb-export-option-actions">
+                  {option.id === 'markdown' && (
+                    <button type="button" className="btn btn-sm pb-md-preview-btn" onClick={() => void openMarkdown()}>
+                      <FileText size={13} aria-hidden="true" /> Preview
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary pb-export-download-btn"
+                    onClick={() => runExportOption(option.id)}
+                    data-export-action={option.id}
+                  >
+                    <Download size={13} aria-hidden="true" /> {option.actionLabel}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="pb-cov-note">Shared links and exported files never include local check-off progress; printed checkboxes stay blank unless Print current ticks is enabled.</p>
+        </div>
+      </Modal>
+
+      <Modal
         open={markdownOpen}
         onClose={() => setMarkdownOpen(false)}
-        title="Export Playbook"
-        subtitle="Portable Markdown, standalone HTML and JSON exports for notes, forums or printing."
+        title="Markdown preview"
+        subtitle="Copy the Markdown, or download it from the Export sheet."
         size="lg"
       >
         <div className="pb-export-modal">
@@ -2685,44 +2755,25 @@ export function PlaybookPage() {
               checked={matchSelection}
               onChange={(e) => {
                 setMatchSelection(e.target.checked);
-                const md = buildToMarkdown(build, data, index, issues, {
-                  config,
-                  matchSelection: e.target.checked,
-                  guide,
-                  simResult,
-                  simOptions,
-                  progress,
-                  snapshotMeta: snapshot?.meta ?? snapshotMetaForExport('markdown'),
-                });
-                setMarkdownText(md);
+                setMarkdownText(buildMarkdownForSelection(e.target.checked, snapshot?.meta ?? snapshotMetaForExport('markdown')));
               }}
             />
-            <span>Match current Playbook selection &amp; settings (uncheck for full reference export)</span>
-          </label>
-          <label className="pb-opt-check">
-            <input
-              type="checkbox"
-              checked={includeJsonDefault}
-              onChange={(e) => { setIncludeConfigInJson(e.target.checked); updateConfig({ includeConfigInJson: e.target.checked }); }}
-            />
-            <span>Include Playbook config in JSON export</span>
+            <span>Match current Playbook selection &amp; settings</span>
           </label>
           <textarea className="input pb-export-textarea" readOnly rows={16} value={markdownText} aria-label="Markdown export" onFocus={(e) => e.currentTarget.select()} />
           <div className="pb-export-actions">
             <button type="button" className="btn btn-sm btn-primary" onClick={async () => { const ok = await copyText(markdownText); setNotice(ok ? 'Markdown copied.' : 'Clipboard blocked — select the text and copy it manually.'); }}>
               <Copy size={13} aria-hidden="true" /> Copy Markdown
             </button>
-            <button type="button" className="btn btn-sm" onClick={downloadPlaybookMarkdownFile}>
-              <Download size={13} aria-hidden="true" /> Download .md
-            </button>
-            <button type="button" className="btn btn-sm" onClick={() => void exportHtmlFile()}>
-              <FileCode2 size={13} aria-hidden="true" /> Download .playbook.html
-            </button>
-            <button type="button" className="btn btn-sm" onClick={exportJsonFile}>
-              <Download size={13} aria-hidden="true" /> Download JSON
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => { setMarkdownOpen(false); setExportSheetOpen(true); }}
+            >
+              Back to Export
             </button>
           </div>
-          <p className="pb-cov-note">Shared links and exported files never include local check-off progress; printed checkboxes stay blank unless Print current ticks is enabled.</p>
+          <p className="pb-cov-note">Shared links and exported files never include local check-off progress.</p>
         </div>
       </Modal>
 
@@ -2736,19 +2787,4 @@ export function PlaybookPage() {
       )}
     </div>
   );
-
-  function downloadPlaybookMarkdownFile() {
-    captureSnapshot('markdown');
-    const md = buildToMarkdown(build!, data, index, issues, {
-      config,
-      matchSelection,
-      guide,
-      simResult,
-      simOptions,
-      progress,
-      snapshotMeta: snapshotMetaForExport('markdown'),
-    });
-    downloadPlaybookMarkdown(build!, md);
-    setNotice('Markdown downloaded (.playbook.md).');
-  }
 }

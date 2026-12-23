@@ -4986,7 +4986,10 @@ class Battle {
     if (!trait) {
       if (action.traitName) {
         // Graceful fallback: grant a named stub model so tests/diagnostics can see the granted trait.
-        const stub = { name: action.traitName, text: '', traitId: action.traitId, modeled: false, rules: [], doesNotStack: false, teamWide: false } as unknown as TraitModel;
+        const stub = {
+          name: action.traitName, text: '', traitId: action.traitId, modeled: false, rules: [], doesNotStack: false, teamWide: false,
+          startAlliesStatuses: [], startEnemyStatuses: [], periodicEnemyStatuses: [], attackAppliesStatuses: [],
+        } as unknown as TraitModel;
         recipient.traitModels.push(stub);
         recipient.temporaryTraits.push({ name: action.traitName, traitId: action.traitId, model: stub });
         this.emitEvent('after_trait_gained', { actor: owner, subject: recipient, target: recipient, outcome: 'gained', sourceName: ctx.sourceName });
@@ -6046,9 +6049,11 @@ class Battle {
     this.emitEvent('turn_start', { actor: f, subject: f, target: f });
 
     // Periodic opposing-side status attempts from this creature's legacy traits (start of its turn).
+    // Temporary grant-trait stubs / some IR-only models may omit periodicEnemyStatuses; treat as empty.
     const periodicTargets = this.aliveOnSide(this.opposingSide(f.side));
     for (const trait of f.traitModels) {
-      for (const p of trait.periodicEnemyStatuses) {
+      const periodicStatuses = Array.isArray(trait.periodicEnemyStatuses) ? trait.periodicEnemyStatuses : [];
+      for (const p of periodicStatuses) {
         const chance = this.procChance(f.side, p.chance);
         if (chance <= 0) continue;
         for (const e of periodicTargets) {

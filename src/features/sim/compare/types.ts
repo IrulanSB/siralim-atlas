@@ -14,14 +14,11 @@ export interface ScenarioPanelData {
   targetHp: number | null;
 }
 
-export type CompareDrawerKind = 'scenarios' | 'build' | 'fairness' | 'upgrades' | 'lineup';
+export type CompareDetailsSection = 'why' | 'fairness' | 'lineup' | 'upgrades' | 'build';
 
 export type CompareDrawerState =
   | { kind: 'scenarios' }
-  | { kind: 'build'; index: number }
-  | { kind: 'fairness' }
-  | { kind: 'upgrades' }
-  | { kind: 'lineup' }
+  | { kind: 'details'; section: CompareDetailsSection; buildIndex?: number }
   | null;
 
 export interface ReplayLoadingState {

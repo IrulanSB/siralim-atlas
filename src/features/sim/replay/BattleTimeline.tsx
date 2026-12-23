@@ -207,23 +207,16 @@ export function BattleTimeline({
                 const left = (t.firstBeatIndex / beatCount) * 100;
                 const width = (t.beatIndices.length / beatCount) * 100;
                 const count = t.beatIndices.length;
-                const props = {
-                  className: `numbers-tl-turnband${count <= 1 ? ' is-narrow' : ''}`,
-                  style: { left: `${left}%`, width: `${width}%` },
-                  title: `Turn ${t.turn} — ${count} event${count === 1 ? '' : 's'}`,
-                };
-                return onSelectTurn ? (
-                  <button
+                return (
+                  <span
                     key={`turn-${t.turn}-${t.firstBeatIndex}`}
-                    type="button"
-                    {...props}
-                    onClick={() => onSelectTurn(t.turn, t.firstBeatIndex)}
-                    aria-label={`Jump to turn ${t.turn}, ${count} event${count === 1 ? '' : 's'}`}
+                    className={`numbers-tl-turnband${count <= 1 ? ' is-narrow' : ''}${onSelectTurn ? ' is-clickable' : ''}`}
+                    style={{ left: `${left}%`, width: `${width}%` }}
+                    title={`Turn ${t.turn} — ${count} event${count === 1 ? '' : 's'}`}
+                    onClick={onSelectTurn ? () => onSelectTurn(t.turn, t.firstBeatIndex) : undefined}
                   >
                     <span>T{t.turn}</span>
-                  </button>
-                ) : (
-                  <span key={`turn-${t.turn}-${t.firstBeatIndex}`} {...props}><span>T{t.turn}</span></span>
+                  </span>
                 );
               })}
             </div>
@@ -233,15 +226,13 @@ export function BattleTimeline({
             <div className="numbers-tl-label numbers-tl-label-head">Events</div>
             <div className="numbers-tl-track numbers-tl-beat-track" style={{ minWidth: minTrackPx > 0 ? `${minTrackPx}px` : undefined }}>
               {plan.beats.map((beat, i) => (
-                <button
+                <span
                   key={`dot-${beat.seq}`}
-                  type="button"
-                  className={`numbers-tl-dot is-${toneSlug(beat.tone)}${i === currentBeatIndex ? ' is-current' : ''}${beat.approx ? ' is-approx' : ''}`}
+                  className={`numbers-tl-dot is-${toneSlug(beat.tone)}${i === currentBeatIndex ? ' is-current' : ''}${beat.approx ? ' is-approx' : ''}${onSelectBeat ? ' is-clickable' : ''}`}
                   style={{ left: `${((i + 0.5) / beatCount) * 100}%` }}
                   title={`Turn ${beat.turn} · Event ${i + 1}: ${beat.label}${beat.approx ? ' · Approximate modeling' : ''}`}
-                  aria-label={`Event ${i + 1}, turn ${beat.turn}: ${beat.label}${beat.approx ? ' (approximate modeling)' : ''}`}
-                  aria-current={i === currentBeatIndex ? 'step' : undefined}
-                  onClick={() => onSelectBeat?.(i, beat)}
+                  aria-hidden="true"
+                  onClick={onSelectBeat ? () => onSelectBeat(i, beat) : undefined}
                 />
               ))}
             </div>

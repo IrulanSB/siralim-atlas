@@ -3,7 +3,7 @@
    separate trait-preview trigger in the right column and trait rows preview on row
    hover/keyboard focus. Group headers are plain non-interactive elements. */
 import { memo, useRef, type CSSProperties } from 'react';
-import { Anvil, ChevronRight, Compass, Eye, Gem, Star } from 'lucide-react';
+import { Anvil, ChevronRight, Compass, Gem, Star } from 'lucide-react';
 import { GameIcon } from '../../components/GameIcon';
 import { CreatureSprite } from '../../components/ui';
 import { classColor, formatNumber } from '../../lib/format';
@@ -21,8 +21,8 @@ import { spellFacts } from '../../lib/sim/effectTaxonomy';
 import { spellCoverageBadge, spellKindBadge, spellRoleBadges } from '../../lib/spellFilters';
 import {
   artifactGroupLabel, artifactModGroup, artifactSlotLabel, formatTraitOwnerCell, hashHue, humanizeTag,
-  isDuplicateEffectText, perkRankLabel, specStamp, tierLabel, traitOwnerInfo,
-  type ArtifactGroup, type DetailRef,
+  isDuplicateEffectText, perkRankLabel, specStamp, statBarPct, tierLabel, traitOwnerInfo,
+  type ArtifactGroup, type CreatureStatMax, type DetailRef,
 } from './codexUtils';
 
 export interface ResultListProps<T> {
@@ -33,7 +33,15 @@ export interface ResultListProps<T> {
 }
 
 export type ResultRow<T> =
-  | { type: 'group'; key: string; label: string; meta?: string }
+  | {
+    type: 'group';
+    key: string;
+    label: string;
+    meta?: string;
+    collapsible?: boolean;
+    collapsed?: boolean;
+    onToggle?: () => void;
+  }
   | { type: 'statless'; key: string; label: string; count: number; note?: string; onToggle?: () => void; toggleLabel?: string }
   | { type: 'item'; key: string; item: T };
 
@@ -51,10 +59,30 @@ function FavMark() {
   );
 }
 
-function GroupHead({ label, meta }: { label: string; meta?: string }) {
+function GroupHead({
+  label, meta, collapsible, collapsed, onToggle,
+}: {
+  label: string;
+  meta?: string;
+  collapsible?: boolean;
+  collapsed?: boolean;
+  onToggle?: () => void;
+}) {
   return (
-    <div className="codex-grouphead" role="presentation">
-      <span className="codex-grouphead-label">{label}</span>
+    <div className={`codex-grouphead${collapsible ? ' is-collapsible' : ''}${collapsed ? ' is-collapsed' : ''}`} role="presentation">
+      {collapsible && onToggle ? (
+        <button
+          type="button"
+          className="codex-grouphead-toggle"
+          aria-expanded={!collapsed}
+          onClick={onToggle}
+        >
+          <ChevronRight size={12} className="codex-grouphead-chev" aria-hidden="true" />
+          <span className="codex-grouphead-label">{label}</span>
+        </button>
+      ) : (
+        <span className="codex-grouphead-label">{label}</span>
+      )}
       {meta && <span className="codex-grouphead-meta">{meta}</span>}
     </div>
   );
@@ -101,10 +129,24 @@ interface CreatureRowProps {
   tokens: readonly string[];
   favorite: boolean;
   trait?: Trait;
+  statMax: CreatureStatMax;
   onOpen: (ref: DetailRef) => void;
 }
 
-function CreatureRow({ creature, index, tokens, favorite, trait, onOpen }: CreatureRowProps) {
+function CreatureGridHead() {
+  return (
+    <div className="codex-grid-head" role="row">
+      <span role="columnheader" className="codex-cg-h-name">Creature</span>
+      {MINI_STATS.map((stat) => (
+        <span key={stat.key} role="columnheader" className="codex-cg-h-stat" title={stat.name}>{stat.label}</span>
+      ))}
+      <span role="columnheader" className="codex-cg-h-stat codex-cg-h-total" title="Total base stats">Total</span>
+      <span role="columnheader" className="codex-cg-h-trait">Trait</span>
+    </div>
+  );
+}
+
+function CreatureRow({ creature, index, tokens, favorite, trait, statMax, onOpen }: CreatureRowProps) {
   const preview = useTraitPreview();
   const stats = creatureHasStats(creature) ? creature.baseStats : null;
   const accent = creature.klass ? classColor(creature.klass) : 'var(--gold)';
@@ -133,71 +175,82 @@ function CreatureRow({ creature, index, tokens, favorite, trait, onOpen }: Creat
         data-letter={firstLetter(creature.name)}
         className={`codex-row codex-creature-row${creature.isNew2_0 ? ' is-new' : ''}${stats ? '' : ' is-statless'}${favorite ? ' is-favorite' : ''}`}
         style={{ ...stagger(index), '--row-accent': accent } as CSSProperties}
+        role="row"
       >
         <button
           type="button"
           className="codex-row-open codex-creature-open"
           onClick={openCreature}
           aria-label={`Open creature entry for ${creature.name}`}
-        >
+        />
+        <span className="codex-cg-name" role="cell">
           <CreatureSprite
             name={creature.name}
             sprite={creature.sprite}
             klass={creature.klass}
-            size="md"
+            size="sm"
             className="codex-creature-sprite"
           />
-          <span className="codex-creature-main">
+          <span className="codex-cg-name-text">
             <span className="codex-row-top">
               <span className="codex-row-title"><Highlight text={creature.name} tokens={tokens} /></span>
               {favorite && <FavMark />}
-              {creature.isNew2_0 && <span className="mini-tag mini-gold">New in 2.0</span>}
+              {creature.isNew2_0 && <span className="mini-tag mini-gold">New</span>}
               {!stats && <span className="mini-tag mini-warn">No stats</span>}
+            </span>
+            <span className="codex-cg-meta">
               {creature.klass
                 ? <CodexClassBadge klass={creature.klass} />
-                : <span className="mini-tag">Class not documented</span>}
-            </span>
-            <span className="codex-row-sub">
-              <span>
-                <span className="codex-k">Family</span>{' '}
-                <Highlight text={creature.family || 'Not documented'} tokens={tokens} />
-              </span>
-              {creature.race && (
-                <span>
-                  <span className="codex-k">Race</span>{' '}
-                  <Highlight text={creature.race} tokens={tokens} />
+                : <span className="mini-tag">No class</span>}
+              {creature.realmDepth != null && (
+                <span className="mini-tag codex-rd-chip">RD {creature.realmDepth}</span>
+              )}
+              {creature.family && (
+                <span className="codex-cg-family">
+                  <Highlight text={creature.family} tokens={tokens} />
                 </span>
               )}
-              {creature.realmDepth != null && (
-                <span><span className="codex-k">RD</span> {creature.realmDepth}</span>
-              )}
-            </span>
-            {stats ? (
-              <span className="codex-mini-stats" role="group" aria-label="Base stats">
-                {MINI_STATS.map((stat) => (
-                  <span key={stat.key} title={stat.name}>
-                    <GameIcon kind="stat" id={stat.key} size={12} label={stat.name} />
-                    <i>{stat.label}</i>
-                    <b>{formatNumber(stats[stat.key])}</b>
-                  </span>
-                ))}
-                <span className="is-total"><i>Total</i><b>{formatNumber(stats.total)}</b></span>
-              </span>
-            ) : (
-              <span className="codex-mini-stats is-empty">Stats not documented</span>
-            )}
-            <span className="codex-creature-mobile-trait">
-              <span className="codex-k">Trait</span>
-              <span className="codex-creature-mobile-trait-name">
-                <Highlight text={displayTraitName} tokens={tokens} />
-              </span>
             </span>
           </span>
-        </button>
-
+        </span>
+        {stats ? (
+          <>
+            {MINI_STATS.map((stat) => (
+              <span
+                key={stat.key}
+                role="cell"
+                className="codex-cg-stat"
+                title={`${stat.name}: ${formatNumber(stats[stat.key])}`}
+                aria-label={`${stat.name} ${stats[stat.key]}`}
+              >
+                <b className="codex-cg-num">{formatNumber(stats[stat.key])}</b>
+                <span className="codex-cg-bar" aria-hidden="true">
+                  <i style={{ width: `${statBarPct(stats[stat.key], statMax[stat.key])}%` }} />
+                </span>
+              </span>
+            ))}
+            <span
+              role="cell"
+              className="codex-cg-stat is-total"
+              title={`Total: ${formatNumber(stats.total)}`}
+              aria-label={`Total ${stats.total}`}
+            >
+              <b className="codex-cg-num">{formatNumber(stats.total)}</b>
+              <span className="codex-cg-bar" aria-hidden="true">
+                <i style={{ width: `${statBarPct(stats.total, statMax.total)}%` }} />
+              </span>
+            </span>
+          </>
+        ) : (
+          [...MINI_STATS, { key: 'total', label: 'Total', name: 'Total' }].map((stat) => (
+            <span key={stat.key} role="cell" className="codex-cg-stat is-empty" aria-label={`${stat.name} not documented`}>
+              &ndash;
+            </span>
+          ))
+        )}
         <button
           type="button"
-          className="codex-creature-side codex-trait-trigger"
+          className="codex-creature-trait codex-trait-trigger"
           aria-label={`Trait preview for ${displayTraitName} on ${creature.name}`}
           aria-haspopup="dialog"
           aria-expanded={preview.anchor != null}
@@ -205,26 +258,16 @@ function CreatureRow({ creature, index, tokens, favorite, trait, onOpen }: Creat
           onClick={openTrait}
           {...traitTrigger}
         >
-          <span className="codex-side-block">
-            <span className="codex-side-kicker">
-              <Eye size={11} aria-hidden="true" />
-              <span className="codex-k">Innate trait</span>
-            </span>
-            <span className="codex-side-strong">
-              <Highlight text={displayTraitName} tokens={tokens} />
-            </span>
+          <span className="codex-cg-trait-name">
+            <Highlight text={displayTraitName} tokens={tokens} />
           </span>
-          <span className="codex-side-foot">
-            <span className="codex-side-material">
-              {showMaterialIcon && (
-                <GameIcon kind="material" id={materialId || materialName} size={15} label={materialName} />
-              )}
-              <span className="codex-side-text">
-                <Highlight text={materialName || 'No material recorded'} tokens={tokens} />
-              </span>
+          <span className="codex-cg-trait-meta">
+            {showMaterialIcon && (
+              <GameIcon kind="material" id={materialId || materialName} size={12} label={materialName} />
+            )}
+            <span>
+              <Highlight text={materialName || 'No material recorded'} tokens={tokens} />
             </span>
-            <CodexSourceCount claims={creature.acquisition} />
-            <ChevronRight size={15} className="codex-chev" aria-hidden="true" />
           </span>
         </button>
       </div>
@@ -254,16 +297,29 @@ interface CreatureResultsProps {
   favorites: ReadonlySet<string>;
   onOpen: (ref: DetailRef) => void;
   traitForCreature?: (creature: Creature) => Trait | undefined;
+  statMax: CreatureStatMax;
 }
 
 function CreatureResultsInner({
-  rows, tokens, favorites, onOpen, traitForCreature,
+  rows, tokens, favorites, onOpen, traitForCreature, statMax,
 }: CreatureResultsProps) {
   let itemIndex = 0;
   return (
-    <div className="codex-list codex-creature-list">
+    <div className="codex-list codex-creature-list codex-creature-grid" role="table" aria-label="Creature stat grid">
+      <CreatureGridHead />
       {rows.map((row) => {
-        if (row.type === 'group') return <GroupHead key={row.key} label={row.label} meta={row.meta} />;
+        if (row.type === 'group') {
+          return (
+            <GroupHead
+              key={row.key}
+              label={row.label}
+              meta={row.meta}
+              collapsible={row.collapsible}
+              collapsed={row.collapsed}
+              onToggle={row.onToggle}
+            />
+          );
+        }
         if (row.type === 'statless') {
           return (
             <StatlessHead
@@ -287,6 +343,7 @@ function CreatureResultsInner({
             tokens={tokens}
             favorite={favorites.has(creature.id)}
             trait={traitForCreature?.(creature)}
+            statMax={statMax}
             onOpen={onOpen}
           />
         );

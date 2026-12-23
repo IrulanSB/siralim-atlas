@@ -93,24 +93,80 @@ export function pendingPartyTiles(preview: PendingPreview | null | undefined, in
   return anyKnown ? tiles : null;
 }
 
-/** Compact six-sprite party strip: 18px primary sprite (+1px fusion pin) and dim empty slots. */
+function partyAriaLabel(tiles: SavedTile[], label?: string): string {
+  const filled = tiles.filter((t) => t.name);
+  if (label) return label;
+  if (filled.length === 0) return 'No creatures chosen yet';
+  return `Party: ${filled.map((t) => (t.fusionName ? `${t.name} + ${t.fusionName}` : t.name)).join(', ')}`;
+}
+
+/**
+ * Compact six-sprite party strip: 23px primary sprites (+ fusion pin) with a larger
+ * hover/focus preview card (absolute overlay — the table row never grows).
+ */
 export function MiniParty({ tiles, label }: { tiles: SavedTile[]; label?: string }) {
   const filled = tiles.filter((t) => t.name);
-  const aria = label ?? (filled.length === 0
-    ? 'No creatures chosen yet'
-    : `Party: ${filled.map((t) => (t.fusionName ? `${t.name} + ${t.fusionName}` : t.name)).join(', ')}`);
+  const aria = partyAriaLabel(tiles, label);
+  const previewTiles = tiles.filter((t) => t.name);
   return (
-    <span className="hl-party" role="img" aria-label={aria}>
-      {tiles.map((t) => (t.name ? (
-        <span className={`hl-mini${t.fusionName ? ' has-fusion' : ''}`} key={t.slot} title={t.title}>
-          <CreatureSprite name={t.name} sprite={t.sprite} klass={t.klass} size="xs" />
-          {t.fusionName ? <span className="hl-fusion-pin" aria-hidden="true" /> : null}
+    <span className="hl-party-wrap">
+      <span className="hl-party" role="img" aria-label={aria} tabIndex={0} title={previewTiles.length > 0 ? 'Focus for party preview' : undefined}>
+        {tiles.map((t) => (t.name ? (
+          <span className={`hl-mini${t.fusionName ? ' has-fusion' : ''}`} key={t.slot} title={t.title}>
+            <CreatureSprite name={t.name} sprite={t.sprite} klass={t.klass} size="xs" />
+            {t.fusionName ? <span className="hl-fusion-pin" aria-hidden="true" /> : null}
+          </span>
+        ) : (
+          <span className="hl-mini is-empty" key={t.slot} title={`Empty slot ${ROMAN_SLOTS[t.slot - 1]}`} aria-hidden="true">
+            {ROMAN_SLOTS[t.slot - 1]}
+          </span>
+        )))}
+      </span>
+      {previewTiles.length > 0 && (
+        <span className="hl-party-preview" aria-hidden="true">
+          {tiles.map((t) => (t.name ? (
+            <span className="hl-party-preview-tile" key={t.slot}>
+              <CreatureSprite name={t.name} sprite={t.sprite} klass={t.klass} size="md" />
+              <span className="hl-party-preview-text">
+                <strong>{t.name}</strong>
+                {t.fusionName ? <em>+ {t.fusionName}</em> : null}
+              </span>
+            </span>
+          ) : null))}
         </span>
-      ) : (
-        <span className="hl-mini is-empty" key={t.slot} title={`Empty slot ${ROMAN_SLOTS[t.slot - 1]}`} aria-hidden="true">
-          {ROMAN_SLOTS[t.slot - 1]}
-        </span>
-      )))}
+      )}
     </span>
+  );
+}
+
+/** Full six-slot party lineup for the Shared build page (42px sprites, names + fusions). */
+export function PartyLineup({ tiles, label }: { tiles: SavedTile[]; label?: string }) {
+  const filled = tiles.filter((t) => t.name);
+  return (
+    <ol className="shared-party-lineup" aria-label={partyAriaLabel(tiles, label)}>
+      {tiles.map((t) => (
+        <li
+          key={t.slot}
+          className={`shared-lineup-slot${t.name ? (t.fusionName ? ' has-fusion' : '') : ' is-empty'}`}
+          title={t.title}
+        >
+          <span className="shared-lineup-no" aria-hidden="true">{ROMAN_SLOTS[t.slot - 1]}</span>
+          {t.name ? (
+            <>
+              <span className="shared-lineup-sprite">
+                <CreatureSprite name={t.name} sprite={t.sprite} klass={t.klass} size="md" />
+              </span>
+              <span className="shared-lineup-text">
+                <strong>{t.name}</strong>
+                {t.fusionName ? <em>+ {t.fusionName}</em> : <span className="shared-lineup-empty-note">No fusion</span>}
+              </span>
+            </>
+          ) : (
+            <span className="shared-lineup-text shared-lineup-empty-text">Empty slot</span>
+          )}
+        </li>
+      ))}
+      {filled.length === 0 && <li className="shared-lineup-note">No creatures listed.</li>}
+    </ol>
   );
 }

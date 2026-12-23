@@ -343,7 +343,7 @@ export function buildSpellPickerConfig(ctx: SpellPickerContext): SpellPickerConf
       : new Set(Array.from(ctx.usedSpellIds));
     quickFilters.push({
       id: 'not-in-other-gems',
-      label: 'Not in other gems',
+      label: 'Not in other Nether slots',
       match: (it) => it.id === ctx.currentSpellId || !used.has(it.id),
     });
   }

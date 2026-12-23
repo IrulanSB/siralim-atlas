@@ -177,6 +177,7 @@ describe('buildSpellPickerConfig', () => {
       currentSpellId: idOf('Fireball'),
     });
     const notUsed = nether.quickFilters.find((f) => f.id === 'not-in-other-gems')!;
+    expect(notUsed.label).toBe('Not in other Nether slots');
     expect(notUsed.match(nether.byId.get(idOf('Fireball'))!)).toBe(true); // current kept
     expect(notUsed.match(nether.byId.get(idOf('Blastwave'))!)).toBe(true);
     expect(notUsed.match(nether.byId.get(idOf('Fireball'))!)).toBe(true);

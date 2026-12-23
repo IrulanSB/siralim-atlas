@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, BookOpen, CheckCircle2, Copy, Download, FileQuestion, Keyboard, MoreHorizontal, Pencil, Redo2,
-  Send, Share2, Sparkles, Undo2, XCircle,
+  AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Copy, Download, FileQuestion,
+  Lightbulb, ListChecks, MoreHorizontal, Pencil, Share2, Send, Sparkles, Trash2, Undo2, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds, useBuildSaveStatus } from '../../lib/store';
@@ -25,9 +25,7 @@ import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { EmptyState, Modal } from '../../components/ui';
 import { InkSaveSigil } from '../../components/Motion';
 import { GameIcon } from '../../components/GameIcon';
-import { Kbd } from '../../components/obsidian';
 import { downloadBuildJson } from '../plan/export';
-import { TeamPanel } from '../team/TeamPanel';
 import { useCreatureSearchIndex, usePickerItemSets } from './pickerItems';
 import { describePicker } from './pickerConfig';
 import { Roster } from './Roster';
@@ -36,15 +34,16 @@ import { SlotMore } from './SlotMore';
 import type { SlotTools } from './SlotMore';
 import { InspectorPanel } from './InspectorPanel';
 import { DockPicker } from './DockPicker';
-import { SpecChooser } from './SpecChooser';
-import { MaximizeMenu } from './MaximizeMenu';
+import { SetupWorkspace, saveSetupDraft } from './SetupWorkspace';
+import { setupDraftChanged } from './setupHelpers';
+import type { SetupDraft } from './setupHelpers';
+import { TeamWorkspace } from './TeamWorkspace';
 import { AdvisorPanelView, useAdvisorReport } from './AdvisorPanel';
 import {
-  WORKBENCH_SHORTCUTS, applyPartyReorder, matchWorkbenchShortcut, parseSlotParam,
-  reorderPartySlots, specChooserFlow,
+  applyPartyReorder, matchWorkbenchShortcut, parseSlotParam, reorderPartySlots,
 } from './workbenchHelpers';
 import type { AdvicePickerTarget } from '../../lib/advisor';
-import type { AsideTab, MaxPulse, PickerRequest, SourceFocus, TraitSlotKind } from './types';
+import type { AsideTab, GearTab, MaxPulse, PickerRequest, SourceFocus, TeamTab, TraitSlotKind } from './types';
 import type { IssueQuickAction } from './SourcesAside';
 import { traitFocus } from './sources';
 import './workbench.css';
@@ -52,15 +51,16 @@ import './dockPicker.css';
 
 const NO_ITEMS: PickerItem[] = [];
 const SLOT_CLIPBOARD_KEY = 'siralim.atlas.wb.slotClipboard';
+const DOCK_COLLAPSED_KEY = 'siralim.atlas.wb.dockCollapsed';
+const GEAR_TAB_DEFAULT: GearTab = 'artifact';
 const SPEC_SKIP_KEY_PREFIX = 'siralim.atlas.wb.specSkipped.';
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
-const TEAM_SECTION_IDS: Record<string, string> = {
-  specialization: 'team-spec-title',
-  perks: 'team-perks-title',
-  anointments: 'team-anoint-title',
-  relic: 'team-relic-title',
-  cards: 'team-cards-title',
-  guilds: 'team-guilds-title',
+const TEAM_SECTION_TABS: Record<string, TeamTab> = {
+  relic: 'relics',
+  relics: 'relics',
+  cards: 'cards',
+  guilds: 'guilds',
+  notes: 'notes',
 };
 
 // ---------------------------------------------------------------------------
@@ -497,12 +497,33 @@ function issueGoLabel(issue: ValidationIssue): string {
 /** Fields that live inside the per-row More expander. */
 const MORE_FIELDS = new Set(['artifact', 'artifactTrait', 'nether', 'traits', 'gems', 'notes']);
 
-type EditMode = 'sheet' | 'team';
+type EditMode = 'sheet' | 'team' | 'setup';
 
 interface Notice {
   text: string;
   undo?: boolean;
   id: number;
+}
+
+function isNarrowDock(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(max-width: 1023px)').matches;
+}
+
+function readDockCollapsed(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage.getItem(DOCK_COLLAPSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeDockCollapsed(collapsed: boolean): void {
+  try {
+    if (typeof window !== 'undefined') window.localStorage.setItem(DOCK_COLLAPSED_KEY, collapsed ? '1' : '0');
+  } catch {
+    // Storage may be unavailable; collapse state still works in memory.
+  }
 }
 
 function prefersReducedMotion(): boolean {
@@ -517,7 +538,7 @@ export function WorkbenchPage() {
   const routeState = (location.state ?? null) as { chooseSpec?: boolean; openAdvisor?: boolean } | null;
   const { data, index } = useAppData();
   const {
-    updateBuild, patchBuild, duplicateBuild, undoBuild, redoBuild, canUndo, canRedo,
+    updateBuild, patchBuild, duplicateBuild, deleteBuild, undoBuild, redoBuild, canUndo, canRedo,
   } = useBuilds();
   const build = useBuild(id);
   const buildId = build?.id;
@@ -531,6 +552,10 @@ export function WorkbenchPage() {
   const [activeTrait, setActiveTrait] = useState<TraitSlotKind>('innate');
   const [hoverTrait, setHoverTrait] = useState<{ slotIndex: number; kind: TraitSlotKind } | null>(null);
   const [expandedSlots, setExpandedSlots] = useState<Set<string>>(() => new Set());
+  const [gearTabs, setGearTabs] = useState<Record<string, GearTab>>({});
+  const [teamTab, setTeamTab] = useState<TeamTab>('relics');
+  const [dockCollapsed, setDockCollapsed] = useState<boolean>(() => readDockCollapsed());
+  const [mobileDockOpen, setMobileDockOpen] = useState(false);
   const [flash, setFlash] = useState<RosterFlash | null>(null);
   const [asideTab, setAsideTab] = useState<AsideTab>('inspector');
   const [sourceFocus, setSourceFocus] = useState<SourceFocus | null>(null);
@@ -539,17 +564,16 @@ export function WorkbenchPage() {
   const [actionsOpen, setActionsOpen] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [slotClipboard, setSlotClipboardState] = useState<SlotClipboard | null>(() => loadSlotClipboard());
-  const [specChooserOpen, setSpecChooserOpen] = useState(false);
+  const [setupFirstRun, setSetupFirstRun] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [maxConfirm, setMaxConfirm] = useState<MaxResolved | null>(null);
   const [bulkPulse, setBulkPulse] = useState<MaxPulse | null>(null);
   const [specSealKey, setSpecSealKey] = useState(0);
-  const [helpOpen, setHelpOpen] = useState(false);
   const [savedPulsing, setSavedPulsing] = useState(false);
 
   const lastSlotRef = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
-  const helpRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const noticeSeqRef = useRef(0);
   const toolSeqRef = useRef(0);
@@ -558,7 +582,6 @@ export function WorkbenchPage() {
   const flashTimerRef = useRef<number | null>(null);
   const fieldFlashRef = useRef<{ el: HTMLElement; timer: number } | null>(null);
   const jumpTimerRef = useRef<number | null>(null);
-  const specChooserAutoRef = useRef(true);
   const prevSaveStateRef = useRef(saveStatus.state);
 
   const pickerSets = usePickerItemSets(data, index);
@@ -583,7 +606,7 @@ export function WorkbenchPage() {
 
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), notice.undo ? 5200 : 2800);
+    const timer = window.setTimeout(() => setNotice(null), notice.undo ? 12000 : 2800);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
@@ -614,22 +637,7 @@ export function WorkbenchPage() {
     }
   }, [saveStatus.state, saveStatus.at]);
 
-  // Shortcuts help popover: close on outside click.
-  useEffect(() => {
-    if (!helpOpen) return;
-    const onPointerDown = (ev: PointerEvent) => {
-      if (helpRef.current && !helpRef.current.contains(ev.target as Node)) setHelpOpen(false);
-    };
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') setHelpOpen(false);
-    };
-    document.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [helpOpen]);
+  useEffect(() => { writeDockCollapsed(dockCollapsed); }, [dockCollapsed]);
 
   // Opening a different build starts fresh at Slot 01 on the Sheet.
   useEffect(() => {
@@ -639,6 +647,9 @@ export function WorkbenchPage() {
     setActiveTrait('innate');
     setHoverTrait(null);
     setExpandedSlots(new Set());
+    setGearTabs({});
+    setTeamTab('relics');
+    setMobileDockOpen(false);
     setFlash(null);
     setAsideTab('inspector');
     setSourceFocus(null);
@@ -646,12 +657,11 @@ export function WorkbenchPage() {
     setShareOpen(false);
     setActionsOpen(false);
     setNotice(null);
-    setHelpOpen(false);
-    setSpecChooserOpen(false);
+    setDeleteOpen(false);
+    setSetupFirstRun(false);
     setMaxConfirm(null);
     setBulkPulse(null);
     setSpecSealKey(0);
-    specChooserAutoRef.current = true;
   }, [id]);
 
   // Specialization-first flow: new-build navigation state OR a completely blank build,
@@ -659,13 +669,15 @@ export function WorkbenchPage() {
   useEffect(() => {
     if (!build) return;
     if (routeState?.chooseSpec) {
-      specChooserAutoRef.current = true;
-      setSpecChooserOpen(true);
+      setSetupFirstRun(true);
+      setMode('setup');
+      setPicker(null);
       return;
     }
     if (blankBuild && !hasSpecSkipMarker(build.id)) {
-      specChooserAutoRef.current = true;
-      setSpecChooserOpen(true);
+      setSetupFirstRun(true);
+      setMode((prev) => (prev === 'sheet' ? 'setup' : prev));
+      setPicker((prev) => (prev ? null : prev));
     }
   }, [build?.id, blankBuild, routeState?.chooseSpec]);
 
@@ -676,8 +688,10 @@ export function WorkbenchPage() {
     const wantsAdvisor = routeState.openAdvisor === true;
     if (!wantsChoose && !wantsAdvisor) return;
     if (wantsChoose) {
-      specChooserAutoRef.current = true;
-      setSpecChooserOpen(true);
+      setSetupFirstRun(true);
+      setMode('setup');
+      setPicker(null);
+      setMobileDockOpen(false);
     }
     if (wantsAdvisor) {
       setMode('sheet');
@@ -713,6 +727,7 @@ export function WorkbenchPage() {
     setPicker(null);
     setSourceFocus(null);
     setAsideTab((prev) => (prev === 'sources' ? 'inspector' : prev));
+    if (isNarrowDock()) setMobileDockOpen(true);
   }, []);
 
   const selectTrait = useCallback((kind: TraitSlotKind) => {
@@ -725,7 +740,9 @@ export function WorkbenchPage() {
     setActiveSlot(req.slotIndex);
     setHoverTrait(null);
     setSourceFocus(null);
+    setDockCollapsed(false);
     setPicker(req);
+    if (isNarrowDock()) setMobileDockOpen(true);
   }, []);
 
   const clearRouteState = useCallback(() => {
@@ -754,18 +771,22 @@ export function WorkbenchPage() {
     setPicker(null);
     setHoverTrait(null);
     setSourceFocus(null);
+    setMobileDockOpen(false);
   }, []);
 
   const openChecks = useCallback(() => {
     setMode('sheet');
     setPicker(null);
     setAsideTab('checks');
+    setDockCollapsed(false);
+    if (isNarrowDock()) setMobileDockOpen(true);
   }, []);
 
   const openAdvisor = useCallback(() => {
     setMode('sheet');
     setPicker(null);
     setAsideTab('advisor');
+    if (isNarrowDock()) setMobileDockOpen(true);
   }, []);
 
   const openSources = useCallback((focus: SourceFocus) => {
@@ -773,83 +794,95 @@ export function WorkbenchPage() {
     setPicker(null);
     setAsideTab('sources');
     setSourceFocus(focus);
+    setDockCollapsed(false);
+    if (isNarrowDock()) setMobileDockOpen(true);
   }, []);
 
   const clearFocus = useCallback(() => setSourceFocus(null), []);
 
   const toggleMore = useCallback((slotId: string) => {
     setExpandedSlots((prev) => {
+      if (prev.has(slotId)) return new Set();
+      setGearTabs((tabs) => (tabs[slotId] ? tabs : { ...tabs, [slotId]: GEAR_TAB_DEFAULT }));
+      return new Set([slotId]);
+    });
+  }, []);
+
+  const closeMore = useCallback((slotId: string) => {
+    setExpandedSlots((prev) => {
+      if (!prev.has(slotId)) return prev;
       const next = new Set(prev);
-      if (next.has(slotId)) next.delete(slotId);
-      else next.add(slotId);
+      next.delete(slotId);
       return next;
     });
   }, []);
 
-  const openSpecChooser = useCallback(() => {
-    specChooserAutoRef.current = false;
-    setSpecChooserOpen(true);
+  const openSetup = useCallback((firstRun = false) => {
+    setSetupFirstRun(firstRun);
+    setMode('setup');
+    setPicker(null);
+    setSourceFocus(null);
+    setHoverTrait(null);
+    setMobileDockOpen(false);
   }, []);
 
-  // --- Spec chooser flow ---
-  const finishSpecFlow = (firstRun: boolean) => {
-    const action = specChooserFlow(firstRun);
-    specChooserAutoRef.current = false;
-    setSpecChooserOpen(false);
-    clearRouteState();
-    if (action.openSheet) {
-      setMode('sheet');
-      setSourceFocus(null);
-      setHoverTrait(null);
-      if (action.selectSlot != null) {
-        lastSlotRef.current = action.selectSlot;
-        setActiveSlot(action.selectSlot);
-      }
-      if (action.openCreaturePicker && action.selectSlot != null) {
-        setActiveTrait('innate');
-        setAsideTab('inspector');
-        setPicker({ kind: 'creature', slotIndex: action.selectSlot });
-      } else {
-        setPicker(null);
-      }
+  // --- Setup workspace flow ---
+  const saveSetup = (draft: SetupDraft, message?: string) => {
+    if (!buildId || !build) return false;
+    const changed = setupDraftChanged(build, draft);
+    if (changed) {
+      const next = saveSetupDraft(build, draft, data, index);
+      toolSeqRef.current += 1;
+      updateBuild(buildId, () => next, { coalesceKey: `wb-setup-${toolSeqRef.current}` });
     }
-  };
-
-  const handleSpecChoose = (specId: string) => {
-    if (!buildId) return;
-    const firstRun = specChooserAutoRef.current;
-    const specName = index.specById.get(specId)?.name ?? 'Specialization';
-    toolSeqRef.current += 1;
-    updateBuild(buildId, (b) => prunePerkOrderForSpec({ ...b, specializationId: specId }, data), {
-      coalesceKey: `wb-tool-${toolSeqRef.current}`,
-    });
-    clearSpecSkipMarker(buildId);
+    if (draft.specId) clearSpecSkipMarker(buildId);
     setSpecSealKey((n) => n + 1);
-    finishSpecFlow(firstRun);
-    showNotice(
-      firstRun
-        ? `${specName} selected — choose the creature for Slot 01 to get started.`
-        : `${specName} selected — its perk tree and Anointments are ready in Team.`,
-      { undo: true },
-    );
-  };
-
-  const handleSpecSkip = () => {
-    const firstRun = specChooserAutoRef.current;
-    if (firstRun && buildId) setSpecSkipMarker(buildId);
-    finishSpecFlow(firstRun);
-    showNotice(firstRun
-      ? 'Skipped specialization — choose a creature for Slot 01; any specialization is legal later.'
-      : 'Closed the specialization chooser.');
-  };
-
-  const handleSpecChooserClose = () => {
-    if (specChooserAutoRef.current) {
-      handleSpecSkip();
-      return;
-    }
-    setSpecChooserOpen(false);
+    setSetupFirstRun(false);
     clearRouteState();
+    if (message) showNotice(message, { undo: changed });
+    return changed;
+  };
+
+  const handleSetupConfirm = (draft: SetupDraft) => {
+    if (!buildId) return;
+    const specName = draft.specId ? index.specById.get(draft.specId)?.name ?? 'Specialization' : 'Specialization';
+    saveSetup(draft, `${specName} saved ? choose the Slot 01 creature to get started.`);
+    setMode('sheet');
+    setSourceFocus(null);
+    setHoverTrait(null);
+    lastSlotRef.current = 0;
+    setActiveSlot(0);
+    setActiveTrait('innate');
+    setAsideTab('inspector');
+    setDockCollapsed(false);
+    setPicker({ kind: 'creature', slotIndex: 0 });
+    if (isNarrowDock()) setMobileDockOpen(true);
+  };
+
+  const handleSetupSaveExit = (draft: SetupDraft) => {
+    if (!buildId || !build) return;
+    if (!draft.specId && !build.specializationId) setSpecSkipMarker(buildId);
+    const changed = saveSetup(draft);
+    setMode('sheet');
+    setPicker(null);
+    setSourceFocus(null);
+    if (changed) {
+      const specName = draft.specId ? index.specById.get(draft.specId)?.name ?? 'Specialization' : 'Specialization';
+      showNotice(`${specName} setup saved.`, { undo: true });
+    }
+  };
+
+  const handleSetupSkip = () => {
+    const hadSpec = !!build?.specializationId;
+    if ((setupFirstRun || !hadSpec) && buildId) setSpecSkipMarker(buildId);
+    setSetupFirstRun(false);
+    setMode('sheet');
+    setPicker(null);
+    setSourceFocus(null);
+    clearRouteState();
+    showNotice(hadSpec
+      ? 'Closed setup ? no changes saved.'
+      : 'Skipped specialization ? choose a creature for Slot 01; any specialization is legal later.');
   };
 
   // --- Slot patching + picker apply ---
@@ -983,7 +1016,32 @@ export function WorkbenchPage() {
 
   const handlePickerSelect = (value: string) => {
     const req = picker;
-    if (!req || !build) return;
+    if (!req || !build || !buildId) return;
+    if (req.kind === 'teamRelic') {
+      const relic = index.relicById.get(value) ?? null;
+      if (req.planId) {
+        runToolUpdate((b) => ({
+          ...b,
+          relics: b.relics.map((r) => (r.id === req.planId ? { ...r, relicId: value } : r)),
+        }), `Changed Relic to ${relic?.name ?? 'Relic'}.`);
+      } else {
+        runToolUpdate((b) => ({
+          ...b,
+          relics: [...b.relics, { id: `relic_plan_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36).slice(-3)}`, relicId: value, bearer: null, rank: 10 }],
+        }), `Added Relic ${relic?.name ?? 'Relic'}.`);
+      }
+      setPicker(null);
+      return;
+    }
+    if (req.kind === 'teamCard') {
+      const set = index.cardById.get(value) ?? null;
+      runToolUpdate((b) => ({
+        ...b,
+        cardTargets: { ...b.cardTargets, [value]: (b.cardTargets[value] ?? 0) > 0 ? b.cardTargets[value] : 1 },
+      }), `Added ${set?.family ?? 'card set'} cards ? target Tier I.`);
+      setPicker(null);
+      return;
+    }
     if (req.kind === 'fusion') {
       const slot = build.party[req.slotIndex];
       if (slot && slot.creatureId === value) return; // never self-fuse
@@ -1003,6 +1061,20 @@ export function WorkbenchPage() {
   const handlePickerClear = () => {
     const req = picker;
     if (!req) return;
+    if (req.kind === 'teamRelic') {
+      if (req.planId) {
+        runToolUpdate((b) => ({
+          ...b,
+          relics: b.relics.map((r) => (r.id === req.planId ? { ...r, relicId: null } : r)),
+        }), 'Cleared the Relic choice.');
+      }
+      setPicker(null);
+      return;
+    }
+    if (req.kind === 'teamCard') {
+      setPicker(null);
+      return;
+    }
     applyPickerValue(req, null);
     setPicker(null);
     setSourceFocus(null);
@@ -1370,8 +1442,13 @@ export function WorkbenchPage() {
     const slot = build?.party[slotIndex];
     if (!slot) return;
     const targetField = field ?? 'artifact';
-    if (MORE_FIELDS.has(targetField)) {
-      setExpandedSlots((prev) => (prev.has(slot.id) ? prev : new Set(prev).add(slot.id)));
+    const tabForField: GearTab = targetField === 'nether' ? 'nether'
+      : targetField === 'gems' ? 'gems'
+        : targetField === 'notes' ? 'notes'
+          : 'artifact';
+    if (MORE_FIELDS.has(targetField) || targetField === 'notes' || targetField === 'nether' || targetField === 'gems') {
+      setExpandedSlots((prev) => (prev.has(slot.id) && prev.size === 1 ? prev : new Set([slot.id])));
+      setGearTabs((prev) => ({ ...prev, [slot.id]: tabForField }));
     }
     if (jumpTimerRef.current != null) window.clearTimeout(jumpTimerRef.current);
     jumpTimerRef.current = window.setTimeout(() => {
@@ -1390,12 +1467,7 @@ export function WorkbenchPage() {
     }, 90);
   };
 
-  const scrollTeamSection = (key: string) => {
-    const headingId = TEAM_SECTION_IDS[key];
-    const heading = headingId ? document.getElementById(headingId) : null;
-    const section = heading?.closest<HTMLElement>('.team-section') ?? heading ?? null;
-    flashAndScroll(section, workspaceRef.current);
-  };
+  const teamTabForIssueKey = (key: string): TeamTab | null => TEAM_SECTION_TABS[key] ?? null;
 
   const jumpToIssue = (issue: ValidationIssue) => {
     if (jumpTimerRef.current != null) {
@@ -1411,8 +1483,13 @@ export function WorkbenchPage() {
       return;
     }
     if (isTeam) {
-      openTeam();
-      jumpTimerRef.current = window.setTimeout(() => scrollTeamSection(key), 90);
+      const targetTab = teamTabForIssueKey(key);
+      if (targetTab) {
+        setTeamTab(targetTab);
+        openTeam();
+      } else {
+        openSetup(false);
+      }
       return;
     }
     const si = issue.slotIndex ?? activeSlot;
@@ -1445,13 +1522,16 @@ export function WorkbenchPage() {
   };
 
   const goToTeamSection = (section?: string) => {
-    openTeam();
-    if (jumpTimerRef.current != null) window.clearTimeout(jumpTimerRef.current);
     const key = section === 'relics' ? 'relic' : section;
-    jumpTimerRef.current = window.setTimeout(() => {
-      if (key && TEAM_SECTION_IDS[key]) scrollTeamSection(key);
-      else workspaceRef.current?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
-    }, 90);
+    const targetTab = key ? teamTabForIssueKey(key) : null;
+    if (targetTab) {
+      setTeamTab(targetTab);
+      openTeam();
+    } else if (key === 'perks' || key === 'anointments' || key === 'specialization' || key === 'spec') {
+      openSetup(false);
+    } else {
+      openTeam();
+    }
   };
 
   const handleAdvisorPicker = (target: AdvicePickerTarget) => {
@@ -1786,7 +1866,7 @@ export function WorkbenchPage() {
   useEffect(() => {
     if (!buildId) return;
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (picker || shareOpen || maxConfirm || specChooserOpen) return;
+      if (mode === 'setup' || picker || shareOpen || maxConfirm || deleteOpen) return;
       if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return;
       const shortcut = matchWorkbenchShortcut(ev);
       if (!shortcut) return;
@@ -1818,15 +1898,12 @@ export function WorkbenchPage() {
         if (!redoAvailable) return;
         ev.preventDefault();
         redoBuild(buildId);
-      } else if (shortcut === 'toggle-help') {
-        ev.preventDefault();
-        setHelpOpen((v) => !v);
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [
-    buildId, picker, shareOpen, maxConfirm, specChooserOpen, build, slotClipboard,
+    buildId, mode, picker, shareOpen, maxConfirm, deleteOpen, build, slotClipboard,
     undoAvailable, redoAvailable, undoBuild, redoBuild, selectSlot, copyGear, pasteGear, showNotice,
   ]);
 
@@ -1856,17 +1933,18 @@ export function WorkbenchPage() {
   const activeSlotData = build.party[safeSlotIndex] ?? null;
   const slotIssues = issues.filter((i) => i.scope === 'slot' && i.slotIndex === safeSlotIndex);
   const teamIssues = issues.filter((i) => i.scope !== 'slot');
+  const hasChecksIssues = sum.error > 0 || sum.warning > 0;
   const savedLabel = saveStatus.state === 'saving'
-    ? 'Saving…'
+    ? 'Saving?'
     : saveStatus.state === 'error'
-      ? 'Save failed — export JSON'
+      ? 'Not saved'
       : saveStatus.at
         ? `Saved ${formatSavedTime(saveStatus.at)}`
         : 'Saved';
   const saveStatusTitle = saveStatus.state === 'error'
     ? `Changes could not be saved to this device${saveStatus.error ? `: ${saveStatus.error}` : ''}. Export the build as JSON to preserve it.`
     : saveStatus.state === 'saving'
-      ? 'Saving changes to this device…'
+      ? 'Saving changes to this device?'
       : 'Changes save automatically on this device.';
   const submitHref = `/build/${encodeURIComponent(build.id)}/submit`;
 
@@ -1880,14 +1958,19 @@ export function WorkbenchPage() {
     const copy = duplicateBuild(build.id);
     if (copy) navigate(`/build/${copy.id}`);
   };
+  const handleDelete = () => {
+    setDeleteOpen(false);
+    deleteBuild(build.id);
+    navigate('/');
+  };
 
-  // --- Slot tools passed to the More expander ---
+  // --- Slot tools passed to the inline gear panel ---
   const partyLen = build.party.length || 6;
   const currentSlotIndex = safeSlotIndex;
   const tools: SlotTools = {
     clipboard: { slot: !!slotClipboard, gear: !!slotClipboard },
     clipboardLabel: slotClipboard
-      ? `${slotClipboard.kind === 'slot' ? 'Slot copy' : 'Gear copy'} · ${slotClipboard.fromLabel}`
+      ? `${slotClipboard.kind === 'slot' ? 'Slot copy' : 'Gear copy'} ? ${slotClipboard.fromLabel}`
       : null,
     prevSlot: () => selectSlot((currentSlotIndex - 1 + partyLen) % partyLen),
     nextSlot: () => selectSlot((currentSlotIndex + 1) % partyLen),
@@ -1939,11 +2022,18 @@ export function WorkbenchPage() {
         tools={tools}
         onRunMax={runMaxAction}
         maxPulse={bulkPulse}
+        activeTab={gearTabs[slot.id] ?? GEAR_TAB_DEFAULT}
+        onTabChange={(tab) => setGearTabs((prev) => ({ ...prev, [slot.id]: tab }))}
+        onCloseMore={() => closeMore(slot.id)}
       />
     );
   };
 
   const pickerIsCreature = picker && (picker.kind === 'creature' || picker.kind === 'fusion');
+  const dockTabIcon = asideTab === 'advisor' ? <Lightbulb size={12} aria-hidden="true" />
+    : asideTab === 'checks' ? <ListChecks size={12} aria-hidden="true" />
+      : asideTab === 'sources' ? <BookOpen size={12} aria-hidden="true" />
+        : <Pencil size={12} aria-hidden="true" />;
 
   return (
     <div className="wb" ref={rootRef}>
@@ -1977,8 +2067,8 @@ export function WorkbenchPage() {
             <button
               type="button"
               className={`wb-spec-chip${spec ? '' : ' is-empty'}${spec?.isChallenge ? ' is-challenge' : ''}`}
-              onClick={openSpecChooser}
-              title={spec ? `${spec.name} — change specialization` : 'Choose a specialization (any specialization is legal)'}
+              onClick={() => openSetup(false)}
+              title={spec ? `${spec.name} ? open Setup` : 'Choose a specialization (any specialization is legal)'}
             >
               {spec ? (
                 <span className="wb-spec-ico" key={`${spec.id}:${specSealKey}`} aria-hidden="true">
@@ -1992,29 +2082,6 @@ export function WorkbenchPage() {
 
             {tabs}
 
-            <div className="wb-head-undo" role="group" aria-label="Edit history">
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => undoBuild(build.id)}
-                disabled={!undoAvailable}
-                aria-label="Undo last change"
-                title={undoAvailable ? 'Undo (Ctrl+Z)' : 'Nothing to undo'}
-              >
-                <Undo2 size={14} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                onClick={() => redoBuild(build.id)}
-                disabled={!redoAvailable}
-                aria-label="Redo last undone change"
-                title={redoAvailable ? 'Redo (Ctrl+Shift+Z or Ctrl+Y)' : 'Nothing to redo'}
-              >
-                <Redo2 size={14} aria-hidden="true" />
-              </button>
-            </div>
-
             <div
               className={`wb-saved is-${saveStatus.state}${savedPulsing ? ' is-pulsing' : ''}`}
               title={saveStatusTitle}
@@ -2023,113 +2090,100 @@ export function WorkbenchPage() {
               <InkSaveSigil
                 key={`${saveStatus.state}:${saveStatus.at ?? 0}:${savedPulsing ? 'p' : 's'}`}
                 state={saveStatus.state === 'saving' ? 'saving' : saveStatus.state === 'error' ? 'error' : 'saved'}
-                size={16}
+                size={15}
                 aria-hidden
               />
-              {saveStatus.state === 'error' ? (
-                <button
-                  type="button"
-                  className="wb-saved-text wb-saved-export"
-                  onClick={handleExport}
-                  title={`${saveStatusTitle} Click to export this build as JSON.`}
-                >
-                  {savedLabel}
-                </button>
-              ) : (
-                <span className="wb-saved-text" role="status" aria-live="polite">{savedLabel}</span>
-              )}
+              <span className="wb-saved-text" role="status" aria-live="polite">{savedLabel}</span>
             </div>
 
-            <div className="wb-head-checks" role="group" aria-label="Legality check summary">
+            {hasChecksIssues ? (
               <button
                 type="button"
-                className={`wb-legal-pill${sum.error > 0 ? ' is-error' : sum.warning > 0 ? ' is-warn' : ' is-ok'}`}
+                className={`wb-warn-pill${sum.error > 0 ? ' is-error' : ' is-warn'}`}
                 onClick={openChecks}
-                aria-label={`${sum.error} error${sum.error === 1 ? '' : 's'}, ${sum.warning} warning${sum.warning === 1 ? '' : 's'} — open Checks`}
-                title={`${sum.error} error${sum.error === 1 ? '' : 's'}, ${sum.warning} warning${sum.warning === 1 ? '' : 's'} — open Checks`}
+                aria-label={`${sum.error} error${sum.error === 1 ? '' : 's'}, ${sum.warning} warning${sum.warning === 1 ? '' : 's'} ? open Checks`}
+                title={`${sum.error} error${sum.error === 1 ? '' : 's'}, ${sum.warning} warning${sum.warning === 1 ? '' : 's'} ? open Checks`}
               >
-                {sum.error > 0
-                  ? <XCircle size={13} aria-hidden="true" />
-                  : <CheckCircle2 size={13} aria-hidden="true" />}
-                {sum.error > 0 ? (
-                  <span>
-                    <strong key={`err-${sum.error}`}>{sum.error}</strong> error{sum.error === 1 ? '' : 's'}
-                    {sum.warning > 0 ? <> · <strong key={`warn-${sum.warning}`}>{sum.warning}</strong> warn</> : null}
-                  </span>
-                ) : (
-                  <span>
-                    Legal
-                    {sum.warning > 0 ? <> · <strong key={`warn-${sum.warning}`}>{sum.warning}</strong> warning{sum.warning === 1 ? '' : 's'}</> : null}
-                  </span>
-                )}
+                {sum.error > 0 ? <XCircle size={12} aria-hidden="true" /> : <AlertTriangle size={12} aria-hidden="true" />}
+                <span>
+                  {sum.error > 0 ? <><strong>{sum.error}</strong> error{sum.error === 1 ? '' : 's'}</> : null}
+                  {sum.error > 0 && sum.warning > 0 ? ' ? ' : ''}
+                  {sum.warning > 0 ? <><strong>{sum.warning}</strong> warning{sum.warning === 1 ? '' : 's'}</> : null}
+                </span>
               </button>
-            </div>
-
-            <div className="wb-head-actions" role="group" aria-label="Build actions">
-              <MaximizeMenu build={build} data={data} onRun={(optionId) => runMaxAction(optionId)} className="wb-head-maximize" />
-              <button
-                type="button"
-                className="icon-btn wb-head-share"
-                onClick={() => setShareOpen(true)}
-                aria-label="Share build"
-                title="Share build link or code"
-              >
-                <Share2 size={14} aria-hidden="true" />
-              </button>
-            </div>
+            ) : null}
 
             <div className="wb-head-more" ref={actionsRef}>
               <button
                 type="button"
                 className="icon-btn wb-head-more-btn"
-                aria-label="More build actions"
+                aria-label="Build actions"
                 aria-haspopup="menu"
                 aria-expanded={actionsOpen}
                 onClick={() => setActionsOpen((v) => !v)}
-                title="More build actions"
+                title="Build actions"
               >
                 <MoreHorizontal size={15} aria-hidden="true" />
               </button>
-              {actionsOpen && (
-                <div className="wb-head-more-pop" role="menu" aria-label="More build actions">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="wb-head-more-item"
-                    onClick={() => { setActionsOpen(false); openSpecChooser(); }}
-                  >
-                    <Sparkles size={13} aria-hidden="true" /><span>{spec ? 'Change specialization' : 'Choose specialization'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="wb-head-more-item"
-                    onClick={() => { setActionsOpen(false); setHelpOpen(true); }}
-                  >
-                    <Keyboard size={13} aria-hidden="true" /><span>Keyboard shortcuts</span>
-                    <span className="wb-head-more-kbd"><Kbd>?</Kbd></span>
-                  </button>
-                  <div className="wb-head-more-sep" role="separator" />
-                  <button type="button" role="menuitem" className="wb-head-more-item" onClick={handleExport}>
-                    <Download size={13} aria-hidden="true" /><span>Export JSON</span>
-                  </button>
-                  <button type="button" role="menuitem" className="wb-head-more-item" onClick={handleDuplicate}>
-                    <Copy size={13} aria-hidden="true" /><span>Duplicate build</span>
-                  </button>
-                  <Link role="menuitem" to={submitHref} className="wb-head-more-item" onClick={() => setActionsOpen(false)}>
-                    <Send size={13} aria-hidden="true" /><span>Submit for review</span>
-                  </Link>
-                </div>
-              )}
+              {actionsOpen ? (
+                <>
+                  <button type="button" className="wb-menu-backdrop" aria-label="Close build actions" onClick={() => setActionsOpen(false)} />
+                  <div className="wb-head-more-pop" role="menu" aria-label="Build actions">
+                    <div className="wb-sheet-handle" aria-hidden="true" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="wb-head-more-item"
+                      onClick={() => { setActionsOpen(false); setShareOpen(true); }}
+                    >
+                      <Share2 size={13} aria-hidden="true" /><span>Share?</span>
+                    </button>
+                    <button type="button" role="menuitem" className="wb-head-more-item" onClick={handleExport}>
+                      <Download size={13} aria-hidden="true" /><span>Export JSON</span>
+                    </button>
+                    <button type="button" role="menuitem" className="wb-head-more-item" onClick={handleDuplicate}>
+                      <Copy size={13} aria-hidden="true" /><span>Duplicate build</span>
+                    </button>
+                    <Link role="menuitem" to={submitHref} className="wb-head-more-item" onClick={() => setActionsOpen(false)}>
+                      <Send size={13} aria-hidden="true" /><span>Submit build?</span>
+                    </Link>
+                    <div className="wb-head-more-sep" role="separator" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="wb-head-more-item is-danger"
+                      onClick={() => { setActionsOpen(false); setDeleteOpen(true); }}
+                    >
+                      <Trash2 size={13} aria-hidden="true" /><span>Delete build?</span>
+                    </button>
+                  </div>
+                </>
+              ) : null}
             </div>
           </header>
         )}
       />
-      <h1 className="sr-only">{build.name} — build workbench</h1>
+      <h1 className="sr-only">{build.name} ? build workbench</h1>
+
+      {saveStatus.state === 'error' ? (
+        <div className="wb-save-banner" role="alert">
+          <AlertTriangle size={14} aria-hidden="true" />
+          <span>
+            <strong>Save failed.</strong> Changes aren&apos;t saved on this device{saveStatus.error ? ` (${saveStatus.error})` : ''}.
+          </span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => { downloadBuildJson(build); showNotice('Build exported as JSON.'); }}
+          >
+            <Download size={12} aria-hidden="true" /> Export JSON
+          </button>
+        </div>
+      ) : null}
 
       <div className="wb-shell" ref={workspaceRef}>
         <div className="wb-modebar">
-          <div className="wb-mode-switch" role="tablist" aria-label="Edit mode">
+          <div className="wb-mode-switch" role="tablist" aria-label="Workbench view">
             <button
               type="button"
               role="tab"
@@ -2149,56 +2203,92 @@ export function WorkbenchPage() {
               Team
               {teamIssues.length > 0 ? <span className="wb-mode-badge">{teamIssues.length}</span> : null}
             </button>
-          </div>
-          <span className="wb-mode-meta">
-            {mode === 'team'
-              ? 'Team & rules — specialization, perks, Anointments, Relics, cards, guilds and notes'
-              : picker
-                ? 'Docked picker — choose to apply immediately; Esc returns to the inspector'
-                : 'Unified build sheet — 6 creatures · Innate / Fused / Artifact trait slots · docked inspector'}
-          </span>
-          <div className="wb-help" ref={helpRef}>
             <button
               type="button"
-              className={`icon-btn wb-help-btn${helpOpen ? ' is-active' : ''}`}
-              onClick={() => setHelpOpen((v) => !v)}
-              aria-label="Keyboard shortcuts"
-              aria-haspopup="dialog"
-              aria-expanded={helpOpen}
-              title="Keyboard shortcuts (?)"
+              role="tab"
+              aria-selected={mode === 'setup'}
+              className={`wb-mode-btn${mode === 'setup' ? ' is-active' : ''}`}
+              onClick={() => openSetup(false)}
             >
-              <Keyboard size={14} aria-hidden="true" />
+              Setup
             </button>
-            {helpOpen ? (
-              <div className="wb-help-pop" role="dialog" aria-label="Keyboard shortcuts">
-                <div className="wb-help-head">
-                  <span className="wb-kicker">Keyboard shortcuts</span>
-                </div>
-                <ul className="wb-help-list">
-                  {WORKBENCH_SHORTCUTS.map((s) => (
-                    <li key={s.id}>
-                      <span>{s.label}</span>
-                      <span className="wb-help-keys">
-                        {s.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="wb-help-note">Shortcuts ignore text fields and open dialogs.</p>
-              </div>
-            ) : null}
           </div>
+          <span className="wb-mode-meta">
+            {mode === 'setup'
+              ? 'Specialization, perks and Anointments'
+              : mode === 'team'
+                ? picker ? 'Docked picker' : 'Team planning ? Relics, Cards, Guilds & Notes'
+                : picker
+                  ? 'Docked picker ? Esc returns to the inspector'
+                  : 'Party sheet ? open a slot for Artifact, Nether, Spell Gems & Notes'}
+          </span>
         </div>
 
-        {mode === 'team' ? (
-          <TeamPanel
+        {mode === 'setup' ? (
+          <SetupWorkspace
+            key={build.id}
             build={build}
-            onRunMax={(actionId) => runMaxAction(actionId)}
-            maxPulse={bulkPulse}
-            onChooseSpec={openSpecChooser}
+            data={data}
+            index={index}
+            firstRun={setupFirstRun || !build.specializationId}
+            onConfirm={handleSetupConfirm}
+            onSaveExit={handleSetupSaveExit}
+            onSkip={handleSetupSkip}
           />
+        ) : mode === 'team' ? (
+          picker && pickerView ? (
+            <div className={`wb-sheet wb-team-sheet${mobileDockOpen ? ' is-mobile-dock-open' : ''}`}>
+              <div className="wb-roster-col">
+                <TeamWorkspace
+                  build={build}
+                  data={data}
+                  index={index}
+                  onUpdate={(updater, message) => runToolUpdate(updater, message)}
+                  onOpenPicker={handleOpenPicker}
+                  onEditSetup={() => openSetup(false)}
+                  activeTab={teamTab}
+                  onTabChange={setTeamTab}
+                  onRunMax={(actionId) => runMaxAction(actionId)}
+                />
+              </div>
+              {mobileDockOpen ? (
+                <button type="button" className="wb-dock-backdrop" aria-label="Close picker" onClick={() => setMobileDockOpen(false)} />
+              ) : null}
+              <aside className={`wb-dock is-picking${mobileDockOpen ? ' is-mobile-open' : ''}`} aria-label="Relic and card picker">
+                <div className="wb-dock-mobile-bar">
+                  <span>Picker</span>
+                  <button type="button" className="icon-btn" onClick={() => { setMobileDockOpen(false); setPicker(null); }} aria-label="Close picker">×</button>
+                </div>
+                <DockPicker
+                  request={picker}
+                  view={pickerView}
+                  build={build}
+                  data={data}
+                  index={index}
+                  creatureIndex={creatureIndex}
+                  banner={pickerBanner}
+                  onSelect={handlePickerSelect}
+                  onClear={handlePickerClear}
+                  onClose={closePicker}
+                  onUseNext={undefined}
+                />
+              </aside>
+            </div>
+          ) : (
+            <TeamWorkspace
+              build={build}
+              data={data}
+              index={index}
+              onUpdate={(updater, message) => runToolUpdate(updater, message)}
+              onOpenPicker={handleOpenPicker}
+              onEditSetup={() => openSetup(false)}
+              activeTab={teamTab}
+              onTabChange={setTeamTab}
+              onRunMax={(actionId) => runMaxAction(actionId)}
+            />
+          )
         ) : (
-          <div className="wb-sheet">
+          <div className={`wb-sheet${dockCollapsed ? ' is-dock-collapsed' : ''}${mobileDockOpen ? ' is-mobile-dock-open' : ''}`}>
             <div className="wb-roster-col">
               <Roster
                 build={build}
@@ -2216,11 +2306,42 @@ export function WorkbenchPage() {
                 onToggleMore={toggleMore}
                 onReorderSlot={reorderSlot}
                 renderMore={renderMore}
-                onChooseSpec={openSpecChooser}
+                onChooseSpec={() => openSetup(false)}
                 hasSpec={!!spec}
               />
             </div>
-            <aside className={`wb-dock${picker && pickerView ? ' is-picking' : ''}`} aria-label={picker && pickerView ? 'Docked picker' : 'Inspector'}>
+            {mobileDockOpen ? (
+              <button type="button" className="wb-dock-backdrop" aria-label="Close inspector" onClick={() => setMobileDockOpen(false)} />
+            ) : null}
+            <aside
+              className={`wb-dock${picker && pickerView ? ' is-picking' : ''}${mobileDockOpen ? ' is-mobile-open' : ''}`}
+              aria-label={picker && pickerView ? (picker.kind === 'teamRelic' || picker.kind === 'teamCard' ? 'Relic and card picker' : 'Docked picker') : 'Inspector'}
+            >
+              <button
+                type="button"
+                className="wb-dock-handle"
+                onClick={() => {
+                  if (isNarrowDock()) setMobileDockOpen(true);
+                  else setDockCollapsed((v) => !v);
+                }}
+                aria-label={dockCollapsed ? 'Expand inspector dock' : 'Collapse inspector dock'}
+                aria-expanded={!dockCollapsed}
+                title={dockCollapsed ? 'Expand inspector' : 'Collapse inspector'}
+              >
+                {dockTabIcon}
+                {dockCollapsed ? <ChevronLeft size={11} aria-hidden="true" /> : <ChevronRight size={11} aria-hidden="true" />}
+              </button>
+              <div className="wb-dock-mobile-bar">
+                <span>{picker && pickerView ? 'Picker' : 'Inspector'}</span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => { setMobileDockOpen(false); if (picker) setPicker(null); }}
+                  aria-label="Close panel"
+                >
+                  ?
+                </button>
+              </div>
               {picker && pickerView ? (
                 <DockPicker
                   request={picker}
@@ -2267,7 +2388,7 @@ export function WorkbenchPage() {
                   onOpenOptimizer={() => navigateBuildTab('optimize')}
                   onOpenNumbers={() => navigateBuildTab('numbers')}
                   onUndo={() => undoBuild(build.id)}
-                  onChooseSpec={openSpecChooser}
+                  onChooseSpec={() => openSetup(false)}
                   hasSpec={!!spec}
                 />
               )}
@@ -2275,15 +2396,6 @@ export function WorkbenchPage() {
           </div>
         )}
       </div>
-
-      <SpecChooser
-        open={specChooserOpen}
-        build={build}
-        data={data}
-        onChoose={handleSpecChoose}
-        onSkip={handleSpecSkip}
-        onClose={handleSpecChooserClose}
-      />
 
       <Modal
         open={!!maxConfirm}
@@ -2312,6 +2424,28 @@ export function WorkbenchPage() {
             </p>
           </div>
         ) : null}
+      </Modal>
+
+      <Modal
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title="Delete this build?"
+        size="sm"
+        footer={(
+          <div className="wb-confirm-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setDeleteOpen(false)}>Cancel</button>
+            <button type="button" className="btn btn-danger" onClick={handleDelete}>
+              <Trash2 size={13} aria-hidden="true" /> Delete build
+            </button>
+          </div>
+        )}
+      >
+        <div className="wb-confirm-body">
+          <p className="wb-confirm-summary">
+            ?{build.name || 'Untitled build'}? will be removed from Saved builds on this device. This cannot be undone.
+          </p>
+          <p className="wb-confirm-note">Export JSON first if you want to keep a copy.</p>
+        </div>
       </Modal>
 
       <ShareBuildModal build={build} open={shareOpen} onClose={() => setShareOpen(false)} />

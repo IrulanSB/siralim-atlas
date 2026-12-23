@@ -7,6 +7,7 @@ import { validateBuild } from '../build';
 import { GATE_ALLY_LEVEL, gateEnemyLevel } from './assumptions';
 import { ENEMY_BENCHMARK_LABEL, buildDummyBenchmarkOptions, buildEnemyBenchmarkOptions, selectEnemyAttackBenchmark } from './optimizerBenchmarks';
 import { SCENARIO_CATEGORY_LABELS, describeScenario, resolveSimScenario, type ScenarioSummary } from './scenarios';
+import { pickContextScenarios, resolveBuildContext, type BuildContextInput, type NormalizedBuildContext } from './buildContext';
 import type { EnemyBenchmarkDefinition } from './optimizerTypes';
 import type { ResolvedScenario, SimOptions } from './types';
 
@@ -156,7 +157,7 @@ function isFamilyStackDef(def: ScenarioDef): boolean {
 }
 
 function defIsRealmPack(def: ScenarioDef): boolean {
-  return def.category === 'realm' && def.id.startsWith('realm:pack:');
+  return def.category === 'realm' && (def.id.startsWith('realm:pack:') || def.id.startsWith('realm:proxy:'));
 }
 
 function slugifyRace(value: string): string {
@@ -204,6 +205,10 @@ export interface CompareBuildSignal {
   races: string[];
   /** Distinct party creatures + fusions resolved from the current data snapshot. */
   creatureNames: string[];
+  /** Resolved explicit/inferred build context (Ally level, Target RD, Goal, party mix). */
+  buildContext?: NormalizedBuildContext | null;
+  /** True when testedRd came from gear-readiness inference rather than explicit/origin metadata. */
+  testedRdInferred?: boolean;
 }
 
 function normalizeTags(tags: unknown): string[] {
@@ -269,6 +274,11 @@ export function extractCompareBuildSignal(
     ?? (specId ? specId : 'Any specialization');
   const rd = originRecord?.rd;
   const tags = normalizeTags(originRecord?.tags);
+  const buildContext = resolveBuildContext({ build, index, data, record: originRecord });
+  const explicitContextRd = buildContext.explicit.targetRd ? buildContext.targetRd : null;
+  const recordRd = typeof rd === 'number' && Number.isFinite(rd) ? rd : null;
+  const inferredRd = explicitContextRd == null && recordRd == null && buildContext.inferred ? buildContext.targetRd : null;
+  const contextRd = explicitContextRd ?? recordRd ?? inferredRd;
   return {
     entryKey: entry.key,
     buildId: build.id,
@@ -284,7 +294,7 @@ export function extractCompareBuildSignal(
     specName,
     originRecord,
     hasSharedOrigin: !!originRecord,
-    testedRd: typeof rd === 'number' && Number.isFinite(rd) ? rd : null,
+    testedRd: typeof contextRd === 'number' && Number.isFinite(contextRd) ? contextRd : null,
     stage: originRecord?.stage ?? null,
     stageLabel: originRecord?.stageLabel?.trim() || null,
     tags,
@@ -295,6 +305,8 @@ export function extractCompareBuildSignal(
     families: [...families].sort((a, b) => a.localeCompare(b)),
     races: [...races].sort((a, b) => a.localeCompare(b)),
     creatureNames,
+    buildContext,
+    testedRdInferred: inferredRd != null,
   };
 }
 
@@ -447,6 +459,8 @@ export interface SuggestCompareScenariosArgs {
   gateDifficulty?: number;
   /** True for links / Save & Compare: include a distinct current scenario FIRST. */
   currentFirst?: boolean;
+  /** Optional explicit build context; when present the context-aware picker chooses the library pick. */
+  context?: BuildContextInput;
 }
 
 interface GateTriggerInfo {
@@ -461,7 +475,7 @@ function detectGateTriggers(signals: CompareBuildSignal[]): GateTriggerInfo {
   let maxRd: number | null = null;
   let maxRdLabel = '';
   for (const s of signals) {
-    if (s.testedRd != null && (maxRd == null || s.testedRd > maxRd)) {
+    if (s.testedRd != null && s.testedRdInferred !== true && (maxRd == null || s.testedRd > maxRd)) {
       maxRd = s.testedRd;
       maxRdLabel = s.name;
     }
@@ -647,7 +661,28 @@ export function suggestCompareScenarios(args: SuggestCompareScenariosArgs): Comp
   } else {
     let chosen: { def: ScenarioDef; reasons: string[] } | null = null;
 
-    if (gateTriggers.triggers.length > 0) {
+    // Context-aware picker (explicit Build Context only; legacy behavior stays intact when absent).
+    if (args.context) {
+      const ctxPick = pickContextScenarios({
+        data,
+        index,
+        context: args.context,
+        baseOptions,
+        gateDifficulty,
+        limit: 1,
+      });
+      if (ctxPick) {
+        chosen = {
+          def: ctxPick.primary.def,
+          reasons: [
+            ...ctxPick.primary.why,
+            ...ctxPick.primary.change.slice(0, 1),
+          ],
+        };
+      }
+    }
+
+    if (!chosen && gateTriggers.triggers.length > 0) {
       const gateDef = resolveGateDef(defs, gateDifficulty);
       if (gateDef) {
         const diff = clampGateDifficulty(gateDef.difficulty ?? gateDifficulty);
@@ -933,7 +968,7 @@ function buildScenarioCaveats(
   }
   if (resolved.category === 'gate') {
     const pct = def?.gateModifiers?.indirectDamageReductionPct ?? gateModifierPct(data);
-    const diff = def?.difficulty ?? resolved.scenarioDef?.difficulty ?? DEFAULT_GATE_DIFFICULTY;
+    const diff = resolved.gateDifficulty ?? def?.difficulty ?? resolved.scenarioDef?.difficulty ?? DEFAULT_GATE_DIFFICULTY;
     const bits = [
       `Gate D${clampGateDifficulty(diff)} proxy`,
       pct != null ? `${pct}% indirect DR applied to all enemies` : 'documented indirect DR',
@@ -942,7 +977,12 @@ function buildScenarioCaveats(
     add(`${bits.join(' · ')} — enemy numbers are approximations; use a D10 Gate scenario for ascension-level testing.`);
     return out;
   }
-  if (resolved.statsPolicy === 'proxy') add('Proxy enemy stats — enemy numbers are approximations.');
+  if (resolved.statsPolicy === 'proxy') {
+    if (def?.proxyKind === 'realm-rd-band-pack') add('Labeled proxy depth pack — real creatures in a synthetic roster filling RD 100-239 coverage; not an exact encounter.');
+    else if (def?.proxyKind === 'nether-boss-template') add('Labeled proxy Nether Boss template — real creatures in a synthetic class/race roster; boss numbers are approximations.');
+    else if (def?.proxyKind === 'false-god-template') add('Labeled proxy False God template — real creatures mapped to six documented body parts; numbers are approximations.');
+    else add('Proxy enemy stats — enemy numbers are approximations.');
+  }
   else if (resolved.statsPolicy === 'mixed') add('Mixed data-backed and proxy enemy stats — proxy enemies are approximations.');
   if (def && isFamilyStackDef(def)) add('Family six-stack is a deterministic derived roster sample, not an exact encounter table.');
   if (def && def.category === 'realm' && def.packPoolKind) add('Representative realm pack — roster sample, not an exact game encounter.');
@@ -967,7 +1007,7 @@ function genericReasonsForPick(
   if (!def) return ['Library scenario.'];
   if (def.category === 'gate') {
     const pct = def.gateModifiers?.indirectDamageReductionPct ?? gateModifierPct(data);
-    const diff = clampGateDifficulty(def.difficulty ?? DEFAULT_GATE_DIFFICULTY);
+    const diff = resolved.gateDifficulty ?? clampGateDifficulty(def.difficulty ?? DEFAULT_GATE_DIFFICULTY);
     return [`Gate of the Gods proxy (D${diff}: fixed Ally Lv ${resolved.allyLevel} vs Enemy Lv ${resolved.enemyLevel}${pct != null ? `, ${pct}% indirect DR` : ''}).`];
   }
   if (def.category === 'master') return [`Rodian Master race benchmark (${def.name}; data-backed template).`];
@@ -1065,7 +1105,7 @@ function resolvePickWithIdentity(args: {
         caveats: buildScenarioCaveats(def, resolved, data, 'library'),
         isProxy: def.statsPolicy === 'proxy' || (def.category === 'gate'),
         libraryDef: def,
-        actorSummary: `Ally Lv ${resolved.allyLevel} vs Enemy Lv ${resolved.enemyLevel}${resolved.scenarioDef?.category === 'gate' ? ` · Gate D${clampGateDifficulty(resolved.scenarioDef?.difficulty ?? DEFAULT_GATE_DIFFICULTY)}` : ''}${typeof def.realmDepth === 'number' ? ` · RD ${def.realmDepth}` : ''}`,
+        actorSummary: `Ally Lv ${resolved.allyLevel} vs Enemy Lv ${resolved.enemyLevel}${resolved.scenarioDef?.category === 'gate' || def.category === 'gate' ? ` · Gate D${clampGateDifficulty(resolved.gateDifficulty ?? def.difficulty ?? DEFAULT_GATE_DIFFICULTY)}` : ''}${typeof def.realmDepth === 'number' ? ` · RD ${def.realmDepth}` : ''}`,
       },
     };
   }

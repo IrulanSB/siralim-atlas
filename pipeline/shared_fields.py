@@ -316,6 +316,24 @@ def make_reactions(contents: dict | None, captured_at: str) -> dict:
     }
 
 
+def reactions_from_votes(votes, captured_at: str) -> dict:
+    """Build a canonical reactions object from an iru-api vote summary.
+
+    Accepts the flat aggregate fields (``up``, ``down``, ``heart``, ...) or a
+    nested ``reactions`` object. Unknown/invalid counts are treated as 0.
+    """
+    source = votes if isinstance(votes, dict) else {}
+    nested = source.get("reactions") if isinstance(source.get("reactions"), dict) else None
+    counts = empty_reaction_counts()
+    for key in REACTION_COUNT_KEYS:
+        value = source.get(key)
+        if (not is_int(value) or value < 0) and nested is not None:
+            value = nested.get(key)
+        if is_int(value) and value >= 0:
+            counts[key] = value
+    return make_reactions(counts, captured_at)
+
+
 # ---------------------------------------------------------------------------
 # Issue number
 # ---------------------------------------------------------------------------

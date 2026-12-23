@@ -18,6 +18,7 @@ if str(PIPELINE_DIR) not in sys.path:
 
 import approve_submission as approve  # noqa: E402
 import submission_queue as queue  # noqa: E402
+import test_iru_api as api_test  # noqa: E402
 
 ISSUE_URL = "https://github.com/IrulanSB/siralim-atlas/issues/42"
 
@@ -374,6 +375,191 @@ class TestQueueRefreshReactions(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("validation failed", err.getvalue())
             self.assertEqual(record_path.read_bytes(), original_bytes)
+
+
+class TestQueueBackendApi(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.atlas = approve.AtlasData(approve.DATA_DIR)
+        packet = api_test.make_packet(cls.atlas, submission_id="sub_queueapi01")
+        cls.detail = api_test.packet_to_backend_detail(
+            cls.atlas, packet, status="in_review", held=True, filterReasonCodes=["links_present"]
+        )
+
+    def _queue_response(self, submissions=None):
+        return {
+            "ok": True, "status": "pending", "generatedAt": "2026-12-22T00:00:00Z",
+            "counts": {"pending": 1, "all": 1},
+            "submissions": submissions if submissions is not None else [self.detail],
+        }
+
+    def test_api_list_table_json_and_errors_with_mocked_http(self):
+        fake = api_test.FakeUrlopen([(200, self._queue_response())])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake):
+            code, out, err = self._run(["list", "--limit", "5"])
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("ID", out)
+        self.assertIn("sub_queueapi01", out)
+        self.assertIn("in_review (held)", out)
+        self.assertIn("@Test Player", out)
+        self.assertIn("Backend Packet", out)
+        self.assertIn("1 submission", out)
+        req = fake.requests[0]
+        self.assertEqual(req["method"], "GET")
+        self.assertIn("/v1/admin/queue?", req["url"])
+        self.assertIn("status=pending", req["url"])
+        self.assertIn("limit=5", req["url"])
+        self.assertEqual(req["headers"]["authorization"], "Bearer test-token")
+
+        fake_json = api_test.FakeUrlopen([(200, self._queue_response())])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake_json):
+            code, out, err = self._run(["list", "--json"])
+        self.assertEqual(code, 0, err)
+        parsed = json.loads(out)
+        self.assertEqual(parsed["submissions"][0]["id"], "sub_queueapi01")
+        self.assertEqual(parsed["counts"]["pending"], 1)
+
+        # Explicit --api-url enables API mode without IRU_API_URL.
+        fake_explicit = api_test.FakeUrlopen([(200, self._queue_response())])
+        with api_test.clean_env(ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake_explicit):
+            code, out, err = self._run(["list", "--api-url", "https://explicit.example.test", "--json"])
+        self.assertEqual(code, 0, err)
+        self.assertTrue(fake_explicit.requests[0]["url"].startswith("https://explicit.example.test/v1/admin/queue"))
+
+        # API error surfaces cleanly (exit 2) and never prints the token.
+        fake_err = api_test.FakeUrlopen([
+            (401, {"ok": False, "error": "unauthorized", "message": "Admin authorization is required."})
+        ])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="super-secret-token"), \
+             mock.patch("urllib.request.urlopen", fake_err):
+            code, out, err = self._run(["list"])
+        self.assertEqual(code, 2)
+        self.assertIn("401", err)
+        self.assertIn("unauthorized", err)
+        self.assertNotIn("super-secret-token", out + err)
+
+        # Invalid status is rejected before any HTTP call.
+        fake_none = api_test.FakeUrlopen([])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake_none):
+            code, out, err = self._run(["list", "--status", "bogus"])
+        self.assertEqual(code, 2)
+        self.assertIn("status must be one of", err)
+        self.assertEqual(fake_none.requests, [])
+
+    def test_api_list_check_and_show_preflight(self):
+        fake = api_test.FakeUrlopen([
+            (200, self._queue_response()),
+            (200, {"ok": True, "submission": self.detail}),
+        ])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake):
+            code, out, err = self._run(["list", "--check"])
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("PREFLIGHT", out)
+        self.assertIn("ok", out)
+        self.assertEqual(fake.requests[1]["method"], "GET")
+        self.assertIn("/v1/admin/submissions/sub_queueapi01", fake.requests[1]["url"])
+
+        fake_show = api_test.FakeUrlopen([(200, {"ok": True, "submission": self.detail})])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake_show):
+            code, out, err = self._run(["show", "sub_queueapi01"])
+        self.assertEqual(code, 0, out + err)
+        text = out
+        self.assertIn("Submission sub_queueapi01: Backend Packet", text)
+        self.assertIn("status: in_review (held)", text)
+        self.assertIn("filter reasons: links_present", text)
+        self.assertIn("preflight: ok", text)
+        self.assertIn("creatures: 6/6", text)
+        self.assertIn("submission_queue.py approve sub_queueapi01", text)
+
+        # Bad packet/build -> preflight fail, no crash.
+        bad_detail = dict(self.detail, build={"party": [], "specializationId": "spec:nope"})
+        fake_bad = api_test.FakeUrlopen([(200, {"ok": True, "submission": bad_detail})])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake_bad):
+            code, out, err = self._run(["show", "sub_queueapi01"])
+        self.assertEqual(code, 0)
+        self.assertIn("preflight: fail", out)
+
+        fake_missing = api_test.FakeUrlopen([
+            (404, {"ok": False, "error": "submission_not_found", "message": "Submission not found."})
+        ])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake_missing):
+            code, out, err = self._run(["show", "sub_missing"])
+        self.assertEqual(code, 2)
+        self.assertIn("404", err)
+
+    def test_api_dispatch_delete_and_merge(self):
+        calls: list[list[str]] = []
+
+        def spy(argv):
+            calls.append(list(argv))
+            return 0
+
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"):
+            self.assertEqual(queue.main(["approve", "sub_abc", "--slug", "my-build", "--dry-run"], publisher_main=spy), 0)
+            self.assertEqual(calls[-1], ["--submission", "sub_abc", "--slug", "my-build", "--dry-run"])
+            self.assertEqual(queue.main(["approve", "sub_abc", "--api-url", "https://other.example.test", "--dry-run"], publisher_main=spy), 0)
+            self.assertEqual(calls[-1], ["--submission", "sub_abc", "--api-url", "https://other.example.test", "--dry-run"])
+            self.assertEqual(queue.main(["needs-changes", "sub_abc", "--note", "Add gem tier", "--dry-run"], publisher_main=spy), 0)
+            self.assertEqual(calls[-1], [
+                "--submission", "sub_abc", "--needs-changes", "--note", "Add gem tier", "--dry-run",
+            ])
+            self.assertEqual(queue.main(["reject", "sub_abc", "--note", "Not legal", "--no-gh"], publisher_main=spy), 0)
+            self.assertEqual(calls[-1], [
+                "--submission", "sub_abc", "--reject", "--note", "Not legal", "--no-gh",
+            ])
+
+        # Delete dry-run makes no HTTP call; real delete calls DELETE.
+        code, out, err = self._run(["delete", "sub_abc", "--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertIn("would delete submission sub_abc", out)
+        fake = api_test.FakeUrlopen([(200, {"ok": True, "deleted": True, "id": "sub_abc"})])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake):
+            code, out, err = self._run(["delete", "sub_abc"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("Deleted submission sub_abc", out)
+        self.assertEqual(fake.requests[0]["method"], "DELETE")
+        self.assertTrue(fake.requests[0]["url"].endswith("/v1/admin/submissions/sub_abc"))
+
+        fake_err = api_test.FakeUrlopen([
+            (404, {"ok": False, "error": "submission_not_found", "message": "Submission not found."})
+        ])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake_err):
+            code, out, err = self._run(["delete", "sub_gone"])
+        self.assertEqual(code, 2)
+        self.assertIn("submission_not_found", err)
+
+        # Merge dry-run + real merge call with { targetId } body.
+        code, out, err = self._run(["merge", "sub_old", "--target", "sub_new", "--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertIn("would merge submission sub_old into sub_new", out)
+        fake_merge = api_test.FakeUrlopen([
+            (200, {"ok": True, "merged": {"sourceId": "sub_old", "targetId": "sub_new"}})
+        ])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake_merge):
+            code, out, err = self._run(["merge", "sub_old", "--target", "sub_new"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("Merged submission sub_old into sub_new", out)
+        req = fake_merge.requests[0]
+        self.assertEqual(req["method"], "POST")
+        self.assertTrue(req["url"].endswith("/v1/admin/submissions/sub_old/merge"))
+        self.assertEqual(req["body"], {"targetId": "sub_new"})
+
+    def _run(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = queue.main(argv)
+        return code, out.getvalue(), err.getvalue()
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { useMemo } from 'react';
-import { Crown, Play } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Crown } from 'lucide-react';
 import { useAppData } from '../../../lib/data';
 import { CreatureSprite } from '../../../components/ui';
 import { GameIcon } from '../../../components/GameIcon';
@@ -15,13 +15,17 @@ import {
   type ReplayLane,
   type ReplayPlan,
 } from './plan';
+import {
+  loadAnimAtlasManifest,
+  selectFxAtlasForBeat,
+  type FxAtlasSheet,
+} from './fxAtlas';
 import './replay.css';
 
 export interface ReplayStageProps {
   plan: ReplayPlan;
   beatIndex: number;
   playing: boolean;
-  onPlayToggle?: () => void;
   className?: string;
 }
 
@@ -317,7 +321,163 @@ function StageFx({ beat, plan }: { beat: ReplayBeat; plan: ReplayPlan }) {
   );
 }
 
-export function ReplayStage({ plan, beatIndex, playing, onPlayToggle, className = '' }: ReplayStageProps) {
+const MAX_CONCURRENT_ATLAS_FX = 2;
+let activeAtlasFx = 0;
+
+function prefersReducedMotion(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+function AtlasFxCanvas({
+  sheet, beatKey, playing, fallback,
+}: {
+  sheet: FxAtlasSheet;
+  beatKey: string;
+  playing: boolean;
+  fallback: ReactNode;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [slotDenied, setSlotDenied] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const slotRef = useRef(false);
+
+  useEffect(() => {
+    if (activeAtlasFx >= MAX_CONCURRENT_ATLAS_FX) {
+      setSlotDenied(true);
+      return undefined;
+    }
+    activeAtlasFx += 1;
+    slotRef.current = true;
+    setSlotDenied(false);
+    return () => {
+      if (slotRef.current) {
+        slotRef.current = false;
+        activeAtlasFx = Math.max(0, activeAtlasFx - 1);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (slotDenied) return undefined;
+    setFailed(false);
+    const canvas = canvasRef.current;
+    if (!canvas) return undefined;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+    let raf = 0;
+    let cancelled = false;
+    const reduce = prefersReducedMotion();
+    const mid = Math.floor((sheet.frames.length - 1) / 2);
+    const drawFrame = (idx: number) => {
+      const frame = sheet.frames[Math.max(0, Math.min(sheet.frames.length - 1, idx))]!;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      // Keep the native aspect ratio inside the 128×128 effect canvas.
+      const scale = Math.min(canvas.width / frame.w, canvas.height / frame.h);
+      const dw = frame.w * scale;
+      const dh = frame.h * scale;
+      const dx = (canvas.width - dw) / 2;
+      const dy = (canvas.height - dh) / 2;
+      if (typeof ctx.drawImage === 'function') {
+        ctx.drawImage(img, frame.x, frame.y, frame.w, frame.h, dx, dy, dw, dh);
+      }
+    };
+    const img = new Image();
+    let ready = false;
+    const animate = () => {
+      if (cancelled || !ready) return;
+      if (reduce || !playing || sheet.frames.length <= 1) {
+        drawFrame(mid);
+        return;
+      }
+      const started = performance.now();
+      const duration = Math.max(180, (sheet.frames.length / Math.max(1, sheet.fps)) * 1000);
+      const tick = (now: number) => {
+        if (cancelled) return;
+        if (typeof document !== 'undefined' && document.hidden) {
+          drawFrame(mid);
+          return;
+        }
+        const p = Math.max(0, Math.min(1, (now - started) / duration));
+        const idx = Math.min(sheet.frames.length - 1, Math.floor(p * sheet.frames.length));
+        drawFrame(idx);
+        if (p < 1) raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+    };
+    img.onload = () => {
+      if (cancelled) return;
+      ready = true;
+      animate();
+    };
+    img.onerror = () => {
+      if (!cancelled) setFailed(true);
+    };
+    img.src = sheet.src;
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+    };
+    // beatKey restarts the one-pass animation for each beat; playing toggles animation/static frame.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet, beatKey, playing, slotDenied]);
+
+  if (slotDenied || failed) return <>{fallback}</>;
+  return (
+    <span className="replay-atlas-fx" data-atlas={sheet.id} aria-hidden="true">
+      <canvas ref={canvasRef} width={128} height={128} />
+    </span>
+  );
+}
+
+function AtlasFxLayer({ beat, plan, playing, fallback }: {
+  beat: ReplayBeat;
+  plan: ReplayPlan;
+  playing: boolean;
+  fallback: ReactNode;
+}) {
+  const [sheet, setSheet] = useState<FxAtlasSheet | null>(null);
+  const source = beat.source ?? '';
+  const action = beat.action ?? '';
+  const candidate = beat.kind === 'cast'
+    || beat.kind === 'proc'
+    || beat.kind === 'summon'
+    || beat.kind === 'death'
+    || beat.kind === 'revive'
+    || /relic/i.test(source)
+    || !!beat.spellName;
+  const ctx = useMemo(() => {
+    const actor = beat.actorKey ? plan.combatants.find((c) => c.key === beat.actorKey) : null;
+    return {
+      kind: beat.kind,
+      spellName: beat.spellName,
+      source: beat.source,
+      action: beat.action,
+      actorName: beat.actorName,
+      actorCreatureId: actor?.creatureId ?? null,
+    };
+  }, [beat, plan.combatants]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSheet(null);
+    if (!candidate) return undefined;
+    loadAnimAtlasManifest().then((manifest) => {
+      if (cancelled) return;
+      const selection = selectFxAtlasForBeat(manifest, ctx);
+      if (selection) setSheet(selection.sheet);
+    }).catch(() => { /* graceful fallback */ });
+    return () => { cancelled = true; };
+  }, [candidate, beat.seq, ctx]);
+
+  if (!sheet) return <>{fallback}</>;
+  return <AtlasFxCanvas sheet={sheet} beatKey={`${beat.seq}-${beat.kind}`} playing={playing} fallback={fallback} />;
+}
+
+export function ReplayStage({ plan, beatIndex, playing, className = '' }: ReplayStageProps) {
   const { index } = useAppData();
   const beats = plan.beats;
   const safeIndex = beats.length > 0 ? Math.max(0, Math.min(beats.length - 1, beatIndex)) : 0;
@@ -480,7 +640,12 @@ export function ReplayStage({ plan, beatIndex, playing, onPlayToggle, className 
           {allyLanes.map(renderUnit)}
         </div>
         <div className="replay-center" aria-hidden="true">
-          <StageFx beat={beat} plan={plan} />
+          <AtlasFxLayer
+            beat={beat}
+            plan={plan}
+            playing={playing}
+            fallback={<StageFx beat={beat} plan={plan} />}
+          />
           {centerFloatInfo && (
             <span
               key={`center-float-${beat.seq}`}
@@ -496,18 +661,6 @@ export function ReplayStage({ plan, beatIndex, playing, onPlayToggle, className 
         <div className="replay-side is-enemy" aria-label="Enemies">
           {enemyLanes.map(renderUnit)}
         </div>
-        {!playing && onPlayToggle && (
-          <button
-            type="button"
-            className="replay-big-play"
-            onClick={onPlayToggle}
-            aria-label="Play replay"
-            title="Play replay (Space)"
-          >
-            <Play size={22} aria-hidden="true" fill="currentColor" />
-            <span>Play</span>
-          </button>
-        )}
       </div>
 
       <div className="replay-stage-foot">

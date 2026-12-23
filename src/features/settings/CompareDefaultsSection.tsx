@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { GitCompare, RotateCcw } from 'lucide-react';
 import {
+  COMPARE_DEFAULTS_KEY, COMPARE_DEFAULT_PICKS_KEY, COMPARE_DEFAULT_SET_KEY, COMPARE_PICKS_PREFIX, COMPARE_SET_PREFIX,
   applyCompareDefaultsToSession, captureCompareSessionDefaults, clearCompareSavedPicksAndSets,
   copySimDefaultsToCompareBase, readCompareDefaultPicks, readCompareDefaultSet, readCompareDefaults,
   readCompareSessionSummary, resetCompareDefaults, writeCompareDefaults,
@@ -8,8 +9,13 @@ import {
 } from './settingsDefaults';
 import type { CompareScenarioPlan } from '../../lib/sim/compareScenarios';
 import { getLocalStorageSafe, getSessionStorageSafe } from './settingsUtils';
+import {
+  mergeStorageSnapshots, restoreStorageSnapshot, snapshotLocalKeys, snapshotSessionKeys,
+} from './settingsDataTools';
 import { SimDefaultsFields } from './SimDefaultsFields';
-import { InlineConfirm, SavedBadge, useSavedPulse } from './SettingsControls';
+import {
+  InfoTip, InlineConfirm, SettingsSectionHeader, type SettingsToastInput,
+} from './SettingsControls';
 import { settingsSectionDomId } from './settingsSections';
 
 interface CompareState {
@@ -30,20 +36,24 @@ function loadCompareState(): CompareState {
   };
 }
 
-export function CompareDefaultsSection({ refreshKey }: { refreshKey: number }) {
+export interface CompareDefaultsSectionProps {
+  refreshKey: number;
+  onNotify: (toast: SettingsToastInput) => void;
+}
+
+export function CompareDefaultsSection({ refreshKey, onNotify }: CompareDefaultsSectionProps) {
   const [state, setState] = useState<CompareState>(loadCompareState);
   const [note, setNote] = useState<string | null>(null);
-  const { saved, markSaved } = useSavedPulse();
   const { defaults, picks, scenarioSet, session } = state;
 
   useEffect(() => {
     setState(loadCompareState());
+    setNote(null);
   }, [refreshKey]);
 
   const commitDefaults = (patch: Partial<CompareDefaults>) => {
     const next = writeCompareDefaults(patch, getLocalStorageSafe());
     setState((prev) => ({ ...prev, defaults: next }));
-    markSaved();
   };
 
   const hasSavedSet = !!scenarioSet && scenarioSet.picks.length > 0;
@@ -75,7 +85,6 @@ export function CompareDefaultsSection({ refreshKey }: { refreshKey: number }) {
       `Saved current session: ${captured.picks.length} pick${captured.picks.length === 1 ? '' : 's'}`
       + `${captured.scenarioSet ? ` + custom set (${captured.scenarioSet.picks.length} scenarios)` : ''}.`,
     );
-    markSaved();
   };
 
   const onApplyToSession = () => {
@@ -89,12 +98,15 @@ export function CompareDefaultsSection({ refreshKey }: { refreshKey: number }) {
         : `Applied to the next Compare visit: ${applied.picks} pick${applied.picks === 1 ? '' : 's'}`
           + `${applied.scenarioSet ? ' + saved scenario set' : ''}.`,
     );
-    markSaved();
   };
 
   const onClearSaved = () => {
     const local = getLocalStorageSafe();
     const sessionStore = getSessionStorageSafe();
+    const snapshot = mergeStorageSnapshots(
+      snapshotLocalKeys(local, [COMPARE_DEFAULTS_KEY, COMPARE_DEFAULT_PICKS_KEY, COMPARE_DEFAULT_SET_KEY]),
+      snapshotSessionKeys(sessionStore, [], [COMPARE_PICKS_PREFIX, COMPARE_SET_PREFIX]),
+    );
     const removed = clearCompareSavedPicksAndSets(local, sessionStore);
     setState({
       defaults: readCompareDefaults(local),
@@ -102,15 +114,18 @@ export function CompareDefaultsSection({ refreshKey }: { refreshKey: number }) {
       scenarioSet: readCompareDefaultSet(local),
       session: readCompareSessionSummary(sessionStore),
     });
-    setNote(`Cleared ${removed.length} saved Compare entr${removed.length === 1 ? 'y' : 'ies'}.`);
-    markSaved();
+    const message = `Cleared ${removed.length} saved Compare entr${removed.length === 1 ? 'y' : 'ies'}.`;
+    setNote(message);
+    onNotify({
+      message,
+      undo: () => { restoreStorageSnapshot(getLocalStorageSafe(), getSessionStorageSafe(), snapshot); },
+    });
   };
 
   const onBaseMode = (mode: 'sim' | 'custom') => {
     if (mode === 'custom' && !defaults.baseSettings) {
       const next = copySimDefaultsToCompareBase(getLocalStorageSafe());
       setState((prev) => ({ ...prev, defaults: next }));
-      markSaved();
       return;
     }
     commitDefaults({ baseMode: mode });
@@ -120,11 +135,12 @@ export function CompareDefaultsSection({ refreshKey }: { refreshKey: number }) {
     if (!nextOptions) return;
     const next = writeCompareDefaults({ ...defaults, baseMode: 'custom', baseSettings: nextOptions }, getLocalStorageSafe());
     setState((prev) => ({ ...prev, defaults: next }));
-    markSaved();
   };
 
   const onReset = () => {
-    const next = resetCompareDefaults(getLocalStorageSafe());
+    const storage = getLocalStorageSafe();
+    const snapshot = snapshotLocalKeys(storage, [COMPARE_DEFAULTS_KEY, COMPARE_DEFAULT_PICKS_KEY, COMPARE_DEFAULT_SET_KEY]);
+    const next = resetCompareDefaults(storage);
     setState({
       defaults: next,
       picks: [],
@@ -132,7 +148,10 @@ export function CompareDefaultsSection({ refreshKey }: { refreshKey: number }) {
       session: readCompareSessionSummary(getSessionStorageSafe()),
     });
     setNote('Compare defaults reset.');
-    markSaved();
+    onNotify({
+      message: 'Compare restored to defaults.',
+      undo: () => { restoreStorageSnapshot(getLocalStorageSafe(), null, snapshot); },
+    });
   };
 
   return (
@@ -142,23 +161,32 @@ export function CompareDefaultsSection({ refreshKey }: { refreshKey: number }) {
       data-section-id="compare"
       aria-labelledby="settings-compare-heading"
     >
-      <div className="settings-section-head">
-        <GitCompare size={13} aria-hidden="true" />
-        <h3 id="settings-compare-heading">Compare defaults</h3>
-        <SavedBadge saved={saved} />
-        <button type="button" className="btn btn-sm btn-ghost settings-reset-btn" onClick={onReset} title="Reset Compare defaults (clears saved picks/set too)">
-          <RotateCcw size={12} aria-hidden="true" /> Reset
-        </button>
-      </div>
-      <p className="settings-note">
-        Default scenario set and base simulator settings for Compare, plus saved picks for the global Compare scope.
-      </p>
+      <SettingsSectionHeader
+        icon={<GitCompare size={14} />}
+        title="Compare"
+        titleId="settings-compare-heading"
+        helper="Launch defaults and saved picks for Compare."
+        tip="Saved picks and scenario sets apply to the global Compare scope. Apply to session makes them available on your next Compare visit."
+        actions={(
+          <InlineConfirm
+            label={<><RotateCcw size={13} aria-hidden="true" /> Restore defaults</>}
+            question="Restore Compare defaults? Saved picks and set are cleared."
+            confirmLabel="Restore"
+            onConfirm={onReset}
+            tone="ghost"
+            ariaLabel="Restore Compare defaults"
+          />
+        )}
+      />
 
       <div className="settings-subblock">
         <div className="settings-sub-label">Scenario set default</div>
         <div className="settings-grid settings-grid-2">
-          <label className="settings-field" title="Auto-pick derives benchmarks from the selected builds; Saved custom set uses the stored default set.">
-            <span>Scenario mode</span>
+          <label className="settings-field">
+            <span className="settings-field-label">
+              Scenario mode
+              <InfoTip label="Scenario mode">Auto-pick derives benchmarks from the selected builds; Saved custom set uses the stored default set.</InfoTip>
+            </span>
             <select
               className="select settings-select"
               value={defaults.scenarioMode}
@@ -170,7 +198,7 @@ export function CompareDefaultsSection({ refreshKey }: { refreshKey: number }) {
             </select>
           </label>
           <div className="settings-field settings-field-readout">
-            <span>Saved set</span>
+            <span className="settings-field-label">Saved set</span>
             <div className="settings-readout">
               {hasSavedSet
                 ? `${scenarioSet.mode === 'custom' ? 'Custom' : 'Auto'} · ${scenarioSet.picks.length} scenario${scenarioSet.picks.length === 1 ? '' : 's'} · Gate D${scenarioSet.gateDifficulty}`
@@ -191,28 +219,29 @@ export function CompareDefaultsSection({ refreshKey }: { refreshKey: number }) {
             className="btn btn-sm btn-ghost"
             onClick={onApplyToSession}
             disabled={!canApply}
-            title="Write saved picks/set into the current session so Compare uses them on its next visit"
           >
             Apply to session
           </button>
           <InlineConfirm
             label="Clear saved picks & set"
-            question="Clear saved Compare picks/set?"
+            question="Clear saved Compare picks and set?"
             confirmLabel="Clear"
             onConfirm={onClearSaved}
             disabled={!hasSavedPicks && !scenarioSet}
             tone="ghost"
+            ariaLabel="Clear saved Compare picks and set"
           />
         </div>
-        <p className="settings-hint">
-          Saved picks: {picks.length} · Apply writes the existing sessionStorage picks/scenario keys Compare already reads.
-        </p>
+        <p className="settings-hint">Saved picks: {picks.length}.</p>
       </div>
 
       <div className="settings-subblock">
         <div className="settings-sub-label">Base settings</div>
-        <label className="settings-field" title="Use Sim defaults or store a Compare-specific base snapshot.">
-          <span>Compare base</span>
+        <label className="settings-field">
+          <span className="settings-field-label">
+            Compare base
+            <InfoTip label="Compare base">Use Sim &amp; replay defaults or store a Compare-specific base snapshot.</InfoTip>
+          </span>
           <select
             className="select settings-select"
             value={defaults.baseMode}
@@ -226,15 +255,10 @@ export function CompareDefaultsSection({ refreshKey }: { refreshKey: number }) {
         {defaults.baseMode === 'custom' && defaults.baseSettings ? (
           <>
             <SimDefaultsFields options={defaults.baseSettings} onChange={onCustomBaseChange} />
-            <p className="settings-hint">
-              Custom base is stored in atlas.compare.defaults.v1. Compare loads this custom base as its
-              base settings on load; Sim defaults remain the fallback when no custom base is saved.
-            </p>
+            <p className="settings-hint">Compare uses this custom base instead of Sim &amp; replay defaults.</p>
           </>
         ) : (
-          <p className="settings-hint">
-            Compare reads Sim defaults (atlas.sim.options.v2) as its base settings on load.
-          </p>
+          <p className="settings-hint">Compare uses Sim &amp; replay defaults as its base settings.</p>
         )}
       </div>
 

@@ -5,6 +5,7 @@ import {
   buildNamesPreview,
   formatBackupDate,
   formatBytes,
+  formatDateTime,
   pluralize,
   readLocalStats,
 } from './settingsUtils';
@@ -40,6 +41,14 @@ describe('settings helpers', () => {
   it('formats backup dates as YYYY-MM-DD and preserves invalid input', () => {
     expect(formatBackupDate('2026-12-22T09:30:00.000Z')).toBe('2026-12-22');
     expect(formatBackupDate('not-a-date')).toBe('not-a-date');
+  });
+
+  it('formats last-export timestamps in local time and handles missing/invalid values', () => {
+    const local = new Date(2026, 11, 22, 9, 5, 0);
+    expect(formatDateTime(local.toISOString())).toBe('2026-12-22 09:05');
+    expect(formatDateTime(null)).toBe('Never');
+    expect(formatDateTime(undefined)).toBe('Never');
+    expect(formatDateTime('not-a-date')).toBe('not-a-date');
   });
 
   it('builds the import summary line and name preview', () => {

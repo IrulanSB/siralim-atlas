@@ -7,10 +7,12 @@ import { testData, testIndex, makeTestSharedRecord, dataWithShared } from '../pl
 import {
   UPGRADE_CREATURE_TEAM_CATEGORIES, UPGRADE_GEAR_CATEGORIES, UPGRADE_PRESETS,
   actionMatchesSlotFilter, actionSlotFilter, buildPastedTarget, buildSavedTarget, buildSharedTarget, buildTargetOptions,
-  dependentActionIds, filterUpgradeActionsBySlot, filterUpgradeGroupsBySlot, finalizeUpgradeBuild,
-  groupSelectedCosts, groupTotalCosts, groupUpgradeActions, parseUpgradeTargetPaste, resolveTargetState,
+  defaultUpgradeSelection, dependentActionIds, filterUpgradeActionsBySlot, filterUpgradeGroupsBySlot, finalizeUpgradeBuild,
+  groupSelectedCosts, groupTotalCosts, groupUpgradeActions, groupUpgradeTargetOptions, parseUpgradeTargetPaste,
+  readUpgradeRecentKeys, rememberUpgradeTargetKey, resolveTargetState,
   resolveUpgradeSelection, sumUpgradeCosts, targetCoalesceKey, targetSpecLabel, targetStateFromTarget,
-  toggleUpgradeAction, uniqueUpgradeName, upgradeCopyName, upgradeCostChips, upgradePresetSelection,
+  toggleUpgradeAction, uniqueUpgradeName, upgradeCopyName, upgradeCostChips, upgradePresetForSelection,
+  upgradePresetSelection, filterUpgradeTargetOptions,
   UPGRADE_CATEGORY_ORDER,
 } from './upgradeModel';
 
@@ -223,6 +225,7 @@ describe('pasted target parsing (share code, import link, exported JSON)', () =>
     const json = JSON.stringify(targetBuild);
     const res = parseUpgradeTargetPaste(json, core.data, core.index);
     expect(res.error).toBeNull();
+    expect(res.sourceFormat).toBe('build-json');
     expect(res.target?.label).toBe('Pasted Share Target');
 
     const legacy = JSON.stringify({
@@ -234,6 +237,39 @@ describe('pasted target parsing (share code, import link, exported JSON)', () =>
     expect(legacyRes.error).toBeNull();
     expect((legacyRes.target?.build as (Build & { originCommunityId?: string })).originCommunityId).toBeUndefined();
     expect(legacyRes.target?.build.notes).toBe('My own note.');
+  });
+
+  it('accepts .playbook.json bundles and unwraps build + optional playbook config', () => {
+    const bundle = {
+      format: 'siralim-atlas-playbook-json',
+      version: 1,
+      exportedAt: '2026-12-22T12:00:00.000Z',
+      snapshot: { capturedAt: '2026-12-22T12:00:00.000Z' },
+      playbookConfig: {
+        version: 2,
+        preset: 'compact',
+        sections: ['summary', 'slots'],
+        pageSize: 'a4',
+        margins: 'standard',
+        colorMode: 'color',
+        assumptions: 'summary',
+        detail: { slots: 'compact', coverage: 'brief', sources: 'index', turnLog: false, printTicks: false },
+        hideCompleted: false,
+        includeConfigInJson: false,
+      },
+      build: targetBuild,
+    };
+    const res = parseUpgradeTargetPaste(JSON.stringify(bundle), core.data, core.index);
+    expect(res.error).toBeNull();
+    expect(res.sourceFormat).toBe('playbook-json');
+    expect(res.target?.label).toBe('Pasted Share Target');
+    expect(res.target?.build.specializationId).toBe(core.spec.id);
+    expect(res.playbookConfig?.preset).toBe('compact');
+    expect(res.playbookConfig?.sections).toEqual(['summary', 'slots']);
+
+    const missingBuild = parseUpgradeTargetPaste(JSON.stringify({ ...bundle, build: undefined }), core.data, core.index);
+    expect(missingBuild.target).toBeNull();
+    expect(missingBuild.error).toMatch(/missing its build/i);
   });
 
   it('returns clear inline errors for invalid input', () => {
@@ -387,7 +423,8 @@ describe('quick presets and slot filtering', () => {
     const reversePlan = buildUpgradePlan(targetBuild, current, data, index);
     expect(reversePlan.actions.some((a) => a.destructive || a.downgrade)).toBe(true);
 
-    expect(UPGRADE_PRESETS.map((p) => p.id)).toEqual(['all', 'non-destructive', 'gear', 'creatures-team', 'none']);
+    expect(UPGRADE_PRESETS.map((p) => p.id)).toEqual(['non-destructive', 'all', 'gear', 'creatures-team', 'none']);
+    expect(UPGRADE_PRESETS[0]?.label).toBe('Non-destructive');
     expect(upgradePresetSelection(plan, 'all')).toBeNull();
     expect(upgradePresetSelection(plan, 'none')?.size).toBe(0);
 
@@ -456,5 +493,59 @@ describe('quick presets and slot filtering', () => {
     expect(teamGroups.map((g) => g.category)).not.toContain('creature');
     expect(filterUpgradeGroupsBySlot(groups, 'slot-6')).toEqual([]);
     expect(filterUpgradeGroupsBySlot(groups, 'all').reduce((n, g) => n + g.actions.length, 0)).toBe(plan.actions.length);
+  });
+
+  it('defaults to the safe non-destructive selection and detects the active preset', () => {
+    const { plan, targetBuild, current, data, index } = planFixture();
+    const reversePlan = buildUpgradePlan(targetBuild, current, data, index);
+    expect(reversePlan.actions.some((a) => a.destructive)).toBe(true);
+
+    const safeDefault = defaultUpgradeSelection(plan);
+    expect(safeDefault.size).toBeGreaterThan(0);
+    expect(safeDefault.size).toBeLessThanOrEqual(plan.actions.length);
+    const defaultSelection = resolveUpgradeSelection(plan, safeDefault);
+    expect(defaultSelection.summary.destructiveCount).toBe(0);
+    expect(defaultSelection.summary.downgradeCount).toBe(0);
+    expect(defaultSelection.summary.requiresConfirmation).toBe(false);
+    const reverseSafe = defaultUpgradeSelection(reversePlan);
+    expect(reverseSafe.size).toBeLessThan(reversePlan.actions.length);
+    expect(upgradePresetForSelection(reversePlan, reverseSafe)).toBe('non-destructive');
+    expect(upgradePresetForSelection(plan, safeDefault)).toBe('non-destructive');
+    expect(upgradePresetForSelection(plan, null)).toBe('all');
+    expect(upgradePresetForSelection(plan, new Set())).toBe('none');
+    expect(upgradePresetForSelection(plan, upgradePresetSelection(plan, 'gear'))).toBe('gear');
+    expect(upgradePresetForSelection(plan, new Set([plan.actions[0]?.id ?? 'x']))).toBeNull();
+  });
+
+  it('groups target options by recency and same-spec match, and filters by search', () => {
+    const core = fixtureCore();
+    const current = createEmptyBuild(core.data.meta.snapshot, 'Current');
+    const a = { ...current, id: 'saved_a', name: 'Alpha Cleric', specializationId: core.spec.id };
+    const b = { ...current, id: 'saved_b', name: 'Beta Evoker', specializationId: 'spec:evoker' };
+    const c = { ...current, id: 'saved_c', name: 'Gamma Cleric', specializationId: core.spec.id };
+    const savedTargets = [a, b, c].map((build) => buildSavedTarget(build));
+    const options = savedTargets.map((target) => ({ target, specMatched: core.spec.id === target.build.specializationId }));
+    // Input order is assumed same-spec first; helper preserves order inside groups.
+    const ordered = [options[0], options[2], options[1]];
+    const groups = groupUpgradeTargetOptions(ordered, '', ['saved:saved_c']);
+    expect(groups.map((g) => [g.key, g.label, g.options.map((o) => o.target.build.id)])).toEqual([
+      ['recent', 'Recent', ['saved_c']],
+      ['same-spec', 'Same specialization', ['saved_a']],
+      ['other', 'Other specializations', ['saved_b']],
+    ]);
+    expect(groupUpgradeTargetOptions(ordered, 'gamma', []).map((g) => g.options.map((o) => o.target.build.id))).toEqual([['saved_c']]);
+    expect(filterUpgradeTargetOptions(ordered, 'evoker').map((o) => o.target.build.id)).toEqual(['saved_b']);
+    expect(groupUpgradeTargetOptions(ordered, 'zzz', []).length).toBe(0);
+
+    const fake = {
+      map: new Map<string, string>(),
+      getItem(k: string) { return this.map.get(k) ?? null; },
+      setItem(k: string, v: string) { this.map.set(k, v); },
+    };
+    expect(readUpgradeRecentKeys(fake)).toEqual([]);
+    expect(rememberUpgradeTargetKey('saved:a', fake)).toEqual(['saved:a']);
+    expect(rememberUpgradeTargetKey('saved:b', fake)).toEqual(['saved:b', 'saved:a']);
+    expect(rememberUpgradeTargetKey('saved:a', fake)).toEqual(['saved:a', 'saved:b']);
+    expect(readUpgradeRecentKeys(fake)).toEqual(['saved:a', 'saved:b']);
   });
 });

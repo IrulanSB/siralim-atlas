@@ -305,6 +305,14 @@ type CategoryFilter = 'all' | ScenarioDef['category'];
 const PAGE_SIZE = 40;
 const ALL = '__all__';
 
+const DEPTH_BANDS: { id: string; label: string; min: number; max: number }[] = [
+  { id: '1-64', label: 'RD 1–64', min: 1, max: 64 },
+  { id: '65-99', label: 'RD 65–99', min: 65, max: 99 },
+  { id: '100-239', label: 'RD 100–239', min: 100, max: 239 },
+  { id: '240-414', label: 'RD 240–414', min: 240, max: 414 },
+  { id: '415+', label: 'RD 415+', min: 415, max: Number.MAX_SAFE_INTEGER },
+];
+
 const PRESET_DEFS: { id: PresetId; name: string; sub: string; desc: string; tag: string }[] = [
   {
     id: 'dummy',
@@ -316,16 +324,16 @@ const PRESET_DEFS: { id: PresetId; name: string; sub: string; desc: string; tag:
   {
     id: 'realm',
     name: 'Realm pack (6 benchmark enemies)',
-    sub: 'Legacy preset · 1 wave · 6 synthetic enemies',
-    desc: 'Legacy realm preset: six synthetic enemies at the averaged realm stat line. For real creature packs use Scenario library → Realm packs.',
-    tag: 'Legacy',
+    sub: 'Synthetic preset · 1 wave · 6 synthetic enemies',
+    desc: 'Averaged realm preset: six synthetic enemies at the averaged realm stat line. For real creature packs use Scenario library → Realm packs.',
+    tag: 'Synthetic',
   },
   {
     id: 'boss',
     name: 'Benchmark boss (1 benchmark enemy)',
-    sub: 'Legacy preset · 1 wave · 1 synthetic enemy',
-    desc: 'Legacy benchmark boss: averaged base stats with benchmark boss multipliers (25× HP, 1.25× Atk/Int, 1.15× Def, 0.9× Spd). For real bosses and Rodian Masters browse the Scenario library.',
-    tag: 'Legacy',
+    sub: 'Synthetic preset · 1 wave · 1 synthetic enemy',
+    desc: 'Averaged benchmark boss: averaged base stats with benchmark boss multipliers (25× HP, 1.25× Atk/Int, 1.15× Def, 0.9× Spd). For real bosses and Rodian Masters browse the Scenario library.',
+    tag: 'Synthetic',
   },
 ];
 
@@ -394,6 +402,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
   const [query, setQuery] = useState('');
   const [gateGroup, setGateGroup] = useState<string>(initialGateGroup);
   const [gateDiff, setGateDiff] = useState<string>(initialGateDiff);
+  const [depthBand, setDepthBand] = useState<string>(ALL);
   const [limit, setLimit] = useState(PAGE_SIZE);
 
   const panelId = useId();
@@ -441,6 +450,10 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
         if (gateGroup !== ALL && gateGroupKey(def, gateUseGroup) !== gateGroup) return false;
         if (gateDiff !== ALL && String(def.difficulty ?? '') !== gateDiff) return false;
       }
+      if (depthBand !== ALL) {
+        const band = DEPTH_BANDS.find((b) => b.id === depthBand);
+        if (!band || def.realmDepth == null || def.realmDepth < band.min || def.realmDepth > band.max) return false;
+      }
       if (terms.length > 0) {
         const hay = `${def.name} ${def.realm ?? ''} ${def.group ?? ''} ${def.masterName ?? ''} ${def.traitName ?? ''} ${def.klass ?? ''} ${def.race ?? ''} ${(def.mechanics ?? []).join(' ')} ${def.strategy ?? ''} ${(def.tags ?? []).join(' ')} ${def.id} ${PICKER_CATEGORY_LABELS[def.category] ?? ''}`.toLowerCase();
         if (!terms.every((t) => hay.includes(t))) return false;
@@ -467,11 +480,11 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
       if (ra !== rb) return ra - rb;
       return a.name.localeCompare(b.name);
     });
-  }, [defs, category, query, gateGroup, gateDiff, gateUseGroup]);
+  }, [defs, category, query, gateGroup, gateDiff, gateUseGroup, depthBand]);
 
   useEffect(() => {
     setLimit(PAGE_SIZE);
-  }, [category, query, gateGroup, gateDiff, tab]);
+  }, [category, query, gateGroup, gateDiff, depthBand, tab]);
 
   // Keep the currently selected library card visible when its list is opened or filtered.
   useEffect(() => {
@@ -482,13 +495,14 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
 
   const allBlocked = filteredDefs.length > 0 && filteredDefs.every((d) => !scenarioDefSelectable(d));
   const gateFiltersActive = gateGroup !== ALL || gateDiff !== ALL;
-  const hasActiveFilters = [query.trim() !== '', category !== 'all', gateFiltersActive && category === 'gate'].some(Boolean);
+  const hasActiveFilters = [query.trim() !== '', category !== 'all', gateFiltersActive && category === 'gate', depthBand !== ALL].some(Boolean);
 
   const clearFilters = () => {
     setQuery('');
     setCategory('all');
     setGateGroup(ALL);
     setGateDiff(ALL);
+    setDepthBand(ALL);
   };
 
   const apply = () => {
@@ -555,7 +569,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
       open
       onClose={onClose}
       title="Scenario"
-      subtitle="Pick the enemy encounter to simulate. Level, enemy level override and Realm Depth stay in the simulator settings."
+      subtitle="Pick the encounter. Level and Realm Depth live in Run overrides."
       size="xl"
       className={`scn-modal scn-modal-${tab}`}
       bodyClassName="scn-modal-body"
@@ -600,7 +614,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
       <div className="scn-panel" id={panelId} role="tabpanel" aria-labelledby={tabId(tab)}>
         {tab === 'presets' && (
           <>
-            <p className="scn-panel-note">Quick presets keep the original benchmark targets. For real creatures and bosses, open the Scenario library.</p>
+            <p className="scn-panel-note">Benchmark presets. Open the Scenario library for creatures and bosses.</p>
             <div className="scn-presets" role="group" aria-label="Quick scenario presets">
               {PRESET_DEFS.map((p) => {
                 const selected = preset === p.id;
@@ -685,6 +699,24 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
                     </button>
                   );
                 })}
+              </div>
+
+              <div className="scn-gate-controls scn-depth-controls">
+                <label className="scn-control">
+                  <span>Depth band</span>
+                  <select
+                    className="select select-sm"
+                    value={depthBand}
+                    onChange={(e) => setDepthBand(e.target.value)}
+                    aria-label="Filter scenarios by Realm Depth band"
+                  >
+                    <option value={ALL}>All depths</option>
+                    {DEPTH_BANDS.map((b) => <option key={b.id} value={b.id}>{b.label}{b.id === '100-239' ? ' · proxy packs' : ''}</option>)}
+                  </select>
+                </label>
+                <span className="scn-instability-honest" title="Realm Instability 0–5 is not modeled in this snapshot; no modifiers are applied.">
+                  Instability 0–5: Not modeled in snapshot
+                </span>
               </div>
 
               {category === 'gate' && gateGroups.length > 0 && (

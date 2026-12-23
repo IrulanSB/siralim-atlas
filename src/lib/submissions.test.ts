@@ -2,17 +2,18 @@
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  ATLAS_REPO, COMMENTARY_FIELD_LABELS, MAX_RECEIPTS, RECEIPTS_STORAGE_KEY, SUBMISSION_COMMENTARY_FIELDS,
-  SUBMISSION_FORMAT, SUBMISSION_FORMAT_VERSION, SUBMISSION_ISSUE_LABELS, SUBMISSION_LIMITS, SUBMISSION_TAGS, addReceipt,
-  applySlotNotesOverlay, buildFingerprint, buildSubmissionHash, buildSubmissionPacket, canonicalizeBuildForSubmission,
-  checkIssueUrl, checkPlannerUrl,
-  checkPublicUrl, emptySubmissionDraft, findApprovedSharedBuildForReceipts, findDuplicateSharedBuild,
-  findInReviewDuplicateReceipt, formatPacketForIssue, formatPacketJson,
-  githubIssueUrl, isPristineEmptySlot, isSubmissionId, loadDraftMeta, loadReceipts, makeSubmissionId,
-  normalizeContentWarnings, packetByteLength, receiptFromPacket, receiptStatus, removeReceipt, resolveSubmissionSource,
-  saveDraftMeta, saveReceipt, saveReceipts, sharedBuildsList, sharedBuildViewHref, slugHintFor, slugifySubmission,
-  submissionIssueTitle, submissionStatusForSavedBuild,
-  updateReceipt, validateSubmissionDraft,
+  COMMENTARY_FIELD_LABELS, MAX_RECEIPTS, MAX_RECEIPT_SNAPSHOTS, RECEIPTS_STORAGE_KEY, SUBMISSION_COMMENTARY_FIELDS,
+  SUBMISSION_FORMAT, SUBMISSION_FORMAT_VERSION, SUBMISSION_LIMITS, SUBMISSION_TAGS, SUBMIT_DRAFTS_STORAGE_KEY,
+  addReceipt, applySlotNotesOverlay, approvedRevisionTargets, buildAtlasSubmissionMeta, buildAtlasSubmissionRequest,
+  buildFingerprint, buildSubmissionHash, buildSubmissionPacket, canonicalizeBuildForSubmission,
+  checkIssueUrl, checkPlannerUrl, checkPublicUrl, clearDraftMeta, clearDraftMetaForBuild, detectBuildRevisionTarget,
+  diffSubmissionAgainstShared, effectiveReceiptStatus, emptySubmissionDraft, findApprovedSharedBuildForReceipts,
+  findDuplicateSharedBuild, findInReviewDuplicateReceipt, formatPacketJson, isPristineEmptySlot, isSubmissionId,
+  loadDraftMeta, loadDraftMetaForBuild, loadReceipts, makeSubmissionId, mergeReceiptWithSubmission,
+  normalizeContentWarnings, packetByteLength, receiptFromAtlasSubmission, receiptFromPacket, receiptStatus,
+  receiptStatusLabel, receiptViewRef, removeReceipt, resolveRevisionTargetByRef, resolveSubmissionSource,
+  saveDraftMeta, saveDraftMetaForBuild, saveReceipt, saveReceipts, sharedBuildsList, sharedBuildViewHref, sharedPageUrl,
+  slugHintFor, slugifySubmission, submissionStatusForSavedBuild, updateReceipt, validateSubmissionDraft,
   type ReceiptStorage, type SharedBuildLike, type SubmissionDraft, type SubmissionPacket, type SubmissionReceipt,
 } from './submissions';
 import { createEmptyBuild, validateBuild } from './build';
@@ -765,42 +766,61 @@ describe('resolveSubmissionSource', () => {
 });
 
 // ===========================================================================
-// Issue URL and packet formatting
+// Backend submission payload + packet formatting
 // ===========================================================================
-describe('GitHub issue helpers', () => {
-  it('builds the submit-build.yml issue form URL with optional title, repo override and pending labels', () => {
-    expect(ATLAS_REPO).toBe('IrulanSB/siralim-atlas');
-    expect(SUBMISSION_ISSUE_LABELS).toBe('submission,status:pending');
-    expect(githubIssueUrl()).toBe(
-      'https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml&labels=submission,status:pending',
-    );
-    expect(githubIssueUrl(ATLAS_REPO, 'Cleric Angel Wall')).toBe(
-      'https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml&title=Cleric%20Angel%20Wall&labels=submission,status:pending',
-    );
-    expect(githubIssueUrl('Owner/Repo', '[Build submission] Test')).toContain(
-      'https://github.com/Owner/Repo/issues/new?template=submit-build.yml&title=',
-    );
-    expect(githubIssueUrl(ATLAS_REPO, 'Title', { labels: false })).toBe(
-      'https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml&title=Title',
-    );
-    expect(githubIssueUrl(ATLAS_REPO, '', { labels: 'submission' })).toBe(
-      'https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml&labels=submission',
-    );
-    expect(submissionIssueTitle('Cleric Angel Wall', 'Cleric')).toBe('[Build submission] Cleric — Cleric Angel Wall');
-    expect(submissionIssueTitle('Cleric Angel Wall', 'Any specialization')).toBe('[Build submission] Cleric Angel Wall');
-    expect(submissionIssueTitle('Cleric Angel Wall', null)).toBe('[Build submission] Cleric Angel Wall');
-    expect(submissionIssueTitle('   ', 'Cleric')).toBe('');
+describe('backend submission payload helpers', () => {
+  it('builds lean meta from Describe fields, omitting blank optional values', () => {
+    const meta = buildAtlasSubmissionMeta({
+      title: '  Cleric Angel Wall  ',
+      credit: ' Test Player ',
+      stage: 'post-story',
+      rd: '',
+      tags: ['tanky', 'beginner-friendly'],
+      summary: '  Short summary text for the card.  ',
+      strategy: '  Long strategy text.  ',
+      turnOrder: '  Turn 1 buff.  ',
+      macros: '',
+      statPriorities: '   ',
+    });
+    expect(meta).toEqual({
+      title: 'Cleric Angel Wall',
+      credit: 'Test Player',
+      era: 'post-story',
+      summary: 'Short summary text for the card.',
+      strategy: 'Long strategy text.',
+      turnOrder: 'Turn 1 buff.',
+      tags: ['tanky', 'beginner-friendly'],
+    });
+    expect('macros' in meta).toBe(false);
+    expect('statPriorities' in meta).toBe(false);
+    expect('realmDepth' in meta).toBe(false);
+
+    const full = buildAtlasSubmissionMeta({
+      title: 'T',
+      credit: 'C',
+      stage: 'guilds',
+      rd: '430',
+      tags: [],
+      summary: 'S',
+      strategy: 'G',
+      turnOrder: '',
+      macros: 'M',
+      statPriorities: 'SP',
+    }, { supersedes: 'cleric-angel-wall' });
+    expect(full).toMatchObject({ era: 'guilds', realmDepth: 430, macros: 'M', statPriorities: 'SP', supersedes: 'cleric-angel-wall' });
+    expect('tags' in full).toBe(false);
+    expect('turnOrder' in full).toBe(false);
   });
 
-  it('formats a fenced JSON block for issue comments while packet copy stays plain JSON', () => {
-    const res = buildSubmissionPacket(validDraft(), data, index, { now: FIXED_NOW, submissionId: 'sub_fence00001' });
-    const packet = res.packet!;
-    const fenced = formatPacketForIssue(packet);
-    expect(fenced.startsWith('```json\n')).toBe(true);
-    expect(fenced.endsWith('\n```')).toBe(true);
-    const inner = fenced.slice('```json\n'.length, -'\n```'.length);
-    expect(JSON.parse(inner)).toEqual(packet);
-    expect(JSON.parse(formatPacketJson(packet))).toEqual(packet);
+  it('packages canonical build + meta for POST /v1/atlas/submissions', () => {
+    const res = buildSubmissionPacket(validDraft(), data, index, { now: FIXED_NOW, submissionId: 'sub_payload0001' });
+    expect(res.ok).toBe(true);
+    const request = buildAtlasSubmissionRequest(validDraft(), res.packet!.content.build, { supersedes: 'old-target' });
+    expect(request.build.party).toHaveLength(6);
+    expect(request.meta.title).toBe('Cleric Angel Wall');
+    expect(request.meta.era).toBe('story');
+    expect(request.meta.supersedes).toBe('old-target');
+    expect(JSON.parse(formatPacketJson(res.packet!))).toEqual(res.packet);
   });
 });
 
@@ -1025,8 +1045,11 @@ describe('approved shared build matching', () => {
     expect(sharedBuildsList({})).toEqual([]);
     expect(sharedBuildsList(null)).toEqual([]);
     expect(sharedBuildsList({ sharedBuilds: { builds: 'bad' } })).toEqual([]);
-    expect(sharedBuildViewHref(shared[0])).toBe('#/?shared=approved-build');
-    expect(sharedBuildViewHref({ id: 'shared:no-slug-field' })).toBe('#/?shared=no-slug-field');
+    expect(sharedBuildViewHref(shared[0])).toBe('#/shared/approved-build');
+    expect(sharedBuildViewHref({ id: 'shared:no-slug-field' })).toBe('#/shared/no-slug-field');
+    expect(sharedPageUrl('cleric-wall', 'https://atlas.example/app')).toBe('https://atlas.example/app/#/shared/cleric-wall');
+    expect(receiptViewRef({ id: 'sub_1', slug: 'cleric-wall', slugHint: 'x' })).toBe('cleric-wall');
+    expect(receiptViewRef({ id: 'sub_1', slugHint: 'x' })).toBe('sub_1');
   });
 
   it('computes a stable canonical build fingerprint for exact duplicate blocking', () => {
@@ -1237,5 +1260,228 @@ describe('local draft metadata', () => {
     expect(isPristineEmptySlot({ creatureId: null, gems: [], notes: '' })).toBe(true);
     expect(isPristineEmptySlot({ creatureId: null, gems: [{ spellId: null, tier: 1, propertyIds: [null, null, null] }] })).toBe(true);
     expect(isPristineEmptySlot({ creatureId: null, gems: [{ spellId: 'spell:x', tier: 1, propertyIds: [null, null, null] }] })).toBe(false);
+  });
+});
+
+// ===========================================================================
+// Per-build drafts
+// ===========================================================================
+describe('per-build submission drafts', () => {
+  it('isolates drafts by buildId and clears one build without touching another', () => {
+    const storage = memoryStorage();
+    const base = emptySubmissionDraft();
+    const { build: _b, ...metaBase } = base;
+    saveDraftMetaForBuild('build_a', { ...metaBase, title: 'Build A title', credit: 'Alice', strategy: 'A strategy' }, storage);
+    saveDraftMetaForBuild('build_b', { ...metaBase, title: 'Build B title', credit: 'Bob', summary: 'B summary' }, storage);
+
+    expect(loadDraftMetaForBuild('build_a', storage).title).toBe('Build A title');
+    expect(loadDraftMetaForBuild('build_a', storage).credit).toBe('Alice');
+    expect(loadDraftMetaForBuild('build_b', storage).title).toBe('Build B title');
+    expect(loadDraftMetaForBuild('build_b', storage).credit).toBe('Bob');
+    expect(loadDraftMetaForBuild('build_c', storage)).toEqual({});
+    expect(loadDraftMetaForBuild('', storage)).toEqual({});
+    expect(loadDraftMetaForBuild('build_a', null)).toEqual({});
+
+    const raw = JSON.parse(storage.getItem(SUBMIT_DRAFTS_STORAGE_KEY) ?? '{}');
+    expect(Object.keys(raw).sort()).toEqual(['build_a', 'build_b']);
+
+    clearDraftMetaForBuild('build_a', storage);
+    expect(loadDraftMetaForBuild('build_a', storage)).toEqual({});
+    expect(loadDraftMetaForBuild('build_b', storage).title).toBe('Build B title');
+  });
+
+  it('keeps legacy single-draft helpers separate from per-build drafts and tolerates junk', () => {
+    const storage = memoryStorage({ [SUBMIT_DRAFTS_STORAGE_KEY]: 'not json' });
+    expect(loadDraftMetaForBuild('build_x', storage)).toEqual({});
+    saveDraftMetaForBuild('build_x', { ...(emptySubmissionDraft() as SubmissionDraft), title: 'X', credit: 'Y', stage: 'story', rd: '50', tags: ['tanky'], summary: 'sum', strategy: 'strat', turnOrder: '', macros: '', statPriorities: '', matchups: '', weakness: '', whenToUse: '', gate: '', mandatory: '', anointNotes: '', relicNotes: '', changelog: '', contentWarnings: [], slotNotes: [], plannerUrl: '', sourceUrl: '', experimental: false }, storage);
+    expect(loadDraftMetaForBuild('build_x', storage).title).toBe('X');
+    expect(loadDraftMeta(storage)).toEqual({});
+    const legacy = memoryStorage();
+    saveDraftMeta({ ...(emptySubmissionDraft() as SubmissionDraft), title: 'Legacy', credit: '', stage: '', rd: '', tags: [], summary: '', strategy: '', turnOrder: '', macros: '', statPriorities: '', matchups: '', weakness: '', whenToUse: '', gate: '', mandatory: '', anointNotes: '', relicNotes: '', changelog: '', contentWarnings: [], slotNotes: [], plannerUrl: '', sourceUrl: '', experimental: false }, legacy);
+    expect(loadDraftMeta(legacy).title).toBe('Legacy');
+    expect(loadDraftMetaForBuild('build_legacy', legacy)).toEqual({});
+    clearDraftMeta(legacy);
+    expect(loadDraftMeta(legacy)).toEqual({});
+  });
+});
+
+// ===========================================================================
+// Backend-native receipts
+// ===========================================================================
+describe('backend-native receipts', () => {
+  const build = sixCreatureBuild('Receipt Build');
+
+  it('builds receipts from backend submissions with status, note, slug and snapshot', () => {
+    const receipt = receiptFromAtlasSubmission({
+      id: 'sub_backend0001',
+      status: 'in_review',
+      slug: 'cleric-angel-wall',
+      meta: { title: 'Cleric Angel Wall', credit: 'Test Player', era: 'story', summary: 'Summary', strategy: 'Strategy', tags: ['tanky'], realmDepth: 60 },
+      reviewerNote: 'Looks good.',
+      createdAt: '2026-12-22T10:00:00.000Z',
+      revision: 2,
+      supersedes: 'cleric-angel-wall-v1',
+      build,
+    }, { buildId: 'build_1', buildHash: '0123456789abcdef', now: new Date('2026-12-22T10:05:00.000Z') });
+    expect(receipt.id).toBe('sub_backend0001');
+    expect(receipt.status).toBe('in-review');
+    expect(receipt.slug).toBe('cleric-angel-wall');
+    expect(receipt.reviewerNote).toBe('Looks good.');
+    expect(receipt.revision).toBe(2);
+    expect(receipt.supersedes).toBe('cleric-angel-wall-v1');
+    expect(receipt.buildId).toBe('build_1');
+    expect(receipt.buildHash).toBe('0123456789abcdef');
+    expect(receipt.snapshot?.build.name).toBe('Receipt Build');
+    expect(receipt.snapshot?.meta.era).toBe('story');
+
+    const minimal = receiptFromAtlasSubmission({ id: 'sub_backend0002', status: 'approved', meta: { title: 'Minimal Build' } }, { now: new Date('2026-12-22T11:00:00.000Z') });
+    expect(minimal.status).toBe('approved');
+    expect(minimal.createdAt).toBe('2026-12-22T11:00:00.000Z');
+    expect(minimal.snapshot).toBeUndefined();
+    expect(receiptStatusLabel('needs-changes')).toBe('Needs changes');
+    expect(receiptStatusLabel('declined')).toBe('Declined');
+    expect(receiptStatusLabel(undefined)).toBe('In review');
+  });
+
+  it('merges backend status/reviewer note updates into receipts', () => {
+    const receipt: SubmissionReceipt = {
+      id: 'sub_merge00001', title: 'Merge Build', slugHint: 'merge-build', createdAt: '2026-12-20T00:00:00.000Z', status: 'in-review', buildId: 'build_1',
+    };
+    const merged = mergeReceiptWithSubmission(receipt, {
+      id: 'sub_merge00001', status: 'needs_changes', slug: 'merge-build', reviewerNote: 'Please add the relic tier.', updatedAt: '2026-12-21T00:00:00.000Z',
+      meta: { title: 'Merge Build', credit: 'Author', era: 'guilds', summary: 'Summarized', strategy: 'Long strategy' }, build,
+    });
+    expect(merged.status).toBe('needs-changes');
+    expect(merged.reviewerNote).toBe('Please add the relic tier.');
+    expect(merged.slug).toBe('merge-build');
+    expect(merged.updatedAt).toBe('2026-12-21T00:00:00.000Z');
+    expect(merged.snapshot?.build.name).toBe('Receipt Build');
+    expect(effectiveReceiptStatus({ id: 'sub_merge00001', status: 'needs-changes' }, [])).toBe('needs-changes');
+  });
+
+  it('keeps receipts independent from saved builds and caps snapshot bloat', () => {
+    const storage = memoryStorage();
+    const rows: SubmissionReceipt[] = Array.from({ length: 16 }, (_, i) => ({
+      id: `sub_snap${String(i).padStart(4, '0')}`,
+      title: `Build ${i}`,
+      slugHint: `build-${i}`,
+      createdAt: `2026-12-${String(1 + i).padStart(2, '0')}T00:00:00.000Z`,
+      status: 'in-review' as const,
+      buildId: `deleted_build_${i}`,
+      snapshot: { build: sixCreatureBuild(`Snapshot ${i}`), meta: { title: `Build ${i}`, credit: 'A', era: 'story', summary: 's', strategy: 'g' } },
+    }));
+    const saved = saveReceipts(rows, storage);
+    expect(saved).toHaveLength(16);
+    const loaded = loadReceipts(storage);
+    // Receipts remain visible even though none of their buildIds exist in local builds.
+    expect(loaded).toHaveLength(16);
+    expect(loaded.every((r) => r.buildId?.startsWith('deleted_build_'))).toBe(true);
+    expect(loaded.filter((r) => !!r.snapshot)).toHaveLength(MAX_RECEIPT_SNAPSHOTS);
+    expect(loaded[MAX_RECEIPT_SNAPSHOTS - 1].snapshot).toBeDefined();
+    expect(loaded[MAX_RECEIPT_SNAPSHOTS].snapshot).toBeUndefined();
+    const removed = removeReceipt(saved[0].id, storage);
+    expect(removed).toHaveLength(15);
+    expect(removed.some((r) => r.id === saved[0].id)).toBe(false);
+  });
+
+  it('does not block duplicates for declined receipts', () => {
+    const b = sixCreatureBuild('Declined Duplicate');
+    const receipt: SubmissionReceipt = {
+      id: 'sub_declined01', title: 'Declined', slugHint: 'declined', createdAt: '2026-12-20T00:00:00.000Z', status: 'declined', buildHash: buildSubmissionHash(b),
+    };
+    expect(findInReviewDuplicateReceipt(b, [receipt], [])).toBeNull();
+    expect(findInReviewDuplicateReceipt(b, [{ ...receipt, status: 'in-review' }], [])?.id).toBe('sub_declined01');
+  });
+});
+
+// ===========================================================================
+// Revisions: detection + diff
+// ===========================================================================
+describe('revision detection and simple field diff', () => {
+  const publishedBuild = sixCreatureBuild('Published Build');
+  const shared: SharedBuildLike[] = [
+    {
+      id: 'shared:cleric-angel-wall',
+      slug: 'cleric-angel-wall',
+      name: 'Cleric Angel Wall',
+      submissionId: 'sub_old0000001',
+      credit: 'Old Author',
+      author: 'Old Author',
+      stage: 'post-story',
+      description: 'Old summary text for the wall.',
+      setup: 'Old strategy text for the wall.',
+      turnOrder: 'Old turn order',
+      macros: 'Old macros',
+      statPriorities: 'Old priorities',
+      rd: 90,
+      tags: ['tanky'],
+      publishedRevision: 2,
+      revisionHistory: [{ revision: 1 }, { revision: 2 }],
+      approvedAt: '2026-12-10T00:00:00.000Z',
+      build: publishedBuild,
+    },
+    {
+      id: 'shared:other-build',
+      slug: 'other-build',
+      name: 'Other Build',
+      submissionId: 'sub_other00001',
+      publishedRevision: 1,
+      approvedAt: '2026-12-11T00:00:00.000Z',
+      build: sixCreatureBuild('Other Build'),
+    },
+  ];
+  const receipts: SubmissionReceipt[] = [
+    { id: 'sub_old0000001', title: 'Cleric Angel Wall', slugHint: 'cleric-angel-wall', createdAt: '2026-12-09T00:00:00.000Z', buildId: 'build_rev', status: 'approved' },
+  ];
+
+  it('detects the approved receipt on a build and offers the next revision', () => {
+    const target = detectBuildRevisionTarget('build_rev', receipts, shared);
+    expect(target?.ref).toBe('cleric-angel-wall');
+    expect(target?.publishedRevision).toBe(2);
+    expect(target?.nextRevision).toBe(3);
+    expect(target?.slug).toBe('cleric-angel-wall');
+    expect(detectBuildRevisionTarget('build_other', receipts, shared)).toBeNull();
+    expect(resolveRevisionTargetByRef('cleric-angel-wall', shared, receipts)?.nextRevision).toBe(3);
+    expect(resolveRevisionTargetByRef('shared:other-build', shared, receipts)?.nextRevision).toBe(2);
+    expect(resolveRevisionTargetByRef('sub_other00001', shared, receipts)?.ref).toBe('other-build');
+    expect(resolveRevisionTargetByRef('missing', shared, receipts)).toBeNull();
+    const all = approvedRevisionTargets(shared, receipts);
+    expect(all.map((t) => t.ref)).toEqual(['other-build', 'cleric-angel-wall']);
+    expect(all.find((t) => t.ref === 'cleric-angel-wall')?.receipt?.id).toBe('sub_old0000001');
+  });
+
+  it('diffs submitted fields against the published revision', () => {
+    const same = diffSubmissionAgainstShared({
+      title: 'Cleric Angel Wall',
+      credit: 'Old Author',
+      stage: 'post-story',
+      rd: '90',
+      tags: ['tanky'],
+      summary: 'Old summary text for the wall.',
+      strategy: 'Old strategy text for the wall.',
+      turnOrder: 'Old turn order',
+      macros: 'Old macros',
+      statPriorities: 'Old priorities',
+    }, publishedBuild, shared[0], index);
+    expect(same.every((row) => !row.changed)).toBe(true);
+    expect(same).toHaveLength(11);
+
+    const revised = diffSubmissionAgainstShared({
+      title: 'Cleric Angel Wall v3',
+      credit: 'New Author',
+      stage: 'guilds',
+      rd: '120',
+      tags: ['tanky', 'endgame'],
+      summary: 'New summary text for the wall.',
+      strategy: 'Old strategy text for the wall.',
+      turnOrder: 'New turn order',
+      macros: 'Old macros',
+      statPriorities: 'Old priorities',
+    }, publishedBuild, shared[0], index);
+    const changed = revised.filter((row) => row.changed).map((row) => row.field);
+    expect(changed).toEqual(['title', 'credit', 'era', 'summary', 'turnOrder', 'realmDepth', 'tags']);
+    expect(revised.find((r) => r.field === 'era')?.to).toContain('Guilds');
+    expect(revised.find((r) => r.field === 'realmDepth')?.to).toBe('RD 120');
+    expect(revised.find((r) => r.field === 'tags')?.to).toBe('Endgame, Tanky');
   });
 });

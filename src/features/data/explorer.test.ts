@@ -20,6 +20,7 @@ import {
   codexHrefFor,
   explorerCategoryCounts,
   explorerCategoryOptions,
+  explorerReferenceCounts,
   explorerSourceCounts,
   explorerSourceFilterLabel,
   filterExplorerRecords,
@@ -60,7 +61,7 @@ const SHARD_KEYS: Array<[string, keyof typeof counts.byCategory, number]> = [
 ];
 
 describe('Data explorer record builder', () => {
-  it('covers every catalog/shard record and scenario exactly once (7,317 indexed)', () => {
+  it('covers every catalog/shard record and scenario exactly once (counts follow data shards + meta)', () => {
     const seen = new Set<string>();
     for (const record of records) {
       expect(seen.has(record.key)).toBe(false);
@@ -74,17 +75,17 @@ describe('Data explorer record builder', () => {
     const catalogTotal = SHARD_KEYS
       .filter(([, category]) => category !== 'scenarios')
       .reduce((sum, [, category]) => sum + counts.byCategory[category], 0);
-    expect(catalogTotal).toBe(6609);
-    expect(counts.byCategory.scenarios).toBe(708);
-    expect(counts.indexed).toBe(7317);
-    expect(counts.all).toBe(7317);
+    const indexedTotal = catalogTotal + scenariosJson.scenarios.length;
+    expect(counts.byCategory.scenarios).toBe(scenariosJson.scenarios.length);
+    expect(counts.indexed).toBe(indexedTotal);
+    expect(counts.all).toBe(indexedTotal);
 
     const coverageTotal = Object.values(metaJson.coverage).reduce((sum, entry) => sum + entry.total, 0);
-    expect(coverageTotal).toBe(7317);
+    expect(coverageTotal).toBe(indexedTotal);
     expect(counts.indexed).toBe(coverageTotal);
   });
 
-  it('keeps reference tables separate from the indexed ledger', () => {
+  it('keeps reference tables separate from the indexed record count', () => {
     const referenceCount = counts.byCategory.reference;
     expect(referenceCount).toBeGreaterThan(0);
     const referenceRecords = records.filter((r) => r.category === 'reference');
@@ -94,10 +95,17 @@ describe('Data explorer record builder', () => {
       expect(filtered).toHaveLength(counts.byCategory[category.id]);
     }
     const all = filterExplorerRecords(records, { category: 'all' });
-    expect(all).toHaveLength(7317);
+    expect(all).toHaveLength(counts.indexed);
     expect(all.some((r) => r.category === 'reference')).toBe(false);
     expect(filterExplorerRecords(records, { category: 'reference' })).toHaveLength(referenceCount);
-    expect(explorerCategoryOptions(counts).find((o) => o.id === 'all')?.count).toBe(7317);
+    expect(explorerCategoryOptions(counts).find((o) => o.id === 'all')?.count).toBe(counts.indexed);
+  });
+
+  it('explains Reference 354 = Codex 324 + 30 realms in the explorer header counts', () => {
+    const ref = explorerReferenceCounts(data);
+    expect(ref).toEqual({ codex: 324, realms: 30, total: 354 });
+    expect(ref.codex + ref.realms).toBe(ref.total);
+    expect(counts.byCategory.reference).toBe(ref.total);
   });
 
   it('does not include Shared builds', () => {
@@ -129,7 +137,7 @@ describe('Data explorer record builder', () => {
     // 17 trait materials + 17 traits stay explicitly Unknown.
     expect(explorerSourceCounts(records, 'materials').unknown).toBe(17);
     expect(explorerSourceCounts(records, 'traits').unknown).toBe(17);
-    expect(explorerSourceCounts(records, 'all').all).toBe(7317);
+    expect(explorerSourceCounts(records, 'all').all).toBe(counts.indexed);
     expect(explorerSourceFilterLabel('all')).toBe('All sources');
     expect(explorerSourceFilterLabel('both')).toBe('Game + Wiki');
   });
@@ -232,7 +240,21 @@ describe('Data explorer search, source filter and sorting', () => {
     const sourceCounts = explorerSourceCounts(records, 'creatures');
     expect(sourceCounts).toEqual({ all: 1362, game: 177, wiki: 1183, both: 2, unknown: 0 });
     const allSources = explorerSourceCounts(records, 'all');
-    expect(allSources).toEqual({ all: 7317, game: 235, wiki: 5868, both: 1180, unknown: 34 });
+    const coverageRows = Object.values(metaJson.coverage) as Array<{
+      bySource: { gameOnly: number; wikiOnly: number; gameAndWiki: number; unknownOnly: number };
+    }>;
+    const expectedAll = coverageRows.reduce(
+      (sum, entry) => ({
+        all: sum.all + entry.bySource.gameOnly + entry.bySource.wikiOnly + entry.bySource.gameAndWiki + entry.bySource.unknownOnly,
+        game: sum.game + entry.bySource.gameOnly,
+        wiki: sum.wiki + entry.bySource.wikiOnly,
+        both: sum.both + entry.bySource.gameAndWiki,
+        unknown: sum.unknown + entry.bySource.unknownOnly,
+      }),
+      { all: 0, game: 0, wiki: 0, both: 0, unknown: 0 },
+    );
+    expect(expectedAll.all).toBe(counts.indexed);
+    expect(allSources).toEqual(expectedAll);
   });
 
   it('sorts by name A–Z when requested and preserves default order otherwise', () => {

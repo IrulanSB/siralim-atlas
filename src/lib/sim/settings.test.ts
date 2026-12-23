@@ -36,6 +36,7 @@ describe('simulator settings persistence', () => {
       baseline: { guildBonuses: true, mastery: true, knowledge: false, personality: true },
       dummy: { hp: 50000, defense: 0 },
       scenarioId: null, realmDepth: 1, enemyLevel: null, encounter: null,
+      difficulty: 0, instability: 0, objective: 'clear', survivalTurns: 5,
     });
   });
 
@@ -210,6 +211,10 @@ describe('simulator settings persistence', () => {
       realmDepth: 1,
       enemyLevel: null,
       encounter: null,
+      difficulty: 0,
+      instability: 0,
+      objective: 'clear',
+      survivalTurns: 5,
     });
   });
 

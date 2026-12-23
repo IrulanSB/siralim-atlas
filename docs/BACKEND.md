@@ -1,373 +1,262 @@
-# Optional community backend (`iru-api`)
+# Community backend (`iru-api` v4)
 
-Siralim Atlas is static-first. Live community votes, the In-review submission list and root-site project data are provided by an optional companion service, **`iru-api`**, at https://github.com/IrulanSB/iru-api. The repository is public and has **no GitHub Actions or CI**; deployment is manual with Wrangler on the Cloudflare free plan (Worker + Workers KV + hourly Cron Trigger, free `*.workers.dev` URL, no custom domain).
+Siralim Atlas is static-first, but its v4 community features — backend-native submissions, owner moderation, anonymous voting/reactions and the In-review feed — are served by a companion Cloudflare Worker, **`iru-api`**, at [github.com/IrulanSB/iru-api](https://github.com/IrulanSB/iru-api). The live service is deployed at **`https://iru-api.iru-api.workers.dev`** and is currently healthy (`GET /health` reports `ok: true`, `atlasDb: true`, `turnstileRequired: true`). The repository is public and has **no GitHub Actions or CI**; deployment is manual with Wrangler on the Cloudflare free plan (Worker + D1 + Workers KV + hourly Cron Trigger, using the free `*.workers.dev` URL, no custom domain).
 
-The Atlas repository ships `public/api-config.json` with an empty URL:
+## Live configuration
+
+The Atlas repo ships `public/api-config.json` pointing at the live backend and its public Turnstile site key:
 
 ```json
-{ "apiBaseUrl": "" }
+{
+  "apiBaseUrl": "https://iru-api.iru-api.workers.dev",
+  "turnstileSiteKey": "0x4AAAAAAG9UKVAenfInN-2U"
+}
 ```
 
-- **Empty or invalid URL = static/offline mode.** Atlas never calls the Worker and uses the committed `public/data/sharedBuilds.json` snapshot (including its optional `reactions` and `evidence` fields). Shared builds still show vote snapshots, revision badges and Simulated summaries offline.
-- **Configured URL = live mode.** The owner deploys the Worker once, pastes the printed `https://iru-api.<subdomain>.workers.dev` URL into `public/api-config.json` (no trailing slash), and rebuilds/redeploys Atlas. The app then requests live cached votes and the pending queue when the Shared tab is open and merges results over the snapshot.
-- The root portfolio repository and future apps keep their own `api-config.json`; they are separate from Atlas. Static apps never contain a GitHub token or any secret.
+- **Configured URL = live mode.** The app submits to the Worker, reads the approved/pending feeds, and enables anonymous voting/reactions. The Turnstile site key is public; secrets live only in Worker secrets.
+- **Empty or invalid `apiBaseUrl` = static/offline mode.** Atlas makes no community API calls and uses the committed `public/data/sharedBuilds.json` snapshot (including optional `evidence`, `reactions` and revision fields). Shared builds remain readable offline.
+- Never put `ADMIN_TOKEN`, `TURNSTILE_SECRET`, `BALLOT_SECRET` or `GITHUB_TOKEN` in `api-config.json`, static files or the repo. The only client-side backend values are the Worker base URL and the public Turnstile site key.
 
-Related docs: [USAGE.md](USAGE.md) for the voting/In-review UI, [SUBMISSIONS.md](../SUBMISSIONS.md) for approvals and `reactions`/`evidence` schema, [DEPLOYMENT.md](DEPLOYMENT.md) for release steps.
+Live infrastructure: Worker **`iru-api`**, D1 database **`iru-api-atlas`** (binding `ATLAS_DB`, id `6729e4dc-588f-4a1e-94d7-b3b1b70d70e2`), KV namespace **`IRU_KV`** (binding `IRU_KV`), cron trigger `17 * * * *`. Configured Worker secrets: `ADMIN_TOKEN`, `TURNSTILE_SECRET`, `BALLOT_SECRET`; `GITHUB_TOKEN` is **unset** at the time of writing (legacy GitHub reads then use unauthenticated limits).
 
-## Architecture
+Related docs: [USAGE.md](USAGE.md) for the app flows, [SUBMISSIONS.md](../SUBMISSIONS.md) for the submission schema, moderation flow and owner pipeline, [DEPLOYMENT.md](DEPLOYMENT.md) for release steps.
+
+## Architecture (v4)
 
 ```text
 Static sites (GitHub Pages, no server, no secrets)
   Siralim Atlas             Root homepage           FE Field Guide / future apps
   public/api-config.json    api-config.json         api-config.json
               \                    |                    /
-               \                   v                   /
+               v                   v                   v
                 Cloudflare Worker "iru-api" (free plan, *.workers.dev)
-                GET  /health, /
-                GET  /v1/atlas/votes?issues=...     (+ /votes alias)
-                GET  /v1/atlas/votes/:n             (+ /votes/:n alias)
-                GET  /v1/atlas/pending              (+ /pending alias)
-                GET  /v1/site/summary
-                POST /v1/site/hit   GET /v1/site/stats
-                GET  /v1/repos/:repo/releases
-                GET  /v1/repos/:repo/issues[/:number]
-                                   |
-                Workers KV (binding IRU_KV) - consolidated cache documents
-                30-day retention, 1-hour fresh TTL (CACHE_TTL_SECONDS=3600)
-                                   |
-                GitHub REST API (public GET only) + optional read-only GITHUB_TOKEN
-                raw.githubusercontent.com / GitHub Pages sharedBuilds.json
-                                   ^
-                Cron Trigger "17 * * * *" (hourly at :17 UTC) warms cache
+   Public v4 API (D1-backed)               Legacy / auxiliary endpoints
+   POST /v1/atlas/submissions              GET  /health, /
+   GET  /v1/atlas/submissions?status=...   GET  /v1/atlas/votes?issues=...
+   GET  /v1/atlas/submissions/{id}         GET  /v1/atlas/votes/{n}
+   GET  /v1/atlas/pending                  GET  /v1/atlas/pending (legacy fallback)
+   POST /v1/atlas/submissions/{id}/vote    GET  /v1/site/summary
+   POST /v1/atlas/submissions/{id}/reaction POST /v1/site/hit
+   GET  /v1/atlas/votes?ids=...            GET  /v1/site/stats
+   GET  /v1/atlas/votes/summary?ids=...    GET  /v1/repos/:repo/releases
+   GET  /v1/atlas/submissions/{id}/votes   GET  /v1/repos/:repo/issues[/:n]
+   Admin /v1/admin/*  (Bearer ADMIN_TOKEN)
+                                    |
+                    +---------------+------------------+
+                    v                                  v
+        D1 database ATLAS_DB                 Workers KV IRU_KV
+        source of truth:                     throttled read cache only:
+        submissions, votes, reactions,       v1:atlas:submissions:pending
+        rate_limits, cache_meta              v1:atlas:submissions:approved
+                    |                        (+ legacy cache docs)
+                    |                                  |
+                    |                    GitHub REST API (legacy reads only)
+                    |                    + raw.githubusercontent.com / Pages
+                    |                    + optional GITHUB_TOKEN
+                    v
+        Cron Trigger "17 * * * *" (hourly at :17 UTC)
 ```
 
 Design principles:
 
-- **GitHub is the source of truth** for votes, issues, releases and repository metadata. The Worker makes read-only public `GET` requests (plus the anonymous hit counter write in KV) and never writes to GitHub.
-- **No accounts, no cookies, no tracking, no write APIs.** Visitors need no credentials. Optional GitHub sign-in only happens on GitHub itself when a visitor opens a submission issue to react or post.
-- **Bounded payloads:** pending previews expose only allowlisted, length-capped public packet metadata; raw issue bodies, full packets, private notes/gear and complete submission JSON never appear in responses or KV. Release/issue bodies are excerpts only.
-- **Graceful degradation:** every endpoint returns JSON with `ok`, `generatedAt`, `cached`, `stale` and `ttlSeconds` where applicable. If GitHub fails, fresh-enough or stale cached data is served with `stale: true` and a `warning`; with no cache the response is a `503` error. Atlas treats network/HTTP/shape failures as `null` and falls back to snapshot/offline data.
-- **`refresh=1`** (or `refresh=true`) bypasses the fresh cache for that endpoint and forces live GitHub/Pages reads (still falling back to cache on failure). Use sparingly because it causes upstream calls and KV rewrites.
+- **D1 is the source of truth** for v4 submissions, statuses, revisions, votes, reactions, rate limits and KV cache versions. Moderation runs through the admin API; approved builds are published into `public/data/sharedBuilds.json` by the owner pipeline, not written automatically by visitors.
+- **KV is a throttled read cache** for the public pending/approved feeds. Automatic KV writes are limited to at most once per cache key per `KV_WRITE_MIN_INTERVAL_MS` (10 minutes); admin status changes bump a cache version and `POST /v1/admin/rebuild-cache` forces writes. KV entries are retained for 30 days and serve as stale fallback.
+- **No accounts, cookies, tracking or PII.** Visitors need no credentials. Anonymous ballots are a random client token + an HMAC-signed server ballot ID. Only hashed IPs are used for rate-limit keys; the raw IP is used transiently for Turnstile verification.
+- **Graceful degradation:** every endpoint returns JSON with `ok`; failures return bounded JSON errors. Atlas treats network/HTTP/shape failures as offline fallback and keeps the last snapshot/cache. The app never polls.
+- **Security headers and CORS** are set on every response (see [Security, privacy and CORS](#security-privacy-and-cors)).
 
-## Endpoints and response shapes
+## D1 schema (`migrations/0001_init.sql`)
 
-Base URL example: `https://iru-api.your-subdomain.workers.dev`. All responses are JSON with security headers and CORS (see [Privacy, security and CORS](#privacy-security-and-cors)). `OPTIONS` preflight returns `204`; non-GET methods return `405` JSON with `Allow` except `POST /v1/site/hit`; unknown paths return `404` JSON.
+| Table | Purpose / key columns |
+| --- | --- |
+| `submissions` | One row per submitted build: `id` (PK), `build_hash` (unique), `build_json`, `title`, `credit`, `era`, `summary`, `strategy`, `extras_json` (tags/commentary/optional fields), `tags_json`, `evidence_json`; `status` (`pending` / `in_review` / `approved` / `needs_changes` / `declined`), `revision_number`, `supersedes`, `revision_history_json`, `reviewer_note`, `reviewer`, `reviewed_at`, `approved_at`, `held` (0/1), `filter_reason_codes`, `slug`; `created_at`, `updated_at` |
+| `votes` | Composite primary key `(submission_id, ballot_id)`; `value` (`up` / `down`), timestamps. One ballot per submission per ballot id; changing/removing updates/deletes the row |
+| `reactions` | Composite primary key `(submission_id, ballot_id)`; one optional emoji reaction per ballot (`heart`, `laugh`, `hooray`, `confused`, `rocket`, `eyes`) |
+| `rate_limits` | Hashed-key fixed-window counters (submit attempts, vote mutations, first-ballot attempts, ballot mutations) |
+| `cache_meta` | Cache version/generation markers used to invalidate pending/approved KV feed caches on writes and admin rebuilds |
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/health` | Smoke-test/service info |
-| `GET` | `/` | Service info, `allowedRepos` and endpoint index |
-| `GET` | `/v1/atlas/votes?issues=12,34` | Batch Siralim Atlas issue reaction counts (alias `/votes`) |
-| `GET` | `/v1/atlas/votes/{issueNumber}` | Single-issue vote envelope (alias `/votes/{n}`) |
-| `GET` | `/v1/atlas/pending` | Open pending submissions + bounded preview + votes (alias `/pending`) |
-| `GET` | `/v1/site/summary` | Root homepage live project cards |
-| `POST` | `/v1/site/hit` | Anonymous aggregate daily page-hit increment |
-| `GET` | `/v1/site/stats` | Read-only daily/total hit stats |
-| `GET` | `/v1/repos/{repo}/releases?limit=10` | Allowlisted repo releases |
-| `GET` | `/v1/repos/{repo}/issues?labels=...&state=...&sort=...&limit=...` | Allowlisted repo roadmap/feature voting feed |
-| `GET` | `/v1/repos/{repo}/issues/{number}` | Single allowlisted repo issue detail |
+Builds, metadata and optional commentary are stored as compact JSON on the submission row; public feeds return only a bounded preview and aggregate vote counts, never complete builds or admin-only fields. `DELETE /v1/admin/submissions/{id}` removes a submission with its votes/reactions. Merge copies votes/reactions into a target and deletes the source.
 
-### `GET /health` and `GET /`
+## Public v4 endpoints
 
-```json
-{
-  "ok": true,
-  "service": "iru-api",
-  "version": "1.0.0",
-  "repo": "IrulanSB/siralim-atlas",
-  "cacheTtlSeconds": 3600,
-  "kvRetentionSeconds": 2592000,
-  "time": "2026-12-22T12:00:00.000Z"
-}
-```
+All POST/PATCH bodies are JSON; content-type is validated for JSON bodies. Request-size caps: submit body **160 KB** (`build` ≤ 131,072 bytes), admin PATCH body 64 KB, vote body 4 KB. Unknown paths return `404` JSON; wrong methods return `405` with `Allow`; `OPTIONS` preflight returns `204`.
 
-`GET /` adds `allowedRepos` and an `endpoints` index object.
+### `POST /v1/atlas/submissions`
 
-### `GET /v1/atlas/votes?issues=12,34` and `/v1/atlas/votes/{n}`
+Submit a build. Body: `{ "build": {...}, "meta": { ... }, "turnstileToken": "..." }`.
 
-- `issues` accepts comma-separated and/or repeated parameters; each must be a positive integer, duplicates collapse preserving order, max **100** issue tokens per request. Missing/empty/invalid -> `400` `{ "ok": false, "error": "invalid_issues" }`. Single endpoint invalid number -> `400 invalid_issue`.
-- Per issue: fresh KV entry (`capturedAt` within `CACHE_TTL_SECONDS`) -> served with `stale: false`; stale/missing -> GitHub `GET /repos/{owner}/{repo}/issues/{n}/reactions?per_page=100`, following `Link: rel="next"` up to **5 pages** (max 500 reactions counted per issue). Concurrency batches 8 with per-request dedupe.
-- Successful live reads update the single `v1:atlas:votes` KV document with one put per request. `404`/`410` produce zero counts with `error: "not_found"` / `"gone"` and are not cached. Upstream failures serve cached counts with `stale: true`, original `capturedAt` and a `warning`; with no cache they return zero counts plus `error` (`rate_limited`, `github_error` or `network_error`). Batch responses are `200` with per-issue error entries on partial failures; all-failed with no cache returns `503 upstream_unavailable` (still with the `votes` map).
+- **`meta`** (strict key allowlist): required `title`, `credit`, `era`/`stage` (`story` RD 1–64, `post-story` RD 65+, `gotg` RD 240+, `guilds` RD 415+), `summary`, `strategy`; optional `turnOrder`, `macros`, `statPriorities`, `matchups`, `weakness`, `whenToUse`, `gate`, `mandatory`, `anointNotes`, `relicNotes`, `changelog`, `contentWarnings` (≤10 × 200 chars), `tags` (≤4 × 40 chars, unique), `realmDepth`/`rd` (integer 1–600), `experimental` (boolean), `plannerUrl`/`sourceUrl` (http(s) ≤ 500 chars), `specName` (≤80), `supersedes` (approved slug or `sub_…` ≤120), and additional documented format-v2 commentary fields. Unknown meta keys are rejected. Length/range rules match [SUBMISSIONS.md](../SUBMISSIONS.md#metadata-limits).
+- **`build`**: canonical Atlas build JSON for a party of **1–6** slots (empty slots pristine). The handler validates shape/legality-relevant fields; the owner pipeline re-validates the full build strictly before publishing.
+- **Turnstile:** if `TURNSTILE_SECRET` is not configured → **503 `turnstile_unavailable`**. The token is verified server-side with Turnstile `siteverify`; a missing/invalid token → **403 `turnstile_failed`**.
+- **Rate limits:** hashed client IP, 10 submit attempts per 10 minutes and 60/day. Exceeding → `429` with a rate-limit error.
+- **Duplicate:** unique `build_hash`; duplicate → **409 `duplicate_submission`**.
+- **Deterministic content filter** (`src/filter.ts`, no AI/network): scans all public free-text fields. Severe reasons (`lexicon_match`, `excessive_links`, `contact_spam`) → **422 `content_rejected`** with a generic message that never echoes matched terms. Suspicious reasons → stored with status **`in_review`**, `held = 1` and admin-only `filter_reason_codes`. Clean → status **`pending`**. Reason codes are never returned publicly.
+- **Success:** `201` `{ ok: true, submission: detail }` where `detail` is the public submission shape (below). A revision addressed with `supersedes` links to the previous submission and carries the incremented `revision_number`; the stored revision history is maintained for later approval.
 
-```json
-{
-  "ok": true,
-  "generatedAt": "2026-12-22T12:00:00.000Z",
-  "cached": false,
-  "stale": false,
-  "ttlSeconds": 3600,
-  "repo": "IrulanSB/siralim-atlas",
-  "votes": {
-    "12": {
-      "issueNumber": 12,
-      "up": 2, "down": 1, "heart": 1, "laugh": 0, "hooray": 0,
-      "confused": 0, "rocket": 1, "eyes": 0,
-      "total": 5, "net": 1,
-      "capturedAt": "2026-12-22T12:00:00.000Z",
-      "stale": false
-    }
-  }
-}
-```
+### `GET /v1/atlas/submissions?status=approved`
 
-Vote semantics: `up` = GitHub `+1` (👍) counts as +1, `down` = `-1` (👎) counts as -1, `net = up - down`, `total` = sum of all eight tracked reactions. Comments are never fetched or parsed as votes. Optional vote fields are `warning` and `error`.
+Public approved feed (alias `GET /v1/atlas/approved`). Only `status=approved` is accepted on this route. Reads through the KV cache `v1:atlas:submissions:approved` (D1 read-through; stale fallback on D1 failure) and returns bounded approved records, newest first, limit 100. **This is the live Shared feed used by the app** (merged over the committed `sharedBuilds.json` snapshot). Unknown status → `400`.
+
+### `GET /v1/atlas/submissions/{id}`
+
+Public submission detail by submission id or slug. Includes status, title/meta, build, preview/party, aggregate votes, revision fields and reviewer note; **excludes** `filterReasonCodes`, `held`, and any admin-only data. Not found → `404 submission_not_found`. Used for receipt sync (status/note/slug) and pending/revision pages.
 
 ### `GET /v1/atlas/pending`
 
-- Reads GitHub `GET /repos/{owner}/{repo}/issues?labels=submission,status:pending&state=open&per_page=100&sort=created&direction=desc`, following `Link: rel="next"` for at most **2 pages** (200 issues max). Pull requests are excluded; duplicates removed; rows sorted newest-created first (issue number descending tie-break) and capped at **40** rows.
-- Reactions come from the shared `v1:atlas:votes` document (fresh entries reused; stale/missing fetched with concurrency 8). A pending refresh writes at most 2 KV documents (votes if changed + pending).
-- Cached in `v1:atlas:pending` for `CACHE_TTL_SECONDS` (1 hour); `refresh=1` bypasses the pending cache and fresh vote entries, refetching both. On GitHub failure, the cached list is returned up to 30-day KV retention with `cached: true, stale: true, warning`; no cache -> `503 upstream_unavailable` with `pending: []`.
-- Row shape: `{ issueNumber, title, url, htmlUrl, author, createdAt, updatedAt, comments?, labels, votes, preview?, parseError? }`. `author` is the issue author login (`"unknown"` if missing); `comments` is omitted if GitHub does not return a non-negative number. `votes` is the same normalized reaction shape (including `stale`/`warning`/`error`). `preview` contains bounded safe metadata only; malformed/truncated/missing packets return a bounded `parseError` instead of breaking the row.
-- **Preview bounds:** `title` 120, `credit` 80, `submissionId` 80, ids 120, `specName` 80, `stage` 32, `summary`/`description` 280, `strategy` 700, commentary fields 240, tags up to 8 x 40, content warnings up to 10 x 200, party always 6 slots of `{ creatureId, fusionId }` (nulls for unresolved slots; `partyCount` counts non-null `creatureId` slots). Raw issue bodies and complete packets never appear in responses or KV.
-- Packet extraction accepts raw JSON, fenced `json` blocks, `<submission_packet>` tags, a `### Submission packet` issue-form section and embedded JSON; formats 1 and 2 are supported.
-- **Carry-over:** an approved Shared build keeps the same `issueNumber`; pending votes therefore apply to the approved record with no migration. Approval stores a snapshot in `reactions` (see [SUBMISSIONS.md](../SUBMISSIONS.md)).
+Public aggregate-only feed of pending + in-review submissions, newest first, limit 100. Reads through `v1:atlas:submissions:pending` KV cache; supports `?refresh=1`. Rows contain preview metadata (title, credit, spec, stage, summary, strategy/commentary excerpts, tags, party count/party), status, aggregate votes and timestamps — **no full builds, no filter reason codes, no held flag**. Cached data is served with `stale: true` on upstream failure. (When no D1 binding is present, the same path falls back to the legacy GitHub pending behavior described below.)
 
-### Root homepage: `GET /v1/site/summary`, `POST /v1/site/hit`, `GET /v1/site/stats`
+### Voting and reactions
 
-`GET /v1/site/summary` returns live project metadata for the two current static sites, cached in `v1:site:summary` for 1 hour (KV 30 days). `refresh=1` bypasses the summary cache; fresh joined vote entries are reused.
+- **`POST /v1/atlas/submissions/{id}/vote`** — body `{ "vote": "up" | "down" | null, "reaction"?: "heart" | "laugh" | "hooray" | "confused" | "rocket" | "eyes" | null, "ballotToken"?: "...", "turnstileToken"?: "..." }`. Only `pending`, `in_review` and `approved` submissions are votable; other statuses → `409`. Vote `null` removes the vote; `reaction` (if present) sets/clears the optional single reaction. One vote and one reaction per ballot per submission, aggregate counts only. Returns `{ ok, id, ballotToken, newBallot?, votes, ballot }`.
+  - **First ballot:** requires a valid Turnstile token (503/403 as above) and creates a new ballot id. The Worker returns an **HMAC-SHA256 ballot token** `v1.<16-byte hex ballot id>.<sig>` signed with `BALLOT_SECRET` (falling back to `ADMIN_TOKEN`, then `TURNSTILE_SECRET`). Invalid/malformed token → `401 invalid_ballot`.
+  - **Rate limits:** vote mutations 120/hour per IP; first-ballot attempts 10/10 min + 30/day per IP and 60/hour per ballot (hashed keys).
+- **`POST /v1/atlas/submissions/{id}/reaction`** — same handler in reaction mode; requires at least a `reaction` value. Aliases: `/votes…`, `/reaction(s)` action paths.
+- **`GET /v1/atlas/votes?ids={id1},{id2}`** (max 100 ids; id or slug; optional `ballotToken` query or `X-Ballot-Token` header to include the caller's own ballot state). Legacy `?issues=12,34` remains supported for GitHub issue reactions.
+- **`GET /v1/atlas/votes/summary?ids=…`** — aggregate vote/reaction summary (counts + net/total) for multiple submissions.
+- **`GET /v1/atlas/submissions/{id}/votes`** — single submission aggregate summary + caller ballot state when a valid token is supplied.
+- Vote summary shape: `{ up, down, heart, laugh, hooray, confused, rocket, eyes, total, net }` plus per-ballot state where requested. `net = up - down`; `total` sums all eight values. Comments are never read.
 
-```json
-{
-  "ok": true,
-  "generatedAt": "2026-12-22T12:00:00.000Z",
-  "cached": false,
-  "stale": false,
-  "ttlSeconds": 3600,
-  "projects": {
-    "atlas": {
-      "id": "atlas",
-      "name": "Siralim Atlas",
-      "homepageUrl": "https://irulansb.github.io/siralim-atlas/",
-      "repo": "siralim-atlas",
-      "latestRelease": {
-        "tag": "v3.0.0",
-        "name": "Siralim Atlas v3.0.0",
-        "url": "https://github.com/IrulanSB/siralim-atlas/releases/tag/v3.0.0",
-        "publishedAt": "2026-12-22T15:22:12.000Z"
-      },
-      "updatedAt": "2026-12-22T15:22:11.000Z",
-      "topVotedBuild": {
-        "slug": "beta-build",
-        "name": "Beta Build",
-        "specName": "Pyromancer",
-        "net": 3, "up": 3, "down": 0, "total": 5,
-        "url": "https://irulansb.github.io/siralim-atlas/#/?shared=beta-build"
-      }
-    },
-    "fe-field-guide": {
-      "id": "fe-field-guide",
-      "name": "Fire Emblem Field Guide",
-      "homepageUrl": "https://irulansb.github.io/FE-Field-Guide/",
-      "repo": "FE-Field-Guide",
-      "latestRelease": null,
-      "updatedAt": "2026-12-21T18:04:56.000Z"
-    }
-  }
-}
-```
+### `GET /health` and `GET /`
 
-- **`latestRelease`** comes from GitHub `releases/latest`, falling back to the first non-draft, non-prerelease release; empty -> `null`. Shape `{ tag, name, url, publishedAt }`.
-- **`updatedAt`** is repository `pushed_at`, falling back to `updated_at`.
-- **`topVotedBuild`** (Atlas only): parsed from `https://raw.githubusercontent.com/IrulanSB/siralim-atlas/main/public/data/sharedBuilds.json` with GitHub Pages `sharedBuilds.json` as fallback. Builds without a valid positive `issueNumber` are skipped; zero-total-vote builds are omitted. Votes are joined from the consolidated `v1:atlas:votes` document. Highest **net** wins, ties by `up` desc, `total` desc, `name` asc (case-insensitive then case-sensitive), then slug; `url` is the Atlas home deep link `#/?shared=<slug>`. No qualifying builds -> `null`; FE has no `topVotedBuild` key. Raw/Pages requests never send `GITHUB_TOKEN`.
-- **Caching/fallback:** one summary doc (+ one votes doc write if votes changed) per refresh. Fresh hit -> `cached: true, stale: false` with no upstream calls. Failure with cache (even expired, within 30-day retention) -> `200` with `cached: true, stale: true` and a `warning`; failure with no cache -> `503 upstream_unavailable` with `projects: {}`. `/v1/site/summary` uses `ATLAS_REPO`/`FE_REPO` directly (not gated by `ALLOWED_REPOS`). The trimmed root portfolio pages show live project cards (latest release, last updated, top-voted Shared build for Atlas) and the anonymous visit counter; these live cards/counter are **hidden until configured** with a non-empty `apiBaseUrl` and fall back to static cards when unavailable.
+`GET /health` returns service and feature status, e.g. `{ "ok": true, "service": "iru-api", "version": "1.0.0", "repo": "IrulanSB/siralim-atlas", "cacheTtlSeconds": 3600, "kvRetentionSeconds": 2592000, "time": "...", "atlasDb": true, "turnstileRequired": true, "turnstileSiteKey": "0x4AAAAAAG9UKVAenfInN-2U" }`. `GET /` returns service info, `allowedRepos` and an endpoint index.
 
-**Anonymous daily visit counter:**
+## Admin endpoints
 
-- `POST /v1/site/hit` accepts optional JSON `{ "path"?: "/..." }` (max 1024 UTF-8 bytes; empty body or `{}` accepted). `path`, if present, must start with `/` and be <= 256 chars without control characters; it is validated and **never stored or returned**. Content-Type is not required (works with `sendBeacon`/`fetch`). Increments today's UTC count and cumulative total in the single KV doc `v1:site:hits` (`{ version, day, today, total, updatedAt }`, 30-day retention); on UTC rollover `today` resets to 1 and `total` accumulates. Response: `{ "ok": true, "today": 1, "total": 1, "day": "2026-12-22" }`. Errors: invalid JSON/object/path -> `400 invalid_body|invalid_path`; > 1 KB -> `413 payload_too_large`.
-- `GET /v1/site/stats` is read-only and returns `{ ok, today, total, day }`; no doc/corrupt -> zeros; older UTC day -> `today: 0` with total preserved until the next hit.
-- **Root portfolio behavior:** sends one `hit` per browser per day only (no cookies, no IP, no user-agent, no path storage), keeps a localStorage pending marker so a failed attempt can retry without double-counting on success, and displays aggregate counts only when the backend is configured. No other analytics are used on the root site; Atlas itself has no tracking or hit counter.
-- KV is non-atomic and the hit count is best-effort: simultaneous hits can lose an increment; this is a lightweight aggregate counter, not analytics-grade billing.
+All `/v1/admin/*` routes require `Authorization: Bearer <ADMIN_TOKEN>` (or `X-Admin-Token`). The token is compared in constant time using SHA-256 digests and an XOR loop. If `ADMIN_TOKEN` is unset → `503 admin_unavailable`; wrong/missing token → `401 unauthorized` with `WWW-Authenticate: Bearer`. Tokens are never logged, echoed or stored.
 
-### Generic repository endpoints (federation for FE Field Guide / future apps)
-
-`ALLOWED_REPOS` defaults to `siralim-atlas,FE-Field-Guide,IrulanSB.github.io,iru-api` (comma-separated repo names under `GITHUB_OWNER`, optional `owner/repo`; case-insensitive; responses use canonical names). Invalid repo segment -> `400 invalid_repo`; valid-looking disallowed repo -> `403 repo_not_allowed` (no KV/GitHub call). This allowlist is a proxy boundary, not authentication; all exposed data is public. Do not add private repos or write-scoped tokens.
-
-`GET /v1/repos/{repo}/releases?limit=10`
-
-- `limit` 1-30 (default 10; invalid -> `400 invalid_limit`). Reads GitHub latest + releases list (per_page=30), caches normalized results in one doc `v1:repo:<repo>:releases` (30-day retention, 1-hour freshness); `limit` slices the cached list and does not affect the cache key.
-- Response: `{ ok, repo, generatedAt, cached, stale, ttlSeconds, latest, releases }`. `latest` shape as above; each release item: `{ id, tag, name, url, publishedAt, prerelease, draft, bodyExcerpt }` with `bodyExcerpt` capped at 600 characters. Empty repo/no releases -> `latest: null, releases: []` cached. Upstream failure with cache -> `200` stale; no cache -> `503 upstream_unavailable`. `refresh=1` forces a refresh.
-
-`GET /v1/repos/{repo}/issues`
-
-- Query: `labels` (comma-separated, max 5 unique labels, each 1-40 chars matching `[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,39}`; repeated params accepted; GitHub ANDs labels), `state` (`open` default, `closed`, `all`), `sort` (`reactions` default, `created`, `updated`), `limit` 1-30 (default 20). Invalid -> `400 invalid_query` (or `invalid_limit`).
-- Scans one GitHub page of up to 50 issues (excluding PRs), scores/sorts candidates (reaction counts when `sort=reactions`), returns up to `limit` normalized issue rows and caches in one doc `v1:repo:<repo>:issues:<8-hex-hash>` (1-hour freshness, 30-day retention). Good for roadmap/feature voting via GitHub reactions; not a complete search index. Upstream failure with cache -> stale `200`; no cache -> `503`.
-
-`GET /v1/repos/{repo}/issues/{number}`
-
-- Returns normalized single issue detail (body excerpt bounded, labels, author, state, timestamps, reactions summary, comments count, URLs), excluding PRs. Cached in `v1:repo:<repo>:issue:<number>`. `404`/PR -> `404` JSON; upstream failure with cache -> stale `200`; no cache -> `503`; unparseable upstream payload -> `502 upstream_unavailable`. `refresh=1` supported.
-
-## Cache model, KV budget and free-tier limits
-
-**Consolidated KV documents** (one doc per concern; freshness checked per entry/document `capturedAt`, not key expiry; every put uses `expirationTtl = 2592000` = 30 days):
-
-| Key | Value summary | Writer(s) |
+| Method | Path | Behavior |
 | --- | --- | --- |
-| `v1:atlas:votes` | `{ version:1, repo, updatedAt, entries: { "<issueNumber>": { up, down, heart, laugh, hooray, confused, rocket, eyes, total, net, capturedAt } } }` | votes batches/single, pending, summary, cron |
-| `v1:atlas:pending` | `{ version:1, repo, capturedAt, pending: PendingVoteItem[] }` | pending |
-| `v1:site:summary` | `{ version:1, capturedAt, data: { projects: { atlas, "fe-field-guide" } } }` | summary, cron |
-| `v1:site:hits` | `{ version:1, day, today, total, updatedAt }` | only `POST /v1/site/hit` (cron never touches it) |
-| `v1:repo:<repo>:releases` | `{ version:1, repo, capturedAt, latest, releases }` | generic releases, cron |
-| `v1:repo:<repo>:issues:<hash>` | `{ version:1, repo, capturedAt, query, issues }` | generic issues, cron default queries |
-| `v1:repo:<repo>:issue:<number>` | `{ version:1, repo, capturedAt, issue }` | generic single issue |
+| `GET` | `/v1/admin/queue?status=pending\|in_review\|held\|needs_changes\|declined\|approved\|all&limit=&offset=` | Returns `counts` + `submissions`. Default status `all`; limit default 50, max 200; `status=held` selects `held=1` rows. Each row includes submission metadata/preview/status/revision/supersedes/held/reason-code summary |
+| `GET` | `/v1/admin/submissions/{id}` | Full admin detail: build, meta, extras, aggregate votes, `held`, `filterReasonCodes`, reviewer fields, revision history. By id or slug |
+| `PATCH` | `/v1/admin/submissions/{id}` | Allowed keys: `status`, `reviewer_note`/`reviewerNote`, `reviewer`, `slug`, `evidence`, `revision_number`/`revisionNumber`, `revision_history`/`revisionHistory`, `supersedes`, `held`, `filter_reason_codes`/`filterReasonCodes`, `clear_filter_reasons`. Validates lengths (note ≤1000, reviewer ≤80 single line, slug kebab ≤80, evidence ≤8192 bytes, revision history ≤20 entries / 8192 bytes, supersedes slug or `sub_…` ≤120). Status side effects: `approved` clears `held` and sets `approved_at`/`reviewed_at`; `needs_changes`/`declined` clear `held` and set `reviewed_at`. Invalidates pending + approved feed caches |
+| `DELETE` | `/v1/admin/submissions/{id}` | Deletes votes/reactions and the submission |
+| `POST` | `/v1/admin/submissions/{id}/merge` | `{ "targetId": "..." }` merges the path submission into the target (also accepts `{ sourceId }` / `{ into }` forms); copies votes/reactions with `INSERT OR IGNORE` and deletes the source; self-merge rejected |
+| `POST` | `/v1/admin/rebuild-cache` | Forces pending + approved KV cache writes; returns `{ ok, kvWrites, counts, sizes }` |
+| `GET` | `/v1/admin/stats` | Aggregate submission/status/vote stats |
 
-- **Freshness TTL:** `CACHE_TTL_SECONDS` default **3600 s (1 hour)**; invalid/non-positive -> 3600; values below 60 clamp to 60 (KV minimum). Entries older than TTL are stale, refreshed on demand and served as `stale: true` if GitHub fails.
-- **Consolidated writes:** a cold `/v1/atlas/votes?issues=12,34,56` is **1** KV put; cold `/v1/atlas/pending` with 40 rows is at most **2** puts; cold `/v1/site/summary` with voted builds is at most **2** puts; fresh cache hits do **0** puts and **0** GitHub calls. One consolidated put per touched doc per request; `refresh=1` rewrites the doc once (still falls back to old data on failure).
-- **Cron warm-up:** `wrangler.toml` sets `[triggers] crons = ["17 * * * *"]` (hourly at :17 UTC). `scheduled()` runs `runScheduledWarmup(env)` sequentially and failure-isolated: (1) `/v1/atlas/pending?refresh=1` (<=2 puts); (2) approved votes from `sharedBuilds.json` issue numbers via `/v1/atlas/votes?issues=...&refresh=1` (1 put per non-empty chunk, usually 1); (3) `/v1/site/summary?refresh=1` (1 put; fresh votes reused); (4–5) Atlas/FE releases (1 put each); (6–7) Atlas/FE default issue feeds (1 put each). Worst case **8** puts/run = **192/day**; an extra summary vote tick or extra 100-build batch gives **9**/run ~ **216/day**, i.e. ~200 writes/day worst case, far below KV's 1,000 writes/day free tier. Cron never writes site hits/stats.
-- **Cloudflare free-tier allowances** (check current Cloudflare docs for exact limits, which may change): Workers **100,000 requests/day**, included Cron Triggers, **50 subrequests per invocation** cap; Workers KV **100,000 reads/day**, **1,000 writes/day**, 1,000 deletes/day, 1,000 lists/day, 1 GB storage; free `*.workers.dev` URL. Normal small-community volumes fit comfortably. `refresh=1` on a large pending/feed or a big cron warm-up can approach the 50-subrequest cap; failures then serve stale cache or errors. `GITHUB_TOKEN` raises GitHub's rate limit (60/h unauthenticated per shared egress IP -> **5,000/h**) but does **not** raise Cloudflare's subrequest cap.
-- **GitHub API limits:** anonymous `60 requests/hour` per source IP (Cloudflare egress IPs are shared, so production can hit limits); a fine-grained read-only PAT secret raises this to `5,000 requests/hour`. Only `api.github.com` receives the token; `raw.githubusercontent.com` and GitHub Pages fallback requests never carry it.
-- **KV caveats:** eventually consistent and non-atomic; read-modify-write can lose concurrent updates (caches self-heal; hit counter is best-effort). No WAF/rate limiting is configured by the repo; monitor usage, and disable/limit `POST /v1/site/hit` at the Cloudflare dashboard if abuse becomes a concern.
-- **Public abuse surface:** `POST /v1/site/hit` is public and writes 1 KV entry per call; `sort=reactions` issue feeds are relatively expensive; reaction reads are capped at 5 pages (500 reactions) per issue and pending scans at 2 pages/200 issues -> newest 40.
+Aliases: `/v1/admin/submissions` (queue list), admin detail by slug. The owner pipeline uses these endpoints via `pipeline/iru_api.py`; see [SUBMISSIONS.md](../SUBMISSIONS.md#owner-pipeline).
+
+## Content filter (`src/filter.ts`)
+
+Deterministic, no network, no AI:
+
+1. **Normalization:** Unicode NFKC, strips zero-width/format/bidi/control characters, collapses whitespace, lowercases, folds common Cyrillic/Greek/Latin homoglyphs and contextual leet substitutions (`0→o`, `1→i`, `3→e`, `4→a`, `5→s`, `6/9→g`, `7→t`, `8→b`, `@/$`, `!/|/+`), and collapses repeated-character runs for matching.
+2. **Lexicon:** bundled `src/assets/lexicon.json` generated from **LDNOOBW — List of Dirty, Naughty, Obscene, and Otherwise Bad Words** (multilingual lists, CC BY 4.0; attribution in the iru-api `NOTICE.md`). Matched tokens/phrases/substrings are checked field-by-field. Matched terms are never echoed in responses, logs or stored reason codes.
+3. **Heuristics:** links/domains (≥5 links → severe `excessive_links`; 1–4 links → suspicious `links_present`), emails/phones (9–15 digits)/social handles/platforms (`contact_spam` severe; `contact_info` suspicious), repeated characters (same char ≥5), excessive caps (≥16 letters, ≥12 uppercase, ratio ≥0.6), emoji (≥6 or ≥3 and ratio ≥0.2), per-field length limits and total text >16,000 (`length_limit` / `excessive_length`).
+4. **Verdict:** severe (`lexicon_match`, `excessive_links`, `contact_spam`) → reject `422 content_rejected` (generic error); any other reason → hold as `in_review` with `held=1` and reason codes; clean → `pending`. Fields scanned include title, credit, era, summary, strategy, optional commentary, tags, content warnings, build name/notes, slot notes and Nether notes.
+
+## Legacy GitHub-backed endpoints (preserved)
+
+These remain for compatibility and auxiliary features; they are not part of the v4 in-app submit/vote flow. GitHub is the source of truth for these reads; the Worker makes read-only public `GET` requests plus the anonymous KV hit counter.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/v1/atlas/votes?issues=12,34` and `/v1/atlas/votes/{n}` | GitHub issue reaction counts (aliases `/votes`, `/votes/{n}`); max 100 issues, reactions capped at 5 pages/500 per issue, `up = +1`, `down = -1`, `net = up - down`; comments never counted. Fresh/stale consolidated KV doc `v1:atlas:votes`, 1-hour fresh TTL, 30-day retention |
+| `GET` | `/v1/atlas/pending` | Only when no D1 binding is present: legacy GitHub open issues labeled `submission` + `status:pending` with bounded previews and GitHub reaction counts (max 40 rows, 2 pages). With D1 bound (live), this path serves the D1-backed pending/in-review feed |
+| `GET` | `/v1/site/summary` | Root homepage live project cards from GitHub repo/releases + `sharedBuilds.json`, cached in `v1:site:summary` |
+| `POST` | `/v1/site/hit` | Anonymous aggregate daily page-hit increment in `v1:site:hits` (≤1 KB JSON body `{ path? }`, path validated but never stored; 1 KV write/hit) |
+| `GET` | `/v1/site/stats` | Read-only daily/total hit stats |
+| `GET` | `/v1/repos/{repo}/releases?limit=10` | Allowlisted repo releases (limit 1–30, body excerpts 600 chars, KV doc `v1:repo:<repo>:releases`) |
+| `GET` | `/v1/repos/{repo}/issues?labels=...&state=...&sort=...&limit=...` | Allowlisted repo issue feed (≤5 labels, state `open\|closed\|all`, sort `reactions\|created\|updated`, limit 1–30; one 50-issue page; KV doc `v1:repo:<repo>:issues:<hash>`) |
+| `GET` | `/v1/repos/{repo}/issues/{number}` | Single allowlisted issue detail (body excerpt 800 chars; KV doc `v1:repo:<repo>:issue:<number>`) |
+
+- **Allowlist:** `ALLOWED_REPOS` defaults to `siralim-atlas,FE-Field-Guide,IrulanSB.github.io,iru-api` (case-insensitive; optional `owner/repo`). Invalid repo → `400 invalid_repo`; valid-looking but unlisted → `403 repo_not_allowed`. This is a proxy boundary, not authentication.
+- **Cache fallback:** legacy endpoints return `cached`, `stale`, `ttlSeconds` and `warning` on stale fallback; `refresh=1` bypasses fresh cache and forces live reads. Pending/approved D1 feeds likewise serve cached KV data with stale markers when D1 is unavailable.
+- **Cron warm-up:** hourly at `17 * * * *`, failure-isolated sequential warm-up of legacy pending/votes/summary/Atlas+FE feeds (bounded KV puts, never site hits). D1-backed pending/approved feeds use their own cache paths and admin rebuilds.
+- **Root portfolio:** when its own `api-config.json` is configured, the root site reads `/v1/site/summary` for project cards (latest releases, updated timestamp, top-voted Shared build) and displays the anonymous daily visit counter (`/v1/site/hit` once per browser per day, `/v1/site/stats` read-only). Root has no other analytics. Atlas itself has no hit counter or analytics.
 
 ## Configuration
 
-`wrangler.toml` `[vars]` (edit in repo or Cloudflare dashboard and redeploy):
+`wrangler.toml` `[vars]` (edit in the repo or Cloudflare dashboard and redeploy):
 
-| Variable | Default | Notes |
+| Variable | Default in `wrangler.toml` | Notes |
 | --- | --- | --- |
-| `GITHUB_OWNER` | `IrulanSB` | Owner for all GitHub reads (`[A-Za-z0-9-]{1,39}`) |
-| `ATLAS_REPO` | `siralim-atlas` | Repo for Atlas votes/pending/summary; repo mismatch invalidates cached votes/pending docs |
-| `FE_REPO` | `FE-Field-Guide` | Repo for FE project metadata/summary and default cron warm-up |
-| `ALLOWED_REPOS` | `siralim-atlas,FE-Field-Guide,IrulanSB.github.io,iru-api` | Generic `/v1/repos/:repo/*` allowlist (comma-separated, case-insensitive) |
-| `CACHE_TTL_SECONDS` | `3600` | Fresh cache TTL in seconds; clamped >= 60 |
-| `ALLOWED_ORIGIN` | `*` | CORS origin: `*` or comma-separated allowlist (e.g. `https://irulansb.github.io`); matching echoes `Origin` + `Vary: Origin`; not an auth boundary |
-| `ATLAS_SITE_URL` | `https://irulansb.github.io/siralim-atlas/` | Homepage URL in summary and base for sharedBuilds Pages fallback |
+| `GITHUB_OWNER` | `IrulanSB` | Owner for legacy GitHub reads |
+| `ATLAS_REPO` | `siralim-atlas` | Repo for legacy Atlas votes/pending(site) and summary; repo mismatch invalidates legacy votes/pending cache docs |
+| `FE_REPO` | `FE-Field-Guide` | Repo for FE project metadata/summary and cron warm-up |
+| `ALLOWED_REPOS` | `siralim-atlas,FE-Field-Guide,IrulanSB.github.io,iru-api` | Generic `/v1/repos/:repo/*` allowlist |
+| `CACHE_TTL_SECONDS` | `3600` | Fresh cache TTL (1 hour); values below 60 clamp to 60 |
+| `ALLOWED_ORIGIN` | `*` | CORS origin: `*` or comma-separated allowlist (e.g. `https://irulansb.github.io`); matching echoes `Origin` + `Vary: Origin`. Not an auth boundary |
+| `ATLAS_SITE_URL` | `https://irulansb.github.io/siralim-atlas/` | Homepage URL used in legacy summary and sharedBuilds Pages fallback |
 | `FE_SITE_URL` | `https://irulansb.github.io/FE-Field-Guide/` | Homepage URL for FE project |
+| `TURNSTILE_SITE_KEY` | `0x4AAAAAAG9UKVAenfInN-2U` | Public Turnstile site key (safe to expose); also returned by `/health` when configured |
 
-Secrets (never in `[vars]`, `api-config.json`, or committed files):
+Bindings: D1 `ATLAS_DB` (`iru-api-atlas`, migrations in `migrations/`) and KV `IRU_KV`. Secrets (set with `npx wrangler secret put <NAME>`, never in `[vars]` or git):
 
 | Secret | Required | Notes |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | No (recommended) | Optional fine-grained read-only PAT: Metadata read-only (mandatory), Issues read-only (issues/reactions/details), Contents read-only (releases). A classic no-scope public token also works; unauthenticated works with lower limits. Sent only in `Authorization: Bearer` to `api.github.com`; never logged, echoed, stored in KV, warnings or errors |
+| `ADMIN_TOKEN` | Yes for moderation | Bearer token for `/v1/admin/*`; unset → admin endpoints `503`. Also read by the owner pipeline (env `ADMIN_TOKEN`, or local fallback token file) |
+| `TURNSTILE_SECRET` | Yes for submissions/votes | Server-side Turnstile siteverify key; unset → write endpoints `503 turnstile_unavailable` |
+| `BALLOT_SECRET` | Recommended | HMAC key for anonymous ballot tokens; falls back to `ADMIN_TOKEN`/`TURNSTILE_SECRET` if unset |
+| `GITHUB_TOKEN` | No (recommended for legacy reads) | Fine-grained read-only PAT (Metadata, Issues, Contents read-only) raising GitHub's limit from 60/h to 5,000/h; used only in `Authorization: Bearer` to `api.github.com`, never sent to raw/Pages. Currently unset on the live Worker |
 
-Binding: KV namespace **`IRU_KV`**. No routes, custom domains, R2, Durable Objects or paid add-ons are used. The source repo contains `wrangler.toml`, `src/core.ts`, `src/index.ts`, `src/core.test.ts`, `src/index.test.ts`, `package.json`/lock, `tsconfig.json`, `vitest.config.ts`, `.dev.vars.example` and `.gitignore`; no `.github/workflows/` exists.
+Local development uses the same ordinary KV/D1 bindings (Wrangler's local simulators); no paid add-ons, routes, custom domains, Durable Objects or R2 are used.
 
-## Deploying `iru-api` once (Cloudflare free plan)
+## Deploying `iru-api` (manual, Cloudflare free plan)
 
-Prerequisites: free Cloudflare account, Node.js/npm, cloned `iru-api` repository. No GitHub Actions or CI are used.
-
-1. **Install and verify locally**
-
-   ```bash
-   npm install
-   npm test          # 110 tests: 54 core + 56 index
-   npm run typecheck
-   ```
-
-2. **Log in to Cloudflare** (browser OAuth once; alternatively set `CLOUDFLARE_API_TOKEN` in your shell):
-
-   ```bash
-   npx wrangler login
-   ```
-
-3. **Create the KV namespace and paste its id into `wrangler.toml`**
-
-   ```bash
-   npx wrangler kv namespace create IRU_KV
-   ```
-
-   Replace `REPLACE_WITH_YOUR_KV_NAMESPACE_ID` in `wrangler.toml` with the printed `id`. Optional preview namespace for remote dev: `npx wrangler kv namespace create IRU_KV --preview` and set `preview_id`.
-
-4. **Create and store the optional read-only GitHub token** (recommended)
-
-   GitHub Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens: resource owner `IrulanSB`; repository access at least `siralim-atlas` and `FE-Field-Guide` (plus other repos in `ALLOWED_REPOS` such as `IrulanSB.github.io`, `iru-api`); repository permissions Metadata read-only (required), Issues read-only, Contents read-only. No write permissions. Store as a Worker secret:
-
-   ```bash
-   npx wrangler secret put GITHUB_TOKEN
-   # paste the token when prompted (never commit it; .dev.vars is gitignored for local dev)
-   ```
-
-5. **Deploy**
-
-   ```bash
-   npx wrangler deploy
-   # optional bundle validation without upload:
-   npx wrangler deploy --dry-run
-   ```
-
-   Wrangler prints the free URL, e.g. `https://iru-api.your-subdomain.workers.dev`. No route/custom domain is configured. Hourly cron (`17 * * * *`) starts automatically; inspect via Cloudflare dashboard (Workers -> iru-api -> Logs/Triggers) or `npx wrangler tail`.
-
-6. **Smoke-test**
-
-   ```bash
-   curl https://iru-api.your-subdomain.workers.dev/health
-   curl "https://iru-api.your-subdomain.workers.dev/v1/atlas/votes?issues=12"
-   curl https://iru-api.your-subdomain.workers.dev/v1/atlas/pending
-   curl https://iru-api.your-subdomain.workers.dev/v1/site/summary
-   curl -X POST -H "Content-Type: application/json" -d '{"path":"/"}' https://iru-api.your-subdomain.workers.dev/v1/site/hit
-   curl https://iru-api.your-subdomain.workers.dev/v1/site/stats
-   curl "https://iru-api.your-subdomain.workers.dev/v1/repos/FE-Field-Guide/releases?limit=5"
-   curl "https://iru-api.your-subdomain.workers.dev/v1/repos/FE-Field-Guide/issues?labels=enhancement&sort=reactions&limit=20"
-   ```
-
-7. **Point the static apps at the Worker**
-
-   Update `public/api-config.json` in Atlas (and the root portfolio / FE Field Guide `api-config.json`) to `{ "apiBaseUrl": "https://iru-api.your-subdomain.workers.dev" }` (no trailing slash), then rebuild/redeploy those static sites with their local scripts. Leave `{ "apiBaseUrl": "" }` to keep live backend disabled. Atlas uses the URL for `/v1/atlas/pending` and `/v1/atlas/votes?issues=...`; root uses `/v1/site/summary`, `/v1/site/hit` (once/browser/day) and `/v1/site/stats`.
-
-## Local development (iru-api repo)
+Prerequisites: a free Cloudflare account, Node.js/npm, and the `iru-api` repository cloned locally. No GitHub Actions or CI are used.
 
 ```bash
 npm install
-npm test          # Vitest with mocked fetch + in-memory KV; no network
+npm test                  # 140 tests across 4 files: core 54, index 56, atlas 17, filter 13
 npm run typecheck
-npx wrangler dev  # local Worker on http://localhost:8787 with simulated KV
+
+npx wrangler login
+npx wrangler d1 create iru-api-atlas         # paste database_id into wrangler.toml if creating new
+npx wrangler d1 migrations apply ATLAS_DB --remote
+npx wrangler kv namespace create IRU_KV      # paste id into wrangler.toml if creating new
+
+npx wrangler secret put ADMIN_TOKEN
+npx wrangler secret put TURNSTILE_SECRET
+npx wrangler secret put BALLOT_SECRET
+npx wrangler secret put GITHUB_TOKEN         # optional; improves legacy GitHub limits
+
+npx wrangler deploy
+npx wrangler tail                            # optional logs
 ```
 
-For a local token copy `.dev.vars.example` to `.dev.vars` and fill `GITHUB_TOKEN=github_pat_...`. Tests (`src/core.test.ts` 54 tests, `src/index.test.ts` 56 tests) never hit the network or deploy. `npm run deploy` / `npx wrangler deploy` is the only deploy action and requires Cloudflare login and a real KV namespace id.
+Smoke-test the deployed Worker:
 
-## Federation to FE Field Guide and future apps
-
-1. Add the public repo name to `ALLOWED_REPOS` (if not already present) and redeploy.
-2. In the app, read `api-config.json` and enable live data only when `apiBaseUrl` is non-empty; always fall back gracefully on network/HTTP errors.
-3. Use `GET /v1/repos/{repo}/releases?limit=N` for latest releases and `GET /v1/repos/{repo}/issues?labels=enhancement,roadmap&state=open&sort=reactions&limit=20` for roadmap/feature voting issues (GitHub reactions on issues, bounded previews, no auth for visitors). Single issue details come from `GET /v1/repos/{repo}/issues/{number}`.
-
-```ts
-type ApiConfig = { apiBaseUrl?: string };
-async function getApiConfig(): Promise<ApiConfig> {
-  try {
-    const res = await fetch('./api-config.json', { cache: 'no-store' });
-    if (!res.ok) return { apiBaseUrl: '' };
-    const json = (await res.json()) as ApiConfig;
-    return typeof json.apiBaseUrl === 'string' ? json : { apiBaseUrl: '' };
-  } catch {
-    return { apiBaseUrl: '' };
-  }
-}
-async function loadReleasesAndRoadmap() {
-  const { apiBaseUrl } = await getApiConfig();
-  if (!apiBaseUrl) return null; // bundled/snapshot/offline fallback
-  const base = apiBaseUrl.replace(/\/+$/, '');
-  try {
-    const [releasesRes, issuesRes] = await Promise.all([
-      fetch(`${base}/v1/repos/FE-Field-Guide/releases?limit=5`),
-      fetch(`${base}/v1/repos/FE-Field-Guide/issues?labels=enhancement,roadmap&state=open&sort=reactions&limit=20`),
-    ]);
-    if (!releasesRes.ok || !issuesRes.ok) return null;
-    return { releases: await releasesRes.json(), issues: await issuesRes.json() };
-  } catch {
-    return null;
-  }
-}
+```bash
+curl https://iru-api.iru-api.workers.dev/health
+curl https://iru-api.iru-api.workers.dev/
+curl "https://iru-api.iru-api.workers.dev/v1/atlas/votes?issues=12"
+curl "https://iru-api.iru-api.workers.dev/v1/atlas/submissions?status=approved"
+curl https://iru-api.iru-api.workers.dev/v1/atlas/pending
+curl https://iru-api.iru-api.workers.dev/v1/site/summary
+curl "https://iru-api.iru-api.workers.dev/v1/repos/FE-Field-Guide/releases?limit=5"
 ```
 
-Optional cross-device sync codes were considered and are **deferred**; there are no accounts, auth flows or write endpoints. Future apps can reuse the same Worker + `api-config.json` pattern.
+For a fresh deployment, create a Turnstile widget for the site origin, put its **public site key** in `TURNSTILE_SITE_KEY` (`wrangler.toml`) and in Atlas `public/api-config.json`, and put its **secret** in `TURNSTILE_SECRET`. Then set `apiBaseUrl` in Atlas `public/api-config.json` to the Worker URL (no trailing slash) and rebuild/redeploy Atlas. Leaving `apiBaseUrl` empty keeps Atlas static/offline. Local owner tools use `IRU_API_URL` + `ADMIN_TOKEN`; for local development the pipeline can read `C:\Windows\Temp\opencode\iru-api\.admin-token.txt` (override with `IRU_API_TOKEN_FILE`). See [SUBMISSIONS.md](../SUBMISSIONS.md#owner-pipeline).
 
-## Privacy, security and CORS
+## Local development
 
-- **Read-only public data:** only GitHub `GET` requests (`repos`, `releases`, `issues`, `reactions`) plus public static JSON (`raw.githubusercontent.com`/Pages fallback) and the KV hit counter. No GitHub writes, accounts, cookies, tracking scripts, or IP/UA/path storage. Anonymous daily visits are aggregate counts only on the root site; Atlas has no hit counter.
-- **Bounded payloads:** pending previews allowlist public metadata and cap lengths; raw issue bodies, complete packets, gear/notes and full submission JSON never appear in responses or KV; release/issue bodies are excerpted (600/800 chars); titles/authors/labels bounded; pending capped at 40 rows/2 pages; issues scan capped at 50/1 page; reactions capped at 500/issue.
-- **Token safety:** `GITHUB_TOKEN` is read only from Worker env/secret, used only as `Authorization: Bearer` to `https://api.github.com`, never logged/echoed/stored in KV/warnings, never sent to raw/Pages; `Link` next URLs are validated to stay on `api.github.com`; unexpected exceptions return generic `500 internal_error` with no stack trace or secret.
-- **Cache poisoning:** KV docs are validated before use (version, repo, query, timestamps, shapes, bounds); malformed docs are ignored/refetched.
-- **Headers:** every response is JSON with `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`. CORS defaults to `*` (`ALLOWED_ORIGIN`) because data is public read-only; `OPTIONS` returns `204` with `Access-Control-Allow-Methods: GET, POST, OPTIONS`, `Access-Control-Allow-Headers: Content-Type, Accept`, `Access-Control-Max-Age: 86400`. With an allowlist, a matching `Origin` is echoed with `Vary: Origin`; non-matching/no-Origin gets no CORS header. Tighten `ALLOWED_ORIGIN` if desired; CORS is not an auth boundary.
-- **Abuse/cost:** public endpoints can be called by non-browser clients; monitor Cloudflare usage and rate-limit/disable `POST /v1/site/hit` or expensive `sort=reactions` queries at the edge if needed. Never put tokens in `api-config.json` or any static file.
+```bash
+npm install
+npm test          # Vitest with mocked fetch + in-memory KV/D1 (node:sqlite adapter); no network
+npm run typecheck
+npx wrangler dev  # local Worker with simulated KV; D1 local binding
+```
+
+Copy `.dev.vars.example` to `.dev.vars` (gitignored) for local secrets (`GITHUB_TOKEN`, `ADMIN_TOKEN`, `TURNSTILE_SECRET`, `BALLOT_SECRET`, `TURNSTILE_SITE_KEY`). Tests never hit the network or deploy.
+
+## Security, privacy and CORS
+
+- **Admin auth:** constant-time comparison of SHA-256 digests; `503` if the secret is unset, `401` on mismatch; the token is never included in replies/logs. Owner tools send it only as `Authorization: Bearer`.
+- **Writes:** Turnstile is enforced server-side for every submission and first ballot/ballot creation; payload sizes are capped (submit 160 KB/body, build 128 KB, admin PATCH 64 KB, vote 4 KB); strict allowlists reject unknown meta/build keys; the content filter scans all public free text, stores only reason codes, never matched terms, and returns generic messages.
+- **Rate limiting:** D1 counters keyed by hashed IP/ballot bucket. Raw IPs are used transiently for Turnstile siteverify only; no raw IP, user-agent, cookies or full request metadata are stored in D1 or KV. Ballot tokens are HMAC-signed opaque ids, not accounts.
+- **Feed cache safety:** KV feed docs carry a cache version from `cache_meta` and bounded previews only; malformed docs are ignored/refetched. Admin writes invalidate feed caches; automatic KV writes are throttled (min 10-minute gap per key) to stay well under the free 1,000 writes/day limit.
+- **Headers:** every response includes `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, and `Content-Type: application/json; charset=utf-8`. CORS defaults to `*` (public data; tighten `ALLOWED_ORIGIN` if desired). Preflight: `204`, `Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS`, `Access-Control-Allow-Headers: Content-Type, Accept, Authorization, X-Admin-Token, X-Ballot-Token`, `Access-Control-Max-Age: 86400`.
+- **Cost/abuse:** Worker free tier 100,000 req/day and 50 subrequests/invocation; D1/KV free allowances apply (check current Cloudflare docs). Public write endpoints are Turnstile-, validation- and rate-limit-gated. Do not put secrets in `api-config.json` or static files; restrict `ALLOWED_ORIGIN`/Cloudflare rate limits if abuse appears. Legacy `GITHUB_TOKEN` never goes to raw/Pages, and unexpected errors return a generic `500` without stack traces.
 
 ## Troubleshooting
 
-- **`403`/`429` from GitHub or `upstream_unavailable`:** unauthenticated GitHub is 60 requests/hour per shared egress IP. Add a fine-grained read-only `GITHUB_TOKEN` secret (5,000/hour) with access to each repo read and Metadata/Issues/Contents read-only permissions. Cached data serves `stale: true` for up to 30 days; a cold cache returns 503/zero errors.
-- **Cron did not refresh everything:** cron runs at :17 UTC and warms only the default no-label open/reactions/limit=20 generic query; label/custom queries refresh lazily. Check `npx wrangler tail` or Cloudflare dashboard logs. Generic issues feed scans one page (max 50 issues) and is not exhaustive.
-- **`repo_not_allowed` (403):** add the repo to `ALLOWED_REPOS` and redeploy. Summary projects use `ATLAS_REPO`/`FE_REPO`, not the allowlist.
-- **`invalid_query` / `invalid_limit` (400):** labels must be <= 5 unique trimmed labels matching `[A-Za-z0-9][A-Za-z0-9 _.:/-]{0,39}`; `state` in `open|closed|all`; `sort` in `reactions|created|updated`; `limit` 1-30. Hit endpoint body must be a JSON object <= 1024 bytes; `path` starting `/` <= 256 chars.
-- **No CORS header / browser blocked:** with an `ALLOWED_ORIGIN` allowlist the site's exact origin (scheme + host, e.g. `https://irulansb.github.io`) must be listed; wildcard `*` avoids this. Preflight returns 204 even for denied origins, just without `Access-Control-Allow-Origin`.
-- **KV placeholder error on deploy:** run `npx wrangler kv namespace create IRU_KV` and paste the printed id into `wrangler.toml`; local `wrangler dev` works with simulated KV. KV is eventually consistent/non-atomic; concurrent writes can drop an update, and hit counts are best-effort and reset today at UTC midnight.
-- **Site summary `stale: true` with `cached: false`:** rebuilt live but one or more joined vote counts came from stale cache; a later refresh can update them.
-- **Reaction/pending truncation:** reactions cap at 500/issue (5 pages), pending at newest 40 (2 pages/200 scanned); older submissions remain visible on GitHub directly.
-- **Static app shows no votes/In review:** `public/api-config.json` is empty or invalid, the Worker URL is unreachable, or the request failed; Atlas falls back to snapshot/offline mode silently by design. Check the file is served relative to the app base and has no trailing slash issues.
+- **Write endpoints return `503 turnstile_unavailable`:** set `TURNSTILE_SECRET` on the Worker and redeploy; Atlas sends the public site key from `api-config.json` or `/health`. `403 turnstile_failed` means the token was missing/expired or the widget domain/key does not match.
+- **Admin endpoints return `503 admin_unavailable` / `401 unauthorized`:** set `ADMIN_TOKEN`; for pipeline use set `ADMIN_TOKEN` in the environment or the local token file. `401` means the Bearer token does not match.
+- **`409 duplicate_submission`:** the same canonical build hash already exists; modify the build or submit a revision through `supersedes`.
+- **`422 content_rejected` with no detail:** a severe content-filter reason matched; matched terms are intentionally never echoed. Suspicious content instead returns `201` with status `in_review` and is visible to admins via `held`/`filter_reason_codes`.
+- **Stale `In review` / `Approved` feeds:** KV caches are versioned and written at most once per key per 10 minutes; admin PATCHes invalidate them and `POST /v1/admin/rebuild-cache` forces fresh writes. `GET /v1/atlas/pending?refresh=1` requests a refreshed read.
+- **`429` rate limit:** wait for the window to reset (submit 10/10 min + 60/day per IP; vote mutations 120/h per IP; first ballot 10/10 min + 30/day per IP + 60/h per ballot).
+- **Legacy GitHub `403`/`429` or stale data:** unauthenticated GitHub is 60 requests/hour per shared Cloudflare egress IP; add a fine-grained read-only `GITHUB_TOKEN` for 5,000/hour. Cached legacy data is served `stale: true` for up to 30 days.
+- **Atlas shows only bundled Shared builds:** `public/api-config.json` is empty/invalid or the Worker is unreachable; Atlas falls back silently to the snapshot. Check the served `api-config.json` base path and Worker `/health`.
+- **D1 errors after a fresh deploy:** apply `migrations/0001_init.sql` with `npx wrangler d1 migrations apply ATLAS_DB --remote` and confirm the `ATLAS_DB` binding/database id in `wrangler.toml`.

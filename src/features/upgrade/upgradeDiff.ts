@@ -430,6 +430,192 @@ export function filterUpgradeDiffSlots(
     });
 }
 
+export type UpgradeDiffView = 'slot' | 'kind' | 'cost';
+
+export interface UpgradeDiffGroupEntry {
+  slotKey: UpgradeDiffSlotKey;
+  slotLabel: string;
+  field: UpgradeDiffField;
+}
+
+export interface UpgradeDiffGroup {
+  key: string;
+  label: string;
+  changed: number;
+  total: number;
+  entries: UpgradeDiffGroupEntry[];
+  /** Formatted modeled cost summary (cost view only). */
+  costText?: string;
+  costKeys?: string[];
+}
+
+export type UpgradeDiffKindKey = 'creature' | 'fusion' | 'traits' | 'artifact' | 'gems' | 'nether' | 'team' | 'other';
+
+const DIFF_KIND_ORDER: { key: UpgradeDiffKindKey; label: string }[] = [
+  { key: 'creature', label: 'Creatures' },
+  { key: 'fusion', label: 'Fusion partners' },
+  { key: 'traits', label: 'Traits' },
+  { key: 'artifact', label: 'Artifacts' },
+  { key: 'gems', label: 'Spell Gems' },
+  { key: 'nether', label: 'Nether Stones' },
+  { key: 'team', label: 'Team & rules' },
+  { key: 'other', label: 'Other fields' },
+];
+
+export function diffFieldKind(key: string): UpgradeDiffKindKey {
+  if (key.startsWith('team:')) return 'team';
+  const colon = key.indexOf(':');
+  const suffix = colon >= 0 ? key.slice(colon + 1) : key;
+  if (suffix === 'creature') return 'creature';
+  if (suffix === 'fusion') return 'fusion';
+  if (suffix === 'innate-trait' || suffix === 'fused-trait') return 'traits';
+  if (suffix.startsWith('artifact-')) return 'artifact';
+  if (suffix.startsWith('gem-')) return 'gems';
+  if (suffix.startsWith('nether')) return 'nether';
+  return 'other';
+}
+
+/** Group diff rows by change kind across slots (changed/total counts use all visible fields). */
+export function groupUpgradeDiffByKind(slots: readonly UpgradeDiffSlot[]): UpgradeDiffGroup[] {
+  const buckets = new Map<UpgradeDiffKindKey, UpgradeDiffGroup>();
+  for (const slot of slots) {
+    for (const field of slot.fields) {
+      const kind = diffFieldKind(field.key);
+      let group = buckets.get(kind);
+      if (!group) {
+        group = {
+          key: kind,
+          label: DIFF_KIND_ORDER.find((k) => k.key === kind)?.label ?? kind,
+          changed: 0,
+          total: 0,
+          entries: [],
+        };
+        buckets.set(kind, group);
+      }
+      group.total += 1;
+      if (field.status !== 'unchanged') group.changed += 1;
+      group.entries.push({ slotKey: slot.key, slotLabel: slot.label, field });
+    }
+  }
+  return DIFF_KIND_ORDER
+    .map((def) => buckets.get(def.key))
+    .filter((g): g is UpgradeDiffGroup => !!g && g.entries.length > 0);
+}
+
+const DIFF_COST_DEFS: { key: string; label: string; numeric: boolean }[] = [
+  { key: 'brimstone', label: 'Brimstone', numeric: true },
+  { key: 'piety', label: 'Piety', numeric: true },
+  { key: 'perkPoints', label: 'Perk points', numeric: true },
+  { key: 'cardCopies', label: 'Card copies', numeric: true },
+  { key: 'guildRanks', label: 'Guild ranks', numeric: true },
+  { key: 'netherRarity', label: 'Nether rarity', numeric: true },
+];
+
+const DIFF_COST_ORDER = [...DIFF_COST_DEFS.map((d) => d.key), 'unpriced', 'no-cost', 'other'];
+const DIFF_COST_LABELS: Record<string, string> = {
+  ...Object.fromEntries(DIFF_COST_DEFS.map((d) => [d.key, d.label])),
+  unpriced: 'Unpriced materials',
+  'no-cost': 'No modeled cost',
+  other: 'Other changes',
+};
+
+function actionCostKeys(action: UpgradeAction): string[] {
+  const cost = action.cost as unknown as Record<string, unknown>;
+  const keys: string[] = [];
+  for (const def of DIFF_COST_DEFS) {
+    const value = cost[def.key];
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) keys.push(def.key);
+  }
+  if (keys.length > 0) return keys;
+  const unmodeled = (action.cost as unknown as { unmodeled?: unknown }).unmodeled;
+  if (Array.isArray(unmodeled) && unmodeled.length > 0) return ['unpriced'];
+  return ['no-cost'];
+}
+
+/**
+ * Group changed diff rows by the modeled cost dimension of the plan actions that produce them.
+ * Each group reports the summed cost for the unique actions mapped into it.
+ */
+export function groupUpgradeDiffByCost(
+  slots: readonly UpgradeDiffSlot[],
+  actions: readonly UpgradeAction[],
+): UpgradeDiffGroup[] {
+  const changedByKey = new Map<string, UpgradeDiffGroupEntry>();
+  for (const slot of slots) {
+    for (const field of slot.fields) {
+      if (field.status === 'unchanged') continue;
+      if (!changedByKey.has(field.key)) {
+        changedByKey.set(field.key, { slotKey: slot.key, slotLabel: slot.label, field });
+      }
+    }
+  }
+  const buckets = new Map<string, {
+    entries: Map<string, UpgradeDiffGroupEntry>;
+    actionIds: Set<string>;
+    amounts: Record<string, number>;
+  }>();
+  const ensure = (key: string) => {
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { entries: new Map(), actionIds: new Set(), amounts: {} };
+      buckets.set(key, bucket);
+    }
+    return bucket;
+  };
+  const claimed = new Set<string>();
+  for (const action of actions) {
+    const keys = diffFieldKeysForAction(action).filter((key) => changedByKey.has(key));
+    if (keys.length === 0) continue;
+    const costKeys = actionCostKeys(action);
+    for (const costKey of costKeys) {
+      const bucket = ensure(costKey);
+      for (const key of keys) {
+        const entry = changedByKey.get(key)!;
+        bucket.entries.set(key, entry);
+        claimed.add(key);
+      }
+      if (!bucket.actionIds.has(action.id)) {
+        bucket.actionIds.add(action.id);
+        if (DIFF_COST_DEFS.some((d) => d.key === costKey)) {
+          const value = (action.cost as unknown as Record<string, unknown>)[costKey];
+          if (typeof value === 'number' && Number.isFinite(value)) {
+            bucket.amounts[costKey] = (bucket.amounts[costKey] ?? 0) + value;
+          }
+        }
+      }
+    }
+  }
+  for (const [key, entry] of changedByKey) {
+    if (claimed.has(key)) continue;
+    ensure('other').entries.set(key, entry);
+  }
+  const groups: UpgradeDiffGroup[] = [];
+  for (const key of DIFF_COST_ORDER) {
+    const bucket = buckets.get(key);
+    if (!bucket || bucket.entries.size === 0) continue;
+    const entries = [...bucket.entries.values()];
+    const costKeys: string[] = [];
+    const parts: string[] = [];
+    for (const def of DIFF_COST_DEFS) {
+      const amount = bucket.amounts[def.key];
+      if (amount && amount > 0) {
+        costKeys.push(def.key);
+        parts.push(`${Math.round(amount).toLocaleString('en-US')} ${def.label.toLowerCase()}`);
+      }
+    }
+    groups.push({
+      key,
+      label: DIFF_COST_LABELS[key] ?? key,
+      changed: entries.length,
+      total: entries.length,
+      entries,
+      costText: parts.join(' · ') || (key === 'unpriced' ? 'Cost not modeled' : undefined),
+      costKeys,
+    });
+  }
+  return groups;
+}
+
 function teamFieldKeyForCategory(category: UpgradeCategory): string | null {
   switch (category) {
     case 'specialization': return 'team:specialization';

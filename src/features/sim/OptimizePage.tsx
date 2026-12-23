@@ -1,28 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, FlaskConical, Info, Pencil, Square,
+  AlertTriangle, ArrowLeft, CheckCircle2, FlaskConical, Info, Pencil, Play, RotateCcw, Square,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds } from '../../lib/store';
-import { useOptimizeJobs } from '../../lib/optimizeJobs';
+import { subscribeOptimizerDataCleared, useOptimizeJobs } from '../../lib/optimizeJobs';
 import type { OptimizeJob } from '../../lib/optimizeJobsCore';
 import { loadSimOptions } from '../../lib/sim/settings';
-import { classColor } from '../../lib/format';
 import { ARCHETYPE_IDS, archetypeCreatureIds, resolveCandidatePool, type CandidateMode } from '../../lib/sim/candidatePools';
 import { STAGE_META, STAGE_PRESET_IDS, isStagePresetId } from '../../lib/stagePresets';
 import { evaluateBuild } from '../../lib/sim/evaluate';
 import {
-  DEFAULT_GOALS, FUSION_POLICIES, OPTIMIZER_MOVES,
+  FUSION_POLICIES, OPTIMIZER_MOVES,
   type FusionPolicy, type OptimizerMove, type SimOptions, type SimResult,
 } from '../../lib/sim/types';
 import {
-  DEFAULT_CONTROL_WEIGHT, EMPTY_OPTIMIZER_CONSTRAINTS, GEAR_POLICIES, LOCK_ROWS, PARTNER_POOL_SCOPES,
-  normalizeGoals,
+  EMPTY_OPTIMIZER_CONSTRAINTS, GEAR_POLICIES, PARTNER_POOL_SCOPES, normalizeGoals,
   type GearPolicy, type OptimizeConfig, type OptimizerCandidateResultV2, type OptimizerConstraintsExtended,
-  type OptimizerGearCaps, type OptimizerGoalWeights, type OptimizerRequestInput, type OptimizerResultV2,
-  type OptimizerSlotLocks, type PartnerPoolScope,
+  type OptimizerGearCaps, type OptimizerGoalWeights, type OptimizerRequestInput, type PartnerPoolScope,
 } from '../../lib/sim/optimizerTypes';
 import { defaultOptimizeConfig, resolveOptimizerGearCaps } from '../../lib/sim/optimizer';
 import { buildSaveAndCompareNavigation, buildOptimizedCopy as makeOptimizedCopy } from '../../lib/sim/optimizerOutput';
@@ -39,52 +35,23 @@ import { SimSettingsPanel } from '../sim/SimSettingsPanel';
 import { CandidatePoolModal, buildCreaturePoolIds } from './CandidatePoolModal';
 import { CreatureSprite, EmptyState } from '../../components/ui';
 import { Accordion, EmptyDiorama } from '../../components/obsidian';
-import { ScryingRing } from '../../components/Motion';
 import { ReplayModal } from './replay';
-import { ScryingOrb } from './optimize/OptimizeOrb';
+import { OptimizeLiveStage } from './optimize/OptimizeLiveStage';
 import { OptimizeResultPanel } from './optimize/OptimizeResultPanel';
+import { InfoTip } from '../../components/InfoTip';
+import {
+  ALL_MOVES_OFF, ALL_MOVES_ON, GOAL_DEFS, GOAL_PRESETS, LOCK_KEYS, MAX_RD,
+  advancedSummary, enabledMoveCount, goalPresetLabel, goalWeightEntries,
+  isV2Result, mergeRestoredConfig, normName, normalizeConstraints, normalizeLocks,
+  optimizeConfigKey, readGearPolicyRouteState, requestSignature,
+} from './optimize/optimizeConfig';
 import {
   fmtInt, fmtPct, fusionPolicyLabel, gearCapsSummary, replayBenchmarkSpec, replayCacheKey,
   replayOptionsFor, type ReplayBenchmark, type ResultSnapshot,
 } from './optimize/optimizeUi';
+import { shouldShowEmptyPlaceholder } from './optimize/optimizeResultModel';
 import '../sim/sim.css';
 import './optimize.css';
-
-const MAX_RD = 600;
-
-const GOAL_DEFS: { id: keyof OptimizerGoalWeights; label: string; hint: string }[] = [
-  { id: 'damage', label: 'Dummy damage', hint: 'Training Dummy expected damage vs the starting build (offense component).' },
-  { id: 'ttk', label: 'Dummy kill speed', hint: 'Training Dummy time-to-kill over the snapshot horizon.' },
-  { id: 'speed', label: 'Dummy speed', hint: 'Average party Speed and acting first, scored against a level-based reference.' },
-  { id: 'survivability', label: 'Enemy survival', hint: 'Enemy-attack benchmark: team HP remaining after real enemies attack across turns.' },
-  { id: 'control', label: 'Enemy control', hint: 'Enemy-attack benchmark: debuffs applied, triggers, dodges, resurrections and minions (log-scaled).' },
-  { id: 'consistency', label: 'Enemy reliability', hint: 'Enemy-attack benchmark: worst-case floor relative to expected.' },
-  { id: 'acquisition', label: 'Acquisition cost', hint: 'Soft acquisition cost only (requires soft cost scoring).' },
-];
-
-interface GoalPresetDef {
-  id: string;
-  label: string;
-  weights: OptimizerGoalWeights;
-  softCost: boolean;
-  hardRd: boolean;
-}
-
-const GOAL_PRESETS: GoalPresetDef[] = [
-  { id: 'balanced', label: 'Balanced', weights: { ...DEFAULT_GOALS, control: DEFAULT_CONTROL_WEIGHT }, softCost: false, hardRd: false },
-  { id: 'damage', label: 'Max damage', weights: { damage: 10, ttk: 4, survivability: 1, consistency: 1, speed: 1, acquisition: 0, control: 2 }, softCost: false, hardRd: false },
-  { id: 'safe', label: 'Safe', weights: { damage: 4, ttk: 2, survivability: 9, consistency: 5, speed: 1, acquisition: 0, control: 5 }, softCost: false, hardRd: false },
-  { id: 'control', label: 'Control', weights: { damage: 4, ttk: 2, survivability: 5, consistency: 4, speed: 1, acquisition: 0, control: 9 }, softCost: false, hardRd: false },
-  { id: 'budget', label: 'Budget', weights: { damage: 5, ttk: 3, survivability: 4, consistency: 2, speed: 1, acquisition: 7, control: 3 }, softCost: true, hardRd: true },
-];
-
-const ALL_MOVES_ON: Record<OptimizerMove, boolean> = {
-  roster: true, fusions: true, order: true, traits: true, gems: true, artifacts: true, relics: true, perks: true, cards: true,
-};
-const ALL_MOVES_OFF: Record<OptimizerMove, boolean> = {
-  roster: false, fusions: false, order: false, traits: false, gems: false, artifacts: false, relics: false, perks: false, cards: false,
-};
-const LOCK_KEYS = LOCK_ROWS.map((r) => r.key);
 
 interface ReplayOpenState {
   benchmark: ReplayBenchmark;
@@ -94,134 +61,37 @@ interface ReplayOpenState {
   scenarioLabel: string;
 }
 
-function normName(value: string | null | undefined): string {
-  return (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
-function normalizeConstraints(raw: Partial<OptimizerConstraintsExtended> | undefined): OptimizerConstraintsExtended {
-  const base = { ...EMPTY_OPTIMIZER_CONSTRAINTS };
-  if (!raw) return base;
-  for (const key of Object.keys(base) as (keyof OptimizerConstraintsExtended)[]) {
-    if (key === 'maxAcquisitionCost') {
-      base.maxAcquisitionCost = typeof raw.maxAcquisitionCost === 'number' ? raw.maxAcquisitionCost : null;
-    } else if (Array.isArray(raw[key])) {
-      (base[key] as string[]) = (raw[key] as string[]).filter((x): x is string => typeof x === 'string');
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState<boolean>(() => (
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
+  ));
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const apply = () => setReduced(mq.matches);
+    apply();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', apply);
+      return () => mq.removeEventListener('change', apply);
     }
-  }
-  return base;
+    mq.addListener(apply);
+    return () => mq.removeListener(apply);
+  }, []);
+  return reduced;
 }
 
-function normalizeLocks(raw: Partial<OptimizerSlotLocks> | undefined): OptimizerSlotLocks {
-  const out: OptimizerSlotLocks = {};
-  for (const key of LOCK_KEYS) {
-    const arr = raw?.[key];
-    if (Array.isArray(arr)) out[key] = Array.from({ length: 6 }, (_, i) => arr[i] === true);
-  }
-  return out;
+function liveJobsForBuild(jobs: OptimizeJob[], buildId: string): OptimizeJob[] {
+  return jobs.filter((j) => j.buildId === buildId
+    && (j.status === 'running' || j.status === 'queued' || j.status === 'paused'));
 }
 
-function mergeRestoredConfig(base: OptimizeConfig, raw: OptimizeConfig | null): OptimizeConfig {
-  if (!raw) return base;
-  try {
-    const goals = normalizeGoals(raw.goals);
-    const moves: Record<string, boolean> = { ...base.moves };
-    for (const m of OPTIMIZER_MOVES) moves[m.id] = raw.moves?.[m.id] !== false;
-    const rawCaps = raw.gearCaps && typeof raw.gearCaps === 'object'
-      ? raw.gearCaps
-      : (raw.stageCaps && typeof raw.stageCaps === 'object' ? raw.stageCaps : null);
-    return {
-      ...base,
-      sim: raw.sim && typeof raw.sim === 'object' ? { ...base.sim, ...raw.sim } : base.sim,
-      goals,
-      preset: typeof raw.preset === 'string' ? raw.preset : base.preset,
-      moves,
-      fusionPolicy: FUSION_POLICIES.some((p) => p.id === raw.fusionPolicy) ? raw.fusionPolicy : base.fusionPolicy,
-      gearPolicy: raw.gearPolicy === 'upgrade' || raw.gearPolicy === 'keep' ? raw.gearPolicy : 'free',
-      partnerPoolScope: raw.partnerPoolScope === 'any' || raw.partnerPoolScope === 'current' ? raw.partnerPoolScope : 'same',
-      candidateMode: typeof raw.candidateMode === 'string' ? raw.candidateMode : base.candidateMode,
-      customPoolIds: Array.isArray(raw.customPoolIds) ? raw.customPoolIds.filter((x): x is string => typeof x === 'string') : [],
-      specMode: raw.specMode === 'choose' ? 'choose' : 'lock',
-      allowedSpecIds: Array.isArray(raw.allowedSpecIds) ? raw.allowedSpecIds.filter((x): x is string => typeof x === 'string') : null,
-      softCost: !!raw.softCost,
-      hardRdEnabled: !!raw.hardRdEnabled,
-      hardRd: Number.isFinite(raw.hardRd) ? Math.max(1, Math.min(MAX_RD, Math.round(raw.hardRd))) : base.hardRd,
-      maxCostEnabled: !!raw.maxCostEnabled,
-      maxCost: Number.isFinite(raw.maxCost) ? Math.max(0, Math.round(raw.maxCost)) : base.maxCost,
-      constraints: normalizeConstraints(raw.constraints),
-      locks: normalizeLocks(raw.locks),
-      stageId: isStagePresetId(raw.stageId) ? raw.stageId : (base.stageId ?? null),
-      gearCaps: rawCaps ? { ...rawCaps } : (base.gearCaps ?? null),
-    };
-  } catch {
-    return base;
-  }
-}
-
-function readGearPolicyRouteState(state: unknown): { policy: GearPolicy; fromCompare: boolean } | null {
-  if (!state || typeof state !== 'object') return null;
-  const s = state as { preselectGearPolicy?: unknown; gearPolicy?: unknown; from?: unknown };
-  const value = s.preselectGearPolicy ?? s.gearPolicy;
-  if (value !== 'free' && value !== 'upgrade' && value !== 'keep') return null;
-  return { policy: value, fromCompare: s.from === 'compare' };
-}
-
-function requestSignature(req: OptimizerRequestInput): string {
-  return JSON.stringify({
-    build: req.build,
-    sim: req.sim,
-    goals: normalizeGoals(req.goals),
-    acquisition: req.acquisition,
-    moves: req.moves,
-    specMode: req.specMode,
-    fusionPolicy: req.fusionPolicy ?? 'prefer',
-    candidateMode: req.candidateMode,
-    customPoolIds: req.candidateMode === 'custom' ? [...(req.customPoolIds ?? [])].sort() : [],
-    requiredCreatureNames: [...req.requiredCreatureNames].sort(),
-    bannedCreatureNames: [...req.bannedCreatureNames].sort(),
-    requiredTraitNames: [...req.requiredTraitNames].sort(),
-    bannedTraitNames: [...req.bannedTraitNames].sort(),
-    constraints: req.constraints,
-    gearPolicy: req.gearPolicy ?? 'free',
-    partnerPoolScope: req.partnerPoolScope ?? 'same',
-    locks: req.locks ?? {},
-    allowedSpecIds: req.specMode === 'choose' && Array.isArray(req.allowedSpecIds) ? [...req.allowedSpecIds].sort() : null,
-    ...(req.stageId ? { stageId: req.stageId } : {}),
-    ...(req.gearCaps ? { gearCaps: req.gearCaps } : {}),
-  });
-}
-
-/** Stable key for skipping the auto-save immediately after clearing a build override. */
-function optimizeConfigKey(config: OptimizeConfig): string {
-  return JSON.stringify([
-    config.version,
-    config.sim,
-    config.goals,
-    config.preset,
-    config.moves,
-    config.fusionPolicy,
-    config.gearPolicy,
-    config.partnerPoolScope,
-    config.candidateMode,
-    config.customPoolIds,
-    config.specMode,
-    config.allowedSpecIds,
-    config.softCost,
-    config.hardRdEnabled,
-    config.hardRd,
-    config.maxCostEnabled,
-    config.maxCost,
-    config.constraints,
-    config.locks,
-    config.stageId,
-    config.gearCaps,
-  ]);
-}
-
-function isV2Result(result: unknown): result is OptimizerResultV2 {
-  if (!result || typeof result !== 'object') return false;
-  const r = result as Partial<OptimizerResultV2>;
-  return !!r.best && typeof r.best === 'object' && !!r.best.benchmarks?.dummy && !!r.best.benchmarks?.enemy
-    && !!r.benchmarks?.enemy && !!r.enemyBenchmarkOptions && !!r.dummyBenchmarkOptions;
+function pickActiveJob(live: OptimizeJob[]): OptimizeJob | null {
+  return live.find((j) => j.status === 'running')
+    ?? live.find((j) => j.status === 'paused')
+    ?? live[0]
+    ?? null;
 }
 
 export function OptimizePage() {
@@ -252,7 +122,8 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const { builds, importBuild } = useBuilds();
   const navigate = useNavigate();
   const location = useLocation();
-  const { jobs, startJob, cancelJob, dismissBuildTerminal } = useOptimizeJobs();
+  const { jobs, startJob, resumeJob, cancelJob, dismissBuildTerminal } = useOptimizeJobs();
+  const reducedMotion = usePrefersReducedMotion();
 
   const initialConfig = useMemo(() => {
     const base = defaultOptimizeConfig(loadSimOptions(), build, data);
@@ -282,7 +153,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const [maxCostEnabled, setMaxCostEnabled] = useState(initialConfig.maxCostEnabled);
   const [maxCost, setMaxCost] = useState(initialConfig.maxCost);
   const [constraints, setConstraints] = useState<OptimizerConstraintsExtended>(() => normalizeConstraints(initialConfig.constraints));
-  const [locks, setLocks] = useState<OptimizerSlotLocks>(() => normalizeLocks(initialConfig.locks));
+  const [locks, setLocks] = useState(() => normalizeLocks(initialConfig.locks));
   const [stageId, setStageId] = useState<StagePresetId | null>(() => (isStagePresetId(initialConfig.stageId) ? initialConfig.stageId : null));
   const [gearCaps, setGearCaps] = useState<OptimizerGearCaps | null>(() => (initialConfig.gearCaps ? { ...initialConfig.gearCaps } : null));
 
@@ -322,15 +193,17 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const [pins, setPins] = useState<Set<string>>(() => new Set(initialPersisted.pins));
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [mobilePane, setMobilePane] = useState<'setup' | 'results'>(() => (
+    initialPersisted.snapshot
+    || jobs.some((j) => j.buildId === build.id && (j.status === 'running' || j.status === 'paused' || j.status === 'queued'))
+      ? 'results'
+      : 'setup'
+  ));
 
-  const liveJobsForBuild = useMemo(
-    () => jobs.filter((j) => j.buildId === build.id && (j.status === 'running' || j.status === 'queued')),
-    [jobs, build.id],
-  );
-  const activeJobForBuild: OptimizeJob | null = liveJobsForBuild.length > 0
-    ? liveJobsForBuild[liveJobsForBuild.length - 1]
-    : null;
+  const liveJobs = useMemo(() => liveJobsForBuild(jobs, build.id), [jobs, build.id]);
+  const activeJobForBuild: OptimizeJob | null = pickActiveJob(liveJobs);
   const running = activeJobForBuild?.status === 'running';
+  const pausedForBuild = activeJobForBuild?.status === 'paused';
   const queuedForBuild = activeJobForBuild?.status === 'queued';
   const progress = activeJobForBuild?.progress ?? null;
 
@@ -361,6 +234,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const skipSaveRef = useRef(true);
   const skipSaveKeyRef = useRef<string | null>(null);
   const skipPersistRef = useRef(true);
+  const suppressPersistRef = useRef(false);
   const persistTimerRef = useRef<number | null>(null);
   const routeStateKeyRef = useRef<string | null>(null);
 
@@ -370,10 +244,24 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   }, []);
 
   useEffect(() => {
-    if (!notice) return;
+    if (!notice) return undefined;
     const t = window.setTimeout(() => setNotice(null), 4200);
     return () => window.clearTimeout(t);
   }, [notice]);
+
+  // Data tools clear: drop in-memory results/pins and stop any pending debounced re-persist.
+  useEffect(() => subscribeOptimizerDataCleared(() => {
+    if (persistTimerRef.current != null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    suppressPersistRef.current = true;
+    setSnapshot(null);
+    setSelected(null);
+    setPins(new Set());
+    setError(null);
+    setNotice('Optimizer results cleared.');
+  }), []);
 
   // Compare's "Optimize · Upgrade existing" link passes { preselectGearPolicy: 'upgrade', from: 'compare' }.
   // Consume it once per history entry (clear the route state so later navigation/reload stays untouched).
@@ -418,13 +306,14 @@ function OptimizeWorkspace({ build }: { build: Build }) {
 
   useEffect(() => {
     if (!running || !isStackedViewport) return undefined;
+    setMobilePane('results');
     const el = resultsRef.current;
     if (!el) return undefined;
     const t = window.setTimeout(() => {
-      try { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { el.scrollIntoView(); }
+      try { el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' }); } catch { el.scrollIntoView(); }
     }, 40);
     return () => window.clearTimeout(t);
-  }, [running, isStackedViewport]);
+  }, [running, isStackedViewport, reducedMotion]);
 
   // Local-only simulator settings: Optimize never silently overwrites global SimOptions.
   const setSimOptions = (next: SimOptions) => { setSim(next); };
@@ -477,7 +366,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const canRun = livePool.creatures.length > 0 && (hasBuildCreatures || candidateMode !== 'build') && !allowedSpecsEmpty;
   const runBlockReason = !canRun
     ? (allowedSpecsEmpty
-      ? 'Choose at least one allowed specialization in Advanced details or switch Specialization to Lock.'
+      ? 'Choose at least one allowed specialization in Advanced setup or switch Specialization to Lock.'
       : livePool.creatures.length === 0
         ? 'No eligible creatures in this pool after filters. Adjust the pool, hard RD, bans or required lists.'
         : 'Add a creature in Edit or choose another creature pool.')
@@ -487,7 +376,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     ? index.specById.get(build.specializationId)?.name ?? 'current spec'
     : null;
 
-  const enabledMoves = OPTIMIZER_MOVES.filter((m) => moves[m.id]).length;
+  const enabledMoves = enabledMoveCount(moves);
   const constraintTotal = (Object.keys(EMPTY_OPTIMIZER_CONSTRAINTS) as (keyof OptimizerConstraintsExtended)[])
     .filter((k) => k !== 'maxAcquisitionCost')
     .reduce((n, k) => n + ((constraints[k] as string[] | undefined)?.length ?? 0), 0);
@@ -541,8 +430,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     saveOptimizeConfig(build.id, currentConfig);
   }, [build.id, currentConfig, currentConfigKey]);
 
-  // Background job completion/error events for this build (including jobs started from other pages
-  // or still running when this page mounts). A completing job auto-displays its merged result.
+  // Background job completion/error events for this build (including jobs still running when this page mounts).
   useEffect(() => {
     const seen = seenTerminalRef.current;
     if (!seen) return;
@@ -564,16 +452,18 @@ function OptimizeWorkspace({ build }: { build: Build }) {
         });
         setSelected(job.result.best);
         setError(null);
+        if (isStackedViewport) setMobilePane('results');
       } else if (job.status === 'error') {
         setError(job.error ?? 'Optimizer failed.');
       }
     }
-  }, [jobs, build.id]);
+  }, [jobs, build.id, isStackedViewport]);
 
-  // Debounced selected candidate + pins persistence (avoid full-result stringify every render).
+  // Debounced selected candidate + pins persistence.
   const pinsKey = useMemo(() => [...pins].sort().join('\u0001'), [pins]);
   useEffect(() => {
     if (skipPersistRef.current) { skipPersistRef.current = false; return undefined; }
+    if (suppressPersistRef.current) { suppressPersistRef.current = false; return undefined; }
     if (persistTimerRef.current != null) window.clearTimeout(persistTimerRef.current);
     persistTimerRef.current = window.setTimeout(() => {
       persistTimerRef.current = null;
@@ -711,6 +601,11 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     setNotice('Optimizer config reset to global defaults (build override cleared; saved results kept).');
   };
   const handleClearSavedResults = () => {
+    if (persistTimerRef.current != null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    suppressPersistRef.current = true;
     clearOptimizeResultState(build.id);
     dismissBuildTerminal(build.id);
     setSnapshot(null);
@@ -726,14 +621,13 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     if (activeJobForBuild || !canRun) return;
     const req = makeRequest();
     const reqKey = requestSignature(req);
-    const presetLabel = preset === 'custom'
-      ? 'Custom weights'
-      : GOAL_PRESETS.find((p) => p.id === preset)?.label ?? 'Custom weights';
+    const presetLabel = goalPresetLabel(preset);
     const movesSummary = OPTIMIZER_MOVES.filter((m) => req.moves[m.id]).map((m) => m.label).join(', ') || 'none';
     const poolLabel = livePool.poolLabel;
 
     setError(null);
     setNotice(null);
+    if (isStackedViewport) setMobilePane('results');
     const started = startJob({
       buildId: build.id,
       buildName: build.name || 'Build',
@@ -745,9 +639,18 @@ function OptimizeWorkspace({ build }: { build: Build }) {
       poolLabel,
     });
     if (started.deduped) {
-      setNotice(started.job.status === 'running'
+      setNotice(started.job.status === 'running' || started.job.status === 'paused'
         ? 'This optimizer run is already active.'
         : 'This optimizer run is already queued.');
+    }
+  };
+
+  const resume = () => {
+    if (!activeJobForBuild || activeJobForBuild.status !== 'paused') return;
+    const resumed = resumeJob(activeJobForBuild.id);
+    if (resumed) {
+      setNotice('Optimizer resumed.');
+      if (isStackedViewport) setMobilePane('results');
     }
   };
 
@@ -841,7 +744,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     if (!snapshot) return;
     const copy = buildOptimizedCopy(candidate, snapshot);
     const created = importBuild(copy);
-    setNotice(`Saved “${created.name}” to Saved builds — original untouched. (Snapshot settings stay with this result and Compare links; global SimOptions were not overwritten.)`);
+    setNotice(`Saved “${created.name}” to Saved builds — original untouched. (Snapshot settings stay with this result.)`);
   };
 
   const downloadJson = (candidate: OptimizerCandidateResultV2) => {
@@ -881,8 +784,6 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     if (!snapshot) return;
     const copy = buildOptimizedCopy(candidate, snapshot, made);
     const created = importBuild(copy);
-    // Compare opens in the snapshot enemy-attack benchmark settings (no global SimOptions mutation),
-    // with the auto scenario set (current link scenario first + Dummy, Enemy attack and auto library pick).
     const nav = buildSaveAndCompareNavigation({ optimizedCopy: created, made, result: snapshot.result, data, index });
     navigate(nav.path);
   };
@@ -892,17 +793,25 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     ? (selected && (selected === snap.result.best || snap.result.alternatives.includes(selected)) ? selected : snap.result.best)
     : null;
   const pct = Math.max(0, Math.min(100, Math.round(progress?.pct ?? 0)));
-  const progressPhase = progress?.phase ?? (queuedForBuild ? 'Queued' : 'Starting worker');
+  const progressPhase = pausedForBuild
+    ? 'Paused'
+    : queuedForBuild
+      ? 'Queued'
+      : progress?.phase ?? 'Starting worker';
   const workerLoading = running && (!progress || progress.phase === 'Starting worker');
   const activeJobVisible = activeJobForBuild != null;
-  const orbNote = queuedForBuild
-    ? 'Queued behind the active optimizer job — starts automatically when it finishes. Runs continue while you navigate.'
-    : workerLoading
-      ? 'Loading simulator data in background workers (first run only). Runs continue while you navigate to other pages.'
-      : 'Runs continue while you navigate to other pages. Cancel any time.';
-  const presetLabel = preset === 'custom'
-    ? 'Custom weights'
-    : GOAL_PRESETS.find((p) => p.id === preset)?.label ?? 'Custom weights';
+  const orbNote = pausedForBuild
+    ? 'Paused after reload — resume restarts the search or cancel it. Progress details from before reload are kept for reference.'
+    : queuedForBuild
+      ? 'Queued behind the active optimizer job — starts automatically when it finishes. Runs continue while you navigate.'
+      : workerLoading
+        ? 'Loading simulator data in background workers (first run only). Runs continue while you navigate to other pages.'
+        : 'Runs continue while you navigate to other pages. Cancel any time.';
+  const presetLabel = goalPresetLabel(preset);
+  const weightEntries = goalWeightEntries(goals);
+  const fusionPolicyDef = FUSION_POLICIES.find((p) => p.id === fusionPolicy);
+  const gearPolicyDef = GEAR_POLICIES.find((p) => p.id === gearPolicy);
+  const partnerPoolDef = PARTNER_POOL_SCOPES.find((p) => p.id === partnerPoolScope);
 
   const placeholderSprites = useMemo(() => build.party.map((slot) => {
     if (!slot.creatureId) return null;
@@ -911,14 +820,29 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     return <CreatureSprite key={slot.id} name={c.name} sprite={c.sprite} klass={c.klass} size="sm" />;
   }), [build.party, index]);
 
-  const orbTint = useMemo(() => {
-    for (const slot of build.party) {
-      if (!slot.creatureId) continue;
-      const c = index.creatureById.get(slot.creatureId);
-      if (c?.klass) return classColor(c.klass);
-    }
-    return null;
-  }, [build.party, index]);
+  const hasMobileSwitch = isStackedViewport && (activeJobVisible || !!snap);
+  const configHidden = hasMobileSwitch && mobilePane === 'results';
+  const resultsHidden = hasMobileSwitch && mobilePane === 'setup';
+  const showPlaceholder = shouldShowEmptyPlaceholder(!!snap, activeJobVisible);
+  const advancedMeta = advancedSummary({
+    sim: { level: sim.level, realmDepth: sim.realmDepth },
+    gearPolicy: gearPolicyLabel,
+    partnerPoolScope,
+    fusePolicy: fusionPolicy,
+    hardRdEnabled,
+    hardRd,
+    stageId,
+    partnerLabel: partnerScopeLabel,
+    fuseLabel: fusionPolicyLabel(fusionPolicy),
+  });
+  const liveStageRequest = activeJobForBuild?.request ?? snap?.request ?? null;
+  const liveStageResult = snap?.result ?? null;
+  const liveStageBuild = liveStageRequest?.build ?? build;
+  const liveStageDetail = pausedForBuild
+    ? 'Interrupted by reload — resume or cancel.'
+    : queuedForBuild
+      ? 'Waiting for the active optimizer job to finish.'
+      : progress?.detail;
 
   return (
     <div className="optimize-page">
@@ -926,65 +850,25 @@ function OptimizeWorkspace({ build }: { build: Build }) {
       <div className="sim-page">
         <div className="opt-runbar" role="region" aria-label="Optimizer run bar">
           <div className="opt-runbar-grid">
-            <button
-              type="button"
-              className={`opt-pool-card${livePool.creatures.length === 0 ? ' is-warn' : ''}`}
-              onClick={() => openPoolModal('pool')}
-              aria-haspopup="dialog"
-              aria-label={`Creature pool, locks and rules: ${livePool.poolLabel}, ${fmtInt(livePool.eligibleCount)} eligible${extraRequired > 0 ? ` plus ${extraRequired} required` : ''}, gear policy ${gearPolicyLabel}. Open creature pool, locks and rules`}
-              title={`Creature pool, locks & rules · Gear: ${gearPolicyLabel}`}
-            >
-              <span className="opt-pool-head">
-                <span className="opt-pool-kicker">Pool · locks · rules</span>
-                <span className="opt-pool-edit"><Pencil size={10} aria-hidden="true" /> Change</span>
+            <div className="opt-run-summary">
+              <span className="opt-run-kicker">Optimize</span>
+              <span className="opt-run-goal">{presetLabel}</span>
+              <span className="opt-run-meta">
+                {livePool.poolLabel} · {fmtInt(livePool.eligibleCount)} eligible · {enabledMoves}/{OPTIMIZER_MOVES.length} moves
               </span>
-              <span className="opt-pool-line">
-                <span className="opt-pool-name">{livePool.poolLabel}</span>
-                <span className="opt-pool-meta">
-                  <strong>{fmtInt(livePool.eligibleCount)}</strong> eligible{extraRequired > 0 ? ` + ${extraRequired} req` : ''} · {fmtInt(livePool.totalCount)} statted
-                  {hardRdFilter != null ? ` · RD ≤ ${hardRdFilter}` : ''}
+            </div>
+            <div className="opt-runbar-action">
+              {!activeJobForBuild ? (
+                <button type="button" className="btn btn-primary opt-run-btn" onClick={run} disabled={!canRun}>
+                  <FlaskConical size={15} aria-hidden="true" /> Run optimizer
+                </button>
+              ) : (
+                <span className={`opt-run-status is-${activeJobForBuild.status}`} role="status">
+                  <span className="opt-run-status-dot" aria-hidden="true" />
+                  {running ? `Running · ${pct}%` : pausedForBuild ? 'Paused' : 'Queued'}
                 </span>
-              </span>
-              <span className="opt-pool-subline">
-                {(requiredTotal > 0 || bannedTotal > 0 || lockCount > 0) && (
-                  <span className="opt-pool-constraints">
-                    {requiredTotal > 0 && `${requiredTotal} required`}
-                    {requiredTotal > 0 && bannedTotal > 0 ? ' · ' : ''}
-                    {bannedTotal > 0 && `${bannedTotal} banned`}
-                    {(requiredTotal > 0 || bannedTotal > 0) && lockCount > 0 ? ' · ' : ''}
-                    {lockCount > 0 && `${lockCount} lock${lockCount === 1 ? '' : 's'}`}
-                  </span>
-                )}
-                <span className="opt-pool-gear">Gear · {gearPolicyLabel}</span>
-              </span>
-            </button>
-
-            <label className="opt-runfield opt-runfield-spec">
-              <span className="opt-runfield-label">Specialization</span>
-              <select
-                className="obs-field obs-field-sm opt-spec-select"
-                aria-label="Specialization mode"
-                value={specMode}
-                onChange={(e) => setSpecMode(e.target.value as 'lock' | 'choose')}
-              >
-                <option value="lock">{currentSpecName ? `Lock ${currentSpecName}` : 'Lock: Any spec (none)'}</option>
-                <option value="choose">Optimizer chooses ({allowedSpecIds === null ? data.specs.length : allowedSpecIds.length}/{data.specs.length})</option>
-              </select>
-            </label>
-
-            {!isStackedViewport && (
-              <div className="opt-runbar-action">
-                {!activeJobForBuild ? (
-                  <button type="button" className="btn btn-primary opt-run-btn" onClick={run} disabled={!canRun}>
-                    <FlaskConical size={15} aria-hidden="true" /> Run optimizer
-                  </button>
-                ) : (
-                  <button type="button" className="btn btn-danger opt-run-btn" onClick={cancel}>
-                    <Square size={12} aria-hidden="true" /> {queuedForBuild ? 'Cancel queued' : 'Cancel search'}
-                  </button>
-                )}
-              </div>
-            )}
+              )}
+            </div>
           </div>
           {!build.specializationId && specMode === 'lock' && (
             <div className="opt-no-spec" role="note">
@@ -1000,26 +884,35 @@ function OptimizeWorkspace({ build }: { build: Build }) {
           {runBlockReason && !activeJobForBuild && <span className="opt-run-hint" role="note">{runBlockReason}</span>}
         </div>
 
-        <div className={`opt-layout${running || snapshot ? ' has-output' : ''}`}>
-          <aside className="opt-config" aria-label="Optimizer settings">
-            <div className="opt-config-scroll">
-              <section className="opt-section opt-sim-section">
-                <div className="opt-sec-head-row">
-                  <h2>Simulation</h2>
-                  <span className="opt-sec-badge">Local snapshot</span>
-                </div>
-                <SimSettingsPanel options={sim} onChange={setSimOptions} compact showScenario={false} />
-                <p className="sim-panel-note opt-local-note" title="Settings live in Settings — changes here stay local to this build's Optimize snapshot.">
-                  Local to this Optimize snapshot — does not overwrite global SimOptions.
-                </p>
-                <p className="sim-panel-note opt-defaults-hint" title="Global Sim &amp; Optimizer defaults are edited in Settings.">
-                  Defaults live in Settings · edits here save as this build&apos;s override.
-                </p>
-              </section>
+        {hasMobileSwitch && (
+          <div className="opt-mobile-switch" role="tablist" aria-label="Optimizer view">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobilePane === 'results'}
+              className={`opt-mobile-tab${mobilePane === 'results' ? ' is-active' : ''}`}
+              onClick={() => setMobilePane('results')}
+            >
+              Results
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobilePane === 'setup'}
+              className={`opt-mobile-tab${mobilePane === 'setup' ? ' is-active' : ''}`}
+              onClick={() => setMobilePane('setup')}
+            >
+              Setup
+            </button>
+          </div>
+        )}
 
-              <section className="opt-section opt-scoring-section">
+        <div className={`opt-layout${running || snap ? ' has-output' : ''}`}>
+          <aside className="opt-config" aria-label="Optimizer settings" hidden={configHidden}>
+            <div className="opt-config-scroll">
+              <section className="opt-section opt-goal-section">
                 <div className="opt-sec-head-row">
-                  <h2>Scoring</h2>
+                  <h2>Goal</h2>
                   <span className="opt-sec-badge">{presetLabel}</span>
                 </div>
                 <div className="opt-preset-row" role="group" aria-label="Goal presets">
@@ -1035,6 +928,101 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                     </button>
                   ))}
                   {preset === 'custom' && <span className="opt-custom-tag">Custom</span>}
+                </div>
+                <p className="opt-goal-note">
+                  Presets set scoring weights.
+                  <InfoTip
+                    content="Goal presets rewrite scoring weights (and Budget enables soft cost + hard RD). Fine-tune weights and fusion policy in Scoring below."
+                    label="About goal presets"
+                    placement="bottom"
+                  />
+                </p>
+              </section>
+
+              <section className="opt-section opt-pool-section">
+                <div className="opt-sec-head-row">
+                  <h2>Candidate pool</h2>
+                  <span className="opt-sec-badge">{fmtInt(livePool.eligibleCount)} eligible</span>
+                </div>
+                <button
+                  type="button"
+                  className={`opt-pool-card${livePool.creatures.length === 0 ? ' is-warn' : ''}`}
+                  onClick={() => openPoolModal('pool')}
+                  aria-haspopup="dialog"
+                  aria-label={`Creature pool, locks and rules: ${livePool.poolLabel}, ${fmtInt(livePool.eligibleCount)} eligible${extraRequired > 0 ? ` plus ${extraRequired} required` : ''}, gear policy ${gearPolicyLabel}. Open creature pool, locks and rules`}
+                  title={`Creature pool, locks & rules · Gear: ${gearPolicyLabel}`}
+                >
+                  <span className="opt-pool-line">
+                    <span className="opt-pool-name">{livePool.poolLabel}</span>
+                    <span className="opt-pool-edit"><Pencil size={11} aria-hidden="true" /> Change</span>
+                  </span>
+                  <span className="opt-pool-meta">
+                    <strong>{fmtInt(livePool.eligibleCount)}</strong> eligible{extraRequired > 0 ? ` + ${extraRequired} req` : ''} · {fmtInt(livePool.totalCount)} statted
+                    {hardRdFilter != null ? ` · RD ≤ ${hardRdFilter}` : ''}
+                    {requiredTotal > 0 || bannedTotal > 0 || lockCount > 0 ? (
+                      <span className="opt-pool-constraints">
+                        {requiredTotal > 0 ? ` · ${requiredTotal} required` : ''}
+                        {bannedTotal > 0 ? ` · ${bannedTotal} banned` : ''}
+                        {lockCount > 0 ? ` · ${lockCount} lock${lockCount === 1 ? '' : 's'}` : ''}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="opt-pool-gear">Gear · {gearPolicyLabel}</span>
+                </button>
+                <label className="opt-field opt-runfield-spec">
+                  <span>Specialization</span>
+                  <select
+                    className="obs-field obs-field-sm opt-spec-select"
+                    aria-label="Specialization mode"
+                    value={specMode}
+                    onChange={(e) => setSpecMode(e.target.value as 'lock' | 'choose')}
+                  >
+                    <option value="lock">{currentSpecName ? `Lock ${currentSpecName}` : 'Lock: Any spec (none)'}</option>
+                    <option value="choose">Optimizer chooses ({allowedSpecIds === null ? data.specs.length : allowedSpecIds.length}/{data.specs.length})</option>
+                  </select>
+                </label>
+              </section>
+
+              <section className="opt-section opt-moves-section">
+                <div className="opt-sec-head-row">
+                  <h2>What may change</h2>
+                  <span className="opt-sec-badge">{enabledMoves}/{OPTIMIZER_MOVES.length}</span>
+                  <div className="opt-mini-actions">
+                    <button type="button" className="link-btn" onClick={() => setAllMoves(true)}>All</button>
+                    <span className="opt-mini-sep" aria-hidden="true">·</span>
+                    <button type="button" className="link-btn" onClick={() => setAllMoves(false)}>None</button>
+                  </div>
+                </div>
+                <div className="opt-moves">
+                  {OPTIMIZER_MOVES.map((m) => (
+                    <label className="opt-move" key={m.id} title={m.hint}>
+                      <input
+                        type="checkbox"
+                        checked={moves[m.id]}
+                        onChange={(e) => setMoves((prev) => ({ ...prev, [m.id]: e.target.checked }))}
+                      />
+                      <span><strong>{m.label}</strong></span>
+                    </label>
+                  ))}
+                </div>
+              </section>
+
+              <section className="opt-section opt-scoring-section">
+                <div className="opt-sec-head-row">
+                  <h2>Scoring</h2>
+                  <span className="opt-sec-badge">{presetLabel}</span>
+                  <InfoTip
+                    content="Objective = Σ weight × quality across Training Dummy and Enemy attack. Clause coverage is reported separately in results and never scored."
+                    label="About scoring"
+                    placement="bottom"
+                  />
+                </div>
+                <div className="opt-weight-summary" aria-label="Current goal weights">
+                  {weightEntries.map((entry) => (
+                    <span className="opt-weight-chip" key={entry.id} title={`${entry.label}: ${entry.value}`}>
+                      {entry.short} <strong>{entry.value}</strong>
+                    </span>
+                  ))}
                 </div>
                 <Accordion
                   className="opt-weight-acc"
@@ -1063,7 +1051,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                       </label>
                     ))}
                   </div>
-                  <p className="sim-panel-note">Custom weights combine both benchmarks; coverage is displayed separately and never scored.</p>
+                  <p className="sim-panel-note">Sliders save as custom weights for this build.</p>
                 </Accordion>
                 {Number(goals.acquisition ?? 0) > 0 && !softCost && (
                   <div className="opt-warn-line" role="note">
@@ -1093,76 +1081,63 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                       ))}
                     </select>
                   </label>
-                  <p className="sim-panel-note">{FUSION_POLICIES.find((p) => p.id === fusionPolicy)?.hint}</p>
+                  <p className="sim-panel-note">{fusionPolicyDef?.hint}</p>
                   {!moves.fusions && (
                     <p className="sim-panel-note">Fusion partners move is off — no new partners are searched; policy gating still applies to existing pairs.</p>
                   )}
                 </div>
               </section>
 
-              <section className="opt-section opt-moves-section">
-                <div className="opt-sec-head-row">
-                  <h2>What may change</h2>
-                  <div className="opt-mini-actions">
-                    <button type="button" className="link-btn" onClick={() => setAllMoves(true)}>All</button>
-                    <span className="opt-mini-sep" aria-hidden="true">·</span>
-                    <button type="button" className="link-btn" onClick={() => setAllMoves(false)}>None</button>
-                  </div>
-                </div>
-                <p className="sim-panel-note">{enabledMoves} of {OPTIMIZER_MOVES.length} move groups enabled · roster and fusion partners are separate toggles.</p>
-                <div className="opt-moves">
-                  {OPTIMIZER_MOVES.map((m) => (
-                    <label className="opt-move" key={m.id} title={m.hint}>
-                      <input
-                        type="checkbox"
-                        checked={moves[m.id]}
-                        onChange={(e) => setMoves((prev) => ({ ...prev, [m.id]: e.target.checked }))}
-                      />
-                      <span><strong>{m.label}</strong></span>
-                    </label>
-                  ))}
-                </div>
-              </section>
-
               <details className="opt-section opt-advanced obs-acc">
-                <summary title="Gear policy, partner pool, stage caps, locks, constraints, acquisition">
-                  <span className="opt-advanced-title">Advanced — gear ({gearPolicyLabel}) &amp; rules</span>
-                  <span className="opt-advanced-meta">
-                    {lockCount > 0 ? `${lockCount} lock${lockCount === 1 ? '' : 's'}` : 'No locks'}
-                    {' · '}
-                    {constraintTotal > 0 ? `${requiredTotal} req / ${bannedTotal} ban` : 'No rules'}
-                  </span>
+                <summary title="Simulation snapshot, gear policy, partner pool, stage caps, acquisition, locks & rules">
+                  <span className="opt-advanced-title">Advanced setup</span>
+                  <span className="opt-advanced-meta">{advancedMeta}</span>
                 </summary>
                 <div className="opt-advanced-body">
-                  <label className="opt-field">
-                    <span>Gear replacement policy</span>
-                    <select
-                      className="obs-field obs-field-sm"
-                      aria-label="Gear replacement policy"
-                      value={gearPolicy}
-                      onChange={(e) => setGearPolicy(e.target.value as GearPolicy)}
-                    >
-                      {GEAR_POLICIES.map((p) => (
-                        <option key={p.id} value={p.id}>{p.label}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <p className="sim-panel-note">{GEAR_POLICIES.find((p) => p.id === gearPolicy)?.hint}</p>
+                  <div className="opt-advanced-block">
+                    <div className="opt-advanced-head"><span>Simulation snapshot</span></div>
+                    <SimSettingsPanel options={sim} onChange={setSimOptions} compact showScenario={false} />
+                    <div className="opt-note-row">
+                      <p className="sim-panel-note opt-local-note">Saved with this build only — global defaults live in Settings.</p>
+                      <InfoTip
+                        content="Optimize keeps its own snapshot of simulation settings so edits here never overwrite global Sim & Optimizer defaults. Reset config returns to the Settings defaults."
+                        label="About local snapshot settings"
+                        placement="bottom"
+                      />
+                    </div>
+                  </div>
 
-                  <label className="opt-field">
-                    <span>Partner fusion pool</span>
-                    <select
-                      className="obs-field obs-field-sm"
-                      aria-label="Partner fusion pool"
-                      value={partnerPoolScope}
-                      onChange={(e) => setPartnerPoolScope(e.target.value as PartnerPoolScope)}
-                    >
-                      {PARTNER_POOL_SCOPES.map((p) => (
-                        <option key={p.id} value={p.id}>{p.label}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <p className="sim-panel-note">{PARTNER_POOL_SCOPES.find((p) => p.id === partnerPoolScope)?.hint}</p>
+                  <div className="opt-advanced-block">
+                    <label className="opt-field">
+                      <span>Gear replacement policy</span>
+                      <select
+                        className="obs-field obs-field-sm"
+                        aria-label="Gear replacement policy"
+                        value={gearPolicy}
+                        onChange={(e) => setGearPolicy(e.target.value as GearPolicy)}
+                      >
+                        {GEAR_POLICIES.map((p) => (
+                          <option key={p.id} value={p.id}>{p.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <p className="sim-panel-note">{gearPolicyDef?.hint}</p>
+
+                    <label className="opt-field">
+                      <span>Partner fusion pool</span>
+                      <select
+                        className="obs-field obs-field-sm"
+                        aria-label="Partner fusion pool"
+                        value={partnerPoolScope}
+                        onChange={(e) => setPartnerPoolScope(e.target.value as PartnerPoolScope)}
+                      >
+                        {PARTNER_POOL_SCOPES.map((p) => (
+                          <option key={p.id} value={p.id}>{p.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <p className="sim-panel-note">{partnerPoolDef?.hint}</p>
+                  </div>
 
                   <div className="opt-advanced-block">
                     <div className="opt-advanced-head">
@@ -1196,6 +1171,51 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                       </div>
                     )}
                     <p className="sim-panel-note">Stage presets apply generic planning caps; explicit gearCaps are merged over them.</p>
+                  </div>
+
+                  <div className="opt-advanced-block">
+                    <div className="opt-advanced-head"><span>Acquisition</span></div>
+                    <label className="sim-check">
+                      <input type="checkbox" checked={hardRdEnabled} onChange={(e) => onHardRdEnabledChange(e.target.checked)} />
+                      Hard filter: only creatures/gear available by RD
+                    </label>
+                    {hardRdEnabled && (
+                      <label className="opt-field opt-field-inline">
+                        <span>Maximum Realm Depth</span>
+                        <input
+                          className="obs-field obs-field-sm sim-num"
+                          type="number"
+                          min={1}
+                          max={MAX_RD}
+                          value={hardRd}
+                          onChange={(e) => onHardRdChange(Number(e.target.value))}
+                        />
+                      </label>
+                    )}
+                    <label className="sim-check">
+                      <input type="checkbox" checked={softCost} onChange={(e) => onSoftCostChange(e.target.checked)} />
+                      Soft cost score (Brimstone + Piety/5 + card counts×100)
+                    </label>
+                    <label className="sim-check">
+                      <input type="checkbox" checked={maxCostEnabled} onChange={(e) => setMaxCostEnabled(e.target.checked)} />
+                      Hard acquisition cost cap
+                    </label>
+                    {maxCostEnabled && (
+                      <label className="opt-field opt-field-inline">
+                        <span>Maximum acquisition cost</span>
+                        <input
+                          className="obs-field obs-field-sm sim-num"
+                          type="number"
+                          min={0}
+                          step={100}
+                          value={maxCost}
+                          onChange={(e) => setMaxCost(Math.max(0, Math.round(Number(e.target.value) || 0)))}
+                        />
+                      </label>
+                    )}
+                    <p className="sim-panel-note">
+                      Hard RD removes creatures unlocking above it, skips Relics below RD 65 and Anointments/Guild targets below RD 415. Cost cap is a hard constraint on estimated build cost.
+                    </p>
                   </div>
 
                   {specMode === 'choose' && (
@@ -1249,61 +1269,15 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                   </div>
 
                   <div className="opt-advanced-block">
-                    <div className="opt-advanced-head"><span>Acquisition</span></div>
-                    <label className="sim-check">
-                      <input type="checkbox" checked={hardRdEnabled} onChange={(e) => onHardRdEnabledChange(e.target.checked)} />
-                      Hard filter: only creatures/gear available by RD
-                    </label>
-                    {hardRdEnabled && (
-                      <label className="opt-field opt-field-inline">
-                        <span>Maximum Realm Depth</span>
-                        <input
-                          className="obs-field obs-field-sm sim-num"
-                          type="number"
-                          min={1}
-                          max={MAX_RD}
-                          value={hardRd}
-                          onChange={(e) => onHardRdChange(Number(e.target.value))}
-                        />
-                      </label>
-                    )}
-                    <label className="sim-check">
-                      <input type="checkbox" checked={softCost} onChange={(e) => onSoftCostChange(e.target.checked)} />
-                      Soft cost score (Brimstone + Piety/5 + card counts×100)
-                    </label>
-                    <label className="sim-check">
-                      <input type="checkbox" checked={maxCostEnabled} onChange={(e) => setMaxCostEnabled(e.target.checked)} />
-                      Hard acquisition cost cap
-                    </label>
-                    {maxCostEnabled && (
-                      <label className="opt-field opt-field-inline">
-                        <span>Maximum acquisition cost</span>
-                        <input
-                          className="obs-field obs-field-sm sim-num"
-                          type="number"
-                          min={0}
-                          step={100}
-                          value={maxCost}
-                          onChange={(e) => setMaxCost(Math.max(0, Math.round(Number(e.target.value) || 0)))}
-                        />
-                      </label>
-                    )}
-                    <p className="sim-panel-note">
-                      Hard RD removes creatures unlocking above it, skips Relics below RD 65 and Anointments/Guild targets below RD 415. Cost cap is a hard constraint on the estimated build cost.
-                    </p>
-                  </div>
-
-                  <div className="opt-advanced-block">
                     <div className="opt-advanced-head"><span>Config &amp; saved results</span></div>
                     <div className="opt-advanced-actions">
-                      <button type="button" className="btn btn-sm" onClick={handleResetConfig}>Reset config</button>
+                      <button type="button" className="btn btn-sm" onClick={handleResetConfig}>
+                        <RotateCcw size={12} aria-hidden="true" /> Reset config
+                      </button>
                       <button type="button" className="btn btn-sm" onClick={handleClearSavedResults}>Clear saved results &amp; pins</button>
                     </div>
                     <p className="sim-panel-note">
-                      Last config restores per build (reset returns to the global defaults). Results and pins auto-restore per build.
-                    </p>
-                    <p className="sim-panel-note opt-defaults-hint">
-                      Defaults live in Settings · named config presets are managed there too.
+                      Config restores per build; reset returns to the global defaults. Results and pins auto-restore per build.
                     </p>
                   </div>
                 </div>
@@ -1311,24 +1285,18 @@ function OptimizeWorkspace({ build }: { build: Build }) {
             </div>
           </aside>
 
-          <main className="opt-results" aria-live="polite" aria-busy={running} ref={resultsRef}>
-            {!snap && !running && (
+          <main className="opt-results" aria-live="polite" aria-busy={running} ref={resultsRef} hidden={resultsHidden}>
+            {showPlaceholder && (
               <div className="opt-placeholder">
                 <EmptyDiorama
                   className="opt-empty"
                   title="Run the optimizer to see ranked alternatives"
-                  line={(
-                    <>
-                      Scores both benchmarks automatically — Training Dummy (damage, kill speed, Speed) and real-enemy
-                      attack (survival, control, reliability). Coverage is reported separately and never scored.
-                    </>
-                  )}
+                  line="Scores Training Dummy and real-enemy attack benchmarks automatically."
                   sprites={placeholderSprites}
                   icon={<FlaskConical size={20} />}
                   actions={(
                     <span className="opt-empty-hint">
-                      Set the pool in the run bar, tune scoring on the left, then press <strong>Run optimizer</strong>.
-                      The original build stays untouched until you save a copy.
+                      Set a goal, pool and moves above, then press <strong>Run optimizer</strong>. The original build stays untouched until you save a copy.
                     </span>
                   )}
                 />
@@ -1336,14 +1304,25 @@ function OptimizeWorkspace({ build }: { build: Build }) {
             )}
 
             {activeJobVisible && (
-              <section className="opt-progress opt-orb-panel" role="region" aria-label="Optimizer progress">
-                <ScryingOrb pct={pct} phase={progressPhase} running={running} tint={orbTint} />
+              <section className="opt-progress opt-orb-panel opt-live-panel" role="region" aria-label="Optimizer progress">
+                <OptimizeLiveStage
+                  pct={pct}
+                  phase={progressPhase}
+                  detail={liveStageDetail}
+                  build={liveStageBuild}
+                  request={liveStageRequest}
+                  result={liveStageResult}
+                  running={running}
+                  reducedMotion={reducedMotion}
+                  poolLabel={livePool.poolLabel}
+                  data={data}
+                />
                 <div className="opt-orb-body">
                   <div className="opt-orb-head">
-                    <span className="obs-kicker">Scrying · {preset === 'custom' ? 'custom weights' : presetLabel}</span>
-                    <span className="opt-orb-pct">{queuedForBuild ? 'Queued' : `${pct}%`}</span>
+                    <span className="obs-kicker">Live stage · {presetLabel}</span>
+                    <span className="opt-orb-pct">{pausedForBuild ? 'Paused' : queuedForBuild ? 'Queued' : `${pct}%`}</span>
                   </div>
-                  <p className="opt-progress-phase">
+                  <p className="opt-progress-phase" role="status" aria-live="polite">
                     <strong>{progressPhase}</strong>{progress?.detail ? ` — ${progress.detail}` : ''}
                   </p>
                   <div
@@ -1362,8 +1341,13 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                     {snap ? ' Previous results stay below until the new run finishes.' : ''}
                   </p>
                   <div className="opt-progress-actions">
+                    {pausedForBuild && (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={resume}>
+                        <Play size={12} aria-hidden="true" /> Resume
+                      </button>
+                    )}
                     <button type="button" className="btn btn-sm btn-danger" onClick={cancel}>
-                      <Square size={12} aria-hidden="true" /> {queuedForBuild ? 'Cancel queued' : 'Cancel search'}
+                      <Square size={12} aria-hidden="true" /> {queuedForBuild ? 'Cancel queued' : pausedForBuild ? 'Cancel paused' : 'Cancel search'}
                     </button>
                   </div>
                 </div>
@@ -1403,46 +1387,6 @@ function OptimizeWorkspace({ build }: { build: Build }) {
           </main>
         </div>
       </div>
-
-      {isStackedViewport && createPortal(
-        <div className="opt-dock" role="region" aria-label="Optimizer status">
-          {activeJobVisible && (
-            <span className="opt-dock-progress" aria-hidden="true">
-              <span style={{ width: `${pct}%` }} />
-            </span>
-          )}
-          <ScryingRing
-            pct={running ? pct : queuedForBuild ? 0 : snapshot ? 100 : 0}
-            phase={running ? progressPhase : queuedForBuild ? 'Queued' : snapshot ? 'Done' : 'Idle'}
-            running={running}
-            size={34}
-            aria-hidden
-            className="opt-dock-ring"
-          />
-          <div className="opt-dock-info">
-            <strong className="opt-dock-title">
-              {running ? `Scrying… ${pct}%` : queuedForBuild ? 'Queued' : livePool.poolLabel}
-            </strong>
-            <span className="opt-dock-sub">
-              {activeJobVisible
-                ? queuedForBuild
-                  ? 'Waiting for the active optimizer job to finish.'
-                  : `${progressPhase}${progress?.detail ? ` — ${progress.detail}` : ''}`
-                : runBlockReason ?? `${presetLabel} · ${fmtInt(livePool.eligibleCount)} eligible${requiredTotal + bannedTotal > 0 ? ` · ${requiredTotal} req / ${bannedTotal} ban` : ''}${lockCount > 0 ? ` · ${lockCount} lock` : ''}`}
-            </span>
-          </div>
-          {!activeJobForBuild ? (
-            <button type="button" className="btn btn-primary opt-run-btn opt-dock-run" onClick={run} disabled={!canRun}>
-              <FlaskConical size={14} aria-hidden="true" /> Run optimizer
-            </button>
-          ) : (
-            <button type="button" className="btn btn-danger opt-run-btn opt-dock-run" onClick={cancel}>
-              <Square size={12} aria-hidden="true" /> {queuedForBuild ? 'Cancel queued' : 'Cancel search'}
-            </button>
-          )}
-        </div>,
-        document.body,
-      )}
 
       <CandidatePoolModal
         open={poolOpen}

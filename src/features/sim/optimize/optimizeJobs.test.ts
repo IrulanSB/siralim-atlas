@@ -1,9 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  aggregateTaskProgress, OptimizeJobStore, persistJobResult, startingProgress, jobDedupeKey,
-  type OptimizeJobInput, type VariantTaskProgress,
+  aggregateTaskProgress, clearPersistedOptimizeJobs, loadPersistedOptimizeJobs, normalizePersistedJobs,
+  OptimizeJobStore, OPTIMIZE_JOBS_KEY, persistJobResult, savePersistedOptimizeJobs, startingProgress,
+  jobDedupeKey,
+  type OptimizeJob, type OptimizeJobInput, type VariantTaskProgress,
 } from '../../../lib/optimizeJobsCore';
-import { createMemoryStorage, loadOptimizeResultState } from '../../../lib/optimizeStore';
+import { cancelAllAndClearOptimizerData, subscribeOptimizerDataCleared } from '../../../lib/optimizeJobs';
+import {
+  createMemoryStorage, loadOptimizeResultState, OPTIMIZE_CONFIG_GLOBAL_KEY,
+  OPTIMIZE_RESULT_BUILD_PREFIX, OPTIMIZE_RESULT_GLOBAL_KEY,
+} from '../../../lib/optimizeStore';
 import { mergeOptimizerResults } from '../../../lib/sim/optimizer';
 import type { OptimizerCandidateResultV2, OptimizerResultV2 } from '../../../lib/sim/optimizerTypes';
 
@@ -143,6 +149,160 @@ describe('OptimizeJobStore', () => {
     expect(snap.jobs).toHaveLength(8);
     expect(snap.jobs.map((j) => j.buildId)).toEqual(['b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9', 'b10']);
     expect(snap.activeJobId).toBeNull();
+  });
+
+  it('persists queue/running/finished jobs and restores interrupted running jobs as paused (never auto-resumed)', () => {
+    const storage = createMemoryStorage();
+    const first = new OptimizeJobStore({ now: () => 1000, storage, storageKey: OPTIMIZE_JOBS_KEY });
+    const running = first.start(jobInput('b1', 'run-key'));
+    first.setProgress(running.job.id, { phase: 'Searching Artifacts', pct: 45, detail: 'slot 2' });
+    const queued = first.start(jobInput('b2', 'queued-key'));
+    expect(first.getSnapshot().jobs.map((j) => j.status)).toEqual(['running', 'queued']);
+    expect(storage.getItem(OPTIMIZE_JOBS_KEY)).toBeTruthy();
+
+    // Simulated reload: restored running job becomes paused with its last progress; queued stays queued.
+    const restored = new OptimizeJobStore({ now: () => 5000, storage, storageKey: OPTIMIZE_JOBS_KEY, restore: true });
+    const snap = restored.getSnapshot();
+    expect(snap.jobs).toHaveLength(2);
+    expect(snap.jobs.some((j) => j.status === 'running')).toBe(false);
+    expect(snap.activeJobId).toBe(running.job.id);
+    const restoredRunning = snap.jobs.find((j) => j.id === running.job.id)!;
+    expect(restoredRunning.status).toBe('paused');
+    expect(restoredRunning.progress).toEqual({ phase: 'Searching Artifacts', pct: 45, detail: 'slot 2' });
+    expect(restoredRunning.result).toBeUndefined();
+    const restoredQueued = snap.jobs.find((j) => j.id === queued.job.id)!;
+    expect(restoredQueued.status).toBe('queued');
+
+    // A deduped start while paused does not spawn a new run.
+    const dup = restored.start(jobInput('b1', 'run-key'));
+    expect(dup.deduped).toBe(true);
+    expect(dup.job.status).toBe('paused');
+
+    // Resume explicitly restarts the paused job; queued jobs wait behind it.
+    const resumed = restored.resume(running.job.id);
+    expect(resumed?.status).toBe('running');
+    expect(resumed?.progress).toEqual(startingProgress());
+    expect(restored.getSnapshot().jobs.find((j) => j.id === queued.job.id)?.status).toBe('queued');
+
+    // A new ID continues past restored IDs (no collision).
+    const next = restored.start(jobInput('b3', 'next-key'));
+    expect(next.job.id).not.toBe(running.job.id);
+    expect(next.job.id).not.toBe(queued.job.id);
+    expect(next.job.status).toBe('queued');
+  });
+
+  it('restores finished done/error/cancelled jobs across reload', () => {
+    const storage = createMemoryStorage();
+    const store = new OptimizeJobStore({ now: () => 1000, storage });
+    const doneJob = store.start(jobInput('b1', 'done-key'));
+    store.complete(doneJob.job.id, fakeResult('done-sig'));
+    const errJob = store.start(jobInput('b2', 'err-key'));
+    store.fail(errJob.job.id, 'worker exploded');
+    const cancelJob = store.start(jobInput('b3', 'cancel-key'));
+    store.cancel(cancelJob.job.id);
+
+    const restored = new OptimizeJobStore({ now: () => 2000, storage, restore: true }).getSnapshot();
+    expect(restored.jobs.map((j) => [j.buildId, j.status])).toEqual([
+      ['b1', 'done'], ['b2', 'error'], ['b3', 'cancelled'],
+    ]);
+    expect(restored.jobs[1].error).toBe('worker exploded');
+    expect(restored.jobs[0].finishedAt).toBe(1000);
+    expect(restored.jobs[0].result).toBeUndefined();
+  });
+
+  it('pauses/restores invalid persisted records safely and tolerates corrupt storage', () => {
+    const storage = createMemoryStorage();
+    storage.setItem(OPTIMIZE_JOBS_KEY, '{bad json');
+    expect(loadPersistedOptimizeJobs(storage)).toEqual([]);
+    expect(new OptimizeJobStore({ storage, restore: true }).getSnapshot().jobs).toEqual([]);
+
+    const normalized = normalizePersistedJobs({
+      version: 1,
+      jobs: [
+        { id: 'ok', buildId: 'b1', requestKey: 'k', request: {}, status: 'running', createdAt: 5, progress: { phase: 'Searching Relics', pct: 150 } },
+        { id: 'bad-status', buildId: 'b2', requestKey: 'k', request: {}, status: 'mystery', createdAt: 5 },
+        { id: '', buildId: 'b3', requestKey: 'k', request: {}, status: 'done' },
+        { id: 'no-request', buildId: 'b4', requestKey: 'k', status: 'done' },
+      ],
+    }, 99);
+    expect(normalized).toHaveLength(1);
+    expect(normalized[0]).toMatchObject({ id: 'ok', status: 'paused', progress: { phase: 'Searching Relics', pct: 100 } });
+  });
+
+  it('resumes/cancels paused jobs and reorders queued jobs', () => {
+    const storage = createMemoryStorage();
+    const store = new OptimizeJobStore({ now: () => 100, storage });
+    const a = store.start(jobInput('b1', 'a'));
+    const b = store.start(jobInput('b2', 'b'));
+    const c = store.start(jobInput('b3', 'c'));
+    store.setProgress(a.job.id, { phase: 'Searching Gems', pct: 30 });
+
+    // Reorder b/c/d while a runs.
+    const d = store.start(jobInput('b4', 'd'));
+    expect(store.moveQueuedJob(d.job.id, -1)).toBe(true);
+    expect(store.getSnapshot().jobs.map((j) => j.id)).toEqual([a.job.id, b.job.id, d.job.id, c.job.id]);
+    expect(store.moveQueuedJob(b.job.id, -1)).toBe(false);
+    expect(store.moveQueuedJob(d.job.id, 1)).toBe(true);
+    expect(store.getSnapshot().jobs.map((j) => j.id)).toEqual([a.job.id, b.job.id, c.job.id, d.job.id]);
+    expect(store.moveQueuedJob(c.job.id, 1)).toBe(true);
+    expect(store.getSnapshot().jobs.map((j) => j.id)).toEqual([a.job.id, b.job.id, d.job.id, c.job.id]);
+
+    // Simulate reload mid-run -> paused; cancel paused promotes the first queued job.
+    const restored = new OptimizeJobStore({ now: () => 900, storage, restore: true });
+    const order = restored.getSnapshot().jobs.map((j) => j.id);
+    expect(restored.getSnapshot().jobs.find((j) => j.id === a.job.id)?.status).toBe('paused');
+    const dup = restored.resume('missing');
+    expect(dup).toBeNull();
+    const cancelled = restored.cancel(a.job.id);
+    expect(cancelled).toMatchObject({ cancelled: true, wasActive: true });
+    const after = restored.getSnapshot();
+    expect(after.jobs.find((j) => j.id === a.job.id)?.status).toBe('cancelled');
+    // First queued job (b) is promoted and keeps the relative queue order.
+    expect(after.activeJobId).toBe(order[1]);
+    expect(after.jobs.find((j) => j.id === order[1])?.status).toBe('running');
+    expect(after.jobs.find((j) => j.id === order[2])?.status).toBe('queued');
+    expect(after.activeJobId).toBe(order[1]);
+  });
+
+  it('clearAll empties the strip, removes persisted jobs and does not re-persist the cleared queue', () => {
+    const storage = createMemoryStorage();
+    const store = new OptimizeJobStore({ now: () => 100, storage });
+    store.start(jobInput('b1', 'a'));
+    store.start(jobInput('b2', 'b'));
+    expect(storage.getItem(OPTIMIZE_JOBS_KEY)).toBeTruthy();
+    expect(store.clearAll()).toBe(2);
+    expect(store.getSnapshot()).toEqual({ jobs: [], activeJobId: null });
+    expect(storage.getItem(OPTIMIZE_JOBS_KEY)).toBeNull();
+    clearPersistedOptimizeJobs(storage);
+    expect(loadPersistedOptimizeJobs(storage)).toEqual([]);
+    // New jobs after a clear persist again normally.
+    store.start(jobInput('b3', 'c'));
+    expect(storage.getItem(OPTIMIZE_JOBS_KEY)).toBeTruthy();
+  });
+
+  it('falls back to metadata-only persistence when full results exceed quota', () => {
+    const map = new Map<string, string>();
+    const quota = {
+      getItem: (k: string) => map.get(k) ?? null,
+      removeItem: (k: string) => { map.delete(k); },
+      setItem: (k: string, v: string) => {
+        if (v.includes('"result"')) throw new Error('QuotaExceededError');
+        map.set(k, v);
+      },
+    };
+    const job: OptimizeJob = {
+      ...jobInput('b1', 'k'),
+      id: 'job-1',
+      status: 'done',
+      createdAt: 1,
+      finishedAt: 2,
+      result: fakeResult('saved-sig'),
+    };
+    expect(savePersistedOptimizeJobs([job], quota, { includeResults: true })).toBe(true);
+    const restored = loadPersistedOptimizeJobs(quota);
+    expect(restored).toHaveLength(1);
+    expect(restored[0].status).toBe('done');
+    expect(restored[0].result).toBeUndefined();
   });
 });
 
@@ -410,5 +570,36 @@ describe('mergeOptimizerResults', () => {
     expect(merged.elapsedMs).toBe(900);
     expect(merged.notes).toEqual(expect.arrayContaining(['n1', 'n2']));
     expect(merged.warnings).toEqual(expect.arrayContaining(['w1', 'w2']));
+  });
+});
+
+describe('cancelAllAndClearOptimizerData', () => {
+  it('clears persisted jobs/results, leaves config keys alone and notifies Optimize pages', () => {
+    const map = new Map<string, string>();
+    const webStorage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, value); },
+      removeItem: (key: string) => { map.delete(key); },
+      get length() { return map.size; },
+      key: (index: number) => Array.from(map.keys())[index] ?? null,
+    };
+    map.set(OPTIMIZE_JOBS_KEY, JSON.stringify({ version: 1, jobs: [] }));
+    map.set(OPTIMIZE_RESULT_GLOBAL_KEY, '{"snapshot":null,"pins":[]}');
+    map.set(`${OPTIMIZE_RESULT_BUILD_PREFIX}b1.v1`, '{"snapshot":null,"pins":[]}');
+    map.set(OPTIMIZE_CONFIG_GLOBAL_KEY, '{"keep":true}');
+    vi.stubGlobal('window', { localStorage: webStorage });
+    let notified = 0;
+    const unsubscribe = subscribeOptimizerDataCleared(() => { notified += 1; });
+    try {
+      cancelAllAndClearOptimizerData();
+      expect(map.has(OPTIMIZE_JOBS_KEY)).toBe(false);
+      expect(map.has(OPTIMIZE_RESULT_GLOBAL_KEY)).toBe(false);
+      expect(map.has(`${OPTIMIZE_RESULT_BUILD_PREFIX}b1.v1`)).toBe(false);
+      expect(map.get(OPTIMIZE_CONFIG_GLOBAL_KEY)).toBe('{"keep":true}');
+      expect(notified).toBe(1);
+    } finally {
+      unsubscribe();
+      vi.unstubAllGlobals();
+    }
   });
 });

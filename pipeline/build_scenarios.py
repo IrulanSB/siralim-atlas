@@ -15,11 +15,13 @@ Writes:
   public/data/meta.json           updates counts.scenarios, coverage.scenarios, snapshotNotes.scenarios and scenario gaps
 
 What is generated:
-  - realm: 5 derived roster samples for documented 6-of-race realm object encounters + deterministic representative packs
-           from documented realm Roaming-race creatures (3-4 depths per realm)
+  - realm: 5 derived roster samples for documented 6-of-race realm object encounters + 111 deterministic representative packs
+           from documented realm Roaming-race creatures (3-4 depths per realm) + 180 labeled proxy depth packs filling RD 100-239
+           (real data-backed creatures in synthetic rosters, proxy=true)
   - story: 21 profile-only story boss profiles (no waves; documented JP mechanics recorded where known)
   - nether: 35 Nether Bosses x 3 tiers = 105 profile-only profiles (no waves; class/race, trait tiers,
-           trait materials, fixed-team notes and strategy recorded)
+           trait materials, fixed-team notes and strategy recorded) + 105 labeled proxy Nether Boss templates
+           (real-creature class/race proxy rosters, proxy=true)
   - gate: 30 gods x 10 difficulties = 300 Avatar-backed template scenarios (enemy 1 uses the summonable Avatar's
           stats/class/ultimate spell as a clearly labelled template; enemies 2-6 are a representative draw from the
           realm's documented Roaming-race companion pool; Gate challenge traits are attached to the god enemy and the global 65% indirect damage
@@ -27,6 +29,7 @@ What is generated:
   - master: 156 Rodian Creature Master teams (legacy wiki table -> confidence 'template'; canonical personal names
            from installed 2.0 strings; 33 teams intentionally repeat creature IDs; guest/duplicate/mastery metadata)
   - falsegod: 10 profile-only False God profiles (no waves; six documented body parts + per-boss mechanics)
+           + 10 labeled proxy False God templates (six real creatures mapped to documented body-part names, proxy=true)
 """
 from __future__ import annotations
 
@@ -48,6 +51,12 @@ PROXY_BOSS_MULTIPLIERS = "health x25, attack x1.25, intelligence x1.25, defense 
 GATE_INDIRECT_DR_PCT = 65
 EXCLUDED_REALM_FAMILIES = {"dumpling", "exotic"}
 RACE_CHANGE_TRAIT_RE = re.compile(r"race becomes|race is always", re.I)
+# New labeled proxy coverage (RD 100-239 proxy realm packs + Nether/False God proxy templates).
+REALM_PROXY_DEPTHS = [100, 125, 150, 175, 200, 225]
+PROXY_BOSS_BASIS_NOTE = (
+    f"The core boss enemy is marked isBoss=true so the engine applies benchmark boss multipliers ({PROXY_BOSS_MULTIPLIERS}); "
+    "those multipliers are modeling assumptions, not game-published numbers."
+)
 
 
 def load(name: str):
@@ -218,6 +227,46 @@ def main() -> int:
             raise ValueError(f"Creature has no base stats: {cid}")
         return c
 
+    # Pools used only to build explicitly labeled proxy templates from real, statted creatures.
+    statted_pool = sorted(
+        [c for c in creatures if c.get("hasStats") and c.get("baseStats")],
+        key=lambda c: c["id"],
+    )
+    by_race: dict[str, list[dict]] = {}
+    by_class: dict[str, list[dict]] = {}
+    for c in statted_pool:
+        for key in {norm_key(c.get("race")), norm_key(c.get("family"))}:
+            if key:
+                by_race.setdefault(key, []).append(c)
+        ck = norm_key(c.get("klass"))
+        if ck:
+            by_class.setdefault(ck, []).append(c)
+
+    def pool_for_race(race: str | None) -> list[dict]:
+        parts = [p.strip() for p in str(race or "").split("/") if p.strip()]
+        out: dict[str, dict] = {}
+        for part in parts:
+            for c in by_race.get(norm_key(part), []):
+                out[c["id"]] = c
+        return [out[k] for k in sorted(out)]
+
+    def pool_for_class(klass: str | None) -> list[dict]:
+        parts = [p.strip() for p in str(klass or "").split("/") if p.strip()]
+        out: dict[str, dict] = {}
+        for part in parts:
+            for c in by_class.get(norm_key(part), []):
+                out[c["id"]] = c
+        return [out[k] for k in sorted(out)]
+
+    def proxy_pick(pool: list[dict], salt: str, exclude: list[str] | None = None) -> dict:
+        excluded = set(exclude or [])
+        cands = [c for c in pool if c["id"] not in excluded]
+        if not cands:
+            cands = list(pool)
+        if not cands:
+            cands = statted_pool
+        return sorted(cands, key=lambda c: stable_digest(f"{salt}|{c['id']}"))[0]
+
     scenarios: list[dict] = []
 
     # ------------------------------------------------------------------
@@ -346,6 +395,95 @@ def main() -> int:
             pack_count += 1
 
     # ------------------------------------------------------------------
+    # Realm: labeled PROXY depth packs filling RD 100-239 using real creatures
+    # ------------------------------------------------------------------
+    proxy_realm_pack_count = 0
+    for realm in realms:
+        realm_meta = realm_meta_by_name[realm]
+        roaming = realm_meta.get("roamingRaces", [])
+        for depth in REALM_PROXY_DEPTHS:
+            pool = realm_pool(creatures, realm, realm_meta, depth, roaming_only=True)
+            pool_kind = "roaming"
+            if len(pool) < per_pack:
+                pool = realm_pool(creatures, realm, realm_meta, depth, roaming_only=False)
+                pool_kind = "realm-claims-fallback"
+            if len(pool) < per_pack:
+                raise ValueError(f"Realm {realm} has only {len(pool)} statted creatures <= RD {depth} for proxy pack")
+            picked = sorted(pool, key=lambda c: stable_digest(f"proxy|{realm}|{depth}|{c['id']}"))[:per_pack]
+            ids = [c["id"] for c in picked]
+            slug = slugify(realm)
+            fallback = pool_kind != "roaming"
+            scenarios.append({
+                "id": f"realm:proxy:{slug}:rd{depth}",
+                "name": f"{realm} — proxy representative pack (RD {depth})",
+                "category": "realm",
+                "group": f"{realm} Proxy Depth Packs",
+                "realm": realm,
+                "realmDepth": depth,
+                "description": (
+                    f"Labeled PROXY depth pack for {realm} at Realm Depth {depth} (fills the RD 100-239 coverage band). "
+                    f"Six distinct statted creatures from {realm} documented Roaming races" if pool_kind == "roaming" else
+                    f"Labeled PROXY depth pack for {realm} at Realm Depth {depth} (fills the RD 100-239 coverage band). "
+                    f"Six distinct statted creatures from {realm} documented realm claims (early/roaming pool fallback)"
+                ) + (
+                    " with realm depth <= the selected depth. The enemies are real data-backed creatures, but the encounter roster is a synthetic proxy, "
+                    "not an exact game encounter; the band exists to provide depth-relevant testing coverage without inventing enemy level curves."
+                ),
+                "confidence": "proxy",
+                "statsPolicy": "proxy",
+                "objective": "clear",
+                "allyLevel": None,
+                "enemyLevel": None,
+                "waves": [{"label": f"Proxy representative pack (RD {depth})", "enemies": [{"creatureId": cid} for cid in ids]}],
+                "tags": [
+                    "realm", "realm-pack", "proxy", "proxy-realm-pack", "representative",
+                    f"realm:{slug}", f"depth:{depth}", f"rd:{depth}", "rd-band:100-239",
+                ],
+                "provenance": [
+                    {
+                        "kind": "proxy-depth-pack",
+                        "label": "Generated proxy depth pack for RD 100-239 coverage (real creatures, synthetic roster)",
+                        "detail": (
+                            f"Deterministic roster of 6 statted {realm} creatures with realmDepth <= {depth} from "
+                            + ("documented Roaming races" if not fallback else "documented realm claims (roaming pool fallback)")
+                            + f"; sha256(\"proxy|{realm}|{depth}|{{creatureId}}\") ascending, first 6. Generated to fill the RD 100-239 coverage gap without claiming an exact game encounter."
+                        ),
+                        "evidence": "derived",
+                        "confidence": "proxy",
+                        "sourceRef": "creatures.json / reference.json realms",
+                    },
+                    {
+                        "kind": "creature-catalog",
+                        "label": "Siralim Wiki creature infoboxes via creatures.json",
+                        "detail": "Names, base stats, realm depth and realm claims come from public/data/creatures.json.",
+                        "evidence": "wiki",
+                        "confidence": "community",
+                        "sourceUrl": WIKI_BASE + "Creatures",
+                    },
+                    {
+                        "kind": "realm-page",
+                        "label": f"Siralim Wiki — {realm} Realm page (Roaming races)",
+                        "detail": f"Realm page Roaming races: {', '.join(roaming)}. Proxy pack roster is a deterministic sample, not an exact encounter table.",
+                        "evidence": "wiki",
+                        "confidence": "community",
+                        "sourceRef": realm,
+                        "sourceUrl": realm_meta.get("sourceUrl") or (WIKI_BASE + realm.replace(" ", "_")),
+                    },
+                ],
+                "unmodeled": [
+                    "Labeled PROXY depth pack: real data-backed creatures in a synthetic roster that fills RD 100-239 coverage; not an exact game encounter table.",
+                    "Enemy levels, traits, gems, fusions, elites and Realm Instability effects are unspecified; Realm Depth remains metadata and does not scale enemy level.",
+                ],
+                "notes": "Generated proxy representative pack for RD 100-239 coverage (real creature IDs, synthetic roster); not an exact game encounter.",
+                "packPoolKind": pool_kind,
+                "proxy": True,
+                "proxyKind": "realm-rd-band-pack",
+                "proxySource": f"deterministic roster of data-backed {realm} creatures (RD <= {depth}) filling RD 100-239 coverage",
+                "schemaFlags": {"proxy": True, "syntheticRoster": True, "dataBackedEnemies": True},
+            })
+            proxy_realm_pack_count += 1
+
+    # ------------------------------------------------------------------
     # Story boss profiles (profile-only, no waves)
     # ------------------------------------------------------------------
     for boss in curated["storyBosses"]:
@@ -452,6 +590,130 @@ def main() -> int:
                 "traitTiers": trait_tiers,
                 "traitMaterials": boss_materials,
                 "mechanics": mechanics,
+                **({"fixedTeamNotes": fixed_notes} if fixed_notes else {}),
+                **({"members": boss["members"]} if boss.get("members") else {}),
+                **({"tierMaterial": tier_material} if tier_material else {}),
+                **({"strategy": boss["strategy"]} if boss.get("strategy") else {}),
+            })
+
+            # Labeled PROXY simulatable counterpart for the same boss/tier. The
+            # original profile above is kept intact so profile-only honesty stays.
+            race_theme = pool_for_race(boss.get("race"))
+            class_theme = pool_for_class(boss.get("klass"))
+            theme_pool = race_theme or class_theme or statted_pool
+            combined_theme: dict[str, dict] = {}
+            for c in theme_pool + class_theme:
+                combined_theme[c["id"]] = c
+            theme_list = [combined_theme[k] for k in sorted(combined_theme)] or statted_pool
+            salt_base = f"nether:proxy:{boss['key']}:t{tier}"
+            roster: list[dict] = []
+            used_ids: list[str] = []
+            if boss.get("members"):
+                for member in boss["members"]:
+                    mp = pool_for_race(member.get("race")) or pool_for_class(member.get("klass")) or theme_list
+                    picked = proxy_pick(mp, f"{salt_base}:member:{member.get('name', '')}", used_ids)
+                    used_ids.append(picked["id"])
+                    roster.append({
+                        "creatureId": picked["id"],
+                        "isBoss": True,
+                        "label": f"{member.get('name', picked['name'])} — proxy template",
+                    })
+            else:
+                boss_creature = proxy_pick(theme_pool, f"{salt_base}:boss")
+                used_ids.append(boss_creature["id"])
+                roster.append({
+                    "creatureId": boss_creature["id"],
+                    "isBoss": True,
+                    "label": f"{name} — proxy boss template",
+                })
+            companion_index = 0
+            while len(roster) < 6:
+                picked = proxy_pick(theme_list, f"{salt_base}:companion:{companion_index}", used_ids)
+                if picked["id"] in used_ids and len(used_ids) >= len(theme_list):
+                    # Tiny race pool: allow a repeated real creature rather than dropping the wave slot.
+                    pass
+                else:
+                    used_ids.append(picked["id"])
+                roster.append({"creatureId": picked["id"]})
+                companion_index += 1
+            scenarios.append({
+                "id": f"nether:proxy:{boss['key']}:t{tier}",
+                "name": f"{name} — Nether Boss Proxy (Tier {tier})",
+                "category": "nether",
+                "group": "Nether Bosses — Proxy Templates",
+                "realm": None,
+                "realmDepth": depth,
+                "tier": tier,
+                "klass": boss.get("klass", ""),
+                "race": boss.get("race", ""),
+                "description": (
+                    f"Labeled PROXY simulatable template for Nether Boss {name} at Realm Depth {depth} (Tier {tier} of 3). "
+                    f"Documented class/race: {boss.get('klass', '?')} / {boss.get('race', '?')}; documented boss trait: {trait_name}. "
+                    "The six-enemy wave uses real data-backed statted creatures selected as a deterministic class/race proxy; "
+                    f"the core boss enemy is marked isBoss=true so benchmark boss multipliers apply ({PROXY_BOSS_MULTIPLIERS}). "
+                    "This is an approximation for simulation coverage, not the game's exact boss stats, roster, AI or trait behavior."
+                ),
+                "confidence": "proxy",
+                "statsPolicy": "proxy",
+                "objective": "clear",
+                "allyLevel": None,
+                "enemyLevel": None,
+                "waves": [{"label": "Proxy Nether Boss template", "enemies": roster}],
+                "tags": list(dict.fromkeys([
+                    "nether", "boss", "nether-boss", "proxy", "proxy-nether-boss",
+                    f"tier:{tier}", f"rd:{depth}", f"boss:{boss['key']}",
+                    f"source-profile:nether:{boss['key']}:t{tier}",
+                ])),
+                "provenance": [
+                    {
+                        "kind": "proxy-template",
+                        "label": "Proxy Nether Boss template — real-creature class/race roster",
+                        "detail": (
+                            f"Six data-backed statted creatures selected deterministically from the documented {boss.get('klass', '?')}/{boss.get('race', '?')} theme; "
+                            f"profile depth {depth} from the wiki tier order; core enemy uses isBoss=true benchmark multipliers ({PROXY_BOSS_MULTIPLIERS}). "
+                            "Not the actual Nether Boss stats or fixed team; mechanics are not simulated."
+                        ),
+                        "evidence": "derived",
+                        "confidence": "proxy",
+                        "sourceRef": f"pipeline/build_scenarios.py / profile nether:{boss['key']}:t{tier}",
+                    },
+                    {
+                        "kind": "wiki-nether-boss",
+                        "label": f"Siralim Wiki — Nether Bosses ({name}, Tier {tier})",
+                        "detail": f"Trait '{trait_name}' and Tier {tier} effect text from the wiki Nether Bosses page; depth {depth} from the wiki tier order.",
+                        "evidence": "wiki",
+                        "confidence": "community",
+                        "sourceRef": name,
+                        "sourceUrl": WIKI_BASE + "Nether_Bosses",
+                    },
+                    {
+                        "kind": "jp-wiki-nether-boss",
+                        "label": f"Siralim Ultimate JP Wiki — Nether Boss ({name})",
+                        "detail": f"Class/race {boss.get('klass', '?')}/{boss.get('race', '?')} and documented fixed-team/strategy notes used to choose the proxy theme.",
+                        "evidence": "wiki",
+                        "confidence": "community",
+                        "sourceRef": f"Nether Boss — {name}",
+                        "sourceUrl": "https://wikiwiki.jp/siralim_ult/Nether%20Boss",
+                    },
+                ],
+                "unmodeled": [
+                    "Labeled PROXY template: boss base stats, level, AI and exact fixed team are undocumented; enemy 1 and companions are real statted creatures chosen as a deterministic class/race proxy, not the actual Nether Boss.",
+                    f"Boss trait '{trait_name}' (Tier {tier}), fixed-team mechanics, fusions and reward drops are recorded on the profile and are not simulated in this proxy.",
+                    PROXY_BOSS_BASIS_NOTE,
+                ],
+                "notes": (
+                    f"Proxy Nether Boss template (Tier {tier}, RD {depth}); class {boss.get('klass', '?')}, race {boss.get('race', '?')}; "
+                    "six real creatures used as a labeled proxy roster. Profile reference: " + f"nether:{boss['key']}:t{tier}."
+                ),
+                "traitName": trait_name,
+                "traitTiers": trait_tiers,
+                "traitMaterials": boss_materials,
+                "mechanics": mechanics,
+                "proxy": True,
+                "proxyKind": "nether-boss-template",
+                "proxySource": f"real data-backed creatures mapped from documented {boss.get('klass', '?')}/{boss.get('race', '?')} theme",
+                "sourceProfileId": f"nether:{boss['key']}:t{tier}",
+                "schemaFlags": {"proxy": True, "syntheticRoster": True, "dataBackedEnemies": True, "profileReference": True},
                 **({"fixedTeamNotes": fixed_notes} if fixed_notes else {}),
                 **({"members": boss["members"]} if boss.get("members") else {}),
                 **({"tierMaterial": tier_material} if tier_material else {}),
@@ -778,6 +1040,84 @@ def main() -> int:
             **({"sourceUrl": fg["sourceUrl"]} if fg.get("sourceUrl") else {}),
         })
 
+        # Labeled PROXY simulatable counterpart for the same False God profile.
+        # The original profile above stays profile-only and is not overwritten.
+        parts = fg.get("parts", []) or []
+        boss_part_index = next(
+            (i for i, p in enumerate(parts) if re.search(r"\b(body|heart|torso)\b", str(p.get("name", "")), re.I)),
+            0,
+        )
+        fg_slug = fg["id"].split(":", 1)[1] if ":" in fg["id"] else slugify(fg["name"])
+        used_fg: list[str] = []
+        fg_roster: list[dict] = []
+        for i, part in enumerate(parts[:6]):
+            c = proxy_pick(statted_pool, f"falsegod:proxy:{fg['id']}:part:{i}", used_fg)
+            used_fg.append(c["id"])
+            fg_roster.append({
+                "creatureId": c["id"],
+                "label": str(part.get("name") or f"Part {i + 1}"),
+                **({"isBoss": True} if i == boss_part_index else {}),
+            })
+        # Defensive: every False God profile has 6 documented parts; keep six slots if data ever changes.
+        while len(fg_roster) < 6:
+            c = proxy_pick(statted_pool, f"falsegod:proxy:{fg['id']}:extra:{len(fg_roster)}", used_fg)
+            used_fg.append(c["id"])
+            fg_roster.append({"creatureId": c["id"], "label": f"Part {len(fg_roster) + 1}"})
+        scenarios.append({
+            "id": f"falsegod:proxy:{fg_slug}",
+            "name": f"{fg['name']} — False God Proxy",
+            "category": "falsegod",
+            "group": "False Gods",
+            "realm": None,
+            "realmDepth": 415,
+            "description": (
+                f"Labeled PROXY simulatable template for the six-part False God {fg['name']} (Guilds content, unlock RD 415). "
+                "Six real data-backed statted creatures stand in for the six documented body parts; body-part names are kept as enemy labels and "
+                f"the core part is marked isBoss=true so benchmark boss multipliers apply ({PROXY_BOSS_MULTIPLIERS}). "
+                "This proxy provides simulation coverage only; documented part behaviors and mechanics are recorded but not simulated."
+            ),
+            "confidence": "proxy",
+            "statsPolicy": "proxy",
+            "objective": "clear",
+            "allyLevel": None,
+            "enemyLevel": None,
+            "waves": [{"label": "Proxy False God six-part template", "enemies": fg_roster}],
+            "tags": list(dict.fromkeys(list(fg.get("tags", [])) + ["proxy", "proxy-falsegod", f"source-profile:{fg['id']}"])),
+            "provenance": list(fg.get("provenance", [])) + [
+                {
+                    "kind": "proxy-template",
+                    "label": "Proxy False God template — real-creature six-part roster",
+                    "detail": (
+                        "Six data-backed statted creatures selected deterministically to stand in for the six documented body parts; "
+                        f"part names are kept as labels; core part uses isBoss=true benchmark multipliers ({PROXY_BOSS_MULTIPLIERS}). "
+                        "Not the actual False God stats or behaviors; mechanics are not simulated."
+                    ),
+                    "evidence": "derived",
+                    "confidence": "proxy",
+                    "sourceRef": f"pipeline/build_scenarios.py / profile {fg['id']}",
+                },
+            ],
+            "unmodeled": [
+                "Labeled PROXY template: False God base stats, levels and exact six-part enemy stats are undocumented; six real statted creatures are mapped deterministically to the six body parts.",
+                "Documented body-part behaviors, guild mechanics, inscriptions, specs and strategy are recorded on the profile and are not simulated in this proxy.",
+                PROXY_BOSS_BASIS_NOTE,
+            ],
+            "notes": (
+                f"Proxy False God template (six-part boss); unlock RD 415; profile reference: {fg['id']}. "
+                "Six real creatures used as a labeled proxy roster; no exact body-part stats are claimed."
+            ),
+            "bodyPartCount": fg.get("bodyPartCount", 6),
+            "parts": parts,
+            "mechanics": fg.get("mechanics", []),
+            "proxy": True,
+            "proxyKind": "false-god-template",
+            "proxySource": "six deterministic real data-backed creatures mapped to documented body-part names",
+            "sourceProfileId": fg["id"],
+            "schemaFlags": {"proxy": True, "syntheticRoster": True, "dataBackedEnemies": True, "profileReference": True},
+            **({"strategy": fg["strategy"]} if fg.get("strategy") else {}),
+            **({"sourceUrl": fg["sourceUrl"]} if fg.get("sourceUrl") else {}),
+        })
+
     # ------------------------------------------------------------------
     # Meta, counts, notes, shard write
     # ------------------------------------------------------------------
@@ -789,11 +1129,16 @@ def main() -> int:
     gate_count = category_counts.get("gate", 0)
     master_count = category_counts.get("master", 0)
     falsegod_count = category_counts.get("falsegod", 0)
+    nether_proxy_count = sum(1 for s in scenarios if s.get("category") == "nether" and s.get("proxy") is True)
+    falsegod_proxy_count = sum(1 for s in scenarios if s.get("category") == "falsegod" and s.get("proxy") is True)
+    profile_only_total = sum(1 for s in scenarios if s.get("statsPolicy") == "profile-only")
+    proxy_total = sum(1 for s in scenarios if s.get("statsPolicy") == "proxy")
 
     shard_notes = [
         "Generated offline by pipeline/build_scenarios.py from data/curated/scenarios.json and public/data catalogs. No network access at build or runtime.",
-        f"Counts: {counts['total']} scenarios — realm {counts['realm']} ({family_count} derived family-stack roster samples + {pack_count} representative packs), story {story_count}, nether {nether_count}, gate {gate_count}, master {master_count}, falsegod {falsegod_count}.",
-        "Profile-only scenarios (story, Nether, False Gods) intentionally have zero waves because boss base stats and levels are not documented in structured data; documented class/race, parts, mechanics, trait tiers, materials and strategy are recorded for reference only.",
+        f"Counts: {counts['total']} scenarios — realm {counts['realm']} ({family_count} derived family-stack roster samples + {pack_count} data-backed representative packs + {proxy_realm_pack_count} labeled proxy depth packs for RD 100-239), story {story_count}, nether {nether_count} ({nether_proxy_count} labeled proxy templates + {nether_count - nether_proxy_count} profile-only), gate {gate_count}, master {master_count}, falsegod {falsegod_count} ({falsegod_proxy_count} labeled proxy templates + {falsegod_count - falsegod_proxy_count} profile-only).",
+        f"Profile-only scenarios ({profile_only_total}: 21 story bosses, 105 Nether Boss profiles, 10 False God profiles) intentionally keep zero waves because boss base stats and levels are not documented in structured data; documented class/race, parts, mechanics, trait tiers, materials and strategy are recorded for reference only. Labeled proxy counterpart scenarios ({proxy_total} total, including {proxy_realm_pack_count} RD 100-239 realm depth packs, {nether_proxy_count} Nether Boss proxies and {falsegod_proxy_count} False God proxies) are clearly marked with statsPolicy='proxy', confidence='proxy', proxy=true and schemaFlags so they are never presented as data-backed.",
+        "Labeled proxy templates use real statted creatures from public/data/creatures.json in deterministic synthetic rosters; they are approximations for simulation coverage, not exact game encounters. Enemy levels, traits, gems, fusions, elites and Realm Instability effects remain unmodeled; Realm Depth is metadata only and never scales enemy level.",
         f"Gate of the Gods scenarios use an explicitly labelled Avatar-backed template: enemy 1 uses the summonable Avatar's base stats, class and ultimate spell (no separate Gate-god stat block is published; Gate challenge traits differ from summonable Avatars), scaled at enemy level and then multiplied by the benchmark boss multipliers applied to isBoss=true ({PROXY_BOSS_MULTIPLIERS}). Enemies 2-6 are a representative draw from pool from the realm's documented Roaming-race companion pool. Gate challenge traits are attached to the god enemy and the global 65% indirect damage reduction (gateModifiers.indirectDamageReductionPct) is applied in simulation; parser coverage reports unmodeled/approximate clauses. Companions remain a representative draw from pool and the Avatar-backed god template/ultimate spell remain approximations.",
         f"Rodian Master teams resolve 156/156 to real creature IDs; personal names are canonicalized from the installed 2.0 masters table (original wiki author retained as wikiAuthor when different); wiki spelling aliases resolved: {'; '.join(master_aliases)}. No unresolved names remain. The wiki table is treated as a legacy wiki template (confidence 'template'), not verified 2.0 game data.",
         f"Intentional duplicate creature IDs in Rodian Master waves are allowed and documented: {master_duplicate_teams} of {master_count} teams repeat one or more creature IDs exactly as listed in the wiki table; off-race guests are preserved and recorded per team ({master_guest_teams} teams have guests).",
@@ -809,10 +1154,10 @@ def main() -> int:
             "gateModifiers": {"indirectDamageReductionPct": GATE_INDIRECT_DR_PCT},
             "gateSpecialFoes": curated.get("gateSpecialFoes", []),
             "notes": [
-                "Scenario library compiled from data/curated/scenarios.json and public/data catalogs; fully offline.",
-                "Confidence labels: derived = deterministic roster selection/sample; template = legacy wiki fixed team or Gate Avatar-backed difficulty template; proxy = Avatar-backed Gate god template using summonable Avatar stats; profile = profile-only entry with documented mechanics but no invented enemy data.",
-                f"statsPolicy labels: data-backed = real creature IDs with wiki base stats; proxy = Gate god Avatar-backed template (summonable Avatar base stats/class scaled at enemy level plus benchmark isBoss boss multipliers: {PROXY_BOSS_MULTIPLIERS}) plus a representative draw from the realm Roaming-race companion pool; profile-only = no waves, reference profile only.",
-                "Intentional duplicate creature IDs in Rodian Master waves are allowed and documented per team; realm family stacks and representative packs require six distinct creatures.",
+                "Scenario library compiled from data/curated/scenarios.json and public/data catalogs; fully offline. Data snapshot labels are derived/wiki/proxy; no official or verified claims are made for proxy templates.",
+                "Confidence labels: derived = deterministic roster selection/sample from real creatures; template = legacy wiki fixed team or Gate Avatar-backed difficulty template; proxy = labeled proxy template (Avatar-backed Gate god, RD 100-239 realm depth pack, Nether Boss proxy or False God proxy; synthetic construction from real creatures, approximations); profile = profile-only entry with documented mechanics but no invented enemy data.",
+                f"statsPolicy labels: data-backed = real creature IDs with wiki base stats; proxy = labeled proxy template (Gate Avatar-backed god template or generated proxy pack/boss template using benchmark isBoss multipliers {PROXY_BOSS_MULTIPLIERS} where marked); profile-only = no waves, reference profile only (story bosses, Nether Boss profiles, False God profiles).",
+                "Intentional duplicate creature IDs in Rodian Master waves are allowed and documented per team; realm family stacks and data-backed representative packs require six distinct creatures; labeled proxy templates use deterministic real-creature rosters.",
             ],
         },
         "scenarios": scenarios,
@@ -867,23 +1212,28 @@ def main() -> int:
     }
     meta.setdefault("snapshotNotes", {})["scenarios"] = (
         "data/curated/scenarios.json compiled by pipeline/build_scenarios.py — 5 derived roster samples for documented "
-        "6-of-race realm object encounters and 111 realm representative packs from documented Roaming races, 156 Siralim "
-        "Wiki Rodian Master teams (legacy wiki template; canonical personal names from installed 2.0 masters strings; "
+        "6-of-race realm object encounters, 111 data-backed realm representative packs from documented Roaming races, "
+        f"{proxy_realm_pack_count} labeled proxy depth packs filling RD 100-239 (real data-backed creatures in synthetic rosters), "
+        "156 Siralim Wiki Rodian Master teams (legacy wiki template; canonical personal names from installed 2.0 masters strings; "
         "33 preserve intentional duplicate creature IDs; off-race guests recorded), 21 story boss profiles (7 with documented "
         "JP mechanics; final Caliban recorded at Realm Depth 63 per installed 2.0 achievement), 105 Nether Boss profiles "
-        "(class/race, trait tiers, materials, fixed-team notes and strategy from the JP Wiki), 300 Gate of the Gods "
+        "(class/race, trait tiers, materials, fixed-team notes and strategy from the JP Wiki) plus 105 labeled proxy Nether Boss "
+        "templates (real-creature class/race proxy rosters; data-backed stats, synthetic encounter), 300 Gate of the Gods "
         "Avatar-backed template encounters (summonable Avatar stats/class/ultimate spell + wiki challenge traits + recorded "
         "65% global indirect damage reduction + representative draw from the realm Roaming-race companion pool; template only), "
-        "and 10 False God profiles (6 documented body parts and per-boss mechanics). Confidence, stats policy, provenance and "
+        "and 10 False God profiles (6 documented body parts and per-boss mechanics) plus 10 labeled proxy False God templates "
+        "(six real creatures mapped to documented body-part names). The 136 original profile-only entries stay profile-only; "
+        "proxy templates are additional labeled coverage. Confidence, stats policy, proxy flags, schemaFlags, provenance and "
         "unmodeled notes are stored per scenario."
     )
     scenario_gaps = [
-        "Scenarios: Story bosses, Nether Bosses and False Gods have no documented base stats, levels or fixed companion rosters in structured data; their scenarios remain profile-only (no waves) and the simulator falls back to the training dummy with a warning. Documented class/race, trait tiers, materials, parts, mechanics and strategy are recorded for reference only.",
+        "Scenarios: Story bosses, Nether Bosses and False Gods have no documented base stats, levels or fixed companion rosters in structured data; their 136 profile entries (21 story, 105 Nether, 10 False God) remain profile-only (no waves) and the simulator falls back to the training dummy with a warning. Documented class/race, trait tiers, materials, parts, mechanics and strategy are recorded for reference only. Separate labeled proxy templates (Nether/False God) use real creatures in synthetic rosters for simulation coverage and must never be shown as data-backed.",
         f"Scenarios: Gate of the Gods has no separately published Gate-god stat block; the god enemy is an Avatar-backed template using the summonable Avatar's base stats/class/ultimate spell with benchmark isBoss multipliers ({PROXY_BOSS_MULTIPLIERS}), and enemies 2-6 are a representative draw from pool from the realm's documented Roaming-race pool rather than the game's exact random companions. Gate challenge traits (30 gods; Caliban is an extra fight outside the 30-god Ascension set) and the 65% global indirect damage reduction are attached/applied in simulation (27/30 challenge traits modeled, 3 unmodeled; some approximate), while companions remain a representative draw from pool and the ultimate spell is not simulated as a separate boss action.",
         "Scenarios: Rodian Creature Master teams come from the Siralim Wiki's legacy wiki table (sourced from Aster's Steam guide); personal names are canonicalized from installed 2.0 master strings, and teams/fusions/off-race guests may differ in 2.0 or under Realm Instability. Labeled confidence 'template'. "
         f"{master_duplicate_teams} of {master_count} teams intentionally repeat creature IDs as listed in the wiki table; duplicates are preserved and allowed in Master waves, and {master_guest_teams} teams include off-race guests recorded per team.",
-        "Scenarios: Realm representative packs and family stacks are deterministic roster-derived samples from documented Roaming races / 6-of-race object encounters, not exact game encounter tables. Realm generation is procedural and the game publishes no exact enemy level curve, object-encounter species weights, trait/gem rolls or Realm Instability property weights/magnitudes; these are not invented.",
-        "Simulator: Story boss mechanics, False God six-part behaviors and Nether Boss trait tiers/fixed-team notes remain reference-only profiles because base stats/levels are undocumented; Gate companions are a representative draw from pool and the Gate ultimate spell is not simulated as a separate boss action. Realm Instability property weights/magnitudes, fusion probabilities and exact enemy level curves are not modeled or invented.",
+        "Scenarios: Realm representative packs and family stacks are deterministic roster-derived samples from documented Roaming races / 6-of-race object encounters, not exact game encounter tables. Labeled proxy depth packs fill RD 100-239 with real data-backed creatures in synthetic rosters; they are proxy coverage, not exact encounters. Realm generation is procedural and the game publishes no exact enemy level curve, object-encounter species weights, trait/gem rolls or Realm Instability property weights/magnitudes; these are not invented.",
+        "Scenarios: Nether Boss and False God proxy templates are labeled approximations: real statted creatures are mapped deterministically to documented themes/body parts and core boss enemies use benchmark isBoss multipliers; exact boss stats, traits, fixed teams and mechanics remain unmodeled. Realm Instability 0-5 is accepted as metadata only (status not_modeled; qualitative installed-game effects recorded in pipeline/instability_research.json, no numeric modifiers invented).",
+        "Simulator: Story boss mechanics, False God six-part behaviors and Nether Boss trait tiers/fixed-team notes remain reference-only on profile entries because base stats/levels are undocumented; labeled proxy templates do not simulate those mechanics. Gate/Nether/False God companions and god templates are approximations; the Gate ultimate spell is not simulated as a separate boss action. Realm Instability modifiers, fusion probabilities and exact enemy level curves are not modeled or invented; Realm Depth never scales enemy level.",
     ]
     gaps = [g for g in meta.get("gaps", []) if not str(g).startswith(("Scenarios: ", "Simulator: "))]
     meta["gaps"] = gaps + scenario_gaps

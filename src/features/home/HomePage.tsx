@@ -1,73 +1,52 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowRight, ArrowUpRight, BarChart3, Bookmark, CheckCircle2, ChevronDown, ChevronRight, Copy,
-  Download, ExternalLink, FileJson, FileText, FlaskConical, GraduationCap, MoreHorizontal, Pencil, Plus, RefreshCw, Scale, Search, Send, Share2,
-  ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Upload, XCircle,
+  AlertTriangle, Bookmark, CheckCircle2, ChevronDown, ChevronRight, Copy, Download, FileJson, GraduationCap, Inbox,
+  MoreHorizontal, Pencil, Plus, RefreshCw, Search, Send, Share2, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Upload,
+  XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
 import { summarizeIssues, validateBuild } from '../../lib/build';
-import { selectedPerksInOrder } from '../../lib/perkOrder';
 import { decodeBuild } from '../../lib/codec';
 import {
-  SHARED_STAGE_FILTERS, sharedBuildEntry, sharedBuildById, sharedBuildsOf, sharedOriginOf, sharedSpecLabel,
-  stageFilterFor,
+  SHARED_STAGE_FILTERS, sharedBuildEntry, sharedBuildsOf, sharedOriginOf, sharedSpecLabel, stageFilterFor,
 } from '../../lib/sharedBuilds';
 import { buildsShareLoadout } from '../../lib/stagePresets';
 import {
-  findApprovedSharedBuildForReceipts,
-  loadReceipts,
-  sharedBuildsList,
-  type SubmissionReceipt,
+  loadReceipts, removeReceipt, saveReceipts, sharedBuildsList, sharedBuildRef,
+  submissionStatusForSavedBuild, type SubmissionReceipt,
 } from '../../lib/submissions';
 import {
-  fetchAtlasPending,
-  fetchAtlasVote,
-  fetchAtlasVotes,
-  getIruApiBaseUrl,
-  type AtlasVoteEntry,
-  type PendingSubmission,
+  fetchAtlasApprovedSubmissions, fetchAtlasPending, fetchAtlasVotes, fetchAtlasVotesByIds, getIruApiBaseUrl,
+  readAtlasPendingCache,
+  type AtlasVoteEntry, type PendingSubmission,
 } from '../../lib/iruApi';
+import { syncReceiptsWithBackend } from '../../lib/communitySync';
 import type { AppData, Build, SharedBuildRecord } from '../../lib/types';
-import { CreatureSprite, EmptyState, Modal } from '../../components/ui';
-import { Chip, EmptyDiorama } from '../../components/obsidian';
+import { Modal } from '../../components/ui';
+import { Chip } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
 import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { formatDate, formatNumber } from '../../lib/format';
 import { MiniParty, savedPartyTiles, sharedPartyTiles, type SavedTile } from './PartyStrip';
 import {
-  EvidenceBlock,
-  PendingDetail,
-  PendingRow,
-  PendingTableHead,
-  RevisionBadge,
-  RevisionDetails,
-  VoteBadge,
-  VoteSection,
+  PendingRow, PendingTableHead, RevisionBadge, VoteBadge,
 } from './SharedCommunity';
+import { SubmissionsPanel } from './SubmissionsPanel';
 import {
-  humanizeVoteError,
-  issueUrlForShared,
-  isValidIssueNumber,
-  liveVoteForIssue,
-  mergeVoteForRecord,
-  pendingCommentarySubtitle,
-  pendingDisplayTitle,
-  pendingSearchText,
-  sortPendingItems,
-  sortSharedRecords,
-  tagLabel,
-  type SharedSort,
-  type VoteView,
+  mergedVoteForShared, pendingSearchText, pendingSpecDisplay, pendingStage,
+  sortPendingItems, sortSharedRecords, tagLabel, type SharedSort, type VoteView,
 } from './communityHelpers';
 import './home.css';
+import './shared.css';
 
 export { MiniParty, savedPartyTiles, sharedPartyTiles } from './PartyStrip';
 
 type HomeTab = 'saved' | 'shared';
-export type SavedSubmissionStatus = 'In review' | 'Approved';
+type SharedSegment = 'approved' | 'in_review';
+export type SavedSubmissionStatus = 'In review' | 'Approved' | 'Needs changes' | 'Declined';
 
 const LIB_PAGE = 30;
 
@@ -106,7 +85,7 @@ export function savedOriginInfo(data: AppData, build: Build): SavedOriginInfo {
 }
 
 /**
- * Local submission status per saved build id, from `siralim-atlas.submissions.v1` receipts.
+ * Local submission status per saved build id, from receipts plus approved Shared builds.
  * Receipts switch to Approved when Shared builds include the same submission id.
  */
 export function savedSubmissionStatuses(
@@ -116,13 +95,10 @@ export function savedSubmissionStatuses(
 ): Map<string, SavedSubmissionStatus> {
   const out = new Map<string, SavedSubmissionStatus>();
   if (receipts.length === 0 || builds.length === 0) return out;
-  const buildIds = new Set(builds.map((b) => b.id));
-  const approved = findApprovedSharedBuildForReceipts(receipts, sharedBuildsList(data));
-  for (const receipt of receipts) {
-    const buildId = receipt.buildId;
-    if (!buildId || !buildIds.has(buildId)) continue;
-    const status: SavedSubmissionStatus = approved.has(receipt.id) ? 'Approved' : 'In review';
-    if (out.get(buildId) !== 'Approved') out.set(buildId, status);
+  const shared = sharedBuildsList(data);
+  for (const build of builds) {
+    const status = submissionStatusForSavedBuild(build, receipts, shared);
+    if (status) out.set(build.id, status.label);
   }
   return out;
 }
@@ -139,17 +115,6 @@ function downloadJson(build: Build) {
   URL.revokeObjectURL(url);
 }
 
-/** Only https links are rendered as clickable provenance. */
-function safeHttpsUrl(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  try {
-    const url = new URL(raw.trim());
-    return url.protocol === 'https:' ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-
 function sharedCreatureCount(rec: SharedBuildRecord): number {
   const raw = rec.extras?.creatureCount;
   const count = typeof raw === 'number' && Number.isFinite(raw)
@@ -164,6 +129,28 @@ function sharedPartyBadge(rec: SharedBuildRecord): { text: string; partial: bool
     ? { text: `Partial party · ${count}/6 creatures`, partial: true }
     : { text: `${count}/6 creatures`, partial: false };
 }
+
+function savedSubmissionChipClass(status: SavedSubmissionStatus): string {
+  switch (status) {
+    case 'Approved': return 'is-approved';
+    case 'Needs changes': return 'is-needs-changes';
+    case 'Declined': return 'is-declined';
+    default: return 'is-in-review';
+  }
+}
+
+function savedSubmissionTone(status: SavedSubmissionStatus): 'success' | 'gold' | 'ember' | 'danger' {
+  switch (status) {
+    case 'Approved': return 'success';
+    case 'Needs changes': return 'ember';
+    case 'Declined': return 'danger';
+    default: return 'gold';
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Saved builds row: dense single-line row, Open + one lean 5-item menu
+// ---------------------------------------------------------------------------
 
 export interface SavedBuildRowProps {
   build: Build;
@@ -190,7 +177,7 @@ export interface SavedBuildRowProps {
   onDelete: (build: Build) => void;
 }
 
-/** One Saved builds row: dense single-line table row with mini party sprites and More menu. */
+/** One Saved builds row: Open + ⋯ menu with Share…, Export JSON, Duplicate build, Submit build…, Delete build…. */
 export function SavedBuildRow({
   build: b, sum, originInfo, submissionStatus = null, tiles, specName, position,
   isRenaming, menuOpen, renameDraft,
@@ -208,65 +195,55 @@ export function SavedBuildRow({
         aria-expanded={menuOpen}
         aria-controls={`saved-card-menu-${b.id}`}
         aria-label={`More actions for ${b.name}`}
-        title="Submit, Share, Optimize, Upgrade, Compare, Duplicate, Export JSON, Delete"
+        title="Share, Export JSON, Duplicate, Submit, Delete"
         onClick={() => onToggleMenu(b)}
       >
         <MoreHorizontal size={14} aria-hidden="true" />
       </button>
       {menuOpen && (
         <div className="card-menu-pop" id={`saved-card-menu-${b.id}`} role="menu" aria-label={`More actions for ${b.name}`}>
-          <Link
-            role="menuitem"
-            to={`/build/${b.id}/submit`}
-            className="card-menu-item home-submit-link"
-            title="Submit this build for owner review"
-            aria-label={`Submit ${b.name} for review`}
-            onClick={onCloseMenu}
-          >
-            <Send size={12} aria-hidden="true" /><span>Submit for review</span>
-          </Link>
           <button
             type="button"
             role="menuitem"
-            className="card-menu-item"
+            className="card-menu-item home-share-action"
             onClick={() => { onCloseMenu(); onShare(b); }}
           >
-            <Share2 size={12} aria-hidden="true" /><span>Share</span>
-          </button>
-          <Link role="menuitem" to={`/build/${b.id}/optimize`} className="card-menu-item" onClick={onCloseMenu}>
-            <FlaskConical size={12} aria-hidden="true" /><span>Optimize</span>
-          </Link>
-          <Link role="menuitem" to={`/build/${b.id}/upgrade`} className="card-menu-item home-upgrade-link" onClick={onCloseMenu}>
-            <ArrowUpRight size={12} aria-hidden="true" /><span>Upgrade plan</span>
-          </Link>
-          <Link role="menuitem" to={`/build/${b.id}/compare`} className="card-menu-item" onClick={onCloseMenu}>
-            <Scale size={12} aria-hidden="true" /><span>Compare</span>
-          </Link>
-          <div className="card-menu-sep" role="separator" />
-          <button
-            type="button"
-            role="menuitem"
-            className="card-menu-item"
-            onClick={() => { onCloseMenu(); onDuplicate(b); }}
-          >
-            <Copy size={12} aria-hidden="true" /><span>Duplicate</span>
+            <Share2 size={12} aria-hidden="true" /><span>Share…</span>
           </button>
           <button
             type="button"
             role="menuitem"
-            className="card-menu-item"
+            className="card-menu-item home-export-action"
             onClick={() => { onCloseMenu(); onExport(b); }}
           >
             <Download size={12} aria-hidden="true" /><span>Export JSON</span>
           </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="card-menu-item home-duplicate-action"
+            onClick={() => { onCloseMenu(); onDuplicate(b); }}
+          >
+            <Copy size={12} aria-hidden="true" /><span>Duplicate build</span>
+          </button>
+          <Link
+            role="menuitem"
+            to={`/build/${b.id}/submit`}
+            className="card-menu-item home-submit-link home-submit-action"
+            title="Submit this build for owner review"
+            aria-label={`Submit ${b.name} for review`}
+            onClick={onCloseMenu}
+          >
+            <Send size={12} aria-hidden="true" /><span>Submit build…</span>
+          </Link>
           <div className="card-menu-sep" role="separator" />
           <button
             type="button"
             role="menuitem"
-            className="card-menu-item is-danger"
+            className="card-menu-item is-danger home-delete-action"
             onClick={() => { onCloseMenu(); onDelete(b); }}
           >
-            <Trash2 size={12} aria-hidden="true" /><span>Delete</span>
+            <Trash2 size={12} aria-hidden="true" /><span>Delete build…</span>
           </button>
         </div>
       )}
@@ -359,11 +336,15 @@ export function SavedBuildRow({
         )}
         {submissionStatus && (
           <Chip
-            tone={submissionStatus === 'Approved' ? 'success' : 'gold'}
-            className={`h-badge hl-chip hl-submission-chip${submissionStatus === 'Approved' ? ' is-approved' : ' is-in-review'}`}
+            tone={savedSubmissionTone(submissionStatus)}
+            className={`h-badge hl-chip hl-submission-chip ${savedSubmissionChipClass(submissionStatus)}`}
             title={submissionStatus === 'Approved'
               ? 'A receipt on this device matches an approved Shared build'
-              : 'Submitted from this device; awaiting review'}
+              : submissionStatus === 'In review'
+                ? 'Submitted from this device; awaiting review'
+                : submissionStatus === 'Needs changes'
+                  ? 'Reviewer requested changes; open Submissions to resubmit a revision'
+                  : 'Submission was declined; open Submissions for the reviewer note'}
           >
             <ShieldCheck size={10} aria-hidden="true" /> {submissionStatus}
           </Chip>
@@ -409,22 +390,6 @@ export function SavedBuildRow({
           <Link to={`/build/${b.id}`} className="btn btn-sm btn-primary home-open-link" title={`Open ${b.name} in the workbench`}>
             Open <ChevronRight size={12} aria-hidden="true" />
           </Link>
-          <Link
-            to={`/build/${b.id}/playbook`}
-            className="btn btn-sm btn-ghost home-playbook-link"
-            title="Open the printable Playbook (sheet + acquisition guide)"
-            aria-label={`Playbook for ${b.name}`}
-          >
-            <FileText size={12} aria-hidden="true" /><span className="home-act-label">Playbook</span>
-          </Link>
-          <Link
-            to={`/build/${b.id}/numbers`}
-            className="btn btn-sm btn-ghost home-numbers-link"
-            title="Open Numbers: simulated damage and coverage"
-            aria-label={`Numbers for ${b.name}`}
-          >
-            <BarChart3 size={12} aria-hidden="true" /><span className="home-act-label">Numbers</span>
-          </Link>
           {menu}
         </div>
       </div>
@@ -432,18 +397,21 @@ export function SavedBuildRow({
   );
 }
 
+// ---------------------------------------------------------------------------
+// Shared builds row (approved)
+// ---------------------------------------------------------------------------
+
 export interface SharedBuildRowProps {
   rec: SharedBuildRecord;
   tiles: SavedTile[];
   position: number;
   /** Merged live/snapshot vote view; defaults to the shard snapshot reactions. */
   vote?: VoteView | null;
-  onDetails: (rec: SharedBuildRecord) => void;
   onSaveCopy: (rec: SharedBuildRecord) => void;
 }
 
-/** One Shared builds row: dense table row with approved badge, vote badge, meta and mini party. */
-export function SharedBuildRow({ rec, tiles, position, vote, onDetails, onSaveCopy }: SharedBuildRowProps) {
+/** One approved Shared builds row: links to the full /shared/:slug page. */
+export function SharedBuildRow({ rec, tiles, position, vote, onSaveCopy }: SharedBuildRowProps) {
   const stageLabel = stageFilterFor(rec.stage).label || rec.stage;
   const author = rec.author || rec.credit || 'Unknown submitter';
   const reviewer = rec.reviewer || 'site owner';
@@ -451,7 +419,8 @@ export function SharedBuildRow({ rec, tiles, position, vote, onDetails, onSaveCo
   const partyBadge = sharedPartyBadge(rec);
   const count = sharedCreatureCount(rec);
   const specLabel = sharedSpecLabel(rec);
-  const shownVote = vote !== undefined ? vote : mergeVoteForRecord(rec, null);
+  const shownVote = vote !== undefined ? vote : mergedVoteForShared(rec, null);
+  const href = `/shared/${encodeURIComponent(sharedBuildRef(rec))}`;
   return (
     <article
       className="hl-row hl-tr hl-shared-row shared-row"
@@ -460,16 +429,11 @@ export function SharedBuildRow({ rec, tiles, position, vote, onDetails, onSaveCo
       style={{ '--i': position } as CSSProperties}
     >
       <div className="hl-cell hl-col-name" role="cell">
-        <button
-          type="button"
-          className="lib-row-name hl-name-link"
-          onClick={() => onDetails(rec)}
-          title="Open shared build details"
-        >
+        <Link to={href} className="lib-row-name hl-name-link" title="Open full shared build page">
           {rec.name}
-        </button>
+        </Link>
         <span className="approved-badge" title={`Reviewed and approved by ${reviewer}`}>
-          <ShieldCheck size={10} aria-hidden="true" /> Approved build
+          <ShieldCheck size={10} aria-hidden="true" /> Approved
         </span>
         <RevisionBadge rec={rec} />
         {rec.experimental && <span className="shared-exp-tag" title="Experimental shared build">Experimental</span>}
@@ -495,13 +459,13 @@ export function SharedBuildRow({ rec, tiles, position, vote, onDetails, onSaveCo
       </div>
 
       <div className="hl-cell hl-col-votes" role="cell">
-        <VoteBadge vote={shownVote} onClick={() => onDetails(rec)} />
+        <VoteBadge vote={shownVote} />
       </div>
 
       <div className="hl-cell hl-col-stage" role="cell">
         <span className={`stage-tag stage-${rec.stage}`}>{stageLabel}</span>
         {rec.rd != null && (
-          <span className="depth-tag" title="Tested Realm Depth reported by the submitter">RD {rec.rd}</span>
+          <span className="depth-tag" title="Reported Realm Depth">RD {rec.rd}</span>
         )}
         {rec.tags.length > 0 && (
           <span className="shared-tags-inline">
@@ -517,15 +481,19 @@ export function SharedBuildRow({ rec, tiles, position, vote, onDetails, onSaveCo
 
       <div className="hl-cell hl-col-actions" role="cell">
         <div className="hl-actions lib-row-actions">
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onDetails(rec)}>Details</button>
-          <button type="button" className="btn btn-sm btn-gold" onClick={() => onSaveCopy(rec)}>Save a copy</button>
+          <Link to={href} className="btn btn-sm btn-gold shared-open-link" title={`Open ${rec.name}`}>
+            Open <ChevronRight size={12} aria-hidden="true" />
+          </Link>
+          <button type="button" className="btn btn-sm btn-ghost shared-save-copy-btn" onClick={() => onSaveCopy(rec)}>
+            Save a copy
+          </button>
         </div>
       </div>
     </article>
   );
 }
 
-/** Home toolbar actions: Tutorial link, Import and New build (Submit is a per-build action). */
+/** Home toolbar actions: Tutorial ghost, Import and New build (Submit is a per-build action). */
 export function HomeHeadActions({ onImport, onNew }: { onImport: () => void; onNew: () => void }) {
   return (
     <div className="section-actions home-head-actions">
@@ -533,7 +501,7 @@ export function HomeHeadActions({ onImport, onNew }: { onImport: () => void; onN
         to="/tutorial"
         className="btn btn-sm btn-ghost home-tutorial-link"
         aria-label="Open the Tutorial"
-        title="Tutorial: feature tour and walkthrough"
+        title="Tutorial: walkthrough and feature guide"
       >
         <GraduationCap size={13} aria-hidden="true" /><span className="home-act-label">Tutorial</span>
       </Link>
@@ -584,6 +552,22 @@ function SharedTableHead() {
   );
 }
 
+function CompactEmpty({ icon, title, line }: { icon: ReactNode; title: string; line: string }) {
+  return (
+    <div className="home-empty-panel" role="status">
+      <span className="home-empty-icon" aria-hidden="true">{icon}</span>
+      <div>
+        <strong className="home-empty-title">{title}</strong>
+        <p className="home-empty-line">{line}</p>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Home page
+// ---------------------------------------------------------------------------
+
 export function HomePage() {
   const { data, index } = useAppData();
   const { builds, createBuild, importBuild, deleteBuild, duplicateBuild, patchBuild } = useBuilds();
@@ -591,7 +575,11 @@ export function HomePage() {
   const { code } = useParams<{ code?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const shared = useMemo(() => sharedBuildsOf(data), [data]);
-  const submissionStatuses = useMemo(() => savedSubmissionStatuses(data, builds), [data, builds]);
+  const sharedLike = useMemo(() => sharedBuildsList(data), [data]);
+  const existingBuildIds = useMemo(() => new Set(builds.map((b) => b.id)), [builds]);
+  const [receipts, setReceipts] = useState<SubmissionReceipt[]>(() => loadReceipts());
+  const submissionStatuses = useMemo(() => savedSubmissionStatuses(data, builds, receipts), [data, builds, receipts]);
+
   const [tab, setTab] = useState<HomeTab>(() => {
     const explicit = searchParams.get('tab');
     if (explicit === 'shared') return 'shared';
@@ -606,17 +594,16 @@ export function HomePage() {
   const [libSpec, setLibSpec] = useState('all');
   const [libStage, setLibStage] = useState('all');
   const [sharedSort, setSharedSort] = useState<SharedSort>('default');
+  const [sharedSegment, setSharedSegment] = useState<SharedSegment>('approved');
   const [libVisible, setLibVisible] = useState(LIB_PAGE);
-  const [detail, setDetail] = useState<SharedBuildRecord | null>(null);
-  const [pendingDetailIssue, setPendingDetailIssue] = useState<number | null>(null);
-  const [apiBase, setApiBase] = useState('');
+  const [pendingVisible, setPendingVisible] = useState(LIB_PAGE);
+  const [apiBase, setApiBase] = useState<string | null>(null);
   const [liveVotes, setLiveVotes] = useState<Record<string, AtlasVoteEntry>>({});
   const [pending, setPending] = useState<PendingSubmission[] | null>(null);
   const [pendingMeta, setPendingMeta] = useState<{ generatedAt: string; stale: boolean } | null>(null);
-  const [pendingRefreshing, setPendingRefreshing] = useState(false);
-  const [pendingRefreshError, setPendingRefreshError] = useState<string | null>(null);
-  const [refreshingIssue, setRefreshingIssue] = useState<number | null>(null);
-  const [voteRefreshError, setVoteRefreshError] = useState<string | null>(null);
+  const [pendingStatus, setPendingStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [pendingError, setPendingError] = useState<string | null>(null);
+  const [submissionsOpen, setSubmissionsOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
@@ -635,10 +622,13 @@ export function HomePage() {
   const titleNavTimer = useRef<number | null>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
   const aliveRef = useRef(true);
-  const sharedVotesRequestedRef = useRef('');
-  const pendingRequestedRef = useRef(false);
+  const pendingReqRef = useRef(0);
+  const votesRequestedRef = useRef('');
+  const receiptsSyncedRef = useRef('');
 
   const activeTab: HomeTab = tab;
+  const apiEnabled = !!apiBase;
+  const activeSegment: SharedSegment = apiEnabled ? sharedSegment : 'approved';
 
   const openImport = () => { setImportError(null); setDragActive(false); dragDepth.current = 0; setImportOpen(true); };
   const closeImport = () => { setImportOpen(false); setImportError(null); setDragActive(false); dragDepth.current = 0; };
@@ -708,22 +698,18 @@ export function HomePage() {
     }
   }, [code, data, index, importBuild, navigate]);
 
+  // Legacy /?shared=<slug> deep links now land on the full shared build page.
   const sharedParam = searchParams.get('shared');
   useEffect(() => {
     if (!sharedParam) return;
-    const record = sharedBuildById(data, sharedParam);
-    if (record) {
-      setTab('shared');
-      setDetail(record);
-    } else {
-      setNotice('Build not found.');
-    }
+    const target = sharedParam.trim();
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.delete('shared');
       return next;
     }, { replace: true });
-  }, [sharedParam, data, setSearchParams]);
+    if (target) navigate(`/shared/${encodeURIComponent(target)}`, { replace: true });
+  }, [sharedParam, setSearchParams, navigate]);
 
   const importParam = searchParams.get('import');
   useEffect(() => {
@@ -766,7 +752,10 @@ export function HomePage() {
     return () => window.clearTimeout(t);
   }, [notice]);
 
-  useEffect(() => { setLibVisible(LIB_PAGE); }, [query, libSpec, libStage, sharedSort, activeTab]);
+  useEffect(() => {
+    setLibVisible(LIB_PAGE);
+    setPendingVisible(LIB_PAGE);
+  }, [query, libSpec, libStage, sharedSort, activeTab, sharedSegment]);
 
   // Read api-config.json once; empty/unreachable = static snapshot-only mode.
   useEffect(() => {
@@ -778,73 +767,190 @@ export function HomePage() {
     return () => { cancelled = true; };
   }, []);
 
+  // Reset pending request state when the API base resolves/changes.
+  useEffect(() => {
+    pendingReqRef.current += 1;
+    setPending(null);
+    setPendingMeta(null);
+    setPendingError(null);
+    setPendingStatus('idle');
+    if (!apiBase) setSharedSegment('approved');
+    votesRequestedRef.current = '';
+  }, [apiBase]);
+
   const q = query.trim().toLowerCase();
 
+  // Pending queue loader. Retry resets request state and bypasses the local cache.
+  const loadPending = useCallback((refresh: boolean) => {
+    if (!apiBase) return;
+    const reqId = ++pendingReqRef.current;
+    setPendingStatus('loading');
+    setPendingError(null);
+    fetchAtlasPending({ apiBaseUrl: apiBase, refresh })
+      .then((res) => {
+        if (!aliveRef.current || reqId !== pendingReqRef.current) return;
+        if (res) {
+          setPending(res.pending);
+          setPendingMeta({ generatedAt: res.generatedAt, stale: res.stale });
+          setPendingStatus('ready');
+          setPendingError(null);
+          return;
+        }
+        // Failure: keep rows already on screen, otherwise fall back to any cached list.
+        setPending((prev) => {
+          if (prev && prev.length > 0) return prev;
+          return readAtlasPendingCache({ apiBaseUrl: apiBase })?.pending ?? prev ?? [];
+        });
+        setPendingStatus('error');
+        setPendingError('Could not load in-review submissions.');
+      })
+      .catch(() => {
+        if (!aliveRef.current || reqId !== pendingReqRef.current) return;
+        setPending((prev) => {
+          if (prev && prev.length > 0) return prev;
+          return readAtlasPendingCache({ apiBaseUrl: apiBase })?.pending ?? prev ?? [];
+        });
+        setPendingStatus('error');
+        setPendingError('Could not load in-review submissions.');
+      });
+  }, [apiBase]);
+
+  const retryPending = () => {
+    // Reset request state, then re-fetch (bypassing the 1h cache).
+    pendingReqRef.current += 1;
+    setPendingError(null);
+    setPendingStatus('loading');
+    loadPending(true);
+  };
+
+  // Load the in-review queue as soon as the backend config resolves so the Shared badge
+  // includes In review counts. Cache-first fetch makes tab re-entries cheap; after a submit
+  // or vote invalidates the cached pending list, the next mount/visit picks up fresh rows.
+  useEffect(() => {
+    if (!apiBase) return;
+    if (pendingStatus === 'loading') return;
+    loadPending(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiBase, activeTab]);
+
+  // Live votes for approved records (id-based primary, legacy issue fallback + approved feed).
+  const approvedVoteIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const rec of shared) {
+      if (rec.submissionId) ids.push(rec.submissionId);
+      if (rec.slug) ids.push(rec.slug);
+    }
+    return [...new Set(ids)].sort();
+  }, [shared]);
   const approvedIssueNumbers = useMemo(() => {
     const set = new Set<number>();
     for (const rec of shared) {
-      if (isValidIssueNumber(rec.issueNumber)) set.add(rec.issueNumber);
+      if (typeof rec.issueNumber === 'number' && Number.isInteger(rec.issueNumber) && rec.issueNumber > 0) set.add(rec.issueNumber);
     }
     return [...set].sort((a, b) => a - b);
   }, [shared]);
-  const approvedIssueKey = approvedIssueNumbers.join(',');
+  const approvedVoteKey = `${approvedVoteIds.join(',')}|${approvedIssueNumbers.join(',')}`;
 
-  // Live votes + pending queue load when the Shared tab is visited and a backend is configured.
   useEffect(() => {
     if (activeTab !== 'shared' || !apiBase) return;
-    const voteKey = `${apiBase}|${approvedIssueKey}`;
-    if (approvedIssueKey && sharedVotesRequestedRef.current !== voteKey) {
-      sharedVotesRequestedRef.current = voteKey;
-      const numbers = approvedIssueNumbers;
-      fetchAtlasVotes(numbers, { apiBaseUrl: apiBase })
+    if (approvedVoteIds.length === 0 && approvedIssueNumbers.length === 0) return;
+    const requestKey = `${apiBase}|${approvedVoteKey}`;
+    if (votesRequestedRef.current === requestKey) return;
+    votesRequestedRef.current = requestKey;
+    let cancelled = false;
+    const merge = (map: Record<string, AtlasVoteEntry> | null) => {
+      if (cancelled || !map) return;
+      const keys = Object.keys(map);
+      if (keys.length === 0) return;
+      setLiveVotes((prev) => ({ ...prev, ...map }));
+    };
+    const fallbackApprovedFeed = () => fetchAtlasApprovedSubmissions({ apiBaseUrl: apiBase }).then((list) => {
+      if (cancelled || !list) return;
+      const next: Record<string, AtlasVoteEntry> = {};
+      for (const item of list) {
+        if (!item.votes) continue;
+        next[item.id] = item.votes;
+        if (item.slug) next[item.slug] = item.votes;
+      }
+      if (Object.keys(next).length > 0) setLiveVotes((prev) => ({ ...prev, ...next }));
+    }).catch(() => {});
+    const runIds = () => {
+      if (approvedVoteIds.length === 0) return Promise.resolve(false);
+      return fetchAtlasVotesByIds(approvedVoteIds, { apiBaseUrl: apiBase })
         .then((map) => {
-          if (aliveRef.current && map) setLiveVotes((prev) => ({ ...prev, ...map }));
-        })
-        .catch(() => {});
-    }
-    if (!pendingRequestedRef.current) {
-      pendingRequestedRef.current = true;
-      fetchAtlasPending({ apiBaseUrl: apiBase })
-        .then((res) => {
-          if (!aliveRef.current) return;
-          if (res) {
-            setPending(res.pending);
-            setPendingMeta({ generatedAt: res.generatedAt, stale: res.stale });
-          } else {
-            setPending(null);
+          if (map && Object.values(map).some((entry) => !entry.error)) {
+            merge(map);
+            return true;
           }
+          // No usable D1 vote entries (e.g. legacy shared records): try the approved feed,
+          // then fall back to legacy issue-keyed votes when available.
+          return fallbackApprovedFeed().then(() => false);
         })
-        .catch(() => {
-          if (aliveRef.current) setPending(null);
-        });
+        .catch(() => false);
+    };
+    const runIssues = () => {
+      if (approvedIssueNumbers.length === 0) return Promise.resolve();
+      return fetchAtlasVotes(approvedIssueNumbers, { apiBaseUrl: apiBase })
+        .then((map) => { merge(map); })
+        .catch(() => {});
+    };
+    if (approvedVoteIds.length === 0) {
+      void runIssues();
+    } else {
+      void runIds().then((ok) => {
+        if (!ok) void runIssues();
+      });
     }
-  }, [activeTab, apiBase, approvedIssueKey, approvedIssueNumbers]);
+  }, [activeTab, apiBase, approvedVoteIds, approvedIssueNumbers, approvedVoteKey]);
 
-  const pendingDetail = useMemo(
-    () => (pendingDetailIssue != null && pending
-      ? pending.find((item) => item.issueNumber === pendingDetailIssue) ?? null
-      : null),
-    [pending, pendingDetailIssue],
-  );
+  // Refresh receipt statuses from the backend once per Shared visit and whenever the panel opens.
+  const refreshReceipts = useCallback(() => {
+    if (!apiBase || receipts.length === 0) return;
+    syncReceiptsWithBackend(receipts, { apiBaseUrl: apiBase, limit: 12 })
+      .then((res) => {
+        if (!aliveRef.current || !res.changed) return;
+        saveReceipts(res.receipts);
+        setReceipts(res.receipts);
+      })
+      .catch(() => {});
+  }, [apiBase, receipts]);
 
   useEffect(() => {
-    setVoteRefreshError(null);
-  }, [detail, pendingDetailIssue]);
+    if (activeTab !== 'shared' || !apiBase || receipts.length === 0) return;
+    const key = `${apiBase}|${receipts.length}`;
+    if (receiptsSyncedRef.current === key) return;
+    receiptsSyncedRef.current = key;
+    refreshReceipts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, apiBase, receipts.length]);
 
+  // Spec + stage filter options include both approved builds and in-review submissions.
   const specOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const rec of shared) {
       const label = sharedSpecLabel(rec);
       counts.set(label, (counts.get(label) ?? 0) + 1);
     }
+    if (apiEnabled && pending) {
+      for (const item of pending) {
+        const label = pendingSpecDisplay(item, index).name;
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+    }
     return [...counts.entries()].sort((a, b) => (
       (a[0] === 'Any specialization' ? 1 : 0) - (b[0] === 'Any specialization' ? 1 : 0) || a[0].localeCompare(b[0])
     ));
-  }, [shared]);
+  }, [shared, apiEnabled, pending, index]);
 
   const stageOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const rec of shared) counts.set(rec.stage, (counts.get(rec.stage) ?? 0) + 1);
+    if (apiEnabled && pending) {
+      for (const item of pending) {
+        const st = pendingStage(item);
+        if (st) counts.set(st.id, (counts.get(st.id) ?? 0) + 1);
+      }
+    }
     const order = [...SHARED_STAGE_FILTERS.map((s) => s.id), 'unknown'];
     return [...counts.entries()]
       .sort((a, b) => {
@@ -857,7 +963,7 @@ export function HomePage() {
         const label = info.label || id;
         return { id, label: `${label}${info.band ? ` · ${info.band}` : ''}`, count };
       });
-  }, [shared]);
+  }, [shared, apiEnabled, pending]);
 
   const filteredShared = useMemo(() => {
     return shared.filter((rec) => {
@@ -881,6 +987,24 @@ export function HomePage() {
     () => sortSharedRecords(filteredShared, sharedSort, liveVotes),
     [filteredShared, sharedSort, liveVotes],
   );
+
+  const pendingRows = useMemo(
+    () => (apiEnabled && pending ? sortPendingItems(pending, sharedSort) : []),
+    [apiEnabled, pending, sharedSort],
+  );
+
+  const filteredPending = useMemo(() => {
+    if (!apiEnabled) return [];
+    return pendingRows.filter((item) => {
+      if (libSpec !== 'all' && pendingSpecDisplay(item, index).name !== libSpec) return false;
+      if (libStage !== 'all') {
+        const st = pendingStage(item);
+        if (!st || st.id !== libStage) return false;
+      }
+      if (!q) return true;
+      return pendingSearchText(item, index).includes(q);
+    });
+  }, [apiEnabled, pendingRows, libSpec, libStage, q, index]);
 
   const savedValidation = useMemo(() => {
     const byId = new Map<string, ReturnType<typeof summarizeIssues>>();
@@ -974,7 +1098,6 @@ export function HomePage() {
     };
   }, [filtersOpen]);
 
-  // Close the filter popover whenever the active tab changes by any route (deep link, shared modal).
   useEffect(() => {
     setFiltersOpen(false);
     setMenuOpenId(null);
@@ -1064,83 +1187,29 @@ export function HomePage() {
     return `${base} (${n})`;
   };
 
-  const copySharedBuild = (record: SharedBuildRecord, mode: 'save' | 'workbench' | 'playbook' | 'numbers') => {
+  const copySharedBuild = (record: SharedBuildRecord) => {
     // sharedBuildEntry keeps originSharedId pointing at the approved shared record; importBuild sanitizes and re-ids.
     const entry = sharedBuildEntry(record);
     const created = importBuild({ ...entry.build, name: uniqueBuildName(entry.build.name || record.name) });
-    setDetail(null);
-    if (mode === 'workbench') {
-      navigate(`/build/${created.id}`);
-    } else if (mode === 'playbook') {
-      navigate(`/build/${created.id}/playbook`);
-    } else if (mode === 'numbers') {
-      navigate(`/build/${created.id}/numbers`);
-    } else {
-      setNotice(`Saved “${created.name}” to Builds.`);
-      setTab('saved');
-      setTabParam('saved');
-      setQuery('');
-      setSavedSpec('all');
-      setSavedLegality('all');
-      setLibSpec('all');
-      setLibStage('all');
-    }
+    setNotice(`Saved “${created.name}” to Builds.`);
   };
 
-  const openSharedDetail = (record: SharedBuildRecord) => {
-    setVoteRefreshError(null);
-    setDetail(record);
+  const handleRemoveReceipt = (receipt: SubmissionReceipt) => {
+    const next = removeReceipt(receipt.id);
+    setReceipts(next);
+    setNotice('Receipt removed.');
   };
 
-  const openPendingDetail = (item: PendingSubmission) => {
-    setVoteRefreshError(null);
-    setPendingDetailIssue(item.issueNumber);
+  const handleResubmitReceipt = (receipt: SubmissionReceipt) => {
+    if (!receipt.buildId || !existingBuildIds.has(receipt.buildId)) return;
+    setSubmissionsOpen(false);
+    navigate(`/build/${receipt.buildId}/submit?revise=${encodeURIComponent(receipt.id)}`);
   };
 
-  const refreshIssueVotes = async (issueNumber: number) => {
-    if (!apiBase) return;
-    setRefreshingIssue(issueNumber);
-    setVoteRefreshError(null);
-    try {
-      const entry = await fetchAtlasVote(issueNumber, { refresh: true, apiBaseUrl: apiBase });
-      if (!aliveRef.current) return;
-      if (!entry) {
-        setVoteRefreshError('Could not refresh votes. Showing the last known counts.');
-        return;
-      }
-      if (entry.error) {
-        setVoteRefreshError(`Could not refresh votes (${humanizeVoteError(entry.error)}). Showing the last known counts.`);
-        return;
-      }
-      setLiveVotes((prev) => ({ ...prev, [String(issueNumber)]: entry }));
-      setPending((prev) => (prev
-        ? prev.map((item) => (item.issueNumber === issueNumber ? { ...item, votes: entry } : item))
-        : prev));
-    } catch {
-      if (aliveRef.current) setVoteRefreshError('Could not refresh votes. Showing the last known counts.');
-    } finally {
-      if (aliveRef.current) setRefreshingIssue((cur) => (cur === issueNumber ? null : cur));
-    }
-  };
-
-  const refreshPendingList = async () => {
-    if (!apiBase) return;
-    setPendingRefreshing(true);
-    setPendingRefreshError(null);
-    try {
-      const res = await fetchAtlasPending({ refresh: true, apiBaseUrl: apiBase });
-      if (!aliveRef.current) return;
-      if (!res) {
-        setPendingRefreshError('Could not refresh the in-review list. Showing the last known list.');
-        return;
-      }
-      setPending(res.pending);
-      setPendingMeta({ generatedAt: res.generatedAt, stale: res.stale });
-    } catch {
-      if (aliveRef.current) setPendingRefreshError('Could not refresh the in-review list. Showing the last known list.');
-    } finally {
-      if (aliveRef.current) setPendingRefreshing(false);
-    }
+  const openSubmissions = () => {
+    setReceipts(loadReceipts());
+    setSubmissionsOpen(true);
+    if (apiBase) refreshReceipts();
   };
 
   const savedFilterCount = (savedSpec !== 'all' ? 1 : 0) + (savedLegality !== 'all' ? 1 : 0);
@@ -1152,107 +1221,81 @@ export function HomePage() {
     : 'Search builds, creatures, specs…';
   const searchLabel = activeTab === 'shared' ? 'Search shared builds' : 'Search builds';
   const filtersLabel = activeTab === 'shared' ? 'Filter shared builds' : 'Filter builds';
-  const pendingRows = useMemo(() => sortPendingItems(pending ?? [], sharedSort), [pending, sharedSort]);
-  const visiblePending = useMemo(() => {
-    if (!q) return pendingRows;
-    return pendingRows.filter((item) => pendingSearchText(item, index).includes(q));
-  }, [pendingRows, q, index]);
+
+  const approvedCount = shared.length;
+  const inReviewCount = apiEnabled ? (pending?.length ?? 0) : 0;
+  const sharedBadgeCount = approvedCount + inReviewCount;
   const hasAnyBuildData = builds.length > 0
-    || shared.length > 0
-    || (activeTab === 'shared' && (!!apiBase || (pending?.length ?? 0) > 0));
-  const sharedEmptyOnline = !!apiBase || (pending !== null && pending.length > 0);
+    || (activeTab === 'shared' && (approvedCount > 0 || apiEnabled || receipts.length > 0));
+  const submissionsCount = receipts.length;
 
   const renderSavedEmpty = (): ReactNode => (
     <div className="home-empty">
-      <EmptyDiorama
+      <CompactEmpty
+        icon={<Bookmark size={16} />}
         title="No builds yet"
-        line="Builds stay on this device. Start blank or import a build."
-        actions={(
-          <div className="row-wrap home-empty-actions">
-            <button type="button" className="btn btn-primary" onClick={startNewBuild}>
-              <Plus size={13} aria-hidden="true" /> New build
-            </button>
-            <button type="button" className="btn" onClick={openImport}>
-              <Upload size={13} aria-hidden="true" /> Import build
-            </button>
-          </div>
-        )}
+        line="Start blank or import a build. Saved builds stay on this device."
       />
     </div>
   );
 
   const renderSharedEmpty = (): ReactNode => (
     <div className="home-empty">
-      {sharedEmptyOnline ? (
-        <EmptyDiorama
-          title="No approved community builds yet"
-          line="Open submissions appear under In review while they wait for review."
-        />
-      ) : (
-        <EmptyDiorama
-          title="No shared builds yet"
-          line="Approved community builds appear here after review."
-        />
-      )}
+      <CompactEmpty
+        icon={<ShieldCheck size={16} />}
+        title={apiEnabled ? 'No approved builds yet' : 'No shared builds yet'}
+        line={apiEnabled ? 'Approved community builds appear here.' : 'Approved builds ship in the data snapshot.'}
+      />
     </div>
   );
 
-  const renderInReviewSection = (): ReactNode => {
-    if (pending === null) return null;
-    const total = pending.length;
-    return (
-      <section className="shared-inreview" aria-label="Submissions in review">
-        <div className="shared-subhead">
-          <h2 className="shared-subhead-title">
-            In review <span className="shared-subhead-count">{formatNumber(total)}</span>
-          </h2>
-          <span
-            className="shared-subhead-note"
-            title={pendingMeta?.generatedAt ? `Updated ${pendingMeta.generatedAt} via the community API` : 'Open GitHub submissions waiting for owner review'}
+  const renderInReviewEmpty = (): ReactNode => (
+    <div className="home-empty">
+      <CompactEmpty
+        icon={<Inbox size={16} />}
+        title="No submissions in review"
+        line="Pending submissions appear here while they wait for review."
+      />
+    </div>
+  );
+
+  const renderSharedToolbarSegments = (): ReactNode => (
+    <div className="shared-segments-row">
+      <div className="shared-segments" role="tablist" aria-label="Shared build status">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSegment === 'approved'}
+          className={`shared-segment${activeSegment === 'approved' ? ' is-active' : ''}`}
+          onClick={() => setSharedSegment('approved')}
+        >
+          Approved <span className="shared-segment-count">{formatNumber(approvedCount)}</span>
+        </button>
+        {apiEnabled && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSegment === 'in_review'}
+            className={`shared-segment${activeSegment === 'in_review' ? ' is-active' : ''}`}
+            onClick={() => setSharedSegment('in_review')}
           >
-            Open GitHub submissions awaiting owner review · votes carry over when approved
-          </span>
-          {pendingMeta?.stale && (
-            <span className="pending-stale-note" title="GitHub request failed; the community API served its stale cached list">
-              stale cache
-            </span>
-          )}
-          {!!apiBase && (
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost pending-refresh-btn"
-              onClick={() => void refreshPendingList()}
-              disabled={pendingRefreshing}
-              title="Refresh open submissions and votes (bypasses the 1-hour cache)"
-            >
-              <RefreshCw size={11} aria-hidden="true" /> {pendingRefreshing ? 'Refreshing…' : 'Refresh'}
-            </button>
-          )}
-        </div>
-        {pendingRefreshError && <p className="pending-refresh-error" role="status">{pendingRefreshError}</p>}
-        {total === 0 ? (
-          <p className="pending-empty-line">No open submissions in review.</p>
-        ) : visiblePending.length === 0 ? (
-          <p className="pending-empty-line">No in-review submissions match your search.</p>
-        ) : (
-          <div className="hl-table hl-shared-table hl-pending-table" role="table" aria-label="Submissions in review">
-            <PendingTableHead />
-            <div className="hl-tbody" role="rowgroup">
-              {visiblePending.map((item, i) => (
-                <PendingRow
-                  key={item.issueNumber}
-                  item={item}
-                  index={index}
-                  position={i}
-                  onDetails={openPendingDetail}
-                />
-              ))}
-            </div>
-          </div>
+            In review <span className="shared-segment-count">{formatNumber(inReviewCount)}</span>
+            {pendingStatus === 'loading' && <RefreshCw size={11} className="spin" aria-hidden="true" />}
+          </button>
         )}
-      </section>
-    );
-  };
+      </div>
+      <div className="shared-segments-actions">
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost home-submissions-btn"
+          onClick={openSubmissions}
+          title="Local submission receipts on this device"
+        >
+          <Inbox size={12} aria-hidden="true" /> Submissions{submissionsCount > 0 ? ` (${formatNumber(submissionsCount)})` : ''}
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="home">
@@ -1276,211 +1319,279 @@ export function HomePage() {
                 aria-selected={activeTab === 'shared'}
                 className={`home-tab${activeTab === 'shared' ? ' is-active' : ''}`}
                 onClick={() => selectTab('shared')}
-                title="Owner-approved community builds"
+                title="Approved community builds and in-review submissions"
               >
-                <ShieldCheck size={12} aria-hidden="true" /> Shared <span className="home-tab-count">{formatNumber(shared.length)}</span>
+                <ShieldCheck size={12} aria-hidden="true" /> Shared <span className="home-tab-count">{formatNumber(sharedBadgeCount)}</span>
               </button>
             </div>
             <HomeHeadActions onImport={openImport} onNew={startNewBuild} />
           </div>
 
           {hasAnyBuildData && (
-          <div className="home-tb-row home-tb-row2">
-            <div className="obs-field-wrap home-search">
-              <Search size={13} aria-hidden="true" />
-              <input
-                type="search"
-                placeholder={searchPlaceholder}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                aria-label={searchLabel}
-              />
-            </div>
-            {(activeTab === 'shared' || builds.length > 0) && (
-              <div className="home-controls">
-                {activeTab === 'saved' && (
-                  <select
-                    className="obs-field obs-field-sm home-sort"
-                    value={savedSort}
-                    onChange={(e) => setSavedSort(e.target.value as 'updated' | 'name')}
-                    aria-label="Sort saved builds"
-                    title="Sort saved builds"
-                  >
-                    <option value="updated">Recently updated</option>
-                    <option value="name">Name (A–Z)</option>
-                  </select>
-                )}
-                {activeTab === 'shared' && (
-                  <select
-                    className="obs-field obs-field-sm home-sort home-shared-sort"
-                    value={sharedSort}
-                    onChange={(e) => setSharedSort(e.target.value as SharedSort)}
-                    aria-label="Sort shared builds"
-                    title="Sort shared builds and in-review submissions"
-                  >
-                    <option value="default">Curated order</option>
-                    <option value="most-upvoted">Most upvoted</option>
-                  </select>
-                )}
-                <div className="home-filters" ref={filtersRef}>
-                  <button
-                    type="button"
-                    className={`btn btn-sm btn-ghost home-filters-btn${filtersOpen ? ' is-open' : ''}${filterCount > 0 ? ' has-filters' : ''}`}
-                    aria-haspopup="dialog"
-                    aria-expanded={filtersOpen}
-                    aria-controls={filtersPopoverId}
-                    onClick={() => setFiltersOpen((v) => !v)}
-                    title={filtersLabel}
-                  >
-                    <SlidersHorizontal size={12} aria-hidden="true" />
-                    <span>Filters{filterCount > 0 ? ` (${filterCount})` : ''}</span>
-                    <ChevronDown size={12} aria-hidden="true" className="home-filters-chev" />
-                  </button>
-                  {filtersOpen && (
-                    <div className="home-filters-pop" id={filtersPopoverId} role="dialog" aria-label={filtersLabel}>
-                      {activeTab === 'shared' ? (
-                        <>
-                          <label className="lib-filter-field">
-                            <span>Specialization</span>
-                            <select
-                              className="obs-field obs-field-sm"
-                              value={libSpec}
-                              onChange={(e) => setLibSpec(e.target.value)}
-                              aria-label="Filter shared builds by specialization"
-                            >
-                              <option value="all">All specializations ({formatNumber(shared.length)})</option>
-                              {specOptions.map(([name, count]) => (
-                                <option key={name} value={name}>{name} ({formatNumber(count)})</option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="lib-filter-field">
-                            <span>Stage</span>
-                            <select
-                              className="obs-field obs-field-sm"
-                              value={libStage}
-                              onChange={(e) => setLibStage(e.target.value)}
-                              aria-label="Filter shared builds by stage"
-                            >
-                              <option value="all">All stages ({formatNumber(shared.length)})</option>
-                              {stageOptions.map((s) => (
-                                <option key={s.id} value={s.id}>{s.label} ({formatNumber(s.count)})</option>
-                              ))}
-                            </select>
-                          </label>
-                          <div className="home-filters-foot">
-                            <span className="lib-count">
-                              Showing <strong>{formatNumber(Math.min(libVisible, filteredShared.length))}</strong> of <strong>{formatNumber(filteredShared.length)}</strong>
-                            </span>
-                            {sharedFilterCount > 0 && (
-                              <button type="button" className="link-btn" onClick={clearSharedFilters}>Clear filters</button>
-                            )}
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <label className="lib-filter-field">
-                            <span>Specialization</span>
-                            <select
-                              className="obs-field obs-field-sm"
-                              value={savedSpec}
-                              onChange={(e) => setSavedSpec(e.target.value)}
-                              aria-label="Filter saved builds by specialization"
-                            >
-                              <option value="all">All specializations ({formatNumber(builds.length)})</option>
-                              {savedSpecOptions.map((s) => (
-                                <option key={s.id} value={s.id}>{s.name} ({formatNumber(s.count)})</option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="lib-filter-field">
-                            <span>Legality</span>
-                            <select
-                              className="obs-field obs-field-sm"
-                              value={savedLegality}
-                              onChange={(e) => setSavedLegality(e.target.value as 'all' | 'errors' | 'legal' | 'warnings')}
-                              aria-label="Filter saved builds by legality"
-                            >
-                              <option value="all">All builds ({formatNumber(builds.length)})</option>
-                              <option value="errors">Has errors ({formatNumber(savedValidation.withErrors)})</option>
-                              <option value="legal">Legal ({formatNumber(savedValidation.legal)})</option>
-                              <option value="warnings">Has warnings ({formatNumber(savedValidation.withWarnings)})</option>
-                            </select>
-                          </label>
-                          <div className="home-filters-foot">
-                            <span className="lib-count">
-                              Showing <strong>{formatNumber(filteredBuilds.length)}</strong> of <strong>{formatNumber(builds.length)}</strong>
-                            </span>
-                            {savedFilterCount > 0 && (
-                              <button type="button" className="link-btn" onClick={clearSavedFilters}>Clear filters</button>
-                            )}
-                          </div>
-                        </>
-                      )}
-                    </div>
+            <div className="home-tb-row home-tb-row2">
+              <div className="obs-field-wrap home-search">
+                <Search size={13} aria-hidden="true" />
+                <input
+                  type="search"
+                  placeholder={searchPlaceholder}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label={searchLabel}
+                />
+              </div>
+              {(activeTab === 'shared' || builds.length > 0) && (
+                <div className="home-controls">
+                  {activeTab === 'saved' && (
+                    <select
+                      className="obs-field obs-field-sm home-sort"
+                      value={savedSort}
+                      onChange={(e) => setSavedSort(e.target.value as 'updated' | 'name')}
+                      aria-label="Sort saved builds"
+                      title="Sort saved builds"
+                    >
+                      <option value="updated">Recently updated</option>
+                      <option value="name">Name (A–Z)</option>
+                    </select>
+                  )}
+                  {activeTab === 'shared' && (
+                    <select
+                      className="obs-field obs-field-sm home-sort home-shared-sort"
+                      value={sharedSort}
+                      onChange={(e) => setSharedSort(e.target.value as SharedSort)}
+                      aria-label="Sort shared builds"
+                      title="Sort approved and in-review submissions"
+                    >
+                      <option value="default">Curated order</option>
+                      <option value="most-upvoted">Most upvoted</option>
+                    </select>
+                  )}
+                  <div className="home-filters" ref={filtersRef}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm btn-ghost home-filters-btn${filtersOpen ? ' is-open' : ''}${filterCount > 0 ? ' has-filters' : ''}`}
+                      aria-haspopup="dialog"
+                      aria-expanded={filtersOpen}
+                      aria-controls={filtersPopoverId}
+                      onClick={() => setFiltersOpen((v) => !v)}
+                      title={filtersLabel}
+                    >
+                      <SlidersHorizontal size={12} aria-hidden="true" />
+                      <span>Filters{filterCount > 0 ? ` (${filterCount})` : ''}</span>
+                      <ChevronDown size={12} aria-hidden="true" className="home-filters-chev" />
+                    </button>
+                    {filtersOpen && (
+                      <div className="home-filters-pop" id={filtersPopoverId} role="dialog" aria-label={filtersLabel}>
+                        {activeTab === 'shared' ? (
+                          <>
+                            <label className="lib-filter-field">
+                              <span>Specialization</span>
+                              <select
+                                className="obs-field obs-field-sm"
+                                value={libSpec}
+                                onChange={(e) => setLibSpec(e.target.value)}
+                                aria-label="Filter shared builds by specialization"
+                              >
+                                <option value="all">All specializations ({formatNumber(approvedCount + inReviewCount)})</option>
+                                {specOptions.map(([name, count]) => (
+                                  <option key={name} value={name}>{name} ({formatNumber(count)})</option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="lib-filter-field">
+                              <span>Stage</span>
+                              <select
+                                className="obs-field obs-field-sm"
+                                value={libStage}
+                                onChange={(e) => setLibStage(e.target.value)}
+                                aria-label="Filter shared builds by stage"
+                              >
+                                <option value="all">All stages ({formatNumber(approvedCount + inReviewCount)})</option>
+                                {stageOptions.map((s) => (
+                                  <option key={s.id} value={s.id}>{s.label} ({formatNumber(s.count)})</option>
+                                ))}
+                              </select>
+                            </label>
+                            <div className="home-filters-foot">
+                              <span className="lib-count">
+                                Showing <strong>{formatNumber(activeSegment === 'approved' ? Math.min(libVisible, filteredShared.length) : Math.min(pendingVisible, filteredPending.length))}</strong> of <strong>{formatNumber(activeSegment === 'approved' ? filteredShared.length : filteredPending.length)}</strong>
+                              </span>
+                              {sharedFilterCount > 0 && (
+                                <button type="button" className="link-btn" onClick={clearSharedFilters}>Clear filters</button>
+                              )}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <label className="lib-filter-field">
+                              <span>Specialization</span>
+                              <select
+                                className="obs-field obs-field-sm"
+                                value={savedSpec}
+                                onChange={(e) => setSavedSpec(e.target.value)}
+                                aria-label="Filter saved builds by specialization"
+                              >
+                                <option value="all">All specializations ({formatNumber(builds.length)})</option>
+                                {savedSpecOptions.map((s) => (
+                                  <option key={s.id} value={s.id}>{s.name} ({formatNumber(s.count)})</option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="lib-filter-field">
+                              <span>Legality</span>
+                              <select
+                                className="obs-field obs-field-sm"
+                                value={savedLegality}
+                                onChange={(e) => setSavedLegality(e.target.value as 'all' | 'errors' | 'legal' | 'warnings')}
+                                aria-label="Filter saved builds by legality"
+                              >
+                                <option value="all">All builds ({formatNumber(builds.length)})</option>
+                                <option value="errors">Has errors ({formatNumber(savedValidation.withErrors)})</option>
+                                <option value="legal">Legal ({formatNumber(savedValidation.legal)})</option>
+                                <option value="warnings">Has warnings ({formatNumber(savedValidation.withWarnings)})</option>
+                              </select>
+                            </label>
+                            <div className="home-filters-foot">
+                              <span className="lib-count">
+                                Showing <strong>{formatNumber(filteredBuilds.length)}</strong> of <strong>{formatNumber(builds.length)}</strong>
+                              </span>
+                              {savedFilterCount > 0 && (
+                                <button type="button" className="link-btn" onClick={clearSavedFilters}>Clear filters</button>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {activeTab === 'saved' && builds.length > 0 && (
+                    <span className="home-res-count">
+                      Showing <strong>{formatNumber(filteredBuilds.length)}</strong> of <strong>{formatNumber(builds.length)}</strong>
+                    </span>
                   )}
                 </div>
-                {activeTab === 'saved' && builds.length > 0 && (
-                  <span className="home-res-count">
-                    Showing <strong>{formatNumber(filteredBuilds.length)}</strong> of <strong>{formatNumber(builds.length)}</strong>
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
+              )}
+            </div>
           )}
         </header>
 
         {activeTab === 'shared' ? (
           <main className="lib-panel shared-panel" role="tabpanel" aria-label="Shared">
-            {shared.length === 0 ? renderSharedEmpty() : filteredShared.length === 0 ? (
-              <EmptyState
-                icon={<Search size={17} aria-hidden="true" />}
-                title="No shared builds match those filters"
-                action={<button type="button" className="btn" onClick={clearSharedFilters}>Clear filters</button>}
-              >
-                Try another specialization, stage, or search term (submitters and creature names work too).
-              </EmptyState>
+            {renderSharedToolbarSegments()}
+            {activeSegment === 'approved' ? (
+              approvedCount === 0 ? renderSharedEmpty() : filteredShared.length === 0 ? (
+                <div className="home-empty">
+                  <CompactEmpty
+                    icon={<Search size={16} />}
+                    title="No shared builds match"
+                    line="Try another filter or search."
+                  />
+                  <div className="home-empty-action"><button type="button" className="btn btn-sm" onClick={clearSharedFilters}>Clear filters</button></div>
+                </div>
+              ) : (
+                <>
+                  <div className="hl-table hl-shared-table" role="table" aria-label="Approved shared builds">
+                    <SharedTableHead />
+                    <div className="hl-tbody" role="rowgroup">
+                      {sortedShared.slice(0, libVisible).map((rec, i) => (
+                        <SharedBuildRow
+                          key={rec.id}
+                          rec={rec}
+                          tiles={sharedPartyTiles(rec, index)}
+                          position={i}
+                          vote={mergedVoteForShared(rec, liveVotes)}
+                          onSaveCopy={copySharedBuild}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  {sortedShared.length > libVisible && (
+                    <div className="lib-more">
+                      <button type="button" className="btn" onClick={() => setLibVisible((v) => v + LIB_PAGE)}>
+                        Show {LIB_PAGE} more <ChevronRight size={13} aria-hidden="true" />
+                      </button>
+                      <span>Showing {formatNumber(Math.min(libVisible, sortedShared.length))} of {formatNumber(sortedShared.length)} shared builds</span>
+                    </div>
+                  )}
+                </>
+              )
             ) : (
               <>
-                <div className="hl-table hl-shared-table" role="table" aria-label="Shared builds">
-                  <SharedTableHead />
-                  <div className="hl-tbody" role="rowgroup">
-                    {sortedShared.slice(0, libVisible).map((rec, i) => (
-                      <SharedBuildRow
-                        key={rec.id}
-                        rec={rec}
-                        tiles={sharedPartyTiles(rec, index)}
-                        position={i}
-                        vote={mergeVoteForRecord(rec, liveVoteForIssue(liveVotes, rec.issueNumber))}
-                        onDetails={openSharedDetail}
-                        onSaveCopy={(record) => copySharedBuild(record, 'save')}
-                      />
-                    ))}
-                  </div>
-                </div>
-                {sortedShared.length > libVisible && (
-                  <div className="lib-more">
-                    <button type="button" className="btn" onClick={() => setLibVisible((v) => v + LIB_PAGE)}>
-                      Show {LIB_PAGE} more <ChevronRight size={13} aria-hidden="true" />
+                {pendingError && (
+                  <div className="pending-inline-error" role="alert">
+                    <AlertTriangle size={13} aria-hidden="true" />
+                    <span>{pendingError}{pending && pending.length > 0 ? ' Showing saved rows.' : ''}</span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-gold pending-retry-btn"
+                      onClick={retryPending}
+                      disabled={pendingStatus === 'loading'}
+                    >
+                      <RefreshCw size={11} aria-hidden="true" /> {pendingStatus === 'loading' ? 'Retrying…' : 'Retry'}
                     </button>
-                    <span>Showing {formatNumber(Math.min(libVisible, sortedShared.length))} of {formatNumber(sortedShared.length)} shared builds</span>
                   </div>
+                )}
+                {pendingMeta?.stale && (
+                  <div className="pending-stale-line" role="status">
+                    <AlertTriangle size={12} aria-hidden="true" /> Showing the last cached in-review list.
+                    <button type="button" className="link-btn" onClick={retryPending} disabled={pendingStatus === 'loading'}>Retry</button>
+                  </div>
+                )}
+                {pending === null && pendingStatus === 'loading' ? (
+                  <div className="home-empty">
+                    <CompactEmpty icon={<RefreshCw size={16} className="spin" />} title="Loading in review" line="Fetching pending submissions." />
+                  </div>
+                ) : (pending?.length ?? 0) === 0 ? (
+                  pendingError ? (
+                    <div className="home-empty">
+                      <CompactEmpty icon={<AlertTriangle size={16} />} title="In review unavailable" line="Could not load pending submissions." />
+                      <div className="home-empty-action">
+                        <button type="button" className="btn btn-sm btn-gold" onClick={retryPending}>
+                          <RefreshCw size={12} aria-hidden="true" /> Retry
+                        </button>
+                      </div>
+                    </div>
+                  ) : renderInReviewEmpty()
+                ) : filteredPending.length === 0 ? (
+                  <div className="home-empty">
+                    <CompactEmpty icon={<Search size={16} />} title="No in-review builds match" line="Try another filter or search." />
+                    <div className="home-empty-action"><button type="button" className="btn btn-sm" onClick={clearSharedFilters}>Clear filters</button></div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="hl-table hl-shared-table hl-pending-table" role="table" aria-label="Submissions in review">
+                      <PendingTableHead />
+                      <div className="hl-tbody" role="rowgroup">
+                        {filteredPending.slice(0, pendingVisible).map((item, i) => (
+                          <PendingRow
+                            key={item.id ?? item.submissionId ?? item.issueNumber ?? i}
+                            item={item}
+                            index={index}
+                            position={i}
+                            onDetails={(entry) => navigate(`/shared/${encodeURIComponent(entry.slug || entry.submissionId || (entry.id ?? ''))}`)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    {filteredPending.length > pendingVisible && (
+                      <div className="lib-more">
+                        <button type="button" className="btn" onClick={() => setPendingVisible((v) => v + LIB_PAGE)}>
+                          Show {LIB_PAGE} more <ChevronRight size={13} aria-hidden="true" />
+                        </button>
+                        <span>Showing {formatNumber(Math.min(pendingVisible, filteredPending.length))} of {formatNumber(filteredPending.length)} in-review submissions</span>
+                      </div>
+                    )}
+                  </>
                 )}
               </>
             )}
-            {renderInReviewSection()}
           </main>
         ) : (
           <main className="builds-panel" role="tabpanel" aria-label="Builds">
             {builds.length === 0 ? renderSavedEmpty() : filteredBuilds.length === 0 ? (
-              <EmptyState
-                icon={<Search size={17} aria-hidden="true" />}
-                title="No builds match those filters"
-                action={<button type="button" className="btn" onClick={clearSavedFilters}>Clear filters</button>}
-              >
-                Try another specialization, legality filter, or search term.
-              </EmptyState>
+              <div className="home-empty">
+                <CompactEmpty icon={<Search size={16} />} title="No builds match" line="Try another filter or search." />
+                <div className="home-empty-action"><button type="button" className="btn btn-sm" onClick={clearSavedFilters}>Clear filters</button></div>
+              </div>
             ) : (
               <div className="hl-table hl-saved-table" role="table" aria-label="Builds">
                 <SavedTableHead />
@@ -1529,379 +1640,22 @@ export function HomePage() {
         )}
       </div>
 
-      {/* Shared build detail modal */}
+      {/* Local submission receipts panel */}
       <Modal
-        open={!!detail}
-        onClose={() => setDetail(null)}
-        title={detail ? detail.name : ''}
-        subtitle={detail
-          ? `${sharedSpecLabel(detail)} · Submitted by ${detail.author || detail.credit || 'Unknown submitter'} · ${detail.stageLabel || stageFilterFor(detail.stage).label}${detail.rd != null ? ` · Tested RD ${detail.rd}` : ''}`
-          : undefined}
+        open={submissionsOpen}
+        onClose={() => setSubmissionsOpen(false)}
+        title="Submissions"
+        subtitle="Receipts on this device — status, reviewer notes, links and revisions."
         size="lg"
       >
-        {detail && (() => {
-          const rec = detail;
-          const b = rec.build;
-          const author = rec.author || rec.credit || 'Unknown submitter';
-          const reviewer = rec.reviewer || 'site owner';
-          const specLabel = sharedSpecLabel(rec);
-          const stageLabel = rec.stageLabel || stageFilterFor(rec.stage).label;
-          const sourceUrl = safeHttpsUrl(rec.sourceUrl);
-          const plannerUrl = safeHttpsUrl(rec.plannerUrl);
-          const recIssue = isValidIssueNumber(rec.issueNumber) ? rec.issueNumber : null;
-          const recVote = mergeVoteForRecord(rec, liveVoteForIssue(liveVotes, rec.issueNumber));
-          const recIssueUrl = issueUrlForShared(rec);
-          const anointments = b.anointments.map((id) => index.perkById.get(id)?.name ?? id);
-          const relicFacts = b.relics
-            .filter((r) => r.relicId)
-            .map((r, i) => {
-              const slot = (r.bearer ?? i) + 1;
-              const name = index.relicById.get(r.relicId!)?.name ?? r.relicId!;
-              return `Slot ${slot}: ${name}${r.rank > 1 ? ` (rank ${r.rank})` : ''}`;
-            });
-          const cardFacts = Object.entries(b.cardTargets)
-            .filter(([, tier]) => tier > 0)
-            .map(([cardId, tier]) => `${index.cardById.get(cardId)?.family ?? cardId} (Tier ${tier})`);
-          const guildFacts = Object.entries(b.guildTargets)
-            .filter(([, rank]) => rank > 0)
-            .map(([guildId, rank]) => `${data.reference.guilds.find((g) => g.id === guildId)?.name ?? guildId} (Rank ${rank})`);
-
-          const partySlots: {
-            index: number;
-            creature: { name: string; sprite: string | null; klass: string };
-            fusionName: string | null;
-            fusionTrait: string | null;
-            artifactTypeName: string | null;
-            artifactTier: number;
-            extraUpgrade: boolean;
-            artifactTraitName: string | null;
-            statMods: string[];
-            trickMods: string[];
-            gemLines: string[];
-            netherEnabled: boolean;
-            netherTraits: string[];
-            netherSpells: string[];
-            relicName: string | null;
-            relicRank: number | null;
-            notes: string;
-          }[] = [];
-          b.party.forEach((slot, i) => {
-            const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) : null;
-            if (!creature) return;
-            const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) : null;
-            const artifactTrait = slot.artifactTraitId ? index.traitById.get(slot.artifactTraitId) : null;
-            const statMods = slot.artifact.statSlots.filter(Boolean).map((id) => index.artModById.get(id!)?.name ?? id!);
-            const trickMods = slot.artifact.trickSlots.filter(Boolean).map((id) => index.artModById.get(id!)?.name ?? id!);
-            const gemLines = slot.gems
-              .filter((g) => !!g.spellId)
-              .map((g) => {
-                const spellName = index.spellById.get(g.spellId!)?.name ?? g.spellId!;
-                const props = g.propertyIds.filter(Boolean).map((pid) => index.gemPropById.get(pid!)?.name ?? pid!);
-                return `${spellName} (T${g.tier}${props.length ? ` · ${props.join(', ')}` : ''})`;
-              });
-            const netherTraits = slot.nether.enabled
-              ? slot.nether.traitIds.filter(Boolean).map((id) => index.traitById.get(id!)?.name ?? id!)
-              : [];
-            const netherSpells = slot.nether.enabled
-              ? slot.nether.spellIds.filter(Boolean).map((id) => index.spellById.get(id!)?.name ?? id!)
-              : [];
-            const relicPlan = b.relics.find((r) => r.bearer === i && r.relicId);
-            const relic = relicPlan && relicPlan.relicId ? index.relicById.get(relicPlan.relicId) : null;
-            partySlots.push({
-              index: i,
-              creature: { name: creature.name, sprite: creature.sprite, klass: creature.klass },
-              fusionName: fusion?.name ?? null,
-              fusionTrait: fusion ? (index.traitById.get(fusion.traitId)?.name ?? null) : null,
-              artifactTypeName: slot.artifact.typeId ? index.artifactTypeById.get(slot.artifact.typeId)?.name ?? null : null,
-              artifactTier: slot.artifact.tier,
-              extraUpgrade: slot.artifact.extraUpgrade,
-              artifactTraitName: artifactTrait?.name ?? null,
-              statMods,
-              trickMods,
-              gemLines,
-              netherEnabled: slot.nether.enabled,
-              netherTraits,
-              netherSpells,
-              relicName: relic?.name ?? null,
-              relicRank: relicPlan?.rank ?? null,
-              notes: slot.notes,
-            });
-          });
-
-          const partyBadge = sharedPartyBadge(rec);
-          const partyPerks = selectedPerksInOrder(b, data).map(({ perk, rank, orderIndex }) => `${orderIndex + 1}. ${perk.name} ${rank}/${perk.ranks}`);
-          const emptySlotLabels = b.party
-            .map((slot, i) => (slot?.creatureId ? null : `Slot ${i + 1}`))
-            .filter((label): label is string => !!label);
-          const commentaryGroups: {
-            key: string;
-            title: string;
-            notes: { key: string; label: string; text: string; wide?: boolean; warn?: boolean }[];
-          }[] = [
-            {
-              key: 'how-to-play',
-              title: 'How to play',
-              notes: [
-                { key: 'summary', label: 'Summary', text: rec.description ?? '', wide: true },
-                { key: 'setup', label: 'Strategy & game plan', text: rec.setup ?? '', wide: true },
-                { key: 'turnOrder', label: 'Opening & turn order', text: rec.turnOrder ?? '', wide: true },
-                { key: 'macros', label: 'Macros & combos', text: rec.macros ?? '', wide: true },
-                { key: 'statPriorities', label: 'Priorities (stats, perks & gear)', text: rec.statPriorities ?? '' },
-                { key: 'whenToUse', label: 'When to use', text: rec.whenToUse ?? '' },
-              ],
-            },
-            {
-              key: 'matchups',
-              title: 'Matchups & weaknesses',
-              notes: [
-                { key: 'matchups', label: 'Matchups', text: rec.matchups ?? '', wide: true },
-                { key: 'weakness', label: 'Weaknesses & counters', text: rec.weakness ?? '', wide: true },
-                { key: 'gate', label: 'Acquisition / gate notes', text: rec.gate ?? '', wide: true },
-              ],
-            },
-            {
-              key: 'team',
-              title: 'Team commentary',
-              notes: [
-                { key: 'mandatory', label: 'Mandatory pieces', text: rec.mandatory ?? '', wide: true },
-                { key: 'anointNotes', label: 'Anointment commentary', text: rec.anointNotes ?? '', wide: true },
-                { key: 'relicNotes', label: 'Relic commentary', text: rec.relicNotes ?? '', wide: true },
-              ],
-            },
-            {
-              key: 'revision',
-              title: 'Revision & reviewer',
-              notes: [
-                { key: 'changelog', label: 'Revision notes', text: rec.changelog ?? '', wide: true },
-                { key: 'reviewerNote', label: 'Reviewer note', text: rec.reviewerNote ?? '', wide: true },
-                {
-                  key: 'contentWarnings',
-                  label: 'Content notes',
-                  text: Array.isArray(rec.contentWarnings) ? rec.contentWarnings.join('\n') : '',
-                  wide: true,
-                  warn: true,
-                },
-                { key: 'provenanceNote', label: 'Provenance', text: rec.provenanceNote ?? '', wide: true },
-              ],
-            },
-          ]
-            .map((group) => ({ ...group, notes: group.notes.filter((note) => note.text.trim().length > 0) }))
-            .filter((group) => group.notes.length > 0);
-
-          return (
-            <div className="preset-detail shared-detail">
-              <div className="lib-detail-badges">
-                <span className="approved-badge">
-                  <ShieldCheck size={11} aria-hidden="true" /> Approved build
-                </span>
-                <span
-                  className={`shared-party-badge${partyBadge.partial ? ' is-partial' : ' is-full'}`}
-                  title={partyBadge.partial ? 'This shared build fills fewer than six party slots' : 'Full six-creature party'}
-                >
-                  {partyBadge.text}
-                </span>
-                <span className={`stage-tag stage-${rec.stage}`}>{stageLabel}</span>
-                {rec.rd != null && (
-                  <span className="depth-tag" title="Tested Realm Depth reported by the submitter">Tested RD {rec.rd}</span>
-                )}
-                {rec.experimental && <span className="shared-exp-tag">Experimental</span>}
-                <RevisionBadge rec={rec} />
-              </div>
-
-              <div className="shared-approval">
-                <span>Reviewed &amp; approved by <strong>{reviewer}</strong> · {formatDate(rec.approvedAt || rec.reviewedAt)}</span>
-                <span>Submitted by <strong>{author}</strong></span>
-              </div>
-
-              {rec.tags.length > 0 && (
-                <div className="shared-tags">
-                  {rec.tags.map((tag) => <span className="shared-tag" key={tag}>{tagLabel(tag)}</span>)}
-                </div>
-              )}
-
-              <VoteSection
-                vote={recVote}
-                issueUrl={recIssueUrl}
-                apiEnabled={!!apiBase}
-                canRefresh={!!recIssue}
-                onRefresh={recIssue ? () => void refreshIssueVotes(recIssue) : undefined}
-                refreshing={refreshingIssue === recIssue}
-                refreshError={voteRefreshError}
-                note="Votes are GitHub reactions on the submission issue (not comments); 👍 up and 👎 down form the net score."
-              />
-
-              {commentaryGroups.length > 0 && (
-                <div className="shared-commentary">
-                  {commentaryGroups.map((group) => (
-                    <section className="shared-commentary-group" key={group.key}>
-                      <h3>{group.title}</h3>
-                      <div className="shared-notes">
-                        {group.notes.map((note) => (
-                          <div
-                            className={`lib-detail-block shared-note${note.wide ? ' shared-note-wide' : ''}${note.warn ? ' shared-note-warning' : ''}`}
-                            key={note.key}
-                          >
-                            <span className="preset-origin-label">
-                              {note.warn && <AlertTriangle size={10} aria-hidden="true" />} {note.label}
-                            </span>
-                            <p>{note.text.trim()}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </section>
-                  ))}
-                </div>
-              )}
-
-              <section className="shared-section">
-                <h3>Party</h3>
-                {partySlots.length === 0 ? (
-                  <p className="muted small">No creatures listed in this build.</p>
-                ) : (
-                  <ul className="lib-party-list">
-                    {partySlots.map((s) => {
-                      const artifactPlanned = !!s.artifactTypeName || s.artifactTier > 1 || s.extraUpgrade || !!s.artifactTraitName
-                        || s.statMods.length > 0 || s.trickMods.length > 0;
-                      return (
-                        <li key={s.index}>
-                          <span className="lib-party-slot">Slot {s.index + 1}</span>
-                          <CreatureSprite name={s.creature.name} sprite={s.creature.sprite} klass={s.creature.klass} size="xs" />
-                          <span className="lib-party-main">
-                            <span>
-                              <strong>{s.creature.name}</strong>
-                              {s.fusionName ? (
-                                <> fused with <strong>{s.fusionName}</strong>{s.fusionTrait ? <em> ({s.fusionTrait})</em> : null}</>
-                              ) : null}
-                            </span>
-                            <span className="lib-party-sub">
-                              {artifactPlanned ? (
-                                <>
-                                  Artifact: {s.artifactTypeName ?? 'No type'} · Tier {s.artifactTier}
-                                  {s.extraUpgrade ? ' · extra upgrade' : ''}
-                                  {s.artifactTraitName ? ` · Artifact trait: ${s.artifactTraitName}` : ''}
-                                  {s.statMods.length ? ` · Stat mods: ${s.statMods.join(', ')}` : ''}
-                                  {s.trickMods.length ? ` · Trick mods: ${s.trickMods.join(', ')}` : ''}
-                                </>
-                              ) : 'Artifact: none planned'}
-                            </span>
-                            {s.gemLines.length > 0 && <span className="lib-party-sub">Spell Gems: {s.gemLines.join('; ')}</span>}
-                            {s.netherEnabled && (s.netherTraits.length > 0 || s.netherSpells.length > 0) && (
-                              <span className="lib-party-sub">
-                                Nether Stone: {s.netherTraits.length ? s.netherTraits.join(', ') : 'no trait targets'}
-                                {s.netherSpells.length ? ` · Spells: ${s.netherSpells.join(', ')}` : ''}
-                              </span>
-                            )}
-                            {s.relicName && (
-                              <span className="lib-party-sub">
-                                Relic: {s.relicName}{s.relicRank && s.relicRank > 1 ? ` (rank ${s.relicRank})` : ''}
-                              </span>
-                            )}
-                            {s.notes && <span className="lib-party-sub lib-party-slot-notes">Slot commentary: {s.notes}</span>}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-                {emptySlotLabels.length > 0 && (
-                  <p className="shared-empty-slots">Empty slots: {emptySlotLabels.join(', ')}.</p>
-                )}
-              </section>
-
-              <section className="shared-section">
-                <h3>Team setup</h3>
-                <dl className="preset-facts shared-facts">
-                  <div><dt>Specialization</dt><dd>{specLabel}</dd></div>
-                  {partyPerks.length > 0 && (
-                    <div><dt>Perks</dt><dd>{partyPerks.join('; ')}</dd></div>
-                  )}
-                  <div><dt>Anointments</dt><dd>{anointments.length ? anointments.join(', ') : 'None'}</dd></div>
-                  <div><dt>Relics</dt><dd>{relicFacts.length ? relicFacts.join('; ') : 'None'}</dd></div>
-                  <div><dt>Cards</dt><dd>{cardFacts.length ? cardFacts.join('; ') : 'None'}</dd></div>
-                  <div><dt>Guilds</dt><dd>{guildFacts.length ? guildFacts.join('; ') : 'None'}</dd></div>
-                </dl>
-              </section>
-
-              <EvidenceBlock evidence={rec.evidence} />
-              <RevisionDetails rec={rec} />
-
-              <div className="preset-origin shared-provenance">
-                <span className="preset-origin-label">Provenance</span>
-                {(sourceUrl || plannerUrl) ? (
-                  <ul className="preset-origin-links">
-                    {sourceUrl && (
-                      <li>
-                        <a href={sourceUrl} target="_blank" rel="noreferrer noopener">
-                          <ExternalLink size={11} aria-hidden="true" /> Source link
-                        </a>
-                      </li>
-                    )}
-                    {plannerUrl && (
-                      <li>
-                        <a href={plannerUrl} target="_blank" rel="noreferrer noopener">
-                          <ExternalLink size={11} aria-hidden="true" /> Planner link
-                        </a>
-                      </li>
-                    )}
-                  </ul>
-                ) : (
-                  <p className="lib-detail-prov">No external source or Planner link was provided.</p>
-                )}
-                <dl className="preset-facts shared-facts shared-record-facts">
-                  <div><dt>Reviewed</dt><dd>{formatDate(rec.reviewedAt)}</dd></div>
-                  <div><dt>Published</dt><dd>{formatDate(rec.approvedAt)}</dd></div>
-                  <div><dt>Revision</dt><dd>{rec.publishedRevision ? `Published revision ${rec.publishedRevision}` : '—'}</dd></div>
-                </dl>
-              </div>
-
-              <div className="row-wrap preset-actions shared-actions">
-                <button type="button" className="btn" onClick={() => copySharedBuild(rec, 'save')}>
-                  <Copy size={13} aria-hidden="true" /> Save a copy
-                </button>
-                <button type="button" className="btn" onClick={() => copySharedBuild(rec, 'workbench')}>
-                  Save &amp; open Edit <ArrowRight size={13} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => copySharedBuild(rec, 'numbers')}
-                  title="Saves a copy to Saved builds and opens its Numbers page"
-                >
-                  <BarChart3 size={13} aria-hidden="true" /> Save &amp; open Numbers
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => copySharedBuild(rec, 'playbook')}
-                  title="Saves a copy to Saved builds and opens its printable Playbook"
-                >
-                  <FileText size={13} aria-hidden="true" /> Save &amp; open Playbook
-                </button>
-              </div>
-              <p className="shared-approval-note">Listing covers legality, clarity and credit review; it is not a guarantee of meta strength.</p>
-            </div>
-          );
-        })()}
-      </Modal>
-
-      {/* In-review submission detail modal */}
-      <Modal
-        open={!!pendingDetail}
-        onClose={() => setPendingDetailIssue(null)}
-        title={pendingDetail ? pendingDisplayTitle(pendingDetail) : ''}
-        subtitle={pendingDetail ? pendingCommentarySubtitle(pendingDetail, index) : undefined}
-        size="lg"
-      >
-        {pendingDetail && (
-          <PendingDetail
-            item={pendingDetail}
-            index={index}
-            apiEnabled={!!apiBase}
-            refreshing={refreshingIssue === pendingDetail.issueNumber}
-            refreshError={voteRefreshError}
-            onRefresh={() => void refreshIssueVotes(pendingDetail.issueNumber)}
-          />
-        )}
+        <SubmissionsPanel
+          receipts={receipts}
+          sharedBuilds={sharedLike}
+          existingBuildIds={existingBuildIds}
+          onRemove={handleRemoveReceipt}
+          onResubmit={handleResubmitReceipt}
+          onClose={() => setSubmissionsOpen(false)}
+        />
       </Modal>
 
       <Modal
@@ -1984,7 +1738,7 @@ export function HomePage() {
         title="Delete this build?"
         size="sm"
       >
-        <p className="muted">“{deleteTarget?.name}” will be removed from Builds on this device. Export a build copy first to keep it.</p>
+        <p className="muted">“{deleteTarget?.name}” will be removed from Builds on this device. Submission receipts stay. Export a build copy first to keep it.</p>
         <div className="row-wrap" style={{ justifyContent: 'flex-end', marginTop: 12, gap: 5 }}>
           <button type="button" className="btn btn-ghost" onClick={() => setDeleteTarget(null)}>Cancel</button>
           <button

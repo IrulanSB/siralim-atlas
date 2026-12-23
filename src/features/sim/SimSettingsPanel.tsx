@@ -64,14 +64,14 @@ export function SimSettingsPanel({ options, onChange, compact = false, showScena
   if (options.dummy.defense != null) dummyOverrideBits.push(`DEF ${fmt(options.dummy.defense)}`);
 
   const enemyHelper = enemyDisabled
-    ? 'The training dummy has no enemy turns, so enemy level is not used.'
+    ? 'Training dummy has no enemy turns.'
     : enemyOverrideActive
-      ? `Explicit override active at enemy Lv ${fmt(resolved.enemyLevel)}${enemyFixed ? ` (scenario default is Lv ${fmt(enemyAuto)}${gateTag ? ` for ${gateTag}` : ''}).` : '.'} Leave blank to restore the default.`
+      ? `Override: enemy Lv ${fmt(resolved.enemyLevel)}${enemyFixed ? ` (default Lv ${fmt(enemyAuto)}${gateTag ? ` · ${gateTag}` : ''}).` : '.'} Blank restores default.`
       : enemyFixed
-        ? `Using scenario-fixed enemy Lv ${fmt(resolved.enemyLevel)}${gateTag ? ` (${gateTag}; allies are fixed at Lv ${fmt(resolved.allyLevel)})` : ''}. Enter a number to override.`
-        : `Enemy level follows the scenario Level (Lv ${fmt(resolved.enemyLevel)}). Enter a number to override.`;
+        ? `Scenario-fixed enemy Lv ${fmt(resolved.enemyLevel)}${gateTag ? ` (${gateTag}; Ally Lv ${fmt(resolved.allyLevel)})` : ''}. Enter a number to override.`
+        : `Follows Level (Lv ${fmt(resolved.enemyLevel)}). Enter a number to override.`;
   const rdHelper = rdTag?.title
-    ?? 'Realm Depth is metadata only: it never scales enemy level or blocks a scenario.';
+    ?? 'Realm Depth is metadata only — never scales enemy level.';
 
   return (
     <div
@@ -185,8 +185,8 @@ export function SimSettingsPanel({ options, onChange, compact = false, showScena
           onChange={(e) => set({ gearMode: e.target.value as SimOptions['gearMode'] })}
           aria-label="Gear assumed"
         >
-          <option value="benchmark">Benchmark gear (tier 25 / gem 10 / relic 25)</option>
-          <option value="max">Max gear (tier 50+ / gem 15 / relic 100)</option>
+          <option value="benchmark">Benchmark gear</option>
+          <option value="max">Max gear</option>
         </select>
       </label>
 

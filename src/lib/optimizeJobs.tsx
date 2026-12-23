@@ -5,10 +5,12 @@ import type { OptimizerProgress } from './sim/types';
 import type { OptimizerRequestInput, OptimizerResultV2 } from './sim/optimizerTypes';
 import { mergeOptimizerResults, OPTIMIZER_VARIANTS, type OptimizerVariantId } from './sim/optimizer';
 import {
-  aggregateTaskProgress, OptimizeJobStore, persistJobResult,
+  aggregateTaskProgress, clearPersistedOptimizeJobs, OptimizeJobStore, persistJobResult,
   type OptimizeJob, type OptimizeJobInput, type VariantTaskProgress,
 } from './optimizeJobsCore';
+import { clearAllOptimizeResultState } from './optimizeStore';
 import { OptimizeJobsStrip, type JobToast } from '../features/sim/optimize/OptimizeJobsStrip';
+import type { StorageLike } from './playbookStore';
 
 export interface StartJobResult {
   job: OptimizeJob;
@@ -25,7 +27,9 @@ export interface OptimizeJobsContextValue {
   jobs: OptimizeJob[];
   activeJobId: string | null;
   startJob: (input: OptimizeJobInput) => StartJobResult;
+  resumeJob: (jobId: string) => OptimizeJob | null;
   cancelJob: (jobId: string) => CancelJobResult;
+  moveQueuedJob: (jobId: string, delta: -1 | 1) => boolean;
   dismissJob: (jobId: string) => void;
   dismissBuildTerminal: (buildId: string) => void;
   dismissToast: () => void;
@@ -38,6 +42,46 @@ export function useOptimizeJobs(): OptimizeJobsContextValue {
   const ctx = useContext(OptimizeJobsContext);
   if (!ctx) throw new Error('useOptimizeJobs must be used inside OptimizeJobsProvider');
   return ctx;
+}
+
+function browserStorage(): StorageLike | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+  } catch {
+    // storage blocked
+  }
+  return null;
+}
+
+interface OptimizeJobsController {
+  cancelAllAndClear: () => void;
+}
+
+let activeController: OptimizeJobsController | null = null;
+const dataClearedListeners = new Set<() => void>();
+
+/** Subscribe to global optimizer data clears (Settings Data tools → cancelAllAndClearOptimizerData). */
+export function subscribeOptimizerDataCleared(listener: () => void): () => void {
+  dataClearedListeners.add(listener);
+  return () => { dataClearedListeners.delete(listener); };
+}
+
+/**
+ * Settings Data tools helper: cancels the active/queued optimizer work, terminates workers,
+ * clears the job strip and persisted results, and notifies mounted Optimize pages to drop their
+ * in-memory snapshot so nothing re-persists cleared data. Configs/presets are left untouched.
+ */
+export function cancelAllAndClearOptimizerData(): void {
+  try {
+    activeController?.cancelAllAndClear();
+  } finally {
+    const storage = browserStorage();
+    clearPersistedOptimizeJobs(storage);
+    clearAllOptimizeResultState(storage);
+    for (const listener of dataClearedListeners) {
+      try { listener(); } catch { /* listener failures must not block data clearing */ }
+    }
+  }
 }
 
 export function optimizeWorkerLimit(): number {
@@ -255,13 +299,18 @@ interface JobRuntime {
   tasks: Map<OptimizerVariantId, VariantTaskProgress>;
   results: Map<OptimizerVariantId, OptimizerResultV2>;
   clearTimers: () => void;
+  /** Hard-stop this runtime (invalidate token, mark finished, cancel its worker tasks). */
+  abort: () => void;
 }
 
 const JOB_PROGRESS_THROTTLE_MS = 80;
 
 export function OptimizeJobsProvider({ children }: { children: React.ReactNode }) {
   const storeRef = useRef<OptimizeJobStore | null>(null);
-  if (!storeRef.current) storeRef.current = new OptimizeJobStore();
+  if (!storeRef.current) {
+    // Restore persisted jobs: interrupted running jobs come back as Paused (never auto-resumed).
+    storeRef.current = new OptimizeJobStore({ storage: browserStorage(), restore: true });
+  }
   const store = storeRef.current;
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 
@@ -351,10 +400,9 @@ export function OptimizeJobsProvider({ children }: { children: React.ReactNode }
 
     const finishJob = () => {
       if (finished || results.size !== variants.length) return;
+      if (!isCurrent()) return;
       clearTimers();
-      if (isCurrent()) {
-        store.setProgress(job.id, { phase: 'Merging variant results', pct: 99, detail: 'Merging parallel search variants.' });
-      }
+      store.setProgress(job.id, { phase: 'Merging variant results', pct: 99, detail: 'Merging parallel search variants.' });
       const ordered = variants
         .map((v) => results.get(v.id))
         .filter((r): r is OptimizerResultV2 => !!r);
@@ -365,6 +413,7 @@ export function OptimizeJobsProvider({ children }: { children: React.ReactNode }
         failJob(err instanceof Error ? err.message : String(err));
         return;
       }
+      if (!isCurrent()) return;
       cleanupRuntime();
       try { persistJobResult(job, merged); } catch { /* storage blocked: in-memory result still shown */ }
       store.complete(job.id, merged);
@@ -380,6 +429,12 @@ export function OptimizeJobsProvider({ children }: { children: React.ReactNode }
       pumpRef.current();
     };
 
+    const abort = () => {
+      if (finished) return;
+      cleanupRuntime();
+      pool.cancelJob(job.id);
+    };
+
     const runtime: JobRuntime = {
       jobId: job.id,
       token,
@@ -387,6 +442,7 @@ export function OptimizeJobsProvider({ children }: { children: React.ReactNode }
       tasks,
       results,
       clearTimers,
+      abort,
     };
     runtimeRef.current = runtime;
 
@@ -447,21 +503,27 @@ export function OptimizeJobsProvider({ children }: { children: React.ReactNode }
     return res;
   }, [store]);
 
+  const resumeJob = useCallback((jobId: string): OptimizeJob | null => {
+    const resumed = store.resume(jobId);
+    if (!resumed) return null;
+    pumpRef.current();
+    return resumed;
+  }, [store]);
+
   const cancelJob = useCallback((jobId: string): CancelJobResult => {
     const activeBefore = store.getSnapshot().activeJobId === jobId;
     const res = store.cancel(jobId);
     if (res.cancelled && activeBefore) {
       const rt = runtimeRef.current;
-      if (rt && rt.jobId === jobId) {
-        rt.clearTimers();
-        runtimeRef.current = null;
-        tokenRef.current += 1;
-        rt.pool.cancelJob(jobId);
-      }
+      if (rt && rt.jobId === jobId) rt.abort();
       pumpRef.current();
     }
     return res;
   }, [store]);
+
+  const moveQueuedJob = useCallback((jobId: string, delta: -1 | 1): boolean => (
+    store.moveQueuedJob(jobId, delta)
+  ), [store]);
 
   const dismissJob = useCallback((jobId: string) => {
     store.dismiss(jobId);
@@ -473,13 +535,33 @@ export function OptimizeJobsProvider({ children }: { children: React.ReactNode }
     setToast((cur) => (cur?.buildId === buildId ? null : cur));
   }, [store]);
 
+  const cancelAllAndClear = useCallback(() => {
+    const rt = runtimeRef.current;
+    if (rt) rt.abort();
+    runtimeRef.current = null;
+    tokenRef.current += 1;
+    poolRef.current?.dispose();
+    poolRef.current = null;
+    store.clearAll({ clearPersisted: true });
+    setToast(null);
+  }, [store]);
+
+  useEffect(() => {
+    const controller: OptimizeJobsController = { cancelAllAndClear };
+    activeController = controller;
+    return () => {
+      if (activeController === controller) activeController = null;
+    };
+  }, [cancelAllAndClear]);
+
   useEffect(() => {
     if (!toast) return undefined;
     const t = setTimeout(() => setToast((cur) => (cur?.id === toast.id ? null : cur)), 8000);
     return () => clearTimeout(t);
   }, [toast]);
 
-  const visibleStrip = snapshot.jobs.some((j) => j.status === 'running' || j.status === 'queued' || j.status === 'done' || j.status === 'error');
+  const visibleStrip = snapshot.jobs.some((j) => j.status === 'running' || j.status === 'paused'
+    || j.status === 'queued' || j.status === 'done' || j.status === 'error');
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
     document.body.classList.toggle('has-opt-jobstrip', visibleStrip);
@@ -498,12 +580,14 @@ export function OptimizeJobsProvider({ children }: { children: React.ReactNode }
     jobs: snapshot.jobs,
     activeJobId: snapshot.activeJobId,
     startJob,
+    resumeJob,
     cancelJob,
+    moveQueuedJob,
     dismissJob,
     dismissBuildTerminal,
     dismissToast,
     workerLimit: workerLimitRef.current,
-  }), [snapshot.jobs, snapshot.activeJobId, startJob, cancelJob, dismissJob, dismissBuildTerminal, dismissToast]);
+  }), [snapshot.jobs, snapshot.activeJobId, startJob, resumeJob, cancelJob, moveQueuedJob, dismissJob, dismissBuildTerminal, dismissToast]);
 
   return (
     <OptimizeJobsContext.Provider value={value}>
@@ -513,7 +597,9 @@ export function OptimizeJobsProvider({ children }: { children: React.ReactNode }
         activeJobId={snapshot.activeJobId}
         toast={toast}
         workerLimit={workerLimitRef.current}
+        onResumeJob={resumeJob}
         onCancelJob={cancelJob}
+        onMoveQueuedJob={moveQueuedJob}
         onDismissJob={dismissJob}
         onDismissToast={dismissToast}
       />

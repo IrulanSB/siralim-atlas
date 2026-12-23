@@ -1,21 +1,32 @@
 /**
- * Storage breakdown and per-group data clearing for Settings → Data tools.
- * Pure relative to the passed localStorage/sessionStorage objects.
+ * Storage breakdown, grouped clearing, undo snapshots and cache helpers for
+ * Settings → Storage & backup. Pure relative to the passed localStorage/sessionStorage objects.
  */
 import {
-  APP_STORAGE_KEYS, BUILDS_STORAGE_KEY, clearLocalKeys, isAppPrefKey, listStorageKeys,
+  APP_SESSION_ONLY_KEYS,
+  APP_SESSION_ONLY_PREFIXES,
+  APP_STORAGE_KEYS,
+  BUILDS_STORAGE_KEY,
+  clearLocalKeys,
+  isAppCacheKey,
+  isAppPrefKey,
+  isAppSessionKey,
+  listStorageKeys,
   type BackupStorage,
 } from '../../lib/backup';
 import {
   ADVISOR_DISMISSED_PREFIX, ADVISOR_PREFS_KEY, COMPARE_DEFAULT_PICKS_KEY, COMPARE_DEFAULT_SET_KEY,
-  COMPARE_DEFAULTS_KEY, COMPARE_PICKS_PREFIX, COMPARE_SET_PREFIX, FAVORITES_KEY, LEGACY_SIM_OPTIONS_KEY,
-  OPTIMIZE_CONFIG_GLOBAL_KEY, OPTIMIZE_PRESETS_KEY, PLAYBOOK_BUILD_PREFIX, PLAYBOOK_CONFIG_BUILD_PREFIX,
-  PLAYBOOK_CONFIG_GLOBAL_KEY, PLAYBOOK_DEFAULTS_KEY, PLAYBOOK_PROGRESS_PREFIX, PLAYBOOK_SNAPSHOT_PREFIX,
-  RECENTS_KEY, REPLAY_SPEED_STORAGE_KEY, SIM_OPTIONS_KEY, clearCompareSavedPicksAndSets,
+  COMPARE_DEFAULTS_KEY, FAVORITES_KEY, LEGACY_SIM_OPTIONS_KEY, OPTIMIZE_CONFIG_GLOBAL_KEY,
+  OPTIMIZE_PRESETS_KEY, PLAYBOOK_BUILD_PREFIX, PLAYBOOK_CONFIG_BUILD_PREFIX, PLAYBOOK_CONFIG_GLOBAL_KEY,
+  PLAYBOOK_DEFAULTS_KEY, PLAYBOOK_PROGRESS_PREFIX, RECENTS_KEY, REPLAY_SPEED_STORAGE_KEY, SIM_OPTIONS_KEY,
 } from './settingsDefaults';
 import { OPTIMIZE_CONFIG_BUILD_PREFIX, OPTIMIZE_RESULT_BUILD_PREFIX, OPTIMIZE_RESULT_GLOBAL_KEY } from '../../lib/optimizeStore';
+import { OPTIMIZE_JOBS_KEY } from '../../lib/optimizeJobsCore';
 
-const PICKER_RECENTS_PREFIX = 'siralim.atlas.picker.recents.';
+export const PICKER_RECENTS_PREFIX = 'siralim.atlas.picker.recents.';
+export const LAST_EXPORT_KEY = 'siralim.atlas.settings.lastExport';
+export const SPRITE_CACHE_PREFIX = 'atlas-sprites';
+export const APP_SHELL_CACHE_PREFIX = 'workbox-precache';
 
 /* --------------------------------------------------------------------------
    Storage breakdown
@@ -23,13 +34,16 @@ const PICKER_RECENTS_PREFIX = 'siralim.atlas.picker.recents.';
 
 export type StorageBreakdownGroupId =
   | 'builds' | 'sim' | 'optimizer' | 'playbook' | 'advisor' | 'compare'
-  | 'codex' | 'picker' | 'submissions' | 'other';
+  | 'codex' | 'picker' | 'submissions' | 'other' | 'apiCache';
+
+export type StorageTableGroupId = StorageBreakdownGroupId | 'session';
 
 export interface StorageBreakdownRow {
   id: StorageBreakdownGroupId;
   label: string;
   description: string;
   keys: string[];
+  /** Number of stored entries for this group (preference keys; saved builds use `buildCount`). */
   count: number;
   bytes: number;
 }
@@ -42,35 +56,49 @@ export interface StorageBreakdown {
   buildCount: number;
 }
 
-const BREAKDOWN_DEFS: readonly { id: StorageBreakdownGroupId; label: string; description: string }[] = [
-  { id: 'builds', label: 'Saved builds', description: 'Local build library exported in backups.' },
-  { id: 'sim', label: 'Sim & replay', description: 'Simulator defaults + replay speed.' },
-  { id: 'optimizer', label: 'Optimizer', description: 'Global/per-build configs, results, pins and presets.' },
-  { id: 'playbook', label: 'Playbook', description: 'Global/per-build configs, check-offs and overrides.' },
-  { id: 'advisor', label: 'Advisor', description: 'Filter prefs and per-build dismissals.' },
-  { id: 'compare', label: 'Compare defaults', description: 'Default base settings, saved picks and scenario set.' },
+interface GroupDef {
+  id: StorageBreakdownGroupId;
+  label: string;
+  description: string;
+}
+
+export const STORAGE_BREAKDOWN_DEFS: readonly GroupDef[] = [
+  { id: 'builds', label: 'Saved builds', description: 'Local build library included in backups.' },
+  { id: 'sim', label: 'Sim & replay defaults', description: 'Simulator defaults and replay speed.' },
+  { id: 'optimizer', label: 'Optimizer defaults & presets', description: 'Global and per-build configs, results, jobs and presets.' },
+  { id: 'playbook', label: 'Playbook defaults & progress', description: 'Global and per-build configs, check-offs and progress.' },
+  { id: 'advisor', label: 'Advisor prefs & dismissals', description: 'Filter prefs and per-build dismissals.' },
+  { id: 'compare', label: 'Compare defaults & saved picks', description: 'Default base settings, saved picks and scenario set.' },
   { id: 'codex', label: 'Codex favorites & recents', description: 'Starred entries and recently viewed pages.' },
   { id: 'picker', label: 'Picker recents', description: 'Recently picked items per picker.' },
-  { id: 'submissions', label: 'Submissions', description: 'Local submission drafts and receipts.' },
-  { id: 'other', label: 'Other preferences', description: 'Home view, upgrade targets and other app prefs.' },
+  { id: 'submissions', label: 'Submission drafts & receipts', description: 'Local Submit drafts, per-build drafts and accepted receipts.' },
+  { id: 'other', label: 'Other app preferences', description: 'Home view, upgrade targets and other local prefs.' },
+  { id: 'apiCache', label: 'API cache', description: 'Cached Shared responses and anonymous ballots; never backed up.' },
 ];
 
-function classifyStorageKey(key: string): StorageBreakdownGroupId | null {
+/** Map any local app storage key to its storage group (null for unrelated keys). */
+export function classifyLocalStorageKey(key: string): StorageBreakdownGroupId | null {
   if (key === BUILDS_STORAGE_KEY) return 'builds';
   if (key === SIM_OPTIONS_KEY || key === LEGACY_SIM_OPTIONS_KEY || key === REPLAY_SPEED_STORAGE_KEY) return 'sim';
   if (
     key === OPTIMIZE_CONFIG_GLOBAL_KEY || key === OPTIMIZE_PRESETS_KEY || key === OPTIMIZE_RESULT_GLOBAL_KEY
+    || key === OPTIMIZE_JOBS_KEY
     || key.startsWith(OPTIMIZE_CONFIG_BUILD_PREFIX) || key.startsWith(OPTIMIZE_RESULT_BUILD_PREFIX)
   ) return 'optimizer';
   if (
     key === PLAYBOOK_DEFAULTS_KEY || key === PLAYBOOK_CONFIG_GLOBAL_KEY
-    || key.startsWith(PLAYBOOK_BUILD_PREFIX) || key.startsWith(PLAYBOOK_CONFIG_BUILD_PREFIX) || key.startsWith(PLAYBOOK_PROGRESS_PREFIX)
+    || key.startsWith(PLAYBOOK_BUILD_PREFIX) || key.startsWith(PLAYBOOK_CONFIG_BUILD_PREFIX)
+    || key.startsWith(PLAYBOOK_PROGRESS_PREFIX)
   ) return 'playbook';
   if (key === ADVISOR_PREFS_KEY || key.startsWith(ADVISOR_DISMISSED_PREFIX)) return 'advisor';
   if (key === COMPARE_DEFAULTS_KEY || key === COMPARE_DEFAULT_PICKS_KEY || key === COMPARE_DEFAULT_SET_KEY) return 'compare';
   if (key === FAVORITES_KEY || key === RECENTS_KEY) return 'codex';
   if (key.startsWith(PICKER_RECENTS_PREFIX)) return 'picker';
-  if (key === APP_STORAGE_KEYS.submissions || key === APP_STORAGE_KEYS.submitDraft) return 'submissions';
+  if (
+    key === APP_STORAGE_KEYS.submissions || key === APP_STORAGE_KEYS.submitDraft
+    || key === APP_STORAGE_KEYS.submitDrafts
+  ) return 'submissions';
+  if (isAppCacheKey(key)) return 'apiCache';
   if (isAppPrefKey(key)) return 'other';
   return null;
 }
@@ -93,17 +121,17 @@ function parseBuildCount(raw: string | null): number {
   }
 }
 
-/** Count keys + estimated bytes for every local app-data group. */
+/** Count keys + estimated bytes for every local app-data group (including API cache). */
 export function readStorageBreakdown(storage: BackupStorage | null | undefined): StorageBreakdown {
   const buckets = new Map<StorageBreakdownGroupId, { keys: string[]; bytes: number }>();
-  for (const def of BREAKDOWN_DEFS) buckets.set(def.id, { keys: [], bytes: 0 });
+  for (const def of STORAGE_BREAKDOWN_DEFS) buckets.set(def.id, { keys: [], bytes: 0 });
   let buildCount = 0;
   let prefCount = 0;
   if (storage) {
     let keys: string[] = [];
     try { keys = listStorageKeys(storage); } catch { keys = []; }
     for (const key of keys) {
-      const group = classifyStorageKey(key);
+      const group = classifyLocalStorageKey(key);
       if (!group) continue;
       const value = safeGet(storage, key);
       const bytes = (key.length + (value?.length ?? 0)) * 2;
@@ -114,7 +142,7 @@ export function readStorageBreakdown(storage: BackupStorage | null | undefined):
       else if (isAppPrefKey(key)) prefCount += 1;
     }
   }
-  const rows: StorageBreakdownRow[] = BREAKDOWN_DEFS.map((def) => {
+  const rows: StorageBreakdownRow[] = STORAGE_BREAKDOWN_DEFS.map((def) => {
     const bucket = buckets.get(def.id)!;
     return {
       id: def.id,
@@ -131,147 +159,221 @@ export function readStorageBreakdown(storage: BackupStorage | null | undefined):
 }
 
 /* --------------------------------------------------------------------------
-   Clearable data groups
+   Group stats + clearing (local groups + session group)
    -------------------------------------------------------------------------- */
 
-export type DataToolGroupId = 'codex' | 'picker' | 'optimizer' | 'playbook' | 'advisor' | 'compare' | 'submissions';
-
-export interface DataToolGroupDef {
-  id: DataToolGroupId;
-  label: string;
-  description: string;
-  localKeys: readonly string[];
-  localPrefixes: readonly string[];
-  sessionPrefixes: readonly string[];
-}
-
-export const DATA_TOOL_GROUPS: readonly DataToolGroupDef[] = [
-  {
-    id: 'codex',
-    label: 'Codex favorites & recents',
-    description: 'Starred Codex entries and recently viewed pages.',
-    localKeys: [FAVORITES_KEY, RECENTS_KEY],
-    localPrefixes: [],
-    sessionPrefixes: [],
-  },
-  {
-    id: 'picker',
-    label: 'Picker recents',
-    description: 'Recently picked creatures, spells, traits and other picker items.',
-    localKeys: [],
-    localPrefixes: [PICKER_RECENTS_PREFIX],
-    sessionPrefixes: [],
-  },
-  {
-    id: 'optimizer',
-    label: 'Optimizer presets, config & results',
-    description: 'Named presets, global and per-build configs, saved results and pins.',
-    localKeys: [OPTIMIZE_PRESETS_KEY, OPTIMIZE_CONFIG_GLOBAL_KEY, OPTIMIZE_RESULT_GLOBAL_KEY],
-    localPrefixes: [OPTIMIZE_CONFIG_BUILD_PREFIX, OPTIMIZE_RESULT_BUILD_PREFIX],
-    sessionPrefixes: [],
-  },
-  {
-    id: 'playbook',
-    label: 'Playbook progress, defaults & overrides',
-    description: 'Check-offs, global defaults and per-build sheet config overrides.',
-    localKeys: [PLAYBOOK_DEFAULTS_KEY, PLAYBOOK_CONFIG_GLOBAL_KEY],
-    localPrefixes: [PLAYBOOK_BUILD_PREFIX, PLAYBOOK_CONFIG_BUILD_PREFIX, PLAYBOOK_PROGRESS_PREFIX],
-    sessionPrefixes: [PLAYBOOK_SNAPSHOT_PREFIX],
-  },
-  {
-    id: 'advisor',
-    label: 'Advisor dismissals & prefs',
-    description: 'Global Advisor filter prefs and dismissed advice per build.',
-    localKeys: [ADVISOR_PREFS_KEY],
-    localPrefixes: [ADVISOR_DISMISSED_PREFIX],
-    sessionPrefixes: [],
-  },
-  {
-    id: 'compare',
-    label: 'Compare saved picks & sets',
-    description: 'Session picks/scenario sets plus saved default picks/scenario set (base settings stay).',
-    localKeys: [COMPARE_DEFAULT_PICKS_KEY, COMPARE_DEFAULT_SET_KEY],
-    localPrefixes: [],
-    sessionPrefixes: [COMPARE_PICKS_PREFIX, COMPARE_SET_PREFIX],
-  },
-  {
-    id: 'submissions',
-    label: 'Submission drafts & receipts',
-    description: 'Locally stored Submit drafts and accepted submission receipts.',
-    localKeys: [APP_STORAGE_KEYS.submissions, APP_STORAGE_KEYS.submitDraft],
-    localPrefixes: [],
-    sessionPrefixes: [],
-  },
-];
-
-export interface DataToolGroupStats {
+export interface StorageGroupStats {
   count: number;
   bytes: number;
   keys: string[];
 }
 
-function matchesFilter(key: string, keys: readonly string[], prefixes: readonly string[]): boolean {
-  return keys.includes(key) || prefixes.some((prefix) => prefix.length > 0 && key.startsWith(prefix));
-}
-
-function collectStorageMatches(
-  storage: BackupStorage | null,
-  keys: readonly string[],
-  prefixes: readonly string[],
-): { keys: string[]; bytes: number } {
-  if (!storage) return { keys: [], bytes: 0 };
+function collectStats(storage: BackupStorage | null | undefined, match: (key: string) => boolean): StorageGroupStats {
+  if (!storage) return { count: 0, bytes: 0, keys: [] };
+  let keys: string[] = [];
+  try { keys = listStorageKeys(storage); } catch { return { count: 0, bytes: 0, keys: [] }; }
   const matched: string[] = [];
   let bytes = 0;
-  for (const key of listStorageKeys(storage)) {
-    if (!matchesFilter(key, keys, prefixes)) continue;
+  for (const key of keys) {
+    if (!match(key)) continue;
     const value = safeGet(storage, key);
     matched.push(key);
     bytes += (key.length + (value?.length ?? 0)) * 2;
   }
-  return { keys: matched.sort(), bytes };
+  matched.sort();
+  return { count: matched.length, bytes, keys: matched };
 }
 
-/** Count keys + estimated bytes currently stored for one clearable group (local + session). */
-export function readDataToolGroupStats(
-  id: DataToolGroupId,
+/** Stats for any sessionStorage-only app key (Compare picks/sets, Playbook snapshots, scenarios, clipboard). */
+export function readSessionStorageStats(session: BackupStorage | null | undefined): StorageGroupStats {
+  return collectStats(session, isAppSessionKey);
+}
+
+/** Stats for one local storage row (saved builds row counts storage keys; UI shows live build count). */
+export function readStorageGroupStats(
+  id: StorageBreakdownGroupId,
+  local: BackupStorage | null | undefined,
+  session?: BackupStorage | null | undefined,
+): StorageGroupStats {
+  if (id === 'apiCache') return collectStats(local, isAppCacheKey);
+  if (id === 'builds') return collectStats(local, (key) => key === BUILDS_STORAGE_KEY);
+  return collectStats(local, (key) => classifyLocalStorageKey(key) === id);
+}
+
+/** Unified stats reader for table rows, including the sessionStorage row. */
+export function readTableGroupStats(
+  id: StorageTableGroupId,
   local: BackupStorage | null | undefined,
   session: BackupStorage | null | undefined,
-): DataToolGroupStats {
-  const def = DATA_TOOL_GROUPS.find((g) => g.id === id);
-  if (!def) return { count: 0, bytes: 0, keys: [] };
-  const localMatches = collectStorageMatches(local ?? null, def.localKeys, def.localPrefixes);
-  const sessionMatches = collectStorageMatches(session ?? null, [], def.sessionPrefixes);
-  const keys = [...localMatches.keys, ...sessionMatches.keys.map((k) => `session:${k}`)].sort();
-  return { count: keys.length, bytes: localMatches.bytes + sessionMatches.bytes, keys };
+): StorageGroupStats {
+  if (id === 'session') return readSessionStorageStats(session);
+  return readStorageGroupStats(id, local, session);
 }
 
-/** Clear one data group. Returns the removed storage keys (sorted). */
-export function clearDataToolGroup(
-  id: DataToolGroupId,
+/** Clear every sessionStorage-only app key. Returns removed keys sorted. */
+export function clearSessionStorage(session: BackupStorage | null | undefined): string[] {
+  if (!session) return [];
+  const keys = readSessionStorageStats(session).keys;
+  return clearLocalKeys(session, { keys });
+}
+
+/** Clear one local storage group (including API cache). Returns removed keys sorted. */
+export function clearLocalStorageGroup(
+  id: StorageBreakdownGroupId,
+  local: BackupStorage | null | undefined,
+): string[] {
+  if (!local) return [];
+  const keys = readStorageGroupStats(id, local).keys;
+  return clearLocalKeys(local, { keys });
+}
+
+/** Clear one table data group (local or session). Returns removed keys sorted. */
+export function clearTableGroup(
+  id: StorageTableGroupId,
   local: BackupStorage | null | undefined,
   session: BackupStorage | null | undefined,
 ): string[] {
-  if (id === 'compare') {
-    // Compare's base settings stay; only picks/sets (and the session scenario mode) are cleared.
-    return clearCompareSavedPicksAndSets(local ?? null, session ?? null);
-  }
-  const def = DATA_TOOL_GROUPS.find((g) => g.id === id);
-  if (!def) return [];
-  const removed: string[] = [];
-  if (local) {
-    removed.push(...clearLocalKeys(local, { keys: def.localKeys, prefixes: def.localPrefixes }));
-  }
-  if (session && def.sessionPrefixes.length > 0) {
-    removed.push(...clearLocalKeys(session, { prefixes: def.sessionPrefixes }));
-  }
-  return removed.sort();
+  if (id === 'session') return clearSessionStorage(session);
+  return clearLocalStorageGroup(id, local);
+}
+
+/**
+ * Reset settings only (keep saved builds): clears every local preference key. API cache is kept
+ * (it is a cache, not a setting) and saved builds stay untouched. Returns removed keys sorted.
+ */
+export function resetSettingsKeepBuilds(local: BackupStorage | null | undefined): string[] {
+  if (!local) return [];
+  const keys = listStorageKeys(local).filter(isAppPrefKey);
+  return clearLocalKeys(local, { keys });
 }
 
 /* --------------------------------------------------------------------------
-   Runtime sprite/icon image cache (CacheStorage)
+   Undo snapshots
    -------------------------------------------------------------------------- */
 
-export const SPRITE_CACHE_PREFIX = 'atlas-sprites';
+export interface StorageSnapshot {
+  local: Record<string, string | null>;
+  session: Record<string, string | null>;
+}
+
+function captureKeys(
+  storage: BackupStorage | null | undefined,
+  keys: readonly string[],
+  prefixes: readonly string[],
+): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  if (!storage) return out;
+  const matched = new Set<string>();
+  for (const key of keys) {
+    if (key) matched.add(key);
+  }
+  if (prefixes.length > 0) {
+    for (const key of listStorageKeys(storage)) {
+      if (prefixes.some((prefix) => prefix.length > 0 && key.startsWith(prefix))) matched.add(key);
+    }
+  }
+  for (const key of Array.from(matched).sort()) out[key] = safeGet(storage, key);
+  return out;
+}
+
+export function snapshotLocalKeys(
+  local: BackupStorage | null | undefined,
+  keys: readonly string[] = [],
+  prefixes: readonly string[] = [],
+): StorageSnapshot {
+  return { local: captureKeys(local, keys, prefixes), session: {} };
+}
+
+export function snapshotSessionKeys(
+  session: BackupStorage | null | undefined,
+  keys: readonly string[] = [],
+  prefixes: readonly string[] = [],
+): StorageSnapshot {
+  return { local: {}, session: captureKeys(session, keys, prefixes) };
+}
+
+export function snapshotAllSessionKeys(session: BackupStorage | null | undefined): StorageSnapshot {
+  if (!session) return { local: {}, session: {} };
+  const keys = listStorageKeys(session).filter(isAppSessionKey);
+  return snapshotSessionKeys(session, keys);
+}
+
+/** Snapshot every local app preference key (used before Reset settings only). */
+export function snapshotAllLocalPrefKeys(local: BackupStorage | null | undefined): StorageSnapshot {
+  if (!local) return { local: {}, session: {} };
+  const keys = listStorageKeys(local).filter(isAppPrefKey);
+  return snapshotLocalKeys(local, keys);
+}
+
+/** Snapshot every local app storage key except saved builds (used for Delete everything / settings reset undo). */
+export function snapshotAllLocalPrefsAndCache(local: BackupStorage | null | undefined): StorageSnapshot {
+  if (!local) return { local: {}, session: {} };
+  const keys = listStorageKeys(local).filter((key) => isAppPrefKey(key) || isAppCacheKey(key));
+  return snapshotLocalKeys(local, keys);
+}
+
+export function mergeStorageSnapshots(...snapshots: StorageSnapshot[]): StorageSnapshot {
+  const merged: StorageSnapshot = { local: {}, session: {} };
+  for (const snapshot of snapshots) {
+    Object.assign(merged.local, snapshot.local);
+    Object.assign(merged.session, snapshot.session);
+  }
+  return merged;
+}
+
+function applySnapshotEntries(storage: BackupStorage | null | undefined, entries: Record<string, string | null>): string[] {
+  if (!storage) return [];
+  const restored: string[] = [];
+  for (const [key, value] of Object.entries(entries)) {
+    try {
+      if (value === null || value === undefined) storage.removeItem(key);
+      else storage.setItem(key, value);
+      restored.push(key);
+    } catch {
+      // ignore hostile/full storage
+    }
+  }
+  return restored.sort();
+}
+
+/** Restore a snapshot captured earlier. Null values remove keys created after the snapshot. */
+export function restoreStorageSnapshot(
+  local: BackupStorage | null | undefined,
+  session: BackupStorage | null | undefined,
+  snapshot: StorageSnapshot,
+): { local: string[]; session: string[] } {
+  return {
+    local: applySnapshotEntries(local, snapshot.local),
+    session: applySnapshotEntries(session, snapshot.session),
+  };
+}
+
+/* --------------------------------------------------------------------------
+   Last export timestamp
+   -------------------------------------------------------------------------- */
+
+export function readLastExport(storage: BackupStorage | null | undefined): string | null {
+  if (!storage) return null;
+  const raw = safeGet(storage, LAST_EXPORT_KEY);
+  if (!raw) return null;
+  return Number.isFinite(Date.parse(raw)) ? raw : null;
+}
+
+export function writeLastExport(
+  storage: BackupStorage | null | undefined,
+  when: Date | string = new Date(),
+): string | null {
+  const iso = typeof when === 'string' ? when : when.toISOString();
+  if (!Number.isFinite(Date.parse(iso))) return null;
+  if (storage) {
+    try { storage.setItem(LAST_EXPORT_KEY, iso); } catch { /* ignore */ }
+  }
+  return iso;
+}
+
+/* --------------------------------------------------------------------------
+   Runtime CacheStorage: sprite cache + app-shell precache info
+   -------------------------------------------------------------------------- */
 
 export interface CacheStorageLike {
   keys(): Promise<readonly string[]>;
@@ -287,6 +389,31 @@ function defaultCacheStorage(): CacheStorageLike | null {
     // CacheStorage unavailable
   }
   return null;
+}
+
+async function listCacheNames(
+  prefix: string,
+  cacheStorage?: CacheStorageLike | null,
+): Promise<string[] | null> {
+  const store = cacheStorage === undefined ? defaultCacheStorage() : cacheStorage;
+  if (!store) return null;
+  let names: readonly string[] = [];
+  try {
+    names = await store.keys();
+  } catch {
+    return [];
+  }
+  return names.filter((name) => name.startsWith(prefix)).sort();
+}
+
+/** List runtime sprite caches (null when CacheStorage is unavailable). */
+export function readSpriteCacheNames(cacheStorage?: CacheStorageLike | null): Promise<string[] | null> {
+  return listCacheNames(SPRITE_CACHE_PREFIX, cacheStorage);
+}
+
+/** List service-worker app-shell precache stores (null when CacheStorage is unavailable). */
+export function readAppShellCacheNames(cacheStorage?: CacheStorageLike | null): Promise<string[] | null> {
+  return listCacheNames(APP_SHELL_CACHE_PREFIX, cacheStorage);
 }
 
 /**
@@ -313,3 +440,7 @@ export async function clearSpriteCaches(cacheStorage?: CacheStorageLike | null):
   }
   return removed.sort();
 }
+
+/** Keep the session-key registry exported for tests that assert data coverage. */
+export const SESSION_STORAGE_KEYS = APP_SESSION_ONLY_KEYS;
+export const SESSION_STORAGE_PREFIXES = APP_SESSION_ONLY_PREFIXES;

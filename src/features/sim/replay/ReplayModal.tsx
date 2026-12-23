@@ -21,7 +21,7 @@ export function ReplayModal({
   open,
   onClose,
   title = 'Battle replay',
-  subtitle = 'Simulated sequence from the deterministic combat simulator.',
+  subtitle,
   ...rest
 }: ReplayModalProps) {
   return (

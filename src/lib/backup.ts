@@ -13,7 +13,8 @@
  *
  * Scope: saved builds plus every non-secret local preference stored under the app's
  * own localStorage namespaces (`siralim-atlas.*`, `siralim.atlas.*`, `atlas.*`).
- * Service-worker caches (CacheStorage) and sessionStorage are intentionally excluded.
+ * API response caches (`siralim-atlas.iru.*`), service-worker caches (CacheStorage)
+ * and sessionStorage are intentionally excluded.
  *
  * The helpers are pure with respect to the passed storage object so they can be unit-tested
  * with a small in-memory Storage mock.
@@ -21,7 +22,7 @@
 import type { Build } from './types';
 import { migrateStoredBuilds } from './buildMigration';
 
-export const APP_VERSION = '3.0.0';
+export const APP_VERSION = '4.0.0';
 
 export const BACKUP_FORMAT = 'siralim-atlas-backup' as const;
 export const BACKUP_VERSION = 1 as const;
@@ -31,6 +32,9 @@ export const BUILDS_STORAGE_KEY = 'siralim-atlas.builds.v1';
 
 /** Known app localStorage namespaces. Anything under these prefixes is app data. */
 export const APP_KEY_PREFIXES = ['siralim-atlas.', 'siralim.atlas.', 'atlas.'] as const;
+
+/** Temporary API response cache keys under the siralim-atlas namespace (never exported). */
+export const APP_CACHE_PREFIXES = ['siralim-atlas.iru.'] as const;
 
 /**
  * Known localStorage preference keys (documentation / coverage reference; matching is prefix-based).
@@ -42,6 +46,7 @@ export const APP_STORAGE_KEYS = {
   codexRecents: 'siralim-atlas.codex.recents.v1',
   submissions: 'siralim-atlas.submissions.v1',
   submitDraft: 'siralim-atlas.submit-draft.v1',
+  submitDrafts: 'siralim-atlas.submit-drafts.v2',
   simOptions: 'atlas.sim.options.v2',
   legacySimOptions: 'atlas.sim.options.v1',
   replaySpeed: 'siralim-atlas.replay.speed.v1',
@@ -127,11 +132,29 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** True when `key` belongs to one of the app's preference namespaces (excludes the builds key). */
+/** True when `key` is a temporary API response cache entry (never backed up). */
+export function isAppCacheKey(key: string): boolean {
+  if (!key) return false;
+  return APP_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+/** True when `key` belongs to one of the app's preference namespaces (excludes builds and API cache). */
 export function isAppPrefKey(key: string): boolean {
   if (!key || key === BUILDS_STORAGE_KEY) return false;
-  if (APP_STORAGE_EXCLUDED_KEYS.includes(key)) return false;
+  if (APP_STORAGE_EXCLUDED_KEYS.includes(key) || isAppCacheKey(key)) return false;
   return APP_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+/** True when `key` is an app-owned sessionStorage-only key (Compare picks/sets, snapshots, clipboard, etc.). */
+export function isAppSessionKey(key: string): boolean {
+  if (!key) return false;
+  if ((Object.values(APP_SESSION_ONLY_KEYS) as readonly string[]).includes(key)) return true;
+  return APP_SESSION_ONLY_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+/** True when `key` is any app-owned localStorage entry (saved builds, preferences or API cache). */
+export function isAppStorageKey(key: string): boolean {
+  return key === BUILDS_STORAGE_KEY || isAppPrefKey(key) || isAppCacheKey(key);
 }
 
 /** Snapshot every key in a Storage-like object (safe while removing keys). */
@@ -281,12 +304,14 @@ export function validateBackup(jsonText: string): BackupValidationResult {
   const rawPrefs = parsed.prefs;
   const prefs: Record<string, string> = {};
   for (const key of Object.keys(rawPrefs).sort()) {
+    // Older backups could include API response caches. Drop them silently on restore.
+    if (isAppCacheKey(key)) continue;
     if (!isAppPrefKey(key)) {
-      return { ok: false, error: `The backup contains an unsupported preference key: ${key || '(empty)'}.` };
+      return { ok: false, error: 'The backup contains an unsupported preference key.' };
     }
     const value = rawPrefs[key];
     if (typeof value !== 'string') {
-      return { ok: false, error: `The preference "${key}" is not stored as text.` };
+      return { ok: false, error: 'A backup preference is not stored as text.' };
     }
     prefs[key] = value;
   }
@@ -325,7 +350,7 @@ export function applyBackup(storage: BackupStorage, backup: BackupV1): void {
   const builds = migrateStoredBuilds(backup.builds ?? []);
   const existing = listStorageKeys(storage);
   for (const key of existing) {
-    if (key === BUILDS_STORAGE_KEY || isAppPrefKey(key)) {
+    if (isAppStorageKey(key)) {
       try {
         storage.removeItem(key);
       } catch {
@@ -370,11 +395,11 @@ export function clearLocalKeys(storage: BackupStorage, filter: ClearLocalKeysFil
   return removed.sort();
 }
 
-/** Remove all app local keys (saved builds + preferences). Returns the removed keys. */
+/** Remove all app local keys (saved builds, preferences and API cache). Returns the removed keys. */
 export function resetLocalData(storage: BackupStorage): string[] {
   const removed: string[] = [];
   for (const key of listStorageKeys(storage)) {
-    if (key === BUILDS_STORAGE_KEY || isAppPrefKey(key)) {
+    if (isAppStorageKey(key)) {
       try {
         storage.removeItem(key);
         removed.push(key);

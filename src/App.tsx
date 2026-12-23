@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { HashRouter, NavLink, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Hammer, Library, Scale, Search, Settings } from 'lucide-react';
 import { DataProvider, useAppData } from './lib/data';
 import { BuildsProvider } from './lib/store';
@@ -9,8 +9,8 @@ import { RouteFallback } from './components/RouteFallback';
 import { Kbd } from './components/obsidian';
 import { HomePage } from './features/home/HomePage';
 import { EXTERNAL_LINKS } from './features/tutorial/tutorialData';
+import { detectModKey } from './features/command/commandSearch';
 import { CommandPalette } from './features/command/CommandPalette';
-import { SettingsSheet } from './features/settings/SettingsSheet';
 
 // Route-level code splitting: Home stays in the initial shell for first paint; every other
 // page loads on demand. Workbox precaches all built JS chunks, so offline navigation still works.
@@ -23,6 +23,9 @@ const CodexPage = lazy(() => import('./features/codex/CodexPage').then((m) => ({
 const SubmitPage = lazy(() => import('./features/submit/SubmitPage').then((m) => ({ default: m.SubmitPage })));
 const UpgradePage = lazy(() => import('./features/upgrade/UpgradePage').then((m) => ({ default: m.UpgradePage })));
 const TutorialPage = lazy(() => import('./features/tutorial/TutorialPage').then((m) => ({ default: m.TutorialPage })));
+const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const SharedBuildPage = lazy(() => import('./features/home/SharedBuildPage').then((m) => ({ default: m.SharedBuildPage })));
+const ReplayPage = lazy(() => import('./features/sim/replay').then((m) => ({ default: m.ReplayPage })));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -134,16 +137,20 @@ function BrandMark() {
 }
 
 function Topbar({
-  inBuild, buildsSection, onOpenPalette, onOpenSettings,
+  inBuild, buildsSection, settingsRoute, modKey, onOpenPalette, onOpenSettings,
 }: {
   inBuild: boolean;
   buildsSection: boolean;
+  settingsRoute: boolean;
+  modKey: '⌘' | 'Ctrl';
   onOpenPalette: () => void;
   onOpenSettings: () => void;
 }) {
   const { data } = useAppData();
   const { pathname } = useLocation();
   const glider = useSlidingGlider('.topnav-link.is-active', [pathname, buildsSection], 'bottom', 10);
+  const paletteShortcutLabel = modKey === '⌘' ? '⌘K' : 'Ctrl+K';
+  const settingsShortcutLabel = modKey === '⌘' ? '⌘,' : 'Ctrl+,';
   return (
     <header className={`topbar${inBuild ? ' is-build' : ''}`}>
       <div className="topbar-inner">
@@ -151,18 +158,17 @@ function Topbar({
           <BrandMark />
           <span className="brand-text">
             <span className="brand-name">Siralim Atlas</span>
-            <span className="brand-sub">2.0 Build Planner &amp; Sourcebook</span>
           </span>
         </NavLink>
         <nav ref={glider.ref} className="topnav" aria-label="Primary">
           <NavLink to="/" end className={({ isActive }) => `topnav-link${isActive || buildsSection ? ' is-active' : ''}`}>
-            <Hammer size={15} /> <span>Builds</span>
+            <Hammer size={15} aria-hidden="true" /> <span>Builds</span>
           </NavLink>
           <NavLink to="/compare" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
-            <Scale size={15} /> <span>Compare</span>
+            <Scale size={15} aria-hidden="true" /> <span>Compare</span>
           </NavLink>
           <NavLink to="/codex" className={({ isActive }) => `topnav-link${isActive ? ' is-active' : ''}`}>
-            <Library size={15} /> <span>Codex</span>
+            <Library size={15} aria-hidden="true" /> <span>Codex</span>
           </NavLink>
           <span className="topnav-glider" aria-hidden="true" style={glider.style} />
         </nav>
@@ -175,18 +181,21 @@ function Topbar({
           <button
             type="button"
             className="topbar-tool cmdk-trigger"
-            aria-label="Search and jump (Ctrl+K)"
-            title="Search and jump (Ctrl+K)"
+            aria-label={`Search and jump (${paletteShortcutLabel})`}
+            aria-haspopup="dialog"
+            title={`Search and jump (${paletteShortcutLabel})`}
             onClick={onOpenPalette}
           >
             <Search size={15} aria-hidden="true" />
-            <span className="cmdk-trigger-hint" aria-hidden="true"><Kbd>Ctrl</Kbd><Kbd>K</Kbd></span>
+            <span className="cmdk-trigger-label">Search</span>
+            <span className="cmdk-trigger-hint" aria-hidden="true"><Kbd>{modKey}</Kbd><Kbd>K</Kbd></span>
           </button>
           <button
             type="button"
-            className="topbar-tool topbar-settings"
+            className={`topbar-tool topbar-settings${settingsRoute ? ' is-active' : ''}`}
             aria-label="Settings"
-            title="Settings (Ctrl+,)"
+            aria-current={settingsRoute ? 'page' : undefined}
+            title={`Settings (${settingsShortcutLabel})`}
             onClick={onOpenSettings}
           >
             <Settings size={15} aria-hidden="true" />
@@ -199,18 +208,18 @@ function Topbar({
 
 function MobileNav() {
   const { pathname } = useLocation();
-  const buildsSection = pathname === '/' || pathname.startsWith('/build/') || pathname.startsWith('/import/');
+  const buildsSection = pathname === '/' || pathname.startsWith('/build/') || pathname.startsWith('/import/') || pathname.startsWith('/shared/');
   const glider = useSlidingGlider('.mobile-nav-link.is-active', [pathname, buildsSection], 'top', 12);
   return (
     <nav ref={glider.ref} className="mobile-nav" aria-label="Primary mobile">
       <NavLink to="/" end className={({ isActive }) => `mobile-nav-link${isActive || buildsSection ? ' is-active' : ''}`}>
-        <Hammer size={18} /><span>Builds</span>
+        <Hammer size={18} aria-hidden="true" /><span>Builds</span>
       </NavLink>
       <NavLink to="/compare" className={({ isActive }) => `mobile-nav-link${isActive ? ' is-active' : ''}`}>
-        <Scale size={18} /><span>Compare</span>
+        <Scale size={18} aria-hidden="true" /><span>Compare</span>
       </NavLink>
       <NavLink to="/codex" className={({ isActive }) => `mobile-nav-link${isActive ? ' is-active' : ''}`}>
-        <Library size={18} /><span>Codex</span>
+        <Library size={18} aria-hidden="true" /><span>Codex</span>
       </NavLink>
       <span className="mobile-nav-glider" aria-hidden="true" style={glider.style} />
     </nav>
@@ -222,15 +231,21 @@ function ShellFooter() {
   return (
     <footer className="site-footer">
       <div className="site-footer-inner">
-        <div className="footer-brand">
-          <BrandMark />
-          <span className="footer-title">Siralim Atlas</span>
+        <div className="footer-top">
+          <div className="footer-brand">
+            <BrandMark />
+            <span className="footer-title">Siralim Atlas</span>
+            <span className="footer-tag">Siralim Ultimate Build Planner</span>
+          </div>
+          <nav className="footer-links" aria-label="Project and app links">
+            <a className="footer-link" href={EXTERNAL_LINKS.github.href} target="_blank" rel="noreferrer noopener">GitHub</a>
+            <a className="footer-link" href={EXTERNAL_LINKS.releases.href} target="_blank" rel="noreferrer noopener">Releases</a>
+            <a className="footer-link" href={EXTERNAL_LINKS.wiki.href} target="_blank" rel="noreferrer noopener">Siralim Wiki</a>
+            <Link className="footer-link" to="/tutorial">Tutorial</Link>
+            <Link className="footer-link" to="/codex?tab=data">Data</Link>
+            <Link className="footer-link" to="/settings">Settings</Link>
+          </nav>
         </div>
-        <nav className="footer-links" aria-label="Project and community links">
-          <a className="footer-link" href={EXTERNAL_LINKS.github.href} target="_blank" rel="noreferrer noopener">GitHub</a>
-          <a className="footer-link" href={EXTERNAL_LINKS.releases.href} target="_blank" rel="noreferrer noopener">Releases</a>
-          <a className="footer-link" href={EXTERNAL_LINKS.wiki.href} target="_blank" rel="noreferrer noopener">Siralim Wiki</a>
-        </nav>
         <p className="footer-note">An unofficial fan-made planner. Not affiliated with or endorsed by Thylacine Studios. Siralim Ultimate and its content belong to Thylacine Studios.</p>
         <div className="footer-meta">
           <span>Snapshot <strong>{data.meta.snapshot}</strong> · build <strong>{data.meta.steamBuildId || 'unknown'}</strong></span>
@@ -243,17 +258,23 @@ function ShellFooter() {
 
 function RoutedApp() {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const inBuild = pathname.startsWith('/build/');
-  const buildsSection = pathname === '/' || pathname.startsWith('/build/') || pathname.startsWith('/import/');
+  const buildsSection = pathname === '/' || pathname.startsWith('/build/') || pathname.startsWith('/import/') || pathname.startsWith('/shared/');
+  const settingsRoute = pathname === '/settings' || pathname.startsWith('/settings/');
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const paletteOpenRef = useRef(false);
-  const settingsOpenRef = useRef(false);
-  paletteOpenRef.current = paletteOpen;
-  settingsOpenRef.current = settingsOpen;
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
 
-  // Global shortcuts: Ctrl/Cmd+K toggles the palette, Ctrl/Cmd+, toggles Settings.
-  // Works while typing in inputs; ignored while a foundation Modal owns the keyboard.
+  const modKey = useMemo(() => {
+    if (typeof navigator === 'undefined') return 'Ctrl' as const;
+    const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+    const platform = [nav.platform, nav.userAgentData?.platform].filter(Boolean).join(' ');
+    return detectModKey(platform, nav.userAgent || '');
+  }, []);
+
+  // Global shortcuts: Ctrl/Cmd+K toggles the palette; Ctrl/Cmd+, closes the palette and goes to
+  // /settings (deduped when already there). Ignored while a foundation Modal owns the keyboard.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.repeat) return;
@@ -263,28 +284,31 @@ function RoutedApp() {
       if (document.querySelector('.modal-layer')) return;
       e.preventDefault();
       if (key === 'k') {
-        if (paletteOpenRef.current) { setPaletteOpen(false); return; }
-        setSettingsOpen(false);
-        setPaletteOpen(true);
-      } else {
-        if (settingsOpenRef.current) { setSettingsOpen(false); return; }
-        setPaletteOpen(false);
-        setSettingsOpen(true);
+        setPaletteOpen((open) => !open);
+        return;
       }
+      setPaletteOpen(false);
+      if (pathnameRef.current !== '/settings') navigate('/settings');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [navigate]);
 
-  const openPalette = () => { setSettingsOpen(false); setPaletteOpen(true); };
-  const openSettings = () => { setPaletteOpen(false); setSettingsOpen(true); };
+  const openPalette = useCallback(() => { setPaletteOpen(true); }, []);
+  const closePalette = useCallback(() => { setPaletteOpen(false); }, []);
+  const openSettings = useCallback(() => {
+    setPaletteOpen(false);
+    if (pathnameRef.current !== '/settings') navigate('/settings');
+  }, [navigate]);
 
   return (
-    <>
+    <div className={`app-shell${inBuild ? ' is-build' : ''}`}>
       <ScrollToTop />
       <Topbar
         inBuild={inBuild}
         buildsSection={buildsSection}
+        settingsRoute={settingsRoute}
+        modKey={modKey}
         onOpenPalette={openPalette}
         onOpenSettings={openSettings}
       />
@@ -304,6 +328,7 @@ function RoutedApp() {
               <Route path="/build/:id/upgrade" element={<UpgradePage />} />
               <Route path="/build/:id/playbook" element={<PlaybookPage />} />
               <Route path="/build/:id/compare" element={<CompareRoute />} />
+              <Route path="/build/:id/replay" element={<ReplayPage />} />
               <Route path="/build/:id/plan" element={<PlaybookRedirect />} />
               <Route path="/build/:id/guide" element={<PlaybookRedirect />} />
               <Route path="/compare" element={<CompareRoute />} />
@@ -311,6 +336,8 @@ function RoutedApp() {
               <Route path="/data" element={<Navigate to="/codex?tab=data" replace />} />
               <Route path="/submit" element={<Navigate to="/" replace />} />
               <Route path="/tutorial" element={<TutorialPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/shared/:slug" element={<SharedBuildPage />} />
               <Route path="/import/:code" element={<HomePage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
@@ -319,13 +346,8 @@ function RoutedApp() {
       </div>
       {!inBuild && <ShellFooter />}
       {!inBuild && <MobileNav />}
-      <CommandPalette
-        open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-        onOpenSettings={openSettings}
-      />
-      <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-    </>
+      <CommandPalette open={paletteOpen} onClose={closePalette} />
+    </div>
   );
 }
 

@@ -272,3 +272,80 @@ export function summarizeScenarioEnemy(
 export function provenanceSourceLabel(evidence: string): SourceLabel {
   return sourceLabel(evidence);
 }
+
+/** Compact scenario enemy summary for list rows: total enemies, wave count and a few names. */
+export interface ScenarioEnemyBrief {
+  enemyCount: number;
+  waveCount: number;
+  firstWaveCount: number;
+  names: string[];
+  hasBoss: boolean;
+  hasProxy: boolean;
+}
+
+export function summarizeScenarioEnemies(
+  scenario: Pick<ScenarioDef, 'waves'>,
+  creatureName: (id: string) => string | undefined,
+  limit = 3,
+): ScenarioEnemyBrief {
+  const waves = scenario.waves ?? [];
+  const names: string[] = [];
+  let enemyCount = 0;
+  let hasBoss = false;
+  let hasProxy = false;
+  for (const wave of waves) {
+    for (const enemy of wave.enemies ?? []) {
+      enemyCount += 1;
+      if (enemy.isBoss) hasBoss = true;
+      if (enemy.proxyStats) hasProxy = true;
+      const base = enemy.creatureId ? creatureName(enemy.creatureId) : undefined;
+      const fusion = enemy.fusionId ? creatureName(enemy.fusionId) : undefined;
+      const label = enemy.label?.trim() || undefined;
+      const name = base && fusion
+        ? `${base} + ${fusion}`
+        : base ?? fusion ?? label ?? enemy.creatureId ?? null;
+      if (name && !names.includes(name)) names.push(name);
+    }
+  }
+  return {
+    enemyCount,
+    waveCount: waves.length,
+    firstWaveCount: waves[0]?.enemies?.length ?? 0,
+    names: names.slice(0, limit),
+    hasBoss,
+    hasProxy,
+  };
+}
+
+/** Profile-only entries and entries without waves cannot be simulated; proxy entries can. */
+export function isScenarioSimulatable(scenario: Pick<ScenarioDef, 'statsPolicy' | 'waves'>): boolean {
+  if (scenario.statsPolicy === 'profile-only') return false;
+  return (scenario.waves ?? []).some((wave) => (wave.enemies ?? []).length > 0);
+}
+
+/** Numbers reads `?scenario=library&scenarioId=...` and applies it as a link pick. */
+export function simulateScenarioHref(buildId: string | null | undefined, scenarioId: string): string | null {
+  const id = (buildId ?? '').trim();
+  if (!id || !scenarioId.trim()) return null;
+  return `/build/${encodeURIComponent(id)}/numbers?scenario=library&scenarioId=${encodeURIComponent(scenarioId)}`;
+}
+
+/** Most recently updated local build, used as the default Numbers handoff target. */
+export function pickSimulateBuildId(
+  builds: readonly { id: string; updatedAt?: string | null }[],
+): string | null {
+  let best: { id: string; at: number; index: number } | null = null;
+  builds.forEach((build, index) => {
+    if (!build?.id) return;
+    const parsed = build.updatedAt ? Date.parse(build.updatedAt) : NaN;
+    const at = Number.isFinite(parsed) ? parsed : 0;
+    if (!best || at > best.at || (at === best.at && index > best.index)) {
+      best = { id: build.id, at, index };
+    }
+  });
+  return best ? (best as { id: string }).id : null;
+}
+
+export function matchesSourceToneFilter(tone: SourceTone, filter: MaterialSourceFilter): boolean {
+  return filter === 'all' || tone === filter;
+}

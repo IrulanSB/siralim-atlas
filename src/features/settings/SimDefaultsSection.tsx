@@ -1,19 +1,29 @@
 import { useEffect, useState } from 'react';
 import { FlaskConical, RotateCcw } from 'lucide-react';
 import {
+  LEGACY_SIM_OPTIONS_KEY, OPTIMIZE_CONFIG_GLOBAL_KEY, REPLAY_SPEED_STORAGE_KEY, SIM_OPTIONS_KEY,
   readReplayDefaults, readSimDefaults, resetReplayDefaults, resetSimDefaults, writeReplayDefaults,
   writeSimDefaults,
 } from './settingsDefaults';
 import { getLocalStorageSafe } from './settingsUtils';
+import { snapshotLocalKeys, restoreStorageSnapshot } from './settingsDataTools';
 import { REPLAY_SPEEDS, type ReplaySpeed } from '../sim/replay/plan';
 import { SimDefaultsFields } from './SimDefaultsFields';
-import { SavedBadge, useSavedPulse } from './SettingsControls';
+import {
+  InfoTip, InlineConfirm, SettingsSectionHeader, type SettingsToastInput,
+} from './SettingsControls';
 import { settingsSectionDomId } from './settingsSections';
 
-export function SimDefaultsSection({ refreshKey }: { refreshKey: number }) {
+const SIM_RESET_KEYS = [SIM_OPTIONS_KEY, LEGACY_SIM_OPTIONS_KEY, REPLAY_SPEED_STORAGE_KEY, OPTIMIZE_CONFIG_GLOBAL_KEY];
+
+export interface SimDefaultsSectionProps {
+  refreshKey: number;
+  onNotify: (toast: SettingsToastInput) => void;
+}
+
+export function SimDefaultsSection({ refreshKey, onNotify }: SimDefaultsSectionProps) {
   const [options, setOptions] = useState(() => readSimDefaults(getLocalStorageSafe()));
   const [speed, setSpeed] = useState<ReplaySpeed>(() => readReplayDefaults(getLocalStorageSafe()));
-  const { saved, markSaved } = useSavedPulse();
 
   useEffect(() => {
     setOptions(readSimDefaults(getLocalStorageSafe()));
@@ -23,20 +33,22 @@ export function SimDefaultsSection({ refreshKey }: { refreshKey: number }) {
   const commitOptions = (next: typeof options) => {
     const normalized = writeSimDefaults(next, getLocalStorageSafe());
     setOptions(normalized);
-    markSaved();
   };
 
   const commitSpeed = (next: ReplaySpeed) => {
     const normalized = writeReplayDefaults(next, getLocalStorageSafe());
     setSpeed(normalized);
-    markSaved();
   };
 
   const reset = () => {
     const storage = getLocalStorageSafe();
+    const snapshot = snapshotLocalKeys(storage, SIM_RESET_KEYS);
     setOptions(resetSimDefaults(storage));
     setSpeed(resetReplayDefaults(storage));
-    markSaved();
+    onNotify({
+      message: 'Sim & replay restored to defaults.',
+      undo: () => { restoreStorageSnapshot(getLocalStorageSafe(), null, snapshot); },
+    });
   };
 
   return (
@@ -46,20 +58,29 @@ export function SimDefaultsSection({ refreshKey }: { refreshKey: number }) {
       data-section-id="sim"
       aria-labelledby="settings-sim-heading"
     >
-      <div className="settings-section-head">
-        <FlaskConical size={13} aria-hidden="true" />
-        <h3 id="settings-sim-heading">Sim &amp; replay defaults</h3>
-        <SavedBadge saved={saved} />
-        <button type="button" className="btn btn-sm btn-ghost settings-reset-btn" onClick={reset} title="Reset Sim and replay defaults">
-          <RotateCcw size={12} aria-hidden="true" /> Reset
-        </button>
-      </div>
-      <p className="settings-note">
-        Global defaults for Numbers, Optimize and Compare base settings. Pages keep one-off overrides for the current run.
-      </p>
+      <SettingsSectionHeader
+        icon={<FlaskConical size={14} />}
+        title="Sim & replay"
+        titleId="settings-sim-heading"
+        helper="Defaults for Numbers, Optimize and Compare."
+        tip="Pages keep one-off overrides for the current run. Replay speed applies to Battle Replay. Changes save on this device."
+        actions={(
+          <InlineConfirm
+            label={<><RotateCcw size={13} aria-hidden="true" /> Restore defaults</>}
+            question="Restore Sim & replay defaults?"
+            confirmLabel="Restore"
+            onConfirm={reset}
+            tone="ghost"
+            ariaLabel="Restore Sim and replay defaults"
+          />
+        )}
+      />
       <SimDefaultsFields options={options} onChange={commitOptions} />
       <div className="settings-field settings-replay-speed">
-        <span>Replay speed</span>
+        <span className="settings-field-label">
+          Replay speed
+          <InfoTip label="Replay speed">Playback speed used by Battle Replay. Each page keeps one-off speed overrides during a run.</InfoTip>
+        </span>
         <div className="chip-row" role="group" aria-label="Replay speed default">
           {REPLAY_SPEEDS.map((value) => (
             <button
@@ -74,7 +95,6 @@ export function SimDefaultsSection({ refreshKey }: { refreshKey: number }) {
           ))}
         </div>
       </div>
-      <p className="settings-hint">Stored in atlas.sim.options.v2 and siralim-atlas.replay.speed.v1.</p>
     </section>
   );
 }

@@ -5,17 +5,22 @@ import type {
   PlaybookPageSize, PlaybookPreset, PlaybookSectionId, PlaybookSlotDetail, PlaybookSourcesMode,
 } from '../../lib/playbookStore';
 import {
-  PLAYBOOK_PRESETS, PLAYBOOK_SECTIONS, applyPlaybookDefaultPreset, movePlaybookDefaultSection,
-  orderedPlaybookDefaultSections, readPlaybookDefaults, resetPlaybookDefaults,
-  setPlaybookDefaultSection, writePlaybookDefaults,
+  PLAYBOOK_CONFIG_GLOBAL_KEY, PLAYBOOK_DEFAULTS_KEY, PLAYBOOK_PRESETS, PLAYBOOK_SECTIONS,
+  applyPlaybookDefaultPreset, movePlaybookDefaultSection, orderedPlaybookDefaultSections, readPlaybookDefaults,
+  resetPlaybookDefaults, setPlaybookDefaultSection, writePlaybookDefaults,
 } from './settingsDefaults';
 import { getLocalStorageSafe } from './settingsUtils';
-import { SavedBadge, useSavedPulse } from './SettingsControls';
+import { restoreStorageSnapshot, snapshotLocalKeys } from './settingsDataTools';
+import { InfoTip, InlineConfirm, SettingsSectionHeader, type SettingsToastInput } from './SettingsControls';
 import { settingsSectionDomId } from './settingsSections';
 
-export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) {
+export interface PlaybookDefaultsSectionProps {
+  refreshKey: number;
+  onNotify: (toast: SettingsToastInput) => void;
+}
+
+export function PlaybookDefaultsSection({ refreshKey, onNotify }: PlaybookDefaultsSectionProps) {
   const [config, setConfig] = useState<PlaybookConfig>(() => readPlaybookDefaults(getLocalStorageSafe()));
-  const { saved, markSaved } = useSavedPulse();
 
   useEffect(() => {
     setConfig(readPlaybookDefaults(getLocalStorageSafe()));
@@ -24,12 +29,16 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
   const commit = (next: PlaybookConfig) => {
     const normalized = writePlaybookDefaults(next, getLocalStorageSafe());
     setConfig(normalized);
-    markSaved();
   };
 
   const reset = () => {
-    setConfig(resetPlaybookDefaults(getLocalStorageSafe()));
-    markSaved();
+    const storage = getLocalStorageSafe();
+    const snapshot = snapshotLocalKeys(storage, [PLAYBOOK_CONFIG_GLOBAL_KEY, PLAYBOOK_DEFAULTS_KEY]);
+    setConfig(resetPlaybookDefaults(storage));
+    onNotify({
+      message: 'Playbook restored to defaults.',
+      undo: () => { restoreStorageSnapshot(getLocalStorageSafe(), null, snapshot); },
+    });
   };
 
   const orderedIds = orderedPlaybookDefaultSections(config);
@@ -44,17 +53,23 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
       data-section-id="playbook"
       aria-labelledby="settings-playbook-heading"
     >
-      <div className="settings-section-head">
-        <BookOpen size={13} aria-hidden="true" />
-        <h3 id="settings-playbook-heading">Playbook defaults</h3>
-        <SavedBadge saved={saved} />
-        <button type="button" className="btn btn-sm btn-ghost settings-reset-btn" onClick={reset} title="Reset Playbook global defaults">
-          <RotateCcw size={12} aria-hidden="true" /> Reset
-        </button>
-      </div>
-      <p className="settings-note">
-        Global sheet defaults inherited by builds without a per-build override.
-      </p>
+      <SettingsSectionHeader
+        icon={<BookOpen size={14} />}
+        title="Playbook"
+        titleId="settings-playbook-heading"
+        helper="Sheet defaults for builds without an override."
+        tip="Per-build Playbook options override these defaults. Two presets cover the common layouts; fine-tune sections and page order below."
+        actions={(
+          <InlineConfirm
+            label={<><RotateCcw size={13} aria-hidden="true" /> Restore defaults</>}
+            question="Restore Playbook defaults?"
+            confirmLabel="Restore"
+            onConfirm={reset}
+            tone="ghost"
+            ariaLabel="Restore Playbook defaults"
+          />
+        )}
+      />
 
       <div className="settings-subblock">
         <div className="settings-sub-label">Preset</div>
@@ -65,7 +80,6 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
               type="button"
               className={`btn btn-sm${config.preset === preset ? ' btn-gold' : ''}`}
               aria-pressed={config.preset === preset}
-              title={PLAYBOOK_PRESETS[preset].hint}
               onClick={() => commit(applyPlaybookDefaultPreset(config, preset))}
             >
               {PLAYBOOK_PRESETS[preset].label}
@@ -77,7 +91,7 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
 
       <div className="settings-grid settings-grid-2">
         <label className="settings-field">
-          <span>Page size</span>
+          <span className="settings-field-label">Page size</span>
           <select
             className="select settings-select"
             value={config.pageSize}
@@ -89,7 +103,7 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
           </select>
         </label>
         <label className="settings-field">
-          <span>Margins</span>
+          <span className="settings-field-label">Margins</span>
           <select
             className="select settings-select"
             value={config.margins}
@@ -101,7 +115,7 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
           </select>
         </label>
         <label className="settings-field">
-          <span>Print style</span>
+          <span className="settings-field-label">Print style</span>
           <select
             className="select settings-select"
             value={config.colorMode}
@@ -113,7 +127,10 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
           </select>
         </label>
         <label className="settings-field">
-          <span>Assumptions</span>
+          <span className="settings-field-label">
+            Assumptions
+            <InfoTip label="Assumptions">Appendix depth for stat assumptions printed with the sheet.</InfoTip>
+          </span>
           <select
             className="select settings-select"
             value={config.assumptions}
@@ -131,7 +148,7 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
         <div className="settings-sub-label">Detail levels</div>
         <div className="settings-grid settings-grid-2">
           <label className="settings-field">
-            <span>Slots</span>
+            <span className="settings-field-label">Slots</span>
             <select
               className="select settings-select"
               value={config.detail.slots}
@@ -143,7 +160,7 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
             </select>
           </label>
           <label className="settings-field">
-            <span>Sources</span>
+            <span className="settings-field-label">Sources</span>
             <select
               className="select settings-select"
               value={config.detail.sources}
@@ -156,7 +173,7 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
             </select>
           </label>
           <label className="settings-field">
-            <span>Coverage</span>
+            <span className="settings-field-label">Coverage</span>
             <select
               className="select settings-select"
               value={config.detail.coverage}
@@ -198,7 +215,7 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
             const orderIndex = config.sections.indexOf(id);
             const inputId = `settings-pb-sec-${id}`;
             return (
-              <div className={`settings-section-row${checked ? ' is-on' : ''}`} key={id} title={def.hint}>
+              <div className={`settings-section-row${checked ? ' is-on' : ''}`} key={id}>
                 <input
                   id={inputId}
                   type="checkbox"
@@ -206,7 +223,10 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
                   aria-label={`Include ${def.label} by default`}
                   onChange={(e) => commit(setPlaybookDefaultSection(config, id as PlaybookSectionId, e.target.checked))}
                 />
-                <label className="settings-section-row-label" htmlFor={inputId}>{def.label}</label>
+                <label className="settings-section-row-label" htmlFor={inputId}>
+                  {def.label}
+                  <InfoTip label={def.label}>{def.hint}</InfoTip>
+                </label>
                 {checked ? (
                   <span className="settings-order-btns">
                     <button
@@ -216,7 +236,7 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
                       disabled={orderIndex <= 0}
                       onClick={() => commit(movePlaybookDefaultSection(config, id as PlaybookSectionId, -1))}
                     >
-                      <ChevronUp size={12} aria-hidden="true" />
+                      <ChevronUp size={13} aria-hidden="true" />
                     </button>
                     <button
                       type="button"
@@ -225,7 +245,7 @@ export function PlaybookDefaultsSection({ refreshKey }: { refreshKey: number }) 
                       disabled={orderIndex < 0 || orderIndex >= config.sections.length - 1}
                       onClick={() => commit(movePlaybookDefaultSection(config, id as PlaybookSectionId, 1))}
                     >
-                      <ChevronDown size={12} aria-hidden="true" />
+                      <ChevronDown size={13} aria-hidden="true" />
                     </button>
                   </span>
                 ) : null}

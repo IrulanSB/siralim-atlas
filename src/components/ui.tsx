@@ -312,3 +312,20 @@ export function Divider({ label }: { label?: string }) {
 export function Kbd({ children }: { children: React.ReactNode }) {
   return <kbd className="kbd">{children}</kbd>;
 }
+
+/* Foundation barrels: InfoTip + typography primitives are also exported here
+   so feature agents can keep importing shared UI from components/ui. */
+export { BodyText, InfoTip, Kicker, MetaText } from './obsidian';
+export type {
+  BodyTextProps,
+  InfoTipAction,
+  InfoTipPlacement,
+  InfoTipProps,
+  InfoTipState,
+  InfoTipVariant,
+  KickerProps,
+  MetaTextProps,
+  TipPosition,
+  TipPositionInput,
+  TipRect,
+} from './obsidian';

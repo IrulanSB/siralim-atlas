@@ -6,12 +6,13 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Crown, Gem, Info,
-  Medal, ScrollText, Sparkles, Star,
+  Medal, ScrollText, Sparkles, Star, X,
 } from 'lucide-react';
 import { GameIcon } from '../../components/GameIcon';
 import { SourceList } from '../../components/SourceCard';
-import { CreatureSprite, Modal } from '../../components/ui';
+import { CreatureSprite } from '../../components/ui';
 import { getClaims, useAppData } from '../../lib/data';
+import { useBuilds } from '../../lib/store';
 import { classColor, formatNumber } from '../../lib/format';
 import { neutralizeWording } from '../../lib/sourceLabels';
 import { renderStatusText } from '../../lib/statusText';
@@ -29,8 +30,9 @@ import {
 } from './codexUtils';
 import {
   MATERIAL_ACQUISITION_LABELS, SCENARIO_POLICY_NOTES, SCENARIO_POLICY_TONES, SCENARIO_CATEGORY_TONES,
-  materialAcquisition, materialSourceTone, scenarioCategoryLabel, scenarioConfidenceLabel,
-  scenarioSourceTone, sourceLabelForTone, statsPolicyLabel, summarizeScenarioEnemy,
+  isScenarioSimulatable, materialAcquisition, materialSourceTone, pickSimulateBuildId,
+  scenarioCategoryLabel, scenarioConfidenceLabel, scenarioSourceTone, simulateScenarioHref,
+  sourceLabelForTone, statsPolicyLabel, summarizeScenarioEnemy,
 } from './codexCollections';
 import { entryShareUrl } from './codexUrl';
 
@@ -63,10 +65,13 @@ export function CodexDetail({
   onClose, onBack, onPrev, onNext, onFollow, onToggleFavorite,
 }: CodexDetailProps) {
   const { data, index } = useAppData();
+  const { builds } = useBuilds();
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
 
   const resolved = detail ? resolveDetail(detail, data, index, onFollow) : null;
+  const open = !!resolved;
   const missing = !!detail && !resolved;
 
   useEffect(() => {
@@ -81,11 +86,31 @@ export function CodexDetail({
     }
   }, [detail?.tab, detail?.id]);
 
-  /* Following a cross-link (e.g. specialization -> perk) reuses the same dialog; start at the top. */
+  /* Following a cross-link (e.g. specialization -> perk) reuses the same drawer; start at the top. */
   useLayoutEffect(() => {
-    const body = document.querySelector<HTMLElement>('.codex-modal .modal-body');
+    const body = document.querySelector<HTMLElement>('.codex-drawer-body');
     if (body) body.scrollTop = 0;
   }, [detail?.tab, detail?.id]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const previous = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    const previousOverflow = typeof document !== 'undefined' ? document.body.style.overflow : '';
+    if (typeof document !== 'undefined') document.body.style.overflow = 'hidden';
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (typeof document !== 'undefined') document.body.style.overflow = previousOverflow;
+      previous?.focus?.();
+    };
+  }, [open, onClose]);
 
   useEffect(() => () => {
     if (timerRef.current) window.clearTimeout(timerRef.current);
@@ -106,77 +131,124 @@ export function CodexDetail({
     if (detail) onToggleFavorite(detail);
   };
 
+  const scenarioDef = detail?.tab === 'scenarios' ? index.scenarioById.get(detail.id) : undefined;
+  const scenarioSimulatable = scenarioDef ? isScenarioSimulatable(scenarioDef) : false;
+  const simulateHref = scenarioDef && scenarioSimulatable
+    ? simulateScenarioHref(pickSimulateBuildId(builds), scenarioDef.id)
+    : null;
+  const simulateDisabledReason = scenarioDef && !scenarioSimulatable
+    ? 'Profile-only or no waves \u2014 not simulatable'
+    : 'Create a build first to simulate';
+
+  if (!resolved) return null;
+
   return (
-    <Modal
-      open={!!resolved}
-      onClose={onClose}
-      size="xl"
-      title={resolved?.title}
-      subtitle={resolved ? <span className="codex-modal-sub">{resolved.subtitle}</span> : undefined}
-      className="codex-modal"
-      bodyClassName="codex-modal-body"
-      footer={resolved ? (
-        <div className="codex-modal-foot">
-          <div className="codex-modal-foot-left">
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
-              <ArrowLeft size={14} aria-hidden="true" /> Back to results
-            </button>
-            {historyLength > 0 && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
-                <ArrowLeft size={14} aria-hidden="true" /> Previous entry
+    <div className="codex-drawer-layer">
+      <div className="codex-drawer-backdrop" onClick={onClose} aria-hidden="true" />
+      <aside
+        className="codex-drawer codex-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="codex-drawer-title"
+      >
+        <header className="modal-head codex-drawer-head">
+          <div className="modal-title-wrap">
+            <span className="obs-kicker codex-drawer-kicker">{resolved.subtitle}</span>
+            <h2 id="codex-drawer-title" className="modal-title">{resolved.title}</h2>
+          </div>
+          <button
+            ref={closeRef}
+            type="button"
+            className="icon-btn codex-drawer-x"
+            onClick={onClose}
+            aria-label="Close entry"
+            title="Close (Esc)"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="modal-body codex-drawer-body">
+          {resolved.body}
+        </div>
+        <footer className="modal-foot codex-drawer-foot">
+          <div className="codex-modal-foot">
+            <div className="codex-modal-foot-left">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
+                <ArrowLeft size={14} aria-hidden="true" /> Back to results
               </button>
-            )}
-            <div className="codex-pager" role="group" aria-label="Browse entries in this list">
+              {historyLength > 0 && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
+                  <ArrowLeft size={14} aria-hidden="true" /> Previous entry
+                </button>
+              )}
+              <div className="codex-pager" role="group" aria-label="Browse entries in this list">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm codex-pager-btn"
+                  onClick={onPrev}
+                  disabled={!canPrev}
+                  aria-label="Previous entry"
+                  title="Previous entry ( [ )"
+                >
+                  <ChevronLeft size={15} aria-hidden="true" />
+                </button>
+                {positionLabel && <span className="codex-pager-pos">{positionLabel}</span>}
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm codex-pager-btn"
+                  onClick={onNext}
+                  disabled={!canNext}
+                  aria-label="Next entry"
+                  title="Next entry ( ] )"
+                >
+                  <ChevronRight size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div className="codex-modal-foot-right">
+              {scenarioDef && (simulateHref ? (
+                <Link
+                  to={simulateHref}
+                  className="btn btn-gold btn-sm codex-simulate-btn"
+                  onClick={onClose}
+                  title="Open this scenario in Numbers for your latest build"
+                >
+                  Simulate <span aria-hidden="true">&rarr;</span>
+                </Link>
+              ) : (
+                <span
+                  className="btn btn-sm codex-simulate-btn is-disabled"
+                  aria-disabled="true"
+                  title={simulateDisabledReason}
+                >
+                  Simulate <span aria-hidden="true">&rarr;</span>
+                </span>
+              ))}
               <button
                 type="button"
-                className="btn btn-ghost btn-sm codex-pager-btn"
-                onClick={onPrev}
-                disabled={!canPrev}
-                aria-label="Previous entry"
-                title="Previous entry ( [ )"
+                className={`btn btn-sm ${favorited ? 'btn-gold' : 'btn-secondary'}`}
+                onClick={handleFavorite}
+                aria-pressed={favorited}
+                title={favorited ? 'Remove from favorites' : 'Save to favorites'}
               >
-                <ChevronLeft size={15} aria-hidden="true" />
+                <Star size={14} fill={favorited ? 'currentColor' : 'none'} aria-hidden="true" />
+                {favorited ? 'Favorited' : 'Favorite'}
               </button>
-              {positionLabel && <span className="codex-pager-pos">{positionLabel}</span>}
               <button
                 type="button"
-                className="btn btn-ghost btn-sm codex-pager-btn"
-                onClick={onNext}
-                disabled={!canNext}
-                aria-label="Next entry"
-                title="Next entry ( ] )"
+                className="btn btn-secondary btn-sm"
+                onClick={handleCopy}
+                title="Copy a deep link to this entry"
               >
-                <ChevronRight size={15} aria-hidden="true" />
+                {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                {copied ? 'Link copied' : 'Copy link'}
               </button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>Close</button>
             </div>
           </div>
-          <div className="codex-modal-foot-right">
-            <button
-              type="button"
-              className={`btn btn-sm ${favorited ? 'btn-gold' : 'btn-secondary'}`}
-              onClick={handleFavorite}
-              aria-pressed={favorited}
-              title={favorited ? 'Remove from favorites' : 'Save to favorites'}
-            >
-              <Star size={14} fill={favorited ? 'currentColor' : 'none'} aria-hidden="true" />
-              {favorited ? 'Favorited' : 'Favorite'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={handleCopy}
-              title="Copy a deep link to this entry"
-            >
-              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-              {copied ? 'Link copied' : 'Copy link'}
-            </button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>Close</button>
-          </div>
-        </div>
-      ) : undefined}
-    >
-      {resolved?.body}
-    </Modal>
+        </footer>
+      </aside>
+    </div>
   );
 }
 
@@ -448,6 +520,17 @@ function buildCreature(c: Creature, data: AppData, index: DataIndexes, onFollow:
           <p className="codex-mastery">{renderStatusText(c.masteryTrait)}</p>
         </section>
       )}
+
+      <section className="codex-detail-section codex-usage-section">
+        <DetailLabel>Usage</DetailLabel>
+        <p className="codex-reading is-tight">
+          Innate trait of {c.name}.{' '}
+          {trait && trait.slots.length > 0
+            ? 'The trait can also be used through the slots below.'
+            : 'No additional trait slots are documented for this entry.'}
+        </p>
+        {trait && trait.slots.length > 0 && <SlotTags slots={trait.slots} long />}
+      </section>
 
       <SourceGroups claims={claims} />
     </div>

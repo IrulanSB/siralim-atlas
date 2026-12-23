@@ -12,6 +12,7 @@ import { ASSUMPTION_LINES } from './assumptions';
 import { deriveParty } from './derive';
 import { simulate } from './engine';
 import { debuffsAppliedFrom } from './optimizerBenchmarks';
+import { eventCountsOf } from './metrics';
 import type { CompareMetricProfile } from './compareScenarios';
 import type { CoverageSummary, RngMode, SimMetrics, SimOptions, SimResult } from './types';
 
@@ -549,15 +550,16 @@ export function mechanismsFromMetrics(metrics: SimMetrics | null | undefined): C
   } catch {
     debuffs = 0;
   }
+  const events = eventCountsOf(metrics);
   const nonNeg = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
   return {
     debuffs,
-    statusApplications: nonNeg(metrics.statusApplications),
-    triggers: nonNeg(metrics.triggersFired),
-    dodges: nonNeg(metrics.dodges),
-    crits: nonNeg(metrics.crits),
+    statusApplications: events.statusApplications,
+    triggers: events.triggers,
+    dodges: events.dodges,
+    crits: events.crits,
     resurrections: nonNeg(metrics.resurrections),
-    minions: nonNeg(metrics.minionsSummoned),
+    minions: events.summons,
   };
 }
 

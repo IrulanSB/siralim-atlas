@@ -1,6 +1,10 @@
 import type { AppData, Build, DataIndexes, ScenarioDef, SharedBuildRecord } from '../../../lib/types';
 import type { CompareEntry } from '../../../lib/compare';
 import {
+  pickContextScenarios,
+  type ScenarioFitBreakdown,
+} from '../../../lib/sim/buildContext';
+import {
   COMPARE_MAX_SCENARIO_PICKS,
   COMPARE_TARGET_SCENARIO_PICKS,
   COMPARE_SCENARIO_SET_VERSION,
@@ -268,6 +272,14 @@ export interface NumbersAutoPick {
   notes: string[];
   label: string;
   detail: string;
+  /** Engine build-context fit (0–100) when the context picker chose the scenario. */
+  fitScore?: number;
+  fit?: ScenarioFitBreakdown;
+  matchWhy?: string[];
+  changeHints?: string[];
+  targetRd?: number | null;
+  goal?: string | null;
+  contextLabel?: string | null;
 }
 
 function pickReasonLines(reasons: string[]): string[] {
@@ -286,6 +298,47 @@ function pickReasonLines(reasons: string[]): string[] {
  */
 export function suggestNumbersAutoPick(args: NumbersAutoPickArgs): NumbersAutoPick {
   const { baseOptions, build, data, index } = args;
+
+  // 1) Engine build-context picker: level / Target RD / goal / party mix + fit score.
+  try {
+    const ctxPick = pickContextScenarios({
+      data,
+      index,
+      build,
+      record: args.record ?? null,
+      baseOptions,
+      gateDifficulty: baseOptions.difficulty != null && baseOptions.difficulty >= 1 ? baseOptions.difficulty : null,
+      limit: 1,
+    });
+    const primary = ctxPick?.primary;
+    if (ctxPick && primary) {
+      const spec: CompareScenarioPickSpec = { kind: 'library', id: primary.def.id };
+      const resolved = resolveNumbersPick(spec, primary.options ?? baseOptions, data, index);
+      if (resolved?.pick) {
+        const reasons = pickReasonLines([...primary.why, ...primary.change.slice(0, 1)]).slice(0, 6);
+        if (reasons.length === 0) reasons.push('Auto-picked from build context and scenario fit.');
+        return {
+          spec,
+          pick: resolved.pick,
+          options: resolved.options,
+          reasons,
+          notes: [...ctxPick.notes, ...primary.change].filter(Boolean),
+          label: resolved.label,
+          detail: resolved.detail,
+          fitScore: primary.score,
+          fit: primary.fit,
+          matchWhy: primary.why,
+          changeHints: primary.change,
+          targetRd: ctxPick.context.targetRd,
+          goal: ctxPick.context.goal,
+          contextLabel: `${primary.info.partyMixLabel} · Target RD ${ctxPick.context.targetRd ?? '—'} · Goal ${ctxPick.context.goal}`,
+        };
+      }
+    }
+  } catch {
+    // fall through to legacy Compare suggestion engine
+  }
+
   const entry: CompareEntry = {
     key: `numbers:${build.id}`,
     source: 'mine',
@@ -502,6 +555,13 @@ export interface NumbersInitialResolution {
   reasons: string[];
   notes: string[];
   routeApplied: boolean;
+  fitScore?: number;
+  fit?: ScenarioFitBreakdown;
+  matchWhy?: string[];
+  changeHints?: string[];
+  targetRd?: number | null;
+  goal?: string | null;
+  contextLabel?: string | null;
 }
 
 function mergeScenarioPatch(base: SimOptions, patch: Partial<SimOptions>): SimOptions {
@@ -600,6 +660,13 @@ export function resolveInitialNumbersScenario(args: NumbersInitialArgs): Numbers
         reasons: auto.reasons,
         notes: auto.notes,
         routeApplied: false,
+        ...(auto.fitScore != null ? { fitScore: auto.fitScore } : {}),
+        ...(auto.fit ? { fit: auto.fit } : {}),
+        ...(auto.matchWhy ? { matchWhy: auto.matchWhy } : {}),
+        ...(auto.changeHints ? { changeHints: auto.changeHints } : {}),
+        ...(auto.targetRd !== undefined ? { targetRd: auto.targetRd } : {}),
+        ...(auto.goal !== undefined ? { goal: auto.goal } : {}),
+        ...(auto.contextLabel ? { contextLabel: auto.contextLabel } : {}),
       };
     } catch {
       /* fall through to saved options */

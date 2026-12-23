@@ -14,3 +14,5 @@ pipeline/build.log
 .openchamber/
 .env
 .env.*
+.admin-token*
+.iru-api-token*

@@ -1,49 +1,48 @@
-# Tutorial videos and Tutorial page
+# Tutorial: one walkthrough video + visual step-by-step tutorials
 
-Siralim Atlas includes a simplified, video-first Tutorial page and two captioned walkthrough cuts showing the planner, simulator, optimizer, Compare, Playbook, 13-tab Codex/Data, Settings and build-context submission flow on the final **Siralim Industrial** UI.
+Siralim Atlas has a compact Tutorial page at **https://irulansb.github.io/siralim-atlas/#/tutorial** (route `#/tutorial`, linked from the Home toolbar and the app-wide footer). It combines **one short walkthrough video** with **fully visual step-by-step tutorials** and linked **Quick Start routes** into the live app. There is **only one walkthrough video** — no second video, no video selector and no separate video-specific URL; every visitor sees the same short walkthrough.
 
-- **Live Tutorial page:** https://irulansb.github.io/siralim-atlas/#/tutorial (route `#/tutorial`, linked only from the Home toolbar).
-- **Media folder:** `public/media/tutorial/` (served at `./media/tutorial/...`).
-- **Hosting behavior:** GitHub Markdown cannot inline MP4 files. The README links the tutorial poster image to the live Tutorial page; [GitHub Releases](https://github.com/IrulanSB/siralim-atlas/releases/tag/v3.0.0) is the download fallback for the MP4 cuts. The PWA intentionally excludes `media/tutorial/**` from install-time precache, so videos stream on demand rather than bloating offline storage.
+- **Media folder:** `public/media/tutorial/` (served at `./media/tutorial/...`). The folder contains **18 files (24.1 MB)**:
+  - `tutorial-walkthrough-1080p.mp4` (1920×1080 master, 1:35, ~15.7 MB) and `tutorial-walkthrough-720p.mp4` (1280×720 alternate, ~7.9 MB);
+  - `tutorial-walkthrough.en.vtt` and `tutorial-walkthrough.en.srt` (29 English caption cues matching the burned-in captions);
+  - `poster-walkthrough.jpg` (1280×720 poster frame), `transcript.md` (timestamped transcript + chapter table) and 12 `step-*.jpg` visuals (640×400 JPEG, one per Quick Start card/guide: home, setup, workbench, numbers, compare, optimize, upgrade, playbook, codex, settings, shared, submit).
+- **Asset stem:** the walkthrough uses the **`tutorial-walkthrough`** asset stem (`tutorial-walkthrough-1080p.mp4`, `tutorial-walkthrough-720p.mp4`, `tutorial-walkthrough.en.vtt`, `tutorial-walkthrough.en.srt`); the poster is `poster-walkthrough.jpg`. The generated `src/features/tutorial/timeline.json` names every asset, duration and file size.
+- **Hosting:** GitHub Markdown cannot inline MP4 files, so the Tutorial page is the primary player and [GitHub Releases](https://github.com/IrulanSB/siralim-atlas/releases) carries downloadable walkthrough files. The PWA excludes `media/tutorial/**` from install-time precache; videos stream on demand and never bloat offline storage.
+- **No onboarding:** Atlas has no onboarding overlays, checklists or forced tours anywhere. The Tutorial page is an ordinary reference page; all guidance is opt-in.
 
-## Cuts
+## Walkthrough video
 
-The current cuts are **shorter** than the previous recordings and were re-captured against the final industrial UI: roughly **3:30** for the Feature Tour and **~10:00** for the Complete Tutorial (exact durations are measured from the final MP4s and shown on the Tutorial page).
+- **One video, 12 chapters:** the single walkthrough is **1:35 (95 s)** with a 1920×1080 master and a 720p alternate, 30 fps H.264 High/AAC MP4. It has **music only, no voice narration**; bold captions are burned in and also provided as soft WebVTT and SRT tracks for accessibility and silent viewing. The 12 chapters are Home & command center, Workbench, Numbers & benchmark ladder, Replay, Compare builds, Optimize: Q44 live stage, Upgrade plans, Playbook, Codex & Data trust, Settings hub, Shared & voting and Submit a build.
+- **Player:** poster-backed HTML5 video with native controls, big Play overlay, chapter rail/segments, elapsed/duration clock, and the active chapter title/time. Videos never autoplay. The `.tut-dls` row exposes **5 `.tut-dl` chips**: 1080p MP4, 720p MP4, VTT, SRT and a Captions link (tooltips show file details/sizes when available from the generated timeline).
+- **Chapters:** chapter titles, start times and transcript lines come from the generated `src/features/tutorial/timeline.json`, which `scripts/tutorial/build-video.mjs` writes from the measured clip durations and `scripts/tutorial/timeline.config.mjs`; the page reads it at runtime. Legacy chapter routes from older timelines are sanitized to live routes so no link points at retired pages.
+- **Transcript:** a collapsed `<details>` section shows duration/line count and expands into 12 chapter sections with timestamp buttons that seek the player, plus `transcript.md` and poster links.
 
-| Cut | Approx. length | Video files | Poster | Captions | Purpose |
-| --- | --- | --- | --- | --- | --- |
-| **Feature Tour** (`highlight`, default) | ~3:30 | `tutorial-highlight-1080p.mp4`, `tutorial-highlight-720p.mp4` | `poster-highlight.jpg` | `tutorial-highlight.en.vtt`, `tutorial-highlight.en.srt` | Every headline feature in a quick tour |
-| **Complete Tutorial** (`full`) | ~10:00 | `tutorial-full-1080p.mp4`, `tutorial-full-720p.mp4` | `poster-full.jpg` | `tutorial-full.en.vtt`, `tutorial-full.en.srt` | Every feature, end to end, in order |
+## Visual step-by-step tutorials and Quick Start routes
 
-Also in `public/media/tutorial/`: `preview.gif` (README-friendly 960 px loop) and `transcript.md` (timestamped captions as Markdown). The Tutorial page links `transcript.md` and the poster for the active cut. Asset names are unchanged so existing links and downloads keep working; `timeline.json` is rewritten with measured timings and file sizes by the production pipeline. **Current chapter timestamps come from the Tutorial page and `src/features/tutorial/timeline.json`**, not from this document.
+- **8 Quick Start cards:** each card pairs a real screenshot (`step-*.jpg`), one short instruction and a link to a live build-free route. The cards cover opening/starting a build, Setup perks, roster/fusions/gear, Numbers & Replay, Compare, Optimize/Upgrade, Codex & Data, and Settings/Shared/Submit.
+- **9 visual step-by-step guides:** each card (`step-*.jpg`) teaches one workflow with 3–4 concise numbered steps and route buttons: Workbench, Numbers/Replay/benchmark ladder, Compare arena, Optimize Q44 live stage, Upgrade plans, Playbook, Codex & Data, Settings hub, and Shared/votes/submissions.
+- **Route table (matches `TUTORIAL_ROUTES` in `tutorialData.ts` and the Tutorial page):**
 
-Format: 1920x1080 master, 720p alternate, 30 fps, H.264/AAC MP4. The videos have **music only, no voice narration**; bold captions are burned in and also provided as soft WebVTT/SRT tracks for accessibility and silent viewing.
+  | Tutorial destination | Route | Where it is linked |
+  | --- | --- | --- |
+  | Home / Builds (saved builds, import, New build) | `#/` | Quick Start cards, chapter links, guide links |
+  | Home → Shared tab (Approved / In review) | `#/?tab=shared` | Shared & voting guide links and chapter link |
+  | Compare arena | `#/compare` | Quick Start card, chapter link, guide links |
+  | Codex | `#/codex` | Quick Start card, chapter link, guide links |
+  | Codex → Data tab (Overview + Data explorer) | `#/codex?tab=data` | Guide links |
+  | Settings hub | `#/settings` | Quick Start card, chapter link, guide links |
+  | Settings → Sim & replay | `#/settings?section=sim` | Settings guide link |
+  | Tutorial (this page) | `#/tutorial` | Footer, Home toolbar, chapter/self links |
 
-## Chapters and timeline
-
-Chapter titles, chapter counts and exact start/end timestamps come from `src/features/tutorial/timeline.json`, which the production pipeline writes alongside the final MP4s; the Tutorial page reads that file so its chapters and transcript always match the published video. The new cuts use the final industrial UI flows (Home Builds/Shared, unified Workbench with inline fusion and docked picker, background Optimize jobs, Upgrade diff, Playbook rail, 13-tab Codex + Data, build-context Submit). Because timestamps shift whenever a cut is re-rendered or re-captured, this guide intentionally avoids duplicating per-chapter start times or fixed chapter counts - use the Tutorial page as the source of truth for current chapters, durations and transcript lines.
-
-`src/features/tutorial/tutorialData.ts` also sanitizes any legacy chapter links in an older `timeline.json` (`/guides*` and `/submit` -> Home, `/data` -> `/codex?tab=data`) so chapter links never point at retired routes; once new media/timeline are generated, the current chapter routes are used directly.
-
-## Tutorial page features
-
-The in-app Tutorial page (`#/tutorial`) is deliberately video-first and compact:
-
-- **Header:** title, "Two cuts · music + captions" subtitle and an **Open the app** external link.
-- **Cut switcher:** two cards (**Feature Tour** default, **Complete Tutorial**) with icons, short taglines (Quick tour / Full walkthrough) and durations from `timeline.json`, plus a sliding active indicator; arrow/Home/End keys move between cuts. Selecting a cut keeps a matching active chapter when the other cut has it, otherwise starts at the first chapter (paused, never autoplay).
-- **Player area:** poster-backed HTML5 video with native controls, a large Play overlay when paused, chapter marker rail under the player, elapsed/duration clock, **Now playing** chapter title + time, and download chips for the active cut: **1080p MP4**, **720p MP4**, **VTT**, **SRT** (tooltips carry file details/sizes from `timeline.json`).
-- **Chapters rail:** chapter count/duration header and a list of chapter **titles + times only**; clicking a chapter seeks and plays, and the active chapter highlights and scrolls into view.
-- **Quick start:** five linked cards - Pick or import a build, Pick a specialization, Fill traits and fuse inline, Simulate and replay, Playbook and submit - so the app can be used without watching the videos.
-- **Transcript:** a collapsed `<details>` summary showing duration and line count; expanding reveals chapter sections with timestamp buttons that seek the player, plus links to `transcript.md` and the active poster.
-- **Deep links:** `#/tutorial?cut=highlight`, `#/tutorial?cut=full` and `#/tutorial?cut=<cut>&chapter=<id>`; legacy aliases normalize (`tour`/`feature` -> `highlight`, `complete`/`tutorial` -> `full`), and a chapter id that belongs only to the other cut switches cuts automatically so cross-cut links land on the right chapter.
-- **Accessibility and honesty:** keyboard-accessible cut tabs, chapter buttons, timeline segments and transcript timestamps; reduced-motion safe; the header labels the cuts "Two cuts · music + captions" (no voice narration). Videos are not part of the offline precache (streamed on demand). The tutorial describes modeled simulator behavior honestly and uses Simulated wording for model output.
+- **Build-context flows link Home + on-page instructions:** Workbench, Numbers, Replay, Optimize, Upgrade, Playbook and Submit need an open saved build. Their chapter/quick-start/guide links go to **Home** (`#/`) and the on-page text explains the next step (for example “Open a build from Home, then Optimize”); the Tutorial page never emits dead `#/build/<id>` links or seeded build ids. Only the eight real, build-free routes above appear as links.
+- **Deep links:** the Tutorial page is `#/tutorial`; `#/tutorial?chapter=<id>` opens the matching chapter paused at its start time (for example `#/tutorial?chapter=workbench`). The first chapter id and unknown ids normalize back to `#/tutorial`; any legacy video-selector query parameter from previous releases is dropped so the single walkthrough is always shown.
+- **Accessibility and honesty:** keyboard-accessible chapter/timestamp buttons and tutorial links; reduced-motion safe; captions available as both burned-in text and soft tracks; videos are streamed on demand. Tutorial copy describes modeled simulator behavior honestly and labels model output as Simulated. There is no onboarding or autoplay.
 
 ## Production and maintenance
 
-- Source timeline/chapter config: `scripts/tutorial/timeline.config.mjs` and `scripts/tutorial/timeline-lib.mjs`; state snapshot in `scripts/tutorial/timeline-state.json`. Media output is written to `public/media/tutorial/`; `src/features/tutorial/timeline.json` is the generated runtime manifest (`version`, `cuts`, chapters, transcripts, file sizes).
-- Production scripts in `scripts/tutorial/` were updated for the Siralim Industrial UI: `build-video.mjs`, `capture-tutorial.mjs`, `overlay.mjs`, `capture-kit.mjs`, scene scripts under `scripts/tutorial/scenes/`, `generate-music.py`, `write-placeholder.mjs`, `verify-tutorial.mjs`, and the guide-free `seed.mjs` (four ordinary demo builds: Hell Knight Endgame/Mid, Animator, Pyromancer). `verify-tutorial.mjs` checks the current asset names, captions/tracks, timeline consistency and page assets.
-- Placeholder manifest writer: `node scripts/tutorial/write-placeholder.mjs` (used before MP4 generation; writes `source: "placeholder"`). The full production script records Playwright shots from the final UI, trims/muxes MP4s, generates posters/captions/transcript/preview GIF and overwrites `timeline.json` with real timings and `files` sizes. Videos are media assets, not PWA precache entries (see `vite.config.ts` `globIgnores`).
-- When cuts are re-rendered: run the tutorial production scripts, confirm `verify-tutorial.mjs` passes, review the Tutorial page, and refresh `docs/screenshots/tutorial.png` with `node scripts/tutorial/capture-docs-screenshots.mjs --only=tutorial`.
-- Documentation screenshots live under `docs/screenshots/` (including `tutorial.png`) and are captured from a dev or preview build with `scripts/tutorial/capture-docs-screenshots.mjs`; see [DEPLOYMENT.md](DEPLOYMENT.md) and [screenshots/README.md](screenshots/README.md).
-- GitHub Releases (`v3.0.0`) attaches the MP4 cuts/posters/captions for GitHub-native downloads, because README Markdown cannot play MP4 inline. The live Tutorial page remains the primary player.
-- The Tutorial page and timeline are maintained by the site owner; they describe the current snapshot behavior, so update chapter copy and re-run production tooling if a featured flow changes.
+- **Source config:** `scripts/tutorial/timeline.config.mjs` is the single source of truth (one walkthrough, 12 chapters/shots, 95 s, intro/outro card copy, `computeTimeline()`). Supporting pipeline scripts live in `scripts/tutorial/`: `scenes.mjs`, `capture-kit.mjs`, `capture-tutorial.mjs`, `overlay.mjs`, `fixtures.mjs`, `seed.mjs`, `generate-music.py`, `timeline-lib.mjs`, `build-video.mjs`, `capture-docs-screenshots.mjs`, `capture-og.mjs` and `verify-tutorial.mjs`. See [scripts/tutorial/README.md](../scripts/tutorial/README.md) for the capture → music → encode → verify workflow. Timeline state is derived from the config and the measured clip durations.
+- **Outputs:** the pipeline writes final files to `public/media/tutorial/` under the `tutorial-walkthrough` stem and regenerates `src/features/tutorial/timeline.json` (runtime manifest) plus `transcript.md`, `poster-walkthrough.jpg`, VTT/SRT captions and the 12 `step-*.jpg` visuals. `build-video.mjs` also removes stale legacy tutorial assets if they reappear. The media folder is built into `dist/` and published with the site but excluded from PWA precache (`vite.config.ts` `globIgnores: ['sprites/**', 'anim/**', 'media/tutorial/**', ...]`).
+- **Verification:** `node scripts/tutorial/verify-tutorial.mjs` checks the generated assets, captions/tracks, timeline consistency, 12 step visuals, 34 docs screenshots, OG/social images and Tutorial page behavior (**197 checks at v4.0.0**). Run it after re-rendering media; it is not part of any CI (there is no GitHub Actions).
+- **Page components:** `src/features/tutorial/TutorialPage.tsx`, `tutorialData.ts`, `timeline.json` and `tutorial.css` render the single-walkthrough page, the visual tutorials and the linked Quick Start routes. The page contract and generated timeline are verified by `scripts/tutorial/verify-tutorial.mjs` and `src/features/tutorial/tutorialData.test.ts`; keep copy, timeline and media in sync when the page changes.
+- **Re-rendering media:** run the tutorial production scripts, confirm `verify-tutorial.mjs` passes, review the Tutorial page, and refresh `docs/screenshots/tutorial.png` / `tutorial-steps.png` with `node scripts/tutorial/capture-docs-screenshots.mjs --only=tutorial` after rebuilding. See [DEPLOYMENT.md](DEPLOYMENT.md) and [screenshots/README.md](screenshots/README.md).
+- **Releases:** attach the walkthrough MP4(s), poster and captions to the GitHub Release (`v4.0.0`) for GitHub-native downloads; the live Tutorial page remains the primary player.

@@ -1,5 +1,6 @@
 import { Keyboard } from 'lucide-react';
 import { SHORTCUT_GROUPS } from './shortcutsData';
+import { SettingsSectionHeader } from './SettingsControls';
 import { settingsSectionDomId } from './settingsSections';
 
 export function ShortcutsSection() {
@@ -10,11 +11,13 @@ export function ShortcutsSection() {
       data-section-id="shortcuts"
       aria-labelledby="settings-shortcuts-heading"
     >
-      <div className="settings-section-head">
-        <Keyboard size={13} aria-hidden="true" />
-        <h3 id="settings-shortcuts-heading">Shortcuts</h3>
-      </div>
-      <p className="settings-note">Global and workspace keyboard shortcuts. Builder bindings ignore typing in fields and open dialogs.</p>
+      <SettingsSectionHeader
+        icon={<Keyboard size={14} />}
+        title="Shortcuts"
+        titleId="settings-shortcuts-heading"
+        helper="Keyboard shortcuts in the app."
+        tip="Global shortcuts work anywhere. Workbench bindings ignore text fields and open dialogs; Codex and Replay bindings apply when their panel has focus."
+      />
       <div className="settings-shortcut-groups">
         {SHORTCUT_GROUPS.map((group) => (
           <div className="settings-shortcut-group" key={group.id} data-shortcut-group={group.id}>

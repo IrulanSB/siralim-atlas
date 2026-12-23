@@ -16,9 +16,13 @@ describe('shortcut reference data', () => {
     }
   });
 
-  it('mirrors the Workbench shortcut helper table exactly', () => {
+  it('mirrors the active Workbench shortcut helper table exactly', () => {
     const builder = SHORTCUT_GROUPS.find((g) => g.id === 'builder')!;
-    expect(builder.rows).toEqual(WORKBENCH_SHORTCUTS.map((s) => ({ keys: [...s.keys], description: s.label })));
+    expect(builder.rows).toEqual(
+      WORKBENCH_SHORTCUTS
+        .filter((s) => s.id !== 'toggle-help')
+        .map((s) => ({ keys: [...s.keys], description: s.label })),
+    );
     const text = builder.rows.flatMap((r) => r.keys).join(' ');
     expect(text).toContain('[');
     expect(text).toContain(']');
@@ -26,7 +30,8 @@ describe('shortcut reference data', () => {
     expect(text).toContain('Alt+V');
     expect(text).toContain('Ctrl/⌘+Z');
     expect(text).toContain('Ctrl+Y');
-    expect(builder.rows.some((r) => r.keys.includes('?'))).toBe(true);
+    // The retired shortcuts popover toggle is not advertised anymore.
+    expect(builder.rows.some((r) => r.keys.includes('?'))).toBe(false);
   });
 
   it('lists the verified global, Codex and Replay shortcuts', () => {

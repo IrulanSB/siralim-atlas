@@ -2,6 +2,8 @@ import type { AppData, Build, DataIndexes } from '../types';
 import { ASSUMPTION_LINES } from './assumptions';
 import { deriveParty, summarizeCoverage } from './derive';
 import { simulate } from './engine';
+import { consistencyOf } from './metrics';
+import { evaluateObjective, prepareOptionsForObjective } from './objectives';
 import type { CoverageSummary, RngMode, SimMetrics, SimOptions, SimResult } from './types';
 import { DEFAULT_SIM_OPTIONS } from './types';
 
@@ -35,12 +37,18 @@ export function evaluateBuild(
   seedKey = 'atlas',
   rngs: RngMode[] = ['expected', 'best', 'worst'],
 ): SimResult {
-  const derived = deriveParty(build, data, index, options);
+  const prepared = prepareOptionsForObjective(options);
+  const derived = deriveParty(build, data, index, prepared);
   const run = (rng: RngMode): SimMetrics => simulate(derived, data, index, rng, `${seedKey}|${build.id}`).metrics;
   const expected = run('expected');
   const best = rngs.includes('best') ? run('best') : expected;
   const worst = rngs.includes('worst') ? run('worst') : expected;
   const assumptions = buildAssumptions(derived);
+  const objectiveEvaluation = evaluateObjective({
+    options: prepared,
+    resolved: derived.resolvedScenario,
+    metrics: expected,
+  });
   return {
     expected,
     best,
@@ -49,7 +57,8 @@ export function evaluateBuild(
     coverage: derived.coverage,
     enemyCoverage: derived.enemyCoverage,
     assumptions,
-    options,
+    options: prepared,
+    objectiveEvaluation,
   };
 }
 
@@ -73,7 +82,8 @@ export interface QuickEvaluation {
 
 /** One derive pass + expected/best/worst runs; used by the optimizer and Compare. Never captures a structured trace. */
 export function evaluateQuick(build: Build, data: AppData, index: DataIndexes, options: SimOptions, seedKey = 'atlas'): QuickEvaluation {
-  const derived = deriveParty(build, data, index, options);
+  const prepared = prepareOptionsForObjective(options);
+  const derived = deriveParty(build, data, index, prepared);
   const seed = `${seedKey}|${build.id}`;
   // Lightweight mode skips log string formatting while keeping metrics numerically identical.
   const quickOptions: SimOptions = derived.options.lightweight ? derived.options : { ...derived.options, lightweight: true };
@@ -85,9 +95,7 @@ export function evaluateQuick(build: Build, data: AppData, index: DataIndexes, o
 }
 
 export function consistencyPct(result: Pick<SimResult, 'expected' | 'best' | 'worst'>): number {
-  const e = result.expected.totalDamage;
-  if (e <= 0) return 0;
-  return Math.max(0, Math.min(100, Math.round((result.worst.totalDamage / e) * 100)));
+  return consistencyOf(result.expected.totalDamage, result.worst.totalDamage).pct;
 }
 
 export function evaluationSummary(result: SimResult): {

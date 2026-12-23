@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Flag, Shield, Swords, Target } from 'lucide-react';
 import type { CompareMetricProfile } from '../../../lib/sim/compareScenarios';
+import { shortScenarioLabel, scenarioDepthTag } from '../replay/urlState';
 
 export interface ArenaScenarioTab {
   key: string;
@@ -15,7 +16,7 @@ export interface ArenaScenarioTab {
   warningCount: number;
 }
 
-type GliderVars = CSSProperties & {
+type GliderVars = {
   '--glider-x'?: string;
   '--glider-w'?: string;
   '--glider-o'?: number;
@@ -30,8 +31,8 @@ function ProfileIcon({ profile }: { profile: CompareMetricProfile }) {
 }
 
 /**
- * Arena scenario tab strip: slim horizontal tabs with a measured gold glider.
- * Keyboard: ArrowLeft / ArrowRight / Home / End. Scrolls horizontally on mobile.
+ * Compact arena scenario tabs: one line per scenario, measured glider,
+ * ArrowLeft/Right/Home/End keyboard support, horizontal scroll on mobile.
  */
 export function ScenarioTabs({
   tabs, activeKey, onChange, idPrefix = 'compare-scn',
@@ -60,16 +61,10 @@ export function ScenarioTabs({
     };
     const measure = () => {
       const active = wrap.querySelector<HTMLElement>('.compare-scenario-tab.is-active');
-      if (!active) {
-        apply(EMPTY_GLIDER);
-        return;
-      }
+      if (!active) { apply(EMPTY_GLIDER); return; }
       const wrapRect = wrap.getBoundingClientRect();
       const activeRect = active.getBoundingClientRect();
-      if (activeRect.width === 0 || wrapRect.width === 0) {
-        apply(EMPTY_GLIDER);
-        return;
-      }
+      if (activeRect.width === 0 || wrapRect.width === 0) { apply(EMPTY_GLIDER); return; }
       const x = activeRect.left - wrapRect.left + wrap.scrollLeft - wrap.clientLeft;
       apply({
         '--glider-x': `${Math.round(x * 100) / 100}px`,
@@ -124,6 +119,8 @@ export function ScenarioTabs({
     >
       {tabs.map((tab, i) => {
         const active = tab.key === activeKey;
+        const short = shortScenarioLabel(tab.label, 28);
+        const rd = scenarioDepthTag(tab.label);
         return (
           <button
             key={tab.key}
@@ -144,25 +141,27 @@ export function ScenarioTabs({
               <ProfileIcon profile={tab.profile} />
             </span>
             <span className="compare-scenario-tab-body">
-              <span className="compare-scenario-tab-name">{tab.label}</span>
+              <span className="compare-scenario-tab-name">
+                {short}{rd && !short.includes(rd) ? ` · ${rd}` : ''}
+              </span>
               <span className="compare-scenario-tab-sub">
-                {tab.typeLabel}
-                {tab.isCurrent ? ' · current' : ''}
-                {tab.pending ? ' · evaluating…' : tab.leaderText ? ` · ${tab.leaderText}` : ''}
+                {tab.pending ? 'Evaluating…' : tab.leaderText || tab.typeLabel}
               </span>
             </span>
-            <span className="compare-scenario-tab-flags">
-              {tab.isAuto && <span className="compare-scenario-tab-auto" title="Auto-picked from build context">AUTO</span>}
-              {tab.isProxy && <span className="compare-scenario-tab-proxy" title="Proxy / approximate enemy stats">PROXY</span>}
-              {tab.warningCount > 0 && <span className="compare-scenario-tab-warn" title={`${tab.warningCount} warning${tab.warningCount === 1 ? '' : 's'}`}>!</span>}
-            </span>
+            {(tab.isProxy || tab.warningCount > 0) && (
+              <span
+                className={`compare-scenario-tab-flag${tab.warningCount > 0 ? ' is-warn' : ' is-proxy'}`}
+                title={`${tab.isProxy ? 'Proxy scenario' : ''}${tab.warningCount > 0 ? ` · ${tab.warningCount} warning${tab.warningCount === 1 ? '' : 's'}` : ''}`}
+                aria-hidden="true"
+              >!</span>
+            )}
           </button>
         );
       })}
       {tabs.length === 0 && (
-        <span className="compare-scenario-tabs-empty"><Shield size={13} aria-hidden="true" /> No scenarios yet</span>
+        <span className="compare-scenario-tabs-empty"><Shield size={13} aria-hidden="true" /> No scenarios</span>
       )}
-      <span className="compare-scenario-glider" aria-hidden="true" style={glider} />
+      <span className="compare-scenario-glider" aria-hidden="true" style={glider as CSSProperties} />
     </div>
   );
 }

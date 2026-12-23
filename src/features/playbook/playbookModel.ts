@@ -590,6 +590,48 @@ export function snapshotStaleLabel(meta: PlaybookSnapshotMeta): string {
   return `Snapshot captured ${formatClockTime(meta.capturedAt)} · Refresh from build`;
 }
 
+/** Compact toolbar chip label for the frozen snapshot (details live in the popover). */
+export function snapshotChipLabel(meta: PlaybookSnapshotMeta | null | undefined, stale: boolean): string {
+  if (!meta) return 'Snapshot';
+  return `Snapshot ${formatClockTime(meta.capturedAt)}${stale ? ' · stale' : ''}`;
+}
+
+export function snapshotSourceName(source: SnapshotSource): string {
+  switch (source) {
+    case 'print': return 'print';
+    case 'share': return 'share';
+    case 'markdown': return 'Markdown';
+    case 'html': return 'HTML';
+    case 'json': return 'JSON';
+    default: return source;
+  }
+}
+
+export interface PlaybookContentDefaults {
+  hasBuildNotes: boolean;
+  hasPilotNotes: boolean;
+  isOverride: boolean;
+}
+
+/**
+ * Content-aware defaults layered on top of the stored config without mutating it:
+ * - Author commentary is off when the build has no commentary to show.
+ * - Build notes are on by default when the build has notes (unless a build override is active).
+ */
+export function applyPlaybookContentDefaults(config: PlaybookConfig, opts: PlaybookContentDefaults): PlaybookConfig {
+  let sections = config.sections.filter((sid) => sid !== 'commentary' || opts.hasPilotNotes);
+  if (!opts.isOverride && opts.hasBuildNotes && !sections.includes('notes')) {
+    const next = [...sections];
+    const before = next.findIndex((sid) => sid === 'pilot' || sid === 'numbers');
+    if (before >= 0) next.splice(before, 0, 'notes');
+    else next.push('notes');
+    sections = next;
+  }
+  const same = sections.length === config.sections.length
+    && sections.every((sid, index) => sid === config.sections[index]);
+  return same ? config : { ...config, sections, detail: { ...config.detail } };
+}
+
 /** Compact one-line provenance label used on cover/colophon. */
 export function buildProvenanceLine(args: {
   build: Build;

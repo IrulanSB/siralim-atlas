@@ -2,14 +2,15 @@
 import fs from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { AppData, Build, PartySlot } from '../../lib/types';
 import { buildIndexes } from '../../lib/data';
 import { createEmptyBuild, createEmptySlot } from '../../lib/build';
 import { createFusionDraft, fusionPreview } from '../../lib/fusionPlan';
 import { FusionCandidatePreview } from './FusionCandidatePreview';
-import { SpecChooser } from './SpecChooser';
-import { MaximizeMenu } from './MaximizeMenu';
+import { SetupWorkspace } from './SetupWorkspace';
+import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { filterSpecs } from './specChooserHelpers';
 
 function readShard<T>(name: string): T {
@@ -122,81 +123,96 @@ describe('FusionCandidatePreview (SSR)', () => {
   });
 });
 
-describe('SpecChooser (SSR markup)', () => {
-  it('renders nothing while closed', () => {
-    const html = renderToStaticMarkup(createElement(SpecChooser, {
-      open: false, build: richBuild(), data, onChoose: () => {}, onSkip: () => {},
-    }));
-    expect(html).toBe('');
-  });
-
-  it('renders a compact list + detail two-pane chooser with all 43 specs, filters, counts and preview', () => {
+describe('SetupWorkspace (SSR markup)', () => {
+  it('renders the in-page 3-column workspace: 43-spec list, detail and inline perk editor', () => {
     const build = richBuild();
-    const html = renderToStaticMarkup(createElement(SpecChooser, {
-      open: true, build, data, onChoose: () => {}, onSkip: () => {},
+    const html = renderToStaticMarkup(createElement(SetupWorkspace, {
+      build, data, index, onConfirm: () => {}, onSaveExit: () => {}, onSkip: () => {},
     }));
-    expect(html).toContain('role="dialog"');
-    expect(html).toContain('Choose specialization');
-    expect(html).toContain('Sets your team rules, perks and advisor.');
+    expect(html).toContain('class="setup"');
+    expect(html).not.toContain('role="dialog"');
+    expect(html).toContain('setup-body');
+    expect(html).toContain('setup-left');
+    expect(html).toContain('setup-detail');
+    expect(html).toContain('setup-perks');
+    expect(html).toContain('Choose &amp; add creatures');
     expect(html).toContain('Skip for now');
     expect(html).toContain('All');
     expect(html).toContain('Starter');
     expect(html).toContain('Advanced');
     expect(html).toContain('Challenge');
-    expect(html).toContain('43 specializations');
-    expect(html).toContain('fsc-body');
-    expect(html).toContain('fsc-main');
-    expect(html).toContain('fsc-detail');
-    expect((html.match(/<li class="fsc-row-item">/g) ?? []).length).toBe(data.specs.length);
+    expect(html).toContain('43 of 43 specializations');
+    expect((html.match(/data-spec-id="/g) ?? []).length).toBe(data.specs.length);
     expect(html).toContain('data-icon-kind="spec"');
-    expect(html).not.toContain('fsc-grid');
-    // Current spec (Cleric) is pre-selected and offered as the primary Choose action.
-    expect(html).toContain('Choose Cleric');
+    expect(data.specs.length).toBe(43);
+    // Current spec is pre-selected, detail shows real tags/description, and CTA is disabled while unchanged.
+    expect(html).toContain('Cleric');
     expect(html).toContain('Current');
+    expect(html).toContain('Healing');
+    expect(html).toContain('Support');
     expect(html).toContain('Key mechanics');
-    expect(html).toContain('View all 16 perks');
-    expect(html).toContain('aria-expanded="false"');
+    expect(html).toMatch(/class="btn btn-primary btn-sm setup-cta"[^>]*disabled/);
+    // Inline perk editor controls.
+    expect(html).toContain('Recommended picks');
+    expect(html).toContain('Max normal');
+    expect(html).toContain('Include Ascension');
+    expect(html).toContain('+ Anoint');
+    expect(html).toContain('setup-rank-input');
+    expect((html.match(/data-perk-id="/g) ?? []).length).toBeGreaterThan(5);
+    expect(html).toContain('setup-pips');
+  });
+
+  it('starts with no selected spec and a select prompt when the build has no spec', () => {
+    const build = richBuild();
+    build.specializationId = null;
+    const html = renderToStaticMarkup(createElement(SetupWorkspace, {
+      build, data, index, firstRun: true, onConfirm: () => {}, onSaveExit: () => {}, onSkip: () => {},
+    }));
+    expect(html).toContain('Select a specialization');
+    expect(html).toContain('Skip for now');
+    expect(html).not.toContain('data-perk-id=');
+    expect(html).toMatch(/class="btn btn-primary btn-sm setup-cta"[^>]*disabled/);
+    expect(html).not.toContain('Current</span>');
     // First rendered row is starter-eligible and alphabetically first.
     const expectedFirst = filterSpecs(data.specs, '', 'all')[0];
-    const firstRowIdx = html.indexOf('<li class="fsc-row-item">');
+    const firstRowIdx = html.indexOf('data-spec-id="');
     const firstNameIdx = html.indexOf(expectedFirst.name, firstRowIdx);
     expect(firstNameIdx).toBeGreaterThan(firstRowIdx);
   });
 
-  it('starts with no selection and a select prompt when the build has no spec', () => {
+  it('keeps existing saved ranks and starts new specs at 0 ranks in the draft helpers', async () => {
+    const { createSetupDraft, switchDraftSpec, draftPerkRank, applySetupDraft } = await import('./setupHelpers');
     const build = richBuild();
-    build.specializationId = null;
-    const html = renderToStaticMarkup(createElement(SpecChooser, {
-      open: true, build, data, onChoose: () => {}, onSkip: () => {},
-    }));
-    expect(html).toContain('Choose specialization');
-    expect(html).toContain('Select a specialization');
-    expect(html).toContain('Skip for now');
-    expect(html).not.toContain('fsc-choose-inline');
-    expect(html).not.toContain('Current</span>');
+    const royal = data.specs.find((sp) => sp.name === 'Royal')!;
+    build.specializationId = royal.id;
+    build.perkRanks = { [data.perks.find((p) => p.specName === 'Royal')!.id]: 3 };
+    const draft = createSetupDraft(build);
+    const next = switchDraftSpec(draft, 'spec:monk');
+    const monkPerks = data.perks.filter((p) => p.specId === 'spec:monk');
+    expect(monkPerks.length).toBeGreaterThan(0);
+    for (const perk of monkPerks) expect(draftPerkRank(next, perk)).toBe(0);
+    const applied = applySetupDraft(build, next, data, index);
+    expect(applied.specializationId).toBe('spec:monk');
+    // Prior spec ranks are retained untouched.
+    expect(applied.perkRanks[Object.keys(build.perkRanks)[0]]).toBe(3);
   });
 });
 
-describe('MaximizeMenu (SSR markup)', () => {
-  it('renders a closed trigger with menu semantics and an available count', () => {
-    const html = renderToStaticMarkup(createElement(MaximizeMenu, {
-      build: richBuild(), data, onRun: () => {},
-    }));
-    expect(html).toContain('class="mxm"');
-    expect(html).toContain('mxm-trigger');
-    expect(html).toContain('aria-haspopup="menu"');
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain('role="menu"');
-    expect(html).toContain('>Maximize<');
-    expect(html).toContain('mxm-trigger-count');
-    expect(html).not.toContain('mxm-trigger is-empty');
-  });
-
-  it('supports the disabled prop', () => {
-    const html = renderToStaticMarkup(createElement(MaximizeMenu, {
-      build: richBuild(), data, onRun: () => {}, disabled: true,
-    }));
-    expect(html).toMatch(/class="btn btn-sm mxm-trigger[^"]*"[^>]*disabled/);
-    expect(html).toContain('Maximize is unavailable right now');
+describe('BuildWorkspaceNav (SSR markup)', () => {
+  it('renders 7 tabs with Submit at /build/:id/submit and a mobile dropdown', () => {
+    const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(BuildWorkspaceNav, { build: richBuild() })));
+    expect((html.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(7);
+    expect(html).toContain('Edit');
+    expect(html).toContain('Numbers');
+    expect(html).toContain('Optimize');
+    expect(html).toContain('Upgrade');
+    expect(html).toContain('Playbook');
+    expect(html).toContain('Compare');
+    expect(html).toContain('Submit');
+    expect(html).toContain('/build/build_');
+    expect(html).toContain('/submit"');
+    expect(html).toContain('build-nav-mobile');
+    expect(html).toContain('build-nav-mobile-menu');
+    expect(html).not.toContain('Integrated picker');
   });
 });

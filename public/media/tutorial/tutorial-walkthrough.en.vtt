@@ -1,0 +1,117 @@
+WEBVTT
+
+1
+00:00:02.200 --> 00:00:04.971
+Builds home lists saved parties, with Shared and Import beside the table.
+
+2
+00:00:04.971 --> 00:00:08.937
+Ctrl+K opens the command center: pages, builds, Codex entries and actions.
+
+3
+00:00:09.600 --> 00:00:11.231
+The roster shows six slots with innate, fused and artifact traits.
+
+4
+00:00:11.231 --> 00:00:15.886
+Trait slots open the docked picker with a live fusion preview.
+
+5
+00:00:15.886 --> 00:00:19.187
+Open gear inline for artifact, Nether, spell gems and notes.
+
+6
+00:00:19.187 --> 00:00:21.626
+Setup edits the specialization, perk ranks and Anointments on one screen.
+
+7
+00:00:21.626 --> 00:00:24.029
+Team plans Relics, Cards, Guilds and notes.
+
+8
+00:00:24.800 --> 00:00:27.008
+Numbers: modeled damage, turns to clear, survivability and consistency.
+
+9
+00:00:27.008 --> 00:00:31.405
+Run overrides checks a suggested benchmark ladder from target pack to anchor depth.
+
+10
+00:00:32.000 --> 00:00:36.192
+Replay walks the simulated turn event by event.
+
+11
+00:00:36.192 --> 00:00:37.294
+Scrub events, switch turns and compare Expected, Best and Worst runs.
+
+12
+00:00:37.800 --> 00:00:39.507
+Compare scores saved builds against auto-picked scenarios.
+
+13
+00:00:39.507 --> 00:00:43.128
+Details explains the verdict, tradeoffs and coverage behind it.
+
+14
+00:00:44.000 --> 00:00:48.677
+Optimize: pick a goal, a candidate pool and what may change.
+
+15
+00:00:48.677 --> 00:00:54.776
+Run it: the Q44 Phase Pipeline live stage tracks every worker phase.
+
+16
+00:00:54.776 --> 00:00:56.484
+Results show before/after metrics and the resulting party.
+
+17
+00:00:57.200 --> 00:01:00.791
+Upgrade targets a saved or Shared build, or a pasted share code.
+
+18
+00:01:00.791 --> 00:01:03.498
+Before → after diffs group by slot, with presets, costs and selected counts.
+
+19
+00:01:04.100 --> 00:01:05.605
+Playbook prints the build as a Compact or Full sheet with check-offs.
+
+20
+00:01:05.605 --> 00:01:08.934
+Export HTML, Markdown, build JSON or a Playbook bundle.
+
+21
+00:01:09.500 --> 00:01:12.109
+Codex: 1,362 creatures with stats, traits and source labels.
+
+22
+00:01:12.109 --> 00:01:14.569
+Open any row for stats, trait text and acquisition sources.
+
+23
+00:01:14.569 --> 00:01:16.903
+The Data tab adds a trust dashboard: sources, coverage and gaps.
+
+24
+00:01:17.700 --> 00:01:19.005
+Settings hub: Sim & replay defaults, Optimize, Playbook, Advisor and Compare.
+
+25
+00:01:19.005 --> 00:01:21.497
+Storage & backup exports builds and preferences; no account needed.
+
+26
+00:01:22.100 --> 00:01:24.005
+Shared lists approved builds with reaction votes, tags and saved copies.
+
+27
+00:01:24.005 --> 00:01:27.067
+The In review queue shows pending submissions before approval.
+
+28
+00:01:27.700 --> 00:01:29.209
+Submit builds a public card, readiness checks and simulated evidence.
+
+29
+00:01:29.209 --> 00:01:30.829
+Send directly to review; status starts as In review.

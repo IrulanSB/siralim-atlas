@@ -1,41 +1,39 @@
-import type { CSSProperties, ReactNode } from 'react';
-import { AlertTriangle, ExternalLink, History, RefreshCw, ShieldCheck } from 'lucide-react';
+import type { CSSProperties } from 'react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, ArrowRight, History, ShieldCheck } from 'lucide-react';
 import type { Creature, DataIndexes, SharedBuildEvidence, SharedBuildRecord } from '../../lib/types';
 import type { PendingSubmission } from '../../lib/iruApi';
 import { formatDate, formatNumber } from '../../lib/format';
 import { CreatureSprite } from '../../components/ui';
 import { GameIcon } from '../../components/GameIcon';
 import { MiniParty, pendingPartyTiles } from './PartyStrip';
+import { EvidenceCharts } from './EvidenceCharts';
 import {
-  clampPct,
-  evidenceGeneratedLabel,
-  formatEvidenceNumber,
-  formatEvidencePct,
-  formatEvidenceScore,
-  formatEvidenceTurns,
   hasRevisionInfo,
-  humanizeVoteError,
-  issueUrlForPending,
   pendingCommentaryNotes,
+  pendingCommentarySubtitle,
   pendingCredit,
+  pendingDisplayId,
   pendingDisplayTitle,
-  pendingGithubLogin,
+  pendingKey,
   pendingRd,
   pendingSpecDisplay,
   pendingStage,
+  pendingStatus,
   pendingSummaryText,
   pendingTags,
   pendingVoteView,
   sharedRevisionNumber,
   tagLabel,
   voteBreakdown,
-  voteCapturedLabel,
   voteTooltip,
   type VoteView,
 } from './communityHelpers';
 
+import './shared.css';
+
 // ---------------------------------------------------------------------------
-// Vote badge + breakdown + section
+// Vote badge + breakdown
 // ---------------------------------------------------------------------------
 
 export function VoteBadge({
@@ -49,16 +47,17 @@ export function VoteBadge({
 }) {
   if (!vote) {
     return (
-      <span className={`vote-badge is-empty${className ? ` ${className}` : ''}`} title="No vote data yet" aria-label="No vote data yet">
+      <span className={`vote-badge is-empty${className ? ` ${className}` : ''}`} title="No votes yet" aria-label="No votes yet">
         —
       </span>
     );
   }
-  const tone = vote.net > 0 ? 'is-up' : vote.net < 0 ? 'is-down' : 'is-zero';
-  const label = vote.net > 0
-    ? `▲ ${formatNumber(vote.net)}`
-    : vote.net < 0
-      ? `▼ ${formatNumber(Math.abs(vote.net))}`
+  const net = vote.up - vote.down;
+  const tone = net > 0 ? 'is-up' : net < 0 ? 'is-down' : 'is-zero';
+  const label = net > 0
+    ? `▲ ${formatNumber(net)}`
+    : net < 0
+      ? `▼ ${formatNumber(Math.abs(net))}`
       : '0';
   const tooltip = voteTooltip(vote);
   const classes = `vote-badge ${tone}${vote.stale ? ' is-stale' : ''}${onClick ? ' is-clickable' : ''}${className ? ` ${className}` : ''}`;
@@ -75,20 +74,20 @@ export function VoteBadge({
         className={classes}
         onClick={onClick}
         title={tooltip}
-        aria-label={`Votes: net ${vote.net}, up ${vote.up}, down ${vote.down}. Open details.`}
+        aria-label={`Votes: net ${net}, up ${vote.up}, down ${vote.down}. Open details.`}
       >
         {inner}
       </button>
     );
   }
   return (
-    <span className={classes} title={tooltip} aria-label={`Votes: net ${vote.net}, up ${vote.up}, down ${vote.down}`}>
+    <span className={classes} title={tooltip} aria-label={`Votes: net ${net}, up ${vote.up}, down ${vote.down}`}>
       {inner}
     </span>
   );
 }
 
-/** Compact 4-column (2-row on desktop) reaction breakdown with emoji + label + count. */
+/** Compact 4-column reaction breakdown with emoji + label + count. */
 export function ReactionBreakdown({ vote, className = '' }: { vote: VoteView | null | undefined; className?: string }) {
   const entries = voteBreakdown(vote);
   return (
@@ -98,7 +97,7 @@ export function ReactionBreakdown({ vote, className = '' }: { vote: VoteView | n
           className={`vote-react${entry.count > 0 ? ' has-count' : ' is-zero'}`}
           role="listitem"
           key={entry.field}
-          title={`${entry.emoji} ${entry.label}: ${formatNumber(entry.count)}`}
+          title={`${entry.label}: ${formatNumber(entry.count)}`}
         >
           <span className="vote-react-emoji" aria-hidden="true">{entry.emoji}</span>
           <span className="vote-react-label">{entry.label}</span>
@@ -109,188 +108,19 @@ export function ReactionBreakdown({ vote, className = '' }: { vote: VoteView | n
   );
 }
 
-export interface VoteSectionProps {
-  vote: VoteView | null | undefined;
-  issueUrl: string | null;
-  apiEnabled?: boolean;
-  canRefresh?: boolean;
-  refreshing?: boolean;
-  refreshError?: string | null;
-  onRefresh?: () => void;
-  title?: string;
-  note?: ReactNode;
-  extraActions?: ReactNode;
-}
-
-/** Dense community-votes block shared by the approved-build and in-review modals. */
-export function VoteSection({
-  vote,
-  issueUrl,
-  apiEnabled = false,
-  canRefresh = true,
-  refreshing = false,
-  refreshError = null,
-  onRefresh,
-  title = 'Community votes',
-  note,
-  extraActions,
-}: VoteSectionProps) {
-  const showRefresh = apiEnabled && canRefresh && !!onRefresh;
-  const showActions = !!issueUrl || showRefresh || !!extraActions;
-  return (
-    <section className="shared-section vote-section" aria-label={title}>
-      <h3>{title}</h3>
-      {vote ? (
-        <>
-          <div className="vote-summary">
-            <VoteBadge vote={vote} />
-            <span className="vote-net-text">
-              Net <strong>{vote.net > 0 ? `+${formatNumber(vote.net)}` : formatNumber(vote.net)}</strong>
-            </span>
-            {vote.source === 'snapshot' ? (
-              <span className="vote-source" title="Bundled shard snapshot — live vote backend disabled or unreachable">snapshot</span>
-            ) : vote.error ? null : (
-              <span className="vote-source" title="Live counts from GitHub issue reactions via the community API">live · GitHub reactions</span>
-            )}
-            {vote.error && (
-              <span className="vote-error-inline">Votes unavailable ({humanizeVoteError(vote.error)})</span>
-            )}
-          </div>
-          <ReactionBreakdown vote={vote} />
-          <div className="vote-meta">
-            <span>{voteCapturedLabel(vote)}</span>
-            {vote.stale && (
-              <span className="vote-stale-note">
-                Stale cache — GitHub request failed; showing the last cached counts.
-              </span>
-            )}
-            {vote.warning && !vote.stale && <span className="vote-warn-note">{vote.warning}</span>}
-          </div>
-        </>
-      ) : (
-        <p className="vote-empty-note">
-          No vote counts captured yet.{issueUrl ? ' Open the issue on GitHub and react to vote.' : ''}
-        </p>
-      )}
-      {showActions && (
-        <div className="vote-actions">
-          {issueUrl && (
-            <a
-              className="btn btn-sm btn-gold vote-github-link"
-              href={issueUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              title="Open the issue on GitHub and add a reaction to vote (👍 up, 👎 down; comments do not count)"
-            >
-              <ExternalLink size={12} aria-hidden="true" /> Vote on GitHub
-            </a>
-          )}
-          {showRefresh && (
-            <button
-              type="button"
-              className="btn btn-sm vote-refresh-btn"
-              onClick={onRefresh}
-              disabled={refreshing}
-              title="Fetch the latest reactions from GitHub (bypasses the 1-hour cache)"
-            >
-              <RefreshCw size={12} aria-hidden="true" /> {refreshing ? 'Refreshing…' : 'Refresh votes'}
-            </button>
-          )}
-          {extraActions}
-        </div>
-      )}
-      {refreshError && <p className="vote-error-inline vote-refresh-error" role="status">{refreshError}</p>}
-      {note && <div className="vote-carry-note">{note}</div>}
-    </section>
-  );
-}
-
 // ---------------------------------------------------------------------------
-// Simulated evidence summary
+// Simulated evidence (charts/tiles; backward-compatible wrapper)
 // ---------------------------------------------------------------------------
 
-export function EvidenceBlock({ evidence }: { evidence?: SharedBuildEvidence | null }) {
+export function EvidenceBlock({ evidence, compact = false }: { evidence?: SharedBuildEvidence | null; compact?: boolean }) {
   if (!evidence) return null;
-  const cov = evidence.coverage;
-  const dummy = evidence.dummy;
-  const enemy = evidence.enemy;
-  const exact = typeof cov?.exact === 'number' ? cov.exact : 0;
-  const approx = typeof cov?.approx === 'number' ? cov.approx : 0;
-  const unmodeled = typeof cov?.unmodeled === 'number' ? cov.unmodeled : 0;
-  const exactPct = clampPct(cov?.exactPct);
-  const approxPct = clampPct(cov?.approxPct);
-  const unmodeledPct = clampPct(cov?.unmodeledPct);
-  const hasFoot = evidence.score != null || evidence.assumptionsCount != null;
-  return (
-    <section className="shared-section evidence-section" aria-label="Simulated summary">
-      <h3>Simulated summary</h3>
-      <div className="evidence-head">
-        <span className="evidence-kind-tag">Simulated · deterministic engine</span>
-        <span className="evidence-meta">{evidenceGeneratedLabel(evidence)}</span>
-      </div>
-      <p className="evidence-disclaimer">
-        Model estimate from the deterministic Atlas engine — not an official or verified in-game measurement.
-        Actual game results can differ.
-      </p>
-      <div className="evidence-tiers" role="group" aria-label="Model coverage">
-        <div className="evidence-tier is-exact" title="Mechanics modeled exactly">
-          <span className="evidence-tier-label">Exact</span>
-          <strong className="evidence-tier-pct">{formatEvidencePct(cov?.exactPct)}</strong>
-          <span className="evidence-tier-count">{formatNumber(exact)} {exact === 1 ? 'mechanic' : 'mechanics'}</span>
-        </div>
-        <div className="evidence-tier is-approx" title="Mechanics approximated">
-          <span className="evidence-tier-label">Approx</span>
-          <strong className="evidence-tier-pct">{formatEvidencePct(cov?.approxPct)}</strong>
-          <span className="evidence-tier-count">{formatNumber(approx)} {approx === 1 ? 'mechanic' : 'mechanics'}</span>
-        </div>
-        <div className="evidence-tier is-unmodeled" title="Mechanics not modeled">
-          <span className="evidence-tier-label">Unmodeled</span>
-          <strong className="evidence-tier-pct">{formatEvidencePct(cov?.unmodeledPct)}</strong>
-          <span className="evidence-tier-count">{formatNumber(unmodeled)} {unmodeled === 1 ? 'mechanic' : 'mechanics'}</span>
-        </div>
-      </div>
-      <div
-        className="evidence-bar"
-        aria-hidden="true"
-        title={`Modeled ${formatEvidencePct(cov?.modeledPct)} · Unmodeled ${formatEvidencePct(cov?.unmodeledPct)}`}
-      >
-        <span className="evidence-bar-seg is-exact" style={{ width: `${exactPct}%` }} />
-        <span className="evidence-bar-seg is-approx" style={{ width: `${approxPct}%` }} />
-        <span className="evidence-bar-seg is-unmodeled" style={{ width: `${unmodeledPct}%` }} />
-      </div>
-      <div className="evidence-group">
-        <span className="preset-origin-label">Dummy metrics</span>
-        <dl className="evidence-facts">
-          <div className="evidence-fact"><dt>Expected damage</dt><dd>{formatEvidenceNumber(dummy?.expectedDamage)}</dd></div>
-          <div className="evidence-fact"><dt>TTK turns</dt><dd>{formatEvidenceTurns(dummy?.ttkTurns)}</dd></div>
-          <div className="evidence-fact"><dt>Speed</dt><dd>{formatEvidenceNumber(dummy?.speed)}</dd></div>
-          <div className="evidence-fact"><dt>Consistency</dt><dd>{formatEvidencePct(dummy?.consistencyPct)}</dd></div>
-        </dl>
-      </div>
-      <div className="evidence-group">
-        <span className="preset-origin-label">Enemy metrics</span>
-        <dl className="evidence-facts">
-          <div className="evidence-fact"><dt>Survivability</dt><dd>{formatEvidencePct(enemy?.survivabilityPct)}</dd></div>
-          <div className="evidence-fact"><dt>Control</dt><dd>{formatEvidenceNumber(enemy?.control)}</dd></div>
-          <div className="evidence-fact"><dt>Reliability</dt><dd>{formatEvidencePct(enemy?.reliabilityPct)}</dd></div>
-          <div className="evidence-fact"><dt>TTK turns</dt><dd>{formatEvidenceTurns(enemy?.ttkTurns)}</dd></div>
-          {enemy?.enemyHpRemainingPct != null && (
-            <div className="evidence-fact"><dt>Enemy HP remaining</dt><dd>{formatEvidencePct(enemy.enemyHpRemainingPct)}</dd></div>
-          )}
-        </dl>
-      </div>
-      {hasFoot && (
-        <div className="evidence-foot">
-          {evidence.score != null && <span>Engine score <strong>{formatEvidenceScore(evidence.score)}</strong></span>}
-          {evidence.assumptionsCount != null && <span>Assumptions <strong>{formatNumber(evidence.assumptionsCount)}</strong></span>}
-        </div>
-      )}
-    </section>
-  );
+  return <EvidenceCharts evidence={evidence} compact={compact} />;
 }
 
+export { EvidenceCharts } from './EvidenceCharts';
+
 // ---------------------------------------------------------------------------
-// Revision badge + expandable history
+// Revision badge + compact timeline
 // ---------------------------------------------------------------------------
 
 export function RevisionBadge({ rec }: { rec: SharedBuildRecord }) {
@@ -307,46 +137,85 @@ export function RevisionBadge({ rec }: { rec: SharedBuildRecord }) {
   );
 }
 
-export function RevisionDetails({ rec }: { rec: SharedBuildRecord }) {
-  if (!hasRevisionInfo(rec)) return null;
-  const revision = sharedRevisionNumber(rec);
+export interface RevisionTimelineEntry {
+  revision: number;
+  title?: string;
+  date?: string;
+  submissionId?: string;
+  supersedes?: string;
+  current?: boolean;
+}
+
+/** Builds a compact newest-last revision timeline from a shared record. */
+export function revisionTimelineFor(rec: SharedBuildRecord): RevisionTimelineEntry[] {
+  if (!hasRevisionInfo(rec)) return [];
+  const current = sharedRevisionNumber(rec);
   const history = Array.isArray(rec.revisionHistory) ? rec.revisionHistory : [];
-  const sorted = [...history].sort((a, b) => (Number(b?.revision) || 0) - (Number(a?.revision) || 0));
+  const byRevision = new Map<number, RevisionTimelineEntry>();
+  for (const entry of history) {
+    const rev = typeof entry?.revision === 'number' && Number.isFinite(entry.revision) ? Math.floor(entry.revision) : 0;
+    if (rev <= 0) continue;
+    byRevision.set(rev, {
+      revision: rev,
+      title: entry.title,
+      date: entry.approvedAt,
+      submissionId: entry.submissionId,
+      supersedes: entry.supersedes,
+    });
+  }
+  if (!byRevision.has(current)) {
+    byRevision.set(current, {
+      revision: current,
+      title: rec.name,
+      date: rec.approvedAt || rec.reviewedAt,
+      submissionId: rec.submissionId ?? undefined,
+      supersedes: rec.supersedes,
+      current: true,
+    });
+  }
+  return [...byRevision.values()]
+    .sort((a, b) => a.revision - b.revision)
+    .map((entry) => ({ ...entry, current: entry.revision === current }));
+}
+
+/** Compact horizontal revision timeline (v1 → v2 → current). */
+export function RevisionTimeline({ rec }: { rec: SharedBuildRecord }) {
+  const entries = revisionTimelineFor(rec);
+  if (entries.length === 0) return null;
   const supersedes = typeof rec.supersedes === 'string' && rec.supersedes.trim() ? rec.supersedes.trim() : '';
   return (
-    <details className="shared-rev-details">
-      <summary>
-        <History size={11} aria-hidden="true" /> Revision {revision}
-        {history.length > 0 ? ` · ${history.length} recorded` : ''}
-        {supersedes ? ` · supersedes ${supersedes}` : ''}
-      </summary>
-      <div className="shared-rev-body">
-        {sorted.length > 0 ? (
-          <ul className="shared-rev-list">
-            {sorted.map((entry, i) => (
-              <li key={`${entry.revision}-${entry.submissionId ?? i}`}>
-                <span className="shared-rev-num">Revision {entry.revision}</span>
-                {entry.title && <span className="shared-rev-title">{entry.title}</span>}
-                {entry.approvedAt && <span className="shared-rev-date">{formatDate(entry.approvedAt)}</span>}
-                {entry.supersedes && <span className="shared-rev-super">supersedes {entry.supersedes}</span>}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="shared-rev-note">
-            Revision {revision} is published; earlier revision details were not recorded.
-          </p>
-        )}
-        {supersedes && !sorted.some((entry) => entry.supersedes === supersedes) && (
-          <p className="shared-rev-note">Current revision supersedes {supersedes}.</p>
-        )}
+    <section className="shared-section rev-timeline" aria-label="Revision timeline">
+      <div className="rev-timeline-head">
+        <h3>Revision timeline</h3>
+        <span className="rev-timeline-meta">
+          Current v{sharedRevisionNumber(rec)}{supersedes ? ` · supersedes ${supersedes}` : ''}
+        </span>
       </div>
-    </details>
+      <ol className="rev-timeline-list">
+        {entries.map((entry) => (
+          <li key={entry.revision} className={`rev-timeline-item${entry.current ? ' is-current' : ''}`}>
+            <span className="rev-timeline-dot" aria-hidden="true" />
+            <span className="rev-timeline-card">
+              <strong>v{entry.revision}</strong>
+              {entry.current && <span className="rev-timeline-current">current</span>}
+              {entry.title && <span className="rev-timeline-title">{entry.title}</span>}
+              <span className="rev-timeline-date">{entry.date ? formatDate(entry.date) : '—'}</span>
+              {entry.supersedes && <span className="rev-timeline-super">supersedes {entry.supersedes}</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
+export function RevisionDetails({ rec }: { rec: SharedBuildRecord }) {
+  if (!hasRevisionInfo(rec)) return null;
+  return <RevisionTimeline rec={rec} />;
+}
+
 // ---------------------------------------------------------------------------
-// In-review pending rows + detail modal content
+// In-review pending rows + detail body (backend-native ids, no GitHub actions)
 // ---------------------------------------------------------------------------
 
 export function PendingTableHead() {
@@ -368,45 +237,52 @@ export interface PendingRowProps {
   item: PendingSubmission;
   index: DataIndexes;
   position: number;
-  onDetails: (item: PendingSubmission) => void;
+  onDetails?: (item: PendingSubmission) => void;
 }
 
-/** Dense table row for an open submission issue in the In review section. */
+/** Dense table row for an in-review submission. */
 export function PendingRow({ item, index, position, onDetails }: PendingRowProps) {
   const preview = item.preview;
   const title = pendingDisplayTitle(item);
   const spec = pendingSpecDisplay(item, index);
   const tiles = pendingPartyTiles(preview, index);
   const credit = pendingCredit(item);
-  const login = pendingGithubLogin(item);
   const stage = pendingStage(item);
   const rd = pendingRd(item);
   const tags = pendingTags(item).map(tagLabel);
   const vote = pendingVoteView(item);
-  const issueUrl = issueUrlForPending(item);
-  const createdLabel = formatDate(item.createdAt);
+  const createdLabel = item.createdAt ? formatDate(item.createdAt) : '—';
+  const status = pendingStatus(item);
+  const key = pendingKey(item);
+  const idLabel = pendingDisplayId(item);
   const partyCount = tiles
     ? tiles.filter((tile) => tile.name).length
     : (typeof preview?.partyCount === 'number' && Number.isFinite(preview.partyCount) ? preview.partyCount : 0);
-  const bylineTooltip = `Submitted by ${credit}${login ? ` (${login})` : ''} · ${createdLabel} · Issue #${item.issueNumber}`;
+  const bylineTooltip = `Submitted by ${credit} · ${createdLabel} · ${idLabel}`;
   return (
     <article
       className="hl-row hl-tr hl-shared-row hl-pending-row"
       role="row"
-      data-issue-number={item.issueNumber}
+      data-pending-id={key}
       style={{ '--i': position } as CSSProperties}
     >
       <div className="hl-cell hl-col-name" role="cell">
-        <button
-          type="button"
-          className="lib-row-name hl-name-link"
-          onClick={() => onDetails(item)}
-          title="Open in-review submission details"
-        >
-          {title}
-        </button>
-        <span className="review-badge" title={`Open submission issue #${item.issueNumber} awaiting owner review`}>
-          <ShieldCheck size={10} aria-hidden="true" /> In review
+        {onDetails ? (
+          <button
+            type="button"
+            className="lib-row-name hl-name-link"
+            onClick={() => onDetails(item)}
+            title="Open submission details"
+          >
+            {title}
+          </button>
+        ) : (
+          <Link to={`/shared/${encodeURIComponent(key)}`} className="lib-row-name hl-name-link" title="Open submission details">
+            {title}
+          </Link>
+        )}
+        <span className={`review-badge is-${status.id}`} title={`Submission ${idLabel} · ${status.label}`}>
+          <ShieldCheck size={10} aria-hidden="true" /> {status.label}
         </span>
         {preview?.experimental && <span className="shared-exp-tag" title="Experimental submission">Experimental</span>}
       </div>
@@ -442,13 +318,13 @@ export function PendingRow({ item, index, position, onDetails }: PendingRowProps
       </div>
 
       <div className="hl-cell hl-col-votes" role="cell">
-        <VoteBadge vote={vote} onClick={() => onDetails(item)} />
+        <VoteBadge vote={vote} />
       </div>
 
       <div className="hl-cell hl-col-stage" role="cell">
         {stage && <span className={`stage-tag stage-${stage.className}`}>{stage.label}</span>}
         {rd != null && (
-          <span className="depth-tag" title="Tested Realm Depth reported by the submitter">RD {rd}</span>
+          <span className="depth-tag" title="Reported Realm Depth">RD {rd}</span>
         )}
         {tags.length > 0 && (
           <span className="shared-tags-inline">
@@ -467,17 +343,13 @@ export function PendingRow({ item, index, position, onDetails }: PendingRowProps
 
       <div className="hl-cell hl-col-actions" role="cell">
         <div className="hl-actions lib-row-actions">
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onDetails(item)}>Details</button>
-          <a
-            className="btn btn-sm btn-gold pending-vote-link"
-            href={issueUrl}
-            target="_blank"
-            rel="noreferrer noopener"
-            title={`Open issue #${item.issueNumber} on GitHub and add a reaction to vote (👍 or 👎)`}
-            aria-label={`Vote on GitHub for ${title}`}
+          <Link
+            to={`/shared/${encodeURIComponent(key)}`}
+            className="btn btn-sm btn-gold shared-open-link"
+            title={`Open ${title}`}
           >
-            Vote on GitHub
-          </a>
+            Open <ArrowRight size={12} aria-hidden="true" />
+          </Link>
         </div>
       </div>
     </article>
@@ -487,30 +359,17 @@ export function PendingRow({ item, index, position, onDetails }: PendingRowProps
 export interface PendingDetailProps {
   item: PendingSubmission;
   index: DataIndexes;
-  apiEnabled?: boolean;
-  refreshing?: boolean;
-  refreshError?: string | null;
-  onRefresh?: () => void;
 }
 
-/** Compact modal body for an in-review submission (preview only; no build editing). */
-export function PendingDetail({
-  item,
-  index,
-  apiEnabled = false,
-  refreshing = false,
-  refreshError = null,
-  onRefresh,
-}: PendingDetailProps) {
+/** Detail body for an in-review submission preview (no build editing, no GitHub links). */
+export function PendingDetail({ item, index }: PendingDetailProps) {
   const preview = item.preview;
   const spec = pendingSpecDisplay(item, index);
   const credit = pendingCredit(item);
-  const login = pendingGithubLogin(item);
   const stage = pendingStage(item);
   const rd = pendingRd(item);
   const tags = pendingTags(item);
-  const vote = pendingVoteView(item);
-  const issueUrl = issueUrlForPending(item);
+  const status = pendingStatus(item);
   const summary = pendingSummaryText(item);
   const strategy = (preview?.strategy ?? '').trim();
   const commentary = pendingCommentaryNotes(item);
@@ -526,13 +385,13 @@ export function PendingDetail({
   return (
     <div className="preset-detail pending-detail">
       <div className="lib-detail-badges">
-        <span className="review-badge">
-          <ShieldCheck size={11} aria-hidden="true" /> In review
+        <span className={`review-badge is-${status.id}`}>
+          <ShieldCheck size={11} aria-hidden="true" /> {status.label}
         </span>
         {preview?.experimental && <span className="shared-exp-tag">Experimental</span>}
         {stage && <span className={`stage-tag stage-${stage.className}`}>{stage.label}</span>}
         {rd != null && (
-          <span className="depth-tag" title="Tested Realm Depth reported by the submitter">Tested RD {rd}</span>
+          <span className="depth-tag" title="Reported Realm Depth">Tested RD {rd}</span>
         )}
       </div>
 
@@ -541,9 +400,12 @@ export function PendingDetail({
           Spec <strong>{spec.name}</strong>
         </span>
         <span>
-          Submitted by <strong>{credit}</strong>{login ? ` (${login})` : ''}
+          Submitted by <strong>{credit}</strong>
         </span>
-        <span>Issue <strong>#{item.issueNumber}</strong> · {formatDate(item.createdAt)}</span>
+        <span>
+          ID <strong className="mono">{pendingDisplayId(item)}</strong>
+          {item.createdAt ? ` · ${formatDate(item.createdAt)}` : ''}
+        </span>
       </div>
 
       {tags.length > 0 && (
@@ -555,7 +417,7 @@ export function PendingDetail({
       {item.parseError && (
         <div className="pending-parse-warning" role="status">
           <AlertTriangle size={12} aria-hidden="true" />
-          <span>Preview unavailable: {item.parseError} Votes still count on the GitHub issue.</span>
+          <span>Preview unavailable: {item.parseError}</span>
         </div>
       )}
 
@@ -583,7 +445,7 @@ export function PendingDetail({
 
           {commentary.length > 0 && (
             <section className="shared-section">
-              <h3>Author commentary</h3>
+              <h3>More detail</h3>
               <div className="shared-notes">
                 {commentary.map((note) => (
                   <div
@@ -623,33 +485,27 @@ export function PendingDetail({
                 ))}
               </ul>
             ) : (
-              <p className="muted small">No readable party preview in the submission packet.</p>
+              <p className="muted small">No readable party preview yet.</p>
             )}
           </section>
         </>
       )}
-
-      <VoteSection
-        title="Community votes"
-        vote={vote}
-        issueUrl={issueUrl}
-        apiEnabled={apiEnabled}
-        refreshing={refreshing}
-        refreshError={refreshError}
-        onRefresh={onRefresh}
-        extraActions={(
-          <a
-            className="btn btn-sm vote-open-issue-link"
-            href={issueUrl}
-            target="_blank"
-            rel="noreferrer noopener"
-            title={`Open submission issue #${item.issueNumber} on GitHub`}
-          >
-            <ExternalLink size={12} aria-hidden="true" /> Open issue
-          </a>
-        )}
-        note="Votes are GitHub reactions on the submission issue (not comments). They carry over automatically when the build is approved."
-      />
     </div>
   );
 }
+
+/** Small helper retained for callers that summarize a pending preview. */
+export function PendingVoteSummary({ item }: { item: PendingSubmission }) {
+  const vote = pendingVoteView(item);
+  return (
+    <span className="pending-vote-summary">
+      <VoteBadge vote={vote} />
+      <span className="pending-vote-meta">
+        {vote ? `${formatNumber(vote.up)} up · ${formatNumber(vote.down)} down` : 'No votes yet'}
+        {vote?.capturedAt ? ` · captured ${formatDate(vote.capturedAt)}` : ''}
+      </span>
+    </span>
+  );
+}
+
+export { pendingCommentarySubtitle };

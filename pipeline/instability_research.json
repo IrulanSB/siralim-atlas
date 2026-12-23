@@ -1,0 +1,206 @@
+{
+  "topic": "Realm Instability (Siralim Ultimate 2.0)",
+  "researchedAt": "2026-12-22",
+  "snapshot": "2026-12-19",
+  "ruleset": "Siralim Ultimate 2.0",
+  "gameBuildId": "20548371",
+  "status": "not_modeled",
+  "scale": {
+    "min": 0,
+    "max": 5,
+    "off": 0,
+    "source": "installed 2.0 codex/tutorial strings"
+  },
+  "sources": [
+    "C:/Program Files (x86)/Steam/steamapps/common/Siralim Ultimate/localization/codex.csv",
+    "C:/Program Files (x86)/Steam/steamapps/common/Siralim Ultimate/localization/ui.csv",
+    "C:/Program Files (x86)/Steam/steamapps/common/Siralim Ultimate/data.win (string tables only)",
+    "data/snapshots/2026-12-19/game/codex.json",
+    "data/snapshots/2026-12-19/game/ui.json",
+    "data/snapshots/2026-12-19/wiki/gate_wiki.json",
+    "data/snapshots/2026-12-19/wiki/nether_bosses_wiki.json"
+  ],
+  "verbatimStrings": [
+    {
+      "key": "L_CODT_REALMS_REALM_INSTABILITY",
+      "text": "Realm Instability",
+      "notes": "",
+      "table": "codex.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_CODD_REALMS_REALM_INSTABILITY",
+      "text": "Later on, you will be able to adjust a value called Realm Instability at the Teleportation Shrine. Realm Instability can be set from 1 to 5, or you can simply turn it off by setting it to 0.\\n\\nRealm Instability has several effects on your realms:\\n- Creatures from other realms can spawn in realms they normally couldn't be found in.\\n- Number of Realm Properties will increase and they'll all be stronger.\\n- Enemies have a chance to be Fused.\\n\\nIn return for the increased difficulty that comes with Realm Instability, you will earn greater rewards from these realms as well.",
+      "notes": "",
+      "table": "codex.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_CODD_REALMS_REALM_PROPERTIES",
+      "text": "Each Realm has a certain number of properties that will make your enemies more powerful. The higher your Realm Instability, the more properties you'll encounter. The more difficult the properties, the greater your rewards will be while you're in that Realm.\\n\\nIf you find a certain Realm Property is too challenging, you can randomize these properties at the Teleportation Shrine to receive a new list of properties that might better suit your party composition.",
+      "notes": "",
+      "table": "codex.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_TELESHRINE_INSTABILITY",
+      "text": "Set the Realm Instability. Change it with {KEYW}{KEYS}.",
+      "notes": "",
+      "table": "ui.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_TELESHRINE_INSTABILITY_HEADER",
+      "text": "Realm Instability",
+      "notes": "",
+      "table": "ui.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_TELESHRINE_INSTABILITY_INFO1",
+      "text": "Higher risk, higher reward…\\namong other things.",
+      "notes": "",
+      "table": "ui.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_TELESHRINE_INSTABILITY_INFO2",
+      "text": "Extra Realm Properties: {1}",
+      "notes": "1 = number of extra realm properties",
+      "table": "ui.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_TELESHRINE_HIDDEN_PROPERTIES",
+      "text": "Hidden Realm Properties: {1}",
+      "notes": "1 = number of extra realm properties",
+      "table": "ui.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_TUTORIAL_REALM_INSTABILITY",
+      "text": "Realm Instability",
+      "notes": "",
+      "table": "ui.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_TUTORIAL_DESC_REALM_INSTABILITY",
+      "text": "You now have the ability to adjust the \"Realm Instability\" of the Realms you visit.\\n\\nRealm Instability can be set from 1 to 5, or you can simply turn it off (as it is now) by setting it to 0.\\n\\nRealm Instability has several effects on your realms:\\n- Creatures from other realms can spawn in realms they normally couldn't be found in.\\n- Realm Properties will be introduced to your Realms that make them more challenging.\\n- Enemies have a chance to be Fused.\\n\\nIn return for the increased difficulty that comes with Realm Instability, you will earn greater rewards from these realms as well.",
+      "notes": "",
+      "table": "ui.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_TUTORIAL_DESC_REALM_PROPERTIES",
+      "text": "From now on, the Realms you visit will have a randomly generated Realm Property attached to them. As you continue to reach higher Realm Depths, the number of Realm Properties you'll encounter will increase.\\n\\nRealm Properties make your enemies more powerful. The more difficult the properties, the greater your rewards will be while you're in that Realm.\\n\\nIf you find a certain Realm Property is too challenging, you can randomize these properties at the Teleportation Shrine to receive a new list of properties that might better suit your party composition.",
+      "notes": "",
+      "table": "ui.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_CODD_GATEOFTHEGODS_GATE_OF_THE_GODS_KEYS",
+      "text": "In order to start a battle at the Gate of the Gods, you must first acquire a Gate of the Gods Key. These can be earned in one of three ways:\\n\\n1) Key Fragments can be earned by defeating Nether Bosses. The higher your Realm Instability, the more Key Fragments you'll receive. After you collect 10 Key Fragments, they will automatically transform into a full Key.\\n\\n2) Keys can be obtained by completing a Keyforge Mission.\\n\\n3) Keys can be purchased from the gods after you reach Favor Level 50 with them.",
+      "notes": "",
+      "table": "codex.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_CODD_NETHERBOSSES_INTRODUCTION",
+      "text": "Starting at Realm Depth 70 and continuing for every 5 Realm Depths beyond that, you will find portals that lead to powerful Nether Bosses. In total, there are 35 different bosses for you to fight. After you defeat all 35 bosses, their difficulty tier will increase and you'll be able to fight even stronger versions of these bosses again. There are three tiers of difficulty for each Nether Boss.\\n\\nAfter you defeat your first Nether Boss, you'll unlock an NPC called the Nethermancer who can be placed in your castle. As you continue to defeat Nether Bosses, you'll unlock new items to buy from the Nethermancer. Lastly, Nether Bosses drop keys that allow you to fight at the Gate of the Gods. The higher your Realm Instability, the more keys you will receive.\\n\\nYou'll fight your next Nether Boss at Realm Depth {1}. The rest of this section of the Codex reveals the traits of each Nether Boss.",
+      "notes": "",
+      "table": "codex.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    },
+    {
+      "key": "L_CHOICE_GOBLET_GREETING",
+      "text": "The Goblet of Trials is currently {1}% full.\\n\\nComplete Realm Quests using the {2} specialization(s) to fill it up.\\n\\nThe higher your Realm Instability, the faster it will fill. In addition, the Goblet will fill significantly faster while you're at your highest-ever Realm Depth. The more specializations you've unlocked, the better your reward will be. Once the Goblet of Trials is full, return here for a reward.",
+      "notes": "1 = amount the goblet is full %",
+      "table": "ui.json",
+      "source": "installed 2.0 game strings (repo snapshot data/snapshots/2026-12-19/game)"
+    }
+  ],
+  "installedLocalizationMatches": 14,
+  "installedLocalizationOnlyKeys": [],
+  "documentedQualitativeEffects": [
+    {
+      "id": "cross_realm_spawns",
+      "text": "Creatures from other realms can spawn in realms they normally couldn't be found in.",
+      "magnitudeDocumented": false,
+      "modeled": false
+    },
+    {
+      "id": "more_and_stronger_realm_properties",
+      "text": "Number of Realm Properties will increase and they'll all be stronger. UI label: 'Extra Realm Properties: {1}' (1 = number of extra realm properties).",
+      "magnitudeDocumented": false,
+      "modeled": false,
+      "whyNotModeled": "The snapshot records 67 realm-property label texts but no per-property magnitudes or Instability scaling table."
+    },
+    {
+      "id": "enemy_fusion_chance",
+      "text": "Enemies have a chance to be Fused.",
+      "magnitudeDocumented": false,
+      "modeled": false,
+      "whyNotModeled": "No fusion probability per Instability level is published in readable strings/localization."
+    },
+    {
+      "id": "greater_rewards",
+      "text": "In return for the increased difficulty that comes with Realm Instability, you will earn greater rewards from these realms as well.",
+      "magnitudeDocumented": false,
+      "modeled": false
+    },
+    {
+      "id": "gate_key_fragments",
+      "text": "The higher your Realm Instability, the more key fragments you will receive (Nether Bosses -> Gate keys).",
+      "magnitudeDocumented": false,
+      "modeled": false
+    },
+    {
+      "id": "gate_companions_randomized",
+      "text": "If the last time you entered a realm was with Realm Instability on, Gate of the Gods fights also use random creatures instead of native ones (wiki).",
+      "magnitudeDocumented": false,
+      "modeled": false,
+      "source": "wiki gate_wiki.json"
+    }
+  ],
+  "numericFindings": {
+    "scaleNumbersOnly": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "extraPropertyFormulaFound": false,
+    "fusionChanceTableFound": false,
+    "enemyLevelScalingFound": false,
+    "rewardMultiplierFound": false,
+    "notes": "Readable installed strings establish only the 0-5 scale and qualitative effects. No per-level numeric weights, fusion chance, property count formula, stat multipliers or reward multiplier appears in data.win string tables, localization CSVs, or snapshot JSON."
+  },
+  "dataWinScan": {
+    "present": true,
+    "bytes": 904120480,
+    "stringKeyHits": [
+      {
+        "needle": "L_CODD_REALMS_REALM_INSTABILITY",
+        "offset": 7094996
+      },
+      {
+        "needle": "L_TELESHRINE_INSTABILITY_INFO2",
+        "offset": 8008508
+      },
+      {
+        "needle": "L_TELESHRINE_FUSED",
+        "offset": 7963236
+      }
+    ],
+    "containsGmlCodeNames": true,
+    "note": "GEN8 data.win for this build carries string tables and assets (STRG/TXTR/AUDO) but not GML bytecode; numeric Instability formulas are compiled into SiralimUltimate.exe and no numeric table was found in the readable game strings/localization."
+  },
+  "conclusion": {
+    "status": "not_modeled",
+    "implementation": "SimOptions.instability is accepted (0-5) and exposed with honest metadata only; no simulator modifiers are applied. The 16 Nemesis modifiers and 67 realm property labels are reference-only and are never substituted as Instability.",
+    "why": "Exact per-level numeric effects are not documented in the extracted data; inventing modifiers would violate data honesty."
+  }
+}

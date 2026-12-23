@@ -1,17 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  CheckCircle2, ClipboardPaste, Copy, RotateCcw, Sparkles, Trash2,
+  CheckCircle2, ChevronDown, ClipboardPaste, Copy, MoreHorizontal, Trash2, X,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PartySlot, ValidationIssue } from '../../lib/types';
 import type { MaximizeOptionId } from '../../lib/maximize';
-import { SectionHead } from '../../components/obsidian';
+import { Modal } from '../../components/ui';
 import { ArtifactEditor } from './ArtifactEditor';
 import { GemEditor } from './GemEditor';
-import type { MaxPulse, OpenPicker, OpenSources, PatchSlot } from './types';
+import { NetherEditor } from './NetherEditor';
+import type { GearTab, MaxPulse, OpenPicker, OpenSources, PatchSlot } from './types';
 
 // ---------------------------------------------------------------------------
-// Slot tools (copy/paste/swap/move/clear…) — shared by the More expander and shortcuts
+// Slot tools (copy/paste/swap/move/clear…) — shared by the gear panel and shortcuts
 // ---------------------------------------------------------------------------
 
 export interface SlotTools {
@@ -47,78 +48,44 @@ const TARGET_LABEL: Record<TargetOp, string> = {
   swapGear: 'Swap gear with',
 };
 
+type ConfirmOp = 'resetGems' | 'clearGear' | 'clearSlot';
+
+const CONFIRM_COPY: Record<ConfirmOp, { title: string; message: string; confirm: string }> = {
+  resetGems: {
+    title: 'Reset Spell Gems?',
+    message: 'Every Spell Gem in this slot returns to empty (spell, tier and properties cleared).',
+    confirm: 'Reset gems',
+  },
+  clearGear: {
+    title: 'Clear gear?',
+    message: 'Clears the Artifact, Artifact trait, Nether blueprint and Spell Gems in this slot. Creature and notes stay.',
+    confirm: 'Clear gear',
+  },
+  clearSlot: {
+    title: 'Clear whole slot?',
+    message: 'Clears the creature, fusion partner, gear and notes in this slot. Bound Relics become unattuned.',
+    confirm: 'Clear slot',
+  },
+};
+
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-function SlotOps({ slotIndex, slotCount, tools }: { slotIndex: number; slotCount: number; tools: SlotTools }) {
-  const [pendingOp, setPendingOp] = useState<TargetOp | null>(null);
-  const otherSlots = Array.from({ length: slotCount }, (_, i) => i).filter((i) => i !== slotIndex);
-  const runTarget = (op: TargetOp, target: number) => {
-    if (op === 'duplicate') tools.duplicateSlot(slotIndex, target);
-    else if (op === 'move') tools.moveSlot(slotIndex, target);
-    else if (op === 'swap') tools.swapSlots(slotIndex, target);
-    else if (op === 'copyGear') tools.copyGearToSlot(slotIndex, target);
-    else if (op === 'swapGear') tools.swapGear(slotIndex, target);
-    setPendingOp(null);
-  };
-  return (
-    <div className="wb-more-ops" role="toolbar" aria-label={`Slot ${pad2(slotIndex + 1)} actions`}>
-      <button type="button" className="btn btn-secondary btn-sm" onClick={() => tools.copyGear(slotIndex)} title="Copy Artifact, Artifact trait, Nether blueprint and Spell Gems (Alt+C)">
-        <Copy size={12} aria-hidden="true" /> Copy gear
-      </button>
-      <button
-        type="button"
-        className="btn btn-secondary btn-sm"
-        onClick={() => tools.pasteGear(slotIndex)}
-        disabled={!tools.clipboard.gear}
-        title={tools.clipboard.gear ? `Paste ${tools.clipboardLabel ?? 'copied gear'} (Alt+V)` : 'Copy gear from a slot first (Alt+C)'}
-      >
-        <ClipboardPaste size={12} aria-hidden="true" /> Paste gear
-      </button>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => tools.copySlot(slotIndex)} title="Copy the whole slot">
-        <Copy size={12} aria-hidden="true" /> Copy slot
-      </button>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => tools.pasteSlot(slotIndex)} disabled={!tools.clipboard.slot} title="Paste a copied slot">
-        <ClipboardPaste size={12} aria-hidden="true" /> Paste slot
-      </button>
-      <select
-        className="select select-sm wb-more-select"
-        value=""
-        aria-label={`More slot operations for Slot ${pad2(slotIndex + 1)}`}
-        onChange={(e) => {
-          const v = e.target.value;
-          if (v === 'applyArtifact') tools.applyArtifactToEmpty(slotIndex);
-          else if (v === 'resetGems') tools.resetGems(slotIndex);
-          else if (v === 'clearGear') tools.clearGear(slotIndex);
-          else if (v === 'clearSlot') tools.clearSlot(slotIndex);
-          else if (v) setPendingOp(v as TargetOp);
-        }}
-      >
-        <option value="">Slot operations…</option>
-        <option value="duplicate">Duplicate slot to…</option>
-        <option value="move">Move slot to…</option>
-        <option value="swap">Swap with slot…</option>
-        <option value="copyGear">Copy gear to slot…</option>
-        <option value="swapGear">Swap gear with slot…</option>
-        <option value="applyArtifact">Apply artifact to empty slots</option>
-        <option value="resetGems">Reset gems</option>
-        <option value="clearGear">Clear gear</option>
-        <option value="clearSlot">Clear whole slot</option>
-      </select>
-      {pendingOp ? (
-        <span className="wb-more-targets" role="group" aria-label={TARGET_LABEL[pendingOp]}>
-          <span className="wb-more-targets-label">{TARGET_LABEL[pendingOp]}:</span>
-          {otherSlots.map((i) => (
-            <button key={i} type="button" className="chip dp-chip-sm" onClick={() => runTarget(pendingOp, i)} title={`${TARGET_LABEL[pendingOp]} Slot ${pad2(i + 1)}`}>
-              {pad2(i + 1)}
-            </button>
-          ))}
-          <button type="button" className="link-btn" onClick={() => setPendingOp(null)}>Cancel</button>
-        </span>
-      ) : null}
-    </div>
-  );
+function slotOpsSummary(tab: GearTab, slot: PartySlot, index: DataIndexes): string | null {
+  if (tab === 'artifact') {
+    const art = slot.artifact;
+    const type = art.typeId ? index.artifactTypeById.get(art.typeId)?.name ?? 'Artifact' : 'No artifact';
+    return `${type} · T${art.tier}${art.extraUpgrade ? '+' : ''}`;
+  }
+  if (tab === 'nether') {
+    return slot.nether.enabled ? `On · rarity ${slot.nether.rarity}` : 'Off';
+  }
+  if (tab === 'gems') {
+    const filled = slot.gems.filter((g) => !!g.spellId).length;
+    return `${filled}/${slot.gems.length} socketed`;
+  }
+  return slot.notes.trim() ? `${slot.notes.trim().length} chars` : 'Empty';
 }
 
 export interface SlotMoreProps {
@@ -136,6 +103,159 @@ export interface SlotMoreProps {
   tools: SlotTools;
   onRunMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
   maxPulse?: MaxPulse | null;
+  activeTab?: GearTab;
+  onTabChange?: (tab: GearTab) => void;
+  onCloseMore?: () => void;
+}
+
+const GEAR_TABS: { id: GearTab; label: string }[] = [
+  { id: 'artifact', label: 'Artifact' },
+  { id: 'nether', label: 'Nether' },
+  { id: 'gems', label: 'Spell Gems' },
+  { id: 'notes', label: 'Notes' },
+];
+
+function SlotMenu({
+  slotIndex, slotCount, tools, onClose,
+}: {
+  slotIndex: number;
+  slotCount: number;
+  tools: SlotTools;
+  onClose: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pendingOp, setPendingOp] = useState<TargetOp | null>(null);
+  const [confirmOp, setConfirmOp] = useState<ConfirmOp | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const otherSlots = Array.from({ length: slotCount }, (_, i) => i).filter((i) => i !== slotIndex);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (ev: PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(ev.target as Node)) {
+        setOpen(false);
+        setPendingOp(null);
+      }
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setOpen(false);
+        setPendingOp(null);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const chooseTarget = (op: TargetOp, target: number) => {
+    if (op === 'duplicate') tools.duplicateSlot(slotIndex, target);
+    else if (op === 'move') tools.moveSlot(slotIndex, target);
+    else if (op === 'swap') tools.swapSlots(slotIndex, target);
+    else if (op === 'copyGear') tools.copyGearToSlot(slotIndex, target);
+    else if (op === 'swapGear') tools.swapGear(slotIndex, target);
+    setPendingOp(null);
+    setOpen(false);
+  };
+
+  const requestConfirm = (op: ConfirmOp) => {
+    setOpen(false);
+    setPendingOp(null);
+    setConfirmOp(op);
+  };
+
+  const runConfirm = () => {
+    if (!confirmOp) return;
+    if (confirmOp === 'resetGems') tools.resetGems(slotIndex);
+    else if (confirmOp === 'clearGear') tools.clearGear(slotIndex);
+    else if (confirmOp === 'clearSlot') tools.clearSlot(slotIndex);
+    setConfirmOp(null);
+    onClose();
+  };
+
+  const copy = confirmOp ? CONFIRM_COPY[confirmOp] : null;
+
+  return (
+    <div className="wb-slot-menu-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        className={`btn btn-secondary btn-sm wb-slot-menu-btn${open ? ' is-open' : ''}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => { setOpen((v) => !v); setPendingOp(null); }}
+        title={`Slot ${pad2(slotIndex + 1)} menu — slot operations`}
+      >
+        <MoreHorizontal size={13} aria-hidden="true" /> Slot
+      </button>
+      {open ? (
+        <div className="wb-slot-menu" role="menu" aria-label={`Slot ${pad2(slotIndex + 1)} operations`}>
+          <button type="button" role="menuitem" className="wb-slot-menu-item" onClick={() => { tools.copySlot(slotIndex); setOpen(false); }}>
+            <Copy size={12} aria-hidden="true" /> Copy slot
+          </button>
+          <button type="button" role="menuitem" className="wb-slot-menu-item" disabled={!tools.clipboard.slot} onClick={() => { tools.pasteSlot(slotIndex); setOpen(false); }}>
+            <ClipboardPaste size={12} aria-hidden="true" /> Paste slot
+          </button>
+          <div className="wb-slot-menu-sep" role="separator" />
+          {(['duplicate', 'move', 'swap', 'copyGear', 'swapGear'] as TargetOp[]).map((op) => (
+            <button
+              key={op}
+              type="button"
+              role="menuitem"
+              className={`wb-slot-menu-item${pendingOp === op ? ' is-active' : ''}`}
+              onClick={() => setPendingOp((prev) => (prev === op ? null : op))}
+            >
+              {TARGET_LABEL[op]}…
+            </button>
+          ))}
+          {pendingOp ? (
+            <div className="wb-slot-menu-targets" role="group" aria-label={TARGET_LABEL[pendingOp]}>
+              <span className="wb-slot-menu-targets-label">{TARGET_LABEL[pendingOp]}:</span>
+              {otherSlots.map((i) => (
+                <button key={i} type="button" className="chip dp-chip-sm" onClick={() => chooseTarget(pendingOp, i)} title={`${TARGET_LABEL[pendingOp]} Slot ${pad2(i + 1)}`}>
+                  {pad2(i + 1)}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div className="wb-slot-menu-sep" role="separator" />
+          <button type="button" role="menuitem" className="wb-slot-menu-item" onClick={() => { tools.applyArtifactToEmpty(slotIndex); setOpen(false); }}>
+            Apply artifact to empty slots
+          </button>
+          <button type="button" role="menuitem" className="wb-slot-menu-item is-danger" onClick={() => requestConfirm('resetGems')}>
+            Reset Spell Gems…
+          </button>
+          <button type="button" role="menuitem" className="wb-slot-menu-item is-danger" onClick={() => requestConfirm('clearGear')}>
+            Clear gear…
+          </button>
+          <button type="button" role="menuitem" className="wb-slot-menu-item is-danger" onClick={() => requestConfirm('clearSlot')}>
+            <Trash2 size={12} aria-hidden="true" /> Clear whole slot…
+          </button>
+        </div>
+      ) : null}
+      <Modal
+        open={!!confirmOp}
+        onClose={() => setConfirmOp(null)}
+        title={copy?.title ?? 'Confirm slot operation'}
+        size="sm"
+        footer={(
+          <div className="wb-confirm-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setConfirmOp(null)}>Cancel</button>
+            <button type="button" className="btn btn-danger" onClick={runConfirm}>
+              {copy?.confirm ?? 'Confirm'}
+            </button>
+          </div>
+        )}
+      >
+        <div className="wb-confirm-body">
+          <p className="wb-confirm-summary">{copy?.message}</p>
+          <p className="wb-confirm-note">Undo restores this change immediately after it is applied.</p>
+        </div>
+      </Modal>
+    </div>
+  );
 }
 
 function MoreCard({
@@ -149,16 +269,27 @@ function MoreCard({
 }) {
   return (
     <section className="wb-card wb-sec wb-more-card" data-wb-anchor={anchor}>
-      <SectionHead title={title} meta={meta} actions={actions} as="h3" />
+      <div className="wb-more-card-head">
+        <h3>{title}</h3>
+        {meta ? <span className="wb-sec-meta">{meta}</span> : null}
+        {actions}
+      </div>
       <div className="wb-sec-body">{children}</div>
     </section>
   );
 }
 
-/** Inline "More" expander content for one roster row: Artifact, Nether, Spell Gems and Notes. */
+/** Inline gear panel for one roster row: fixed-height tabbed Artifact | Nether | Spell Gems | Notes. */
 export function SlotMore({
-  slot, slotIndex, slotCount, build, data, index, issues, patchSlot, openPicker, openSources, onOpenChecks, tools, onRunMax, maxPulse,
+  slot, slotIndex, slotCount, build, data, index, issues, patchSlot, openPicker, openSources, onOpenChecks, tools,
+  onRunMax, maxPulse, activeTab, onTabChange, onCloseMore,
 }: SlotMoreProps) {
+  const [localTab, setLocalTab] = useState<GearTab>(activeTab ?? 'artifact');
+  const tab: GearTab = activeTab ?? localTab;
+  const setTab = (next: GearTab) => {
+    setLocalTab(next);
+    onTabChange?.(next);
+  };
   const padPatch = (updater: (s: PartySlot) => PartySlot) => patchSlot(slotIndex, updater);
   const artIssues = issues.filter((i) => ['artifact', 'artifactTrait', 'nether'].includes(i.field ?? ''));
   const gemIssues = issues.filter((i) => i.field === 'gems');
@@ -175,72 +306,147 @@ export function SlotMore({
     ? `${maxPulse.actionId}:${maxPulse.seq}`
     : null;
 
+  const tabLabel = (id: GearTab, base: string) => {
+    const summary = slotOpsSummary(id, slot, index);
+    return (
+      <>
+        <span>{base}</span>
+        {id === 'nether' ? <span className={`wb-gear-dot${slot.nether.enabled ? ' is-on' : ''}`} aria-hidden="true" /> : null}
+        {summary ? <span className="wb-gear-tab-sum">{summary}</span> : null}
+      </>
+    );
+  };
+
   return (
-    <div className="wb-more-inner">
-      <div className="wb-more-bar">
-        <span className="wb-more-kicker">Slot {number} · Artifact, Nether, Spell Gems &amp; Notes</span>
-        <SlotOps slotIndex={slotIndex} slotCount={slotCount} tools={tools} />
-      </div>
-      <div className="wb-more-grid">
-        <div className="wb-more-col is-artifact">
-          <ArtifactEditor
-            slot={slot}
-            slotIndex={slotIndex}
-            data={data}
-            index={index}
-            patch={padPatch}
-            openPicker={openPicker}
-            openSources={openSources}
-            issues={artIssues}
-            onOpenChecks={onOpenChecks}
-            onRequestMax={onRunMax}
-            maxPulse={artifactPulseKey || maxPulse ? maxPulse : null}
-          />
+    <div className="wb-more-inner wb-gear-panel">
+      <div className="wb-gear-bar">
+        <div className="wb-gear-tabs" role="tablist" aria-label={`Slot ${number} gear`}>
+          {GEAR_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              className={`wb-gear-tab is-${t.id}${tab === t.id ? ' is-active' : ''}`}
+              data-gear-tab={t.id}
+              onClick={() => setTab(t.id)}
+            >
+              {tabLabel(t.id, t.label)}
+            </button>
+          ))}
         </div>
-        <div className="wb-more-col is-gems">
-          <GemEditor
-            slot={slot}
-            slotIndex={slotIndex}
-            data={data}
-            index={index}
-            patch={padPatch}
-            openPicker={openPicker}
-            openSources={openSources}
-            issues={gemIssues}
-            onOpenChecks={onOpenChecks}
-            onDuplicateGem={(gi) => tools.duplicateGem(slotIndex, gi)}
-            onResetGem={(gi) => tools.resetGem(slotIndex, gi)}
-            onResetGems={() => tools.resetGems(slotIndex)}
-            onMaxGems={onRunMax ? () => onRunMax('max-gem-tiers', slotIndex) : undefined}
-            maxPulseKey={gemPulseKey}
-          />
-          <MoreCard
-            title="Notes"
-            anchor="notes"
-            meta={<span className="wb-sec-meta">{slot.notes.trim() ? `${slot.notes.trim().length} chars` : 'Empty'}</span>}
-            actions={slot.notes ? (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => padPatch((s) => ({ ...s, notes: '' }))} title="Clear slot notes">
-                <Trash2 size={12} aria-hidden="true" /> Clear
-              </button>
-            ) : undefined}
+        <div className="wb-gear-actions">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => tools.copyGear(slotIndex)} title="Copy Artifact, Artifact trait, Nether blueprint and Spell Gems (Alt+C)">
+            <Copy size={12} aria-hidden="true" /> Copy gear
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => tools.pasteGear(slotIndex)}
+            disabled={!tools.clipboard.gear}
+            title={tools.clipboard.gear ? `Paste ${tools.clipboardLabel ?? 'copied gear'} (Alt+V)` : 'Copy gear from a slot first (Alt+C)'}
           >
-            <label className="sr-only" htmlFor={notesId}>Slot notes for slot {number}</label>
-            <textarea
-              id={notesId}
-              className="wb-notes input"
-              rows={3}
-              value={slot.notes}
-              placeholder="Notes for this slot — why an off-class gem is intentional, Relic reminders…"
-              onChange={(e) => padPatch((s) => ({ ...s, notes: e.target.value }))}
-              spellCheck={false}
-            />
-          </MoreCard>
+            <ClipboardPaste size={12} aria-hidden="true" /> Paste gear
+          </button>
+          <SlotMenu slotIndex={slotIndex} slotCount={slotCount} tools={tools} onClose={() => onCloseMore?.()} />
+          {onCloseMore ? (
+            <button type="button" className="icon-btn wb-gear-close" onClick={onCloseMore} aria-label={`Close gear panel for Slot ${number}`} title="Close">
+              <X size={14} aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
       </div>
-      <div className="wb-more-foot">
-        <span><Sparkles size={12} aria-hidden="true" /> Open at tier: {slot.artifact.typeId ? 'artifact slots active' : 'choose an Artifact type in the Artifact block'}</span>
-        <span><RotateCcw size={12} aria-hidden="true" /> Changes save automatically · Undo with Ctrl+Z</span>
-        <span><CheckCircle2 size={12} aria-hidden="true" /> {build.party.filter((s) => !!s.creatureId).length} of {build.party.length} slots filled</span>
+
+      <div className="wb-gear-body" role="tabpanel" data-gear-panel={tab}>
+        {tab === 'artifact' ? (
+          <div className="wb-gear-pane is-artifact" data-wb-anchor="artifact">
+            <ArtifactEditor
+              slot={slot}
+              slotIndex={slotIndex}
+              data={data}
+              index={index}
+              patch={padPatch}
+              openPicker={openPicker}
+              openSources={openSources}
+              issues={artIssues}
+              onOpenChecks={onOpenChecks}
+              onRequestMax={onRunMax}
+              maxPulse={artifactPulseKey || maxPulse ? maxPulse : null}
+              onOpenNetherTab={() => setTab('nether')}
+            />
+          </div>
+        ) : null}
+
+        {tab === 'nether' ? (
+          <div className="wb-gear-pane is-nether" data-wb-anchor="nether">
+            <div className="wb-gear-pane-head">
+              <h3>Nether Stone</h3>
+              <span className="wb-sec-meta">
+                {slot.nether.enabled
+                  ? `On · ${slot.nether.traitIds.filter(Boolean).length} trait${slot.nether.traitIds.filter(Boolean).length === 1 ? '' : 's'} · ${slot.nether.spellIds.filter(Boolean).length} spell${slot.nether.spellIds.filter(Boolean).length === 1 ? '' : 's'}`
+                  : 'Off'}
+              </span>
+            </div>
+            <NetherEditor
+              slot={slot}
+              slotIndex={slotIndex}
+              data={data}
+              index={index}
+              patch={padPatch}
+              openPicker={openPicker}
+              openSources={openSources}
+              onRequestMax={onRunMax}
+            />
+          </div>
+        ) : null}
+
+        {tab === 'gems' ? (
+          <div className="wb-gear-pane is-gems" data-wb-anchor="gems">
+            <GemEditor
+              slot={slot}
+              slotIndex={slotIndex}
+              data={data}
+              index={index}
+              patch={padPatch}
+              openPicker={openPicker}
+              openSources={openSources}
+              issues={gemIssues}
+              onOpenChecks={onOpenChecks}
+              onDuplicateGem={(gi) => tools.duplicateGem(slotIndex, gi)}
+              onResetGem={(gi) => tools.resetGem(slotIndex, gi)}
+              onResetGems={() => tools.resetGems(slotIndex)}
+              onMaxGems={onRunMax ? () => onRunMax('max-gem-tiers', slotIndex) : undefined}
+              maxPulseKey={gemPulseKey}
+            />
+          </div>
+        ) : null}
+
+        {tab === 'notes' ? (
+          <div className="wb-gear-pane is-notes" data-wb-anchor="notes">
+            <MoreCard
+              title="Slot notes"
+              anchor="notes"
+              meta={slot.notes.trim() ? `${slot.notes.trim().length} chars` : 'Empty'}
+              actions={slot.notes ? (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => padPatch((s) => ({ ...s, notes: '' }))} title="Clear slot notes">
+                  Clear
+                </button>
+              ) : undefined}
+            >
+              <label className="sr-only" htmlFor={notesId}>Slot notes for slot {number}</label>
+              <textarea
+                id={notesId}
+                className="wb-notes input"
+                rows={6}
+                value={slot.notes}
+                placeholder="Why an off-class gem is intentional, Relic reminders…"
+                onChange={(e) => padPatch((s) => ({ ...s, notes: e.target.value }))}
+                spellCheck={false}
+              />
+              <p className="wb-gear-note-hint"><CheckCircle2 size={12} aria-hidden="true" /> Slot notes print in the Playbook. Build strategy lives in Team → Notes.</p>
+            </MoreCard>
+          </div>
+        ) : null}
       </div>
     </div>
   );

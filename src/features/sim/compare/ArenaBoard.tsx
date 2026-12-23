@@ -1,13 +1,10 @@
 import { Fragment } from 'react';
-import { Link } from 'react-router-dom';
 import {
-  AlertTriangle, CheckCircle2, ChevronDown, Info, Loader2, Play, Trophy,
+  AlertTriangle, CheckCircle2, ChevronDown, Info, Loader2, Trophy,
 } from 'lucide-react';
-import { Accordion } from '../../../components/obsidian';
 import { GameIcon } from '../../../components/GameIcon';
 import type { CompareEntry } from '../../../lib/compare';
 import type { DataIndexes } from '../../../lib/types';
-import type { ResolvedCompareScenarioPick } from '../../../lib/sim/compareScenarios';
 import {
   COMPARE_OUTCOME_LABELS,
   type CompareOutcomeStatus,
@@ -15,7 +12,6 @@ import {
 import {
   activeScenarioLeader,
   metricBarForCell,
-  numbersHandoffForPick,
   scenarioPolicyLabel,
   selectHeadlineMetricRows,
   type ScenarioLeaderSummary,
@@ -37,10 +33,13 @@ function StatusIcon({ status }: { status: CompareOutcomeStatus }) {
   return null;
 }
 
+/**
+ * Arena-first comparison board: one compact scenario header, verdict line,
+ * 3 visual metric bar columns, raw tables collapsed. No replay/action duplicates
+ * (contender cards own one Replay each; the verdict banner owns the leader Replay).
+ */
 export function ArenaBoard({
-  panelIndex, entries, panel, index, showRawNumbers, onToggleRaw, showDeltas, onToggleDeltas,
-  replayLoadingKey, onReplay, onOpenBuild, onOpenFairness, onOpenUpgrades, onOpenLineup,
-  leader,
+  panelIndex, entries, panel, index, showRawNumbers, onToggleRaw, showDeltas, onToggleDeltas, leader,
 }: {
   panelIndex: number;
   entries: CompareEntry[];
@@ -50,12 +49,6 @@ export function ArenaBoard({
   onToggleRaw: () => void;
   showDeltas: boolean;
   onToggleDeltas: () => void;
-  replayLoadingKey: string | null;
-  onReplay: (entry: CompareEntry, pick: ResolvedCompareScenarioPick) => void;
-  onOpenBuild: (index: number) => void;
-  onOpenFairness: () => void;
-  onOpenUpgrades: () => void;
-  onOpenLineup: () => void;
   leader?: ScenarioLeaderSummary;
 }) {
   const { pick, outcome, pendingIndices, targetHp, isClear } = panel;
@@ -63,14 +56,9 @@ export function ArenaBoard({
   const view = outcome.metricView;
   const headlineRows = selectHeadlineMetricRows(view, pick.profile, 5);
   const leaderInfo = leader ?? activeScenarioLeader({ pickLabel: pick.label, outcome, names: entries.map((e) => e.name) });
-  const profileLabel = pick.profile === 'dummy' ? 'Dummy profile' : pick.profile === 'enemy-attack' ? 'Enemy attack profile' : 'Clear profile';
   const policy = scenarioPolicyLabel(pick);
   const allDefRows = [...view.primary, ...view.secondary, ...view.hidden];
-  const flags: { kind: 'warn' | 'caveat'; text: string }[] = [
-    ...pick.warnings.map((text) => ({ kind: 'warn' as const, text })),
-    ...pick.caveats.map((text) => ({ kind: 'caveat' as const, text })),
-    ...outcome.caveats.map((text) => ({ kind: 'caveat' as const, text })),
-  ];
+  const flags: string[] = [...pick.warnings, ...pick.caveats, ...outcome.caveats];
 
   return (
     <section
@@ -82,48 +70,29 @@ export function ArenaBoard({
       data-scenario-key={pick.key}
       data-scenario-profile={pick.profile}
     >
-      <header className="compare-arena-head">
+      <header className="compare-arena-head compare-arena-head-compact">
         <div className="compare-arena-head-main">
-          <div className="compare-eyebrow-row">
+          <div className="compare-arena-title-line">
             <span className="obs-kicker">Arena board</span>
-            <span className={`compare-badge is-type`}>{pick.typeLabel}</span>
+            <h2>{pick.label}</h2>
+            <span className="compare-badge is-type">{pick.typeLabel}</span>
             {pick.isCurrent && <span className="compare-badge is-current">Current</span>}
-            <span className="compare-badge is-profile">{profileLabel}</span>
             {policy && (
               <span className={`compare-badge ${pick.libraryDef?.statsPolicy === 'data-backed' ? 'is-data' : 'is-proxy'}`}>{policy}</span>
             )}
             {pick.isProxy && !policy && <span className="compare-badge is-proxy">Proxy template</span>}
           </div>
-          <h2>{pick.label}</h2>
           <div className="compare-scenario-line">
             <span>{pick.actorSummary}</span>
-            <span className="compare-scenario-detail">{pick.detail}</span>
             <span>{pick.options.horizon} turn{pick.options.horizon === 1 ? '' : 's'}</span>
             <span>{pick.options.gearMode === 'max' ? 'Max gear' : 'Benchmark gear'}</span>
-            {isClear && targetHp != null && <span className="compare-scenario-target">Target HP {fmtDamage(targetHp)}</span>}
+            {isClear && targetHp != null && <span>HP {fmtDamage(targetHp)}</span>}
+            {flags.length > 0 && (
+              <span className="compare-scenario-flag" title={flags.join(' · ')}>
+                <AlertTriangle size={11} aria-hidden="true" /> {flags.length} note{flags.length === 1 ? '' : 's'}
+              </span>
+            )}
           </div>
-          {pick.reasons.length > 0 && (
-            <p className="compare-scenario-reason-line" title={pick.reasons.join(' ')}>
-              <Info size={12} aria-hidden="true" /> <strong>Why:</strong> {pick.reasons[0]}
-              {pick.reasons.length > 1 ? ` (+${pick.reasons.length - 1} more)` : ''}
-            </p>
-          )}
-          {flags.length > 0 && (
-            <ul className="compare-scenario-flags" aria-label="Scenario warnings and caveats">
-              {flags.slice(0, 2).map((flag, fi) => (
-                <li key={`${flag.kind}-${fi}`}>
-                  <AlertTriangle size={11} aria-hidden="true" /> {flag.text}
-                </li>
-              ))}
-              {flags.length > 2 && (
-                <li className="compare-scenario-flags-more">
-                  <button type="button" className="compare-link-btn" onClick={onOpenFairness}>
-                    +{flags.length - 2} more in Fairness &amp; mechanisms
-                  </button>
-                </li>
-              )}
-            </ul>
-          )}
         </div>
         <div className="compare-arena-tools">
           <div className="compare-arena-toggles" role="group" aria-label="Arena display options">
@@ -132,52 +101,26 @@ export function ArenaBoard({
               className={`btn btn-sm compare-toggle compare-raw-toggle${showRawNumbers ? ' is-active' : ''}`}
               aria-pressed={showRawNumbers}
               onClick={onToggleRaw}
-              title="Show exact raw values on every arena bar instead of compact formatted numbers"
+              title="Show exact raw values on arena bars"
             >
-              <span aria-hidden="true">#</span> {showRawNumbers ? 'Exact numbers on' : 'Raw numbers'}
+              <span aria-hidden="true">#</span> Raw
             </button>
             <button
               type="button"
               className={`btn btn-sm compare-toggle compare-delta-toggle${showDeltas ? ' is-active' : ''}`}
               aria-pressed={showDeltas}
               onClick={onToggleDeltas}
-              title="Show change vs the starting build in the detailed metric tables"
+              title="Show change vs starting build in metric tables"
             >
               <span aria-hidden="true">Δ</span> vs start
-            </button>
-          </div>
-          <div className="compare-arena-quicklinks">
-            <button type="button" className="btn btn-sm" onClick={onOpenFairness}>
-              Fairness &amp; mechanisms
-            </button>
-            <button type="button" className="btn btn-sm" onClick={onOpenUpgrades}>
-              Next upgrades
-            </button>
-            <button type="button" className="btn btn-sm" onClick={onOpenLineup}>
-              Lineup &amp; coverage
             </button>
           </div>
         </div>
       </header>
 
-      <div className={`compare-arena-verdict-line${pending ? ' is-pending' : ''}`} role="status">
-        {pending ? (
-          <span className="compare-scenario-pending-line"><Loader2 size={13} className="compare-spin" aria-hidden="true" /> Evaluating builds for this scenario…</span>
-        ) : (
-          <>
-            <span className="compare-arena-winner-line">
-              {leaderInfo.unique ? <Trophy size={14} aria-hidden="true" /> : <Info size={14} aria-hidden="true" />}
-              <strong>{leaderInfo.title}</strong>
-              {leaderInfo.marginText && leaderInfo.unique ? <span className="compare-arena-margin"> · {leaderInfo.marginLabel}: {leaderInfo.marginText}</span> : null}
-            </span>
-            <span className="compare-arena-verdict-text">{outcome.verdictText || 'No evaluated builds.'}</span>
-          </>
-        )}
-      </div>
-
       {pending && (
-        <div className="compare-scenario-pending" role="status">
-          <Info size={13} aria-hidden="true" /> Evaluating builds for this scenario in the background… results appear as each cached evaluation finishes.
+        <div className="compare-arena-verdict-line is-pending" role="status">
+          <span className="compare-scenario-pending-line"><Loader2 size={13} className="compare-spin" aria-hidden="true" /> Evaluating…</span>
         </div>
       )}
 
@@ -193,11 +136,7 @@ export function ArenaBoard({
           const isPending = pending || pendingIndices.includes(i) || !column?.result;
           const isError = !!column?.error;
           const isEmpty = !!column?.empty || status === 'empty';
-          const loadingKey = `${pick.key}|${entry.key}`;
-          const loading = replayLoadingKey === loadingKey;
           const spec = specInfo(entry, index);
-          const handoff = numbersHandoffForPick(pick);
-          const replayDisabled = !!replayLoadingKey || isPending || isError || isEmpty;
           return (
             <article
               key={entry.key}
@@ -216,28 +155,6 @@ export function ArenaBoard({
                     <strong className="compare-arena-col-title">{entry.name}</strong>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className={`btn btn-sm compare-replay-btn${loading ? ' is-loading' : ''}`}
-                  onClick={() => onReplay(entry, pick)}
-                  disabled={replayDisabled}
-                  aria-busy={loading}
-                  aria-label={loading
-                    ? `Simulating replay for ${entry.name} in ${pick.label}`
-                    : `Replay ${entry.name} in ${pick.label}`}
-                  title={isPending
-                    ? 'Replay becomes available when this evaluation finishes'
-                    : isError
-                      ? 'No replay for a build with an evaluation error'
-                      : isEmpty
-                        ? 'Add creatures to replay this build'
-                        : loading
-                          ? 'Simulating replay…'
-                          : `Open on-demand battle replay: ${entry.name} in ${pick.label}`}
-                >
-                  {loading ? <Loader2 size={13} className="compare-spin" aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
-                  <span>{loading ? 'Simulating…' : 'Replay'}</span>
-                </button>
               </header>
 
               <div className="compare-arena-col-score">
@@ -245,20 +162,6 @@ export function ArenaBoard({
                   <StatusIcon status={status} />
                   {cell?.label ?? COMPARE_OUTCOME_LABELS.pending}
                 </span>
-                {cell && cell.keyNumbers.length > 0 && (
-                  <span className="compare-arena-keynums">
-                    {cell.keyNumbers.map((k) => (
-                      <span key={k.key} className="compare-arena-keynum">
-                        <em>{k.label}</em> <strong>{k.text}</strong>
-                      </span>
-                    ))}
-                  </span>
-                )}
-                {cell && (cell.leads > 0 || cell.ties > 0) && (
-                  <span className="compare-arena-leads">
-                    {cell.leads} lead{cell.leads === 1 ? '' : 's'} · {cell.ties} tie{cell.ties === 1 ? '' : 's'}
-                  </span>
-                )}
               </div>
 
               {isError && column?.error && (
@@ -268,7 +171,7 @@ export function ArenaBoard({
               )}
               {isEmpty && !isError && (
                 <p className="compare-arena-empty-note">
-                  <Info size={12} aria-hidden="true" /> No creatures — add creatures in Edit to evaluate.
+                  <Info size={12} aria-hidden="true" /> No creatures.
                 </p>
               )}
 
@@ -296,9 +199,7 @@ export function ArenaBoard({
                         aria-label={`${row.label}: ${displayText}${bar.deltaText ? `, ${bar.deltaText}` : ', not comparable'}`}
                       >
                         <span
-                          className={`arena-bar-fill${bar.isBest ? ' is-best' : ''}${bar.isTiedBest ? ' is-tied' : ''}${
-                            bar.widthPct > 0 ? ' is-drawn' : ''
-                          }`}
+                          className={`arena-bar-fill${bar.isBest ? ' is-best' : ''}${bar.isTiedBest ? ' is-tied' : ''}${bar.widthPct > 0 ? ' is-drawn' : ''}`}
                           style={{ ['--bar-w' as string]: `${bar.widthPct}%` }}
                         />
                       </div>
@@ -310,57 +211,29 @@ export function ArenaBoard({
                         <span className="arena-metric-secondary">
                           {showRawNumbers
                             ? <span className="arena-metric-compact">{bar.valueText}</span>
-                            : bar.available && row.dir !== 'none' ? `${bar.widthPct}% of leader` : ''}
+                            : bar.available && row.dir !== 'none' && !bar.isBest ? `${bar.widthPct}% of leader` : ''}
                         </span>
                       </div>
                     </div>
                   );
                 })}
                 {headlineRows.length === 0 && (
-                  <p className="compare-muted-line">No focus metrics available for this scenario yet.</p>
+                  <p className="compare-muted-line">No focus metrics available.</p>
                 )}
               </div>
-
-              <footer className="compare-arena-col-foot">
-                <Link
-                  to={`/build/${entry.build.id}/numbers${handoff.search}`}
-                  state={handoff.state}
-                  className="btn btn-sm"
-                  title={`Open Numbers for ${entry.name} on ${pick.label}`}
-                >
-                  Numbers in scenario
-                </Link>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => onOpenBuild(i)}
-                  aria-label={`Open build details for ${entry.name}`}
-                >
-                  Build details
-                </button>
-              </footer>
             </article>
           );
         })}
       </div>
 
-      <p className="compare-arena-legend">
-        <Info size={12} aria-hidden="true" /> Bars are normalized to the row leader (100%); gold marks the best (or tied best) value.
-        Deltas compare each build with the leader using the same metric delta rules; <strong>Raw numbers</strong> reveals exact values.
-        {showDeltas ? ' Detailed tables show change vs the starting build.' : ''}
-      </p>
-
-      <Accordion
-        className="compare-all-metrics-acc"
-        title="All scenario focus metrics & metric definitions"
-        meta={`${view.primary.length} focus · ${view.secondary.length} more`}
-        icon={<Info size={13} aria-hidden="true" />}
-      >
+      <details className="compare-all-metrics-acc compare-raw-details">
+        <summary>
+          <Info size={13} aria-hidden="true" />
+          All metrics &amp; definitions
+          <span className="compare-raw-details-meta">{view.primary.length} focus · {view.secondary.length} more</span>
+          <ChevronDown size={13} className="compare-next-chevron" aria-hidden="true" />
+        </summary>
         <div className="compare-scenario-metrics">
-          <div className="compare-subhead">
-            <h3>Scenario focus metrics</h3>
-            <span className="compare-subhead-note">Verdict counts these focus outcome metrics only</span>
-          </div>
           <MetricComparisonTable
             rows={view.primary}
             entries={entries}
@@ -379,46 +252,48 @@ export function ArenaBoard({
               Hidden on this profile (not scored): {view.hidden.map((r) => r.label).join(', ')}.
             </p>
           )}
-          <details className="compare-more-metrics compare-print-expand">
+          {view.secondary.length > 0 && (
+            <details className="compare-more-metrics compare-print-expand">
+              <summary>
+                <Info size={13} aria-hidden="true" /> More metrics ({view.secondary.length})
+                <ChevronDown size={13} className="compare-next-chevron" aria-hidden="true" />
+              </summary>
+              <div className="compare-more-metrics-body">
+                <MetricComparisonTable
+                  rows={view.secondary}
+                  entries={entries}
+                  outcome={outcome}
+                  showDeltas={showDeltas}
+                  pendingIndices={pendingIndices}
+                  ariaLabel={`${pick.label} additional metrics table`}
+                  className="compare-more-table"
+                />
+              </div>
+            </details>
+          )}
+          <details className="compare-more-metrics">
             <summary>
-              <Info size={13} aria-hidden="true" /> More metrics ({view.secondary.length}), metric definitions &amp; delta rules
+              <Info size={13} aria-hidden="true" /> Metric definitions
               <ChevronDown size={13} className="compare-next-chevron" aria-hidden="true" />
             </summary>
-            <div className="compare-more-metrics-body">
-              <p className="compare-muted-line">
-                Additional metrics are informational and not counted in this scenario’s verdict. Deltas compare each build against the starting build (slot 1).
-              </p>
-              <MetricComparisonTable
-                rows={view.secondary}
-                entries={entries}
-                outcome={outcome}
-                showDeltas={showDeltas}
-                pendingIndices={pendingIndices}
-                ariaLabel={`${pick.label} additional metrics table`}
-                className="compare-more-table"
-              />
-              <div className="compare-scenario-defs">
-                <h3>Metric definitions</h3>
-                <dl>
-                  {allDefRows.map((row) => (
-                    <Fragment key={row.key}>
-                      <dt>
-                        {row.label}
-                        {row.grade !== 'outcome' ? (
-                          <span className="compare-def-tag">{row.grade === 'quality' ? 'plan quality · not scored' : 'info · not scored'}</span>
-                        ) : !view.primary.some((p) => p.key === row.key) ? (
-                          <span className="compare-def-tag">not counted in verdict</span>
-                        ) : null}
-                      </dt>
-                      <dd>{row.definition}</dd>
-                    </Fragment>
-                  ))}
-                </dl>
-              </div>
-            </div>
+            <dl className="compare-scenario-defs-list">
+              {allDefRows.map((row) => (
+                <Fragment key={row.key}>
+                  <dt>
+                    {row.label}
+                    {row.grade !== 'outcome' ? (
+                      <span className="compare-def-tag">{row.grade === 'quality' ? 'plan quality · not scored' : 'info · not scored'}</span>
+                    ) : !view.primary.some((p) => p.key === row.key) ? (
+                      <span className="compare-def-tag">not counted in verdict</span>
+                    ) : null}
+                  </dt>
+                  <dd>{row.definition}</dd>
+                </Fragment>
+              ))}
+            </dl>
           </details>
         </div>
-      </Accordion>
+      </details>
     </section>
   );
 }

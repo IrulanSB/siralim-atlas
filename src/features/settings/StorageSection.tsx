@@ -1,0 +1,642 @@
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import type { ChangeEvent } from 'react';
+import { AlertTriangle, Database, Download, FileJson, Trash2, Upload } from 'lucide-react';
+import { Modal } from '../../components/ui';
+import { useBuilds } from '../../lib/store';
+import { cancelAllAndClearOptimizerData } from '../../lib/optimizeJobs';
+import {
+  APP_VERSION, BUILDS_STORAGE_KEY, applyBackup, downloadBackup, exportBackup, resetLocalData,
+  summarizeBackup, validateBackup, type BackupSummary, type BackupV1,
+} from '../../lib/backup';
+import {
+  backupSummaryLine, buildNamesPreview, formatBackupDate, formatBytes, formatDateTime, pluralize,
+  getLocalStorageSafe, getSessionStorageSafe,
+} from './settingsUtils';
+import {
+  clearSessionStorage, clearSpriteCaches, clearTableGroup, readAppShellCacheNames, readLastExport,
+  readSessionStorageStats, readSpriteCacheNames, readStorageBreakdown, resetSettingsKeepBuilds,
+  restoreStorageSnapshot, snapshotAllLocalPrefKeys, snapshotLocalKeys, snapshotSessionKeys, writeLastExport,
+  type StorageGroupStats, type StorageTableGroupId,
+} from './settingsDataTools';
+import {
+  InlineConfirm, SettingsSectionHeader, type SettingsToastInput,
+} from './SettingsControls';
+import { settingsSectionDomId } from './settingsSections';
+
+function reloadHome(): void {
+  try {
+    window.location.hash = '#/';
+  } catch {
+    // Ignore; reload still lands on the current hash.
+  }
+  window.location.reload();
+}
+
+interface ImportPreview {
+  fileName: string;
+  backup: BackupV1;
+  summary: BackupSummary;
+}
+
+interface TableRowModel {
+  id: StorageTableGroupId | 'sprites' | 'appShell';
+  label: string;
+  description: string;
+  countLabel: string;
+  sizeLabel: string;
+  clearable: boolean;
+  canClear: boolean;
+  stats: StorageGroupStats;
+}
+
+export interface StorageSectionProps {
+  refreshKey: number;
+  onDataChanged: () => void;
+  onNotify: (toast: SettingsToastInput) => void;
+}
+
+export function StorageSection({ refreshKey, onDataChanged, onNotify }: StorageSectionProps) {
+  const { builds, deleteBuild, saveStatuses } = useBuilds();
+  const saveStatusesRef = useRef(saveStatuses);
+  saveStatusesRef.current = saveStatuses;
+
+  const [, setRev] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [cacheNote, setCacheNote] = useState<string | null>(null);
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [cacheBusy, setCacheBusy] = useState(false);
+  const [spriteCaches, setSpriteCaches] = useState<string[] | null | undefined>(undefined);
+  const [shellCaches, setShellCaches] = useState<string[] | null | undefined>(undefined);
+  const [deleteAllOpen, setDeleteAllOpen] = useState(false);
+  const [deleteAllBusy, setDeleteAllBusy] = useState(false);
+  const [deleteAllNote, setDeleteAllNote] = useState<string | null>(null);
+  const [deleteAllError, setDeleteAllError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const bump = useCallback(() => {
+    setRev((n) => n + 1);
+    onDataChanged();
+  }, [onDataChanged]);
+
+  const refreshCacheInfo = useCallback(async () => {
+    try {
+      const [sprites, shells] = await Promise.all([readSpriteCacheNames(), readAppShellCacheNames()]);
+      setSpriteCaches(sprites);
+      setShellCaches(shells);
+    } catch {
+      setSpriteCaches(null);
+      setShellCaches(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshCacheInfo();
+  }, [refreshCacheInfo, refreshKey]);
+
+  /* Wait for the builds store's debounced write to finish so import/reset cannot be overwritten. */
+  const waitForPendingSaves = useCallback(async () => {
+    const deadline = Date.now() + 2500;
+    while (Date.now() < deadline) {
+      const pending = Object.values(saveStatusesRef.current).some((status) => status.state === 'saving');
+      if (!pending) break;
+      await new Promise<void>((resolve) => { window.setTimeout(resolve, 50); });
+    }
+    await new Promise<void>((resolve) => { window.setTimeout(resolve, 30); });
+  }, []);
+
+  /**
+   * Optimizer data clear: use the OptimizeJobs helper so active/paused/queued jobs and workers
+   * are cancelled, the strip and persisted queue/results are cleared, and mounted Optimize
+   * pages drop their in-memory snapshots so nothing re-persists after the clear.
+   */
+  const clearOptimizeJobsNow = useCallback(() => {
+    try {
+      cancelAllAndClearOptimizerData();
+    } catch {
+      // Even if the provider is absent, persisted queue/results are cleared by the helper.
+    }
+  }, []);
+
+  const local = getLocalStorageSafe();
+  const session = getSessionStorageSafe();
+  const breakdown = readStorageBreakdown(local);
+  const lastExport = readLastExport(local);
+  const sessionStats = readSessionStorageStats(session);
+
+  const tableRows: TableRowModel[] = breakdown.rows.map((row) => {
+    const stats: StorageGroupStats = { count: row.count, bytes: row.bytes, keys: row.keys };
+    if (row.id === 'builds') {
+      return {
+        id: row.id,
+        label: row.label,
+        description: row.description,
+        countLabel: pluralize(builds.length, 'build'),
+        sizeLabel: formatBytes(row.bytes),
+        clearable: true,
+        canClear: builds.length > 0,
+        stats,
+      };
+    }
+    return {
+      id: row.id,
+      label: row.label,
+      description: row.description,
+      countLabel: pluralize(row.count, 'entry', 'entries'),
+      sizeLabel: formatBytes(row.bytes),
+      clearable: true,
+      canClear: row.count > 0,
+      stats,
+    };
+  });
+
+  tableRows.push({
+    id: 'session',
+    label: 'Session data',
+    description: 'Session-only compare picks, Playbook snapshots, scenario recipes and clipboard.',
+    countLabel: pluralize(sessionStats.count, 'entry', 'entries'),
+    sizeLabel: formatBytes(sessionStats.bytes),
+    clearable: true,
+    canClear: sessionStats.count > 0,
+    stats: sessionStats,
+  });
+
+  const spriteCountLabel = spriteCaches === undefined
+    ? '…'
+    : spriteCaches === null
+      ? '—'
+      : spriteCaches.length === 0
+        ? 'None'
+        : pluralize(spriteCaches.length, 'cache');
+  const shellCountLabel = shellCaches === undefined
+    ? '…'
+    : shellCaches === null
+      ? '—'
+      : shellCaches.length === 0
+        ? 'None'
+        : pluralize(shellCaches.length, 'cache');
+
+  tableRows.push({
+    id: 'sprites',
+    label: 'Sprite image cache',
+    description: 'Cached sprites and icons; the app-shell precache is kept.',
+    countLabel: spriteCountLabel,
+    sizeLabel: '—',
+    clearable: true,
+    canClear: Array.isArray(spriteCaches) && spriteCaches.length > 0,
+    stats: { count: Array.isArray(spriteCaches) ? spriteCaches.length : 0, bytes: 0, keys: [] },
+  });
+
+  tableRows.push({
+    id: 'appShell',
+    label: 'Offline app-shell cache',
+    description: 'Stored by the browser for offline use; clear site data in browser settings.',
+    countLabel: shellCountLabel,
+    sizeLabel: '—',
+    clearable: false,
+    canClear: false,
+    stats: { count: Array.isArray(shellCaches) ? shellCaches.length : 0, bytes: 0, keys: [] },
+  });
+
+  const exportBackupFile = (): { ok: true; line: string } | { ok: false; error: string } => {
+    try {
+      const backup = exportBackup(window.localStorage, builds, { appVersion: APP_VERSION });
+      downloadBackup(backup);
+      const exported = summarizeBackup(backup);
+      writeLastExport(getLocalStorageSafe(), new Date());
+      return { ok: true, line: backupSummaryLine(exported) };
+    } catch {
+      return { ok: false, error: 'Could not create the backup file on this device.' };
+    }
+  };
+
+  const handleExport = () => {
+    setError(null);
+    setNotice(null);
+    const result = exportBackupFile();
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setNotice(`Backup exported: ${result.line}.`);
+    bump();
+  };
+
+  const openFilePicker = () => {
+    setError(null);
+    setNotice(null);
+    setCacheNote(null);
+    fileInputRef.current?.click();
+  };
+
+  const onImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setNotice(null);
+    setImportPreview(null);
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      setError('That file could not be read.');
+      return;
+    }
+    const result = validateBackup(text);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setImportPreview({ fileName: file.name, backup: result.backup, summary: result.summary });
+  };
+
+  const cancelImport = () => {
+    if (applying) return;
+    setImportPreview(null);
+    setError(null);
+  };
+
+  const confirmImport = async () => {
+    if (!importPreview || applying) return;
+    setApplying(true);
+    setError(null);
+    try {
+      await waitForPendingSaves();
+      applyBackup(window.localStorage, importPreview.backup);
+      reloadHome();
+    } catch {
+      setApplying(false);
+      setError('Could not write the backup to local storage. Free some space and try again.');
+    }
+  };
+
+  const notifyCleared = (
+    message: string,
+    snapshot: ReturnType<typeof snapshotLocalKeys> | null,
+    localOnly: boolean,
+  ) => {
+    if (!snapshot) {
+      onNotify({ message });
+      return;
+    }
+    onNotify({
+      message,
+      undo: () => {
+        restoreStorageSnapshot(getLocalStorageSafe(), localOnly ? null : getSessionStorageSafe(), snapshot);
+      },
+    });
+  };
+
+  const deleteAllBuilds = () => {
+    const count = builds.length;
+    if (count === 0) return;
+    const snapshot = JSON.stringify(builds);
+    for (const build of builds) deleteBuild(build.id);
+    bump();
+    onNotify({
+      message: `Deleted ${pluralize(count, 'saved build')}.`,
+      undo: () => {
+        try { getLocalStorageSafe()?.setItem(BUILDS_STORAGE_KEY, snapshot); } catch { /* ignore */ }
+        window.location.reload();
+      },
+    });
+  };
+
+  const handleClearRow = (row: TableRowModel) => {
+    if (row.id === 'builds') {
+      deleteAllBuilds();
+      return;
+    }
+    if (row.id === 'sprites' || row.id === 'appShell') return;
+    const isSession = row.id === 'session';
+    const storage = getLocalStorageSafe();
+    const sessionStore = getSessionStorageSafe();
+    const snapshot = isSession
+      ? snapshotSessionKeys(sessionStore, row.stats.keys)
+      : snapshotLocalKeys(storage, row.stats.keys);
+    if (row.id === 'optimizer') clearOptimizeJobsNow();
+    const removed = clearTableGroup(row.id, storage, sessionStore);
+    bump();
+    const label = row.label;
+    const message = removed.length === 0
+      ? `Nothing to clear in ${label}.`
+      : `${label} cleared (${pluralize(removed.length, 'entry', 'entries')}).`;
+    if (removed.length === 0) onNotify({ message });
+    else notifyCleared(message, snapshot, !isSession);
+  };
+
+  const handleClearSprites = async () => {
+    if (cacheBusy) return;
+    setCacheBusy(true);
+    setCacheNote(null);
+    try {
+      const removed = await clearSpriteCaches();
+      if (removed === null) {
+        setCacheNote('Cache storage is not available in this browser.');
+      } else if (removed.length === 0) {
+        setCacheNote('No cached sprite images to clear.');
+      } else {
+        onNotify({ message: `Cleared ${pluralize(removed.length, 'sprite cache')}.` });
+      }
+      await refreshCacheInfo();
+    } catch {
+      setCacheNote('Could not clear cached sprites.');
+    } finally {
+      setCacheBusy(false);
+      bump();
+    }
+  };
+
+  const handleResetSettings = () => {
+    const storage = getLocalStorageSafe();
+    const snapshot = snapshotAllLocalPrefKeys(storage);
+    clearOptimizeJobsNow();
+    const removed = resetSettingsKeepBuilds(storage);
+    bump();
+    onNotify({
+      message: `Settings reset (${pluralize(removed.length, 'preference')}); ${pluralize(builds.length, 'saved build')} kept.`,
+      undo: () => { restoreStorageSnapshot(getLocalStorageSafe(), null, snapshot); },
+    });
+  };
+
+  const openDeleteAll = () => {
+    setDeleteAllNote(null);
+    setDeleteAllError(null);
+    setDeleteAllOpen(true);
+  };
+
+  const closeDeleteAll = () => {
+    if (deleteAllBusy) return;
+    setDeleteAllOpen(false);
+    setDeleteAllNote(null);
+    setDeleteAllError(null);
+  };
+
+  const handleDeleteAllExport = () => {
+    setDeleteAllError(null);
+    setDeleteAllNote(null);
+    const result = exportBackupFile();
+    if (!result.ok) {
+      setDeleteAllError(result.error);
+      return;
+    }
+    setDeleteAllNote(`Backup exported: ${result.line}.`);
+    bump();
+  };
+
+  const confirmDeleteAll = async () => {
+    if (deleteAllBusy) return;
+    setDeleteAllBusy(true);
+    setDeleteAllError(null);
+    try {
+      await waitForPendingSaves();
+      clearOptimizeJobsNow();
+      const localStore = window.localStorage;
+      resetLocalData(localStore);
+      clearSessionStorage(getSessionStorageSafe());
+      try { await clearSpriteCaches(); } catch { /* ignore cache delete failure */ }
+      reloadHome();
+    } catch {
+      setDeleteAllBusy(false);
+      setDeleteAllOpen(false);
+      setError('Could not clear local storage on this device.');
+    }
+  };
+
+  const importDate = importPreview ? formatBackupDate(importPreview.summary.exportedAt) : '';
+  const importNames = importPreview ? buildNamesPreview(importPreview.summary.buildNames, 3) : '';
+
+  return (
+    <section
+      className="settings-section"
+      id={settingsSectionDomId('storage')}
+      data-section-id="storage"
+      aria-labelledby="settings-storage-heading"
+    >
+      <SettingsSectionHeader
+        icon={<Database size={14} />}
+        title="Storage & backup"
+        titleId="settings-storage-heading"
+        helper="Saved builds, preferences and caches."
+        tip="Backups include saved builds and local preferences. API cache, session data and image caches are excluded. Importing replaces local builds and preferences on this device."
+      />
+
+      <div className="settings-storage-summary" role="group" aria-label="Local data summary">
+        <div className="settings-summary-cell">
+          <span className="settings-summary-label">Saved builds</span>
+          <span className="settings-summary-value">{builds.length}</span>
+        </div>
+        <div className="settings-summary-cell">
+          <span className="settings-summary-label">Preferences</span>
+          <span className="settings-summary-value">{breakdown.prefCount}</span>
+        </div>
+        <div className="settings-summary-cell">
+          <span className="settings-summary-label">Total size</span>
+          <span className="settings-summary-value">{formatBytes(breakdown.totalBytes)}</span>
+        </div>
+        <div className="settings-summary-cell">
+          <span className="settings-summary-label">Last export</span>
+          <span className="settings-summary-value">{formatDateTime(lastExport)}</span>
+        </div>
+      </div>
+
+      <div className="settings-actions settings-backup-actions">
+        <button type="button" className="btn btn-gold" onClick={handleExport}>
+          <Download size={14} aria-hidden="true" /> Export backup
+        </button>
+        <button type="button" className="btn btn-ghost" onClick={openFilePicker} disabled={applying}>
+          <Upload size={14} aria-hidden="true" /> Import backup
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          className="sr-only"
+          tabIndex={-1}
+          aria-label="Choose backup file"
+          onChange={(e) => { void onImportFile(e); }}
+        />
+        <span className="settings-hint">Excludes caches and session data.</span>
+      </div>
+
+      {notice ? <p className="settings-status" role="status">{notice}</p> : null}
+      {error ? (
+        <p className="settings-error" role="alert">
+          <AlertTriangle size={13} aria-hidden="true" /> <span>{error}</span>
+        </p>
+      ) : null}
+
+      {importPreview ? (
+        <div className="settings-preview" role="group" aria-label="Import preview">
+          <div className="settings-preview-head">
+            <FileJson size={15} aria-hidden="true" />
+            <strong>{importPreview.fileName}</strong>
+          </div>
+          <p className="settings-preview-meta">
+            {backupSummaryLine(importPreview.summary)} · exported {importDate}
+            {importPreview.summary.appVersion ? ` · app ${importPreview.summary.appVersion}` : ''}
+          </p>
+          {importNames ? <p className="settings-preview-names">{importNames}</p> : null}
+          <p className="settings-warn">
+            <AlertTriangle size={13} aria-hidden="true" />
+            <span>Importing replaces all local builds and preferences on this device.</span>
+          </p>
+          <div className="settings-actions">
+            <button type="button" className="btn btn-sm btn-danger" onClick={() => { void confirmImport(); }} disabled={applying}>
+              {applying ? 'Replacing…' : 'Replace local data'}
+            </button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={cancelImport} disabled={applying}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="settings-subblock">
+        <div className="settings-sub-label">Local data by group</div>
+        <div className="settings-table-wrap">
+          <table className="settings-data-table" aria-label="Local data by group">
+            <thead>
+              <tr>
+                <th scope="col">Group</th>
+                <th scope="col">Items</th>
+                <th scope="col">Size</th>
+                <th scope="col" className="settings-col-action">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tableRows.map((row) => (
+                <Fragment key={row.id}>
+                  <tr data-storage-group={row.id}>
+                    <td>
+                      <div className="settings-group-name">{row.label}</div>
+                      <div className="settings-group-desc">{row.description}</div>
+                    </td>
+                    <td className="settings-mono">{row.countLabel}</td>
+                    <td className="settings-mono">{row.sizeLabel}</td>
+                    <td className="settings-col-action">
+                      {row.clearable ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => setConfirming(row.id)}
+                          disabled={!row.canClear || applying || cacheBusy}
+                          aria-label={`Clear ${row.label}`}
+                        >
+                          Clear
+                        </button>
+                      ) : (
+                        <span className="settings-table-muted">Browser</span>
+                      )}
+                    </td>
+                  </tr>
+                  {confirming === row.id && row.clearable ? (
+                    <tr className="settings-confirm-row">
+                      <td colSpan={4}>
+                        <InlineConfirm
+                          open
+                          onOpenChange={(open) => { if (!open) setConfirming(null); }}
+                          label="Clear"
+                          question={row.id === 'sprites' ? 'Clear cached sprite images?' : `Clear ${row.label}?`}
+                          confirmLabel={row.id === 'sprites' ? 'Clear cache' : 'Clear'}
+                          tone="danger"
+                          busy={row.id === 'sprites' ? cacheBusy : false}
+                          onConfirm={async () => {
+                            if (row.id === 'sprites') await handleClearSprites();
+                            else handleClearRow(row);
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  ) : null}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {cacheNote ? <p className="settings-hint" role="status">{cacheNote}</p> : null}
+      </div>
+
+      <details className="settings-danger-zone">
+        <summary>
+          <AlertTriangle size={14} aria-hidden="true" /> Danger zone
+        </summary>
+        <div className="settings-danger-body">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <div className="settings-row-title">Reset settings only</div>
+              <div className="settings-row-sub">Clear preferences and defaults. Saved builds stay.</div>
+            </div>
+            <InlineConfirm
+              label={<><Trash2 size={13} aria-hidden="true" /> Reset settings</>}
+              question="Reset settings? Saved builds stay."
+              confirmLabel="Reset"
+              onConfirm={handleResetSettings}
+              tone="ghost"
+              ariaLabel="Reset settings only, keeping saved builds"
+            />
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <div className="settings-row-title">Delete saved builds only</div>
+              <div className="settings-row-sub">Remove every saved build. Preferences stay.</div>
+            </div>
+            <InlineConfirm
+              label={<><Trash2 size={13} aria-hidden="true" /> Delete builds</>}
+              question={`Delete all ${pluralize(builds.length, 'saved build')}?`}
+              confirmLabel="Delete builds"
+              onConfirm={deleteAllBuilds}
+              disabled={builds.length === 0}
+              tone="danger"
+              ariaLabel="Delete saved builds only"
+            />
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <div className="settings-row-title">Delete everything</div>
+              <div className="settings-row-sub">Remove builds, preferences, caches and session data.</div>
+            </div>
+            <button type="button" className="btn btn-sm btn-danger" onClick={openDeleteAll} disabled={applying}>
+              <Trash2 size={13} aria-hidden="true" /> Delete everything…
+            </button>
+          </div>
+        </div>
+      </details>
+
+      <Modal
+        open={deleteAllOpen}
+        onClose={closeDeleteAll}
+        title="Delete everything?"
+        size="sm"
+        footer={(
+          <>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={closeDeleteAll} disabled={deleteAllBusy}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-sm" onClick={handleDeleteAllExport} disabled={deleteAllBusy}>
+              <Download size={13} aria-hidden="true" /> Export backup first
+            </button>
+            <button type="button" className="btn btn-sm btn-danger" onClick={() => { void confirmDeleteAll(); }} disabled={deleteAllBusy}>
+              {deleteAllBusy ? 'Clearing…' : 'Delete everything'}
+            </button>
+          </>
+        )}
+      >
+        <p className="settings-confirm-lead">Delete all local data on this device?</p>
+        <p className="settings-confirm-detail">
+          This clears saved builds, preferences, defaults, API cache, session data and cached images.
+          It cannot be undone.
+        </p>
+        {deleteAllNote ? <p className="settings-status" role="status">{deleteAllNote}</p> : null}
+        {deleteAllError ? (
+          <p className="settings-error" role="alert">
+            <AlertTriangle size={13} aria-hidden="true" /> <span>{deleteAllError}</span>
+          </p>
+        ) : null}
+      </Modal>
+    </section>
+  );
+}

@@ -1,18 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  clearOptimizeResultState,
-  createMemoryStorage,
-  deleteOptimizePreset,
-  listOptimizePresets,
-  loadOptimizeConfig,
-  loadOptimizeResultState,
-  resetOptimizeConfig,
-  saveGlobalOptimizeConfig,
-  saveOptimizeConfig,
-  saveOptimizePreset,
-  saveOptimizeResultState,
-  OPTIMIZE_CONFIG_BUILD_PREFIX,
-  OPTIMIZE_CONFIG_GLOBAL_KEY,
+  clearAllOptimizeResultState, clearOptimizeResultState, createMemoryStorage,
+  deleteOptimizePreset, isOptimizeResultStorageKey, listOptimizePresets, loadOptimizeConfig,
+  loadOptimizeResultState, resetOptimizeConfig, saveGlobalOptimizeConfig, saveOptimizeConfig,
+  saveOptimizePreset, saveOptimizeResultState, OPTIMIZE_CONFIG_BUILD_PREFIX, OPTIMIZE_CONFIG_GLOBAL_KEY,
+  OPTIMIZE_RESULT_BUILD_PREFIX, OPTIMIZE_RESULT_GLOBAL_KEY,
 } from './optimizeStore';
 import type { OptimizeConfig, OptimizerResultV2 } from './sim/optimizerTypes';
 
@@ -148,5 +140,35 @@ describe('optimizeStore', () => {
     expect(saveOptimizeConfig('x', cfg('a'), throwing)).toBe(false);
     expect(saveGlobalOptimizeConfig(cfg('a'), throwing)).toBe(false);
     expect(loadOptimizeResultState('x', throwing)).toEqual({ snapshot: null, pins: [] });
+  });
+
+  it('clears all optimizer result/pin keys while leaving other optimizer data intact', () => {
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, value); },
+      removeItem: (key: string) => { map.delete(key); },
+      get length() { return map.size; },
+      key: (index: number) => Array.from(map.keys())[index] ?? null,
+    };
+    map.set(OPTIMIZE_RESULT_GLOBAL_KEY, '{"snapshot":null,"pins":[]}');
+    map.set(`${OPTIMIZE_RESULT_BUILD_PREFIX}b1.v1`, '{"snapshot":null,"pins":[]}');
+    map.set(`${OPTIMIZE_RESULT_BUILD_PREFIX}b2.v1`, '{"snapshot":null,"pins":[]}');
+    map.set(`${OPTIMIZE_CONFIG_BUILD_PREFIX}b1.v1`, '{"version":1}');
+    map.set(OPTIMIZE_CONFIG_GLOBAL_KEY, '{"version":1}');
+    expect(isOptimizeResultStorageKey(OPTIMIZE_RESULT_GLOBAL_KEY)).toBe(true);
+    expect(isOptimizeResultStorageKey(`${OPTIMIZE_RESULT_BUILD_PREFIX}b1.v1`)).toBe(true);
+    expect(isOptimizeResultStorageKey(`${OPTIMIZE_CONFIG_BUILD_PREFIX}b1.v1`)).toBe(false);
+    expect(clearAllOptimizeResultState(storage)).toBe(3);
+    expect(map.has(OPTIMIZE_RESULT_GLOBAL_KEY)).toBe(false);
+    expect(map.has(`${OPTIMIZE_RESULT_BUILD_PREFIX}b1.v1`)).toBe(false);
+    expect(map.has(`${OPTIMIZE_RESULT_BUILD_PREFIX}b2.v1`)).toBe(false);
+    expect(map.get(`${OPTIMIZE_CONFIG_BUILD_PREFIX}b1.v1`)).toBe('{"version":1}');
+    expect(map.get(OPTIMIZE_CONFIG_GLOBAL_KEY)).toBe('{"version":1}');
+    // Global key removal still works for storages without iteration.
+    const memory = createMemoryStorage();
+    memory.setItem(OPTIMIZE_RESULT_GLOBAL_KEY, '{}');
+    expect(clearAllOptimizeResultState(memory)).toBe(1);
+    expect(memory.getItem(OPTIMIZE_RESULT_GLOBAL_KEY)).toBeNull();
   });
 });

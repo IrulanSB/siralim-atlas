@@ -109,6 +109,9 @@ describe('picker context labels', () => {
     expect(pickerContextTitle({ kind: 'trick', slotIndex: 0, index: 1 })).toBe('Slot 01 · Trick slot II');
     expect(pickerContextTitle({ kind: 'netherTrait', slotIndex: 2, index: 1 })).toBe('Slot 03 · Nether trait 2');
     expect(pickerContextTitle({ kind: 'netherSpell', slotIndex: 2, index: 0 })).toBe('Slot 03 · Nether spell 1');
+    expect(pickerContextTitle({ kind: 'teamRelic', slotIndex: 0 })).toBe('Add Relic');
+    expect(pickerContextTitle({ kind: 'teamRelic', slotIndex: 0, planId: 'p1' })).toBe('Change Relic');
+    expect(pickerContextTitle({ kind: 'teamCard', slotIndex: 0 })).toBe('Add Card');
     for (const kind of ['creature', 'fusion', 'artifactTrait', 'artifactSpell'] as const) {
       const title = pickerContextTitle({ kind, slotIndex: 0 }, { creatureName: 'X', primaryName: 'X' });
       expect(title.toLowerCase()).not.toContain('current');
@@ -117,9 +120,12 @@ describe('picker context labels', () => {
   });
 
   it('labels the picker kicker', () => {
-    expect(pickerKickerLabel({ kind: 'creature', slotIndex: 0 })).toBe('Integrated picker');
-    expect(pickerKickerLabel({ kind: 'fusion', slotIndex: 0 })).toBe('Integrated picker');
-    expect(pickerKickerLabel({ kind: 'artifactTrait', slotIndex: 2 })).toBe('Integrated picker');
+    expect(pickerKickerLabel({ kind: 'creature', slotIndex: 0 })).toBe('Creature');
+    expect(pickerKickerLabel({ kind: 'fusion', slotIndex: 0 })).toBe('Fusion partner');
+    expect(pickerKickerLabel({ kind: 'artifactTrait', slotIndex: 2 })).toBe('Artifact trait');
+    expect(pickerKickerLabel({ kind: 'teamRelic', slotIndex: 0 })).toBe('Relic');
+    expect(pickerKickerLabel({ kind: 'teamCard', slotIndex: 0 })).toBe('Card set');
+    expect(pickerKickerLabel({ kind: 'creature', slotIndex: 0 })).not.toContain('Integrated');
   });
 });
 

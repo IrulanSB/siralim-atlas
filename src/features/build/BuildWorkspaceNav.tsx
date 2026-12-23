@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
-  ArrowUpRight, BarChart3, FileText, FlaskConical, PencilRuler, Scale,
+  ArrowUpRight, BarChart3, ChevronDown, FileText, FlaskConical, PencilRuler, Scale, Send,
 } from 'lucide-react';
 import type { Build } from '../../lib/types';
 import './buildnav.css';
@@ -12,7 +12,7 @@ export interface BuildNavProps {
   extra?: ReactNode;
   /**
    * Optional custom bar layout. Receives the workspace tab links so a page
-   * (the Workbench) can merge its own controls into this single 36px bar
+   * (the Workbench) can merge its own controls into this single 34px bar
    * instead of stacking a second sticky header underneath.
    */
   renderBar?: (tabs: ReactNode) => ReactNode;
@@ -27,9 +27,9 @@ type GliderVars = CSSProperties & {
 const EMPTY_GLIDER: GliderVars = { '--glider-x': '0px', '--glider-w': '0px', '--glider-o': 0 };
 
 /**
- * Shared build workspace bar: build name, Edit · Numbers · Optimize · Upgrade · Playbook · Compare,
- * optional status. Fusion lives inline in the Edit sheet (no Fusion tab). The active tab's
- * brass underline is a measured sliding glider (reduced-motion safe).
+ * Shared build workspace bar: build name, Edit · Numbers · Optimize · Upgrade · Playbook · Compare · Submit.
+ * Fusion lives inline in the Edit sheet (no Fusion tab). The active tab's brass underline is a
+ * measured sliding glider (reduced-motion safe). ≤720px the tabs collapse into a dropdown.
  */
 export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
   const base = `/build/${build.id}`;
@@ -44,8 +44,12 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
     { to: `${base}/upgrade`, label: 'Upgrade', icon: <ArrowUpRight size={13} aria-hidden="true" /> },
     { to: `${base}/playbook`, label: 'Playbook', icon: <FileText size={13} aria-hidden="true" /> },
     { to: `${base}/compare`, label: 'Compare', icon: <Scale size={13} aria-hidden="true" /> },
+    { to: `${base}/submit`, label: 'Submit', icon: <Send size={13} aria-hidden="true" /> },
   ];
   const tabKey = tabs.map((tab) => `${tab.to}|${tab.label}`).join('|');
+  const activeTab = tabs.find((tab) => (
+    tab.end ? location.pathname === tab.to || location.pathname === `${tab.to}/` : location.pathname === tab.to || location.pathname.startsWith(`${tab.to}/`)
+  )) ?? tabs[0];
 
   useEffect(() => {
     const wrap = tabsRef.current;
@@ -94,19 +98,42 @@ export function BuildWorkspaceNav({ build, extra, renderBar }: BuildNavProps) {
   }, [location.pathname, build.id, tabKey]);
 
   const tabsNode = (
-    <div className="build-nav-tabs" ref={tabsRef}>
-      {tabs.map((t) => (
-        <NavLink
-          key={t.to}
-          to={t.to}
-          end={t.end}
-          className={({ isActive }) => `build-nav-tab${isActive ? ' is-active' : ''}`}
-        >
-          {t.icon}
-          <span>{t.label}</span>
-        </NavLink>
-      ))}
-      <span className="build-nav-glider" aria-hidden="true" style={glider} />
+    <div className="build-nav-tabbar">
+      <div className="build-nav-tabs" ref={tabsRef}>
+        {tabs.map((t) => (
+          <NavLink
+            key={t.to}
+            to={t.to}
+            end={t.end}
+            className={({ isActive }) => `build-nav-tab${isActive ? ' is-active' : ''}`}
+          >
+            {t.icon}
+            <span>{t.label}</span>
+          </NavLink>
+        ))}
+        <span className="build-nav-glider" aria-hidden="true" style={glider} />
+      </div>
+      <details className="build-nav-mobile">
+        <summary className="build-nav-mobile-btn" aria-label={`Workspace tabs — ${activeTab.label}`}>
+          {activeTab.icon}
+          <span>{activeTab.label}</span>
+          <ChevronDown size={12} aria-hidden="true" />
+        </summary>
+        <div className="build-nav-mobile-menu" role="menu" aria-label="Workspace tabs">
+          {tabs.map((t) => (
+            <NavLink
+              key={t.to}
+              to={t.to}
+              end={t.end}
+              role="menuitem"
+              className={({ isActive }) => `build-nav-mobile-item${isActive ? ' is-active' : ''}`}
+            >
+              {t.icon}
+              <span>{t.label}</span>
+            </NavLink>
+          ))}
+        </div>
+      </details>
     </div>
   );
 

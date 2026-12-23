@@ -1,5 +1,6 @@
 export { ReplayPanel, type ReplayPanelProps, type ReplaySource } from './ReplayPanel';
 export { ReplayModal, type ReplayModalProps } from './ReplayModal';
+export { ReplayPage } from './ReplayPage';
 export { ReplayStage, type ReplayStageProps } from './ReplayStage';
 export { ReplayControls, type ReplayControlsProps } from './ReplayControls';
 export { BattleTimeline, type BattleTimelineProps } from './BattleTimeline';
@@ -65,3 +66,67 @@ export {
   type ScenarioPatch,
   type StoredNumbersScenario,
 } from './numbersScenario';
+export {
+  approxSummary,
+  clampConsistencyPct,
+  consistencyValue,
+  damageCreditOf,
+  normalizeCompareMetricRows,
+  statusTriggerCounts,
+  turnsToClearOf,
+  type DamageCredit,
+} from './metrics';
+export {
+  INSTABILITY_HONEST_STATE,
+  RUN_ENGINE_CAPABILITIES,
+  applyRunControlPatch,
+  clearSucceeded,
+  describeDifficultySetting,
+  describeRunDifficulty,
+  describeInstability,
+  difficultyOptions,
+  evaluateBenchmarkLadder,
+  evaluateObjectiveOutcome,
+  instabilityOptions,
+  objectiveDescription,
+  objectiveLabel,
+  objectiveOptions,
+  readFitScore,
+  readInstabilityMeta,
+  readRunControls,
+  runOverrideSummary,
+  suggestBenchmarkLadder,
+  suggestBenchmarkLadderDetailed,
+  type FitScoreInfo,
+  type LadderCheck,
+  type LadderSuggestion,
+  type ObjectiveOutcome,
+  type RunControlPatch,
+  type RunEngineCapabilities,
+  type RunObjectiveMode,
+  type RunOverrideSummary,
+} from './runContext';
+export {
+  NUMBERS_TABS,
+  parseBeat,
+  parseNumbersTab,
+  parseRngMode,
+  readNumbersUrlState,
+  readSearchParam,
+  resolveActiveCompareScenario,
+  scenarioDepthTag,
+  setSearchParam,
+  shortScenarioLabel,
+  writeNumbersUrlState,
+  type NumbersTab,
+  type NumbersUrlState,
+} from './urlState';
+export {
+  loadAnimAtlasManifest,
+  parseAnimAtlasManifest,
+  resetAnimAtlasManifestCache,
+  selectFxAtlasForBeat,
+  type AnimAtlasManifest,
+  type FxAtlasSheet,
+  type FxSelectionContext,
+} from './fxAtlas';

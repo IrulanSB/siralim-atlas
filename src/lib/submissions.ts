@@ -15,11 +15,13 @@ export const PLANNER_URL_PATH = '/siralim-planner';
 export const FORBIDDEN_PROVIDER_RE = /rover-api|compendium-v2|creatures20-sheet|structured-compendium|Rover API|Structured Compendium|Compendium/i;
 export const SUBMISSION_FORMAT = 'siralim-atlas-submission';
 export const SUBMISSION_FORMAT_VERSION = 2;
-export const SUBMISSION_TEMPLATE = 'submit-build.yml';
-export const SUBMISSION_ISSUE_LABELS = 'submission,status:pending';
 export const RECEIPTS_STORAGE_KEY = 'siralim-atlas.submissions.v1';
 export const SUBMIT_DRAFT_STORAGE_KEY = 'siralim-atlas.submit-draft.v1';
+/** Per-build submission drafts keyed by saved build id. */
+export const SUBMIT_DRAFTS_STORAGE_KEY = 'siralim-atlas.submit-drafts.v2';
 export const MAX_RECEIPTS = 100;
+/** Receipts keep a local detail snapshot only for the newest N entries (storage-quota safe). */
+export const MAX_RECEIPT_SNAPSHOTS = 12;
 
 export const SUBMISSION_LIMITS = {
   titleMin: 3,
@@ -500,7 +502,7 @@ export function normalizeRd(raw: unknown): { value: number | null; error?: strin
 }
 
 // ---------------------------------------------------------------------------
-// Identification, slugging, issue URL
+// Identification, slugging, legacy issue URL validation
 // ---------------------------------------------------------------------------
 export function makeSubmissionId(nowMs: number = Date.now(), random: () => number = Math.random): string {
   const t = Math.max(0, Math.floor(nowMs)).toString(36);
@@ -524,44 +526,6 @@ export function slugHintFor(title: string, specName?: string | null): string {
   const spec = (specName || '').trim();
   const base = slugifySubmission(spec && spec.toLowerCase() !== 'any specialization' ? `${spec} ${title}` : title);
   return base || 'shared-build';
-}
-
-/** Prefilled issue title including specialization when known (template asks "[Build submission] "). */
-export function submissionIssueTitle(title: string, specName?: string | null): string {
-  const t = (title || '').trim();
-  if (!t) return '';
-  const spec = (specName || '').trim();
-  const body = spec && spec.toLowerCase() !== 'any specialization' ? `${spec} — ${t}` : t;
-  return `[Build submission] ${body}`.slice(0, 120);
-}
-
-export interface GithubIssueUrlOptions {
-  /** Include labels=submission,status:pending (default true). Pass false or '' to omit. */
-  labels?: boolean | string;
-}
-
-export function githubIssueUrl(
-  repo: string = ATLAS_REPO,
-  title?: string,
-  options: GithubIssueUrlOptions = {},
-): string {
-  const base = `https://github.com/${repo}/issues/new?template=${SUBMISSION_TEMPLATE}`;
-  const params: string[] = [];
-  const t = (title || '').trim();
-  if (t) params.push(`title=${encodeURIComponent(t)}`);
-  const labelOpt = options.labels;
-  const labels = labelOpt === false
-    ? ''
-    : typeof labelOpt === 'string'
-      ? labelOpt
-      : SUBMISSION_ISSUE_LABELS;
-  const cleanLabels = labels.split(',').map((label) => label.trim()).filter(Boolean).join(',');
-  if (cleanLabels) params.push(`labels=${cleanLabels}`);
-  return params.length > 0 ? `${base}&${params.join('&')}` : base;
-}
-
-export function formatPacketForIssue(packet: SubmissionPacket): string {
-  return '```json\n' + JSON.stringify(packet, null, 2) + '\n```';
 }
 
 export function formatPacketJson(packet: SubmissionPacket): string {
@@ -1275,7 +1239,29 @@ export function resolveSubmissionSource(input: string, data?: AppData, index?: D
 // ---------------------------------------------------------------------------
 // Local receipts (localStorage; SSR/test safe)
 // ---------------------------------------------------------------------------
+export type SubmissionReceiptStatus = 'in-review' | 'approved' | 'needs-changes' | 'declined';
+
+export interface SubmissionReceiptMetaSnapshot {
+  title: string;
+  credit: string;
+  era: string;
+  summary: string;
+  strategy: string;
+  turnOrder?: string;
+  macros?: string;
+  statPriorities?: string;
+  tags?: string[];
+  realmDepth?: number | null;
+  supersedes?: string;
+}
+
+export interface SubmissionReceiptSnapshot {
+  build: Build;
+  meta: SubmissionReceiptMetaSnapshot;
+}
+
 export interface SubmissionReceipt {
+  /** Backend submission id (or legacy local `sub_…` id). */
   id: string;
   title: string;
   slugHint: string;
@@ -1283,8 +1269,20 @@ export interface SubmissionReceipt {
   /** Short canonical build fingerprint hash so exact in-review duplicates can be blocked. */
   buildHash?: string;
   createdAt: string;
+  updatedAt?: string;
+  /** Legacy GitHub review-thread URL (kept only for old receipts). */
   issueUrl?: string;
-  status?: 'in-review' | 'approved';
+  status?: SubmissionReceiptStatus;
+  /** Latest public reviewer note snippet (needs-changes / declined / approved). */
+  reviewerNote?: string;
+  /** Published shared slug once approved. */
+  slug?: string;
+  /** Revision number this submission carries. */
+  revision?: number;
+  /** Approved target (slug or submission id) this submission revises. */
+  supersedes?: string;
+  /** Local copy of the submitted build + metadata so detail survives build deletion. */
+  snapshot?: SubmissionReceiptSnapshot;
 }
 
 export interface ReceiptStorage {
@@ -1301,9 +1299,60 @@ function defaultReceiptStorage(): ReceiptStorage | null {
   return null;
 }
 
+export function normalizeReceiptStatus(raw: unknown): SubmissionReceiptStatus | null {
+  if (typeof raw !== 'string') return null;
+  const text = raw.trim().toLowerCase().replace(/[-\s]+/g, '_');
+  if (!text) return null;
+  if (text === 'approved' || text === 'published') return 'approved';
+  if (text === 'in_review' || text === 'pending' || text === 'review' || text === 'queued') return 'in-review';
+  if (text === 'needs_changes' || text === 'changes_requested' || text === 'needs_changes_requested') return 'needs-changes';
+  if (text === 'declined' || text === 'rejected' || text === 'removed') return 'declined';
+  return null;
+}
+
+export function receiptStatusLabel(status: SubmissionReceiptStatus | undefined | null): string {
+  switch (status) {
+    case 'approved': return 'Approved';
+    case 'needs-changes': return 'Needs changes';
+    case 'declined': return 'Declined';
+    default: return 'In review';
+  }
+}
+
+function cleanSnippet(raw: unknown, max = 500): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const text = raw.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+  return text ? text.slice(0, max) : undefined;
+}
+
+function normalizeReceiptSnapshot(raw: unknown): SubmissionReceiptSnapshot | null {
+  if (!isRecord(raw)) return null;
+  const buildRaw = isRecord(raw.build) ? raw.build : null;
+  if (!buildRaw || !Array.isArray(buildRaw.party)) return null;
+  const metaRaw = isRecord(raw.meta) ? raw.meta : {};
+  const meta: SubmissionReceiptMetaSnapshot = {
+    title: cleanText(metaRaw.title, SUBMISSION_LIMITS.titleMax),
+    credit: cleanText(metaRaw.credit, SUBMISSION_LIMITS.creditMax),
+    era: cleanText(metaRaw.era, 40),
+    summary: cleanText(metaRaw.summary, SUBMISSION_LIMITS.summaryMax),
+    strategy: cleanText(metaRaw.strategy, SUBMISSION_LIMITS.strategyMax),
+  };
+  for (const key of ['turnOrder', 'macros', 'statPriorities'] as const) {
+    const value = metaRaw[key];
+    if (typeof value === 'string' && value.trim()) meta[key] = value.slice(0, SUBMISSION_LIMITS[key === 'turnOrder' ? 'turnOrderMax' : key === 'macros' ? 'macrosMax' : 'statPrioritiesMax']);
+  }
+  if (Array.isArray(metaRaw.tags)) {
+    const tags = metaRaw.tags.filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0).slice(0, SUBMISSION_LIMITS.tagsMax);
+    if (tags.length > 0) meta.tags = tags;
+  }
+  if (typeof metaRaw.realmDepth === 'number' && Number.isFinite(metaRaw.realmDepth)) meta.realmDepth = metaRaw.realmDepth;
+  if (typeof metaRaw.supersedes === 'string' && metaRaw.supersedes.trim()) meta.supersedes = metaRaw.supersedes.trim().slice(0, 120);
+  return { build: buildRaw as unknown as Build, meta };
+}
+
 function normalizeReceipt(raw: unknown): SubmissionReceipt | null {
   if (!isRecord(raw)) return null;
-  const id = typeof raw.id === 'string' ? raw.id.trim().slice(0, 64) : '';
+  const id = typeof raw.id === 'string' ? raw.id.trim().slice(0, 120) : '';
   const title = cleanText(raw.title, SUBMISSION_LIMITS.titleMax);
   const createdAt = typeof raw.createdAt === 'string' ? raw.createdAt.trim().slice(0, 40) : '';
   if (!id || !title || !createdAt) return null;
@@ -1322,7 +1371,21 @@ function normalizeReceipt(raw: unknown): SubmissionReceipt | null {
     const check = checkIssueUrl(raw.issueUrl);
     if (check.ok && check.url) out.issueUrl = check.url;
   }
-  if (raw.status === 'approved' || raw.status === 'in-review') out.status = raw.status;
+  const status = normalizeReceiptStatus(raw.status);
+  if (status) out.status = status;
+  const reviewerNote = cleanSnippet(raw.reviewerNote, 500);
+  if (reviewerNote) out.reviewerNote = reviewerNote;
+  if (typeof raw.slug === 'string' && raw.slug.trim()) {
+    const slug = slugifySubmission(raw.slug, 80);
+    if (slug) out.slug = slug;
+  }
+  if (typeof raw.revision === 'number' && Number.isSafeInteger(raw.revision) && raw.revision > 0 && raw.revision < 10000) {
+    out.revision = raw.revision;
+  }
+  if (typeof raw.supersedes === 'string' && raw.supersedes.trim()) out.supersedes = raw.supersedes.trim().slice(0, 120);
+  if (typeof raw.updatedAt === 'string' && raw.updatedAt.trim()) out.updatedAt = raw.updatedAt.trim().slice(0, 40);
+  const snapshot = normalizeReceiptSnapshot(raw.snapshot);
+  if (snapshot) out.snapshot = snapshot;
   return out;
 }
 
@@ -1354,14 +1417,25 @@ export function loadReceipts(storage: ReceiptStorage | null = defaultReceiptStor
 
 export function saveReceipts(list: SubmissionReceipt[], storage: ReceiptStorage | null = defaultReceiptStorage()): SubmissionReceipt[] {
   const clean = normalizeReceipts(Array.isArray(list) ? list : []);
+  // Keep local build snapshots only for the newest receipts so storage stays well under quota.
+  let snapshotsKept = 0;
+  const persisted = clean.map((receipt) => {
+    if (!receipt.snapshot) return receipt;
+    if (snapshotsKept < MAX_RECEIPT_SNAPSHOTS) {
+      snapshotsKept += 1;
+      return receipt;
+    }
+    const { snapshot: _omit, ...rest } = receipt;
+    return rest;
+  });
   if (storage) {
     try {
-      storage.setItem(RECEIPTS_STORAGE_KEY, JSON.stringify(clean));
+      storage.setItem(RECEIPTS_STORAGE_KEY, JSON.stringify(persisted));
     } catch {
       // Quota/unavailable storage must never break the flow; callers keep the in-memory list.
     }
   }
-  return clean;
+  return persisted;
 }
 
 /** Add or replace a receipt by submission id. Returns the updated list. */
@@ -1380,9 +1454,14 @@ export function saveReceipt(receipt: SubmissionReceipt, storage: ReceiptStorage 
   return addReceipt(receipt, storage);
 }
 
+export type ReceiptPatch = Partial<Pick<
+  SubmissionReceipt,
+  'issueUrl' | 'status' | 'title' | 'slugHint' | 'buildId' | 'reviewerNote' | 'slug' | 'revision' | 'supersedes' | 'updatedAt' | 'snapshot'
+>>;
+
 export function updateReceipt(
   id: string,
-  patch: Partial<Pick<SubmissionReceipt, 'issueUrl' | 'status' | 'title' | 'slugHint' | 'buildId'>>,
+  patch: ReceiptPatch,
   storage: ReceiptStorage | null = defaultReceiptStorage(),
 ): SubmissionReceipt[] {
   const current = loadReceipts(storage);
@@ -1390,6 +1469,7 @@ export function updateReceipt(
     if (r.id !== id) return r;
     const merged: Record<string, unknown> = { ...r, ...patch, id: r.id };
     if (patch.issueUrl === '') delete merged.issueUrl;
+    if (patch.reviewerNote === '') delete merged.reviewerNote;
     return normalizeReceipt(merged) ?? r;
   });
   return saveReceipts(next, storage);
@@ -1421,6 +1501,125 @@ export function receiptFromPacket(
   return receipt;
 }
 
+/** Structural input accepted from the backend submission response. */
+export interface AtlasReceiptSubmissionInput {
+  id: string;
+  status?: string;
+  slug?: string | null;
+  meta?: {
+    title?: string;
+    credit?: string;
+    era?: string;
+    summary?: string;
+    strategy?: string;
+    turnOrder?: string;
+    macros?: string;
+    statPriorities?: string;
+    tags?: string[];
+    realmDepth?: number | null;
+    supersedes?: string;
+  };
+  title?: string;
+  reviewerNote?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  revision?: number | null;
+  supersedes?: string | null;
+  build?: Build | null;
+}
+
+/** Builds a local receipt from a backend submission response (status defaults to In review). */
+export function receiptFromAtlasSubmission(
+  submission: AtlasReceiptSubmissionInput,
+  options: { buildId?: string; buildHash?: string; now?: Date } = {},
+): SubmissionReceipt {
+  const meta = submission.meta ?? {};
+  const title = (meta.title || submission.title || '').trim().slice(0, SUBMISSION_LIMITS.titleMax) || 'Untitled build';
+  const status = normalizeReceiptStatus(submission.status) ?? 'in-review';
+  const nowIso = (options.now ?? new Date()).toISOString();
+  const receipt: SubmissionReceipt = {
+    id: submission.id.trim().slice(0, 120),
+    title,
+    slugHint: slugifySubmission(title) || 'shared-build',
+    createdAt: typeof submission.createdAt === 'string' && submission.createdAt.trim() ? submission.createdAt.trim().slice(0, 40) : nowIso,
+    status,
+  };
+  if (options.buildId) receipt.buildId = options.buildId.slice(0, SUBMISSION_LIMITS.buildIdMax);
+  if (options.buildHash && /^[a-f0-9]{8,64}$/i.test(options.buildHash)) receipt.buildHash = options.buildHash.toLowerCase().slice(0, 64);
+  if (typeof submission.updatedAt === 'string' && submission.updatedAt.trim()) receipt.updatedAt = submission.updatedAt.trim().slice(0, 40);
+  if (typeof submission.slug === 'string' && submission.slug.trim()) {
+    const slug = slugifySubmission(submission.slug, 80);
+    if (slug) receipt.slug = slug;
+  }
+  const note = cleanSnippet(submission.reviewerNote, 500);
+  if (note) receipt.reviewerNote = note;
+  if (typeof submission.revision === 'number' && Number.isSafeInteger(submission.revision) && submission.revision > 0) {
+    receipt.revision = submission.revision;
+  }
+  const supersedes = (submission.supersedes ?? meta.supersedes ?? '').trim();
+  if (supersedes) receipt.supersedes = supersedes.slice(0, 120);
+  if (submission.build && Array.isArray(submission.build.party)) {
+    receipt.snapshot = normalizeReceiptSnapshot({
+      build: submission.build,
+      meta: {
+        title: meta.title ?? title,
+        credit: meta.credit ?? '',
+        era: meta.era ?? '',
+        summary: meta.summary ?? '',
+        strategy: meta.strategy ?? '',
+        turnOrder: meta.turnOrder,
+        macros: meta.macros,
+        statPriorities: meta.statPriorities,
+        tags: meta.tags,
+        realmDepth: meta.realmDepth ?? null,
+        supersedes,
+      },
+    }) ?? undefined;
+  }
+  return receipt;
+}
+
+/** Merges status/reviewer note/slug updates from a backend submission into an existing receipt. */
+export function mergeReceiptWithSubmission(
+  receipt: SubmissionReceipt,
+  submission: AtlasReceiptSubmissionInput,
+): SubmissionReceipt {
+  const next: SubmissionReceipt = { ...receipt };
+  const status = normalizeReceiptStatus(submission.status);
+  if (status) next.status = status;
+  const note = cleanSnippet(submission.reviewerNote, 500);
+  if (note) next.reviewerNote = note;
+  if (typeof submission.slug === 'string' && submission.slug.trim()) {
+    const slug = slugifySubmission(submission.slug, 80);
+    if (slug) next.slug = slug;
+  }
+  if (typeof submission.revision === 'number' && Number.isSafeInteger(submission.revision) && submission.revision > 0) {
+    next.revision = submission.revision;
+  }
+  if (typeof submission.updatedAt === 'string' && submission.updatedAt.trim()) next.updatedAt = submission.updatedAt.trim().slice(0, 40);
+  if (!next.snapshot && submission.build && Array.isArray(submission.build.party)) {
+    const meta = submission.meta ?? {};
+    const snapshot = normalizeReceiptSnapshot({
+      build: submission.build,
+      meta: {
+        title: meta.title ?? receipt.title,
+        credit: meta.credit ?? '',
+        era: meta.era ?? '',
+        summary: meta.summary ?? '',
+        strategy: meta.strategy ?? '',
+        turnOrder: meta.turnOrder,
+        macros: meta.macros,
+        statPriorities: meta.statPriorities,
+        tags: meta.tags,
+        realmDepth: meta.realmDepth ?? null,
+        supersedes: meta.supersedes ?? next.supersedes ?? '',
+      },
+    });
+    if (snapshot) next.snapshot = snapshot;
+  }
+  return next;
+}
+
 // ---------------------------------------------------------------------------
 // Shared builds matching (submissionId links a local receipt to an approved build)
 // ---------------------------------------------------------------------------
@@ -1428,7 +1627,7 @@ export interface SharedBuildLike {
   id: string;
   slug?: string;
   name?: string;
-  submissionId?: string;
+  submissionId?: string | null;
   issueNumber?: number | null;
   publishedRevision?: number;
   evidence?: SharedBuildEvidence;
@@ -1436,7 +1635,20 @@ export interface SharedBuildLike {
   supersedes?: string;
   revisionHistory?: SharedBuildRevision[];
   build?: Build;
-  [key: string]: unknown;
+  author?: string;
+  credit?: string;
+  stage?: string;
+  description?: string;
+  setup?: string;
+  turnOrder?: string;
+  macros?: string;
+  statPriorities?: string;
+  rd?: number | null;
+  tags?: string[];
+  approvedAt?: string;
+  reviewedAt?: string;
+  reviewer?: string;
+  reviewerNote?: string;
 }
 
 /** Safely reads AppData.sharedBuilds regardless of whether the shard is present. */
@@ -1447,28 +1659,35 @@ export function sharedBuildsList(data: unknown): SharedBuildLike[] {
 }
 
 export function findApprovedSharedBuildForReceipt(
-  receipt: Pick<SubmissionReceipt, 'id'> | null | undefined,
+  receipt: (Pick<SubmissionReceipt, 'id'> & Partial<Pick<SubmissionReceipt, 'slug'>>) | null | undefined,
   sharedBuilds: readonly SharedBuildLike[] | null | undefined,
 ): SharedBuildLike | null {
   const id = receipt?.id;
   if (!id || !sharedBuilds) return null;
-  return sharedBuilds.find((b) => b && typeof b.submissionId === 'string' && b.submissionId === id) ?? null;
+  const byId = sharedBuilds.find((b) => b && typeof b.submissionId === 'string' && b.submissionId === id);
+  if (byId) return byId;
+  const slug = typeof receipt?.slug === 'string' ? receipt.slug.trim() : '';
+  if (!slug) return null;
+  return sharedBuilds.find((b) => b && typeof b.slug === 'string' && b.slug === slug) ?? null;
 }
 
-/** Map of receipt id -> approved shared build, matched strictly by submissionId. */
+/** Map of receipt id -> approved shared build, matched strictly by submissionId or published slug. */
 export function findApprovedSharedBuildForReceipts(
   receipts: readonly SubmissionReceipt[],
   sharedBuilds: readonly SharedBuildLike[] | null | undefined,
 ): Map<string, SharedBuildLike> {
   const bySubmission = new Map<string, SharedBuildLike>();
+  const bySlug = new Map<string, SharedBuildLike>();
   if (sharedBuilds) {
     for (const b of sharedBuilds) {
       if (b && typeof b.submissionId === 'string' && !bySubmission.has(b.submissionId)) bySubmission.set(b.submissionId, b);
+      if (b && typeof b.slug === 'string' && b.slug && !bySlug.has(b.slug)) bySlug.set(b.slug, b);
     }
   }
   const out = new Map<string, SharedBuildLike>();
   for (const r of receipts) {
-    const match = bySubmission.get(r.id);
+    const slug = typeof r.slug === 'string' ? r.slug.trim() : '';
+    const match = bySubmission.get(r.id) ?? (slug ? bySlug.get(slug) ?? null : null);
     if (match) out.set(r.id, match);
   }
   return out;
@@ -1486,9 +1705,36 @@ export function sharedBuildRef(build: SharedBuildLike): string {
   return build.id.replace(/^shared:/, '') || build.id;
 }
 
-/** Internal app href for a shared build (Builds page query; safe if the page ignores it). */
+/** Internal app href for the full shared build page (`/shared/:slug`). */
 export function sharedBuildViewHref(build: SharedBuildLike): string {
-  return `#/?shared=${encodeURIComponent(sharedBuildRef(build))}`;
+  return `#/shared/${encodeURIComponent(sharedBuildRef(build))}`;
+}
+
+/** Effective receipt status: an approved shared match wins, otherwise the stored status. */
+export function effectiveReceiptStatus(
+  receipt: Pick<SubmissionReceipt, 'id' | 'status'>,
+  sharedBuilds: readonly SharedBuildLike[] | null | undefined,
+): SubmissionReceiptStatus {
+  if (findApprovedSharedBuildForReceipt(receipt, sharedBuilds)) return 'approved';
+  return receipt.status ?? 'in-review';
+}
+
+/** Internal page ref for a receipt: published slug when known, otherwise submission id. */
+export function receiptViewRef(
+  receipt: Pick<SubmissionReceipt, 'id' | 'slug' | 'slugHint'>,
+  sharedBuilds?: readonly SharedBuildLike[] | null,
+): string {
+  const match = sharedBuilds ? findApprovedSharedBuildForReceipt(receipt, sharedBuilds) : null;
+  if (match) return sharedBuildRef(match);
+  if (typeof receipt.slug === 'string' && receipt.slug.trim()) return receipt.slug.trim();
+  return receipt.id;
+}
+
+/** Absolute share link for `/shared/:slug-or-id` (uses the current origin when available). */
+export function sharedPageUrl(ref: string, origin?: string): string {
+  const cleanRef = encodeURIComponent(ref.trim());
+  const base = (origin ?? (typeof window !== 'undefined' ? window.location.origin + window.location.pathname : '')).replace(/\/+$/, '');
+  return `${base}/#/shared/${cleanRef}`;
 }
 
 // Shared build evidence / reactions types live in ./types.ts (re-exported above) so
@@ -1596,6 +1842,7 @@ export function findInReviewDuplicateReceipt(
   if (!hash || !receipts) return null;
   for (const receipt of receipts) {
     if (!receipt || receipt.buildHash !== hash) continue;
+    if (receipt.status === 'declined') continue;
     if (findApprovedSharedBuildForReceipt(receipt, sharedBuilds ?? [])) continue;
     return receipt;
   }
@@ -1606,8 +1853,8 @@ export function findInReviewDuplicateReceipt(
 // Saved-build submission status (row badge helper for Home / Workbench)
 // ---------------------------------------------------------------------------
 export interface SavedBuildSubmissionStatus {
-  status: 'approved' | 'in-review';
-  label: 'Approved' | 'In review';
+  status: 'approved' | 'in-review' | 'needs-changes' | 'declined';
+  label: 'Approved' | 'In review' | 'Needs changes' | 'Declined';
   receipt: SubmissionReceipt;
   sharedBuild: SharedBuildLike | null;
   slug: string | null;
@@ -1616,8 +1863,8 @@ export interface SavedBuildSubmissionStatus {
 
 /**
  * Status of a saved build's latest submission for row badges:
- * approved when a matching receipt's submissionId resolves to a Shared build, otherwise
- * in-review when a receipt exists for the build. Returns null when never submitted.
+ * approved when a matching receipt's submissionId resolves to a Shared build; otherwise the
+ * newest receipt's stored status (In review / Needs changes / Declined). Null when never submitted.
  */
 export function submissionStatusForSavedBuild(
   build: { id?: string | null } | string | null | undefined,
@@ -1644,14 +1891,46 @@ export function submissionStatusForSavedBuild(
       };
     }
   }
+  const latest = matching[0];
+  if (latest.status === 'needs-changes') {
+    return {
+      status: 'needs-changes',
+      label: 'Needs changes',
+      receipt: latest,
+      sharedBuild: null,
+      slug: null,
+      revision: null,
+    };
+  }
+  if (latest.status === 'declined') {
+    return {
+      status: 'declined',
+      label: 'Declined',
+      receipt: latest,
+      sharedBuild: null,
+      slug: null,
+      revision: null,
+    };
+  }
   return {
     status: 'in-review',
     label: 'In review',
-    receipt: matching[0],
+    receipt: latest,
     sharedBuild: null,
     slug: null,
     revision: null,
   };
+}
+
+/** All receipts for one saved build id, newest first. */
+export function receiptsForBuild(
+  buildId: string | null | undefined,
+  receipts: readonly SubmissionReceipt[] | null | undefined,
+): SubmissionReceipt[] {
+  if (!buildId || !receipts) return [];
+  return receipts
+    .filter((receipt) => !!receipt && receipt.buildId === buildId)
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 }
 
 // ---------------------------------------------------------------------------
@@ -1692,13 +1971,9 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
 // ---------------------------------------------------------------------------
 export type SubmissionDraftMeta = Omit<SubmissionDraft, 'build'>;
 
-export function loadDraftMeta(storage: ReceiptStorage | null = defaultReceiptStorage()): Partial<SubmissionDraftMeta> {
-  if (!storage) return {};
-  try {
-    const raw = storage.getItem(SUBMIT_DRAFT_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return {};
+function sanitizeDraftMeta(parsed: unknown): Partial<SubmissionDraftMeta> {
+  if (!isRecord(parsed)) return {};
+  {
     const out: Partial<SubmissionDraftMeta> = {};
     if (typeof parsed.credit === 'string') out.credit = parsed.credit.slice(0, 120);
     if (typeof parsed.title === 'string') out.title = parsed.title.slice(0, 140);
@@ -1729,44 +2004,57 @@ export function loadDraftMeta(storage: ReceiptStorage | null = defaultReceiptSto
     if (typeof parsed.sourceUrl === 'string') out.sourceUrl = parsed.sourceUrl.slice(0, 600);
     if (typeof parsed.experimental === 'boolean') out.experimental = parsed.experimental;
     return out;
+  }
+}
+
+export function loadDraftMeta(storage: ReceiptStorage | null = defaultReceiptStorage()): Partial<SubmissionDraftMeta> {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(SUBMIT_DRAFT_STORAGE_KEY);
+    if (!raw) return {};
+    return sanitizeDraftMeta(JSON.parse(raw));
   } catch {
     return {};
   }
 }
 
+function serializeDraftMeta(meta: SubmissionDraftMeta): SubmissionDraftMeta {
+  return {
+    title: String(meta.title ?? '').slice(0, 140),
+    credit: String(meta.credit ?? '').slice(0, 120),
+    stage: isSubmissionStage(meta.stage) ? meta.stage : '',
+    rd: String(meta.rd || '').slice(0, 8),
+    tags: (meta.tags || []).filter(isSubmissionTag).slice(0, SUBMISSION_LIMITS.tagsMax),
+    summary: String(meta.summary ?? '').slice(0, 500),
+    strategy: String(meta.strategy ?? '').slice(0, 6000),
+    turnOrder: (meta.turnOrder || '').slice(0, SUBMISSION_LIMITS.turnOrderMax * 2),
+    macros: (meta.macros || '').slice(0, SUBMISSION_LIMITS.macrosMax * 2),
+    statPriorities: (meta.statPriorities || '').slice(0, SUBMISSION_LIMITS.statPrioritiesMax * 2),
+    matchups: (meta.matchups || '').slice(0, SUBMISSION_LIMITS.matchupsMax * 2),
+    weakness: (meta.weakness || '').slice(0, SUBMISSION_LIMITS.weaknessMax * 2),
+    whenToUse: (meta.whenToUse || '').slice(0, SUBMISSION_LIMITS.whenToUseMax * 2),
+    gate: (meta.gate || '').slice(0, SUBMISSION_LIMITS.gateMax * 2),
+    mandatory: (meta.mandatory || '').slice(0, SUBMISSION_LIMITS.mandatoryMax * 2),
+    anointNotes: (meta.anointNotes || '').slice(0, SUBMISSION_LIMITS.anointNotesMax * 2),
+    relicNotes: (meta.relicNotes || '').slice(0, SUBMISSION_LIMITS.relicNotesMax * 2),
+    changelog: (meta.changelog || '').slice(0, SUBMISSION_LIMITS.changelogMax * 2),
+    contentWarnings: (meta.contentWarnings || [])
+      .filter((item): item is string => typeof item === 'string')
+      .slice(0, 20)
+      .map((item) => item.slice(0, SUBMISSION_LIMITS.contentWarningMaxLen * 2)),
+    slotNotes: Array.from({ length: 6 }, (_, i) => (
+      typeof meta.slotNotes?.[i] === 'string' ? meta.slotNotes[i].slice(0, SUBMISSION_LIMITS.slotNotesMax * 2) : ''
+    )),
+    plannerUrl: String(meta.plannerUrl ?? '').slice(0, 600),
+    sourceUrl: String(meta.sourceUrl ?? '').slice(0, 600),
+    experimental: meta.experimental === true,
+  };
+}
+
 export function saveDraftMeta(meta: SubmissionDraftMeta, storage: ReceiptStorage | null = defaultReceiptStorage()): void {
   if (!storage) return;
   try {
-    const safe: SubmissionDraftMeta = {
-      title: meta.title.slice(0, 140),
-      credit: meta.credit.slice(0, 120),
-      stage: isSubmissionStage(meta.stage) ? meta.stage : '',
-      rd: String(meta.rd || '').slice(0, 8),
-      tags: (meta.tags || []).filter(isSubmissionTag).slice(0, SUBMISSION_LIMITS.tagsMax),
-      summary: meta.summary.slice(0, 500),
-      strategy: meta.strategy.slice(0, 6000),
-      turnOrder: (meta.turnOrder || '').slice(0, SUBMISSION_LIMITS.turnOrderMax * 2),
-      macros: (meta.macros || '').slice(0, SUBMISSION_LIMITS.macrosMax * 2),
-      statPriorities: (meta.statPriorities || '').slice(0, SUBMISSION_LIMITS.statPrioritiesMax * 2),
-      matchups: (meta.matchups || '').slice(0, SUBMISSION_LIMITS.matchupsMax * 2),
-      weakness: (meta.weakness || '').slice(0, SUBMISSION_LIMITS.weaknessMax * 2),
-      whenToUse: (meta.whenToUse || '').slice(0, SUBMISSION_LIMITS.whenToUseMax * 2),
-      gate: (meta.gate || '').slice(0, SUBMISSION_LIMITS.gateMax * 2),
-      mandatory: (meta.mandatory || '').slice(0, SUBMISSION_LIMITS.mandatoryMax * 2),
-      anointNotes: (meta.anointNotes || '').slice(0, SUBMISSION_LIMITS.anointNotesMax * 2),
-      relicNotes: (meta.relicNotes || '').slice(0, SUBMISSION_LIMITS.relicNotesMax * 2),
-      changelog: (meta.changelog || '').slice(0, SUBMISSION_LIMITS.changelogMax * 2),
-      contentWarnings: (meta.contentWarnings || [])
-        .filter((item): item is string => typeof item === 'string')
-        .slice(0, 20)
-        .map((item) => item.slice(0, SUBMISSION_LIMITS.contentWarningMaxLen * 2)),
-      slotNotes: Array.from({ length: 6 }, (_, i) => (
-        typeof meta.slotNotes?.[i] === 'string' ? meta.slotNotes[i].slice(0, SUBMISSION_LIMITS.slotNotesMax * 2) : ''
-      )),
-      plannerUrl: meta.plannerUrl.slice(0, 600),
-      sourceUrl: meta.sourceUrl.slice(0, 600),
-      experimental: meta.experimental === true,
-    };
+    const safe = serializeDraftMeta(meta);
     storage.setItem(SUBMIT_DRAFT_STORAGE_KEY, JSON.stringify(safe));
   } catch {
     // Non-fatal: draft metadata simply won't survive a reload.
@@ -1780,4 +2068,337 @@ export function clearDraftMeta(storage: ReceiptStorage | null = defaultReceiptSt
   } catch {
     // ignore
   }
+}
+
+// ---------------------------------------------------------------------------
+// Per-build draft metadata (keyed by saved build id; drafts never bleed across builds)
+// ---------------------------------------------------------------------------
+
+function readDraftMap(storage: ReceiptStorage | null): Record<string, unknown> {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(SUBMIT_DRAFTS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? { ...parsed } : {};
+  } catch {
+    return {};
+  }
+}
+
+export function loadDraftMetaForBuild(
+  buildId: string | null | undefined,
+  storage: ReceiptStorage | null = defaultReceiptStorage(),
+): Partial<SubmissionDraftMeta> {
+  const id = typeof buildId === 'string' ? buildId.trim() : '';
+  if (!id || !storage) return {};
+  const map = readDraftMap(storage);
+  return sanitizeDraftMeta(map[id]);
+}
+
+export function saveDraftMetaForBuild(
+  buildId: string | null | undefined,
+  meta: SubmissionDraftMeta,
+  storage: ReceiptStorage | null = defaultReceiptStorage(),
+): void {
+  const id = typeof buildId === 'string' ? buildId.trim() : '';
+  if (!id || !storage) return;
+  try {
+    const map = readDraftMap(storage);
+    map[id] = serializeDraftMeta(meta);
+    storage.setItem(SUBMIT_DRAFTS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Non-fatal: this build's draft simply won't survive a reload.
+  }
+}
+
+export function clearDraftMetaForBuild(
+  buildId: string | null | undefined,
+  storage: ReceiptStorage | null = defaultReceiptStorage(),
+): void {
+  const id = typeof buildId === 'string' ? buildId.trim() : '';
+  if (!id || !storage) return;
+  try {
+    const map = readDraftMap(storage);
+    if (!(id in map)) return;
+    delete map[id];
+    storage.setItem(SUBMIT_DRAFTS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearAllDraftMetaForBuilds(storage: ReceiptStorage | null = defaultReceiptStorage()): void {
+  if (!storage) return;
+  try {
+    storage.setItem(SUBMIT_DRAFTS_STORAGE_KEY, '{}');
+  } catch {
+    // ignore
+  }
+}
+
+export function draftMetaBuildIds(storage: ReceiptStorage | null = defaultReceiptStorage()): string[] {
+  return Object.keys(readDraftMap(storage));
+}
+
+// ---------------------------------------------------------------------------
+// Revision targeting + simple published-revision diff
+// ---------------------------------------------------------------------------
+export interface RevisionTarget {
+  /** Stable target reference (approved shared slug, or record id). */
+  ref: string;
+  slug: string | null;
+  sharedBuild: SharedBuildLike;
+  receipt: SubmissionReceipt | null;
+  /** Next revision number this submission will carry. */
+  nextRevision: number;
+  publishedRevision: number;
+  title: string;
+}
+
+function revisionNumberForShared(shared: SharedBuildLike): number {
+  const published = typeof shared.publishedRevision === 'number' && Number.isFinite(shared.publishedRevision)
+    ? Math.floor(shared.publishedRevision)
+    : 0;
+  let historyMax = 0;
+  if (Array.isArray(shared.revisionHistory)) {
+    for (const entry of shared.revisionHistory) {
+      const rev = entry && typeof entry.revision === 'number' && Number.isFinite(entry.revision) ? Math.floor(entry.revision) : 0;
+      if (rev > historyMax) historyMax = rev;
+    }
+  }
+  return Math.max(published, historyMax, 1);
+}
+
+function revisionTargetForShared(shared: SharedBuildLike, receipt: SubmissionReceipt | null): RevisionTarget {
+  const published = revisionNumberForShared(shared);
+  const slug = typeof shared.slug === 'string' && shared.slug.trim()
+    ? shared.slug.trim()
+    : (shared.id.startsWith('shared:') ? shared.id.slice('shared:'.length) : shared.id);
+  return {
+    ref: sharedBuildRef(shared),
+    slug,
+    sharedBuild: shared,
+    receipt,
+    nextRevision: published + 1,
+    publishedRevision: published,
+    title: typeof shared.name === 'string' && shared.name.trim() ? shared.name.trim() : (shared.build?.name ?? 'Shared build'),
+  };
+}
+
+/** Every approved Shared build that can be chosen as an optional revision target (newest first). */
+export function approvedRevisionTargets(
+  sharedBuilds: readonly SharedBuildLike[] | null | undefined,
+  receipts: readonly SubmissionReceipt[] | null | undefined = [],
+): RevisionTarget[] {
+  if (!sharedBuilds) return [];
+  const list = [...sharedBuilds]
+    .filter((s) => !!s && typeof s.id === 'string')
+    .sort((a, b) => String(b.approvedAt ?? '').localeCompare(String(a.approvedAt ?? '')));
+  return list.map((shared) => {
+    const receipt = (receipts ?? []).find((r) => findApprovedSharedBuildForReceipt(r, [shared])) ?? null;
+    return revisionTargetForShared(shared, receipt);
+  });
+}
+
+/** Auto-detects the approved Shared build previously published from this saved build. */
+export function detectBuildRevisionTarget(
+  build: { id?: string | null } | string | null | undefined,
+  receipts: readonly SubmissionReceipt[] | null | undefined,
+  sharedBuilds: readonly SharedBuildLike[] | null | undefined,
+): RevisionTarget | null {
+  const id = typeof build === 'string' ? build : build && typeof build === 'object' ? build.id : null;
+  if (!id || !receipts || !sharedBuilds) return null;
+  const matching = receipts
+    .filter((r): r is SubmissionReceipt => !!r && r.buildId === id)
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  for (const receipt of matching) {
+    const shared = findApprovedSharedBuildForReceipt(receipt, sharedBuilds);
+    if (shared) return revisionTargetForShared(shared, receipt);
+  }
+  return null;
+}
+
+/** Resolves a user-selected approved target (slug, ref or submission id) to a RevisionTarget. */
+export function resolveRevisionTargetByRef(
+  ref: string | null | undefined,
+  sharedBuilds: readonly SharedBuildLike[] | null | undefined,
+  receipts: readonly SubmissionReceipt[] | null | undefined = [],
+): RevisionTarget | null {
+  const key = (ref ?? '').trim().toLowerCase();
+  if (!key || !sharedBuilds) return null;
+  for (const shared of sharedBuilds) {
+    if (!shared || typeof shared.id !== 'string') continue;
+    const candidates = [
+      shared.slug,
+      shared.id,
+      sharedBuildRef(shared),
+      `shared:${sharedBuildRef(shared)}`,
+      typeof shared.submissionId === 'string' ? shared.submissionId : null,
+    ].filter((v): v is string => typeof v === 'string' && v.length > 0).map((v) => v.toLowerCase());
+    if (candidates.includes(key)) {
+      const receipt = (receipts ?? []).find((r) => findApprovedSharedBuildForReceipt(r, [shared])) ?? null;
+      return revisionTargetForShared(shared, receipt);
+    }
+  }
+  return null;
+}
+
+export interface SubmissionDiffInput {
+  title?: string;
+  credit?: string;
+  stage?: string;
+  rd?: string | number | null;
+  tags?: readonly string[];
+  summary?: string;
+  strategy?: string;
+  turnOrder?: string;
+  macros?: string;
+  statPriorities?: string;
+}
+
+export interface SubmissionDiffRow {
+  field: 'title' | 'credit' | 'era' | 'summary' | 'strategy' | 'turnOrder' | 'macros' | 'statPriorities' | 'realmDepth' | 'tags' | 'roster';
+  label: string;
+  from: string;
+  to: string;
+  changed: boolean;
+}
+
+const EMPTY_DIFF_VALUE = '—';
+
+function cleanDiffText(value: unknown): string {
+  return typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : '';
+}
+
+function normalizeRdForDiff(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.floor(value);
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+    const n = Number(value.trim());
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  return null;
+}
+
+function normalizeTagSet(tags: readonly string[] | null | undefined): string[] {
+  return [...new Set((tags ?? []).map((t) => String(t).trim().toLowerCase()).filter(Boolean))].sort();
+}
+
+function formatRosterLine(build: Build | null | undefined, index?: DataIndexes): string {
+  if (!build || !Array.isArray(build.party)) return EMPTY_DIFF_VALUE;
+  const names = build.party
+    .filter((slot) => !!slot?.creatureId)
+    .map((slot, i) => {
+      const creature = slot.creatureId && index ? index.creatureById.get(slot.creatureId) : null;
+      const name = creature?.name ?? slot.creatureId ?? `Slot ${i + 1}`;
+      const fusion = slot.fusionId ? (index ? index.creatureById.get(slot.fusionId)?.name ?? slot.fusionId : slot.fusionId) : null;
+      return fusion ? `${name} + ${fusion}` : name;
+    });
+  return names.length > 0 ? names.join(', ') : EMPTY_DIFF_VALUE;
+}
+
+/**
+ * Simple field-by-field diff between a draft submission and a published revision.
+ * Returns every tracked field with `changed`; callers usually show changed rows only.
+ */
+export function diffSubmissionAgainstShared(
+  draft: SubmissionDiffInput,
+  build: Build | null | undefined,
+  shared: SharedBuildLike,
+  index?: DataIndexes,
+): SubmissionDiffRow[] {
+  const rows: SubmissionDiffRow[] = [];
+  const add = (
+    field: SubmissionDiffRow['field'],
+    label: string,
+    fromRaw: unknown,
+    toRaw: unknown,
+    format: (v: unknown) => string = (v) => cleanDiffText(v) || EMPTY_DIFF_VALUE,
+  ) => {
+    const from = format(fromRaw);
+    const to = format(toRaw);
+    rows.push({ field, label, from: from || EMPTY_DIFF_VALUE, to: to || EMPTY_DIFF_VALUE, changed: from !== to });
+  };
+  add('title', 'Title', shared.name, draft.title);
+  add('credit', 'Credit', shared.credit || shared.author, draft.credit);
+  add('era', 'Era', shared.stage, draft.stage, (v) => (typeof v === 'string' && v.trim() ? submissionStageLabel(v.trim()) : 'Not stated'));
+  add('summary', 'Short summary', shared.description, draft.summary);
+  add('strategy', 'Strategy & game plan', shared.setup, draft.strategy);
+  add('turnOrder', 'Turn order', shared.turnOrder, draft.turnOrder);
+  add('macros', 'Macros', shared.macros, draft.macros);
+  add('statPriorities', 'Stat priorities', shared.statPriorities, draft.statPriorities);
+  add('realmDepth', 'Realm depth', shared.rd, normalizeRdForDiff(draft.rd), (v) => (typeof v === 'number' && Number.isFinite(v) ? `RD ${v}` : 'Not stated'));
+  add(
+    'tags',
+    'Tags',
+    Array.isArray(shared.tags) ? shared.tags : [],
+    Array.isArray(draft.tags) ? draft.tags : [],
+    (v) => {
+      const tags = normalizeTagSet(Array.isArray(v) ? v as string[] : []);
+      return tags.length > 0 ? tags.map((tag) => (SUBMISSION_TAG_LABELS as Record<string, string>)[tag] ?? tag).join(', ') : EMPTY_DIFF_VALUE;
+    },
+  );
+  add('roster', 'Roster', shared.build, build, (v) => formatRosterLine(v as Build | null | undefined, index));
+  return rows;
+}
+
+// ---------------------------------------------------------------------------
+// Direct backend payload (POST /v1/atlas/submissions)
+// ---------------------------------------------------------------------------
+export interface AtlasSubmissionMetaPayload {
+  title: string;
+  credit: string;
+  era: string;
+  summary: string;
+  strategy: string;
+  turnOrder?: string;
+  macros?: string;
+  statPriorities?: string;
+  tags?: string[];
+  realmDepth?: number;
+  supersedes?: string;
+}
+
+export type SubmissionMetaDraft = Pick<
+  SubmissionDraft,
+  'title' | 'credit' | 'stage' | 'rd' | 'tags' | 'summary' | 'strategy' | 'turnOrder' | 'macros' | 'statPriorities'
+>;
+
+/** Lean backend meta built from the Describe fields (optional values omitted when blank). */
+export function buildAtlasSubmissionMeta(
+  draft: SubmissionMetaDraft,
+  options: { supersedes?: string | null } = {},
+): AtlasSubmissionMetaPayload {
+  const meta: AtlasSubmissionMetaPayload = {
+    title: String(draft.title ?? '').trim(),
+    credit: String(draft.credit ?? '').trim(),
+    era: isSubmissionStage(draft.stage) ? draft.stage : String(draft.stage ?? '').trim(),
+    summary: String(draft.summary ?? '').replace(/\r\n?/g, '\n').trim(),
+    strategy: String(draft.strategy ?? '').replace(/\r\n?/g, '\n').trim(),
+  };
+  const turnOrder = normalizeCommentaryText(draft.turnOrder);
+  if (turnOrder) meta.turnOrder = turnOrder;
+  const macros = normalizeCommentaryText(draft.macros);
+  if (macros) meta.macros = macros;
+  const statPriorities = normalizeCommentaryText(draft.statPriorities);
+  if (statPriorities) meta.statPriorities = statPriorities;
+  const tags = (Array.isArray(draft.tags) ? draft.tags : []).filter(isSubmissionTag).slice(0, SUBMISSION_LIMITS.tagsMax);
+  if (tags.length > 0) meta.tags = tags;
+  const rd = normalizeRd(draft.rd).value;
+  if (rd != null) meta.realmDepth = rd;
+  const supersedes = (options.supersedes ?? '').trim();
+  if (supersedes) meta.supersedes = supersedes;
+  return meta;
+}
+
+/** Builds the direct backend request body `{ build, meta }` (optionally for a revision). */
+export function buildAtlasSubmissionRequest(
+  draft: SubmissionMetaDraft,
+  canonicalBuild: Build,
+  options: { supersedes?: string | null } = {},
+): { build: Build; meta: AtlasSubmissionMetaPayload } {
+  return {
+    build: canonicalBuild,
+    meta: buildAtlasSubmissionMeta(draft, options),
+  };
 }

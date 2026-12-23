@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Capture kit for tutorial videos: frame-accurate screencast recording of scripted Playwright
  * scenes, with marks + caption timings stored next to the JPEG frames for build-video.mjs.
  */
@@ -10,7 +10,7 @@ import { seedBuilds, STORE_KEY } from './seed.mjs';
 
 export { installTutorialOverlay, installMiniCursor, cardHtml, mobileStageHtml };
 
-export const WORK_DIR = process.env.TUTORIAL_WORK || 'C:/Windows/Temp/opencode/video-prod/tutorial';
+export const WORK_DIR = process.env.TUTORIAL_WORK || 'C:/Windows/Temp/opencode/video-prod/tutorial-v4';
 export const RAW_DIR = path.join(WORK_DIR, process.env.TUTORIAL_DRY === '1' ? 'raw-dry' : 'raw');
 export const MANIFEST_PATH = path.join(WORK_DIR, process.env.TUTORIAL_DRY === '1' ? 'manifest-dry.json' : 'manifest.json');
 export const TAIL_HOLD = Number(process.env.TUTORIAL_TAIL_HOLD || 3.0);
@@ -58,6 +58,7 @@ export async function newAppPage(browser) {
     reducedMotion: 'no-preference',
     locale: 'en-US',
     permissions: ['clipboard-read', 'clipboard-write'],
+    serviceWorkers: 'block',
   });
   const page = await context.newPage();
   // The Submit chapter opens the GitHub issue form in a new tab; close extra tabs so the
@@ -99,7 +100,7 @@ export async function recordShot(page, id, opts, run) {
     window.__tutOverlay.clearCallout();
     window.__tutOverlay.showCursor(false);
     window.__tutOverlay.lift(false);
-    window.__tutOverlay.chipRight(310);
+    window.__tutOverlay.chipRight(440);
   }, topic);
 
   if (DRY) {
@@ -197,7 +198,7 @@ export async function recordShot(page, id, opts, run) {
       await overlay((v) => window.__tutOverlay.lift(v), on);
     },
     /** Shifts the topic chip left of a right-side drawer (e.g. Settings). */
-    async chipRight(px = 310) {
+    async chipRight(px = 440) {
       await overlay((v) => window.__tutOverlay.chipRight(v), px);
     },
     /** Moves to an element's visual center and optionally clicks it. */

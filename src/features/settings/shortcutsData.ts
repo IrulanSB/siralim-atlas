@@ -1,6 +1,8 @@
 /**
- * Keyboard shortcut cheat-sheet shown in Settings. Builder rows are derived from the
+ * Keyboard shortcut cheat-sheet shown in Settings. Workbench rows are derived from the
  * Workbench's own shortcut matcher/table so the reference cannot drift from the handler.
+ * The retired shortcuts-help toggle (`?`) is filtered out because the v4 Workbench header
+ * no longer opens a help popover.
  */
 import { WORKBENCH_SHORTCUTS } from '../workbench/workbenchHelpers';
 
@@ -26,7 +28,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     hint: 'Works from anywhere in the app.',
     rows: [
       { keys: ['Ctrl/⌘+K'], description: 'Open or close the command palette' },
-      { keys: ['Ctrl/⌘+,'], description: 'Open or close Settings' },
+      { keys: ['Ctrl/⌘+,'], description: 'Open Settings' },
       { keys: ['Esc'], description: 'Close the open dialog, palette, picker or drawer' },
       { keys: ['↑', '↓'], description: 'Move the highlighted row in pickers and lists' },
       { keys: ['Enter'], description: 'Choose the highlighted picker row' },
@@ -34,12 +36,14 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   },
   {
     id: 'builder',
-    label: 'Builder · Workbench',
+    label: 'Workbench',
     hint: 'Active on the build workspace when not typing in a field.',
-    rows: WORKBENCH_SHORTCUTS.map((s) => ({
-      keys: [...s.keys],
-      description: s.label,
-    })),
+    rows: WORKBENCH_SHORTCUTS
+      .filter((s) => s.id !== 'toggle-help')
+      .map((s) => ({
+        keys: [...s.keys],
+        description: s.label,
+      })),
   },
   {
     id: 'codex',

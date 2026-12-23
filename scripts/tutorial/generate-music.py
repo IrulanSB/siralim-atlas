@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Original, royalty-free upbeat dark-fantasy synth bed for the Siralim Atlas tutorials.
 
 Pure numpy additive synthesis (no samples, no TTS, no copyrighted material). 108 BPM, D minor,
@@ -7,8 +7,8 @@ lead hook. Deterministic: same seed -> byte-identical WAV.
 
 Usage:
     python scripts/tutorial/generate-music.py --out "C:/Windows/Temp/opencode/video-prod/tutorial/audio"
-    python scripts/tutorial/generate-music.py --out <dir> --cuts highlight,full
-Outputs 48 kHz stereo 16-bit WAVs named music-highlight.wav (210 s) and music-full.wav (600 s).
+    python scripts/tutorial/generate-music.py --out <dir> --cuts walkthrough
+Outputs a 48 kHz stereo 16-bit WAV named music-walkthrough.wav (96 s).
 """
 from __future__ import annotations
 
@@ -27,8 +27,8 @@ BEAT = 60.0 / BPM
 BAR = 4.0 * BEAT
 S16 = BEAT / 4.0
 
-# Cut lengths mirror scripts/tutorial/timeline.config.mjs (210 s / 600 s).
-CUT_SECONDS = {"highlight": 210.0, "full": 600.0}
+# Cut length mirrors scripts/tutorial/timeline.config.mjs (96 s walkthrough).
+CUT_SECONDS = {"walkthrough": 96.0}
 
 # Note frequencies (MIDI -> Hz)
 def hz(midi: float) -> float:
@@ -452,8 +452,8 @@ def write_wav(path: str, stereo: np.ndarray) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Generate original tutorial music beds (48 kHz stereo WAV).")
-    ap.add_argument("--out", default="C:/Windows/Temp/opencode/video-prod/tutorial/audio", help="output directory")
-    ap.add_argument("--cuts", default="highlight,full", help="comma-separated cuts to render")
+    ap.add_argument("--out", default="C:/Windows/Temp/opencode/video-prod/tutorial-v4/audio", help="output directory")
+    ap.add_argument("--cuts", default="walkthrough", help="comma-separated cuts to render")
     ap.add_argument("--seed", type=int, default=20261221)
     ap.add_argument("--seconds", type=float, default=0.0, help="override duration (debug excerpt)")
     args = ap.parse_args()

@@ -3,9 +3,11 @@ import {
   createQueryMatcher, creatureHasStats, firstLetter, highlightSegments, prepareDoc, relevanceTierLabel,
 } from './codexSearch';
 import {
-  CODEX_TABS, artifactModGroup, classFilterLabel, clampPage, codexTabForDetailTab, compareCreatureSort,
-  detailTabForCodexTab, isCodexTab, isDetailTab, isDuplicateEffectText, normalizeDetailTab, orderCreatures,
-  orderTraits, paginationRange, perkRankLabel, splitSources, sourceSummary, specStamp, tierLabel, traitOwnerInfo,
+  CODEX_CATEGORIES, CODEX_TABS, artifactModGroup, categoryForCodexTab, categoryTabs, classFilterLabel,
+  clampPage, codexTabForDetailTab, compareCreatureSort, creatureStatMax, detailTabForCodexTab,
+  firstTabForCategory, isCodexCategory, isCodexTab, isDetailTab, isDuplicateEffectText, matchesRealmBand,
+  normalizeDetailTab, orderCreatures, orderTraits, paginationRange, perkRankLabel, realmBandForDepth,
+  realmBandLabel, splitSources, sourceSummary, specStamp, statBarPct, tierLabel, traitOwnerInfo,
   visibleClassFilters, type ClassFilter,
 } from './codexUtils';
 import {
@@ -369,6 +371,32 @@ describe('preference helpers', () => {
 });
 
 describe('Stage 3B Codex tabs and URL state', () => {
+  it('groups the 12 content tabs into 3 categories and pins Data separately', () => {
+    expect(CODEX_CATEGORIES.map((c) => [c.id, c.label])).toEqual([
+      ['creatures', 'Creatures'],
+      ['equipment', 'Equipment'],
+      ['world', 'World'],
+    ]);
+    expect(CODEX_CATEGORIES.map((c) => [...c.tabs])).toEqual([
+      ['creatures', 'traits', 'spells', 'relics', 'specs', 'perks'],
+      ['artifacts', 'gems', 'cards', 'materials'],
+      ['scenarios', 'reference'],
+    ]);
+    const covered = CODEX_CATEGORIES.flatMap((c) => [...c.tabs]);
+    expect(new Set(covered).size).toBe(covered.length);
+    expect([...covered].sort()).toEqual(CODEX_TABS.filter((tab) => tab !== 'data').sort());
+    expect(isCodexCategory('equipment')).toBe(true);
+    expect(isCodexCategory('data')).toBe(false);
+    expect(categoryForCodexTab('creatures')).toBe('creatures');
+    expect(categoryForCodexTab('materials')).toBe('equipment');
+    expect(categoryForCodexTab('reference')).toBe('world');
+    expect(categoryForCodexTab('data')).toBeNull();
+    expect(categoryTabs('equipment')).toEqual(['artifacts', 'gems', 'cards', 'materials']);
+    expect(firstTabForCategory('creatures')).toBe('creatures');
+    expect(firstTabForCategory('equipment')).toBe('artifacts');
+    expect(firstTabForCategory('world')).toBe('scenarios');
+  });
+
   it('has 13 tabs including Materials, Scenarios and Data with artifacts under its own id', () => {
     expect(CODEX_TABS).toHaveLength(13);
     expect(CODEX_TABS).toEqual([
@@ -409,7 +437,7 @@ describe('Stage 3B Codex tabs and URL state', () => {
     expect(materials.tab).toBe('materials');
     expect(materials.materialSource).toBe('all');
     expect(materials.materialAcquisition).toBe('all');
-    expect(materials.dataView).toBe('overview');
+    expect(materials.dataView).toBe('explorer');
 
     const scenarios = parseCodexUrl(new URLSearchParams('tab=scenarios&scCat=gate&scPolicy=proxy&scSort=depth'));
     expect(scenarios.tab).toBe('scenarios');
@@ -425,13 +453,40 @@ describe('Stage 3B Codex tabs and URL state', () => {
     expect(filters.materialSource).toBe('both');
     expect(filters.materialAcquisition).toBe('godShop');
 
-    const bad = parseCodexUrl(new URLSearchParams('tab=materials&mSrc=game+wiki&mAcq=x&scCat=x&scPolicy=x&scSort=x&dataView=x'));
+    const bad = parseCodexUrl(new URLSearchParams('tab=materials&mSrc=game+wiki&mAcq=x&scCat=x&scPolicy=x&scSort=x&dataView=x&rdBand=x&cSrc=x'));
     expect(bad.materialSource).toBe('all');
     expect(bad.materialAcquisition).toBe('all');
     expect(bad.scenarioCategory).toBe('all');
     expect(bad.scenarioPolicy).toBe('all');
     expect(bad.scenarioSort).toBe('name');
-    expect(bad.dataView).toBe('overview');
+    expect(bad.dataView).toBe('explorer');
+    expect(bad.realmBand).toBe('all');
+    expect(bad.creatureSource).toBe('all');
+  });
+
+  it('parses and writes creature family/race/realm-band/source filters + preserves dataView=explorer', () => {
+    const params = new URLSearchParams('tab=creatures&dataView=explorer&family=Abomination&race=Abomination&rdBand=30-74&cSrc=wiki&cClass=Death&cNew=1');
+    const state = parseCodexUrl(params);
+    expect(state.creatureFamily).toBe('Abomination');
+    expect(state.creatureRace).toBe('Abomination');
+    expect(state.realmBand).toBe('30-74');
+    expect(state.creatureSource).toBe('wiki');
+    expect(state.dataView).toBe('explorer');
+    writeCodexFilters(params, state);
+    expect(params.get('family')).toBe('Abomination');
+    expect(params.get('race')).toBe('Abomination');
+    expect(params.get('rdBand')).toBe('30-74');
+    expect(params.get('cSrc')).toBe('wiki');
+    expect(params.get('dataView')).toBe('explorer');
+
+    // Overview writes dataView=overview; clearing new filters removes them.
+    params.set('dataView', 'overview');
+    writeCodexFilters(params, { ...state, creatureFamily: '', creatureRace: '', realmBand: 'all', creatureSource: 'all', dataView: 'overview' });
+    expect(params.get('family')).toBeNull();
+    expect(params.get('race')).toBeNull();
+    expect(params.get('rdBand')).toBeNull();
+    expect(params.get('cSrc')).toBeNull();
+    expect(params.get('dataView')).toBe('overview');
   });
 
   it('normalizes legacy artifact deep links but keeps plain ?tab=materials on the Materials tab', () => {
@@ -449,7 +504,7 @@ describe('Stage 3B Codex tabs and URL state', () => {
   });
 
   it('writes and clears the new filter params while preserving unrelated keys', () => {
-    const params = new URLSearchParams('tab=data&dataView=explorer&mSrc=both&mAcq=godShop&scCat=gate&scPolicy=proxy&scSort=depth&utm=keep');
+    const params = new URLSearchParams('tab=data&dataView=overview&mSrc=both&mAcq=godShop&scCat=gate&scPolicy=proxy&scSort=depth&utm=keep');
     const state = parseCodexUrl(params);
     expect(state.materialSource).toBe('both');
     writeCodexFilters(params, {
@@ -468,7 +523,7 @@ describe('Stage 3B Codex tabs and URL state', () => {
     expect(params.get('scCat')).toBeNull();
     expect(params.get('scPolicy')).toBeNull();
     expect(params.get('scSort')).toBeNull();
-    expect(params.get('dataView')).toBeNull();
+    expect(params.get('dataView')).toBe('overview');
   });
 
   it('shares entries under their hosting tabs', () => {
@@ -499,5 +554,43 @@ describe('Stage 3B Codex tabs and URL state', () => {
       { tab: 'ingredients', id: 'material:x', at: 2 },
       { tab: 'scenarios', id: 'scenario:gate:4080:d1', at: 1 },
     ]);
+  });
+});
+
+describe('realm depth bands and creature stat bars', () => {
+  it('classifies and filters realm depth bands', () => {
+    expect(realmBandForDepth(null)).toBe('unknown');
+    expect(realmBandForDepth(undefined)).toBe('unknown');
+    expect(realmBandForDepth(1)).toBe('1-29');
+    expect(realmBandForDepth(29)).toBe('1-29');
+    expect(realmBandForDepth(30)).toBe('30-74');
+    expect(realmBandForDepth(74)).toBe('30-74');
+    expect(realmBandForDepth(75)).toBe('75-99');
+    expect(realmBandForDepth(99)).toBe('75-99');
+    expect(realmBandForDepth(100)).toBe('100-239');
+    expect(realmBandForDepth(239)).toBe('100-239');
+    expect(realmBandForDepth(240)).toBe('240+');
+    expect(realmBandForDepth(415)).toBe('240+');
+    expect(matchesRealmBand(64, 'all')).toBe(true);
+    expect(matchesRealmBand(null, 'all')).toBe(true);
+    expect(matchesRealmBand(null, 'unknown')).toBe(true);
+    expect(matchesRealmBand(64, 'unknown')).toBe(false);
+    expect(matchesRealmBand(64, '30-74')).toBe(true);
+    expect(matchesRealmBand(75, '30-74')).toBe(false);
+    expect(matchesRealmBand(240, '240+')).toBe(true);
+    expect(realmBandLabel('100-239')).toBe('RD 100\u2013239');
+  });
+
+  it('computes column maxes and bar percentages with a visible floor', () => {
+    const max = creatureStatMax([
+      creature({ id: 'a', name: 'A', hasStats: true, baseStats: stats({ health: 40, attack: 20, intelligence: 18, defense: 22, speed: 24, total: 124 }) }),
+      creature({ id: 'b', name: 'B', hasStats: true, baseStats: stats({ health: 30, attack: 30, intelligence: 16, defense: 20, speed: 21, total: 117 }) }),
+      creature({ id: 'c', name: 'C' }),
+    ]);
+    expect(max).toEqual({ health: 40, attack: 30, intelligence: 18, defense: 22, speed: 24, total: 124 });
+    expect(statBarPct(20, 40)).toBe(50);
+    expect(statBarPct(40, 40)).toBe(100);
+    expect(statBarPct(1, 120)).toBe(4);
+    expect(statBarPct(0, 0)).toBe(0);
   });
 });

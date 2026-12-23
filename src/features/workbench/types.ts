@@ -1,10 +1,16 @@
 import type { PartySlot, SourceClaim } from '../../lib/types';
 
-/** Which editor the main workspace shows: the Sheet (roster + docked panel) or Team rules. */
+/** Which editor the main workspace shows: the Sheet (roster + docked panel), Team rules or Setup. */
 export type ActiveSlot = number | 'team';
 
 /** Tabs inside the docked Inspector panel. */
 export type AsideTab = 'inspector' | 'advisor' | 'checks' | 'sources';
+
+/** Tabs inside the inline gear panel (replaces the old More dump). */
+export type GearTab = 'artifact' | 'nether' | 'gems' | 'notes';
+
+/** Planning tabs inside Team. */
+export type TeamTab = 'relics' | 'cards' | 'guilds' | 'notes';
 
 /** Trait slot kinds shown side-by-side on every roster row. */
 export type TraitSlotKind = 'innate' | 'fused' | 'artifact';
@@ -28,6 +34,9 @@ export type PickerRequest = (
   | { kind: 'gemProp'; slotIndex: number; gemIndex: number; propIndex: number }
   | { kind: 'netherTrait'; slotIndex: number; index: number }
   | { kind: 'netherSpell'; slotIndex: number; index: number }
+  /** Team planning pickers use the docked picker too; slotIndex is unused (0). */
+  | { kind: 'teamRelic'; slotIndex: 0; planId?: string | null }
+  | { kind: 'teamCard'; slotIndex: 0; cardSetId?: string | null }
 ) & {
   /** Optional reason from the Advisor, surfaced in the picker context banner. */
   reason?: string;

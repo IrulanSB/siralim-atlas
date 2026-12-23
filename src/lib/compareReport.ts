@@ -6,6 +6,7 @@ import type {
   SimMetrics,
   SimResult,
 } from './sim/types';
+import { bestIndicesFor, computeSharedMetrics, resolveLeaders } from './sim/metrics';
 import {
   buildCompareScenarioCsv,
   buildCompareScenarioMarkdown,
@@ -125,23 +126,7 @@ export interface LeadSummary {
   totalOutcome: number;
 }
 
-/** All indices whose finite value equals the best value; [] unless >= 2 finite values exist. */
-export function bestIndicesFor(values: (number | null | undefined)[], dir: MetricDir): number[] {
-  if (dir === 'none' || !Array.isArray(values) || values.length < 2) return [];
-  let finiteCount = 0;
-  let bestVal: number | null = null;
-  for (const v of values) {
-    if (typeof v !== 'number' || !Number.isFinite(v)) continue;
-    finiteCount += 1;
-    if (bestVal == null || (dir === 'max' ? v > bestVal : v < bestVal)) bestVal = v;
-  }
-  if (finiteCount < 2 || bestVal == null) return [];
-  const out: number[] = [];
-  values.forEach((v, i) => {
-    if (typeof v === 'number' && Number.isFinite(v) && v === bestVal) out.push(i);
-  });
-  return out;
-}
+export { bestIndicesFor };
 
 function toneForDelta(dir: MetricDir, diff: number): 'better' | 'worse' | 'same' {
   if (docmpZero(diff)) return 'same';
@@ -283,7 +268,7 @@ export function buildMetricRows(columns: CompareColumn[], opts: BuildMetricRowsO
   const expDef = isClear
     ? 'Damage credited toward clearing the encounter in the expected outcome; capped at remaining enemy HP.'
     : 'Expected damage dealt to the training dummy over the full horizon.';
-  const expDamage = damageRow((r) => r.expected.totalDamage);
+  const expDamage = damageRow((r) => computeSharedMetrics(r).damage.credited);
   push({
     key: 'exp',
     label: isClear ? 'Damage to clear' : 'Expected damage',
@@ -331,8 +316,8 @@ export function buildMetricRows(columns: CompareColumn[], opts: BuildMetricRowsO
       grade: 'outcome',
       deltaKind: 'pct',
       format: 'damage',
-      raw: rawOf((r) => r.expected.rawDamage ?? r.expected.totalDamage),
-      text: textOf((r) => fmtDamage(r.expected.rawDamage ?? r.expected.totalDamage)),
+      raw: rawOf((r) => computeSharedMetrics(r).damage.raw),
+      text: textOf((r) => fmtDamage(computeSharedMetrics(r).damage.raw)),
     });
     push({
       key: 'overkill',
@@ -343,8 +328,8 @@ export function buildMetricRows(columns: CompareColumn[], opts: BuildMetricRowsO
       grade: 'outcome',
       deltaKind: 'abs',
       format: 'number',
-      raw: rawOf((r) => r.expected.overkillDamage ?? 0),
-      text: textOf((r) => fmtDamage(r.expected.overkillDamage ?? 0)),
+      raw: rawOf((r) => computeSharedMetrics(r).damage.overkill),
+      text: textOf((r) => fmtDamage(computeSharedMetrics(r).damage.overkill)),
     });
   }
   push({
@@ -415,13 +400,13 @@ export function buildMetricRows(columns: CompareColumn[], opts: BuildMetricRowsO
     key: 'cons',
     label: 'Consistency (floor / expected)',
     group: 'reliability',
-    definition: 'Worst-case damage as a percentage of expected damage; higher means less variance.',
+    definition: 'Worst-case damage as a percentage of expected damage, capped 0-100 (shared metric module; uncapped raw ratio is available in diagnostics); higher means less variance.',
     dir: 'max',
     grade: 'outcome',
     deltaKind: 'pp',
     format: 'percent',
-    raw: rawOf((r) => Math.round((r.worst.totalDamage / Math.max(1, r.expected.totalDamage)) * 100)),
-    text: textOf((r) => `${Math.round((r.worst.totalDamage / Math.max(1, r.expected.totalDamage)) * 100)}%`),
+    raw: rawOf((r) => computeSharedMetrics(r).consistency.pct),
+    text: textOf((r) => `${computeSharedMetrics(r).consistency.pct}%`),
   });
   push({
     key: 'cov',
@@ -507,7 +492,11 @@ export function buildMetricRows(columns: CompareColumn[], opts: BuildMetricRowsO
   return drafts.map((draft) => {
     const raw = draft.raw;
     // Only outcome metrics can be "best": coverage is plan quality and info rows are neutral.
-    const bestIndices = draft.grade !== 'outcome' || draft.dir === 'none' ? [] : bestIndicesFor(raw, draft.dir);
+    // Shared tied-leader resolution returns every tied index (never only the first).
+    const leaders = draft.grade !== 'outcome' || draft.dir === 'none'
+      ? { bestIndices: [] as number[], isTie: false }
+      : resolveLeaders(raw, draft.dir);
+    const bestIndices = leaders.bestIndices;
     const finiteCount = raw.filter((v) => typeof v === 'number' && Number.isFinite(v)).length;
     const cells: MetricCell[] = cols.map((_, i) => {
       const value = raw[i] ?? null;
@@ -531,7 +520,7 @@ export function buildMetricRows(columns: CompareColumn[], opts: BuildMetricRowsO
       format: draft.format,
       cells,
       bestIndices,
-      isTie: bestIndices.length > 1,
+      isTie: bestIndices.length > 1 || leaders.isTie,
       comparable: draft.dir !== 'none' && finiteCount >= 2,
       countsTowardLeads: draft.grade === 'outcome' && draft.dir !== 'none',
     };

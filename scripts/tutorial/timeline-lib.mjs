@@ -1,6 +1,6 @@
 /**
- * Shared timeline / caption / transcript helpers used by the placeholder writer
- * and build-video.mjs. Keeps the Tutorial page data in lockstep with the MP4s.
+ * Shared timeline / caption / transcript helpers for the single walkthrough cut.
+ * Keeps the Tutorial page data in lockstep with the final MP4s.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,11 +34,10 @@ function vttTime(sec) {
   return srtTime(sec).replace(',', '.');
 }
 
-/** Soft caption cues for one cut, clipped to the recorded window of every shot. */
-export function buildCaptionCues(manifest, cutId, cutTimeline) {
+/** Soft caption cues clipped to the trimmed window of every shot. */
+export function buildCaptionCues(manifest, cutTimeline) {
   const cues = [];
-  for (let i = 0; i < cutTimeline.entries.length; i++) {
-    const entry = cutTimeline.entries[i];
+  for (const entry of cutTimeline.entries) {
     if (entry.kind !== 'shot') continue;
     const raw = manifest?.shots?.[entry.key];
     if (!raw || !Array.isArray(raw.captions)) continue;
@@ -56,7 +55,6 @@ export function buildCaptionCues(manifest, cutId, cutTimeline) {
       cues.push({ start, end, text, shotId: entry.key });
     }
   }
-  // Guard against tiny overlaps caused by rounding at shot boundaries.
   for (let i = 0; i < cues.length - 1; i++) {
     if (cues[i].end > cues[i + 1].start) cues[i].end = cues[i + 1].start;
   }
@@ -100,11 +98,11 @@ export function buildTranscript(cutTimeline, cues) {
   return out;
 }
 
-export function buildMarkdownTranscript(cutId, cut, tl, transcript, durationText) {
+export function buildMarkdownTranscript(cut, tl, transcript) {
   const lines = [];
-  lines.push(`# Siralim Atlas Tutorial — ${cut.label} (${durationText})`);
+  lines.push(`# Siralim Atlas Tutorial — Transcript`);
   lines.push('');
-  lines.push(`> ${cut.tagline}. Captions are burned in and available as soft \`.vtt\` / \`.srt\` tracks. Music only — no voice narration.`);
+  lines.push(`**${cut.label}** (${formatClock(tl.duration)}) — burned-in captions plus soft \`.vtt\` / \`.srt\` tracks. Original music bed, no voice narration.`);
   lines.push('');
   lines.push('| Chapter | Start |');
   lines.push('| --- | --- |');
@@ -114,8 +112,13 @@ export function buildMarkdownTranscript(cutId, cut, tl, transcript, durationText
     const ch = tl.chapters.find((c) => c.id === section.chapterId);
     lines.push(`## ${section.title} (${formatClock(ch?.start ?? 0)})`);
     lines.push('');
-    for (const line of section.lines) lines.push(`- \`${formatClock(line.start)}\` ${line.text}`);
-    lines.push('');
+    if (section.lines.length === 0) {
+      lines.push('_Title card — no caption lines._');
+      lines.push('');
+    } else {
+      for (const line of section.lines) lines.push(`- \`${formatClock(line.start)}\` ${line.text}`);
+      lines.push('');
+    }
   }
   return lines.join('\n');
 }
@@ -125,7 +128,7 @@ export function mediaNames(cut) {
   return {
     video: `${b}-1080p.mp4`,
     video720: `${b}-720p.mp4`,
-    poster: cut.id === 'highlight' ? 'poster-highlight.jpg' : 'poster-full.jpg',
+    poster: 'poster-walkthrough.jpg',
     captionsVtt: `${b}.en.vtt`,
     captionsSrt: `${b}.en.srt`,
   };
@@ -136,46 +139,40 @@ export function mediaNames(cut) {
  * `manifest` may be null (placeholder mode); `fileSizes` maps media file names to bytes.
  */
 export function makeTimelineJson(manifest, fileSizes = {}, opts = {}) {
+  const cutDef = CUTS.walkthrough;
   const cardRaw = {
     intro: manifest?.cards?.intro?.duration ?? CARD_RAW.intro,
     outro: manifest?.cards?.outro?.duration ?? CARD_RAW.outro,
   };
-  const cuts = {};
-  const transcripts = {};
-  for (const [cutId, cutDef] of Object.entries(CUTS)) {
-    const cutTl = computeTimeline(cutId, cardRaw);
-    const cues = buildCaptionCues(manifest, cutId, cutTl);
-    const transcript = buildTranscript(cutTl, cues);
-    const names = mediaNames({ ...cutDef, id: cutId });
-    const durationLabel = formatClock(cutTl.duration);
-    const files = {};
-    for (const f of [names.video, names.video720, names.poster, names.captionsVtt, names.captionsSrt, 'transcript.md', 'preview.gif']) {
-      if (fileSizes[f]) files[f] = fileSizes[f];
-    }
-    cuts[cutId] = {
-      id: cutId,
-      label: cutDef.label,
-      tagline: cutDef.tagline,
-      duration: cutTl.duration,
-      durationLabel,
-      video: names.video,
-      video720: names.video720,
-      poster: names.poster,
-      captionsVtt: names.captionsVtt,
-      captionsSrt: names.captionsSrt,
-      chapters: cutTl.chapters,
-      transcript,
-      files,
-    };
-    transcripts[cutId] = buildMarkdownTranscript(cutId, { ...cutDef, id: cutId, label: cutDef.label }, cutTl, transcript, durationLabel);
+  const cutTl = computeTimeline(cardRaw);
+  const cues = buildCaptionCues(manifest, cutTl);
+  const transcript = buildTranscript(cutTl, cues);
+  const names = mediaNames(cutDef);
+  const durationLabel = formatClock(cutTl.duration);
+  const files = {};
+  for (const f of [names.video, names.video720, names.poster, names.captionsVtt, names.captionsSrt, 'transcript.md']) {
+    if (fileSizes[f]) files[f] = fileSizes[f];
   }
   const data = {
-    version: 1,
+    version: 2,
     source: opts.source || 'placeholder',
     generatedAt: opts.generatedAt || new Date().toISOString(),
-    cuts,
+    id: cutDef.id,
+    label: cutDef.label,
+    tagline: cutDef.tagline,
+    duration: cutTl.duration,
+    durationLabel,
+    video: names.video,
+    video720: names.video720,
+    poster: names.poster,
+    captionsVtt: names.captionsVtt,
+    captionsSrt: names.captionsSrt,
+    chapters: cutTl.chapters,
+    transcript,
+    files,
   };
-  return { data, markdownByCut: transcripts };
+  const markdown = buildMarkdownTranscript(cutDef, cutTl, transcript);
+  return { data, markdown };
 }
 
 export function writeTimelineJson(result) {

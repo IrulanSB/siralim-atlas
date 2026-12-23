@@ -187,6 +187,16 @@ export function SpellFilterBar({
             <ChevronDown size={12} aria-hidden="true" className={moreOpen ? 'is-open' : undefined} />
           </button>
         )}
+        {activeCount > 0 && (
+          <button
+            type="button"
+            className="chip spell-filter-clear"
+            onClick={() => onSelectionChange({})}
+            aria-label={`Clear ${activeCount} active spell filter${activeCount === 1 ? '' : 's'}`}
+          >
+            Clear filters
+          </button>
+        )}
         {sort && onSortChange && sortDefs.length > 0 && (
           <label className="spell-filter-sort">
             <span className="spell-filter-sort-label">Sort</span>

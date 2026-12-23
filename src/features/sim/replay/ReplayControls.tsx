@@ -50,7 +50,7 @@ export function ReplayControls({
   const safeIndex = Math.max(0, Math.min(Math.max(0, n - 1), beatIndex));
   const beat = plan.beats[safeIndex] ?? null;
   const scrollRef = useRef<HTMLDivElement>(null);
-  const dotsRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
 
   const dense = n > 400;
@@ -59,15 +59,22 @@ export function ReplayControls({
   const turnIdx = plan.turns.findIndex((t) => safeIndex >= t.firstBeatIndex && safeIndex <= t.lastBeatIndex);
   const atStart = safeIndex <= 0;
   const atEnd = n === 0 || safeIndex >= n - 1;
-  const prevTurnDisabled = turnIdx <= 0;
-  const nextTurnDisabled = turnIdx < 0 || turnIdx >= plan.turns.length - 1;
+  const singleTurn = plan.turns.length <= 1;
+  const prevTurnDisabled = singleTurn || turnIdx <= 0;
+  const nextTurnDisabled = singleTurn || turnIdx < 0 || turnIdx >= plan.turns.length - 1;
+  const turnTitle = singleTurn
+    ? 'Single-turn run — step events with ← / →'
+    : 'Previous turn (↑)';
+  const nextTurnTitle = singleTurn
+    ? 'Single-turn run — step events with ← / →'
+    : 'Next turn (↓)';
 
-  // Keep the active dot inside the horizontally scrolled strip while playing.
+  // Keep the active beat inside the horizontally scrolled strip while playing.
   useEffect(() => {
     const scroller = scrollRef.current;
-    const dots = dotsRef.current;
-    if (!scroller || !dots || !n) return;
-    const rowWidth = dots.clientWidth;
+    const track = trackRef.current;
+    if (!scroller || !track || !n) return;
+    const rowWidth = track.clientWidth;
     if (rowWidth <= 0) return;
     const x = ((safeIndex + 0.5) / n) * rowWidth;
     const pad = Math.min(120, scroller.clientWidth * 0.25);
@@ -79,9 +86,9 @@ export function ReplayControls({
   }, [safeIndex, n]);
 
   const seekFromPointer = (clientX: number) => {
-    const dots = dotsRef.current;
-    if (!dots || !n) return;
-    const rect = dots.getBoundingClientRect();
+    const track = trackRef.current;
+    if (!track || !n) return;
+    const rect = track.getBoundingClientRect();
     if (rect.width <= 0) return;
     const ratio = Math.max(0, Math.min(0.999999, (clientX - rect.left) / rect.width));
     onSeek(Math.floor(ratio * n));
@@ -94,7 +101,7 @@ export function ReplayControls({
           <button type="button" className="replay-ctl-btn" onClick={onRestart} disabled={atStart && !playing} aria-label="Restart replay" title="Restart (Home)">
             <RotateCcw size={15} aria-hidden="true" />
           </button>
-          <button type="button" className="replay-ctl-btn" onClick={() => onStepTurn(-1)} disabled={prevTurnDisabled} aria-label="Previous turn" title="Previous turn (↑)">
+          <button type="button" className="replay-ctl-btn" onClick={() => onStepTurn(-1)} disabled={prevTurnDisabled} aria-label="Previous turn" title={turnTitle}>
             <ChevronsLeft size={16} aria-hidden="true" />
           </button>
           <button type="button" className="replay-ctl-btn" onClick={() => onStepEvent(-1)} disabled={atStart} aria-label="Previous event" title="Previous event (←)">
@@ -114,7 +121,7 @@ export function ReplayControls({
           <button type="button" className="replay-ctl-btn" onClick={() => onStepEvent(1)} disabled={atEnd} aria-label="Next event" title="Next event (→)">
             <ChevronRight size={17} aria-hidden="true" />
           </button>
-          <button type="button" className="replay-ctl-btn" onClick={() => onStepTurn(1)} disabled={nextTurnDisabled} aria-label="Next turn" title="Next turn (↓)">
+          <button type="button" className="replay-ctl-btn" onClick={() => onStepTurn(1)} disabled={nextTurnDisabled} aria-label="Next turn" title={nextTurnTitle}>
             <ChevronsRight size={16} aria-hidden="true" />
           </button>
         </div>
@@ -134,22 +141,28 @@ export function ReplayControls({
         </div>
       </div>
 
-      <div className={`replay-timeline${dense ? ' is-dense' : ''}`}>
+      <div className={`replay-timeline${dense ? ' is-dense' : ''}${singleTurn ? ' is-single-turn' : ''}`}>
         <div className="replay-tl-head">
           <span className="replay-tl-pos">
             {beat ? <>Turn <strong>{beat.turn}</strong> · Event <strong>{safeIndex + 1}</strong> / {n}</> : 'No events'}
           </span>
-          <span className="replay-tl-hint">Drag or click to scrub · Arrow keys step events (←/→) and turns (↑/↓) · Home restarts</span>
+          {singleTurn && (
+            <span className="replay-tl-hint replay-tl-single-turn">
+              1-turn clear: all {n} events resolved in Turn 1. Step events with ← / →.
+            </span>
+          )}
+          <span className={`replay-tl-hint${singleTurn ? ' is-secondary' : ''}`}>
+            Drag to scrub · ←/→ events · ↑/↓ turns
+          </span>
         </div>
         <div className="replay-tl-scroll" ref={scrollRef}>
           <div className="replay-tl-inner" style={{ minWidth: minTrackPx > 0 ? `${minTrackPx}px` : undefined }}>
-            <div className="replay-tl-bands" aria-label="Turns">
+            <div className="replay-tl-bands" aria-hidden="true">
               {plan.turns.map((t) => {
                 const count = t.beatIndices.length;
                 return (
-                  <button
+                  <span
                     key={`band-${t.turn}-${t.firstBeatIndex}`}
-                    type="button"
                     className="replay-tl-band"
                     style={{
                       left: `${(t.firstBeatIndex / Math.max(1, n)) * 100}%`,
@@ -157,18 +170,22 @@ export function ReplayControls({
                     }}
                     onClick={() => onSeek(t.firstBeatIndex)}
                     title={`Turn ${t.turn} — ${count} event${count === 1 ? '' : 's'}`}
-                    aria-label={`Jump to turn ${t.turn}, ${count} event${count === 1 ? '' : 's'}`}
                   >
                     <span>T{t.turn}</span>
-                  </button>
+                  </span>
                 );
               })}
             </div>
             <div
               className="replay-tl-dots"
-              ref={dotsRef}
-              role="group"
-              aria-label="Replay timeline events"
+              ref={trackRef}
+              role="slider"
+              tabIndex={0}
+              aria-label="Replay timeline"
+              aria-valuemin={1}
+              aria-valuemax={Math.max(1, n)}
+              aria-valuenow={n ? safeIndex + 1 : 1}
+              aria-valuetext={beat ? `Turn ${beat.turn}, event ${safeIndex + 1} of ${n}: ${beat.label}` : 'No events'}
               onPointerDown={(e) => {
                 if (e.button !== 0 || e.pointerType === 'touch') return;
                 draggingRef.current = true;
@@ -186,20 +203,15 @@ export function ReplayControls({
                 try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
               }}
               onPointerCancel={() => { draggingRef.current = false; }}
+              onClick={(e) => seekFromPointer(e.clientX)}
             >
               {plan.beats.map((b, i) => (
-                <button
+                <span
                   key={`dot-${b.seq}`}
-                  type="button"
                   className={`replay-dot ${toneClass(b.tone)}${i === safeIndex ? ' is-current' : ''}${b.approx ? ' is-approx' : ''}`}
                   style={{ left: `${((i + 0.5) / Math.max(1, n)) * 100}%` }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSeek(i);
-                  }}
-                  aria-label={`Event ${i + 1}, turn ${b.turn}: ${b.label}${b.approx ? ' (approximate modeling)' : ''}`}
-                  aria-current={i === safeIndex ? 'step' : undefined}
                   title={`Turn ${b.turn} · Event ${i + 1}: ${b.label}${b.approx ? ' · Approximate modeling' : ''}`}
+                  aria-hidden="true"
                 />
               ))}
             </div>
@@ -208,9 +220,8 @@ export function ReplayControls({
         <div className="replay-tl-legend" aria-label="Timeline legend">
           <span><i className="replay-dot is-damage" aria-hidden="true" /> Damage</span>
           <span><i className="replay-dot is-heal" aria-hidden="true" /> Heal</span>
-          <span><i className="replay-dot is-barrier" aria-hidden="true" /> Barrier</span>
           <span><i className="replay-dot is-status" aria-hidden="true" /> Status</span>
-          <span><i className="replay-dot is-neutral is-approx" aria-hidden="true" /> Approx modeling</span>
+          <span><i className="replay-dot is-neutral is-approx" aria-hidden="true" /> Approx</span>
         </div>
       </div>
     </div>

@@ -2,22 +2,28 @@
 """One-command owner tool: approve (or decline / request changes for) a Shared build submission.
 
 Approve flow (default):
-  1. Loads the submission packet from --issue N (via `gh issue view`), --packet PATH, or
-     --body-file PATH and validates it strictly against public/data (reuses approve_submission).
+  1. Loads the submission packet from --submission ID (iru-api v4 admin API), --issue N
+     (via `gh issue view`), --packet PATH, or --body-file PATH and validates it strictly
+     against public/data (reuses approve_submission).
   2. Resolves the slug/revision. `--supersedes SLUG` links this approval to a previous approved
      record (publishedRevision continues from it; revisionHistory keeps prior revisions).
   3. Computes deterministic Simulated evidence via pipeline/sim_evidence.mjs (fail-safe: aborts
      unless --skip-evidence is passed).
-  4. Captures the submission issue's GitHub reaction snapshot (counts only, never comments) via
-     `gh api repos/<repo>/issues/<N>/reactions` (zeros + warning when gh/reactions are unavailable).
+  4. Captures reactions: in backend mode from the submission's aggregate votes/reactions; in
+     legacy GitHub mode from the issue's GitHub reactions (counts only, never comments).
   5. Writes data/shared/approved/<slug>.json, rebuilds public/data/sharedBuilds.json and the
      meta.json ledger with pipeline/build_shared_library.py, validates all shards with
      pipeline/validate_data.py, and commits those three files with git (unless --no-commit).
-  6. Flips the issue status label (status:approved / status:needs-changes / status:declined)
-     and posts a standard review comment via `gh` (unless --no-gh). This script NEVER pushes
-     or deploys.
+  6. Backend mode: PATCHes the submission via the iru-api admin API (status=approved,
+     reviewer_note, reviewer, slug, evidence, revision_number, revision_history, supersedes)
+     unless --no-gh/--no-api. Legacy GitHub mode: flips the issue status label and posts a
+     review comment via `gh` (unless --no-gh). This script NEVER pushes or deploys.
+
+Backend mode requires IRU_API_URL (or --api-url) and ADMIN_TOKEN (env var, or the local fallback
+C:\\Windows\\Temp\\opencode\\iru-api\\.admin-token.txt; override with IRU_API_TOKEN_FILE).
 
 Other flows:
+  python pipeline/publish_submission.py --submission sub_abc123 --note "Tested at RD 90"
   python pipeline/publish_submission.py --issue 42 --needs-changes --note "Please add the artifact tier"
   python pipeline/publish_submission.py --issue 42 --reject --note "Not a legal build"
   python pipeline/publish_submission.py --issue 43 --slug my-build --supersedes my-build
@@ -42,10 +48,12 @@ if str(ROOT / "pipeline") not in sys.path:
 
 import approve_submission as approve  # noqa: E402
 import build_shared_library as builder  # noqa: E402
+import iru_api  # noqa: E402
 from shared_fields import (  # noqa: E402
     clean_evidence,
     issue_number_from_url,
     make_reactions,
+    reactions_from_votes,
     validate_evidence,
     validate_reactions,
 )
@@ -65,6 +73,11 @@ DEFAULT_REMOVE_LABELS = {
     "approved": ["status:pending", "status:needs-changes", "status:declined"],
     "needs-changes": ["status:pending", "status:approved", "status:declined"],
     "declined": ["status:pending", "status:approved", "status:needs-changes"],
+}
+BACKEND_STATUS = {
+    "approved": "approved",
+    "needs-changes": "needs_changes",
+    "declined": "declined",
 }
 
 
@@ -238,6 +251,31 @@ def compute_evidence(build: dict, data_dir: Path, generated_at: str | None = Non
     if problems:
         raise RuntimeError("Simulated evidence failed schema validation: " + "; ".join(problems))
     return clean_evidence(evidence)
+
+
+# ---------------------------------------------------------------------------
+# iru-api admin backend helpers (IRU_API_URL + ADMIN_TOKEN)
+# ---------------------------------------------------------------------------
+def fetch_backend_submission(submission_id: str, api_url: str | None = None) -> dict:
+    try:
+        return iru_api.fetch_submission(submission_id, base_url=api_url)
+    except iru_api.IruApiError as exc:
+        raise RuntimeError(str(exc)) from None
+
+
+def apply_backend_status(
+    submission_id: str,
+    patch: dict,
+    api_url: str | None = None,
+) -> dict:
+    try:
+        return iru_api.patch_submission(submission_id, patch, base_url=api_url)
+    except iru_api.IruApiError as exc:
+        raise RuntimeError(str(exc)) from None
+
+
+def skip_backend_mutations(args: argparse.Namespace) -> bool:
+    return bool(getattr(args, "no_gh", False) or getattr(args, "no_api", False))
 
 
 # ---------------------------------------------------------------------------
@@ -423,9 +461,60 @@ def git_commit_files(files: list[Path], message: str) -> tuple[bool, str]:
 # ---------------------------------------------------------------------------
 # Status-change flow (needs-changes / declined)
 # ---------------------------------------------------------------------------
+def _change_backend_status(args: argparse.Namespace, status: str, note: str) -> int:
+    submission_id = str(args.submission).strip()
+    reviewer = (getattr(args, "reviewer", None) or DEFAULT_REVIEWER).strip()
+    reviewer_error = approve.validate_reviewer(reviewer)
+    if reviewer_error:
+        print(f"ERROR: {reviewer_error}", file=sys.stderr)
+        return 2
+    worker_status = BACKEND_STATUS[status]
+
+    detail = None
+    author = None
+    if not args.dry_run:
+        try:
+            detail = fetch_backend_submission(submission_id, getattr(args, "api_url", None))
+        except RuntimeError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+        credit = detail.get("credit") if isinstance(detail, dict) else None
+        if isinstance(credit, str) and credit.strip():
+            author = credit.strip()
+
+    comment = build_status_comment(status, note, author=author, slug=getattr(args, "slug", None))
+    if args.dry_run:
+        print(f"Dry run — would mark submission {submission_id} as {worker_status}.")
+        for line in comment.splitlines():
+            print(f"  | {line}")
+        print("Dry run: no API changes, no files written.")
+        return 0
+
+    print(comment)
+    if skip_backend_mutations(args):
+        print(f"--no-gh/--no-api: skipped updating submission {submission_id}.")
+        print(f"Next step: PATCH status={worker_status} and reviewer_note via the admin API.")
+        return 0
+
+    patch: dict[str, Any] = {"status": worker_status, "reviewer_note": note}
+    if reviewer:
+        patch["reviewer"] = reviewer
+    slug = getattr(args, "slug", None)
+    if isinstance(slug, str) and slug.strip():
+        patch["slug"] = slug.strip()
+    try:
+        apply_backend_status(submission_id, patch, getattr(args, "api_url", None))
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    print(f"Updated submission {submission_id}: status={worker_status}; reviewer_note saved.")
+    return 0
+
+
 def change_status(args: argparse.Namespace, status: str) -> int:
-    if not args.issue:
-        print("ERROR: --reject / --needs-changes require --issue N.", file=sys.stderr)
+    submission_id = getattr(args, "submission", None)
+    if not args.issue and not submission_id:
+        print("ERROR: --reject / --needs-changes require --issue N or --submission ID.", file=sys.stderr)
         return 2
     note = (args.note or "").strip()
     if not note:
@@ -435,6 +524,8 @@ def change_status(args: argparse.Namespace, status: str) -> int:
     if note_error:
         print(f"ERROR: {note_error}", file=sys.stderr)
         return 2
+    if submission_id:
+        return _change_backend_status(args, status, note)
 
     issue = None
     current_labels: list[str] | None = None
@@ -513,14 +604,31 @@ def _load_source(args: argparse.Namespace) -> tuple[dict, int, dict | None, list
 
 
 def approve_issue(args: argparse.Namespace) -> int:
-    if not (args.issue or args.packet or args.body_file):
-        print("ERROR: provide --issue N, --packet PATH, or --body-file PATH.", file=sys.stderr)
+    submission_id = getattr(args, "submission", None)
+    if not (args.issue or submission_id or args.packet or args.body_file):
+        print(
+            "ERROR: provide --submission ID, --issue N, --packet PATH, or --body-file PATH.",
+            file=sys.stderr,
+        )
         return 2
-    try:
-        packet, packet_size, issue_meta, issue_labels, body_supersedes = _load_source(args)
-    except (OSError, ValueError, RuntimeError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
+    backend_detail: dict | None = None
+    packet: dict = {}
+    packet_size = 0
+    issue_meta: dict | None = None
+    issue_labels: list[str] | None = None
+    body_supersedes: str | None = None
+    if submission_id:
+        try:
+            backend_detail = fetch_backend_submission(submission_id, getattr(args, "api_url", None))
+        except RuntimeError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+    else:
+        try:
+            packet, packet_size, issue_meta, issue_labels, body_supersedes = _load_source(args)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
 
     data_dir = Path(args.data_dir)
     approved_dir = Path(args.approved_dir)
@@ -529,6 +637,28 @@ def approve_issue(args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError) as exc:
         print(f"ERROR: could not load Atlas data from {data_dir}: {exc}", file=sys.stderr)
         return 2
+
+    if backend_detail is not None:
+        try:
+            packet = approve.packet_from_backend_submission(backend_detail, atlas)
+            packet_size = approve.packet_compact_size(packet)
+        except (TypeError, ValueError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+        if packet_size > approve.PACKET_MAX_BYTES:
+            print(
+                f"ERROR: submission packet is too large ({packet_size} bytes; limit {approve.PACKET_MAX_BYTES} bytes).",
+                file=sys.stderr,
+            )
+            return 2
+        meta = backend_detail.get("meta") if isinstance(backend_detail.get("meta"), dict) else {}
+        extras = backend_detail.get("extras") if isinstance(backend_detail.get("extras"), dict) else {}
+        raw_supersedes = backend_detail.get("supersedes") or meta.get("supersedes") or extras.get("supersedes")
+        body_supersedes = (
+            raw_supersedes.strip() if isinstance(raw_supersedes, str) and raw_supersedes.strip() else None
+        )
+        issue_meta = None
+        issue_labels = None
 
     errors, warnings = approve.validate_packet(packet, atlas, packet_size)
     reviewer_error = approve.validate_reviewer(args.reviewer)
@@ -618,10 +748,18 @@ def approve_issue(args: argparse.Namespace) -> int:
         supersedes_value = None
 
     # --- issue number + evidence + reactions ---
+    backend_issue_number = None
+    if isinstance(backend_detail, dict):
+        backend_meta = backend_detail.get("meta") if isinstance(backend_detail.get("meta"), dict) else {}
+        backend_extras = backend_detail.get("extras") if isinstance(backend_detail.get("extras"), dict) else {}
+        raw_issue_number = backend_meta.get("issueNumber", backend_extras.get("issueNumber"))
+        if isinstance(raw_issue_number, int) and not isinstance(raw_issue_number, bool) and raw_issue_number >= 1:
+            backend_issue_number = raw_issue_number
     issue_number = None
     for candidate in (
         issue_meta.get("number") if isinstance(issue_meta, dict) else None,
         issue_number_from_url(issue_meta.get("url")) if isinstance(issue_meta, dict) else None,
+        backend_issue_number,
         issue_number_from_url(content.get("sourceUrl")),
     ):
         if isinstance(candidate, int) and not isinstance(candidate, bool) and candidate >= 1:
@@ -645,7 +783,18 @@ def approve_issue(args: argparse.Namespace) -> int:
 
     reactions = None
     reaction_warning: str | None = None
-    if issue_number is not None and not args.no_reactions:
+    if backend_detail is not None:
+        if not args.no_reactions:
+            reactions = reactions_from_votes(backend_detail.get("votes"), generated_at)
+            reaction_problems = validate_reactions(reactions)
+            if reaction_problems:
+                print(
+                    "ERROR: backend vote summary produced an invalid reactions snapshot: "
+                    + "; ".join(reaction_problems),
+                    file=sys.stderr,
+                )
+                return 1
+    elif issue_number is not None and not args.no_reactions:
         if args.no_gh:
             reactions = make_reactions({}, generated_at)
             reaction_warning = "--no-gh: reactions not fetched; stored zero counts."
@@ -654,6 +803,11 @@ def approve_issue(args: argparse.Namespace) -> int:
         if reaction_warning:
             print(f"WARN: {reaction_warning}")
 
+    backend_provenance = None
+    if backend_detail is not None:
+        backend_provenance = (
+            f"Submitted via iru-api backend review (submission {packet['submissionId']})."
+        )
     record = approve.build_approved_record(
         packet, atlas, slug, args.reviewer, args.note, issue_meta, now,
         published_revision=published_revision,
@@ -662,6 +816,7 @@ def approve_issue(args: argparse.Namespace) -> int:
         reactions=reactions,
         supersedes=supersedes_value,
         revision_history=revision_history or None,
+        provenance_note=backend_provenance,
     )
     shape_errors = approve.validate_approved_record_shape(record, slug)
     if shape_errors:
@@ -697,7 +852,10 @@ def approve_issue(args: argparse.Namespace) -> int:
             print(f"  reactions: total {reactions['total']} · net {reactions['net']:+d} (up {reactions['up']} / down {reactions['down']})")
         print(f"  would write: {target_path}")
         print(json.dumps(record, ensure_ascii=False, indent=2))
-        print("Dry run: no files written, nothing committed, no GitHub changes.")
+        if backend_detail is not None:
+            print("Dry run: no files written, nothing committed, no backend API changes.")
+        else:
+            print("Dry run: no files written, nothing committed, no GitHub changes.")
         return 0
 
     # --- write + rebuild + validate (with rollback on failure) ---
@@ -749,9 +907,45 @@ def approve_issue(args: argparse.Namespace) -> int:
             return 1
         print(f"Committed: {message}")
 
-    # --- GitHub labels + review comment ---
-    gh_warnings: list[str] = []
-    if args.no_gh:
+    # --- backend API status update / GitHub labels + review comment ---
+    if backend_detail is not None:
+        if skip_backend_mutations(args):
+            print("Skipped backend API status update (--no-gh/--no-api).")
+        else:
+            patch: dict[str, Any] = {
+                "status": "approved",
+                "reviewer": args.reviewer.strip(),
+                "slug": slug,
+                "revision_number": published_revision,
+            }
+            if isinstance(args.note, str) and args.note.strip():
+                patch["reviewer_note"] = args.note.strip()
+            if evidence is not None:
+                patch["evidence"] = evidence
+            if revision_history:
+                patch["revision_history"] = revision_history
+            if supersedes_value:
+                patch["supersedes"] = supersedes_value
+            try:
+                updated = apply_backend_status(
+                    packet["submissionId"], patch, getattr(args, "api_url", None)
+                )
+            except RuntimeError as exc:
+                print(f"ERROR: {exc}", file=sys.stderr)
+                print(
+                    "The approved record and shard were written/validated, but the backend status update "
+                    "failed; retry the PATCH or update the submission manually.",
+                    file=sys.stderr,
+                )
+                return 1
+            final_status = updated.get("status") if isinstance(updated, dict) else None
+            print(
+                f"Updated submission {packet['submissionId']}: status={final_status or 'approved'}; "
+                f"slug={slug}; reviewer note stored; evidence saved."
+            )
+            if supersedes_value:
+                print(f"  linked supersedes: {supersedes_value}")
+    elif args.no_gh:
         print("Skipped GitHub label update and review comment (--no-gh).")
     else:
         comment = build_approved_comment(
@@ -791,15 +985,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="publish_submission.py",
         description=(
-            "Owner one-command tool: validate a submission, attach Simulated evidence + GitHub reaction "
-            "snapshot, update the shared library shard, commit locally, and update labels/comments via gh. "
+            "Owner one-command tool: validate a submission, attach Simulated evidence + reactions, "
+            "update the shared library shard, commit locally, and update labels/comments via gh "
+            "or status/reviewer_note via the iru-api admin backend (--submission). "
             "Never pushes or deploys."
         ),
     )
     source = parser.add_mutually_exclusive_group(required=False)
+    source.add_argument("--submission", metavar="ID", help="Backend submission id (or slug) fetched from the iru-api admin API.")
     source.add_argument("--issue", type=int, metavar="N", help="GitHub issue number to fetch with `gh issue view`.")
     source.add_argument("--packet", metavar="PATH", help="Submission packet JSON file.")
     source.add_argument("--body-file", metavar="PATH", help="Raw markdown issue body file.")
+    parser.add_argument("--api-url", default=None, help="iru-api base URL (defaults to IRU_API_URL env).")
+    parser.add_argument("--no-api", action="store_true", help="Skip backend API status updates in --submission mode.")
     parser.add_argument("--repo", default=DEFAULT_REPO, help=f"GitHub repository (default: {DEFAULT_REPO}).")
     parser.add_argument("--reviewer", default=DEFAULT_REVIEWER, help=f"Reviewer display name (default: {DEFAULT_REVIEWER}).")
     parser.add_argument("--note", default=None, metavar="TEXT", help="Owner note stored in reviewerNote (or the explanation for --reject/--needs-changes).")

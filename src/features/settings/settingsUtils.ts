@@ -63,6 +63,20 @@ export function formatBackupDate(iso: string): string {
   }
 }
 
+/** Local `YYYY-MM-DD HH:mm` for an ISO timestamp; `Never` when missing and raw text when invalid. */
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return 'Never';
+  const time = Date.parse(iso);
+  if (!Number.isFinite(time)) return iso;
+  try {
+    const d = new Date(time);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  } catch {
+    return iso;
+  }
+}
+
 export function backupSummaryLine(summary: { builds: number; prefCount: number }): string {
   return `${pluralize(summary.builds, 'build')} · ${pluralize(summary.prefCount, 'preference')}`;
 }

@@ -1,14 +1,37 @@
 /* ==========================================================================
-   App shell (Direction C: Siralim Industrial)
-   Flat 36px sticky top bar (#101310), 34px workspace bar token, compact
-   uppercase nav links with a 2px brass underline glider, 5-item 44px mobile
-   nav, single-row compact footer, short route fade/rise.
+   App shell (v4 Siralim Industrial)
+   Flat 36px sticky top bar (#101310), 34px workspace bar token, 3-tab primary nav
+   with a 2px brass underline glider, full pinned footer, 3-tab 44px mobile nav,
+   Search + OS-aware Ctrl/⌘ K trigger at every width, and a fixed stacking budget
+   for mobile nav < job strip < palette < modal < toast.
    ========================================================================== */
+
+:root {
+  --shell-mobile-nav-h: 44px;
+  --shell-z-topbar: 60;
+  --shell-z-mobile-nav: 70;
+  --shell-z-jobstrip: 76;
+  --shell-z-palette: 97;
+  --shell-z-modal: 100;
+  --shell-z-toast: 120;
+}
+
+/* Pinned-footer shell: main grows, footer stays at the bottom of short pages. */
+.app-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+/* --- Top bar --------------------------------------------------------------- */
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 60;
+  z-index: var(--shell-z-topbar);
   height: var(--header-h);
+  flex: none;
   background: #101310;
   border-bottom: 1px solid #3a3d2c;
 }
@@ -30,13 +53,14 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: none;
   color: var(--ink);
   text-decoration: none;
-  flex: none;
   padding: 2px 4px 2px 0;
   border-radius: var(--radius-sm);
 }
 .brand:hover { text-decoration: none; color: var(--ink); }
+.brand:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 .brand-mark {
   width: 24px;
   height: 24px;
@@ -52,7 +76,7 @@
 }
 .brand:hover .brand-mark { border-color: var(--gold-bright); background: #20261f; }
 .brand-mark svg { width: 15px; height: 15px; display: block; }
-.brand-text { display: flex; flex-direction: column; line-height: 1.1; }
+.brand-text { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
 .brand-name {
   font-family: var(--font-display);
   font-size: 13px;
@@ -61,7 +85,6 @@
   white-space: nowrap;
   color: var(--ink);
 }
-.brand-sub { display: none; }
 
 /* Primary top nav + 2px brass underline glider */
 .topnav { position: relative; display: flex; align-items: center; gap: 0; height: 100%; flex-wrap: nowrap; margin-left: 2px; }
@@ -73,7 +96,7 @@
   gap: 4px;
   height: 100%;
   margin: 0;
-  padding: 0 7px;
+  padding: 0 8px;
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
@@ -89,7 +112,8 @@
 .topnav-link svg { flex: none; width: 14px; height: 14px; opacity: 0.72; transition: opacity var(--obs-d1) ease, color var(--obs-d1) ease; }
 .topnav-link:hover { color: var(--ink); text-decoration: none; }
 .topnav-link:hover svg { opacity: 1; }
-.topnav-link:active { transform: scale(0.97); }
+.topnav-link:active { background: #171b16; }
+.topnav-link:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -2px; }
 .topnav-link.is-active { color: var(--gold-bright); }
 .topnav-link.is-active svg { opacity: 1; color: var(--gold-bright); }
 
@@ -123,7 +147,7 @@
   border: 1px solid #5a5639;
   color: #d5cba8;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0;
   white-space: nowrap;
 }
@@ -136,53 +160,65 @@
   flex: none;
 }
 
-/* Topbar tools (markup in App.tsx; feature CSS also targets .topbar-tool).
-   Higher specificity keeps the search/settings buttons compact and flat. */
-.topbar-tools { display: flex; align-items: center; gap: 2px; flex: none; margin-left: 0; }
+/* Topbar tools: Search + OS-aware Ctrl/⌘ K trigger shown at all widths, plus Settings gear. */
+.topbar-tools { display: flex; align-items: center; gap: 3px; flex: none; }
 .topbar-tools .topbar-tool {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 24px;
-  min-width: 24px;
-  padding: 0 5px;
+  gap: 5px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 7px;
   flex: none;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
   line-height: 1;
-  transition: background var(--obs-d1) ease, color var(--obs-d1) ease, border-color var(--obs-d1) ease, transform 80ms ease;
+  white-space: nowrap;
+  transition: background var(--obs-d1) ease, color var(--obs-d1) ease, border-color var(--obs-d1) ease;
 }
 .topbar-tools .topbar-tool svg { width: 15px; height: 15px; flex: none; }
-.topbar-tools .topbar-tool:hover { background: rgba(192, 162, 92, 0.1); border-color: var(--obs-gold-line); color: var(--gold-bright); }
-.topbar-tools .topbar-tool:active { transform: scale(0.96); }
+.topbar-tools .topbar-tool:hover { background: #1b211c; border-color: var(--obs-gold-line); color: var(--gold-bright); }
+.topbar-tools .topbar-tool:active { background: #202720; }
 .topbar-tools .topbar-tool:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
-.topbar-tools .cmdk-trigger-hint { display: none; align-items: center; gap: 2px; }
-.topbar-tools .cmdk-trigger-hint .obs-kbd {
+.topbar-tools .topbar-tool.cmdk-trigger { padding: 0 6px 0 7px; }
+.topbar-tools .topbar-tool.topbar-settings { width: 28px; padding: 0; }
+.topbar-tools .topbar-tool.topbar-settings.is-active {
+  color: var(--gold-bright);
+  background: #1b211c;
+  border-color: var(--obs-gold-line-strong);
+}
+.cmdk-trigger-label {
+  font: 600 11px/1 var(--font-sans);
+  letter-spacing: 0.02em;
+  color: inherit;
+}
+.topbar-tools .cmdk-trigger-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 1px;
+}
+.topbar-tools .cmdk-trigger-hint .kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 16px;
-  min-width: 16px;
-  padding: 0 3px;
+  height: 18px;
+  min-width: 18px;
+  padding: 0 4px;
   border-radius: var(--radius-sm);
   border: 1px solid #3a3d2c;
   background: #151915;
   color: var(--muted);
-  font: 600 9.5px/1 var(--font-mono);
+  font: 600 11px/1 var(--font-mono);
   letter-spacing: 0;
 }
-.topbar-tools .topbar-tool:hover .cmdk-trigger-hint .obs-kbd { color: var(--gold-bright); border-color: var(--obs-gold-line); }
-@media (min-width: 1200px) {
-  .topbar-tools .cmdk-trigger-hint { display: inline-flex; }
-  .topbar-tools .topbar-tool.cmdk-trigger { padding: 0 6px 0 5px; }
-}
+.topbar-tools .topbar-tool:hover .cmdk-trigger-hint .kbd { color: var(--gold-bright); border-color: var(--obs-gold-line-strong); }
 
-.app-main { min-height: calc(100vh - var(--header-h)); position: relative; }
-
-/* Route-level entrance wrapper (inside Suspense, keyed by pathname). */
+/* --- Main + route stage ---------------------------------------------------- */
+.app-main { flex: 1 0 auto; position: relative; }
 .route-stage { position: relative; }
 /* `backwards` fill lets the transform release after the entrance animation so the
    stage never stays a containing block for position:fixed modals/drawers/toasts. */
@@ -191,57 +227,68 @@
 /* Mobile nav (default hidden) */
 .mobile-nav { display: none; }
 
-/* Footer — flat single-row bar */
+/* --- Footer — complete, wrapped disclaimer, pinned by the flex shell -------- */
 .site-footer {
   position: relative;
-  margin-top: 14px;
-  padding: 6px var(--shell-gutter);
+  flex: none;
+  margin-top: 18px;
+  padding: 8px var(--shell-gutter) 9px;
   border-top: 1px solid #3a3d2c;
   background: #101310;
 }
 .site-footer-inner {
   max-width: var(--shell-max);
-  min-height: 19px;
   margin: 0 auto;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: nowrap;
+  flex-direction: column;
+  gap: 5px;
 }
+.footer-top { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; }
+.footer-brand { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: none; }
 .site-footer .brand-mark { width: 20px; height: 20px; border-color: #5a5639; background: #161a16; }
 .site-footer .brand-mark svg { width: 12px; height: 12px; }
-.footer-brand { display: inline-flex; align-items: center; gap: 5px; flex: none; }
-.footer-title { font-family: var(--font-display); font-size: 11.5px; color: var(--ink-soft); font-weight: 700; white-space: nowrap; letter-spacing: 0.01em; }
-.footer-links { display: flex; align-items: center; gap: 10px; flex: none; white-space: nowrap; font-size: 10.5px; font-weight: 600; }
+.footer-title {
+  font-family: var(--font-display);
+  font-size: 12px;
+  color: var(--ink);
+  font-weight: 700;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+.footer-tag { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.footer-links { display: flex; align-items: center; gap: 2px 12px; flex-wrap: wrap; margin-left: auto; }
 .footer-link {
-  position: relative;
   color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
   text-decoration: none;
-  padding: 2px 0;
-  transition: color var(--obs-d1) ease;
+  padding: 3px 0;
+  border-bottom: 1px solid transparent;
+  transition: color var(--obs-d1) ease, border-color var(--obs-d1) ease;
 }
-.footer-link::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 1px;
-  background: var(--gold);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 140ms var(--obs-ease-out);
+.footer-link:hover { color: var(--gold-bright); text-decoration: none; border-bottom-color: var(--gold); }
+.footer-link:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+.footer-note {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.footer-link:hover { color: var(--gold-bright); text-decoration: none; }
-.footer-link:hover::after, .footer-link.is-active::after { transform: scaleX(1); }
-.footer-link.is-active { color: var(--gold-bright); }
-.footer-note { color: var(--faint); font-size: 10.5px; line-height: 1.3; margin: 0; min-width: 0; flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.footer-meta { display: flex; align-items: center; gap: 8px; color: var(--faint); font-size: 10.5px; text-align: right; flex: none; white-space: nowrap; }
-.footer-meta > span + span::before { content: '·'; margin-right: 6px; color: #5a5639; }
-.footer-meta strong { color: var(--ink-soft); font-weight: 600; font-family: var(--font-mono); font-size: 10.5px; }
+.footer-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.footer-meta > span + span::before { content: '·'; margin-right: 8px; color: #6a623c; }
+.footer-meta strong { color: var(--ink-soft); font-weight: 600; font-family: var(--font-mono); font-size: 11px; }
 
-/* Generic page container shared by Home / Codex / Data / Submit / Playbook. */
+/* --- Generic page container shared by Home / Codex / Data / Playbook -------- */
 .page-wrap { max-width: var(--shell-max); margin: 0 auto; padding: 0 var(--shell-gutter); }
 .page-head {
   padding: 9px 0 7px;
@@ -256,93 +303,116 @@
 .page-head h1 { font-family: var(--font-display); font-weight: 800; font-size: 19px; letter-spacing: -0.012em; }
 .page-head p { color: var(--muted); max-width: 76ch; margin-top: 2px; font-size: 11.5px; line-height: 1.4; }
 
+/* --- Toast + optimizer job strip stacking budget --------------------------- */
+.opt-jobstrip { z-index: var(--shell-z-jobstrip); }
+.opt-job-toast { z-index: 96; }
+
 @media (max-width: 1100px) {
-  .topnav-link { padding: 0 6px; font-size: 10.5px; letter-spacing: 0.035em; }
-  .site-footer-inner { gap: 10px; }
-}
-@media (max-width: 900px) {
-  .site-footer-inner { flex-wrap: wrap; gap: 2px 10px; }
-  .footer-note { white-space: normal; flex-basis: 100%; order: 3; }
-  .footer-meta { margin-left: auto; }
+  .topnav-link { padding: 0 6px; font-size: 11px; letter-spacing: 0.035em; }
 }
 
 @media (max-width: 960px) {
   .topbar-inner { padding: 0 12px; gap: 8px; }
   .topbar-meta { display: none; }
   .topnav { margin-left: auto; }
-  .topnav-link { padding: 0 6px; font-size: 10.5px; gap: 3px; }
+  .topnav-link { padding: 0 7px; gap: 3px; }
   .topnav-link svg { width: 13px; height: 13px; }
 }
 
 @media (max-width: 720px) {
+  :root { --header-h: 44px; }
+  .app-shell { padding-bottom: calc(var(--shell-mobile-nav-h) + env(safe-area-inset-bottom)); }
+  .app-shell.is-build { padding-bottom: 0; }
+
   .topbar-inner { padding: 0 10px; gap: 6px; }
-  .brand { gap: 5px; }
-  .brand-mark { width: 22px; height: 22px; }
+  .brand { gap: 5px; padding: 2px 2px 2px 0; }
+  .brand-mark { width: 24px; height: 24px; }
   .brand-mark svg { width: 14px; height: 14px; }
   .brand-name { font-size: 12.5px; }
   .topnav { display: none; }
   .topbar-meta { display: flex; margin-left: auto; }
-  .snapshot-pill { font-size: 10px; height: 20px; padding: 0 5px; gap: 4px; }
+  .snapshot-pill { font-size: 11px; height: 24px; padding: 0 6px; gap: 4px; }
+  .topbar-tools { margin-left: 0; gap: 4px; }
+  .topbar-tools .topbar-tool { height: 40px; min-width: 40px; padding: 0 8px; }
+  .topbar-tools .topbar-tool svg { width: 17px; height: 17px; }
+  .topbar-tools .topbar-tool.cmdk-trigger { padding: 0 8px 0 9px; gap: 6px; }
+  .topbar-tools .topbar-tool.topbar-settings { width: 40px; padding: 0; }
+  .cmdk-trigger-label { font-size: 11.5px; }
+  .topbar-tools .cmdk-trigger-hint .kbd { height: 20px; min-width: 20px; padding: 0 4px; font-size: 11px; }
+
   .page-wrap { padding: 0 10px; }
+
   .mobile-nav {
     display: flex;
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 70;
-    height: calc(44px + env(safe-area-inset-bottom));
+    z-index: var(--shell-z-mobile-nav);
+    height: calc(var(--shell-mobile-nav-h) + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
     background: #101310;
     border-top: 1px solid #5a5639;
   }
-  .mobile-nav-glider {
-    top: 0;
-    z-index: 2;
-    height: 2px;
-    border-radius: 0;
-  }
+  .mobile-nav-glider { top: 0; z-index: 2; height: 2px; border-radius: 0; }
   .mobile-nav-link {
     position: relative;
     z-index: 1;
     flex: 1;
     min-width: 0;
+    min-height: var(--shell-mobile-nav-h);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 1px;
     color: var(--muted);
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 600;
     line-height: 1.1;
     text-decoration: none;
     letter-spacing: 0;
-    transition: color var(--obs-d1) ease, background var(--obs-d1) ease, transform 80ms ease;
+    transition: color var(--obs-d1) ease, background var(--obs-d1) ease;
   }
-  .mobile-nav-link svg { width: 17px; height: 17px; flex: none; }
-  .mobile-nav-link:active { transform: scale(0.96); }
+  .mobile-nav-link svg { width: 18px; height: 18px; flex: none; }
+  .mobile-nav-link:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -3px; }
+  .mobile-nav-link:active { background: #171b16; }
   .mobile-nav-link:hover { color: var(--ink); text-decoration: none; }
-  .mobile-nav-link.is-active {
-    color: var(--gold-bright);
-    background: rgba(192, 162, 92, 0.07);
+  .mobile-nav-link.is-active { color: var(--gold-bright); background: #171b16; }
+
+  .site-footer { margin-top: 12px; padding: 8px 10px 9px; }
+  .footer-top { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .footer-tag { white-space: normal; }
+  .footer-links { margin-left: 0; width: 100%; gap: 0 14px; }
+  .footer-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0; font-size: 11.5px; }
+  .footer-meta { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .footer-meta > span + span::before { content: none; }
+
+  /* Toasts sit above the fixed mobile nav; a visible job strip pushes them higher. */
+  .toast {
+    bottom: calc(var(--shell-mobile-nav-h) + 10px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 16px);
+    z-index: var(--shell-z-toast);
   }
-  body { padding-bottom: 0; }
-  .site-footer { padding: 6px 10px 54px; margin-top: 12px; gap: 3px; }
-  .site-footer-inner { gap: 3px 8px; }
-  .footer-brand { flex: 1 1 auto; }
-  .footer-links { order: 0; width: 100%; flex-wrap: wrap; white-space: normal; gap: 2px 10px; padding: 1px 0; }
-  .footer-link { display: inline-flex; align-items: center; min-height: 24px; font-size: 10.5px; }
-  .footer-note { order: 0; flex-basis: 100%; white-space: normal; font-size: 10.5px; }
-  .footer-meta { order: 0; width: 100%; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; white-space: normal; }
-  .footer-meta > span + span::before { content: ''; margin: 0; }
-  .app-main:not(.is-build) { padding-bottom: 0; }
+  body.has-opt-jobstrip .toast {
+    bottom: calc(var(--shell-mobile-nav-h) + 48px + env(safe-area-inset-bottom));
+  }
 }
 
-@media (max-width: 420px) {
-  .topbar-inner { gap: 5px; }
-  .snapshot-pill { padding: 0 4px; gap: 3px; }
+@media (max-width: 600px) {
+  .topbar-meta { display: none; }
+  .topbar-tools { margin-left: auto; }
+}
+
+@media (max-width: 380px) {
+  .topbar-inner { gap: 4px; padding: 0 8px; }
+  .topbar-tools .topbar-tool.cmdk-trigger { padding: 0 6px; gap: 4px; }
   .brand-name { font-size: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topnav-glider, .mobile-nav-glider { transition: none !important; }
+  .route-stage.page-enter { animation: none !important; }
 }
 
 @media print {

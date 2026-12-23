@@ -905,6 +905,7 @@ function CandidatePoolModalInner({
             {constraintKind === 'spell' && (
               <div className="cnp-spell-filters">
                 <SpellFilterBar
+                  className="cnp-spell-filterbar"
                   selection={spellSelection}
                   onSelectionChange={setSpellSelection}
                   counts={constraintSpellFacetCounts}

@@ -1,4 +1,4 @@
-/* Shared spell filter UI (SpellFilterBar / SpellFacetChips) — Obsidian Codex */
+/* Shared spell filter UI (SpellFilterBar / SpellFacetChips) — Siralim Industrial flat tokens */
 .spell-filter-bar {
   display: flex;
   flex-direction: column;
@@ -15,38 +15,36 @@
 .spell-filter-bar .chip {
   max-width: 100%;
   min-height: 26px;
-  padding: 3px 9px;
-  border: 1px solid var(--obs-line-strong);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02));
+  height: auto;
+  padding: 2px 9px;
+  border: 1px solid #3a3d2c;
+  border-radius: var(--radius-sm);
+  background: #1a201b;
   color: var(--ink-soft);
-  font-size: 11.5px;
-  font-weight: 650;
-  line-height: 1.35;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  transition: background var(--obs-d1) ease, border-color var(--obs-d1) ease, color var(--obs-d1) ease, transform var(--obs-d1) var(--obs-ease-spring), box-shadow var(--obs-d1) ease;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  transition: background var(--obs-d1) ease, border-color var(--obs-d1) ease, color var(--obs-d1) ease;
 }
 .spell-filter-bar .chip:hover {
-  border-color: var(--obs-gold-line-strong);
-  color: var(--gold-bright);
-  background: linear-gradient(180deg, rgba(217, 181, 106, 0.16), rgba(217, 181, 106, 0.04));
-  transform: translateY(-1px);
+  border-color: #6a623c;
+  color: var(--ink);
+  background: #222a22;
 }
-.spell-filter-bar .chip:active {
-  transform: scale(0.96);
-}
+.spell-filter-bar .chip:active { transform: none; }
 .spell-filter-bar .chip.is-active {
   color: var(--gold-bright);
-  border-color: rgba(217, 181, 106, 0.5);
-  background: linear-gradient(180deg, rgba(217, 181, 106, 0.26), rgba(217, 181, 106, 0.07));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 14px -4px rgba(217, 181, 106, 0.45);
+  border-color: var(--obs-gold-line-strong);
+  background: rgba(192, 162, 92, 0.16);
 }
 .spell-filter-bar .chip:focus-visible {
   outline: 2px solid var(--gold-bright);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 .spell-filter-bar .chip-count {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   opacity: 0.85;
 }
 .spell-filter-tools {
@@ -61,14 +59,17 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: 11px;
 }
 .spell-filter-more svg {
   flex: none;
-  transition: transform var(--obs-d2) var(--obs-ease-spring);
+  transition: transform 120ms ease;
 }
-.spell-filter-more svg.is-open {
-  transform: rotate(180deg);
+.spell-filter-more svg.is-open { transform: rotate(180deg); }
+.spell-filter-clear {
+  flex: none;
+  min-height: 26px;
+  font-size: 11px;
 }
 .spell-filter-sort {
   display: inline-flex;
@@ -80,53 +81,44 @@
 }
 .spell-filter-sort-label {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--faint);
+  color: var(--muted);
   white-space: nowrap;
 }
 .spell-filter-sort .select {
   min-width: 0;
-  max-width: min(200px, 100%);
-  height: 30px;
-  padding: 3px 24px 3px 9px;
-  border-radius: 8px;
-  font-size: 11.5px;
+  max-width: min(210px, 100%);
+  height: 28px;
+  padding: 2px 24px 2px 8px;
+  border: 1px solid #3a3d2c;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-inset);
+  color: var(--ink);
+  font-size: 11px;
   line-height: 1.3;
 }
+.spell-filter-sort .select:hover { border-color: #6a623c; }
 .spell-filter-sort .select:focus-visible {
   outline: 2px solid var(--gold-bright);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 .spell-filter-panel {
   min-width: 0;
-  padding: 9px;
-  max-height: 240px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border: 1px dashed var(--obs-line-strong);
-  border-radius: 10px;
-  background: linear-gradient(180deg, #0c111a 0%, #0d121b 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  padding: 8px;
+  max-height: none;
+  overflow: visible;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
   scrollbar-width: thin;
-  scrollbar-color: rgba(217, 181, 106, 0.32) transparent;
-}
-.spell-filter-panel::-webkit-scrollbar {
-  width: 7px;
-}
-.spell-filter-panel::-webkit-scrollbar-track {
-  background: transparent;
-}
-.spell-filter-panel::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: linear-gradient(180deg, rgba(217, 181, 106, 0.36), rgba(217, 181, 106, 0.14));
 }
 .spell-facet-panel {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
 }
@@ -138,11 +130,12 @@
 }
 .spell-facet-label {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--faint);
+  color: var(--muted);
+  line-height: 1.3;
 }
 .spell-facet-options {
   display: flex;
@@ -153,8 +146,10 @@
 .spell-filter-bar .spell-facet-chip,
 .spell-filter-bar .spell-quick-chip {
   min-height: 24px;
+  height: auto;
   padding: 2px 8px;
   font-size: 11px;
+  border-radius: var(--radius-sm);
 }
 /* Spell picker recommended row reasons (used by Picker rows) */
 .picker-row.is-recommended .picker-row-why {
@@ -180,7 +175,7 @@
 .enb-spell-filterbar .select {
   width: 100%;
   min-width: 0;
-  height: 26px;
+  height: 28px;
   padding: 2px 20px 2px 6px;
   font-size: 11px;
 }
@@ -188,14 +183,27 @@
   grid-column: 1 / -1;
   justify-self: start;
   font-size: 11px;
-  padding: 2px 0;
+  min-height: 26px;
+  padding: 2px 4px;
 }
 .cnp-spell-filters {
-  margin: 4px 0 2px;
+  margin: 2px 0;
   min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #121612;
 }
 .cnp-spell-filters .spell-filter-panel {
-  max-height: 190px;
+  max-height: none;
+  overflow: visible;
+  background: var(--panel);
+}
+.cnp-spell-filters .spell-facet-panel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  align-items: start;
 }
 @media (max-width: 720px) {
   .spell-filter-sort {
@@ -206,21 +214,26 @@
     flex: 1;
     width: auto;
     max-width: none;
+    height: 30px;
   }
-  .spell-filter-panel {
-    max-height: min(34vh, 220px);
+  .spell-filter-bar .chip,
+  .spell-filter-bar .spell-facet-chip,
+  .spell-filter-bar .spell-quick-chip {
+    min-height: 30px;
+    font-size: 11.5px;
+    padding: 3px 9px;
   }
+  .spell-filter-panel { padding: 8px; }
+  .cnp-spell-filters .spell-facet-panel { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 520px) {
   .enb-spell-combo .enb-combo-list {
     width: min(320px, calc(100vw - 20px));
     max-width: calc(100vw - 20px);
   }
-  .cnp-spell-filters {
-    margin: 4px 0 2px;
-    min-width: 0;
-  }
-  .cnp-spell-filters .spell-filter-panel {
-    max-height: 190px;
-  }
+  .cnp-spell-filters { margin: 2px 0; min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spell-filter-bar .chip,
+  .spell-filter-more svg { transition: none !important; }
 }

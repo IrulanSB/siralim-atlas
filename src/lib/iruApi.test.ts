@@ -1,26 +1,45 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_ATLAS_REPO,
+  IRU_API_CACHE_PREFIX,
   IRU_API_CACHE_TTL_MS,
   IRU_PENDING_CACHE_KEY,
   atlasPendingUrl,
+  atlasSubmissionUrl,
+  atlasSubmissionVoteUrl,
+  atlasSubmissionsUrl,
   atlasVoteUrl,
+  atlasVotesByIdsUrl,
   atlasVotesUrl,
+  castAtlasVote,
+  checkAtlasHealth,
+  clearAtlasBallot,
+  clearIruApiCache,
+  fetchAtlasApprovedSubmissions,
   fetchAtlasPending,
+  fetchAtlasSubmission,
   fetchAtlasVote,
   fetchAtlasVotes,
+  fetchAtlasVotesByIds,
   fetchWithTimeout,
   getIruApiBaseUrl,
+  getIruApiConfig,
   iruPendingCacheKey,
   iruVoteCacheKey,
+  loadAtlasBallot,
   netScore,
   normalizeApiBaseUrl,
+  normalizeBackendSubmission,
   normalizeReactions,
+  normalizeSubmissionVote,
   normalizeVoteEntry,
   reactionEntries,
   reactionTotal,
+  readAtlasPendingCache,
   resetIruApiState,
   resolveApiConfigUrl,
+  saveAtlasBallot,
+  submitAtlasSubmission,
   type CacheStorage,
   type PendingPreview,
   type PendingSubmission,
@@ -702,5 +721,305 @@ describe('fetchAtlasPending', () => {
     };
     expect(pending.issueNumber).toBe(1);
     expect(iruPendingCacheKey()).toBe(IRU_PENDING_CACHE_KEY);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Backend-native submissions, voting, health and cache
+// ---------------------------------------------------------------------------
+
+const NATIVE_BASE = 'https://mock-api.test';
+
+function nativeBuild() {
+  return {
+    id: 'build_1', name: 'Native Build', createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z',
+    dataVersion: '2026-12-19', notes: '', specializationId: 'spec:evoker', party: [], perkRanks: {}, anointments: [],
+    ascensionAllSpecs: false, relics: [], cardTargets: {}, guildTargets: {},
+  } as unknown as Parameters<typeof submitAtlasSubmission>[0]['build'];
+}
+
+describe('backend submission endpoints', () => {
+  it('builds the new endpoint URLs', () => {
+    expect(atlasSubmissionsUrl(`${NATIVE_BASE}/`)).toBe(`${NATIVE_BASE}/v1/atlas/submissions`);
+    expect(atlasSubmissionsUrl(NATIVE_BASE, 'approved')).toBe(`${NATIVE_BASE}/v1/atlas/submissions?status=approved`);
+    expect(atlasSubmissionUrl(NATIVE_BASE, 'sub/1')).toBe(`${NATIVE_BASE}/v1/atlas/submissions/sub%2F1`);
+    expect(atlasSubmissionVoteUrl(NATIVE_BASE, 'sub_1')).toBe(`${NATIVE_BASE}/v1/atlas/submissions/sub_1/vote`);
+    expect(atlasVotesByIdsUrl(NATIVE_BASE, ['sub_1', 'sub_2'], true)).toBe(`${NATIVE_BASE}/v1/atlas/votes?ids=sub_1,sub_2&refresh=1`);
+  });
+
+  it('normalizes backend vote summaries with net = up - down', () => {
+    const entry = normalizeSubmissionVote({ up: 5, down: 2, net: 999, reactions: { heart: 3, rocket: 1 } }, 'sub_vote1')!;
+    expect(entry.id).toBe('sub_vote1');
+    expect(entry.up).toBe(5);
+    expect(entry.down).toBe(2);
+    expect(entry.net).toBe(3);
+    expect(entry.heart).toBe(3);
+    expect(entry.rocket).toBe(1);
+    expect(entry.issueNumber).toBeUndefined();
+    expect(normalizeSubmissionVote({ votes: { up: 1, down: 4 } }, 'sub_vote2')?.net).toBe(-3);
+    expect(normalizeSubmissionVote({ up: 1 }, undefined)).toBeNull();
+    expect(normalizeSubmissionVote(null)).toBeNull();
+  });
+
+  it('normalizes backend submission detail payloads', () => {
+    const detail = normalizeBackendSubmission({
+      submission: {
+        id: 'sub_detail01',
+        status: 'in-review',
+        slug: 'cleric-wall',
+        meta: {
+          title: 'Cleric Wall', credit: 'Author', era: 'post-story', summary: 'Summary text.', strategy: 'Strategy text.',
+          turnOrder: 'Turn order text', macros: 'Macros text', statPriorities: 'Priorities text', tags: ['tanky', 'endgame'],
+          realmDepth: 95, supersedes: 'old-wall',
+        },
+        build: nativeBuild(),
+        votes: { up: 2, down: 1, reactions: { heart: 4 } },
+        reviewerNote: 'Needs a relic tier.',
+        createdAt: '2026-12-20T10:00:00.000Z',
+        updatedAt: '2026-12-21T10:00:00.000Z',
+        publishedRevision: 2,
+      },
+    })!;
+    expect(detail.id).toBe('sub_detail01');
+    expect(detail.status).toBe('in_review');
+    expect(detail.slug).toBe('cleric-wall');
+    expect(detail.meta).toMatchObject({ title: 'Cleric Wall', credit: 'Author', era: 'post-story', realmDepth: 95, tags: ['tanky', 'endgame'], supersedes: 'old-wall' });
+    expect(detail.build?.name).toBe('Native Build');
+    expect(detail.votes).toMatchObject({ up: 2, down: 1, net: 1, heart: 4 });
+    expect(detail.reviewerNote).toBe('Needs a relic tier.');
+    expect(detail.publishedRevision).toBe(2);
+    expect(detail.preview?.title).toBe('Cleric Wall');
+    expect(detail.preview?.partyCount).toBe(0);
+    expect(normalizeBackendSubmission({ meta: { title: 'no id' } })).toBeNull();
+  });
+
+  it('submits directly with build + meta + turnstileToken and parses 201', async () => {
+    const mock = mockFetch(() => jsonResponse({
+      submission: {
+        id: 'sub_created01', status: 'in_review', slug: 'cleric-wall',
+        meta: { title: 'Cleric Wall', credit: 'Author', era: 'guilds', summary: 'Summary', strategy: 'Strategy' },
+        createdAt: '2026-12-22T12:00:00.000Z',
+      },
+    }, 201));
+    const result = await submitAtlasSubmission({
+      build: nativeBuild(),
+      meta: { title: 'Cleric Wall', credit: 'Author', era: 'guilds', summary: 'Summary', strategy: 'Strategy', tags: ['endgame'], realmDepth: 430 },
+      turnstileToken: 'tok_123',
+      supersedes: 'old-wall',
+    }, { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage: makeStorage() });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.status).toBe(201);
+      expect(result.submission.id).toBe('sub_created01');
+      expect(result.submission.status).toBe('in_review');
+      expect(result.submission.meta.era).toBe('guilds');
+    }
+    expect(mock.calls[0].url).toBe(`${NATIVE_BASE}/v1/atlas/submissions`);
+    expect(mock.calls[0].init?.method).toBe('POST');
+    const body = JSON.parse(String(mock.calls[0].init?.body));
+    expect(body.build.name).toBe('Native Build');
+    expect(body.meta).toMatchObject({ title: 'Cleric Wall', era: 'guilds', tags: ['endgame'], realmDepth: 430, supersedes: 'old-wall' });
+    expect(body.turnstileToken).toBe('tok_123');
+    expect(body.supersedes).toBe('old-wall');
+  });
+
+  it('submits without a Turnstile token when the widget is absent', async () => {
+    const mock = mockFetch(() => jsonResponse({ submission: { id: 'sub_notoken1', status: 'in_review' } }, 201));
+    const result = await submitAtlasSubmission({
+      build: nativeBuild(),
+      meta: { title: 'T', credit: 'C', era: 'story', summary: 'S', strategy: 'G' },
+    }, { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage: makeStorage() });
+    expect(result.ok).toBe(true);
+    const body = JSON.parse(String(mock.calls[0].init?.body));
+    expect(body.turnstileToken).toBe('');
+    expect('supersedes' in body).toBe(false);
+    expect('supersedes' in body.meta).toBe(false);
+  });
+
+  it('returns structured 422 errors with reasonCode and fieldErrors', async () => {
+    const mock = mockFetch(() => jsonResponse({ error: 'Validation failed', reasonCode: 'validation_failed', fieldErrors: { title: 'Title is too short.' } }, 422));
+    const result = await submitAtlasSubmission({
+      build: nativeBuild(), meta: { title: '', credit: '', era: '', summary: '', strategy: '' },
+    }, { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage: makeStorage() });
+    expect(result).toMatchObject({ ok: false, status: 422, error: 'Validation failed', reasonCode: 'validation_failed', fieldErrors: { title: 'Title is too short.' } });
+  });
+
+  it('handles network failure and disabled backend on submit', async () => {
+    const noBackend = mockFetch(() => jsonResponse({}));
+    expect(await submitAtlasSubmission({ build: nativeBuild(), meta: { title: 'T', credit: 'C', era: 'story', summary: 'S', strategy: 'G' } }, { apiBaseUrl: '', fetchImpl: noBackend.fetchImpl })).toMatchObject({ ok: false, disabled: true });
+    expect(noBackend.calls).toHaveLength(0);
+    const failing = mockFetch(() => Promise.reject(new Error('offline')));
+    expect(await submitAtlasSubmission({ build: nativeBuild(), meta: { title: 'T', credit: 'C', era: 'story', summary: 'S', strategy: 'G' } }, { apiBaseUrl: NATIVE_BASE, fetchImpl: failing.fetchImpl })).toMatchObject({ ok: false, error: 'network_error' });
+  });
+});
+
+describe('backend submission detail, votes and pending fallbacks', () => {
+  it('fetches and caches a submission detail, serving stale cache on network failure', async () => {
+    let now = 1_800_000_000_000;
+    let fail = false;
+    const mock = mockFetch(() => {
+      if (fail) return Promise.reject(new Error('offline'));
+      return jsonResponse({ submission: { id: 'sub_detail01', status: 'needs_changes', meta: { title: 'Detail Build', credit: 'A', era: 'story', summary: 'S', strategy: 'G' }, reviewerNote: 'Add relic tiers.' } });
+    });
+    const storage = makeStorage();
+    const opts = { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage, now: () => now };
+    const first = await fetchAtlasSubmission('sub_detail01', opts);
+    expect(first.ok).toBe(true);
+    if (first.ok) {
+      expect(first.data.status).toBe('needs_changes');
+      expect(first.cached).toBe(false);
+    }
+    const fromCache = await fetchAtlasSubmission('sub_detail01', opts);
+    expect(fromCache).toMatchObject({ ok: true, cached: true, stale: false });
+    expect(mock.calls).toHaveLength(1);
+
+    // Network failure after cache expiry → stale cached detail.
+    now += IRU_API_CACHE_TTL_MS + 1;
+    fail = true;
+    const stale = await fetchAtlasSubmission('sub_detail01', { ...opts });
+    expect(stale).toMatchObject({ ok: true, cached: true, stale: true });
+    if (stale.ok) expect(stale.data.reviewerNote).toBe('Add relic tiers.');
+
+    const refreshed = await fetchAtlasSubmission('sub_detail01', { ...opts, refresh: true });
+    expect(refreshed).toMatchObject({ ok: true, cached: true, stale: true });
+    expect(mock.calls).toHaveLength(3);
+  });
+
+  it('reports 404, disabled and no-cache network failures distinctly', async () => {
+    const notFound = mockFetch(() => jsonResponse({ error: 'not_found' }, 404));
+    const res = await fetchAtlasSubmission('missing', { apiBaseUrl: NATIVE_BASE, fetchImpl: notFound.fetchImpl, storage: makeStorage() });
+    expect(res).toMatchObject({ ok: false, error: 'not_found', status: 404 });
+    const disabled = await fetchAtlasSubmission('x', { apiBaseUrl: '', fetchImpl: notFound.fetchImpl });
+    expect(disabled).toMatchObject({ ok: false, error: 'disabled', disabled: true });
+    const failing = mockFetch(() => Promise.reject(new Error('down')));
+    const net = await fetchAtlasSubmission('y', { apiBaseUrl: NATIVE_BASE, fetchImpl: failing.fetchImpl, storage: makeStorage() });
+    expect(net).toMatchObject({ ok: false, error: 'network_error' });
+  });
+
+  it('normalizes backend-native pending rows and keeps stale cache available for retries', async () => {
+    let now = 1_800_000_000_000;
+    const mock = mockFetch(() => jsonResponse({
+      pending: [
+        {
+          id: 'sub_pending01', status: 'in_review', slug: null,
+          meta: { title: 'Pending Native', credit: 'Fixture Author', era: 'story', summary: 'Native summary.', strategy: 'Native strategy.', tags: ['budget'], realmDepth: 45 },
+          party: [{ creatureId: 'creature:a', fusionId: null }, { creatureId: null, fusionId: null }],
+          votes: { up: 3, down: 1, net: 2, reactions: { heart: 2 } },
+          createdAt: '2026-12-21T10:00:00.000Z',
+        },
+      ],
+      generatedAt: '2026-12-22T10:00:00.000Z',
+    }));
+    const storage = makeStorage();
+    const opts = { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage, now: () => now };
+    const result = await fetchAtlasPending(opts);
+    expect(result?.pending).toHaveLength(1);
+    const item = result!.pending[0];
+    expect(item.id).toBe('sub_pending01');
+    expect(item.submissionId).toBe('sub_pending01');
+    expect(item.issueNumber).toBeUndefined();
+    expect(item.status).toBe('in_review');
+    expect(item.author).toBe('Fixture Author');
+    expect(item.preview?.title).toBe('Pending Native');
+    expect(item.preview?.stage).toBe('story');
+    expect(item.preview?.rd).toBe(45);
+    expect(item.preview?.party?.[0]).toEqual({ creatureId: 'creature:a', fusionId: null });
+    expect(item.votes).toMatchObject({ up: 3, down: 1, net: 2, heart: 2 });
+
+    // Expire cache and fail network: fetch returns null but readAtlasPendingCache still has rows.
+    now += IRU_API_CACHE_TTL_MS + 1;
+    const failing = mockFetch(() => Promise.reject(new Error('down')));
+    expect(await fetchAtlasPending({ ...opts, fetchImpl: failing.fetchImpl })).toBeNull();
+    const cached = readAtlasPendingCache({ storage });
+    expect(cached?.pending[0].id).toBe('sub_pending01');
+    expect(cached?.cached).toBe(true);
+  });
+
+  it('fetches id-based votes and approved submissions fallback', async () => {
+    const mock = mockFetch((call) => {
+      if (call.url.includes('/v1/atlas/votes?ids=')) {
+        return jsonResponse({ votes: { sub_1: { up: 4, down: 1, net: 3, reactions: { rocket: 2 } }, sub_2: { up: 0, down: 2, net: -2 } } });
+      }
+      return jsonResponse({ submissions: [{ id: 'sub_3', slug: 'three', status: 'approved', votes: { up: 7, down: 0, reactions: { heart: 1 } } }] });
+    });
+    const storage = makeStorage();
+    const map = await fetchAtlasVotesByIds(['sub_1', 'sub_2'], { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage });
+    expect(map?.sub_1).toMatchObject({ id: 'sub_1', up: 4, down: 1, net: 3, rocket: 2 });
+    expect(map?.sub_2).toMatchObject({ id: 'sub_2', up: 0, down: 2, net: -2 });
+    expect(mock.calls[0].url).toBe(`${NATIVE_BASE}/v1/atlas/votes?ids=sub_1,sub_2`);
+
+    const approved = await fetchAtlasApprovedSubmissions({ apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl });
+    expect(approved).toHaveLength(1);
+    expect(approved?.[0]).toMatchObject({ id: 'sub_3', slug: 'three', status: 'approved' });
+    expect(approved?.[0].votes).toMatchObject({ up: 7, net: 7, heart: 1 });
+  });
+
+  it('casts votes/reactions and persists anonymous ballot state', async () => {
+    const mock = mockFetch(() => jsonResponse({
+      ballotToken: 'ballot_xyz',
+      votes: { up: 5, down: 1, net: 999, reactions: { heart: 2 } },
+    }));
+    const storage = makeStorage();
+    const res = await castAtlasVote('sub_vote01', { vote: 'up', reaction: 'heart', ballotToken: 'ballot_old', turnstileToken: 'ts_1' }, { apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl, storage });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.ballotToken).toBe('ballot_xyz');
+      expect(res.data.votes).toMatchObject({ up: 5, down: 1, net: 4, heart: 2 });
+    }
+    expect(mock.calls[0].url).toBe(`${NATIVE_BASE}/v1/atlas/submissions/sub_vote01/vote`);
+    const body = JSON.parse(String(mock.calls[0].init?.body));
+    expect(body).toEqual({ vote: 'up', reaction: 'heart', ballotToken: 'ballot_old', turnstileToken: 'ts_1' });
+
+    saveAtlasBallot('sub_vote01', { token: 'ballot_xyz', vote: 'up', reaction: 'heart' }, storage);
+    expect(loadAtlasBallot('sub_vote01', storage)).toEqual({ token: 'ballot_xyz', vote: 'up', reaction: 'heart' });
+    clearAtlasBallot('sub_vote01', storage);
+    expect(loadAtlasBallot('sub_vote01', storage)).toBeNull();
+
+    const failing = mockFetch(() => jsonResponse({ error: 'Rate limited', reasonCode: 'rate_limited' }, 429));
+    const err = await castAtlasVote('sub_vote01', { vote: null, reaction: null }, { apiBaseUrl: NATIVE_BASE, fetchImpl: failing.fetchImpl });
+    expect(err).toMatchObject({ ok: false, error: 'Rate limited', status: 429 });
+  });
+
+  it('checks health and reads turnstile site key from api-config', async () => {
+    const mock = mockFetch((call) => {
+      if (call.url.endsWith('/health')) {
+        return jsonResponse({ ok: true, service: 'iru-api', turnstileSiteKey: 'site_key_123', turnstileRequired: true });
+      }
+      return jsonResponse({ apiBaseUrl: `${NATIVE_BASE}/`, turnstileSiteKey: 'cfg_site_key' });
+    });
+    resetIruApiState();
+    const cfg = await getIruApiConfig({ fetchImpl: mock.fetchImpl, configUrl: 'https://mock.test/api-config.json' });
+    expect(cfg).toEqual({ apiBaseUrl: NATIVE_BASE, turnstileSiteKey: 'cfg_site_key' });
+    expect(await getIruApiBaseUrl({ fetchImpl: mock.fetchImpl, configUrl: 'https://mock.test/api-config.json' })).toBe(NATIVE_BASE);
+
+    const health = await checkAtlasHealth({ apiBaseUrl: NATIVE_BASE, fetchImpl: mock.fetchImpl });
+    expect(health).toMatchObject({ ok: true, apiBaseUrl: NATIVE_BASE, service: 'iru-api', turnstileSiteKey: 'site_key_123', turnstileRequired: true });
+    const healthCall = mock.calls.find((c) => c.url.endsWith('/health'));
+    expect(healthCall?.url).toBe(`${NATIVE_BASE}/health`);
+    const disabled = await checkAtlasHealth({ apiBaseUrl: '' });
+    expect(disabled).toMatchObject({ ok: false, disabled: true });
+  });
+
+  it('clears only siralim-atlas.iru.* cache keys and leaves receipts/drafts alone', () => {
+    const map = new Map<string, string>([
+      [`${IRU_API_CACHE_PREFIX}pending.v1`, '{}'],
+      [`${IRU_API_CACHE_PREFIX}votes.v1:1`, '{}'],
+      [`${IRU_API_CACHE_PREFIX}ballots.v1:sub_1`, '{}'],
+      ['siralim-atlas.submissions.v1', '[]'],
+      ['siralim-atlas.builds.v1', '{}'],
+      ['unrelated', 'keep'],
+    ]);
+    const storage: CacheStorage = {
+      getItem: (key) => map.get(key) ?? null,
+      setItem: (key, value) => { map.set(key, value); },
+      removeItem: (key) => { map.delete(key); },
+      key: (index) => Array.from(map.keys())[index] ?? null,
+      get length() { return map.size; },
+    };
+    expect(clearIruApiCache(storage)).toBe(3);
+    expect(map.has('siralim-atlas.submissions.v1')).toBe(true);
+    expect(map.has('siralim-atlas.builds.v1')).toBe(true);
+    expect(map.has('unrelated')).toBe(true);
+    expect(Array.from(map.keys()).some((key) => key.startsWith(IRU_API_CACHE_PREFIX))).toBe(false);
   });
 });

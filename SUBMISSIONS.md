@@ -1,35 +1,38 @@
-# Shared builds - submission and owner review
+# Shared builds — submission, moderation, voting and owner pipeline
 
-**Shared builds** is the owner-approved player-built library. It starts empty in every fresh snapshot (`public/data/sharedBuilds.json` has 0 builds); no builds are seeded and nothing is published automatically. The public workflow uses a GitHub issue as the review thread plus an in-app **submission packet** (format v2).
+**Shared builds** is the owner-approved player-built library. It starts empty in every fresh snapshot (`public/data/sharedBuilds.json` has 0 approved builds); no builds are seeded and nothing is published automatically. In v4 the public workflow is **backend-native**: the app posts submissions, revision targets and anonymous votes directly to the `iru-api` v4 service (`POST /v1/atlas/submissions`, `POST /v1/atlas/submissions/{id}/vote`, …), backed by Cloudflare D1. Users never need a GitHub account and are never sent to a GitHub issue. GitHub issues remain only as an **admin/legacy fallback** in the owner pipeline when no API URL is configured.
 
-1. Build or edit a Saved build in Atlas (partial parties of 1-6 creatures are allowed; empty slots must be pristine), then choose **Submit for review** from the build workspace More menu or from the build's row More menu on Home. This opens the build-context route **`/build/<id>/submit`** with the build workspace bar. The standalone `/submit` route redirects to Home.
-2. The split-screen editor has three steps - **1 Describe**, **2 Preview**, **3 Submit** - plus a right rail with **Live preview** (Public card / Reviewer snapshot) and **Checks**. The build is fixed to the saved build on this route (edit it in the workbench or go back if you need another). Step 1 collects metadata and essentials-first commentary: required **Strategy & game plan** plus Turn order, Macros and Stat priorities, followed by a collapsed **More commentary (optional)** accordion holding the remaining format-v2 fields, content warnings and optional per-slot commentary. Step 2 reviews the public submission/privacy card, readiness summary and a collapsible **Packet JSON preview** (format v2). Step 3 is the ready-state action in the Checks rail.
-3. Atlas runs client preflight (metadata, legality, party completeness, commentary caps, duplicate checks), builds a **formatVersion 2** packet, saves a **local receipt** on the device (with `buildId` and `buildHash`), copies the packet JSON to the clipboard and opens the GitHub issue form (`.github/ISSUE_TEMPLATE/submit-build.yml`, labels `submission` and `status:pending`). The button **Copy packet & open GitHub issue** stays disabled until blockers are cleared; the live preview and Checks jump to the field that needs attention.
-4. The submitter signs in to GitHub (a GitHub account is required), pastes the packet JSON into the form's **Submission packet (JSON)** field, optionally fills **Supersedes (optional)** with an existing approved slug or `submissionId` when revising an existing Shared build, checks the public-content/legality/Simulated-evidence confirmations, and creates the issue. The issue is the public review thread; its URL can be pasted back into the local receipt on the confirmation screen or from the receipt list.
-5. The owner triages on GitHub, then uses the queue helper and the one-command publisher locally:
+## Public submission flow (v4)
 
-   ```bash
-   python pipeline/submission_queue.py list --check
-   python pipeline/submission_queue.py show 42
-   python pipeline/submission_queue.py approve 42 --note "Tested at RD 90"
-   python pipeline/submission_queue.py approve 42 --slug cleric-wall-v2 --supersedes cleric-wall
-   python pipeline/submission_queue.py needs-changes 42 --note "Please add the artifact tier"
-   python pipeline/submission_queue.py reject 42 --note "Not a legal build"
-   python pipeline/submission_queue.py refresh-reactions cleric-wall
-   # or call the publisher directly:
-   python pipeline/publish_submission.py --issue 42 --reviewer IrulanSB --note "Tested at RD 90"
-   # also: --packet path/to/packet.json, --body-file issue-body.md, --dry-run, --no-commit, --no-gh,
-   # --no-reactions, --skip-evidence, --slug <slug>, --supersedes <slug>, --force
-   ```
+1. **Build or edit a Saved build** in the Workbench. Partial parties of **1–6** resolving creatures are allowed; any unfilled slot must be **pristine** (see [Quality bar and party rules](#quality-bar-and-party-rules)). Open Submit from the workspace bar **Submit** tab, the Workbench/Home build **⋯ Build actions** menu (Submit build… / Submit build for review), or a Submissions receipt's actions. The route is **`/build/<id>/submit`** with the build workspace bar; the build is fixed on this route (edit it in the Workbench or use **Edit in workbench** if you need another). `/submit` redirects to Home.
+2. **Step 1 · Describe.** Five required fields:
 
-   `pipeline/publish_submission.py` validates the packet strictly against `public/data/*.json`, computes deterministic **Simulated** evidence with `pipeline/sim_evidence.mjs` (esbuild-bundled `evaluateQuick` dummy + enemy benchmark summary, labeled Simulated), captures a reaction snapshot from the issue via `gh api repos/<repo>/issues/<N>/reactions` (counts only, never comments), writes the owner-approved input record to `data/shared/approved/<slug>.json` (including `issueNumber`, `evidence`, `reactions`, and revision linkage when supplied), rebuilds `public/data/sharedBuilds.json` and the `meta.json` ledger, validates all shards, and commits those files locally (unless `--no-commit`). It then flips the issue status label (`status:approved`, `status:needs-changes` or `status:declined`) and posts a standard review comment via `gh` (unless `--no-gh`). It never pushes or deploys. `pipeline/approve_submission.py` remains the underlying strict packet validator and packet-only writer; `pipeline/submission_queue.py` dispatches approve / needs-changes / reject to the publisher.
-6. The owner pushes the local commit/PR, then deploys separately with `npm run deploy` (no GitHub Actions or CI). The approved build appears in the **Shared** tab (Shared is always visible, with an empty state when nothing is approved). Local receipts switch from **In review** to **Approved** (with a view link) when the loaded Shared builds shard contains a matching `submissionId`; the saved build's row shows an In review or Approved status chip from the same helper.
+   | Field | Rule / UI |
+   | --- | --- |
+   | **Title** | 3–70 characters, single line |
+   | **Credit** | 2–60 characters; public display name |
+   | **Era** | Select one: Story (RD 1–64), Post-story (RD 65+), Gate of the Gods (RD 240+), Guilds (RD 415+) |
+   | **Short summary** | 20–160 characters for the public card |
+   | **Strategy & game plan** | 80–4,000 characters (plain text) |
 
-Approved builds publish with the public credit name (`author` / `credit`), reviewer display name, review/approval dates, an optional reviewer note, author commentary, optional public provenance links, tags, stage/optional tested RD, the validated canonical build, optional `issueNumber`, deterministic Simulated `evidence`, the GitHub reaction `reactions` snapshot and optional revision fields (`supersedes`, `revisionHistory`, `publishedRevision`). Approval covers legality, clarity and credit review, not a guarantee of meta strength. Edits to an approved build require a fresh review/revision; the published record stays live until the replacement is approved, rebuilt and merged. The owner may correct metadata or typos during review. A re-approval with `--force` on the same slug increments `publishedRevision`, and `--supersedes` continues the revision number and keeps prior entries in `revisionHistory`.
+   A collapsed **More detail (optional)** accordion holds **Turn order** (≤1,200), **Macros** (≤1,200), **Stat priorities** (≤800), **Realm depth** (optional tested RD 1–600) and **Tags** (up to 4 from the fixed 15-tag vocabulary). The same step has an optional **Supersedes** revision selector (see [Revisions](#revisions-and-resubmission)) with a live changed-fields diff against the selected published revision. Drafts persist per build in local storage while you edit. Nothing is public until you reach Submit.
+3. **Step 2 · Preview.** Shows the public card as readers will see it (In review preview, title, credit, era/band, realm depth, tags, summary, commentary, party strip), the locally computed **Simulated evidence** charts (deterministic engine; labeled Simulated, not an in-game measurement) and the **Checks** rail: Ready/blocker count and five checks — **Roster**, **Spec**, **Legal**, **Duplicate**, **Evidence**. Blockers jump to the field or step that needs attention; warnings are listed separately as reviewer-visible notes.
+4. **Step 3 · Submit.** Summarizes the build, era/RD, Supersedes target (if any), backend status and any warnings, then renders the Cloudflare **Turnstile** widget when the backend requires it. **Submit build** / **Submit revision vN** sends `{ build, meta, turnstileToken }` directly to `POST /v1/atlas/submissions`. The button is disabled offline/without `apiBaseUrl` (`Submissions are offline — review backend is not configured`) and whenever blockers or duplicate checks fail. The first submission returns `201` with status **In review**; no GitHub issue is opened, copied or posted.
+5. **Confirmation and receipt.** The success view shows **Submission received / In review**, the title, submission ID, submitted time, revision/supersedes details, the current reviewer note (if any), status chip, total count and actions **Open submission** (public `/shared/<slug-or-id>`), **Copy link**, **Submit another**, **Back to build**. A local receipt is saved on the device (`siralim-atlas.submissions.v1`). **Revisions:** if an approved receipt exists for this build, the page offers **Submit revision vN** and auto-selects the approved target in Supersedes unless you change it.
+6. **Review.** The receipt starts as **In review** and is refreshed from `GET /v1/atlas/submissions/{id}` when the app syncs receipts (status, reviewer note, slug). Saved rows on Home and the **Submissions** panel show **In review**, **Approved**, **Needs changes** or **Declined**; Home's Shared tab lists **Approved** builds and (when the API is configured) **In review** builds with cached support and Retry. The `/shared/<slug>` page shows approved builds publicly, and pending/in-review submissions resolve by ID or slug for their submitter/anyone holding the link (no private data or internal filter codes are returned).
+
+No GitHub sign-in, issue form, packet paste or issue URL is part of the user flow in v4. Public text fields must be plain text without HTML/script markup, control characters, emails or private contact details; everything submitted is treated as public.
+
+## Revisions and resubmission
+
+- **Supersedes** accepts an existing **approved** Shared build slug or `sub_…` id. On the Submit page the selector offers approved Shared builds (spec-matching targets first) and approved local receipts; choosing one shows the next revision number (`vN`) and a field-by-field `from → to` diff of every changed public field against the published revision. The diff is a convenience preview; the backend/publisher computes the canonical revision.
+- Revising creates a **new submission** linked to the previous one (`supersedes`), not an edit of the live record. The live Shared build remains unchanged until the revision is approved, published, rebuilt and deployed.
+- Home's **Submissions** panel and `/shared/:id` receipts expose **Resubmit revision** (`/build/<buildId>/submit?revise=<receiptId>`), **Open submission**, **Copy link** and **Remove** (local receipt only). `needs_changes` and `declined` submissions can be revised by fixing the build and submitting a new revision linked to the prior revision; `declined` also includes the reviewer's note.
+- Revision history is carried on approved records as `publishedRevision` plus optional `revisionHistory` entries (`revision`, `submissionId`, `approvedAt`, `supersedes`, `title`) and is shown on the Shared page.
 
 ## Submission packet format v2
 
-`src/lib/submissions.ts` builds and validates packets; `pipeline/approve_submission.py` validates them again on approval. **formatVersion 2** is current; legacy **formatVersion 1** packets remain accepted only for full six-creature parties using the legacy content allowlist (no v2 commentary fields). This is an abbreviated example - a real packet always has a fixed six-slot `party` array and the complete canonical fields:
+The client builds the same strict **formatVersion 2** payload used by the backend and owner pipeline (`src/lib/submissions.ts` builds/validates; `pipeline/approve_submission.py` and `pipeline/shared_fields.py` validate again on approval). Legacy **formatVersion 1** packets remain accepted only by the owner pipeline for full six-creature parties (no v2 commentary fields). Format v2 also keeps the full optional commentary set for backend/pipeline compatibility even though the v4 Describe form exposes only the five required fields plus More detail listed above. Abbreviated example (a real packet always has a fixed six-slot `party` array and the complete canonical build):
 
 ```json
 {
@@ -110,144 +113,173 @@ Approved builds publish with the public credit name (`author` / `credit`), revie
 }
 ```
 
-The example shows one filled slot and five pristine empty slots (a legal partial party in v2). In a real packet `build.party` always has a fixed six-slot array; empty slots have `creatureId: null` and pristine default gear.
-
-### Build-context Submit layout (v3.0.0)
-
-- **Route and header:** `/build/<id>/submit` opens with the build workspace bar; the page header shows **Shared builds**, `Submit: <build name>`, Back to build, Review issues and a three-step progress nav (**1 Describe**, **2 Preview**, **3 Submit**). The build is fixed and summarized at the top of Describe with **Edit in workbench**.
-- **Split-screen editor:** the main column holds the numbered panels **01 Describe the build**, **02 Preview & finalize** and the submit action; the right rail holds the live preview and Checks. Mobile stacks them.
-- **Essentials-first commentary:** Strategy (required) plus Turn order, Macros and Stat priorities sit in the open Essentials block with a live combined author-text counter. **More commentary (optional)** is a collapsed accordion containing Matchups, Weaknesses & counters, When to use, Acquisition / gate notes, Mandatory pieces, Anointment commentary, Relic commentary and Revision notes, plus Content warnings. All format-v2 fields remain available with the same limits; blank fields are omitted from the packet.
-- **Live preview:** toggles between **Public card** (as readers will see the approved build header, tags, summary, commentary and party) and **Reviewer snapshot** (reviewer-facing build/details snapshot), updating as you type.
-- **Checks rail:** Readiness (blockers jump to the field), Build (selection, party count, legality errors/warnings, spec), Metadata, Commentary and duplicate checks, plus the submit action **Copy packet & open GitHub issue** (runs preflight, saves a receipt with `buildId`/`buildHash`, copies the packet JSON, opens the issue form; a GitHub account is required to post).
-- **After submit:** a confirmation panel repeats **Open GitHub Issue** and **Copy packet again**, notes the optional Supersedes field, and shows **Submissions on this device** receipts with status derived from the loaded Shared builds shard.
-
-### Strict allowlists and safety
-
-- Top-level, `content`, `clientChecks`, `preflight`, `build`, `party` slots, `artifact`, `nether`, `gems` and `relics` keys are **strict allowlists**. Unknown/private fields (email, Discord, phone, addresses, etc.) and obsolete declaration fields are rejected. Canonical builds drop unknown fields, legacy origin flags and `isSample`.
-- **Public text only:** all public text fields (metadata, commentary, build/slot/Nether notes) reject HTML/script markup, `javascript:`/`vbscript:`, control characters and email addresses. Legacy/retired-library references and forbidden external provider references are rejected. HTML formatting is not supported; use plain text lines.
-- **Duplicates in the app:** validation blocks an exact duplicate of an approved Shared build (`duplicate-approved`) or of a local in-review receipt with a matching canonical build hash (`duplicate-in-review`). The canonical build fingerprint ignores ids, names, timestamps and notes; slot-notes differences alone do not make a build distinct. Use a revised build and a fresh submission instead of resubmitting an identical one.
-- **Duplicates on approval:** the publisher/approver rejects a duplicate `submissionId`, a duplicate title for the same specialization, and an identical canonical build payload against existing approved files and the current shard (unless overwriting the same slug with `--force`).
-- **Size:** compact UTF-8 packet JSON max **131,072 bytes (128 KB)**. Packets are intentionally plain JSON with no embedded images/files.
-
-### Quality bar and party rules
-
-- Party: **1-6 resolving creatures** in the fixed six-slot array (format v2). Format v1 legacy packets require exactly **6 resolving creatures**.
-- **0 legality errors** required; warnings are allowed, shown to the reviewer and listed by the approval CLI. `clientChecks.preflight.errors` must be 0 and `clientChecks.preflight.creatures` must equal the number of resolving party creatures (1-6 for v2, 6 for v1). `warnings` and optional `info` must be non-negative integers.
-- Every empty slot must be **pristine**: `creatureId: null`; no fusion (`fusionId` blank), no artifact trait, no notes, artifact is absent or default (typeId null, tier 1, extraUpgrade false, blank stat/trick/spell slots), Nether disabled/rarity 0/blank targets/extraGemSlots 0/blank note, and gems are empty defaults (spellId null, tier 1, blank propertyIds). Slots with a null creature but any gear, gems, notes, Nether or fusion content are rejected.
-- **Relic bearers** must point to a slot containing a resolving creature. Missing/invalid bearers, duplicates and legality issues are validated against the current snapshot rules (specialization/perks, Anointment caps including Royal Highborn, Relic uniqueness/bearer/rank, artifact type/tier/slots/materials, Nether limits, Spell Gem tiers/properties/class and slot counts, trait stacking warnings, card/guild targets).
-- `build.notes` in the packet is limited to 2,000 characters and validated as public text, but the approved public record's `notes` are generated from approval/provenance metadata; author build notes are not carried over. Keep author strategy in **strategy**/commentary. Per-slot commentary lives in `build.party[i].notes` and is preserved (max 500 characters per slot); Nether notes are max 500 characters.
+The example shows one filled slot and five pristine empty slots (a legal partial party in v2). Format v2 packets from the API are reconstructed from the stored `build` + `meta`/`extras`; `supersedes` may be passed as a slug or `sub_…` id.
 
 ### Metadata limits
 
 | Field | Rule |
 | --- | --- |
-| `title` | 3-70 chars, required, single line |
-| `credit` | 2-60 chars, required public credit name |
-| `stage` | Required: `story` (RD 1-64), `post-story` (RD 65+), `gotg` (RD 240+), `guilds` (RD 415+) |
-| `rd` | Optional integer 1-600 (tested Realm Depth) or null |
-| `tags` | <= 4 unique tags from the fixed vocabulary |
-| `summary` | 20-160 chars, required |
-| `strategy` | 80-4,000 chars, required |
-| `plannerUrl` | Optional; must be `https://berated-bert.github.io/siralim-planner/...`; <= 500 chars; provenance only (never decoded) |
-| `sourceUrl` | Optional public `https://` URL (video/post/guide); <= 500 chars; provenance only |
-| `experimental` | Optional boolean (flags the build; auto-fill skips experimental builds while clean ones exist) |
-| `contentWarnings` | Optional list of up to 10 lines, each 1-200 chars; omit when unused |
+| `title` | 3–70 chars, required, single line |
+| `credit` | 2–60 chars, required public credit name |
+| `stage` | Required: `story` (RD 1–64), `post-story` (RD 65+), `gotg` (RD 240+), `guilds` (RD 415+) |
+| `rd` | Optional integer 1–600 (tested Realm Depth) or null; `meta.realmDepth` is also accepted (API: 1–600) |
+| `tags` | ≤ 4 unique tags from the fixed vocabulary (API: each ≤ 40 chars) |
+| `summary` | 20–160 chars, required |
+| `strategy` | 80–4,000 chars, required |
+| `plannerUrl` | Optional; must be `https://berated-bert.github.io/siralim-planner/...`; ≤ 500 chars; provenance only (never decoded) |
+| `sourceUrl` | Optional public `https://` URL; ≤ 500 chars; provenance only |
+| `experimental` | Optional boolean |
+| `contentWarnings` | Optional list of up to 10 lines, each 1–200 chars; omit when unused |
 
 **Tag vocabulary** (max 4, unique): `beginner-friendly`, `budget`, `no-relics`, `endgame`, `boss-killer`, `speed-farm`, `auto-battler`, `tanky`, `glass-cannon`, `combo`, `low-apm`, `high-apm`, `realm-push`, `experimental`, `thematic`.
 
 ### Optional commentary fields and limits
 
-All fields are optional in the packet; when present they must be non-empty plain text within limits. Compared with v1, v2 adds these fields (plus `contentWarnings`):
-
-| Key | Label | Chars (min-max) |
+| Key | Label | Chars (min–max) |
 | --- | --- | --- |
-| `turnOrder` | Opening & turn order | 1-1,200 |
-| `macros` | Macros & combos | 1-1,200 |
-| `statPriorities` | Priorities (stats, perks & gear) | 1-800 |
-| `matchups` | Matchups | 1-800 |
-| `weakness` | Weaknesses & counters | 1-600 |
-| `whenToUse` | When to use | 1-500 |
-| `gate` | Acquisition / gate notes | 1-800 |
-| `mandatory` | Mandatory pieces | 1-800 |
-| `anointNotes` | Anointment commentary | 1-800 |
-| `relicNotes` | Relic commentary | 1-800 |
-| `changelog` | Revision notes | 1-400 |
-| `contentWarnings` | Content warnings (list of lines) | up to 10 x 1-200 |
+| `turnOrder` | Opening & turn order | 1–1,200 |
+| `macros` | Macros & combos | 1–1,200 |
+| `statPriorities` | Priorities (stats, perks & gear) | 1–800 |
+| `matchups` | Matchups | 1–800 |
+| `weakness` | Weaknesses & counters | 1–600 |
+| `whenToUse` | When to use | 1–500 |
+| `gate` | Acquisition / gate notes | 1–800 |
+| `mandatory` | Mandatory pieces | 1–800 |
+| `anointNotes` | Anointment commentary | 1–800 |
+| `relicNotes` | Relic commentary | 1–800 |
+| `changelog` | Revision notes | 1–400 |
+| `contentWarnings` | Content warnings (list of lines) | up to 10 × 1–200 |
 
-**Combined commentary cap:** `strategy` + all optional commentary fields + all `contentWarnings` lines must total **<= 12,000 characters**. This is separate from per-slot commentary (up to 500 chars per slot).
+**Combined commentary cap:** `strategy` + all optional commentary fields + all `contentWarnings` lines must total **≤ 12,000 characters**. Per-slot commentary (`build.party[i].notes`) is separate (max 500 chars per slot); Nether notes are max 500 characters. `build.notes` is limited to 2,000 chars and validated as public text, but approved public records generate their own notes/provenance; author guidance belongs in `strategy`/commentary.
 
-### Source decoding
+### Strict allowlists and safety
 
-`resolveSubmissionSource` accepts a Saved build or pastes of an Atlas `SA1...` share code, an Atlas `#/import/SA1...` / `?code=` share link, or an exported Atlas JSON build. It rejects external planner links and other URLs with a pointer to the optional provenance fields. On the build-context route the saved build is fixed, so the Share/import code is only needed for older standalone submission flows.
+- Top-level, `content`, `clientChecks`, `preflight`, `build`, party slots, `artifact`, `nether`, `gems` and `relics` keys are **strict allowlists**. Unknown/private fields (email, Discord, phone, addresses, etc.) and obsolete declaration fields are rejected. Canonical builds drop unknown fields, legacy origin flags and `isSample`.
+- **Public text only:** all public text fields (metadata, commentary, build/slot/Nether notes) reject HTML/script markup, `javascript:`/`vbscript:`, control characters and email addresses. Legacy/retired-library references and forbidden external provider references are rejected. Use plain text; HTML formatting is not supported.
+- **Packet size:** compact UTF-8 packet JSON max **131,072 bytes (128 KB)**; the API request body cap is **160 KB** and the `build` object is capped at **131,072 bytes**. Packets are plain JSON with no embedded images/files. The API PATCH body cap is 64 KB and vote bodies are capped at 4 KB.
+- **API source decoding:** `resolveSubmissionSource` accepts a saved build or pastes of an Atlas `SA1...` share code, `#/import/SA1...` / `?code=` share link, or exported Atlas JSON build; external planner links are rejected with a pointer to optional provenance fields. On the build-context route the saved build is fixed.
 
-## Issue template expectation
+### Quality bar and party rules
 
-- Template path: `.github/ISSUE_TEMPLATE/submit-build.yml`.
-- Labels: `submission`, `status:pending` (maintainers flip status labels to `status:needs-changes`, `status:approved`, `status:declined`).
-- Form fields: **`submission_packet`** textarea (label "Submission packet (JSON)", rendered as JSON), optional **`supersedes`** input (existing approved slug or `sub_...` id), required **`confirmations`** checkboxes (public content/no private details, 0 legality errors and unchanged packet, understands manual publication with Simulated evidence and reaction snapshot), and optional **`review_thread_notes`** textarea for reviewer context only.
-- Issue-form URL: `https://github.com/IrulanSB/siralim-atlas/issues/new?template=submit-build.yml&title=...&labels=submission,status:pending`.
-- `pipeline/approve_submission.py` and `publish_submission.py` extract the packet from: a raw packet file, a `### Submission packet` GitHub form section (plain or fenced JSON), any fenced ` ```json ` / `~~~json ` block, `<submission_packet>...</submission_packet>` tags, or the whole issue body. The template placeholder matches format v2 (`"formatVersion": 2`). `supersedes` is read from the issue form field or passed via `--supersedes`.
-- Issues and packets are public - never include private contact details or personal information.
+- **Party:** 1–6 resolving creatures in the fixed six-slot array (format v2). Format v1 legacy packets require exactly 6 resolving creatures.
+- **Legality:** 0 legality errors required; warnings are allowed and shown to the reviewer. `clientChecks.preflight.errors` must be 0 and `clientChecks.preflight.creatures` must equal the number of resolving party creatures; `warnings`/optional `info` are non-negative integers.
+- **Pristine empty slots:** `creatureId: null`; no fusion (`fusionId` blank), no artifact trait, no notes; artifact absent or default (typeId null, tier 1, extraUpgrade false, blank stat/trick/spell slots); Nether disabled/rarity 0/blank targets/extraGemSlots 0/blank note; gems empty defaults (spellId null, tier 1, blank propertyIds). Any gear, gems, notes, Nether or fusion on a null-creature slot is rejected.
+- **Relic bearers** must point to a slot containing a resolving creature. Missing/invalid bearers, duplicates and legality issues are validated against the current snapshot rules (spec/perks, Anointment caps including Royal Highborn, Relic uniqueness/bearer/rank, artifact type/tier/slots/materials, Nether limits, Spell Gem tiers/properties/class and slot counts, trait stacking warnings, card/guild targets).
+- **Duplicates in the app:** validation blocks an exact duplicate of an approved Shared build (`duplicate-approved`) or of a local in-review receipt with a matching canonical build hash (`duplicate-in-review`). The canonical build fingerprint ignores ids, names, timestamps and notes; slot-note differences alone do not make a build distinct. Change the build before submitting.
+- **Duplicates on the backend:** D1 enforces a unique `build_hash`; a repeat returns **409 `duplicate_submission`**. (Revisions with `supersedes` are linked deliberately.)
+- **Duplicates on approval:** the publisher/approver rejects a duplicate `submissionId`, a duplicate title for the same specialization, and an identical canonical build payload against existing approved files and the current shard (unless overwriting the same slug with `--force`).
 
-## Local storage
+## Public Shared page, voting and statuses
 
-- Local receipts: `siralim-atlas.submissions.v1` - `{ id (submissionId), title, slugHint, buildId?, buildHash?, createdAt, issueUrl?, status? }` (max 100 receipts; malformed storage ignored safely). `buildHash` is the short canonical build fingerprint used to block duplicates of in-review submissions. Receipt status is derived by matching `submissionId` against `AppData.sharedBuilds.builds`; it flips to Approved when the approved shard is loaded. Saved rows use `savedSubmissionStatuses` / `submissionStatusForSavedBuild` to show **In review** or **Approved** chips for the originating `buildId`.
-- Draft metadata (kept while editing the Describe form, including remembered credit name, commentary fields, contentWarnings and slot-note overlay): `siralim-atlas.submit-draft.v1` (no build payload, no private contact fields).
-- Reusable exports from `src/features/submit/SubmitPage.tsx`: `useSubmissionReceipts`, `SubmissionReceiptList`, `SubmissionReceipts` (for Home or other pages).
+`/shared/:slug` is a full page (in-app; pending submissions resolve by `sub_…` id or slug). It shows hero badges (**Approved** or current status, revision, Experimental, Snapshot/Saved copy), title, public credit, spec/stage/RD/tags, summary, strategy and commentary, party loadout and team setup, **Simulated evidence** charts (computed by the same deterministic engine; labeled Simulated), **Community votes**, revision timeline, a collapsed **Details & sources** section and **Save a copy** / **Copy link**. Offline or on API failure it shows the snapshot/cached state with Retry.
 
-## Owner pipeline details
+Statuses: `pending` (clean, waiting for first review), `in_review` (publicly **In review**; includes held/suspicious submissions with an internal `held=1` flag), `approved`, `needs_changes`, `declined`. Admin-only fields (`filterReasonCodes`, `held`, full build/meta) are never returned by public endpoints.
 
-### One-command publisher: `pipeline/publish_submission.py`
+### Anonymous voting and reactions (backend-native)
 
-- Sources: `--issue N` (fetch via `gh issue view`), `--packet PATH` or `--body-file PATH` (mutually exclusive). `--repo` defaults to `IrulanSB/siralim-atlas`; `--reviewer` defaults to `IrulanSB`.
-- Flags: `--note TEXT` (stored as public `reviewerNote` on approval, or required explanation for `--reject` / `--needs-changes`), `--slug` (lowercase kebab-case <= 80; default generated from `<spec> <title>` or `title`), `--supersedes SLUG` (existing approved slug or submissionId; continues revision and keeps history), `--force` (overwrite same slug after re-review; increments `publishedRevision`), `--reject` / `--needs-changes` (mutually exclusive with approval; require `--issue` and `--note`), `--skip-evidence`, `--no-reactions`, `--no-gh`, `--no-commit`, `--dry-run`, plus hidden test helpers `--data-dir`, `--approved-dir`, `--generated-at`.
-- Approve steps: validate packet (allowlists, size, public text/contact/HTML rules, commentary bounds/cap, partial-party pristine rules and relic bearers, complete build legality) -> resolve slug/revision/supersedes -> compute Simulated evidence via `pipeline/sim_evidence.mjs` (fail-safe: aborts unless `--skip-evidence`) -> capture issue reaction snapshot via `gh api --paginate --slurp repos/<repo>/issues/<N>/reactions?per_page=100` (zeros + warning if unavailable; `--no-reactions`/`--no-gh` stores zeros as configured) -> write `data/shared/approved/<slug>.json` -> rebuild `public/data/sharedBuilds.json` and `meta.json` ledger via `pipeline/build_shared_library.py` -> run `pipeline/validate_data.py` -> `git add`/commit the three files (unless `--no-commit`; rolls files back on failure) -> flip the issue's `status:*` label via `gh issue edit` and post a standard review comment via `gh issue comment` (unless `--no-gh`).
-- Standard review comment: the approval comment summarizes the approved slug/title, reviewer/note, Simulated evidence (coverage, dummy/enemy metrics, normalized score when present, with a Simulated disclaimer that it is a deterministic model estimate and not an in-game measurement), the captured GitHub reaction snapshot (`capturedAt`, total, net, up/down and other reactions), and the manual publication/deploy note. `--needs-changes` / `--reject` posts the reviewer's explanation plus the new status and next-step guidance. Comments are posted only to the issue thread; votes continue to come from reactions only.
-- Status actions: `--needs-changes` flips to `status:needs-changes`; `--reject` flips to `status:declined`; both require `--issue` and `--note`, post a standard comment, and never touch published data. Never pushes or deploys.
-- Legacy validator/writer: `pipeline/approve_submission.py` still handles `--packet`/`--body-file`/`--issue` with `--slug`, `--force`, `--dry-run`, `--reviewer`, `--note`, and is reused by both `publish_submission.py` and `submission_queue.py` for strict packet validation. It writes the approved input without the evidence/reaction/revision additions.
+- **Writes:** `POST /v1/atlas/submissions/{id}/vote` with `{ vote: "up"|"down"|null, reaction?: "heart"|"laugh"|"hooray"|"confused"|"rocket"|"eyes"|null, ballotToken?, turnstileToken? }`; an optional separate `POST …/reaction` sets/changes the reaction. Only `pending`, `in_review` and `approved` submissions are votable (otherwise `409`). One ballot per submission (upsert by `submission_id + ballot_id`), changeable/removable; optional one reaction per ballot, aggregate counts only.
+- **Ballot token:** the first vote requires Turnstile and the Worker returns an HMAC-SHA256 token `v1.<16-byte hex ballot id>.<sig>` (key from `BALLOT_SECRET`, falling back to `ADMIN_TOKEN`/`TURNSTILE_SECRET`). The app stores it per submission (`siralim-atlas.iru.ballots.v1:<id>`); subsequent changes send `ballotToken` (or `X-Ballot-Token`). Invalid token → `401 invalid_ballot`. No accounts, cookies or emails; the token is an opaque device ballot id, not identity.
+- **Reads:** `GET /v1/atlas/votes?ids={id1},{id2}` (max 100 ids; legacy `?issues=` still supported), `GET /v1/atlas/submissions/{id}/votes` and `GET /v1/atlas/votes/summary?ids=…` return aggregate `up`, `down`, six reaction counts, `total` and `net` (plus the caller's own ballot when a valid token is supplied). The v4 UI shows net/up/down, total, breakdown of all six reactions, the ballot's own state, source (live/snapshot), captured time and Retry/error notes. There are **no GitHub-reaction voting controls or GitHub-account instructions anywhere in the user flow**.
+- **Fallback:** when `public/api-config.json` has an empty/invalid `apiBaseUrl` (or the API is unreachable), the app makes no vote writes, displays cached/committed snapshot aggregates and, if a previously approved record carries a legacy `reactions` snapshot, displays it labeled as a snapshot. The PWA remains fully usable offline.
+- **Rate limits (D1, hashed keys):** vote mutations 120/hour per IP; first-ballot attempts 10/10 min + 30/day per IP and 60/hour per ballot; submit attempts 10/10 min + 60/day per IP. Client IP is used only for Turnstile verification and rate-limit hashing; raw IPs/user-agents are not stored in D1 tables. See [docs/BACKEND.md](docs/BACKEND.md) for all endpoints, schema and security.
 
-### Queue helper: `pipeline/submission_queue.py`
+### Local storage
 
-- `list [--check] [--json] [--limit N]` - lists open issues with labels `submission` + `status:pending`; `--check` fetches each body and prints preflight status; `--json` prints raw `gh` JSON; `--limit` defaults to 30.
-- `show N` - fetch/validate an issue packet and print its summary/preflight.
-- `approve N [--note ...] [extra publish flags...]` - dispatches to `publish_submission.py --issue N` with forwarded flags (e.g. `--slug`, `--supersedes`, `--dry-run`, `--no-gh`).
-- `needs-changes N --note TEXT [--dry-run] [--no-gh]` and `reject N --note TEXT [--dry-run] [--no-gh]` - dispatch status changes.
-- `refresh-reactions [SLUG] [--repo ...] [--dry-run] [--no-commit]` - re-captures reaction snapshots for one approved record or all approved records that have an `issueNumber`, writes/validates/rebuilds, and commits unless `--no-commit` (never pushes/deploys).
+- **Receipts:** `siralim-atlas.submissions.v1` → `{ id (submissionId), title, slugHint, slug?, buildId?, buildHash?, createdAt, revision?, supersedes?, reviewerNote?, status?, updatedAt?, snapshot? }` (max 100; malformed data ignored safely). Status starts `in-review`; `syncReceiptsWithBackend` refreshes status/reviewer note/slug from `GET /v1/atlas/submissions/{id}` (up to 12 per call) and never deletes a receipt just because the backend lacks it. An approved Shared build in the loaded shard also wins as `approved`.
+- **Drafts:** `siralim-atlas.submit-drafts.v2` stores per-build Describe drafts (no build payload); `siralim-atlas.submit-draft.v1` remains read for single-draft fallback. Backup export includes submission drafts and receipts under the local-preference namespaces (except API caches and session data); see [USAGE.md](docs/USAGE.md#settings-hub).
+- **Ballots and API caches:** ballot tokens live under `siralim-atlas.iru.ballots.v1:<id>`; API response caches live under `siralim-atlas.iru.*`; both are excluded from Settings backups, and Clear cached community data removes them.
 
-### Approved record schema additions (`pipeline/shared_fields.py`)
+## Moderation and content filter
 
-All fields are optional on approved inputs and the public shard; records written before these fields existed remain valid and are never required to add them. `pipeline/approve_submission.py`, `pipeline/build_shared_library.py` and `pipeline/validate_data.py` share the same validators/normalizers.
+The public `POST /v1/atlas/submissions` handler (`src/atlas.ts` + `src/filter.ts`) runs deterministic checks with no AI/network calls:
 
-| Field | Shape / rules |
-| --- | --- |
-| `issueNumber` | Optional positive integer (submission GitHub issue number) in approved input and public record; reactions carry over by this number |
-| `evidence` | Optional object, max 4096 compact bytes: `kind: "simulated"`, `generatedAt` ISO-8601 (<= 40 chars), `dataVersion` non-empty string, `coverage { exact, approx, unmodeled, exactPct, approxPct, modeledPct, unmodeledPct }` (non-negative ints; percentages 0-100 consistent with tier counts), `dummy { expectedDamage, ttkTurns (number or null), speed, consistencyPct }`, `enemy { survivabilityPct, control, reliabilityPct, ttkTurns, enemyHpRemainingPct? }`, optional `score` 0-100 and `assumptionsCount` non-negative int. Deterministic engine estimates only; labels use Simulated wording, never a game measurement |
-| `reactions` | Optional object, max 2048 compact bytes: counts for `up`, `down`, `heart`, `laugh`, `hooray`, `confused`, `rocket`, `eyes` (each non-negative int <= 1e9), `total` (sum of all eight), `net` (`up - down`), `capturedAt` ISO-8601. Counts are GitHub issue reactions only, never comments |
-| `supersedes` | Optional string <= 120 chars referencing a prior approved slug or submission id; must not reference the record's own slug/submissionId |
-| `revisionHistory` | Optional list up to 20 entries, max 8192 bytes; each entry requires `revision` and allows only `revision`, `submissionId`, `approvedAt`, `supersedes`, `title`; revisions must be consistent with `publishedRevision` |
-| `publishedRevision` | Already required integer >= 1; incremented by `--force` or by continuing a `--supersedes` chain |
+- **Turnstile** verification is mandatory: if `TURNSTILE_SECRET` is not configured the Worker returns `503 turnstile_unavailable`; a failed/invalid token → `403 turnstile_failed`. Payload validation errors return `400`; duplicate `build_hash` → `409 duplicate_submission`.
+- **Deterministic filter** scans all public free-text fields (title, credit, era, summary, strategy, optional commentary, tags, content warnings, build name/notes, slot/Nether notes). It normalizes Unicode NFKC, strips zero-width/bidi/control characters, collapses whitespace, folds homoglyphs and common leet substitutions, and runs heuristics for links/domains, emails, phones, social handles, repeated characters, excessive caps, emoji and length limits against the bundled LDNOOBW lexicon (CC BY 4.0, attribution in [NOTICE.md](NOTICE.md)) plus repeat-collapse rules.
+  - **Severe** reasons (`lexicon_match`, `excessive_links`, `contact_spam`) → **422 `content_rejected`** with a generic message; matched terms are never echoed, logged or stored.
+  - **Suspicious** reasons (`links_present`, `contact_info`, `excessive_caps`, `repeated_characters`, `excessive_emoji`, `length_limit`, `excessive_length`, or non-severe lexicon hits) → stored with status **`in_review`**, `held=1` and admin-only `filter_reason_codes`; the public response is a normal `201` (the submitter sees In review).
+  - **Clean** → status **`pending`**.
+- **Admin-only fields:** reason codes, held flag, full detail and reviewer notes are exposed only via `/v1/admin/*` endpoints protected by `ADMIN_TOKEN`. Public detail/pending feeds return bounded previews without builds, internal flags or reason codes.
+- **Owner actions:** list queue by status, inspect, publish/approve (with note/evidence/slug), request changes, decline, delete, merge duplicate votes/submissions, rebuild cache. `needs_changes` and `declined` are set with an optional explanation stored as `reviewer_note` and displayed on the receipt/Shared page; deletes remove votes/reactions; merging copies votes/reactions into the target and deletes the source.
 
-`public/data/sharedBuilds.json` includes these optional fields on approved records. `pipeline/validate_data.py` honors the `SIRALIM_ATLAS_DATA_DIR` environment variable (default `public/data`) so tests/CI-like local runs can validate an alternate data directory without editing files.
+## Owner pipeline
 
-### Builder and validator behavior
+### Backend admin mode (v4, default when configured)
 
-- `pipeline/build_shared_library.py` reads only `data/shared/approved/*.json` and public data, canonicalizes the public record (`id: shared:<slug>`, `build.id: shared-<slug>`, build name, slot ids `ssl-<slug>-N`, relic plan ids `srl-<slug>-N`, timestamps/dataVersion, recomputed extras, generated notes/provenance), sorts by slug and rejects the whole batch on any invalid record. The shard timestamp is deterministic (latest `approvedAt`, or snapshot date when empty). It never reads raw/pending/private submissions.
-- `pipeline/approve_submission.py` / `publish_submission.py` reject duplicate `submissionId`, duplicate title for the same specialization and duplicate canonical build payload against existing approved files and the current shard (unless overwriting the same slug with `--force`). Warnings do not block; errors reject without writing.
-- After an approval commit, push the branch/PR and deploy separately with `npm run deploy` (see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)). No GitHub Actions or CI runs any of this.
+Set `IRU_API_URL` (e.g. `https://iru-api.iru-api.workers.dev`) or pass `--api-url` to route queue/publisher calls through the iru-api v4 admin API. Admin auth uses `ADMIN_TOKEN` from the environment; for local development `pipeline/iru_api.py` falls back to reading the token file `C:\Windows\Temp\opencode\iru-api\.admin-token.txt` (override the path with `IRU_API_TOKEN_FILE`; legacy alias `IRU_API_ADMIN_TOKEN_FILE`). The token is sent as `Authorization: Bearer …` and is never printed or stored in output. `pipeline/iru_api.py` exposes the shared HTTP client used by both scripts.
 
-## Public display, voting and revisions
+```bash
+export IRU_API_URL=https://iru-api.iru-api.workers.dev
+# env ADMIN_TOKEN=...  (or local fallback token file)
+python pipeline/submission_queue.py list --check
+python pipeline/submission_queue.py list --status held
+python pipeline/submission_queue.py list --status all --limit 50 --json
+python pipeline/submission_queue.py show sub_abc123
+python pipeline/submission_queue.py approve sub_abc123 --note "Tested at RD 90"
+python pipeline/submission_queue.py approve sub_abc123 --slug cleric-wall-v2 --supersedes cleric-wall
+python pipeline/submission_queue.py needs-changes sub_abc123 --note "Please add the artifact tier"
+python pipeline/submission_queue.py reject sub_abc123 --note "Not a legal build"
+python pipeline/submission_queue.py delete sub_abc123
+python pipeline/submission_queue.py merge sub_dup --target sub_keep
+python pipeline/publish_submission.py --submission sub_abc123 --reviewer IrulanSB --note "Tested at RD 90"
+```
 
-Each Shared build entry carries an **Approved build** badge, "Reviewed & approved by `<reviewer>`" with date and optional reviewer note, public credit, stage, optional tested RD, tags, summary, strategy, commentary, content warnings when present, party count (**Partial party - N/6 creatures** when fewer than six), optional **Revision N** badge/history, and provenance links when provided. The detail modal shows the complete canonical plan, **Community votes** section (net/up/down, breakdown of all eight reactions, source snapshot/live, captured time, **Vote on GitHub** and **Refresh votes**), **Simulated summary** (coverage tiers + dummy/enemy metrics + score/assumptions, labeled Simulated - a deterministic model estimate, not an in-game measurement), revision details, provenance and actions **Save a copy**, **Save & open Edit**, **Save & open Numbers**, **Save & open Playbook**. Copies remember the Shared origin (`originSharedId`) and approval is not a meta-strength guarantee.
+Exact flags and behavior:
 
-Votes are GitHub reactions on the submission issue only: `+1` (up) adds +1, `-1` (down) subtracts 1, `net = up - down`; comments never count. Pending submissions returned by the optional backend `/v1/atlas/pending` appear under **In review** in the Shared tab (newest first, max 40, with Refresh, stale-cache indicator, preview title/spec/stage/party/votes/tags, detail modal and **Vote on GitHub**). Pending votes carry into the approved record via the same `issueNumber`; approval stores a snapshot in `reactions`. The app merges live counts over the shard snapshot using the optional `iru-api` Worker (one-hour API cache and one-hour local cache; `refresh=1` bypasses caches; failures fall back to snapshot/offline). With `public/api-config.json` left empty the app makes no community API calls and shows only bundled snapshot data.
+- **`pipeline/submission_queue.py`** (`--api-url URL` global/target option; `--repo` accepted for legacy mode):
+  - `list [--status pending|in_review|held|needs_changes|declined|approved|all] [--limit N] [--offset N] [--check] [--json]` — API mode calls `GET /v1/admin/queue`; `--limit` defaults to 30 (API max 200); `--status` defaults to `pending`; `--check` runs local preflight on each returned submission's reconstructed packet; `--json` prints the raw queue JSON.
+  - `show ID|ISSUE` — API mode fetches admin detail and prints submission metadata + packet preflight summary; legacy mode fetches the GitHub issue.
+  - `approve ID|ISSUE [extra publisher flags]` — API mode dispatches to `publish_submission.py --submission ID` (plus `--note`, `--slug`, `--supersedes`, `--force`, `--dry-run`, `--no-gh`, `--api-url`, etc.); legacy mode dispatches `--issue N`.
+  - `needs-changes ID|ISSUE --note TEXT [--dry-run] [--no-gh] [--repo] [--api-url]` and `reject ID|ISSUE --note TEXT [--dry-run] [--no-gh] [--repo] [--api-url]` — `--note` is required; API mode PATCHes `status: needs_changes`/`declined` with `reviewer_note` and `reviewer`; dry-run makes no HTTP calls.
+  - `delete ID [--dry-run] [--api-url]` — `DELETE /v1/admin/submissions/{id}` (API mode only).
+  - `merge SOURCE --target TARGET [--dry-run] [--api-url]` — `POST /v1/admin/submissions/{source}/merge` with `{ "targetId": TARGET }` (API mode only).
+  - `refresh-reactions [SLUG] [--repo] [--dry-run] [--no-commit]` — legacy GitHub mode only; re-captures GitHub reaction snapshots for one/all approved records with an `issueNumber`.
+  - Hidden test helpers: `--data-dir`, `--offset`.
+- **`pipeline/publish_submission.py`** — one-command approve/publish or status change. Exactly one source: `--submission ID` (admin API detail; id or slug), `--issue N` (legacy `gh issue view`), `--packet PATH`, or `--body-file PATH`. Other flags: `--api-url URL`, `--no-api` (skip backend PATCH), `--no-gh` (skip legacy GitHub actions), `--repo` (default `IrulanSB/siralim-atlas`), `--reviewer` (default `IrulanSB`), `--note TEXT`, `--slug`, `--force`, `--supersedes`, `--reject`, `--needs-changes`, `--skip-evidence`, `--no-reactions`, `--no-commit`, `--dry-run`; hidden test helpers `--data-dir`, `--approved-dir`, `--generated-at`.
+  - **Approve flow:** validate packet strictly (allowlists, size, public text/contact/HTML rules, commentary bounds/cap, partial-party pristine rules and relic bearers, complete build legality) → resolve slug/revision/supersedes → compute deterministic **Simulated** evidence with `pipeline/sim_evidence.mjs` (aborts on failure unless `--skip-evidence`) → capture reaction snapshot (API mode: aggregate `votes`/`reactions` from the admin detail; legacy mode: GitHub issue reactions counts only, never comments; skip with `--no-reactions`) → write `data/shared/approved/<slug>.json` → rebuild `public/data/sharedBuilds.json` and `meta.json` via `pipeline/build_shared_library.py` → run `pipeline/validate_data.py` → `git add`/`git commit` those three files locally (unless `--no-commit`; rolls files back on failure) → PATCH `/v1/admin/submissions/{id}` with `status: "approved"`, `reviewer`, `reviewer_note`, `slug`, `evidence`, `revision_number`, `revision_history` (when revising) and `supersedes` (unless `--no-api`/`--no-gh`); legacy mode flips labels `status:approved` and posts the review comment. Never pushes or deploys.
+  - **Dry run:** fetches/validates + computes evidence only; no writes, no PATCH, no git, no comments.
+  - **Status actions:** `--submission/--issue` with `--needs-changes` or `--reject` (+ required `--note`) PATCHes `status` (`needs_changes`/`declined`), `reviewer_note` and `reviewer`; legacy mode edits labels/comments. Never touches published data.
+  - **Review comment / summary (legacy mode; API mode prints a local summary):** slug/title, reviewer/note, Simulated evidence (coverage, dummy/enemy metrics, score when present, with a Simulated disclaimer that it is a deterministic model estimate, not an in-game measurement), reaction snapshot (`capturedAt`, total, net, up/down and other reactions) and a manual publication/deploy note.
+- **`pipeline/approve_submission.py`** — legacy strict validator/packet writer: `--packet PATH | --issue N | --body-file PATH` plus `--repo`, `--reviewer`, `--note`, `--slug`, `--dry-run`, `--force`. Writes one approved input record (no evidence/reactions/revision additions, no commit/rebuild/push). `packet_from_backend_submission()` converts admin detail to a format-v2 packet for both CLI tools; provenance note records `Submitted via iru-api backend review (submission <id>).`
+- **Legacy GitHub mode** activates only when neither `IRU_API_URL` nor `--api-url` is set. It uses `gh issue list/view/edit/comment` and `gh api` reactions on issues labeled `submission` + `status:pending` (template `.github/ISSUE_TEMPLATE/submit-build.yml`). This is an admin/legacy fallback; the v4 in-app user flow never creates or links GitHub issues.
+- **`pipeline/shared_fields.py`** validates optional approved-record fields shared by approver/builder/validator:
+
+  | Field | Shape / rules |
+  | --- | --- |
+  | `issueNumber` | Optional positive integer (legacy GitHub submission issue) |
+  | `evidence` | Optional object, max 4,096 compact bytes: `kind: "simulated"`, `generatedAt` ISO-8601 (≤40 chars), `dataVersion`, `coverage { exact, approx, unmodeled, exactPct, approxPct, modeledPct, unmodeledPct }` (consistent 0–100 percentages), `dummy { expectedDamage, ttkTurns, speed, consistencyPct }`, `enemy { survivabilityPct, control, reliabilityPct, ttkTurns, enemyHpRemainingPct? }`, optional `score` 0–100 and `assumptionsCount`. Deterministic estimates only; never labeled as a game measurement |
+  | `reactions` | Optional object, max 2,048 compact bytes: counts for `up`, `down`, `heart`, `laugh`, `hooray`, `confused`, `rocket`, `eyes` (non-negative ints ≤1e9), `total` (sum), `net` (`up - down`), `capturedAt` ISO-8601. Legacy GitHub reaction counts only, never comments |
+  | `supersedes` | Optional string ≤120 chars referencing a prior approved slug or submission id; must not reference the record's own slug/submissionId |
+  | `revisionHistory` | Optional list ≤20 entries / 8,192 bytes; each allows only `revision`, `submissionId`, `approvedAt`, `supersedes`, `title`; consistent with `publishedRevision` |
+  | `publishedRevision` | Required integer ≥1; incremented by `--force` or by continuing a `--supersedes` chain |
+
+- **`pipeline/build_shared_library.py`** reads only `data/shared/approved/*.json` and public data, canonicalizes the public record (`id: shared:<slug>`, `build.id: shared-<slug>`, slot ids `ssl-<slug>-N`, relic plan ids `srl-<slug>-N`, timestamps/dataVersion, regenerated notes/provenance), sorts by slug and rejects the whole batch on any invalid record. The shard timestamp is deterministic (latest `approvedAt`, or the snapshot date when empty). It never reads pending/private/raw data.
+- **`pipeline/sim_evidence.mjs`** takes `--build <path|-> [--data-dir DIR] [--generated-at ISO] [--pretty]` and prints the deterministic Simulated summary used for `evidence`.
+- **Publishing comes after review, not with it:** after a local approval commit, review/deploy separately with `npm run deploy` (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)). Nothing in the pipeline pushes, deploys or runs in GitHub Actions/CI.
+
+### Admin API endpoints used by tooling
+
+All admin routes require `Authorization: Bearer <ADMIN_TOKEN>` (or `X-Admin-Token`), compared in constant time; `ADMIN_TOKEN` unset → `503 admin_unavailable`, wrong token → `401 unauthorized`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/v1/admin/queue?status=pending\|in_review\|held\|needs_changes\|declined\|approved\|all&limit=&offset=` | Queue counts + submissions (default status `all`; limit default 50, max 200; `held=1` rows are returned under `held`) |
+| `GET` | `/v1/admin/submissions/{id}` | Admin detail: build, meta, extras, votes, `held`, `filterReasonCodes` (id or slug) |
+| `PATCH` | `/v1/admin/submissions/{id}` | Update status, reviewer_note/reviewerNote, reviewer, slug, evidence, revision_number/revisionNumber, revision_history/revisionHistory, supersedes, held, filter_reason_codes/filterReasonCodes, clear_filter_reasons; invalidates pending+approved feed caches |
+| `DELETE` | `/v1/admin/submissions/{id}` | Delete submission with its votes/reactions |
+| `POST` | `/v1/admin/submissions/{id}/merge` | `{ targetId }` (or `{ sourceId }`/`{ into }` variants) copies votes/reactions to the target and deletes the source |
+| `POST` | `/v1/admin/rebuild-cache` | Force pending + approved KV feed writes |
+| `GET` | `/v1/admin/stats` | Queue/table stats |
+
+Public endpoints are documented in [docs/BACKEND.md](docs/BACKEND.md).
 
 ## Tests
 
-- `src/lib/submissions.test.ts` - packet validation/build, v2 partial parties and pristine slots, commentary fields/bounds/combined cap, content warnings, plain text/contact/HTML rules, URLs and planner provenance, source decoding, issue URL/formatting, slug/receipt helpers with `buildId`/`buildHash`, duplicate blocking, receipt persistence/approved matching, packet size caps. `src/lib/iruApi.test.ts` covers the backend client, cache TTL, normalization and graceful failure.
-- `pipeline/test_approve_submission.py` - **40 tests**: packet extraction, strict allowlists, v2 partial-party acceptance and legacy v1 six-creature requirement, null-slot content and relic-bearer rejection, commentary bounds/cap, build legality/warnings, approval CLI dry-run/write/duplicate/force/slug, revision increment, issue fetch, duplicate title/payload rules, record shape and builder compatibility.
-- `pipeline/test_build_shared_library.py` - **13 tests**: record normalization, strict allowlists/lengths, partial-party and commentary mapping, optional shared fields (`issueNumber`, `evidence`, `reactions`, `supersedes`, `revisionHistory`), deterministic rebuild, whole-batch failure and validator checks for direct shard edits.
-- `pipeline/test_publish_submission.py` - **7 tests**: one-command approval/decline/needs-changes flows, evidence failure safety, reaction snapshot handling, supersedes/revision history, dry-run/no-commit/no-gh, file rollback and commit/label/comment commands.
-- `pipeline/test_sim_evidence.py` - **2 tests**: deterministic `evaluateQuick` Simulated evidence shape, coverage/percent rounding and validation against `shared_fields`.
-- `pipeline/test_submission_queue.py` - **7 tests**: queue listing/preflight display, show, approve dispatch, needs-changes/reject dispatch, reaction refresh and JSON/limit handling.
-- `pipeline/test_extract_icons.py` - **15 tests** for the icon extractor (game-install decode check skipped when the game install is absent).
-- Full suite: **1,269 Vitest tests across 94 files**; Python pipeline tests total **84** (40 + 13 + 15 + 7 + 2 + 7, documented in `docs/DATA.md`). `npm run data` validates `Validated 6609 records across 10 shards + 0 shared builds + 708 scenarios`. Browser smoke checks live in `scripts/smoke.mjs` (`npm run smoke`); there is no CI.
+- `src/lib/submissions.test.ts`, `src/features/submit/SubmitPage.test.ts` — packet build/validation, v2 partial parties and pristine slots, commentary bounds/cap, public text/contact rules, URLs/provenance, source decoding, slug/receipts, duplicate blocking, revisions/supersedes diff, Turnstile-aware submit flow, draft/receipt persistence.
+- `src/lib/iruApi.test.ts`, `src/lib/communitySync.test.ts`, `src/features/home/SharedBuildPage.test.ts`, `src/features/home/HomePage.test.ts` — backend client, caches, receipt sync, Shared page voting/reactions/revisions, Home segments/menus.
+- `pipeline/test_approve_submission.py` — **40 tests**: packet extraction, strict allowlists, v2 partial parties, legacy v1 six-creature requirement, null-slot/relic-bearer rejection, commentary bounds/cap, legality, CLI dry-run/write, duplicate/force/slug, revision increment, issue fetch, record shape.
+- `pipeline/test_build_shared_library.py` — **13 tests**: normalization, allowlists/lengths, optional fields, deterministic rebuild, whole-batch failure, validator checks.
+- `pipeline/test_publish_submission.py` — **11 tests**: approve/decline/needs-changes, evidence safety, reaction snapshots, supersedes/revision history, dry-run/no-commit/no-gh, rollback, backend `--submission` paths.
+- `pipeline/test_sim_evidence.py` — **2 tests**: deterministic evidence shape and validation against `shared_fields`.
+- `pipeline/test_submission_queue.py` — **10 tests**: API-mode list/check/show/approve/status/delete/merge dispatch and legacy queue behavior.
+- `pipeline/test_iru_api.py` — **8 tests**: admin client auth/query/body/error handling (never leaks token), local token-file fallback, backend detail → packet conversion, vote-summary → reaction snapshot.
+- Full suite at v4.0.0: **1,576 Vitest tests across 122 files**; **123 Python tests** (`approve_submission` 40, `build_shared_library` 13, `extract_animations` 11, `extract_icons` 15, `extract_sprites` 13, `iru_api` 8, `publish_submission` 11, `sim_evidence` 2, `submission_queue` 10); `npm run data` validates `Validated 6609 records across 10 shards + 0 shared builds + 1003 scenarios`; browser smoke suite 23 checks; optional backend `iru-api` 140 tests. There is no CI.

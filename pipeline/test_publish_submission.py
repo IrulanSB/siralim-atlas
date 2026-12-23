@@ -28,6 +28,7 @@ if str(PIPELINE_DIR) not in sys.path:
 import approve_submission as approve  # noqa: E402
 import publish_submission as publish  # noqa: E402
 import shared_fields  # noqa: E402
+import test_iru_api as api_test  # noqa: E402
 
 STRATEGY = (
     "Open with the Cleric shield buffs, keep the party topped up, and let the fused attackers "
@@ -533,6 +534,303 @@ class TestStatusFlows(PublishTestBase):
         self.assertEqual(snap["net"], 2)
         self.assertEqual(snap["laugh"], 0)
         self.assertEqual(shared_fields.validate_reactions(snap), [])
+
+
+class TestBackendApiApprove(PublishTestBase):
+    VOTES = {
+        "up": 2, "down": 1, "heart": 1, "laugh": 0, "hooray": 0, "confused": 0,
+        "rocket": 1, "eyes": 0,
+        "reactions": {"heart": 1, "laugh": 0, "hooray": 0, "confused": 0, "rocket": 1, "eyes": 0},
+        "total": 5, "net": 1, "capturedAt": "2026-12-22T00:00:00Z", "stale": False,
+    }
+
+    def _detail(self, packet, **overrides):
+        detail = api_test.packet_to_backend_detail(self.atlas, packet, votes=dict(self.VOTES))
+        detail.update(overrides)
+        return detail
+
+    def test_backend_submission_approval_end_to_end(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            data_dir, approved_dir = self.make_env(tmpdir)
+            packet = self.make_packet(submission_id="sub_pubtest0042", title="Cleric Angel Wall")
+            detail = self._detail(packet)
+            fake = api_test.FakeUrlopen([
+                (200, {"ok": True, "submission": detail}),
+                (200, {"ok": True, "submission": {**detail, "status": "approved"}}),
+            ])
+            runner = FakeRunner(real_fallback=True)
+            with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+                 mock.patch("urllib.request.urlopen", fake), \
+                 mock.patch.object(publish, "run_command", runner):
+                code, out, err = self.run_publish([
+                    "--submission", "sub_pubtest0042", "--note", "Tested at RD 90",
+                    "--data-dir", str(data_dir), "--approved-dir", str(approved_dir),
+                ])
+            self.assertEqual(code, 0, out + err)
+            slug = approve.generate_slug("Cleric Angel Wall", self.spec_name)
+            target = approved_dir / f"{slug}.json"
+            self.assertTrue(target.exists())
+            saved = json.loads(target.read_text(encoding="utf-8"))
+            self.assertEqual(saved["slug"], slug)
+            self.assertEqual(saved["submissionId"], "sub_pubtest0042")
+            self.assertEqual(saved["publishedRevision"], 1)
+            self.assertEqual(saved["reviewerNote"], "Tested at RD 90")
+            self.assertNotIn("issueNumber", saved)
+            self.assertIn("iru-api backend", saved["provenanceNote"])
+            self.assertIn("sub_pubtest0042", saved["provenanceNote"])
+            self.assertEqual(saved["evidence"]["kind"], "simulated")
+            self.assertEqual(shared_fields.validate_evidence(saved["evidence"]), [])
+            self.assertEqual(saved["reactions"], {
+                "up": 2, "down": 1, "heart": 1, "laugh": 0, "hooray": 0, "confused": 0,
+                "rocket": 1, "eyes": 0, "total": 5, "net": 1,
+                "capturedAt": saved["reactions"]["capturedAt"],
+            })
+            self.assertEqual(shared_fields.validate_reactions(saved["reactions"]), [])
+            self.assertNotIn("supersedes", saved)
+            shard = json.loads((data_dir / "sharedBuilds.json").read_text(encoding="utf-8"))
+            self.assertEqual(shard["meta"]["count"], 1)
+            self.assertEqual(shard["builds"][0]["id"], f"shared:{slug}")
+            self.assertEqual(shard["builds"][0]["submissionId"], "sub_pubtest0042")
+            meta = json.loads((data_dir / "meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["counts"]["sharedBuilds"], 1)
+
+            # Exactly two HTTP calls: GET detail then PATCH status/evidence.
+            self.assertEqual(len(fake.requests), 2)
+            get_req, patch_req = fake.requests
+            self.assertEqual(get_req["method"], "GET")
+            self.assertTrue(get_req["url"].endswith("/v1/admin/submissions/sub_pubtest0042"))
+            self.assertEqual(get_req["headers"]["authorization"], "Bearer test-token")
+            self.assertEqual(patch_req["method"], "PATCH")
+            self.assertTrue(patch_req["url"].endswith("/v1/admin/submissions/sub_pubtest0042"))
+            body = patch_req["body"]
+            self.assertEqual(body["status"], "approved")
+            self.assertEqual(body["reviewer"], "IrulanSB")
+            self.assertEqual(body["slug"], slug)
+            self.assertEqual(body["reviewer_note"], "Tested at RD 90")
+            self.assertEqual(body["revision_number"], 1)
+            self.assertEqual(body["evidence"], saved["evidence"])
+            self.assertNotIn("revision_history", body)
+            self.assertNotIn("supersedes", body)
+
+            # No gh calls in API mode; git commit still happened.
+            self.assertFalse(any(c[0] == "gh" for c in runner.commands))
+            self.assertTrue(any(c[0] == "git" and c[1] == "commit" for c in runner.commands))
+            self.assertIn("Updated submission sub_pubtest0042: status=approved", out)
+
+    def test_backend_approval_revision_supersedes_and_no_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            data_dir, approved_dir = self.make_env(tmpdir)
+            # Seed an existing approved revision locally.
+            base_packet = self.make_packet(submission_id="sub_pubtest0043", title="Cleric Angel Wall Base")
+            base_path = tmpdir / "base.json"
+            base_path.write_text(json.dumps(base_packet), encoding="utf-8")
+            code, out, err = self.run_publish([
+                "--packet", str(base_path), "--slug", "base-build", "--skip-evidence", "--no-gh",
+                "--no-commit", "--data-dir", str(data_dir), "--approved-dir", str(approved_dir),
+            ])
+            self.assertEqual(code, 0, out + err)
+
+            revised = self.make_packet(
+                submission_id="sub_pubtest0044", title="Cleric Angel Wall Revised", slot_note="Revised"
+            )
+            detail = self._detail(revised, supersedes="base-build", revisionNumber=2, votes={})
+            fake = api_test.FakeUrlopen([
+                (200, {"ok": True, "submission": detail}),
+                (200, {"ok": True, "submission": {**detail, "status": "approved"}}),
+            ])
+            runner = FakeRunner(real_fallback=True)
+            with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+                 mock.patch("urllib.request.urlopen", fake), \
+                 mock.patch.object(publish, "run_command", runner):
+                code, out, err = self.run_publish([
+                    "--submission", "sub_pubtest0044", "--slug", "base-build-rev2",
+                    "--skip-evidence", "--no-commit",
+                    "--data-dir", str(data_dir), "--approved-dir", str(approved_dir),
+                ])
+            self.assertEqual(code, 0, out + err)
+            saved = json.loads((approved_dir / "base-build-rev2.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved["publishedRevision"], 2)
+            self.assertEqual(saved["supersedes"], "base-build")
+            self.assertEqual(saved["revisionHistory"][0]["revision"], 1)
+            self.assertEqual(saved["revisionHistory"][0]["submissionId"], "sub_pubtest0043")
+            self.assertNotIn("evidence", saved)
+
+            patch_body = fake.requests[1]["body"]
+            self.assertEqual(patch_body["status"], "approved")
+            self.assertEqual(patch_body["revision_number"], 2)
+            self.assertEqual(patch_body["supersedes"], "base-build")
+            self.assertEqual(patch_body["revision_history"][0]["revision"], 1)
+            self.assertNotIn("evidence", patch_body)
+            self.assertIn("reactions", saved)
+            self.assertEqual(saved["reactions"]["total"], 0)
+            self.assertFalse(any(c[0] == "gh" for c in runner.commands))
+            self.assertFalse(any(c[0] == "git" for c in runner.commands))
+
+    def test_backend_dry_run_skip_flags_invalid_and_patch_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmpdir = Path(tmp)
+            data_dir, approved_dir = self.make_env(tmpdir)
+            packet = self.make_packet(submission_id="sub_pubtest0050", title="Cleric Angel Wall Dry")
+            detail = self._detail(packet)
+            base = ["--submission", "sub_pubtest0050", "--no-commit",
+                    "--data-dir", str(data_dir), "--approved-dir", str(approved_dir)]
+
+            # Dry run: GET detail only, no PATCH, no files, no git/gh.
+            fake_dry = api_test.FakeUrlopen([(200, {"ok": True, "submission": detail})])
+            runner = FakeRunner(real_fallback=True)
+            with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+                 mock.patch("urllib.request.urlopen", fake_dry), \
+                 mock.patch.object(publish, "run_command", runner):
+                code, out, err = self.run_publish([*base, "--slug", "dry-api-build", "--dry-run"])
+            self.assertEqual(code, 0, out + err)
+            self.assertEqual(len(fake_dry.requests), 1)
+            self.assertIn("Dry run: no files written", out)
+            self.assertIn("no backend API changes", out)
+            self.assertEqual(list(approved_dir.glob("*.json")), [])
+            self.assertFalse(any(c and c[0] in ("gh", "git") for c in runner.commands))
+            self.assertTrue(any(c and any("sim_evidence.mjs" in str(part) for part in c) for c in runner.commands))
+
+            # --no-gh/--no-api skips the PATCH but still writes the approved file.
+            fake_skip = api_test.FakeUrlopen([(200, {"ok": True, "submission": detail})])
+            runner2 = FakeRunner(real_fallback=True)
+            with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+                 mock.patch("urllib.request.urlopen", fake_skip), \
+                 mock.patch.object(publish, "run_command", runner2):
+                code, out, err = self.run_publish([
+                    *base, "--slug", "noapi-build", "--skip-evidence", "--no-api",
+                ])
+            self.assertEqual(code, 0, out + err)
+            self.assertEqual(len(fake_skip.requests), 1)
+            self.assertIn("Skipped backend API status update", out)
+            self.assertTrue((approved_dir / "noapi-build.json").exists())
+            self.assertFalse(any(c[0] in ("gh", "git") for c in runner2.commands))
+
+            # Invalid backend build: validation fails before any write or PATCH.
+            bad_detail = dict(detail, build={"party": [], "specializationId": "spec:unknown"})
+            fake_bad = api_test.FakeUrlopen([(200, {"ok": True, "submission": bad_detail})])
+            with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+                 mock.patch("urllib.request.urlopen", fake_bad), \
+                 mock.patch.object(publish, "run_command", FakeRunner(real_fallback=True)):
+                code, out, err = self.run_publish([*base, "--slug", "bad-build", "--skip-evidence"])
+            self.assertEqual(code, 1)
+            self.assertIn("validation error", err)
+            self.assertEqual(len(fake_bad.requests), 1)
+            self.assertFalse((approved_dir / "bad-build.json").exists())
+
+            # PATCH failure after local write returns 1 with a clear message (no token leak).
+            fail_packet = self.make_packet(
+                submission_id="sub_pubtest0051", title="Cleric Angel Wall Patch Fail", slot_note="patch fail"
+            )
+            fail_detail = self._detail(fail_packet)
+            fake_fail = api_test.FakeUrlopen([
+                (200, {"ok": True, "submission": fail_detail}),
+                (401, {"ok": False, "error": "unauthorized", "message": "Admin authorization is required."}),
+            ])
+            with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="super-secret"), \
+                 mock.patch("urllib.request.urlopen", fake_fail), \
+                 mock.patch.object(publish, "run_command", FakeRunner(real_fallback=True)):
+                code, out, err = self.run_publish([
+                    "--submission", "sub_pubtest0051", "--slug", "patch-fail", "--skip-evidence",
+                    "--no-commit", "--data-dir", str(data_dir), "--approved-dir", str(approved_dir),
+                ])
+            self.assertEqual(code, 1)
+            self.assertIn("backend status update failed", err)
+            self.assertNotIn("super-secret", out + err)
+            self.assertTrue((approved_dir / "patch-fail.json").exists())
+
+
+class TestBackendStatusFlows(PublishTestBase):
+    def _detail(self):
+        packet = self.make_packet(submission_id="sub_pubtest0060", title="Cleric Angel Wall Status")
+        return api_test.packet_to_backend_detail(self.atlas, packet)
+
+    def test_backend_needs_changes_reject_and_skips(self) -> None:
+        detail = self._detail()
+        fake = api_test.FakeUrlopen([
+            (200, {"ok": True, "submission": detail}),
+            (200, {"ok": True, "submission": {**detail, "status": "needs_changes"}}),
+        ])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake), \
+             mock.patch.object(publish, "run_command", FakeRunner(real_fallback=True)):
+            code, out, err = self.run_publish([
+                "--submission", "sub_pubtest0060", "--needs-changes", "--note", "Add artifact tier",
+            ])
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("## Needs changes", out)
+        self.assertIn("@Test Player", out)
+        self.assertIn("Updated submission sub_pubtest0060: status=needs_changes", out)
+        self.assertEqual(len(fake.requests), 2)
+        self.assertEqual(fake.requests[0]["method"], "GET")
+        self.assertTrue(fake.requests[0]["url"].endswith("/v1/admin/submissions/sub_pubtest0060"))
+        patch_req = fake.requests[1]
+        self.assertEqual(patch_req["method"], "PATCH")
+        self.assertEqual(patch_req["body"], {
+            "status": "needs_changes", "reviewer_note": "Add artifact tier", "reviewer": "IrulanSB",
+        })
+
+        fake_reject = api_test.FakeUrlopen([
+            (200, {"ok": True, "submission": detail}),
+            (200, {"ok": True, "submission": {**detail, "status": "declined"}}),
+        ])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake_reject):
+            code, out, err = self.run_publish([
+                "--submission", "sub_pubtest0060", "--reject", "--note", "Not a legal build",
+            ])
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("## Not approved", out)
+        self.assertIn("Not a legal build", out)
+        self.assertEqual(fake_reject.requests[1]["body"]["status"], "declined")
+        self.assertEqual(fake_reject.requests[1]["body"]["reviewer_note"], "Not a legal build")
+
+        # Dry run makes no HTTP calls at all.
+        fake_dry = api_test.FakeUrlopen([])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake_dry):
+            code, out, err = self.run_publish([
+                "--submission", "sub_pubtest0060", "--needs-changes", "--note", "Offline", "--dry-run",
+            ])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(fake_dry.requests, [])
+        self.assertIn("Dry run", out)
+        self.assertIn("no API changes", out)
+
+        # --no-gh skips the PATCH but still fetches detail for the printed note.
+        fake_skip = api_test.FakeUrlopen([(200, {"ok": True, "submission": detail})])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake_skip):
+            code, out, err = self.run_publish([
+                "--submission", "sub_pubtest0060", "--reject", "--note", "Offline reject", "--no-gh",
+            ])
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(len(fake_skip.requests), 1)
+        self.assertIn("skipped updating submission sub_pubtest0060", out)
+
+        # Missing --note and missing source are usage errors.
+        code, out, err = self.run_publish(["--submission", "sub_pubtest0060", "--reject"])
+        self.assertEqual(code, 2)
+        code, out, err = self.run_publish(["--reject", "--note", "nope"])
+        self.assertEqual(code, 2)
+        code, out, err = self.run_publish([])
+        self.assertEqual(code, 2)
+        self.assertIn("--submission", err)
+
+        # PATCH failure returns 1 and reports the API error cleanly.
+        fake_fail = api_test.FakeUrlopen([
+            (200, {"ok": True, "submission": detail}),
+            (404, {"ok": False, "error": "submission_not_found", "message": "Submission not found."}),
+        ])
+        with api_test.clean_env(IRU_API_URL="https://api.example.test", ADMIN_TOKEN="test-token"), \
+             mock.patch("urllib.request.urlopen", fake_fail):
+            code, out, err = self.run_publish([
+                "--submission", "sub_pubtest0060", "--reject", "--note", "Gone",
+            ])
+        self.assertEqual(code, 1)
+        self.assertIn("404", err)
+        self.assertIn("submission_not_found", err)
 
 
 if __name__ == "__main__":

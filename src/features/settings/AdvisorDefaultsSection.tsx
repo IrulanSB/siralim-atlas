@@ -3,35 +3,46 @@ import { Lightbulb, RotateCcw } from 'lucide-react';
 import { ADVICE_CATEGORY_LABELS, ADVICE_CATEGORY_ORDER, type AdvisorCategory } from '../../lib/advisor/types';
 import type { AdvisorPrefs, AdvisorScopeFilter } from '../../lib/advisor/prefs';
 import {
-  clearAdvisorDismissals, readAdvisorDefaults, readAdvisorDismissalStats, resetAdvisorDefaults,
-  toggleAdvisorHiddenCategory, writeAdvisorDefaults, type AdvisorDismissalStats,
+  ADVISOR_DISMISSED_PREFIX, ADVISOR_PREFS_KEY, clearAdvisorDismissals, readAdvisorDefaults,
+  readAdvisorDismissalStats, resetAdvisorDefaults, toggleAdvisorHiddenCategory, writeAdvisorDefaults,
+  type AdvisorDismissalStats,
 } from './settingsDefaults';
-import { getLocalStorageSafe } from './settingsUtils';
-import { InlineConfirm, SavedBadge, useSavedPulse } from './SettingsControls';
+import { getLocalStorageSafe, pluralize } from './settingsUtils';
+import { restoreStorageSnapshot, snapshotLocalKeys } from './settingsDataTools';
+import { InfoTip, InlineConfirm, SettingsSectionHeader, type SettingsToastInput } from './SettingsControls';
 import { settingsSectionDomId } from './settingsSections';
 
-export function AdvisorDefaultsSection({ refreshKey }: { refreshKey: number }) {
+export interface AdvisorDefaultsSectionProps {
+  refreshKey: number;
+  onNotify: (toast: SettingsToastInput) => void;
+}
+
+export function AdvisorDefaultsSection({ refreshKey, onNotify }: AdvisorDefaultsSectionProps) {
   const [prefs, setPrefs] = useState<AdvisorPrefs>(() => readAdvisorDefaults(getLocalStorageSafe()));
   const [dismissals, setDismissals] = useState<AdvisorDismissalStats>(
     () => readAdvisorDismissalStats(getLocalStorageSafe()),
   );
   const [clearNote, setClearNote] = useState<string | null>(null);
-  const { saved, markSaved } = useSavedPulse();
 
   useEffect(() => {
     setPrefs(readAdvisorDefaults(getLocalStorageSafe()));
     setDismissals(readAdvisorDismissalStats(getLocalStorageSafe()));
+    setClearNote(null);
   }, [refreshKey]);
 
   const commit = (next: Partial<AdvisorPrefs>) => {
     const normalized = writeAdvisorDefaults({ ...prefs, ...next }, getLocalStorageSafe());
     setPrefs(normalized);
-    markSaved();
   };
 
   const reset = () => {
-    setPrefs(resetAdvisorDefaults(getLocalStorageSafe()));
-    markSaved();
+    const storage = getLocalStorageSafe();
+    const snapshot = snapshotLocalKeys(storage, [ADVISOR_PREFS_KEY]);
+    setPrefs(resetAdvisorDefaults(storage));
+    onNotify({
+      message: 'Advisor defaults restored.',
+      undo: () => { restoreStorageSnapshot(getLocalStorageSafe(), null, snapshot); },
+    });
   };
 
   const onToggleCategory = (category: AdvisorCategory, visible: boolean) => {
@@ -41,10 +52,15 @@ export function AdvisorDefaultsSection({ refreshKey }: { refreshKey: number }) {
 
   const onClearDismissals = () => {
     const local = getLocalStorageSafe();
+    const snapshot = snapshotLocalKeys(local, [ADVISOR_PREFS_KEY], [ADVISOR_DISMISSED_PREFIX]);
     const removed = clearAdvisorDismissals(local);
     setDismissals(readAdvisorDismissalStats(local));
-    setClearNote(`Cleared dismissals on ${removed.length} build${removed.length === 1 ? '' : 's'}.`);
-    markSaved();
+    const note = `Cleared dismissals on ${removed.length} build${removed.length === 1 ? '' : 's'}.`;
+    setClearNote(note);
+    onNotify({
+      message: note,
+      undo: () => { restoreStorageSnapshot(getLocalStorageSafe(), null, snapshot); },
+    });
   };
 
   return (
@@ -54,19 +70,30 @@ export function AdvisorDefaultsSection({ refreshKey }: { refreshKey: number }) {
       data-section-id="advisor"
       aria-labelledby="settings-advisor-heading"
     >
-      <div className="settings-section-head">
-        <Lightbulb size={13} aria-hidden="true" />
-        <h3 id="settings-advisor-heading">Advisor defaults</h3>
-        <SavedBadge saved={saved} />
-        <button type="button" className="btn btn-sm btn-ghost settings-reset-btn" onClick={reset} title="Reset Advisor filter prefs">
-          <RotateCcw size={12} aria-hidden="true" /> Reset
-        </button>
-      </div>
-      <p className="settings-note">Default filters for the build workspace Advisor panel.</p>
+      <SettingsSectionHeader
+        icon={<Lightbulb size={14} />}
+        title="Advisor"
+        titleId="settings-advisor-heading"
+        helper="Default filters for the Advisor panel."
+        tip="These filters start the Advisor panel in the build workspace. Dismissed advice is stored per build and can be cleared below."
+        actions={(
+          <InlineConfirm
+            label={<><RotateCcw size={13} aria-hidden="true" /> Restore defaults</>}
+            question="Restore Advisor defaults?"
+            confirmLabel="Restore"
+            onConfirm={reset}
+            tone="ghost"
+            ariaLabel="Restore Advisor defaults"
+          />
+        )}
+      />
 
       <div className="settings-grid settings-grid-2">
-        <label className="settings-field" title="Initial Advisor scope filter.">
-          <span>Default scope</span>
+        <label className="settings-field">
+          <span className="settings-field-label">
+            Default scope
+            <InfoTip label="Default scope">Initial Advisor scope filter: all advice, this slot or the whole team.</InfoTip>
+          </span>
           <select
             className="select settings-select"
             value={prefs.scope}
@@ -79,14 +106,17 @@ export function AdvisorDefaultsSection({ refreshKey }: { refreshKey: number }) {
           </select>
         </label>
         <div className="settings-field settings-field-check">
-          <span>Confidence</span>
-          <label className="settings-check" title="Hide heuristic-confidence advice; keep rules, modeled and measured.">
+          <span className="settings-field-label">Confidence</span>
+          <label className="settings-check">
             <input
               type="checkbox"
               checked={prefs.modeledOnly}
               onChange={(e) => commit({ modeledOnly: e.target.checked })}
             />
-            <span>Modeled &amp; rules only</span>
+            <span>
+              Modeled &amp; rules only
+              <InfoTip label="Modeled & rules only">Hide heuristic-confidence advice; keep rules, modeled and measured advice.</InfoTip>
+            </span>
           </label>
         </div>
       </div>
@@ -114,7 +144,7 @@ export function AdvisorDefaultsSection({ refreshKey }: { refreshKey: number }) {
             <div className="settings-row-title">
               {dismissals.buildCount === 0
                 ? 'No dismissed advice stored.'
-                : `${dismissals.hashCount} dismissed item${dismissals.hashCount === 1 ? '' : 's'} across ${dismissals.buildCount} build${dismissals.buildCount === 1 ? '' : 's'}.`}
+                : `${pluralize(dismissals.hashCount, 'dismissed item')} across ${pluralize(dismissals.buildCount, 'build')}.`}
             </div>
             <div className="settings-row-sub">Dismissals are stored per build; clearing them restores hidden advice.</div>
           </div>
@@ -125,6 +155,7 @@ export function AdvisorDefaultsSection({ refreshKey }: { refreshKey: number }) {
             onConfirm={onClearDismissals}
             disabled={dismissals.buildCount === 0}
             tone="ghost"
+            ariaLabel="Clear dismissed advice"
           />
         </div>
         {clearNote ? <p className="settings-hint" role="status">{clearNote}</p> : null}

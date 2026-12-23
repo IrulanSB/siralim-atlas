@@ -1,23 +1,22 @@
 #!/usr/bin/env node
 /**
- * Records the real Siralim Atlas app for the tutorial videos.
+ * Records the real Siralim Atlas v4 app for the ONE short walkthrough video.
  *
- *   node scripts/tutorial/capture-tutorial.mjs                 # all title cards + every shot
+ *   node scripts/tutorial/capture-tutorial.mjs                 # intro/outro cards + every shot
  *   node scripts/tutorial/capture-tutorial.mjs --cards         # title cards only
- *   node scripts/tutorial/capture-tutorial.mjs --shots --chapters=start,builds,workbench
- *   node scripts/tutorial/capture-tutorial.mjs --shots --only=c1-home,c4-fusion
+ *   node scripts/tutorial/capture-tutorial.mjs --shots --chapters=home,workbench
+ *   node scripts/tutorial/capture-tutorial.mjs --shots --only=w-home,w-compare
  *   node scripts/tutorial/capture-tutorial.mjs --list
  *
- * Frames (JPEG) + timing/caption metadata go to C:/Windows/Temp/opencode/video-prod/tutorial
+ * Frames (JPEG) + timing/caption metadata go to C:/Windows/Temp/opencode/video-prod/tutorial-v4
  * (override with TUTORIAL_WORK). build-video.mjs turns them into MP4s and timeline.json.
- * Requires a running app (a Vite dev server or preview) at BASE_URL / port 4195; falls back to
- * starting `vite preview` automatically on 4195 when no server is reachable.
+ * Requires a running app (Vite dev or preview) at BASE_URL / port 4195; falls back to starting
+ * `vite preview` automatically on 4195 when no server is reachable.
  */
 import fs from 'node:fs';
-import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import {
-  launchBrowser, newAppPage, recordShot, recordCard, loadManifest, saveManifest, WORK_DIR, RAW_DIR, sleep, waitFor,
+  launchBrowser, newAppPage, recordShot, recordCard, loadManifest, saveManifest, WORK_DIR, RAW_DIR, waitFor,
 } from './capture-kit.mjs';
 import { allShots, allCards, CARDS, CUTS } from './timeline.config.mjs';
 import { SCENES } from './scenes.mjs';
@@ -31,16 +30,15 @@ const opt = (name, fallback = '') => {
 };
 const PORT = Number(opt('port', process.env.TUTORIAL_PORT || '4195'));
 const BASE = process.env.BASE_URL || `http://127.0.0.1:${PORT}/`;
+const CUT = CUTS.walkthrough;
 
 function listShots() {
   const shots = allShots();
-  for (const [cutId, cut] of Object.entries(CUTS)) {
-    console.log(`\n== ${cut.label} (${cutId}) ==`);
-    for (const ch of cut.chapters) {
-      console.log(`  ${ch.id.padEnd(10)} ${ch.shots.map((s) => `${s.id}:${s.target}s`).join('  ')}`);
-    }
+  console.log(`\n== ${CUT.label} (${CUT.duration}s) ==`);
+  for (const ch of CUT.chapters) {
+    console.log(`  ${ch.id.padEnd(10)} ${ch.shots.map((s) => `${s.id}:${s.target}s`).join('  ')}`);
   }
-  console.log(`\n${shots.size} unique shots, ${allCards().length} title cards`);
+  console.log(`\n${shots.size} unique shots, ${allCards().length} title cards (${allCards().map((c) => c.key).join(', ')})`);
 }
 
 async function serverAlive(base) {
@@ -55,7 +53,7 @@ async function serverAlive(base) {
 async function ensureServer() {
   if (await serverAlive(BASE)) return null;
   if (flag('no-server')) throw new Error(`No preview server at ${BASE} and --no-server was passed.`);
-  console.log(`Starting vite preview on port ${PORT}…`);
+  console.log(`Starting vite preview on port ${PORT}.`);
   const child = spawn(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], {
     cwd: ROOT, shell: true, stdio: 'ignore', windowsHide: true,
   });
@@ -96,8 +94,7 @@ function selectShots() {
 }
 
 const doCards = flag('cards') || !flag('shots');
-const doShots = !flag('cards') || flag('shots');
-if (doShots && !flag('cards')) { /* default: both */ }
+const doShots = flag('shots') || !flag('cards');
 
 if (flag('list')) {
   listShots();
@@ -119,38 +116,28 @@ try {
 
   if (doCards) {
     const cards = allCards();
-    // Only record cards needed by cuts in scope when --chapters is used.
-    let scope = cards;
-    if (opt('chapters')) {
-      const set = new Set(opt('chapters').split(',').map((s) => s.trim()));
-      const needed = new Set(['intro', 'outro']);
-      for (const [cutId, cut] of Object.entries(CUTS)) {
-        for (const ch of cut.chapters) if (set.has(ch.id) && ch.card !== 'intro') needed.add(`card:${cutId}:${ch.id}`);
-      }
-      scope = cards.filter((c) => needed.has(c.key));
-    }
-    console.log(`\nRecording ${scope.length} title cards…`);
-    for (const c of scope) {
+    console.log(`\nRecording ${cards.length} title cards.`);
+    for (const c of cards) {
       const card = CARDS[c.cardKey];
       if (!card) { console.warn('missing card copy', c.cardKey); continue; }
       const meta = await recordCard(page, c.key, { ...card, kind: card.kind || 'chapter' }, c.raw);
       meta.cardKey = c.cardKey;
       manifest.cards[c.key] = meta;
       saveManifest(manifest);
-      console.log(`  [card ${c.key}] ${meta.duration.toFixed(2)}s · ${meta.frames.length} frames`);
+      console.log(`  [card ${c.key}] ${meta.duration.toFixed(2)}s — ${meta.frames.length} frames`);
     }
   }
 
   if (doShots) {
     const wanted = selectShots();
-    console.log(`\nRecording ${wanted.length} shots on ${BASE} → ${WORK_DIR}`);
+    console.log(`\nRecording ${wanted.length} shots on ${BASE} -> ${WORK_DIR}`);
     await page.goto(BASE + '#/', { waitUntil: 'networkidle' });
     await page.waitForTimeout(900);
     const t0 = Date.now();
     for (const shot of wanted) {
       const scene = SCENES[shot.id];
       if (!scene) {
-        console.warn(`  [${shot.id}] NO SCENE — skipped`);
+        console.warn(`  [${shot.id}] NO SCENE - skipped`);
         failed = true;
         continue;
       }
@@ -163,26 +150,19 @@ try {
       manifest.shots[shot.id] = meta;
       saveManifest(manifest);
       const status = meta.error ? `ERROR: ${meta.error}` : `in=${meta.in.toFixed(2)}s action=${meta.actionLength.toFixed(2)}s target=${shot.maxTarget}s slack=${(meta.actionLength - shot.maxTarget).toFixed(2)}s`;
-      console.log(`  [${shot.id}] ${status} · ${meta.frames.length} frames · captions ${meta.captions.length} · wall ${((Date.now() - started) / 1000).toFixed(1)}s`);
+      console.log(`  [${shot.id}] ${status} — ${meta.frames.length} frames — captions ${meta.captions.length} — wall ${((Date.now() - started) / 1000).toFixed(1)}s`);
       if (meta.error) failed = true;
     }
     console.log(`\nShots done in ${((Date.now() - t0) / 60000).toFixed(1)} min.`);
   }
 
-  // Final report from the manifest.
   const shots = allShots();
   const missing = [...shots.keys()].filter((id) => !manifest.shots[id]);
   const errors = Object.values(manifest.shots).filter((m) => m && m.error);
-  const overruns = [...shots.values()].filter((s) => manifest.shots[s.id] && manifest.shots[s.id].overrun > 0.25)
-    .map((s) => `${s.id} (+${manifest.shots[s.id].overrun.toFixed(2)}s over target ${s.maxTarget}s)`);
-  const tight = [...shots.values()].filter((s) => manifest.shots[s.id] && manifest.shots[s.id].actionLength > s.maxTarget - 0.25)
-    .map((s) => `${s.id} (${manifest.shots[s.id].actionLength.toFixed(2)}s vs target ${s.maxTarget}s)`);
   console.log('\n=== Capture report ===');
   console.log(`shots recorded: ${Object.keys(manifest.shots).filter((k) => manifest.shots[k] && !manifest.shots[k].error).length}/${shots.size}`);
   if (missing.length) console.log('missing:', missing.join(', '));
   if (errors.length) console.log('errors:', errors.map((e) => `${e.id}: ${e.error}`).join(' | '));
-  if (overruns.length) console.log('overruns (>0.25s past target):', overruns.join('; '));
-  if (tight.length) console.log('tight (action ends within 0.25s of target):', tight.join('; '));
   if (errors.length) failed = true;
 } catch (e) {
   console.error('CAPTURE FAILED:', e.message);

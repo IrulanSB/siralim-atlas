@@ -10,6 +10,11 @@ import { createEmptyBuild, createEmptySlot } from '../../lib/build';
 import { Roster } from './Roster';
 import { SlotMore } from './SlotMore';
 import type { SlotTools } from './SlotMore';
+import { NetherEditor } from './NetherEditor';
+import { TeamWorkspace } from './TeamWorkspace';
+import { describePicker, buildCreatureUsageContext } from './pickerConfig';
+import { buildPickerItemSets } from './pickerItems';
+import { buildCreatureSearchIndex } from '../../lib/pickerUtils';
 import { InspectorPanel } from './InspectorPanel';
 import type { InspectorPanelProps } from './InspectorPanel';
 import { ArtifactEditor } from './ArtifactEditor';
@@ -224,8 +229,8 @@ describe('Roster (SSR markup)', () => {
   });
 });
 
-describe('SlotMore + ArtifactEditor + GemEditor', () => {
-  it('renders the More expander with Artifact, Spell Gems, Notes and slot operations', () => {
+describe('SlotMore + ArtifactEditor + GemEditor + NetherEditor', () => {
+  function moreProps(tab: 'artifact' | 'nether' | 'gems' | 'notes' = 'artifact') {
     const build = createEmptyBuild(data.meta.snapshot, 'More Test');
     build.party[0] = slotWith(AEGIS.id, null, {
       artifact: {
@@ -245,7 +250,7 @@ describe('SlotMore + ArtifactEditor + GemEditor', () => {
         note: '',
       },
     });
-    const html = renderToStaticMarkup(createElement(SlotMore, {
+    return {
       slot: build.party[0],
       slotIndex: 0,
       slotCount: 6,
@@ -259,30 +264,60 @@ describe('SlotMore + ArtifactEditor + GemEditor', () => {
       onOpenChecks: () => {},
       tools: emptyTools(),
       onRunMax: () => {},
-    }));
-    expect(html).toContain('Slot 01 · Artifact, Nether, Spell Gems');
-    expect(html).toContain('wb-more-grid');
+      activeTab: tab,
+    };
+  }
+
+  it('renders the fixed-height tabbed gear panel Artifact | Nether | Spell Gems | Notes with slot menu and copy/paste', () => {
+    const html = renderToStaticMarkup(createElement(SlotMore, moreProps('artifact')));
+    expect(html).toContain('wb-gear-panel');
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('Artifact');
+    expect(html).toContain('Nether');
+    expect(html).toContain('Spell Gems');
+    expect(html).toContain('Notes');
+    expect((html.match(/data-gear-tab="/g) ?? []).length).toBe(4);
     expect(html).toContain('Copy gear');
     expect(html).toContain('Paste gear');
-    expect(html).toContain('Slot operations');
-    expect(html).toContain('Artifact');
-    expect(html).toContain('Spell Gems');
-    expect(html).toContain('Nether Stone');
-    expect(html).toContain('Notes');
-    expect(html).toContain('wb-notes');
-    expect(html).toContain('wb-more-card');
-    // Artifact slots are open by default inside More.
+    expect(html).toContain('Slot');
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain('data-gear-panel="artifact"');
     expect(html).toContain('data-acc="artifactSlots"');
     expect(html).toContain('aria-expanded="true"');
-    // Nether shortcuts + enabled blueprint content.
-    expect(html).toContain('Match rarity to estimate');
-    expect(html).toContain('Extra gem slots → 8');
-    expect(html).toContain('T50 + post-50');
-    expect(html).toContain('data-wb-anchor="nether"');
+    // Nether is no longer nested inside Artifact: no Nether editor controls on the Artifact tab.
+    expect(html).not.toContain('Plan a Nether Stone');
+    expect(html).not.toContain('Match rarity to estimate');
+    expect(html).not.toContain('wb-more-grid');
+    expect(html).not.toContain('wb-more-foot');
     expect(html).not.toContain('clamp-2');
   });
 
-  it('ArtifactEditor hides Nether shortcuts while the blueprint is disabled and shows Plan a Nether Stone', () => {
+  it('renders the Nether tab with the full Nether Stone editor (enabled blueprint)', () => {
+    const html = renderToStaticMarkup(createElement(SlotMore, moreProps('nether')));
+    expect(html).toContain('data-gear-panel="nether"');
+    expect(html).toContain('data-wb-anchor="nether"');
+    expect(html).toContain('Nether Stone');
+    expect(html).toContain('Plan a Nether Stone');
+    expect(html).toContain('Match rarity to estimate');
+    expect(html).toContain('Extra gem slots → 8');
+    expect(html).toContain('Artifact tier 50 + post-50 upgrade');
+    expect(html).toContain('Blueprint note');
+    expect(html).not.toContain('Artifact type');
+    expect(html).not.toContain('clamp-2');
+  });
+
+  it('renders Spell Gems and Notes tabs without Nether nesting', () => {
+    const gems = renderToStaticMarkup(createElement(SlotMore, moreProps('gems')));
+    expect(gems).toContain('data-gear-panel="gems"');
+    expect(gems).toContain('All gems → T15');
+    expect(gems).not.toContain('Plan a Nether Stone');
+    const notes = renderToStaticMarkup(createElement(SlotMore, moreProps('notes')));
+    expect(notes).toContain('data-gear-panel="notes"');
+    expect(notes).toContain('wb-notes');
+    expect(notes).toContain('Slot notes');
+  });
+
+  it('NetherEditor shows the disabled blueprint hint and ArtifactEditor links to the Nether tab', () => {
     const slot = slotWith(AEGIS.id);
     slot.artifact = { ...slot.artifact, typeId: ART_TYPE, tier: 10 };
     const html = renderToStaticMarkup(createElement(ArtifactEditor, {
@@ -290,9 +325,17 @@ describe('SlotMore + ArtifactEditor + GemEditor', () => {
     }));
     expect(html).not.toContain('Match rarity to estimate');
     expect(html).not.toContain('Extra gem slots → 8');
-    expect(html).toContain('Plan a Nether Stone');
+    expect(html).toContain('Nether blueprint');
+    expect(html).toContain('No Nether Stone planned');
     expect(html).not.toContain('motion-unseal');
     expect(html).not.toContain('clamp-2');
+
+    const nether = renderToStaticMarkup(createElement(NetherEditor, {
+      slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {}, onRequestMax: () => {},
+    }));
+    expect(nether).toContain('Plan a Nether Stone');
+    expect(nether).toContain('Nether Slot locked');
+    expect(nether).toContain('How Nether Stones work');
   });
 
   it('GemEditor renders 3 gem cards, the All gems → T15 action and collapsed property accordions with full text', () => {
@@ -316,6 +359,80 @@ describe('SlotMore + ArtifactEditor + GemEditor', () => {
       slot, slotIndex: 0, data, index, patch: () => {}, openPicker: () => {}, openSources: () => {}, onMaxGems: () => {},
     }));
     expect(htmlMax).toMatch(/wb-gem-maxall[^>]*disabled/);
+  });
+});
+
+describe('Roster + TeamWorkspace + picker config (v4 behaviors)', () => {
+  it('Roster labels More with Nether and trims duplicate legend/footer copy', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Roster v4');
+    build.party[0] = slotWith(AEGIS.id, SMOKE.id);
+    const html = renderToStaticMarkup(inRouter(createElement(Roster, {
+      build, data, index, issues: [], activeSlot: 0, activeTrait: 'innate',
+      expandedSlots: new Set<string>(), flash: null, hoverTrait: null,
+      onSelectSlot: () => {}, onHoverTrait: () => {}, onOpenPicker: () => {}, onToggleMore: () => {},
+      onReorderSlot: () => {}, renderMore: () => null, hasSpec: true,
+    })));
+    expect(html).toContain('Show Artifact, Nether, Spell Gems and Notes for Slot 01');
+    expect(html).toContain('wb-row-fusion-sprite');
+    expect(html).not.toContain('wb-roster-legend');
+    expect(html).not.toContain('Trait slots: Innate');
+  });
+
+  it('TeamWorkspace renders read-only summary + Relics | Cards | Guilds | Notes planning tabs', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Team v4');
+    build.specializationId = SPEC.id;
+    const perks = data.perks.filter((p) => p.specId === SPEC.id);
+    build.perkRanks = { [perks[0].id]: 3 };
+    build.anointments = [perks[0].id];
+    build.relics = [{ id: 'relic_plan_0', relicId: data.relics[0].id, bearer: 0, rank: 10 }];
+    const html = renderToStaticMarkup(inRouter(createElement(TeamWorkspace, {
+      build, data, index,
+      onUpdate: () => {}, onOpenPicker: () => {}, onEditSetup: () => {},
+    })));
+    expect(html).toContain('teamw-summary');
+    expect(html).toContain('Edit → Setup');
+    expect(html).toContain('pts');
+    expect(html).toContain('Anointments');
+    expect(html).toContain('Relics');
+    expect(html).toContain('Cards');
+    expect(html).toContain('Guilds');
+    expect(html).toContain('Notes');
+    expect((html.match(/role="tab"/g) ?? []).length).toBe(4);
+    expect(html).toContain('Add Relic');
+    expect(html).toContain('Max relic ranks');
+    expect(html).toContain('data-team-panel="relics"');
+    // No embedded modal pickers or duplicate spec editor.
+    expect(html).not.toContain('role="dialog"');
+    expect(html).not.toContain('Choose specialization');
+    expect(html).toContain('teamw-perk-chips');
+  });
+
+  it('describePicker supports team Relic and Card pickers and Nether labels with allowClear', () => {
+    const sets = buildPickerItemSets(data, index);
+    const build = createEmptyBuild(data.meta.snapshot, 'Pickers v4');
+    build.party[0] = slotWith(AEGIS.id, null, {
+      nether: { enabled: true, rarity: 0, traitIds: [data.traits[0].id, null, null], spellIds: [FIREBALL.id, null, null], extraGemSlots: 0, note: '' },
+    });
+    const relicView = describePicker({ kind: 'teamRelic', slotIndex: 0 }, build, data, index, sets)!;
+    expect(relicView.items.length).toBe(data.relics.length);
+    expect(relicView.allowClear).toBe(true);
+    const cardView = describePicker({ kind: 'teamCard', slotIndex: 0 }, build, data, index, sets)!;
+    expect(cardView.items.length).toBe(data.cards.length);
+    expect(cardView.title).toBe('Add Card');
+    const netherView = describePicker({ kind: 'netherTrait', slotIndex: 0, index: 1 }, build, data, index, sets)!;
+    const quick = netherView.quickFilters!.find((f) => f.id === 'not-in-other-nether')!;
+    expect(quick.label).toBe('Not in other Nether slots');
+    // Trait used in Trait 1 of the same slot counts as another Nether slot for Trait 2.
+    expect(quick.match(sets.traits[0])).toBe(false);
+    expect(netherView.allowClear).toBe(true);
+    const traitView = describePicker({ kind: 'artifactTrait', slotIndex: 0 }, build, data, index, sets)!;
+    expect(traitView.allowClear).toBe(true);
+    // Creature picker views round-trip strictly through the shared config.
+    const creatureView = describePicker({ kind: 'creature', slotIndex: 0 }, build, data, index, sets)!;
+    expect(creatureView.creatureKind).toBe('creature');
+    expect(creatureView.allowClear).toBe(true);
+    expect(typeof buildCreatureUsageContext).toBe('function');
+    expect(typeof buildCreatureSearchIndex).toBe('function');
   });
 });
 

@@ -1,7 +1,9 @@
 import {
   DEFAULT_ATLAS_REPO,
   REACTION_FIELDS,
+  normalizeAtlasStatus,
   normalizeReactions,
+  pendingSubmissionKey,
   reactionEntries,
   type AtlasVoteEntry,
   type AtlasVoteMap,
@@ -15,7 +17,53 @@ import { SUBMISSION_TAG_LABELS } from '../../lib/submissions';
 import type { DataIndexes, SharedBuildEvidence, SharedBuildRecord } from '../../lib/types';
 
 // ---------------------------------------------------------------------------
-// Issue URLs
+// Pending / submission identity (backend-native ids + legacy issue fallback)
+// ---------------------------------------------------------------------------
+
+/** Stable key for an in-review row: backend submission id or legacy `issue:<n>`. */
+export function pendingKey(item: Pick<PendingSubmission, 'id' | 'submissionId' | 'issueNumber'>): string {
+  return pendingSubmissionKey(item);
+}
+
+/** Route ref for `/shared/:slug-or-id` (published slug when known, else submission id). */
+export function pendingRef(item: PendingSubmission): string {
+  const slug = typeof item.slug === 'string' ? item.slug.trim() : '';
+  if (slug) return slug;
+  const key = pendingKey(item);
+  return key || 'unknown';
+}
+
+export function pendingOpenHref(item: PendingSubmission): string {
+  return `#/shared/${encodeURIComponent(pendingRef(item))}`;
+}
+
+export function pendingDisplayId(item: PendingSubmission): string {
+  const id = item.submissionId || (typeof item.id === 'string' && !item.id.startsWith('issue:') ? item.id : '');
+  if (id) return id;
+  const ref = pendingKey(item);
+  if (ref) return ref;
+  return isValidIssueNumber(item.issueNumber) ? `#${item.issueNumber}` : 'submission';
+}
+
+export function backendStatusLabel(raw: string | null | undefined): string {
+  switch (normalizeAtlasStatus(raw)) {
+    case 'approved': return 'Approved';
+    case 'needs_changes': return 'Needs changes';
+    case 'declined': return 'Declined';
+    default: return 'In review';
+  }
+}
+
+export function pendingStatus(item: Pick<PendingSubmission, 'status'>): { id: string; label: string; tone: 'gold' | 'success' | 'danger' } {
+  const id = normalizeAtlasStatus(item.status);
+  if (id === 'approved') return { id, label: 'Approved', tone: 'success' };
+  if (id === 'needs_changes') return { id, label: 'Needs changes', tone: 'danger' };
+  if (id === 'declined') return { id, label: 'Declined', tone: 'danger' };
+  return { id: 'in_review', label: 'In review', tone: 'gold' };
+}
+
+// ---------------------------------------------------------------------------
+// Legacy issue URLs (kept for parsing old records; never rendered as vote actions)
 // ---------------------------------------------------------------------------
 
 export function constructIssueUrl(issueNumber: number): string {
@@ -51,7 +99,7 @@ export interface SharedIssueUrlSource {
 }
 
 /**
- * Issue URL for a record: explicit htmlUrl/url or GitHub issue sourceUrl first,
+ * Legacy issue URL for a record: explicit htmlUrl/url or GitHub issue sourceUrl first,
  * otherwise the canonical issue URL built from issueNumber. Null when neither exists.
  */
 export function issueUrlForRecord(rec: SharedIssueUrlSource): string | null {
@@ -65,8 +113,11 @@ export function issueUrlForShared(rec: SharedBuildRecord): string | null {
   return issueUrlForRecord(rec);
 }
 
-export function issueUrlForPending(item: PendingSubmission): string {
-  return asGithubIssueUrl(item.htmlUrl) ?? asGithubIssueUrl(item.url) ?? constructIssueUrl(item.issueNumber);
+export function issueUrlForPending(item: PendingSubmission): string | null {
+  const explicit = asGithubIssueUrl(item.htmlUrl) ?? asGithubIssueUrl(item.url);
+  if (explicit) return explicit;
+  if (isValidIssueNumber(item.issueNumber)) return constructIssueUrl(item.issueNumber);
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -82,6 +133,7 @@ export interface VoteView extends ReactionCounts {
   error?: string;
   source: 'live' | 'snapshot' | 'pending';
   issueNumber?: number;
+  id?: string;
 }
 
 function nonNegInt(raw: unknown): number {
@@ -93,7 +145,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Converts any reactions snapshot / vote entry into a normalized VoteView. */
+/** Converts any reactions snapshot / vote entry into a normalized VoteView (net = up − down). */
 export function voteViewFromRaw(
   raw: unknown,
   source: VoteView['source'],
@@ -103,13 +155,24 @@ export function voteViewFromRaw(
   const record = isRecord(raw) ? raw : {};
   const nested = isRecord(record.votes) ? record.votes : null;
   const sourceRecord = nested ?? record;
+  // Backend-native vote objects carry up/down at the top level and extra emoji reactions
+  // under `reactions`; merge them instead of letting `reactions` replace the vote counts.
   const counts = normalizeReactions(sourceRecord);
+  if (isRecord(sourceRecord.reactions)) {
+    const topUp = sourceRecord['+1'] !== undefined ? sourceRecord['+1'] : sourceRecord.up;
+    const topDown = sourceRecord['-1'] !== undefined ? sourceRecord['-1'] : sourceRecord.down;
+    if (typeof topUp === 'number' && Number.isFinite(topUp)) counts.up = nonNegInt(topUp);
+    if (typeof topDown === 'number' && Number.isFinite(topDown)) counts.down = nonNegInt(topDown);
+  }
   const total = REACTION_FIELDS.reduce((sum, field) => sum + counts[field], 0);
   const issue = isValidIssueNumber(sourceRecord.issueNumber)
     ? sourceRecord.issueNumber
     : isValidIssueNumber(issueNumber)
       ? issueNumber
       : undefined;
+  const id = typeof sourceRecord.id === 'string' && sourceRecord.id.trim()
+    ? sourceRecord.id.trim()
+    : (typeof record.id === 'string' && record.id.trim() ? record.id.trim() : undefined);
   const view: VoteView = {
     ...counts,
     total,
@@ -119,6 +182,7 @@ export function voteViewFromRaw(
     source,
   };
   if (issue !== undefined) view.issueNumber = issue;
+  if (id !== undefined) view.id = id;
   if (typeof sourceRecord.warning === 'string' && sourceRecord.warning.trim()) view.warning = sourceRecord.warning.trim();
   if (typeof sourceRecord.error === 'string' && sourceRecord.error.trim()) view.error = sourceRecord.error.trim();
   return view;
@@ -140,6 +204,36 @@ export function liveVoteForIssue(liveVotes: AtlasVoteMap | Record<string, AtlasV
   return liveVotes[String(issueNumber)] ?? null;
 }
 
+type SharedVoteLookup = Pick<SharedBuildRecord, 'reactions' | 'issueNumber'> & {
+  id?: string;
+  slug?: string;
+  submissionId?: string | null;
+};
+
+/** Live vote lookup for a shared record: submission id / slug / shared id / legacy issue number. */
+export function liveVoteForShared(
+  liveVotes: AtlasVoteMap | Record<string, AtlasVoteEntry> | null | undefined,
+  rec: SharedVoteLookup | null | undefined,
+): AtlasVoteEntry | null {
+  if (!liveVotes || !rec) return null;
+  const keys: string[] = [];
+  if (typeof rec.submissionId === 'string' && rec.submissionId.trim()) keys.push(rec.submissionId.trim());
+  if (typeof rec.slug === 'string' && rec.slug.trim()) keys.push(rec.slug.trim());
+  if (typeof rec.id === 'string' && rec.id.trim()) {
+    keys.push(rec.id.trim());
+    if (rec.id.startsWith('shared:')) keys.push(rec.id.slice('shared:'.length));
+  }
+  if (isValidIssueNumber(rec.issueNumber)) keys.push(String(rec.issueNumber));
+  let errorEntry: AtlasVoteEntry | null = null;
+  for (const key of keys) {
+    const entry = liveVotes[key];
+    if (!entry) continue;
+    if (!entry.error) return entry;
+    if (!errorEntry) errorEntry = entry;
+  }
+  return errorEntry;
+}
+
 /**
  * Merges a live vote entry over the shard snapshot for an approved record.
  * A live entry that only carries an error never wipes usable snapshot counts.
@@ -157,6 +251,13 @@ export function mergeVoteForRecord(
   return null;
 }
 
+export function mergedVoteForShared(
+  rec: SharedVoteLookup,
+  liveVotes: AtlasVoteMap | Record<string, AtlasVoteEntry> | null | undefined,
+): VoteView | null {
+  return mergeVoteForRecord(rec, liveVoteForShared(liveVotes, rec));
+}
+
 export function pendingVoteView(item: Pick<PendingSubmission, 'votes' | 'issueNumber'>): VoteView | null {
   if (!item.votes) return null;
   return voteViewFromRaw(item.votes, 'pending', item.issueNumber);
@@ -166,6 +267,11 @@ export function voteBreakdown(vote: VoteView | null | undefined): ReactionEntry[
   return reactionEntries(vote ?? null);
 }
 
+/** Optional reaction chips (everything except the up/down vote buttons). */
+export function voteReactionBreakdown(vote: VoteView | null | undefined): ReactionEntry[] {
+  return reactionEntries(vote ?? null).filter((entry) => entry.field !== 'up' && entry.field !== 'down');
+}
+
 export function voteTotals(vote: VoteView | null | undefined): { up: number; down: number; total: number; net: number } {
   if (!vote) return { up: 0, down: 0, total: 0, net: 0 };
   return { up: vote.up, down: vote.down, total: vote.total, net: vote.net };
@@ -173,27 +279,37 @@ export function voteTotals(vote: VoteView | null | undefined): { up: number; dow
 
 export function humanizeVoteError(code: string | null | undefined): string {
   switch ((code ?? '').trim().toLowerCase()) {
-    case 'not_found': return 'issue not found';
-    case 'gone': return 'issue unavailable';
-    case 'rate_limited': return 'GitHub rate limit';
-    case 'github_error': return 'GitHub unavailable';
+    case 'not_found': return 'not found';
+    case 'gone': return 'unavailable';
+    case 'rate_limited': return 'rate limited — try again shortly';
+    case 'turnstile_required': return 'verification required';
+    case 'turnstile_failed': return 'verification failed — retry';
+    case 'turnstile_unavailable': return 'verification unavailable';
+    case 'ballot_invalid':
+    case 'invalid_ballot': return 'ballot expired — retry';
+    case 'submission_not_found': return 'submission not found';
+    case 'submission_not_votable': return 'voting is closed for this submission';
+    case 'database_unavailable': return 'backend unavailable';
+    case 'upstream_unavailable': return 'backend unavailable';
     case 'network_error': return 'network unavailable';
-    case 'upstream_unavailable': return 'GitHub unavailable';
+    case 'disabled': return 'offline';
+    case 'invalid_vote': return 'vote was not accepted';
+    case 'invalid_reaction': return 'reaction is not supported';
     default: return code && code.trim() ? code.trim() : 'unavailable';
   }
 }
 
 export function voteTooltip(vote: VoteView | null | undefined): string {
-  if (!vote) return 'No vote data yet';
+  if (!vote) return 'No votes yet';
   const parts = [
     `Net ${vote.net > 0 ? '+' : ''}${vote.net}`,
     `Up ${vote.up}`,
     `Down ${vote.down}`,
     `Total ${vote.total}`,
   ];
-  if (vote.source === 'snapshot') parts.push('shard snapshot');
-  else if (vote.source === 'pending') parts.push('live GitHub reactions');
-  else parts.push('live GitHub reactions');
+  if (vote.source === 'snapshot') parts.push('snapshot counts');
+  else if (vote.source === 'pending') parts.push('live votes');
+  else parts.push('live votes');
   if (vote.capturedAt) parts.push(`captured ${formatDateTime(vote.capturedAt)}`);
   if (vote.stale) parts.push('stale cached counts');
   if (vote.error) parts.push(`unavailable (${humanizeVoteError(vote.error)})`);
@@ -227,7 +343,7 @@ export function sortSharedRecords(
   if (sort !== 'most-upvoted') return [...records];
   return records
     .map((rec, index) => {
-      const vote = mergeVoteForRecord(rec, liveVoteForIssue(liveVotes, rec.issueNumber));
+      const vote = mergeVoteForRecord(rec, liveVoteForShared(liveVotes, rec));
       return {
         rec,
         index,
@@ -294,19 +410,23 @@ export function hasRevisionInfo(rec: Pick<SharedBuildRecord, 'publishedRevision'
 export function pendingDisplayTitle(item: PendingSubmission): string {
   const p = item.preview;
   const candidate = p?.name?.trim() || p?.title?.trim() || item.title?.trim();
-  return candidate || `Submission #${item.issueNumber}`;
+  if (candidate) return candidate;
+  if (isValidIssueNumber(item.issueNumber)) return `Submission #${item.issueNumber}`;
+  return `Submission ${pendingDisplayId(item)}`;
 }
 
 export function pendingCredit(item: PendingSubmission): string {
   const p = item.preview;
   const credit = (p?.credit || p?.author || '').trim();
   if (credit) return credit;
-  const login = (item.author || '').trim();
-  if (!login) return 'Unknown submitter';
-  return login.startsWith('@') ? login : `@${login}`;
+  const author = (item.author || '').trim();
+  if (!author || author === 'unknown') return 'Unknown submitter';
+  if (item.issueNumber && !item.submissionId) return author.startsWith('@') ? author : `@${author}`;
+  return author;
 }
 
 export function pendingGithubLogin(item: PendingSubmission): string | null {
+  if (!item.issueNumber || item.submissionId) return null;
   const login = (item.author || '').trim();
   if (!login) return null;
   const handle = login.startsWith('@') ? login : `@${login}`;
@@ -358,9 +478,9 @@ export function tagLabel(tag: string): string {
 }
 
 export const PENDING_COMMENTARY_FIELDS: readonly { key: string; label: string }[] = [
-  { key: 'turnOrder', label: 'Opening & turn order' },
-  { key: 'macros', label: 'Macros & combos' },
-  { key: 'statPriorities', label: 'Priorities (stats, perks & gear)' },
+  { key: 'turnOrder', label: 'Turn order' },
+  { key: 'macros', label: 'Macros' },
+  { key: 'statPriorities', label: 'Stat priorities' },
   { key: 'matchups', label: 'Matchups' },
   { key: 'weakness', label: 'Weaknesses & counters' },
   { key: 'whenToUse', label: 'When to use' },
@@ -405,6 +525,7 @@ export function pendingSearchText(item: PendingSubmission, index: DataIndexes): 
   const names = (preview?.party ?? [])
     .flatMap((slot) => [slot?.creatureId, slot?.fusionId].map((id) => (id ? index.creatureById.get(id)?.name ?? '' : '')))
     .join(' ');
+  const key = pendingKey(item);
   return [
     pendingDisplayTitle(item),
     item.title,
@@ -416,7 +537,9 @@ export function pendingSearchText(item: PendingSubmission, index: DataIndexes): 
     preview?.summary ?? '',
     preview?.strategy ?? '',
     (preview?.party ?? []).length ? names : '',
-    `#${item.issueNumber}`,
+    pendingDisplayId(item),
+    isValidIssueNumber(item.issueNumber) ? `#${item.issueNumber}` : '',
+    key,
   ].filter(Boolean).join(' ').toLowerCase();
 }
 
@@ -434,7 +557,8 @@ export function pendingCommentarySubtitle(item: PendingSubmission, index: DataIn
   if (stage) parts.push(stage.label);
   parts.push(`Submitted by ${pendingCredit(item)}`);
   if (item.createdAt) parts.push(formatDate(item.createdAt));
-  parts.push(`Issue #${item.issueNumber}`);
+  if (isValidIssueNumber(item.issueNumber)) parts.push(`Issue #${item.issueNumber}`);
+  else parts.push(`ID ${pendingDisplayId(item)}`);
   if (rd != null) parts.push(`Tested RD ${rd}`);
   return parts.join(' · ');
 }

@@ -5,12 +5,16 @@ import { FUSION_POLICIES, OPTIMIZER_MOVES, type FusionPolicy, type OptimizerMove
 import type { GearPolicy, OptimizeConfig, PartnerPoolScope } from '../../lib/sim/optimizerTypes';
 import type { OptimizePreset } from '../../lib/optimizeStore';
 import {
-  OPTIMIZER_GEAR_POLICIES, OPTIMIZER_GOAL_PRESETS, OPTIMIZER_PARTNER_SCOPES, applyGlobalOptimizePreset,
-  applyOptimizerGoalPreset, deleteGlobalOptimizePreset, hasGlobalOptimizeConfig, listGlobalOptimizePresets,
-  readGlobalOptimizeConfig, resetGlobalOptimizeConfig, saveGlobalOptimizePreset, writeGlobalOptimizeConfig,
+  OPTIMIZER_GEAR_POLICIES, OPTIMIZER_GOAL_PRESETS, OPTIMIZER_PARTNER_SCOPES, OPTIMIZE_CONFIG_GLOBAL_KEY,
+  applyGlobalOptimizePreset, applyOptimizerGoalPreset, deleteGlobalOptimizePreset, hasGlobalOptimizeConfig,
+  listGlobalOptimizePresets, readGlobalOptimizeConfig, resetGlobalOptimizeConfig, saveGlobalOptimizePreset,
+  writeGlobalOptimizeConfig,
 } from './settingsDefaults';
 import { getLocalStorageSafe } from './settingsUtils';
-import { InlineConfirm, NumberSettingField, SavedBadge, useSavedPulse } from './SettingsControls';
+import { restoreStorageSnapshot, snapshotLocalKeys } from './settingsDataTools';
+import {
+  InfoTip, InlineConfirm, NumberSettingField, SettingsSectionHeader, type SettingsToastInput,
+} from './SettingsControls';
 import { settingsSectionDomId } from './settingsSections';
 
 interface OptimizerState {
@@ -38,10 +42,14 @@ function savedDateLabel(savedAt: string): string {
   }
 }
 
-export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number }) {
+export interface OptimizerDefaultsSectionProps {
+  refreshKey: number;
+  onNotify: (toast: SettingsToastInput) => void;
+}
+
+export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefaultsSectionProps) {
   const [state, setState] = useState<OptimizerState>(loadOptimizerState);
   const [presetName, setPresetName] = useState('');
-  const { saved, markSaved } = useSavedPulse();
   const { config, presets, hasStored } = state;
 
   useEffect(() => {
@@ -51,7 +59,6 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
   const commit = (next: OptimizeConfig) => {
     const normalized = writeGlobalOptimizeConfig(next, getLocalStorageSafe());
     setState((prev) => ({ ...prev, config: normalized, hasStored: true }));
-    markSaved();
   };
 
   const onGoalPreset = (id: string) => {
@@ -72,26 +79,28 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
     const next = saveGlobalOptimizePreset(clean, getLocalStorageSafe());
     setState((prev) => ({ ...prev, presets: next }));
     setPresetName('');
-    markSaved();
   };
 
   const onLoadPreset = (name: string) => {
     const next = applyGlobalOptimizePreset(name, getLocalStorageSafe());
     if (!next) return;
     setState((prev) => ({ ...prev, config: next, hasStored: true }));
-    markSaved();
   };
 
   const onDeletePreset = (name: string) => {
     const next = deleteGlobalOptimizePreset(name, getLocalStorageSafe());
     setState((prev) => ({ ...prev, presets: next }));
-    markSaved();
   };
 
   const onReset = () => {
-    const defaults = resetGlobalOptimizeConfig(getLocalStorageSafe());
+    const storage = getLocalStorageSafe();
+    const snapshot = snapshotLocalKeys(storage, [OPTIMIZE_CONFIG_GLOBAL_KEY]);
+    const defaults = resetGlobalOptimizeConfig(storage);
     setState((prev) => ({ ...prev, config: defaults, hasStored: false }));
-    markSaved();
+    onNotify({
+      message: 'Optimize defaults restored. Named presets kept.',
+      undo: () => { restoreStorageSnapshot(getLocalStorageSafe(), null, snapshot); },
+    });
   };
 
   const stagePresetValue = config.stageId ?? '';
@@ -100,26 +109,37 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
   return (
     <section
       className="settings-section"
-      id={settingsSectionDomId('optimizer')}
-      data-section-id="optimizer"
-      aria-labelledby="settings-optimizer-heading"
+      id={settingsSectionDomId('optimize')}
+      data-section-id="optimize"
+      aria-labelledby="settings-optimize-heading"
     >
-      <div className="settings-section-head">
-        <Sparkles size={13} aria-hidden="true" />
-        <h3 id="settings-optimizer-heading">Optimizer defaults</h3>
-        <SavedBadge saved={saved} />
-        <button type="button" className="btn btn-sm btn-ghost settings-reset-btn" onClick={onReset} title="Reset global optimizer config (named presets kept)">
-          <RotateCcw size={12} aria-hidden="true" /> Reset
-        </button>
+      <SettingsSectionHeader
+        icon={<Sparkles size={14} />}
+        title="Optimize"
+        titleId="settings-optimize-heading"
+        helper="Global fallback config for Optimize."
+        tip="Per-build configs take precedence. Restoring defaults keeps named presets. Clear Optimizer data in Storage & backup to remove presets, results and configs."
+        actions={(
+          <InlineConfirm
+            label={<><RotateCcw size={13} aria-hidden="true" /> Restore defaults</>}
+            question="Restore Optimize defaults? Named presets stay."
+            confirmLabel="Restore"
+            onConfirm={onReset}
+            tone="ghost"
+            ariaLabel="Restore Optimize defaults"
+          />
+        )}
+      />
+      <div className="settings-inline-state" role="status">
+        {hasStored ? 'Custom global config saved.' : 'Using built-in defaults.'}
       </div>
-      <p className="settings-note">
-        Global fallback config for Optimize. {hasStored ? 'A global config is saved.' : 'Using built-in defaults.'}
-        {' '}Per-build configs take precedence; per-build locks and required/banned lists stay on Optimize.
-      </p>
 
       <div className="settings-grid settings-grid-2">
-        <label className="settings-field" title="Goal weight preset saved in the global config.">
-          <span>Goal preset</span>
+        <label className="settings-field">
+          <span className="settings-field-label">
+            Goal preset
+            <InfoTip label="Goal preset">Goal weight preset saved in the global config.</InfoTip>
+          </span>
           <select
             className="select settings-select"
             value={config.preset}
@@ -132,8 +152,11 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
             ) : null}
           </select>
         </label>
-        <label className="settings-field" title="Gear replacement policy.">
-          <span>Gear policy</span>
+        <label className="settings-field">
+          <span className="settings-field-label">
+            Gear policy
+            <InfoTip label="Gear policy">Gear replacement policy used by Optimize.</InfoTip>
+          </span>
           <select
             className="select settings-select"
             value={config.gearPolicy}
@@ -143,8 +166,11 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
             {OPTIMIZER_GEAR_POLICIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </label>
-        <label className="settings-field" title="How fusions are treated when picking the winner.">
-          <span>Fusion policy</span>
+        <label className="settings-field">
+          <span className="settings-field-label">
+            Fusion policy
+            <InfoTip label="Fusion policy">How fusions are treated when picking the winner.</InfoTip>
+          </span>
           <select
             className="select settings-select"
             value={config.fusionPolicy}
@@ -154,8 +180,11 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
             {FUSION_POLICIES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </label>
-        <label className="settings-field" title="Where fusion partners are drawn from.">
-          <span>Partner pool</span>
+        <label className="settings-field">
+          <span className="settings-field-label">
+            Partner pool
+            <InfoTip label="Partner pool">Where fusion partners are drawn from.</InfoTip>
+          </span>
           <select
             className="select settings-select"
             value={config.partnerPoolScope}
@@ -165,8 +194,11 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
             {OPTIMIZER_PARTNER_SCOPES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </label>
-        <label className="settings-field" title="Advisory stage planning caps for gear.">
-          <span>Stage caps</span>
+        <label className="settings-field">
+          <span className="settings-field-label">
+            Stage caps
+            <InfoTip label="Stage caps">Advisory stage planning caps for gear.</InfoTip>
+          </span>
           <select
             className="select settings-select"
             value={stagePresetValue}
@@ -182,8 +214,11 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
             ))}
           </select>
         </label>
-        <label className="settings-field" title="Lock the current specialization or let the optimizer choose.">
-          <span>Specialization mode</span>
+        <label className="settings-field">
+          <span className="settings-field-label">
+            Specialization mode
+            <InfoTip label="Specialization mode">Lock the current specialization or let the optimizer choose.</InfoTip>
+          </span>
           <select
             className="select settings-select"
             value={config.specMode}
@@ -200,13 +235,16 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
         <div className="settings-sub-label">Move groups</div>
         <div className="settings-check-grid">
           {OPTIMIZER_MOVES.map((move) => (
-            <label className="settings-check" key={move.id} title={move.hint}>
+            <label className="settings-check" key={move.id}>
               <input
                 type="checkbox"
                 checked={config.moves[move.id] !== false}
                 onChange={(e) => onMoveToggle(move.id, e.target.checked)}
               />
-              <span>{move.label}</span>
+              <span>
+                {move.label}
+                <InfoTip label={move.label}>{move.hint}</InfoTip>
+              </span>
             </label>
           ))}
         </div>
@@ -215,29 +253,38 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
       <div className="settings-subblock">
         <div className="settings-sub-label">Search bounds</div>
         <div className="settings-check-grid">
-          <label className="settings-check" title="Score acquisition cost softly in the objective.">
+          <label className="settings-check">
             <input
               type="checkbox"
               checked={config.softCost}
               onChange={(e) => commit({ ...config, softCost: e.target.checked })}
             />
-            <span>Soft acquisition cost</span>
+            <span>
+              Soft acquisition cost
+              <InfoTip label="Soft acquisition cost">Score acquisition cost softly in the objective.</InfoTip>
+            </span>
           </label>
-          <label className="settings-check" title="Restrict candidates by a hard Realm Depth cap.">
+          <label className="settings-check">
             <input
               type="checkbox"
               checked={config.hardRdEnabled}
               onChange={(e) => commit({ ...config, hardRdEnabled: e.target.checked })}
             />
-            <span>Hard Realm Depth filter</span>
+            <span>
+              Hard Realm Depth filter
+              <InfoTip label="Hard Realm Depth filter">Restrict candidates by a hard Realm Depth cap.</InfoTip>
+            </span>
           </label>
-          <label className="settings-check" title="Restrict candidates by a maximum acquisition cost.">
+          <label className="settings-check">
             <input
               type="checkbox"
               checked={config.maxCostEnabled}
               onChange={(e) => commit({ ...config, maxCostEnabled: e.target.checked })}
             />
-            <span>Max acquisition cost filter</span>
+            <span>
+              Max acquisition cost filter
+              <InfoTip label="Max acquisition cost filter">Restrict candidates by a maximum acquisition cost.</InfoTip>
+            </span>
           </label>
         </div>
         <div className="settings-grid settings-grid-2">
@@ -246,7 +293,7 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
             value={config.hardRd}
             min={1}
             max={600}
-            title="Hard RD cap used when the filter is enabled (1–600)."
+            info="Hard Realm Depth cap used when the filter is enabled (1–600)."
             onCommit={(v) => commit({ ...config, hardRd: v ?? 1 })}
           />
           <NumberSettingField
@@ -254,7 +301,7 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
             value={config.maxCost}
             min={0}
             max={1000000000}
-            title="Maximum acquisition cost used when the filter is enabled."
+            info="Maximum acquisition cost used when the filter is enabled."
             onCommit={(v) => commit({ ...config, maxCost: v ?? 0 })}
           />
         </div>
@@ -274,7 +321,7 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onSavePreset(); } }}
           />
           <button type="button" className="btn btn-sm" onClick={onSavePreset} disabled={!presetName.trim()}>
-            <Save size={12} aria-hidden="true" /> Save global as preset
+            <Save size={13} aria-hidden="true" /> Save global as preset
           </button>
         </div>
         {presets.length === 0 ? (
@@ -294,12 +341,11 @@ export function OptimizerDefaultsSection({ refreshKey }: { refreshKey: number })
                     type="button"
                     className="btn btn-sm btn-ghost"
                     onClick={() => onLoadPreset(preset.name)}
-                    title="Load this preset as the global optimizer config"
                   >
                     Load
                   </button>
                   <InlineConfirm
-                    label={<><Trash2 size={12} aria-hidden="true" /> Delete</>}
+                    label={<><Trash2 size={13} aria-hidden="true" /> Delete</>}
                     question={`Delete “${preset.name}”?`}
                     confirmLabel="Delete"
                     onConfirm={() => onDeletePreset(preset.name)}

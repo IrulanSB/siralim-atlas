@@ -123,337 +123,6 @@ function ArtSlotRow({ rule, locked, hasValue, chooseLabel, onChoose, onClear, wa
 }
 
 // ---------------------------------------------------------------------------
-// Nether Stone blueprint content (inside the Nether Stone accordion)
-// ---------------------------------------------------------------------------
-
-interface NetherTileProps {
-  slotIndex: number;
-  dataIndex: DataIndexes;
-  valueId: string | null;
-  openPicker: OpenPicker;
-  onClear: () => void;
-}
-
-function NetherTraitTile({ i, slotIndex, dataIndex, valueId, openPicker, openSources, onClear }: NetherTileProps & { i: number; openSources: OpenSources }) {
-  const trait = valueId ? dataIndex.traitById.get(valueId) ?? null : null;
-  return (
-    <div className={`wb-ntile${valueId ? ' has-value' : ''}`}>
-      <div className="wb-ntile-head">
-        <span className="wb-ntile-label">Trait {i + 1}</span>
-        <span className="wb-ntile-roll">random roll</span>
-      </div>
-      {valueId ? (
-        <>
-          <div className="wb-ntile-name">
-            <span>{trait?.name ?? 'Unknown trait'}</span>
-            {trait?.doesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
-            {trait ? <SourceChip claims={trait.acquisition} /> : null}
-          </div>
-          {trait ? <div className="wb-ntile-sub">Material · {trait.materialName || 'not documented'}</div> : null}
-          {trait?.text ? <p className="wb-ntile-text">{renderStatusText(trait.text, { iconSize: 13 })}</p> : null}
-          {!trait ? <p className="wb-hint is-warn">Not found in this data snapshot.</p> : null}
-          <div className="wb-ntile-actions">
-            {trait ? (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm wb-src-btn"
-                onClick={() => openSources(traitFocus(`Nether Stone trait ${i + 1} · random roll`, trait, { name: trait.name }))}
-              >
-                <BookOpen size={13} aria-hidden="true" /> Sources
-              </button>
-            ) : null}
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherTrait', slotIndex, index: i })}>
-              Change
-            </button>
-            <button type="button" className="icon-btn wb-clear-btn" onClick={onClear} aria-label={`Clear Nether trait ${i + 1}`} title="Clear">
-              <X size={15} aria-hidden="true" />
-            </button>
-          </div>
-        </>
-      ) : (
-        <button type="button" className="wb-pickbtn" onClick={() => openPicker({ kind: 'netherTrait', slotIndex, index: i })}>
-          <Plus size={14} aria-hidden="true" /> Choose trait
-        </button>
-      )}
-    </div>
-  );
-}
-
-function NetherSpellTile({ i, slotIndex, dataIndex, valueId, openPicker, openSources, onClear }: NetherTileProps & { i: number; openSources: OpenSources }) {
-  const spell = valueId ? dataIndex.spellById.get(valueId) ?? null : null;
-  return (
-    <div className={`wb-ntile${valueId ? ' has-value' : ''}`}>
-      <div className="wb-ntile-head">
-        <span className="wb-ntile-label">Spell {i + 1}</span>
-        <span className="wb-ntile-roll">random trigger</span>
-      </div>
-      {valueId ? (
-        <>
-          <div className="wb-ntile-name">
-            <span>{spell?.name ?? 'Unknown spell'}</span>
-            {spell?.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
-            {spell ? <SourceChip claims={spell.acquisition} /> : null}
-          </div>
-          {spell ? <div className="wb-ntile-sub">{spell.klass || 'Unknown class'} · {spell.charges ?? '?'} charges</div> : null}
-          {spell?.text ? <p className="wb-ntile-text">{renderStatusText(spell.text, { iconSize: 13 })}</p> : null}
-          {!spell ? <p className="wb-hint is-warn">Not found in this data snapshot.</p> : null}
-          <div className="wb-ntile-actions">
-            {spell ? (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm wb-src-btn"
-                onClick={() => openSources(spellFocus(`Nether Stone spell ${i + 1}`, spell, 'random trigger'))}
-              >
-                <BookOpen size={13} aria-hidden="true" /> Sources
-              </button>
-            ) : null}
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPicker({ kind: 'netherSpell', slotIndex, index: i })}>
-              Change
-            </button>
-            <button type="button" className="icon-btn wb-clear-btn" onClick={onClear} aria-label={`Clear Nether spell ${i + 1}`} title="Clear">
-              <X size={15} aria-hidden="true" />
-            </button>
-          </div>
-        </>
-      ) : (
-        <button type="button" className="wb-pickbtn" onClick={() => openPicker({ kind: 'netherSpell', slotIndex, index: i })}>
-          <Plus size={14} aria-hidden="true" /> Choose spell
-        </button>
-      )}
-    </div>
-  );
-}
-
-interface NetherBlueprintProps {
-  slot: PartySlot;
-  slotIndex: number;
-  data: AppData;
-  index: DataIndexes;
-  patch: (updater: (slot: PartySlot) => PartySlot) => void;
-  openPicker: OpenPicker;
-  openSources: OpenSources;
-  onRequestMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
-}
-
-function NetherBlueprint({ slot, slotIndex, data, index, patch, openPicker, openSources, onRequestMax }: NetherBlueprintProps) {
-  const art = slot.artifact;
-  const nether = slot.nether;
-  const rules = data.rules.netherStoneRules;
-  const tierRules = artifactTierRules(data);
-  const maxTier = tierRules.maxTier;
-  const tier = clampTier(art.tier, maxTier);
-  const unlocked = netherSlotUnlocked(tier, art.extraUpgrade, data);
-  const requirement = `Artifact tier ${tierRules.netherTier}${tierRules.netherRequiresExtraUpgrade ? ' + post-50 upgrade' : ''}`;
-
-  const maxTraits = Math.max(1, Math.min(3, rules.maxTraits || 3));
-  const maxSpells = Math.max(1, Math.min(3, rules.maxSpells || 3));
-  const maxExtra = Math.max(0, Math.min(8, rules.estimatedMaxSpellSlots || 8));
-
-  const chosenTraits = nether.traitIds.slice(0, maxTraits).filter(Boolean).length;
-  const chosenSpells = nether.spellIds.slice(0, maxSpells).filter(Boolean).length;
-  const listCost = chosenTraits * (rules.traitRarityCost || 0) + chosenSpells * (rules.spellRarityCost || 0);
-  const estimateTraits = nether.traitIds.filter((id) => typeof id === 'string' && id.trim().length > 0).length;
-  const estimateSpells = nether.spellIds.filter((id) => typeof id === 'string' && id.trim().length > 0).length;
-  const rarityEstimate = Math.min(
-    NETHER_RARITY_CAP,
-    estimateTraits * NETHER_RARITY_TRAIT_COST + estimateSpells * NETHER_RARITY_SPELL_COST,
-  );
-  const canMatchRarity = rarityEstimate > nether.rarity;
-  const extraSlotsMax = Math.max(0, Math.round(Number.isFinite(rules.estimatedMaxSpellSlots) ? rules.estimatedMaxSpellSlots : 8));
-  const canMaxExtraSlots = nether.extraGemSlots < extraSlotsMax;
-
-  const patchNether = (updater: (n: PartySlot['nether']) => PartySlot['nether']) => {
-    patch((s) => ({ ...s, nether: updater(s.nether) }));
-  };
-  // Planning ahead is allowed: the blueprint can be turned on while locked (Checks flags it until unlocked).
-  const setEnabled = (enabled: boolean) => patchNether((n) => ({ ...n, enabled }));
-  const setRarity = (raw: string) => {
-    const n = raw.trim() === '' ? 0 : Number(raw);
-    if (Number.isNaN(n)) return;
-    patchNether((prev) => ({ ...prev, rarity: Math.max(0, Math.min(9999, Math.round(n))) }));
-  };
-  const setTraitAt = (i: number, value: string | null) => {
-    patchNether((n) => ({ ...n, traitIds: n.traitIds.map((v, k) => (k === i ? value : v)) }));
-  };
-  const setSpellAt = (i: number, value: string | null) => {
-    patchNether((n) => ({ ...n, spellIds: n.spellIds.map((v, k) => (k === i ? value : v)) }));
-  };
-
-  return (
-    <div className={`wb-nether-inner${nether.enabled ? ' is-on' : ''}${unlocked ? '' : ' is-locked'}`}>
-      <p className="wb-nether-sub">Nether Slot · {requirement}</p>
-      <label className="wb-toggle wb-toggle-nether">
-        <input
-          type="checkbox"
-          checked={nether.enabled}
-          onChange={(e) => setEnabled(e.target.checked)}
-        />
-        <span className="wb-toggle-box" aria-hidden="true"><Check size={13} /></span>
-        <span className="wb-toggle-text">
-          <span className="wb-toggle-title">Plan a Nether Stone</span>
-          <span className="wb-toggle-sub">
-            Up to {maxTraits} traits, {maxSpells} spells, extra Spell Gem slots and a rarity budget. Rolls are random.
-          </span>
-        </span>
-      </label>
-
-      {!unlocked ? (
-        <p className={`wb-hint${nether.enabled ? ' is-warn' : ''}`} role={nether.enabled ? 'status' : undefined}>
-          {nether.enabled ? <AlertTriangle size={13} aria-hidden="true" /> : <Lock size={13} aria-hidden="true" />}
-          {nether.enabled
-            ? `Blueprint on while locked — needs ${requirement}. Checks flags this; entries are kept.`
-            : `Nether Slot locked — needs ${requirement}. Planning ahead is allowed.`}
-        </p>
-      ) : null}
-
-      {nether.enabled ? (
-        <div className="wb-nether-body">
-          <div className="wb-nether-actions" role="group" aria-label="Nether Stone shortcuts">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm motion-press"
-              onClick={() => onRequestMax?.('estimate-nether-rarity', slotIndex)}
-              disabled={!onRequestMax || !canMatchRarity}
-              title={rarityEstimate <= 0
-                ? 'Add trait or spell rolls to estimate a rarity budget'
-                : canMatchRarity
-                  ? `Raise rarity to the estimated budget (${formatNumber(rarityEstimate)})`
-                  : 'Rarity is already at or above the estimate'}
-            >
-              Match rarity to estimate{rarityEstimate > 0 ? ` (${formatNumber(rarityEstimate)})` : ''}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm motion-press"
-              onClick={() => onRequestMax?.('max-nether-extra-gems', slotIndex)}
-              disabled={!onRequestMax || !canMaxExtraSlots}
-              title={canMaxExtraSlots
-                ? `Set this Nether Stone's extra Spell Gem slots to ${extraSlotsMax}`
-                : `Already at ${extraSlotsMax} extra Spell Gem slots`}
-            >
-              Extra gem slots → {extraSlotsMax}
-            </button>
-          </div>
-
-          <div className="wb-nether-top">
-            <label className="wb-field wb-rarity">
-              <span className="wb-field-label">Rarity budget <span className="wb-field-hint">0–9,999</span></span>
-              <input
-                type="number"
-                className="input"
-                min={0}
-                max={9999}
-                step={10}
-                inputMode="numeric"
-                value={nether.rarity}
-                onChange={(e) => setRarity(e.target.value)}
-                aria-label="Nether Stone rarity budget, 0 to 9999"
-              />
-            </label>
-            <p className="wb-nether-estimate">
-              {listCost > 0 ? (
-                <>
-                  Estimated rarity cost: <strong>{formatNumber(listCost)}</strong>{' '}
-                  ({chosenTraits} trait × {formatNumber(rules.traitRarityCost)} + {chosenSpells} spell × {formatNumber(rules.spellRarityCost)}). Budget guide, not a guarantee.
-                </>
-              ) : (
-                <>Rarity is the budget for random rolls — an estimate, not a guarantee.</>
-              )}
-            </p>
-          </div>
-
-          <div className="wb-nether-group">
-            <div className="wb-nether-group-head">
-              <h5>Traits <span>random rolls</span></h5>
-              <span className="wb-nether-count">{chosenTraits}/{maxTraits} listed</span>
-            </div>
-            <div className="wb-nether-grid">
-              {Array.from({ length: maxTraits }, (_, i) => (
-                <NetherTraitTile
-                  key={i}
-                  i={i}
-                  slotIndex={slotIndex}
-                  dataIndex={index}
-                  valueId={nether.traitIds[i] ?? null}
-                  openPicker={openPicker}
-                  openSources={openSources}
-                  onClear={() => setTraitAt(i, null)}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="wb-nether-group">
-            <div className="wb-nether-group-head">
-              <h5>Spells <span>random trigger</span></h5>
-              <span className="wb-nether-count">{chosenSpells}/{maxSpells} listed</span>
-            </div>
-            <div className="wb-nether-grid">
-              {Array.from({ length: maxSpells }, (_, i) => (
-                <NetherSpellTile
-                  key={i}
-                  i={i}
-                  slotIndex={slotIndex}
-                  dataIndex={index}
-                  valueId={nether.spellIds[i] ?? null}
-                  openPicker={openPicker}
-                  openSources={openSources}
-                  onClear={() => setSpellAt(i, null)}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="wb-nether-bottom">
-            <div className="wb-field wb-nether-slots">
-              <span className="wb-field-label">Extra Spell Gem slots</span>
-              <div className="wb-nether-stepper">
-                <Stepper
-                  value={nether.extraGemSlots}
-                  min={0}
-                  max={maxExtra}
-                  onChange={(v) => patchNether((n) => ({ ...n, extraGemSlots: v }))}
-                  ariaLabel="Extra Spell Gem slots granted by the Nether Stone"
-                />
-                <span className="wb-field-hint">
-                  Each adds a Spell Gem slot (0–{maxExtra}).
-                </span>
-              </div>
-            </div>
-            <label className="wb-field wb-nether-note">
-              <span className="wb-field-label">Blueprint note</span>
-              <input
-                type="text"
-                className="input"
-                value={nether.note}
-                maxLength={200}
-                placeholder="e.g. two defensive traits and one extra gem slot"
-                onChange={(e) => patchNether((n) => ({ ...n, note: e.target.value }))}
-              />
-            </label>
-          </div>
-        </div>
-      ) : unlocked ? (
-        <p className="wb-nether-idle">
-          <Info size={13} aria-hidden="true" />
-          Nether Slot is open. Turn on &ldquo;Plan a Nether Stone&rdquo; to record random rolls.
-        </p>
-      ) : null}
-
-      <details className="wb-details wb-nether-faq">
-        <summary>
-          <span><BookOpen size={13} aria-hidden="true" /> How Nether Stones work</span>
-          <ChevronDown size={14} className="wb-details-chev" aria-hidden="true" />
-        </summary>
-        <ul>
-          {rules.notes.map((note, i) => <li key={i}>{note}</li>)}
-        </ul>
-      </details>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Artifact editor
 // ---------------------------------------------------------------------------
 
@@ -470,18 +139,18 @@ export interface ArtifactEditorProps {
   onOpenChecks?: () => void;
   /** Route maximize actions through the WorkbenchPage (single snapshot, Undo toast/confirm). */
   onRequestMax?: (actionId: MaximizeOptionId, slotIndex?: number) => void;
+  /** Switch the inline gear panel to its Nether tab. */
+  onOpenNetherTab?: () => void;
   /** One-shot pulse after a bulk maximize action so the affected sections play sweep feedback. */
   maxPulse?: MaxPulse | null;
 }
 
-export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker, openSources, issues, onRequestMax, maxPulse }: ArtifactEditorProps) {
+export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker, openSources, issues, onRequestMax, maxPulse, onOpenNetherTab }: ArtifactEditorProps) {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [artifactSlotsOpen, setArtifactSlotsOpen] = useState(true);
-  const [netherOpen, setNetherOpen] = useState(!!slot.nether.enabled);
   const [unlockFlash, setUnlockFlash] = useState<Set<string>>(() => new Set());
   const prevTierRef = useRef<number | null>(null);
   const prevExtraRef = useRef<boolean | null>(null);
-  const netherAnchorRef = useRef<HTMLDivElement>(null);
 
   const art = slot.artifact;
   const rules = data.rules;
@@ -588,17 +257,6 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
     : (netherUnlocked ? 'Every slot unlocked.' : `Nether Slot: ${netherRequirement}`);
   const unlockedSlots = rules.artifactSlots.filter((r) => artifactSlotUnlocked(r, tier, art.extraUpgrade));
   const firstSlot = rules.artifactSlots.find((r) => r.type !== 'nether');
-
-  const jumpToNether = () => {
-    setNetherOpen(true);
-    window.setTimeout(() => {
-      const el = netherAnchorRef.current;
-      if (!el) return;
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      el.classList.add('is-field-flash');
-      window.setTimeout(() => el.classList.remove('is-field-flash'), 1900);
-    }, 70);
-  };
 
   // --- slot rows ---
   let statCursor = 0;
@@ -786,7 +444,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           </div>
         )}
         <div className="wb-artslot-jump">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={jumpToNether}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenNetherTab?.()}>
             {nether.enabled ? 'Edit blueprint' : 'Nether blueprint'} <ChevronDown size={13} aria-hidden="true" />
           </button>
         </div>
@@ -1042,33 +700,6 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
         </Accordion>
       </div>
 
-      {/* --- Nether Stone accordion --- */}
-      <div className="wb-acc-wrap" data-wb-anchor="nether" ref={netherAnchorRef}>
-        <Accordion
-          title="Nether Stone"
-          icon={<Sparkles size={14} aria-hidden="true" />}
-          meta={(
-            <span className="wb-acc-chips">
-              {netherSummaryChips.map((chip) => <span key={chip} className="wb-acc-chip">{chip}</span>)}
-              {!netherUnlocked ? <span className="wb-acc-chip is-locked"><Lock size={11} aria-hidden="true" /> Tier {netherTier}{tierRules.netherRequiresExtraUpgrade ? ' + post-50' : ''}</span> : null}
-            </span>
-          )}
-          open={netherOpen}
-          onOpenChange={setNetherOpen}
-          className="wb-nether-acc"
-        >
-          <NetherBlueprint
-            slot={slot}
-            slotIndex={slotIndex}
-            data={data}
-            index={index}
-            patch={patch}
-            openPicker={openPicker}
-            openSources={openSources}
-            onRequestMax={onRequestMax}
-          />
-        </Accordion>
-      </div>
     </Card>
   );
 }

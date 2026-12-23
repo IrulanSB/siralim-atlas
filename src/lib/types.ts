@@ -1,3 +1,8 @@
+import type { BuildContext } from './sim/buildContext';
+import type { DifficultyApplication } from './sim/difficulty';
+import type { InstabilityMetadata } from './sim/instability';
+import type { ObjectiveEvaluation } from './sim/objectives';
+
 export type Confidence = 'verified' | 'official' | 'community' | 'unknown';
 export type ClassName = 'Chaos' | 'Death' | 'Life' | 'Nature' | 'Sorcery';
 
@@ -396,6 +401,13 @@ export interface ScenariosMeta {
   notes?: string[];
 }
 
+export interface ScenarioSchemaFlags {
+  proxy?: boolean;
+  syntheticRoster?: boolean;
+  dataBackedEnemies?: boolean;
+  profileReference?: boolean;
+}
+
 export interface ScenarioDef {
   id: string;
   name: string;
@@ -455,6 +467,12 @@ export interface ScenarioDef {
   raceChangeTraitIds?: string[];
   encounterSource?: ScenarioEncounterSource;
   packPoolKind?: string;
+  /** Labeled proxy coverage template flags (real creatures in a synthetic roster / template). */
+  proxy?: boolean;
+  proxyKind?: string;
+  proxySource?: string;
+  sourceProfileId?: string;
+  schemaFlags?: ScenarioSchemaFlags;
 }
 
 export interface ScenariosData {
@@ -776,6 +794,8 @@ export interface Build {
   cardTargets: Record<string, number>;
   /** guildId -> target rank 0..50 */
   guildTargets: Record<string, number>;
+  /** Explicit build context (Ally level, Target RD, Goal, party mix) used by context-aware scenario picking. */
+  context?: BuildContext;
 }
 
 export type IssueSeverity = 'error' | 'warning' | 'info';

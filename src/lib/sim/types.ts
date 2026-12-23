@@ -1,5 +1,8 @@
 import type { ClauseCoverage, CoverageTier, EffectCoverage } from './ir';
 import type { SimTrace } from './trace';
+import type { DifficultyApplication } from './difficulty';
+import type { InstabilityMetadata } from './instability';
+import type { ObjectiveEvaluation } from './objectives';
 
 export type { ClauseCoverage, CoverageTier, EffectCoverage } from './ir';
 export type { SimEventKind, SimTrace, SimTraceCombatant, SimTraceEvent } from './trace';
@@ -10,6 +13,8 @@ export type DamageKind = 'attack' | 'spell' | 'indirect';
 export type RngMode = 'expected' | 'best' | 'worst';
 export type SimScenario = 'dummy' | 'realm' | 'boss' | 'library' | 'custom';
 export type GearMode = 'max' | 'benchmark';
+/** Objective modes: Clear (default), No-loss clear, Survival N turns. */
+export type SimObjectiveMode = 'clear' | 'no-loss' | 'survival';
 
 // ---------------------------------------------------------------------------
 // Scenario library contract
@@ -90,6 +95,11 @@ export interface ScenarioDef {
   avatarName?: string;
   avatarClass?: string;
   ultimateSpell?: string;
+  proxy?: boolean;
+  proxyKind?: string;
+  proxySource?: string;
+  sourceProfileId?: string;
+  schemaFlags?: { proxy?: boolean; syntheticRoster?: boolean; dataBackedEnemies?: boolean; profileReference?: boolean };
 }
 
 export interface ScenariosData {
@@ -151,6 +161,14 @@ export interface SimOptions {
   enemyLevel: number | null;
   /** Custom encounter builder payload used when `scenario === 'custom'`. */
   encounter: SimEncounter | null;
+  /** Difficulty 0-10: 0 = None; 1-10 = real Gate of the Gods D1-D10 only (non-Gate: not applicable). */
+  difficulty?: number;
+  /** Realm Instability 0-5 (research: status not_modeled; never alters simulation). */
+  instability?: number;
+  /** Objective mode: Clear (default), No-loss, Survival N turns. */
+  objective?: SimObjectiveMode;
+  /** Survival N turns target (1-20). */
+  survivalTurns?: number;
   /** Lightweight evaluation mode (optimizer): skips log/coverage-detail string overhead where safe. */
   lightweight?: boolean;
 }
@@ -166,6 +184,10 @@ export const DEFAULT_SIM_OPTIONS: SimOptions = {
   realmDepth: 1,
   enemyLevel: null,
   encounter: null,
+  difficulty: 0,
+  instability: 0,
+  objective: 'clear',
+  survivalTurns: 5,
 };
 
 export type ScenarioObjective = 'dummy' | 'clear';
@@ -192,6 +214,19 @@ export interface ResolvedScenario {
   legacyPreset?: 'realm' | 'boss';
   profileOnly?: boolean;
   scenarioDef?: ScenarioDef;
+  /** Effective Gate tier (1..10) when this is a Gate scenario. */
+  gateDifficulty?: number | null;
+  /** Difficulty 0-10 application metadata (Gate only; non-Gate reports not-applicable). */
+  difficultyApplication?: DifficultyApplication;
+  /** Realm Instability metadata (status not_modeled; no modifiers applied). */
+  instability?: InstabilityMetadata;
+  /** Objective mode + survival turns resolved from options. */
+  objectiveMode?: SimObjectiveMode;
+  survivalTurns?: number;
+  /** Labeled proxy template metadata copied from the scenario definition. */
+  proxy?: boolean;
+  proxyKind?: string;
+  schemaFlags?: ScenarioDef['schemaFlags'];
 }
 
 export type EffectKind =
@@ -341,6 +376,8 @@ export interface SimResult {
   enemyCoverage?: CoverageSummary;
   assumptions: string[];
   options: SimOptions;
+  /** PASS/FAIL evaluation for Clear / No-loss / Survival N (evaluated in evaluateBuild). */
+  objectiveEvaluation?: ObjectiveEvaluation;
 }
 
 export interface GoalWeights {

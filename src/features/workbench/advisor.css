@@ -10,9 +10,9 @@
 }
 .adv-head { display: flex; flex-direction: column; gap: 3px; }
 .adv-head-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.adv-head-top .eyebrow { font-size: 9.5px; }
-.adv-count-total { font: 650 9.5px/1.2 var(--font-mono); color: var(--muted); white-space: nowrap; }
-.adv-lede { margin: 0; color: var(--muted); font-size: 10.5px; line-height: 1.42; }
+.adv-head-top .eyebrow { font-size: 11px; }
+.adv-count-total { font: 650 11px/1.2 var(--font-mono); color: var(--muted); white-space: nowrap; }
+.adv-lede { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.42; }
 .adv-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
 .adv-stat {
   display: flex;
@@ -34,12 +34,12 @@
 .adv-stat.is-improve { border-left-color: var(--gold-bright); }
 .adv-stat.is-verify { border-left-color: var(--info); }
 .adv-stat strong { font-family: var(--font-display); font-size: 14px; font-weight: 700; line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; }
-.adv-stat span { font: 650 8.5px/1.2 var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+.adv-stat span { font: 650 11px/1.2 var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
 .adv-stat.is-off { opacity: 0.45; }
 .adv-stat.is-zero { opacity: 0.68; }
 .adv-filters { gap: 3px; }
-.adv-filters .chip { height: 21px; padding: 0 5px; font-size: 10.5px; gap: 3px; }
-.adv-filters .chip-count { font-size: 9px; }
+.adv-filters .chip { height: 21px; padding: 0 5px; font-size: 11px; gap: 3px; }
+.adv-filters .chip-count { font-size: 11px; }
 .adv-notice {
   display: flex;
   align-items: center;
@@ -50,9 +50,9 @@
   border-radius: var(--radius-sm);
   background: rgba(143, 179, 127, 0.08);
   color: #adc9a1;
-  font-size: 10.5px;
+  font-size: 11px;
 }
-.adv-undo { height: 21px; padding: 0 5px; font-size: 10px; }
+.adv-undo { height: 21px; padding: 0 5px; font-size: 11px; }
 .adv-scroll { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .adv-empty {
   display: flex;
@@ -74,7 +74,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font: 650 9.5px/1.2 var(--font-mono);
+  font: 650 11px/1.2 var(--font-mono);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--muted);
@@ -82,7 +82,7 @@
 .adv-group.is-fix .adv-group-head h3 { color: #e3a199; }
 .adv-group.is-improve .adv-group-head h3 { color: var(--gold-bright); }
 .adv-group-head svg { flex: none; }
-.adv-group-count { font: 650 9px/1.2 var(--font-mono); color: var(--faint); }
+.adv-group-count { font: 650 11px/1.2 var(--font-mono); color: var(--faint); }
 .adv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .adv-card {
   position: relative;
@@ -109,7 +109,7 @@
   border-radius: var(--radius-sm);
   background: #1a201b;
   color: var(--muted);
-  font: 650 8.5px/1 var(--font-mono);
+  font: 650 11px/1 var(--font-mono);
   letter-spacing: 0.03em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -121,16 +121,16 @@
 .adv-conf.is-measured { color: #c2b8e6; border-color: rgba(159, 146, 207, 0.36); }
 .adv-stale { color: #e0c88f; border-color: rgba(217, 169, 92, 0.4); }
 .adv-title { font-size: 11.5px; font-weight: 700; color: var(--ink); line-height: 1.3; overflow-wrap: anywhere; }
-.adv-reason { margin: 0; color: var(--ink-soft); font-size: 10.5px; line-height: 1.42; overflow-wrap: anywhere; }
+.adv-reason { margin: 0; color: var(--ink-soft); font-size: 11px; line-height: 1.42; overflow-wrap: anywhere; }
 .adv-actions { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 1px; }
-.adv-actions .btn { height: 21px; padding: 0 5px; font-size: 10px; gap: 2px; }
+.adv-actions .btn { height: 21px; padding: 0 5px; font-size: 11px; gap: 2px; }
 .adv-why { margin-top: 1px; }
 .adv-why > summary {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   color: var(--muted);
-  font: 600 9.5px/1.3 var(--font-mono);
+  font: 600 11px/1.3 var(--font-mono);
   cursor: pointer;
   list-style: none;
 }
@@ -146,7 +146,7 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.42;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -154,11 +154,11 @@
 .adv-why-bench { display: flex; flex-direction: column; gap: 1px; color: var(--ink-soft); }
 .adv-why-bench em { color: #e0c88f; font-style: normal; }
 .adv-why-line { margin: 0; }
-.adv-why-label { font: 650 8.5px/1.3 var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); margin-right: 3px; }
+.adv-why-label { font: 650 11px/1.3 var(--font-mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--faint); margin-right: 3px; }
 .adv-why-list { margin: 0; padding-left: 14px; display: flex; flex-direction: column; gap: 2px; }
 .adv-why-list li::marker { color: var(--faint); }
 .adv-why-assumptions ul { margin: 2px 0 0; padding-left: 12px; list-style: none; display: flex; flex-direction: column; gap: 2px; }
-.adv-why-assumptions code { font-family: var(--font-mono); color: var(--gold); margin-right: 4px; font-size: 9px; }
+.adv-why-assumptions code { font-family: var(--font-mono); color: var(--gold); margin-right: 4px; font-size: 11px; }
 .adv-dismiss {
   position: absolute;
   top: 3px;
@@ -175,7 +175,7 @@
   cursor: pointer;
 }
 .adv-dismiss:hover { color: var(--ink); background: rgba(192, 162, 92, 0.1); border-color: var(--obs-gold-line); }
-.adv-dismissed-note { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--faint); font-size: 10px; }
+.adv-dismissed-note { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--faint); font-size: 11px; }
 .adv-foot {
   display: flex;
   align-items: flex-start;
@@ -184,7 +184,7 @@
   border: 1px solid var(--obs-line);
   border-radius: var(--radius-sm);
   color: var(--faint);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.42;
 }
 .adv-foot svg { flex: none; margin-top: 1px; }

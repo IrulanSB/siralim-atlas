@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shared modal Picker (still used by TeamPanel + Picker tests) — flat/dense.
+   Shared modal Picker (used by workbench pickers + Picker tests) — flat/dense.
    The Workbench uses the docked picker in dockPicker.css instead.
    Traits and effect descriptions are NEVER clamped or truncated.
    ========================================================================== */
@@ -29,7 +29,7 @@
 .picker-modal .picker-targetbar .chip.wb-pick-target {
   display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 3px 7px;
   border-radius: var(--radius-sm); border: 1px solid var(--obs-line-strong); background: #1a201b;
-  color: var(--ink-soft); font: 650 10px/1 var(--font-mono); white-space: nowrap;
+  color: var(--ink-soft); font: 650 11px/1 var(--font-mono); white-space: nowrap;
 }
 .picker-modal .picker-targetbar .chip.wb-pick-target.is-active { color: var(--gold-bright); border-color: #766a3d; background: rgba(192, 162, 92, 0.16); }
 .picker-modal .picker-targetbar .chip.wb-pick-target.is-fused { border-color: rgba(159, 146, 207, 0.5); }
@@ -53,12 +53,12 @@
 .picker-relevance-chip {
   display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 24px; padding: 2px 6px;
   border-radius: var(--radius-sm); border: 1px solid var(--obs-gold-line); background: rgba(192, 162, 92, 0.12);
-  color: var(--gold-bright); font: 650 10px/1.3 var(--font-mono);
+  color: var(--gold-bright); font: 650 11px/1.3 var(--font-mono);
 }
-.picker-modal .chip { min-height: 22px; padding: 2px 6px; border: 1px solid #3a3d2c; border-radius: var(--radius-sm); background: #1a201b; color: var(--ink-soft); font-size: 10.5px; font-weight: 600; line-height: 1.3; }
+.picker-modal .chip { min-height: 22px; padding: 2px 6px; border: 1px solid #3a3d2c; border-radius: var(--radius-sm); background: #1a201b; color: var(--ink-soft); font-size: 11px; font-weight: 600; line-height: 1.3; }
 .picker-modal .chip:hover { border-color: #6a623c; color: var(--gold-bright); background: #20261f; }
 .picker-modal .chip.is-active { color: var(--gold-bright); border-color: #766a3d; background: rgba(192, 162, 92, 0.16); }
-.picker-modal .chip-count { font-family: var(--font-mono); font-size: 9.5px; opacity: 0.85; }
+.picker-modal .chip-count { font-family: var(--font-mono); font-size: 11px; opacity: 0.85; }
 .picker-modal .link-btn { font-size: 11px; }
 .picker-quick, .picker-groups { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; padding: 0; margin: 0; overflow: visible; }
 .picker-quick .chip, .picker-groups .chip { flex: 0 1 auto; max-width: 100%; white-space: nowrap; }
@@ -70,8 +70,8 @@
 .picker-selects { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .picker-select { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 .picker-sort { margin-left: auto; }
-.picker-select-label { font: 650 9.5px/1.2 var(--font-mono); letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
-.picker-select .select { min-width: 0; max-width: 190px; height: 25px; padding: 2px 21px 2px 6px; border-radius: var(--radius-sm); font-size: 10.5px; }
+.picker-select-label { font: 650 11px/1.2 var(--font-mono); letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+.picker-select .select { min-width: 0; max-width: 190px; height: 25px; padding: 2px 21px 2px 6px; border-radius: var(--radius-sm); font-size: 11px; }
 .picker-select.picker-sort .select { min-width: 128px; }
 .picker-more-panel {
   display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 6px;
@@ -79,13 +79,13 @@
   max-height: min(30vh, 240px); overflow-y: auto; overscroll-behavior: contain;
 }
 .picker-facet-group { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.picker-facet-label { font: 650 9.5px/1.2 var(--font-mono); letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); }
+.picker-facet-label { font: 650 11px/1.2 var(--font-mono); letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); }
 .picker-facet-options { display: flex; flex-wrap: wrap; gap: 3px; min-width: 0; }
-.picker-modal .picker-facet-chip { min-height: 21px; padding: 2px 6px; font-size: 10px; }
+.picker-modal .picker-facet-chip { min-height: 21px; padding: 2px 6px; font-size: 11px; }
 .picker-status { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 7px; min-width: 0; font-size: 11px; color: var(--muted); }
-.picker-count { display: inline-flex; align-items: center; padding: 1px 6px; border: 1px solid var(--obs-line); border-radius: var(--radius-sm); background: #141814; color: var(--ink-soft); font: 650 10px/1.3 var(--font-mono); white-space: nowrap; }
-.picker-hidden-toggle { flex: none; padding: 1px 6px; font-size: 10px; }
-.picker-hint { margin-left: auto; color: var(--faint); font-size: 10px; white-space: nowrap; }
+.picker-count { display: inline-flex; align-items: center; padding: 1px 6px; border: 1px solid var(--obs-line); border-radius: var(--radius-sm); background: #141814; color: var(--ink-soft); font: 650 11px/1.3 var(--font-mono); white-space: nowrap; }
+.picker-hidden-toggle { flex: none; padding: 1px 6px; font-size: 11px; }
+.picker-hint { margin-left: auto; color: var(--faint); font-size: 11px; white-space: nowrap; }
 .picker-status-links { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 .picker-header-extra { min-width: 0; }
 .picker-context { flex: none; min-width: 0; max-height: 32vh; padding: 6px 9px; border-bottom: 1px solid var(--obs-line); background: #121612; overflow-y: auto; overscroll-behavior: contain; }
@@ -136,8 +136,8 @@
 .picker-badge-ico .gi { width: 10px; height: 10px; }
 .picker-badge-ico .gi-well { padding: 0; border: 0; background: transparent; box-shadow: none; overflow: visible; }
 .picker-badge-ico .gi-spark { display: none; }
-.picker-cost-chip { display: inline-flex; align-items: center; padding: 0 4px; border-radius: var(--radius-sm); border: 1px solid rgba(125, 184, 232, 0.3); background: rgba(125, 184, 232, 0.08); color: #b4d8f5; font: 650 9px/1.5 var(--font-mono); white-space: nowrap; }
-.picker-row-sub { margin-top: 1px; color: var(--muted); font-size: 10.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.picker-cost-chip { display: inline-flex; align-items: center; padding: 0 4px; border-radius: var(--radius-sm); border: 1px solid rgba(125, 184, 232, 0.3); background: rgba(125, 184, 232, 0.08); color: #b4d8f5; font: 650 11px/1.5 var(--font-mono); white-space: nowrap; }
+.picker-row-sub { margin-top: 1px; color: var(--muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
 .picker-row-desc {
   display: block;
   margin-top: 2px;
@@ -156,24 +156,24 @@
 .picker-row-trait-kicker {
   display: inline-flex; align-items: center; padding: 0 4px;
   border: 1px solid rgba(192, 162, 92, 0.32); border-radius: 1px; background: rgba(192, 162, 92, 0.1);
-  color: var(--gold-bright); font: 650 9px/1.5 var(--font-mono); letter-spacing: 0.07em; text-transform: uppercase;
+  color: var(--gold-bright); font: 650 11px/1.5 var(--font-mono); letter-spacing: 0.07em; text-transform: uppercase;
 }
 .picker-row-trait-name { color: var(--ink); font-size: 11.5px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
 .picker-row-desc-text { overflow-wrap: anywhere; }
-.picker-row-why { display: flex; align-items: flex-start; gap: 3px; margin-top: 2px; min-width: 0; color: var(--gold); font-size: 10.5px; line-height: 1.38; overflow-wrap: anywhere; }
+.picker-row-why { display: flex; align-items: flex-start; gap: 3px; margin-top: 2px; min-width: 0; color: var(--gold); font-size: 11px; line-height: 1.38; overflow-wrap: anywhere; }
 .picker-row-why svg { flex: none; margin-top: 2px; color: var(--gold-bright); }
 .picker-row-side { flex: none; display: flex; align-items: center; gap: 4px; padding-top: 2px; }
-.picker-row-meta { max-width: 130px; color: var(--faint); font-family: var(--font-mono); font-size: 10px; line-height: 1.35; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+.picker-row-meta { max-width: 130px; color: var(--faint); font-family: var(--font-mono); font-size: 11px; line-height: 1.35; text-align: right; white-space: normal; overflow-wrap: anywhere; }
 .picker-check { display: flex; color: var(--gold-bright); }
 .picker-modal.is-compact .picker-row { min-height: 46px; padding: 5px 6px 5px 7px; gap: 6px; }
 .picker-modal.is-compact .picker-list { padding: 4px; }
 .picker-pinned { flex: none; display: flex; flex-direction: column; gap: 3px; margin-bottom: 3px; padding: 5px; border: 1px solid rgba(192, 162, 92, 0.3); border-radius: var(--radius-sm); background: rgba(192, 162, 92, 0.04); }
 .picker-pinned-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; padding: 0 2px 2px; }
-.picker-pinned-title { display: inline-flex; align-items: center; gap: 3px; color: var(--gold-bright); font: 650 9.5px/1.2 var(--font-mono); letter-spacing: 0.07em; text-transform: uppercase; }
-.picker-pinned-count { margin-left: auto; color: var(--faint); font: 600 9px/1.2 var(--font-mono); white-space: nowrap; }
+.picker-pinned-title { display: inline-flex; align-items: center; gap: 3px; color: var(--gold-bright); font: 650 11px/1.2 var(--font-mono); letter-spacing: 0.07em; text-transform: uppercase; }
+.picker-pinned-count { margin-left: auto; color: var(--faint); font: 600 11px/1.2 var(--font-mono); white-space: nowrap; }
 .picker-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px 16px; color: var(--muted); }
 .picker-empty .obs-diorama { width: 100%; }
-.picker-more { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 6px 8px; color: var(--faint); font-size: 10.5px; text-align: center; }
+.picker-more { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 6px 8px; color: var(--faint); font-size: 11px; text-align: center; }
 .picker-footer-extra { flex: none; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; padding: 5px 9px; border-top: 1px solid var(--obs-line); background: #121612; font-size: 11px; }
 .picker-side { min-width: 0; min-height: 0; align-self: stretch; padding: 8px; overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--obs-gold-line); background: #101410; }
 .picker-side .wb-picker-preview, .picker-side .fb-cand { min-width: 0; max-width: 100%; }

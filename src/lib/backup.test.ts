@@ -15,7 +15,10 @@ import {
   clearLocalKeys,
   estimateAppDataBytes,
   exportBackup,
+  isAppCacheKey,
   isAppPrefKey,
+  isAppSessionKey,
+  isAppStorageKey,
   listAppPrefKeys,
   resetLocalData,
   summarizeBackup,
@@ -124,6 +127,23 @@ describe('backup key registry', () => {
     expect(APP_SESSION_ONLY_KEYS.slotClipboard).toBe('siralim.atlas.wb.slotClipboard');
     expect(APP_STORAGE_KEYS.replaySpeed).toBe('siralim-atlas.replay.speed.v1');
     expect(APP_STORAGE_KEYS.compareDefaults).toBe('atlas.compare.defaults.v1');
+  });
+
+  it('excludes API cache keys from preferences while keeping them as app storage', () => {
+    const cacheKey = 'siralim-atlas.iru.votes.v1:12';
+    const pendingKey = 'siralim-atlas.iru.pending.v1';
+    expect(isAppCacheKey(cacheKey)).toBe(true);
+    expect(isAppCacheKey(pendingKey)).toBe(true);
+    expect(isAppCacheKey('atlas.sim.options.v2')).toBe(false);
+    expect(isAppPrefKey(cacheKey)).toBe(false);
+    expect(isAppPrefKey(pendingKey)).toBe(false);
+    expect(isAppStorageKey(cacheKey)).toBe(true);
+    expect(isAppStorageKey(pendingKey)).toBe(true);
+    expect(isAppStorageKey(BUILDS_STORAGE_KEY)).toBe(true);
+    expect(isAppSessionKey('siralim.atlas.wb.slotClipboard')).toBe(true);
+    expect(isAppSessionKey('atlas.compare.picks.v1.global')).toBe(true);
+    expect(isAppSessionKey('atlas.playbook.snapshot.v1.b1')).toBe(true);
+    expect(isAppSessionKey('atlas.sim.options.v2')).toBe(false);
   });
 });
 
@@ -314,6 +334,66 @@ describe('validateBackup rejections', () => {
     if (result.ok) {
       expect(result.summary.builds).toBe(0);
       expect(result.backup.builds).toEqual([]);
+    }
+  });
+});
+
+describe('API cache exclusions', () => {
+  const cacheEntries = {
+    'siralim-atlas.iru.votes.v1:12': '{"savedAt":1,"data":{}}',
+    'siralim-atlas.iru.pending.v1': '{"savedAt":1,"data":{"pending":[]}}',
+  };
+
+  it('excludes API cache keys from exports, pref listing, estimates and validation output', () => {
+    const storage = new MemoryStorage({ ...SAMPLE_PREFS, ...cacheEntries });
+    expect(listAppPrefKeys(storage)).toEqual(Object.keys(SAMPLE_PREFS).sort());
+    const backup = exportBackup(storage, [makeBuild('b1', 'One')]);
+    expect(Object.keys(backup.prefs).sort()).toEqual(Object.keys(SAMPLE_PREFS).sort());
+    expect(backup.prefs['siralim-atlas.iru.votes.v1:12']).toBeUndefined();
+    const estimated = estimateAppDataBytes(storage);
+    const withoutCache = estimateAppDataBytes(new MemoryStorage(SAMPLE_PREFS));
+    expect(estimated).toBe(withoutCache);
+
+    // Older backups that included API cache keys still validate; the cache keys are dropped.
+    const legacy = { ...backup, prefs: { ...backup.prefs, ...cacheEntries } };
+    const validated = validateBackup(JSON.stringify(legacy));
+    expect(validated.ok).toBe(true);
+    if (validated.ok) {
+      expect(validated.summary.prefCount).toBe(Object.keys(SAMPLE_PREFS).length);
+      expect(validated.backup.prefs['siralim-atlas.iru.votes.v1:12']).toBeUndefined();
+      expect(Object.keys(validated.backup.prefs).sort()).toEqual(Object.keys(SAMPLE_PREFS).sort());
+    }
+  });
+
+  it('clears existing API cache keys when applying a backup or resetting local data', () => {
+    const target = new MemoryStorage({ ...cacheEntries, 'unrelated.key': 'keep' });
+    applyBackup(target, {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      exportedAt: '2026-12-22T00:00:00.000Z',
+      builds: [],
+      prefs: { 'siralim.atlas.home.view': 'cards' },
+    });
+    expect(target.getItem('siralim-atlas.iru.votes.v1:12')).toBeNull();
+    expect(target.getItem('siralim-atlas.iru.pending.v1')).toBeNull();
+    expect(target.getItem('unrelated.key')).toBe('keep');
+
+    const resetTarget = new MemoryStorage({ ...cacheEntries, [BUILDS_STORAGE_KEY]: '[]', 'unrelated.key': 'keep' });
+    const removed = resetLocalData(resetTarget);
+    expect(removed).toContain('siralim-atlas.iru.votes.v1:12');
+    expect(removed).toContain('siralim-atlas.iru.pending.v1');
+    expect(resetTarget.getItem('siralim-atlas.iru.votes.v1:12')).toBeNull();
+    expect(resetTarget.getItem('unrelated.key')).toBe('keep');
+  });
+
+  it('does not echo raw unsupported preference keys in validation errors', () => {
+    const base = exportBackup(new MemoryStorage({}), []);
+    const foreign = { ...base, prefs: { 'other-app.secret-token': 'x' } };
+    const result = validateBackup(JSON.stringify(foreign));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toContain('unsupported preference key');
+      expect(result.error).not.toContain('other-app.secret-token');
     }
   });
 });

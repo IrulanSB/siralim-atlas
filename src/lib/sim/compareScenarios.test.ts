@@ -342,8 +342,8 @@ describe('compare scenario auto-pick rules', () => {
     ];
     const suggestion = suggestCompareScenarios({ signals, baseOptions: baseOpts(), data, index });
     expect(suggestion.picks.length).toBe(4);
-    expect(pickKeyOf(suggestion.picks[2].spec)).toMatch(/^library:realm:pack:/);
-    expect(pickKeyOf(suggestion.picks[3].spec)).toMatch(/^library:realm:pack:/);
+    expect(pickKeyOf(suggestion.picks[2].spec)).toMatch(/^library:realm:(pack|proxy):/);
+    expect(pickKeyOf(suggestion.picks[3].spec)).toMatch(/^library:realm:(pack|proxy):/);
     expect(pickKeyOf(suggestion.picks[3].spec)).not.toBe(pickKeyOf(suggestion.picks[2].spec));
     expect(suggestion.picks[3].reasons.join(' ')).toMatch(/Mixed tested RD band 20–200/);
     expect(suggestion.picks.length).toBeLessThanOrEqual(COMPARE_MAX_SCENARIO_PICKS);

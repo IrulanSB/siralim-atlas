@@ -2,26 +2,33 @@
  * Lightweight browser client for the optional Atlas community API (iru-api Cloudflare Worker).
  *
  * The static app stays fully functional with no backend: `public/api-config.json` holds
- * `{ "apiBaseUrl": "" }` by default, which disables every network call and makes the
- * fetchers return `null` so callers fall back to shared-shard snapshots. When the owner
- * deploys the Worker and pastes its base URL into `api-config.json`, this client reads
- * cached public GitHub reaction counts and the bounded pending-submission list.
+ * `{ "apiBaseUrl": "" }` by default, which disables every network call so callers fall back to
+ * shared-shard snapshots and offline local receipts. When the owner deploys the Worker and
+ * pastes its base URL into `api-config.json`, this client reads backend-native submissions,
+ * anonymous votes, pending feeds and legacy cached GitHub reaction counts.
  *
  * Design rules:
- * - Never throws to callers; network/HTTP/timeout/shape failures resolve to `null` (or a
- *   partial map for batch votes).
- * - Responses are cached in localStorage with a 1 hour TTL (never error entries); `refresh`
- *   skips the local cache and asks the Worker to bypass its KV cache (`?refresh=1`).
+ * - API fetch helpers never throw to callers; network/HTTP/timeout/shape failures resolve to
+ *   `null` or a typed `{ ok: false, error }` result.
+ * - Responses are cached in localStorage under `siralim-atlas.iru.*` (excluded from backups and
+ *   cleared by Settings → Data tools). `refresh` bypasses the local cache.
  * - Config is fetched once per session from `api-config.json` (relative to BASE_URL).
  */
+import type { Build, SharedBuildEvidence, SharedBuildRevision } from './types';
 
 export const IRU_API_CONFIG_FILE = 'api-config.json';
 export const DEFAULT_IRU_API_TIMEOUT_MS = 3000;
+export const DEFAULT_IRU_API_SUBMIT_TIMEOUT_MS = 12000;
 export const IRU_API_CACHE_TTL_MS = 60 * 60 * 1000;
 export const IRU_API_MAX_BATCH = 100;
 export const IRU_API_MAX_PENDING = 60;
+/** Every temporary API cache / ballot key lives under this prefix (never backed up). */
+export const IRU_API_CACHE_PREFIX = 'siralim-atlas.iru.';
 export const IRU_VOTE_CACHE_PREFIX = 'siralim-atlas.iru.votes.v1:';
 export const IRU_PENDING_CACHE_KEY = 'siralim-atlas.iru.pending.v1';
+export const IRU_SUBMISSION_CACHE_PREFIX = 'siralim-atlas.iru.submission.v1:';
+export const IRU_SUBMISSION_VOTE_CACHE_PREFIX = 'siralim-atlas.iru.subvotes.v1:';
+export const IRU_BALLOT_STORAGE_PREFIX = 'siralim-atlas.iru.ballots.v1:';
 export const DEFAULT_ATLAS_REPO = 'IrulanSB/siralim-atlas';
 
 // ---------------------------------------------------------------------------
@@ -165,7 +172,10 @@ export function reactionEntries(raw: unknown): ReactionEntry[] {
 // ---------------------------------------------------------------------------
 
 export interface AtlasVoteEntry extends ReactionCounts {
-  issueNumber: number;
+  /** Legacy GitHub issue number when the entry came from the issue-based API. */
+  issueNumber?: number;
+  /** Backend-native submission id / slug key when the entry came from the id-based API. */
+  id?: string;
   total: number;
   net: number;
   capturedAt: string;
@@ -204,7 +214,12 @@ export interface PendingPreview {
 }
 
 export interface PendingSubmission {
-  issueNumber: number;
+  /** Stable key: backend submission id, or `issue:<n>` for legacy issue-based items. */
+  id?: string;
+  /** Backend-native submission id (absent for legacy issue rows). */
+  submissionId?: string;
+  /** Legacy GitHub issue number (absent for backend-native rows). */
+  issueNumber?: number;
   title: string;
   url: string;
   htmlUrl: string;
@@ -213,17 +228,129 @@ export interface PendingSubmission {
   updatedAt: string;
   comments?: number;
   labels: string[];
+  status?: string;
+  slug?: string | null;
+  reviewerNote?: string | null;
   votes: AtlasVoteEntry;
   preview?: PendingPreview;
   parseError?: string;
+  /** Full build when supplied by a backend-native pending/detail payload. */
+  build?: Build | null;
+  evidence?: SharedBuildEvidence | null;
+  revision?: number | null;
+  supersedes?: string | null;
 }
 
+/** Live pending feed shape (backend-native or legacy issue rows). */
 export interface AtlasPendingResult {
   pending: PendingSubmission[];
   generatedAt: string;
   stale: boolean;
   cached: boolean;
   repo: string;
+}
+
+// ---------------------------------------------------------------------------
+// Backend-native submission types (POST/GET /v1/atlas/submissions)
+// ---------------------------------------------------------------------------
+
+export interface AtlasSubmissionMetaInput {
+  title: string;
+  credit: string;
+  era: string;
+  summary: string;
+  strategy: string;
+  turnOrder?: string;
+  macros?: string;
+  statPriorities?: string;
+  tags?: string[];
+  realmDepth?: number | null;
+  supersedes?: string;
+}
+
+export interface AtlasSubmissionMeta extends AtlasSubmissionMetaInput {
+  [key: string]: unknown;
+}
+
+export interface AtlasSubmissionDetail {
+  id: string;
+  status: string;
+  slug?: string | null;
+  meta: AtlasSubmissionMeta;
+  build?: Build | null;
+  preview?: PendingPreview;
+  votes?: AtlasVoteEntry;
+  reviewerNote?: string | null;
+  reviewer?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  reviewedAt?: string | null;
+  approvedAt?: string | null;
+  revision?: number | null;
+  publishedRevision?: number | null;
+  supersedes?: string | null;
+  revisionHistory?: SharedBuildRevision[];
+  evidence?: SharedBuildEvidence | null;
+}
+
+export type AtlasApiResult<T> =
+  | { ok: true; data: T; cached: boolean; stale: boolean }
+  | { ok: false; error: string; status?: number; disabled?: boolean };
+
+export type AtlasSubmitResult =
+  | { ok: true; submission: AtlasSubmissionDetail; status: number }
+  | {
+    ok: false;
+    error: string;
+    reasonCode?: string;
+    status?: number;
+    fieldErrors?: Record<string, string>;
+    disabled?: boolean;
+  };
+
+export interface AtlasSubmitRequest {
+  build: Build;
+  meta: AtlasSubmissionMetaInput;
+  turnstileToken?: string | null;
+  /** Optional approved target (slug or submission id) this revision supersedes. */
+  supersedes?: string | null;
+}
+
+export type AtlasVoteChoice = 'up' | 'down' | null;
+
+export interface AtlasVoteRequest {
+  vote: AtlasVoteChoice;
+  reaction?: string | null;
+  ballotToken?: string | null;
+  turnstileToken?: string | null;
+}
+
+export interface AtlasVoteResponse {
+  ballotToken?: string | null;
+  votes: AtlasVoteEntry;
+  /** This ballot's stored choice as returned by the backend. */
+  ballot?: { vote: 'up' | 'down' | null; reaction: string | null };
+}
+
+export interface AtlasBallotState {
+  token: string;
+  vote: 'up' | 'down' | null;
+  reaction: string | null;
+}
+
+export interface AtlasHealthResult {
+  ok: boolean;
+  apiBaseUrl: string;
+  status?: number;
+  service?: string;
+  turnstileSiteKey?: string;
+  turnstileRequired?: boolean;
+  disabled?: boolean;
+}
+
+export interface IruApiConfig {
+  apiBaseUrl: string;
+  turnstileSiteKey: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -234,6 +361,8 @@ export interface CacheStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem?(key: string): void;
+  key?(index: number): string | null;
+  readonly length?: number;
 }
 
 export interface IruApiRequestOptions {
@@ -289,11 +418,15 @@ function resolveFetch(options: { fetchImpl?: typeof fetch }): typeof fetch | nul
 // Base URL config (api-config.json, cached in memory)
 // ---------------------------------------------------------------------------
 
-let configPromise: Promise<string> | null = null;
+let configPromise: Promise<IruApiConfig> | null = null;
 
-/** Clears the in-memory config cache (tests / explicit reloads). */
+const EMPTY_IRU_API_CONFIG: IruApiConfig = { apiBaseUrl: '', turnstileSiteKey: '' };
+
+/** Clears the in-memory config/health caches (tests / explicit reloads). */
 export function resetIruApiState(): void {
   configPromise = null;
+  healthPromise = null;
+  healthPromiseBase = '';
 }
 
 /** Validates and normalizes an apiBaseUrl; empty/invalid → ''. */
@@ -327,9 +460,16 @@ export function resolveApiConfigUrl(baseUrl?: string): string {
   return `${withSlash}${IRU_API_CONFIG_FILE}`;
 }
 
-async function loadApiConfig(options: IruApiConfigOptions): Promise<string> {
+function normalizeTurnstileSiteKey(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 200) return '';
+  return trimmed;
+}
+
+async function loadApiConfig(options: IruApiConfigOptions): Promise<IruApiConfig> {
   const fetchImpl = resolveFetch(options);
-  if (!fetchImpl) return '';
+  if (!fetchImpl) return { ...EMPTY_IRU_API_CONFIG };
   const url = options.configUrl ?? resolveApiConfigUrl();
   try {
     const res = await fetchWithTimeout(
@@ -338,13 +478,29 @@ async function loadApiConfig(options: IruApiConfigOptions): Promise<string> {
       options.timeoutMs ?? DEFAULT_IRU_API_TIMEOUT_MS,
       fetchImpl,
     );
-    if (!res.ok) return '';
+    if (!res.ok) return { ...EMPTY_IRU_API_CONFIG };
     const body: unknown = await res.json();
-    if (!isRecord(body)) return '';
-    return normalizeApiBaseUrl(body.apiBaseUrl);
+    if (!isRecord(body)) return { ...EMPTY_IRU_API_CONFIG };
+    const apiBaseUrl = normalizeApiBaseUrl(body.apiBaseUrl);
+    const turnstileSiteKey = apiBaseUrl ? normalizeTurnstileSiteKey(body.turnstileSiteKey) : '';
+    return { apiBaseUrl, turnstileSiteKey };
   } catch {
-    return '';
+    return { ...EMPTY_IRU_API_CONFIG };
   }
+}
+
+function readIruApiConfig(options: IruApiConfigOptions = {}): Promise<IruApiConfig> {
+  if (options.force) configPromise = null;
+  if (!configPromise) configPromise = loadApiConfig(options).catch(() => ({ ...EMPTY_IRU_API_CONFIG }));
+  return configPromise;
+}
+
+/**
+ * Reads `api-config.json` once per session: `{ apiBaseUrl, turnstileSiteKey? }`.
+ * Empty apiBaseUrl means backend disabled (offline/static mode).
+ */
+export function getIruApiConfig(options: IruApiConfigOptions = {}): Promise<IruApiConfig> {
+  return readIruApiConfig(options);
 }
 
 /**
@@ -352,9 +508,7 @@ async function loadApiConfig(options: IruApiConfigOptions): Promise<string> {
  * Empty string means backend disabled (offline/static mode).
  */
 export function getIruApiBaseUrl(options: IruApiConfigOptions = {}): Promise<string> {
-  if (options.force) configPromise = null;
-  if (!configPromise) configPromise = loadApiConfig(options).catch(() => '');
-  return configPromise;
+  return readIruApiConfig(options).then((config) => config.apiBaseUrl);
 }
 
 async function resolveBaseUrl(options: IruApiRequestOptions): Promise<string> {
@@ -383,6 +537,28 @@ export function atlasVoteUrl(baseUrl: string, issueNumber: number, refresh = fal
 
 export function atlasPendingUrl(baseUrl: string, refresh = false): string {
   return `${apiRoot(baseUrl)}/v1/atlas/pending${refresh ? '?refresh=1' : ''}`;
+}
+
+export function atlasSubmissionsUrl(baseUrl: string, status?: string): string {
+  const root = `${apiRoot(baseUrl)}/v1/atlas/submissions`;
+  return status ? `${root}?status=${encodeURIComponent(status)}` : root;
+}
+
+export function atlasSubmissionUrl(baseUrl: string, id: string): string {
+  return `${apiRoot(baseUrl)}/v1/atlas/submissions/${encodeURIComponent(id)}`;
+}
+
+export function atlasSubmissionVoteUrl(baseUrl: string, id: string): string {
+  return `${apiRoot(baseUrl)}/v1/atlas/submissions/${encodeURIComponent(id)}/vote`;
+}
+
+export function atlasVotesByIdsUrl(baseUrl: string, ids: readonly string[], refresh = false): string {
+  const query = ids.map((id) => encodeURIComponent(id)).join(',');
+  return `${apiRoot(baseUrl)}/v1/atlas/votes?ids=${query}${refresh ? '&refresh=1' : ''}`;
+}
+
+export function atlasHealthUrl(baseUrl: string): string {
+  return `${apiRoot(baseUrl)}/health`;
 }
 
 // ---------------------------------------------------------------------------
@@ -437,16 +613,17 @@ interface JsonResponse {
   body: unknown;
 }
 
-async function requestJson(
+async function requestJsonWithInit(
   url: string,
   options: IruApiRequestOptions,
+  init: RequestInit,
 ): Promise<JsonResponse | null> {
   const fetchImpl = resolveFetch(options);
   if (!fetchImpl) return null;
   try {
     const res = await fetchWithTimeout(
       url,
-      { method: 'GET', cache: 'no-store', headers: { Accept: 'application/json' } },
+      { cache: 'no-store', headers: { Accept: 'application/json', ...(init.headers ?? {}) }, ...init },
       options.timeoutMs ?? DEFAULT_IRU_API_TIMEOUT_MS,
       fetchImpl,
     );
@@ -460,6 +637,25 @@ async function requestJson(
   } catch {
     return null;
   }
+}
+
+async function requestJson(
+  url: string,
+  options: IruApiRequestOptions,
+): Promise<JsonResponse | null> {
+  return requestJsonWithInit(url, options, { method: 'GET' });
+}
+
+async function postJson(
+  url: string,
+  payload: unknown,
+  options: IruApiRequestOptions,
+): Promise<JsonResponse | null> {
+  return requestJsonWithInit(url, options, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(payload),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -537,21 +733,88 @@ function readCachedVote(issueNumber: number, options: IruApiRequestOptions): Atl
 }
 
 function writeCachedVote(entry: AtlasVoteEntry, options: IruApiRequestOptions): void {
-  if (entry.error) return;
+  if (entry.error || !entry.issueNumber) return;
   writeCache(iruVoteCacheKey(entry.issueNumber), entry, options);
 }
 
-function readCachedPending(options: IruApiRequestOptions): AtlasPendingResult | null {
-  const raw = readCache(IRU_PENDING_CACHE_KEY, options);
-  if (!isRecord(raw) || !Array.isArray(raw.pending)) return null;
-  const repo = typeof raw.repo === 'string' && raw.repo.trim() ? raw.repo.trim() : DEFAULT_ATLAS_REPO;
+function readCachedPending(options: IruApiRequestOptions, allowExpired = false): AtlasPendingResult | null {
+  const storage = resolveStorage(options);
+  if (!storage) return null;
+  let raw: unknown = null;
+  if (allowExpired) {
+    try {
+      const text = storage.getItem(IRU_PENDING_CACHE_KEY);
+      raw = text ? JSON.parse(text) : null;
+    } catch {
+      raw = null;
+    }
+  } else {
+    raw = readCache(IRU_PENDING_CACHE_KEY, options);
+  }
+  if (!isRecord(raw)) return null;
+  const data = allowExpired && isRecord(raw.data) ? raw.data : raw;
+  if (!Array.isArray(data.pending)) return null;
+  const repo = typeof data.repo === 'string' && data.repo.trim() ? data.repo.trim() : DEFAULT_ATLAS_REPO;
   return {
-    pending: normalizePendingList(raw.pending, repo),
-    generatedAt: typeof raw.generatedAt === 'string' ? raw.generatedAt : '',
-    stale: raw.stale === true,
+    pending: normalizePendingList(data.pending, repo),
+    generatedAt: typeof data.generatedAt === 'string' ? data.generatedAt : '',
+    stale: data.stale === true,
     cached: true,
     repo,
   };
+}
+
+/** Reads the cached pending list regardless of TTL (offline fallback). Never throws. */
+export function readAtlasPendingCache(options: IruApiRequestOptions = {}): AtlasPendingResult | null {
+  return readCachedPending(options, true);
+}
+
+/** Drops the cached pending list so the next visit re-fetches from the backend. */
+export function invalidateAtlasPendingCache(storage: CacheStorage | null = defaultStorage()): void {
+  if (!storage?.removeItem) return;
+  try {
+    storage.removeItem(IRU_PENDING_CACHE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function iruSubmissionCacheKey(id: string): string {
+  return `${IRU_SUBMISSION_CACHE_PREFIX}${id}`;
+}
+
+export function iruSubmissionVoteCacheKey(id: string): string {
+  return `${IRU_SUBMISSION_VOTE_CACHE_PREFIX}${id}`;
+}
+
+export function iruBallotStorageKey(submissionId: string): string {
+  return `${IRU_BALLOT_STORAGE_PREFIX}${submissionId}`;
+}
+
+/** Removes every API cache / ballot key under `siralim-atlas.iru.*`. */
+export function clearIruApiCache(storage: CacheStorage | null = defaultStorage()): number {
+  if (!storage) return 0;
+  let removed = 0;
+  try {
+    if (typeof storage.key === 'function' && typeof storage.length === 'number') {
+      const keys: string[] = [];
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (typeof key === 'string' && key.startsWith(IRU_API_CACHE_PREFIX)) keys.push(key);
+      }
+      for (const key of keys) {
+        try {
+          storage.removeItem?.(key);
+          removed += 1;
+        } catch {
+          // ignore
+        }
+      }
+    }
+  } catch {
+    // ignore hostile storage
+  }
+  return removed;
 }
 
 // ---------------------------------------------------------------------------
@@ -673,55 +936,370 @@ function normalizePreview(raw: unknown): PendingPreview | null {
   return out;
 }
 
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function firstNonEmptyString(...values: unknown[]): string | null {
+  for (const value of values) {
+    const text = nonEmptyString(value);
+    if (text) return text;
+  }
+  return null;
+}
+
+function numberOrNull(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value.trim()))) return Number(value.trim());
+  return null;
+}
+
+function parseMaybeJsonObject(value: unknown): Record<string, unknown> | null {
+  if (isRecord(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return isRecord(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function cleanStringList(raw: unknown, max = 20): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const text = nonEmptyString(item);
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    out.push(text);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** Canonical status used by the UI: in_review | approved | needs_changes | declined | other. */
+export function normalizeAtlasStatus(raw: unknown): string {
+  const text = typeof raw === 'string' ? raw.trim().toLowerCase().replace(/[-\s]+/g, '_') : '';
+  if (!text) return 'in_review';
+  if (text === 'pending' || text === 'in_review' || text === 'review' || text === 'queued') return 'in_review';
+  if (text === 'approved' || text === 'published') return 'approved';
+  if (text === 'needs_changes' || text === 'changes_requested' || text === 'needs_changes_requested') return 'needs_changes';
+  if (text === 'declined' || text === 'rejected' || text === 'removed') return 'declined';
+  return text;
+}
+
+/** Returns the stable key for a pending/submission row. */
+export function pendingSubmissionKey(item: Pick<PendingSubmission, 'id' | 'submissionId' | 'issueNumber'>): string {
+  return nonEmptyString(item.id)
+    ?? nonEmptyString(item.submissionId)
+    ?? (typeof item.issueNumber === 'number' && item.issueNumber > 0 ? `issue:${item.issueNumber}` : '');
+}
+
+function emptyKeyedVote(id: string, capturedAt = ''): AtlasVoteEntry {
+  return { id, ...zeroReactionCounts(), total: 0, net: 0, capturedAt, stale: false };
+}
+
+/**
+ * Normalizes backend-native vote payloads `{ up, down, net, reactions }` (or a nested
+ * `votes` object) into an AtlasVoteEntry keyed by submission id. Net is always up − down.
+ */
+export function normalizeSubmissionVote(raw: unknown, fallbackId?: string): AtlasVoteEntry | null {
+  if (!isRecord(raw)) return null;
+  const src = isRecord(raw.votes) ? raw.votes : raw;
+  const id = firstNonEmptyString(src.id, src.submissionId, raw.id, raw.submissionId, fallbackId);
+  const issueNumber = toPositiveInt(src.issueNumber) ?? toPositiveInt(raw.issueNumber);
+  if (!id && !issueNumber) return null;
+  const counts = zeroReactionCounts();
+  const sources: Record<string, unknown>[] = [];
+  if (isRecord(src.reactions)) sources.push(src.reactions);
+  sources.push(src);
+  const hasOwn = (rec: Record<string, unknown>, key: string) => Object.prototype.hasOwnProperty.call(rec, key);
+  for (const field of REACTION_FIELDS) {
+    const aliases: string[] = field === 'up' ? ['+1', 'up', 'thumbsup'] : field === 'down' ? ['-1', 'down', 'thumbsdown'] : [field];
+    let found = false;
+    for (const source of sources) {
+      for (const key of aliases) {
+        if (hasOwn(source, key)) {
+          const value = source[key];
+          if (typeof value === 'number' && Number.isFinite(value)) {
+            counts[field] = toCount(value);
+            found = true;
+          } else {
+            counts[field] = 0;
+            found = true;
+          }
+          break;
+        }
+      }
+      if (found) break;
+    }
+  }
+  // reaction arrays / strings (e.g. { reactions: [{ reaction: 'heart' }] }) are added on top.
+  if (Array.isArray(src.reactions)) {
+    const extra = normalizeReactions(src.reactions);
+    for (const field of REACTION_FIELDS) {
+      counts[field] = Math.max(counts[field], extra[field]);
+    }
+  }
+  const total = REACTION_FIELDS.reduce((sum, field) => sum + counts[field], 0);
+  const entry: AtlasVoteEntry = {
+    ...(id ? { id } : {}),
+    ...(issueNumber ? { issueNumber } : {}),
+    ...counts,
+    total,
+    net: counts.up - counts.down,
+    capturedAt: typeof src.capturedAt === 'string' ? src.capturedAt : (typeof raw.capturedAt === 'string' ? raw.capturedAt : ''),
+    stale: src.stale === true || raw.stale === true,
+  };
+  const warning = firstNonEmptyString(src.warning, raw.warning);
+  const error = firstNonEmptyString(src.error, raw.error);
+  if (warning) entry.warning = warning;
+  if (error) entry.error = error;
+  return entry;
+}
+
+function buildPreviewParty(build: Build | null | undefined): PendingPreviewPartySlot[] | undefined {
+  if (!build || !Array.isArray(build.party)) return undefined;
+  return build.party.slice(0, 6).map((slot) => ({
+    creatureId: typeof slot?.creatureId === 'string' && slot.creatureId.trim() ? slot.creatureId.trim() : null,
+    fusionId: typeof slot?.fusionId === 'string' && slot.fusionId.trim() ? slot.fusionId.trim() : null,
+  }));
+}
+
+function previewFromParts(parts: {
+  id: string;
+  title: string;
+  credit: string;
+  era: string;
+  summary: string;
+  strategy: string;
+  tags: string[];
+  realmDepth: number | null;
+  specName?: string | null;
+  build?: Build | null;
+  meta?: Record<string, unknown>;
+}): PendingPreview {
+  const commentary: Record<string, string | string[]> = {};
+  const meta = parts.meta ?? {};
+  for (const key of ['turnOrder', 'macros', 'statPriorities', 'matchups', 'weakness', 'whenToUse', 'gate', 'mandatory', 'anointNotes', 'relicNotes', 'changelog']) {
+    const text = nonEmptyString(meta[key]);
+    if (text) commentary[key] = text;
+  }
+  const party = buildPreviewParty(parts.build);
+  const preview: PendingPreview = {
+    formatVersion: 2,
+    submissionId: parts.id,
+    title: parts.title,
+    name: parts.title,
+    credit: parts.credit,
+    author: parts.credit,
+    stage: parts.era || null,
+    rd: parts.realmDepth,
+    testedRd: parts.realmDepth,
+    tags: parts.tags,
+    summary: parts.summary,
+    description: parts.summary,
+    strategy: parts.strategy,
+    partyCount: party ? party.filter((slot) => !!slot.creatureId).length : 0,
+  };
+  if (parts.build?.specializationId) preview.specializationId = parts.build.specializationId;
+  if (parts.specName) preview.specName = parts.specName;
+  if (party) preview.party = party;
+  if (Object.keys(commentary).length > 0) preview.commentary = commentary;
+  if (isRecord(meta.contentWarnings)) { /* not applicable */ }
+  return preview;
+}
+
+/** Normalizes GET/POST submission payloads from the backend into a stable detail object. */
+export function normalizeBackendSubmission(raw: unknown): AtlasSubmissionDetail | null {
+  if (!isRecord(raw)) return null;
+  const src = isRecord(raw.submission) ? raw.submission : raw;
+  const id = firstNonEmptyString(src.id, src.submissionId, src.submission_id, raw.id);
+  if (!id) return null;
+  const metaSrc = isRecord(src.meta) ? src.meta : isRecord(src.metadata) ? src.metadata : {};
+  const contentSrc = isRecord(src.content) ? src.content : {};
+  const rawBuild = parseMaybeJsonObject(src.build ?? src.build_json ?? contentSrc.build ?? metaSrc.build);
+  const build = rawBuild && Array.isArray(rawBuild.party) ? (rawBuild as unknown as Build) : null;
+
+  const title = firstNonEmptyString(src.title, metaSrc.title, contentSrc.title) ?? build?.name ?? '';
+  const credit = firstNonEmptyString(src.credit, metaSrc.credit, metaSrc.author, contentSrc.credit, src.author) ?? '';
+  const era = firstNonEmptyString(metaSrc.era, metaSrc.stage, src.era, src.stage, contentSrc.stage) ?? '';
+  const summary = firstNonEmptyString(metaSrc.summary, src.summary, contentSrc.summary, contentSrc.description, src.description) ?? '';
+  const strategy = firstNonEmptyString(metaSrc.strategy, src.strategy, contentSrc.strategy, src.setup) ?? '';
+  const turnOrder = firstNonEmptyString(metaSrc.turnOrder, src.turnOrder, contentSrc.turnOrder);
+  const macros = firstNonEmptyString(metaSrc.macros, src.macros, contentSrc.macros);
+  const statPriorities = firstNonEmptyString(metaSrc.statPriorities, src.statPriorities, contentSrc.statPriorities);
+  const tags = cleanStringList(metaSrc.tags ?? src.tags ?? contentSrc.tags, 8);
+  const realmDepth = numberOrNull(metaSrc.realmDepth ?? metaSrc.rd ?? src.realmDepth ?? src.rd ?? contentSrc.rd);
+  const supersedes = firstNonEmptyString(src.supersedes, metaSrc.supersedes, metaSrc.supersedesRef);
+
+  const meta: AtlasSubmissionMeta = { title, credit, era, summary, strategy };
+  if (turnOrder) meta.turnOrder = turnOrder;
+  if (macros) meta.macros = macros;
+  if (statPriorities) meta.statPriorities = statPriorities;
+  if (tags.length > 0) meta.tags = tags;
+  if (realmDepth != null) meta.realmDepth = realmDepth;
+  if (supersedes) meta.supersedes = supersedes;
+
+  const previewRaw = normalizePreview(src.preview);
+  const derivedPreview = previewFromParts({
+    id, title, credit, era, summary, strategy, tags, realmDepth, build,
+    specName: firstNonEmptyString(metaSrc.specName, src.specName, previewRaw?.specName),
+    meta: { ...contentSrc, ...metaSrc, turnOrder, macros, statPriorities },
+  });
+  const preview: PendingPreview = previewRaw
+    ? {
+      ...derivedPreview,
+      ...previewRaw,
+      party: previewRaw.party ?? derivedPreview.party,
+      tags: previewRaw.tags ?? derivedPreview.tags,
+      commentary: previewRaw.commentary ?? derivedPreview.commentary,
+    }
+    : derivedPreview;
+  if (!preview.party && Array.isArray(src.party)) {
+    const party: PendingPreviewPartySlot[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const slot = src.party[i];
+      if (isRecord(slot)) {
+        party.push({
+          creatureId: nonEmptyString(slot.creatureId),
+          fusionId: nonEmptyString(slot.fusionId),
+        });
+      } else if (typeof slot === 'string' && slot.trim()) {
+        party.push({ creatureId: slot.trim(), fusionId: null });
+      } else {
+        party.push({ creatureId: null, fusionId: null });
+      }
+    }
+    if (party.some((slot) => !!slot.creatureId)) {
+      preview.party = party;
+      preview.partyCount = party.filter((slot) => !!slot.creatureId).length;
+    }
+  }
+
+  const rawVotes = src.votes ?? src.voteCounts ?? src.vote_counts ?? src.reactions;
+  const votes = rawVotes != null ? normalizeSubmissionVote(rawVotes, id) ?? emptyKeyedVote(id) : undefined;
+
+  const detail: AtlasSubmissionDetail = {
+    id,
+    status: normalizeAtlasStatus(src.status ?? src.state),
+    meta,
+    preview,
+  };
+  const slug = firstNonEmptyString(src.slug);
+  if (slug) detail.slug = slug;
+  if (build) detail.build = build;
+  if (votes) detail.votes = votes;
+  const reviewerNote = firstNonEmptyString(src.reviewerNote, src.reviewer_note, src.note);
+  if (reviewerNote) detail.reviewerNote = reviewerNote;
+  const reviewer = firstNonEmptyString(src.reviewer, src.reviewedBy, src.reviewed_by);
+  if (reviewer) detail.reviewer = reviewer;
+  const createdAt = firstNonEmptyString(src.createdAt, src.created_at, src.submittedAt);
+  if (createdAt) detail.createdAt = createdAt;
+  const updatedAt = firstNonEmptyString(src.updatedAt, src.updated_at);
+  if (updatedAt) detail.updatedAt = updatedAt;
+  const reviewedAt = firstNonEmptyString(src.reviewedAt, src.reviewed_at);
+  if (reviewedAt) detail.reviewedAt = reviewedAt;
+  const approvedAt = firstNonEmptyString(src.approvedAt, src.approved_at);
+  if (approvedAt) detail.approvedAt = approvedAt;
+  const revision = numberOrNull(src.revision ?? src.revisionNumber ?? src.revision_number);
+  if (revision != null) detail.revision = revision;
+  const publishedRevision = numberOrNull(src.publishedRevision ?? src.published_revision ?? src.revision);
+  if (publishedRevision != null) detail.publishedRevision = publishedRevision;
+  if (supersedes) detail.supersedes = supersedes;
+  if (Array.isArray(src.revisionHistory)) detail.revisionHistory = src.revisionHistory as SharedBuildRevision[];
+  if (isRecord(src.evidence)) detail.evidence = src.evidence as unknown as SharedBuildEvidence;
+  return detail;
+}
+
 function normalizePendingItem(
   raw: unknown,
   fallbackRepo: string,
 ): PendingSubmission | null {
   if (!isRecord(raw)) return null;
-  const issueNumber = toPositiveInt(raw.issueNumber) ?? toPositiveInt(raw.number);
-  if (!issueNumber) return null;
-  const htmlUrl = safeHttpsUrl(raw.htmlUrl) ?? safeHttpsUrl(raw.url) ?? `https://github.com/${fallbackRepo}/issues/${issueNumber}`;
-  const url = safeHttpsUrl(raw.url) ?? htmlUrl;
-  const preview = normalizePreview(raw.preview);
-  const votes = normalizeVoteEntry(raw.votes, issueNumber) ?? emptyVoteEntry(issueNumber);
+  const merged: Record<string, unknown> = isRecord(raw.submission)
+    ? { ...raw, ...raw.submission, preview: raw.preview ?? raw.submission.preview }
+    : raw;
+  const issueNumber = toPositiveInt(merged.issueNumber) ?? toPositiveInt(merged.number);
+  const nativeIdRaw = nonEmptyString(merged.id) ?? nonEmptyString(merged.submissionId) ?? nonEmptyString(merged.submission_id);
+  const nativeId = nativeIdRaw && !(issueNumber !== null && nativeIdRaw === String(issueNumber)) ? nativeIdRaw : null;
+
+  if (!nativeId) {
+    // Legacy issue-based pending row.
+    if (!issueNumber) return null;
+    const htmlUrl = safeHttpsUrl(merged.htmlUrl) ?? safeHttpsUrl(merged.url) ?? `https://github.com/${fallbackRepo}/issues/${issueNumber}`;
+    const url = safeHttpsUrl(merged.url) ?? htmlUrl;
+    const preview = normalizePreview(merged.preview);
+    const votes = normalizeVoteEntry(merged.votes, issueNumber) ?? emptyVoteEntry(issueNumber);
+    const item: PendingSubmission = {
+      id: `issue:${issueNumber}`,
+      issueNumber,
+      title: typeof merged.title === 'string' && merged.title.trim() ? merged.title.trim() : `Submission #${issueNumber}`,
+      url,
+      htmlUrl,
+      author: typeof merged.author === 'string' && merged.author.trim() ? merged.author.trim() : 'unknown',
+      createdAt: typeof merged.createdAt === 'string' ? merged.createdAt : '',
+      updatedAt: typeof merged.updatedAt === 'string' ? merged.updatedAt : (typeof merged.createdAt === 'string' ? merged.createdAt : ''),
+      labels: [],
+      votes,
+    };
+    if (typeof merged.comments === 'number' && Number.isFinite(merged.comments) && merged.comments >= 0) {
+      item.comments = Math.floor(merged.comments);
+    }
+    if (Array.isArray(merged.labels)) item.labels = cleanStringList(merged.labels, 20);
+    if (preview) item.preview = preview;
+    if (typeof merged.parseError === 'string' && merged.parseError.trim()) item.parseError = merged.parseError.trim();
+    return item;
+  }
+
+  // Backend-native pending row (issue-less, keyed by submission id).
+  const detail = normalizeBackendSubmission(merged);
+  if (!detail) return null;
+  const htmlUrl = safeHttpsUrl(merged.htmlUrl) ?? safeHttpsUrl(merged.url) ?? '';
+  const url = safeHttpsUrl(merged.url) ?? htmlUrl;
+  const preview = detail.preview ?? normalizePreview(merged.preview);
   const item: PendingSubmission = {
-    issueNumber,
-    title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : `Submission #${issueNumber}`,
+    id: detail.id,
+    submissionId: detail.id,
+    title: detail.meta.title.trim() || preview?.title?.trim() || `Submission ${detail.id}`,
     url,
     htmlUrl,
-    author: typeof raw.author === 'string' && raw.author.trim() ? raw.author.trim() : 'unknown',
-    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
-    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : (typeof raw.createdAt === 'string' ? raw.createdAt : ''),
+    author: detail.meta.credit.trim() || 'unknown',
+    createdAt: detail.createdAt ?? '',
+    updatedAt: detail.updatedAt ?? detail.createdAt ?? '',
     labels: [],
-    votes,
+    status: detail.status,
+    votes: detail.votes ?? emptyKeyedVote(detail.id),
   };
-  if (typeof raw.comments === 'number' && Number.isFinite(raw.comments) && raw.comments >= 0) {
-    item.comments = Math.floor(raw.comments);
-  }
-  if (Array.isArray(raw.labels)) {
-    const labels: string[] = [];
-    const seen = new Set<string>();
-    for (const label of raw.labels) {
-      const name = typeof label === 'string' ? label.trim() : '';
-      if (!name || seen.has(name)) continue;
-      seen.add(name);
-      labels.push(name);
-      if (labels.length >= 20) break;
-    }
-    item.labels = labels;
-  }
+  if (issueNumber) item.issueNumber = issueNumber;
+  if (detail.slug) item.slug = detail.slug;
+  if (detail.reviewerNote) item.reviewerNote = detail.reviewerNote;
   if (preview) item.preview = preview;
-  if (typeof raw.parseError === 'string' && raw.parseError.trim()) item.parseError = raw.parseError.trim();
+  if (detail.build) item.build = detail.build;
+  if (detail.evidence) item.evidence = detail.evidence;
+  if (detail.revision != null) item.revision = detail.revision;
+  if (detail.supersedes) item.supersedes = detail.supersedes;
+  if (typeof merged.comments === 'number' && Number.isFinite(merged.comments) && merged.comments >= 0) {
+    item.comments = Math.floor(merged.comments);
+  }
+  if (Array.isArray(merged.labels)) item.labels = cleanStringList(merged.labels, 20);
+  if (typeof merged.parseError === 'string' && merged.parseError.trim()) item.parseError = merged.parseError.trim();
   return item;
 }
 
 function normalizePendingList(rawList: unknown[], repo: string): PendingSubmission[] {
   const out: PendingSubmission[] = [];
-  const seen = new Set<number>();
+  const seen = new Set<string>();
   for (const raw of rawList) {
     const item = normalizePendingItem(raw, repo);
-    if (!item || seen.has(item.issueNumber)) continue;
-    seen.add(item.issueNumber);
+    if (!item) continue;
+    const key = pendingSubmissionKey(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
     out.push(item);
     if (out.length >= IRU_API_MAX_PENDING) break;
   }
@@ -842,9 +1420,13 @@ export async function fetchAtlasPending(options: FetchPendingOptions = {}): Prom
     if (cached) return cached;
   }
   const response = await requestJson(atlasPendingUrl(base, refresh), options);
-  if (!response || !response.ok || !isRecord(response.body) || response.body.ok !== true) return null;
-  const rawPending = response.body.pending;
-  if (!Array.isArray(rawPending)) return null;
+  if (!response || !response.ok || !isRecord(response.body) || response.body.ok === false) return null;
+  const rawPending = Array.isArray(response.body.pending)
+    ? response.body.pending
+    : Array.isArray(response.body.submissions)
+      ? response.body.submissions
+      : null;
+  if (!rawPending) return null;
   const repo = typeof response.body.repo === 'string' && response.body.repo.trim()
     ? response.body.repo.trim()
     : DEFAULT_ATLAS_REPO;
@@ -862,4 +1444,411 @@ export async function fetchAtlasPending(options: FetchPendingOptions = {}): Prom
     repo: result.repo,
   }, options);
   return result;
+}
+
+// ---------------------------------------------------------------------------
+// Backend-native Atlas submissions + voting (issue-less)
+// ---------------------------------------------------------------------------
+
+function readAnyAgeCache(key: string, options: IruApiRequestOptions): unknown | null {
+  const storage = resolveStorage(options);
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || !('data' in parsed)) return null;
+    return parsed.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function parseApiErrorBody(body: unknown, status: number): {
+  error: string;
+  reasonCode?: string;
+  fieldErrors?: Record<string, string>;
+} {
+  const rec = isRecord(body) ? body : {};
+  const error = firstNonEmptyString(rec.error, rec.message)
+    ?? (status === 429 ? 'rate_limited' : `http_${status}`);
+  const out: { error: string; reasonCode?: string; fieldErrors?: Record<string, string> } = { error };
+  const reasonCode = firstNonEmptyString(rec.reasonCode, rec.reason_code, rec.code);
+  if (reasonCode) out.reasonCode = reasonCode;
+  const rawFields = isRecord(rec.fieldErrors) ? rec.fieldErrors : isRecord(rec.errors) ? rec.errors : null;
+  if (rawFields) {
+    const fieldErrors: Record<string, string> = {};
+    for (const [key, value] of Object.entries(rawFields)) {
+      const message = typeof value === 'string' ? value.trim() : '';
+      if (message) fieldErrors[key] = message;
+    }
+    if (Object.keys(fieldErrors).length > 0) out.fieldErrors = fieldErrors;
+  } else if (Array.isArray(rec.errors)) {
+    const fieldErrors: Record<string, string> = {};
+    for (const item of rec.errors) {
+      if (!isRecord(item)) continue;
+      const field = firstNonEmptyString(item.field, item.path, item.key);
+      const message = firstNonEmptyString(item.message, item.error);
+      if (field && message && !fieldErrors[field]) fieldErrors[field] = message;
+    }
+    if (Object.keys(fieldErrors).length > 0) out.fieldErrors = fieldErrors;
+  }
+  return out;
+}
+
+/** Reads a cached submission detail regardless of TTL (offline snapshot fallback). */
+export function readCachedAtlasSubmission(id: string, options: IruApiRequestOptions = {}): AtlasSubmissionDetail | null {
+  const key = id.trim();
+  if (!key) return null;
+  const raw = readAnyAgeCache(iruSubmissionCacheKey(key), options);
+  if (!raw) return null;
+  return normalizeBackendSubmission(raw);
+}
+
+export interface FetchSubmissionOptions extends IruApiRequestOptions {
+  refresh?: boolean;
+}
+
+/**
+ * Fetches one backend submission by id/slug. Falls back to the locally cached detail
+ * (marked stale) when the network or server fails; backend disabled is reported separately.
+ */
+export async function fetchAtlasSubmission(
+  id: string,
+  options: FetchSubmissionOptions = {},
+): Promise<AtlasApiResult<AtlasSubmissionDetail>> {
+  const base = await resolveBaseUrl(options);
+  if (!base) return { ok: false, error: 'disabled', disabled: true };
+  const key = id.trim();
+  if (!key) return { ok: false, error: 'invalid_id' };
+  const cacheKey = iruSubmissionCacheKey(key);
+  const refresh = options.refresh === true;
+  if (!refresh) {
+    const fresh = readCache(cacheKey, options);
+    const freshDetail = fresh ? normalizeBackendSubmission(fresh) : null;
+    if (freshDetail) return { ok: true, data: freshDetail, cached: true, stale: false };
+  }
+  const response = await requestJson(atlasSubmissionUrl(base, key), options);
+  if (!response) {
+    const fallback = readCachedAtlasSubmission(key, options);
+    if (fallback) return { ok: true, data: fallback, cached: true, stale: true };
+    return { ok: false, error: 'network_error' };
+  }
+  if (!response.ok) {
+    const info = parseApiErrorBody(response.body, response.status);
+    if (response.status !== 404) {
+      const fallback = readCachedAtlasSubmission(key, options);
+      if (fallback) return { ok: true, data: fallback, cached: true, stale: true };
+    }
+    return { ok: false, error: info.error, status: response.status };
+  }
+  const body = response.body;
+  if (!isRecord(body) || body.ok === false) {
+    const info = parseApiErrorBody(body, response.status);
+    return { ok: false, error: info.error, status: response.status };
+  }
+  const detail = normalizeBackendSubmission(body);
+  if (!detail) return { ok: false, error: 'invalid_response', status: response.status };
+  writeCache(cacheKey, detail, options);
+  return { ok: true, data: detail, cached: false, stale: false };
+}
+
+/**
+ * Submits a build directly to the backend queue (POST /v1/atlas/submissions).
+ * Returns structured 422 errors (`error`, `reasonCode`, `fieldErrors`) without throwing.
+ */
+export async function submitAtlasSubmission(
+  request: AtlasSubmitRequest,
+  options: IruApiRequestOptions = {},
+): Promise<AtlasSubmitResult> {
+  const base = await resolveBaseUrl(options);
+  if (!base) return { ok: false, error: 'disabled', disabled: true };
+  const supersedes = (request.supersedes ?? request.meta.supersedes ?? '').trim() || undefined;
+  const meta: AtlasSubmissionMetaInput = { ...request.meta };
+  if (supersedes) meta.supersedes = supersedes;
+  else delete meta.supersedes;
+  const payload: Record<string, unknown> = {
+    build: request.build,
+    meta,
+    turnstileToken: typeof request.turnstileToken === 'string' ? request.turnstileToken : '',
+  };
+  if (supersedes) payload.supersedes = supersedes;
+  const response = await postJson(
+    atlasSubmissionsUrl(base),
+    payload,
+    { ...options, timeoutMs: options.timeoutMs ?? DEFAULT_IRU_API_SUBMIT_TIMEOUT_MS },
+  );
+  if (!response) return { ok: false, error: 'network_error' };
+  const body = response.body;
+  if (!response.ok || (isRecord(body) && body.ok === false)) {
+    const info = parseApiErrorBody(body, response.status);
+    return {
+      ok: false,
+      error: info.error,
+      ...(info.reasonCode ? { reasonCode: info.reasonCode } : {}),
+      ...(info.fieldErrors ? { fieldErrors: info.fieldErrors } : {}),
+      status: response.status,
+    };
+  }
+  const detail = normalizeBackendSubmission(body);
+  if (!detail) return { ok: false, error: 'invalid_response', status: response.status };
+  return { ok: true, submission: detail, status: response.status };
+}
+
+function votesFromBody(body: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const raw = body.votes ?? body.results ?? body.reactions ?? body.items;
+  if (isRecord(raw)) {
+    for (const [key, value] of Object.entries(raw)) {
+      out[key] = value;
+    }
+    return out;
+  }
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!isRecord(item)) continue;
+      const key = firstNonEmptyString(item.id, item.submissionId, item.submission_id, item.slug);
+      if (key) out[key] = item;
+    }
+    return out;
+  }
+  if (body.up !== undefined || body.down !== undefined || body.reactions !== undefined) {
+    const key = firstNonEmptyString(body.id, body.submissionId, body.submission_id);
+    if (key) out[key] = body;
+  }
+  return out;
+}
+
+/**
+ * Fetches backend-native vote summaries for submission ids via GET /v1/atlas/votes?ids=...
+ * Returns a map keyed by each requested id (plus the entry's own id). Null when disabled/failed.
+ */
+export async function fetchAtlasVotesByIds(
+  ids: readonly string[],
+  options: FetchVotesOptions = {},
+): Promise<AtlasVoteMap | null> {
+  const base = await resolveBaseUrl(options);
+  if (!base) return null;
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const raw of ids) {
+    const id = typeof raw === 'string' ? raw.trim() : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    clean.push(id);
+  }
+  if (clean.length === 0) return {};
+  const refresh = options.refresh === true;
+  const out: AtlasVoteMap = {};
+  const missing: string[] = [];
+  if (!refresh) {
+    for (const id of clean) {
+      const cachedRaw = readCache(iruSubmissionVoteCacheKey(id), options);
+      const cached = cachedRaw ? normalizeSubmissionVote(cachedRaw, id) : null;
+      if (cached && !cached.error) out[id] = cached;
+      else missing.push(id);
+    }
+  } else {
+    missing.push(...clean);
+  }
+  if (missing.length === 0) return out;
+  let anySuccess = false;
+  const batches = chunk(missing, IRU_API_MAX_BATCH);
+  const responses = await Promise.all(
+    batches.map((batch) => requestJson(atlasVotesByIdsUrl(base, batch, refresh), options)),
+  );
+  responses.forEach((response, batchIndex) => {
+    if (!response || !response.ok || !isRecord(response.body) || response.body.ok === false) return;
+    const map = votesFromBody(response.body);
+    anySuccess = true;
+    const batch = batches[batchIndex];
+    for (const [key, rawEntry] of Object.entries(map)) {
+      const entry = normalizeSubmissionVote(rawEntry, key);
+      if (!entry) continue;
+      out[key] = entry;
+      if (entry.id && entry.id !== key) out[entry.id] = entry;
+      if (entry.error) removeCache(iruSubmissionVoteCacheKey(key), options);
+      else writeCache(iruSubmissionVoteCacheKey(key), entry, options);
+    }
+    // Single-id responses may omit the id or return flat `{ up, down, net, reactions }`.
+    if (batch.length === 1 && !out[batch[0]]) {
+      const nested = response.body.votes;
+      const flatRaw = isRecord(nested) && (nested.up !== undefined || nested.down !== undefined || nested.reactions !== undefined)
+        ? nested
+        : (response.body.up !== undefined || response.body.down !== undefined || response.body.reactions !== undefined
+          ? response.body
+          : Object.keys(map).length === 1 ? Object.values(map)[0] : null);
+      const entry = normalizeSubmissionVote(flatRaw, batch[0]);
+      if (entry) {
+        out[batch[0]] = entry;
+        if (!entry.error) writeCache(iruSubmissionVoteCacheKey(batch[0]), entry, options);
+      }
+    }
+  });
+  if (anySuccess || Object.keys(out).length > 0) return out;
+  return null;
+}
+
+/**
+ * Fetches approved submission summaries (status + votes) via
+ * GET /v1/atlas/submissions?status=approved. Used as fallback when the ids votes endpoint
+ * is unavailable. Backend disabled / failure → null.
+ */
+export async function fetchAtlasApprovedSubmissions(
+  options: IruApiRequestOptions = {},
+): Promise<AtlasSubmissionDetail[] | null> {
+  const base = await resolveBaseUrl(options);
+  if (!base) return null;
+  const response = await requestJson(atlasSubmissionsUrl(base, 'approved'), options);
+  if (!response || !response.ok || !isRecord(response.body) || response.body.ok === false) return null;
+  const rawList = Array.isArray(response.body.submissions)
+    ? response.body.submissions
+    : Array.isArray(response.body.approved)
+      ? response.body.approved
+      : Array.isArray(response.body.pending)
+        ? response.body.pending
+        : null;
+  if (!rawList) return null;
+  const out: AtlasSubmissionDetail[] = [];
+  for (const item of rawList) {
+    const detail = normalizeBackendSubmission(item);
+    if (detail) out.push(detail);
+  }
+  return out;
+}
+
+/** Casts an anonymous in-app vote/reaction ballot on submission id. */
+export async function castAtlasVote(
+  id: string,
+  request: AtlasVoteRequest,
+  options: IruApiRequestOptions = {},
+): Promise<AtlasApiResult<AtlasVoteResponse>> {
+  const base = await resolveBaseUrl(options);
+  if (!base) return { ok: false, error: 'disabled', disabled: true };
+  const key = id.trim();
+  if (!key) return { ok: false, error: 'invalid_id' };
+  const payload: Record<string, unknown> = { vote: request.vote ?? null };
+  if (request.reaction !== undefined) payload.reaction = request.reaction ?? null;
+  if (request.ballotToken) payload.ballotToken = request.ballotToken;
+  if (request.turnstileToken) payload.turnstileToken = request.turnstileToken;
+  const response = await postJson(atlasSubmissionVoteUrl(base, key), payload, {
+    ...options,
+    timeoutMs: options.timeoutMs ?? DEFAULT_IRU_API_SUBMIT_TIMEOUT_MS,
+  });
+  if (!response) return { ok: false, error: 'network_error' };
+  const body = response.body;
+  if (!response.ok || (isRecord(body) && body.ok === false)) {
+    const info = parseApiErrorBody(body, response.status);
+    return { ok: false, error: info.error, status: response.status };
+  }
+  const src = isRecord(body) ? body : {};
+  const votes = normalizeSubmissionVote(src.votes ?? src, key);
+  if (!votes) return { ok: false, error: 'invalid_response', status: response.status };
+  const ballotToken = firstNonEmptyString(src.ballotToken, src.ballot_token, src.receipt);
+  const rawBallot = isRecord(src.ballot) ? src.ballot : null;
+  const ballot: AtlasVoteResponse['ballot'] = rawBallot
+    ? {
+      vote: rawBallot.vote === 'up' || rawBallot.vote === 'down' ? rawBallot.vote : null,
+      reaction: typeof rawBallot.reaction === 'string' && rawBallot.reaction.trim() ? rawBallot.reaction.trim() : null,
+    }
+    : undefined;
+  // Keep the per-id vote cache warm so the next page load shows the latest aggregate.
+  writeCache(iruSubmissionVoteCacheKey(key), votes, options);
+  return {
+    ok: true,
+    data: { ...(ballotToken ? { ballotToken } : {}), votes, ...(ballot ? { ballot } : {}) },
+    cached: false,
+    stale: false,
+  };
+}
+
+let healthPromise: Promise<AtlasHealthResult> | null = null;
+let healthPromiseBase = '';
+
+/** Health check for the configured backend (`GET /health`). Never throws. */
+export async function checkAtlasHealth(options: IruApiRequestOptions = {}): Promise<AtlasHealthResult> {
+  const base = await resolveBaseUrl(options);
+  if (!base) return { ok: false, apiBaseUrl: '', disabled: true };
+  const run = async (): Promise<AtlasHealthResult> => {
+    const response = await requestJson(atlasHealthUrl(base), options);
+    if (!response) return { ok: false, apiBaseUrl: base };
+    if (!response.ok || !isRecord(response.body)) return { ok: false, apiBaseUrl: base, status: response.status };
+    const body = response.body;
+    const turnstileObj = isRecord(body.turnstile) ? body.turnstile : null;
+    const siteKey = firstNonEmptyString(body.turnstileSiteKey, body.turnstile_site_key, turnstileObj?.siteKey);
+    const requiredRaw = typeof body.turnstile === 'boolean' ? body.turnstile : body.turnstileRequired;
+    const out: AtlasHealthResult = {
+      ok: body.ok !== false,
+      apiBaseUrl: base,
+      status: response.status,
+    };
+    const service = firstNonEmptyString(body.service, body.name);
+    if (service) out.service = service;
+    if (siteKey) out.turnstileSiteKey = siteKey;
+    if (typeof requiredRaw === 'boolean') out.turnstileRequired = requiredRaw;
+    return out;
+  };
+  if (!options.fetchImpl) {
+    if (healthPromise && healthPromiseBase === base) return healthPromise;
+    healthPromise = run();
+    healthPromiseBase = base;
+    return healthPromise;
+  }
+  return run();
+}
+
+// ---------------------------------------------------------------------------
+// Anonymous ballot persistence (device-local, under the API-cache prefix)
+// ---------------------------------------------------------------------------
+
+export function loadAtlasBallot(
+  submissionId: string,
+  storage: CacheStorage | null = defaultStorage(),
+): AtlasBallotState | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(iruBallotStorageKey(submissionId));
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return null;
+    const token = firstNonEmptyString(parsed.token);
+    if (!token || token.length > 500) return null;
+    const vote = parsed.vote === 'up' || parsed.vote === 'down' ? parsed.vote : null;
+    const reaction = typeof parsed.reaction === 'string' && parsed.reaction.trim() ? parsed.reaction.trim() : null;
+    return { token, vote, reaction };
+  } catch {
+    return null;
+  }
+}
+
+export function saveAtlasBallot(
+  submissionId: string,
+  state: AtlasBallotState,
+  storage: CacheStorage | null = defaultStorage(),
+): void {
+  if (!storage) return;
+  const token = firstNonEmptyString(state.token);
+  if (!submissionId || !token || token.length > 500) return;
+  try {
+    const clean: AtlasBallotState = {
+      token,
+      vote: state.vote === 'up' || state.vote === 'down' ? state.vote : null,
+      reaction: typeof state.reaction === 'string' && state.reaction.trim() ? state.reaction.trim() : null,
+    };
+    storage.setItem(iruBallotStorageKey(submissionId), JSON.stringify(clean));
+  } catch {
+    // Non-fatal: the ballot still applies for this session.
+  }
+}
+
+export function clearAtlasBallot(
+  submissionId: string,
+  storage: CacheStorage | null = defaultStorage(),
+): void {
+  if (!storage?.removeItem) return;
+  try {
+    storage.removeItem(iruBallotStorageKey(submissionId));
+  } catch {
+    // ignore
+  }
 }

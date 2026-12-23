@@ -189,7 +189,7 @@ describe('config-aware Playbook Markdown export', () => {
     const copy = { ...JSON.parse(JSON.stringify(sourceBuild)), id: 'build_copy_commentary', originSharedId: record.id };
     const issues = validateBuild(copy, data, testIndex);
     const md = buildToMarkdown(copy, data, testIndex, issues, {
-      config: configWith({ sections: ['summary', 'slots', 'team', 'commentary'] }),
+      config: applyPlaybookPreset(configWith({ sections: ['summary', 'slots', 'team', 'commentary'] }), 'full'),
     });
     expect(md).toContain('## Author commentary & macros');
     for (const text of [

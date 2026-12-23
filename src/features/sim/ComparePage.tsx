@@ -95,6 +95,7 @@ import {
   MECHANISM_FIELDS,
   compareEvalCacheKey,
   buildCompareOverview,
+  computeScenarioOutcome,
   evaluateCompareBuild,
   evaluateScenarioOutcome,
   getCachedCompareEvaluation,
@@ -105,14 +106,14 @@ import {
   type CompareOverview,
   type CompareScenarioOutcome,
 } from '../../lib/sim/compareEvaluate';
+import { normalizeCompareMetricRows } from './replay/metrics';
+import { readSearchParam, resolveActiveCompareScenario, setSearchParam, shortScenarioLabel } from './replay/urlState';
 import { buildStaticAdvice, type AdviceItem } from '../../lib/advisor';
 import type { AppData, Build, DataIndexes, PartySlot, RelicPlan, ScenarioDef, SharedBuildRecord } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
 import { EmptyState, Modal } from '../../components/ui';
-import {
-  Accordion, Chip, EmberField, EmptyDiorama, Panel, RuneCorners, SectionHead, StatTile,
-} from '../../components/obsidian';
+import { Accordion, Chip, SectionHead } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
 import { copyTextToClipboard } from '../../lib/submissions';
 import { renderStatusText } from '../../lib/statusText';
@@ -132,7 +133,7 @@ import {
   activeScenarioLeader, buildArenaInsights, numbersHandoffForPick, replayCacheKey, scenarioReplayOptions,
 } from './compare/arenaModel';
 import type {
-  CompareDrawerState, ReplayLoadingState, ReplayViewState, ScenarioPanelData,
+  CompareDetailsSection, CompareDrawerState, ReplayLoadingState, ReplayViewState, ScenarioPanelData,
 } from './compare/types';
 import '../sim/sim.css';
 import './compare.css';
@@ -786,7 +787,7 @@ function buildScenarioPanelsFromOutcomes(
       return { key: entry.key, name: entry.name, result: outcome.result, error: outcome.error, empty: outcome.empty };
     });
     const isClear = pick.resolved.objective === 'clear';
-    const { rows, outcome } = evaluateScenarioOutcome({
+    const evaluated = evaluateScenarioOutcome({
       pickKey: pick.key,
       title: pick.label,
       profile: pick.profile,
@@ -795,6 +796,18 @@ function buildScenarioPanelsFromOutcomes(
       isClear,
       pendingIndices,
     });
+    // Shared metric semantics: cap Consistency 0–100 and recompute ties/leaders on the capped row.
+    const rows = normalizeCompareMetricRows(evaluated.rows);
+    const outcome = rows === evaluated.rows
+      ? evaluated.outcome
+      : computeScenarioOutcome({
+        pickKey: pick.key,
+        title: pick.label,
+        profile: pick.profile,
+        rows,
+        columns,
+        pendingIndices,
+      });
     let targetHp: number | null = null;
     if (isClear) {
       for (const col of columns) {
@@ -851,7 +864,7 @@ export function ComparePage() {
   const [scenarioPlan, setScenarioPlan] = useState<CompareScenarioPlan>(initial.scenarioPlanInitial);
   const [scenarioDiagnostics, setScenarioDiagnostics] = useState<CompareScenarioDiagnostic[]>(initial.scenarioDiagnosticsInitial);
   const [scenarioDiagDismissed, setScenarioDiagDismissed] = useState(false);
-  const [activeScenarioKey, setActiveScenarioKey] = useState<string | null>(null);
+  const [activeScenarioKey, setActiveScenarioKey] = useState<string | null>(() => readSearchParam(location.search, 'scenario'));
 
   const options = useLinkSettings && linkSnapshot ? linkSnapshot : myOptions;
   const linkSettingsActive = useLinkSettings && !!linkSnapshot;
@@ -964,7 +977,7 @@ export function ComparePage() {
   );
 
   useEffect(() => {
-    if (drawer?.kind === 'build' && drawer.index >= entries.length) setDrawer(null);
+    if (drawer?.kind === 'details' && drawer.section === 'build' && (drawer.buildIndex ?? 0) >= entries.length) setDrawer(null);
   }, [drawer, entries.length]);
 
   const anchorEntry = entries[0] ?? null;
@@ -998,6 +1011,12 @@ export function ComparePage() {
     () => JSON.stringify([effectivePlan.mode, effectivePlan.gateDifficulty, effectivePlan.picks.map(pickKeyOf)]),
     [effectivePlan],
   );
+  const effectiveActiveKey = useMemo(() => {
+    if (activeScenarioKey && resolvedScenarios.picks.some((p) => p.key === activeScenarioKey)) return activeScenarioKey;
+    return resolvedScenarios.picks[0]?.key ?? '';
+  }, [activeScenarioKey, resolvedScenarios.picks]);
+  const effectiveActiveKeyRef = useRef(effectiveActiveKey);
+  effectiveActiveKeyRef.current = effectiveActiveKey;
 
   const effectiveScenarioDiagnostics = useMemo(
     () => (scenarioDiagDismissed ? [] : mergeScenarioDiagnostics(scenarioDiagnostics, resolvedScenarios.diagnostics)),
@@ -1074,7 +1093,7 @@ export function ComparePage() {
     setScenarioPlan(nextScenarioPlan);
     setScenarioDiagnostics(nextScenarioDiags);
     setScenarioDiagDismissed(false);
-    setActiveScenarioKey(null);
+    setActiveScenarioKey(readSearchParam(location.search, 'scenario'));
     setExportMenuOpen(false);
 
     if (isBuildRoute && !anchorBuild) {
@@ -1162,11 +1181,13 @@ export function ComparePage() {
 
     const referenced = nextEmbedded.filter((b) => nextKeys.includes(formatCompareKey('mine', b.id)));
     const scenarioSetForNextSearch = nextScenarioPlan.mode === 'custom' || nextLink ? nextScenarioPlan : null;
-    const nextSearch = buildCompareSearch(nextKeys, {
+    const nextBaseSearch = buildCompareSearch(nextKeys, {
       settings: nextLink,
       scenarioSet: scenarioSetForNextSearch,
       embedded: referenced.length ? referenced : null,
     });
+    const nextScenarioKey = resolveActiveCompareScenario(location.search, nextKeys, null);
+    const nextSearch = setSearchParam(nextBaseSearch, 'scenario', nextScenarioKey || null);
     if (location.search !== nextSearch) {
       lastObservedSearchRef.current = nextSearch;
       navigate({ pathname: location.pathname, search: nextSearch }, { replace: true });
@@ -1211,17 +1232,27 @@ export function ComparePage() {
     if (usingDefaultSet) clearCompareScenarioSet(scope);
     else saveCompareScenarioSet(scope, effectivePlan);
     const scenarioSetForUrl = effectivePlan.mode === 'custom' || linkSettingsActive ? effectivePlan : null;
-    const nextSearch = buildCompareSearch(keys, {
+    const nextBaseSearch = buildCompareSearch(keys, {
       settings: linkSettingsActive ? linkSnapshot : null,
       scenarioSet: scenarioSetForUrl,
       embedded: referencedEmbedded.length > 0 ? referencedEmbedded : null,
     });
+    const nextSearch = setSearchParam(nextBaseSearch, 'scenario', effectiveActiveKeyRef.current || null);
     if (location.search !== nextSearch) {
       lastObservedSearchRef.current = nextSearch;
       navigate({ pathname: location.pathname, search: nextSearch }, { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedKeysKey, scope, isBuildRoute, anchorBuild, linkSettingsActive, linkSnapshot, referencedEmbedded, effectivePlanKey, defaultPickKeys, defaultPlanKey, navigate]);
+
+  // Keep the active scenario addressable in the URL (?scenario=<pick key>).
+  useEffect(() => {
+    if (!effectiveActiveKey) return;
+    if (readSearchParam(location.search, 'scenario') === effectiveActiveKey) return;
+    const nextSearch = setSearchParam(location.search, 'scenario', effectiveActiveKey);
+    lastObservedSearchRef.current = nextSearch;
+    navigate({ pathname: location.pathname, search: nextSearch }, { replace: true });
+  }, [effectiveActiveKey, location.search, location.pathname, navigate]);
 
   // -------------------------------------------------------------------------
   // Evaluations: cached, time-sliced on the main thread, isolated per build/scenario
@@ -1307,11 +1338,6 @@ export function ComparePage() {
     for (const p of resolvedScenarios.picks) map[p.key] = p.label;
     return map;
   }, [resolvedScenarios.picks]);
-
-  const effectiveActiveKey = useMemo(() => {
-    if (activeScenarioKey && resolvedScenarios.picks.some((p) => p.key === activeScenarioKey)) return activeScenarioKey;
-    return resolvedScenarios.picks[0]?.key ?? '';
-  }, [activeScenarioKey, resolvedScenarios.picks]);
 
   // Scenario-independent scenario info for modal/edit guards.
   const currentScenarioClass = useMemo(
@@ -2357,10 +2383,14 @@ export function ComparePage() {
     replayTimerRef.current = window.setTimeout(work, 120);
   };
 
-  const drawerBuildIndex = drawer?.kind === 'build' ? drawer.index : -1;
+  const detailsSection: CompareDetailsSection | null = drawer?.kind === 'details' ? drawer.section : null;
+  const drawerBuildIndex = detailsSection === 'build' ? (drawer?.kind === 'details' ? drawer.buildIndex ?? 0 : 0) : -1;
   const drawerBuildEntry = drawerBuildIndex >= 0 ? entries[drawerBuildIndex] ?? null : null;
   const drawerBuildPanel = activePanel;
   const closeDrawer = () => setDrawer(null);
+  const openDetails = (section: CompareDetailsSection, buildIndex?: number) => {
+    setDrawer({ kind: 'details', section, buildIndex });
+  };
   const replayLoadingEntryName = replayLoading
     ? entries.find((entry) => entry.key === replayLoading.entryKey)?.name ?? 'build'
     : '';
@@ -2385,14 +2415,25 @@ export function ComparePage() {
   const overallLeaderEntry = overallLeaderIndex >= 0 ? entries[overallLeaderIndex] ?? null : null;
   const overallLeaderSpecName = overallLeaderEntry ? specNameForBuild(overallLeaderEntry.build, index) : '';
   const overallLeaderSpecId = overallLeaderEntry ? overallLeaderEntry.build.specializationId ?? overallLeaderSpecName : 'any';
+  const replayLeaderTarget = leaderEntry ?? entries[0] ?? null;
   const leaderReplayLoading = !!replayLoading && !!activePanel
     && replayLoading.pickKey === activePanel.pick.key
-    && replayLoading.entryKey === (leaderEntry?.key ?? '');
+    && replayLoading.entryKey === (replayLeaderTarget?.key ?? '');
   const replayLeader = () => {
     if (!activePanel) return;
-    const target = leaderEntry ?? entries[0];
+    const target = replayLeaderTarget;
     if (target) triggerReplay(target, activePanel.pick);
   };
+  const activeScenarioLeaderEntry = activeLeader?.leaders?.[0] != null ? entries[activeLeader.leaders[0]] ?? null : null;
+  const overallLeaderNames = overview.leaderIndices.map((i) => entries[i]?.name).filter((n): n is string => !!n);
+  const overallLeaderText = overview.leaderTied && overallLeaderNames.length > 1
+    ? `Tied overall: ${overallLeaderNames.join(' & ')}`
+    : overallLeaderEntry && overview.scenarioCount > 0
+      ? `Overall: ${overallLeaderEntry.name} (${overallLeaderStats?.leadsIn ?? 0}/${overview.scenarioCount} scenario${overview.scenarioCount === 1 ? '' : 's'})`
+      : overview.verdictText || 'Add builds to compare.';
+  const scenarioLeaderDetail = activeLeader
+    ? (activeLeader.pending ? activeLeader.title : activeLeader.unique && activeLeader.marginText ? `${activeLeader.marginLabel}: ${activeLeader.marginText}` : activeLeader.detail)
+    : '';
   const renderInsightIcon = (icon: string): ReactNode => {
     if (icon === 'trophy') return <Trophy size={14} aria-hidden="true" />;
     if (icon === 'layers') return <Layers size={14} aria-hidden="true" />;
@@ -2403,11 +2444,11 @@ export function ComparePage() {
   };
 
   return (
-    <div className="compare-page compare-arena-page">
+    <div className="compare-page compare-arena-page compare-v4">
       <div className="sr-only" aria-live="polite">
         {entries.length === 0
           ? 'No builds selected for comparison.'
-          : `${entries.length} build${entries.length === 1 ? '' : 's'} selected: ${entries.map((entry) => entry.name).join(', ')}. ${resolvedScenarios.picks.length} benchmark scenario${resolvedScenarios.picks.length === 1 ? '' : 's'} selected.`}
+          : `${entries.length} build${entries.length === 1 ? '' : 's'} selected: ${entries.map((entry) => entry.name).join(', ')}.`}
       </div>
       {isAnchorRoute && anchorBuild ? (
         <BuildWorkspaceNav build={anchorBuild} />
@@ -2417,26 +2458,25 @@ export function ComparePage() {
             <Link to="/" className="btn btn-sm btn-ghost"><ArrowLeft size={14} aria-hidden="true" /> Builds</Link>
             <span className="compare-topbar-title">Compare</span>
             <span className="compare-topbar-note">
-              Up to {MAX_COMPARE} builds · {resolvedScenarios.picks.length} scenarios · {builds.length} saved + {sharedRecords.length} shared
+              {builds.length} saved · {sharedRecords.length} shared
             </span>
           </div>
         </header>
       )}
       <div className="sim-page compare-shell">
-        <header className="compare-head compare-arena-head">
-          <div className="compare-title-row">
-            <div className="compare-title-block">
-              <span className="obs-kicker">Arena verdict board</span>
-              <h1>{isAnchorRoute && anchorBuild ? `Compare ${anchorBuild.name || 'build'}` : 'Compare builds'}</h1>
-              <p className="compare-head-sub">
-                {entries.length} build{entries.length === 1 ? '' : 's'} · {resolvedScenarios.picks.length} scenario{resolvedScenarios.picks.length === 1 ? '' : 's'} · snapshot {data.meta.snapshot}
-                {linkSettingsActive ? ' · link settings' : ''}
-              </p>
-            </div>
+        <header className="compare-header-line">
+          <div className="compare-header-title">
+            <h1>{isAnchorRoute && anchorBuild ? `Compare ${anchorBuild.name || 'build'}` : 'Compare builds'}</h1>
+            <span className="compare-header-meta">
+              {entries.length} build{entries.length === 1 ? '' : 's'} · {resolvedScenarios.picks.length} scenario{resolvedScenarios.picks.length === 1 ? '' : 's'}{linkSettingsActive ? ' · link settings' : ''}
+            </span>
           </div>
-          <div className="sim-head-actions compare-head-actions">
+          <div className="compare-header-actions">
+            <button type="button" className="btn btn-sm btn-gold" onClick={() => openDetails('why')} aria-label="Open comparison details">
+              <Info size={13} aria-hidden="true" /> Details
+            </button>
             <button type="button" className="btn btn-sm" onClick={openShare} aria-label="Share comparison">
-              <Share2 size={14} aria-hidden="true" /> Share
+              <Share2 size={13} aria-hidden="true" /> Share
             </button>
             <div className="compare-export-menu">
               <button
@@ -2447,82 +2487,31 @@ export function ComparePage() {
                 aria-controls="compare-export-menu"
                 onClick={() => setExportMenuOpen((v) => !v)}
               >
-                <Download size={14} aria-hidden="true" /> Export <ChevronDown size={12} aria-hidden="true" />
+                <Download size={13} aria-hidden="true" /> Export <ChevronDown size={11} aria-hidden="true" />
               </button>
               {exportMenuOpen && (
                 <div id="compare-export-menu" className="compare-export-pop" role="menu" aria-label="Export compare report">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="compare-export-item"
-                    aria-label="Copy compare report as Markdown"
-                    onClick={() => { setExportMenuOpen(false); void copyMarkdown(); }}
-                  >
+                  <button type="button" role="menuitem" className="compare-export-item" onClick={() => { setExportMenuOpen(false); void copyMarkdown(); }}>
                     <Copy size={13} aria-hidden="true" /> Copy Markdown
                   </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="compare-export-item"
-                    aria-label="Export compare report as CSV"
-                    onClick={() => { setExportMenuOpen(false); exportCsv(); }}
-                  >
+                  <button type="button" role="menuitem" className="compare-export-item" onClick={() => { setExportMenuOpen(false); exportCsv(); }}>
                     <Download size={13} aria-hidden="true" /> Export CSV
                   </button>
                 </div>
               )}
             </div>
             <button type="button" className="btn btn-sm" onClick={printReport} aria-label="Print or save compare as PDF">
-              <Printer size={14} aria-hidden="true" /> Print / PDF
+              <Printer size={13} aria-hidden="true" /> Print
             </button>
           </div>
         </header>
-
-        {/* Compact print-only header (names/origins, scenarios, options, snapshot/date, warnings). */}
-        <div className="compare-print-head" aria-hidden="true">
-          <div className="compare-print-title">Siralim Atlas · Compare builds</div>
-          <div className="compare-print-line">
-            <strong>Builds:</strong>{' '}
-            {entries.length === 0 ? 'None selected' : entries.map((entry, i) => (
-              <Fragment key={entry.key}>
-                {i > 0 ? ' | ' : ''}
-                {entry.name} ({entry.record
-                  ? `Shared build · ${sharedSpecLabel(entry.record)} · submitted by ${sharedAuthorName(entry.record)}${entry.record.experimental ? ' · experimental' : ''}`
-                  : `Saved build · ${specNameForBuild(entry.build, index)}${originIdForEntry(data, entry) ? ` · based on shared build ${sharedIdLabel(data, entry)}` : ''}`})
-              </Fragment>
-            ))}
-          </div>
-          <div className="compare-print-line">
-            <strong>Benchmark scenarios ({resolvedScenarios.picks.length}):</strong>{' '}
-            {resolvedScenarios.picks.length === 0 ? 'None selected' : resolvedScenarios.picks.map((pick, i) => (
-              <Fragment key={pick.key}>
-                {i > 0 ? ' | ' : ''}
-                {i + 1}. {pick.label} [{pick.typeLabel}{pick.isCurrent ? ' · current' : ''}] — {pick.actorSummary}
-              </Fragment>
-            ))}
-          </div>
-          <div className="compare-print-line"><strong>Settings:</strong> {baseSettingsLine}{linkSettingsActive ? ' · settings snapshot from link' : ''}</div>
-          <div className="compare-print-line">
-            <strong>Data snapshot:</strong> {data.meta.snapshot} · Printed {new Date().toLocaleString('en-US')} · Saved builds stay on this device.
-          </div>
-          {showCaution && (
-            <div className="compare-print-line compare-print-warning">
-              <strong>Coverage warning:</strong> {coverageData.text} Current: {coverageData.values.map((v) => `${v.name} ${v.pct != null ? `${v.pct}%` : '—'}${v.modeled != null && v.total != null ? ` (${v.modeled}/${v.total} modeled${v.unmodeledCount ? `, ${v.unmodeledCount} unmodeled` : ''})` : ''}`).join('; ')}.
-            </div>
-          )}
-          {failedEntries.length > 0 && (
-            <div className="compare-print-line compare-print-warning">
-              <strong>Evaluation errors:</strong> {failedEntries.map((f) => `${f.entry.name} · ${f.pickLabel}: ${f.error}`).join(' | ')}
-            </div>
-          )}
-        </div>
 
         {linkSettingsActive && (
           <div className="compare-link-banner" role="status">
             <Link2 size={14} aria-hidden="true" />
             <div className="compare-link-banner-body">
-              <strong>Using settings from this link</strong>
-              <span className="compare-link-banner-meta">{baseSettingsLine} · nothing was saved to this device.</span>
+              <strong>Link settings active</strong>
+              <span className="compare-link-banner-meta">{baseSettingsLine}</span>
             </div>
             <button type="button" className="btn btn-sm" onClick={useMySettings}>Use my settings</button>
           </div>
@@ -2532,85 +2521,25 @@ export function ComparePage() {
             <AlertTriangle size={14} aria-hidden="true" />
             <div className="compare-link-banner-body">
               <strong>Settings snapshot unreadable</strong>
-              <span className="compare-link-banner-meta">The settings in this link couldn't be decoded — using saved simulator settings instead.</span>
+              <span className="compare-link-banner-meta">Using saved simulator settings.</span>
             </div>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSettingsInvalid(false)}>Dismiss</button>
           </div>
         )}
 
-        {/* Slim arena scenario bar: tabs with glider, edit drawer, compact base settings */}
-        <section className="compare-scenarios compare-scenario-bar" aria-label="Benchmark scenarios">
-          <div className="compare-scenarios-head">
-            <div className="compare-scenarios-title-row">
-              <SectionHead title="Arena scenarios" icon={<Trophy size={14} aria-hidden="true" />} />
-              <span className={`compare-badge compare-set-mode is-${resolvedScenarios.mode}`}>
-                {resolvedScenarios.mode === 'auto' ? 'Auto-picked' : 'Custom set'}
-              </span>
-              <span className="compare-scenarios-count">{resolvedScenarios.picks.length}/{COMPARE_MAX_SCENARIO_PICKS} selected</span>
-            </div>
-            <div className="compare-scenarios-actions">
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={repickAuto}
-                title="Reset scenarios to auto-picked benchmarks for the current builds and base settings"
-                aria-label="Re-pick auto scenarios"
-              >
-                <Sparkles size={13} aria-hidden="true" /> Re-pick auto
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-gold"
-                onClick={() => setDrawer({ kind: 'scenarios' })}
-                aria-label="Edit scenarios and base settings"
-                title="Edit the benchmark scenario set and base simulator settings"
-              >
-                <Layers size={13} aria-hidden="true" /> Edit scenarios
-              </button>
-            </div>
-          </div>
+        <section className="compare-scenario-strip" aria-label="Benchmark scenarios">
           <ScenarioTabs
             tabs={scenarioTabs}
             activeKey={effectiveActiveKey}
             onChange={(key) => setActiveScenarioKey(key)}
           />
-          {resolvedScenarios.picks.length === 0 && (
-            <div className="compare-scenarios-empty">
-              <Scale size={16} aria-hidden="true" />
-              <span>No benchmark scenarios selected. Add a scenario or re-pick auto benchmarks.</span>
-              <button type="button" className="btn btn-sm btn-gold" onClick={repickAuto}>
-                <Sparkles size={12} aria-hidden="true" /> Auto-pick scenarios
-              </button>
-            </div>
-          )}
-          {resolvedScenarios.notes.length > 0 && (
-            <ul className="compare-scenarios-notes">
-              {resolvedScenarios.notes.map((note) => <li key={note}><Info size={12} aria-hidden="true" /> {note}</li>)}
-            </ul>
-          )}
-          <div className="compare-settings compare-settings-compact">
-            <div className="compare-settings-bar">
-              <button
-                type="button"
-                className="compare-settings-summary"
-                aria-expanded={drawer?.kind === 'scenarios'}
-                aria-label="Open base simulator settings"
-                onClick={() => setDrawer({ kind: 'scenarios' })}
-              >
-                <span className="compare-settings-title">Base settings</span>
-                <span className="compare-settings-meta">{baseSettingsLine}</span>
-                <ChevronDown size={14} className="compare-settings-chevron" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm compare-settings-reset"
-                onClick={resetSettings}
-                title="Reset base simulator settings to Compare defaults (local to this visit; Settings owns global defaults)"
-                aria-label="Reset simulator settings to defaults"
-              >
-                <RotateCcw size={12} aria-hidden="true" /> Reset defaults
-              </button>
-            </div>
+          <div className="compare-scenario-actions">
+            <button type="button" className="btn btn-sm" onClick={repickAuto} title="Reset to auto-picked scenarios" aria-label="Re-pick scenarios">
+              <Sparkles size={12} aria-hidden="true" /> Re-pick
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => setDrawer({ kind: 'scenarios' })} aria-label="Edit scenarios and base settings" title="Edit scenarios and base settings">
+              <Layers size={12} aria-hidden="true" /> Scenarios
+            </button>
           </div>
         </section>
 
@@ -2622,361 +2551,138 @@ export function ComparePage() {
         />
 
         {entries.length === 0 ? (
-          <div className="sim-empty compare-empty-state">
-            {nothingAtAll ? (
-              <EmptyDiorama
-                className="compare-empty-diorama"
-                title="Nothing to compare yet"
-                line="No saved or shared builds are available yet. Create a build, import a build file or share code, or submit a build for review."
-                icon={<Scale size={22} aria-hidden="true" />}
-                embers={12}
-                actions={(
-                  <div className="compare-empty-actions">
-                    <button type="button" className="btn btn-primary" onClick={openNewBuild}>
-                      <Plus size={14} aria-hidden="true" /> Create build
+          <section className="sim-empty compare-empty compare-empty-v4" aria-label="Empty comparison">
+            <span className="compare-empty-icon" aria-hidden="true"><Scale size={22} /></span>
+            <h2>{nothingAtAll ? 'Nothing to compare yet' : 'No builds selected'}</h2>
+            <p>{nothingAtAll ? 'Create or import a build to start.' : 'Pick builds to compare side by side.'}</p>
+            <div className="compare-empty-actions">
+              {nothingAtAll ? (
+                <>
+                  <button type="button" className="btn btn-primary" onClick={openNewBuild}>
+                    <Plus size={14} aria-hidden="true" /> Create build
+                  </button>
+                  <Link to="/?import=1" className="btn"><Upload size={14} aria-hidden="true" /> Import build</Link>
+                  <button type="button" className="btn" onClick={() => openPicker({ mode: 'add' })}>
+                    Choose builds
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="btn btn-primary" onClick={() => applyAutoFill(false)}>
+                    <Sparkles size={14} aria-hidden="true" /> Auto-fill picks
+                  </button>
+                  {builds.length >= 2 && (
+                    <button type="button" className="btn" onClick={compareMySavedBuilds}>
+                      <Scale size={14} aria-hidden="true" /> Compare saved
                     </button>
-                    <Link to="/?import=1" className="btn"><Upload size={14} aria-hidden="true" /> Import build</Link>
-                    <Link to="/submit" className="btn">Submit a build</Link>
-                  </div>
-                )}
-              />
-            ) : (
-              <EmptyDiorama
-                className="compare-empty-diorama"
-                title={trayCleared ? 'Comparison tray is empty' : 'No builds selected yet'}
-                line={trayCleared
-                  ? 'The tray was cleared. Add builds manually, auto-fill picks, or undo from the toast.'
-                  : emptyLibrary
-                    ? builds.length > 1
-                      ? 'Auto-fill picks the most recently updated saved builds, or add a build manually.'
-                      : 'Auto-fill picks the saved build, or add a build manually.'
-                    : 'Auto-fill picks a starting build and relevant shared builds, or add a build manually.'}
-                icon={<Scale size={22} aria-hidden="true" />}
-                sprites={builds.slice(0, 3).map((build) => (
-                  <GameIcon
-                    key={build.id}
-                    kind="spec"
-                    id={build.specializationId ?? build.name ?? 'any'}
-                    size={24}
-                    label={build.name || 'Saved build'}
-                    animate="none"
-                  />
-                ))}
-                embers={12}
-                actions={(
-                  <div className="compare-empty-actions">
-                    <button type="button" className="btn btn-primary" onClick={() => applyAutoFill(false)}>
-                      <Sparkles size={14} aria-hidden="true" /> Auto-fill picks
-                    </button>
-                    {builds.length >= 2 && (
-                      <button type="button" className="btn" onClick={compareMySavedBuilds}>
-                        <Scale size={14} aria-hidden="true" /> Compare my saved builds
-                      </button>
-                    )}
-                    <button type="button" className="btn" onClick={() => openPicker({ mode: 'add' })}>
-                      <Plus size={14} aria-hidden="true" /> Add build
-                    </button>
-                    <button type="button" className="btn" onClick={openNewBuild}>
-                      New build
-                    </button>
-                  </div>
-                )}
-              />
-            )}
-          </div>
+                  )}
+                  <button type="button" className="btn" onClick={() => openPicker({ mode: 'add' })}>
+                    <Plus size={14} aria-hidden="true" /> Add build
+                  </button>
+                  <button type="button" className="btn" onClick={openNewBuild}>New build</button>
+                </>
+              )}
+            </div>
+          </section>
         ) : (
           <>
-            <section className="compare-tray" aria-label="Compare tray">
-              <div className="compare-tray-head">
-                <div className="compare-tray-heading">
-                  <SectionHead title="Contenders" icon={<Layers size={14} aria-hidden="true" />} />
-                  <span className="compare-tray-count">{entries.length}/{MAX_COMPARE} selected</span>
-                </div>
-                <div className="compare-tray-actions">
-                  {builds.length >= 2 && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={compareMySavedBuilds}
-                      title="Compare the most recently updated saved builds side by side"
-                    >
-                      <Scale size={13} aria-hidden="true" /> Compare my saved builds
-                    </button>
-                  )}
-                  {canResetPicks && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => applyAutoFill(false)}
-                      title={emptyLibrary
-                        ? 'Reset picks and auto-fill the most recently updated saved builds'
-                        : 'Reset picks and auto-fill relevant shared builds'}
-                      aria-label={emptyLibrary
-                        ? 'Reset picks and auto-fill saved builds'
-                        : 'Reset picks and auto-fill suggested shared builds'}
-                    >
-                      <RotateCcw size={13} aria-hidden="true" /> Reset picks
-                    </button>
-                  )}
-                  {entries.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-sm compare-clear-btn"
-                      onClick={clearTray}
-                      title="Clear all builds from the comparison tray"
-                      aria-label="Clear comparison tray"
-                    >
-                      <Trash2 size={13} aria-hidden="true" /> Clear tray
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="compare-picked" aria-label="Selected builds">
-                {entries.map((entry, i) => {
-                  const isAnchorSlot = i === 0;
-                  const isEmbedded = entry.source === 'mine' && embeddedIds.has(entry.build.id);
-                  const rec = entry.record;
-                  const signal = signalByKey.get(entry.key);
-                  const hasParty = hasCreatures(entry.build);
-                  const coverageInfo = coverageByEntry.get(entry.key)
-                    ?? (rec ? coverageInfoForRecord(rec, data, index, options) : coverageInfoForBuild(entry.build, data, index, options));
-                  const coveragePct = coverageInfo?.pct ?? null;
-                  const suggestion = suggestionByKey.get(entry.key);
-                  const reasons = cardReasons(entry, suggestion, coveragePct);
-                  const reviewer = rec ? sharedReviewerName(rec) : '';
-                  const sourceBadge = entry.source === 'mine'
-                    ? { text: 'Saved build', cls: 'is-mine' }
-                    : { text: 'Shared build', cls: 'is-shared' };
-                  const meta = rec ? sharedMeta(rec) : savedMeta(entry, index, data);
-                  const partyCount = rec ? sharedPartyCount(rec) : creatureCount(entry.build);
-                  const partialParty = partyCount < 6 && hasParty;
-                  const samePlanNames = (fingerprintCounts.get(signal?.fingerprint ?? '') ?? []).filter((n) => n !== entry.name);
-                  const errorsForEntry = scenarioPanels.flatMap((panel) => {
-                    const err = panel.columns[i]?.error;
-                    return err ? [`${panel.pick.label}: ${err}`] : [];
-                  });
-                  const errorTitle = errorsForEntry.join(' | ');
-                  const warningsList = signal?.warnings ?? [];
-                  const errorsList = signal?.errors ?? [];
-                  const specName = specNameForBuild(entry.build, index);
-                  const specId = entry.build.specializationId ?? specName;
-                  const cardHandoff = activePick ? numbersHandoffForPick(activePick) : null;
-                  const numbersTo = `/build/${entry.build.id}/numbers${cardHandoff?.search ?? ''}`;
-                  const activeCell = activePanel?.outcome.cells[i];
-                  const activeStatus = activeCell?.status ?? 'pending';
-                  return (
-                    <Panel
-                      as="article"
-                      key={entry.key}
-                      ornate={isAnchorSlot}
-                      className={`compare-chip obs-enter-card${isAnchorSlot ? ' is-anchor' : ''}${errorsForEntry.length > 0 ? ' is-error' : ''}${partialParty ? ' is-partial' : ''}`}
-                      {...({ 'data-build-key': entry.key } as Record<string, string>)}
-                      aria-label={`${isAnchorSlot ? 'Starting build' : `Slot ${i + 1}`}: ${entry.name}`}
-                    >
-                      <div className="compare-chip-head">
-                        <span className="compare-crest-well" aria-hidden="true">
-                          <GameIcon kind="spec" id={specId} size={14} label={specName} animate="none" />
-                        </span>
-                        <div className="compare-chip-heading">
-                          <div className="compare-badges">
-                            {isAnchorSlot && <span className="compare-badge is-anchor">Starting build</span>}
-                            <span className={`compare-badge ${sourceBadge.cls}`}>{sourceBadge.text}</span>
-                            {isEmbedded && (
-                              <span className="compare-badge is-embedded" title="Embedded share-code snapshot from a link — not saved on this device">
-                                <Link2 size={10} aria-hidden="true" /> Link copy
-                              </span>
-                            )}
-                            {rec && (
-                              <span
-                                className="compare-badge is-approved"
-                                title={`Approved build · Reviewed & approved by ${reviewer}`}
-                              >
-                                <ShieldCheck size={11} aria-hidden="true" /> Approved build
-                              </span>
-                            )}
-                            {signal?.experimental && (
-                              <span className="compare-badge is-experimental" title="Submitter flagged experimental">Experimental</span>
-                            )}
-                          </div>
-                          <strong className="compare-chip-title">{entry.name}</strong>
-                          <span className={`compare-chip-meta${partialParty ? ' is-partial' : ''}`}>{meta}</span>
-                          {isEmbedded && (
-                            <span className="compare-chip-embedded-note">Shared link copy · not in Saved builds</span>
-                          )}
-                          {rec && <span className="compare-chip-review">Reviewed &amp; approved by {reviewer}</span>}
-                        </div>
-                        <div className="compare-chip-actions">
-                          <button
-                            type="button"
-                            className="btn btn-sm compare-swap-btn"
-                            onClick={() => openPicker({ mode: 'swap', index: i })}
-                            aria-label={`Swap ${entry.name}`}
-                            title="Swap this build"
-                          >
-                            <ArrowLeftRight size={12} aria-hidden="true" /> Swap
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-btn compare-remove-btn"
-                            onClick={() => removeEntry(entry)}
-                            aria-label={`Remove ${entry.name} from comparison`}
-                            title="Remove"
-                          >
-                            <X size={14} aria-hidden="true" />
-                          </button>
-                        </div>
+            <section className="compare-contenders" aria-label="Contenders">
+              {entries.map((entry, i) => {
+                const isAnchorSlot = i === 0;
+                const isEmbedded = entry.source === 'mine' && embeddedIds.has(entry.build.id);
+                const rec = entry.record;
+                const signal = signalByKey.get(entry.key);
+                const hasParty = hasCreatures(entry.build);
+                const specName = specNameForBuild(entry.build, index);
+                const specId = entry.build.specializationId ?? specName;
+                const partyCount = rec ? sharedPartyCount(rec) : creatureCount(entry.build);
+                const activeCell = activePanel?.outcome.cells[i];
+                const activeStatus = activeCell?.status ?? 'pending';
+                const errorsForEntry = scenarioPanels.flatMap((panel) => {
+                  const err = panel.columns[i]?.error;
+                  return err ? [`${panel.pick.label}: ${err}`] : [];
+                });
+                const cardReplayKey = activePanel ? `${activePanel.pick.key}|${entry.key}` : '';
+                const cardReplayLoading = !!replayLoading && replayLoading.key === cardReplayKey;
+                const replayDisabled = !activePanel || !!replayLoading || activePanel.outcome.pending || !hasParty || !!errorsForEntry.length;
+                const metaBits = [specName, `${partyCount}/6`];
+                if (signal?.testedRd != null) metaBits.push(`RD ${signal.testedRd}`);
+                metaBits.push(rec ? 'Shared' : isEmbedded ? 'Link copy' : 'Saved');
+                return (
+                  <article
+                    key={entry.key}
+                    className={`compare-contender-card${isAnchorSlot ? ' is-anchor' : ''}${errorsForEntry.length > 0 ? ' is-error' : ''}`}
+                    data-build-key={entry.key}
+                    aria-label={`${isAnchorSlot ? 'Starting build' : `Slot ${i + 1}`}: ${entry.name}`}
+                  >
+                    <header className="compare-contender-head">
+                      <span className="compare-crest-well" aria-hidden="true">
+                        <GameIcon kind="spec" id={specId} size={14} label={specName} animate="none" />
+                      </span>
+                      <div className="compare-contender-title">
+                        <strong title={entry.name}>{entry.name}</strong>
+                        <span title={metaBits.join(' · ')}>{metaBits.join(' · ')}</span>
                       </div>
-
-                      <PartyStrip build={entry.build} index={index} />
-
-                      {activePanel ? (
-                        <div className="compare-card-score">
-                          <span className="compare-card-score-scenario" title={`Active arena scenario: ${activePanel.pick.label}`}>
-                            {activePanel.pick.label}
-                          </span>
-                          <span className={`compare-status-badge is-${activeStatus}`}>
-                            {(activeStatus === 'best' || activeStatus === 'best-tied') && <Trophy size={11} aria-hidden="true" />}
-                            {activeCell?.label ?? COMPARE_OUTCOME_LABELS.pending}
-                          </span>
-                          {activeCell?.keyNumbers.map((k) => (
-                            <span key={k.key} className="compare-card-keynum"><em>{k.label}</em> {k.text}</span>
-                          ))}
-                          {activeCell && (activeCell.leads > 0 || activeCell.ties > 0) && (
-                            <span className="compare-card-leads">{activeCell.leads} lead{activeCell.leads === 1 ? '' : 's'} · {activeCell.ties} tie{activeCell.ties === 1 ? '' : 's'}</span>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="compare-card-score is-empty"><span>No arena scenario selected.</span></div>
-                      )}
-
-                      <div className="compare-fair-chips" aria-label="Fairness and provenance">
-                        {signal && hasParty && (
-                          <span className={`compare-fair-chip${signal.partySize < 6 ? ' is-partial' : ''}`} title="Party size (partial builds are flagged as a caveat)">
-                            {signal.partySize}/6 creatures{signal.partySize < 6 ? ' · partial' : ''}
-                          </span>
-                        )}
-                        {signal && hasParty && signal.specName && (
-                          <span className="compare-fair-chip" title="Specialization">{signal.specName}</span>
-                        )}
-                        {signal?.testedRd != null && (
-                          <span className="compare-fair-chip is-rd" title="Submitter-tested Realm Depth (metadata only)">Tested RD {signal.testedRd}</span>
-                        )}
-                        {signal?.stageLabel && (
-                          <span className="compare-fair-chip" title="Submitter stage">{signal.stageLabel}</span>
-                        )}
-                        {signal?.author && (
-                          <span className="compare-fair-chip" title={`Submitter: ${signal.author}`}>by {signal.author}</span>
-                        )}
-                        {signal?.revision != null && (
-                          <span className="compare-fair-chip is-muted" title={`Published revision ${signal.revision}`}>rev {signal.revision}</span>
-                        )}
-                        {coveragePct != null && (
-                          <span className="compare-fair-chip is-coverage" title="Modeled player coverage (plan quality — never scored)">Coverage {coveragePct}%</span>
-                        )}
-                        {signal && signal.missingPlanItems.length > 0 && hasParty && (
-                          <span className="compare-fair-chip is-missing" title={`Missing plan items: ${signal.missingPlanItems.join(', ')}`}>
-                            Missing: {signal.missingPlanItems.slice(0, 2).join(', ')}{signal.missingPlanItems.length > 2 ? ` +${signal.missingPlanItems.length - 2}` : ''}
-                          </span>
-                        )}
-                        {errorsList.length > 0 && (
-                          <span className="compare-fair-chip is-error" title={errorsList.join(' | ')}>
-                            <AlertTriangle size={10} aria-hidden="true" /> {errorsList.length} legality error{errorsList.length === 1 ? '' : 's'}
-                          </span>
-                        )}
-                        {warningsList.length > 0 && (
-                          <span className="compare-fair-chip is-warn" title={warningsList.join(' | ')}>
-                            <AlertTriangle size={10} aria-hidden="true" /> {warningsList.length} warning{warningsList.length === 1 ? '' : 's'}
-                          </span>
-                        )}
-                        {samePlanNames.length > 0 && (
-                          <span className="compare-fair-chip is-same" title="Identical build content fingerprint">
-                            Same plan as {samePlanNames.join(', ')}
-                          </span>
-                        )}
-                        {errorsForEntry.length > 0 && (
-                          <span className="compare-fair-chip is-error" title={errorTitle}>
-                            <AlertTriangle size={10} aria-hidden="true" /> Evaluation error in {errorsForEntry.length} scenario{errorsForEntry.length === 1 ? '' : 's'}
-                          </span>
-                        )}
-                      </div>
-
-                      {!hasParty && (
-                        <span className="compare-chip-warn">
-                          <Info size={11} aria-hidden="true" /> No creatures yet
-                          {entry.source === 'mine' && !isEmbedded && <> · <Link to={`/build/${entry.build.id}`}>Edit</Link></>}
-                        </span>
-                      )}
-                      {reasons.length > 0 && (
-                        <div className="compare-reasons" aria-label="Why this build is relevant">
-                          {reasons.map((reason) => <span className="compare-reason" key={reason}>{reason}</span>)}
-                        </div>
-                      )}
-
-                      {rec ? (
-                        <div className="compare-chip-links">
-                          <SharedLinks record={rec} />
-                          <button
-                            type="button"
-                            className="compare-link-btn compare-save-copy-btn"
-                            onClick={() => saveCopy(entry)}
-                            title="Save a copy to Saved builds (keeps shared origin)"
-                          >
-                            <Copy size={11} aria-hidden="true" /> Save a copy
-                          </button>
-                        </div>
-                      ) : isEmbedded ? (
-                        <div className="compare-chip-links">
-                          <button
-                            type="button"
-                            className="compare-link-btn compare-save-copy-btn"
-                            onClick={() => saveCopy(entry)}
-                            title="Save this shared link copy to Saved builds"
-                          >
-                            <Copy size={11} aria-hidden="true" /> Save a copy
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="compare-chip-links compare-chip-direct-links">
-                          <Link to={`/build/${entry.build.id}`}>Edit</Link>
-                          <Link to={numbersTo} state={cardHandoff?.state} title={activePick ? `Open Numbers on ${activePick.label}` : 'Open Numbers'}>
-                            <BarChart3 size={11} aria-hidden="true" /> Numbers
-                          </Link>
-                          <Link to={`/build/${entry.build.id}/playbook`}><FileText size={11} aria-hidden="true" /> Playbook</Link>
-                          <Link to={`/build/${entry.build.id}/optimize`} state={{ preselectGearPolicy: 'upgrade', gearPolicy: 'upgrade', from: 'compare' }}>
-                            <FlaskConical size={11} aria-hidden="true" /> Optimize
-                          </Link>
-                        </div>
-                      )}
-                      <div className="compare-chip-footer">
+                      <div className="compare-contender-tools">
                         <button
                           type="button"
-                          className="compare-link-btn compare-details-btn"
-                          onClick={() => setDrawer({ kind: 'build', index: i })}
+                          className="icon-btn"
+                          onClick={() => openPicker({ mode: 'swap', index: i })}
+                          aria-label={`Swap ${entry.name}`}
+                          title="Swap build"
                         >
-                          <Info size={11} aria-hidden="true" /> Build details
+                          <ArrowLeftRight size={13} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => removeEntry(entry)}
+                          aria-label={`Remove ${entry.name} from comparison`}
+                          title="Remove"
+                        >
+                          <X size={14} aria-hidden="true" />
                         </button>
                       </div>
-                    </Panel>
-                  );
-                })}
-                {Array.from({ length: Math.max(0, MAX_COMPARE - entries.length) }).map((_, k) => {
-                  const slotIndex = entries.length + k;
-                  return (
-                    <button
-                      type="button"
-                      className="compare-add-card"
-                      key={`add-${slotIndex}`}
-                      onClick={() => openPicker({ mode: 'add' })}
-                      aria-label={`Add build to slot ${slotIndex + 1}`}
-                    >
-                      <span className="compare-add-icon"><Plus size={16} aria-hidden="true" /></span>
-                      <span className="compare-add-title">Add build</span>
-                      <span className="compare-add-sub">{addSub}</span>
-                    </button>
-                  );
-                })}
-              </div>
+                    </header>
+                    <PartyStrip build={entry.build} index={index} />
+                    {errorsForEntry.length > 0 && (
+                      <p className="compare-contender-error" title={errorsForEntry.join(' | ')}>
+                        <AlertTriangle size={11} aria-hidden="true" /> Error in {errorsForEntry.length} scenario{errorsForEntry.length === 1 ? '' : 's'}
+                      </p>
+                    )}
+                    <footer className="compare-contender-foot">
+                      <button
+                        type="button"
+                        className={`btn btn-sm compare-replay-btn${cardReplayLoading ? ' is-loading' : ''}`}
+                        onClick={() => { if (activePanel) triggerReplay(entry, activePanel.pick); }}
+                        disabled={replayDisabled}
+                        aria-busy={cardReplayLoading}
+                        aria-label={cardReplayLoading ? `Simulating replay for ${entry.name}` : `Replay ${entry.name}`}
+                        title={
+                          !hasParty ? 'Add creatures to replay'
+                            : !activePanel ? 'Select a scenario'
+                              : activePanel.outcome.pending ? 'Replay becomes available when evaluation finishes'
+                                : `Replay ${entry.name} in ${activePanel.pick.label}`
+                        }
+                      >
+                        {cardReplayLoading ? <Loader2 size={13} className="compare-spin" aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
+                        <span>{cardReplayLoading ? 'Simulating…' : 'Replay'}</span>
+                      </button>
+                    </footer>
+                  </article>
+                );
+              })}
+              {entries.length < MAX_COMPARE && (
+                <button
+                  type="button"
+                  className="compare-add-card compare-add-card-compact"
+                  onClick={() => openPicker({ mode: 'add' })}
+                  aria-label={`Add build to slot ${entries.length + 1}`}
+                >
+                  <Plus size={15} aria-hidden="true" />
+                  <span>Add build</span>
+                </button>
+              )}
             </section>
 
             <RecoveryBanner
@@ -2985,46 +2691,6 @@ export function ComparePage() {
               onAdd={() => openPicker({ mode: 'add' })}
               onAutoFill={builds.length > 0 || sharedRecords.length > 0 ? () => applyAutoFill(false) : undefined}
             />
-
-            {showCaution && (
-              <div className="compare-caution" role="note">
-                <AlertTriangle size={14} aria-hidden="true" />
-                <div className="compare-caution-body">
-                  <div className="compare-caution-values" aria-label="Modeled coverage per build">
-                    <span className="compare-caution-label">Modeled coverage:</span>
-                    {coverageData.values.map((value, vi) => (
-                      <span className="compare-cov-item" key={`${value.name}-${vi}`}>
-                        <span className="compare-cov-name">{value.name}</span>{' '}
-                        <strong>{value.pct != null ? `${value.pct}%` : '—'}</strong>
-                        {value.modeled != null && value.total != null && (
-                          <span className="compare-cov-detail">
-                            ({value.modeled}/{value.total} modeled
-                            {value.unmodeledCount > 0
-                              ? ` · ${value.unmodeledCount} unmodeled${value.unmodeledSample ? `: ${value.unmodeledSample}${value.unmodeledCount > 3 ? '…' : ''}` : ''}`
-                              : ' · 0 unmodeled'}
-                            )
-                          </span>
-                        )}
-                      </span>
-                    ))}
-                    <button type="button" className="compare-caution-link" onClick={() => setDrawer({ kind: 'lineup' })}>
-                      Coverage details ↓
-                    </button>
-                  </div>
-                  <span>{coverageData.text}</span>
-                </div>
-                {hasSharedSuggestions && (
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-gold compare-prefer-btn"
-                    onClick={() => applyAutoFill(true)}
-                    title="Keep the starting build and fill the other slots with relevant shared builds with higher modeled coverage"
-                  >
-                    <Sparkles size={12} aria-hidden="true" /> Prefer higher coverage
-                  </button>
-                )}
-              </div>
-            )}
 
             {failedEntries.length > 0 && (
               <div className="compare-alert" role="note">
@@ -3039,16 +2705,10 @@ export function ComparePage() {
               </div>
             )}
 
-            {entries.length < 2 && (
-              <div className="sim-panel-note compare-single-note">
-                <Info size={13} aria-hidden="true" /> Add at least one more build to see side-by-side leaders per metric. The starting build is already evaluated.
-              </div>
-            )}
-
             {replayLoading && (
               <div className="compare-replay-status" role="status" aria-live="polite">
                 <Loader2 size={14} className="compare-spin" aria-hidden="true" />
-                <span>Simulating replay for <strong>{replayLoadingEntryName}</strong> in {replayLoadingPickName}…</span>
+                <span>Simulating replay for <strong>{replayLoadingEntryName}</strong>…</span>
               </div>
             )}
             {replayError && (
@@ -3059,160 +2719,35 @@ export function ComparePage() {
               </div>
             )}
 
-            {/* Verdict hero + why cards + collapsible matrix/definitions */}
-            <Panel as="section" ornate tone="gold" className="compare-overview-panel compare-verdict-panel" aria-label="At a glance verdict">
-              <EmberField count={12} variant="gold" />
-              <RuneCorners />
-              <div className="compare-verdict-hero">
-                <div className="compare-verdict-main">
-                  <div className="compare-eyebrow-row">
-                    <span className="obs-kicker">Arena verdict{activePick ? ` · ${activePick.label}` : ''}</span>
-                    {linkSettingsActive && <span className="compare-badge is-info">Link settings</span>}
-                  </div>
-                  <h2 className="compare-winner-headline">
-                    {activeLeader ? activeLeader.title : overview.verdictText}
-                  </h2>
-                  {activeLeader && activeLeader.detail && (
-                    <p className="compare-winner-detail">{activeLeader.detail}</p>
-                  )}
-                  <p className="compare-overview-verdict">
-                    <strong>At a glance:</strong> {overview.verdictText}
-                  </p>
-                  <div className="compare-verdict-actions">
-                    {activePanel && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-gold compare-replay-leader-btn"
-                        onClick={replayLeader}
-                        disabled={!leaderEntry || !!replayLoading || activePanel.outcome.pending}
-                        aria-busy={leaderReplayLoading}
-                        title={activePanel.outcome.pending
-                          ? 'Replay becomes available when the active scenario finishes evaluating'
-                          : `Replay ${leaderEntry?.name ?? 'leader'} in ${activePanel.pick.label}`}
-                      >
-                        {leaderReplayLoading
-                          ? <Loader2 size={13} className="compare-spin" aria-hidden="true" />
-                          : <Play size={13} aria-hidden="true" />}
-                        {leaderReplayLoading ? 'Simulating…' : `Replay ${leaderEntry?.name ?? 'leader'}`}
-                      </button>
-                    )}
-                    <button type="button" className="btn btn-sm" onClick={() => setDrawer({ kind: 'fairness' })}>
-                      Fairness &amp; mechanisms
-                    </button>
-                    <button type="button" className="btn btn-sm" onClick={() => setDrawer({ kind: 'upgrades' })}>
-                      Next upgrades
-                    </button>
-                    <button type="button" className="btn btn-sm" onClick={() => setDrawer({ kind: 'lineup' })}>
-                      Lineup &amp; coverage
-                    </button>
-                  </div>
+            <section className="compare-verdict-banner" aria-label="Arena verdict">
+              <div className="compare-verdict-text">
+                <div className="compare-verdict-row">
+                  <span className="compare-verdict-kicker">Scenario leader</span>
+                  <strong className="compare-verdict-leader">{activeLeader ? activeLeader.title : (activePanel ? 'Evaluating…' : 'No scenario selected')}</strong>
+                  {scenarioLeaderDetail && <span className="compare-verdict-detail" title={scenarioLeaderDetail}>{scenarioLeaderDetail}</span>}
                 </div>
-                <div className="compare-verdict-side">
-                  {overallLeaderEntry && (
-                    <div className="compare-winner-card">
-                      <span className="compare-winner-crest" aria-hidden="true">
-                        <GameIcon kind="spec" id={overallLeaderSpecId} size={16} label={overallLeaderSpecName} animate="none" />
-                      </span>
-                      <div className="compare-winner-card-text">
-                        <span className="compare-winner-card-kicker">
-                          {overview.leaderTied ? 'Overall leaders' : 'Overall leader'}
-                        </span>
-                        <strong>{overview.leaderTied ? overview.leaderIndices.map((idx) => entries[idx]?.name).filter(Boolean).join(' · ') : overallLeaderEntry.name}</strong>
-                        <span>{overallLeaderSpecName}</span>
-                      </div>
-                    </div>
-                  )}
-                  {overallLeaderStats && (
-                    <div className="compare-verdict-stats">
-                      <StatTile
-                        label="Scenario leads"
-                        value={`${overallLeaderStats.leadsIn}/${Math.max(1, overview.scenarioCount)}`}
-                        tone="gold"
-                        icon={<Trophy size={12} aria-hidden="true" />}
-                      />
-                      <StatTile label="Shared tops" value={overallLeaderStats.tiedIn} tone="info" />
-                      <StatTile label="Pareto finishes" value={overallLeaderStats.paretoIn} tone="violet" />
-                    </div>
-                  )}
+                <div className="compare-verdict-row is-overall">
+                  <span className="compare-verdict-kicker">Overall</span>
+                  <strong>{overallLeaderText}</strong>
+                  {overview.leaderTied && overallLeaderNames.length > 1 && <span className="compare-verdict-detail">tied on scenario leads</span>}
                 </div>
               </div>
-
-              {overviewCaveats.length > 0 && (
-                <div className="compare-verdict-caveats" aria-label="Fairness and caveats">
-                  {overviewCaveats.slice(0, 4).map((c, ci) => (
-                    <span className="compare-caveat-chip" key={ci} title={c}>
-                      <AlertTriangle size={11} aria-hidden="true" /> {c}
-                    </span>
-                  ))}
-                  {overviewCaveats.length > 4 && (
-                    <button type="button" className="compare-link-btn" onClick={() => setDrawer({ kind: 'fairness' })}>
-                      +{overviewCaveats.length - 4} more
-                    </button>
-                  )}
-                  <button type="button" className="compare-link-btn" onClick={() => setDrawer({ kind: 'fairness' })}>
-                    Review fairness
-                  </button>
-                </div>
-              )}
-
-              <div className="compare-why-section">
-                <SectionHead title="Why" icon={<Layers size={14} aria-hidden="true" />} meta="leaders · profiles · Pareto · caveats" />
-                <div className="compare-why-grid obs-stagger">
-                  {arenaInsights.map((insight) => (
-                    <Panel as="article" key={insight.id} tone={insight.tone} className={`compare-why-card is-${insight.kind}`}>
-                      <div className="compare-why-head">
-                        <span className="compare-why-icon" aria-hidden="true">{renderInsightIcon(insight.icon)}</span>
-                        <h3>{insight.title}</h3>
-                      </div>
-                      <p className="compare-why-body">{renderStatusText(insight.body)}</p>
-                      {insight.chips && insight.chips.length > 0 && (
-                        <div className="compare-why-chips">
-                          {insight.chips.slice(0, 6).map((chip, ci) => (
-                            <Chip key={ci} tone={chip.tone ?? 'neutral'} className="compare-why-chip">{chip.label}</Chip>
-                          ))}
-                        </div>
-                      )}
-                    </Panel>
-                  ))}
-                </div>
-              </div>
-
-              <div className="compare-overview-details">
-                <Accordion
-                  className="compare-overview-matrix-acc compare-print-expand"
-                  title="At a glance matrix — every build × every scenario"
-                  meta={`${entries.length} × ${resolvedScenarios.picks.length}`}
-                  icon={<Trophy size={13} aria-hidden="true" />}
+              <div className="compare-verdict-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-gold compare-replay-leader-btn"
+                  onClick={replayLeader}
+                  disabled={!activePanel || !replayLeaderTarget || !!replayLoading || activePanel.outcome.pending}
+                  aria-busy={leaderReplayLoading}
+                  title={activePanel?.outcome.pending ? 'Replay becomes available when evaluation finishes' : `Replay ${replayLeaderTarget?.name ?? 'leader'} in ${activePanel?.pick.label ?? 'scenario'}`}
                 >
-                  <ScenarioMatrix
-                    entries={entries}
-                    picks={resolvedScenarios.picks}
-                    panelByKey={panelByKey}
-                    embeddedIds={embeddedIds}
-                    activeKey={effectiveActiveKey}
-                    onSelectScenario={(key) => setActiveScenarioKey(key)}
-                    onReplay={triggerReplay}
-                    replayLoadingKey={replayLoading?.key ?? null}
-                  />
-                </Accordion>
-                <Accordion
-                  className="compare-definitions-acc"
-                  title="Metric definitions & how leaders work"
-                  icon={<Info size={13} aria-hidden="true" />}
-                  meta="No opaque single score"
-                >
-                  <div className="compare-definitions-body">
-                    <p className="compare-definitions-note">
-                      {COMPARE_STATUS_DEFINITIONS} Scenario verdicts count only the scenario focus outcome metrics shown in each arena board;
-                      coverage (plan quality), mechanism counters and neutral info rows never count toward leads. Tied best values show <strong>Best · tied</strong> on every tied build and count as ties, never as leads. N/A means fewer than two builds have a comparable value.
-                    </p>
-                    <p className="compare-definitions-note">
-                      Deltas compare each build against the starting build (slot 1): percentages for damage, Speed and healing; percentage points for HP and coverage; turns saved for turns; absolute differences for deaths, waves and overkill. Zero or unavailable baselines fall back to absolute text or no delta.
-                    </p>
-                  </div>
-                </Accordion>
+                  {leaderReplayLoading
+                    ? <Loader2 size={13} className="compare-spin" aria-hidden="true" />
+                    : <Play size={13} aria-hidden="true" />}
+                  {leaderReplayLoading ? 'Simulating…' : 'Replay leader'}
+                </button>
               </div>
-            </Panel>
+            </section>
 
             {activePanel && resolvedScenarios.picks.length > 0 ? (
               <ArenaBoard
@@ -3224,12 +2759,6 @@ export function ComparePage() {
                 onToggleRaw={() => setShowRawNumbers((v) => !v)}
                 showDeltas={showDeltas}
                 onToggleDeltas={() => setShowDeltas((v) => !v)}
-                replayLoadingKey={replayLoading?.key ?? null}
-                onReplay={triggerReplay}
-                onOpenBuild={(i) => setDrawer({ kind: 'build', index: i })}
-                onOpenFairness={() => setDrawer({ kind: 'fairness' })}
-                onOpenUpgrades={() => setDrawer({ kind: 'upgrades' })}
-                onOpenLineup={() => setDrawer({ kind: 'lineup' })}
                 leader={activeLeader ?? undefined}
               />
             ) : (
@@ -3237,7 +2766,6 @@ export function ComparePage() {
                 <Info size={14} aria-hidden="true" />
                 <div>
                   <strong>No benchmark scenarios selected</strong>
-                  <p>Add a scenario or re-pick auto benchmarks to see scenario metrics.</p>
                   <button type="button" className="btn btn-sm btn-gold" onClick={repickAuto}>
                     <Sparkles size={12} aria-hidden="true" /> Auto-pick scenarios
                   </button>
@@ -3245,12 +2773,7 @@ export function ComparePage() {
               </section>
             )}
 
-            <p className="sim-panel-note compare-foot">
-              <Info size={13} aria-hidden="true" /> Numbers come from the same deterministic simulator and options for every column.
-              Replay runs a full on-demand evaluation for that build and scenario; open a build's Numbers tab for the full coverage list,
-              per-effect rules, assumptions and turn log. Builds with missing Artifact types, gems or perk ranks show lower modeled
-              coverage and fewer simulated parts rather than invented ones.
-            </p>
+            <p className="compare-foot-note">Same options for every column.</p>
           </>
         )}
       </div>
@@ -3260,8 +2783,7 @@ export function ComparePage() {
         open={drawer?.kind === 'scenarios'}
         onClose={closeDrawer}
         kicker="Arena setup"
-        title="Scenarios &amp; base settings"
-        subtitle="Edit the benchmark scenario set (up to 4), reorder or replace scenarios, and adjust shared simulator settings."
+        title="Scenarios & base settings"
       >
         <div className="compare-drawer-section">
           <ScenarioSetEditor
@@ -3278,14 +2800,14 @@ export function ComparePage() {
         </div>
         <div className="compare-drawer-section">
           <div className="compare-drawer-section-head">
-            <h3>Base simulator settings</h3>
+            <h3>Base settings</h3>
             <button
               type="button"
               className="btn btn-sm"
               onClick={resetSettings}
-              title="Reset base simulator settings to Compare defaults (local to this visit; Settings owns global defaults)"
+              title="Reset base simulator settings to Compare defaults"
             >
-              <RotateCcw size={12} aria-hidden="true" /> Reset defaults
+              <RotateCcw size={12} aria-hidden="true" /> Reset
             </button>
           </div>
           <p className="compare-drawer-summary">{baseSettingsLine}</p>
@@ -3302,129 +2824,177 @@ export function ComparePage() {
       </CompareDrawer>
 
       <CompareDrawer
-        open={drawer?.kind === 'fairness'}
+        open={drawer?.kind === 'details'}
         onClose={closeDrawer}
-        kicker="Honest comparison"
-        title="Fairness &amp; mechanisms"
-        subtitle="Legality, coverage, caveats, mechanism counters, enemy coverage, damage sources and verdict definitions."
+        kicker="Details"
+        title="Comparison details"
+        className="compare-details-drawer"
       >
-        <div className="compare-drawer-section">
-          <h3>Fairness &amp; caveats <span className="compare-not-scored-tag">{overviewCaveats.length} note{overviewCaveats.length === 1 ? '' : 's'}</span></h3>
-          {overviewCaveats.length > 0 ? (
-            <ul className="compare-caveat-list">
-              {overviewCaveats.map((c, ci) => (
-                <li key={ci}><AlertTriangle size={12} aria-hidden="true" /> <span>{renderStatusText(c)}</span></li>
-              ))}
-            </ul>
-          ) : (
-            <p className="compare-muted-line">No fairness caveats flagged for this comparison.</p>
-          )}
-        </div>
-        {activePanel ? (
-          <>
-            <div className="compare-drawer-section">
-              <h3>Active scenario rationale <span className="compare-not-scored-tag">{activePanel.pick.label}</span></h3>
-              {activePanel.pick.reasons.length > 0 && (
-                <p className="compare-scenario-why"><strong>Why chosen:</strong> {activePanel.pick.reasons.join(' ')}</p>
-              )}
-              {activePanel.outcome.rationale.length > 0 ? (
-                <ul className="compare-rationale-list">
-                  {activePanel.outcome.rationale.map((bullet, bi) => <li key={bi}>{renderStatusText(bullet)}</li>)}
-                </ul>
-              ) : (
-                <p className="compare-muted-line">No rationale bullets yet.</p>
-              )}
-              {activePanel.pick.warnings.length > 0 && (
-                <p className="compare-scenario-warn-line">
-                  <AlertTriangle size={12} aria-hidden="true" /> <strong>Warnings:</strong> {activePanel.pick.warnings.join(' ')}
-                </p>
-              )}
-              {activePanel.pick.caveats.length > 0 && (
-                <p className="compare-scenario-caveat-line">
-                  <Info size={12} aria-hidden="true" /> <strong>Caveats:</strong> {activePanel.pick.caveats.join(' ')}
-                </p>
-              )}
-              {activePanel.outcome.caveats.length > 0 && (
-                <ul className="compare-scenario-caveat-list">
-                  {activePanel.outcome.caveats.map((c) => <li key={c}><AlertTriangle size={11} aria-hidden="true" /> {c}</li>)}
-                </ul>
-              )}
-            </div>
-            <div className="compare-drawer-section">
-              <MechanismChips outcome={activePanel.outcome} entries={entries} />
-            </div>
-            <div className="compare-drawer-section">
-              <EnemyCoverageList
-                outcome={activePanel.outcome}
-                entries={entries}
-                hasResult={(i) => !!activePanel.columns[i]?.result}
-              />
-            </div>
-            {activePanel.sourceComparison.rows.length > 0 && (
-              <div className="compare-drawer-section">
-                <SourceComparisonTable
-                  sourceComparison={activePanel.sourceComparison}
-                  entries={entries}
-                  scenarioLabel={activePanel.pick.label}
-                />
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="compare-drawer-section">
-            <p className="compare-muted-line">No active scenario selected.</p>
-          </div>
-        )}
-        <div className="compare-drawer-section">
-          <h3>Definitions &amp; verdict rules</h3>
-          <div className="compare-definitions-body">
-            <p className="compare-definitions-note">
-              {COMPARE_STATUS_DEFINITIONS} Scenario verdicts count only the scenario focus outcome metrics; coverage (plan quality), mechanism counters and neutral info rows never count toward leads. Tied best values show <strong>Best · tied</strong> and count as ties, never as leads.
-            </p>
-            <p className="compare-definitions-note">
-              Deltas compare each build against the starting build (slot 1): percentages for damage, Speed and healing; percentage points for HP and coverage; turns saved for turns; absolute differences for deaths, waves and overkill. Zero or unavailable baselines fall back to absolute text or no delta.
-            </p>
-          </div>
-        </div>
-      </CompareDrawer>
-
-      <CompareDrawer
-        open={drawer?.kind === 'upgrades'}
-        onClose={closeDrawer}
-        kicker="Next steps"
-        title="Next upgrades"
-        subtitle="P0 missing plan items and lowest / losing scenario focus metrics first, then Optimize (Upgrade existing) / Playbook links and static Advisor items for saved builds."
-      >
-        <div className="compare-next-list">
-          {entries.map((entry, i) => (
-            <NextUpgradesDetails
-              key={entry.key}
-              entry={entry}
-              entryIndex={i}
-              signal={signalByKey.get(entry.key)}
-              embedded={entry.source === 'mine' && embeddedIds.has(entry.build.id)}
-              scenarioOutcomes={outcomes}
-              scenarioLabels={scenarioLabels}
-              scenarioPanelSources={resolvedScenarios.picks.map((p) => ({ pickKey: p.key, label: p.label }))}
-              data={data}
-              index={index}
-              onSaveCopy={saveCopy}
-              defaultOpen
-            />
+        <div className="compare-details-tabs" role="tablist" aria-label="Details sections">
+          {([
+            ['why', 'Why'],
+            ['fairness', 'Fairness & mechanisms'],
+            ['lineup', 'Lineup & coverage'],
+            ['upgrades', 'Next upgrades'],
+            ['build', 'Build details'],
+          ] as [CompareDetailsSection, string][]).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={detailsSection === id}
+              className={`compare-details-tab${detailsSection === id ? ' is-active' : ''}`}
+              onClick={() => openDetails(id, id === 'build' ? Math.max(0, drawerBuildIndex) : undefined)}
+            >
+              {label}
+            </button>
           ))}
         </div>
-      </CompareDrawer>
 
-      <CompareDrawer
-        open={drawer?.kind === 'build'}
-        onClose={closeDrawer}
-        kicker="Contender details"
-        title={drawerBuildEntry ? drawerBuildEntry.name : 'Build details'}
-        subtitle={drawerBuildEntry ? `${specNameForBuild(drawerBuildEntry.build, index)} · full metrics for the active scenario and modeled coverage assumptions.` : 'Select a build to inspect.'}
-      >
-        {drawerBuildEntry ? (() => {
-          const bi = drawerBuildIndex;
-          const entry = drawerBuildEntry;
+        {detailsSection === 'why' && (
+          <>
+            <div className="compare-drawer-section">
+              <div className="compare-why-grid">
+                {arenaInsights.map((insight) => (
+                  <article key={insight.id} className={`compare-why-card is-${insight.kind} tone-${insight.tone}`}>
+                    <div className="compare-why-head">
+                      <span className="compare-why-icon" aria-hidden="true">{renderInsightIcon(insight.icon)}</span>
+                      <h3>{insight.title}</h3>
+                    </div>
+                    <p className="compare-why-body">{renderStatusText(insight.body)}</p>
+                    {insight.chips && insight.chips.length > 0 && (
+                      <div className="compare-why-chips">
+                        {insight.chips.slice(0, 6).map((chip, ci) => (
+                          <Chip key={ci} tone={chip.tone ?? 'neutral'} className="compare-why-chip">{chip.label}</Chip>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            </div>
+            <div className="compare-drawer-section">
+              <Accordion
+                className="compare-overview-matrix-acc compare-print-expand"
+                title="Scenario matrix"
+                meta={`${entries.length} × ${resolvedScenarios.picks.length}`}
+                icon={<Trophy size={13} aria-hidden="true" />}
+              >
+                <ScenarioMatrix
+                  entries={entries}
+                  picks={resolvedScenarios.picks}
+                  panelByKey={panelByKey}
+                  embeddedIds={embeddedIds}
+                  activeKey={effectiveActiveKey}
+                  onSelectScenario={(key) => { setActiveScenarioKey(key); closeDrawer(); }}
+                />
+              </Accordion>
+              <p className="compare-definitions-note">{COMPARE_STATUS_DEFINITIONS}</p>
+            </div>
+          </>
+        )}
+
+        {detailsSection === 'fairness' && (
+          <>
+            <div className="compare-drawer-section">
+              <h3>Fairness &amp; caveats <span className="compare-not-scored-tag">{overviewCaveats.length} note{overviewCaveats.length === 1 ? '' : 's'}</span></h3>
+              {overviewCaveats.length > 0 ? (
+                <ul className="compare-caveat-list">
+                  {overviewCaveats.map((c, ci) => (
+                    <li key={ci}><AlertTriangle size={12} aria-hidden="true" /> <span>{renderStatusText(c)}</span></li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="compare-muted-line">No fairness caveats flagged.</p>
+              )}
+            </div>
+            {activePanel ? (
+              <>
+                <div className="compare-drawer-section">
+                  <h3>Active scenario rationale <span className="compare-not-scored-tag">{activePanel.pick.label}</span></h3>
+                  {activePanel.pick.reasons.length > 0 && (
+                    <p className="compare-scenario-why"><strong>Why chosen:</strong> {activePanel.pick.reasons.join(' ')}</p>
+                  )}
+                  {activePanel.outcome.rationale.length > 0 ? (
+                    <ul className="compare-rationale-list">
+                      {activePanel.outcome.rationale.map((bullet, bi) => <li key={bi}>{renderStatusText(bullet)}</li>)}
+                    </ul>
+                  ) : (
+                    <p className="compare-muted-line">No rationale bullets yet.</p>
+                  )}
+                  {activePanel.pick.warnings.length > 0 && (
+                    <p className="compare-scenario-warn-line">
+                      <AlertTriangle size={12} aria-hidden="true" /> <strong>Warnings:</strong> {activePanel.pick.warnings.join(' ')}
+                    </p>
+                  )}
+                  {activePanel.pick.caveats.length > 0 && (
+                    <p className="compare-scenario-caveat-line">
+                      <Info size={12} aria-hidden="true" /> <strong>Caveats:</strong> {activePanel.pick.caveats.join(' ')}
+                    </p>
+                  )}
+                  {activePanel.outcome.caveats.length > 0 && (
+                    <ul className="compare-scenario-caveat-list">
+                      {activePanel.outcome.caveats.map((c) => <li key={c}><AlertTriangle size={11} aria-hidden="true" /> {c}</li>)}
+                    </ul>
+                  )}
+                </div>
+                <div className="compare-drawer-section">
+                  <MechanismChips outcome={activePanel.outcome} entries={entries} />
+                </div>
+                <div className="compare-drawer-section">
+                  <EnemyCoverageList
+                    outcome={activePanel.outcome}
+                    entries={entries}
+                    hasResult={(i) => !!activePanel.columns[i]?.result}
+                  />
+                </div>
+                {activePanel.sourceComparison.rows.length > 0 && (
+                  <div className="compare-drawer-section">
+                    <SourceComparisonTable
+                      sourceComparison={activePanel.sourceComparison}
+                      entries={entries}
+                      scenarioLabel={activePanel.pick.label}
+                    />
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="compare-drawer-section">
+                <p className="compare-muted-line">No active scenario selected.</p>
+              </div>
+            )}
+            <div className="compare-drawer-section">
+              <h3>Verdict rules</h3>
+              <p className="compare-definitions-note">{COMPARE_STATUS_DEFINITIONS}</p>
+            </div>
+          </>
+        )}
+
+        {detailsSection === 'upgrades' && (
+          <div className="compare-next-list">
+            {entries.map((entry, i) => (
+              <NextUpgradesDetails
+                key={entry.key}
+                entry={entry}
+                entryIndex={i}
+                signal={signalByKey.get(entry.key)}
+                embedded={entry.source === 'mine' && embeddedIds.has(entry.build.id)}
+                scenarioOutcomes={outcomes}
+                scenarioLabels={scenarioLabels}
+                scenarioPanelSources={resolvedScenarios.picks.map((p) => ({ pickKey: p.key, label: p.label }))}
+                data={data}
+                index={index}
+                onSaveCopy={saveCopy}
+                defaultOpen={entries.length === 1}
+              />
+            ))}
+          </div>
+        )}
+
+        {detailsSection === 'build' && (() => {
+          const bi = drawerBuildIndex >= 0 ? drawerBuildIndex : 0;
+          const entry = entries[bi] ?? null;
+          if (!entry) return <p className="compare-muted-line">No build selected.</p>;
           const signal = signalByKey.get(entry.key);
           const specName = specNameForBuild(entry.build, index);
           const specId = entry.build.specializationId ?? specName;
@@ -3438,6 +3008,22 @@ export function ComparePage() {
           const missing = signal?.missingPlanItems ?? missingPlanItems(entry.build, index);
           return (
             <>
+              {entries.length > 1 && (
+                <div className="compare-details-build-switch" role="tablist" aria-label="Choose build">
+                  {entries.map((item, idx) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={idx === bi}
+                      className={`compare-details-build-btn${idx === bi ? ' is-active' : ''}`}
+                      onClick={() => openDetails('build', idx)}
+                    >
+                      {item.name}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="compare-drawer-section compare-build-drawer-head">
                 <div className="compare-build-drawer-id">
                   <span className="compare-crest-well" aria-hidden="true">
@@ -3478,7 +3064,7 @@ export function ComparePage() {
                   <>
                     <div className="compare-build-drawer-score">
                       <span className={`compare-status-badge is-${status}`}>
-                        {status === 'best' || status === 'best-tied' ? <Trophy size={11} aria-hidden="true" /> : null}
+                        {(status === 'best' || status === 'best-tied') ? <Trophy size={11} aria-hidden="true" /> : null}
                         {cell?.label ?? COMPARE_OUTCOME_LABELS.pending}
                       </span>
                       {cell?.keyNumbers.map((k) => (
@@ -3489,12 +3075,9 @@ export function ComparePage() {
                       )}
                     </div>
                     <SingleBuildMetricTable rows={activePanel.rows} index={bi} scenarioLabel={activePanel.pick.label} />
-                    <p className="compare-muted-line">
-                      <Info size={12} aria-hidden="true" /> Focus outcome metrics count toward the scenario verdict; plan quality and info rows never do. Starting build (slot 1) has no delta.
-                    </p>
                   </>
                 ) : (
-                  <p className="compare-muted-line">Add or select an arena scenario to see full metrics.</p>
+                  <p className="compare-muted-line">Select an arena scenario to see metrics.</p>
                 )}
               </div>
               <div className="compare-drawer-section" id="compare-coverage">
@@ -3502,7 +3085,7 @@ export function ComparePage() {
                 <CoverageDetail
                   result={result}
                   fallbackInfo={coverageByEntry.get(entry.key)}
-                  emptyHint={!hasCreatures(entry.build) ? 'No creatures yet — add creatures in Edit to evaluate this build.' : 'No result available yet.'}
+                  emptyHint={!hasCreatures(entry.build) ? 'No creatures yet — add creatures in Edit.' : 'No result available yet.'}
                 />
               </div>
               <div className="compare-drawer-section">
@@ -3520,266 +3103,222 @@ export function ComparePage() {
                 {missing.length > 0 ? (
                   <p className="compare-missing-plan-note">
                     <AlertTriangle size={12} aria-hidden="true" /> Missing plan items: {missing.join(', ')}
-                    <span className="compare-muted-inline"> · plan quality only — never scored</span>
                   </p>
                 ) : (
-                  <p className="compare-muted-line">Plan looks complete — no missing plan items detected.</p>
+                  <p className="compare-muted-line">Plan looks complete.</p>
                 )}
               </div>
             </>
           );
-        })() : (
-          <p className="compare-muted-line">No build selected.</p>
-        )}
-      </CompareDrawer>
+        })()}
 
-      <CompareDrawer
-        open={drawer?.kind === 'lineup'}
-        onClose={closeDrawer}
-        kicker="Roster &amp; plan"
-        title="Lineup &amp; coverage"
-        subtitle="Party &amp; fusions, team plan, differences from the starting build, turn detail and modeled coverage assumptions."
-      >
-        <div className="compare-drawer-toolbar">
-          <button
-            type="button"
-            className={`btn btn-sm compare-toggle${showDiffOnly ? ' is-active' : ''}`}
-            aria-pressed={showDiffOnly}
-            onClick={() => setShowDiffOnly((v) => !v)}
-            title="Show only party and team-plan rows that differ from the starting build"
-          >
-            <ArrowLeftRight size={12} aria-hidden="true" /> Differences only
-          </button>
-          <span className="compare-muted-inline">
-            {showDiffOnly ? `Showing differences vs ${entries[0]?.name ?? 'starting build'}` : 'Showing all rows'}
-          </span>
-        </div>
-        <div className="compare-drawer-section">
-          <Accordion
-            title="Party &amp; fusions"
-            meta={`6 slots × ${entries.length} build${entries.length === 1 ? '' : 's'}`}
-            icon={<Layers size={13} aria-hidden="true" />}
-          >
-            {showDiffOnly && <span className="compare-panel-flag"><ArrowLeftRight size={11} aria-hidden="true" /> Differences only vs {entries[0]?.name}</span>}
-            <p className="compare-scroll-hint" aria-hidden="true">Swipe sideways to see every build →</p>
-            <div className="sim-table-wrap compare-table-wrap" tabIndex={0} role="group" aria-label="Party and fusions table; scroll horizontally for more columns">
-              <table className="sim-table compare-table compare-party-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Slot</th>
-                    {entries.map((entry) => <th scope="col" key={entry.key}>{entry.name}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {[0, 1, 2, 3, 4, 5].map((si) => {
-                    const rowChanged = entries.some((entry) => slotIsChanged(entry.key, si));
-                    if (showDiffOnly && !rowChanged) return null;
-                    return (
-                      <tr key={si}>
-                        <th scope="row">{si + 1}</th>
-                        {entries.map((entry) => {
-                          const slot = (entry.build.party ?? [])[si];
-                          const relic = (entry.build.relics ?? []).find((r) => r.bearer === si && r.relicId);
-                          const changed = slotIsChanged(entry.key, si);
-                          return (
-                            <td key={entry.key} className={changed ? 'is-changed' : undefined}>
-                              <SlotDetails slot={slot} relic={relic} index={index} />
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    );
-                  })}
-                  {showDiffOnly && !entries.some((entry) => [0, 1, 2, 3, 4, 5].some((si) => slotIsChanged(entry.key, si))) && (
-                    <tr><td colSpan={entries.length + 1} className="compare-no-diff">No party differences from the starting build.</td></tr>
-                  )}
-                  <tr>
-                    <th scope="row">Specialization</th>
-                    {entries.map((entry) => (
-                      <td key={entry.key}>
-                        {specNameForBuild(entry.build, index)}
-                        {entry.build.ascensionAllSpecs ? ' · ascension mode' : ''}
-                      </td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <th scope="row">Coverage &amp; gaps</th>
-                    {entries.map((entry, indexInList) => (
-                      <td key={entry.key} className="compare-cov">
-                        {coverageByEntry.get(entry.key) ? (
-                          <button
-                            type="button"
-                            className="compare-cov-link"
-                            onClick={() => setDrawer({ kind: 'build', index: indexInList })}
-                            title="Open this build's coverage, unmodeled effects and assumptions"
-                          >
-                            {coverageSummaryText(coverageByEntry.get(entry.key) ?? null)}
-                          </button>
-                        ) : '—'}
-                      </td>
-                    ))}
-                  </tr>
-                </tbody>
-              </table>
+        {detailsSection === 'lineup' && (
+          <>
+            <div className="compare-drawer-toolbar">
+              <button
+                type="button"
+                className={`btn btn-sm compare-toggle${showDiffOnly ? ' is-active' : ''}`}
+                aria-pressed={showDiffOnly}
+                onClick={() => setShowDiffOnly((v) => !v)}
+                title="Show only rows that differ from the starting build"
+              >
+                <ArrowLeftRight size={12} aria-hidden="true" /> Differences only
+              </button>
+              <span className="compare-muted-inline">
+                {showDiffOnly ? `vs ${entries[0]?.name ?? 'start'}` : 'All rows'}
+              </span>
             </div>
-            <p className="sim-panel-note compare-party-note">
-              <Info size={12} aria-hidden="true" /> {hasSharedEntries ? 'Shared builds follow the submitted plan; ' : ''}Optional fields left blank — such as
-              Artifact type/tier, Spell Gems, Cards or specialization perks — show as empty and produce lower modeled coverage rather than invented values.
-            </p>
-          </Accordion>
-          <Accordion
-            title="Team &amp; plan"
-            meta="Spec, perks, cards, guilds, notes"
-            icon={<FileText size={13} aria-hidden="true" />}
-          >
-            {showDiffOnly && <span className="compare-panel-flag"><ArrowLeftRight size={11} aria-hidden="true" /> Differences only</span>}
-            <p className="compare-scroll-hint" aria-hidden="true">Swipe sideways to see every build →</p>
-            <div className="sim-table-wrap compare-table-wrap" tabIndex={0} role="group" aria-label="Team and plan table; scroll horizontally for more columns">
-              <table className="sim-table compare-table compare-team-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Plan field</th>
-                    {entries.map((entry) => <th scope="col" key={entry.key}>{entry.name}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleTeamRows.map((row) => (
-                    <tr key={row.key}>
-                      <th scope="row">{row.label}</th>
-                      {row.values.map((value, i) => (
-                        <td key={entries[i].key} className={i > 0 && value !== row.values[0] ? 'is-changed' : undefined}>
-                          {value}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                  {displayNoTeamRows(visibleTeamRows, showDiffOnly) && (
-                    <tr><td colSpan={entries.length + 1} className="compare-no-diff">No team or plan differences from the starting build.</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </Accordion>
-          <Accordion
-            title="Differences vs starting build"
-            meta={allDiffLines.length > 0 ? `${allDiffLines.length} line${allDiffLines.length === 1 ? '' : 's'}` : 'None'}
-            icon={<ArrowLeftRight size={13} aria-hidden="true" />}
-          >
-            {allDiffLines.length === 0 ? (
-              <p className="sim-panel-note">All compared builds have identical loadouts and plans.</p>
-            ) : (
-              <ul className="compare-diff-list">
-                {allDiffLines.map((line, i) => <li key={i}>{line}</li>)}
-              </ul>
-            )}
-          </Accordion>
-          <Accordion
-            title="Turn detail &amp; party order"
-            meta={firstPanel?.pick.label ?? 'No scenario'}
-            icon={<BarChart3 size={13} aria-hidden="true" />}
-          >
-            {hasTurnDetail && firstPanel ? (
-              <>
-                <p className="sim-panel-note">Shown once globally from {firstPanel.pick.label}. Scenario-specific metrics live in the arena board.</p>
-                <p className="compare-scroll-hint" aria-hidden="true">Swipe sideways to see every build →</p>
-                <div className="sim-table-wrap compare-table-wrap" tabIndex={0} role="group" aria-label="Turn detail and party order table; scroll horizontally for more columns">
-                  <table className="sim-table compare-table compare-turn-table">
+            <div className="compare-drawer-section">
+              <Accordion title="Party &amp; fusions" meta={`6 slots × ${entries.length}`} icon={<Layers size={13} aria-hidden="true" />}>
+                <p className="compare-scroll-hint" aria-hidden="true">Swipe sideways →</p>
+                <div className="sim-table-wrap compare-table-wrap" tabIndex={0} role="group" aria-label="Party and fusions table">
+                  <table className="sim-table compare-table compare-party-table">
                     <thead>
                       <tr>
-                        <th scope="col">Detail</th>
+                        <th scope="col">Slot</th>
                         {entries.map((entry) => <th scope="col" key={entry.key}>{entry.name}</th>)}
                       </tr>
                     </thead>
                     <tbody>
-                      <tr className="compare-metric-row compare-turns-row">
-                        <th scope="row">Damage per turn</th>
-                        {entries.map((entry, i) => {
-                          const r = turnDetailEntries[i]?.result;
-                          const col = turnDetailEntries[i];
-                          return (
-                            <td key={entry.key} data-label={entry.name} className={`compare-turns${col?.error ? ' is-error-cell' : ''}`} title={col?.error ?? undefined}>
-                              {r ? (
-                                <ol className="compare-turn-list" aria-label={`${entry.name} damage per turn`}>
-                                  {r.expected.damagePerTurn.map((d, ti) => (
-                                    <li key={ti} className="compare-turn-token">
-                                      <span className="compare-turn-label">T{ti + 1}</span>
-                                      <span className="compare-turn-value">{formatDamage(d)}</span>
-                                    </li>
-                                  ))}
-                                </ol>
-                              ) : (col?.error ? 'Error' : '—')}
-                            </td>
-                          );
-                        })}
+                      {[0, 1, 2, 3, 4, 5].map((si) => {
+                        const rowChanged = entries.some((entry) => slotIsChanged(entry.key, si));
+                        if (showDiffOnly && !rowChanged) return null;
+                        return (
+                          <tr key={si}>
+                            <th scope="row">{si + 1}</th>
+                            {entries.map((entry) => {
+                              const slot = (entry.build.party ?? [])[si];
+                              const relic = (entry.build.relics ?? []).find((r) => r.bearer === si && r.relicId);
+                              const changed = slotIsChanged(entry.key, si);
+                              return (
+                                <td key={entry.key} className={changed ? 'is-changed' : undefined}>
+                                  <SlotDetails slot={slot} relic={relic} index={index} />
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
+                      {showDiffOnly && !entries.some((entry) => [0, 1, 2, 3, 4, 5].some((si) => slotIsChanged(entry.key, si))) && (
+                        <tr><td colSpan={entries.length + 1} className="compare-no-diff">No party differences.</td></tr>
+                      )}
+                      <tr>
+                        <th scope="row">Specialization</th>
+                        {entries.map((entry) => (
+                          <td key={entry.key}>
+                            {specNameForBuild(entry.build, index)}
+                            {entry.build.ascensionAllSpecs ? ' · ascension' : ''}
+                          </td>
+                        ))}
                       </tr>
-                      <tr className="compare-metric-row compare-order-row">
-                        <th scope="row">Party order</th>
-                        {entries.map((entry, i) => {
-                          const r = turnDetailEntries[i]?.result;
-                          const col = turnDetailEntries[i];
-                          return (
-                            <td key={entry.key} data-label={entry.name} className={`compare-order${col?.error ? ' is-error-cell' : ''}`} title={col?.error ?? undefined}>
-                              {r ? (
-                                <ol className="compare-order-list" aria-label={`${entry.name} party order`}>
-                                  {r.expected.combatants.filter((c) => c.side === 'ally').map((c, ci) => (
-                                    <li key={`${c.slot}-${c.name}-${ci}`}>
-                                      <span className="compare-order-slot">{c.slot != null ? `S${c.slot + 1}` : `${ci + 1}.`}</span>
-                                      <span>{c.name}{c.artifact ? ` · ${c.artifact}` : ''}</span>
-                                    </li>
-                                  ))}
-                                </ol>
-                              ) : (col?.error ? 'Error' : '—')}
-                            </td>
-                          );
-                        })}
+                      <tr>
+                        <th scope="row">Coverage</th>
+                        {entries.map((entry, indexInList) => (
+                          <td key={entry.key} className="compare-cov">
+                            {coverageByEntry.get(entry.key) ? (
+                              <button
+                                type="button"
+                                className="compare-cov-link"
+                                onClick={() => openDetails('build', indexInList)}
+                              >
+                                {coverageSummaryText(coverageByEntry.get(entry.key) ?? null)}
+                              </button>
+                            ) : '—'}
+                          </td>
+                        ))}
                       </tr>
                     </tbody>
                   </table>
                 </div>
-              </>
-            ) : (
-              <p className="sim-panel-note">No evaluated builds for turn detail yet.</p>
-            )}
-          </Accordion>
-          <div id="compare-coverage">
-            <Accordion
-              title="Coverage &amp; assumptions"
-              meta={`${entries.length} build${entries.length === 1 ? '' : 's'}`}
-              icon={<Info size={13} aria-hidden="true" />}
-            >
-              <p className="sim-panel-note">
-                Player coverage is scenario-independent (same across picks); enemy coverage lives in Fairness &amp; mechanisms for the active scenario.
-                Coverage is plan quality and never counts toward outcome leads.
-              </p>
-              <div className="compare-cov-cards">
-                {entries.map((entry, i) => {
-                  const r = primaryCoverageResult(i);
-                  const info = coverageInfoFromSummary(r?.coverage ?? undefined) ?? coverageByEntry.get(entry.key) ?? null;
-                  return (
-                    <details className="compare-cov-card" key={entry.key}>
-                      <summary className="compare-cov-card-summary">
-                        <span className="compare-cov-card-name">{entry.name}</span>
-                        <span className="compare-cov-card-meta">
-                          {r
-                            ? coverageSummaryText(info)
-                            : !hasCreatures(entry.build) ? 'No creatures — not evaluated' : 'Evaluating…'}
-                        </span>
-                        <ChevronDown size={14} className="compare-cov-chevron" aria-hidden="true" />
-                      </summary>
-                      <div className="compare-cov-card-body">
-                        <CoverageDetail
-                          result={r}
-                          fallbackInfo={info}
-                          emptyHint={!hasCreatures(entry.build) ? 'Add creatures in Edit to evaluate this build.' : 'No result available yet.'}
-                        />
-                      </div>
-                    </details>
-                  );
-                })}
+              </Accordion>
+              <Accordion title="Team &amp; plan" meta="Spec, perks, cards, guilds, notes" icon={<FileText size={13} aria-hidden="true" />}>
+                <p className="compare-scroll-hint" aria-hidden="true">Swipe sideways →</p>
+                <div className="sim-table-wrap compare-table-wrap" tabIndex={0} role="group" aria-label="Team and plan table">
+                  <table className="sim-table compare-table compare-team-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Plan field</th>
+                        {entries.map((entry) => <th scope="col" key={entry.key}>{entry.name}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleTeamRows.map((row) => (
+                        <tr key={row.key}>
+                          <th scope="row">{row.label}</th>
+                          {row.values.map((value, i) => (
+                            <td key={entries[i].key} className={i > 0 && value !== row.values[0] ? 'is-changed' : undefined}>
+                              {value}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                      {displayNoTeamRows(visibleTeamRows, showDiffOnly) && (
+                        <tr><td colSpan={entries.length + 1} className="compare-no-diff">No team differences.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </Accordion>
+              <Accordion title="Differences vs starting build" meta={allDiffLines.length > 0 ? `${allDiffLines.length} line${allDiffLines.length === 1 ? '' : 's'}` : 'None'} icon={<ArrowLeftRight size={13} aria-hidden="true" />}>
+                {allDiffLines.length === 0 ? (
+                  <p className="sim-panel-note">Identical loadouts and plans.</p>
+                ) : (
+                  <ul className="compare-diff-list">
+                    {allDiffLines.map((line, i) => <li key={i}>{line}</li>)}
+                  </ul>
+                )}
+              </Accordion>
+              <Accordion title="Turn detail &amp; party order" meta={firstPanel?.pick.label ?? 'No scenario'} icon={<BarChart3 size={13} aria-hidden="true" />}>
+                {hasTurnDetail && firstPanel ? (
+                  <div className="sim-table-wrap compare-table-wrap" tabIndex={0} role="group" aria-label="Turn detail and party order table">
+                    <table className="sim-table compare-table compare-turn-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Detail</th>
+                          {entries.map((entry) => <th scope="col" key={entry.key}>{entry.name}</th>)}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr className="compare-metric-row compare-turns-row">
+                          <th scope="row">Damage per turn</th>
+                          {entries.map((entry, i) => {
+                            const r = turnDetailEntries[i]?.result;
+                            const col = turnDetailEntries[i];
+                            return (
+                              <td key={entry.key} data-label={entry.name} className={`compare-turns${col?.error ? ' is-error-cell' : ''}`} title={col?.error ?? undefined}>
+                                {r ? (
+                                  <ol className="compare-turn-list" aria-label={`${entry.name} damage per turn`}>
+                                    {r.expected.damagePerTurn.map((d, ti) => (
+                                      <li key={ti} className="compare-turn-token">
+                                        <span className="compare-turn-label">T{ti + 1}</span>
+                                        <span className="compare-turn-value">{formatDamage(d)}</span>
+                                      </li>
+                                    ))}
+                                  </ol>
+                                ) : (col?.error ? 'Error' : '—')}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                        <tr className="compare-metric-row compare-order-row">
+                          <th scope="row">Party order</th>
+                          {entries.map((entry, i) => {
+                            const r = turnDetailEntries[i]?.result;
+                            const col = turnDetailEntries[i];
+                            return (
+                              <td key={entry.key} data-label={entry.name} className={`compare-order${col?.error ? ' is-error-cell' : ''}`} title={col?.error ?? undefined}>
+                                {r ? (
+                                  <ol className="compare-order-list" aria-label={`${entry.name} party order`}>
+                                    {r.expected.combatants.filter((c) => c.side === 'ally').map((c, ci) => (
+                                      <li key={`${c.slot}-${c.name}-${ci}`}>
+                                        <span className="compare-order-slot">{c.slot != null ? `S${c.slot + 1}` : `${ci + 1}.`}</span>
+                                        <span>{c.name}{c.artifact ? ` · ${c.artifact}` : ''}</span>
+                                      </li>
+                                    ))}
+                                  </ol>
+                                ) : (col?.error ? 'Error' : '—')}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="sim-panel-note">No evaluated builds for turn detail yet.</p>
+                )}
+              </Accordion>
+              <div id="compare-coverage">
+                <Accordion title="Coverage &amp; assumptions" meta={`${entries.length} build${entries.length === 1 ? '' : 's'}`} icon={<Info size={13} aria-hidden="true" />}>
+                  <div className="compare-cov-cards">
+                    {entries.map((entry, i) => {
+                      const r = primaryCoverageResult(i);
+                      const info = coverageInfoFromSummary(r?.coverage ?? undefined) ?? coverageByEntry.get(entry.key) ?? null;
+                      return (
+                        <details className="compare-cov-card" key={entry.key}>
+                          <summary className="compare-cov-card-summary">
+                            <span className="compare-cov-card-name">{entry.name}</span>
+                            <span className="compare-cov-card-meta">
+                              {r ? coverageSummaryText(info) : !hasCreatures(entry.build) ? 'No creatures' : 'Evaluating…'}
+                            </span>
+                            <ChevronDown size={14} className="compare-cov-chevron" aria-hidden="true" />
+                          </summary>
+                          <div className="compare-cov-card-body">
+                            <CoverageDetail
+                              result={r}
+                              fallbackInfo={info}
+                              emptyHint={!hasCreatures(entry.build) ? 'Add creatures in Edit.' : 'No result available yet.'}
+                            />
+                          </div>
+                        </details>
+                      );
+                    })}
+                  </div>
+                </Accordion>
               </div>
-            </Accordion>
-          </div>
-        </div>
+            </div>
+          </>
+        )}
       </CompareDrawer>
 
       <Portal>
@@ -3789,7 +3328,7 @@ export function ComparePage() {
           result={replayView?.result}
           buildName={replayView?.buildName}
           scenarioLabel={replayView?.scenarioLabel}
-          title="Battle replay"
+          title={replayView ? `${replayView.buildName} · ${replayView.scenarioLabel}` : 'Replay'}
         />
       </Portal>
 
@@ -4128,7 +3667,7 @@ export function ComparePage() {
         open={shareOpen}
         onClose={() => setShareOpen(false)}
         title="Share comparison"
-        subtitle="Shared-only links by default. Saved builds stay on this device unless embedded as share codes."
+        subtitle="Shared builds link; saved builds stay local unless embedded."
         size="md"
         bodyClassName="compare-share-body"
       >

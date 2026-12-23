@@ -1,6 +1,7 @@
 /* Siralim Atlas — CodexPage
-   A searchable archive of the 2.0 snapshot: ten categories sharing one persistent query,
-   URL/deep-link state, per-tab filters and sort, pagination, favorites and a detail sheet. */
+   A searchable archive of the 2.0 snapshot: category switcher + active-category sub-tabs +
+   pinned Data tab, one persistent query/URL state, search-first header, Filters panel with
+   removable active chips, visual creature stat grid and a side detail drawer. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAppData } from '../../lib/data';
+import { useBuilds } from '../../lib/store';
 import { formatNumber } from '../../lib/format';
 import { Button } from '../../components/ui';
 import { EmptyDiorama, Kbd } from '../../components/obsidian';
@@ -27,20 +29,22 @@ import {
 import { IngredientResults, ScenarioResults } from './CodexCollectionResults';
 import { CodexDataTab } from './CodexDataTab';
 import {
-  CREATURE_SORTS, CREATURE_SORT_LABELS, MATERIAL_FILTERS, PAGE_SIZE,
-  artifactModGroup, clampPage, classFilterLabel, codexTabForDetailTab, compareText,
-  detailTabForCodexTab, filterReference, hasArtifactSlot, isCodexTab, matchesClass, orderByRelevance,
-  orderCreatures, orderTraits, paginationRange, referenceMatchTotal, referenceRowTotal,
-  visibleClassFilters, MATERIAL_GROUP_ORDER,
-  type ClassFilter, type CodexTab, type CreatureSort, type DetailRef, type FilteredReference,
-  type MaterialCat, type Scored,
+  CODEX_CATEGORIES, CREATURE_SORTS, CREATURE_SORT_LABELS, MATERIAL_FILTERS, PAGE_SIZE,
+  REALM_BANDS, REALM_BAND_LABELS, artifactModGroup, categoryForCodexTab, categoryTabs, clampPage,
+  classFilterLabel, codexCategoryDef, codexTabForDetailTab, compareText, creatureStatMax,
+  detailTabForCodexTab, filterReference, firstTabForCategory, hasArtifactSlot, isCodexTab,
+  matchesClass, matchesRealmBand, orderByRelevance, orderCreatures, orderTraits, paginationRange,
+  realmBandForDepth, realmBandLabel, referenceMatchTotal, referenceRowTotal, visibleClassFilters,
+  MATERIAL_GROUP_ORDER,
+  type ClassFilter, type CodexCategory, type CodexTab, type CreatureSort, type CreatureStatMax,
+  type DetailRef, type FilteredReference, type MaterialCat, type RealmBandFilter, type Scored,
 } from './codexUtils';
 import {
   MATERIAL_ACQUISITION_FILTERS, MATERIAL_ACQUISITION_LABELS, MATERIAL_SOURCE_FILTERS,
   SCENARIO_CATEGORIES, SCENARIO_CATEGORY_LABELS, SCENARIO_POLICY_FILTERS, SCENARIO_POLICY_LABELS,
   SCENARIO_POLICY_NOTES, SCENARIO_SORT_LABELS, SCENARIO_SORTS,
-  SOURCE_FILTER_LABELS, compareScenarioSort, materialAcquisition as materialAcquisitionBucket,
-  materialSourceTone, scenarioCategoryShortLabel, type MaterialAcquisitionFilter,
+  SOURCE_FILTER_LABELS, claimsSourceTone, compareScenarioSort, materialAcquisition as materialAcquisitionBucket,
+  materialSourceTone, pickSimulateBuildId, scenarioCategoryShortLabel, type MaterialAcquisitionFilter,
   type MaterialSourceFilter, type ScenarioCategoryFilter, type ScenarioPolicyFilter, type ScenarioSort,
 } from './codexCollections';
 import {
@@ -121,7 +125,7 @@ const TAB_META: Record<CodexTab, TabMeta> = {
   },
   data: {
     label: 'Data', icon: Database,
-    placeholder: 'Data ledger',
+    placeholder: 'Data',
   },
 };
 
@@ -129,6 +133,12 @@ const TAB_ORDER: readonly CodexTab[] = [
   'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
   'materials', 'scenarios', 'reference', 'data',
 ];
+
+const CATEGORY_ICONS: Record<CodexCategory, LucideIcon> = {
+  creatures: Swords,
+  equipment: Anvil,
+  world: MapIcon,
+};
 
 const CLASS_ICON_FILTERS: ReadonlySet<ClassFilter> = new Set<ClassFilter>([
   'Chaos', 'Death', 'Life', 'Nature', 'Sorcery',
@@ -157,6 +167,10 @@ type ScoredTab<T> = Scored<T>[];
 interface Facets {
   creatureClass: Record<ClassFilter, number>;
   creatureNew: number;
+  creatureFamily: Record<string, number>;
+  creatureRace: Record<string, number>;
+  creatureBand: Record<RealmBandFilter, number>;
+  creatureSource: Record<MaterialSourceFilter, number>;
   traitClass: Record<ClassFilter, number>;
   traitNoStack: number;
   traitArtifact: number;
@@ -359,10 +373,12 @@ function buildRecentsIndex(recents: readonly RecentEntry[]): RecentsIndex {
 
 export function CodexPage() {
   const { data, index } = useAppData();
+  const { builds } = useBuilds();
   const [searchParams, setSearchParams] = useSearchParams();
   const state = useMemo(() => parseCodexUrl(searchParams), [searchParams]);
   const {
-    tab, query, creatureClass, creatureNewOnly, traitClass, traitNoStack, traitArtifactOnly,
+    tab, query, creatureClass, creatureNewOnly, creatureFamily, creatureRace, realmBand, creatureSource,
+    traitClass, traitNoStack, traitArtifactOnly,
     spellClass, spellNewOnly, spellFacets, spellSort, materialCat,
     materialSource, materialAcquisition, scenarioCategory, scenarioPolicy, scenarioSort, dataView,
     specFilter, perkSpec, perkAnointOnly, sort, view,
@@ -375,12 +391,32 @@ export function CodexPage() {
   } = prefs;
 
   const [statlessOpen, setStatlessOpen] = useState(true);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [history, setHistory] = useState<DetailRef[]>([]);
+  const [collapsedFamilies, setCollapsedFamilies] = useState<Set<string>>(() => new Set());
+  const activeCategory = categoryForCodexTab(tab);
+  const [lastCategory, setLastCategory] = useState<CodexCategory>(() => activeCategory ?? 'creatures');
+  const displayCategory: CodexCategory = activeCategory ?? lastCategory;
+  const displayTabs = categoryTabs(displayCategory);
+  const simulateBuildId = useMemo(() => pickSimulateBuildId(builds), [builds]);
+  const statMax = useMemo<CreatureStatMax>(() => creatureStatMax(data.creatures), [data.creatures]);
+
+  const creatureFamilies = useMemo(
+    () => Array.from(new Set(data.creatures.map((creature) => creature.family).filter(Boolean)))
+      .sort((a, b) => compareText(a, b)),
+    [data.creatures],
+  );
+  const creatureRaces = useMemo(
+    () => Array.from(new Set(data.creatures.map((creature) => creature.race).filter(Boolean)))
+      .sort((a, b) => compareText(a, b)),
+    [data.creatures],
+  );
 
   const searchRef = useRef<HTMLInputElement>(null);
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const tabsRef = useRef<HTMLDivElement>(null);
+  const filtersPanelRef = useRef<HTMLDivElement>(null);
+  const filtersBtnRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const indexbarRef = useRef<HTMLDivElement>(null);
   const pendingScrollRef = useRef<string | null>(null);
@@ -500,6 +536,10 @@ export function CodexPage() {
     patchState({
       creatureClass: 'All',
       creatureNewOnly: false,
+      creatureFamily: '',
+      creatureRace: '',
+      realmBand: 'all',
+      creatureSource: 'all',
       traitClass: 'All',
       traitNoStack: false,
       traitArtifactOnly: false,
@@ -516,6 +556,7 @@ export function CodexPage() {
       specFilter: 'all',
       perkSpec: DEFAULT_PERK_SPEC,
       perkAnointOnly: false,
+      view: 'all',
     }, { resetPage: true });
   }, [patchState]);
 
@@ -529,6 +570,10 @@ export function CodexPage() {
       query: '',
       creatureClass: 'All',
       creatureNewOnly: false,
+      creatureFamily: '',
+      creatureRace: '',
+      realmBand: 'all',
+      creatureSource: 'all',
       traitClass: 'All',
       traitNoStack: false,
       traitArtifactOnly: false,
@@ -551,8 +596,14 @@ export function CodexPage() {
 
   const selectTab = useCallback((nextTab: CodexTab) => {
     setHistory([]);
+    setFiltersOpen(false);
     patchState({ tab: nextTab, page: 1, entry: null }, { resetPage: true });
   }, [patchState]);
+
+  const selectCategory = useCallback((category: CodexCategory) => {
+    if (categoryForCodexTab(tab) === category) return;
+    selectTab(firstTabForCategory(category));
+  }, [tab, selectTab]);
 
   /* ---------------- detail navigation ---------------- */
 
@@ -593,10 +644,11 @@ export function CodexPage() {
     recordRecent(detail.tab, detail.id);
   }, [detail, recordRecent]);
 
-  /* Keep the active tab visible in the scrolling tab strip (deep links like ?tab=perks on phones). */
+  /* Keep the active sub-tab visible in the scrolling strip (deep links like ?tab=perks on phones). */
   useEffect(() => {
+    if (tab === 'data') return undefined;
     const frame = window.requestAnimationFrame(() => {
-      const el = tabRefs.current[TAB_ORDER.indexOf(tab)];
+      const el = tabRefs.current[tab];
       const strip = el?.parentElement;
       if (!el || !strip) return;
       const stripRect = strip.getBoundingClientRect();
@@ -605,7 +657,12 @@ export function CodexPage() {
       if (Math.abs(delta) > 2) strip.scrollLeft += delta;
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [tab]);
+  }, [tab, displayCategory]);
+
+  /* Remember the last category so the sub-tab strip stays stable while Data is active. */
+  useEffect(() => {
+    if (activeCategory) setLastCategory(activeCategory);
+  }, [activeCategory]);
 
   /* Normalise an unknown ?tab= value to the default category. */
   useEffect(() => {
@@ -615,7 +672,27 @@ export function CodexPage() {
     }
   }, [searchParams, commitParams]);
 
-  useEffect(() => { setMoreOpen(false); }, [tab]);
+  useEffect(() => { setFiltersOpen(false); }, [tab]);
+
+  /* Filters panel behaves like a popover: outside click or Escape closes it. */
+  useEffect(() => {
+    if (!filtersOpen) return undefined;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (filtersPanelRef.current?.contains(target) || filtersBtnRef.current?.contains(target)) return;
+      setFiltersOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFiltersOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [filtersOpen]);
 
   /* Expose the index bar height so the sticky Reference jump nav sits directly under it. */
   useEffect(() => {
@@ -658,14 +735,42 @@ export function CodexPage() {
       baseCreatures.push({ item: creature, score });
     }
     const creatureClassFacet = emptyClassCounts();
-    const creatureNew = baseCreatures.filter((entry) => (
-      (!creatureNewOnly || entry.item.isNew2_0) && entry.item.isNew2_0 && matchesClass(entry.item.klass, creatureClass)
-    )).length;
+    const creatureFamilyFacet: Record<string, number> = {};
+    const creatureRaceFacet: Record<string, number> = {};
+    const creatureBandFacet = Object.fromEntries(REALM_BANDS.map((band) => [band, 0])) as Record<RealmBandFilter, number>;
+    const creatureSourceFacet: Record<MaterialSourceFilter, number> = {
+      all: 0, game: 0, wiki: 0, both: 0, unknown: 0,
+    };
+    let creatureNew = 0;
     const creatures: ScoredTab<Creature> = [];
     for (const entry of baseCreatures) {
-      if (creatureNewOnly && !entry.item.isNew2_0) continue;
-      bumpClass(creatureClassFacet, entry.item.klass);
-      if (!matchesClass(entry.item.klass, creatureClass)) continue;
+      const creature = entry.item;
+      const classOk = matchesClass(creature.klass, creatureClass);
+      const familyOk = !creatureFamily || creature.family === creatureFamily;
+      const raceOk = !creatureRace || creature.race === creatureRace;
+      const bandOk = matchesRealmBand(creature.realmDepth, realmBand);
+      const tone = claimsSourceTone(creature.acquisition);
+      const sourceOk = creatureSource === 'all' || tone === creatureSource;
+      const newOk = !creatureNewOnly || creature.isNew2_0;
+      // Facets apply every other active filter except the one they count.
+      if (familyOk && raceOk && bandOk && sourceOk && newOk) bumpClass(creatureClassFacet, creature.klass);
+      if (raceOk && bandOk && sourceOk && newOk && classOk) {
+        const key = creature.family || 'Not documented';
+        creatureFamilyFacet[key] = (creatureFamilyFacet[key] ?? 0) + 1;
+      }
+      if (familyOk && bandOk && sourceOk && newOk && classOk) {
+        const key = creature.race || 'Not documented';
+        creatureRaceFacet[key] = (creatureRaceFacet[key] ?? 0) + 1;
+      }
+      if (familyOk && raceOk && sourceOk && newOk && classOk) {
+        creatureBandFacet[realmBandForDepth(creature.realmDepth)] += 1;
+      }
+      if (familyOk && raceOk && bandOk && newOk && classOk) {
+        creatureSourceFacet.all += 1;
+        creatureSourceFacet[tone] += 1;
+      }
+      if (familyOk && raceOk && bandOk && sourceOk && classOk && creature.isNew2_0) creatureNew += 1;
+      if (!classOk || !familyOk || !raceOk || !bandOk || !sourceOk || !newOk) continue;
       creatures.push(entry);
     }
 
@@ -788,15 +893,16 @@ export function CodexPage() {
       const scenario = entry.item;
       const categoryOk = scenarioCategory === 'all' || scenarioCategory === scenario.category;
       const policyOk = scenarioPolicy === 'all' || scenarioPolicy === scenario.statsPolicy;
-      if (policyOk) {
+      const bandOk = matchesRealmBand(scenario.realmDepth, realmBand);
+      if (policyOk && bandOk) {
         scenarioCategoryFacet.all += 1;
         scenarioCategoryFacet[scenario.category] += 1;
       }
-      if (categoryOk) {
+      if (categoryOk && bandOk) {
         scenarioPolicyFacet.all += 1;
         scenarioPolicyFacet[scenario.statsPolicy] += 1;
       }
-      if (!categoryOk || !policyOk) continue;
+      if (!categoryOk || !policyOk || !bandOk) continue;
       scenarios.push(entry);
     }
 
@@ -887,6 +993,10 @@ export function CodexPage() {
       facets: {
         creatureClass: creatureClassFacet,
         creatureNew,
+        creatureFamily: creatureFamilyFacet,
+        creatureRace: creatureRaceFacet,
+        creatureBand: creatureBandFacet,
+        creatureSource: creatureSourceFacet,
         traitClass: traitClassFacet,
         traitNoStack: traitNoStackFacet,
         traitArtifact,
@@ -905,7 +1015,8 @@ export function CodexPage() {
     };
   }, [
     data, docs, matcher, tokens, view, favoriteSets, recentsByTab,
-    creatureClass, creatureNewOnly, traitClass, traitNoStack, traitArtifactOnly,
+    creatureClass, creatureNewOnly, creatureFamily, creatureRace, realmBand, creatureSource,
+    traitClass, traitNoStack, traitArtifactOnly,
     spellClass, spellNewOnly, spellFacetsKey, materialCat,
     materialSource, materialAcquisition, scenarioCategory, scenarioPolicy,
     specFilter, effectivePerkSpec, perkAnointOnly,
@@ -934,9 +1045,11 @@ export function CodexPage() {
   useEffect(() => {
     const strip = tabsRef.current;
     if (!strip) return undefined;
+    const hide = () => setTabGlider((prev) => (prev.ready ? { ...prev, w: 0, ready: false } : prev));
     const measure = () => {
-      const active = tabRefs.current[TAB_ORDER.indexOf(tab)];
-      if (!active) return;
+      if (tab === 'data') { hide(); return; }
+      const active = tabRefs.current[tab];
+      if (!active) { hide(); return; }
       const stripRect = strip.getBoundingClientRect();
       const btnRect = active.getBoundingClientRect();
       if (btnRect.width === 0 && btnRect.height === 0) return;
@@ -952,7 +1065,7 @@ export function CodexPage() {
     measure();
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     observer?.observe(strip);
-    const active = tabRefs.current[TAB_ORDER.indexOf(tab)];
+    const active = tabRefs.current[tab];
     if (active) observer?.observe(active);
     strip.addEventListener('scroll', measure, { passive: true });
     window.addEventListener('resize', measure);
@@ -961,7 +1074,7 @@ export function CodexPage() {
       strip.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);
     };
-  }, [tab, tabCounts]);
+  }, [tab, tabCounts, displayCategory]);
 
   /* ---------------- trait preview lookups ---------------- */
 
@@ -1058,15 +1171,28 @@ export function CodexPage() {
           continue;
         }
         const fam = creature.family || 'Family not documented';
+        let collapsed = false;
         if (fam !== previousFamily) {
+          collapsed = collapsedFamilies.has(fam);
           rows.push({
             type: 'group',
             key: `family-${fam}-${globalIndex}`,
             label: `${fam} family`,
             meta: `${formatNumber(familyCounts.get(fam) ?? 0)} ${(familyCounts.get(fam) ?? 0) === 1 ? 'creature' : 'creatures'}`,
+            collapsible: true,
+            collapsed,
+            onToggle: () => setCollapsedFamilies((prev) => {
+              const next = new Set(prev);
+              if (next.has(fam)) next.delete(fam);
+              else next.add(fam);
+              return next;
+            }),
           });
           previousFamily = fam;
+        } else {
+          collapsed = collapsedFamilies.has(fam);
         }
+        if (collapsed) continue;
         rows.push({ type: 'item', key: creature.id, item: creature });
       }
       return rows;
@@ -1090,7 +1216,7 @@ export function CodexPage() {
       rows.push({ type: 'item', key: creature.id, item: creature });
     }
     return rows;
-  }, [tab, pageItems, pageStart, safePage, sort, searching, view, orderedRaw, includeStatless, statlessCount]);
+  }, [tab, pageItems, pageStart, safePage, sort, searching, view, orderedRaw, includeStatless, statlessCount, collapsedFamilies]);
 
   const traitRows = useMemo<ResultRow<Trait>[]>(() => {
     if (tab !== 'traits') return [];
@@ -1156,7 +1282,8 @@ export function CodexPage() {
   /* ---------------- scroll reset on query/filter/sort/page change ---------------- */
 
   const navKey = [
-    tab, query, creatureClass, creatureNewOnly ? '1' : '0', traitClass, traitNoStack ? '1' : '0',
+    tab, query, creatureClass, creatureNewOnly ? '1' : '0', creatureFamily, creatureRace, realmBand,
+    creatureSource, traitClass, traitNoStack ? '1' : '0',
     traitArtifactOnly ? '1' : '0', spellClass, spellNewOnly ? '1' : '0', spellSort,
     JSON.stringify(spellFacets), materialCat, materialSource, materialAcquisition,
     scenarioCategory, scenarioPolicy, scenarioSort, dataView, specFilter,
@@ -1243,26 +1370,55 @@ export function CodexPage() {
   /* ---------------- tab keyboard navigation ---------------- */
 
   const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const currentIndex = TAB_ORDER.indexOf(tab);
+    const len = displayTabs.length;
+    if (len === 0) return;
+    const currentIndex = displayTabs.indexOf(tab);
     let nextIndex = -1;
     switch (event.key) {
-      case 'ArrowRight': nextIndex = (currentIndex + 1) % TAB_ORDER.length; break;
-      case 'ArrowLeft': nextIndex = (currentIndex - 1 + TAB_ORDER.length) % TAB_ORDER.length; break;
+      case 'ArrowRight': nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % len; break;
+      case 'ArrowLeft': nextIndex = currentIndex < 0 ? len - 1 : (currentIndex - 1 + len) % len; break;
       case 'Home': nextIndex = 0; break;
-      case 'End': nextIndex = TAB_ORDER.length - 1; break;
+      case 'End': nextIndex = len - 1; break;
       default: return;
     }
     event.preventDefault();
-    const nextTab = TAB_ORDER[nextIndex];
+    const nextTab = displayTabs[nextIndex];
     if (nextTab !== tab) selectTab(nextTab);
-    const el = tabRefs.current[nextIndex];
+    const el = tabRefs.current[nextTab];
     el?.focus();
     el?.scrollIntoView({ block: 'nearest', inline: 'center' });
   };
 
-  /* ---------------- shelf filter rendering ---------------- */
+  /* ---------------- shelf filters, active chips, filters panel ---------------- */
 
   const chipClass = (active: boolean) => `chip codex-chip${active ? ' is-active' : ''}`;
+
+  const prefKey = detailTabForCodexTab(tab);
+  const favoriteCount = tab === 'reference' || tab === 'data' ? 0 : favoriteCounts[tab];
+  const recentCount = prefKey ? (recentsByTab[prefKey]?.ids.length ?? 0) : 0;
+
+  const activeFilterCount = [
+    tab === 'creatures' && creatureClass !== 'All',
+    tab === 'creatures' && creatureFamily !== '',
+    tab === 'creatures' && creatureRace !== '',
+    tab === 'creatures' && creatureNewOnly,
+    (tab === 'creatures' || tab === 'scenarios') && realmBand !== 'all',
+    tab === 'creatures' && creatureSource !== 'all',
+    tab === 'traits' && traitClass !== 'All',
+    tab === 'traits' && traitNoStack,
+    tab === 'traits' && traitArtifactOnly,
+    tab === 'spells' && spellClass !== 'All',
+    tab === 'spells' && spellNewOnly,
+    tab === 'artifacts' && materialCat !== 'all',
+    tab === 'materials' && materialSource !== 'all',
+    tab === 'materials' && materialAcquisition !== 'all',
+    tab === 'scenarios' && scenarioCategory !== 'all',
+    tab === 'scenarios' && scenarioPolicy !== 'all',
+    tab === 'specs' && specFilter !== 'all',
+    tab === 'perks' && effectivePerkSpec !== DEFAULT_PERK_SPEC,
+    tab === 'perks' && perkAnointOnly,
+    view !== 'all',
+  ].filter(Boolean).length + (tab === 'spells' ? countSpellFacetSelection(spellFacets) : 0);
 
   const renderClassChips = (
     tabKey: CodexTab,
@@ -1293,62 +1449,105 @@ export function CodexPage() {
     </div>
   );
 
-  const hasMoreFilters = tab === 'traits' || tab === 'specs' || tab === 'perks' || tab === 'spells';
-  const moreActiveCount = (tab === 'traits' && traitArtifactOnly ? 1 : 0)
-    + (tab === 'specs' && specFilter === 'starter' ? 1 : 0)
-    + (tab === 'perks' && perkAnointOnly ? 1 : 0)
-    + (tab === 'spells' ? countSpellFacetSelection(spellFacets) : 0);
-
-  const renderMorePanel = (): ReactNode => {
-    if (!hasMoreFilters) return null;
-    return (
-      <div id="codex-more-panel" className="codex-more-panel" role="group" aria-label="Additional filters">
-        {tab === 'traits' && (
-          <button
-            type="button"
-            className={chipClass(traitArtifactOnly)}
-            aria-pressed={traitArtifactOnly}
-            onClick={() => setFilter({ traitArtifactOnly: !traitArtifactOnly })}
-          >
-            {traitArtifactOnly && <Check size={12} aria-hidden="true" />}
-            Can be Artifact trait
-            <span className="chip-count">{formatNumber(tabData.facets.traitArtifact)}</span>
-          </button>
-        )}
-        {tab === 'specs' && (
-          <button
-            type="button"
-            className={chipClass(specFilter === 'starter')}
-            aria-pressed={specFilter === 'starter'}
-            onClick={() => setFilter({ specFilter: specFilter === 'starter' ? 'all' : 'starter' })}
-          >
-            {specFilter === 'starter' && <Check size={12} aria-hidden="true" />}
-            Starter-eligible
-            <span className="chip-count">{formatNumber(tabData.facets.spec.starter)}</span>
-          </button>
-        )}
-        {tab === 'perks' && (
-          <button
-            type="button"
-            className={chipClass(perkAnointOnly)}
-            aria-pressed={perkAnointOnly}
-            onClick={() => setFilter({ perkAnointOnly: !perkAnointOnly })}
-          >
-            {perkAnointOnly && <Check size={12} aria-hidden="true" />}
-            Anointment-eligible only
-            <span className="chip-count">{formatNumber(tabData.facets.perkAnoint)}</span>
-          </button>
-        )}
-        {tab === 'spells' && (
-          <SpellFacetChips
-            selection={spellFacets}
-            onSelectionChange={(next) => setFilter({ spellFacets: next })}
-            counts={tabData.facets.spellFacets}
-          />
-        )}
-      </div>
-    );
+  const renderQuickChips = (): ReactNode => {
+    const facets = tabData.facets;
+    switch (tab) {
+      case 'creatures':
+        return renderClassChips('creatures', facets.creatureClass, creatureClass, (next) => setFilter({ creatureClass: next }), 'Quick class filter for creatures');
+      case 'traits':
+        return renderClassChips('traits', facets.traitClass, traitClass, (next) => setFilter({ traitClass: next }), 'Quick class filter for traits');
+      case 'spells':
+        return renderClassChips('spells', facets.spellClass, spellClass, (next) => setFilter({ spellClass: next }), 'Quick class filter for spells');
+      default:
+        return null;
+    }
   };
+
+  const renderSort = (): ReactNode => {
+    if (tab === 'creatures') {
+      return (
+        <label className="codex-select-wrap codex-sort-wrap">
+          <span className="codex-select-label">Sort</span>
+          <select
+            className="select codex-select"
+            value={sort}
+            aria-label="Sort creatures"
+            onChange={(event) => setFilter({ sort: event.target.value as CreatureSort })}
+          >
+            {CREATURE_SORTS.map((option) => (
+              <option key={option} value={option}>{CREATURE_SORT_LABELS[option]}</option>
+            ))}
+          </select>
+        </label>
+      );
+    }
+    if (tab === 'spells') {
+      return (
+        <label className="codex-select-wrap codex-sort-wrap">
+          <span className="codex-select-label">Sort</span>
+          <select
+            className="select codex-select"
+            value={spellSort}
+            aria-label="Sort spells"
+            onChange={(event) => setFilter({ spellSort: event.target.value as SpellSortId })}
+          >
+            {CODEX_SPELL_SORT_OPTIONS.map((option) => (
+              <option key={option.id} value={option.id}>{option.label}</option>
+            ))}
+          </select>
+        </label>
+      );
+    }
+    if (tab === 'scenarios') {
+      return (
+        <label className="codex-select-wrap codex-sort-wrap">
+          <span className="codex-select-label">Sort</span>
+          <select
+            className="select codex-select"
+            value={scenarioSort}
+            aria-label="Sort scenarios"
+            onChange={(event) => setFilter({ scenarioSort: event.target.value as ScenarioSort })}
+          >
+            {SCENARIO_SORTS.map((option) => (
+              <option key={option} value={option}>{SCENARIO_SORT_LABELS[option]}</option>
+            ))}
+          </select>
+        </label>
+      );
+    }
+    return null;
+  };
+
+  const renderViewToggle = (): ReactNode => (
+    <div className="codex-viewtoggle" role="group" aria-label="Saved entry views">
+      <button
+        type="button"
+        className={chipClass(view === 'all')}
+        aria-pressed={view === 'all'}
+        onClick={() => setFilter({ view: 'all' })}
+      >
+        All
+      </button>
+      <button
+        type="button"
+        className={chipClass(view === 'favorites')}
+        aria-pressed={view === 'favorites'}
+        onClick={() => setFilter({ view: 'favorites' })}
+      >
+        <Star size={11} aria-hidden="true" /> Favorites
+        <span className="chip-count">{formatNumber(favoriteCount)}</span>
+      </button>
+      <button
+        type="button"
+        className={chipClass(view === 'recents')}
+        aria-pressed={view === 'recents'}
+        onClick={() => setFilter({ view: 'recents' })}
+      >
+        Recent
+        <span className="chip-count">{formatNumber(recentCount)}</span>
+      </button>
+    </div>
+  );
 
   const renderFilters = (): ReactNode => {
     const facets = tabData.facets;
@@ -1356,127 +1555,227 @@ export function CodexPage() {
       case 'creatures':
         return (
           <>
-            {renderClassChips('creatures', facets.creatureClass, creatureClass, (next) => setFilter({ creatureClass: next }), 'Filter creatures by class')}
-            <button
-              type="button"
-              className={chipClass(creatureNewOnly)}
-              aria-pressed={creatureNewOnly}
-              onClick={() => setFilter({ creatureNewOnly: !creatureNewOnly })}
-            >
-              {creatureNewOnly && <Check size={12} aria-hidden="true" />}
-              New in 2.0
-              <span className="chip-count">{formatNumber(facets.creatureNew)}</span>
-            </button>
-            <label className="codex-select-wrap">
-              <span className="codex-select-label">Sort</span>
-              <select
-                className="select codex-select"
-                value={sort}
-                aria-label="Sort creatures"
-                onChange={(event) => setFilter({ sort: event.target.value as CreatureSort })}
-              >
-                {CREATURE_SORTS.map((option) => (
-                  <option key={option} value={option}>{CREATURE_SORT_LABELS[option]}</option>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">View</span>
+              {renderViewToggle()}
+            </div>
+            <div className="codex-filter-grid">
+              <label className="codex-filter-field">
+                <span className="codex-filter-label">Family</span>
+                <select
+                  className="select codex-select"
+                  value={creatureFamily}
+                  aria-label="Filter creatures by family"
+                  onChange={(event) => setFilter({ creatureFamily: event.target.value })}
+                >
+                  <option value="">All families</option>
+                  {creatureFamilies.map((name) => (
+                    <option key={name} value={name}>
+                      {name} ({formatNumber(facets.creatureFamily[name] ?? 0)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="codex-filter-field">
+                <span className="codex-filter-label">Race</span>
+                <select
+                  className="select codex-select"
+                  value={creatureRace}
+                  aria-label="Filter creatures by race"
+                  onChange={(event) => setFilter({ creatureRace: event.target.value })}
+                >
+                  <option value="">All races</option>
+                  {creatureRaces.map((name) => (
+                    <option key={name} value={name}>
+                      {name} ({formatNumber(facets.creatureRace[name] ?? 0)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Realm depth</span>
+              <div className="codex-chipgroup" role="group" aria-label="Filter creatures by realm depth band">
+                {REALM_BANDS.map((band) => (
+                  <button
+                    key={band}
+                    type="button"
+                    className={chipClass(realmBand === band)}
+                    aria-pressed={realmBand === band}
+                    onClick={() => setFilter({ realmBand: band })}
+                  >
+                    {REALM_BAND_LABELS[band]}
+                    <span className="chip-count">{formatNumber(facets.creatureBand[band] ?? 0)}</span>
+                  </button>
                 ))}
-              </select>
-            </label>
+              </div>
+            </div>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Source</span>
+              <div className="codex-chipgroup" role="group" aria-label="Filter creatures by source">
+                {MATERIAL_SOURCE_FILTERS.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={chipClass(creatureSource === key)}
+                    aria-pressed={creatureSource === key}
+                    onClick={() => setFilter({ creatureSource: key })}
+                  >
+                    {SOURCE_FILTER_LABELS[key]}
+                    <span className="chip-count">{formatNumber(facets.creatureSource[key] ?? 0)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Release</span>
+              <div className="codex-chipgroup" role="group" aria-label="Filter creatures by release">
+                <button
+                  type="button"
+                  className={chipClass(creatureNewOnly)}
+                  aria-pressed={creatureNewOnly}
+                  onClick={() => setFilter({ creatureNewOnly: !creatureNewOnly })}
+                >
+                  {creatureNewOnly && <Check size={12} aria-hidden="true" />}
+                  New in 2.0
+                  <span className="chip-count">{formatNumber(facets.creatureNew)}</span>
+                </button>
+              </div>
+            </div>
           </>
         );
 
       case 'traits':
         return (
           <>
-            {renderClassChips('traits', facets.traitClass, traitClass, (next) => setFilter({ traitClass: next }), 'Filter traits by class')}
-            <button
-              type="button"
-              className={chipClass(traitNoStack)}
-              aria-pressed={traitNoStack}
-              onClick={() => setFilter({ traitNoStack: !traitNoStack })}
-            >
-              {traitNoStack && <Check size={12} aria-hidden="true" />}
-              No-stack
-              <span className="chip-count">{formatNumber(facets.traitNoStack)}</span>
-            </button>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">View</span>
+              {renderViewToggle()}
+            </div>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Trait facets</span>
+              <div className="codex-chipgroup" role="group" aria-label="Additional trait filters">
+                <button
+                  type="button"
+                  className={chipClass(traitNoStack)}
+                  aria-pressed={traitNoStack}
+                  onClick={() => setFilter({ traitNoStack: !traitNoStack })}
+                >
+                  {traitNoStack && <Check size={12} aria-hidden="true" />}
+                  No-stack
+                  <span className="chip-count">{formatNumber(facets.traitNoStack)}</span>
+                </button>
+                <button
+                  type="button"
+                  className={chipClass(traitArtifactOnly)}
+                  aria-pressed={traitArtifactOnly}
+                  onClick={() => setFilter({ traitArtifactOnly: !traitArtifactOnly })}
+                >
+                  {traitArtifactOnly && <Check size={12} aria-hidden="true" />}
+                  Can be Artifact trait
+                  <span className="chip-count">{formatNumber(facets.traitArtifact)}</span>
+                </button>
+              </div>
+            </div>
           </>
         );
 
       case 'spells':
         return (
           <>
-            {renderClassChips('spells', facets.spellClass, spellClass, (next) => setFilter({ spellClass: next }), 'Filter spells by class')}
-            <button
-              type="button"
-              className={chipClass(spellNewOnly)}
-              aria-pressed={spellNewOnly}
-              onClick={() => setFilter({ spellNewOnly: !spellNewOnly })}
-            >
-              {spellNewOnly && <Check size={12} aria-hidden="true" />}
-              New in 2.0
-              <span className="chip-count">{formatNumber(facets.spellNew)}</span>
-            </button>
-            <label className="codex-select-wrap">
-              <span className="codex-select-label">Sort</span>
-              <select
-                className="select codex-select"
-                value={spellSort}
-                aria-label="Sort spells"
-                onChange={(event) => setFilter({ spellSort: event.target.value as SpellSortId })}
-              >
-                {CODEX_SPELL_SORT_OPTIONS.map((option) => (
-                  <option key={option.id} value={option.id}>{option.label}</option>
-                ))}
-              </select>
-            </label>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">View</span>
+              {renderViewToggle()}
+            </div>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Release</span>
+              <div className="codex-chipgroup" role="group" aria-label="Filter spells by release">
+                <button
+                  type="button"
+                  className={chipClass(spellNewOnly)}
+                  aria-pressed={spellNewOnly}
+                  onClick={() => setFilter({ spellNewOnly: !spellNewOnly })}
+                >
+                  {spellNewOnly && <Check size={12} aria-hidden="true" />}
+                  New in 2.0
+                  <span className="chip-count">{formatNumber(facets.spellNew)}</span>
+                </button>
+              </div>
+            </div>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Effect facets</span>
+              <div id="codex-more-panel" className="codex-more-panel">
+                <SpellFacetChips
+                  selection={spellFacets}
+                  onSelectionChange={(next) => setFilter({ spellFacets: next })}
+                  counts={facets.spellFacets}
+                />
+              </div>
+            </div>
           </>
         );
 
       case 'artifacts':
         return (
           <>
-            <div className="codex-chipgroup" role="group" aria-label="Filter artifact properties by category">
-              {MATERIAL_FILTERS.map((option) => (
-                <button
-                  key={option.key}
-                  type="button"
-                  className={chipClass(materialCat === option.key)}
-                  aria-pressed={materialCat === option.key}
-                  onClick={() => setFilter({ materialCat: option.key })}
-                >
-                  {option.label}
-                  <span className="chip-count">{formatNumber(facets.artifact[option.key])}</span>
-                </button>
-              ))}
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">View</span>
+              {renderViewToggle()}
             </div>
-            <span className="codex-shelf-hint">
-              Stat {formatNumber(facets.artifact.stat)} · Trick {formatNumber(facets.artifact.trick)} · Slot {formatNumber(facets.artifact.slot)}
-            </span>
-            <Link to="/codex?tab=data" className="codex-shelf-link">Artifact rules</Link>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Category</span>
+              <div className="codex-chipgroup" role="group" aria-label="Filter artifact properties by category">
+                {MATERIAL_FILTERS.map((option) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    className={chipClass(materialCat === option.key)}
+                    aria-pressed={materialCat === option.key}
+                    onClick={() => setFilter({ materialCat: option.key })}
+                  >
+                    {option.label}
+                    <span className="chip-count">{formatNumber(facets.artifact[option.key])}</span>
+                  </button>
+                ))}
+              </div>
+              <span className="codex-shelf-hint">
+                Stat {formatNumber(facets.artifact.stat)} · Trick {formatNumber(facets.artifact.trick)} · Slot {formatNumber(facets.artifact.slot)}
+              </span>
+              <Link to="/codex?tab=data&dataView=overview" className="codex-shelf-link">Artifact rules</Link>
+            </div>
           </>
         );
 
       case 'materials':
         return (
           <>
-            <div className="codex-chipgroup" role="group" aria-label="Filter trait materials by source label">
-              {MATERIAL_SOURCE_FILTERS.map((key) => {
-                const count = facets.materialSource[key];
-                if (key !== 'all' && count === 0 && materialSource !== key) return null;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    className={chipClass(materialSource === key)}
-                    aria-pressed={materialSource === key}
-                    onClick={() => setFilter({ materialSource: key })}
-                  >
-                    {SOURCE_FILTER_LABELS[key]}
-                    <span className="chip-count">{formatNumber(count)}</span>
-                  </button>
-                );
-              })}
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">View</span>
+              {renderViewToggle()}
             </div>
-            <label className="codex-select-wrap">
-              <span className="codex-select-label">Acquisition</span>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Source</span>
+              <div className="codex-chipgroup" role="group" aria-label="Filter trait materials by source label">
+                {MATERIAL_SOURCE_FILTERS.map((key) => {
+                  const count = facets.materialSource[key];
+                  if (key !== 'all' && count === 0 && materialSource !== key) return null;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className={chipClass(materialSource === key)}
+                      aria-pressed={materialSource === key}
+                      onClick={() => setFilter({ materialSource: key })}
+                    >
+                      {SOURCE_FILTER_LABELS[key]}
+                      <span className="chip-count">{formatNumber(count)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <label className="codex-filter-field">
+              <span className="codex-filter-label">Acquisition</span>
               <select
                 className="select codex-select"
                 value={materialAcquisition}
@@ -1494,74 +1793,86 @@ export function CodexPage() {
                 })}
               </select>
             </label>
-            <span className="codex-shelf-hint">Name A–Z · {formatNumber(archiveCounts.materials)} trait materials</span>
           </>
         );
 
       case 'scenarios':
         return (
           <>
-            <div className="codex-chipgroup" role="group" aria-label="Filter scenarios by category">
-              <button
-                type="button"
-                className={chipClass(scenarioCategory === 'all')}
-                aria-pressed={scenarioCategory === 'all'}
-                onClick={() => setFilter({ scenarioCategory: 'all' })}
-              >
-                All
-                <span className="chip-count">{formatNumber(facets.scenarioCategory.all)}</span>
-              </button>
-              {SCENARIO_CATEGORIES.map((category) => {
-                const count = facets.scenarioCategory[category];
-                const active = scenarioCategory === category;
-                if (count === 0 && !active) return null;
-                return (
-                  <button
-                    key={category}
-                    type="button"
-                    className={chipClass(active)}
-                    aria-pressed={active}
-                    title={SCENARIO_CATEGORY_LABELS[category]}
-                    onClick={() => setFilter({ scenarioCategory: category as ScenarioCategoryFilter })}
-                  >
-                    {scenarioCategoryShortLabel(category)}
-                    <span className="chip-count">{formatNumber(count)}</span>
-                  </button>
-                );
-              })}
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">View</span>
+              {renderViewToggle()}
             </div>
-            <div className="codex-chipgroup" role="group" aria-label="Filter scenarios by data backing">
-              {SCENARIO_POLICY_FILTERS.map((key) => {
-                const count = facets.scenarioPolicy[key];
-                if (key !== 'all' && count === 0 && scenarioPolicy !== key) return null;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    className={chipClass(scenarioPolicy === key)}
-                    aria-pressed={scenarioPolicy === key}
-                    title={key === 'all' ? undefined : SCENARIO_POLICY_NOTES[key]}
-                    onClick={() => setFilter({ scenarioPolicy: key as ScenarioPolicyFilter })}
-                  >
-                    {key === 'all' ? 'All backing' : SCENARIO_POLICY_LABELS[key]}
-                    <span className="chip-count">{formatNumber(count)}</span>
-                  </button>
-                );
-              })}
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Type</span>
+              <div className="codex-chipgroup" role="group" aria-label="Filter scenarios by category">
+                <button
+                  type="button"
+                  className={chipClass(scenarioCategory === 'all')}
+                  aria-pressed={scenarioCategory === 'all'}
+                  onClick={() => setFilter({ scenarioCategory: 'all' })}
+                >
+                  All
+                  <span className="chip-count">{formatNumber(facets.scenarioCategory.all)}</span>
+                </button>
+                {SCENARIO_CATEGORIES.map((category) => {
+                  const count = facets.scenarioCategory[category];
+                  const active = scenarioCategory === category;
+                  if (count === 0 && !active) return null;
+                  return (
+                    <button
+                      key={category}
+                      type="button"
+                      className={chipClass(active)}
+                      aria-pressed={active}
+                      title={SCENARIO_CATEGORY_LABELS[category]}
+                      onClick={() => setFilter({ scenarioCategory: category as ScenarioCategoryFilter })}
+                    >
+                      {scenarioCategoryShortLabel(category)}
+                      <span className="chip-count">{formatNumber(count)}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <label className="codex-select-wrap">
-              <span className="codex-select-label">Sort</span>
-              <select
-                className="select codex-select"
-                value={scenarioSort}
-                aria-label="Sort scenarios"
-                onChange={(event) => setFilter({ scenarioSort: event.target.value as ScenarioSort })}
-              >
-                {SCENARIO_SORTS.map((option) => (
-                  <option key={option} value={option}>{SCENARIO_SORT_LABELS[option]}</option>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Readiness</span>
+              <div className="codex-chipgroup" role="group" aria-label="Filter scenarios by data backing">
+                {SCENARIO_POLICY_FILTERS.map((key) => {
+                  const count = facets.scenarioPolicy[key];
+                  if (key !== 'all' && count === 0 && scenarioPolicy !== key) return null;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className={chipClass(scenarioPolicy === key)}
+                      aria-pressed={scenarioPolicy === key}
+                      title={key === 'all' ? undefined : SCENARIO_POLICY_NOTES[key as keyof typeof SCENARIO_POLICY_NOTES]}
+                      onClick={() => setFilter({ scenarioPolicy: key as ScenarioPolicyFilter })}
+                    >
+                      {key === 'all' ? 'All backing' : SCENARIO_POLICY_LABELS[key as keyof typeof SCENARIO_POLICY_LABELS]}
+                      <span className="chip-count">{formatNumber(count)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Realm depth</span>
+              <div className="codex-chipgroup" role="group" aria-label="Filter scenarios by realm depth band">
+                {REALM_BANDS.map((band) => (
+                  <button
+                    key={band}
+                    type="button"
+                    className={chipClass(realmBand === band)}
+                    aria-pressed={realmBand === band}
+                    onClick={() => setFilter({ realmBand: band })}
+                  >
+                    {REALM_BAND_LABELS[band]}
+                  </button>
                 ))}
-              </select>
-            </label>
+              </div>
+            </div>
           </>
         );
 
@@ -1570,70 +1881,168 @@ export function CodexPage() {
           { key: 'all', label: 'All specs' },
           { key: 'new', label: 'New in 2.0' },
           { key: 'challenge', label: 'Challenge' },
+          { key: 'starter', label: 'Starter-eligible' },
         ];
         return (
-          <div className="codex-chipgroup" role="group" aria-label="Filter specializations">
-            {options.map((option) => (
-              <button
-                key={option.key}
-                type="button"
-                className={chipClass(specFilter === option.key)}
-                aria-pressed={specFilter === option.key}
-                onClick={() => setFilter({ specFilter: option.key })}
-              >
-                {option.label}
-                <span className="chip-count">{formatNumber(facets.spec[option.key])}</span>
-              </button>
-            ))}
-          </div>
+          <>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">View</span>
+              {renderViewToggle()}
+            </div>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Specialization facets</span>
+              <div className="codex-chipgroup" role="group" aria-label="Filter specializations">
+                {options.map((option) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    className={chipClass(specFilter === option.key)}
+                    aria-pressed={specFilter === option.key}
+                    onClick={() => setFilter({ specFilter: option.key })}
+                  >
+                    {option.label}
+                    <span className="chip-count">{formatNumber(facets.spec[option.key])}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
         );
       }
 
       case 'perks':
         return (
           <>
-            <label className="codex-select-wrap">
-              <span className="codex-select-label">Specialization</span>
-              <select
-                className="select codex-select"
-                value={effectivePerkSpec}
-                aria-label="Filter perks by specialization"
-                onChange={(event) => setFilter({ perkSpec: event.target.value })}
-              >
-                <option value={DEFAULT_PERK_SPEC}>All specs ({formatNumber(tabData.facets.perkSpecCounts ? Object.values(tabData.facets.perkSpecCounts).reduce((a, b) => a + b, 0) : 0)})</option>
-                {perkSpecNames.map((name) => (
-                  <option key={name} value={name}>{name} ({formatNumber(tabData.facets.perkSpecCounts[name] ?? 0)})</option>
-                ))}
-              </select>
-            </label>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">View</span>
+              {renderViewToggle()}
+            </div>
+            <div className="codex-filter-grid">
+              <label className="codex-filter-field">
+                <span className="codex-filter-label">Specialization</span>
+                <select
+                  className="select codex-select"
+                  value={effectivePerkSpec}
+                  aria-label="Filter perks by specialization"
+                  onChange={(event) => setFilter({ perkSpec: event.target.value })}
+                >
+                  <option value={DEFAULT_PERK_SPEC}>All specs ({formatNumber(tabData.facets.perkSpecCounts ? Object.values(tabData.facets.perkSpecCounts).reduce((a, b) => a + b, 0) : 0)})</option>
+                  {perkSpecNames.map((name) => (
+                    <option key={name} value={name}>{name} ({formatNumber(tabData.facets.perkSpecCounts[name] ?? 0)})</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">Eligibility</span>
+              <div className="codex-chipgroup" role="group" aria-label="Filter perks by eligibility">
+                <button
+                  type="button"
+                  className={chipClass(perkAnointOnly)}
+                  aria-pressed={perkAnointOnly}
+                  onClick={() => setFilter({ perkAnointOnly: !perkAnointOnly })}
+                >
+                  {perkAnointOnly && <Check size={12} aria-hidden="true" />}
+                  Anointment-eligible only
+                  <span className="chip-count">{formatNumber(tabData.facets.perkAnoint)}</span>
+                </button>
+              </div>
+            </div>
           </>
         );
 
       case 'gems':
         return (
-          <span className="codex-shelf-hint">
-            {formatNumber(archiveCounts.gems)} gem properties · jewel material and god
-          </span>
+          <>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">View</span>
+              {renderViewToggle()}
+            </div>
+            <span className="codex-shelf-hint">
+              {formatNumber(archiveCounts.gems)} gem properties · jewel material and god
+            </span>
+          </>
         );
 
       case 'relics':
         return (
-          <span className="codex-shelf-hint">
-            {data.rules.relicRules.perkRanks.length} rank effects · ranks {data.rules.relicRules.perkRanks[0]}–{data.rules.relicRules.perkRanks[data.rules.relicRules.perkRanks.length - 1]}
-          </span>
+          <>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">View</span>
+              {renderViewToggle()}
+            </div>
+            <span className="codex-shelf-hint">
+              {data.rules.relicRules.perkRanks.length} rank effects · ranks {data.rules.relicRules.perkRanks[0]}–{data.rules.relicRules.perkRanks[data.rules.relicRules.perkRanks.length - 1]}
+            </span>
+          </>
         );
 
       case 'cards':
         return (
-          <span className="codex-shelf-hint">
-            3 tiers per set
-          </span>
+          <>
+            <div className="codex-filter-section">
+              <span className="codex-filter-label">View</span>
+              {renderViewToggle()}
+            </div>
+            <span className="codex-shelf-hint">3 tiers per set</span>
+          </>
         );
 
       default:
         return null;
     }
   };
+
+  const activeChips: Array<{ key: string; label: string; onRemove: () => void }> = [];
+  if (tab !== 'reference' && tab !== 'data') {
+    if (view === 'favorites') activeChips.push({ key: 'view', label: 'Favorites', onRemove: () => setFilter({ view: 'all' }) });
+    if (view === 'recents') activeChips.push({ key: 'view', label: 'Recent', onRemove: () => setFilter({ view: 'all' }) });
+  }
+  if (tab === 'creatures') {
+    if (creatureClass !== 'All') activeChips.push({ key: 'class', label: `Class: ${creatureClass}`, onRemove: () => setFilter({ creatureClass: 'All' }) });
+    if (creatureFamily) activeChips.push({ key: 'family', label: `Family: ${creatureFamily}`, onRemove: () => setFilter({ creatureFamily: '' }) });
+    if (creatureRace) activeChips.push({ key: 'race', label: `Race: ${creatureRace}`, onRemove: () => setFilter({ creatureRace: '' }) });
+    if (creatureSource !== 'all') activeChips.push({ key: 'source', label: `Source: ${SOURCE_FILTER_LABELS[creatureSource]}`, onRemove: () => setFilter({ creatureSource: 'all' }) });
+    if (creatureNewOnly) activeChips.push({ key: 'new', label: 'New in 2.0', onRemove: () => setFilter({ creatureNewOnly: false }) });
+  }
+  if (tab === 'traits') {
+    if (traitClass !== 'All') activeChips.push({ key: 'class', label: `Class: ${traitClass}`, onRemove: () => setFilter({ traitClass: 'All' }) });
+    if (traitNoStack) activeChips.push({ key: 'nostack', label: 'No-stack', onRemove: () => setFilter({ traitNoStack: false }) });
+    if (traitArtifactOnly) activeChips.push({ key: 'artifact', label: 'Artifact trait', onRemove: () => setFilter({ traitArtifactOnly: false }) });
+  }
+  if (tab === 'spells') {
+    const facetCount = countSpellFacetSelection(spellFacets);
+    if (spellClass !== 'All') activeChips.push({ key: 'class', label: `Class: ${spellClass}`, onRemove: () => setFilter({ spellClass: 'All' }) });
+    if (spellNewOnly) activeChips.push({ key: 'new', label: 'New in 2.0', onRemove: () => setFilter({ spellNewOnly: false }) });
+    if (facetCount > 0) activeChips.push({ key: 'facets', label: `Spell facets: ${facetCount}`, onRemove: () => setFilter({ spellFacets: {} }) });
+  }
+  if (tab === 'artifacts' && materialCat !== 'all') {
+    const match = MATERIAL_FILTERS.find((option) => option.key === materialCat);
+    activeChips.push({ key: 'cat', label: match?.label ?? materialCat, onRemove: () => setFilter({ materialCat: 'all' }) });
+  }
+  if (tab === 'materials') {
+    if (materialSource !== 'all') activeChips.push({ key: 'source', label: `Source: ${SOURCE_FILTER_LABELS[materialSource]}`, onRemove: () => setFilter({ materialSource: 'all' }) });
+    if (materialAcquisition !== 'all') activeChips.push({ key: 'acq', label: MATERIAL_ACQUISITION_LABELS[materialAcquisition], onRemove: () => setFilter({ materialAcquisition: 'all' }) });
+  }
+  if (tab === 'scenarios') {
+    if (scenarioCategory !== 'all') {
+      activeChips.push({ key: 'cat', label: scenarioCategoryShortLabel(scenarioCategory), onRemove: () => setFilter({ scenarioCategory: 'all' }) });
+    }
+    if (scenarioPolicy !== 'all') {
+      activeChips.push({ key: 'policy', label: scenarioPolicy === 'mixed' ? 'Mixed' : SCENARIO_POLICY_LABELS[scenarioPolicy], onRemove: () => setFilter({ scenarioPolicy: 'all' }) });
+    }
+  }
+  if (tab === 'specs' && specFilter !== 'all') {
+    const labels: Record<SpecFilter, string> = { all: 'All specs', new: 'New in 2.0', challenge: 'Challenge', starter: 'Starter-eligible' };
+    activeChips.push({ key: 'spec', label: labels[specFilter], onRemove: () => setFilter({ specFilter: 'all' }) });
+  }
+  if (tab === 'perks') {
+    if (effectivePerkSpec !== DEFAULT_PERK_SPEC) activeChips.push({ key: 'spec', label: `Spec: ${effectivePerkSpec}`, onRemove: () => setFilter({ perkSpec: DEFAULT_PERK_SPEC }) });
+    if (perkAnointOnly) activeChips.push({ key: 'anoint', label: 'Anointment-eligible', onRemove: () => setFilter({ perkAnointOnly: false }) });
+  }
+  if ((tab === 'creatures' || tab === 'scenarios') && realmBand !== 'all') {
+    activeChips.push({ key: 'band', label: realmBandLabel(realmBand), onRemove: () => setFilter({ realmBand: 'all' }) });
+  }
 
   /* ---------------- result rendering ---------------- */
 
@@ -1653,6 +2062,7 @@ export function CodexPage() {
             favorites={favoriteSetFor('creatures')}
             onOpen={openDetail}
             traitForCreature={traitForCreature}
+            statMax={statMax}
           />
         );
       case 'traits':
@@ -1684,7 +2094,17 @@ export function CodexPage() {
       case 'materials':
         return <IngredientResults key={resultsKey} items={pageItems as Material[]} tokens={tokens} favorites={favoriteSetFor('ingredients')} onOpen={openDetail} />;
       case 'scenarios':
-        return <ScenarioResults key={resultsKey} items={pageItems as ScenarioDef[]} tokens={tokens} favorites={favoriteSetFor('scenarios')} onOpen={openDetail} />;
+        return (
+          <ScenarioResults
+            key={resultsKey}
+            items={pageItems as ScenarioDef[]}
+            tokens={tokens}
+            favorites={favoriteSetFor('scenarios')}
+            onOpen={openDetail}
+            buildId={simulateBuildId}
+            resolveCreatureName={(id) => index.creatureById.get(id)?.name}
+          />
+        );
       case 'reference':
       case 'data':
         return null;
@@ -1811,36 +2231,16 @@ export function CodexPage() {
   /* ---------------- derived render values ---------------- */
 
   const meta = TAB_META[tab];
-  const activeFilterCount = [
-    tab === 'creatures' && creatureClass !== 'All',
-    tab === 'creatures' && creatureNewOnly,
-    tab === 'traits' && traitClass !== 'All',
-    tab === 'traits' && traitNoStack,
-    tab === 'traits' && traitArtifactOnly,
-    tab === 'spells' && spellClass !== 'All',
-    tab === 'spells' && spellNewOnly,
-    tab === 'artifacts' && materialCat !== 'all',
-    tab === 'materials' && materialSource !== 'all',
-    tab === 'materials' && materialAcquisition !== 'all',
-    tab === 'scenarios' && scenarioCategory !== 'all',
-    tab === 'scenarios' && scenarioPolicy !== 'all',
-    tab === 'specs' && specFilter !== 'all',
-    tab === 'perks' && effectivePerkSpec !== DEFAULT_PERK_SPEC,
-    tab === 'perks' && perkAnointOnly,
-  ].filter(Boolean).length + (tab === 'spells' ? countSpellFacetSelection(spellFacets) : 0);
-
   const referenceMatched = referenceMatchTotal(tabData.reference);
   const searchCount = isReference ? referenceMatched : totalCount;
   const searchCountWord = isReference ? 'rows' : (searchCount === 1 ? 'result' : 'results');
   const archiveTotal = archiveCounts[tab];
   const noun = isReference || isData ? ['entry', 'entries'] as const : NOUNS[tab];
-  const prefKey = detailTabForCodexTab(tab);
-  const favoriteCount = tab === 'reference' || tab === 'data' ? 0 : favoriteCounts[tab];
-  const recentCount = prefKey ? (recentsByTab[prefKey]?.ids.length ?? 0) : 0;
   const showAzRail = tab === 'creatures' && sort === 'name' && !searching && view !== 'recents' && azLetters.length > 1;
   const compactFamily = tab === 'creatures' && sort === 'family' && !searching && view !== 'recents';
   const resultsKey = isReference || isData ? tab : [
     tab, safePage, sort, spellSort, view, creatureClass, creatureNewOnly ? '1' : '0',
+    creatureFamily, creatureRace, realmBand, creatureSource,
     traitClass, traitNoStack ? '1' : '0', traitArtifactOnly ? '1' : '0',
     spellClass, spellNewOnly ? '1' : '0', JSON.stringify(spellFacets),
     materialCat, materialSource, materialAcquisition, scenarioCategory, scenarioPolicy, scenarioSort,
@@ -1856,13 +2256,9 @@ export function CodexPage() {
     >
       <div className={`codex-indexbar${isData ? ' is-data' : ''}`} ref={indexbarRef}>
         <div className="page-wrap codex-indexbar-inner">
-          {isData ? (
-            <div className="codex-searchrow codex-searchrow-title">
-              <h1 className="codex-title">Codex</h1>
-            </div>
-          ) : (
-            <div className="codex-searchrow">
-              <h1 className="codex-title">Codex</h1>
+          <div className="codex-searchrow">
+            <h1 className="codex-title">{isData ? 'Data' : 'Codex'}</h1>
+            {!isData ? (
               <div className="search-field codex-search-field">
                 <Search size={18} className="codex-search-icon" aria-hidden="true" />
                 <input
@@ -1894,45 +2290,96 @@ export function CodexPage() {
                   <span className="codex-search-count-word"> {searchCountWord}</span>
                 </span>
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="codex-data-head-note">
+                <span>Snapshot {data.meta.snapshot}</span>
+                <span aria-hidden="true">&middot;</span>
+                <span>build {data.meta.steamBuildId || '\u2014'}</span>
+              </div>
+            )}
+          </div>
 
-          <div ref={tabsRef} className="codex-tabs" role="tablist" aria-label="Codex categories" onKeyDown={handleTabKeyDown}>
-            {TAB_ORDER.map((key, tabIndex) => {
-              const tabMeta = TAB_META[key];
-              const TabIconForTab = tabMeta.icon;
-              const active = key === tab;
-              return (
-                <button
-                  key={key}
-                  id={`codex-tab-${key}`}
-                  ref={(el) => { tabRefs.current[tabIndex] = el; }}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  aria-controls="codex-panel"
-                  tabIndex={active ? 0 : -1}
-                  className={`codex-tab${active ? ' is-active' : ''}`}
-                  aria-label={`${tabMeta.label}, ${formatNumber(tabCounts[key])} ${key === 'data' ? 'indexed records' : searching ? 'matches' : 'entries'}`}
-                  onClick={() => { if (!active) selectTab(key); }}
-                >
-                  <span className="codex-tab-label">
-                    <TabIconForTab size={14} aria-hidden="true" />
-                    {tabMeta.label}
-                  </span>
-                  <span className="codex-tab-count">{formatNumber(tabCounts[key])}</span>
-                </button>
-              );
-            })}
-            <span
-              className="codex-tab-glider"
-              aria-hidden="true"
-              style={{
-                transform: `translateX(${tabGlider.x}px)`,
-                width: `${tabGlider.w}px`,
-                opacity: tabGlider.ready ? 1 : 0,
-              }}
-            />
+          <div className="codex-navrow">
+            <div className="codex-cats" role="group" aria-label="Codex category">
+              {CODEX_CATEGORIES.map((category) => {
+                const CatIcon = CATEGORY_ICONS[category.id];
+                const active = activeCategory === category.id;
+                return (
+                  <button
+                    key={category.id}
+                    type="button"
+                    className={`codex-cat${active ? ' is-active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => selectCategory(category.id)}
+                  >
+                    <CatIcon size={13} aria-hidden="true" />
+                    <span>{category.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              ref={tabsRef}
+              className="codex-tabs"
+              role="tablist"
+              aria-label={`${codexCategoryDef(displayCategory).label} tabs`}
+              onKeyDown={handleTabKeyDown}
+            >
+              {displayTabs.map((key) => {
+                const tabMeta = TAB_META[key];
+                const TabIconForTab = tabMeta.icon;
+                const active = key === tab;
+                return (
+                  <button
+                    key={key}
+                    id={`codex-tab-${key}`}
+                    ref={(el) => { tabRefs.current[key] = el; }}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls="codex-panel"
+                    tabIndex={active ? 0 : -1}
+                    className={`codex-tab${active ? ' is-active' : ''}`}
+                    aria-label={`${tabMeta.label}, ${formatNumber(tabCounts[key])} ${searching ? 'matches' : 'entries'}`}
+                    onClick={() => { if (!active) selectTab(key); }}
+                  >
+                    <span className="codex-tab-label">
+                      <TabIconForTab size={14} aria-hidden="true" />
+                      {tabMeta.label}
+                    </span>
+                    <span className="codex-tab-count">{formatNumber(tabCounts[key])}</span>
+                  </button>
+                );
+              })}
+              <span
+                className="codex-tab-glider"
+                aria-hidden="true"
+                style={{
+                  transform: `translateX(${tabGlider.x}px)`,
+                  width: `${tabGlider.w}px`,
+                  opacity: tabGlider.ready ? 1 : 0,
+                }}
+              />
+            </div>
+
+            <button
+              id="codex-tab-data"
+              type="button"
+              role="tab"
+              aria-selected={isData}
+              aria-controls="codex-panel"
+              tabIndex={isData ? 0 : -1}
+              className={`codex-tab codex-data-pin${isData ? ' is-active' : ''}`}
+              aria-label={`Data, ${formatNumber(tabCounts.data)} indexed records`}
+              onClick={() => { if (!isData) selectTab('data'); }}
+            >
+              <span className="codex-tab-label">
+                <span className="codex-data-glyph" aria-hidden="true">{'\u25c8'}</span>
+                Data
+              </span>
+              <span className="codex-tab-count">{formatNumber(tabCounts.data)}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -1940,65 +2387,30 @@ export function CodexPage() {
       <div className="page-wrap">
         <div id="codex-panel" className="codex-panel" role="tabpanel" aria-labelledby={`codex-tab-${tab}`}>
           {!isReference && !isData && (
-            <section className="codex-shelf" aria-label={`${meta.label} filters and result summary`}>
+            <section
+              className={`codex-shelf${filtersOpen ? ' is-open' : ''}`}
+              aria-label={`${meta.label} filters and result summary`}
+            >
               <div className="codex-shelf-row">
-                <div className="codex-viewtoggle" role="group" aria-label="Saved entry views">
-                  <button
-                    type="button"
-                    className={chipClass(view === 'all')}
-                    aria-pressed={view === 'all'}
-                    onClick={() => setFilter({ view: 'all' })}
-                  >
-                    All
-                  </button>
-                  <button
-                    type="button"
-                    className={chipClass(view === 'favorites')}
-                    aria-pressed={view === 'favorites'}
-                    onClick={() => setFilter({ view: 'favorites' })}
-                  >
-                    <Star size={11} aria-hidden="true" /> Favorites
-                    <span className="chip-count">{formatNumber(favoriteCount)}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={chipClass(view === 'recents')}
-                    aria-pressed={view === 'recents'}
-                    onClick={() => setFilter({ view: 'recents' })}
-                  >
-                    Recent
-                    <span className="chip-count">{formatNumber(recentCount)}</span>
-                  </button>
+                <div className="codex-quickchips">
+                  {renderQuickChips()}
                 </div>
 
-                <div className="codex-shelf-filters">
-                  {renderFilters()}
-                  {hasMoreFilters && (
-                    <button
-                      type="button"
-                      className={chipClass(moreOpen || moreActiveCount > 0)}
-                      aria-expanded={moreOpen}
-                      aria-controls="codex-more-panel"
-                      onClick={() => setMoreOpen((value) => !value)}
-                    >
-                      <SlidersHorizontal size={12} aria-hidden="true" />
-                      More filters
-                      {moreActiveCount > 0 && <span className="chip-count">{moreActiveCount}</span>}
-                      <ChevronDown size={12} aria-hidden="true" className={moreOpen ? 'is-open' : undefined} />
-                    </button>
-                  )}
-                  {activeFilterCount > 0 && (
-                    <button
-                      type="button"
-                      className="chip codex-chip codex-chip-reset"
-                      onClick={resetFilters}
-                      aria-label={`Reset ${activeFilterCount} active ${activeFilterCount === 1 ? 'filter' : 'filters'}`}
-                    >
-                      <RotateCcw size={11} aria-hidden="true" />
-                      Reset filters
-                      <span className="chip-count">{activeFilterCount}</span>
-                    </button>
-                  )}
+                <div className="codex-shelf-tools">
+                  <button
+                    ref={filtersBtnRef}
+                    type="button"
+                    className={chipClass(filtersOpen || activeFilterCount > 0)}
+                    aria-expanded={filtersOpen}
+                    aria-controls="codex-filters-panel"
+                    onClick={() => setFiltersOpen((value) => !value)}
+                  >
+                    <SlidersHorizontal size={12} aria-hidden="true" />
+                    Filters
+                    <span className="chip-count">{activeFilterCount}</span>
+                    <ChevronDown size={12} aria-hidden="true" className={filtersOpen ? 'is-open' : undefined} />
+                  </button>
+                  {renderSort()}
                 </div>
 
                 <div className="codex-shelf-summary">
@@ -2025,7 +2437,57 @@ export function CodexPage() {
                 </div>
               </div>
 
-              {moreOpen && hasMoreFilters && renderMorePanel()}
+              {activeChips.length > 0 && (
+                <div className="codex-activechips" aria-label="Active filters">
+                  {activeChips.map((chipEntry) => (
+                    <button
+                      key={chipEntry.key}
+                      type="button"
+                      className="chip codex-chip codex-activechip"
+                      aria-label={`Remove filter ${chipEntry.label}`}
+                      onClick={chipEntry.onRemove}
+                    >
+                      <span>{chipEntry.label}</span>
+                      <X size={11} aria-hidden="true" />
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="chip codex-chip codex-chip-reset"
+                    onClick={resetFilters}
+                    aria-label={`Reset ${activeFilterCount} active ${activeFilterCount === 1 ? 'filter' : 'filters'}`}
+                  >
+                    <RotateCcw size={11} aria-hidden="true" />
+                    Reset filters
+                  </button>
+                </div>
+              )}
+
+              {filtersOpen && (
+                <div
+                  id="codex-filters-panel"
+                  ref={filtersPanelRef}
+                  className="codex-filters-panel"
+                  role="dialog"
+                  aria-label={`${meta.label} filters`}
+                >
+                  <div className="codex-filters-panel-head">
+                    <strong><SlidersHorizontal size={13} aria-hidden="true" /> {meta.label} filters</strong>
+                    <span className="codex-filters-panel-count">{activeFilterCount} active</span>
+                    <button
+                      type="button"
+                      className="icon-btn codex-filters-close"
+                      onClick={() => setFiltersOpen(false)}
+                      aria-label="Close filters"
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="codex-filters-panel-body">
+                    {renderFilters()}
+                  </div>
+                </div>
+              )}
             </section>
           )}
 

@@ -1,16 +1,16 @@
-import { CheckCircle2, Loader2, Play, Trophy } from 'lucide-react';
+import { CheckCircle2, Trophy } from 'lucide-react';
 import type { CompareEntry } from '../../../lib/compare';
 import type { ResolvedCompareScenarioPick } from '../../../lib/sim/compareScenarios';
 import { COMPARE_OUTCOME_LABELS, type CompareOutcomeStatus } from '../../../lib/sim/compareEvaluate';
 import type { ScenarioPanelData } from './types';
 
 /**
- * Full "At a glance" scenario matrix (builds × scenarios), preserved inside a
- * closed Accordion in the verdict area. Each cell carries its own on-demand
- * Replay button so every contender × scenario combination is reachable.
+ * Full "At a glance" scenario matrix (builds × scenarios) inside the Details drawer.
+ * Scenario titles switch the active arena scenario; replay actions stay singular
+ * (one per contender card + leader in the verdict banner).
  */
 export function ScenarioMatrix({
-  entries, picks, panelByKey, embeddedIds, activeKey, onSelectScenario, onReplay, replayLoadingKey,
+  entries, picks, panelByKey, embeddedIds, activeKey, onSelectScenario,
 }: {
   entries: CompareEntry[];
   picks: ResolvedCompareScenarioPick[];
@@ -18,8 +18,6 @@ export function ScenarioMatrix({
   embeddedIds: Set<string>;
   activeKey: string;
   onSelectScenario: (key: string) => void;
-  onReplay: (entry: CompareEntry, pick: ResolvedCompareScenarioPick) => void;
-  replayLoadingKey: string | null;
 }) {
   return (
     <>
@@ -64,8 +62,6 @@ export function ScenarioMatrix({
                   const panel = panelByKey.get(pick.key);
                   const cell = panel?.outcome.cells[i];
                   const status: CompareOutcomeStatus = cell?.status ?? 'pending';
-                  const loadingKey = `${pick.key}|${entry.key}`;
-                  const loading = replayLoadingKey === loadingKey;
                   return (
                     <td
                       key={pick.key}
@@ -86,17 +82,6 @@ export function ScenarioMatrix({
                       {cell && cell.leads + cell.ties > 0 && (
                         <span className="compare-matrix-leads">{cell.leads} lead{cell.leads === 1 ? '' : 's'} · {cell.ties} tie{cell.ties === 1 ? '' : 's'}</span>
                       )}
-                      <button
-                        type="button"
-                        className={`compare-matrix-replay${loading ? ' is-loading' : ''}`}
-                        onClick={() => onReplay(entry, pick)}
-                        disabled={!!replayLoadingKey}
-                        aria-label={loading ? `Simulating replay for ${entry.name} in ${pick.label}` : `Replay ${entry.name} in ${pick.label}`}
-                        title={loading ? 'Simulating replay…' : `Replay ${entry.name} in ${pick.label}`}
-                      >
-                        {loading ? <Loader2 size={11} className="compare-spin" aria-hidden="true" /> : <Play size={11} aria-hidden="true" />}
-                        <span>{loading ? 'Simulating…' : 'Replay'}</span>
-                      </button>
                     </td>
                   );
                 })}

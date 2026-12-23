@@ -2,8 +2,10 @@
    Hash-router friendly: all state lives in the `#/codex?...` query string so reloads, shared
    links and browser Back/Forward restore tab, search, filters, sort, page and the open entry. */
 import {
-  CLASS_FILTERS, codexTabForDetailTab, isCodexTab, isCreatureSort, normalizeDetailTab,
+  CLASS_FILTERS, codexTabForDetailTab, isCodexTab, isCreatureSort, isRealmBandFilter,
+  normalizeDetailTab,
   type ClassFilter, type CodexTab, type CreatureSort, type DetailRef, type DetailTab, type MaterialCat,
+  type RealmBandFilter,
 } from './codexUtils';
 import {
   isMaterialAcquisitionFilter, isMaterialSourceFilter, isScenarioCategoryFilter,
@@ -84,6 +86,10 @@ export interface CodexUrlState {
   materialCat: MaterialCat;
   materialSource: MaterialSourceFilter;
   materialAcquisition: MaterialAcquisitionFilter;
+  creatureFamily: string;
+  creatureRace: string;
+  realmBand: RealmBandFilter;
+  creatureSource: MaterialSourceFilter;
   scenarioCategory: ScenarioCategoryFilter;
   scenarioPolicy: ScenarioPolicyFilter;
   scenarioSort: ScenarioSort;
@@ -144,6 +150,8 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
   const mCat = params.get('mCat');
   const mSrc = params.get('mSrc');
   const mAcq = params.get('mAcq');
+  const cSrc = params.get('cSrc');
+  const rdBand = params.get('rdBand');
   const scCat = params.get('scCat');
   const scPolicy = params.get('scPolicy');
   const scSort = params.get('scSort');
@@ -165,6 +173,10 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
     materialCat: isMaterialCat(mCat) ? mCat : 'all',
     materialSource: isMaterialSourceFilter(mSrc) ? mSrc : 'all',
     materialAcquisition: isMaterialAcquisitionFilter(mAcq) ? mAcq : 'all',
+    creatureFamily: (params.get('family') ?? '').trim(),
+    creatureRace: (params.get('race') ?? '').trim(),
+    realmBand: isRealmBandFilter(rdBand) ? rdBand : 'all',
+    creatureSource: isMaterialSourceFilter(cSrc) ? cSrc : 'all',
     scenarioCategory: isScenarioCategoryFilter(scCat) ? scCat : 'all',
     scenarioPolicy: isScenarioPolicyFilter(scPolicy) ? scPolicy : 'all',
     scenarioSort: isScenarioSort(scSort) ? scSort : 'name',
@@ -173,14 +185,15 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
     perkAnointOnly: flag(params, 'pAnoint'),
     sort: isCreatureSort(sort) ? sort : 'family',
     view: isCodexView(view) ? view : 'all',
-    dataView: isDataView(params.get('dataView')) ? params.get('dataView') as DataView : 'overview',
+    /* Locked v4 rule: /codex?tab=data and /data open the Data explorer unless dataView=overview. */
+    dataView: isDataView(params.get('dataView')) ? params.get('dataView') as DataView : 'explorer',
     page: positiveInt(params.get('page')),
     entry,
   };
 }
 
 const FILTER_KEYS = [
-  'q', 'cClass', 'cNew', 'tClass', 'tNoStack', 'tArtifact', 'sClass', 'sNew',
+  'q', 'cClass', 'cNew', 'family', 'race', 'rdBand', 'cSrc', 'tClass', 'tNoStack', 'tArtifact', 'sClass', 'sNew',
   ...SPELL_FILTER_URL_KEYS,
   'mCat', 'mSrc', 'mAcq', 'scCat', 'scPolicy', 'scSort', 'spec', 'pSpec', 'pAnoint',
   'sort', 'view', 'dataView', 'page',
@@ -193,10 +206,15 @@ function setOrDelete(params: URLSearchParams, key: string, value: string | null)
 
 /** Write every filter/sort/view/page/search key, leaving unrelated params (and tab/entry) alone. */
 export function writeCodexFilters(params: URLSearchParams, state: CodexUrlState): void {
+  const keepExplorerParam = params.get('dataView') === 'explorer';
   for (const key of FILTER_KEYS) params.delete(key);
   if (state.query !== '') params.set('q', state.query);
   if (state.creatureClass !== 'All') params.set('cClass', state.creatureClass);
   if (state.creatureNewOnly) params.set('cNew', '1');
+  if (state.creatureFamily.trim() !== '') params.set('family', state.creatureFamily.trim());
+  if (state.creatureRace.trim() !== '') params.set('race', state.creatureRace.trim());
+  if (state.realmBand !== 'all') params.set('rdBand', state.realmBand);
+  if (state.creatureSource !== 'all') params.set('cSrc', state.creatureSource);
   if (state.traitClass !== 'All') params.set('tClass', state.traitClass);
   if (state.traitNoStack) params.set('tNoStack', '1');
   if (state.traitArtifactOnly) params.set('tArtifact', '1');
@@ -217,7 +235,8 @@ export function writeCodexFilters(params: URLSearchParams, state: CodexUrlState)
   if (state.perkAnointOnly) params.set('pAnoint', '1');
   if (state.sort !== 'family') params.set('sort', state.sort);
   if (state.view !== 'all') params.set('view', state.view);
-  if (state.dataView !== 'overview') params.set('dataView', state.dataView);
+  if (state.dataView === 'overview') params.set('dataView', 'overview');
+  else if (keepExplorerParam) params.set('dataView', 'explorer');
   if (state.page > 1) params.set('page', String(state.page));
 }
 

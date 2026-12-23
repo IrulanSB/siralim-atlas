@@ -1,197 +1,185 @@
-# Tutorial video pipeline (`scripts/tutorial/`)
+# Tutorial, screenshot and share-image pipeline (`scripts/tutorial/`)
 
-Reproducible capture → music → encode → verification pipeline for the two tutorial cuts on
-`/#/tutorial`, recorded against the final **Siralim Industrial** UI:
+Reproducible capture → music → encode → verification pipeline for the **one** short v4 tutorial
+walkthrough on `/#/tutorial`, the visual step-by-step tutorials, `docs/screenshots/` and the
+Open Graph share images. Recorded against the real **Siralim Atlas v4.0.0** app.
 
-| Cut | Label | Length | Files |
-| --- | --- | --- | --- |
-| `highlight` | Feature Tour | 3:30 (210 s, 9 chapters) | `tutorial-highlight-1080p.mp4`, `tutorial-highlight-720p.mp4`, `tutorial-highlight.en.vtt/.srt` |
-| `full` | Complete Tutorial | 10:00 (600 s, 13 chapters) | `tutorial-full-1080p.mp4`, `tutorial-full-720p.mp4`, `tutorial-full.en.vtt/.srt` |
+## Walkthrough video (single cut)
 
-Shared assets: `poster-highlight.jpg`, `poster-full.jpg`, `shot-*.jpg` (feature thumbnails for the
-current chapters), `preview.gif`, `transcript.md`. Everything lives in `public/media/tutorial/`
-(excluded from the service-worker precache in `vite.config.ts`).
+| Asset | Details |
+| --- | --- |
+| `public/media/tutorial/tutorial-walkthrough-1080p.mp4` | 1920×1080, 30 fps, H.264 High + AAC 160k, 1:35 (95 s, 12 chapters), ~16 MB |
+| `public/media/tutorial/tutorial-walkthrough-720p.mp4` | 1280×720, 30 fps, H.264 High + AAC 128k, ~8 MB |
+| `public/media/tutorial/tutorial-walkthrough.en.vtt` / `.srt` | 29 English caption cues (matching burned-in captions) |
+| `public/media/tutorial/poster-walkthrough.jpg` | 1280×720 poster frame (Workbench docked picker, 98 KB) |
+| `public/media/tutorial/transcript.md` | Timestamped transcript + chapter table |
+| `public/media/tutorial/step-*.jpg` | 12 step visuals (640×400 JPEG) used by the Tutorial page cards |
+| `src/features/tutorial/timeline.json` | Chapters, transcript, asset names and file sizes read by `TutorialPage` |
 
-Both cuts are recorded from the **real app** with the four seeded Saved demo builds constructed by
-`seed.mjs` directly from the public data shards (Hell Knight Endgame, Animator Endgame, Pyromancer
-Endgame, Hell Knight Mid 4/6 — no Atlas guide fields). The Shared tab is kept honest: no Shared
-builds or votes are seeded, so it shows its empty state; the voting backend is not configured.
-Music is synthesized from scratch with NumPy; there is **no voice narration** and no third-party media.
+There is **no second cut** (the old `tutorial-full-*` / `tutorial-highlight-*` sets, `preview.gif`,
+old posters and `shot-*.jpg` thumbnails were removed; `build-video.mjs` also cleans them if they
+reappear). The 95 s timeline
+is 12 chapters across the v4 experience: Home + Ctrl+K, Workbench (picker/inline gear/Setup/Team),
+Numbers + benchmark ladder, Replay, Compare + details drawer, Optimize + Q44 live stage, Upgrade,
+Playbook, Codex + Data trust, Settings hub, Shared & voting, Submit.
+
+The video is recorded from the real app with the four seeded demo builds constructed by
+`seed.mjs` from the public data shards (Hell Knight Endgame/Mid, Animator Endgame, Pyromancer
+Endgame). Shared builds, in-review submissions and votes in the video, screenshots and docs use
+deterministic Playwright route fixtures from `fixtures.mjs`; nothing is written to the live
+backend. Music is synthesized from scratch with NumPy — no voice narration, no third-party media.
 
 ## Requirements
 
 - Node 20+ with the repo's `playwright` (Chromium installed via `npx playwright install chromium`).
-- Python 3.10+ with `numpy` (only needed by `generate-music.py` when the WAV cache is missing/older).
-  If `python` on PATH is only the Windows Store alias, set `PYTHON` to a real interpreter, e.g. the
-  uv-managed `C:/Users/iru/AppData/Roaming/uv/python/cpython-3.13-windows-x86_64-none/python.exe`.
-- FFmpeg + FFprobe with libx264 and AAC (the scripts default to a portable static build extracted
-  under `C:/Windows/Temp/opencode/video-prod/ffmpeg/...`; override with `FFMPEG` / `FFPROBE` env
-  vars or put `ffmpeg`/`ffprobe` on `PATH`).
+- Python 3.10+ with `numpy` and `Pillow`. `build-video.mjs` / `capture-docs-screenshots.mjs` /
+  `capture-og.mjs` auto-detect the uv-managed interpreter at
+  `C:/Users/iru/AppData/Roaming/uv/python/cpython-3.13-windows-x86_64-none/python.exe`; override
+  with `PYTHON` if yours lives elsewhere (`python` on PATH is often the Windows Store alias when
+  spawned from Node).
+- FFmpeg + FFprobe with libx264 and AAC. Scripts default to the portable build under
+  `C:/Windows/Temp/opencode/video-prod/ffmpeg/ffmpeg-9.1-essentials_build/bin/`; override with
+  `FFMPEG` / `FFPROBE`.
 - A serving app on port 4195: a Vite dev server
-  (`node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4195 --strictPort`), or a production
-  preview (`npm run build` + `vite preview`). Both `capture-tutorial.mjs` and `verify-tutorial.mjs`
-  auto-detect an already reachable `BASE_URL` and otherwise start `vite preview` themselves.
+  (`node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4195 --strictPort`) or a production
+  preview (`npx vite build` + `vite preview`). Capture and verify scripts auto-detect a reachable
+  `BASE_URL` and otherwise start `vite preview` on 4195 themselves.
 
-Working files (JPEG frames, intermediate encodes, WAV music) go to
-`C:/Windows/Temp/opencode/video-prod/tutorial` by default (`TUTORIAL_WORK` overrides). Nothing
-large is written into the repo besides the final `public/media/tutorial/**` assets.
+Working files (raw JPEG frames, intermediates, WAV music, manifest) go to
+`C:/Windows/Temp/opencode/video-prod/tutorial-v4` (`TUTORIAL_WORK` overrides). Only final assets
+are written into the repo.
 
-## One-time / full rebuild
+## Walkthrough: capture → build → verify
 
 ```powershell
 $env:BASE_URL='http://127.0.0.1:4195/'
-node scripts/tutorial/capture-tutorial.mjs                  # title cards + 38 app shots
-node scripts/tutorial/build-video.mjs                       # music + encode + posters + captions + timeline.json
-node scripts/tutorial/verify-tutorial.mjs                   # ffprobe + Playwright checks
+node scripts/tutorial/capture-tutorial.mjs                  # intro/outro cards + 12 real-app shots
+node scripts/tutorial/build-video.mjs                       # music + encode (1080p/720p) + poster + captions + timeline
+node scripts/tutorial/verify-tutorial.mjs                   # ffprobe + assets + docs/screenshots + Playwright checks
 Remove-Item Env:BASE_URL
-git add public/media/tutorial src/features/tutorial scripts/tutorial
 ```
 
-## Incremental workflows
+Incremental workflows:
 
 ```powershell
-# Re-record only some shots or one chapter, then rebuild
-node scripts/tutorial/capture-tutorial.mjs --shots --only=c4-fusion,c7-results
+node scripts/tutorial/capture-tutorial.mjs --shots --only=w-home,w-compare
 node scripts/tutorial/capture-tutorial.mjs --shots --chapters=workbench,optimize
-node scripts/tutorial/capture-tutorial.mjs --cards           # title cards only
-node scripts/tutorial/capture-tutorial.mjs --list            # print the cut/shot/target table
+node scripts/tutorial/capture-tutorial.mjs --cards           # intro/outro title cards only
+node scripts/tutorial/capture-tutorial.mjs --list            # print chapters + shot targets
 
 # Fast selector rehearsal (no frames written, sleeps scaled down, separate dry manifest)
-$env:TUTORIAL_DRY='1'; node scripts/tutorial/capture-tutorial.mjs --shots --chapters=workbench; Remove-Item Env:TUTORIAL_DRY
+$env:TUTORIAL_DRY='1'; node scripts/tutorial/capture-tutorial.mjs --shots; Remove-Item Env:TUTORIAL_DRY
 
-# Build only one cut, or refresh posters/thumbs/gif/timeline only
-node scripts/tutorial/build-video.mjs --cut=highlight
-node scripts/tutorial/build-video.mjs --posters-only
-node scripts/tutorial/build-video.mjs --music               # force music regeneration
+node scripts/tutorial/build-video.mjs --music                # force music regeneration
+node scripts/tutorial/build-video.mjs --posters-only         # refresh poster/timeline/transcript only
 ```
 
-Every `reset()` clears app-namespaced `localStorage`/`sessionStorage` keys before re-seeding the
-four demo builds by default, so shots never inherit preferences from earlier scenes. `reset()`
-also accepts an empty seed array for the fresh-browser Home empty-state shot.
+`ctx.reset()` clears app-namespaced `localStorage`/`sessionStorage` keys and reloads with the four
+seeded demo builds, so shots never inherit preferences. Service workers are blocked in capture
+contexts so route fixtures always reach the page deterministically.
 
-## What the scenes cover (Siralim Industrial UI)
+### Scenes and timing
 
-- **Start here** — hook montage across Home, Workbench, Numbers, Compare, Optimize, Upgrade,
-  Playbook, Codex, Data and Submit. Home: concise toolbar (`Tutorial · Import · New build`), dense
-  `Builds | Shared` table rows with spec, mini party sprites, legality, origin, date and
-  `Open · Playbook · Numbers · ⋯`; Shared empty state; fresh-browser empty state; import modal.
-- **Builds & Shared** — search, spec/legality filters, row `⋯` menu (Submit for review, Share,
-  Optimize, Upgrade plan, Compare, Duplicate, Export JSON, Delete confirm with Cancel), honest
-  Shared tab (no seeded votes), import modal, fresh empty state.
-- **The unified Workbench** — New build → compact specialization chooser (list + detail, search,
-  Choose) → Slot 1 selected with the docked creature picker auto-opened; docked picker on an empty
-  slot with context header, full filter bar (Class/Family/Race/Theme/Source/Usage/stat minimums),
-  sort with Relevance auto, quick chips, candidate rows with full innate trait text and live
-  preview; clicking the FUSED slot opens the fusion partner picker with `burning` highlights and
-  live fusion preview (fused trait, effective class, averaged stats, conflicts), pick + Undo;
-  Inspector tabs (Inspector | Advisor | Checks | Sources) with full trait text, stats and fusion
-  pair; row More expander (Artifact, Nether, Spell Gems, Notes autosave, slot operations); Team
-  switch (spec, perks, Anointments, Relics, cards, guilds); Build bar (More menu, keyboard shortcuts
-  popover, Share modal, Maximize trigger, Undo/Redo, Saved, Legal).
-- **Numbers & Replay** — auto-picked scenario strip + Why this scenario?, hero tiles, battle
-  timeline; Scenario library (708, Gate of the Gods filter) + Apply + Coverage tiers; event dot →
-  Replay tab at that beat, 2× speed, Play, stage, RNG Expected/Best/Worst; settings drawer (turns
-  5 → 10 recompute).
-- **Compare builds** — auto-filled tray (3/3 saved builds), smart AUTO scenarios, arena setup
-  drawer, Share modal with saved builds embedded as share codes; verdict + Why cards, Raw numbers
-  toggle, at-a-glance matrix, contender details drawer, Replay modal.
-- **Optimize in the background** — run bar (pool/locks/rules, spec lock, Run optimizer; no effort
-  UI), scoring presets, what-may-change groups, pool modal (Frozen theme, Locks & gear); run with
-  the scrying orb rifts, bottom job strip, navigate to Home while running, completion toast +
-  Open results, strip `Results ready`; results benchmark tiles, party lineup, top changes,
-  alternatives, Replay sim, Save as new build and Save & Compare → Compare.
-- **Upgrade plan** — target selector (Saved/Shared), paste share code/link/JSON panel, summary,
-  Before → After diff cards with slot filter, quick presets (All / Non-destructive / Gear /
-  Creatures+team / None), grouped costs, sticky apply bar, Apply all confirm, applied diff banner
-  and Undo back to the original build.
-- **Playbook** — sticky right options rail at desktop (progress checklist, paper & print, detail
-  levels, sections & order, defaults), sticky toolbar (presets only in the toolbar) and pager,
-  TOC / section jumps, shopping-list check-offs, export menu, Share modal, print button.
-- **Codex** — 13 flat tabs (Creatures, Traits, Spells, Artifacts, Gem properties, Relics,
-  Specializations, Perks, Cards, Materials, Scenarios, Reference, Data); creature search + detail
-  modal (stats, trait, Favorite, Copy link); Materials source/acquisition filters; Scenarios
-  category/backing chips; Reference status-effect tables.
-- **Data & sources** — the Data tab inside Codex: Overview (source labels, coverage by record
-  type, snapshot facts) and Data explorer (categories, search `burning`, record drawer, source
-  chips, Traits category).
-- **Submit a build** — `/build/:id/submit` with the workspace bar and 3 steps
-  Describe → Preview → Submit; legal partial 4/6 party alert; filled fields turn the Checks rail
-  green; Public card / Reviewer snapshot live preview; Packet JSON preview; Copy packet & open
-  GitHub issue confirmation; local `In review` receipt and duplicate blocking on revisit.
-- **Settings & command palette** — Settings hub drawer with 9 sections (Data backup, Sim & replay,
-  Optimizer, Playbook, Advisor, Compare, Data tools, Shortcuts, App & updates) and live value
-  edits; Ctrl+K command palette (pages Builds/Compare/Codex + commands, search `compare`, Enter);
-  Tutorial page (two cuts, chapters, transcript, no autoplay).
-- **Mobile & PWA** — 390×844 phone stage with Home (Tutorial toolbar link, dense rows), three-tab
-  bottom nav (Builds · Compare · Codex), Tutorial page, then the mobile Workbench with row More
-  gear and the offline-ready PWA story (shell + data precached, sprites on demand, videos online).
+Each shot is recorded in real time at 1920×1080 with `#root { zoom: 1.2 }` (1600×900 logical
+layout), a flat-industrial brand/topic chip, bold captions, callout boxes and a pointer cursor.
+`ctx.markIn()` marks the trimmed start after setup actions. `build-video.mjs` trims each shot
+to its target duration; the outro card absorbs the remainder so the cut hits exactly 95.0 s
+(config `CUTS.walkthrough.duration = 95`). Chapter bounds, transcript timestamps, captions and
+file sizes are all derived from the same timeline and written to `timeline.json`.
+
+| Chapter | Shot | Start | What it shows |
+| --- | --- | --- | --- |
+| `home` | `w-home` (+ intro card 2.2 s) | 0:00 | Builds table → Ctrl+K palette searching `compare` |
+| `workbench` | `w-workbench` | 0:09 | Docked fusion picker preview → inline gear → Setup perks → Team |
+| `numbers` | `w-numbers` | 0:24 | Hero tiles + Run overrides benchmark ladder |
+| `replay` | `w-replay` | 0:32 | Replay route playing at 2× |
+| `compare` | `w-compare` | 0:37 | Arena board → Details drawer |
+| `optimize` | `w-optimize` | 0:44 | Safe + Efreet pool, Party order + Spell Gems, Q44 live stage → results |
+| `upgrade` | `w-upgrade` | 0:57 | Target combobox → saved Endgame diff |
+| `playbook` | `w-playbook` | 1:04 | Compact sheet → Export dialog |
+| `codex` | `w-codex` | 1:09 | Creature stat grid → drawer → Data trust dashboard |
+| `settings` | `w-settings` | 1:17 | Sim & replay → Storage & backup |
+| `shared` | `w-shared` | 1:22 | Approved + In review sample fixtures with votes |
+| `submit` | `w-submit` | 1:27 | Preview step with readiness + Simulated evidence |
+| outro | card | 1:31 | Branded close (3.6 s) |
+
+### Overlay, captions, music and budgets
+
+- `overlay.mjs`: flat industrial steel/olive/brass overlay — topic chip (clear of the topbar
+  search at `right: 440px`), captions (37 px bold, `<em>` in brass), callouts, cursor + click
+  ripple, and the intro/outro title-card HTML.
+- Captions are baked in and also emitted as soft VTT/SRT + `transcript.md`. Copy avoids banned
+  wording (`verified`, `verify`, `unverified`, `official`, `patch notes`) and retired two-cut
+  names. The Shared scene is labelled `Shared · sample data` with sample-data callouts.
+- Music: `generate-music.py` synthesizes the 96 s 108 BPM D-minor bed (48 kHz stereo WAV);
+  `build-video.mjs` normalizes to -14 LUFS / true peak ≤ -1 dBTP with fades and encodes AAC.
+- Size budgets: 1080p ≤ 16 MB, 720p ≤ 8 MB via two-pass H.264 ABR (preset `slower`, High profile,
+  yuv420p, 30 fps, `aq-mode=3`, faststart). Media folder stays under ~30 MB including step visuals.
+
+## Docs screenshots + tutorial step visuals
+
+`capture-docs-screenshots.mjs` captures the 34 PNGs in `docs/screenshots/` (desktop 1440×900;
+`mobile-home.png` 390×844 @2x), keeps each under 350 kB with Pillow quantization, derives the 12
+`public/media/tutorial/step-*.jpg` visuals (640×400 JPEG) from fresh captures, then captures the
+two Tutorial page screenshots. Shared shots use the route fixtures; Submit uses demo metadata
+without touching the backend.
+
+```powershell
+# Preview base on 4195 (rebuild first so dist contains the current Tutorial page + step JPEGs)
+npx vite build
+node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 4195 --strictPort
+node scripts/tutorial/capture-docs-screenshots.mjs --base=http://127.0.0.1:4195/
+
+# Individual shots / re-derive step visuals only / refresh tutorial page shots
+node scripts/tutorial/capture-docs-screenshots.mjs --base=http://127.0.0.1:4195/ --only=home,codex
+node scripts/tutorial/capture-docs-screenshots.mjs --visuals-only
+node scripts/tutorial/capture-docs-screenshots.mjs --base=http://127.0.0.1:4195/ --only=tutorial
+```
+
+If you capture with `--only=tutorial` against a preview build, run `npx vite build` first so
+`dist/media/tutorial/step-*.jpg` exists (dev servers serve `public/` live). See
+[`docs/screenshots/README.md`](../../docs/screenshots/README.md) for every file.
+
+## OG / social share images
+
+```powershell
+node scripts/tutorial/capture-og.mjs
+```
+
+Renders `public/og-image.png` (Build planner: Workbench screenshot + party sprites) and
+`public/social-preview.png` (Optimize live stage + party sprites), both 1200×630 PNG ≤ 480 kB,
+using real sprites from `public/sprites/` and fresh screenshots from `docs/screenshots/` via an
+inline HTML template in Playwright. `index.html` references `og-image.png` for `og:image` and
+`twitter:image`; both files are excluded from the service-worker precache in `vite.config.ts`.
 
 ## Files
 
 | File | Purpose |
 | --- | --- |
-| `timeline.config.mjs` | Single source of truth: cuts, chapters, shots, target durations, title-card copy. Targets are balanced within each chapter after capture so shots end near their action end while cut totals stay 210 s / 600 s. |
-| `scenes/part1..part4.mjs` | Modular scene scripts (`shot id → { topic, run(ctx) }`): real clicks, typing, scrolling, callouts and captions. |
-| `capture-kit.mjs` | Screencast frame recorder (JPEG frames + timing marks + caption spans), overlay injection, mobile-iframe stage helpers, dry mode, deterministic `reset()`. Grants clipboard permissions and closes Submit popups. |
-| `overlay.mjs` | Browser-side overlay (topic chip, bold captions, callout boxes, pointer + click ripples), title-card HTML and the 390×844 phone stage. The zoom style compensates the Submit rail height for CSS zoom. |
+| `timeline.config.mjs` | Single source of truth: the one walkthrough cut, 12 chapters/shots/targets (95 s), intro/outro card copy, `computeTimeline()`. |
+| `scenes.mjs` | One scene per shot (`w-home` … `w-submit`): real clicks, typing, scrolling, callouts, captions, fixture install/removal. |
+| `capture-kit.mjs` | Screencast frame recorder (JPEG frames + timing marks + caption spans), overlay injection, dry mode, deterministic `reset()`, service-worker blocking. |
+| `overlay.mjs` | Browser-side overlay (flat-industrial chip, captions, callouts, cursor) + title-card HTML. |
 | `seed.mjs` | Builds the four demo Saved builds from real public data shards (`localStorage` key `siralim-atlas.builds.v1`). |
-| `capture-tutorial.mjs` | Playwright driver. Uses `BASE_URL` (or starts `vite preview`) on 4195, records cards and shots, keeps marks/captions in `manifest.json`. |
-| `generate-music.py` | NumPy synthesizer for the two original 108 BPM dark-fantasy/synth beds (48 kHz stereo WAV, 210 s / 600 s). |
-| `timeline-lib.mjs` | Timeline computation, VTT/SRT caption generation, transcripts, `timeline.json` writer (shared with `write-placeholder.mjs`). |
-| `build-video.mjs` | Frame-concat → 1080p30 intermediates → cut masters → loudness-normalized music mux → two-pass budgeted H.264/AAC MP4s (1080p + 720p), posters, thumbs (`shot-home/workbench/numbers/compare/optimize/upgrade/playbook/codex/data/submit.jpg`), `preview.gif`, `transcript.md`, `timeline.json`. Removes obsolete `shot-guides.jpg`. |
-| `timeline-state.json` | Offsets for the `preview.gif` montage clips, resolved against the built timeline. |
-| `verify-tutorial.mjs` | ffprobe assets (streams, duration 210 s / 600 s, sizes, faststart, first-frame luma, loudness), caption/timeline integrity, banned-wording guard, and Playwright checks of `/#/tutorial` + Home (cut tabs 3:30 / 10:00, video metadata, no autoplay, poster/tracks, 9/13 chapters, chapter/now-playing/download chips, quick start 5 steps, transcript details + timestamp seek, deep links, new nav: topbar 3 links, mobile 3 tabs, Home Tutorial toolbar link, footer GitHub/Releases/Wiki, mobile 390 no overflow, zero console errors). |
-
-## How timings stay in lockstep
-
-1. Each shot is recorded in real time at 1920×1080 with a visible browser (`#root { zoom: 1.2 }`)
-   and the injected overlay. The recorder stores `in` (after page setup), `actionEnd`, `duration`
-   and caption spans relative to the first frame.
-2. `build-video.mjs` trims every shot from `in` to its `target` seconds and trims title cards to
-   per-cut durations. The intro card skips its first ~0.93 s of entrance animation and has no fade-in
-   so frame 0 (and the Tutorial page preview) opens on the finished title card. Chapter start/end
-   times are the cumulative sums of those trims; the outro card absorbs the remainder (4–10 s) so
-   each cut hits 210 s / 600 s exactly.
-3. The same computed timeline, measured caption spans and final file sizes are written to
-   `src/features/tutorial/timeline.json`, which `TutorialPage.tsx` renders. Re-run
-   `build-video.mjs` after changing any target so chapter timestamps and transcripts stay exact.
-   `src/features/tutorial/tutorialData.test.ts` reads the generated timeline for durations, chapter
-   ids/contiguity, transcript timestamps and line counts.
-
-## Overlay, captions and music
-
-- Captions are **baked in** by `overlay.mjs` (38 px bold white with a dark gradient bar) and also
-  emitted as soft `.vtt`/`.srt` tracks plus `transcript.md`.
-- Caption text is plain-English narration of real on-screen actions; `<em>…</em>` renders gold.
-  Captions and callouts avoid banned wording (`verified`, `verify`, `unverified`, `official`,
-  `patch notes`) and retired copy (Atlas guides, old Data page, 4:30 / 12:50 durations).
-- Music: 108 BPM, D minor (i–VI–III–VII with a lift to III–VII–i–VI), additive-synth pads, plucks,
-  sub bass, kick/snare/hats, risers/impacts. It is soft-clipped and peak-normalized in Python; the
-  build measures LUFS with `loudnorm`, applies a linear gain to −14 LUFS (with a look-ahead limiter
-  if needed) and encodes AAC 48 kHz stereo (160 kbps for the tour at 1080p, 128 kbps otherwise)
-  with 0.5 s fade-in / 1.8 s fade-out.
-
-## Size budgets
-
-`build-video.mjs` enforces per-file budgets (highlight 1080p 20 MB / 720p 10 MB, full 1080p
-42 MB / 720p 24 MB) with two-pass ABR (libx264 preset `slower`, High profile, yuv420p, 30 fps,
-`aq-mode=3`, 5 B-frames). Every file stays below GitHub's 50 MB limit and
-`public/media/tutorial` stays under ~120 MB. The build measures the final audio for LUFS / true peak
-and `verify-tutorial.mjs` re-checks loudness, first-frame brightness, stream metadata, captions and
-the Tutorial page.
+| `fixtures.mjs` | Deterministic approved/in-review/vote fixtures for Shared + Submit visuals via Playwright route interception (never sent to the live API). |
+| `capture-tutorial.mjs` | Playwright driver (`BASE_URL` or auto-starts `vite preview` on 4195); records 2 title cards + 12 shots into `manifest.json`. |
+| `generate-music.py` | NumPy synthesizer for the 96 s walkthrough music bed (48 kHz stereo WAV). |
+| `timeline-lib.mjs` | Caption cues, VTT/SRT, transcript, markdown, `timeline.json` writer. |
+| `build-video.mjs` | Segment trims → master → two-pass H.264/AAC 1080p + 720p → poster → VTT/SRT → transcript → `timeline.json`; removes stale two-cut assets. |
+| `verify-tutorial.mjs` | 197 checks: ffprobe assets/captions/transcript/frames, single video set, 34 docs PNGs, step visuals, OG/social images, and Playwright checks of `/#/tutorial`, deep links, transcript seek, quick start + 9 visual guides, linked routes, keyboard palette, Shared/Submit fixtures, nav/footer, desktop widths and 390px mobile. |
+| `capture-docs-screenshots.mjs` | Captures the 34 docs PNGs + derives tutorial step JPEGs + captures tutorial page screenshots. |
+| `capture-og.mjs` | Renders `public/og-image.png` and `public/social-preview.png` (1200×630). |
 
 ## Notes / limitations
 
-- Screencasts capture real frames at variable rate (roughly 15–30 fps on motion) and are
-  normalized to 30 fps during assembly; static moments are held.
-- The mobile chapters embed the real app in a 390×844 same-origin iframe inside a branded showcase
-  stage; the rest of the video is the real app at a 1600×900 logical layout.
-- Shared builds are never faked: the Shared archive is empty and no votes/backend entries are
-  seeded, so the videos show honest empty states.
-- The optimizer result snapshots can report extreme scientific-notation damage values from the
-  simulator engine; scenes only point at real controls/results and never fabricate numbers.
-- Chromium's CSS zoom paints the Maximize popover off-frame; the video points at the Maximize
-  trigger and describes it without opening that popover.
-- If a scene fails because a selector drifted, run the `TUTORIAL_DRY=1` rehearsal for that shot, fix
-  the scene to the real UI (do not restyle the app for the video), recapture that shot, rebalance
-  targets if needed, and rebuild.
+- Screencasts capture real frames at variable rate and are normalized to 30 fps during assembly;
+  static moments are held. Intermediate encodes live in temp, not in the repo.
+- The Optimize video shot narrows the real background job to Party order + Spell Gems so the
+  live stage and results both fit the 13.2 s shot; the docs `optimize.png` runs the full 9/9 move
+  set. Both use the real optimizer worker.
+- Shared/Approved and In review examples in the video and docs are fixture responses (labelled
+  as sample data); the live backend currently has no approved or pending submissions. The app's
+  real Shared state is the honest empty state verified by `verify-tutorial.mjs`.
+- `scripts/smoke.mjs` is outside this pipeline's scope and must use the v4 single-walkthrough
+  selectors/assets (`.tut-sub`, one `video`, `poster-walkthrough.jpg`,
+  `tutorial-walkthrough-1080p.mp4`, no `.tut-cut-card`, 8 quick-start steps, 12 chapters).

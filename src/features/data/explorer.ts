@@ -1030,6 +1030,32 @@ export interface ExplorerCounts {
   indexed: number;
 }
 
+export interface ExplorerReferenceCounts {
+  /** Rows in the nine Codex reference tables (outside the indexed record count). */
+  codex: number;
+  /** Realm detail rows (30 realms) added to the explorer reference category. */
+  realms: number;
+  /** codex + realms (354 with the current snapshot). */
+  total: number;
+}
+
+/** Reference breakdown shown in the explorer header: Reference 354 = Codex 324 + 30 realms. */
+export function explorerReferenceCounts(data: AppData): ExplorerReferenceCounts {
+  const ref = data.reference;
+  if (!ref) return { codex: 0, realms: 0, total: 0 };
+  const codex = (ref.godsAndRealms?.length ?? 0)
+    + (ref.avatars?.length ?? 0)
+    + (ref.guilds?.length ?? 0)
+    + (ref.falseGods?.length ?? 0)
+    + (ref.statuses?.length ?? 0)
+    + (ref.minions?.length ?? 0)
+    + (ref.realmProperties?.length ?? 0)
+    + (ref.nemesisModifiers?.length ?? 0)
+    + (ref.favorRanks?.length ?? 0);
+  const realms = ref.realms?.length ?? 0;
+  return { codex, realms, total: codex + realms };
+}
+
 /** Category counts derived from the actual records (never hardcoded shard totals). */
 export function explorerCategoryCounts(records: readonly ExplorerRecord[]): ExplorerCounts {
   const byCategory = Object.fromEntries(EXPLORER_CATEGORIES.map((c) => [c.id, 0])) as Record<ExplorerCategoryId, number>;

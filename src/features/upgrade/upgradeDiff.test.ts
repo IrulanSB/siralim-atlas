@@ -4,7 +4,8 @@ import { buildUpgradePlan } from '../../lib/progression';
 import type { Build } from '../../lib/types';
 import { testData, testIndex } from '../playbook/playbookTestFixtures';
 import {
-  buildUpgradeDiff, collectUpgradeDiffChanges, diffFieldKeysForAction, filterUpgradeDiffSlots,
+  buildUpgradeDiff, collectUpgradeDiffChanges, diffFieldKeysForAction, diffFieldKind, filterUpgradeDiffSlots,
+  groupUpgradeDiffByCost, groupUpgradeDiffByKind,
 } from './upgradeDiff';
 import type { UpgradeAction } from '../../lib/progression';
 
@@ -166,5 +167,35 @@ describe('buildUpgradeDiff', () => {
     const guildAction = actions.find((a) => a.category === 'guild');
     expect(guildAction).toBeTruthy();
     expect(diffFieldKeysForAction(guildAction!)).toEqual(['team:guilds']);
+  });
+
+  it('groups diff rows by kind and by cost with accurate counts and cost totals', () => {
+    const { current, target } = fixtureBuilds();
+    const diff = buildUpgradeDiff(current, target, testData, testIndex);
+    expect(diffFieldKind('slot-1:creature')).toBe('creature');
+    expect(diffFieldKind('slot-1:fusion')).toBe('fusion');
+    expect(diffFieldKind('slot-1:innate-trait')).toBe('traits');
+    expect(diffFieldKind('slot-1:artifact-tier')).toBe('artifact');
+    expect(diffFieldKind('slot-1:gem-1')).toBe('gems');
+    expect(diffFieldKind('slot-1:nether')).toBe('nether');
+    expect(diffFieldKind('team:perks')).toBe('team');
+
+    const kinds = groupUpgradeDiffByKind(diff.slots);
+    expect(kinds.map((g) => g.key)).toEqual(['creature', 'fusion', 'traits', 'artifact', 'gems', 'team']);
+    expect(diffFieldKind('slot-1:nether')).toBe('nether');
+    expect(kinds.reduce((sum, g) => sum + g.total, 0)).toBe(diff.slots.reduce((sum, s) => sum + s.fields.length, 0));
+    expect(kinds.reduce((sum, g) => sum + g.changed, 0)).toBe(diff.changed);
+    const artifactKind = kinds.find((g) => g.key === 'artifact')!;
+    expect(artifactKind.entries.every((e) => e.slotLabel && e.field.key.includes('artifact'))).toBe(true);
+
+    const plan = buildUpgradePlan(current, target, testData, testIndex);
+    const costGroups = groupUpgradeDiffByCost(diff.slots, plan.actions);
+    expect(costGroups.length).toBeGreaterThan(0);
+    expect(costGroups.every((g) => g.changed > 0 && g.entries.length === g.changed)).toBe(true);
+    const mappedKeys = new Set(costGroups.flatMap((g) => g.entries.map((e) => e.field.key)));
+    const changedKeys = new Set(collectUpgradeDiffChanges(diff).map((c) => c.key));
+    expect(mappedKeys.size).toBeGreaterThan(0);
+    expect([...mappedKeys].every((key) => changedKeys.has(key))).toBe(true);
+    expect(costGroups.some((g) => !!g.costText)).toBe(true);
   });
 });

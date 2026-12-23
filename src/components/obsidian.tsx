@@ -419,6 +419,41 @@ export function Kbd({ children, className = '' }: { children: React.ReactNode; c
 }
 
 /* ==========================================================================
+   Typography primitives — 11px UI floor, 12px body, mono metadata.
+   Feature agents should prefer these over ad-hoc font sizes.
+   ========================================================================== */
+
+export interface KickerProps extends React.HTMLAttributes<HTMLElement> {
+  as?: React.ElementType;
+}
+
+/** Uppercase mono kicker (11px, gold). */
+export function Kicker({ as: Tag = 'span', className = '', children, ...rest }: KickerProps) {
+  const Comp = Tag as React.ElementType;
+  return <Comp className={cx('obs-kicker', className)} {...rest}>{children}</Comp>;
+}
+
+export interface BodyTextProps extends React.HTMLAttributes<HTMLElement> {
+  as?: React.ElementType;
+}
+
+/** Body copy (12px / 1.3) — use for paragraphs, help text and descriptions. */
+export function BodyText({ as: Tag = 'p', className = '', children, ...rest }: BodyTextProps) {
+  const Comp = Tag as React.ElementType;
+  return <Comp className={cx('obs-body', className)} {...rest}>{children}</Comp>;
+}
+
+export interface MetaTextProps extends React.HTMLAttributes<HTMLElement> {
+  as?: React.ElementType;
+}
+
+/** Mono metadata (11px / 1.15) — counts, source tags, secondary details. */
+export function MetaText({ as: Tag = 'span', className = '', children, ...rest }: MetaTextProps) {
+  const Comp = Tag as React.ElementType;
+  return <Comp className={cx('obs-meta', className)} {...rest}>{children}</Comp>;
+}
+
+/* ==========================================================================
    StatTile — labeled numeric tile with pop animation
    ========================================================================== */
 
@@ -619,3 +654,16 @@ export function RuneDivider({
 
 /** Re-exported helper for page agents that just need a class tint color string. */
 export { classColor };
+
+/* Accessible InfoTip/popover primitive (src/components/InfoTip.tsx). */
+export { InfoTip } from './InfoTip';
+export type {
+  InfoTipAction,
+  InfoTipPlacement,
+  InfoTipProps,
+  InfoTipState,
+  InfoTipVariant,
+  TipPosition,
+  TipPositionInput,
+  TipRect,
+} from './InfoTip';

@@ -121,7 +121,7 @@ export const PLAYBOOK_PRESETS: Record<PlaybookPreset, PlaybookPresetDef> = {
   compact: {
     id: 'compact',
     label: 'Compact',
-    hint: 'Field-ready ~6–8 page playbook: cover + overview, checklist cards, action route, buy list, team summary, citation index.',
+    hint: 'Compact 22-page field playbook: cover + overview, checklist cards, action route, buy list, team summary, citation index.',
     assumptions: 'summary',
     detail: { slots: 'compact', coverage: 'brief', sources: 'index', turnLog: false },
   },
@@ -135,10 +135,10 @@ export const PLAYBOOK_PRESETS: Record<PlaybookPreset, PlaybookPresetDef> = {
 };
 
 export function defaultPlaybookConfig(): PlaybookConfig {
-  const preset = PLAYBOOK_PRESETS.full;
+  const preset = PLAYBOOK_PRESETS.compact;
   return {
     version: 2,
-    preset: 'full',
+    preset: 'compact',
     sections: [...DEFAULT_PLAYBOOK_SECTIONS],
     pageSize: 'a4',
     margins: 'standard',

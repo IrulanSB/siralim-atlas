@@ -675,14 +675,14 @@ describe('scenario library', () => {
     expect(scenarios.meta.ruleset).toBe(meta.ruleset);
     expect(scenarios.meta.gameBuildId).toBe(meta.steamBuildId);
     expect(scenarios.meta.counts).toEqual({
-      total: 708, realm: 116, story: 21, nether: 105, gate: 300, master: 156, falsegod: 10,
+      total: 1003, realm: 296, story: 21, nether: 210, gate: 300, master: 156, falsegod: 20,
     });
-    expect(list).toHaveLength(708);
+    expect(list).toHaveLength(1003);
     for (const cat of ['realm', 'story', 'nether', 'gate', 'master', 'falsegod'] as const) {
       expect(byCat(cat).length, cat).toBe(scenarios.meta.counts[cat]);
     }
-    expect(meta.counts.scenarios).toBe(708);
-    expect(meta.coverage.scenarios.total).toBe(708);
+    expect(meta.counts.scenarios).toBe(1003);
+    expect(meta.coverage.scenarios.total).toBe(1003);
     expect(meta.snapshotNotes.scenarios).toBeTruthy();
     expect(meta.gaps.some((g) => g.startsWith('Scenarios:'))).toBe(true);
     expect(scenarios.notes && scenarios.notes.length).toBeGreaterThan(0);
@@ -788,7 +788,18 @@ describe('scenario library', () => {
       expect(storyById.get(sid)?.provenance?.some((c) => c.kind === 'jp-wiki-mechanics' && c.sourceUrl?.includes('wikiwiki.jp')), sid).toBe(true);
     }
 
-    const nether = byCat('nether');
+    const netherAll = byCat('nether');
+    expect(netherAll).toHaveLength(210);
+    const netherProxies = netherAll.filter((s) => s.proxy === true);
+    expect(netherProxies).toHaveLength(105);
+    for (const s of netherProxies) {
+      expect(s.statsPolicy, s.id).toBe('proxy');
+      expect(s.confidence, s.id).toBe('proxy');
+      expect(s.waves, s.id).toHaveLength(1);
+      expect(s.waves[0].enemies, s.id).toHaveLength(6);
+      expect(s.sourceProfileId, s.id).toMatch(/^nether:.*:t[123]$/);
+    }
+    const nether = netherAll.filter((s) => !s.proxy);
     expect(nether).toHaveLength(105);
     const netherBases = new Map<string, ScenarioDef[]>();
     for (const s of nether) {
@@ -851,7 +862,18 @@ describe('scenario library', () => {
     expect(netherById.get('nether:judgment-and-mercy:t1')?.members).toHaveLength(2);
     expect(netherById.get('nether:kraynaks:t3')?.mechanics.join(' ')).toMatch(/all six enemies are Kraynaks/i);
 
-    const falsegods = byCat('falsegod');
+    const falsegodsAll = byCat('falsegod');
+    expect(falsegodsAll).toHaveLength(20);
+    const falsegodProxies = falsegodsAll.filter((s) => s.proxy === true);
+    expect(falsegodProxies).toHaveLength(10);
+    for (const s of falsegodProxies) {
+      expect(s.statsPolicy, s.id).toBe('proxy');
+      expect(s.confidence, s.id).toBe('proxy');
+      expect(s.waves, s.id).toHaveLength(1);
+      expect(s.waves[0].enemies, s.id).toHaveLength(6);
+      expect(s.sourceProfileId, s.id).toMatch(/^falsegod:/);
+    }
+    const falsegods = falsegodsAll.filter((s) => !s.proxy);
     expect(falsegods).toHaveLength(10);
     expect(new Set(falsegods.map((s) => s.name))).toEqual(new Set(reference.falseGods.map((f) => f.name)));
     for (const s of falsegods) {
@@ -1091,8 +1113,30 @@ describe('scenario library', () => {
   });
 
   it('realm family six-stacks and representative packs use legal data-backed real creatures', () => {
-    const realm = byCat('realm');
+    const realmAll = byCat('realm');
     const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '');
+    expect(realmAll).toHaveLength(296);
+    const realmProxies = realmAll.filter((s) => s.id.startsWith('realm:proxy:'));
+    expect(realmProxies).toHaveLength(180);
+    for (const s of realmProxies) {
+      expect(s.statsPolicy, s.id).toBe('proxy');
+      expect(s.confidence, s.id).toBe('proxy');
+      expect(s.proxy, s.id).toBe(true);
+      expect(s.proxyKind, s.id).toBe('realm-rd-band-pack');
+      expect(s.realmDepth!, s.id).toBeGreaterThanOrEqual(100);
+      expect(s.realmDepth!, s.id).toBeLessThanOrEqual(239);
+      expect(s.waves, s.id).toHaveLength(1);
+      const cids = s.waves[0].enemies.map((e) => e.creatureId!);
+      expect(cids, s.id).toHaveLength(6);
+      expect(new Set(cids).size, s.id).toBe(6);
+      for (const cid of cids) {
+        const c = creatureById.get(cid);
+        expect(c?.hasStats, `${s.id}:${cid}`).toBe(true);
+        expect(c?.baseStats, `${s.id}:${cid}`).toBeTruthy();
+        expect(c!.acquisition.some((a) => a.kind === 'realm' && a.location === s.realm), `${s.id}:${cid}`).toBe(true);
+      }
+    }
+    const realm = realmAll.filter((s) => !s.id.startsWith('realm:proxy:'));
     expect(realm).toHaveLength(116);
     const families = realm.filter((s) => s.id.startsWith('realm:family:'));
     expect(new Set(families.map((s) => s.id))).toEqual(new Set([

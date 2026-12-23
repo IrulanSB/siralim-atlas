@@ -1,13 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { AppData, Build, DataIndexes } from '../../lib/types';
+import { SETTINGS_SECTIONS, settingsSectionPath } from '../settings/settingsSections';
 import {
+  PALETTE_SCOPES,
+  PREVIEW_PER_GROUP,
+  TYPE_LABELS,
   buildCommandIndex,
+  buildToolRoute,
+  cycleScope,
+  cycleTypeTab,
   codexEntryUrl,
   codexReferenceSearchUrl,
+  detectModKey,
+  formatShortcut,
   searchCommandIndex,
   snippetAroundMatch,
-  PALETTE_GROUP_LIMIT,
-  RECENT_BUILDS_LIMIT,
+  type PaletteItem,
+  type TypeTab,
 } from './commandSearch';
 
 function makeBuild(id: string, name: string, patch: Partial<Build> = {}): Build {
@@ -96,41 +105,181 @@ function makeFixture() {
   return { data, index, builds };
 }
 
+function labels(items: readonly PaletteItem[]): string[] {
+  return items.map((item) => item.label);
+}
+
 describe('command palette index + search', () => {
-  it('empty query returns Jump-to pages, all commands and up to four recent builds', () => {
+  it('exposes the four top-level scopes Go / Builds / Codex / Actions', () => {
+    expect(PALETTE_SCOPES.map((s) => s.label)).toEqual(['Go', 'Builds', 'Codex', 'Actions']);
+  });
+
+  it('empty Go query returns places, build tools, actions, Settings sections and data tools', () => {
     const { data, index, builds } = makeFixture();
     const idx = buildCommandIndex(data, index, builds);
     const result = searchCommandIndex(idx, '   ');
-    expect(result.groups.map((g) => g.id)).toEqual(['pages', 'commands', 'builds']);
 
-    const pages = result.groups[0];
-    expect(pages.label).toBe('Jump to');
-    expect(pages.items.map((i) => i.label)).toEqual(['Builds', 'Compare', 'Codex']);
-    expect(pages.items.map((i) => i.action)).toEqual([
+    expect(result.scope).toBe('go');
+    expect(result.hasQuery).toBe(false);
+    expect(result.type).toBe('all');
+    expect(result.groups.map((g) => g.id)).toEqual(['places', 'tools', 'actions', 'settings', 'data-tools']);
+    expect(result.groups.every((g) => g.preview === false)).toBe(true);
+
+    const places = result.groups[0];
+    expect(places.label).toBe('Places');
+    expect(labels(places.items)).toEqual(['Builds', 'Compare', 'Codex', 'Data', 'Tutorial', 'Settings']);
+    expect(places.items.map((i) => i.action)).toEqual([
       { type: 'navigate', to: '/' },
       { type: 'navigate', to: '/compare' },
       { type: 'navigate', to: '/codex' },
+      { type: 'navigate', to: '/codex?tab=data' },
+      { type: 'navigate', to: '/tutorial' },
+      { type: 'navigate', to: '/settings' },
     ]);
 
-    const commands = result.groups[1];
-    expect(commands.items.map((i) => i.label)).toEqual(['New build', 'Import build', 'Open settings', 'Export backup']);
-    expect(commands.items.find((i) => i.label === 'New build')?.action).toEqual({ type: 'new-build' });
-    expect(commands.items.find((i) => i.label === 'Import build')?.action).toEqual({ type: 'navigate', to: '/?import=1' });
-    const settings = commands.items.find((i) => i.label === 'Open settings');
-    expect(settings?.action).toEqual({ type: 'open-settings' });
-    expect(settings?.shortcut).toEqual(['Ctrl', ',']);
-    expect(commands.items.find((i) => i.label === 'Export backup')?.action).toEqual({ type: 'export-backup' });
+    const tools = result.groups[1];
+    expect(tools.label).toBe('Build tools');
+    expect(labels(tools.items)).toEqual(['Numbers', 'Optimize', 'Upgrade', 'Playbook', 'Compare', 'Share', 'Submit']);
+    expect(tools.items.every((i) => i.action.type === 'build-tool' && i.action.buildId === null)).toBe(true);
+    expect(tools.items.every((i) => i.hint === 'Pick a build')).toBe(true);
 
-    const recent = result.groups[2];
-    expect(recent.label).toBe('Recent builds');
-    expect(recent.items).toHaveLength(RECENT_BUILDS_LIMIT);
-    expect(recent.items.map((i) => i.label)).toEqual(['Hell Knight Bruiser', 'Third Build', 'Fourth Build', 'Fifth Build']);
-    expect(recent.total).toBe(6);
-    expect(recent.more).toBe(2);
-    expect(result.flat).toHaveLength(pages.items.length + commands.items.length + recent.items.length);
+    const actions = result.groups[2];
+    expect(actions.label).toBe('Actions');
+    expect(labels(actions.items)).toEqual(['New build', 'Import build', 'Submit build', 'Export backup', 'Open settings', 'Check updates']);
+    expect(actions.items.find((i) => i.label === 'New build')?.action).toEqual({ type: 'new-build' });
+    expect(actions.items.find((i) => i.label === 'Import build')?.action).toEqual({ type: 'navigate', to: '/?import=1' });
+    expect(actions.items.find((i) => i.label === 'Submit build')?.action).toEqual({ type: 'build-tool', tool: 'submit', buildId: null });
+    expect(actions.items.find((i) => i.label === 'Export backup')?.action).toEqual({ type: 'export-backup' });
+    expect(actions.items.find((i) => i.label === 'Open settings')?.action).toEqual({ type: 'navigate', to: '/settings' });
+    expect(actions.items.find((i) => i.label === 'Open settings')?.shortcut).toEqual(['Mod', ',']);
+    expect(actions.items.find((i) => i.label === 'Check updates')?.action).toEqual({ type: 'check-updates' });
+
+    // Settings sections come from the canonical Settings hub list and land on ?section=<id>.
+    const settingsGroup = result.groups[3];
+    expect(settingsGroup.label).toBe('Settings');
+    expect(labels(settingsGroup.items)).toEqual(SETTINGS_SECTIONS.map((section) => section.label));
+    for (const section of SETTINGS_SECTIONS) {
+      const item = settingsGroup.items.find((i) => i.id === `setting:${section.id}`);
+      expect(item?.action).toEqual({ type: 'navigate', to: `/settings?section=${section.id}` });
+      expect(settingsSectionPath(section.id)).toBe(`/settings?section=${section.id}`);
+    }
+
+    // Data tools index the clearable storage groups + caches and land on Storage & backup.
+    const dataTools = result.groups[4];
+    expect(dataTools.label).toBe('Data tools');
+    expect(labels(dataTools.items)).toEqual([
+      'Codex favorites & recents',
+      'Picker recents',
+      'Optimizer presets, config & results',
+      'Playbook progress, defaults & overrides',
+      'Advisor dismissals & prefs',
+      'Compare saved picks & sets',
+      'Submission drafts & receipts',
+      'Cached sprite images',
+      'Storage breakdown',
+    ]);
+    expect(dataTools.items.every((i) => i.action.type === 'navigate' && i.action.to === settingsSectionPath('storage'))).toBe(true);
+
+    // Typed result tabs carry exact counts and All = total.
+    const total = places.total + tools.total + actions.total + settingsGroup.total + dataTools.total;
+    expect(result.totalMatches).toBe(total);
+    expect(result.typeTabs).toEqual([
+      { id: 'all', label: 'All', count: total },
+      { id: 'places', label: 'Places', count: 6 },
+      { id: 'tools', label: 'Tools', count: 7 },
+      { id: 'actions', label: 'Actions', count: 6 },
+      { id: 'settings', label: 'Settings', count: SETTINGS_SECTIONS.length },
+      { id: 'data-tools', label: 'Data tools', count: 9 },
+    ]);
+    expect(result.flat).toHaveLength(total);
+    expect(result.shownMatches).toBe(total);
+    // No dead "+N more" rows at rest.
+    expect(JSON.stringify(result)).not.toContain('+');
   });
 
-  it('"hell knight" ranks the saved build and never indexes Atlas guides', () => {
+  it('filters the Go inventory by typed tab and falls back to All for absent types', () => {
+    const { data, index, builds } = makeFixture();
+    const idx = buildCommandIndex(data, index, builds);
+    const full = searchCommandIndex(idx, '');
+    const settingsOnly = searchCommandIndex(idx, '', { scope: 'go', type: 'settings' });
+    expect(settingsOnly.type).toBe('settings');
+    expect(settingsOnly.groups.map((g) => g.id)).toEqual(['settings']);
+    expect(settingsOnly.groups[0].items).toHaveLength(SETTINGS_SECTIONS.length);
+    // Counts stay scope-wide while the active tab narrows the list.
+    expect(settingsOnly.totalMatches).toBe(full.totalMatches);
+    expect(settingsOnly.typeTabs[0].count).toBe(full.totalMatches);
+
+    const fallback = searchCommandIndex(idx, '', { scope: 'go', type: 'creatures' });
+    expect(fallback.type).toBe('all');
+    expect(fallback.groups.map((g) => g.id)).toEqual(['places', 'tools', 'actions', 'settings', 'data-tools']);
+  });
+
+  it('resolves recent-use history into a Recents group and drops stale ids', () => {
+    const { data, index, builds } = makeFixture();
+    const idx = buildCommandIndex(data, index, builds, {
+      recentIds: ['build:build_hell', 'tool:optimize', 'deleted:item', 'place:codex', 'tool:optimize'],
+    });
+    expect(idx.recentIds).toEqual(['build:build_hell', 'tool:optimize', 'place:codex']);
+    expect(labels(idx.recentItems)).toEqual(['Hell Knight Bruiser', 'Optimize', 'Codex']);
+
+    const result = searchCommandIndex(idx, '');
+    expect(result.groups.map((g) => g.id)).toEqual(['places', 'tools', 'recents', 'actions', 'settings', 'data-tools']);
+    const recents = result.groups.find((g) => g.id === 'recents');
+    expect(recents?.label).toBe('Recents');
+    expect(recents?.total).toBe(3);
+    expect(labels(recents?.items ?? [])).toEqual(['Hell Knight Bruiser', 'Optimize', 'Codex']);
+    expect(result.typeTabs[result.typeTabs.length - 1]).toEqual({ id: 'recents', label: 'Recents', count: 3 });
+
+    const onlyRecents = searchCommandIndex(idx, '', { scope: 'go', type: 'recents' });
+    expect(onlyRecents.type).toBe('recents');
+    expect(onlyRecents.groups.map((g) => g.id)).toEqual(['recents']);
+    expect(onlyRecents.flat.map((i) => i.label)).toEqual(['Hell Knight Bruiser', 'Optimize', 'Codex']);
+  });
+
+  it('targets the open build for current-build tools and falls back to the picker otherwise', () => {
+    const { data, index, builds } = makeFixture();
+    const inBuild = buildCommandIndex(data, index, builds, {
+      currentBuildId: 'build_hell',
+      currentBuildName: 'Hell Knight Bruiser',
+    });
+    expect(inBuild.currentBuildId).toBe('build_hell');
+    const tools = inBuild.entries.tools.map((e) => e.item);
+    expect(tools.every((i) => i.hint === 'This build')).toBe(true);
+    for (const item of tools) {
+      expect(item.action.type).toBe('build-tool');
+      if (item.action.type === 'build-tool') expect(item.action.buildId).toBe('build_hell');
+    }
+    const submitAction = inBuild.entries.actions.find((e) => e.item.id === 'action:submit-build')?.item;
+    expect(submitAction?.action).toEqual({ type: 'build-tool', tool: 'submit', buildId: 'build_hell' });
+    expect(submitAction?.hint).toBe('This build');
+    // Switching context rebuilds tools for the other build / no build.
+    const other = buildCommandIndex(data, index, builds, { currentBuildId: 'build_3', currentBuildName: 'Third Build' });
+    const optimize = other.entries.tools.find((e) => e.item.id === 'tool:optimize')?.item;
+    expect(optimize?.action).toEqual({ type: 'build-tool', tool: 'optimize', buildId: 'build_3' });
+
+    // Inside a build, typing a tool name ranks the open-build tool above Settings/place look-alikes.
+    const inBuildOptimize = searchCommandIndex(inBuild, 'optimize');
+    expect(inBuildOptimize.groups[0].id).toBe('tools');
+    expect(inBuildOptimize.groups[0].items[0].label).toBe('Optimize');
+    expect(inBuildOptimize.groups[0].items[0].hint).toBe('This build');
+    expect(inBuildOptimize.flat[0].action).toEqual({ type: 'build-tool', tool: 'optimize', buildId: 'build_hell' });
+    // Without an open build the same query still finds the tool, just not boosted.
+    const noBuildOptimize = searchCommandIndex(buildCommandIndex(data, index, builds), 'optimize');
+    expect(noBuildOptimize.groups.some((g) => g.id === 'tools' && g.items.some((i) => i.label === 'Optimize'))).toBe(true);
+  });
+
+  it('buildToolRoute maps tools to build routes (Share is modal-only)', () => {
+    expect(buildToolRoute('numbers', 'build_hell')).toBe('/build/build_hell/numbers');
+    expect(buildToolRoute('optimize', 'build_hell')).toBe('/build/build_hell/optimize');
+    expect(buildToolRoute('upgrade', 'build_hell')).toBe('/build/build_hell/upgrade');
+    expect(buildToolRoute('playbook', 'build_hell')).toBe('/build/build_hell/playbook');
+    expect(buildToolRoute('compare', 'build_hell')).toBe('/build/build_hell/compare');
+    expect(buildToolRoute('submit', 'build_hell')).toBe('/build/build_hell/submit');
+    expect(buildToolRoute('share', 'build_hell')).toBeNull();
+    expect(buildToolRoute('numbers', 'a b')).toBe('/build/a%20b/numbers');
+  });
+
+  it('"hell knight" ranks the saved build in Go and narrows cleanly in Builds + Codex scopes', () => {
     const { data, index, builds } = makeFixture();
     const idx = buildCommandIndex(data, index, builds);
     const result = searchCommandIndex(idx, 'hell knight');
@@ -139,33 +288,64 @@ describe('command palette index + search', () => {
     expect(buildsGroup?.label).toBe('Saved builds');
     expect(buildsGroup?.items[0].label).toBe('Hell Knight Bruiser');
     expect(buildsGroup?.items[0].action).toEqual({ type: 'navigate', to: '/build/build_hell' });
+    expect(buildsGroup?.items[0].hint).toBe('Edit');
     expect(buildsGroup?.items[0].sublabel).toBe('Hell Knight · 1/6 slots · Local build');
     expect(buildsGroup?.items[0].icon).toEqual({ type: 'game', kind: 'spec', id: 'spec:hell-knight' });
 
     expect(result.groups.some((g) => (g.id as string) === 'guides')).toBe(false);
     expect(result.flat.some((i) => i.action.type === 'navigate' && i.action.to.startsWith('/guides'))).toBe(false);
 
-    // Creature + perk also match by name/spec.
     expect(result.groups.find((g) => g.id === 'creatures')?.items[0].label).toBe('Hell Knight');
     expect(result.groups.find((g) => g.id === 'perks')?.items[0].label).toBe('Hellbent');
-    // Other builds without the terms are excluded.
+    expect(result.typeTabs.map((t) => t.id)).toEqual(['all', 'builds', 'creatures', 'perks']);
     expect(buildsGroup?.items.map((i) => i.label)).not.toContain('Old Fire Team');
+
+    // Builds scope searches only saved builds + build tools. "Shared Copy" matches through its
+    // shared origin name ("Shared Hell Knight").
+    const buildsScope = searchCommandIndex(idx, 'hell knight', { scope: 'builds' });
+    expect(buildsScope.groups.map((g) => g.id)).toEqual(['builds']);
+    expect(labels(buildsScope.groups[0].items)).toEqual(['Hell Knight Bruiser', 'Shared Copy']);
+    expect(buildsScope.totalMatches).toBe(2);
+    expect(buildsScope.typeTabs).toEqual([
+      { id: 'all', label: 'All', count: 2 },
+      { id: 'builds', label: 'Builds', count: 2 },
+    ]);
+
+    // Codex scope searches only Codex entities (groups are ordered by best match score).
+    const codexScope = searchCommandIndex(idx, 'hell knight', { scope: 'codex' });
+    expect(codexScope.groups.map((g) => g.id).slice().sort()).toEqual(['creatures', 'perks']);
+    expect(codexScope.totalMatches).toBe(2);
+    expect(codexScope.typeTabs).toEqual([
+      { id: 'all', label: 'All', count: 2 },
+      { id: 'creatures', label: 'Creatures', count: 1 },
+      { id: 'perks', label: 'Perks', count: 1 },
+    ]);
   });
 
-  it('"burning" returns statuses, traits, creatures and spells with the right URLs + icons', () => {
+  it('"burning" returns typed tabs with exact counts and deep links across Codex types', () => {
     const { data, index, builds } = makeFixture();
     const idx = buildCommandIndex(data, index, builds);
-    const result = searchCommandIndex(idx, 'burning');
-    const byId = (id: string) => result.groups.find((g) => g.id === id);
+    const codex = searchCommandIndex(idx, 'burning', { scope: 'codex' });
+    const byId = (id: string) => codex.groups.find((g) => g.id === id);
 
-    // Status: exact name match ranks first in its group and links to filtered reference.
+    expect(codex.typeTabs).toEqual([
+      { id: 'all', label: 'All', count: 7 },
+      { id: 'creatures', label: 'Creatures', count: 1 },
+      { id: 'traits', label: 'Traits', count: 2 },
+      { id: 'spells', label: 'Spells', count: 1 },
+      { id: 'relics', label: 'Relics', count: 1 },
+      { id: 'perks', label: 'Perks', count: 1 },
+      { id: 'statuses', label: 'Statuses', count: 1 },
+    ]);
+
+    // Status: exact name match links to filtered reference.
     const statuses = byId('statuses');
     expect(statuses?.items[0].label).toBe('Burning');
     expect(statuses?.items[0].action).toEqual({ type: 'navigate', to: '/codex?tab=reference&q=Burning' });
     expect(statuses?.items[0].icon).toEqual({ type: 'game', kind: 'status', id: 'debuff:burning' });
     expect(statuses?.items[0].sublabel).toBe('Debuff · reference');
 
-    // Creature matched through trait text: sublabel becomes a highlighted snippet from the trait text.
+    // Creature matched through trait text: sublabel becomes a highlighted snippet.
     const creatures = byId('creatures');
     expect(creatures?.items[0].label).toBe('Hell Knight');
     expect(creatures?.items[0].sublabel).toContain('Burning');
@@ -186,7 +366,7 @@ describe('command palette index + search', () => {
     expect(traits?.items[1].sublabel).toContain('Burning');
     expect(traits?.items[0].icon).toEqual({ type: 'game', kind: 'class', id: 'Chaos' });
 
-    // Spells: text-only match.
+    // Spell text-only match.
     const spells = byId('spells');
     expect(spells?.items[0].label).toBe('Fireball');
     expect(spells?.items[0].sublabel).toContain('Burning');
@@ -195,19 +375,24 @@ describe('command palette index + search', () => {
       to: '/codex?tab=spells&entryTab=spells&entry=spell%3Afireball',
     });
 
-    // Relic name match; no Atlas guide group is indexed.
-    expect(byId('guides')).toBeUndefined();
+    // Relic name match, perk text match.
     expect(byId('relics')?.items[0].label).toBe('Burning Crown');
     expect(byId('relics')?.items[0].action).toEqual({
       type: 'navigate',
       to: '/codex?tab=relics&entryTab=relics&entry=relic%3Aburning-crown',
     });
-
-    // Perks text match too.
     expect(byId('perks')?.items[0].label).toBe('Hellbent');
+
+    // Go scope adds the saved build whose notes mention Burning.
+    const go = searchCommandIndex(idx, 'burning');
+    expect(go.groups.find((g) => g.id === 'builds')?.items[0].sublabel).toContain('Burning');
+    expect(go.typeTabs.map((t) => t.id)).toEqual([
+      'all', 'builds', 'creatures', 'traits', 'spells', 'relics', 'perks', 'statuses',
+    ]);
+    expect(go.totalMatches).toBe(8);
   });
 
-  it('caps each group at the limit and reports +N more', () => {
+  it('caps All previews with a real "Show all" row and renders every match in the typed tab', () => {
     const { data, index, builds } = makeFixture();
     const many = Array.from({ length: 9 }, (_, i) => ({
       id: `trait:fire-${i}`,
@@ -219,47 +404,191 @@ describe('command palette index + search', () => {
     }));
     const dataMany = { ...data, traits: [...data.traits, ...many] } as unknown as AppData;
     const idx = buildCommandIndex(dataMany, index, builds);
-    const result = searchCommandIndex(idx, 'fire trait');
-    const traits = result.groups.find((g) => g.id === 'traits');
-    expect(traits?.items).toHaveLength(PALETTE_GROUP_LIMIT);
+
+    const all = searchCommandIndex(idx, 'fire trait');
+    expect(all.totalMatches).toBe(9);
+    const traits = all.groups.find((g) => g.id === 'traits');
     expect(traits?.total).toBe(9);
-    expect(traits?.more).toBe(4);
-    // Flat order matches group/item render order.
-    expect(result.flat.filter((i) => i.group === 'traits')).toHaveLength(PALETTE_GROUP_LIMIT);
+    expect(traits?.preview).toBe(true);
+    expect(traits?.items).toHaveLength(PREVIEW_PER_GROUP + 1);
+    const realItems = traits?.items.filter((i) => !i.isMore) ?? [];
+    expect(realItems).toHaveLength(PREVIEW_PER_GROUP);
+    const more = traits?.items[traits.items.length - 1];
+    expect(more?.isMore).toBe(true);
+    expect(more?.label).toBe('Show all 9 traits');
+    expect(more?.action).toEqual({ type: 'show-type', resultType: 'traits' });
+    expect(more?.hint).toBe('Tab');
+    // No dead "+N more" rows.
+    expect(all.flat.some((i) => /^\+\d+ more/.test(i.label))).toBe(false);
+    expect(all.typeTabs).toEqual([
+      { id: 'all', label: 'All', count: 9 },
+      { id: 'traits', label: 'Traits', count: 9 },
+    ]);
+
+    const typed = searchCommandIndex(idx, 'fire trait', { type: 'traits' });
+    expect(typed.type).toBe('traits');
+    expect(typed.groups).toHaveLength(1);
+    expect(typed.groups[0].id).toBe('traits');
+    expect(typed.groups[0].preview).toBe(false);
+    expect(typed.groups[0].items).toHaveLength(9);
+    expect(typed.groups[0].items.some((i) => i.isMore)).toBe(false);
+    expect(typed.flat).toHaveLength(9);
+    expect(typed.totalMatches).toBe(9);
+    expect(typed.shownMatches).toBe(9);
+    // Type tabs keep the scope-wide counts while the active tab narrows the list.
+    expect(typed.typeTabs).toEqual(all.typeTabs);
+
+    // An absent requested type falls back to All.
+    const fallback = searchCommandIndex(idx, 'fire trait', { type: 'creatures' });
+    expect(fallback.type).toBe('all');
+    expect(fallback.groups).toHaveLength(1);
+    expect(fallback.groups[0].preview).toBe(true);
   });
 
-  it('returns no groups for a query with no matches', () => {
+  it('Builds and Actions scopes return curated inventories with typed tabs', () => {
+    const { data, index, builds } = makeFixture();
+    const idx = buildCommandIndex(data, index, builds);
+
+    const buildsScope = searchCommandIndex(idx, '', { scope: 'builds' });
+    expect(buildsScope.groups.map((g) => g.id)).toEqual(['builds', 'tools']);
+    expect(labels(buildsScope.groups[0].items)).toEqual([
+      'Hell Knight Bruiser', 'Third Build', 'Fourth Build', 'Fifth Build', 'Shared Copy', 'Old Fire Team',
+    ]);
+    expect(buildsScope.groups[0].label).toBe('Saved builds');
+    expect(buildsScope.typeTabs).toEqual([
+      { id: 'all', label: 'All', count: 13 },
+      { id: 'builds', label: 'Builds', count: 6 },
+      { id: 'tools', label: 'Tools', count: 7 },
+    ]);
+
+    const actionsScope = searchCommandIndex(idx, '', { scope: 'actions' });
+    expect(actionsScope.groups.map((g) => g.id)).toEqual(['actions', 'tools']);
+    expect(labels(actionsScope.groups[0].items)).toEqual(['New build', 'Import build', 'Submit build', 'Export backup', 'Open settings', 'Check updates']);
+    expect(actionsScope.typeTabs).toEqual([
+      { id: 'all', label: 'All', count: 13 },
+      { id: 'actions', label: 'Actions', count: 6 },
+      { id: 'tools', label: 'Tools', count: 7 },
+    ]);
+    expect(searchCommandIndex(idx, 'numbers', { scope: 'actions' }).groups.map((g) => g.id)).toEqual(['tools']);
+    expect(searchCommandIndex(idx, 'update', { scope: 'actions' }).groups[0].items[0].label).toBe('Check updates');
+  });
+
+  it('Codex tab shows no counts or rows until a query is typed', () => {
+    const { data, index, builds } = makeFixture();
+    const idx = buildCommandIndex(data, index, builds);
+    const empty = searchCommandIndex(idx, '', { scope: 'codex' });
+    expect(empty.hasQuery).toBe(false);
+    expect(empty.groups).toEqual([]);
+    expect(empty.flat).toEqual([]);
+    expect(empty.typeTabs).toEqual([]);
+    expect(empty.totalMatches).toBe(0);
+    // Punctuation-only queries behave like an empty query instead of matching everything.
+    const punctuation = searchCommandIndex(idx, '!!!', { scope: 'codex' });
+    expect(punctuation.hasQuery).toBe(false);
+    expect(punctuation.groups).toEqual([]);
+  });
+
+  it('searches Settings sections, data tools and actions by keyword', () => {
+    const { data, index, builds } = makeFixture();
+    const idx = buildCommandIndex(data, index, builds);
+
+    const storage = searchCommandIndex(idx, 'storage backup');
+    const dataTools = storage.groups.find((g) => g.id === 'data-tools');
+    expect(dataTools?.items.map((i) => i.label)).toContain('Storage breakdown');
+    expect(dataTools?.items.find((i) => i.label === 'Storage breakdown')?.action).toEqual({
+      type: 'navigate',
+      to: settingsSectionPath('storage'),
+    });
+    expect(storage.groups.find((g) => g.id === 'settings')?.items[0].id).toBe('setting:storage');
+
+    const sprite = searchCommandIndex(idx, 'sprite cache');
+    expect(sprite.groups.find((g) => g.id === 'data-tools')?.items[0].label).toBe('Cached sprite images');
+
+    const sim = searchCommandIndex(idx, 'sim replay');
+    expect(sim.groups.find((g) => g.id === 'settings')?.items[0].label).toBe('Sim & replay');
+    expect(sim.groups.find((g) => g.id === 'settings')?.items[0].action).toEqual({
+      type: 'navigate',
+      to: `${settingsSectionPath('sim')}`,
+    });
+
+    const openSettings = searchCommandIndex(idx, 'open settings');
+    expect(openSettings.groups.find((g) => g.id === 'actions')?.items[0].label).toBe('Open settings');
+    expect(openSettings.groups.find((g) => g.id === 'actions')?.items[0].action).toEqual({ type: 'navigate', to: '/settings' });
+
+    const updates = searchCommandIndex(idx, 'check updates', { scope: 'actions' });
+    expect(updates.groups[0].items[0].label).toBe('Check updates');
+    expect(updates.groups[0].items[0].action).toEqual({ type: 'check-updates' });
+
+    const submit = searchCommandIndex(idx, 'submit build', { scope: 'actions' });
+    expect(submit.groups.find((g) => g.id === 'actions')?.items[0].label).toBe('Submit build');
+    expect(submit.groups.find((g) => g.id === 'actions')?.items[0].action).toEqual({
+      type: 'build-tool',
+      tool: 'submit',
+      buildId: null,
+    });
+  });
+
+  it('strict typed search keeps an empty type (build picker) instead of falling back to All', () => {
+    const { data, index, builds } = makeFixture();
+    const idx = buildCommandIndex(data, index, builds);
+    const strict = searchCommandIndex(idx, 'numbers', { scope: 'builds', type: 'builds', strict: true });
+    expect(strict.type).toBe('builds');
+    expect(strict.groups).toEqual([]);
+    expect(strict.flat).toEqual([]);
+
+    const emptyIndex = buildCommandIndex(data, index, []);
+    const strictEmpty = searchCommandIndex(emptyIndex, '', { scope: 'builds', type: 'builds', strict: true });
+    expect(strictEmpty.type).toBe('builds');
+    expect(strictEmpty.groups).toEqual([]);
+    expect(strictEmpty.flat).toEqual([]);
+    // Without strict, the normal Builds tab still shows the tools inventory.
+    const normalEmpty = searchCommandIndex(emptyIndex, '', { scope: 'builds' });
+    expect(normalEmpty.type).toBe('all');
+    expect(normalEmpty.groups.map((g) => g.id)).toEqual(['tools']);
+  });
+
+  it('falls back to All when the requested type has no matches in a normal scope', () => {
+    const { data, index, builds } = makeFixture();
+    const idx = buildCommandIndex(data, index, builds);
+    const fallback = searchCommandIndex(idx, 'hell knight', { type: 'spells' });
+    expect(fallback.type).toBe('all');
+    expect(fallback.groups.length).toBeGreaterThan(0);
+    expect(fallback.groups.every((g) => g.id !== 'spells')).toBe(true);
+  });
+
+  it('returns an empty result for a query with no matches', () => {
     const { data, index, builds } = makeFixture();
     const idx = buildCommandIndex(data, index, builds);
     const result = searchCommandIndex(idx, 'zzzznomatch');
+    expect(result.hasQuery).toBe(true);
     expect(result.groups).toEqual([]);
     expect(result.flat).toEqual([]);
+    expect(result.typeTabs).toEqual([]);
     expect(result.totalMatches).toBe(0);
+    expect(result.shownMatches).toBe(0);
   });
 
   it('describes build origins from shared builds and local builds', () => {
     const { data, index, builds } = makeFixture();
     const idx = buildCommandIndex(data, index, builds);
-    const old = idx.builds.find((e) => e.item.id === 'build:build_old');
+    const old = idx.entries.builds.find((e) => e.item.id === 'build:build_old');
     expect(old?.item.sublabel).toBe('No specialization · 0/6 slots · Local build');
-    const shared = idx.builds.find((e) => e.item.id === 'build:build_shared');
+    const shared = idx.entries.builds.find((e) => e.item.id === 'build:build_shared');
     expect(shared?.item.sublabel).toBe('No specialization · 0/6 slots · Shared: Shared Hell Knight');
   });
 
   it('matches build notes through the detail snippet and finds builds by party creature/fusion name', () => {
     const { data, index, builds } = makeFixture();
     const idx = buildCommandIndex(data, index, builds);
-    // "synergy" only appears in the Hell Knight build notes.
-    const byNotes = searchCommandIndex(idx, 'synergy');
+    const byNotes = searchCommandIndex(idx, 'synergy', { scope: 'builds' });
     const buildGroup = byNotes.groups.find((g) => g.id === 'builds');
     expect(buildGroup?.items[0].label).toBe('Hell Knight Bruiser');
     expect(buildGroup?.items[0].sublabel).toContain('synergy');
-    // Fusion creature name "Fire Imp" finds the build that fuses it.
-    const byFusion = searchCommandIndex(idx, 'fire imp');
+    const byFusion = searchCommandIndex(idx, 'fire imp', { scope: 'builds' });
     expect(byFusion.groups.find((g) => g.id === 'builds')?.items[0].label).toBe('Hell Knight Bruiser');
   });
 
-  it('returns the perk and relic deep links with encoded Codex params', () => {
+  it('returns perk and relic deep links with encoded Codex params', () => {
     const { data, index, builds } = makeFixture();
     const idx = buildCommandIndex(data, index, builds);
     const perks = searchCommandIndex(idx, 'hellbent').groups.find((g) => g.id === 'perks');
@@ -271,6 +600,49 @@ describe('command palette index + search', () => {
     const relics = searchCommandIndex(idx, 'impenetrable').groups.find((g) => g.id === 'relics');
     expect(relics?.items[0].label).toBe('5740-NG');
     expect(relics?.items[0].icon).toEqual({ type: 'game', kind: 'relic', id: 'relic:5740-ng' });
+  });
+});
+
+describe('keyboard + platform helpers', () => {
+  it('cycles type tabs both ways and wraps', () => {
+    const tabs: TypeTab[] = [
+      { id: 'all', label: 'All', count: 12 },
+      { id: 'builds', label: 'Builds', count: 2 },
+      { id: 'creatures', label: 'Creatures', count: 10 },
+    ];
+    expect(cycleTypeTab(tabs, 'all', 1)).toBe('builds');
+    expect(cycleTypeTab(tabs, 'builds', 1)).toBe('creatures');
+    expect(cycleTypeTab(tabs, 'creatures', 1)).toBe('all');
+    expect(cycleTypeTab(tabs, 'all', -1)).toBe('creatures');
+    expect(cycleTypeTab(tabs, 'creatures', -1)).toBe('builds');
+    expect(cycleTypeTab(tabs, 'traits', 1)).toBe('all');
+    expect(cycleTypeTab(tabs, 'traits', -1)).toBe('creatures');
+    expect(cycleTypeTab([], 'all', 1)).toBe('all');
+  });
+
+  it('cycles scopes forward and backward', () => {
+    expect(cycleScope('go', 1)).toBe('builds');
+    expect(cycleScope('builds', 1)).toBe('codex');
+    expect(cycleScope('codex', 1)).toBe('actions');
+    expect(cycleScope('actions', 1)).toBe('go');
+    expect(cycleScope('go', -1)).toBe('actions');
+  });
+
+  it('detects the OS modifier key and formats shortcut hints', () => {
+    expect(detectModKey('MacIntel', 'Mozilla/5.0')).toBe('⌘');
+    expect(detectModKey('', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)')).toBe('⌘');
+    expect(detectModKey('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('Ctrl');
+    expect(detectModKey('Linux x86_64', 'Mozilla/5.0 (X11; Linux x86_64)')).toBe('Ctrl');
+    expect(formatShortcut(['Mod', ','], '⌘')).toEqual(['⌘', ',']);
+    expect(formatShortcut(['Mod', ','], 'Ctrl')).toEqual(['Ctrl', ',']);
+    expect(formatShortcut(['Tab'], 'Ctrl')).toEqual(['Tab']);
+  });
+
+  it('labels every group type', () => {
+    expect(TYPE_LABELS.builds).toBe('Builds');
+    expect(TYPE_LABELS.creatures).toBe('Creatures');
+    expect(TYPE_LABELS['data-tools']).toBe('Data tools');
+    expect(TYPE_LABELS.recents).toBe('Recents');
   });
 });
 

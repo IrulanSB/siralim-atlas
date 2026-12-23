@@ -183,7 +183,21 @@ export function normalizeSimOptions(input: unknown): SimOptions {
     realmDepth: clampInt(obj.realmDepth, DEFAULT_SIM_OPTIONS.realmDepth, 1, 99999),
     enemyLevel: normalizeOptionalLevel(obj.enemyLevel),
     encounter: normalizeSimEncounter(obj.encounter),
+    difficulty: clampInt(obj.difficulty, DEFAULT_SIM_OPTIONS.difficulty ?? 0, 0, 10),
+    instability: clampInt(obj.instability, DEFAULT_SIM_OPTIONS.instability ?? 0, 0, 5),
+    objective: obj.objective === 'no-loss' || obj.objective === 'survival' ? obj.objective : 'clear',
+    survivalTurns: clampInt(obj.survivalTurns, DEFAULT_SIM_OPTIONS.survivalTurns ?? 5, 1, 20),
   };
+}
+
+/** Settings/Run override helper: merge overrides into a copy and normalize everything. */
+export function withSimOverrides(
+  options: SimOptions,
+  overrides: Partial<Pick<SimOptions,
+    'level' | 'horizon' | 'gearMode' | 'realmDepth' | 'enemyLevel' | 'difficulty' | 'instability' | 'objective' | 'survivalTurns'
+  >>,
+): SimOptions {
+  return normalizeSimOptions({ ...options, ...overrides });
 }
 
 function readStoredJson(storage: StorageLike, key: string): unknown | undefined {

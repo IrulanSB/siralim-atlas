@@ -1,8 +1,15 @@
 import type { AppData, DataIndexes, ScenarioDef as DataScenarioDef } from '../types';
 import { GATE_ALLY_LEVEL, gateEnemyLevel } from './assumptions';
+import {
+  type DifficultyApplication, normalizeDifficultySetting, resolveDifficultyApplication,
+} from './difficulty';
+import {
+  type InstabilityMetadata, normalizeInstabilityLevel, resolveInstabilityMetadata,
+} from './instability';
+import { normalizeObjectiveMode, normalizeSurvivalTurns, objectiveLabel } from './objectives';
 import { normalizeSimEncounter } from './settings';
 import type {
-  ResolvedScenario, ScenarioEnemySpec, ScenarioObjective, SimEncounter, SimEnemyGem, SimOptions,
+  ResolvedScenario, ScenarioEnemySpec, ScenarioObjective, SimEncounter, SimEnemyGem, SimObjectiveMode, SimOptions,
 } from './types';
 import { DEFAULT_SIM_OPTIONS } from './types';
 
@@ -132,6 +139,64 @@ function dummyWavesCount(waves: ScenarioEnemySpec[][]): { waves: number; enemies
   return { waves: waves.length, enemies: waves.reduce((n, w) => n + w.length, 0) };
 }
 
+interface ResolutionMeta {
+  category?: DataScenarioDef['category'] | null;
+  scenarioId?: string | null;
+  scenarioDifficulty?: number | null;
+  difficultySetting: number;
+  instability: InstabilityMetadata;
+  objectiveMode: SimObjectiveMode;
+  survivalTurns: number;
+  extraWarnings?: string[];
+}
+
+function resolveMeta(options: SimOptions, meta: Omit<ResolutionMeta, 'difficultySetting' | 'instability' | 'objectiveMode' | 'survivalTurns'>): ResolutionMeta {
+  return {
+    ...meta,
+    difficultySetting: normalizeDifficultySetting(options.difficulty),
+    instability: resolveInstabilityMetadata(options.instability),
+    objectiveMode: normalizeObjectiveMode(options.objective),
+    survivalTurns: normalizeSurvivalTurns(options.survivalTurns),
+  };
+}
+
+function difficultyApplicationFor(meta: ResolutionMeta): DifficultyApplication {
+  return resolveDifficultyApplication({
+    setting: meta.difficultySetting,
+    category: meta.category ?? null,
+    scenarioId: meta.scenarioId ?? null,
+    scenarioDifficulty: meta.scenarioDifficulty ?? null,
+  });
+}
+
+function metaWarnings(meta: ResolutionMeta, application: DifficultyApplication): string[] {
+  const warnings: string[] = [];
+  if (meta.difficultySetting > 0 && !application.applicable) {
+    warnings.push(`Difficulty ${meta.difficultySetting} applies to Gate of the Gods D1-D10 only; ignored for this non-Gate scenario.`);
+  }
+  if (meta.instability.level > 0) {
+    warnings.push(`Realm Instability ${meta.instability.level} is not modeled in this snapshot; no Instability modifiers are applied.`);
+  }
+  return warnings;
+}
+
+function metaFields(options: SimOptions, meta: Omit<ResolutionMeta, 'difficultySetting' | 'instability' | 'objectiveMode' | 'survivalTurns'>) {
+  const full = resolveMeta(options, meta);
+  const difficultyApplication = difficultyApplicationFor(full);
+  const warnings = metaWarnings(full, difficultyApplication);
+  return {
+    full,
+    difficultyApplication,
+    warnings,
+    fields: {
+      difficultyApplication,
+      instability: full.instability,
+      objectiveMode: full.objectiveMode,
+      survivalTurns: full.survivalTurns,
+    },
+  };
+}
+
 function dummyResolution(params: {
   id: string;
   name: string;
@@ -142,6 +207,7 @@ function dummyResolution(params: {
   warnings?: string[];
   tags?: string[];
   metadata?: Partial<Pick<ResolvedScenario, 'statsPolicy' | 'confidence' | 'category' | 'group' | 'realm' | 'unmodeled' | 'scenarioDef' | 'profileOnly'>>;
+  metaFields?: Partial<Pick<ResolvedScenario, 'difficultyApplication' | 'instability' | 'objectiveMode' | 'survivalTurns' | 'proxy' | 'proxyKind' | 'schemaFlags'>>;
 }): ResolvedScenario {
   return {
     id: params.id,
@@ -163,6 +229,7 @@ function dummyResolution(params: {
     tags: [...(params.tags ?? ['dummy'])],
     profileOnly: params.metadata?.profileOnly,
     scenarioDef: params.metadata?.scenarioDef,
+    ...(params.metaFields ?? {}),
   };
 }
 
@@ -190,6 +257,7 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
   const scenario = options.scenario;
 
   if (scenario === 'dummy' || scenario == null) {
+    const meta = metaFields(options, { category: null, scenarioId: 'dummy' });
     return dummyResolution({
       id: 'dummy',
       name: 'Training Dummy',
@@ -197,11 +265,14 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
       level,
       realmDepth,
       description: 'Training dummy with no enemy turns; measures damage output over the horizon.',
+      warnings: meta.warnings,
       tags: ['dummy'],
+      metaFields: meta.fields,
     });
   }
 
   if (scenario === 'realm' || scenario === 'boss') {
+    const meta = metaFields(options, { category: null, scenarioId: scenario });
     const enemyLevel = enemyOverride ?? level;
     return {
       id: scenario === 'realm' ? 'legacy-realm' : 'legacy-boss',
@@ -220,14 +291,16 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
       description: scenario === 'realm'
         ? 'Legacy realm preset: six synthetic enemies at the averaged realm stat line.'
         : 'Legacy boss preset: one synthetic benchmark boss with elevated stats.',
-      warnings: [],
+      warnings: meta.warnings,
       unmodeled: [],
       tags: ['legacy', scenario],
       legacyPreset: scenario,
+      ...meta.fields,
     };
   }
 
   if (scenario === 'custom') {
+    const meta = metaFields(options, { category: null, scenarioId: 'custom' });
     const encounter: SimEncounter | null = normalizeSimEncounter((options as Partial<SimOptions>).encounter);
     if (!encounter) {
       return dummyResolution({
@@ -237,8 +310,9 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
         level,
         realmDepth,
         description: 'Fallback training dummy: the custom encounter has no usable enemies.',
-        warnings: ['Custom encounter has no usable enemies; using the training dummy instead.'],
+        warnings: ['Custom encounter has no usable enemies; using the training dummy instead.', ...meta.warnings],
         tags: ['dummy', 'custom', 'fallback'],
+        metaFields: meta.fields,
       });
     }
     const waves = encounter.waves.map((wave) => wave.map(cloneEnemySpec));
@@ -246,7 +320,10 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
     const enemyLevel = enemyOverride ?? level;
     const label = encounter.label?.trim();
     const counts = dummyWavesCount(waves);
-    const warnings = hasProxy ? ['Custom encounter includes proxy stat overrides; those enemy stats are approximations.'] : [];
+    const warnings = [
+      ...(hasProxy ? ['Custom encounter includes proxy stat overrides; those enemy stats are approximations.'] : []),
+      ...meta.warnings,
+    ];
     return {
       id: 'custom',
       name: label || 'Custom encounter',
@@ -265,6 +342,7 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
       warnings,
       unmodeled: [],
       tags: ['custom'],
+      ...meta.fields,
     };
   }
 
@@ -272,6 +350,7 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
     const wantedId = typeof options.scenarioId === 'string' ? options.scenarioId.trim() : '';
     const def = findLibraryScenario(wantedId, data, index);
     if (!def) {
+      const meta = metaFields(options, { category: null, scenarioId: wantedId || null });
       return dummyResolution({
         id: 'fallback-dummy',
         name: 'Training Dummy (fallback)',
@@ -279,13 +358,24 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
         level,
         realmDepth,
         description: 'Fallback training dummy: the selected scenario was not found in the scenario library.',
-        warnings: [`Scenario "${wantedId || '(none)'}" was not found in the scenario library; using the training dummy instead.`],
+        warnings: [`Scenario "${wantedId || '(none)'}" was not found in the scenario library; using the training dummy instead.`, ...meta.warnings],
         tags: ['dummy', 'library', 'fallback'],
+        metaFields: meta.fields,
       });
     }
 
     const defWaves = collectLibraryWaves(def);
     const scenarioRealmDepth = clampRealmDepth(def.realmDepth ?? realmDepth);
+    const meta = metaFields(options, {
+      category: def.category,
+      scenarioId: def.id,
+      scenarioDifficulty: def.difficulty ?? null,
+    });
+    const proxyFields = {
+      ...(def.proxy === true ? { proxy: true } : {}),
+      ...(def.proxyKind ? { proxyKind: def.proxyKind } : {}),
+      ...(def.schemaFlags ? { schemaFlags: def.schemaFlags } : {}),
+    };
     const baseMeta = {
       statsPolicy: def.statsPolicy,
       confidence: def.confidence,
@@ -308,9 +398,10 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
         level,
         realmDepth: scenarioRealmDepth,
         description: def.description,
-        warnings: [`Scenario "${def.name}" is profile-only and cannot be simulated; using the training dummy instead.`],
+        warnings: [`Scenario "${def.name}" is profile-only and cannot be simulated; using the training dummy instead.`, ...meta.warnings],
         tags: [...(def.tags ?? []), 'fallback'],
         metadata: { ...baseMeta, profileOnly: true },
+        metaFields: { ...meta.fields, ...proxyFields },
       });
     }
     if (defWaves.length === 0) {
@@ -321,12 +412,14 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
         level,
         realmDepth: scenarioRealmDepth,
         description: def.description,
-        warnings: [`Scenario "${def.name}" has no modeled enemy waves; using the training dummy instead.`],
+        warnings: [`Scenario "${def.name}" has no modeled enemy waves; using the training dummy instead.`, ...meta.warnings],
         tags: [...(def.tags ?? []), 'fallback'],
         metadata: baseMeta,
+        metaFields: { ...meta.fields, ...proxyFields },
       });
     }
 
+    const diffApp = meta.difficultyApplication;
     const allyLevel = def.allyLevel != null
       ? clampEnemyLevel(def.allyLevel, level)
       : def.category === 'gate'
@@ -335,8 +428,12 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
 
     let enemyLevel: number;
     if (enemyOverride != null) enemyLevel = enemyOverride;
-    else if (def.enemyLevel != null) enemyLevel = clampEnemyLevel(def.enemyLevel, allyLevel);
-    else if (def.category === 'gate') enemyLevel = gateEnemyLevel(def.difficulty);
+    else if (def.category === 'gate') {
+      // Difficulty 1..10 overrides the Gate tier; 0/None keeps the scenario's own tier/table.
+      if (diffApp.isOverride) enemyLevel = gateEnemyLevel(diffApp.tier ?? 1);
+      else if (def.enemyLevel != null) enemyLevel = clampEnemyLevel(def.enemyLevel, allyLevel);
+      else enemyLevel = gateEnemyLevel(def.difficulty);
+    } else if (def.enemyLevel != null) enemyLevel = clampEnemyLevel(def.enemyLevel, allyLevel);
     else enemyLevel = allyLevel;
 
     const warnings: string[] = [];
@@ -346,13 +443,23 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
         if (def.companionPoolSize != null) bits.push(`companions are a representative sample from a ${def.companionPoolSize}-creature pool (no fixed companion roster)`);
         if (def.gateModifiers?.indirectDamageReductionPct != null) bits.push(`${def.gateModifiers.indirectDamageReductionPct}% indirect DR applied to all enemies`);
         if (def.traitName) bits.push(`challenge trait ${def.traitName} modeled on the Gate god proxy`);
+        if (diffApp.isOverride) bits.push(`Difficulty override D${diffApp.tier} (enemy Lv ${enemyLevel})`);
         warnings.push(`Scenario "${def.name}": ${bits.join('; ')}; enemy numbers are approximations.`);
+      } else if (def.proxy === true) {
+        if (def.proxyKind === 'nether-boss-template') {
+          warnings.push(`Scenario "${def.name}" is a labeled proxy Nether Boss template (real creatures in a synthetic class/race roster; core boss uses benchmark isBoss multipliers); numbers are approximations.`);
+        } else if (def.proxyKind === 'false-god-template') {
+          warnings.push(`Scenario "${def.name}" is a labeled proxy False God template (real creatures mapped to six documented body parts; core part uses benchmark isBoss multipliers); numbers are approximations.`);
+        } else {
+          warnings.push(`Scenario "${def.name}" is a labeled proxy depth pack (real data-backed creatures in a synthetic roster filling RD 100-239 coverage); encounter composition is an approximation.`);
+        }
       } else {
         warnings.push(`Scenario "${def.name}" uses proxy enemy stats; enemy numbers are approximations.`);
       }
     } else if (def.statsPolicy === 'mixed') {
       warnings.push(`Scenario "${def.name}" mixes data-backed and proxy enemy stats; proxy enemies are approximations.`);
     }
+    warnings.push(...meta.warnings);
 
     return {
       id: def.id,
@@ -373,9 +480,13 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
       unmodeled: resolvedScenarioNotes(def),
       tags: [...(def.tags ?? [])],
       scenarioDef: def,
+      gateDifficulty: def.category === 'gate' ? diffApp.tier : null,
+      ...meta.fields,
+      ...proxyFields,
     };
   }
 
+  const meta = metaFields(options, { category: null, scenarioId: null });
   return dummyResolution({
     id: 'fallback-dummy',
     name: 'Training Dummy (fallback)',
@@ -383,8 +494,9 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
     level,
     realmDepth,
     description: 'Fallback training dummy: unknown scenario type.',
-    warnings: [`Unknown scenario "${String(scenario)}"; using the training dummy instead.`],
+    warnings: [`Unknown scenario "${String(scenario)}"; using the training dummy instead.`, ...meta.warnings],
     tags: ['dummy', 'fallback'],
+    metaFields: meta.fields,
   });
 }
 
@@ -400,18 +512,25 @@ export function describeScenario(resolved: ResolvedScenario): ScenarioSummary {
     ? `Lv ${resolved.allyLevel}`
     : `Ally Lv ${resolved.allyLevel} vs enemy Lv ${resolved.enemyLevel}`;
   const counts = dummyWavesCount(resolved.waves);
+  const objectiveMode: SimObjectiveMode = resolved.objectiveMode ?? (resolved.objective === 'dummy' ? 'clear' : 'clear');
+  const objectiveText = resolved.objective === 'dummy'
+    ? 'No enemy turns'
+    : objectiveMode === 'clear'
+      ? 'clear'
+      : objectiveLabel(objectiveMode, resolved.survivalTurns);
   let detail: string;
   if (resolved.kind === 'dummy' || resolved.kind === 'fallback-dummy') {
     detail = `Training dummy · no enemy turns · ${levelText}`;
   } else if (resolved.legacyPreset) {
-    detail = `Legacy ${resolved.legacyPreset} preset · clear · ${levelText} · RD ${resolved.realmDepth}`;
+    detail = `Legacy ${resolved.legacyPreset} preset · ${objectiveText} · ${levelText} · RD ${resolved.realmDepth}`;
   } else {
     const cat = resolved.category ? SCENARIO_CATEGORY_LABELS[resolved.category] : (resolved.kind === 'custom' ? 'Custom' : 'Scenario');
     const realmText = resolved.realm ? ` · ${resolved.realm}` : '';
     const waveText = counts.waves > 0
       ? ` · ${counts.waves} wave${counts.waves === 1 ? '' : 's'} / ${counts.enemies} enem${counts.enemies === 1 ? 'y' : 'ies'}`
       : '';
-    detail = `${cat}${realmText} · clear${waveText} · ${levelText} · RD ${resolved.realmDepth}`;
+    const gateText = resolved.category === 'gate' && resolved.gateDifficulty != null ? ` · Gate D${resolved.gateDifficulty}` : '';
+    detail = `${cat}${realmText} · ${objectiveText}${waveText} · ${levelText} · RD ${resolved.realmDepth}${gateText}`;
   }
 
   const badges: string[] = [];
@@ -420,7 +539,16 @@ export function describeScenario(resolved: ResolvedScenario): ScenarioSummary {
   };
   addBadge(SCENARIO_KIND_LABELS[resolved.kind]);
   if (resolved.category) addBadge(SCENARIO_CATEGORY_LABELS[resolved.category]);
-  addBadge(resolved.objective === 'clear' ? 'Clear · damage capped at HP' : 'No enemy turns');
+  if (resolved.objective === 'dummy') addBadge('No enemy turns');
+  else if (objectiveMode === 'clear') addBadge('Clear · damage capped at HP');
+  else if (objectiveMode === 'no-loss') addBadge('No-loss · 0 deaths');
+  else addBadge(`Survival ${resolved.survivalTurns ?? 5} turns`);
+  if (resolved.category === 'gate' && resolved.gateDifficulty != null) addBadge(`Gate D${resolved.gateDifficulty}`);
+  if (resolved.difficultyApplication && resolved.difficultyApplication.setting > 0 && resolved.difficultyApplication.status === 'not-applicable') {
+    addBadge('Difficulty N/A · Gate only');
+  }
+  if (resolved.instability && resolved.instability.level > 0) addBadge(`Instability ${resolved.instability.level} · not modeled`);
+  if (resolved.proxy === true) addBadge('Labeled proxy');
   if (resolved.confidence) addBadge(CONFIDENCE_LABELS[resolved.confidence]);
   if (resolved.statsPolicy) addBadge(STATS_POLICY_LABELS[resolved.statsPolicy]);
   if (resolved.profileOnly) addBadge('Profile only');

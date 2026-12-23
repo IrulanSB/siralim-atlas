@@ -44,6 +44,7 @@ require exactly six resolving creatures and the legacy content key allowlist.
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import ipaddress
 import json
@@ -1127,6 +1128,123 @@ def validate_build(raw: Any, atlas: AtlasData, format_version: int = FORMAT_VERS
 # ---------------------------------------------------------------------------
 # Packet validation
 # ---------------------------------------------------------------------------
+def packet_from_backend_submission(submission: Any, atlas: AtlasData) -> dict:
+    """Convert an iru-api admin submission detail into a format v2 packet.
+
+    The Worker stores the canonical Build plus normalized meta/extras; the
+    owner pipeline still revalidates the reconstructed packet strictly against
+    the local data snapshot before approving.
+    """
+    if not isinstance(submission, dict):
+        raise ValueError("backend submission must be an object.")
+    if isinstance(submission.get("submission"), dict):
+        submission = submission["submission"]
+    meta = submission.get("meta") if isinstance(submission.get("meta"), dict) else {}
+    extras = submission.get("extras") if isinstance(submission.get("extras"), dict) else {}
+
+    def first(*values: Any) -> Any:
+        for value in values:
+            if value is not None:
+                return value
+        return None
+
+    raw_build = first(
+        submission.get("build"),
+        meta.get("build") if isinstance(meta.get("build"), dict) else None,
+    )
+    if not isinstance(raw_build, dict):
+        raise ValueError("backend submission detail has no build object.")
+
+    submission_id = first(
+        submission.get("id"),
+        submission.get("submissionId"),
+        meta.get("submissionId"),
+    )
+    submitted_at = first(
+        submission.get("createdAt"),
+        submission.get("submittedAt"),
+        submission.get("submitted_at"),
+    )
+    title = first(submission.get("title"), meta.get("title"), "")
+    credit = first(submission.get("credit"), meta.get("credit"), "")
+    era = first(
+        submission.get("era"),
+        submission.get("stage"),
+        meta.get("era"),
+        meta.get("stage"),
+        "",
+    )
+    summary = first(submission.get("summary"), meta.get("summary"), "")
+    strategy = first(submission.get("strategy"), meta.get("strategy"), "")
+
+    rd_value = first(
+        meta.get("rd"),
+        meta.get("realmDepth"),
+        extras.get("rd"),
+        extras.get("realmDepth"),
+        submission.get("rd"),
+        submission.get("realmDepth"),
+        None,
+    )
+    tags_raw = first(submission.get("tags"), meta.get("tags"), extras.get("tags"), [])
+    tags = list(tags_raw) if isinstance(tags_raw, list) else []
+
+    content: dict[str, Any] = {
+        "title": title,
+        "credit": credit,
+        "stage": era,
+        "rd": rd_value,
+        "tags": tags,
+        "summary": summary,
+        "strategy": strategy,
+    }
+    experimental = first(
+        meta.get("experimental"),
+        extras.get("experimental"),
+        submission.get("experimental"),
+    )
+    if isinstance(experimental, bool):
+        content["experimental"] = experimental
+    for key in OPTIONAL_COMMENTARY_LIMITS:
+        value = first(meta.get(key), extras.get(key), submission.get(key))
+        if isinstance(value, str) and value.strip():
+            content[key] = value
+    warnings_raw = first(
+        meta.get("contentWarnings"),
+        extras.get("contentWarnings"),
+        submission.get("contentWarnings"),
+    )
+    if isinstance(warnings_raw, list):
+        warnings = [item for item in warnings_raw if isinstance(item, str) and item.strip()]
+        if warnings:
+            content["contentWarnings"] = warnings
+    for key in ("plannerUrl", "sourceUrl"):
+        value = first(meta.get(key), extras.get(key), submission.get(key))
+        if isinstance(value, str) and value.strip():
+            content[key] = value.strip()
+    content["build"] = copy.deepcopy(raw_build)
+
+    try:
+        creature_count = count_resolving_creatures(raw_build, atlas)
+    except Exception:
+        creature_count = 0
+    data_version = atlas.meta.get("snapshot") if isinstance(atlas.meta, dict) else None
+    if not isinstance(data_version, str) or not data_version.strip():
+        data_version = "unknown"
+
+    return {
+        "format": FORMAT,
+        "formatVersion": FORMAT_VERSION,
+        "submissionId": submission_id if isinstance(submission_id, str) else "",
+        "submittedAt": submitted_at,
+        "content": content,
+        "clientChecks": {
+            "preflight": {"errors": 0, "warnings": 0, "creatures": creature_count},
+            "dataVersion": data_version,
+        },
+    }
+
+
 def validate_packet(packet: Any, atlas: AtlasData, raw_size: int | None = None) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -1451,6 +1569,7 @@ def build_approved_record(
     reactions: dict | None = None,
     supersedes: str | None = None,
     revision_history: list | None = None,
+    provenance_note: str | None = None,
 ) -> dict:
     content = packet["content"]
     raw_build = content["build"]
@@ -1464,7 +1583,9 @@ def build_approved_record(
 
     issue_url = (issue_meta or {}).get("url")
     issue_author = (issue_meta or {}).get("author")
-    if isinstance(issue_url, str) and issue_url.strip():
+    if isinstance(provenance_note, str) and provenance_note.strip():
+        provenance = provenance_note.strip()
+    elif isinstance(issue_url, str) and issue_url.strip():
         provenance = f"Submitted via GitHub issue review: {issue_url.strip()}"
         if isinstance(issue_author, str) and issue_author.strip():
             provenance += f" (GitHub @{issue_author.strip()})"

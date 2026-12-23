@@ -1,83 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { CSSProperties } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight, ArrowUpRight, Captions, Download, ExternalLink, FileText, Film, ListVideo, Play,
 } from 'lucide-react';
 import {
-  CUT_IDS, CUT_SHORT_TAGLINES, EXTERNAL_LINKS, QUICK_START_STEPS,
-  chapterAtTime, clampSeek, downloadsForCut, formatTime, getCut, isCutId, mediaUrl,
-  resolveTutorialQuery, transcriptLineCount, type CutId, type TutorialChapter,
+  CHAPTERS, EXTERNAL_LINKS, QUICK_START_STEPS, SANITIZED_TIMELINE, STEP_TUTORIALS,
+  chapterById, clampSeek, downloadsForTimeline, formatTime, mediaUrl, transcriptLineCount,
+  type TutorialChapter,
 } from './tutorialData';
 import './tutorial.css';
 
-function CutCards({ cut, onSelect }: { cut: CutId; onSelect: (next: CutId) => void }) {
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
-    e.preventDefault();
-    const idx = CUT_IDS.indexOf(cut);
-    const nextIdx = e.key === 'ArrowRight' ? (idx + 1) % CUT_IDS.length
-      : e.key === 'ArrowLeft' ? (idx - 1 + CUT_IDS.length) % CUT_IDS.length
-        : e.key === 'Home' ? 0 : CUT_IDS.length - 1;
-    const next = CUT_IDS[nextIdx];
-    onSelect(next);
-    e.currentTarget.querySelector<HTMLButtonElement>(`#cut-tab-${next}`)?.focus();
-  };
-  return (
-    <div
-      className="tut-cuts"
-      role="tablist"
-      aria-label="Tutorial cuts"
-      data-cut={cut}
-      onKeyDown={onKeyDown}
-    >
-      <span className="tut-cut-glider" aria-hidden="true" />
-      {CUT_IDS.map((id) => {
-        const c = getCut(id);
-        const selected = id === cut;
-        return (
-          <button
-            key={id}
-            id={`cut-tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            aria-controls="tutorial-player-panel"
-            tabIndex={selected ? 0 : -1}
-            className={`tut-cut-card${selected ? ' is-active' : ''}`}
-            data-cut={id}
-            onClick={() => onSelect(id)}
-          >
-            <span className="tut-cut-ico" aria-hidden="true">
-              {id === 'highlight' ? <Play size={15} /> : <Film size={15} />}
-            </span>
-            <span className="tut-cut-copy">
-              <span className="tut-cut-name">{c.label}</span>
-              <span className="tut-cut-tag">{CUT_SHORT_TAGLINES[id]}</span>
-            </span>
-            <span className="tut-cut-dur">{c.durationLabel}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 export function TutorialPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const cutParam = searchParams.get('cut');
   const chapterParam = searchParams.get('chapter');
-  const resolved = useMemo(() => resolveTutorialQuery(cutParam, chapterParam), [cutParam, chapterParam]);
-  const cut = getCut(resolved.cut);
-  const chapters = cut.chapters;
+  const timeline = SANITIZED_TIMELINE;
+  const chapters = CHAPTERS;
+  const duration = timeline.duration;
+  const resolvedChapter = useMemo(() => chapterById(chapters, chapterParam), [chapters, chapterParam]);
   const videoRef = useRef<HTMLVideoElement>(null);
   const chaptersRef = useRef<HTMLOListElement>(null);
-  const pendingSeekRef = useRef<number | null>(resolved.chapter ? resolved.chapter.start : 0);
-  // An in-page precise seek (transcript timestamp / chapter click) may update `?chapter=`;
-  // the chapter effect must not snap playback back to the chapter start in that case.
-  const suppressChapterSeekRef = useRef(false);
-  const [activeId, setActiveId] = useState<string>(resolved.chapter?.id ?? chapters[0]?.id ?? '');
-  const [currentTime, setCurrentTime] = useState<number>(resolved.chapter?.start ?? 0);
+  const pendingSeekRef = useRef<number | null>(resolvedChapter ? resolvedChapter.start : 0);
+  const lastParamRef = useRef<string | null>(chapterParam);
+  const [activeId, setActiveId] = useState<string>(resolvedChapter?.id ?? chapters[0]?.id ?? '');
+  const [currentTime, setCurrentTime] = useState<number>(resolvedChapter?.start ?? 0);
   const [isPlaying, setIsPlaying] = useState(false);
 
   const activeChapter = useMemo(
@@ -86,48 +32,54 @@ export function TutorialPage() {
   );
   const activeIndex = Math.max(0, chapters.findIndex((c) => c.id === activeChapter?.id));
 
-  /** Keep the URL canonical (`?cut=full` / `?cut=highlight&chapter=workbench`). */
-  const canonicalQuery = useCallback((nextCut: CutId, nextChapter?: string | null) => {
-    const params = new URLSearchParams();
-    params.set('cut', nextCut);
-    if (nextChapter) params.set('chapter', nextChapter);
-    return params;
-  }, []);
+  const setChapterParam = useCallback((chapterId: string, replace = true) => {
+    const params = new URLSearchParams(searchParams);
+    params.delete('cut');
+    if (chapterId && chapterId !== chapters[0]?.id) params.set('chapter', chapterId);
+    else params.delete('chapter');
+    setSearchParams(params, { replace });
+  }, [chapters, searchParams, setSearchParams]);
 
-  // Normalise legacy aliases (e.g. ?cut=tour) and cross-cut chapter deep links.
+  // Canonical single-video URL: drop legacy `cut=`, first-chapter ids and unknown chapter ids.
   useEffect(() => {
-    if (isCutId(cutParam) && !resolved.switchedForChapter && (!resolved.chapter || chapterParam === resolved.chapter.id)) return;
-    setSearchParams(canonicalQuery(resolved.cut, resolved.chapter?.id ?? null), { replace: true });
-  }, [cutParam, chapterParam, resolved, canonicalQuery, setSearchParams]);
+    const params = new URLSearchParams(searchParams);
+    let changed = false;
+    if (params.has('cut')) { params.delete('cut'); changed = true; }
+    const rawCh = params.get('chapter');
+    if (rawCh && (!chapterById(chapters, rawCh) || rawCh === chapters[0]?.id)) {
+      params.delete('chapter');
+      changed = true;
+    }
+    if (changed) setSearchParams(params, { replace: true });
+  }, [searchParams, chapters, setSearchParams]);
 
-  // Deep links and cut switches: remember where the next loaded video should start (paused — never autoplay).
-  const lastCutRef = useRef<CutId>(resolved.cut);
+  // Deep links (?chapter=workbench) and browser back/forward: seek paused, never autoplay.
   useEffect(() => {
-    if (!resolved.chapter) {
-      setActiveId(chapters[0]?.id ?? '');
+    if (chapterParam === lastParamRef.current) return;
+    lastParamRef.current = chapterParam;
+    const ch = chapterById(chapters, chapterParam);
+    if (!ch) {
+      // Missing or unknown chapter: fall back to the first chapter at 0:00 (paused state untouched).
+      const first = chapters[0] ?? null;
+      setActiveId(first?.id ?? '');
       setCurrentTime(0);
-      if (lastCutRef.current !== resolved.cut || pendingSeekRef.current == null) {
-        pendingSeekRef.current = 0;
+      pendingSeekRef.current = 0;
+      const video = videoRef.current;
+      if (video && video.readyState >= 1) {
+        video.currentTime = 0;
+        pendingSeekRef.current = null;
       }
-      lastCutRef.current = resolved.cut;
       return;
     }
-    if (suppressChapterSeekRef.current && lastCutRef.current === resolved.cut) {
-      // Already seeked precisely by seekToTime/seekToChapter; just consume the guard.
-      suppressChapterSeekRef.current = false;
-      lastCutRef.current = resolved.cut;
-      return;
-    }
-    setActiveId(resolved.chapter.id);
-    setCurrentTime(resolved.chapter.start);
-    pendingSeekRef.current = resolved.chapter.start;
-    lastCutRef.current = resolved.cut;
+    setActiveId(ch.id);
+    setCurrentTime(ch.start);
+    pendingSeekRef.current = ch.start;
     const video = videoRef.current;
     if (video && video.readyState >= 1) {
-      video.currentTime = clampSeek(resolved.chapter.start, video.duration || cut.duration);
+      video.currentTime = clampSeek(ch.start, video.duration || duration);
       pendingSeekRef.current = null;
     }
-  }, [resolved.cut, resolved.chapter, chapters, cut.duration]);
+  }, [chapterParam, chapters, duration]);
 
   // Keep the active chapter visible inside the scrollable chapter list.
   useEffect(() => {
@@ -139,67 +91,53 @@ export function TutorialPage() {
     const bottom = top + activeBtn.offsetHeight;
     if (top < list.scrollTop) list.scrollTop = Math.max(0, top - 8);
     else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight + 8;
-  }, [activeId, resolved.cut]);
+  }, [activeId]);
 
-  const applySeek = useCallback((seconds: number, duration: number) => {
+  const applySeek = useCallback((seconds: number) => {
     const video = videoRef.current;
     if (!video) return;
-    const target = clampSeek(seconds, duration);
+    const target = clampSeek(seconds, video.duration || duration);
     if (video.readyState >= 1) {
       video.currentTime = target;
       pendingSeekRef.current = null;
     } else {
       pendingSeekRef.current = target;
     }
-  }, []);
-
-  const selectCut = useCallback((next: CutId) => {
-    if (next === resolved.cut) return;
-    const nextChapters = getCut(next).chapters;
-    const current = chapters.find((c) => c.id === activeId) ?? resolved.chapter;
-    const mapped = current ? nextChapters.find((c) => c.id === current.id) ?? null : null;
-    const nextChapter = mapped ?? nextChapters[0] ?? null;
-    pendingSeekRef.current = nextChapter ? nextChapter.start : 0;
-    setActiveId(nextChapter?.id ?? '');
-    setCurrentTime(nextChapter?.start ?? 0);
-    setIsPlaying(false);
-    // Keep the active chapter when the new cut has it; otherwise fall back to the first chapter.
-    const isFirst = !nextChapter || nextChapter.id === nextChapters[0]?.id;
-    setSearchParams(canonicalQuery(next, isFirst ? null : nextChapter?.id ?? null));
-  }, [resolved.cut, resolved.chapter, chapters, activeId, canonicalQuery, setSearchParams]);
+  }, [duration]);
 
   const seekToChapter = useCallback((chapter: TutorialChapter, play = true) => {
     const video = videoRef.current;
     setActiveId(chapter.id);
     setCurrentTime(chapter.start);
-    applySeek(chapter.start, video?.duration || cut.duration);
+    applySeek(chapter.start);
     if (play && video) {
       void video.play().catch(() => { /* Playback can be blocked; the seek still lands. */ });
     }
-    if (chapter.id !== (chapterParam ?? null)) suppressChapterSeekRef.current = true;
-    setSearchParams(canonicalQuery(cut.id, chapter.id), { replace: true });
-  }, [applySeek, canonicalQuery, chapterParam, cut.duration, cut.id, setSearchParams]);
+    lastParamRef.current = chapter.id === chapters[0]?.id ? null : chapter.id;
+    setChapterParam(chapter.id, true);
+  }, [applySeek, chapters, setChapterParam]);
 
   const seekToTime = useCallback((seconds: number) => {
     const video = videoRef.current;
     if (!video) return;
-    applySeek(seconds, video.duration || cut.duration);
+    applySeek(seconds);
     setCurrentTime(seconds);
-    const ch = chapterAtTime(chapters, seconds);
+    const ch = chapters.find((c) => seconds >= c.start && seconds < c.end)
+      ?? (chapters.length && seconds >= chapters[chapters.length - 1].start ? chapters[chapters.length - 1] : null);
     if (ch) {
       setActiveId(ch.id);
-      if (ch.id !== (chapterParam ?? null)) suppressChapterSeekRef.current = true;
-      setSearchParams(canonicalQuery(cut.id, ch.id), { replace: true });
+      lastParamRef.current = ch.id === chapters[0]?.id ? null : ch.id;
+      setChapterParam(ch.id, true);
     }
     void video.play().catch(() => { /* Playback can be blocked; the seek still lands. */ });
-  }, [applySeek, canonicalQuery, chapterParam, chapters, cut.duration, cut.id, setSearchParams]);
+  }, [applySeek, chapters, setChapterParam]);
 
   const onLoadedMetadata = () => {
     const video = videoRef.current;
     if (!video) return;
     const pending = pendingSeekRef.current;
     if (pending != null) {
-      video.currentTime = clampSeek(pending, video.duration || cut.duration);
+      video.currentTime = clampSeek(pending, video.duration || duration);
       pendingSeekRef.current = null;
     }
   };
@@ -208,35 +146,37 @@ export function TutorialPage() {
     const video = videoRef.current;
     if (!video) return;
     setCurrentTime(video.currentTime);
-    const ch = chapterAtTime(chapters, video.currentTime);
+    const ch = chapters.find((c) => video.currentTime >= c.start && video.currentTime < c.end);
     if (ch && ch.id !== activeId) setActiveId(ch.id);
   };
 
   const onEnded = () => {
     const video = videoRef.current;
     setIsPlaying(false);
-    setCurrentTime(video?.duration || cut.duration);
+    setCurrentTime(video?.duration || duration);
     const last = chapters[chapters.length - 1];
     if (last) setActiveId(last.id);
   };
 
-  const downloads = downloadsForCut(cut);
+  const downloads = downloadsForTimeline(timeline);
   const chips = [
-    { key: '1080', label: '1080p MP4', href: mediaUrl(cut.video), detail: downloads[0]?.detail ?? '' },
-    { key: '720', label: '720p MP4', href: mediaUrl(cut.video720), detail: downloads[1]?.detail ?? '' },
-    { key: 'vtt', label: 'VTT', href: mediaUrl(cut.captionsVtt), detail: downloads[2]?.detail ?? '' },
-    { key: 'srt', label: 'SRT', href: mediaUrl(cut.captionsSrt), detail: downloads[3]?.detail ?? '' },
+    { key: '1080', label: '1080p MP4', href: mediaUrl(timeline.video), detail: downloads[0]?.detail ?? '' },
+    { key: '720', label: '720p MP4', href: mediaUrl(timeline.video720), detail: downloads[1]?.detail ?? '' },
+    { key: 'vtt', label: 'VTT', href: mediaUrl(timeline.captionsVtt), detail: downloads[2]?.detail ?? '' },
+    { key: 'srt', label: 'SRT', href: mediaUrl(timeline.captionsSrt), detail: downloads[3]?.detail ?? '' },
   ];
-  const lineCount = transcriptLineCount(cut);
+  const lineCount = transcriptLineCount(timeline);
   const hasTranscript = lineCount > 0;
 
   return (
-    <div className="tutorial-page" data-cut={cut.id}>
+    <div className="tutorial-page">
       <div className="page-wrap tut-shell">
         <header className="tut-head">
           <div className="tut-title">
             <h1>Tutorial</h1>
-            <p className="tut-sub">Two cuts · music + captions</p>
+            <p className="tut-sub">
+              {timeline.label} · {timeline.durationLabel} · burned-in captions + music · step-by-step below
+            </p>
           </div>
           <a
             className="tut-open-app"
@@ -248,60 +188,51 @@ export function TutorialPage() {
           </a>
         </header>
 
-        <CutCards cut={cut.id} onSelect={selectCut} />
-
-        <div
-          className="tut-grid"
-          id="tutorial-player-panel"
-          role="tabpanel"
-          aria-labelledby={`cut-tab-${cut.id}`}
-        >
+        <div className="tut-grid" id="tutorial-player-panel">
           <div className="tut-main">
             <div className={`tut-player${isPlaying ? ' is-playing' : ''}`}>
               <div className="tut-video-frame">
                 <video
-                  key={cut.id}
                   ref={videoRef}
                   className="tut-video"
                   controls
                   preload="metadata"
                   playsInline
-                  poster={mediaUrl(cut.poster)}
+                  poster={mediaUrl(timeline.poster)}
                   width={1920}
                   height={1080}
-                  aria-label={`${cut.label} (${cut.durationLabel}) — Siralim Atlas tutorial`}
-                  data-cut={cut.id}
-                  data-duration={cut.duration}
+                  aria-label={`${timeline.label} (${timeline.durationLabel}) — Siralim Atlas tutorial`}
+                  data-duration={duration}
                   onLoadedMetadata={onLoadedMetadata}
                   onTimeUpdate={onTimeUpdate}
                   onPlay={() => setIsPlaying(true)}
                   onPause={() => setIsPlaying(false)}
                   onEnded={onEnded}
                 >
-                  <source src={mediaUrl(cut.video)} type="video/mp4" />
-                  <source src={mediaUrl(cut.video720)} type="video/mp4" />
+                  <source src={mediaUrl(timeline.video)} type="video/mp4" />
+                  <source src={mediaUrl(timeline.video720)} type="video/mp4" />
                   <track
                     kind="captions"
-                    src={mediaUrl(cut.captionsVtt)}
+                    src={mediaUrl(timeline.captionsVtt)}
                     srcLang="en"
                     label="English"
                     default
                   />
                   Your browser cannot play embedded MP4 video.{' '}
-                  <a href={mediaUrl(cut.video)}>Download {cut.label} ({cut.durationLabel})</a>.
+                  <a href={mediaUrl(timeline.video)}>Download {timeline.label} ({timeline.durationLabel})</a>.
                 </video>
                 <span className="tut-vignette" aria-hidden="true" />
                 {!isPlaying && (
                   <button
                     type="button"
                     className="tut-bigplay"
-                    aria-label={`Play ${cut.label}`}
+                    aria-label={`Play ${timeline.label}`}
                     onClick={() => {
                       const video = videoRef.current;
                       if (video) void video.play().catch(() => { /* The native controls remain available. */ });
                     }}
                   >
-                    <Play size={30} aria-hidden="true" />
+                    <Play size={28} aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -310,9 +241,9 @@ export function TutorialPage() {
                 <div className="tut-clock" aria-hidden="true">
                   <b>{formatTime(currentTime)}</b>
                   <i>/</i>
-                  <span>{cut.durationLabel}</span>
+                  <span>{timeline.durationLabel}</span>
                 </div>
-                <div className="tut-rail" role="group" aria-label={`Chapter markers for ${cut.label}`}>
+                <div className="tut-rail" role="group" aria-label={`Chapter markers for ${timeline.label}`}>
                   {chapters.map((ch, i) => {
                     const active = ch.id === activeChapter?.id;
                     return (
@@ -337,11 +268,11 @@ export function TutorialPage() {
               <div className="tut-now" aria-live="polite">
                 <span className={`tut-eq${isPlaying ? ' is-on' : ''}`} aria-hidden="true"><i /><i /><i /></span>
                 <span className="tut-now-k">Now playing:</span>
-                <span className="tut-now-title">{activeChapter ? activeChapter.title : cut.label}</span>
+                <span className="tut-now-title">{activeChapter ? activeChapter.title : timeline.label}</span>
                 <span className="tut-now-sep" aria-hidden="true">·</span>
                 <span className="tut-now-time">{activeChapter ? formatTime(activeChapter.start) : '0:00'}</span>
               </div>
-              <div className="tut-dls" aria-label="Downloads">
+              <div className="tut-dls" aria-label="Downloads and captions">
                 {chips.map((chip) => (
                   <a
                     key={chip.key}
@@ -354,16 +285,24 @@ export function TutorialPage() {
                     <Download size={12} aria-hidden="true" /> {chip.label}
                   </a>
                 ))}
+                <a
+                  className="obs-chip tut-dl tut-captions-link"
+                  href={mediaUrl(timeline.captionsVtt)}
+                  title="Open the English WebVTT captions"
+                  aria-label="Open captions (WebVTT)"
+                >
+                  <Captions size={12} aria-hidden="true" /> Captions
+                </a>
               </div>
             </div>
           </div>
 
-          <aside className="tut-chapter-panel" aria-label={`${cut.label} chapters`}>
+          <aside className="tut-chapter-panel" aria-label={`${timeline.label} chapters`}>
             <div className="tut-chapter-head">
               <span className="tut-chapter-eyebrow">Chapters</span>
-              <span className="tut-chapter-count">{chapters.length} chapters · {cut.durationLabel}</span>
+              <span className="tut-chapter-count">{chapters.length} chapters · {timeline.durationLabel}</span>
             </div>
-            <ol className="tut-chapters" ref={chaptersRef} key={cut.id}>
+            <ol className="tut-chapters" ref={chaptersRef}>
               {chapters.map((ch, i) => {
                 const active = ch.id === activeChapter?.id;
                 return (
@@ -383,6 +322,9 @@ export function TutorialPage() {
                       <span className="tut-chapter-time">{formatTime(ch.start)}</span>
                       <span className="tut-chapter-title">{ch.title}</span>
                     </button>
+                    <Link to={ch.route} className="tut-chapter-link" title={`Open ${ch.route}`}>
+                      {ch.linkLabel} <ArrowRight size={10} aria-hidden="true" />
+                    </Link>
                   </li>
                 );
               })}
@@ -391,36 +333,78 @@ export function TutorialPage() {
         </div>
 
         <section className="tut-quick" id="quick-start" aria-labelledby="tut-quick-title">
-          <div className="tut-quick-head">
-            <h2 className="tut-quick-title" id="tut-quick-title">Quick start</h2>
-            <span className="tut-quick-hint">Works offline</span>
+          <div className="tut-sec-head">
+            <h2 className="tut-sec-title" id="tut-quick-title">Quick start</h2>
+            <span className="tut-sec-hint">Each card opens a page that works offline</span>
           </div>
           <ol className="tut-steps">
             {QUICK_START_STEPS.map((step, i) => (
-              <li key={step.title} className="tut-step" style={{ '--i': i } as CSSProperties}>
-                {step.route ? (
-                  <Link to={step.route} className="tut-step-card" aria-label={`${step.title} — ${step.linkLabel ?? 'Open'}`}>
+              <li key={step.id} className="tut-step" style={{ '--i': i } as CSSProperties}>
+                <Link
+                  to={step.route}
+                  className="tut-step-card"
+                  data-route={step.route}
+                  aria-label={`${step.title} — ${step.linkLabel}`}
+                >
+                  <span className="tut-step-thumb">
+                    <img src={mediaUrl(step.image)} alt={step.alt} loading="lazy" width={640} height={400} />
+                  </span>
+                  <span className="tut-step-body">
                     <span className="tut-step-top">
                       <span className="tut-step-num" aria-hidden="true">{i + 1}</span>
                       <span className="tut-step-title">{step.title}</span>
                     </span>
                     <span className="tut-step-line">{step.text}</span>
                     <span className="tut-step-link">
-                      {step.linkLabel ?? 'Open'} <ArrowRight size={12} aria-hidden="true" />
+                      {step.linkLabel} <ArrowRight size={11} aria-hidden="true" />
                     </span>
-                  </Link>
-                ) : (
-                  <div className="tut-step-card">
-                    <span className="tut-step-top">
-                      <span className="tut-step-num" aria-hidden="true">{i + 1}</span>
-                      <span className="tut-step-title">{step.title}</span>
-                    </span>
-                    <span className="tut-step-line">{step.text}</span>
-                  </div>
-                )}
+                  </span>
+                </Link>
               </li>
             ))}
           </ol>
+        </section>
+
+        <section className="tut-guides" id="step-tutorials" aria-labelledby="tut-guides-title">
+          <div className="tut-sec-head">
+            <h2 className="tut-sec-title" id="tut-guides-title">Step-by-step tutorials</h2>
+            <span className="tut-sec-hint">Screenshots from the app · seeded demo builds</span>
+          </div>
+          <div className="tut-guide-grid">
+            {STEP_TUTORIALS.map((guide, gi) => (
+              <article key={guide.id} className="tut-guide" id={`guide-${guide.id}`}>
+                <div className="tut-guide-media">
+                  <img src={mediaUrl(guide.image)} alt={guide.imageAlt} loading="lazy" width={640} height={400} />
+                  <span className="tut-guide-index" aria-hidden="true">{String(gi + 1).padStart(2, '0')}</span>
+                </div>
+                <div className="tut-guide-body">
+                  <header className="tut-guide-head">
+                    <h3>{guide.title}</h3>
+                    <p>{guide.summary}</p>
+                  </header>
+                  <ol className="tut-guide-steps">
+                    {guide.steps.map((s, si) => (
+                      <li key={si}>
+                        <span>{s.text}</span>
+                        {s.route && (
+                          <Link to={s.route} className="tut-inline-link">
+                            {s.linkLabel ?? s.route} <ArrowRight size={10} aria-hidden="true" />
+                          </Link>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                  <footer className="tut-guide-links">
+                    {guide.links.map((link) => (
+                      <Link key={link.route + link.label} to={link.route} className="tut-guide-link">
+                        {link.label} <ArrowRight size={11} aria-hidden="true" />
+                      </Link>
+                    ))}
+                  </footer>
+                </div>
+              </article>
+            ))}
+          </div>
         </section>
 
         <details className="tut-transcript" id="transcript">
@@ -428,7 +412,7 @@ export function TutorialPage() {
             <span className="tut-tx-ico" aria-hidden="true"><ListVideo size={14} /></span>
             <span className="tut-tx-title">Transcript</span>
             <span className="tut-tx-dot" aria-hidden="true">·</span>
-            <span className="tut-tx-dur">{cut.durationLabel}</span>
+            <span className="tut-tx-dur">{timeline.durationLabel}</span>
             <span className="tut-tx-dot" aria-hidden="true">·</span>
             <span className="tut-tx-count">{lineCount} lines</span>
             <span className="tut-tx-chev" aria-hidden="true">
@@ -436,8 +420,8 @@ export function TutorialPage() {
             </span>
           </summary>
           <div className="tut-tx-body">
-            <div className="tut-tx-scroll" tabIndex={0} aria-label={`${cut.label} transcript`}>
-              {hasTranscript ? cut.transcript.map((section) => (
+            <div className="tut-tx-scroll" tabIndex={0} aria-label={`${timeline.label} transcript`}>
+              {hasTranscript ? timeline.transcript.map((section) => (
                 <section key={section.chapterId} className="tut-transcript-section">
                   <h3>
                     <button
@@ -474,7 +458,7 @@ export function TutorialPage() {
                 </section>
               )) : (
                 <p className="tut-transcript-empty">
-                  The timestamped transcript is generated with the final MP4s and is also available as{' '}
+                  The timestamped transcript is generated with the final MP4 and is also available as{' '}
                   <a href={mediaUrl('transcript.md')} target="_blank" rel="noreferrer noopener">transcript.md</a>.
                 </p>
               )}
@@ -483,8 +467,8 @@ export function TutorialPage() {
               <a href={mediaUrl('transcript.md')} target="_blank" rel="noreferrer noopener">
                 <FileText size={12} aria-hidden="true" /> transcript.md <ExternalLink size={10} aria-hidden="true" />
               </a>
-              <a href={mediaUrl(cut.poster)} target="_blank" rel="noreferrer noopener">
-                <Film size={12} aria-hidden="true" /> {cut.poster} <ExternalLink size={10} aria-hidden="true" />
+              <a href={mediaUrl(timeline.poster)} target="_blank" rel="noreferrer noopener">
+                <Film size={12} aria-hidden="true" /> {timeline.poster} <ExternalLink size={10} aria-hidden="true" />
               </a>
               <span className="tut-tx-hint">
                 <Captions size={12} aria-hidden="true" /> Timestamps seek the player
@@ -492,6 +476,12 @@ export function TutorialPage() {
             </div>
           </div>
         </details>
+
+        <p className="tut-footnote">
+          The video and screenshots were recorded from the app with four seeded demo builds. Shared builds,
+          in-review submissions and votes shown in the video and docs screenshots use deterministic fixture
+          responses; no test data is written to the live backend.
+        </p>
       </div>
     </div>
   );

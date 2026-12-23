@@ -12,35 +12,18 @@ import type { SharedBuildEvidence, SharedBuildRecord } from '../../lib/types';
 import type { AtlasVoteEntry, PendingPreview, PendingSubmission } from '../../lib/iruApi';
 import type { SubmissionReceipt as Receipt } from '../../lib/submissions';
 import {
-  EvidenceBlock,
-  PendingDetail,
-  PendingRow,
-  PendingTableHead,
-  ReactionBreakdown,
-  RevisionBadge,
-  RevisionDetails,
+  EvidenceBlock, PendingDetail, PendingRow, PendingTableHead, ReactionBreakdown, RevisionBadge, RevisionDetails,
   VoteBadge,
-  VoteSection,
 } from './SharedCommunity';
-import { pendingPartyTiles } from './PartyStrip';
+import { EvidenceCharts } from './EvidenceCharts';
+import { VotingBar } from './VotingBar';
+import { SubmissionsPanel, ReceiptStatusChip, reviewerNoteSnippet } from './SubmissionsPanel';
+import { PartyLineup, pendingPartyTiles } from './PartyStrip';
 import {
-  hasRevisionInfo,
-  humanizeVoteError,
-  issueUrlForPending,
-  issueUrlForShared,
-  mergeVoteForRecord,
-  pendingCredit,
-  pendingDisplayTitle,
-  pendingSearchText,
-  pendingSpecDisplay,
-  pendingVoteView,
-  sharedRevisionNumber,
-  snapshotVoteForRecord,
-  sortPendingItems,
-  sortSharedRecords,
-  voteBreakdown,
-  voteTooltip,
-  type VoteView,
+  hasRevisionInfo, humanizeVoteError, issueUrlForPending, issueUrlForShared, liveVoteForShared, mergeVoteForRecord,
+  mergedVoteForShared, pendingCredit, pendingDisplayTitle, pendingKey, pendingOpenHref, pendingRef, pendingSearchText,
+  pendingSpecDisplay, pendingStatus, pendingVoteView, sharedRevisionNumber, snapshotVoteForRecord, sortPendingItems,
+  sortSharedRecords, voteBreakdown, voteReactionBreakdown, voteTooltip, type VoteView,
 } from './communityHelpers';
 import { dataWithShared, makeTestBuild, makeTestSharedRecord, testData, testIndex } from '../playbook/playbookTestFixtures';
 
@@ -82,8 +65,6 @@ describe('Home saved-build origin and party helpers', () => {
     expect(exact.edited).toBe(false);
     expect(exact.tooltip).toContain('Fixture Shared Build');
 
-    const edited = { ...base, party: base.party.map((s, i) => (i === 0 ? { ...s, notes: 'note only' } : s)) };
-    expect(savedOriginInfo(data, edited).edited).toBe(false);
     const changed = { ...base, specializationId: 'spec:hell-knight' };
     const changedInfo = savedOriginInfo(data, changed);
     expect(changedInfo.kind).toBe('shared');
@@ -94,19 +75,25 @@ describe('Home saved-build origin and party helpers', () => {
     expect(plain).toMatchObject({ kind: null, chipLabel: null, edited: false });
   });
 
-  it('maps local submission receipts to In review / Approved statuses per saved build', () => {
+  it('maps local submission receipts to Approved / In review / Needs changes / Declined statuses per saved build', () => {
     const rec = makeSharedRecord({ submissionId: 'sub_approved' });
     const data = dataWithShared(rec);
-    const b1 = makeTestBuild({ id: 'build_1', name: 'Submitted build' });
+    const b1 = makeTestBuild({ id: 'build_1', name: 'Approved build' });
     const b2 = makeTestBuild({ id: 'build_2', name: 'Pending build' });
+    const b3 = makeTestBuild({ id: 'build_3', name: 'Changes build' });
+    const b4 = makeTestBuild({ id: 'build_4', name: 'Declined build' });
     const receipts: Receipt[] = [
-      { id: 'sub_approved', title: 'Approved build', slugHint: 'approved', createdAt: '2026-12-10T00:00:00.000Z', buildId: 'build_1' },
-      { id: 'sub_pending', title: 'Pending build', slugHint: 'pending', createdAt: '2026-12-11T00:00:00.000Z', buildId: 'build_2' },
-      { id: 'sub_other', title: 'Other build', slugHint: 'other', createdAt: '2026-12-12T00:00:00.000Z', buildId: 'build_missing' },
+      { id: 'sub_approved', title: 'Approved build', slugHint: 'approved', createdAt: '2026-12-10T00:00:00.000Z', buildId: 'build_1', status: 'in-review' },
+      { id: 'sub_pending', title: 'Pending build', slugHint: 'pending', createdAt: '2026-12-11T00:00:00.000Z', buildId: 'build_2', status: 'in-review' },
+      { id: 'sub_changes', title: 'Changes build', slugHint: 'changes', createdAt: '2026-12-12T00:00:00.000Z', buildId: 'build_3', status: 'needs-changes', reviewerNote: 'Add relic tiers.' },
+      { id: 'sub_declined', title: 'Declined build', slugHint: 'declined', createdAt: '2026-12-13T00:00:00.000Z', buildId: 'build_4', status: 'declined' },
+      { id: 'sub_other', title: 'Other build', slugHint: 'other', createdAt: '2026-12-14T00:00:00.000Z', buildId: 'build_missing', status: 'in-review' },
     ];
-    const statuses = savedSubmissionStatuses(data, [b1, b2], receipts);
+    const statuses = savedSubmissionStatuses(data, [b1, b2, b3, b4], receipts);
     expect(statuses.get('build_1')).toBe('Approved');
     expect(statuses.get('build_2')).toBe('In review');
+    expect(statuses.get('build_3')).toBe('Needs changes');
+    expect(statuses.get('build_4')).toBe('Declined');
     expect(statuses.has('build_missing')).toBe(false);
     expect(savedSubmissionStatuses(data, [b1, b2], []).size).toBe(0);
   });
@@ -123,7 +110,7 @@ describe('Home saved-build origin and party helpers', () => {
 });
 
 describe('Home dense table components', () => {
-  it('renders 6 mini party sprites with fusion pin + title and dim empty slots', () => {
+  it('renders 6 party sprites (23px), fusion pin, hover/focus preview and dim empty slots', () => {
     const b = makeTestBuild();
     const partner = testData.creatures.find((c) => c.name !== 'Aegis Angel' && !c.id.includes('aegis'));
     if (partner) b.party[0] = { ...b.party[0], fusionId: partner.id };
@@ -135,14 +122,29 @@ describe('Home dense table components', () => {
       expect(html).toContain('Fusion:');
     }
     expect((html.match(/role="img"/g) ?? []).length).toBe(1);
+    expect(html).toContain('hl-party-preview');
+    expect(html).toContain('hl-party-preview-tile');
+    expect(html).toContain('tabindex="0"');
+    expect(html).toContain('Aegis Angel');
 
-    const earlyHtml = renderToStaticMarkup(createElement(MiniParty, { tiles }));
-    expect((earlyHtml.match(/hl-mini is-empty/g) ?? []).length).toBe(5);
-    expect(earlyHtml).toContain('title="Empty slot VI"');
-    if (partner) expect(earlyHtml).toContain('hl-fusion-pin');
+    const emptyHtml = renderToStaticMarkup(createElement(MiniParty, { tiles: Array.from({ length: 6 }, (_, i) => ({ ...tiles[1], slot: i + 1, name: null })) }));
+    expect((emptyHtml.match(/hl-mini is-empty/g) ?? []).length).toBe(6);
+    expect(emptyHtml).not.toContain('hl-party-preview');
+
+    const css = fs.readFileSync(new URL('./home.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.hl-mini\s*\{[^}]*width:\s*23px/s);
+    expect(css).toMatch(/\.hl-mini > \.sprite\s*\{[^}]*width:\s*23px/s);
+    expect(css).toMatch(/\.hl-row\s*\{[^}]*min-height:\s*32px/s);
+    const shared = fs.readFileSync(new URL('./shared.css', import.meta.url), 'utf8');
+    expect(shared).toContain('.hl-party-preview');
+    expect(shared).toContain('.hl-party-wrap:hover .hl-party-preview');
+    expect(shared).toContain('.hl-party-wrap:focus-within .hl-party-preview');
+    expect(shared).toContain('animation: hl-party-pop');
+    expect(shared).toContain('prefers-reduced-motion');
+    expect(shared).toContain('pointer-events: none');
   });
 
-  it('SavedBuildRow renders a dense table row with all actions and the new Submit route', () => {
+  it('SavedBuildRow renders Open + the lean 5-item menu (Share…, Export JSON, Duplicate build, Submit build…, Delete build…)', () => {
     const rec = makeSharedRecord();
     const data = dataWithShared(rec);
     const b = makeTestBuild({ id: 'saved_fixture', name: 'Fixture Endgame Build', originSharedId: rec.id });
@@ -183,26 +185,32 @@ describe('Home dense table components', () => {
     expect(html).toContain('In review');
     expect(html).toContain('hl-submission-chip');
     expect(html).toContain('hl-spec-inline');
-    expect(html).toContain('role="img"'); // spec GameIcon / party group
     expect(html).toContain('home-open-link');
-    expect(html).toContain('home-playbook-link');
-    expect(html).toContain('home-numbers-link');
     expect(html).toContain('aria-label="More actions for Fixture Endgame Build"');
-    expect(html).not.toContain('h-saved-card');
+    // Row actions: Open + ⋯ only (no Playbook / Numbers shortcuts).
+    expect(html).not.toContain('home-playbook-link');
+    expect(html).not.toContain('home-numbers-link');
+    expect(html).not.toContain('/playbook');
+    expect(html).not.toContain('/numbers');
     expect(html).not.toContain('home-submit-link'); // closed menu only
     expect(html).not.toContain('card-menu-pop');
 
     const openHtml = inRouter(createElement(SavedBuildRow, { ...props, menuOpen: true }));
     expect(openHtml).toContain('card-menu-pop');
     expect(openHtml).toContain('role="menu"');
-    for (const item of ['Submit for review', 'Share', 'Optimize', 'Upgrade plan', 'Compare', 'Duplicate', 'Export JSON', 'Delete']) {
+    expect((openHtml.match(/role="menuitem"/g) ?? []).length).toBe(5);
+    for (const item of ['Share…', 'Export JSON', 'Duplicate build', 'Submit build…', 'Delete build…']) {
       expect(openHtml).toContain(item);
+    }
+    for (const stale of ['Optimize', 'Upgrade plan', 'Compare', 'Playbook', 'Numbers', 'Submit for review', 'Submit, Share, Optimize']) {
+      expect(openHtml).not.toContain(stale);
     }
     expect(openHtml).toContain('home-submit-link');
     expect(openHtml).toContain('href="/build/saved_fixture/submit"');
     expect(openHtml).not.toContain('/submit?build=');
-    expect(openHtml).toContain('home-upgrade-link');
-    expect(openHtml).toContain('href="/build/saved_fixture/upgrade"');
+    expect(openHtml).not.toContain('/build/saved_fixture/upgrade');
+    expect(openHtml).not.toContain('/build/saved_fixture/optimize');
+    expect(openHtml).not.toContain('/build/saved_fixture/compare');
 
     const renamed = inRouter(createElement(SavedBuildRow, { ...props, isRenaming: true, renameDraft: 'Fixture Endgame Build' }));
     expect(renamed).toContain('build-card-title-input');
@@ -212,35 +220,35 @@ describe('Home dense table components', () => {
       ...props,
       sum: { error: 2, warning: 1, info: 0 },
       originInfo: { ...originInfo, edited: true },
-      submissionStatus: 'Approved',
+      submissionStatus: 'Needs changes',
     }));
     expect(invalid).toContain('2 errors');
     expect(invalid).toContain('1 warning');
     expect(invalid).toContain('Locally edited');
-    expect(invalid).toContain('Approved');
+    expect(invalid).toContain('Needs changes');
   });
 
-  it('SharedBuildRow renders approved badge, submitter/date meta, mini party and actions', () => {
+  it('SharedBuildRow links to the full /shared/:slug page with Approved status and vote badge', () => {
     const rec = makeSharedRecord();
     const html = inRouter(createElement(SharedBuildRow, {
       rec,
       tiles: sharedPartyTiles(rec, testIndex),
       position: 0,
-      onDetails: noop,
       onSaveCopy: noop,
     }));
     expect(html).toContain('hl-row hl-tr hl-shared-row shared-row');
     expect(html).toContain('role="row"');
-    expect(html).toContain('Approved build');
-    expect(html).toContain('Reviewed and approved by Fixture Reviewer');
+    expect(html).toContain('Approved');
     expect(html).toContain('Fixture Author');
     expect(html).toContain('Dec 9, 2026');
-    expect(html).toContain('<strong>Evoker</strong>'); // spec label in byline
+    expect(html).toContain('<strong>Evoker</strong>');
     expect(html).toContain('Guilds');
     expect(html).toContain('RD 430');
     expect(html).toContain('hl-party');
-    expect(html).toContain('>Details<');
+    expect(html).toContain('href="/shared/fixture-cleric"');
+    expect(html).toContain('shared-open-link');
     expect(html).toContain('Save a copy');
+    expect(html).not.toContain('Details');
     expect(html).not.toContain('h-saved-card');
 
     const partial = makeSharedRecord({
@@ -251,7 +259,6 @@ describe('Home dense table components', () => {
       rec: partial,
       tiles: sharedPartyTiles(partial, testIndex),
       position: 1,
-      onDetails: noop,
       onSaveCopy: noop,
     }));
     expect(partialHtml).toContain('is-partial');
@@ -275,53 +282,95 @@ describe('Home header + canonical layout contract', () => {
     expect(html).not.toContain('home-view-toggle');
   });
 
-  it('HomePage is the dense Builds | Shared workspace with no Atlas guide remnants', () => {
+  it('HomePage implements the one-toolbar Builds | Shared workspace with Approved | In review segments, Submissions panel and compact empty panels', () => {
     const src = fs.readFileSync(new URL('./HomePage.tsx', import.meta.url), 'utf8');
     expect(src).not.toContain('siralim.atlas.home.view');
     expect(src).not.toContain('HOME_VIEW_KEY');
     expect(src).not.toContain('home-view-toggle');
-    expect(src).not.toContain('home-view-btn');
     expect(src).not.toContain('h-saved-card');
     expect(src).not.toContain('h-atlas-card');
-    expect(src).not.toContain('home-head-submit');
-    expect(src).not.toContain('LoadHomeView');
-    expect(src).not.toContain('loadHomeView');
+    expect(src).not.toContain('h-atlas-table');
     expect(src).not.toContain('AtlasGuideRow');
     expect(src).not.toContain('guideModel');
-    expect(src).not.toContain('atlasGuides');
     expect(src).not.toContain('Atlas builds');
     expect(src).not.toContain('/?tab=guides');
-    expect(src).not.toContain('/guides');
+    expect(src).not.toContain('home-playbook-link');
+    expect(src).not.toContain('home-numbers-link');
     expect(src).toContain('SavedBuildRow');
     expect(src).toContain('SharedBuildRow');
     expect(src).toContain('role="table"');
-    // Builds | Shared tabs: both always rendered; Shared has a clean zero-state message.
+    // Tabs: Builds | Shared, with the Shared badge including In review counts.
     expect(src).toContain('> Builds <span className="home-tab-count">');
     expect(src).toContain('> Shared <span className="home-tab-count">');
-    expect(src).toContain('No shared builds yet');
-    expect(src).toContain('Approved community builds appear here after review.');
+    expect(src).toContain('const sharedBadgeCount = approvedCount + inReviewCount;');
+    // Segments + counts.
+    expect(src).toContain('role="tablist" aria-label="Shared build status"');
+    expect(src).toContain('Approved <span className="shared-segment-count">');
+    expect(src).toContain('In review <span className="shared-segment-count">');
+    expect(src).toContain('home-submissions-btn');
+    expect(src).toContain('Submissions{');
+    expect(src).toContain('<SubmissionsPanel');
+    // Pending failure keeps cached rows + inline Retry that resets request state.
+    expect(src).toContain('pending-inline-error');
+    expect(src).toContain('pending-retry-btn');
+    expect(src).toContain('const retryPending = () =>');
+    expect(src).toContain('pendingReqRef.current += 1');
+    expect(src).toContain('readAtlasPendingCache');
+    // No api-config hides In review + offline live actions.
+    expect(src).toContain('const activeSegment: SharedSegment = apiEnabled ? sharedSegment : \'approved\';');
+    expect(src).toContain('{apiEnabled && (');
+    // Copy-light compact empty panels without duplicate CTAs.
     expect(src).toContain('No builds yet');
-    expect(src).toContain('/build/${b.id}/submit');
+    expect(src).toContain('No approved builds yet');
+    expect(src).toContain('No submissions in review');
+    expect(src).toContain('home-empty-panel');
+    // No old modals or GitHub user-flow actions.
+    expect(src).not.toContain('Vote on GitHub');
+    expect(src).not.toContain('Open GitHub Issue');
+    expect(src).not.toContain('Review issues');
+    expect(src).not.toContain('shared-detail');
+    expect(src).not.toContain('pendingDetail');
+    expect(src).not.toContain('refreshIssueVotes');
+    expect(src).not.toContain('onboarding');
+    // Wiring.
+    expect(src).toContain('fetchAtlasPending');
+    expect(src).toContain('fetchAtlasVotesByIds');
+    expect(src).toContain('fetchAtlasApprovedSubmissions');
+    expect(src).toContain('syncReceiptsWithBackend');
+    expect(src).toContain('Most upvoted');
+    expect(src).toContain('Curated order');
+    expect(src).toContain('savedSubmissionStatuses');
+    expect(src).toContain('mergedVoteForShared');
+    expect(src).toContain('sortSharedRecords');
+    expect(src).toContain('sortPendingItems');
+    expect(src).toContain('<PendingRow');
+  });
 
-    const oldView = src.match(/viewMode|setViewMode|HomeView/g) ?? [];
-    expect(oldView).toHaveLength(0);
-
+  it('home.css has no sub-11px font sizes, keeps density, and contains the segment + empty panel styles', () => {
     const css = fs.readFileSync(new URL('./home.css', import.meta.url), 'utf8');
+    const small = [...css.matchAll(/font-size:\s*([0-9.]+)px/g)]
+      .map((m) => Number(m[1]))
+      .filter((n) => n < 11);
+    expect(small).toEqual([]);
+    expect(css).toContain('.hl-saved-table');
+    expect(css).toContain('.hl-shared-table');
+    expect(css).toContain('.hl-pending-table');
     expect(css).not.toMatch(/linear-gradient|radial-gradient/);
     expect(css).not.toMatch(/text-shadow/);
     expect(css).not.toMatch(/infinite/);
-    expect(css).not.toContain('h-saved-card');
-    expect(css).not.toContain('h-atlas-card');
-    expect(css).not.toContain('home-view-toggle');
-    expect(css).not.toContain('hl-atlas-table');
-    expect(css).not.toMatch(/atlas/i);
-    expect(css).toContain('.hl-saved-table');
-    expect(css).toContain('.hl-shared-table');
+    const shared = fs.readFileSync(new URL('./shared.css', import.meta.url), 'utf8');
+    const sharedSmall = [...shared.matchAll(/font-size:\s*([0-9.]+)px/g)]
+      .map((m) => Number(m[1]))
+      .filter((n) => n < 11);
+    expect(sharedSmall).toEqual([]);
+    for (const cls of ['.shared-segment', '.shared-segments-row', '.home-empty-panel', '.home-submissions-btn', '.pending-inline-error', '.shared-page', '.vote-bar', '.ev-charts', '.receipt-row']) {
+      expect(shared).toContain(cls);
+    }
   });
 });
 
 // ---------------------------------------------------------------------------
-// Stage 3D: community votes, pending queue, simulated evidence, revisions
+// Community vote helpers, pending, evidence and revisions
 // ---------------------------------------------------------------------------
 
 const liveVoteFixture: AtlasVoteEntry = {
@@ -369,7 +418,7 @@ const evidenceFixture: SharedBuildEvidence = {
   },
   dummy: { expectedDamage: 123456, ttkTurns: 4.25, speed: 82, consistencyPct: 91.5 },
   enemy: { survivabilityPct: 77.8, control: 2.5, reliabilityPct: 84, ttkTurns: 5.5, enemyHpRemainingPct: 12.4 },
-  score: 0.87,
+  score: 87,
   assumptionsCount: 14,
 };
 
@@ -378,7 +427,7 @@ function makePendingPreview(overrides: Partial<PendingPreview> = {}): PendingPre
   const creatureB = testData.creatures.find((c) => c.id !== creatureA.id) ?? testData.creatures[1];
   return {
     formatVersion: 2,
-    submissionId: 'sub_pending001',
+    submissionId: 'sub_pending01',
     title: 'Pending Evoker',
     name: 'Pending Evoker Build',
     credit: 'Pending Author',
@@ -412,15 +461,33 @@ function makePendingPreview(overrides: Partial<PendingPreview> = {}): PendingPre
 
 function makePendingItem(overrides: Partial<PendingSubmission> = {}): PendingSubmission {
   return {
+    id: 'sub_pending01',
+    submissionId: 'sub_pending01',
+    status: 'in_review',
+    title: 'Pending native submission',
+    url: '',
+    htmlUrl: '',
+    author: 'Pending Author',
+    createdAt: '2026-12-20T12:00:00.000Z',
+    updatedAt: '2026-12-21T12:00:00.000Z',
+    labels: [],
+    votes: { id: 'sub_pending01', ...liveVoteFixture, issueNumber: undefined },
+    preview: makePendingPreview(),
+    ...overrides,
+  };
+}
+
+function makeLegacyPendingItem(overrides: Partial<PendingSubmission> = {}): PendingSubmission {
+  return {
+    id: 'issue:41',
     issueNumber: 41,
-    title: 'Issue title pending',
+    title: 'Legacy issue pending',
     url: 'https://github.com/IrulanSB/siralim-atlas/issues/41',
     htmlUrl: 'https://github.com/IrulanSB/siralim-atlas/issues/41',
     author: 'octocat',
     createdAt: '2026-12-20T12:00:00.000Z',
     updatedAt: '2026-12-21T12:00:00.000Z',
-    comments: 2,
-    labels: ['submission', 'status:pending'],
+    labels: ['submission'],
     votes: { ...liveVoteFixture, issueNumber: 41 },
     preview: makePendingPreview(),
     ...overrides,
@@ -436,8 +503,8 @@ function makeVoteView(overrides: Partial<VoteView> = {}): VoteView {
 }
 
 describe('Community vote helpers', () => {
-  it('merges live votes over snapshot reactions and never lets an error entry wipe snapshot counts', () => {
-    const rec = makeSharedRecord({ issueNumber: 41, reactions: snapshotReactionsFixture });
+  it('merges live votes over snapshot reactions by issue or id and never lets an error entry wipe snapshot counts', () => {
+    const rec = makeSharedRecord({ issueNumber: 41, reactions: snapshotReactionsFixture, submissionId: 'sub_fixture' });
     const snapshot = snapshotVoteForRecord(rec);
     expect(snapshot).toMatchObject({ up: 5, down: 2, total: 8, net: 3, source: 'snapshot' });
     expect(snapshot?.capturedAt).toBe('2026-12-20T12:00:00.000Z');
@@ -445,6 +512,12 @@ describe('Community vote helpers', () => {
     const merged = mergeVoteForRecord(rec, liveVoteFixture);
     expect(merged).toMatchObject({ up: 14, down: 2, net: 12, total: 27, source: 'live', stale: false });
     expect(voteBreakdown(merged).map((e) => e.count)).toEqual([14, 2, 3, 1, 2, 0, 4, 1]);
+    expect(voteReactionBreakdown(merged).map((e) => e.field)).toEqual(['heart', 'laugh', 'hooray', 'confused', 'rocket', 'eyes']);
+
+    const liveById = { sub_fixture: { ...liveVoteFixture, id: 'sub_fixture', issueNumber: undefined } };
+    expect(liveVoteForShared(liveById, rec)?.id).toBe('sub_fixture');
+    expect(mergedVoteForShared(rec, liveById)).toMatchObject({ up: 14, down: 2, net: 12, source: 'live' });
+    expect(liveVoteForShared({ 'fixture-cleric': { ...liveVoteFixture, issueNumber: undefined, id: 'x' } }, rec)?.id).toBe('x');
 
     const errorLive: AtlasVoteEntry = { ...liveVoteFixture, up: 0, down: 0, total: 0, net: 0, error: 'rate_limited' };
     const fallback = mergeVoteForRecord(rec, errorLive);
@@ -457,36 +530,34 @@ describe('Community vote helpers', () => {
     expect(mergeVoteForRecord(withoutSnapshot, null)).toBeNull();
   });
 
-  it('explains votes in tooltips and maps backend error codes', () => {
-    const tip = voteTooltip(makeVoteView({ stale: true, warning: 'GitHub request failed' }));
+  it('explains votes in neutral tooltips and maps backend error codes', () => {
+    const tip = voteTooltip(makeVoteView({ stale: true, warning: 'Backend request failed' }));
     expect(tip).toContain('Net +12');
     expect(tip).toContain('Up 14');
     expect(tip).toContain('Down 2');
     expect(tip).toContain('stale cached counts');
-    expect(voteTooltip(null)).toBe('No vote data yet');
-    expect(humanizeVoteError('rate_limited')).toBe('GitHub rate limit');
-    expect(humanizeVoteError('not_found')).toBe('issue not found');
+    expect(tip).toContain('live votes');
+    expect(tip).not.toMatch(/github/i);
+    expect(voteTooltip(null)).toBe('No votes yet');
+    expect(humanizeVoteError('rate_limited')).toBe('rate limited — try again shortly');
+    expect(humanizeVoteError('turnstile_required')).toBe('verification required');
+    expect(humanizeVoteError('turnstile_failed')).toBe('verification failed — retry');
+    expect(humanizeVoteError('not_found')).toBe('not found');
     expect(humanizeVoteError('')).toBe('unavailable');
   });
 
-  it('builds issue URLs from explicit issue URLs, sourceUrl or issueNumber fallback', () => {
+  it('keeps legacy issue URL parsing helpers for old records', () => {
     const rec = makeSharedRecord({ issueNumber: 77 });
     expect(issueUrlForShared(rec)).toBe('https://github.com/IrulanSB/siralim-atlas/issues/77');
-
     const withSource = makeSharedRecord({ issueNumber: 77, sourceUrl: 'https://github.com/IrulanSB/siralim-atlas/issues/123#issue-1' });
     expect(issueUrlForShared(withSource)).toBe('https://github.com/IrulanSB/siralim-atlas/issues/123#issue-1');
-
-    const nonIssueSource = makeSharedRecord({ issueNumber: 77, sourceUrl: 'https://example.com/video/1' });
-    expect(issueUrlForShared(nonIssueSource)).toBe('https://github.com/IrulanSB/siralim-atlas/issues/77');
-
     const noIssue = makeSharedRecord({ sourceUrl: 'https://example.com/video/1' });
     expect(issueUrlForShared(noIssue)).toBeNull();
-
-    expect(issueUrlForPending(makePendingItem({ htmlUrl: 'https://github.com/IrulanSB/siralim-atlas/issues/41' })))
-      .toBe('https://github.com/IrulanSB/siralim-atlas/issues/41');
+    expect(issueUrlForPending(makeLegacyPendingItem())).toBe('https://github.com/IrulanSB/siralim-atlas/issues/41');
+    expect(issueUrlForPending(makePendingItem())).toBeNull();
   });
 
-  it('sorts approved and pending records by most upvoted with net/up/total/date tie-breakers', () => {
+  it('sorts approved and pending records by most upvoted with net/up/total/date tie-breakers (live by id)', () => {
     const a = makeSharedRecord({
       id: 'shared:a', slug: 'a', name: 'A', issueNumber: 1,
       reactions: { ...snapshotReactionsFixture, up: 2, down: 0, total: 2, net: 2 },
@@ -498,7 +569,7 @@ describe('Community vote helpers', () => {
       approvedAt: '2026-12-02T00:00:00.000Z',
     });
     const c = makeSharedRecord({
-      id: 'shared:c', slug: 'c', name: 'C', issueNumber: 3,
+      id: 'shared:c', slug: 'c', name: 'C', issueNumber: 3, submissionId: 'sub_c',
       approvedAt: '2026-12-03T00:00:00.000Z',
     });
     const d = makeSharedRecord({
@@ -509,22 +580,26 @@ describe('Community vote helpers', () => {
     const records = [a, b, c, d];
     expect(sortSharedRecords(records, 'default', {}).map((r) => r.name)).toEqual(['A', 'B', 'C', 'D']);
 
-    const liveVotes = { '3': { ...liveVoteFixture, issueNumber: 3, up: 9, down: 1, total: 12, net: 8 } };
-    // C wins via live net 8; B net 4; then tie net 2: D has more up (4 > 2) so D before A.
+    // Live vote keyed by submission id (no issueNumber) wins for C.
+    const liveVotes = { sub_c: { ...liveVoteFixture, issueNumber: undefined, id: 'sub_c', up: 9, down: 1, total: 12, net: 8 } };
     expect(sortSharedRecords(records, 'most-upvoted', liveVotes).map((r) => r.name)).toEqual(['C', 'B', 'D', 'A']);
+
+    // Legacy issue-keyed live votes still work.
+    const legacyLive = { '3': { ...liveVoteFixture, issueNumber: 3, up: 9, down: 1, total: 12, net: 8 } };
+    expect(sortSharedRecords(records, 'most-upvoted', legacyLive).map((r) => r.name)).toEqual(['C', 'B', 'D', 'A']);
 
     const tieDate1 = makeSharedRecord({ id: 'shared:t1', slug: 't1', name: 'T1', reactions: { ...snapshotReactionsFixture, up: 1, down: 0, total: 1, net: 1 }, approvedAt: '2026-12-01T00:00:00.000Z' });
     const tieDate2 = makeSharedRecord({ id: 'shared:t2', slug: 't2', name: 'T2', reactions: { ...snapshotReactionsFixture, up: 1, down: 0, total: 1, net: 1 }, approvedAt: '2026-12-09T00:00:00.000Z' });
     expect(sortSharedRecords([tieDate1, tieDate2], 'most-upvoted', {}).map((r) => r.name)).toEqual(['T2', 'T1']);
 
-    const p1 = makePendingItem({ issueNumber: 1, title: 'P1', votes: { ...liveVoteFixture, issueNumber: 1, up: 2, down: 1, total: 3, net: 1 } });
-    const p2 = makePendingItem({ issueNumber: 2, title: 'P2', votes: { ...liveVoteFixture, issueNumber: 2, up: 10, down: 1, total: 12, net: 9 } });
-    const p3 = makePendingItem({ issueNumber: 3, title: 'P3', votes: { ...liveVoteFixture, issueNumber: 3, up: 4, down: 1, total: 5, net: 3 } });
+    const p1 = makePendingItem({ id: 'sub_p1', submissionId: 'sub_p1', title: 'P1', votes: { ...liveVoteFixture, issueNumber: undefined, id: 'sub_p1', up: 2, down: 1, total: 3, net: 1 } });
+    const p2 = makePendingItem({ id: 'sub_p2', submissionId: 'sub_p2', title: 'P2', votes: { ...liveVoteFixture, issueNumber: undefined, id: 'sub_p2', up: 10, down: 1, total: 12, net: 9 } });
+    const p3 = makePendingItem({ id: 'sub_p3', submissionId: 'sub_p3', title: 'P3', votes: { ...liveVoteFixture, issueNumber: undefined, id: 'sub_p3', up: 4, down: 1, total: 5, net: 3 } });
     expect(sortPendingItems([p1, p2, p3], 'default').map((p) => p.title)).toEqual(['P1', 'P2', 'P3']);
     expect(sortPendingItems([p1, p2, p3], 'most-upvoted').map((p) => p.title)).toEqual(['P2', 'P3', 'P1']);
   });
 
-  it('derives revision badges/history and resolves pending display metadata', () => {
+  it('derives revision badges/history and resolves native + legacy pending metadata', () => {
     expect(hasRevisionInfo(makeSharedRecord())).toBe(false);
     expect(sharedRevisionNumber(makeSharedRecord())).toBe(1);
     const revised = makeSharedRecord({
@@ -539,15 +614,26 @@ describe('Community vote helpers', () => {
     expect(sharedRevisionNumber(revised)).toBe(3);
 
     const pending = makePendingItem();
+    expect(pendingKey(pending)).toBe('sub_pending01');
+    expect(pendingRef(pending)).toBe('sub_pending01');
+    expect(pendingOpenHref(pending)).toBe('#/shared/sub_pending01');
     expect(pendingDisplayTitle(pending)).toBe('Pending Evoker Build');
     expect(pendingCredit(pending)).toBe('Pending Author');
+    expect(pendingStatus(pending).label).toBe('In review');
     const spec = pendingSpecDisplay(pending, testIndex);
     expect(spec.name).toBe('Animator');
     expect(spec.iconId).toBe('spec:animator');
     expect(pendingSearchText(pending, testIndex)).toContain('pending evoker build');
     expect(pendingSearchText(pending, testIndex)).toContain('animator');
+    expect(pendingSearchText(pending, testIndex)).toContain('sub_pending01');
     expect(pendingVoteView(pending)?.net).toBe(12);
     expect(pendingVoteView({ ...pending, votes: { ...liveVoteFixture, up: 9, down: 1 } })?.net).toBe(8);
+
+    const legacy = makeLegacyPendingItem();
+    expect(pendingKey(legacy)).toBe('issue:41');
+    expect(pendingDisplayTitle(legacy)).toBe('Pending Evoker Build');
+    expect(pendingRef(legacy)).toBe('issue:41');
+    expect(pendingSearchText(legacy, testIndex)).toContain('#41');
 
     const tiles = pendingPartyTiles(pending.preview, testIndex);
     expect(tiles).toHaveLength(6);
@@ -560,11 +646,14 @@ describe('Community vote helpers', () => {
 });
 
 describe('Community vote + evidence + revision components', () => {
-  it('renders compact vote badges for positive, negative, zero, stale and missing votes', () => {
+  it('renders compact vote badges computed from up − down (never from net field)', () => {
     const up = renderToStaticMarkup(createElement(VoteBadge, { vote: makeVoteView() }));
     expect(up).toContain('vote-badge is-up');
     expect(up).toContain('▲ 12');
     expect(up).toContain('Up 14');
+
+    const inconsistent = renderToStaticMarkup(createElement(VoteBadge, { vote: makeVoteView({ up: 4, down: 1, net: 99 }) }));
+    expect(inconsistent).toContain('▲ 3');
 
     const down = renderToStaticMarkup(createElement(VoteBadge, { vote: makeVoteView({ net: -3, up: 1, down: 4, total: 5 }) }));
     expect(down).toContain('is-down');
@@ -585,95 +674,87 @@ describe('Community vote + evidence + revision components', () => {
     expect(empty).toContain('—');
   });
 
-  it('renders the 8-reaction breakdown and the vote section with GitHub + refresh actions', () => {
+  it('renders the 8-reaction breakdown and the in-app VotingBar with thumbs + optional reaction chips', () => {
     const breakdown = renderToStaticMarkup(createElement(ReactionBreakdown, { vote: makeVoteView() }));
     for (const label of ['Up', 'Down', 'Heart', 'Laugh', 'Hooray', 'Confused', 'Rocket', 'Eyes']) {
       expect(breakdown).toContain(label);
     }
     expect(breakdown.match(/role="listitem"/g)).toHaveLength(8);
-    expect(breakdown).toContain('❤️');
-    expect(breakdown).toContain('👀');
 
-    const html = renderToStaticMarkup(createElement(VoteSection, {
-      vote: makeVoteView(),
-      issueUrl: 'https://github.com/IrulanSB/siralim-atlas/issues/41',
+    const html = renderToStaticMarkup(createElement(VotingBar, {
+      submissionId: 'sub_pending01',
+      vote: makeVoteView({ up: 14, down: 2, net: 999 }),
       apiEnabled: true,
-      onRefresh: noop,
-      note: 'Votes carry over when approved.',
+      myVote: 'up',
+      myReaction: 'rocket',
+      onVote: noop,
+      onReaction: noop,
     }));
     expect(html).toContain('Community votes');
+    expect(html).toContain('vote-choice is-up is-selected');
+    expect(html).toContain('vote-choice is-down');
+    expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('Net <strong>+12</strong>');
-    expect(html).toContain('live · GitHub reactions');
-    expect(html).toContain('Captured Dec 22, 2026');
-    expect(html).toContain('Vote on GitHub');
-    expect(html).toContain('href="https://github.com/IrulanSB/siralim-atlas/issues/41"');
-    expect(html).toContain('target="_blank"');
-    expect(html).toContain('rel="noreferrer noopener"');
-    expect(html).toContain('Refresh votes');
-    expect(html).toContain('Votes carry over when approved.');
+    expect(html).toContain('👍 14 − 👎 2');
+    expect(html).toContain('vote-reaction-chip');
+    expect((html.match(/vote-reaction-chip/g) ?? []).length).toBeGreaterThanOrEqual(6);
+    expect(html).toContain('Rocket');
+    expect(html).not.toMatch(/GitHub/i);
+    expect(html).not.toContain('Vote on GitHub');
+    expect(html).not.toContain('Refresh votes');
+    expect(html).not.toContain('aria-disabled');
 
-    const refreshing = renderToStaticMarkup(createElement(VoteSection, {
+    const offline = renderToStaticMarkup(createElement(VotingBar, {
+      submissionId: 'sub_pending01',
       vote: makeVoteView({ source: 'snapshot' }),
-      issueUrl: null,
-      apiEnabled: true,
-      refreshing: true,
-      refreshError: 'Could not refresh votes. Showing the last known counts.',
-      onRefresh: noop,
-    }));
-    expect(refreshing).toContain('snapshot');
-    expect(refreshing).toContain('Refreshing…');
-    expect(refreshing).toContain('disabled');
-    expect(refreshing).toContain('Could not refresh votes');
-    expect(refreshing).not.toContain('Vote on GitHub');
-
-    const offline = renderToStaticMarkup(createElement(VoteSection, {
-      vote: makeVoteView({ source: 'snapshot', stale: true }),
-      issueUrl: 'https://github.com/IrulanSB/siralim-atlas/issues/41',
       apiEnabled: false,
     }));
-    expect(offline).not.toContain('Refresh votes');
-    expect(offline).toContain('Vote on GitHub');
-    expect(offline).toContain('Stale cache');
+    expect(offline).toContain('vote-bar-source is-snapshot');
+    expect(offline).toContain('Snapshot');
+    expect(offline).toContain('disabled');
+    expect(offline).not.toMatch(/GitHub/i);
 
-    const noVotes = renderToStaticMarkup(createElement(VoteSection, { vote: null, issueUrl: null }));
-    expect(noVotes).toContain('No vote counts captured yet.');
-    expect(noVotes).not.toContain('Vote on GitHub');
+    const noVotes = renderToStaticMarkup(createElement(VotingBar, { vote: null, apiEnabled: false }));
+    expect(noVotes).toContain('Net <strong>0</strong>');
+    expect(noVotes).not.toMatch(/GitHub/i);
   });
 
-  it('renders the simulated evidence block with honest wording, coverage, dummy and enemy metrics', () => {
+  it('renders visual Simulated evidence charts with honest labels, coverage, dummy and enemy metrics', () => {
     expect(renderToStaticMarkup(createElement(EvidenceBlock, { evidence: null }))).toBe('');
     const html = renderToStaticMarkup(createElement(EvidenceBlock, { evidence: evidenceFixture }));
-    expect(html).toContain('Simulated summary');
-    expect(html).toContain('Simulated · deterministic engine');
-    expect(html).toContain('not an official or verified in-game measurement');
-    expect(html).toContain('Generated ');
+    expect(html).toContain('Simulated evidence');
+    expect(html).toContain('Simulated');
+    expect(html).toContain('Model estimate from the deterministic engine');
+    expect(html).not.toContain('official or verified');
+    expect(html).toContain('Generated Dec 21, 2026');
     expect(html).toContain('Data 2026.12.19');
     expect(html).toContain('Exact');
     expect(html).toContain('64.3%');
-    expect(html).toContain('9 mechanics');
     expect(html).toContain('Approx');
     expect(html).toContain('21.4%');
     expect(html).toContain('Unmodeled');
     expect(html).toContain('14.3%');
-    expect(html).toContain('Dummy metrics');
+    expect(html).toContain('Dummy damage');
     expect(html).toContain('123,456');
     expect(html).toContain('4.3 turns');
     expect(html).toContain('91.5%');
-    expect(html).toContain('Enemy metrics');
     expect(html).toContain('Survivability');
     expect(html).toContain('77.8%');
     expect(html).toContain('84%');
-    expect(html).toContain('5.5 turns');
-    expect(html).toContain('Enemy HP remaining');
     expect(html).toContain('12.4%');
-    expect(html).toContain('Engine score');
-    expect(html).toContain('0.87');
+    expect(html).toContain('87');
+    expect(html).toContain('ev-bar-row');
+    expect(html).toContain('ev-score-fill');
+    expect(html).toContain('ev-stack-seg is-exact');
+    expect(html).toContain('ev-tile');
     expect(html).toContain('Assumptions');
     expect(html).toContain('>14<');
-    expect(html.match(/evidence-bar-seg/g)).toHaveLength(3);
+
+    const standalone = renderToStaticMarkup(createElement(EvidenceCharts, { evidence: evidenceFixture, compact: true }));
+    expect(standalone).toContain('ev-charts is-compact');
   });
 
-  it('renders revision badges and expandable revision history only when revision info exists', () => {
+  it('renders revision badges and compact revision timeline only when revision info exists', () => {
     const base = makeSharedRecord();
     expect(renderToStaticMarkup(createElement(RevisionBadge, { rec: base }))).toBe('');
     expect(renderToStaticMarkup(createElement(RevisionDetails, { rec: base }))).toBe('');
@@ -691,13 +772,15 @@ describe('Community vote + evidence + revision components', () => {
     expect(badge).toContain('shared-rev-tag');
 
     const details = renderToStaticMarkup(createElement(RevisionDetails, { rec: revised }));
-    expect(details).toContain('<details');
-    expect(details).toContain('Revision 2');
-    expect(details).toContain('2 recorded');
+    expect(details).toContain('rev-timeline');
+    expect(details).toContain('Revision timeline');
+    expect(details).toContain('Current v2');
+    expect(details).toContain('v1');
     expect(details).toContain('Original cut');
     expect(details).toContain('Balance pass');
+    expect(details).toContain('is-current');
     expect(details).toContain('supersedes shared:previous-build');
-    expect(details).not.toContain('open=""');
+    expect(details).not.toContain('<details');
 
     const historyOnly = makeSharedRecord({ publishedRevision: 1, revisionHistory: [{ revision: 2 }] });
     expect(renderToStaticMarkup(createElement(RevisionBadge, { rec: historyOnly }))).toContain('Revision 2');
@@ -714,12 +797,10 @@ describe('Community vote + evidence + revision components', () => {
       rec,
       tiles: sharedPartyTiles(rec, testIndex),
       position: 0,
-      onDetails: noop,
       onSaveCopy: noop,
     }));
     expect(snapshotHtml).toContain('vote-badge is-up');
     expect(snapshotHtml).toContain('▲ 3');
-    expect(snapshotHtml).toContain('shard snapshot');
     expect(snapshotHtml).toContain('Revision 2');
     expect(snapshotHtml).toContain('hl-col-votes');
 
@@ -728,35 +809,41 @@ describe('Community vote + evidence + revision components', () => {
       tiles: sharedPartyTiles(rec, testIndex),
       position: 0,
       vote: mergeVoteForRecord(rec, liveVoteFixture),
-      onDetails: noop,
       onSaveCopy: noop,
     }));
     expect(liveHtml).toContain('▲ 12');
-    expect(liveHtml).not.toContain('shard snapshot');
 
     const noVote = makeSharedRecord();
     const emptyHtml = inRouter(createElement(SharedBuildRow, {
       rec: noVote,
       tiles: sharedPartyTiles(noVote, testIndex),
       position: 0,
-      onDetails: noop,
       onSaveCopy: noop,
     }));
     expect(emptyHtml).toContain('vote-badge is-empty');
   });
+
+  it('PartyLineup renders six slots with sprites, fusions and empty-slot labels', () => {
+    const rec = makeSharedRecord();
+    const html = renderToStaticMarkup(createElement(PartyLineup, { tiles: sharedPartyTiles(rec, testIndex) }));
+    expect(html).toContain('shared-party-lineup');
+    expect((html.match(/shared-lineup-slot/g) ?? []).length).toBe(6);
+    expect(html).toContain('Aegis Angel');
+    expect(html).toContain('Empty slot');
+  });
 });
 
-describe('In review pending rows + detail modal', () => {
-  it('renders a dense pending row with spec icon, sprites, votes, tags and GitHub link', () => {
+describe('In review pending rows + detail body (issue-less, no GitHub actions)', () => {
+  it('renders a dense pending row with spec icon, sprites, votes, tags and Open link to /shared/:id', () => {
     const item = makePendingItem();
-    const html = renderToStaticMarkup(createElement(PendingRow, {
+    const html = inRouter(createElement(PendingRow, {
       item,
       index: testIndex,
       position: 0,
       onDetails: noop,
     }));
     expect(html).toContain('hl-row hl-tr hl-shared-row hl-pending-row');
-    expect(html).toContain('data-issue-number="41"');
+    expect(html).toContain('data-pending-id="sub_pending01"');
     expect(html).toContain('Pending Evoker Build');
     expect(html).toContain('In review');
     expect(html).toContain('review-badge');
@@ -764,7 +851,7 @@ describe('In review pending rows + detail modal', () => {
     expect(html).toContain('data-icon-id="spec:animator"');
     expect(html).toContain('Pending Author');
     expect(html).toContain('hl-party');
-    expect(html).toContain('Aegis Angel'); // party aria-label resolves creature
+    expect(html).toContain('Aegis Angel');
     expect(html).toContain('2/6');
     expect(html).toContain('▲ 12');
     expect(html).toContain('vote-badge is-up');
@@ -773,32 +860,35 @@ describe('In review pending rows + detail modal', () => {
     expect(html).toContain('Beginner-friendly');
     expect(html).toContain('Budget');
     expect(html).toContain('+1');
-    expect(html).toContain('Vote on GitHub');
-    expect(html).toContain('href="https://github.com/IrulanSB/siralim-atlas/issues/41"');
-    expect(html).toContain('Details');
+    expect(html).toContain('href="/shared/sub_pending01"');
+    expect(html).toContain('shared-open-link');
+    expect(html).not.toContain('Vote on GitHub');
+    expect(html).not.toContain('github.com');
     expect(html).not.toContain('Save a copy');
   });
 
   it('renders parse-error pending rows without sprites and still exposes votes', () => {
     const item = makePendingItem({
-      issueNumber: 55,
-      title: 'Unreadable submission issue',
+      id: 'sub_parsed01',
+      submissionId: 'sub_parsed01',
+      title: 'Unreadable native submission',
       preview: undefined,
       parseError: 'No submission packet JSON found.',
-      votes: { ...liveVoteFixture, issueNumber: 55, up: 0, down: 0, total: 0, net: 0 },
+      votes: { id: 'sub_parsed01', ...liveVoteFixture, issueNumber: undefined, up: 0, down: 0, total: 0, net: 0 },
     });
-    const html = renderToStaticMarkup(createElement(PendingRow, {
+    const html = inRouter(createElement(PendingRow, {
       item,
       index: testIndex,
       position: 0,
       onDetails: noop,
     }));
-    expect(html).toContain('Unreadable submission issue');
+    expect(html).toContain('Unreadable native submission');
     expect(html).toContain('Unreadable packet');
     expect(html).toContain('pending-party-empty');
     expect(html).not.toContain('hl-party');
     expect(html).toContain('vote-badge is-zero');
-    expect(html).toContain('Vote on GitHub');
+    expect(html).toContain('href="/shared/sub_parsed01"');
+    expect(html).not.toContain('Vote on GitHub');
   });
 
   it('PendingTableHead matches the shared column layout including Votes', () => {
@@ -812,22 +902,19 @@ describe('In review pending rows + detail modal', () => {
     expect(html).toContain('hl-col-actions');
   });
 
-  it('PendingDetail renders preview summary/commentary/party, votes, carry-over note and actions', () => {
+  it('PendingDetail renders preview summary/commentary/party without GitHub actions', () => {
     const item = makePendingItem();
     const html = renderToStaticMarkup(createElement(PendingDetail, {
       item,
       index: testIndex,
-      apiEnabled: true,
-      onRefresh: noop,
-      refreshError: null,
     }));
     expect(html).toContain('In review');
     expect(html).toContain('Pending Author');
-    expect(html).toContain('Issue <strong>#41</strong>');
+    expect(html).toContain('sub_pending01');
     expect(html).toContain('A short pending summary for tests.');
     expect(html).toContain('Shield up, then burn the boss down.');
-    expect(html).toContain('Author commentary');
-    expect(html).toContain('Opening &amp; turn order');
+    expect(html).toContain('More detail');
+    expect(html).toContain('Turn order');
     expect(html).toContain('Shield first.');
     expect(html).toContain('Content notes');
     expect(html).toContain('Flashing effects.');
@@ -835,76 +922,95 @@ describe('In review pending rows + detail modal', () => {
     expect(html).toContain('Aegis Angel');
     expect(html).toContain('lib-party-list');
     expect(html).toContain('fused with');
-    expect(html).toContain('Community votes');
-    expect(html).toContain('Net <strong>+12</strong>');
-    expect(html).toContain('Vote on GitHub');
-    expect(html).toContain('Open issue');
-    expect(html).toContain('Refresh votes');
-    expect(html).toContain('carry over automatically when the build is approved');
+    expect(html).not.toContain('Vote on GitHub');
+    expect(html).not.toContain('Open issue');
+    expect(html).not.toContain('github.com');
     expect(html).not.toContain('Save a copy');
-
-    const offline = renderToStaticMarkup(createElement(PendingDetail, {
-      item,
-      index: testIndex,
-      apiEnabled: false,
-    }));
-    expect(offline).not.toContain('Refresh votes');
-    expect(offline).toContain('Vote on GitHub');
   });
 
   it('PendingDetail shows the parse error hint for unreadable packets', () => {
     const item = makePendingItem({
-      issueNumber: 56,
+      id: 'sub_badparse1',
+      submissionId: 'sub_badparse1',
       preview: undefined,
       parseError: 'Submission packet JSON is malformed or truncated.',
     });
     const html = renderToStaticMarkup(createElement(PendingDetail, { item, index: testIndex }));
     expect(html).toContain('pending-parse-warning');
     expect(html).toContain('Preview unavailable: Submission packet JSON is malformed or truncated.');
-    expect(html).toContain('Votes still count on the GitHub issue.');
-    expect(html).toContain('Community votes');
-    expect(html).toContain('Net <strong>+12</strong>');
+    expect(html).not.toContain('GitHub');
   });
 });
 
-describe('Stage 3D HomePage wiring contract', () => {
-  it('wires live votes, pending queue, sorting and online empty copy into HomePage', () => {
-    const src = fs.readFileSync(new URL('./HomePage.tsx', import.meta.url), 'utf8');
-    expect(src).toContain('fetchAtlasVotes');
-    expect(src).toContain('fetchAtlasPending');
-    expect(src).toContain('fetchAtlasVote');
-    expect(src).toContain('getIruApiBaseUrl');
-    expect(src).toContain('Most upvoted');
-    expect(src).toContain('Curated order');
-    expect(src).toContain('No approved community builds yet');
-    expect(src).toContain('Open submissions appear under In review while they wait for review.');
-    expect(src).toContain('No open submissions in review.');
-    expect(src).toContain('In review');
-    expect(src).toContain('<PendingRow');
-    expect(src).toContain('<VoteSection');
-    expect(src).toContain('<EvidenceBlock');
-    expect(src).toContain('<RevisionBadge');
-    expect(src).toContain('<RevisionDetails');
-    expect(src).toContain('<PendingDetail');
-    expect(src).toContain('refreshIssueVotes');
-    expect(src).toContain('refreshPendingList');
-    // Saved-build status uses the receipt-based map helper (equivalent to submissionStatusForSavedBuild).
-    expect(src).toContain('savedSubmissionStatuses');
-    expect(src).toContain('mergeVoteForRecord');
-    expect(src).toContain('sortSharedRecords');
-    expect(src).toContain('sortPendingItems');
+describe('Submissions receipts panel', () => {
+  const receipt = (overrides: Partial<Receipt> = {}): Receipt => ({
+    id: 'sub_receipt01',
+    title: 'Cleric Angel Wall',
+    slugHint: 'cleric-angel-wall',
+    createdAt: '2026-12-22T10:00:00.000Z',
+    status: 'in-review',
+    reviewerNote: 'Please add the artifact tier and relic bearer notes before this can be approved. This is a long reviewer note that should be truncated in snippets.',
+    ...overrides,
+  });
 
-    const css = fs.readFileSync(new URL('./home.css', import.meta.url), 'utf8');
-    expect(css).toContain('.vote-badge');
-    expect(css).toContain('.vote-breakdown');
-    expect(css).toContain('.evidence-section');
-    expect(css).toContain('.shared-inreview');
-    expect(css).toContain('.hl-pending-table');
-    expect(css).toContain('.shared-rev-details');
-    expect(css).not.toMatch(/linear-gradient|radial-gradient/);
-    expect(css).not.toMatch(/text-shadow/);
-    expect(css).not.toMatch(/infinite/);
-    expect(css).not.toMatch(/atlas/i);
+  it('truncates reviewer notes into compact snippets', () => {
+    expect(reviewerNoteSnippet('  short   note  ')).toBe('short note');
+    expect(reviewerNoteSnippet('')).toBe('');
+    const long = reviewerNoteSnippet('x'.repeat(200), 40);
+    expect(long.length).toBeLessThanOrEqual(40);
+    expect(long.endsWith('…')).toBe(true);
+  });
+
+  it('shows receipts even when the saved build was deleted, with status, id, note, open/copy/remove and no resubmit', () => {
+    const r = receipt({ buildId: 'deleted_build', revision: 2, supersedes: 'old-wall' });
+    const html = inRouter(createElement(SubmissionsPanel, {
+      receipts: [r],
+      sharedBuilds: [],
+      existingBuildIds: new Set<string>(),
+      onRemove: noop,
+      onResubmit: noop,
+      origin: 'https://atlas.example/app',
+    }));
+    expect(html).toContain('Cleric Angel Wall');
+    expect(html).toContain('In review');
+    expect(html).toContain('receipt-chip is-in-review');
+    expect(html).toContain('sub_receipt01');
+    expect(html).toContain('Revision 2');
+    expect(html).toContain('supersedes old-wall');
+    expect(html).toContain('Reviewer:');
+    expect(html).toContain('Please add the artifact tier');
+    expect(html).toContain('Saved build deleted');
+    expect(html).toContain('href="/shared/sub_receipt01"');
+    expect(html).toContain('Copy link');
+    expect(html).toContain('Remove');
+    expect(html).not.toContain('Resubmit revision');
+    expect(html).not.toContain('Vote on GitHub');
+  });
+
+  it('offers Resubmit revision when the build exists and the receipt is approved/needs changes, and shows reviewer notes', () => {
+    const approved = receipt({ id: 'sub_ok000001', status: 'approved', slug: 'cleric-angel-wall', buildId: 'build_alive', reviewerNote: 'Nice wall.' });
+    const needs = receipt({ id: 'sub_changes1', status: 'needs-changes', buildId: 'build_alive', reviewerNote: 'Add tiers.' });
+    const inReview = receipt({ id: 'sub_review01', status: 'in-review', buildId: 'build_alive' });
+    const html = inRouter(createElement(SubmissionsPanel, {
+      receipts: [approved, needs, inReview],
+      sharedBuilds: [],
+      existingBuildIds: new Set(['build_alive']),
+      onRemove: noop,
+      onResubmit: noop,
+    }));
+    expect(html).toContain('Approved');
+    expect(html).toContain('Needs changes');
+    expect(html).toContain('View shared');
+    expect(html).toContain('href="/shared/cleric-angel-wall"');
+    expect(html).toContain('Nice wall.');
+    expect(html).toContain('Add tiers.');
+    expect((html.match(/receipt-resubmit-btn/g) ?? []).length).toBe(2);
+    expect(html).not.toContain('Saved build deleted');
+    expect(renderToStaticMarkup(createElement(ReceiptStatusChip, { status: 'declined' }))).toContain('Declined');
+  });
+
+  it('renders an empty state when there are no receipts', () => {
+    const html = renderToStaticMarkup(createElement(SubmissionsPanel, { receipts: [], sharedBuilds: [] }));
+    expect(html).toContain('No submissions yet.');
   });
 });
-
