@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createOwnerConsole, parseCliArgs, DEFAULT_REPO_ROOT, USAGE } from './server.mjs';
-import { ConfigError, MAX_BODY_BYTES } from './lib.mjs';
+import { ConfigError, MAX_BODY_BYTES, resolvePythonInterpreter } from './lib.mjs';
 
 const SECRET = 'sentinel_admin_token_7d3e9b_DO_NOT_LEAK';
 const SCRIPT_PATH = path.join(DEFAULT_REPO_ROOT, 'pipeline', 'submission_queue.py');
@@ -1078,9 +1078,164 @@ test('pipeline failures map to 422/504/500 and redact the token from captured ou
   assert.equal(spawn.status, 500);
   assert.equal(spawn.json().error, 'pipeline_unavailable');
   assert.match(spawn.json().message, /PYTHON/);
+  assert.match(spawn.json().message, /OWNER_CONSOLE_PYTHON/);
   assertNoSecret(spawn.text, 'spawn failure');
 
   assert.ok(logs.every((line) => !line.includes(SECRET)), 'logs must never contain the token');
+});
+
+test('pipeline actions return 500 pipeline_unavailable with diagnostics when Python resolution fails', async (t) => {
+  const failure = new ConfigError(
+    'OWNER_CONSOLE_PYTHON is not a working Python 3 interpreter (OWNER_CONSOLE_PYTHON: exit 9009: Windows Store alias or Python is not installed (Python was not found; run without arguments to install from the Microsoft Store)). '
+    + 'Set OWNER_CONSOLE_PYTHON (or PYTHON) to a working Python 3 executable or launcher (for example the path printed by `uv python find`, or `py -3`), or install Python, then restart the owner console.',
+    'python_unavailable',
+  );
+  failure.reason = 'Python was not found; run without arguments to install from the Microsoft Store';
+  failure.attempts = [
+    {
+      source: 'OWNER_CONSOLE_PYTHON',
+      command: 'python',
+      outcome: 'failed',
+      exitCode: 9009,
+      reason: 'exit 9009: Windows Store alias or Python is not installed',
+    },
+  ];
+  failure.stderr = `Python was not found; run without arguments to install from the Microsoft Store ${SECRET}\n`;
+  failure.stdout = '';
+  failure.output = `[OWNER_CONSOLE_PYTHON] python — failed: exit 9009\n${failure.stderr}`;
+  const runner = fakeRunner();
+  const { port, logs } = await setup(t, {
+    pythonCommand: undefined,
+    resolvePython: async () => { throw failure; },
+    runPipeline: runner,
+  });
+
+  const res = await postJson(port, 'reject', { id: 'sub_abc', note: 'Loser do better.' });
+  assert.equal(res.status, 500);
+  const data = res.json();
+  assert.equal(data.ok, false);
+  assert.equal(data.error, 'pipeline_unavailable');
+  assert.equal(data.exitCode, -1);
+  assert.equal(data.summary, 'Python interpreter not found.');
+  assert.match(data.message, /Could not start the Python pipeline/);
+  assert.match(data.message, /OWNER_CONSOLE_PYTHON/);
+  assert.match(data.message, /Python 3 executable/);
+  assert.match(data.output, /Python was not found/);
+  assert.match(data.stderr, /Python was not found/);
+  assert.match(data.stderr, /\[redacted\]/);
+  assert.equal(data.attempts.length, 1);
+  assert.equal(data.attempts[0].source, 'OWNER_CONSOLE_PYTHON');
+  assert.equal(data.attempts[0].exitCode, 9009);
+  assert.equal(runner.calls.length, 0);
+  assertNoSecret(res.text, 'python resolution failure');
+  assert.ok(logs.every((line) => !line.includes(SECRET)));
+  assert.ok(logs.some((line) => line.includes('action=reject ok=false exit=-1')));
+});
+
+test('pipeline launch failures (exit 9009 Windows Store alias) explain the cause and surface the stderr tail', async (t) => {
+  const runner = fakeRunner({
+    exitCode: 9009,
+    stdout: '',
+    stderr: `Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Manage App Execution Aliases. ${SECRET}\r\n`,
+    output: `Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Manage App Execution Aliases. ${SECRET}\r\n`,
+    durationMs: 60,
+    timedOut: false,
+    spawnError: null,
+  });
+  const { port } = await setup(t, { runPipeline: runner });
+
+  const res = await postJson(port, 'reject', { id: 'sub_abc', note: 'Loser do better.' });
+  assert.equal(res.status, 500);
+  const data = res.json();
+  assert.equal(data.ok, false);
+  assert.equal(data.error, 'pipeline_unavailable');
+  assert.equal(data.failureKind, 'python_not_found');
+  assert.equal(data.exitCode, 9009);
+  assert.equal(data.summary, 'Python could not be started.');
+  assert.match(data.message, /Python could not be started \(exit 9009\)/);
+  assert.match(data.message, /Microsoft Store/);
+  assert.match(data.message, /OWNER_CONSOLE_PYTHON/);
+  assert.doesNotMatch(data.message, /Review the captured output/);
+  assert.match(data.output, /Python was not found/);
+  assert.match(data.stderr, /Python was not found/);
+  assert.match(data.stderr, /\[redacted\]/);
+  assertNoSecret(res.text, 'launch failure');
+});
+
+test('POST reject runs the real pipeline with an auto-detected Python against a local mock admin API', async (t) => {
+  let interpreter;
+  try {
+    interpreter = await resolvePythonInterpreter({
+      env: process.env,
+      platform: process.platform,
+      repoRoot: DEFAULT_REPO_ROOT,
+    });
+  } catch (err) {
+    t.skip(`No working Python 3 interpreter on this machine: ${err.message}`);
+    return;
+  }
+  const mock = await startMockUpstream(t);
+  mock.state.handler = (record, res, send) => {
+    const url = new URL(record.url, 'http://mock.local');
+    if (record.method === 'GET' && url.pathname === '/v1/admin/submissions/sub_e2e') {
+      send(res, 200, {
+        ok: true,
+        submission: { id: 'sub_e2e', status: 'in_review', held: true, credit: 'Tester', title: 'E2E mock', build: { party: [] } },
+      });
+      return;
+    }
+    if (record.method === 'PATCH' && url.pathname === '/v1/admin/submissions/sub_e2e') {
+      const patch = JSON.parse(record.body || '{}');
+      send(res, 200, { ok: true, submission: { id: 'sub_e2e', status: patch.status || 'declined' } });
+      return;
+    }
+    send(res, 404, { ok: false, error: 'not_found', message: 'Unexpected mock endpoint.' });
+  };
+  const logs = [];
+  const logger = {
+    info: (...args) => logs.push(args.join(' ')),
+    warn: (...args) => logs.push(args.join(' ')),
+    error: (...args) => logs.push(args.join(' ')),
+    log: (...args) => logs.push(args.join(' ')),
+  };
+  const app = createOwnerConsole({
+    repoRoot: DEFAULT_REPO_ROOT,
+    env: process.env,
+    baseEnv: process.env,
+    apiUrl: mock.url,
+    getToken: () => ({ token: SECRET, source: 'env' }),
+    logger,
+    lookups: LOOKUPS,
+  });
+  const { port } = await app.listen(0);
+  t.after(() => app.close());
+
+  const info = await app.getPythonInfo();
+  assert.equal(info.ok, true);
+  assert.equal(info.interpreter.command, interpreter.command);
+
+  const res = await postJson(port, 'reject', { id: 'sub_e2e', note: 'Loser do better.' });
+  assert.equal(res.status, 200, res.text);
+  const data = res.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.exitCode, 0);
+  assert.match(data.output, /Updated submission sub_e2e: status=declined; reviewer_note saved\./);
+  assert.match(data.summary, /declined/);
+  assertNoSecret(res.text, 'e2e reject');
+
+  const getReq = mock.requests.find((record) => record.method === 'GET' && record.url === '/v1/admin/submissions/sub_e2e');
+  assert.ok(getReq, 'pipeline should GET the mock submission');
+  assert.equal(getReq.headers.authorization, `Bearer ${SECRET}`);
+  const patchReq = mock.requests.find((record) => record.method === 'PATCH' && record.url === '/v1/admin/submissions/sub_e2e');
+  assert.ok(patchReq, 'pipeline should PATCH the mock submission');
+  assert.equal(patchReq.headers.authorization, `Bearer ${SECRET}`);
+  const patch = JSON.parse(patchReq.body);
+  assert.equal(patch.status, 'declined');
+  assert.equal(patch.reviewer_note, 'Loser do better.');
+  assert.equal(patch.reviewer, 'IrulanSB');
+  assert.equal(mock.requests.length, 2, 'only the local mock admin API should be contacted');
+  assert.ok(logs.every((line) => !line.includes(SECRET)));
+  assert.ok(logs.some((line) => line.includes('action=reject ok=true exit=0')));
 });
 
 test('pipeline actions are serialized: a concurrent action gets 409 action_in_progress', async (t) => {

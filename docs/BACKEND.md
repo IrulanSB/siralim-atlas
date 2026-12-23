@@ -250,7 +250,7 @@ npx wrangler dev  # local Worker with simulated KV; D1 local binding
 
 Copy `.dev.vars.example` to `.dev.vars` (gitignored) for local secrets (`GITHUB_TOKEN`, `ADMIN_TOKEN`, `TURNSTILE_SECRET`, `BALLOT_SECRET`, `TURNSTILE_SITE_KEY`). Tests never hit the network or deploy.
 
-The Atlas repo's local owner console (`npm run owner-console`, 48 Node tests via `node --test tools/owner-console`) talks to this deployed or local Worker through the same admin endpoints. Point it elsewhere with `--api-url` / `IRU_API_URL` (https only except localhost) and set `ADMIN_TOKEN` in the environment or the local token file; it is not part of the Worker deploy and requires no schema changes.
+The Atlas repo's local owner console (`npm run owner-console`, 61 Node tests via `node --test tools/owner-console`) talks to this deployed or local Worker through the same admin endpoints. Point it elsewhere with `--api-url` / `IRU_API_URL` (https only except localhost) and set `ADMIN_TOKEN` in the environment or the local token file; it is not part of the Worker deploy and requires no schema changes.
 
 ## Security, privacy and CORS
 

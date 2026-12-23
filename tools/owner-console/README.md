@@ -32,7 +32,27 @@ Open <http://127.0.0.1:8788/> in a desktop browser on the same PC. Stop with `Ct
 | `IRU_API_TOKEN_FILE` | unset | Path to a local token file (overrides the default path). |
 | `IRU_API_ADMIN_TOKEN_FILE` | unset | Legacy fallback for `IRU_API_TOKEN_FILE`. |
 | default token file | `C:\Windows\Temp\opencode\iru-api\.admin-token.txt` | Same fallback as `pipeline/iru_api.py`. |
-| `PYTHON` | `python` on Windows, `python3` elsewhere | Python executable used to run `pipeline/submission_queue.py`. |
+| `OWNER_CONSOLE_PYTHON` | unset (auto-detect) | Preferred Python 3 executable or launcher + args (for example `py -3`, or a quoted path with spaces) used to run `pipeline/submission_queue.py`. |
+| `PYTHON` | unset (auto-detect) | Legacy fallback for the Python executable (`OWNER_CONSOLE_PYTHON` wins when both are set). |
+
+`OWNER_CONSOLE_PYTHON` / `PYTHON` accept an executable plus optional launcher arguments
+(`"C:\Program Files\Python313\python.exe"`, `py -3`, `uv`-managed `python.exe`, ...); both are
+passed to `spawn` as an argument array with `shell: false` — no shell is ever involved.
+When neither env var is set, the console probes candidates in order and picks the first working
+Python 3:
+
+1. project virtualenvs (`.venv`, `venv`: `Scripts\python.exe` on Windows, `bin/python3` / `bin/python` elsewhere),
+2. Windows: `py -3`, then `python3` / `python` on `PATH`; macOS/Linux: `python3`, `python`,
+3. `uv python find` (if `uv` is installed).
+
+On Windows this deliberately **skips the Microsoft Store `python.exe` app-execution alias**
+(it exits `9009` with "Python was not found") and **`.cmd`/`.bat` shims** such as uv's
+`python.cmd` (Node cannot spawn those with `shell: false`). The selected interpreter is verified
+with a real Python 3 probe at startup and printed in the startup banner, e.g.
+`python:   C:\Users\...\uv\python\...\python.exe (Python 3.13.17; uv python find)`.
+If no interpreter works, the server still starts (health/read-only routes work) and pipeline
+actions return `500 pipeline_unavailable` with the attempted candidates, each failure's
+stderr tail, and setup instructions.
 
 Token resolution order (identical to `pipeline/iru_api.py`):
 `ADMIN_TOKEN` env → `IRU_API_TOKEN_FILE` → `IRU_API_ADMIN_TOKEN_FILE` → the default
@@ -105,9 +125,11 @@ the pipeline itself reports the exact state.
   metacharacters); slugs are lowercase kebab-case ≤ 80 chars; notes are ≤ 1000 chars with
   no control characters other than newline/tab; reviewer names are whitelisted; unknown
   actions, unknown fields and non-object bodies are rejected with `400`.
-- Pipeline commands use `spawn(command, args, { shell: false })` with an argument array;
-  notes are passed as a single `--note` argv element. The token and API URL are passed
-  in the child environment (`ADMIN_TOKEN`, `IRU_API_URL`) only — never on the command line.
+- Pipeline commands use `spawn(command, args, { shell: false })` with an argument array
+  (including any resolved Python launcher arguments); notes are passed as a single `--note`
+  argv element. Auto-detected interpreters are real executables; `.cmd`/`.bat` shims and Store
+  alias stubs are never run through a shell. The token and API URL are passed in the child
+  environment (`ADMIN_TOKEN`, `IRU_API_URL`) only — never on the command line.
 - `ADMIN_TOKEN` is resolved per request on the server, sent only as `Authorization: Bearer`
   to admin endpoints (never to `/health`), and never included in any JSON response,
   HTML/JS/CSS asset, log line, or error message. Captured pipeline stdout/stderr/output
@@ -144,9 +166,10 @@ or add it to the deployed site.
 
 Status codes: `400` validation/unknown field/query, `401` upstream rejected token, `403`
 Host/Origin/custom-header, `404` missing submission/endpoint, `405` method, `409` another
-action is running, `413` body too large, `415` wrong content type, `422` pipeline failed
-(captured output included), `500` pipeline could not start / internal, `502` upstream
-unreachable or bad response, `503` token missing or upstream unavailable, `504` timeout.
+action is running, `413` body too large, `415` wrong content type, `422` pipeline exited
+non-zero (captured output included), `500` Python interpreter not found / pipeline could not
+start (candidate attempts and captured stderr tail included), `502` upstream unreachable or bad
+response, `503` token missing or upstream unavailable, `504` timeout.
 The console never includes the upstream response body verbatim; messages are sanitized.
 
 ## Troubleshooting
@@ -165,10 +188,16 @@ The console never includes the upstream response body verbatim; messages are san
   (`npx wrangler secret put ADMIN_TOKEN` in the iru-api repo).
 - **`503 database_unavailable`** — iru-api's storage is temporarily unavailable; retry later.
 - **Port already in use** — pass `--port 8790` (or stop the other console instance).
-- **Action returns 500 `pipeline_unavailable`** — Python could not be started. Verify
-  `python --version` (or set `PYTHON` to the executable) and that
-  `pipeline/submission_queue.py` exists relative to the repo root.
-- **Action returns 422 `pipeline_failed`** — the pipeline refused or failed; the activity
+- **Action returns 500 `pipeline_unavailable`** — Python could not be resolved/started, or the
+  child exited during launch (for example Windows exit `9009` from the Microsoft Store
+  `python.exe` alias stub, or `py` launcher exit `101`). Read the startup `python:` banner and
+  the action message/output; the response lists attempted candidates and captured stderr.
+  `python --version` in PowerShell can be misleading on Windows because PowerShell runs the
+  earlier `python.cmd` shim while Node's shell-free spawn cannot. Set `OWNER_CONSOLE_PYTHON`
+  to a real `python.exe` (for example the path printed by `uv python find`, or a launcher such
+  as `py -3`; quote paths containing spaces), or install Python, then **restart** the console.
+  Also verify `pipeline/submission_queue.py` exists relative to the repo root.
+- **Action returns 422 `pipeline_failed`** — the pipeline ran and refused or failed; the activity
   log shows its stdout/stderr tail (for example preflight/validation errors, duplicate
   build, slug already exists, or a rejected note containing markup/links/emails).
   Nothing was deployed. If approve failed after committing, inspect `git log -1` and the
@@ -183,12 +212,16 @@ The console never includes the upstream response body verbatim; messages are san
 node --test tools/owner-console
 ```
 
-Uses Node's built-in test runner (`lib.test.mjs` + `server.test.mjs`, 48 tests) covering
-token resolution precedence, API URL/port/Python selection, id/slug/reviewer/note validation,
-argv builders (no shell, single-element notes, injection rejection), the admin client
-(auth headers, error mapping, timeouts), local lookups/enrichment, process capture/tails,
-static MIME types + CSP, Host/Origin/custom-header/CSRF checks, body limits, unknown
-actions, action plumbing, upstream error redaction, concurrency locking, and CLI parsing.
+Uses Node's built-in test runner (`lib.test.mjs` + `server.test.mjs`, 61 tests) covering
+token resolution precedence, API URL/port/Python selection, Python interpreter resolution
+(env override with launcher args, project venvs, `py -3`, PATH search skipping Windows Store
+aliases and `.cmd`/`.bat` shims, `uv python find`, failure diagnostics), launch-failure
+classification, id/slug/reviewer/note validation, argv builders (no shell, single-element
+notes, injection rejection, launcher args), the admin client (auth headers, error mapping,
+timeouts), local lookups/enrichment, process capture/tails, static MIME types + CSP,
+Host/Origin/custom-header/CSRF checks, body limits, unknown actions, action plumbing including
+a real auto-detected Python running `submission_queue.py reject` against a local mock admin API
+(no live calls), upstream error redaction, concurrency locking, and CLI parsing.
 No live API calls or real mutations are made by the tests.
 
 ## Files

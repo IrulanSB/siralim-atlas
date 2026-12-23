@@ -25,9 +25,11 @@ import {
   PROCESS_OUTPUT_TAIL_LIMIT,
   PROCESS_STDERR_TAIL_LIMIT,
   PROCESS_STDOUT_TAIL_LIMIT,
+  PYTHON_SETUP_HINT,
   QUEUE_STATUSES,
   ValidationError,
   buildPipelineInvocation,
+  classifyPythonLaunchFailure,
   createAdminClient,
   enrichSubmission,
   loadAtlasLookups,
@@ -35,7 +37,7 @@ import {
   resolveAdminTokenInfo,
   resolveCliApiUrl,
   resolvePort,
-  resolvePythonCommand,
+  resolvePythonInterpreter,
   runProcess,
   sanitizeUpstreamText,
   validateActionInput,
@@ -90,8 +92,14 @@ Environment:
   IRU_API_TOKEN_FILE       Path to a local admin token file (overrides the default)
   IRU_API_ADMIN_TOKEN_FILE Legacy fallback for IRU_API_TOKEN_FILE
   IRU_API_URL              iru-api base URL (https only, except localhost)
-  PYTHON                   Python executable for pipeline actions (default: python on Windows, python3 elsewhere)
+  OWNER_CONSOLE_PYTHON     Preferred Python 3 executable or launcher + args (e.g. "py -3") for pipeline actions
+  PYTHON                   Legacy fallback for the Python executable (OWNER_CONSOLE_PYTHON wins)
   PORT                     Default port when --port is not passed
+
+When OWNER_CONSOLE_PYTHON / PYTHON are unset, the console auto-detects a working Python 3:
+project .venv/venv, py -3, python3/python on PATH (skipping Windows Store alias stubs and
+.cmd/.bat shims that shell-free spawn cannot run), then "uv python find". The resolved
+interpreter is probed at startup and shown in the startup banner.
 
 The console is never deployed. Approvals run pipeline/submission_queue.py locally and commit
 locally only; pushing and "npm run deploy" remain separate manual steps.`;
@@ -261,7 +269,16 @@ export function createOwnerConsole(options = {}) {
   const fetchImpl = options.fetchImpl ?? ((...args) => globalThis.fetch(...args));
   const logger = options.logger ?? console;
   const baseEnv = options.baseEnv ?? env;
-  const pythonCommand = options.pythonCommand ?? resolvePythonCommand(env);
+  const platform = options.platform ?? process.platform;
+  const pythonCommandOverride = typeof options.pythonCommand === 'string' && options.pythonCommand.trim()
+    ? options.pythonCommand.trim()
+    : null;
+  const pythonInterpreterOverride = options.pythonInterpreter
+    && typeof options.pythonInterpreter === 'object'
+    && typeof options.pythonInterpreter.command === 'string'
+    && options.pythonInterpreter.command.trim()
+    ? options.pythonInterpreter
+    : null;
   const pipelineTimeoutMs = options.pipelineTimeoutMs ?? DEFAULT_PIPELINE_TIMEOUT_MS;
   const fetchTimeoutMs = options.fetchTimeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
   const healthTimeoutMs = options.healthTimeoutMs ?? Math.min(fetchTimeoutMs, 8000);
@@ -275,6 +292,52 @@ export function createOwnerConsole(options = {}) {
       return { token: null, source: 'missing', error: err instanceof Error ? err.message : 'ADMIN_TOKEN is not configured.' };
     }
   });
+
+  // Python resolution is async (it probes candidates) and memoized. Injected
+  // pythonCommand / pythonInterpreter options bypass discovery for tests.
+  let pythonResolutionPromise = null;
+  function resolvePythonInfo() {
+    if (!pythonResolutionPromise) {
+      if (pythonInterpreterOverride) {
+        const args = Array.isArray(pythonInterpreterOverride.args)
+          ? pythonInterpreterOverride.args.filter((arg) => typeof arg === 'string')
+          : [];
+        const command = pythonInterpreterOverride.command.trim();
+        pythonResolutionPromise = Promise.resolve({
+          ok: true,
+          interpreter: {
+            command,
+            args,
+            source: pythonInterpreterOverride.source || 'options',
+            version: typeof pythonInterpreterOverride.version === 'string' ? pythonInterpreterOverride.version : null,
+            executable: typeof pythonInterpreterOverride.executable === 'string' ? pythonInterpreterOverride.executable : command,
+            label: `${command}${args.length ? ` ${args.join(' ')}` : ''}`,
+            skipped: [],
+          },
+        });
+      } else if (pythonCommandOverride) {
+        pythonResolutionPromise = Promise.resolve({
+          ok: true,
+          interpreter: {
+            command: pythonCommandOverride,
+            args: [],
+            source: 'options',
+            version: null,
+            executable: pythonCommandOverride,
+            label: pythonCommandOverride,
+            skipped: [],
+          },
+        });
+      } else {
+        const resolver = typeof options.resolvePython === 'function' ? options.resolvePython : resolvePythonInterpreter;
+        pythonResolutionPromise = Promise.resolve()
+          .then(() => resolver({ env, platform, repoRoot, cwd: repoRoot, probeEnv: baseEnv }))
+          .then((interpreter) => ({ ok: true, interpreter }))
+          .catch((error) => ({ ok: false, error }));
+      }
+    }
+    return pythonResolutionPromise;
+  }
 
   let lookups = options.lookups ?? null;
   const ensureLookups = () => {
@@ -366,6 +429,54 @@ export function createOwnerConsole(options = {}) {
       return;
     }
     throw err;
+  }
+
+  function sendPythonResolutionFailure(res, action, startedAt, token, err) {
+    const secrets = token ? [token] : [];
+    const durationMs = Math.max(0, Date.now() - startedAt);
+    const rawStdout = typeof err?.stdout === 'string' ? err.stdout : '';
+    const rawStderr = typeof err?.stderr === 'string' ? err.stderr : '';
+    const rawOutput = typeof err?.output === 'string' && err.output
+      ? err.output
+      : [rawStdout, rawStderr].filter(Boolean).join('\n');
+    const stdout = tailText(redactSecrets(rawStdout, secrets), PROCESS_STDOUT_TAIL_LIMIT);
+    const stderr = tailText(redactSecrets(rawStderr, secrets), PROCESS_STDERR_TAIL_LIMIT);
+    const output = tailText(redactSecrets(rawOutput, secrets), PROCESS_OUTPUT_TAIL_LIMIT);
+    const detail = redactSecrets(sanitizeUpstreamText(
+      err instanceof Error && err.message ? err.message : 'No working Python 3 interpreter was found.',
+      700,
+    ), secrets);
+    const spawnError = redactSecrets(sanitizeUpstreamText(
+      String(err?.reason || 'Python interpreter not found'),
+      300,
+    ), secrets);
+    const attempts = Array.isArray(err?.attempts)
+      ? err.attempts.slice(0, 12).map((attempt) => ({
+        source: sanitizeUpstreamText(String(attempt?.source ?? ''), 60),
+        command: redactSecrets(sanitizeUpstreamText(String(attempt?.command ?? ''), 160), secrets),
+        outcome: sanitizeUpstreamText(String(attempt?.outcome ?? ''), 20),
+        ...(Number.isInteger(attempt?.exitCode) ? { exitCode: attempt.exitCode } : {}),
+        ...(attempt?.reason
+          ? { reason: redactSecrets(sanitizeUpstreamText(String(attempt.reason), 300), secrets) }
+          : {}),
+      }))
+      : [];
+    log('info', `[owner-console] action=${action} ok=false exit=-1 durationMs=${durationMs}`);
+    sendJson(res, 500, {
+      ok: false,
+      error: 'pipeline_unavailable',
+      message: `Could not start the Python pipeline: ${detail}`,
+      action,
+      exitCode: -1,
+      timedOut: false,
+      durationMs,
+      stdout,
+      stderr,
+      output,
+      spawnError,
+      ...(attempts.length ? { attempts } : {}),
+      summary: 'Python interpreter not found.',
+    });
   }
 
   function requireToken(res) {
@@ -604,8 +715,14 @@ export function createOwnerConsole(options = {}) {
 
       let invocation;
       try {
+        const pythonInfo = await resolvePythonInfo();
+        if (!pythonInfo.ok) {
+          sendPythonResolutionFailure(res, action, startedAt, info.token, pythonInfo.error);
+          return;
+        }
         invocation = buildPipelineInvocation(action, input, {
-          pythonCommand,
+          pythonCommand: pythonInfo.interpreter.command,
+          pythonArgs: pythonInfo.interpreter.args ?? [],
           repoRoot,
           apiUrl,
           token: info.token,
@@ -654,6 +771,9 @@ export function createOwnerConsole(options = {}) {
         ? Math.max(0, Math.round(raw.durationMs))
         : Date.now() - startedAt;
       const ok = exitCode === 0 && !timedOut && !spawnError;
+      const launchFailure = !ok && !timedOut && !spawnError
+        ? classifyPythonLaunchFailure({ exitCode, stdout: raw?.stdout, stderr: raw?.stderr })
+        : null;
       const details = {
         action,
         exitCode,
@@ -674,7 +794,7 @@ export function createOwnerConsole(options = {}) {
         payload = {
           ok: false,
           error: 'pipeline_unavailable',
-          message: `Could not start the Python pipeline (${spawnError}). Set PYTHON to a working Python executable.`,
+          message: `Could not start the Python pipeline (${spawnError}). ${PYTHON_SETUP_HINT}`,
           ...details,
           summary: 'Pipeline could not start.',
         };
@@ -686,6 +806,20 @@ export function createOwnerConsole(options = {}) {
           message: `The pipeline did not finish within ${pipelineTimeoutMs} ms and was stopped.`,
           ...details,
           summary: 'Pipeline timed out.',
+        };
+      } else if (launchFailure) {
+        status = 500;
+        const launchDetail = redactSecrets(
+          sanitizeUpstreamText(String(launchFailure.detail || ''), 200),
+          secrets,
+        );
+        payload = {
+          ok: false,
+          error: 'pipeline_unavailable',
+          message: `Python could not be started (exit ${exitCode}): ${launchFailure.reason}${launchDetail ? ` — ${launchDetail}` : ''}. ${PYTHON_SETUP_HINT}`,
+          ...details,
+          failureKind: launchFailure.code,
+          summary: 'Python could not be started.',
         };
       } else {
         status = 422;
@@ -860,6 +994,7 @@ export function createOwnerConsole(options = {}) {
     listen,
     close,
     tokenStatus,
+    getPythonInfo: resolvePythonInfo,
     get listeningPort() { return listeningPort; },
     get listenHost() { return listenHost; },
   };
@@ -893,17 +1028,41 @@ export function parseCliArgs(argv = []) {
   return out;
 }
 
-function printStartup(app, listening, env) {
+function describePythonStartupLine(info) {
+  if (info?.ok && info.interpreter) {
+    const py = info.interpreter;
+    const label = py.label || `${py.command}${py.args?.length ? ` ${py.args.join(' ')}` : ''}`;
+    const version = py.version ? `Python ${py.version}` : 'Python 3';
+    return `${label} (${version}; ${py.source || 'resolved'})`;
+  }
+  const detail = sanitizeUpstreamText(
+    String(info?.error?.message || 'No working Python 3 interpreter was found.'),
+    260,
+  );
+  return `NOT FOUND — pipeline actions will fail until this is fixed. ${detail}`;
+}
+
+async function printStartup(app, listening, env) {
   const status = app.tokenStatus();
   const tokenLine = status.tokenConfigured
     ? (status.tokenSource === 'file' ? `file ${status.tokenFile} (kept server-side)` : `${status.tokenSource} ADMIN_TOKEN (kept server-side)`)
     : 'NOT CONFIGURED — admin routes return 503 until ADMIN_TOKEN or a token file exists';
   const port = listening.port;
+  let pythonLine = 'resolving…';
+  try {
+    if (typeof app.getPythonInfo === 'function') {
+      pythonLine = describePythonStartupLine(await app.getPythonInfo());
+    } else {
+      pythonLine = 'unknown';
+    }
+  } catch (err) {
+    pythonLine = `unknown (${sanitizeUpstreamText(err instanceof Error ? err.message : String(err), 200)})`;
+  }
   console.log('Siralim Atlas — owner console · LOCAL (not deployed)');
   console.log(`  URL:      http://127.0.0.1:${port}/  (bound to 127.0.0.1 only)`);
   console.log(`  iru-api:  ${app.config.apiUrl}`);
   console.log(`  token:    ${tokenLine}`);
-  console.log(`  python:   ${resolvePythonCommand(env)}`);
+  console.log(`  python:   ${pythonLine}`);
   console.log('  Stop with Ctrl+C. Pipeline actions run locally; approvals commit locally only — pushing and "npm run deploy" are separate.');
 }
 
@@ -932,7 +1091,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   try {
     app = createOwnerConsole({ env, apiUrl, repoRoot: REPO_ROOT });
     const listening = await app.listen(port);
-    printStartup(app, listening, env);
+    await printStartup(app, listening, env);
   } catch (err) {
     const code = err && err.code ? ` (${String(err.code).slice(0, 40)})` : '';
     const detail = err instanceof Error ? sanitizeUpstreamText(err.message, 200) : 'unknown error';

@@ -215,7 +215,7 @@ npm run data                           # wiki_refresh -> build_scenarios -> buil
 ## Checks and local verification
 
 - `npm test` — **1,682 Vitest tests across 133 files** (build rules, codec/import/export, backup, data counts/coverage/integrity, submissions, simulator/Effect IR/engine/trace/truth, optimizer quality/stage caps/variants/theatre, background jobs, Compare, Upgrade diff/target-reached, Playbook, Codex hover preview, Advisor, Settings/Data tools, Codex/Data, command palette, InfoTip + native-title AST guard, workbench split/picker preview/animation readability/signature auto-insert, visual foundation, icons and animations, backend client). Simulator and trace/replay suites live under `src/lib/sim/` and `src/features/sim/`.
-- Owner console — **48 Node tests** (`node --test tools/owner-console`); local PC-only tooling, not part of the data pipeline.
+- Owner console — **61 Node tests** (`node --test tools/owner-console`); local PC-only tooling, not part of the data pipeline.
 - Python tests — **124 tests**: `pipeline/test_approve_submission.py` (40), `test_build_shared_library.py` (14, including `signatureCreatureId` validation), `test_extract_animations.py` (11), `test_extract_icons.py` (15), `test_extract_sprites.py` (13), `test_iru_api.py` (8), `test_publish_submission.py` (11), `test_sim_evidence.py` (2), `test_submission_queue.py` (10).
 - `python pipeline/validate_data.py` — `Validated 6609 records across 10 shards + 0 shared builds + 1003 scenarios.` / `OK - no hard errors.`
 - `python pipeline/extract_icons.py --check` — `OK: 209 icons, 54,773 bytes` (status=38, class=5, stat=6, resource=5, spec=43, relic=31, minion=17, emblem=30, material=34).

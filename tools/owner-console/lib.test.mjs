@@ -17,18 +17,22 @@ import {
   TailBuffer,
   ValidationError,
   buildPipelineInvocation,
+  classifyPythonLaunchFailure,
   createAdminClient,
   enrichSubmission,
+  findExecutableOnPath,
   isValidId,
   isValidSlug,
   loadAtlasLookups,
   normalizeApiUrl,
+  parsePythonSpec,
   redactSecrets,
   resolveAdminToken,
   resolveAdminTokenInfo,
   resolveCliApiUrl,
   resolvePort,
   resolvePythonCommand,
+  resolvePythonInterpreter,
   runProcess,
   sanitizeUpstreamText,
   validateActionInput,
@@ -50,6 +54,23 @@ function writeToken(dir, name, content) {
   const file = path.join(dir, name);
   fs.writeFileSync(file, content, 'utf8');
   return file;
+}
+
+function touch(file) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '', 'utf8');
+  return file;
+}
+
+function probeOk(command = 'C:\\Py\\python.exe', version = '3.13.17') {
+  return {
+    exitCode: 0,
+    stdout: `OWNER_CONSOLE_PYTHON_PROBE ${version.split('.').join(' ')} ${command}\n`,
+    stderr: '',
+    output: '',
+    spawnError: null,
+    timedOut: false,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -183,6 +204,337 @@ test('resolvePythonCommand uses PYTHON env, else platform default', () => {
   assert.equal(resolvePythonCommand({}, 'win32'), 'python');
   assert.equal(resolvePythonCommand({}, 'linux'), 'python3');
   assert.equal(resolvePythonCommand({ PYTHON: '   ' }, 'linux'), 'python3');
+});
+
+test('resolvePythonCommand prefers OWNER_CONSOLE_PYTHON over PYTHON', () => {
+  assert.equal(
+    resolvePythonCommand({ OWNER_CONSOLE_PYTHON: ' C:\\A\\python.exe ', PYTHON: 'C:\\B\\python.exe' }, 'win32'),
+    'C:\\A\\python.exe',
+  );
+  assert.equal(
+    resolvePythonCommand({ OWNER_CONSOLE_PYTHON: '   ', PYTHON: 'C:\\B\\python.exe' }, 'win32'),
+    'C:\\B\\python.exe',
+  );
+  assert.equal(resolvePythonCommand({ OWNER_CONSOLE_PYTHON: 'py -3' }, 'win32'), 'py -3');
+});
+
+test('parsePythonSpec splits launcher args and keeps Windows paths without a shell', () => {
+  assert.deepEqual(parsePythonSpec(' py -3 ', 'OWNER_CONSOLE_PYTHON'), { command: 'py', args: ['-3'] });
+  assert.deepEqual(parsePythonSpec('py -3.13 -X utf8'), { command: 'py', args: ['-3.13', '-X', 'utf8'] });
+  assert.deepEqual(
+    parsePythonSpec('C:\\Users\\iru\\AppData\\Roaming\\uv\\python\\cpython-3.13\\python.exe'),
+    { command: 'C:\\Users\\iru\\AppData\\Roaming\\uv\\python\\cpython-3.13\\python.exe', args: [] },
+  );
+  assert.deepEqual(
+    parsePythonSpec('"C:\\Program Files\\Python 3.13\\python.exe" -X utf8'),
+    { command: 'C:\\Program Files\\Python 3.13\\python.exe', args: ['-X', 'utf8'] },
+  );
+  assert.deepEqual(
+    parsePythonSpec("'C:\\Py\\python.exe' -3"),
+    { command: 'C:\\Py\\python.exe', args: ['-3'] },
+  );
+  assert.deepEqual(
+    parsePythonSpec('"C:\\Users\\O\'Brien\\python.exe"'),
+    { command: "C:\\Users\\O'Brien\\python.exe", args: [] },
+  );
+  assert.throws(
+    () => parsePythonSpec('"C:\\Py\\python.exe'),
+    (err) => err instanceof ConfigError && err.code === 'invalid_python_command',
+  );
+  assert.throws(
+    () => parsePythonSpec('python\0.exe'),
+    (err) => err instanceof ConfigError && err.code === 'invalid_python_command',
+  );
+  assert.throws(() => parsePythonSpec('   '), (err) => err instanceof ConfigError && err.code === 'invalid_python_command');
+});
+
+test('findExecutableOnPath resolves real executables and skips Windows Store aliases and .cmd shims', (t) => {
+  const root = tempDir(t);
+  const shimDir = path.join(root, 'local-bin');
+  const storeDir = path.join(root, 'Microsoft', 'WindowsApps');
+  const realDir = path.join(root, 'python');
+  touch(path.join(shimDir, 'python.cmd'));
+  touch(path.join(shimDir, 'python.bat'));
+  touch(path.join(storeDir, 'python.exe'));
+
+  const onlyBad = findExecutableOnPath('python', {
+    env: { PATH: [shimDir, storeDir, realDir].join(';') },
+    platform: 'win32',
+  });
+  assert.equal(onlyBad.path, null);
+  assert.deepEqual(onlyBad.skipped.map((entry) => entry.reason).sort(), ['batch_shim', 'batch_shim', 'windows_store_alias']);
+
+  const realExe = touch(path.join(realDir, 'python.exe'));
+  const found = findExecutableOnPath('python', {
+    env: { PATH: [shimDir, storeDir, realDir].join(';') },
+    platform: 'win32',
+  });
+  assert.equal(found.path, realExe);
+  assert.ok(found.skipped.some((entry) => entry.reason === 'batch_shim'));
+  assert.ok(found.skipped.some((entry) => entry.reason === 'windows_store_alias'));
+
+  const explicitShim = findExecutableOnPath(path.join(shimDir, 'python.cmd'), {
+    env: { PATH: '' },
+    platform: 'win32',
+  });
+  assert.equal(explicitShim.path, null);
+  assert.equal(explicitShim.skipped[0]?.reason, 'batch_shim');
+
+  const posixExe = touch(path.join(root, 'usr', 'bin', 'python3'));
+  fs.chmodSync(posixExe, 0o755);
+  const posix = findExecutableOnPath('python3', {
+    env: { PATH: ['missing', path.join('usr', 'bin')].join(':') },
+    platform: 'linux',
+    cwd: root,
+  });
+  assert.equal(posix.path, posixExe);
+});
+
+test('resolvePythonInterpreter honors OWNER_CONSOLE_PYTHON with args and never silently falls back', async (t) => {
+  const dir = tempDir(t);
+  const exe = touch(path.join(dir, 'Python 3.13', 'python.exe'));
+  const calls = [];
+  const interpreter = await resolvePythonInterpreter({
+    env: { OWNER_CONSOLE_PYTHON: `"${exe}" -3 -X utf8`, PYTHON: 'ignored-python' },
+    platform: 'win32',
+    repoRoot: dir,
+    probe: async (command, args) => {
+      calls.push({ command, args });
+      return probeOk(exe);
+    },
+  });
+  assert.equal(interpreter.command, exe);
+  assert.deepEqual(interpreter.args, ['-3', '-X', 'utf8']);
+  assert.equal(interpreter.source, 'OWNER_CONSOLE_PYTHON');
+  assert.equal(interpreter.version, '3.13.17');
+  assert.deepEqual(calls, [{ command: exe, args: ['-3', '-X', 'utf8'] }]);
+  assert.match(interpreter.label, /python\.exe -3 -X utf8/);
+
+  let probeCalls = 0;
+  await assert.rejects(
+    () => resolvePythonInterpreter({
+      env: { OWNER_CONSOLE_PYTHON: `"${exe}"`, PYTHON: 'ignored-python' },
+      platform: 'win32',
+      repoRoot: dir,
+      probe: async () => {
+        probeCalls += 1;
+        return {
+          exitCode: 9009,
+          stdout: '',
+          stderr: 'Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Manage App Execution Aliases.\n',
+          output: '',
+          spawnError: null,
+          timedOut: false,
+        };
+      },
+    }),
+    (err) => {
+      assert.ok(err instanceof ConfigError);
+      assert.equal(err.code, 'python_unavailable');
+      assert.match(err.message, /OWNER_CONSOLE_PYTHON is not a working Python 3 interpreter/);
+      assert.match(err.message, /exit 9009/);
+      assert.match(err.message, /Set OWNER_CONSOLE_PYTHON \(or PYTHON\) to a working Python 3 executable/);
+      assert.equal(err.attempts.length, 1);
+      assert.equal(err.attempts[0].exitCode, 9009);
+      assert.match(err.stderr, /Microsoft Store/);
+      assert.match(err.output, /\[OWNER_CONSOLE_PYTHON\]/);
+      return true;
+    },
+  );
+  assert.equal(probeCalls, 1, 'explicit interpreter failure must not probe fallback candidates');
+});
+
+test('resolvePythonInterpreter prefers project venv and supports Windows py -3 launcher args', async (t) => {
+  const repo = tempDir(t);
+  const venvWindows = touch(path.join(repo, '.venv', 'Scripts', 'python.exe'));
+  const venvCalls = [];
+  const fromVenv = await resolvePythonInterpreter({
+    env: { PATH: '' },
+    platform: 'win32',
+    repoRoot: repo,
+    findUvPython: async () => ({ ok: false, reason: 'should not be needed' }),
+    probe: async (command, args) => {
+      venvCalls.push({ command, args });
+      return probeOk(command);
+    },
+  });
+  assert.equal(fromVenv.command, venvWindows);
+  assert.equal(fromVenv.source, 'project venv (.venv)');
+  assert.deepEqual(venvCalls, [{ command: venvWindows, args: [] }]);
+
+  const posixRepo = tempDir(t);
+  const venvPosix = touch(path.join(posixRepo, '.venv', 'bin', 'python3'));
+  fs.chmodSync(venvPosix, 0o755);
+  const fromPosixVenv = await resolvePythonInterpreter({
+    env: { PATH: '' },
+    platform: 'linux',
+    repoRoot: posixRepo,
+    findUvPython: async () => ({ ok: false, reason: 'should not be needed' }),
+    probe: async (command) => probeOk(command),
+  });
+  assert.equal(fromPosixVenv.command, venvPosix);
+  assert.equal(fromPosixVenv.source, 'project venv (.venv)');
+
+  const binDir = path.join(repo, 'bin');
+  const pyExe = touch(path.join(binDir, 'py.exe'));
+  const launcherCalls = [];
+  const fromLauncher = await resolvePythonInterpreter({
+    env: { PATH: binDir },
+    platform: 'win32',
+    repoRoot: path.join(repo, 'empty-repo'),
+    probe: async (command, args) => {
+      launcherCalls.push({ command, args });
+      return probeOk(command);
+    },
+  });
+  assert.equal(fromLauncher.command, pyExe);
+  assert.deepEqual(fromLauncher.args, ['-3']);
+  assert.equal(fromLauncher.source, 'py -3');
+  assert.deepEqual(launcherCalls, [{ command: pyExe, args: ['-3'] }]);
+});
+
+test('resolvePythonInterpreter discovers uv python find after skipping PATH shims and Store aliases', async (t) => {
+  const root = tempDir(t);
+  const shimDir = path.join(root, 'local-bin');
+  const storeDir = path.join(root, 'Microsoft', 'WindowsApps');
+  const realPy = touch(path.join(root, 'uv-python', 'python.exe'));
+  touch(path.join(shimDir, 'python.cmd'));
+  touch(path.join(shimDir, 'python3.cmd'));
+  touch(path.join(storeDir, 'python.exe'));
+  touch(path.join(storeDir, 'python3.exe'));
+  const probed = [];
+  const interpreter = await resolvePythonInterpreter({
+    env: { PATH: [shimDir, storeDir].join(';') },
+    platform: 'win32',
+    repoRoot: path.join(root, 'repo-no-venv'),
+    findUvPython: async (ctx) => {
+      assert.equal(ctx.platform, 'win32');
+      return { ok: true, path: realPy };
+    },
+    probe: async (command, args) => {
+      probed.push({ command, args });
+      assert.equal(command, realPy);
+      return probeOk(realPy);
+    },
+  });
+  assert.equal(interpreter.command, realPy);
+  assert.deepEqual(interpreter.args, []);
+  assert.equal(interpreter.source, 'uv python find');
+  assert.equal(interpreter.version, '3.13.17');
+  assert.deepEqual(probed, [{ command: realPy, args: [] }]);
+  assert.ok(interpreter.skipped.some((entry) => entry.reason === 'batch_shim'));
+  assert.ok(interpreter.skipped.some((entry) => entry.reason === 'windows_store_alias'));
+});
+
+test('resolvePythonInterpreter reports skipped shims/Store aliases and explicit .cmd failures clearly', async (t) => {
+  const root = tempDir(t);
+  const shimDir = path.join(root, 'local-bin');
+  const storeDir = path.join(root, 'Microsoft', 'WindowsApps');
+  touch(path.join(shimDir, 'python.cmd'));
+  touch(path.join(storeDir, 'python.exe'));
+  touch(path.join(storeDir, 'python3.exe'));
+  let probed = 0;
+
+  await assert.rejects(
+    () => resolvePythonInterpreter({
+      env: { PATH: [shimDir, storeDir].join(';') },
+      platform: 'win32',
+      repoRoot: path.join(root, 'repo-no-venv'),
+      findUvPython: async () => ({ ok: false, reason: 'uv not found on PATH' }),
+      probe: async () => {
+        probed += 1;
+        throw new Error('probe must not run for skipped shims/aliases');
+      },
+    }),
+    (err) => {
+      assert.ok(err instanceof ConfigError && err.code === 'python_unavailable');
+      assert.match(err.message, /No working Python 3 interpreter was found/);
+      assert.match(err.message, /Set OWNER_CONSOLE_PYTHON \(or PYTHON\)/);
+      assert.ok(err.attempts.some((attempt) => /Microsoft Store alias/.test(attempt.reason)));
+      assert.ok(err.attempts.some((attempt) => /\.cmd\/\.bat shim/.test(attempt.reason)));
+      assert.ok(err.attempts.some((attempt) => attempt.source === 'uv python find' && attempt.outcome === 'skipped'));
+      return true;
+    },
+  );
+  assert.equal(probed, 0);
+
+  const shimPath = path.join(shimDir, 'python.cmd');
+  await assert.rejects(
+    () => resolvePythonInterpreter({
+      env: { OWNER_CONSOLE_PYTHON: shimPath },
+      platform: 'win32',
+      repoRoot: path.join(root, 'repo-no-venv'),
+      probe: async () => {
+        probed += 1;
+        throw new Error('probe must not run for .cmd shims');
+      },
+    }),
+    (err) => {
+      assert.ok(err instanceof ConfigError && err.code === 'python_unavailable');
+      assert.match(err.message, /OWNER_CONSOLE_PYTHON is not a working Python 3 interpreter/);
+      assert.match(err.message, /Node cannot spawn it without a shell/);
+      return true;
+    },
+  );
+  assert.equal(probed, 0);
+});
+
+test('resolvePythonInterpreter finds a working Python on this machine and it spawns successfully', async (t) => {
+  let interpreter;
+  try {
+    interpreter = await resolvePythonInterpreter({
+      env: process.env,
+      platform: process.platform,
+      repoRoot: REPO_ROOT,
+    });
+  } catch (err) {
+    t.skip(`No working Python 3 interpreter on this machine: ${err.message}`);
+    return;
+  }
+  assert.equal(typeof interpreter.command, 'string');
+  assert.ok(Array.isArray(interpreter.args));
+  assert.ok(interpreter.source);
+  const version = await runProcess(interpreter.command, [...interpreter.args, '--version'], {
+    env: process.env,
+    timeoutMs: 15000,
+  });
+  assert.equal(version.spawnError, null);
+  assert.equal(version.exitCode, 0);
+  assert.match(`${version.stdout}\n${version.stderr}`, /Python 3\./);
+  const major = await runProcess(interpreter.command, [...interpreter.args, '-c', 'import sys; print(sys.version_info[0])'], {
+    env: process.env,
+    timeoutMs: 15000,
+  });
+  assert.equal(major.exitCode, 0);
+  assert.equal(major.stdout.trim(), '3');
+});
+
+test('classifyPythonLaunchFailure flags Windows Store alias and broken launcher exits but not normal failures', () => {
+  const store = classifyPythonLaunchFailure({
+    exitCode: 9009,
+    stdout: '',
+    stderr: 'Python was not found; run without arguments to install from the Microsoft Store, or disable this shortcut from Settings > Manage App Execution Aliases.',
+  });
+  assert.equal(store?.code, 'python_not_found');
+  assert.match(store.reason, /Microsoft Store/);
+  assert.match(store.detail, /Python was not found/);
+
+  const storeNoCode = classifyPythonLaunchFailure({
+    exitCode: 1,
+    stderr: 'Python was not found; run without arguments to install from the Microsoft Store',
+  });
+  assert.equal(storeNoCode?.code, 'python_not_found');
+
+  const pyLaunch = classifyPythonLaunchFailure({
+    exitCode: 101,
+    stderr: "Unable to create process using 'C:\\Python315\\python.exe --version': The system cannot find the file specified.",
+  });
+  assert.equal(pyLaunch?.code, 'python_not_found');
+  assert.match(pyLaunch.reason, /launcher/);
+
+  assert.equal(classifyPythonLaunchFailure({ exitCode: 2, stdout: 'ERROR: bad note', stderr: 'ERROR: reviewer note contains a link' }), null);
+  assert.equal(classifyPythonLaunchFailure({ exitCode: 0, stdout: 'ok', stderr: '' }), null);
+  assert.equal(classifyPythonLaunchFailure({ exitCode: -1, stdout: '', stderr: '' }), null);
 });
 
 // ---------------------------------------------------------------------------
@@ -424,6 +776,29 @@ test('buildPipelineInvocation re-validates input and rejects flag injection / mi
   );
   assert.throws(() => buildPipelineInvocation('rebuild-cache', {}, ctx()), ValidationError);
   assert.throws(() => buildPipelineInvocation('explode', { id: 'sub_a' }, ctx()), ValidationError);
+});
+
+test('buildPipelineInvocation prepends launcher args and rejects invalid pythonArgs', () => {
+  const inv = buildPipelineInvocation(
+    'reject',
+    { id: 'sub_a', note: 'Loser do better.' },
+    ctx({ pythonCommand: 'C:\\Windows\\py.exe', pythonArgs: ['-3', '-X', 'utf8'] }),
+  );
+  assert.equal(inv.command, 'C:\\Windows\\py.exe');
+  assert.deepEqual(inv.args, ['-3', '-X', 'utf8', SCRIPT, 'reject', 'sub_a', '--note', 'Loser do better.']);
+  assert.equal(inv.options.shell, false);
+  assert.throws(
+    () => buildPipelineInvocation('delete', { id: 'sub_a' }, ctx({ pythonArgs: '-3' })),
+    (err) => err instanceof ConfigError && err.code === 'invalid_python_command',
+  );
+  assert.throws(
+    () => buildPipelineInvocation('delete', { id: 'sub_a' }, ctx({ pythonArgs: [42] })),
+    (err) => err instanceof ConfigError && err.code === 'invalid_python_command',
+  );
+  assert.throws(
+    () => buildPipelineInvocation('delete', { id: 'sub_a' }, ctx({ pythonArgs: ['-3\0'] })),
+    (err) => err instanceof ConfigError && err.code === 'invalid_python_command',
+  );
 });
 
 // ---------------------------------------------------------------------------

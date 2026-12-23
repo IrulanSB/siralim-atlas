@@ -166,9 +166,578 @@ export function resolveAdminToken(options = {}) {
 }
 
 export function resolvePythonCommand(env = process.env, platform = process.platform) {
+  const owner = env.OWNER_CONSOLE_PYTHON;
+  if (typeof owner === 'string' && owner.trim()) return owner.trim();
   const configured = env.PYTHON;
   if (typeof configured === 'string' && configured.trim()) return configured.trim();
   return platform === 'win32' ? 'python' : 'python3';
+}
+
+// ---------------------------------------------------------------------------
+// Python interpreter discovery (shell-free spawn on Windows cannot run
+// python.cmd shims and can fall into the Microsoft Store alias stub).
+// ---------------------------------------------------------------------------
+
+export const PYTHON_ENV_OVERRIDE = 'OWNER_CONSOLE_PYTHON';
+export const PYTHON_ENV_LEGACY = 'PYTHON';
+export const PYTHON_PROBE_TIMEOUT_MS = 10_000;
+export const UV_FIND_TIMEOUT_MS = 10_000;
+export const PYTHON_PROBE_PREFIX = 'OWNER_CONSOLE_PYTHON_PROBE';
+export const PYTHON_PROBE_CODE = `import sys; print("${PYTHON_PROBE_PREFIX}", sys.version_info[0], sys.version_info[1], sys.version_info[2], sys.executable)`;
+export const PYTHON_SETUP_HINT = 'Set OWNER_CONSOLE_PYTHON (or PYTHON) to a working Python 3 executable or launcher (for example the path printed by `uv python find`, or `py -3`), or install Python, then restart the owner console.';
+
+function clipTail(text, limit) {
+  const value = typeof text === 'string' ? text : String(text ?? '');
+  return value.length > limit ? value.slice(-limit) : value;
+}
+
+function firstNonEmptyLine(text, limit = 220) {
+  const line = String(text ?? '')
+    .split(/\r?\n/)
+    .map((part) => part.trim())
+    .find(Boolean) || '';
+  return line.length > limit ? `${line.slice(0, limit - 1)}…` : line;
+}
+
+function isBatchShimPath(file) {
+  return /\.(?:cmd|bat)$/i.test(String(file ?? ''));
+}
+
+export function isWindowsStoreAliasPath(file) {
+  const normalized = String(file ?? '').replace(/\//g, '\\').toLowerCase();
+  return normalized.includes('\\microsoft\\windowsapps\\');
+}
+
+/**
+ * Split a configured interpreter string such as `py -3` or
+ * `"C:\Program Files\Python313\python.exe" -X utf8` into { command, args }.
+ * Never involves a shell; backslashes outside \" stay literal for Windows paths.
+ */
+export function parsePythonSpec(raw, label = 'Python command') {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) throw new ConfigError(`${label} is empty.`, 'invalid_python_command');
+  const tokens = [];
+  let current = '';
+  let hasToken = false;
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) {
+        quote = null;
+        continue;
+      }
+      if (quote === '"' && ch === '\\' && text[i + 1] === '"') {
+        current += '"';
+        i += 1;
+        continue;
+      }
+      current += ch;
+      continue;
+    }
+    if (ch === '"' || (ch === "'" && !hasToken)) {
+      quote = ch;
+      hasToken = true;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (hasToken) {
+        tokens.push(current);
+        current = '';
+        hasToken = false;
+      }
+      continue;
+    }
+    current += ch;
+    hasToken = true;
+  }
+  if (quote) throw new ConfigError(`${label} has an unterminated quote.`, 'invalid_python_command');
+  if (hasToken) tokens.push(current);
+  const [command, ...args] = tokens;
+  if (!command) throw new ConfigError(`${label} is empty.`, 'invalid_python_command');
+  if (command.includes('\0') || args.some((arg) => arg.includes('\0'))) {
+    throw new ConfigError(`${label} contains a NUL byte.`, 'invalid_python_command');
+  }
+  return { command, args };
+}
+
+export function getPathEnv(env = {}) {
+  if (!env || typeof env !== 'object') return '';
+  if (typeof env.PATH === 'string' && env.PATH.trim()) return env.PATH;
+  if (typeof env.Path === 'string' && env.Path.trim()) return env.Path;
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === 'path' && typeof value === 'string' && value.trim()) return value;
+  }
+  return '';
+}
+
+function isExecutableFile(file, platform) {
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile()) return false;
+    if (platform !== 'win32' && typeof fs.accessSync === 'function') {
+      try {
+        fs.accessSync(file, fs.constants.X_OK);
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function pathEntryExists(file) {
+  try {
+    fs.lstatSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function describeSkippedExecutables(skipped) {
+  return (skipped ?? []).map((entry) => {
+    if (entry.reason === 'windows_store_alias') return `Microsoft Store alias ${entry.path}`;
+    if (entry.reason === 'batch_shim') return `.cmd/.bat shim ${entry.path} (Node cannot spawn it without a shell)`;
+    return `${entry.path} (${entry.reason})`;
+  }).join('; ');
+}
+
+/**
+ * Find a real executable for a command on PATH without a shell. On Windows,
+ * .cmd/.bat shims (not spawnable with shell:false) and Microsoft Store app
+ * execution alias stubs are skipped and reported in `skipped`.
+ * Returns { path: string|null, skipped: [{ path, reason }] }.
+ */
+export function findExecutableOnPath(name, options = {}) {
+  const { env = process.env, platform = process.platform } = options;
+  const raw = typeof name === 'string' ? name.trim().replace(/^"(.*)"$/, '$1') : '';
+  const skipped = [];
+  if (!raw) return { path: null, skipped };
+  const pushSkipped = (file, reason) => {
+    if (!skipped.some((entry) => entry.path === file && entry.reason === reason)) skipped.push({ path: file, reason });
+  };
+  const hasSeparator = raw.includes('/') || raw.includes('\\') || /^[A-Za-z]:/.test(raw);
+  if (hasSeparator) {
+    const base = path.isAbsolute(raw) ? raw : path.resolve(options.cwd ?? process.cwd(), raw);
+    const candidates = [];
+    if (platform === 'win32' && isBatchShimPath(base)) {
+      if (pathEntryExists(base)) pushSkipped(base, 'batch_shim');
+      return { path: null, skipped };
+    }
+    candidates.push(base);
+    if (platform === 'win32' && !/\.[A-Za-z0-9]+$/.test(base)) candidates.push(`${base}.exe`);
+    for (const file of candidates) {
+      if (!isExecutableFile(file, platform)) {
+        if (platform === 'win32' && isWindowsStoreAliasPath(file) && pathEntryExists(file)) {
+          pushSkipped(file, 'windows_store_alias');
+        }
+        continue;
+      }
+      if (platform === 'win32' && isWindowsStoreAliasPath(file)) {
+        pushSkipped(file, 'windows_store_alias');
+        continue;
+      }
+      return { path: file, skipped };
+    }
+    return { path: null, skipped };
+  }
+
+  const dirs = getPathEnv(env)
+    .split(platform === 'win32' ? ';' : ':')
+    .map((entry) => entry.trim().replace(/^"(.*)"$/, '$1'))
+    .filter(Boolean);
+
+  if (platform === 'win32') {
+    const hasExt = /\.[A-Za-z0-9]+$/.test(raw);
+    if (hasExt && isBatchShimPath(raw)) {
+      for (const dir of dirs) {
+        const file = path.join(dir, raw);
+        if (isExecutableFile(file, platform)) pushSkipped(file, 'batch_shim');
+      }
+      return { path: null, skipped };
+    }
+    const names = hasExt ? [raw] : [`${raw}.exe`, `${raw}.com`];
+    for (const dir of dirs) {
+      for (const candidateName of names) {
+        const file = path.join(dir, candidateName);
+        if (!isExecutableFile(file, platform)) {
+          if (isWindowsStoreAliasPath(file) && pathEntryExists(file)) {
+            pushSkipped(file, 'windows_store_alias');
+          }
+          continue;
+        }
+        if (isWindowsStoreAliasPath(file)) {
+          pushSkipped(file, 'windows_store_alias');
+          continue;
+        }
+        return { path: file, skipped };
+      }
+      if (!hasExt) {
+        for (const shimName of [`${raw}.cmd`, `${raw}.bat`]) {
+          const file = path.join(dir, shimName);
+          if (isExecutableFile(file, platform)) pushSkipped(file, 'batch_shim');
+        }
+      }
+    }
+    return { path: null, skipped };
+  }
+
+  for (const dir of dirs) {
+    const candidateDir = path.isAbsolute(dir) ? dir : path.resolve(options.cwd ?? process.cwd(), dir);
+    const file = path.join(candidateDir, raw);
+    if (isExecutableFile(file, platform)) return { path: file, skipped };
+  }
+  return { path: null, skipped };
+}
+
+function parseProbeOutput(text) {
+  const match = new RegExp(`^${PYTHON_PROBE_PREFIX} (\\d+) (\\d+) (\\d+)(?: (.*))?$`, 'm').exec(String(text ?? ''));
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    micro: Number(match[3]),
+    version: `${match[1]}.${match[2]}.${match[3]}`,
+    executable: (match[4] ?? '').trim(),
+  };
+}
+
+function evaluatePythonProbe(result) {
+  if (!result || typeof result !== 'object') {
+    return { ok: false, reason: 'interpreter probe returned no result', exitCode: -1, stdoutTail: '', stderrTail: '' };
+  }
+  const stdout = typeof result.stdout === 'string' ? result.stdout : '';
+  const stderr = typeof result.stderr === 'string' ? result.stderr : '';
+  const stdoutTail = clipTail(stdout.trim(), 400);
+  const stderrTail = clipTail(stderr.trim(), 1200);
+  if (result.spawnError) {
+    const detail = firstNonEmptyLine(result.spawnError);
+    return {
+      ok: false,
+      reason: `could not start: ${detail || 'spawn failed'}`,
+      exitCode: -1,
+      spawnError: detail || 'spawn failed',
+      stdoutTail,
+      stderrTail,
+    };
+  }
+  if (result.timedOut) {
+    return { ok: false, reason: 'interpreter probe timed out', exitCode: -1, stdoutTail, stderrTail };
+  }
+  const exitCode = Number.isInteger(result.exitCode) ? result.exitCode : -1;
+  if (exitCode !== 0) {
+    const combined = `${stderr}\n${stdout}`;
+    const detail = firstNonEmptyLine(stderr) || firstNonEmptyLine(stdout);
+    let reason;
+    if (exitCode === 9009 || /Python was not found/i.test(combined) || /Microsoft Store/i.test(combined)) {
+      reason = `exit 9009: Windows Store alias or Python is not installed${detail ? ` (${detail})` : ''}`;
+    } else {
+      reason = `exit ${exitCode}${detail ? `: ${detail}` : ''}`;
+    }
+    return { ok: false, reason, exitCode, stdoutTail, stderrTail };
+  }
+  const info = parseProbeOutput(stdout);
+  if (!info) {
+    return { ok: false, reason: 'unexpected interpreter probe output', exitCode, stdoutTail, stderrTail };
+  }
+  if (info.major !== 3) {
+    return {
+      ok: false,
+      reason: `Python ${info.version} is not supported (Python 3 is required)`,
+      exitCode,
+      stdoutTail,
+      stderrTail,
+    };
+  }
+  return { ok: true, ...info, exitCode: 0, stdoutTail, stderrTail };
+}
+
+async function defaultPythonProbe(command, args, context) {
+  return runProcess(command, [...args, '-c', PYTHON_PROBE_CODE], {
+    cwd: context.cwd,
+    env: context.env,
+    timeoutMs: context.timeoutMs ?? PYTHON_PROBE_TIMEOUT_MS,
+  });
+}
+
+async function defaultFindUvPython(context) {
+  const { env, platform, cwd } = context;
+  const found = findExecutableOnPath('uv', { env, platform, cwd });
+  if (!found.path) {
+    const skippedText = describeSkippedExecutables(found.skipped);
+    return {
+      ok: false,
+      reason: skippedText ? `uv not found on PATH (skipped ${skippedText})` : 'uv not found on PATH',
+    };
+  }
+  const result = await runProcess(found.path, ['python', 'find'], {
+    cwd,
+    env: context.env,
+    timeoutMs: context.timeoutMs ?? UV_FIND_TIMEOUT_MS,
+  });
+  if (result.spawnError) {
+    return { ok: false, reason: `uv python find could not start: ${firstNonEmptyLine(result.spawnError)}`, stderr: result.stderr };
+  }
+  if (result.timedOut) return { ok: false, reason: 'uv python find timed out' };
+  if (result.exitCode !== 0) {
+    const detail = firstNonEmptyLine(result.stderr) || firstNonEmptyLine(result.stdout);
+    return {
+      ok: false,
+      exitCode: result.exitCode,
+      reason: `uv python find exited with code ${result.exitCode}${detail ? `: ${detail}` : ''}`,
+      stdout: result.stdout,
+      stderr: result.stderr,
+    };
+  }
+  const line = String(result.stdout ?? '').split(/\r?\n/).map((part) => part.trim()).find(Boolean) || '';
+  if (!line || !fs.existsSync(line)) {
+    return { ok: false, reason: line ? `uv python find returned missing path ${line}` : 'uv python find returned no path', stdout: result.stdout };
+  }
+  return { ok: true, path: line };
+}
+
+function defaultPythonCandidates({ platform, repoRoot }) {
+  const candidates = [];
+  if (typeof repoRoot === 'string' && repoRoot) {
+    const windowsRels = [['Scripts', 'python.exe']];
+    const posixRels = [['bin', 'python3'], ['bin', 'python']];
+    const rels = platform === 'win32' ? windowsRels : posixRels;
+    for (const venvName of ['.venv', 'venv']) {
+      for (const rel of rels) {
+        const file = path.join(repoRoot, venvName, ...rel);
+        if (isExecutableFile(file, platform)) {
+          candidates.push({ command: file, args: [], source: `project venv (${venvName})` });
+        }
+      }
+    }
+  }
+  if (platform === 'win32') {
+    candidates.push({ command: 'py', args: ['-3'], source: 'py -3' });
+    candidates.push({ command: 'python3', args: [], source: 'python3 on PATH' });
+    candidates.push({ command: 'python', args: [], source: 'python on PATH' });
+  } else {
+    candidates.push({ command: 'python3', args: [], source: 'python3 on PATH' });
+    candidates.push({ command: 'python', args: [], source: 'python on PATH' });
+  }
+  candidates.push({ uvFind: true, source: 'uv python find' });
+  return candidates;
+}
+
+function attachPythonDiagnostics(error, attempts) {
+  const outLines = [];
+  const errLines = [];
+  const stdoutParts = [];
+  const stderrParts = [];
+  for (const attempt of attempts) {
+    const label = `[${attempt.source}] ${attempt.command}${attempt.args?.length ? ` ${attempt.args.join(' ')}` : ''} — ${attempt.outcome}${attempt.reason ? `: ${attempt.reason}` : ''}`;
+    outLines.push(label);
+    if (attempt.stderrTail) {
+      outLines.push(attempt.stderrTail);
+      errLines.push(attempt.stderrTail);
+      stderrParts.push(attempt.stderrTail);
+    }
+    if (attempt.stdoutTail) {
+      outLines.push(attempt.stdoutTail);
+      stdoutParts.push(attempt.stdoutTail);
+    }
+  }
+  if (typeof error.stdout !== 'string') error.stdout = clipTail(stdoutParts.join('\n'), PROCESS_STDOUT_TAIL_LIMIT);
+  if (typeof error.stderr !== 'string') error.stderr = clipTail(stderrParts.join('\n'), PROCESS_STDERR_TAIL_LIMIT);
+  if (typeof error.output !== 'string') error.output = clipTail(outLines.join('\n'), PROCESS_OUTPUT_TAIL_LIMIT);
+  if (!error.attempts) error.attempts = attempts;
+  return error;
+}
+
+/**
+ * Resolve a working Python 3 interpreter for pipeline actions.
+ * Precedence: OWNER_CONSOLE_PYTHON > PYTHON > project .venv/venv >
+ * platform launchers/search (Windows: py -3, python3, python skipping Store
+ * alias stubs and .cmd/.bat shims; POSIX: python3, python) > `uv python find`.
+ * Returns { command, args, source, version, executable, label, skipped }.
+ * Throws ConfigError(code='python_unavailable'|'invalid_python_command') with
+ * `.attempts`, `.stdout`, `.stderr` and `.output` diagnostics.
+ */
+export async function resolvePythonInterpreter(options = {}) {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const repoRoot = options.repoRoot;
+  const cwd = options.cwd ?? repoRoot ?? process.cwd();
+  const probeContext = {
+    env: options.probeEnv ?? env,
+    platform,
+    cwd,
+    timeoutMs: options.probeTimeoutMs ?? PYTHON_PROBE_TIMEOUT_MS,
+  };
+  const probe = typeof options.probe === 'function' ? options.probe : defaultPythonProbe;
+  const findUvPython = typeof options.findUvPython === 'function' ? options.findUvPython : defaultFindUvPython;
+  const attempts = [];
+  const skippedAll = [];
+
+  const addSkipped = (entries) => {
+    for (const entry of entries ?? []) {
+      if (!skippedAll.some((existing) => existing.path === entry.path && existing.reason === entry.reason)) {
+        skippedAll.push(entry);
+      }
+    }
+  };
+
+  let explicitLabel = null;
+  let candidates;
+  try {
+    const ownerRaw = typeof env?.[PYTHON_ENV_OVERRIDE] === 'string' ? env[PYTHON_ENV_OVERRIDE].trim() : '';
+    const legacyRaw = typeof env?.[PYTHON_ENV_LEGACY] === 'string' ? env[PYTHON_ENV_LEGACY].trim() : '';
+    if (ownerRaw || legacyRaw) {
+      explicitLabel = ownerRaw ? PYTHON_ENV_OVERRIDE : PYTHON_ENV_LEGACY;
+      const spec = parsePythonSpec(ownerRaw || legacyRaw, explicitLabel);
+      candidates = [{ ...spec, source: explicitLabel }];
+    } else {
+      candidates = defaultPythonCandidates({ platform, repoRoot });
+    }
+  } catch (err) {
+    if (err instanceof ConfigError) {
+      err.attempts = attempts;
+      err.reason = err.message;
+      err.stdout = '';
+      err.stderr = '';
+      err.output = '';
+      if (!err.message.includes(PYTHON_SETUP_HINT)) err.message = `${err.message} ${PYTHON_SETUP_HINT}`;
+    }
+    throw err;
+  }
+
+  for (const candidate of candidates) {
+    const args = Array.isArray(candidate.args) ? candidate.args.slice() : [];
+    let execPath = null;
+    if (candidate.uvFind) {
+      const uv = await findUvPython({
+        env,
+        platform,
+        cwd,
+        timeoutMs: options.uvFindTimeoutMs ?? UV_FIND_TIMEOUT_MS,
+      });
+      if (!uv || !uv.ok) {
+        attempts.push({
+          source: candidate.source,
+          command: 'uv',
+          args: ['python', 'find'],
+          outcome: 'skipped',
+          reason: firstNonEmptyLine(uv?.reason || 'uv python find unavailable', 300),
+          ...(uv?.stderr ? { stderrTail: clipTail(String(uv.stderr).trim(), 1200) } : {}),
+          ...(uv?.stdout ? { stdoutTail: clipTail(String(uv.stdout).trim(), 400) } : {}),
+        });
+        continue;
+      }
+      execPath = uv.path;
+    } else {
+      const found = findExecutableOnPath(candidate.command, { env, platform, cwd });
+      addSkipped(found.skipped);
+      if (!found.path) {
+        const skippedText = describeSkippedExecutables(found.skipped);
+        attempts.push({
+          source: candidate.source,
+          command: candidate.command,
+          args,
+          outcome: 'skipped',
+          reason: firstNonEmptyLine(skippedText ? `not usable; skipped ${skippedText}` : 'not found', 350),
+          ...(found.skipped.length ? { skipped: found.skipped } : {}),
+        });
+        continue;
+      }
+      execPath = found.path;
+    }
+
+    let probeResult;
+    try {
+      probeResult = await probe(execPath, args, { ...probeContext });
+    } catch (err) {
+      probeResult = {
+        exitCode: -1,
+        stdout: '',
+        stderr: '',
+        spawnError: err instanceof Error ? err.message : 'interpreter probe failed',
+        timedOut: false,
+      };
+    }
+    const evaluated = evaluatePythonProbe(probeResult);
+    if (evaluated.ok) {
+      attempts.push({
+        source: candidate.source,
+        command: execPath,
+        args,
+        outcome: 'ok',
+        exitCode: 0,
+        reason: `Python ${evaluated.version}`,
+      });
+      return {
+        command: execPath,
+        args,
+        source: candidate.source,
+        version: evaluated.version,
+        executable: evaluated.executable || execPath,
+        label: `${execPath}${args.length ? ` ${args.join(' ')}` : ''}`,
+        skipped: skippedAll.slice(),
+      };
+    }
+    attempts.push({
+      source: candidate.source,
+      command: execPath,
+      args,
+      ...(candidate.command !== execPath ? { configuredCommand: candidate.command } : {}),
+      outcome: 'failed',
+      ...(Number.isInteger(evaluated.exitCode) ? { exitCode: evaluated.exitCode } : {}),
+      ...(evaluated.spawnError ? { spawnError: evaluated.spawnError } : {}),
+      reason: firstNonEmptyLine(evaluated.reason || 'interpreter probe failed', 350),
+      ...(evaluated.stdoutTail ? { stdoutTail: evaluated.stdoutTail } : {}),
+      ...(evaluated.stderrTail ? { stderrTail: evaluated.stderrTail } : {}),
+    });
+  }
+
+  const summary = attempts
+    .map((attempt) => `${attempt.source}: ${attempt.reason || attempt.outcome}`)
+    .join(' | ');
+  const clippedSummary = summary.length > 420 ? `${summary.slice(0, 419)}…` : summary;
+  const prefix = explicitLabel
+    ? `${explicitLabel} is not a working Python 3 interpreter (${clippedSummary || 'no usable executable'}).`
+    : `No working Python 3 interpreter was found (${clippedSummary || 'no usable executable'}).`;
+  const error = new ConfigError(`${prefix} ${PYTHON_SETUP_HINT}`, 'python_unavailable');
+  error.attempts = attempts;
+  error.skipped = skippedAll;
+  error.reason = attempts.find((attempt) => attempt.outcome === 'failed')?.spawnError
+    || attempts.find((attempt) => attempt.outcome === 'failed')?.reason
+    || attempts[0]?.reason
+    || 'Python interpreter not found';
+  throw attachPythonDiagnostics(error, attempts);
+}
+
+/**
+ * Detect child-exited-during-launch failures (for example the Windows Store
+ * `python.exe` alias stub exiting 9009) so the server can return a clear error
+ * with the captured stderr tail instead of only "exited with code 9009".
+ */
+export function classifyPythonLaunchFailure(result) {
+  if (!result || typeof result !== 'object') return null;
+  const exitCode = Number.isInteger(result.exitCode) ? result.exitCode : null;
+  const stderr = typeof result.stderr === 'string' ? result.stderr : '';
+  const stdout = typeof result.stdout === 'string' ? result.stdout : '';
+  const text = `${stderr}\n${stdout}`;
+  const storeAlias = /python was not found/i.test(text)
+    || /disable this shortcut/i.test(text)
+    || (/microsoft store/i.test(text) && /(app execution alias|install from the microsoft store)/i.test(text));
+  const launcherBroken = /\bno python at\b/i.test(text)
+    || /no suitable python runtime found/i.test(text)
+    || /unable to create process using/i.test(text);
+  if (exitCode !== 9009 && !storeAlias && !launcherBroken) return null;
+  let reason;
+  if (launcherBroken && !storeAlias) reason = 'Python launcher could not find a Python runtime';
+  else reason = 'Windows Microsoft Store Python alias or Python is not installed';
+  return {
+    code: 'python_not_found',
+    reason,
+    detail: firstNonEmptyLine(stderr) || firstNonEmptyLine(stdout),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -353,9 +922,12 @@ export function buildPipelineInvocation(action, input, context) {
   }
   const clean = validateActionInput(action, input);
   if (!context || typeof context !== 'object') throw new ConfigError('Pipeline context is required.');
-  const { pythonCommand, repoRoot, apiUrl, token, baseEnv = process.env } = context;
+  const { pythonCommand, pythonArgs = [], repoRoot, apiUrl, token, baseEnv = process.env } = context;
   if (typeof pythonCommand !== 'string' || !pythonCommand.trim()) {
     throw new ConfigError('Python executable is not configured.', 'python_missing');
+  }
+  if (!Array.isArray(pythonArgs) || pythonArgs.some((arg) => typeof arg !== 'string' || arg.includes('\0'))) {
+    throw new ConfigError('Python launcher arguments are invalid.', 'invalid_python_command');
   }
   if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
     throw new ConfigError('Repository root is required.', 'repo_root_missing');
@@ -364,7 +936,7 @@ export function buildPipelineInvocation(action, input, context) {
     throw new ConfigError('ADMIN_TOKEN is not configured.', 'admin_token_missing');
   }
   const scriptPath = path.join(repoRoot, 'pipeline', 'submission_queue.py');
-  const args = [scriptPath];
+  const args = [...pythonArgs, scriptPath];
 
   switch (action) {
     case 'approve':
