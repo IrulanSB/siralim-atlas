@@ -319,6 +319,8 @@ export interface ScenarioEnemySpec {
   label?: string;
   proxyStats?: { health: number; attack: number; intelligence: number; defense: number; speed: number } | null;
   proxyClass?: string | null;
+  /** Optional explicit enemy artifact tier override (1-50); missing = modeled from Realm Depth. */
+  artifactTier?: number | null;
 }
 
 export interface ScenarioWave {
@@ -400,6 +402,21 @@ export interface ScenariosMeta {
   counts: Record<string, number>;
   gateModifiers?: ScenarioGateModifiers;
   gateSpecialFoes?: ScenarioGateSpecialFoe[];
+  realmInstability?: {
+    name: string;
+    aliases?: string[];
+    min: number;
+    max: number;
+    off: number;
+    unlockRealmDepth?: number;
+    documentedEffects?: string[];
+    modeling?: {
+      enemyFusion?: string;
+      realmProperties?: string;
+      notModeled?: string[];
+    };
+    researchFile?: string;
+  };
   notes?: string[];
 }
 

@@ -1,0 +1,297 @@
+/* Codex Terms tab + glossary term detail drawer (owned by the Codex feature). */
+
+.codex-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.codex-terms-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--obs-line, rgba(176, 170, 140, 0.12));
+  border-radius: var(--radius-sm);
+  background: var(--panel, #161a16);
+}
+.codex-terms-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--gold-bright);
+}
+.codex-terms-title h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.codex-terms-sub {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.45;
+  max-width: 70ch;
+}
+.codex-terms-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.codex-term-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.codex-page.codex-root .codex-chipgroup.codex-term-cats {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.codex-terms-count {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.codex-terms-blurb {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.codex-terms-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.codex-terms-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.codex-terms-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--obs-line, rgba(176, 170, 140, 0.12));
+}
+.codex-terms-group-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.codex-terms-group-count {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.codex-term-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--gold);
+}
+.codex-term-dot.is-status { background: #e0ad62; }
+.codex-term-dot.is-stat { background: #86b6d8; }
+.codex-term-dot.is-combat { background: #e09a70; }
+.codex-term-dot.is-mechanic { background: #b7a2dd; }
+.codex-term-dot.is-currency { background: var(--gold-bright); }
+
+.codex-term-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 7px;
+}
+.codex-term-card {
+  --term-tone: var(--gold-bright);
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--obs-line, rgba(176, 170, 140, 0.12));
+  border-left: 2px solid var(--term-tone);
+  border-radius: var(--radius-sm);
+  background: var(--panel, #161a16);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--obs-d1, 120ms) ease, background var(--obs-d1, 120ms) ease;
+}
+.codex-term-card.is-status { --term-tone: #e0ad62; }
+.codex-term-card.is-stat { --term-tone: #86b6d8; }
+.codex-term-card.is-combat { --term-tone: #e09a70; }
+.codex-term-card.is-mechanic { --term-tone: #b7a2dd; }
+.codex-term-card.is-currency { --term-tone: var(--gold-bright); }
+.codex-term-card:hover {
+  border-color: var(--obs-gold-line-strong, #766a3d);
+  background: var(--panel-2, #1b211c);
+}
+.codex-term-card:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 1px;
+}
+.codex-term-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.codex-term-card-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.codex-term-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.codex-term-card-meta .codex-source-chip,
+.codex-term-card-meta .mini-tag {
+  font-size: 11px;
+  line-height: 1.35;
+}
+.codex-term-kind {
+  text-transform: none;
+}
+.codex-term-card-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.codex-term-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
+  margin-top: auto;
+  padding-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.codex-term-card-cat {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.codex-term-card-note { color: var(--muted); }
+
+@media (max-width: 520px) {
+  .codex-term-grid { grid-template-columns: 1fr; }
+}
+
+/* --- Term detail drawer (CodexDetail → buildTerm) ---------------------- */
+.codex-term-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.codex-term-detail-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.codex-term-detail-title {
+  margin: 0;
+}
+.codex-term-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+}
+.codex-term-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 7px;
+  border: 1px solid var(--obs-line, rgba(176, 170, 140, 0.12));
+  border-radius: var(--radius-sm);
+  background: var(--panel, #161a16);
+}
+.codex-term-fact dt {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.codex-term-fact dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.codex-term-get {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--obs-line, rgba(176, 170, 140, 0.12));
+  border-left: 2px solid var(--gold);
+  border-radius: var(--radius-sm);
+  background: var(--panel, #161a16);
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.codex-term-get svg { flex: none; color: var(--gold-bright); margin-top: 1px; }
+.codex-term-related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.codex-term-browse {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--gold-bright);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.codex-term-browse:hover { color: var(--ink); }
+
+/* Related terms row inside entity detail sheets */
+.codex-related-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.codex-related-terms .codex-linkchips { margin: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .codex-term-card { transition: none; }
+}

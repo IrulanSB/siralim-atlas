@@ -17,6 +17,7 @@ import {
 } from './rules';
 import { normalizeStatusId, type StatusId } from './statusRegistry';
 import { resolveMinion } from './minions';
+import { defaultEnemyGems, resolveEnemyArtifactLoadout, shouldAutoAssignEnemyGems } from './enemyLoadout';
 import type { EffectIR } from './ir';
 import type {
   CoverageEntry, CoverageSummary, ResolvedScenario, ScenarioEnemySpec, SimOptions, StatBlock, StatKey,
@@ -518,6 +519,8 @@ function enemyScenarioKey(resolved: ResolvedScenario): string {
     id: resolved.id,
     category: resolved.category ?? def?.category,
     enemyLevel: resolved.enemyLevel,
+    realmDepth: resolved.realmDepth,
+    instability: resolved.instability?.level ?? 0,
     waves: resolved.waves,
     scenarioMechanics: def
       ? {
@@ -794,10 +797,20 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes, data?
         );
       }
 
-      // Spell Gems: only explicit enemy spec gems; class mismatch is allowed (class modifier uses spell class).
+      // Spell Gems: explicit spec gems win; otherwise a fair modeled class-legal loadout
+      // (up to 3 property-less tier-15 damaging gems) is auto-assigned. Class mismatch on
+      // explicit custom gems is allowed (class modifier uses the spell class).
       const gemModels: GemRuntime[] = [];
       const spellGemNames: string[] = [];
-      const rawGems = Array.isArray(spec.gems) ? spec.gems : [];
+      const explicitGems = Array.isArray(spec.gems) ? spec.gems : [];
+      const autoGems = data && shouldAutoAssignEnemyGems(explicitGems) ? defaultEnemyGems(klass, data) : [];
+      const rawGems = autoGems.length > 0 ? autoGems : explicitGems;
+      if (autoGems.length > 0) {
+        cov('spell', `${name}: Modeled enemy Spell Gems (${autoGems.length} class-legal, tier 15, no properties)`, true, [
+          `Auto-assigned ${autoGems.length} class-legal property-less tier-15 damaging Spell Gems for ${klass || 'unknown'} class (enemy gems in game are class-appropriate; exact count/tier is a labeled model).`,
+          `Spells: ${autoGems.map((g) => index.spellById.get(g.spellId)?.name ?? g.spellId).join(', ')}.`,
+        ], undefined, slotLabel);
+      }
       for (let gi = 0; gi < rawGems.length; gi += 1) {
         const gem = rawGems[gi];
         if (!gem || typeof gem !== 'object' || typeof gem.spellId !== 'string' || !gem.spellId) continue;
@@ -962,6 +975,25 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes, data?
         extraAttacks += Math.min(6, extraAttacksPerFusionMatch * same);
       }
 
+      // Modeled fair enemy artifact loadout: class artifact at a Realm-Depth-scaled tier with
+      // unlocked stat/trick slots (T50 with all slots at high depth). No relics/cards/guilds/nether.
+      const loadout = data
+        ? resolveEnemyArtifactLoadout({
+          klass: w.klass,
+          realmDepth: resolved.realmDepth,
+          category: scenarioCategory ?? null,
+          explicitTier: w.spec.artifactTier ?? null,
+          data,
+          index,
+        })
+        : null;
+      if (loadout) {
+        addStatPct(statPct, loadout.statPct);
+        addDealt(dealt, loadout.dealtPct);
+        combineLess(takenLess, loadout.takenLessPct);
+        cov('artifact-type', `${w.name}: Modeled enemy artifact (${loadout.label})`, true, loadout.rules, undefined, `Wave ${waveIndex + 1} · Enemy ${w.enemyIndex + 1}`);
+      }
+
       const scaled = scaleBaseStats(w.rawBase, w.level, w.klass, false);
       const boss = w.isBoss ? { health: 25, attack: 1.25, intelligence: 1.25, defense: 1.15, speed: 0.9 } : { health: 1, attack: 1, intelligence: 1, defense: 1, speed: 1 };
       const safeStat = (v: number, min: number): number => (Number.isFinite(v) ? Math.max(min, Math.round(v)) : min);
@@ -977,7 +1009,7 @@ function deriveEnemyForces(resolved: ResolvedScenario, index: DataIndexes, data?
       const enemy: EnemyRuntime = {
         side: 'enemy', uid, slot: w.enemyIndex, name: w.name, creatureId: w.spec.creatureId ?? null, family: w.family, klass: w.klass,
         stats, baseStats: w.rawBase, maxHp: stats.health, traitIds: w.traitIds, traitModels: w.traitModels, gemModels: w.gemModels,
-        artifactType: null, artifactTrigger: null, artifactLabel: null, relicLabel: null,
+        artifactType: loadout?.type ?? null, artifactTrigger: null, artifactLabel: loadout?.label ?? null, relicLabel: null,
         dealtPct: dealt, takenLessList: takenLess, statusTakenLess: statusLess,
         extraAttacks: Math.min(6, extraAttacks), barrierPct: Math.min(10, barrierPct), spellPotencyPct: Math.min(10, spellPotency),
         attackAppliesStatuses: attackApplies, classStrength, indirectTakenLess: Math.min(0.95, indirectTakenLess), alwaysStrong, attackIntBlend,

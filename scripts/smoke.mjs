@@ -23,7 +23,7 @@ const want = (id) => !ONLY || ONLY.has(id);
 
 const STORE_KEY = 'siralim-atlas.builds.v1';
 const RECEIPTS_KEY = 'siralim-atlas.submissions.v1';
-const SIM_OPTIONS_KEY = 'atlas.sim.options.v2';
+const SIM_OPTIONS_KEY = 'atlas.sim.options.v3';
 const COMPARE_DEFAULTS_KEY = 'atlas.compare.defaults.v1';
 const COMPARE_DEFAULT_PICKS_KEY = 'atlas.compare.default.picks.v1';
 const COMPARE_DEFAULT_SET_KEY = 'atlas.compare.default.set.v1';
@@ -358,8 +358,8 @@ const TURNSTILE_SITE_KEY = '0x4AAAAAAG9UkVAenfInN-2U';
 const LIVE_API_BASE = 'https://iru-api.iru-api.workers.dev';
 const LAST_EXPORT_KEY = 'siralim.atlas.settings.lastExport';
 const DEFAULT_SIM_OPTIONS = {
-  level: 100, horizon: 5, scenario: 'dummy', gearMode: 'benchmark',
-  baseline: { guildBonuses: false, mastery: false, knowledge: false, personality: false },
+  level: 100, horizon: 20, scenario: 'library', gearMode: 'benchmark',
+  baseline: { guildBonuses: false, mastery: false, knowledge: false, personality: true },
   dummy: { hp: null, defense: null }, scenarioId: null, realmDepth: 1, enemyLevel: null, encounter: null,
   difficulty: 0, instability: 0, objective: 'clear', survivalTurns: 5,
 };
@@ -945,11 +945,17 @@ try {
     await page.waitForSelector('.home-empty');
     await page.waitForTimeout(250);
     const sharedSegments = (await page.locator('.shared-segment').allInnerTexts()).map(norm);
-    assert(sharedSegments.join('|') === 'Approved 0|In review 0', `Shared shows Approved|In review segments with counts: ${sharedSegments.join(' | ')}`);
+    assert(sharedSegments.join('|') === 'All 0|Approved 0|In review 0|Needs changes 0|Declined 0', `Shared shows All/Approved/In review/Needs changes/Declined segments with counts: ${sharedSegments.join(' | ')}`);
     const sharedEmpty = norm(await page.locator('.home-empty').innerText());
     assert(/No approved builds yet/.test(sharedEmpty) && /Approved community builds appear here/.test(sharedEmpty), `Shared empty state: ${sharedEmpty}`);
     assert(page.url().includes('tab=shared'), 'Shared tab updates URL ?tab=shared');
     assert((await page.locator('.home-submissions-btn').count()) === 1, 'Shared toolbar offers Submissions');
+    await page.locator('.shared-segment', { hasText: 'Needs changes' }).click();
+    await page.waitForTimeout(150);
+    assert(/No submissions need changes/.test(norm(await page.locator('.home-empty').innerText())) && page.url().includes('status=needs_changes'), 'Needs changes segment shows truthful empty state + URL status param');
+    await page.locator('.shared-segment', { hasText: 'Approved' }).click();
+    await page.waitForTimeout(150);
+    assert(!page.url().includes('status='), 'Approved segment clears status URL param');
     await page.locator('.home-tab', { hasText: 'Builds' }).click();
     await page.waitForTimeout(150);
 
@@ -958,11 +964,13 @@ try {
     assert(/Snapshot/.test(footerText) && /20548371|build/i.test(footerText), 'footer shows snapshot/build');
     assert(/No accounts\. No tracking\. Saved builds stay on this device\./.test(footerText), 'footer device note present');
     const footerLinks = (await page.locator('.footer-link').allInnerTexts()).map(norm);
-    assert(footerLinks.join('|') === 'GitHub|Changelog|Siralim Wiki|Tutorial|Data|Settings', `footer links GitHub/Changelog/Siralim Wiki/Tutorial/Data/Settings: ${footerLinks.join(', ')}`);
-    const changelogHref = await page.locator('.footer-link', { hasText: 'Changelog' }).getAttribute('href');
+    assert(footerLinks.join('|') === 'GitHub|Changelog|Owner|Siralim Wiki|Data|Settings', `footer links GitHub/Changelog/Owner/Siralim Wiki/Data/Settings (no Tutorial): ${footerLinks.join(', ')}`);
+    const footerHrefs = await page.locator('.footer-link').evaluateAll((els) => els.map((a) => a.getAttribute('href')));
+    const changelogHref = footerHrefs[1];
     assert(changelogHref === 'https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md', `footer Changelog links to CHANGELOG.md: ${changelogHref}`);
     assert((await page.locator('a[href*="/releases"]').count()) === 0, 'no app link points to GitHub Releases');
-    assert((await page.locator('.footer-link[href="#/tutorial"]').count()) === 1 && (await page.locator('.footer-link[href="#/codex?tab=data"]').count()) === 1 && (await page.locator('.footer-link[href="#/settings"]').count()) === 1, 'footer in-app links target Tutorial/Data/Settings');
+    assert(footerHrefs[2] === '#/owner' && footerHrefs[4] === '#/codex?tab=data' && footerHrefs[5] === '#/settings', `footer in-app links target Owner/Data/Settings: ${footerHrefs.join(', ')}`);
+    assert((await page.locator('.footer-link[href="#/tutorial"]').count()) === 0, 'footer no longer links Tutorial (kept in Home toolbar/About/Settings)');
     const footerPinned = await page.evaluate(() => {
       const shell = document.querySelector('.app-shell');
       const main = document.querySelector('.app-main');
@@ -985,7 +993,7 @@ try {
     await assertNoNativeTitles(page, 'Home');
     assertNoBannedVisible(await page.locator('body').innerText(), 'Home');
     await shot(page, '01b-home-fresh', false);
-    ok('fresh Home: canonical title/brand, api-config live wiring, 36px topbar 3 links + Search/Settings, Builds|Shared with Approved|In review segments, compact empty panel, footer 6 links + pinned shell, 11px floor, no stale/onboarding copy');
+    ok('fresh Home: canonical title/brand, api-config live wiring, 36px topbar 3 links + Search/Settings, Builds|Shared with All/Approved/In review/Needs changes/Declined segments + status URL, compact empty panel, footer 6 links (Owner, no Tutorial) + pinned shell, 11px floor, no stale/onboarding copy');
     await context.close();
 
     // Static fallback when apiBaseUrl is empty: no network calls, no In review segment.
@@ -1083,13 +1091,17 @@ try {
     await page.locator('.home-filters-pop select[aria-label="Filter saved builds by legality"]').selectOption('all');
     await page.locator('.home-filters-btn').click();
     await page.waitForSelector('.home-filters-pop', { state: 'detached' });
-    const savedSort = page.locator('select[aria-label="Sort saved builds"]');
+    const savedSort = page.locator('select[aria-label="Sort saved builds (ascending or descending)"]');
     const sortLabels = (await savedSort.locator('option').allInnerTexts()).map(norm);
-    assert(sortLabels.join('|') === 'Recently updated|Name (A\u2013Z)', `saved sort options: ${sortLabels.join(' | ')}`);
-    await savedSort.selectOption('name');
+    assert(sortLabels.join('|') === 'Updated ↓ (newest)|Updated ↑ (oldest)|Name ↑ (A–Z)|Name ↓ (Z–A)|Spec ↑ (A–Z)|Spec ↓ (Z–A)|Party ↓ (most creatures)|Party ↑ (fewest creatures)', `saved sort options: ${sortLabels.join(' | ')}`);
+    await savedSort.selectOption('name-asc');
     await page.waitForTimeout(250);
     let order = (await page.locator('.hl-saved-row .build-card-title').allInnerTexts()).map(norm);
     assert(order.join('|') === 'Smoke Animator Pack|Smoke Cleric Ward|Smoke Evoker Squad', `name sort A-Z: ${order.join(' | ')}`);
+    await page.locator('.hl-saved-table .hl-sort-btn[aria-label^="Sort by Name"]').click();
+    await page.waitForTimeout(250);
+    order = (await page.locator('.hl-saved-row .build-card-title').allInnerTexts()).map(norm);
+    assert(order.join('|') === 'Smoke Evoker Squad|Smoke Cleric Ward|Smoke Animator Pack' && (await savedSort.inputValue()) === 'name-desc', `column header toggles Name Z-A: ${order.join(' | ')}`);
     await savedSort.selectOption('updated');
     await page.waitForTimeout(250);
 
@@ -1098,13 +1110,13 @@ try {
     await mainRow.locator('.build-rename-btn').click();
     await page.locator('.build-card-title-input').fill('Smoke Evoker Renamed');
     await page.locator('.build-card-title-input').press('Enter');
-    await page.waitForTimeout(400);
+    await waitStored(page, MAIN_BUILD.id, `b.name === ${JSON.stringify('Smoke Evoker Renamed')}`);
     assert((await readStoredBuild(page, MAIN_BUILD.id))?.name === 'Smoke Evoker Renamed', 'rename persists locally');
     const renamedRow = page.locator('.hl-saved-row', { hasText: 'Smoke Evoker Renamed' }).first();
     await renamedRow.locator('.build-rename-btn').click();
     await page.locator('.build-card-title-input').fill(MAIN_BUILD.name);
     await page.locator('.build-card-title-input').press('Enter');
-    await page.waitForTimeout(400);
+    await waitStored(page, MAIN_BUILD.id, `b.name === ${JSON.stringify(MAIN_BUILD.name)}`);
     assert((await readStoredBuild(page, MAIN_BUILD.id))?.name === MAIN_BUILD.name, 'rename back saved');
 
     // Duplicate -> Delete cancel/confirm -> reload persistence.
@@ -1330,6 +1342,25 @@ try {
     await page.locator('.codex-chip-reset').click();
     await page.waitForTimeout(250);
 
+    // World → Terms: 134 glossary entries, categories, alias/search + deep-linked detail drawer.
+    await page.locator('#codex-tab-terms').click();
+    await page.waitForSelector('.codex-terms');
+    await page.waitForTimeout(250);
+    const termChips = (await page.locator('.codex-term-cats .codex-chip').allInnerTexts()).map(norm);
+    assert(termChips.length === 6 && termChips[0].startsWith('All terms 134') && termChips.some((t) => t.startsWith('Status effects 38')) && termChips.some((t) => t.startsWith('Currencies & resources 14')), `Terms categories report 134 glossary entries: ${termChips.join(' | ')}`);
+    await page.locator('#codex-search').fill('Stardust');
+    await page.waitForTimeout(350);
+    const termHead = norm(await page.locator('.codex-terms-count').innerText());
+    assert(/of 134 terms match/.test(termHead) && (await page.locator('.codex-term-card', { hasText: 'Stardust' }).count()) >= 1, `Terms search finds Stardust: ${termHead}`);
+    await page.locator('.codex-term-card', { hasText: 'Stardust' }).first().click();
+    await page.waitForSelector('.codex-drawer.codex-modal');
+    await page.waitForTimeout(250);
+    assert(/entryTab=terms/.test(page.url()) && /entry=term%3Astardust/i.test(page.url()) && /Stardust/.test(norm(await page.locator('.codex-drawer').innerText())), `Term card opens deep-linked detail drawer: ${page.url().split('#')[1]}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.codex-drawer', { state: 'detached' });
+    await page.locator('.codex-search-clear').click();
+    await page.waitForTimeout(200);
+
     // Pinned Data tab: explorer + Overview trust counts.
     await page.locator('#codex-tab-data').click();
     await page.waitForSelector('.codex-data');
@@ -1362,7 +1393,7 @@ try {
     await assertNoNativeTitles(page, 'Codex');
     await assertFontFloor(page, 'Codex');
     await shot(page, '03b-codex-data-overview', false);
-    ok('Codex v4: 3 categories + per-category sub-tabs + pinned Data 7,612, visual creature stat grid (30/page), passive whole-row trait hover tooltip (no overlap/controls/pointer-events/native titles), lean 560px detail drawer with focused Close + no Back/Close footer, favorite/next/Esc, persistent search, Spells facet, Artifacts 64, Scenarios 1,003 + category counts + drawer Simulate, Data explorer + Overview trust (99.6% sourced, 867 simulatable, 136 profile-only, 7,612 records / 1,003 scenarios)');
+    ok('Codex v4.2: 3 categories + per-category sub-tabs + pinned Data 7,612, Terms tab (134 glossary entries/categories/search/deep-linked drawer), visual creature stat grid (30/page), passive whole-row trait hover tooltip (no overlap/controls/pointer-events/native titles), lean 560px detail drawer with focused Close + no Back/Close footer, favorite/next/Esc, persistent search, Spells facet, Artifacts 64, Scenarios 1,003 + category counts + drawer Simulate, Data explorer + Overview trust (99.6% sourced, 867 simulatable, 136 profile-only, 7,612 records / 1,003 scenarios)');
     await context.close();
   }
 
@@ -1383,7 +1414,8 @@ try {
     const segs = (await page.locator('.shared-segment').allInnerTexts()).map(norm);
     assert(segs.length === 1 && segs[0] === 'Approved 4', `static/blob-only mode shows Approved segment only: ${segs.join(' | ')}`);
     assert(apiCalls.length === 0, `static mode makes no API calls: ${apiCalls.join(', ')}`);
-    assert((await page.locator('.home-shared-sort').locator('option').allInnerTexts()).map(norm).join('|') === 'Curated order|Most upvoted', 'Shared sort select offers Curated order / Most upvoted');
+    const sharedSortLabels = (await page.locator('.home-shared-sort').locator('option').allInnerTexts()).map(norm);
+    assert(sharedSortLabels.join('|') === 'Curated order|Most upvoted ↓|Least upvoted ↑|Newest first ↓|Oldest first ↑|Name ↑ (A–Z)|Name ↓ (Z–A)|Spec ↑ (A–Z)|Spec ↓ (Z–A)|Party ↓ (most creatures)|Party ↑ (fewest creatures)|Realm Depth ↑ (low → high)|Realm Depth ↓ (high → low)' && (await page.locator('.home-shared-sort').getAttribute('aria-label')) === 'Sort shared builds (ascending or descending)', `Shared sort select offers curated + bidirectional columns: ${sharedSortLabels.join(' | ')}`);
     assert((await page.locator('.home-shared-sort').inputValue()) === 'default', 'Shared default sort is Curated order');
 
     const blazeRow = page.locator('.shared-row', { hasText: 'Smoke Blaze Evoker' }).first();
@@ -1519,7 +1551,7 @@ try {
     await page.waitForSelector('.shared-segment');
     await page.waitForFunction(() => {
       const segments = [...document.querySelectorAll('.shared-segment')].map((el) => el.textContent || '').join(' ');
-      return /Approved 4/.test(segments) && /In review 2/.test(segments);
+      return /All 6/.test(segments) && /Approved 4/.test(segments) && /In review 2/.test(segments);
     }, null, { timeout: 7000 });
     await page.waitForFunction(() => {
       const row = Array.from(document.querySelectorAll('.shared-row')).find((el) => el.textContent?.includes('Smoke Blaze Evoker'));
@@ -1529,7 +1561,7 @@ try {
     assert(api.calls.some((c) => c.startsWith('GET /v1/atlas/votes?ids=')), `fetches id-based live votes: ${api.calls.join(' | ')}`);
     assert(api.calls.some((c) => c === 'GET /v1/atlas/pending'), 'fetches pending list when API enabled');
     const liveSegs = (await page.locator('.shared-segment').allInnerTexts()).map(norm);
-    assert(liveSegs.join('|') === 'Approved 4|In review 2', `Shared segments Approved 4 | In review 2: ${liveSegs.join(' | ')}`);
+    assert(liveSegs.join('|') === 'All 6|Approved 4|In review 2|Needs changes 0|Declined 0', `Shared segments All 6 | Approved 4 | In review 2 | Needs changes 0 | Declined 0: ${liveSegs.join(' | ')}`);
     const blazeRow = page.locator('.shared-row', { hasText: 'Smoke Blaze Evoker' }).first();
     assert(/12/.test(norm(await blazeRow.locator('.vote-badge').innerText())) && /Net \+12/.test(await blazeRow.locator('.vote-badge').getAttribute('aria-label') || '') && (await blazeRow.locator('.vote-badge').getAttribute('title')) === null, 'Blaze row shows live net +12 via aria-label with no native title');
     const frostRow = page.locator('.shared-row', { hasText: 'Smoke Frost Evoker' }).first();
@@ -1574,19 +1606,19 @@ try {
     await assertNoNativeTitles(page, 'Shared API page');
     await assertFontFloor(page, 'Shared API page');
     await shot(page, '01e-shared-live-api', false);
-    ok('Shared mocked API: id-based live votes + pending queue, Approved 4 | In review 2 segments, stale marker, pending rows (meta/tags/party/votes/parse error), pending detail page with live VotingBar, Turnstile widget from config key, vote POST updates net +13 + ballot token persistence');
+    ok('Shared mocked API: id-based live votes + pending queue, status segments All 6 / Approved 4 / In review 2 / Needs changes 0 / Declined 0, stale marker, pending rows (meta/tags/party/votes/parse error), pending detail page with live VotingBar, Turnstile widget from config key, vote POST updates net +13 + ballot token persistence');
     await context.close();
   }
 
-  // ---------------------------------------------------------------- Workbench v4 (6-tab workspace, Sheet/Team split, Gear strip/editor, picker, save/undo)
+  // ---------------------------------------------------------------- Workbench v4.2 (5-tab workspace, Sheet/Team, Party synergy, docked picker Use flow, trait swap)
   if (want('workbench')) {
     const { context, page } = await newPage({ width: 1440, height: 1000 }, { seedBuilds: [MAIN_BUILD] });
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
     const buildId = page.url().split('/build/')[1].split('/')[0];
     assert(buildId === MAIN_BUILD.id, 'opened main saved build');
     const navTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map((t) => norm(t));
-    assert(navTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit', `workspace bar 6 tabs incl Submit (no Compare): ${navTabs.join(' | ')}`);
-    assert((await page.locator('.build-nav-tab').count()) === 6 && (await page.locator('.build-nav-mobile-item').count()) === 6 && (await page.locator('.build-nav-tab', { hasText: 'Compare' }).count()) === 0, 'workspace bar + mobile dropdown have 6 tabs without Compare');
+    assert(navTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook', `workspace bar 5 tabs (Submit in build menu, no Compare): ${navTabs.join(' | ')}`);
+    assert((await page.locator('.build-nav-tab').count()) === 5 && (await page.locator('.build-nav-mobile-item').count()) === 5 && (await page.locator('.build-nav-tab', { hasText: /Submit|Compare/ }).count()) === 0, 'workspace bar + mobile dropdown have 5 tabs without Submit/Compare');
     const editTopCompare = await page.evaluate(() => {
       const links = Array.from(document.querySelectorAll('.topnav-link'));
       const find = (text) => links.find((a) => (a.textContent || '').trim() === text);
@@ -1599,6 +1631,13 @@ try {
     assert((await page.locator('.wb-spec-chip-label').innerText()) === 'Evoker' && /Evoker — open Spec & Perks/.test(await page.locator('.wb-spec-chip').getAttribute('aria-label') || ''), 'header spec chip shows Evoker + opens Spec & Perks');
     assert(/^Saved/.test(norm(await page.locator('.wb-saved').innerText())), 'saved status visible');
     assert((await page.locator('.wb-head-more-btn').count()) === 1 && (await page.locator('.wb-head-maximize, .wb-head-undo').count()) === 0, 'header uses Build actions menu and drops legacy Maximize/Undo chrome');
+    await page.locator('.wb-head-more-btn').click();
+    await page.waitForSelector('.wb-head-more-pop');
+    const actionItems = (await page.locator('.wb-head-more-pop .wb-head-more-item').allInnerTexts()).map(norm);
+    assert(actionItems.join('|') === 'Share…|Export JSON|Duplicate build|Submit build…|Delete build…', `Build actions menu offers 5 items: ${actionItems.join(' | ')}`);
+    assert((await page.locator(`.wb-head-more-pop a[href="#/build/${MAIN_BUILD.id}/submit"]`).count()) === 1 && /Submit build…/.test(actionItems[3]), 'Submit build lives only in the Build actions menu → /build/:id/submit');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.wb-head-more-pop', { state: 'detached' });
 
     // Edit workspace mode switch: Sheet | Team only (no Setup tab).
     const modeBtns = (await page.locator('.wb-mode-btn').allInnerTexts()).map(norm);
@@ -1606,19 +1645,47 @@ try {
     assert((await page.locator('.wb-mode-btn', { hasText: 'Setup' }).count()) === 0 && (await page.locator('.wb-mode-btn', { hasText: /^Setup$/ }).count()) === 0, 'no Setup tab in workspace switch');
     await assertNoNativeTitles(page, 'Workbench sheet');
 
-    // Sheet: creatures/traits only, no inline gear panel.
+    // Sheet: creatures/traits + Party synergy matrix; no inline gear panel; single-handle rail collapse.
     assert((await page.locator('.wb-row').count()) === 6, 'roster renders six slot rows');
     const row0 = page.locator('.wb-row').first();
     assert(norm(await row0.innerText()).includes('Aegis Angel') && (await row0.locator('.wb-tslot').count()) === 3, 'row 0 shows Aegis Angel + three trait slots');
     assert((await page.locator('.wb-sheet .wb-gear-panel, .wb-sheet .wb-gear-tabs, .wb-sheet .wb-gear-bar').count()) === 0, 'Sheet renders no inline gear panel/tabs');
-    assert(/gear lives in Team → Gear/.test(norm(await page.locator('.wb-roster-foot').innerText())), 'Sheet roster footer points gear to Team → Gear');
+    const rosterFoot = norm(await page.locator('.wb-roster-foot').innerText());
+    assert(/Alt\+↑↓/.test(rosterFoot) && /gear lives in Team → Gear/.test(rosterFoot), `Sheet roster footer explains trait swap + gear location: ${rosterFoot}`);
+    const synergy = page.locator('.wb-synergy');
+    const synergyFacts = {
+      count: await synergy.count(),
+      title: await synergy.locator('.wb-overview-title').innerText().catch(() => ''),
+      matrix: await synergy.locator('.wb-syn-matrix').count(),
+      rows: await synergy.locator('.wb-syn-row').count(),
+      cov: await synergy.locator('.wb-syn-cov').count(),
+    };
+    assert(synergyFacts.count === 1 && /party synergy/i.test(synergyFacts.title) && synergyFacts.matrix === 1 && synergyFacts.cov >= 1, `Party synergy matrix renders under roster: ${JSON.stringify(synergyFacts)}`);
     assert((await page.locator('.wb-dock').getAttribute('aria-label')) === 'Inspector', 'docked side panel defaults to Inspector');
     const inspText = norm(await page.locator('.wb-insp').innerText());
     assert(/Aegis Angel/i.test(inspText) && /Hand of Light/i.test(inspText), 'Inspector shows selected creature + trait');
-    assert((await page.locator('.wb-dock-tab').count()) >= 3, 'dock exposes Inspector/Advisor/Checks/Sources tabs');
+    const dockTabLabels = (await page.locator('.wb-dock-tab').allInnerTexts()).map(norm);
+    assert(dockTabLabels.length === 4 && dockTabLabels[0].startsWith('Inspector') && dockTabLabels.some((t) => t.startsWith('Advisor')) && dockTabLabels.some((t) => t.startsWith('Checks')) && dockTabLabels.some((t) => t.startsWith('Sources')), `dock exposes Inspector/Advisor/Checks/Sources tabs: ${dockTabLabels.join(' | ')}`);
+    const handle = page.locator('.wb-dock-handle');
+    assert((await handle.count()) === 1 && (await handle.getAttribute('aria-label')) === 'Hide inspector panel' && (await handle.getAttribute('aria-expanded')) === 'true', 'rail exposes single collapse handle');
+    await page.mouse.move(720, 18);
+    await page.waitForTimeout(350);
+    assert((await page.locator('.wb-peek').count()) === 0, 'roster hover peek closes after pointer leaves');
+    const rosterWOpen = await page.locator('.wb-roster').evaluate((el) => el.getBoundingClientRect().width);
+    await handle.click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('.wb-sheet.is-dock-collapsed').count()) === 1 && (await handle.getAttribute('aria-label')) === 'Show inspector panel' && (await handle.getAttribute('aria-expanded')) === 'false', 'rail collapses to single handle');
+    assert(!(await page.locator('.wb-dock-tabs').isVisible().catch(() => false)) && await synergy.isVisible(), 'collapsed rail hides inspector tabs while roster + synergy stay visible');
+    const rosterWClosed = await page.locator('.wb-roster').evaluate((el) => el.getBoundingClientRect().width);
+    assert(rosterWClosed > rosterWOpen + 150, `collapsed rail widens the roster: ${Math.round(rosterWOpen)} → ${Math.round(rosterWClosed)}`);
+    await page.mouse.move(720, 18);
+    await page.waitForTimeout(350);
+    await handle.click();
+    await page.waitForTimeout(250);
+    assert((await page.locator('.wb-sheet.is-dock-collapsed').count()) === 0 && await page.locator('.wb-dock-tabs').isVisible(), 'rail expands back to Inspector');
     await shot(page, '10-workbench-desktop', false);
 
-    // Select slot 2, open primary creature picker on Sheet, search, apply, undo.
+    // Select slot 2, open primary creature picker on Sheet: click previews only, Use applies, Enter/Esc never add.
     const row1 = page.locator('.wb-row').nth(1);
     await row1.locator('.wb-row-idx').click();
     await page.waitForTimeout(250);
@@ -1628,44 +1695,104 @@ try {
     await page.waitForTimeout(300);
     assert((await page.locator('.picker-modal').count()) === 0 && (await page.locator('.wb-dock').getAttribute('aria-label')) === 'Docked picker', 'picker opens docked in panel, not modal');
     assert((await page.locator('.dp-title').innerText()).includes('Replace Diamond Paragon'), `picker header names slot: ${await page.locator('.dp-title').innerText()}`);
-    await page.locator('.dp-search input').fill('Abomination Brute');
+    assert((await page.locator('.dp-back').count()) === 1 && (await page.locator('.dp-use').count()) === 1 && (await page.locator('.dp-use-next').count()) === 1, 'creature picker exposes Back + Use + Use & next');
+    const dpSearch = page.locator('.dp-search input');
+    await dpSearch.fill('Abomination Brute');
     await page.waitForTimeout(350);
     assert((await page.locator('.dp-list .dp-row').count()) === 1, 'picker search narrows to one creature');
-    await page.locator('.dp-list .dp-row').first().click();
-    await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
-    await waitStored(page, buildId, "b.party[1].creatureId === 'creature:abomination-brute'");
+    await dpSearch.press('Enter');
+    await page.waitForTimeout(200);
+    assert((await page.locator('.dp.wb-dock-picker').count()) === 1 && (await readStoredBuild(page, buildId))?.party[1].creatureId === 'creature:diamond-paragon', 'Enter in picker search never applies or closes');
+    await dpSearch.press('Escape');
+    await page.waitForTimeout(200);
+    assert((await page.locator('.dp.wb-dock-picker').count()) === 1 && (await dpSearch.inputValue()) === '', 'Esc clears picker search first and keeps picker open');
+    await dpSearch.fill('Abomination Brute');
+    await page.waitForTimeout(350);
+    const abomRow = page.locator('.dp-list .dp-row').first();
+    await abomRow.click();
     await page.waitForTimeout(250);
-    assert(/Abomination Brute/.test(norm(await row1.innerText())), 'applying picker updates roster row');
+    assert((await page.locator('.dp.wb-dock-picker').count()) === 1 && (await readStoredBuild(page, buildId))?.party[1].creatureId === 'creature:diamond-paragon', 'clicking a picker row only pins the preview (picker stays open, build unchanged)');
+    assert(/Abomination Brute/.test(norm(await page.locator('.dp-preview .dp-preview-name').innerText())), 'clicked row updates pinned preview');
+    await abomRow.hover();
+    await page.waitForSelector('.wb-pick-peek');
+    const peekText = norm(await page.locator('.wb-pick-peek').innerText());
+    assert((await page.locator('.wb-pick-peek').getAttribute('role')) === 'tooltip' && /Abomination Brute/.test(peekText) && /Flesh Rot/.test(peekText) && /After an enemy is afflicted/.test(peekText), `hover card shows hovered creature trait text: ${peekText.slice(0, 160)}`);
+    await page.locator('.dp-use').click();
+    await waitStored(page, buildId, "b.party[1].creatureId === 'creature:abomination-brute'");
+    await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
+    await page.waitForTimeout(250);
+    assert(/Abomination Brute/.test(norm(await row1.innerText())), 'Use applies picker and updates roster row');
     assert((await page.locator('.wb-mode-btn.is-active').innerText()).trim() === 'Sheet' && (await page.locator('.wb-sheet').count()) === 1, 'Sheet picker returns to Sheet');
     await page.keyboard.press('Control+z');
     await waitStored(page, buildId, "b.party[1].creatureId === 'creature:diamond-paragon'");
     await page.waitForTimeout(250);
 
-    // Sheet Artifact trait picker stays on Sheet and writes the trait slot.
-    await row0.locator('.wb-tslot[data-trait-slot="artifact"]').click();
+    // Fusion picker: previews partner and Use & next applies + advances to next unfused slot.
+    await row0.locator('.wb-tslot[data-trait-slot="fused"]').click();
     await page.waitForSelector('.dp.wb-dock-picker');
-    await page.locator('.dp-search input').fill('Flesh Rot');
+    assert((await page.locator('.dp-title').innerText()).includes('Fusion partner for Aegis Angel'), `fusion picker opens for slot 01: ${await page.locator('.dp-title').innerText()}`);
+    await page.locator('.dp-search input').fill('Abomination Brute');
     await page.waitForTimeout(350);
     await page.locator('.dp-list .dp-row').first().click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.dp-preview.is-fusion').count()) === 1 && /Abomination Brute/.test(norm(await page.locator('.dp-preview .dp-preview-name').innerText())), 'fusion picker pins partner preview');
+    assert(norm(await page.locator('.dp-use').innerText()).includes('Use partner'), 'fusion picker labels apply action Use partner');
+    await page.locator('.dp-use-next').click();
+    await waitStored(page, buildId, "b.party[0].fusionId === 'creature:abomination-brute'");
+    await page.waitForTimeout(350);
+    assert((await page.locator('.dp.wb-dock-picker').count()) === 1 && (await page.locator('.dp-title').innerText()).includes('Fusion partner for Diamond Paragon'), 'Use & next applies partner and advances to next unfused slot');
+    await page.locator('.dp-back').click();
     await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
-    await waitStored(page, buildId, "!!b.party[0].artifactTraitId");
-    assert((await page.locator('.wb-mode-btn.is-active').innerText()).trim() === 'Sheet' && /Flesh Rot/i.test(norm(await row0.locator('.wb-tslot[data-trait-slot="artifact"]').innerText())), 'Artifact trait picker on Sheet applies and stays on Sheet');
     await page.keyboard.press('Control+z');
-    await waitStored(page, buildId, "b.party[0].artifactTraitId === null");
+    await waitStored(page, buildId, "b.party[0].fusionId === null");
     await page.waitForTimeout(200);
 
-    // Header spec chip -> Team · Spec & Perks (no Setup, no Recommended picks).
+    // Sheet Artifact trait picker stays on Sheet: Esc closes filters first, click pins preview, Use adds, Undo reverts.
+    await row0.locator('.wb-tslot[data-trait-slot="artifact"]').click();
+    await page.waitForSelector('.dp.wb-dock-picker');
+    await page.locator('.dp-filters-btn').click();
+    await page.waitForSelector('.dp-filter-overlay');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    assert((await page.locator('.dp-filter-overlay').count()) === 0 && (await page.locator('.dp.wb-dock-picker').count()) === 1, 'Esc closes picker filters first and keeps picker open');
+    await page.locator('.dp-search input').fill('Flesh Rot');
+    await page.waitForTimeout(350);
+    const fleshRow = page.locator('.dp-list .dp-row', { hasText: 'Flesh Rot' }).first();
+    await fleshRow.click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.dp.wb-dock-picker').count()) === 1 && /Flesh Rot/.test(norm(await page.locator('.dp-preview .dp-preview-name').innerText())), 'artifact trait click pins preview without closing');
+    await page.locator('.dp-use').click();
+    await waitStored(page, buildId, '!!b.party[0].artifactTraitId');
+    await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
+    await page.waitForTimeout(250);
+    assert((await page.locator('.wb-mode-btn.is-active').innerText()).trim() === 'Sheet' && /Flesh Rot/i.test(norm(await row0.locator('.wb-tslot[data-trait-slot="artifact"]').innerText())), 'Artifact trait picker on Sheet applies and stays on Sheet');
+    await page.keyboard.press('Control+z');
+    await waitStored(page, buildId, 'b.party[0].artifactTraitId === null');
+    await page.waitForTimeout(200);
+
+    // Trait drag/Alt+Arrow swap between same-kind slots with Undo.
+    await row0.locator('.wb-tslot[data-trait-slot="innate"]').focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    await waitStored(page, buildId, "b.party[0].creatureId === 'creature:diamond-paragon' && b.party[1].creatureId === 'creature:aegis-angel'");
+    await page.waitForTimeout(250);
+    assert(/Diamond Paragon/.test(norm(await row0.innerText())) && /Aegis Angel/.test(norm(await row1.innerText())), 'Alt+ArrowDown swaps same-kind innate traits between adjacent slots');
+    assert((await page.locator('.wb-toast').count()) === 1 && /Swapped creatures/.test(norm(await page.locator('.wb-toast').innerText())), `swap notice + Undo: ${norm(await page.locator('.wb-toast').innerText())}`);
+    await page.keyboard.press('Control+z');
+    await waitStored(page, buildId, "b.party[0].creatureId === 'creature:aegis-angel' && b.party[1].creatureId === 'creature:diamond-paragon'");
+    await page.waitForTimeout(250);
+
+    // Header spec chip -> Team · Spec & Perks (first/default tab, no Setup, no Recommended picks).
     await page.locator('.wb-spec-chip').click();
     await page.waitForSelector('.teamw');
     await page.waitForTimeout(200);
     assert((await page.locator('.wb-mode-btn.is-active').innerText()).trim() === 'Team', 'spec chip switches to Team workspace');
-    assert(/Spec & Perks/.test(await page.locator('.teamw-tab.is-active').innerText()), 'spec chip opens Team · Spec & Perks tab');
+    const teamTabLabels = await page.locator('.teamw-tab').evaluateAll((els) => els.map((el) => (el.innerText || '').split('\n')[0].trim()));
+    assert(teamTabLabels.join('|') === 'Spec & Perks|Gear|Relics|Cards|Guilds|Notes' && teamTabLabels.length === 6, `Team tabs order Spec & Perks/Gear/Relics/Cards/Guilds/Notes: ${teamTabLabels.join(' | ')}`);
+    assert((await page.locator('.teamw-tab.is-active').innerText()).includes('Spec & Perks'), 'Team defaults to Spec & Perks first');
     assert((await page.locator('.setup').count()) === 1 && (await page.locator('.setup-row').count()) >= 10, 'Spec & Perks renders setup workspace + specialization list');
     const setupText = norm(await page.locator('.setup').innerText());
     assert(/Max normal/.test(setupText) && /Include Ascension/.test(setupText) && /Anointment/i.test(setupText), 'Spec & Perks editor shows Max normal / Include Ascension / Anointments');
     assert(!/Recommended picks/i.test(setupText) && (await page.locator('.setup').getByText(/Recommended picks/i).count()) === 0, 'Setup perks no longer show Recommended picks');
-    const teamTabLabels = await page.locator('.teamw-tab').evaluateAll((els) => els.map((el) => (el.innerText || '').split('\n')[0].trim()));
-    assert(teamTabLabels.join('|') === 'Gear|Spec & Perks|Relics|Cards|Guilds|Notes' && teamTabLabels.length === 6, `Team tabs Gear/Spec & Perks/Relics/Cards/Guilds/Notes: ${teamTabLabels.join(' | ')}`);
     assert(!teamTabLabels.includes('Setup'), 'Team workspace has no Setup tab');
 
     // Team → Gear: 6-slot party strip + fixed-height tabbed editor (Artifact | Nether | Spell Gems | Notes).
@@ -1686,12 +1813,13 @@ try {
         tabLabels: tabs.map((t) => (t.querySelector('span')?.textContent || '').trim()),
         active: tabs.filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => t.getAttribute('data-gear-tab')),
         panelHeight: r ? Math.round(r.height) : 0,
+        editorHeight: editor ? Math.round(editor.getBoundingClientRect().height) : 0,
         editorTop: editor ? Math.round(editor.getBoundingClientRect().top) : 0,
       };
     });
     assert(gearInfo.panelCount === 1 && gearInfo.tabs.join('|') === 'artifact|nether|gems|notes' && gearInfo.active.join('|') === 'artifact', `fixed Gear editor tabs Artifact/Nether/Spell Gems/Notes: ${JSON.stringify(gearInfo)}`);
     assert(gearInfo.tabLabels.join('|') === 'Artifact|Nether|Spell Gems|Notes', `Gear tab labels: ${gearInfo.tabLabels.join(' | ')}`);
-    assert(gearInfo.panelHeight >= 360 && gearInfo.panelHeight <= 640, `Gear editor is fixed-height (clamp 360-640): ${gearInfo.panelHeight}px`);
+    assert(gearInfo.panelHeight >= 360 && Math.abs(gearInfo.panelHeight - gearInfo.editorHeight) <= 4, `Gear panel fills the Team view editor (${gearInfo.panelHeight}px of ${gearInfo.editorHeight}px)`);
     // Selecting another slot updates the single editor without adding a second panel.
     await page.locator('.teamw-slot[data-team-slot="2"]').click();
     await page.waitForTimeout(200);
@@ -1700,7 +1828,7 @@ try {
     await page.locator('.teamw-slot[data-team-slot="0"]').click();
     await page.waitForTimeout(150);
 
-    // Picker picks stay in the same Gear editor tab (Spell Gems).
+    // Picker picks stay in the same Gear editor tab (Spell Gems); picker row previews, Use applies.
     await page.locator('[data-gear-tab="gems"]').click();
     await page.waitForSelector('[data-gear-panel="gems"]');
     await page.locator('[data-gear-panel="gems"] .wb-gem').first().locator('button.wb-pickbtn, button.btn-secondary').first().click();
@@ -1711,9 +1839,15 @@ try {
       return list.find((b) => b.id === id)?.party?.[0]?.gems?.[0]?.spellId ?? null;
     }, buildId);
     await page.locator('.dp-list .dp-row:not(.is-selected)').first().click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.dp.wb-dock-picker').count()) === 1 && (await page.evaluate((id) => {
+      const list = JSON.parse(localStorage.getItem('siralim-atlas.builds.v1') || '[]');
+      return list.find((b) => b.id === id)?.party?.[0]?.gems?.[0]?.spellId ?? null;
+    }, buildId)) === gemSpellBefore, 'Spell Gem picker row click previews without applying');
+    await page.locator('.dp-use').click();
     await page.waitForSelector('.dp.wb-dock-picker', { state: 'detached' });
     await page.waitForTimeout(250);
-    assert((await page.locator('[data-gear-tab="gems"]').getAttribute('aria-selected')) === 'true' && (await page.locator('[data-gear-panel="gems"]').count()) === 1 && (await page.locator('.wb-mode-btn.is-active').innerText()).trim() === 'Team', 'Gear picker pick returns to the same Spell Gems editor tab');
+    assert((await page.locator('[data-gear-tab="gems"]').getAttribute('aria-selected')) === 'true' && (await page.locator('[data-gear-panel="gems"]').count()) === 1 && (await page.locator('.wb-mode-btn.is-active').innerText()).trim() === 'Team', 'Gear picker Use returns to the same Spell Gems editor tab');
     await waitStored(page, buildId, gemSpellBefore
       ? `b.party[0].gems[0].spellId !== ${JSON.stringify(gemSpellBefore)} && !!b.party[0].gems[0].spellId`
       : '!!b.party[0].gems[0].spellId');
@@ -1730,11 +1864,11 @@ try {
     await page.locator('.wb-mode-btn', { hasText: 'Sheet' }).click();
     await page.waitForSelector('.wb-row');
     await page.waitForTimeout(200);
-    assert((await page.locator('.wb-row').count()) === 6 && (await page.locator('.wb-sheet').count()) === 1, 'returning to Sheet restores roster');
+    assert((await page.locator('.wb-row').count()) === 6 && (await page.locator('.wb-sheet').count()) === 1 && await page.locator('.wb-synergy').isVisible(), 'returning to Sheet restores roster + Party synergy');
     await assertNoStaleCopy(page, 'Workbench');
     await assertNoNativeTitles(page, 'Workbench team');
     await assertFontFloor(page, 'Workbench');
-    ok('Workbench v4: 6-tab workspace bar (Compare in topbar), Build actions menu, Sheet|Team switch (no Setup tab), Sheet roster 6 rows + trait slots + no gear panel + docked Inspector, Sheet creature/artifact-trait pickers, header spec chip → Team Spec & Perks (no Recommended picks), Team tabs Gear/Spec & Perks/Relics/Cards/Guilds/Notes, Team Gear 6-slot strip + fixed tabbed Artifact/Nether/Spell Gems/Notes editor + slot selection + picker stays in same tab, docked picker apply/undo/save, 11px floor + 0 native titles');
+    ok('Workbench v4.2: 5-tab workspace bar (Submit in Build actions menu only), Sheet|Team switch, Sheet roster 6 rows + trait slots + no gear panel + Party synergy matrix + single-handle rail collapse (full-width roster), docked picker Back/Use/Use & next (click previews + hover card trait + Enter never adds + Esc closes filters→search→picker), fusion Use partner/Use & next advance, Sheet creature/artifact-trait apply/undo, Alt+Arrow trait swap + notice/undo, Team tabs Spec & Perks first then Gear/Relics/Cards/Guilds/Notes, Team Gear 6-slot strip + fixed Artifact/Nether/Spell Gems/Notes editor + picker Use stays in same tab, docked picker save/undo, 11px floor + 0 native titles');
     await context.close();
   }
 
@@ -1747,6 +1881,7 @@ try {
     assert((await page.locator('.numbers-page .numbers-context').count()) === 1, 'Numbers renders scenario/context strip');
     const sourceChip = page.locator('.numbers-scenario-chip');
     assert((await sourceChip.count()) === 1 && /Auto-picked/.test(norm(await sourceChip.innerText())), `fresh Numbers auto-picks a scenario (${norm(await sourceChip.innerText())})`);
+    assert(!/dummy/i.test(norm(await sourceChip.innerText())), `fresh Numbers default is a real library scenario (not Training Dummy): ${norm(await sourceChip.innerText())}`);
     await sourceChip.click();
     await page.waitForSelector('.numbers-scenario-pop');
     const popText = norm(await page.locator('.numbers-scenario-pop').innerText());
@@ -1757,10 +1892,10 @@ try {
     const compareHref = await page.locator('.numbers-context-compare').getAttribute('href');
     assert(compareHref.startsWith(`#/build/${MAIN_BUILD.id}/compare?b=`) && /[?&]s=/.test(compareHref) && /[?&]set=/.test(compareHref), `Compare link carries build route + settings + scenario set: ${(compareHref || '').slice(0, 120)}`);
     const ctxMeta = norm(await page.locator('.numbers-context-meta').innerText());
-    assert(ctxMeta.includes('5 turns') && /Benchmark/.test(ctxMeta), `context meta shows horizon + gear mode: ${ctxMeta}`);
+    assert(ctxMeta.includes('20 turns') && /Benchmark/.test(ctxMeta), `context meta shows default horizon 20 + benchmark gear: ${ctxMeta}`);
     assert((await page.locator('.numbers-hero-tile').count()) === 4, 'Numbers shows four hero StatTiles');
     const heroLabels = (await page.locator('.numbers-hero-tile .obs-tile-label').allInnerTexts()).map((t) => norm(t).toLowerCase());
-    assert(heroLabels.some((l) => /damage/.test(l)) && heroLabels.some((l) => /turn|time to kill/.test(l)) && heroLabels.some((l) => /survivability/.test(l)) && heroLabels.some((l) => /consistency/.test(l)), `hero tiles cover damage/turns/survivability/consistency: ${heroLabels.join(' | ')}`);
+    assert(heroLabels.some((l) => /damage/.test(l)) && heroLabels.some((l) => /turns to clear/.test(l)) && heroLabels.some((l) => /survivability/.test(l)) && heroLabels.some((l) => /consistency/.test(l)), `hero tiles cover damage/turns to clear/survivability/consistency: ${heroLabels.join(' | ')}`);
     assert((await page.locator('.numbers-objective-scope').count()) === 1 && norm(await page.locator('.numbers-objective-scope').innerText()) === 'Expected run', 'Numbers objective chip is labelled Expected run');
     const numbersFoot = (await page.locator('.numbers-foot-links a').allInnerTexts()).map(norm);
     assert(numbersFoot.join('|') === 'Optimize|Playbook', `Numbers footer links Optimize/Playbook only (duplicate Compare removed): ${numbersFoot.join(' | ')}`);
@@ -1781,6 +1916,9 @@ try {
     assert((await page.locator('#numbers-tab-tab-breakdown').getAttribute('aria-selected')) === 'true', 'Breakdown is default tab');
     assert((await page.locator('.numbers-chart-panel').count()) === 1 && (await page.locator('.numbers-party-row').count()) === 6, 'Breakdown renders turn chart + six party rows');
     assert((await page.locator('.numbers-enemies-panel').count()) === 1, 'Breakdown renders enemies panel');
+    const breakdownText = norm(await page.locator('.numbers-breakdown-v4').innerText());
+    assert((await page.locator('.numbers-viz-grid .numbers-viz-card').count()) === 4 && /Worst · Expected · Best/.test(breakdownText) && /Damage types/.test(breakdownText) && /Statuses by turn/.test(breakdownText) && /Event mix/.test(breakdownText) && /By source/.test(breakdownText), 'Breakdown renders Worst/Expected/Best, damage types, statuses by turn, event mix and by-source charts');
+    assert((await page.locator('.numbers-party-panel').count()) === 1 && (await page.locator('.numbers-party-panel .numbers-party-dmg').count()) >= 1, 'Party panel shows per-creature damage share from trace');
     await shot(page, '11-numbers-desktop', true);
     await page.locator('#numbers-tab-tab-replay').click();
     await page.waitForSelector('.numbers-replay-tab .replay-panel');
@@ -1848,26 +1986,27 @@ try {
     await page.waitForTimeout(200);
     assert(norm(await page.locator('.numbers-drawer-title').innerText()) === 'Run overrides', 'Numbers Run overrides drawer opens');
     assert((await page.locator('.numbers-drawer .numbers-settings-link').getAttribute('href')) === '#/settings?section=sim', 'Run overrides links to Sim & replay settings');
-    assert((await page.locator('.numbers-drawer input[aria-label="Turns"]').inputValue()) === '5' && (await page.locator('.numbers-drawer select[aria-label="Gear assumed"]').inputValue()) === 'benchmark', 'Run overrides starts at global defaults 5 turns / benchmark');
-    assert(/Difficulty 0/.test(norm(await page.locator('.numbers-drawer').innerText())) && /Objective/.test(norm(await page.locator('.numbers-drawer').innerText())) && /Instability/.test(norm(await page.locator('.numbers-drawer').innerText())), 'Run overrides expose difficulty/objective/instability');
-    await page.locator('.numbers-drawer input[aria-label="Turns"]').fill('20');
-    await page.locator('.numbers-drawer input[aria-label="Turns"]').press('Tab');
+    assert((await page.locator('.numbers-drawer input[aria-label="Turn horizon"]').inputValue()) === '20' && (await page.locator('.numbers-drawer select[aria-label="Gear assumed"]').inputValue()) === 'benchmark', 'Run overrides starts at global defaults 20 turns / benchmark');
+    const drawerText = norm(await page.locator('.numbers-drawer').innerText());
+    assert(/Difficulty 0/.test(drawerText) && /Objective/.test(drawerText) && /Instability 0/.test(drawerText) && (await page.locator('.numbers-drawer select[aria-label="Realm Instability 0 to 5"]').count()) === 1 && (await page.locator('.numbers-drawer select[aria-label="Objective"]').count()) === 1, 'Run overrides expose difficulty/objective/instability selects');
+    await page.locator('.numbers-drawer input[aria-label="Turn horizon"]').fill('12');
+    await page.locator('.numbers-drawer input[aria-label="Turn horizon"]').press('Tab');
     await page.locator('.numbers-drawer select[aria-label="Gear assumed"]').selectOption('max');
     await page.waitForTimeout(350);
     await page.locator('.numbers-drawer-close').click();
     await page.waitForSelector('.numbers-drawer', { state: 'detached' });
     await page.waitForTimeout(200);
-    assert(/20 turns/.test(norm(await page.locator('.numbers-context-meta').innerText())) && /Max/.test(norm(await page.locator('.numbers-context-meta').innerText())), 'context strip reflects 20 turns + Max gear');
+    assert(/12 turns/.test(norm(await page.locator('.numbers-context-meta').innerText())) && /Max/.test(norm(await page.locator('.numbers-context-meta').innerText())), 'context strip reflects 12 turns + Max gear');
     assert((await readStorageJson(page, SIM_OPTIONS_KEY)) == null, 'Numbers one-off override does not overwrite global SimOptions');
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForSelector('.numbers-page .numbers-hero');
     await page.waitForTimeout(350);
-    assert(/20 turns/.test(norm(await page.locator('.numbers-context-meta').innerText())) && /Max/.test(norm(await page.locator('.numbers-context-meta').innerText())) && /[?&]run=/.test(page.url()), 'reload preserves run overrides via run= URL token (20 turns / Max gear)');
+    assert(/12 turns/.test(norm(await page.locator('.numbers-context-meta').innerText())) && /Max/.test(norm(await page.locator('.numbers-context-meta').innerText())) && /[?&]run=/.test(page.url()), 'reload preserves run overrides via run= URL token (12 turns / Max gear)');
     assert((await readStorageJson(page, SIM_OPTIONS_KEY)) == null, 'global SimOptions untouched after reload');
     await assertNoStaleCopy(page, 'Numbers');
     await assertNoNativeTitles(page, 'Numbers');
     await assertFontFloor(page, 'Numbers');
-    ok('Numbers v4: scenario chip popover + Compare handoff, 4 hero tiles + Expected run objective chip, sequence strip + replay, 5 tabs Breakdown/Replay/Log/Advisor/Coverage, outcome banner with Expected/Best/Worst mode tags + truthful turns, scenario library modal 1,003 + categories + Gate controls, Run overrides drawer (difficulty/objective/instability/Turns/Gear + Settings link) local-only + run= URL persistence (20 turns/Max after reload) + global defaults untouched, footer Optimize/Playbook only (no duplicate Compare), 0 native titles');
+    ok('Numbers v4.2: real auto-picked scenario (not Dummy) + chip popover + Compare handoff, default 20 turns/Benchmark, 4 hero tiles + Expected run objective chip, sequence strip + replay, 5 tabs Breakdown/Replay/Log/Advisor/Coverage, Breakdown new charts (Worst·Expected·Best, damage types, statuses by turn, event mix, by source, party trace damage share), outcome banner with Expected/Best/Worst mode tags, scenario library modal 1,003 + categories + Gate controls, Run overrides drawer (difficulty/objective/instability/Turn horizon/Gear + Settings link) local-only + run= URL persistence (12 turns/Max after reload) + global defaults untouched, footer Optimize/Playbook only (no duplicate Compare), 0 native titles');
     await context.close();
   }
 
@@ -1880,11 +2019,25 @@ try {
     assert(page.url().includes(`/build/${MAIN_BUILD.id}/replay?beat=2&rng=best`), `replay deep link keeps query params: ${page.url()}`);
     const headText = norm(await page.locator('.replay-page-head').innerText());
     assert(/Replay/i.test(headText) && headText.includes(MAIN_BUILD.name), `replay page heading shows Replay + build: ${headText.slice(0, 160)}`);
-    assert((await page.locator('.build-nav-tab').count()) === 6, 'replay route keeps 6-tab workspace bar');
+    assert((await page.locator('.build-nav-tab').count()) === 5 && (await page.locator('.build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook', 'replay route keeps 5-tab workspace bar');
     const panel = page.locator('.replay-page .replay-panel');
     assert((await panel.getAttribute('data-rng')) === 'best' && (await panel.locator('.replay-rng-btn.is-active').innerText()).trim() === 'Best', 'rng=best selects Best trace on direct load');
     assert(Number(await panel.getAttribute('data-beats')) > 0, 'direct replay route renders events');
     assert(/Event \d+ \/ \d+/.test(norm(await panel.locator('.replay-event-pos').innerText())), 'replay position shown');
+    const fxStack = await page.evaluate(() => {
+      const z = (selector) => { const el = document.querySelector(selector); return el ? Number(getComputedStyle(el).zIndex) : NaN; };
+      return {
+        fxLayer: z('.replay-fx-layer'),
+        side: z('.replay-side'),
+        center: z('.replay-center'),
+        sides: document.querySelectorAll('.replay-side').length,
+        units: document.querySelectorAll('.replay-side .replay-unit').length,
+      };
+    });
+    assert(fxStack.sides === 2 && fxStack.units >= 2 && fxStack.fxLayer === 1 && fxStack.side >= 2 && fxStack.center >= 3, `Replay FX layer sits behind unit lanes: ${JSON.stringify(fxStack)}`);
+    const insights = panel.locator('.replay-insights');
+    const insightsText = norm(await insights.innerText());
+    assert((await insights.count()) === 1 && (await insights.locator('.replay-insight-card').count()) === 3 && /HP by turn/.test(insightsText) && /Damage by turn/.test(insightsText) && /Top actors/.test(insightsText) && /Dealt/.test(insightsText) && /Taken/.test(insightsText) && /Healed/.test(insightsText), `ReplayInsights renders HP, damage and top-actors charts: ${insightsText.slice(0, 180)}`);
     // Persistent mode-aware outcome banner follows Expected/Best/Worst.
     const outcome = panel.locator('.replay-outcome');
     assert((await outcome.count()) === 1 && (await outcome.getAttribute('role')) === 'status', 'Replay renders persistent outcome banner');
@@ -1910,31 +2063,31 @@ try {
     await page.waitForTimeout(400);
     await page.locator('.numbers-settings-trigger').click();
     await page.waitForSelector('.numbers-drawer');
-    await page.locator('.numbers-drawer input[aria-label="Turns"]').fill('20');
-    await page.locator('.numbers-drawer input[aria-label="Turns"]').press('Tab');
+    await page.locator('.numbers-drawer input[aria-label="Turn horizon"]').fill('15');
+    await page.locator('.numbers-drawer input[aria-label="Turn horizon"]').press('Tab');
     await page.locator('.numbers-drawer select[aria-label="Gear assumed"]').selectOption('max');
     await page.waitForTimeout(350);
     await page.locator('.numbers-drawer-close').click();
     await page.waitForSelector('.numbers-drawer', { state: 'detached' });
     await page.waitForFunction(() => /[?&]run=/.test(location.hash), null, { timeout: 5000 });
     const runToken = await page.evaluate(() => new URLSearchParams(location.hash.split('?')[1] || '').get('run'));
-    assert(!!runToken && runToken.length > 20 && /20 turns/.test(norm(await page.locator('.numbers-context-meta').innerText())), 'Numbers writes run= token for 20 turns override');
+    assert(!!runToken && runToken.length > 20 && /15 turns/.test(norm(await page.locator('.numbers-context-meta').innerText())), 'Numbers writes run= token for 15 turns override');
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/replay?run=${encodeURIComponent(runToken)}&beat=2`);
     await page.waitForSelector('.replay-page .replay-panel');
     await page.waitForTimeout(400);
     const tokenContext = norm(await page.locator('.replay-page-context').innerText());
-    assert(/20 turns horizon/.test(tokenContext) && /Max gear/.test(tokenContext) && /Run context preserved/.test(tokenContext), `direct replay restores full options from run= token: ${tokenContext}`);
+    assert(/15 turns horizon/.test(tokenContext) && /Max gear/.test(tokenContext) && /Run context preserved/.test(tokenContext), `direct replay restores full options from run= token: ${tokenContext}`);
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/replay?beat=3`);
     await page.waitForSelector('.replay-page .replay-panel');
     await page.waitForTimeout(400);
     const sessionContext = norm(await page.locator('.replay-page-context').innerText());
-    assert(/20 turns horizon/.test(sessionContext) && /Max gear/.test(sessionContext), `direct replay restores full options from session run context: ${sessionContext}`);
+    assert(/15 turns horizon/.test(sessionContext) && /Max gear/.test(sessionContext), `direct replay restores full options from session run context: ${sessionContext}`);
     assert(await page.locator('.replay-page .replay-outcome').count() === 1, 'direct replay with restored run options still renders outcome banner');
     await assertNoStaleCopy(page, 'Replay');
     await assertNoNativeTitles(page, 'Replay restored');
     await assertFontFloor(page, 'Replay');
     await shot(page, '11b-replay-page', true);
-    ok('Replay route deep-link: /build/:id/replay?beat=2&rng=best direct load, 6-tab workspace, Best trace/events, persistent mode-aware outcome banner (CLEARED/FAILED/WIPED + turns/deaths/enemy HP + objective + Expected/Best/Worst mode tag), truthful turn labels/no 1-turn clear, RNG/beat URL updates, Numbers link with run context, run= token + session run options (20 turns/Max gear) restored, 0 native titles');
+    ok('Replay route deep-link: /build/:id/replay?beat=2&rng=best direct load, 5-tab workspace, Best trace/events, FX layer behind unit lanes (z 1 < 2/3), ReplayInsights HP/damage/top-actors charts, persistent mode-aware outcome banner (CLEARED/FAILED/WIPED + turns/deaths/enemy HP + objective + Expected/Best/Worst mode tag), truthful turn labels/no 1-turn clear, RNG/beat URL updates, Numbers link with run context, run= token + session run options (15 turns/Max gear) restored, 0 native titles');
     await context.close();
   }
 
@@ -2010,6 +2163,32 @@ try {
     await page.locator('.pb-override-clear').click();
     await page.waitForTimeout(450);
     assert((await page.locator('.pb-pager-select option', { hasText: 'Acquisition route' }).count()) >= 1 && (await playbookTotalPages(page)) === compactCount, 'Clear override restores default sections + pages');
+
+    // Simulator & benchmarks v4.2 section (off by default; enable, check visuals, print layout, then clear override).
+    assert((await page.locator('#pb-sec-numbers').isChecked()) === false, 'Simulator & benchmarks section starts off by default');
+    await page.locator('#pb-sec-numbers').click();
+    await page.waitForTimeout(450);
+    await selectPlaybookSection(page, 'Simulator & benchmarks');
+    const simStrip = norm(await page.locator('.pb-sim-strip').innerText());
+    assert(/Horizon/i.test(simStrip) && /20 turns/.test(simStrip) && /Benchmark gear/i.test(simStrip) && /Optimal Personality/i.test(simStrip) && /0 \(Off\)/.test(simStrip), `Playbook Simulator strip shows default 20 turns/Benchmark/Optimal Personality/Instability 0 (Off): ${simStrip.slice(0, 240)}`);
+    assert((await page.locator('.pb-v42-context .pb-v42-assume').count()) === 1 && (await page.locator('.pb-v42-context .pb-v42-inst').count()) === 1, 'Simulator page shows benchmark assumptions + Instability block');
+    await page.emulateMedia({ media: 'print' });
+    const simPages = await playbookTotalPages(page);
+    await page.waitForFunction((n) => document.querySelectorAll('.plan-page-sheet').length === n, simPages, { timeout: 8000 });
+    await page.waitForTimeout(350);
+    const printSim = await page.evaluate(() => ({
+      charts: document.querySelectorAll('.pb-v42-chart svg[role="img"]').length,
+      ladderSteps: document.querySelectorAll('.pb-v42-ladder .pb-v42-ladder-step').length,
+      presetCount: document.querySelector('.pb-v42-presets')?.getAttribute('data-preset-count') ?? '',
+      breakdownRows: document.querySelectorAll('.pb-v42-breakdown .pb-v42-break-row').length,
+      refs: document.querySelectorAll('.pb-v42-ref').length,
+    }));
+    assert(printSim.charts === 1 && printSim.breakdownRows >= 1 && printSim.ladderSteps === 3 && printSim.presetCount === '10' && printSim.refs === 1, `Playbook Simulator prints HP chart, source bars, 3-step benchmark ladder, 10 presets and depth reference: ${JSON.stringify(printSim)}`);
+    await page.emulateMedia({ media: 'screen' });
+    await page.waitForTimeout(350);
+    await page.locator('.pb-override-clear').click();
+    await page.waitForTimeout(450);
+    assert((await page.locator('#pb-sec-numbers').isChecked()) === false && (await playbookTotalPages(page)) === compactCount, 'Clear override turns Simulator & benchmarks back off');
     await page.locator('.pb-sections-group > summary').click();
 
     // Export sheet.
@@ -2100,7 +2279,7 @@ try {
     await page.waitForSelector('.submit-page');
     await page.waitForTimeout(450);
     assert(page.url().includes(`/build/${MAIN_BUILD.id}/submit`), `Submit opened at build-context route: ${page.url()}`);
-    assert((await page.locator('.submit-page .build-nav').count()) === 1 && (await page.locator('.submit-page .build-nav-tab').count()) === 6, 'build-context Submit embeds 6-tab workspace bar');
+    assert((await page.locator('.submit-page .build-nav').count()) === 1 && (await page.locator('.submit-page .build-nav-tab').count()) === 5 && (await page.locator('.submit-page .build-nav-tab').allInnerTexts()).map(norm).join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook', 'build-context Submit embeds 5-tab workspace bar');
     const stepBtns = page.locator('.submit-stepper .submit-step-btn');
     assert((await stepBtns.count()) === 3, 'Submit stepper shows 3 steps');
     const stepTexts = (await stepBtns.allInnerTexts()).map((t) => norm(t));
@@ -2124,6 +2303,12 @@ try {
     assert((await page.locator('.submit-build-preview').innerText()).includes(MAIN_BUILD.name) && (await page.locator('.submit-build-preview').innerText()).includes('6/6 creatures'), 'build summary shows name + 6/6 creatures');
     const specIcons = await iconImagesLoaded(page.locator('.submit-build-preview'), 1);
     assert(specIcons.ok, `Submit summary renders spec icon: ${JSON.stringify(specIcons)}`);
+    const railMeter = page.locator('.submit-rail .submit-rail-meter [data-testid="submit-readiness"]');
+    const railMeterChips = await railMeter.locator('.submit-ready-chip').evaluateAll((els) => els.map((el) => el.getAttribute('data-check-id')));
+    assert((await railMeter.count()) === 1 && railMeterChips.join('|') === 'roster|spec|legal|duplicate|evidence', `Describe rail shows compact Readiness meter with 5 checks: ${railMeterChips.join(' | ')}`);
+    const benchPreview = page.locator('.submit-rail .submit-bench-panel');
+    const benchText = norm(await benchPreview.innerText());
+    assert((await benchPreview.count()) === 1 && /Benchmark preview/i.test(benchText) && /Training Dummy \+ Enemy attack benchmark/i.test(benchText) && /Lv 100/i.test(benchText) && /20 turns/i.test(benchText) && /Benchmark gear/i.test(benchText) && /Realm Instability/i.test(benchText) && /0 · Off/i.test(benchText) && /Objective score/i.test(benchText) && /not a guarantee/i.test(benchText), `Describe rail Benchmark preview shows evidence scope + instability + objective bars: ${benchText.slice(0, 260)}`);
     await shot(page, '30-submit-describe', true);
 
     // Fill required + optional fields.
@@ -2151,12 +2336,15 @@ try {
     assert((await publicCard.count()) === 1, 'Preview renders public card');
     const publicText = norm(await publicCard.innerText());
     assert(publicText.includes('Smoke Evoker Submission') && publicText.includes('Smoke Submitter') && publicText.includes('Guilds') && publicText.includes('RD 430') && !/license/i.test(publicText), `public card preview metadata: ${publicText.slice(0, 220)}`);
+    const previewContext = norm(await page.locator('.submit-preview-context').innerText());
+    assert((await page.locator('.submit-preview-context [data-testid="submit-benchmark-context"]').count()) === 1 && (await page.locator('.submit-preview-context [data-testid="submit-instability"]').count()) === 1 && /Training Dummy \+ Enemy attack benchmark/i.test(previewContext) && /20 turns/i.test(previewContext) && /Benchmark gear/i.test(previewContext) && /Realm Instability/i.test(previewContext) && /0 · Off/i.test(previewContext), `Preview renders benchmark context + Instability scale: ${previewContext.slice(0, 240)}`);
     assert((await page.locator('.submit-preview-step .ev-charts').count()) === 1, 'Preview renders live Simulated evidence charts');
-    const checkRows = (await page.locator('.submit-check-row').allInnerTexts()).map(norm);
+    const readyChips = await page.locator('.submit-checks-block .submit-ready-chip').evaluateAll((els) => els.map((el) => ({ id: el.getAttribute('data-check-id'), state: el.getAttribute('data-check-state'), text: (el.textContent || '').replace(/\s+/g, ' ').trim() })));
     for (const label of ['Roster', 'Spec', 'Legal', 'Duplicate', 'Evidence']) {
-      assert(checkRows.some((row) => row.startsWith(label)), `Checks row ${label} present: ${checkRows.join(' | ')}`);
+      assert(readyChips.some((chip) => chip.text.startsWith(label)), `Readiness check ${label} present: ${readyChips.map((c) => c.text).join(' | ')}`);
     }
-    assert((await page.locator('.submit-check-row.is-ok').count()) >= 4 && /0 blockers/.test(norm(await page.locator('.submit-checks-head').innerText())), `Preview checks all ok / 0 blockers: ${checkRows.join(' | ')}`);
+    assert(readyChips.filter((chip) => chip.state === 'ok').length >= 4 && /0 blockers/.test(norm(await page.locator('.submit-checks-block .submit-ready-pill').innerText())), `Preview readiness meter all ok / 0 blockers: ${readyChips.map((c) => `${c.id}:${c.state}`).join(' | ')}`);
+    assert(/Required fields/.test(norm(await page.locator('.submit-checks-block .submit-completion').innerText())) && /5\/5/.test(norm(await page.locator('.submit-checks-block .submit-completion').innerText())), 'Readiness meter shows required fields 5/5');
     assert(!(await page.locator('.submit-zero-blocker-cta').isDisabled()), 'Continue to Submit enabled when ready');
     await page.locator('.submit-zero-blocker-cta').click();
     await page.waitForSelector('#submit-step-submit');
@@ -2164,6 +2352,12 @@ try {
     assert((await stepBtns.nth(2).getAttribute('aria-current')) === 'step', 'Continue advances to Submit');
     const finalText = norm(await page.locator('#submit-step-submit').innerText());
     assert(/Sends directly to review/.test(finalText) && /Smoke Submission|Smoke Evoker Submission/.test(finalText) && /430/.test(finalText), `Submit step facts show title/credit/RD: ${finalText.slice(0, 220)}`);
+    const finalFlow = norm(await page.locator('.submit-final-flow').innerText());
+    assert(/In review/.test(finalFlow) && /Approved/.test(finalFlow) && /Community/.test(finalFlow), 'Submit step explains In review → Approved → Community flow');
+    const finalEvidence = page.locator('.submit-final-evidence');
+    const finalEvText = norm(await finalEvidence.innerText());
+    assert((await finalEvidence.locator('[data-testid="submit-objective-bars"] .submit-obj-row').count()) === 5 && /Simulated evidence/i.test(finalEvText) && /\/ 100/.test(finalEvText) && /Objective score/i.test(finalEvText) && /Reliability/i.test(finalEvText), `Submit step shows Simulated evidence score + 5 objective bars: ${finalEvText.slice(0, 220)}`);
+    assert((await page.locator('.submit-final-grid [data-testid="submit-readiness"]').count()) === 1, 'Submit step shows full Readiness meter');
     assert((await page.locator('.submit-turnstile .turnstile-box').count()) === 1 && (await page.locator('.submit-turnstile .fake-turnstile').count()) === 1, 'Submit renders Turnstile widget when site key configured');
     const sites = await page.evaluate(() => window.__turnstileSites || []);
     assert(sites.includes(TURNSTILE_SITE_KEY), `Turnstile configured with public site key: ${JSON.stringify(sites)}`);
@@ -2203,7 +2397,7 @@ try {
     await assertFontFloor(page, 'Submit');
     await assertNoStaleCopy(page, 'Submit');
     await assertNoNativeTitles(page, 'Submit');
-    ok('Submit v4: home row Submit -> 3-step Describe/Preview/Submit, collapsed More detail, new Describe copy "Plain text shown on the public card." + single Back to build, no GitHub/license copy, Preview public card + evidence + 5 checks / 0 blockers, Submit step Turnstile widget from config key, POST backend meta+build+token, confirmation In review + receipt buildId/buildHash persisted, Home In review chip + Submissions panel, 0 native titles');
+    ok('Submit v4.2: home row Submit -> 3-step Describe/Preview/Submit with 5-tab workspace, collapsed More detail, faithful Describe copy, Describe rail Readiness meter + Benchmark preview (scope/Lv 100/20 turns/Benchmark/Instability 0 Off/objective bars/not a guarantee), Preview benchmark context + public card + evidence + Readiness meter 5 checks (>=4 ok, 0 blockers, required 5/5), Submit step 3-step flow + Readiness + Simulated evidence score/5 objective bars, Turnstile widget from config key, POST backend meta+build+token, confirmation In review + receipt buildId/buildHash persisted, Home In review chip + Submissions panel, 0 native titles');
     await context.close();
   }
 
@@ -2229,8 +2423,9 @@ try {
     await page.locator('.submit-next-btn').click();
     await page.waitForSelector('#submit-step-preview');
     await page.waitForTimeout(250);
-    const rosterRow = norm(await page.locator('.submit-check-row', { hasText: 'Roster' }).innerText());
-    assert(/2\/6 creatures/.test(rosterRow), `partial Preview checks report 2/6 creatures: ${rosterRow}`);
+    const rosterChip = norm(await page.locator('.submit-check-row', { hasText: 'Roster' }).innerText().catch(() => ''));
+    const rosterMeterChip = norm(await page.locator('.submit-checks-block .submit-ready-chip[data-check-id="roster"]').first().innerText());
+    assert(/2\/6 creatures/.test(rosterMeterChip), `partial Preview checks report 2/6 creatures: ${rosterMeterChip || rosterChip}`);
     assert(!(await page.locator('.submit-zero-blocker-cta').isDisabled()), 'partial continues to Submit');
     await page.locator('.submit-zero-blocker-cta').click();
     await page.waitForSelector('#submit-step-submit');
@@ -2266,7 +2461,7 @@ try {
     assert(cardReplayCount === 2 && (await leaderReplayBtn.count()) === 1 && /Replay leader/.test(norm(await leaderReplayBtn.innerText())), `replay consolidated: 1 leader Replay button + Replay only on non-leader cards (${cardReplayCount} card buttons)`);
     assert((await page.locator('.compare-contender-card', { hasText: MAIN_BUILD.name }).locator('.compare-replay-btn').count()) === 0, 'leader card omits duplicate Replay button');
     const scenarioTabs = (await page.locator('.compare-scenario-tab').allInnerTexts()).map(norm);
-    assert(scenarioTabs.some((t) => /Training Dummy/i.test(t)) && scenarioTabs.some((t) => /Enemy attack/i.test(t)), `scenario tabs include Dummy + Enemy attack: ${scenarioTabs.join(' | ')}`);
+    assert(scenarioTabs.length >= 2 && !scenarioTabs.some((t) => /Dummy/i.test(t)) && scenarioTabs.some((t) => /Enemy attack/i.test(t)) && scenarioTabs.some((t) => /Amalgam Gardens/i.test(t)), `default scenario tabs use real library scenarios (no Training Dummy) incl Enemy attack + Amalgam Gardens: ${scenarioTabs.join(' | ')}`);
     const activeTabName = norm(await page.locator('.compare-scenario-tab[aria-selected="true"] .compare-scenario-tab-name').innerText());
     const arenaHead = norm(await page.locator('.compare-arena-section .compare-arena-title-line h2').innerText());
     assert(activeTabName.includes(arenaHead.slice(0, 12)) || arenaHead.includes(activeTabName.slice(0, 12)), `active scenario tab matches arena heading (${activeTabName} / ${arenaHead})`);
@@ -2275,6 +2470,28 @@ try {
     const arena = page.locator('.compare-arena-section');
     assert((await arena.locator('.compare-arena-col').count()) === 3 && (await arena.locator('.arena-metric-row').count()) >= 3, 'arena board renders 3 columns + metric rows');
     assert((await arena.locator('.arena-bar-fill.is-drawn').count()) >= 1, 'arena metric bars drawn');
+    // v4.2 visual breakdown: HP curves + worst→best ranges, damage/turn, heatmap + lead share, radar + benchmark ladder.
+    const viz = page.locator('.compare-viz');
+    const vizMeta = norm(await viz.locator('.compare-viz-meta').innerText());
+    assert((await viz.count()) === 1 && /Expected curves/i.test(vizMeta) && /worst.*best range/i.test(vizMeta) && /heatmap/i.test(vizMeta) && /radar/i.test(vizMeta) && /ladder/i.test(vizMeta), `Compare visual breakdown advertises curves/range/heatmap/radar+ladder: ${vizMeta}`);
+    assert((await viz.locator('.compare-viz-grid .compare-viz-card').count()) === 3 && (await viz.locator('.compare-viz-grid .cc-curve').count()) === 3 && (await viz.locator('.compare-viz-grid .cc-range').count()) === 3, 'per-build charts render HP-by-turn curves + Worst→Best range bars for all 3 builds');
+    assert((await viz.locator('.compare-viz-turncard .cc-turnbars').count()) === 1 && /Damage per turn/.test(norm(await viz.locator('.compare-viz-turncard').innerText())), 'Compare renders damage-per-turn chart');
+    const heatRows = viz.locator('.cv-heat-row:not(.cv-heat-headrow)');
+    assert((await viz.locator('.cv-heat').getAttribute('aria-label')) === 'Scenario by build outcome heatmap' && (await heatRows.count()) === 3 && (await viz.locator('.cv-heat-cell').count()) === 9 && (await viz.locator('.cv-scorebar-row').count()) === 3 && /lead/i.test(norm(await viz.locator('.cv-scorebars').innerText())), 'Compare renders scenario×build heatmap + lead-share bars');
+    const activeHeatIndex = await heatRows.evaluateAll((els) => els.findIndex((el) => el.classList.contains('is-active')));
+    const otherHeatIndex = activeHeatIndex === 0 ? 1 : 0;
+    const otherHeatLabel = norm(await heatRows.nth(otherHeatIndex).locator('.cv-heat-scenario').innerText());
+    await heatRows.nth(otherHeatIndex).locator('.cv-heat-scenario').click();
+    await page.waitForTimeout(350);
+    const tabAfterHeat = norm(await page.locator('.compare-scenario-tab[aria-selected="true"] .compare-scenario-tab-name').innerText());
+    assert((await heatRows.nth(otherHeatIndex).evaluate((el) => el.classList.contains('is-active'))) && (tabAfterHeat.includes(otherHeatLabel.slice(0, 10)) || otherHeatLabel.includes(tabAfterHeat.slice(0, 10))), `heatmap scenario click switches active scenario (${otherHeatLabel} / ${tabAfterHeat})`);
+    await heatRows.nth(activeHeatIndex).locator('.cv-heat-scenario').click();
+    await page.waitForTimeout(300);
+    const radar = viz.locator('.compare-viz-radar-card');
+    assert((await radar.count()) === 1 && /Profile radar relative to comparison leader/.test(await radar.locator('svg.cv-radar').getAttribute('aria-label') || '') && (await radar.locator('.cv-radar-build').count()) === 3 && /not an official game score/i.test(norm(await radar.innerText())), 'Compare renders Profile radar for 3 builds with official-score disclaimer');
+    const bench = viz.locator('.compare-viz-benchcard');
+    const benchText = norm(await bench.innerText());
+    assert((await bench.count()) === 1 && (await bench.locator('.cv-bench-row').count()) >= 5 && /starting build/i.test(benchText) && /right = scenario leader value/i.test(benchText), `Compare renders per-metric benchmark ladder (${await bench.locator('.cv-bench-row').count()} rows)`);
     const rawToggle = arena.locator('.compare-raw-toggle');
     await rawToggle.click();
     await page.waitForTimeout(150);
@@ -2286,6 +2503,37 @@ try {
     await allMetrics.locator('summary').first().click();
     await page.waitForTimeout(250);
     assert((await allMetrics.locator('.compare-metrics-table').count()) >= 1 && (await allMetrics.locator('.compare-best-badge').count()) >= 1, 'All metrics & definitions expands focus table with best badges');
+
+    // Scenarios drawer: auto-picked real set, Instability control, custom encounter/boss picker.
+    await page.locator('.compare-scenario-strip button[aria-label="Edit scenarios and base settings"]').click();
+    await page.waitForSelector('.compare-drawer');
+    await page.waitForTimeout(250);
+    assert((await page.locator('.compare-drawer .compare-drawer-title').innerText()) === 'Scenarios & base settings', 'Scenarios drawer opens');
+    const setSummary = norm(await page.locator('.compare-drawer .compare-set-editor-summary').innerText());
+    assert(/3\/4 benchmark scenarios/.test(setSummary) && /Auto-picked/.test(setSummary) && /Gate D1/.test(setSummary), `Scenarios drawer reports auto-picked 3/4 set: ${setSummary}`);
+    const setNames = (await page.locator('.compare-drawer .compare-scenario-name').allInnerTexts()).map(norm);
+    assert(setNames.length === 3 && !setNames.some((n) => /Dummy/i.test(n)) && setNames.some((n) => /Amalgam Gardens/i.test(n)), `Scenarios drawer lists real scenarios: ${setNames.join(' | ')}`);
+    const runContext = page.locator('.compare-drawer .compare-run-context');
+    const instSelect = runContext.locator('select[aria-label="Realm Instability 0 to 5"]');
+    const gateSelect = runContext.locator('select[aria-label="Gate difficulty D1 to D10"]');
+    assert((await instSelect.count()) === 1 && (await instSelect.locator('option').count()) === 6 && (await instSelect.inputValue()) === '0' && (await gateSelect.count()) === 1 && (await gateSelect.locator('option').count()) === 10 && (await gateSelect.inputValue()) === '1', 'Scenarios drawer Run context exposes Realm Instability 0–5 (default 0) + Gate difficulty D1–D10 (default D1)');
+    assert((await runContext.locator('button', { hasText: 'Customize scenario / boss' }).count()) === 1, 'Scenarios drawer offers Customize scenario / boss');
+    await runContext.locator('button', { hasText: 'Customize scenario / boss' }).click();
+    await page.waitForSelector('.scn-modal');
+    await page.waitForTimeout(250);
+    const pickerTabs = (await page.locator('.scn-modal .scn-tabs .scn-tab').allInnerTexts()).map(norm);
+    assert(pickerTabs[0] === 'Quick presets' && pickerTabs.some((t) => /^Scenario library 1003$/.test(t)) && pickerTabs.includes('Custom encounter'), `Custom scenario picker opens with presets/library/custom tabs: ${pickerTabs.join(' | ')}`);
+    const pickerContext = page.locator('.scn-modal .scn-context-controls');
+    assert((await pickerContext.locator('input[aria-label="Realm depth"]').count()) === 1 && (await pickerContext.locator('select[aria-label="Realm Instability 0 to 5"]').count()) === 1 && (await pickerContext.locator('select[aria-label="Gate of the Gods difficulty 0 to 10"]').count()) === 1, 'Custom scenario picker exposes Realm depth + Instability + Gate difficulty context controls');
+    await page.locator('.scn-modal .scn-tabs .scn-tab', { hasText: 'Custom encounter' }).click();
+    await page.waitForTimeout(200);
+    const customBody = page.locator('.scn-modal .scn-modal-body, .scn-modal');
+    assert((await page.locator('.scn-modal .enb-wave').count()) === 1 && (await page.locator('.scn-modal input[aria-label="Enemy 1 creature"]').count()) === 1 && (await page.locator('.scn-modal .enb-boss input[type="checkbox"]').count()) === 1 && (await page.locator('.scn-modal button', { hasText: 'Add enemy' }).count()) === 1 && (await page.locator('.scn-modal button', { hasText: /Add wave/ }).count()) === 1, `Custom encounter builder exposes Wave 1, enemy creature picker, Boss toggle, Add enemy and Add wave: ${norm(await customBody.first().innerText()).slice(0, 160)}`);
+    assert(await page.locator('.scn-modal .scn-foot-actions button', { hasText: 'Apply scenario' }).isDisabled(), 'Custom encounter Apply stays disabled until an enemy creature is chosen');
+    await page.locator('.scn-modal button[aria-label="Close dialog"]').click();
+    await page.waitForSelector('.scn-modal', { state: 'detached' });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.compare-drawer', { state: 'detached' });
 
     // Details drawer tabs.
     await page.locator('.compare-header-actions button', { hasText: 'Details' }).click();
@@ -2341,7 +2589,7 @@ try {
     await assertNoNativeTitles(page, 'Compare');
     await assertFontFloor(page, 'Compare');
     await shot(page, '14-compare-arena', true);
-    ok('Compare v4: 3 contender cards + Saved source, replay consolidated (leader Replay in verdict banner + one Replay per non-leader card, leader card omits duplicate), scenario tabs, verdict banner, arena columns/bars/Raw/vs start, All metrics table, Details drawer 5 tabs + differences-only + build details, Share omit/embed sc=/s=/set=, Export menu, on-demand ReplayModal with outcome banner, 0 native titles');
+    ok('Compare v4.2: 3 contender cards + Saved source, real default scenarios (no Training Dummy; Enemy attack + Amalgam Gardens), replay consolidated, verdict banner, arena columns/bars/Raw/vs start, new visual breakdown (3 HP curves + Worst→Best ranges, damage per turn, scenario×build heatmap + click-to-switch + lead share, Profile radar disclaimer, benchmark ladder), All metrics table, Scenarios drawer (auto 3/4 set, Instability 0–5 + Gate D1–D10 controls, Customize scenario/boss picker with context controls + custom encounter builder Boss toggle), Details drawer 5 tabs + differences-only + build details, Share omit/embed sc=/s=/set=, Export menu, on-demand ReplayModal with outcome banner, 0 native titles');
     await context.close();
 
     // Zero/missing states.
@@ -2423,7 +2671,7 @@ try {
     assert(/^siralim-atlas-backup-\d{4}-\d{2}-\d{2}\.json$/.test(backupDownload.suggestedFilename()), `backup filename: ${backupDownload.suggestedFilename()}`);
     const backupPath = await backupDownload.path();
     const backupJson = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.1.0', `backup format/version/appVersion 4.1.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
+    assert(backupJson.format === 'siralim-atlas-backup' && backupJson.version === 1 && backupJson.appVersion === '4.2.0', `backup format/version/appVersion 4.2.0: ${JSON.stringify({ format: backupJson.format, version: backupJson.version, appVersion: backupJson.appVersion })}`);
     assert(Array.isArray(backupJson.builds) && backupJson.builds.length === 3, 'backup includes all 3 saved builds');
     assert(backupJson.prefs && typeof backupJson.prefs === 'object' && 'siralim-atlas.submit-drafts.v2' in backupJson.prefs && !('siralim-atlas.iru.pending.v1' in backupJson.prefs), 'backup includes submission drafts and excludes API cache');
     await page.waitForSelector('#settings-sec-storage .settings-status');
@@ -2486,10 +2734,14 @@ try {
     await page.waitForTimeout(350);
     assert((await page.locator('.settings-rail-btn.is-active').innerText()).trim() === 'Sim & replay', '?section=sim deep link opens Sim & replay');
     const simSec = page.locator('#settings-sec-sim');
-    assert((await simSec.locator('input[aria-label="Turns / horizon"]').inputValue()) === '6' && (await simSec.locator('select[aria-label="Gear assumed"]').inputValue()) === 'max', 'Sim defaults show seeded 6 turns / Max gear');
+    assert((await simSec.locator('input[aria-label="Turn horizon"]').inputValue()) === '6' && (await simSec.locator('select[aria-label="Gear assumed"]').inputValue()) === 'max', 'Sim defaults show seeded 6 turns / Max gear');
+    const simScenario = await simSec.locator('select[aria-label="Default scenario"]').inputValue().catch(() => 'missing');
+    const simInstability = await simSec.locator('select[aria-label="Realm Instability 0 to 5"]').inputValue().catch(() => 'missing');
+    assert(simScenario === 'auto' && simInstability === '0', `Sim defaults show auto real scenario + Instability 0: ${simScenario}/${simInstability}`);
+    assert((await simSec.locator('label.settings-check', { hasText: 'Optimal personality' }).locator('input').isChecked()) && !(await simSec.locator('label.settings-check', { hasText: 'Codex knowledge' }).locator('input').isChecked()) && !(await simSec.locator('label.settings-check', { hasText: 'Guild bonuses' }).locator('input').isChecked()) && !(await simSec.locator('label.settings-check', { hasText: 'Mastery' }).locator('input').isChecked()), 'Sim baseline defaults: personality on; knowledge/guilds/mastery off');
     assert((await simSec.locator('[aria-label="Replay speed default"] button[aria-pressed="true"]').innerText()).includes('1'), 'replay speed default starts 1x');
-    await simSec.locator('input[aria-label="Turns / horizon"]').fill('7');
-    await simSec.locator('input[aria-label="Turns / horizon"]').press('Tab');
+    await simSec.locator('input[aria-label="Turn horizon"]').fill('7');
+    await simSec.locator('input[aria-label="Turn horizon"]').press('Tab');
     await simSec.locator('select[aria-label="Gear assumed"]').selectOption('benchmark');
     await simSec.locator('[aria-label="Replay speed default"] button').filter({ hasText: /^2/ }).first().click();
     await page.waitForTimeout(250);
@@ -2501,8 +2753,14 @@ try {
     await gotoRoute(page, '/settings?section=optimize');
     await page.waitForSelector('#settings-sec-optimize');
     const optSec = page.locator('#settings-sec-optimize');
-    assert((await optSec.locator('select[aria-label="Optimizer goal preset"]').inputValue()) === 'balanced' && (await optSec.locator('select[aria-label="Optimizer gear policy"]').inputValue()) === 'free', 'Optimizer defaults start Balanced/free');
-    await optSec.locator('select[aria-label="Optimizer goal preset"]').selectOption('safe');
+    const goalOptions = (await optSec.locator('select[aria-label="Optimizer goal preset"] option').allInnerTexts()).map(norm);
+    assert((await optSec.locator('select[aria-label="Optimizer goal preset"]').inputValue()) === 'balanced' && goalOptions.join('|') === 'Balanced|Never die|Turn-0 clear|Speed farm|Boss killer|DoT / attrition|Stat stack|Multi-cast & extra turns|Dodge / control lock|Minions / tribal' && (await optSec.locator('select[aria-label="Optimizer gear policy"]').inputValue()) === 'free' && (await optSec.locator('select[aria-label="Optimizer specialization mode"]').inputValue()) === 'lock', `Optimizer defaults start Balanced/free/lock with 10 strategy presets: ${goalOptions.join(' | ')}`);
+    const optMoveChecks = await optSec.locator('.settings-subblock', { hasText: 'Move groups' }).locator('input[type="checkbox"]').evaluateAll((els) => els.map((el) => el.checked));
+    assert(optMoveChecks.length === 9 && optMoveChecks.every((c) => !c), `Optimizer default move groups all off (${optMoveChecks.filter(Boolean).length}/9 checked)`);
+    await optSec.locator('select[aria-label="Optimizer goal preset"]').selectOption('never-die');
+    await page.waitForTimeout(250);
+    const neverDieStored = await readStorageJson(page, OPTIMIZE_CONFIG_GLOBAL_KEY);
+    assert(neverDieStored && neverDieStored.preset === 'never-die' && neverDieStored.goals?.worstSurvival === 10 && neverDieStored.sim?.objective === 'no-loss', `Never die preset persists label + worstSurvival weight + No-loss objective: ${JSON.stringify({ preset: neverDieStored?.preset, worstSurvival: neverDieStored?.goals?.worstSurvival, objective: neverDieStored?.sim?.objective })}`);
     await optSec.locator('select[aria-label="Optimizer gear policy"]').selectOption('upgrade');
     await optSec.locator('select[aria-label="Optimizer fusion policy"]').selectOption('require-all');
     await optSec.locator('select[aria-label="Optimizer stage caps preset"]').selectOption('mid');
@@ -2516,7 +2774,7 @@ try {
     await page.waitForTimeout(250);
     assert((await optSec.locator('.settings-preset-row').count()) === 0, 'named optimizer preset save/load/delete works');
     const optStored = await readStorageJson(page, OPTIMIZE_CONFIG_GLOBAL_KEY);
-    assert(optStored && optStored.gearPolicy === 'upgrade' && optStored.fusionPolicy === 'require-all' && optStored.stageId === 'mid' && optStored.sim?.horizon === 7, 'Optimizer global config persists + snapshots current Sim defaults');
+    assert(optStored && optStored.preset === 'never-die' && optStored.gearPolicy === 'upgrade' && optStored.fusionPolicy === 'require-all' && optStored.stageId === 'mid' && optStored.sim?.horizon === 7 && optStored.sim?.objective === 'no-loss', `Optimizer global config persists Never die preset + policy/caps + snapshots current Sim defaults + No-loss objective: ${JSON.stringify({ preset: optStored?.preset, gearPolicy: optStored?.gearPolicy, fusionPolicy: optStored?.fusionPolicy, stageId: optStored?.stageId, horizon: optStored?.sim?.horizon, objective: optStored?.sim?.objective })}`);
 
     // Compare defaults + capture session, Advisor defaults.
     await gotoRoute(page, '/settings?section=compare');
@@ -2524,7 +2782,7 @@ try {
     const cmpSec = page.locator('#settings-sec-compare');
     await cmpSec.locator('select[aria-label="Compare base settings mode"]').selectOption('custom');
     await page.waitForTimeout(300);
-    assert((await cmpSec.locator('input[aria-label="Turns / horizon"]').inputValue()) === '7', 'Custom Compare base copies Sim defaults');
+    assert((await cmpSec.locator('input[aria-label="Turn horizon"]').inputValue()) === '7', 'Custom Compare base copies Sim defaults');
     await cmpSec.locator('button', { hasText: 'Save current session as default' }).click();
     await page.waitForTimeout(250);
     assert((await readStorageJson(page, COMPARE_DEFAULTS_KEY))?.baseMode === 'custom' && (await readStorageJson(page, COMPARE_DEFAULTS_KEY))?.baseSettings?.horizon === 7, 'Compare custom base default saved');
@@ -2545,7 +2803,7 @@ try {
     await gotoRoute(page, '/settings?section=about');
     await page.waitForSelector('#settings-sec-about');
     const factsText = norm(await page.locator('#settings-sec-about .settings-facts').innerText());
-    assert(/Version 4\.1\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.1.0/snapshot/ruleset: ${factsText}`);
+    assert(/Version 4\.2\.0/i.test(factsText) && /Data snapshot/i.test(factsText) && /Ruleset/i.test(factsText) && /Siralim Ultimate 2\.0/i.test(factsText), `About facts show v4.2.0/snapshot/ruleset: ${factsText}`);
     await page.locator('#settings-sec-about button', { hasText: /Check for updates/i }).click();
     await page.waitForSelector('#settings-sec-about .settings-action-note', { timeout: 8000 });
     assert(/Offline cache|Up to date|Update found|not available|Could not check/i.test(norm(await page.locator('#settings-sec-about .settings-action-note').innerText())), 'update check reports status');
@@ -2573,12 +2831,12 @@ try {
     await page.locator('#settings-sec-sim button', { hasText: 'Restore defaults' }).click();
     await page.locator('#settings-sec-sim .settings-confirm-inline button', { hasText: 'Restore' }).click();
     await page.waitForTimeout(300);
-    assert((await page.locator('#settings-sec-sim input[aria-label="Turns / horizon"]').inputValue()) === '5' && (await page.evaluate(() => localStorage.getItem('siralim-atlas.replay.speed.v1'))) === null, 'Sim Restore defaults resets to 5 turns + clears replay speed');
+    assert((await page.locator('#settings-sec-sim input[aria-label="Turn horizon"]').inputValue()) === '20' && (await page.evaluate(() => localStorage.getItem('siralim-atlas.replay.speed.v1'))) === null, 'Sim Restore defaults resets to 20 turns + clears replay speed');
     assert((await readStorageJson(page, STORE_KEY))?.length === 3, 'Restore defaults keeps saved builds');
     await assertNoStaleCopy(page, 'Settings');
     await assertNoNativeTitles(page, 'Settings');
     await assertFontFloor(page, 'Settings');
-    ok('Settings v4 full-page hub: rail Play/Data/App (8 sections), canonical ?section= URLs, Storage & backup 14-row table incl submissions 3 (drafts+receipts) + API cache cleanup, backup export v4.1.0 includes drafts excludes API cache, invalid/preview cancel, Delete everything modal, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + replay speed + deep link, Optimizer presets/config, Compare/Advisor defaults, Shortcuts 4 groups, About v4.1.0/update check/links, Settings search jump, Restore defaults keeps builds');
+    ok('Settings v4.2 full-page hub: rail Play/Data/App (8 sections), canonical ?section= URLs, Storage & backup 14-row table incl submissions 3 (drafts+receipts) + API cache cleanup, backup export v4.2.0 includes drafts excludes API cache, invalid/preview cancel, Delete everything modal, Playbook Compact default + deep link, Sim 6->7/Max->Benchmark + auto scenario/Instability 0 + personality-on defaults + replay speed + deep link, Optimizer 10 presets + all moves off + Never die→No-loss/upgrade/require-all/mid config snapshot, Compare/Advisor defaults, Shortcuts 4 groups, About v4.2.0/update check/links, Settings search jump, Restore defaults 20 turns keeps builds');
     await context.close();
   }
 
@@ -2604,8 +2862,8 @@ try {
       href: a.getAttribute('href'),
     })));
     const footerLinks = footerInfo.map((l) => l.text);
-    assert(footerLinks.join('|') === 'GitHub|Changelog|Siralim Wiki|Tutorial|Data|Settings', `footer has 6 links incl Changelog/Tutorial/Data/Settings: ${footerLinks.join(' | ')}`);
-    assert(footerInfo[1].href === 'https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md' && footerInfo.every((l) => !/\/releases\b/.test(l.href || '')), `footer Changelog URL is CHANGELOG.md and no Releases link remains: ${JSON.stringify(footerInfo[1])}`);
+    assert(footerLinks.join('|') === 'GitHub|Changelog|Owner|Siralim Wiki|Data|Settings', `footer has 6 links incl Changelog/Owner/Data/Settings (no Tutorial): ${footerLinks.join(' | ')}`);
+    assert(footerInfo[1].href === 'https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md' && footerInfo[2].href === '#/owner' && footerInfo.every((l) => !/\/releases\b/.test(l.href || '')) && !footerInfo.some((l) => /#\/tutorial/.test(l.href || '')), `footer Changelog URL is CHANGELOG.md, Owner -> #/owner, no Releases/Tutorial link: ${JSON.stringify(footerInfo)}`);
     const paletteTool = page.locator('.topbar-tool.cmdk-trigger');
     assert((await paletteTool.getAttribute('aria-label')) === 'Search and jump (Ctrl+K)' && norm(await paletteTool.innerText()).includes('Search'), 'palette tool exposes Search label');
 
@@ -2615,7 +2873,7 @@ try {
     await page.waitForTimeout(250);
     assert((await page.locator('.cmdk-panel').getAttribute('aria-label')) === 'Command palette', 'Ctrl+K opens Command palette dialog');
     assert(await page.locator('.cmdk-input').evaluate((el) => document.activeElement === el), 'command palette focuses input');
-    assert((await page.locator('.cmdk-input').getAttribute('aria-label')) === 'Search pages, builds, settings, and Codex', `palette input aria-label: ${await page.locator('.cmdk-input').getAttribute('aria-label')}`);
+    assert((await page.locator('.cmdk-input').getAttribute('aria-label')) === 'Search builds, Codex entries and terms, pages, and actions', `palette input aria-label: ${await page.locator('.cmdk-input').getAttribute('aria-label')}`);
     const scopeTabs = (await page.locator('.cmdk-tabs .cmdk-tab').allInnerTexts()).map((t) => norm(t).toUpperCase());
     assert(scopeTabs.join('|') === 'GO|BUILDS|CODEX|ACTIONS', `palette has 4 scopes Go/Builds/Codex/Actions: ${scopeTabs.join(' | ')}`);
     const typeTabs = (await page.locator('.cmdk-types .cmdk-type').allInnerTexts()).map(norm);
@@ -2647,7 +2905,7 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('.cmdk-row').length >= 5, null, { timeout: 5000 });
     await page.waitForTimeout(250);
     const burningGroups = (await page.locator('.cmdk-group-label').allInnerTexts()).map((t) => norm(t).toLowerCase());
-    for (const expected of ['creatures', 'traits', 'spells', 'relics', 'perks', 'statuses']) assert(burningGroups.includes(expected), `burning results include ${expected}: ${burningGroups.join(' | ')}`);
+    for (const expected of ['creatures', 'traits', 'spells', 'relics', 'perks', 'codex terms']) assert(burningGroups.includes(expected), `burning results include ${expected}: ${burningGroups.join(' | ')}`);
     assert((await page.locator('.cmdk-row .obs-hl').count()) >= 3, 'burning results highlight matches');
     assert((await page.locator('.cmdk-row .sprite').count()) >= 1 && (await page.locator('.cmdk-row .gi-img').count()) >= 1, 'burning results use sprites + game icons');
     await page.keyboard.press('Escape');
@@ -2658,15 +2916,40 @@ try {
     await page.waitForFunction(() => (document.querySelectorAll('.cmdk-group-label').length >= 1 && document.querySelector('.cmdk-row.is-active')?.textContent?.includes('Hell Knight')), null, { timeout: 5000 });
     await page.waitForTimeout(200);
     const hellGroups = (await page.locator('.cmdk-group-label').allInnerTexts()).map((t) => norm(t).toLowerCase());
-    assert(hellGroups.includes('perks') && !hellGroups.some((t) => /guide/i.test(t)), `hell knight results are Perks (no guides): ${hellGroups.join(' | ')}`);
+    assert(hellGroups.includes('specs') && hellGroups.includes('perks') && !hellGroups.some((t) => /guide/i.test(t)), `hell knight results include Specs + Perks (no guides): ${hellGroups.join(' | ')}`);
     await page.keyboard.press('Enter');
     await page.waitForSelector('.codex-page', { timeout: 10000 });
     await page.waitForSelector('.codex-drawer.codex-modal', { timeout: 10000 });
     await page.waitForTimeout(300);
-    assert(/#\/codex\?.*tab=perks/.test(page.url()) && /entry=perk/.test(page.url()) && /Hell Knight/i.test(norm(await page.locator('.codex-drawer').innerText())), 'Enter opens Hell Knight perk detail deep link');
+    const hellUrl = page.url();
+    const hellDrawerText = norm(await page.locator('.codex-drawer').innerText().catch(() => ''));
+    assert(/#\/codex\?.*tab=specs/.test(hellUrl) && /entry=spec%3Ahell-knight/.test(hellUrl) && /Hell Knight/i.test(hellDrawerText), `Enter opens Hell Knight detail deep link: ${hellUrl.split('#')[1]} | ${hellDrawerText.slice(0, 120)}`);
     await page.waitForSelector('.cmdk-layer', { state: 'detached' });
     await page.keyboard.press('Escape');
     await page.waitForSelector('.codex-drawer', { state: 'detached' });
+
+    // Owner route: token-once dialog, no admin token bundled or prefilled.
+    await gotoRoute(page, '/owner');
+    await page.waitForSelector('.owner-unlock-form', { timeout: 10000 });
+    const ownerText = norm(await page.locator('.owner-page').innerText());
+    assert(/Owner console/.test(ownerText) && /Admin token/.test(ownerText) && /Unlock owner console/.test(ownerText) && /never part of the site bundle/.test(ownerText), `Owner route renders token unlock dialog with bundle-honest copy: ${ownerText.slice(0, 180)}`);
+    const ownerToken = page.locator('#owner-token-input');
+    const ownerFacts = {
+      type: await ownerToken.getAttribute('type'),
+      value: await ownerToken.inputValue(),
+      remember: await page.locator('#owner-remember-input').isChecked(),
+      help: (await page.locator('.owner-token-help summary').innerText()).trim(),
+    };
+    assert(ownerFacts.type === 'password' && ownerFacts.value === '' && ownerFacts.remember === false && ownerFacts.help.includes('Where is the token?'), `Owner dialog: empty password token input, remember-on-this-browser unchecked by default (session-only), token help disclosure: ${JSON.stringify(ownerFacts)}`);
+    await page.locator('#owner-remember-input').check();
+    assert(await page.locator('#owner-remember-input').isChecked(), 'Owner dialog remember checkbox can opt into localStorage');
+    await page.locator('#owner-remember-input').uncheck();
+    assert(!(await page.locator('#owner-remember-input').isChecked()), 'Owner dialog remember checkbox can return to session-only');
+    await page.locator('.owner-token-toggle').click();
+    assert((await ownerToken.getAttribute('type')) === 'text' && (await page.locator('.owner-token-toggle').getAttribute('aria-label')) === 'Hide token', 'Owner token visibility toggle works');
+    await page.locator('.owner-token-toggle').click();
+    assert((await ownerToken.getAttribute('type')) === 'password' && (await page.locator('.owner-crumb a[href="#/"]').count()) === 1 && (await page.locator('.footer-link[href="#/owner"]').count()) === 1, 'Owner dialog hides token again + Back to Atlas + footer Owner link');
+    await assertNoNativeTitles(page, 'Owner');
 
     // Redirects and legacy routes.
     for (const route of ['/guides', '/guides/hell-knight-infernal-vanguard/endgame', '/submit']) {
@@ -2692,7 +2975,7 @@ try {
     await page.waitForTimeout(350);
     assert(page.url().includes(`/build/${MAIN_BUILD.id}`) && (await page.locator('.wb-row.is-selected').getAttribute('data-slot-index')) === '1', `legacy /fusion redirects to unified sheet slot 2: ${page.url()}`);
 
-    // Build workspace shell: static topbar, 34px sticky 6-tab bar, no footer/mobile nav.
+    // Build workspace shell: static topbar, 34px sticky 5-tab bar, no footer/mobile nav.
     await gotoRoute(page, `/build/${MAIN_BUILD.id}`);
     await page.waitForSelector('.wb-head');
     await waitSaved(page);
@@ -2712,7 +2995,7 @@ try {
     assert(buildShell.topbarBuild && buildShell.topbarPos === 'static' && buildShell.navPos === 'sticky' && buildShell.navH === 34, `build route scrolls topbar away + pins 34px workspace bar: ${JSON.stringify(buildShell)}`);
     assert(buildShell.footerCount === 0 && buildShell.mobileNavCount === 0 && buildShell.mainBuildClass, 'build workspace omits footer + mobile nav');
     const shellBuildTabs = (await page.locator('.build-nav-tab').allInnerTexts()).map(norm);
-    assert(shellBuildTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit', `workspace bar 6 tabs (no Compare): ${shellBuildTabs.join(' | ')}`);
+    assert(shellBuildTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook', `workspace bar 5 tabs (Submit in build menu, no Compare): ${shellBuildTabs.join(' | ')}`);
     const readTopNav = () => page.evaluate(() => {
       const links = Array.from(document.querySelectorAll('.topnav-link')).map((a) => ({
         text: (a.textContent || '').trim(),
@@ -2730,7 +3013,7 @@ try {
       };
     });
     const editTopNav = await readTopNav();
-    assert(editTopNav.compareHref === `#/build/${MAIN_BUILD.id}/compare` && !editTopNav.compareActive && editTopNav.buildsActive && editTopNav.mobileItems.length === 6 && !editTopNav.mobileItems.includes('Compare'), `build Edit: topbar Compare is build-scoped but inactive, Builds active, 6-tab workspace + dropdown without Compare: ${JSON.stringify(editTopNav)}`);
+    assert(editTopNav.compareHref === `#/build/${MAIN_BUILD.id}/compare` && !editTopNav.compareActive && editTopNav.buildsActive && editTopNav.mobileItems.length === 5 && !editTopNav.mobileItems.includes('Compare'), `build Edit: topbar Compare is build-scoped but inactive, Builds active, 5-tab workspace + dropdown without Compare: ${JSON.stringify(editTopNav)}`);
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/compare`);
     await page.waitForSelector('.compare-page .compare-header-title h1');
     await page.waitForSelector('.compare-contender-card', { timeout: 25000 });
@@ -2756,10 +3039,10 @@ try {
       };
     });
     assert(buildCompareNav.compareHref === `#/build/${MAIN_BUILD.id}/compare` && buildCompareNav.compareActive && !buildCompareNav.buildsActive, `build Compare: topbar Compare stays build-scoped and is the only active topbar tab: ${JSON.stringify(buildCompareNav)}`);
-    assert(buildCompareNav.tabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit' && buildCompareNav.mobileItems.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit' && buildCompareNav.heading === `Compare ${MAIN_BUILD.name}`, `build Compare keeps the 6-tab workspace bar (no Compare tab) + build-scoped heading: ${JSON.stringify(buildCompareNav)}`);
+    assert(buildCompareNav.tabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && buildCompareNav.mobileItems.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && buildCompareNav.heading === `Compare ${MAIN_BUILD.name}`, `build Compare keeps the 5-tab workspace bar (no Compare tab) + build-scoped heading: ${JSON.stringify(buildCompareNav)}`);
     assert(buildCompareNav.duplicateCompareNav === 0 && buildCompareNav.footerCount === 0 && buildCompareNav.mobileNavCount === 0, `build Compare page has no duplicate Compare/topbar/footer/mobile nav: ${JSON.stringify(buildCompareNav)}`);
     await assertNoStaleCopy(page, 'Shell');
-    ok('Shell: 36px sticky topbar/3 links/hidden footer on build, 6-link footer incl Changelog, topbar Compare build-scoped + active on /build/:id/compare, 6-tab workspace bar without Compare (desktop + mobile dropdown), palette 4 scopes + type tabs/groups counts + settings jump + burning sprites/icons + Hell Knight perk Enter, legacy redirects /guides /submit /data /plan /guide /fusion, 34px sticky 6-tab workspace bar');
+    ok('Shell v4.2: 36px sticky topbar/3 links/hidden footer on build, 6-link footer incl Owner (no Tutorial), /owner token dialog (empty password input, remember unchecked default, help, no token in bundle), topbar Compare build-scoped + active on /build/:id/compare, 5-tab workspace bar without Submit/Compare (desktop + mobile dropdown), palette 4 scopes + type tabs/groups counts + settings jump + burning sprites/icons + Hell Knight Enter detail, legacy redirects /guides /submit /data /plan /guide /fusion, 34px sticky 5-tab workspace bar');
     await context.close();
 
     // Lazy route fallback while holding Codex chunk.
@@ -2856,11 +3139,13 @@ try {
     await page.waitForSelector('.tutorial-page');
     await page.waitForTimeout(500);
     assert((await page.locator('.tut-chapter.is-active').getAttribute('data-chapter-id')) === walkthroughChapters[0].id && /#\/tutorial$/.test(page.url()), `unknown ?chapter= falls back to first chapter + canonical URL: ${page.url()}`);
+    const tutBody = norm(await page.locator('.tutorial-page').innerText()).toLowerCase();
+    assert(['spec & perks first', 'use & next', 'synergy matrix', 'edit · numbers · optimize · upgrade · playbook', 'submit lives in the build', 'real auto-picked scenario', 'benchmark ladder', 'ten strategy presets', 'all move groups start off', 'score anatomy', 'owner page at #/owner', 'horizon 20', 'version 4.2.0'].every((needle) => tutBody.includes(needle)), 'Tutorial copy reflects v4.2 simulator-truth release');
     await assertNoStaleCopy(page, 'Tutorial');
     await assertNoNativeTitles(page, 'Tutorial');
     await assertFontFloor(page, 'Tutorial');
     await shot(page, '18-tutorial-desktop', false);
-    ok('Tutorial: single walkthrough video (Feature walkthrough 1:35) + poster/MP4/VTT, paused player, 12 chapters/rail, 8 quick-start steps, 9 visual guides, 5 download chips, collapsible transcript with chapter seek, ?chapter= deep links + unknown fallback, 11px floor');
+    ok('Tutorial v4.2 copy + single walkthrough video (Feature walkthrough 1:35) + poster/MP4/VTT, paused player, 12 chapters/rail, 8 quick-start steps, 9 visual guides, 5 download chips, collapsible transcript with chapter seek, ?chapter= deep links + unknown fallback, 11px floor');
     await context.close();
   }
 
@@ -2926,6 +3211,10 @@ try {
     const diff = page.locator('[data-testid="upgrade-diff"]');
     assert((await diff.count()) === 1 && /Before/i.test(norm(await diff.locator('.up-section-title').innerText())) && (await page.locator('[data-testid="diff-summary"]').innerText()).length > 0, `Before/After diff renders summary: ${norm(await diff.locator('.up-section-title').innerText())}`);
     assert((await page.locator('.up-changes .upgrade-action').count()) >= 1, 'Changes list shows upgrade actions');
+    const impact = page.locator('[data-testid="upgrade-impact"]');
+    const impactText = norm(await impact.innerText());
+    assert((await impact.count()) === 1 && /Projected impact/i.test(impactText) && /Benchmark gear/i.test(impactText) && /Lv 100/.test(impactText) && /20 turns/.test(impactText) && /Benchmark score/i.test(impactText) && /Target vs current/i.test(impactText) && /Training Dummy benchmark/i.test(impactText) && /Enemy attack benchmark/i.test(impactText), `Upgrade Projected impact renders benchmark score/metrics/diff + proof cards: ${impactText.slice(0, 200)}`);
+    assert((await impact.locator('[data-testid="impact-metrics"] .up-impact-row').count()) >= 3 && (await impact.locator('.up-impact-delta').count()) >= 1 && (await impact.locator('.up-impact-kind-row').count()) >= 1, 'Projected impact shows before/after metric bars, deltas and target-vs-current kind rows');
     // Diff groups start collapsed; single Collapse all / Expand all control toggles.
     assert((await page.locator('.up-diff-groups .up-diff-group').count()) >= 1 && (await page.locator('.up-diff-group .up-diff-fields').count()) === 0, 'diff groups start collapsed by default');
     const collapseAll = page.locator('button', { hasText: /^(Collapse all|Expand all)$/ });
@@ -2984,6 +3273,8 @@ try {
     assert(/0 differences across 7 sections · snapshot Jun 5, 2026/.test(norm(await page.locator('[data-testid="target-reached-proof"]').innerText())), `target-reached proof line: ${norm(await page.locator('[data-testid="target-reached-proof"]').innerText())}`);
     assert((await reached.locator('.up-reached-action').count()) === 4 && /Run Optimize on this build/.test(reachedText) && /Compare with target/.test(reachedText) && /Choose another target/.test(reachedText) && /Save as new build/.test(reachedText), `target-reached actions: ${reachedText.slice(0, 260)}`);
     assert((await page.locator('[data-testid="target-reached-optimize"]').getAttribute('href')) === `#/build/${MAIN_BUILD.id}/optimize` && (await page.locator('[data-testid="target-reached-compare"]').getAttribute('href')) === `#/build/${MAIN_BUILD.id}/compare`, 'target-reached Optimize/Compare links point to build routes');
+    const reachedSnap = page.locator('[data-testid="reached-benchmark-snapshot"]');
+    assert((await reachedSnap.count()) === 1 && /Benchmark score/i.test(norm(await reachedSnap.innerText())) && (await reachedSnap.locator('.up-reached-snap-row').count()) === 4, 'Target reached panel shows benchmark snapshot score + 4 bars');
     assert(/now on target/i.test(norm(await page.locator('[data-testid="applied-banner"]').innerText())) && (await page.locator('.upgrade-notice-undo').count()) === 1, 'applied banner reports now on target + single Undo');
     const reachedView = page.locator('[data-testid="applied-view-changes"]');
     assert((await reachedView.count()) === 1 && (await reachedView.getAttribute('aria-expanded')) === 'false' && norm(await reachedView.innerText()) === 'View what changed', 'View what changed starts collapsed');
@@ -3027,16 +3318,24 @@ try {
     assert(/All creatures/.test(poolCard) && /1,362 eligible/.test(poolCard) && /Gear . Optimize freely/.test(poolCard), `pool card reflects default pool + gear policy: ${poolCard}`);
     const configText = norm(await page.locator('.opt-config').innerText());
     assert(/Goal/i.test(configText) && /Candidate pool/i.test(configText) && /What may change/i.test(configText) && /Scoring/i.test(configText), 'config exposes Goal/Pool/What may change/Scoring sections');
-    assert((await page.locator('.opt-moves input:checked').count()) === 9, '9/9 move groups enabled by default');
-    assert((await page.locator('.opt-preset-row .chip.is-active').innerText()).trim() === 'Balanced', 'Balanced goal preset active');
+    const presetCards = await page.locator('.opt-preset-card').evaluateAll((els) => els.map((el) => ({
+      label: (el.querySelector('.opt-preset-name')?.textContent || '').trim(),
+      active: el.classList.contains('is-active'),
+      badge: (el.querySelector('.opt-preset-badge')?.textContent || '').trim(),
+    })));
+    assert(presetCards.length === 10 && presetCards.map((p) => p.label).join('|') === 'Balanced|Never die|Turn-0 clear|Speed farm|Boss killer|DoT / attrition|Stat stack|Multi-cast & extra turns|Dodge / control lock|Minions / tribal' && presetCards.find((p) => p.active)?.label === 'Balanced', `10 optimizer strategy presets with Balanced active: ${presetCards.map((p) => p.label).join(' | ')}`);
+    assert(presetCards.find((p) => p.label === 'Never die')?.badge === 'No-loss', 'Never die card carries the No-loss objective badge');
+    assert((await page.locator('.opt-moves input').count()) === 9 && (await page.locator('.opt-moves input:checked').count()) === 0 && norm(await page.locator('.opt-moves-section .opt-sec-badge').innerText()) === '0/9', 'all 9 move groups start off (0/9) by default');
 
-    // Advanced setup: Simulation snapshot, Gear policy, Stage preset + caps, Config reset.
-    assert(!(await page.locator('details.opt-advanced').evaluate((el) => el.open)), 'Advanced setup starts collapsed');
+    // Advanced setup: opens/closes, Simulation snapshot, Gear policy, Stage preset + caps, Config reset.
+    const advanced = page.locator('details.opt-advanced');
+    assert(!(await advanced.evaluate((el) => el.open)), 'Advanced setup starts collapsed');
     await page.locator('details.opt-advanced > summary').click();
     await page.waitForTimeout(250);
-    const advText = norm(await page.locator('details.opt-advanced').innerText());
+    assert(await advanced.evaluate((el) => el.open), 'Advanced setup opens from its summary');
+    const advText = norm(await advanced.innerText());
     assert(/Simulation snapshot/i.test(advText) && /Gear replacement policy/i.test(advText) && /Stage preset & gear caps/i.test(advText) && /Config & saved results/i.test(advText), 'Advanced setup exposes snapshot/gear/stage/config sections');
-    assert((await page.locator('.opt-advanced input[aria-label="Turns"]').inputValue()) === '5', 'Optimize local snapshot starts at 5 turns');
+    assert((await advanced.locator('input[aria-label="Turn horizon"]').inputValue()) === '20', 'Optimize local snapshot starts at default 20 turns');
     const stagePreset = page.locator('select[aria-label="Stage preset"]');
     assert((await stagePreset.count()) === 1 && (await stagePreset.inputValue()) === '', 'Stage preset defaults to None (uncapped)');
     const stageOptions = (await stagePreset.locator('option').allInnerTexts()).map(norm);
@@ -3054,8 +3353,10 @@ try {
     assert((await readStorageJson(page, OPTIMIZE_CONFIG_GLOBAL_KEY)) == null, 'Optimize does not write global defaults');
     await page.locator('details.opt-advanced > summary').click();
     await page.waitForTimeout(150);
-
-    // Run -> live stage, progress bar, All jobs modal, queue another build, cancel queued + active.
+    assert(!(await advanced.evaluate((el) => el.open)), 'Advanced setup closes from its summary');
+    await page.locator('.opt-moves-section .opt-mini-actions button', { hasText: /^All$/ }).click();
+    await page.waitForTimeout(200);
+    assert((await page.locator('.opt-moves input:checked').count()) === 9, 'All enables 9/9 move groups for the run');
     await page.locator('.opt-run-btn').click();
     await page.waitForSelector('.opt-jobstrip .opt-job-item.is-active', { timeout: 8000 });
     await page.waitForSelector('.opt-progress', { timeout: 8000 });
@@ -3064,6 +3365,28 @@ try {
     assert((await page.locator('.opt-progress [role="progressbar"][aria-label="Optimization progress"]').count()) === 1, 'progressbar labelled');
     assert((await page.locator('.opt-progress .ols[aria-hidden="true"]').count()) === 1, 'OptimizeLiveStage decorative stage rendered aria-hidden');
     assert((await page.locator('.opt-progress .opt-orb-core').count()) === 0, 'legacy animated orb removed');
+    const stageUi = await page.evaluate(() => {
+      const ols = document.querySelector('.opt-progress .ols');
+      const controls = document.querySelector('.opt-progress .ols-controls');
+      return {
+        ariaHidden: ols?.getAttribute('aria-hidden'),
+        partyBays: document.querySelectorAll('.opt-progress .ols-party').length,
+        partyTiles: document.querySelectorAll('.opt-progress .ols-party .ols-tile').length,
+        controlsInsideStage: !!ols?.querySelector('.ols-controls'),
+        btnLabels: Array.from(controls?.querySelectorAll('.ols-ctrl-btn') || []).map((b) => b.getAttribute('aria-label')),
+        hasSpeed: !!controls?.querySelector('select[aria-label="Stage playback speed"]'),
+        lanes: document.querySelectorAll('.opt-progress .ols-lanes .ols-lane').length,
+      };
+    });
+    assert(stageUi.ariaHidden === 'true' && stageUi.partyBays === 1 && stageUi.partyTiles === 6 && !stageUi.controlsInsideStage && stageUi.btnLabels.length === 5 && stageUi.btnLabels[0] === 'Pause stage animation' && stageUi.btnLabels[1] === 'Previous phase' && stageUi.btnLabels[2] === 'Next phase' && stageUi.hasSpeed && stageUi.lanes === 4, `Stage: single 3×2 party bay (6 tiles), 4 variant lanes, accessible controls outside aria-hidden stage: ${JSON.stringify(stageUi)}`);
+    const pauseStage = page.locator('.opt-progress .ols-ctrl-btn[aria-label="Pause stage animation"]');
+    if (await pauseStage.count()) {
+      await pauseStage.click();
+      await page.waitForTimeout(150);
+      assert((await page.locator('.opt-progress .ols-ctrl-btn[aria-label="Resume stage animation"]').count()) === 1, 'Pause control toggles to Resume on the live stage');
+      await page.locator('.opt-progress .ols-ctrl-btn[aria-label="Resume stage animation"]').click();
+      await page.waitForTimeout(100);
+    }
     // Desktop full-width live theatre above the config/results layout, status below the stage.
     const theatre = await page.evaluate(() => {
       const slot = document.querySelector('.opt-stage-slot');
@@ -3102,6 +3425,8 @@ try {
     await page.waitForSelector('.optimize-page');
     await page.waitForTimeout(500);
     assert((await page.locator('.opt-pool-card').innerText()).includes('All creatures'), 'ALPHA optimize defaults to All creatures pool');
+    await page.locator('.opt-moves-section .opt-mini-actions button', { hasText: /^All$/ }).click();
+    await page.waitForTimeout(150);
     await page.locator('.opt-run-btn').click();
     await page.waitForSelector('.opt-jobstrip .opt-job-item.is-active', { timeout: 8000 });
     await page.waitForSelector('.opt-progress', { timeout: 8000 });
@@ -3137,13 +3462,18 @@ try {
     const resultHead = page.locator('.opt-result-head');
     assert((await resultHead.count()) === 1 && (await page.locator('.opt-placeholder').count()) === 0, 'Optimize renders result panel and drops placeholder after run');
     const resultActions = (await resultHead.locator('.opt-actions-row > button, .opt-actions-row > .opt-export-menu > button').allInnerTexts()).map(norm);
-    assert(resultActions.join('|') === 'Save copy|Save & Compare|Export|Pin candidate', `result header actions trimmed to Save copy / Save & Compare / Export / Pin candidate: ${resultActions.join(' | ')}`);
+    assert(resultActions.length === 4 && /^Save copy(?: anyway)?$/.test(resultActions[0]) && resultActions[1] === 'Save & Compare' && resultActions[2] === 'Export' && resultActions[3] === 'Pin candidate', `result header actions trimmed to Save copy / Save & Compare / Export / Pin candidate: ${resultActions.join(' | ')}`);
     const saveCompareBtns = page.locator('button', { hasText: /Save & Compare/i });
     const saveCompareCount = await saveCompareBtns.count();
     const saveCompareInHeader = saveCompareCount === 1 && await saveCompareBtns.first().evaluate((el) => !!el.closest('.opt-result-head'));
     assert((await page.locator('.opt-result-head .opt-actions-row button', { hasText: /Save & Compare/i }).count()) === 1 && saveCompareInHeader, `single Save & Compare action in results header (count=${saveCompareCount})`);
     const replayBtnTexts = (await page.locator('.opt-replay-btn').allInnerTexts()).map(norm);
     assert(replayBtnTexts.join('|') === 'Replay dummy|Replay enemy', `result panel exposes Replay dummy/enemy actions: ${replayBtnTexts.join(' | ')}`);
+    const anatomy = page.locator('.opt-anatomy-block[aria-label="Score anatomy charts"]');
+    const anatomyText = norm(await anatomy.innerText());
+    assert((await anatomy.count()) === 1 && /Score anatomy/i.test(anatomyText) && (await anatomy.locator('.opt-anatomy-chart').count()) === 2 && (await anatomy.locator('.opt-ladder-row').count()) >= 2 && /Objective breakdown/i.test(anatomyText) && /Accepted/i.test(anatomyText) && /Worst-case enemy run/i.test(anatomyText) && /% team HP/i.test(anatomyText), `Score anatomy renders score ladder + objective breakdown + worst-case enemy metrics: ${anatomyText.slice(0, 220)}`);
+    const outcomeChart = page.locator('.opt-outcome-block .opt-chart');
+    assert((await outcomeChart.count()) === 1 && (await outcomeChart.locator('.opt-chart-row').count()) >= 4, 'Outcome dashboard renders before/after comparison chart with real benchmark rows');
     await page.locator('.opt-replay-stage-btn').click();
     await page.waitForSelector('.opt-progress.is-done-stage[aria-label="Optimizer stage replay"]');
     await page.waitForTimeout(250);
@@ -3197,17 +3527,22 @@ try {
           controlBtns: Array.from(document.querySelectorAll('.ols-ctrl-btn')).map((b) => ({ text: (b.textContent || '').trim(), h: Math.round(b.getBoundingClientRect().height) })),
           captionPx: caption ? parseFloat(getComputedStyle(caption).fontSize) : 0,
           scanCount: document.querySelectorAll('.ols-scan').length,
+          reduced: ols.classList.contains('is-reduced') || ols.getAttribute('data-reduced') === 'true',
+          partyBays: document.querySelectorAll('.opt-progress .ols-party').length,
+          partyTiles: document.querySelectorAll('.opt-progress .ols-party .ols-tile').length,
+          controlsInsideStage: !!ols.querySelector('.ols-controls'),
+          hasSpeed: !!controls.querySelector('select[aria-label="Stage playback speed"]'),
         };
       });
-      assert(phoneStage && phoneStage.ols.width >= 320 && phoneStage.ols.width <= 374 && phoneStage.ols.height >= 280 && phoneStage.ols.height <= 380, `phone Optimize stage stacked readable ~356x339: ${JSON.stringify(phoneStage?.ols)}`);
+      assert(phoneStage && phoneStage.ols.width >= 320 && phoneStage.ols.width <= 374 && phoneStage.ols.height >= 280 && phoneStage.ols.height <= 420, `phone Optimize stage stacked readable ~356x? : ${JSON.stringify(phoneStage?.ols)}`);
       assert(phoneStage.body.top >= phoneStage.stage.bottom - 1 && phoneStage.overflow <= 0, `phone Optimize status below stage + no overflow: ${JSON.stringify({ stageBottom: phoneStage.stage.bottom, bodyTop: phoneStage.body.top, overflow: phoneStage.overflow })}`);
-      assert(phoneStage.controlsText.includes('Pause') && phoneStage.controlsText.includes('Prev') && phoneStage.controlsText.includes('Next') && phoneStage.controlsText.includes('Replay') && phoneStage.controlBtns.length === 4 && phoneStage.controlBtns.every((b) => b.h >= 36), `phone stage exposes Pause/Prev/Next/Replay controls: ${phoneStage.controlsText} ${JSON.stringify(phoneStage.controlBtns)}`);
+      assert(phoneStage.controlsText.includes('Pause') && phoneStage.controlsText.includes('Prev') && phoneStage.controlsText.includes('Next') && phoneStage.controlsText.includes('Replay') && phoneStage.controlsText.includes('Skip') && phoneStage.controlBtns.length === 5 && phoneStage.controlBtns.every((b) => b.h >= 36) && phoneStage.hasSpeed && !phoneStage.controlsInsideStage, `phone stage exposes Pause/Prev/Next/Replay/Skip + speed outside stage: ${phoneStage.controlsText} ${JSON.stringify(phoneStage.controlBtns)}`);
       assert(phoneStage.captionPx >= 12, `phone stage captions >=12px: ${phoneStage.captionPx}px`);
-      assert(phoneStage.scanCount === 0, 'reduced motion phone stage is static (no scan animation)');
+      assert(phoneStage.reduced && phoneStage.scanCount === 0 && phoneStage.partyBays === 1 && phoneStage.partyTiles === 6, `reduced motion phone stage is static with one 3×2 party bay: ${JSON.stringify({ reduced: phoneStage.reduced, scan: phoneStage.scanCount, bays: phoneStage.partyBays, tiles: phoneStage.partyTiles })}`);
       await mp.waitForSelector('.opt-replay-strip', { timeout: 90000 });
       await mctx.close();
     }
-    ok('Optimize v4: runbar Goal/pool/Run, Goal/Pool/What may change/Scoring config, 9/9 moves, Advanced setup snapshot/gear policy/stage preset+caps, per-build config only (global untouched), Run -> full-width desktop theatre (1234px stage, status below, above layout) + OptimizeLiveStage aria-hidden + progressbar + job strip All jobs (1) modal, cancel active + notice, ALPHA defaults All creatures, fast complete run -> 44px replay strip + trimmed result header (single Save & Compare + Save copy/Export, Replay dummy/enemy) + Replay stage/Hide stage, phone stacked readable stage (Pause/Prev/Next/Replay, 12px captions, reduced-motion static), 0 native titles, 11px floor');
+    ok('Optimize v4.2: runbar Goal/pool/Run, config Goal/Pool/What may change/Scoring with 10 strategy presets (Balanced default, Never die No-loss badge), 0/9 moves default → All, Advanced setup opens/closes (20-turn snapshot, gear policy, stage preset+caps, per-build config only), Run → full-width desktop theatre (single 3×2 party bay, 4 lanes, aria-hidden stage, accessible Pause/Resume/Prev/Next/Replay/Skip + speed outside, progressbar) + job strip All jobs (1) modal, cancel active + notice, ALPHA defaults All creatures, fast complete run → replay strip + 4-action result header (Save copy/Save & Compare/Export/Pin) + outcome before/after chart + Score anatomy (score ladder, objective breakdown, worst-case enemy HP/deaths) + Replay dummy/enemy + Replay stage/Hide stage, phone stacked stage (Pause/Prev/Next/Replay/Skip+speed, 12px captions, reduced-motion static, 3×2 bay), 0 native titles, 11px floor');
     await context.close();
   }
 
@@ -3240,7 +3575,7 @@ try {
 
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
     await assertNoOverflow(page, 'mobile workbench');
-    assert((await page.locator('.build-nav-tab').count()) === 6, 'mobile workspace tabs count 6');
+    assert((await page.locator('.build-nav-tab').count()) === 5, 'mobile workspace tabs count 5');
     const mobileEditCompare = await page.evaluate(() => {
       const cmp = Array.from(document.querySelectorAll('.topnav-link')).find((a) => (a.textContent || '').trim() === 'Compare');
       const compact = document.querySelector('.topbar-compare');
@@ -3265,7 +3600,7 @@ try {
         visibleNavCompare,
       };
     });
-    assert(mobileEditCompare.href === `#/build/${MAIN_BUILD.id}/compare` && !mobileEditCompare.active && mobileEditCompare.items.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit', `mobile Edit: topbar Compare is build-scoped + workspace dropdown has 6 tabs without Compare: ${JSON.stringify(mobileEditCompare)}`);
+    assert(mobileEditCompare.href === `#/build/${MAIN_BUILD.id}/compare` && !mobileEditCompare.active && mobileEditCompare.items.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook', `mobile Edit: topbar Compare is build-scoped + workspace dropdown has 5 tabs (no Submit/Compare): ${JSON.stringify(mobileEditCompare)}`);
     assert(mobileEditCompare.compact && mobileEditCompare.compact.visible && mobileEditCompare.compact.href === `#/build/${MAIN_BUILD.id}/compare` && mobileEditCompare.compact.label === 'Compare' && !mobileEditCompare.compact.active && mobileEditCompare.compact.w >= 44 && mobileEditCompare.compact.h >= 44 && mobileEditCompare.visibleNavCompare === 1, `mobile Edit: exactly one visible Compare entry (44px compact topbar link -> build Compare): ${JSON.stringify(mobileEditCompare)}`);
     assert((await page.locator('.wb-row').count()) === 6 && await page.locator('.wb-roster').isVisible(), 'mobile Workbench renders six roster rows');
     assert((await page.locator('.wb-dock').getAttribute('aria-label')) === 'Inspector', 'mobile Workbench docks Inspector');
@@ -3386,7 +3721,7 @@ try {
         visibleNavCompare,
       };
     });
-    assert(mobileCompareNav.href === `#/build/${MAIN_BUILD.id}/compare` && mobileCompareNav.active && mobileCompareNav.tabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit' && mobileCompareNav.items.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit' && mobileCompareNav.summary === 'Tabs' && mobileCompareNav.duplicateCompareNav === 0, `mobile build Compare: topbar Compare build-scoped + active, 6 workspace tabs/dropdown without Compare, summary Tabs, no duplicate nav: ${JSON.stringify(mobileCompareNav)}`);
+    assert(mobileCompareNav.href === `#/build/${MAIN_BUILD.id}/compare` && mobileCompareNav.active && mobileCompareNav.tabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && mobileCompareNav.items.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && mobileCompareNav.summary === 'Tabs' && mobileCompareNav.duplicateCompareNav === 0, `mobile build Compare: topbar Compare build-scoped + active, 5 workspace tabs/dropdown without Submit/Compare, summary Tabs, no duplicate nav: ${JSON.stringify(mobileCompareNav)}`);
     assert(mobileCompareNav.compact && mobileCompareNav.compact.visible && mobileCompareNav.compact.href === `#/build/${MAIN_BUILD.id}/compare` && mobileCompareNav.compact.label === 'Compare' && mobileCompareNav.compact.active && mobileCompareNav.compact.ariaCurrent === 'page' && mobileCompareNav.compact.w >= 44 && mobileCompareNav.compact.h >= 44 && mobileCompareNav.visibleNavCompare === 1, `mobile build Compare: compact topbar Compare is the single visible Compare entry and is active (aria-current=page): ${JSON.stringify(mobileCompareNav)}`);
     await gotoRoute(page, '/settings?section=storage');
     await page.waitForSelector('.settings-page');
@@ -3431,9 +3766,9 @@ try {
         };
       });
       const isCompare = sub === '/compare';
-      assert(info.visible && info.href === `#/build/${MAIN_BUILD.id}/compare` && info.label === 'Compare' && info.w >= 44 && info.h >= 44 && info.visibleNavCompare === 1 && info.active === isCompare && (isCompare ? info.ariaCurrent === 'page' : info.ariaCurrent == null) && info.workspaceTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit' && info.mobileItems.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit' && info.overflow <= 0, `mobile build subroute ${sub || '/'}: single 44px topbar Compare ${isCompare ? 'active' : 'inactive'} → build Compare, 6-tab workspace/dropdown, no overflow: ${JSON.stringify(info)}`);
+      assert(info.visible && info.href === `#/build/${MAIN_BUILD.id}/compare` && info.label === 'Compare' && info.w >= 44 && info.h >= 44 && info.visibleNavCompare === 1 && info.active === isCompare && (isCompare ? info.ariaCurrent === 'page' : info.ariaCurrent == null) && info.workspaceTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && info.mobileItems.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && info.overflow <= 0, `mobile build subroute ${sub || '/'}: single 44px topbar Compare ${isCompare ? 'active' : 'inactive'} → build Compare, 5-tab workspace/dropdown, no overflow: ${JSON.stringify(info)}`);
     }
-    ok('Mobile 390px: 3-link mobile nav (Compare hidden on build routes), single 44px in-build topbar Compare on all 8 build subroutes (active/aria-current on build Compare), 6-tab workspace/dropdown without Compare, dense Home + Shared empty, Codex visual grid 30/page, 6 roster rows + docked Inspector, Numbers 4 tiles + Run overrides drawer, Replay route + outcome banner, Playbook toolbar Options/Print PDF/More + pager Prev/Page/Next + single Sheet options heading + presets/Jump + overview collapse/expand + More menu + sticky ~91px stack (nav scrolls away) + 0 native titles, Compare contenders, Settings; no horizontal overflow');
+    ok('Mobile 390px: 3-link mobile nav (Compare hidden on build routes), single 44px in-build topbar Compare on all 8 build subroutes (active/aria-current on build Compare), 5-tab workspace/dropdown without Submit/Compare, dense Home + Shared empty, Codex visual grid 30/page, 6 roster rows + docked Inspector, Numbers 4 tiles + real auto scenario + Run overrides drawer, Replay route + outcome banner, Playbook toolbar Options/Print PDF/More + pager Prev/Page/Next + single Sheet options heading + presets/Jump + overview collapse/expand + More menu + sticky ~91px stack (nav scrolls away) + 0 native titles, Compare contenders, Settings; no horizontal overflow');
     await context.close();
   }
 
@@ -3446,7 +3781,7 @@ try {
     assert(navNamed && !(await page.locator('.mobile-nav').isVisible().catch(() => false)), 'tablet top nav keeps visible text labels and mobile nav hidden');
     await assertNoOverflow(page, 'tablet home');
     await openSavedBuildFromHome(page, MAIN_BUILD.name);
-    assert((await page.locator('.build-nav-tab').count()) === 6 && (await page.locator('.wb-row').count()) === 6, 'tablet workspace 6 tabs + 6 roster rows');
+    assert((await page.locator('.build-nav-tab').count()) === 5 && (await page.locator('.wb-row').count()) === 6, 'tablet workspace 5 tabs + 6 roster rows');
     await assertNoOverflow(page, 'tablet workbench');
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/optimize`);
     await page.waitForSelector('.optimize-page');
@@ -3457,7 +3792,7 @@ try {
     await gotoRoute(page, `/build/${MAIN_BUILD.id}/playbook`);
     await page.waitForSelector('.playbook-page .plan-page-sheet');
     await assertNoOverflow(page, 'tablet playbook');
-    ok('Tablet 820px: labelled top nav, 6-tab workspace, 6 roster rows, inline Optimize run, Playbook sheet, no horizontal overflow');
+    ok('Tablet 820px: labelled top nav, 5-tab workspace, 6 roster rows, inline Optimize run, Playbook sheet, no horizontal overflow');
     await context.close();
   }
 

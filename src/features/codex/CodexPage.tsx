@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  Anvil, Check, ChevronDown, ChevronLeft, ChevronRight, Compass, Crown, Database, Dna, FlaskConical,
+  Anvil, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Compass, Crown, Database, Dna, FlaskConical,
   Gem, Landmark, Layers, Map as MapIcon, Medal, RotateCcw, Search, SearchX, SlidersHorizontal, Sparkles,
   Star, Swords, X,
 } from 'lucide-react';
@@ -22,6 +22,8 @@ import type {
 import { CodexDetail } from './CodexDetail';
 import { CodexGameIcon } from './CodexBits';
 import { CodexReference } from './CodexReference';
+import { CodexTerms } from './CodexTerms';
+import { GLOSSARY_ENTRIES, glossaryQueryCounts, searchGlossary } from '../../data/glossary';
 import {
   ArtifactResults, CardResults, CreatureResults, GemResults, PerkResults, RelicResults, SpellResults,
   SpecResults, TraitResults, type ResultRow,
@@ -58,7 +60,7 @@ import {
 import { useCodexPrefs, type RecentEntry } from './codexPrefs';
 import { spellFacts, type SpellFacts } from '../../lib/sim/effectTaxonomy';
 import {
-  compareSpellFacts, spellFacetCountsForFacts, spellMatchesFacetSelection,
+  SPELL_SORT_OPTIONS, compareSpellFacts, spellFacetCountsForFacts, spellMatchesFacetSelection,
   type SpellFacetGroupId, type SpellFacetSelection, type SpellSortId,
 } from '../../lib/spellFilters';
 import { SpellFacetChips, countSpellFacetSelection } from '../../components/SpellFilterBar';
@@ -123,6 +125,10 @@ const TAB_META: Record<CodexTab, TabMeta> = {
     label: 'Reference', icon: Landmark,
     placeholder: 'Search reference tables: gods, realms, guilds, statuses, ranks…',
   },
+  terms: {
+    label: 'Terms', icon: BookOpen,
+    placeholder: 'Search terms: statuses, stats, mechanics, currencies (e.g., Confused, Stardust)…',
+  },
   data: {
     label: 'Data', icon: Database,
     placeholder: 'Data',
@@ -131,7 +137,7 @@ const TAB_META: Record<CodexTab, TabMeta> = {
 
 const TAB_ORDER: readonly CodexTab[] = [
   'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
-  'materials', 'scenarios', 'reference', 'data',
+  'materials', 'scenarios', 'reference', 'terms', 'data',
 ];
 
 const CATEGORY_ICONS: Record<CodexCategory, LucideIcon> = {
@@ -144,7 +150,7 @@ const CLASS_ICON_FILTERS: ReadonlySet<ClassFilter> = new Set<ClassFilter>([
   'Chaos', 'Death', 'Life', 'Nature', 'Sorcery',
 ]);
 
-const NOUNS: Record<Exclude<CodexTab, 'reference' | 'data'>, readonly [string, string]> = {
+const NOUNS: Record<Exclude<CodexTab, 'reference' | 'terms' | 'data'>, readonly [string, string]> = {
   creatures: ['creature', 'creatures'],
   traits: ['trait', 'traits'],
   spells: ['spell', 'spells'],
@@ -258,14 +264,6 @@ function compareScenarioName(a: ScenarioDef, b: ScenarioDef, sort: ScenarioSort)
   return compareScenarioSort(a, b, sort);
 }
 
-const CODEX_SPELL_SORT_OPTIONS: ReadonlyArray<{ id: SpellSortId; label: string }> = [
-  { id: 'name-asc', label: 'Name A-Z' },
-  { id: 'charges-desc', label: 'Charges high → low' },
-  { id: 'charges-asc', label: 'Charges low → high' },
-  { id: 'damage-desc', label: 'Damage tier high → low' },
-  { id: 'new-desc', label: 'New in 2.0 first' },
-];
-
 function orderedItemsForTab(
   tabKey: CodexTab,
   tabData: TabData,
@@ -294,7 +292,7 @@ function orderedItemsForTab(
       return orderByRelevance(
         tabData.spells,
         searching,
-        (a, b) => (spellSort === 'name-asc' ? compareText(a.name, b.name) : compareSpellFacts(spellFacts(a), spellFacts(b), spellSort)),
+        (a, b) => compareSpellFacts(spellFacts(a), spellFacts(b), spellSort),
       );
     case 'artifacts':
       if (view === 'recents') {
@@ -346,6 +344,7 @@ function orderedItemsForTab(
       }
       return orderByRelevance(tabData.scenarios, searching, (a, b) => compareScenarioName(a, b, scenarioSort));
     case 'reference':
+    case 'terms':
     case 'data':
       return [];
   }
@@ -381,7 +380,7 @@ export function CodexPage() {
     traitClass, traitNoStack, traitArtifactOnly,
     spellClass, spellNewOnly, spellFacets, spellSort, materialCat,
     materialSource, materialAcquisition, scenarioCategory, scenarioPolicy, scenarioSort, dataView,
-    specFilter, perkSpec, perkAnointOnly, sort, view,
+    specFilter, perkSpec, perkAnointOnly, sort, view, termCat,
     page: rawPage, entry: detail,
   } = state;
 
@@ -465,8 +464,13 @@ export function CodexPage() {
     materials: data.materials.length,
     scenarios: data.scenarios.scenarios.length,
     reference: referenceRowTotal(data.reference),
+    terms: GLOSSARY_ENTRIES.length,
     data: indexedTotal,
   }), [data, indexedTotal]);
+
+  /* Glossary Terms tab: alias/category search over src/data/glossary. */
+  const termMatches = useMemo(() => searchGlossary(query, termCat), [query, termCat]);
+  const termCounts = useMemo(() => glossaryQueryCounts(query), [query]);
 
   /* ---------------- favorites / recents indexes ---------------- */
 
@@ -499,6 +503,7 @@ export function CodexPage() {
       materials: count('ingredients', docs.materials),
       scenarios: count('scenarios', docs.scenarios),
       reference: 0,
+      terms: 0,
       data: 0,
     };
   }, [favoriteSets, docs]);
@@ -557,6 +562,7 @@ export function CodexPage() {
       perkSpec: DEFAULT_PERK_SPEC,
       perkAnointOnly: false,
       view: 'all',
+      termCat: 'all',
     }, { resetPage: true });
   }, [patchState]);
 
@@ -591,6 +597,7 @@ export function CodexPage() {
       perkSpec: DEFAULT_PERK_SPEC,
       perkAnointOnly: false,
       view: 'all',
+      termCat: 'all',
     }, { resetPage: true });
   }, [patchState]);
 
@@ -618,8 +625,12 @@ export function CodexPage() {
 
   const closeDetail = useCallback(() => {
     setHistory([]);
-    commitParams((next) => applyEntryParams(next, null), true);
-  }, [commitParams]);
+    commitParams((next) => {
+      applyEntryParams(next, null);
+      /* Keep the hosting tab in the URL so closing a short deep link (#/codex?entry=…) lands on that tab. */
+      next.set('tab', tab);
+    }, true);
+  }, [commitParams, tab]);
 
   const followDetail = useCallback((ref: DetailRef) => {
     if (detail && detail.tab === ref.tab && detail.id === ref.id) return;
@@ -1035,8 +1046,9 @@ export function CodexPage() {
     materials: tabData.materials.length,
     scenarios: tabData.scenarios.length,
     reference: referenceMatchTotal(tabData.reference),
+    terms: termMatches.length,
     data: indexedTotal,
-  }), [tabData, indexedTotal]);
+  }), [tabData, indexedTotal, termMatches]);
 
   /* ---------------- animated tab glider ---------------- */
 
@@ -1092,6 +1104,7 @@ export function CodexPage() {
   /* ---------------- ordering, statless group, pagination ---------------- */
 
   const isReference = tab === 'reference';
+  const isTerms = tab === 'terms';
   const isData = tab === 'data';
   const includeStatless = searching || view === 'recents' || statlessOpen;
 
@@ -1143,7 +1156,7 @@ export function CodexPage() {
     const rows: ResultRow<Creature>[] = [];
     const canToggle = !searching && view !== 'recents';
     let statlessHeaderAdded = false;
-    if (sort === 'family' && !searching && view !== 'recents') {
+    if ((sort === 'family' || sort === 'family-desc') && !searching && view !== 'recents') {
       const familyCounts = new Map<string, number>();
       for (const creature of orderedRaw as Creature[]) {
         if (!creatureHasStats(creature)) continue;
@@ -1251,7 +1264,7 @@ export function CodexPage() {
   /* ---------------- A–Z name rail (creatures, name sort) ---------------- */
 
   const azLetters = useMemo(() => {
-    if (tab !== 'creatures' || sort !== 'name' || searching || view === 'recents') return [];
+    if (tab !== 'creatures' || (sort !== 'name' && sort !== 'name-desc') || searching || view === 'recents') return [];
     const present = new Set((activeItemsView as Creature[]).map((creature) => firstLetter(creature.name)));
     return [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('')].filter((letter) => present.has(letter));
   }, [tab, sort, searching, view, activeItemsView]);
@@ -1287,7 +1300,7 @@ export function CodexPage() {
     traitArtifactOnly ? '1' : '0', spellClass, spellNewOnly ? '1' : '0', spellSort,
     JSON.stringify(spellFacets), materialCat, materialSource, materialAcquisition,
     scenarioCategory, scenarioPolicy, scenarioSort, dataView, specFilter,
-    effectivePerkSpec, perkAnointOnly ? '1' : '0', sort, view, safePage,
+    effectivePerkSpec, perkAnointOnly ? '1' : '0', sort, view, termCat, safePage,
   ].join('\u0000');
 
   useEffect(() => {
@@ -1309,6 +1322,10 @@ export function CodexPage() {
 
   const detailOrderedIds = useMemo<string[] | null>(() => {
     if (!detail) return null;
+    if (detail.tab === 'terms') {
+      const termList = tab === 'terms' ? termMatches : searchGlossary('', 'all');
+      return termList.map((entry) => entry.id);
+    }
     const detailCodexTab = codexTabForDetailTab(detail.tab);
     let list: unknown[];
     if (detailCodexTab === tab) {
@@ -1320,7 +1337,7 @@ export function CodexPage() {
       }
     }
     return (list as Array<{ id: string }>).map((item) => item.id);
-  }, [detail, tab, activeItemsView, tabData, sort, searching, view, recentsByTab, spellSort, scenarioSort, statlessOpen]);
+  }, [detail, tab, activeItemsView, tabData, sort, searching, view, recentsByTab, spellSort, scenarioSort, statlessOpen, termMatches]);
 
   const detailIndex = detail && detailOrderedIds ? detailOrderedIds.indexOf(detail.id) : -1;
   const canPrev = detailIndex > 0;
@@ -1488,7 +1505,7 @@ export function CodexPage() {
             aria-label="Sort spells"
             onChange={(event) => setFilter({ spellSort: event.target.value as SpellSortId })}
           >
-            {CODEX_SPELL_SORT_OPTIONS.map((option) => (
+            {SPELL_SORT_OPTIONS.map((option) => (
               <option key={option.id} value={option.id}>{option.label}</option>
             ))}
           </select>
@@ -2101,6 +2118,7 @@ export function CodexPage() {
           />
         );
       case 'reference':
+      case 'terms':
       case 'data':
         return null;
     }
@@ -2112,7 +2130,7 @@ export function CodexPage() {
   };
 
   const renderPagination = (): ReactNode => {
-    if (isReference || isData || totalCount === 0) return null;
+    if (isReference || isTerms || isData || totalCount === 0) return null;
     const noun = NOUNS[tab];
     if (totalPages <= 1) {
       return (
@@ -2204,7 +2222,7 @@ export function CodexPage() {
         />
       );
     }
-    const noun = tab === 'reference' || tab === 'data' ? ['entry', 'entries'] as const : NOUNS[tab];
+    const noun = tab === 'reference' || tab === 'terms' || tab === 'data' ? ['entry', 'entries'] as const : NOUNS[tab];
     return (
       <EmptyDiorama
         compact
@@ -2227,13 +2245,17 @@ export function CodexPage() {
 
   const meta = TAB_META[tab];
   const referenceMatched = referenceMatchTotal(tabData.reference);
-  const searchCount = isReference ? referenceMatched : totalCount;
-  const searchCountWord = isReference ? 'rows' : (searchCount === 1 ? 'result' : 'results');
+  const searchCount = isReference ? referenceMatched : isTerms ? termMatches.length : totalCount;
+  const searchCountWord = isReference
+    ? 'rows'
+    : isTerms
+      ? (searchCount === 1 ? 'term' : 'terms')
+      : (searchCount === 1 ? 'result' : 'results');
   const archiveTotal = archiveCounts[tab];
-  const noun = isReference || isData ? ['entry', 'entries'] as const : NOUNS[tab];
-  const showAzRail = tab === 'creatures' && sort === 'name' && !searching && view !== 'recents' && azLetters.length > 1;
-  const compactFamily = tab === 'creatures' && sort === 'family' && !searching && view !== 'recents';
-  const resultsKey = isReference || isData ? tab : [
+  const noun = tab === 'reference' || tab === 'terms' || tab === 'data' ? ['entry', 'entries'] as const : NOUNS[tab];
+  const showAzRail = tab === 'creatures' && (sort === 'name' || sort === 'name-desc') && !searching && view !== 'recents' && azLetters.length > 1;
+  const compactFamily = tab === 'creatures' && (sort === 'family' || sort === 'family-desc') && !searching && view !== 'recents';
+  const resultsKey = isReference || isTerms || isData ? tab : [
     tab, safePage, sort, spellSort, view, creatureClass, creatureNewOnly ? '1' : '0',
     creatureFamily, creatureRace, realmBand, creatureSource,
     traitClass, traitNoStack ? '1' : '0', traitArtifactOnly ? '1' : '0',
@@ -2381,7 +2403,7 @@ export function CodexPage() {
 
       <div className="page-wrap">
         <div id="codex-panel" className="codex-panel" role="tabpanel" aria-labelledby={`codex-tab-${tab}`}>
-          {!isReference && !isData && (
+          {!isReference && !isTerms && !isData && (
             <section
               className={`codex-shelf${filtersOpen ? ' is-open' : ''}`}
               aria-label={`${meta.label} filters and result summary`}
@@ -2498,6 +2520,16 @@ export function CodexPage() {
                 data={data}
                 filtered={tabData.reference}
                 query={query}
+                onClearSearch={clearQuery}
+              />
+            ) : isTerms ? (
+              <CodexTerms
+                entries={termMatches}
+                query={query}
+                category={termCat}
+                counts={termCounts}
+                onCategoryChange={(nextCategory) => setFilter({ termCat: nextCategory })}
+                onOpen={openDetail}
                 onClearSearch={clearQuery}
               />
             ) : totalCount === 0 ? (

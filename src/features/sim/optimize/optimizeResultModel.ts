@@ -135,7 +135,7 @@ export function buildOutcomeTiles(
 }
 
 export interface OutcomeChartRow {
-  id: 'dummy-damage' | 'enemy-survival' | 'dummy-speed' | 'enemy-control';
+  id: 'dummy-damage' | 'enemy-survival' | 'enemy-worst-survival' | 'dummy-speed' | 'enemy-control';
   label: string;
   beforeText: string;
   afterText: string;
@@ -159,8 +159,7 @@ export function buildOutcomeChart(result: OptimizerResultV2, view: OptimizerCand
   const damageMax = Math.max(Math.abs(bd.expectedDamage), Math.abs(d.expectedDamage));
   const speedMax = Math.max(Math.abs(bd.speedScore), Math.abs(d.speedScore));
   const controlMax = Math.max(Math.abs(be.controlQuality), Math.abs(e.controlQuality));
-
-  return [
+  const rows: OutcomeChartRow[] = [
     {
       id: 'dummy-damage',
       label: 'Dummy damage',
@@ -177,6 +176,21 @@ export function buildOutcomeChart(result: OptimizerResultV2, view: OptimizerCand
       beforePct: Math.max(0, Math.min(100, be.survivabilityPct)),
       afterPct: Math.max(0, Math.min(100, e.survivabilityPct)),
     },
+  ];
+  // v4.2 real worst-case enemy run metrics (only rendered when present in the snapshot).
+  if (be.worstSurvivabilityPct != null || e.worstSurvivabilityPct != null) {
+    const beforeWorst = be.worstSurvivabilityPct ?? 0;
+    const afterWorst = e.worstSurvivabilityPct ?? 0;
+    rows.push({
+      id: 'enemy-worst-survival',
+      label: 'Worst-case HP',
+      beforeText: be.worstSurvivabilityPct != null ? `${fmtPct(beforeWorst)}%` : '—',
+      afterText: e.worstSurvivabilityPct != null ? `${fmtPct(afterWorst)}%` : '—',
+      beforePct: Math.max(0, Math.min(100, beforeWorst)),
+      afterPct: Math.max(0, Math.min(100, afterWorst)),
+    });
+  }
+  rows.push(
     {
       id: 'dummy-speed',
       label: 'Dummy speed',
@@ -193,5 +207,6 @@ export function buildOutcomeChart(result: OptimizerResultV2, view: OptimizerCand
       beforePct: sharePct(be.controlQuality, controlMax),
       afterPct: sharePct(e.controlQuality, controlMax),
     },
-  ];
+  );
+  return rows;
 }

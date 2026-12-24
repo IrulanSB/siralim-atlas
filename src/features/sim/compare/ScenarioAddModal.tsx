@@ -15,6 +15,9 @@ import {
   type CurrentScenarioClassification,
 } from '../../../lib/sim/compareScenarios';
 import { describeScenario, resolveSimScenario } from '../../../lib/sim/scenarios';
+import {
+  applyInstabilityOverride, describeInstability, instabilityOptions,
+} from '../../../lib/sim/instability';
 import { GameIcon } from '../../../components/GameIcon';
 
 const SCENARIO_CATEGORIES: { id: 'all' | ScenarioDef['category']; label: string }[] = [
@@ -29,6 +32,7 @@ const SCENARIO_CATEGORIES: { id: 'all' | ScenarioDef['category']; label: string 
 
 export function ScenarioAddModal({
   open, mode, replaceIndex, replaceLabel, data, index, baseOptions, currentClass, blockedReasonFor, onApply, onClose,
+  onCustomize, onBaseOptionsChange,
 }: {
   open: boolean;
   mode: 'add' | 'replace';
@@ -41,6 +45,10 @@ export function ScenarioAddModal({
   blockedReasonFor: (spec: CompareScenarioPickSpec, excludeIndex: number | null) => string | null;
   onApply: (spec: CompareScenarioPickSpec) => void;
   onClose: () => void;
+  /** Opens the shared scenario picker / custom encounter builder (Current settings scenario). */
+  onCustomize?: () => void;
+  /** Update shared base options (e.g. Realm Instability 0–5) without leaving the modal. */
+  onBaseOptionsChange?: (next: SimOptions) => void;
 }) {
   const [category, setCategory] = useState<'all' | ScenarioDef['category']>('all');
   const [query, setQuery] = useState('');
@@ -124,6 +132,41 @@ export function ScenarioAddModal({
       )}
     >
       <div className="compare-scenario-modal-inner">
+        {(onCustomize || onBaseOptionsChange) && (
+          <div className="compare-custom-scenario-row">
+            <p>
+              Real game content: {defs.length} library scenarios plus presets or a custom encounter / boss.
+              {onBaseOptionsChange ? ' Shared run context: Instability fuses enemies (approx); Realm Property effects are not simulated.' : ''}
+            </p>
+            <div className="compare-custom-scenario-actions">
+              {onBaseOptionsChange && (
+                <label className="compare-run-field">
+                  <span>
+                    Instability (0–5)
+                    <span className="sr-only"> — {describeInstability(baseOptions.instability ?? 0)}</span>
+                  </span>
+                  <select
+                    className="select select-sm"
+                    value={baseOptions.instability ?? 0}
+                    onChange={(e) => onBaseOptionsChange(applyInstabilityOverride(baseOptions, Number(e.target.value)))}
+                    aria-label="Realm Instability 0 to 5"
+                  >
+                    {instabilityOptions().map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {onCustomize && (
+                <button type="button" className="btn btn-sm btn-gold" onClick={onCustomize}>
+                  <Plus size={12} aria-hidden="true" /> Customize scenario / boss
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         <div className="compare-scenario-builtins" role="group" aria-label="Built-in benchmark scenarios">
           {builtins.map((b) => {
             const reason = blockedReasonFor(b.spec, mode === 'replace' ? replaceIndex : null);

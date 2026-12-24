@@ -150,9 +150,18 @@ const data = makeData(allDefs);
 const index = makeIndex(allDefs);
 
 describe('resolveSimScenario', () => {
-  it('keeps the training dummy as the default scenario', () => {
+  it('defaults to a real data-backed realm scenario (never Training Dummy) while dummy stays optional', () => {
     const res = resolveSimScenario(opts(), data, index);
-    expect(res).toMatchObject({
+    expect(res.kind).toBe('library');
+    expect(res.objective).toBe('clear');
+    expect(res.category).toBe('realm');
+    expect(res.statsPolicy).toBe('data-backed');
+    expect(res.scenarioDef?.id).toBeTruthy();
+    expect(res.waves.length).toBeGreaterThan(0);
+    expect(res.allyLevel).toBe(100);
+    expect(res.realmDepth).toBe(res.scenarioDef?.realmDepth ?? 1);
+    const dummy = resolveSimScenario(opts({ scenario: 'dummy' }), data, index);
+    expect(dummy).toMatchObject({
       id: 'dummy',
       name: 'Training Dummy',
       kind: 'dummy',
@@ -167,16 +176,16 @@ describe('resolveSimScenario', () => {
       unmodeled: [],
       tags: ['dummy'],
     });
-    expect(res.legacyPreset).toBeUndefined();
-    expect(res.scenarioDef).toBeUndefined();
-    expect(res.profileOnly).toBeFalsy();
+    expect(dummy.legacyPreset).toBeUndefined();
+    expect(dummy.scenarioDef).toBeUndefined();
+    expect(dummy.profileOnly).toBeFalsy();
 
     // Enemy override is ignored for the dummy; level and depth clamp.
-    const clamped = resolveSimScenario(opts({ level: 0, enemyLevel: 500, realmDepth: 0 }), data, index);
+    const clamped = resolveSimScenario(opts({ scenario: 'dummy', level: 0, enemyLevel: 500, realmDepth: 0 }), data, index);
     expect(clamped).toMatchObject({ kind: 'dummy', allyLevel: 1, enemyLevel: 1, realmDepth: 1 });
-    const high = resolveSimScenario(opts({ level: 999999, realmDepth: 999999 }), data, index);
+    const high = resolveSimScenario(opts({ scenario: 'dummy', level: 999999, realmDepth: 999999 }), data, index);
     expect(high).toMatchObject({ allyLevel: 100000, enemyLevel: 100000, realmDepth: 99999 });
-    const customLevel = resolveSimScenario(opts({ level: 250, realmDepth: 42 }), data, index);
+    const customLevel = resolveSimScenario(opts({ scenario: 'dummy', level: 250, realmDepth: 42 }), data, index);
     expect(customLevel).toMatchObject({ allyLevel: 250, enemyLevel: 250, realmDepth: 42 });
   });
 
@@ -345,9 +354,15 @@ describe('resolveSimScenario', () => {
     expect(res.warnings[0]).toContain('not found');
     expect(res.profileOnly).toBeFalsy();
 
+    // Empty scenarioId means auto-select the nearest real data-backed realm encounter.
     const noId = resolveSimScenario(opts({ scenario: 'library', scenarioId: null }), data, index);
-    expect(noId.kind).toBe('fallback-dummy');
-    expect(noId.warnings[0]).toContain('(none)');
+    expect(noId.kind).toBe('library');
+    expect(noId.statsPolicy).toBe('data-backed');
+    expect(noId.scenarioDef?.id).toBeTruthy();
+    // Without any scenario data/index carriers, auto falls back with a clear warning.
+    const noData = resolveSimScenario(opts({ scenario: 'library', scenarioId: null }), {} as AppData, {} as DataIndexes);
+    expect(noData.kind).toBe('fallback-dummy');
+    expect(noData.warnings[0]).toContain('No simulatable scenario library entry');
 
     // Missing data/index carriers should not throw.
     const missingCarrier = resolveSimScenario(
@@ -683,7 +698,8 @@ describe('resolveSimScenario', () => {
 
 describe('scenario helpers', () => {
   it('reports scenario objectives', () => {
-    expect(scenarioObjective(opts(), data, index)).toBe('dummy');
+    expect(scenarioObjective(opts(), data, index)).toBe('clear');
+    expect(scenarioObjective(opts({ scenario: 'dummy' }), data, index)).toBe('dummy');
     expect(scenarioObjective(opts({ scenario: 'realm' }), data, index)).toBe('clear');
     expect(scenarioObjective(opts({ scenario: 'boss' }), data, index)).toBe('clear');
     expect(scenarioObjective(opts({ scenario: 'library', scenarioId: 'realm:crypt' }), data, index)).toBe('clear');
@@ -698,7 +714,7 @@ describe('scenario helpers', () => {
   });
 
   it('builds a UI/Playbook summary for dummy, library, custom and fallback scenarios', () => {
-    const dummy = scenarioSummary(opts(), data, index);
+    const dummy = scenarioSummary(opts({ scenario: 'dummy' }), data, index);
     expect(dummy).toMatchObject({ label: 'Training Dummy', objective: 'dummy' });
     expect(dummy.detail).toContain('Training dummy');
     expect(dummy.detail).toContain('no enemy turns');

@@ -117,7 +117,7 @@ export const STAGE_RD_BANDS: Record<StageId, { min: number; max: number }> = {
   mid: { min: 26, max: 64 },
   late: { min: 65, max: 239 },
   gate: { min: 240, max: 414 },
-  endgame: { min: 415, max: 600 },
+  endgame: { min: 415, max: 99999 },
 };
 
 /** @deprecated compatibility alias for STAGE_RD_BANDS. */

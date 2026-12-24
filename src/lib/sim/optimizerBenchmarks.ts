@@ -12,6 +12,8 @@ import { DEFAULT_GOALS } from './types';
 export const TRAINING_DUMMY_LABEL = 'Training Dummy benchmark';
 export const RESEARCH_DUMMY_LABEL = TRAINING_DUMMY_LABEL;
 export const ENEMY_BENCHMARK_LABEL = 'Enemy attack benchmark';
+/** Real realm waves have up to 6 enemies; the enemy attack benchmark uses a full 6-enemy wave. */
+export const ENEMY_BENCHMARK_ENEMIES = 6;
 
 function cloneOptions(opts: SimOptions): SimOptions {
   return JSON.parse(JSON.stringify(opts)) as SimOptions;
@@ -76,7 +78,7 @@ export function selectEnemyAttackBenchmark(data: AppData, index: DataIndexes): E
   const chosen: { creatureId: string; name: string; klass: string; spellId: string | null; spellName: string | null }[] = [];
   const start = ranked.length > 0 ? Math.min(ranked.length - 1, Math.floor(ranked.length * 0.25)) : 0;
   const seenIds = new Set<string>();
-  for (let step = 0; step < ranked.length && chosen.length < 3; step += 1) {
+  for (let step = 0; step < ranked.length && chosen.length < ENEMY_BENCHMARK_ENEMIES; step += 1) {
     const c = ranked[(start + step) % ranked.length].c;
     if (seenIds.has(c.id)) continue;
     const trait = c.traitId ? index.traitById.get(c.traitId) : undefined;
@@ -88,7 +90,7 @@ export function selectEnemyAttackBenchmark(data: AppData, index: DataIndexes): E
   }
   // Fallback should never happen (every class has modeled spells), but keep real data even if it does.
   if (chosen.length === 0) {
-    for (const { c } of ranked.slice(0, 3)) {
+    for (const { c } of ranked.slice(0, ENEMY_BENCHMARK_ENEMIES)) {
       chosen.push({ creatureId: c.id, name: c.name, klass: c.klass, spellId: null, spellName: null });
     }
   }
@@ -96,7 +98,7 @@ export function selectEnemyAttackBenchmark(data: AppData, index: DataIndexes): E
   return {
     id: 'enemy-attack-benchmark',
     name: ENEMY_BENCHMARK_LABEL,
-    description: `Real enemies from the current data snapshot at the 75th offensive-stat percentile: ${chosen.map((c) => `${c.name} (${c.klass}${c.spellName ? ` · ${c.spellName}` : ''})`).join(', ')}. Same level, horizon and baseline toggles as the snapshot; enemies act and attack/cast across turns.`,
+    description: `Full 6-enemy wave of real creatures from the current data snapshot at the 75th offensive-stat percentile: ${chosen.map((c) => `${c.name} (${c.klass}${c.spellName ? ` · ${c.spellName}` : ''})`).join(', ')}. Each gets its innate trait plus the modeled fair enemy loadout (T50 artifact with unlocked stat/trick slots and up to 3 class-legal property-less tier-15 damaging Spell Gems). Same level, horizon and baseline toggles as the snapshot; enemies act and attack/cast across turns.`,
     creatures: chosen,
   };
 }
@@ -106,7 +108,8 @@ export function buildEnemyBenchmarkOptions(snapshotSim: SimOptions, definition: 
   const enemies: ScenarioEnemySpec[] = definition.creatures.map((c) => ({
     creatureId: c.creatureId,
     level: null,
-    gems: c.spellId ? [{ spellId: c.spellId, tier: 15 }] : [],
+    // Matched to benchmark gear: modeled T50 artifact + auto class-legal property-less gems.
+    artifactTier: 50,
   }));
   const opts = cloneOptions(snapshotSim);
   opts.scenario = 'custom';
@@ -241,6 +244,8 @@ export function benchmarkMetricsFromRuns(args: {
     clearTurns,
     targetHp,
     survivabilityPct: expected.teamHpRemainingPct,
+    worstSurvivabilityPct: worst.teamHpRemainingPct,
+    worstDeaths: worst.deaths,
     consistencyPct,
     speedScore: Math.round(speedScoreOf(expected) * 10) / 10,
     damageTaken: expected.damageTaken,
@@ -327,8 +332,8 @@ function emptyCoverage(): CoverageSummary {
 export function emptyBenchmarkMetrics(id: 'dummy' | 'enemy', fusedCount: number): OptimizerBenchmarkMetrics {
   return {
     expectedDamage: 0, bestDamage: 0, worstDamage: 0, rawDamage: 0, overkillDamage: 0,
-    ttkTurns: null, clearTurns: null, targetHp: 1, survivabilityPct: 0, consistencyPct: 0,
-    speedScore: 0, damageTaken: 0, healingDone: 0, deaths: 6, enemyHpRemainingPct: 100,
+    ttkTurns: null, clearTurns: null, targetHp: 1, survivabilityPct: 0, worstSurvivabilityPct: 0, worstDeaths: 6,
+    consistencyPct: 0, speedScore: 0, damageTaken: 0, healingDone: 0, deaths: 6, enemyHpRemainingPct: 100,
     controlRaw: 0, controlQuality: 0, statusApplications: 0, debuffsApplied: 0, triggersFired: 0,
     dodges: 0, crits: 0, resurrections: 0, minionsSummoned: 0, coveragePct: 0, fusedCount,
   };

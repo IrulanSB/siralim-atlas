@@ -347,7 +347,7 @@
   border: 1px solid color-mix(in srgb, rgb(var(--well-rgb)) 42%, #3a3d2c);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   overflow: hidden;
-  transition: transform var(--motion-micro) ease, background var(--obs-d1) ease, border-color var(--obs-d1) ease;
+  transition: background var(--obs-d1) ease, border-color var(--obs-d1) ease;
 }
 .obs-well svg { width: 15px; height: 15px; }
 .obs-well img { width: 100%; height: 100%; object-fit: contain; padding: 6%; image-rendering: pixelated; }
@@ -355,7 +355,10 @@
   border-color: color-mix(in srgb, rgb(var(--well-rgb)) 72%, #3a3d2c);
   background: color-mix(in srgb, rgb(var(--well-rgb)) 14%, #141913);
 }
-.obs-well:active { transform: scale(0.96); }
+.obs-well:active {
+  border-color: color-mix(in srgb, rgb(var(--well-rgb)) 78%, #3a3d2c);
+  background: color-mix(in srgb, rgb(var(--well-rgb)) 18%, #141913);
+}
 .obs-well-sm { width: 22px; height: 22px; border-radius: var(--radius-sm); }
 .obs-well-sm svg { width: 12px; height: 12px; }
 .obs-well-lg { width: 34px; height: 34px; border-radius: var(--radius-sm); }
@@ -378,7 +381,7 @@
   background: color-mix(in srgb, rgb(var(--tint-rgb)) 8%, #141913);
   border: 1px solid color-mix(in srgb, rgb(var(--tint-rgb)) 36%, #3a3d2c);
   image-rendering: pixelated;
-  transition: transform var(--motion-micro) var(--obs-ease-out), border-color var(--obs-d1) ease, background var(--obs-d1) ease;
+  transition: border-color var(--obs-d1) ease, background var(--obs-d1) ease;
 }
 .obs-sprite img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
 .obs-sprite > .sprite { border: 0; background: transparent; }
@@ -387,15 +390,17 @@
 .obs-sprite-md { width: 44px; height: 44px; }
 .obs-sprite-lg { width: 60px; height: 60px; border-radius: var(--radius); }
 .obs-sprite-xl { width: 80px; height: 80px; padding: 4px; border-radius: var(--radius); }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+@media (hover: hover) {
+  /* Flat hover highlight only (no scale): touch sticky-hover never pops the grid. */
   .obs-sprite:hover {
-    transform: scale(1.02);
     border-color: color-mix(in srgb, rgb(var(--tint-rgb)) 72%, #d8dccb 10%);
     background: color-mix(in srgb, rgb(var(--tint-rgb)) 13%, #141913);
-    z-index: 2;
   }
 }
-.obs-sprite:active { transform: scale(0.97); }
+.obs-sprite:active {
+  border-color: color-mix(in srgb, rgb(var(--tint-rgb)) 72%, #d8dccb 10%);
+  background: color-mix(in srgb, rgb(var(--tint-rgb)) 15%, #141913);
+}
 
 /* Ambient embers are retired in Direction C (idle loops cut). Keep selectors inert
    so any legacy markup/hook can never start an animation. */
@@ -426,12 +431,12 @@
   color: var(--ink-soft);
   font: 600 11px/1 var(--font-sans);
   white-space: nowrap;
-  transition: transform var(--motion-micro) ease, border-color var(--obs-d1) ease, color var(--obs-d1) ease, background var(--obs-d1) ease;
+  transition: border-color var(--obs-d1) ease, color var(--obs-d1) ease, background var(--obs-d1) ease;
 }
 a.obs-chip, button.obs-chip { cursor: pointer; text-decoration: none; }
 .obs-chip > svg { width: 12px; height: 12px; flex: none; opacity: 0.85; }
 .obs-chip:hover { border-color: #6a623c; color: var(--ink); background: #20261f; text-decoration: none; }
-.obs-chip:active { transform: scale(0.97); }
+.obs-chip:active { border-color: #6a623c; color: var(--ink); background: #20261f; }
 .obs-chip.is-active {
   color: var(--gold-bright);
   border-color: #766a3d;
@@ -500,11 +505,11 @@ a.obs-chip, button.obs-chip { cursor: pointer; text-decoration: none; }
   font: 600 11.5px/1 var(--font-sans);
   white-space: nowrap;
   flex: none;
-  transition: color var(--obs-d1) ease, background var(--obs-d1) ease, transform var(--motion-micro) ease;
+  transition: color var(--obs-d1) ease, background var(--obs-d1) ease;
 }
 .obs-tab > svg { width: 12px; height: 12px; flex: none; }
 .obs-tab:hover { color: var(--ink); background: rgba(192, 162, 92, 0.05); }
-.obs-tab:active { transform: scale(0.98); }
+.obs-tab:active { color: var(--ink); background: rgba(192, 162, 92, 0.09); }
 .obs-tab.is-active, .obs-tab[aria-selected="true"] { color: var(--gold-bright); }
 .obs-tab:disabled { opacity: 0.45; cursor: not-allowed; }
 .obs-tab-count { font: 650 11px/1 var(--font-mono); color: var(--faint); }
@@ -525,7 +530,6 @@ a.obs-chip, button.obs-chip { cursor: pointer; text-decoration: none; }
     transform var(--motion-state) var(--obs-ease-out),
     width var(--motion-state) var(--obs-ease-out),
     opacity var(--motion-micro) ease;
-  will-change: transform, width;
 }
 .obs-glider.is-pill, .obs-glider.is-underline {
   height: 2px;
@@ -609,11 +613,11 @@ select.obs-field.obs-field-sm { padding-right: 22px !important; background-posit
   border-radius: var(--radius-sm);
   border: 1px solid var(--obs-line-strong);
   background: #121612;
-  transition: transform var(--motion-micro) ease, border-color var(--obs-d1) ease, background var(--obs-d1) ease;
+  transition: border-color var(--obs-d1) ease, background var(--obs-d1) ease;
 }
 button.obs-tile, a.obs-tile, .obs-tile.is-interactive { cursor: pointer; text-align: left; color: inherit; text-decoration: none; }
 .obs-tile:hover { border-color: #6a623c; background: #141914; }
-.obs-tile:active { transform: scale(0.98); }
+.obs-tile:active { border-color: #6a623c; background: #181e18; }
 .obs-tile.is-active, .obs-tile[aria-pressed="true"] {
   border-color: #766a3d;
   background: rgba(192, 162, 92, 0.1);
@@ -710,10 +714,10 @@ button.obs-tile, a.obs-tile, .obs-tile.is-interactive { cursor: pointer; text-al
   color: var(--muted);
   line-height: 1;
   flex: none;
-  transition: background var(--obs-d1) ease, border-color var(--obs-d1) ease, color var(--obs-d1) ease, transform var(--motion-micro) ease;
+  transition: background var(--obs-d1) ease, border-color var(--obs-d1) ease, color var(--obs-d1) ease;
 }
 .info-tip-trigger:not(.is-plain):hover { background: rgba(192, 162, 92, 0.1); border-color: var(--obs-gold-line); color: var(--gold-bright); }
-.info-tip-trigger:not(.is-plain):active { transform: scale(0.97); }
+.info-tip-trigger:not(.is-plain):active { background: rgba(192, 162, 92, 0.16); border-color: var(--obs-gold-line); color: var(--gold-bright); }
 .info-tip-trigger:not(.is-plain)[aria-expanded="true"] { color: var(--gold-bright); border-color: var(--obs-gold-line); background: rgba(192, 162, 92, 0.12); }
 .info-tip-trigger.is-custom:not(.is-plain) {
   width: auto;
@@ -922,12 +926,12 @@ details.obs-acc[open] > summary::after { transform: rotate(-135deg); color: var(
   animation-delay: calc(var(--i, 0) * var(--obs-stagger-step, 30ms));
 }
 .obs-lift {
-  transition: transform var(--motion-micro) ease, border-color var(--obs-d1) ease, background var(--obs-d1) ease;
+  transition: border-color var(--obs-d1) ease, background var(--obs-d1) ease;
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+@media (hover: hover) {
   .obs-lift:hover { border-color: var(--obs-gold-line-strong); }
 }
-.obs-lift:active { transform: scale(0.985); }
+.obs-lift:active { border-color: var(--obs-gold-line-strong); }
 /* Sheen sweeps are retired (flat crisp motion only). Class stays inert. */
 .obs-sheen { position: relative; overflow: hidden; }
 

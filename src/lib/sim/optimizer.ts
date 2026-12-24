@@ -12,10 +12,12 @@ import {
 } from './effects';
 import { isModelSimulationSafe, isRelicSimulationSafe, isTraitSimulationSafe } from './optimizerBenchmarks';
 import {
-  creatureUnlockRd, poolTraitAllowed, resolveCandidatePool, type CandidateMode as PoolCandidateMode,
+  candidateModeIncludesCustom, candidateModeIsAll, candidateModeIsBuild, creatureUnlockRd, parseCandidatePoolMode,
+  poolTraitAllowed, resolveCandidatePool, type CandidateMode as PoolCandidateMode,
 } from './candidatePools';
 import { ARCHETYPE_IDS, ARCHETYPE_BY_ID, archetypeCreatureIds, creatureMatchesArchetype, isArchetypeId, type ArchetypeId } from './optimizerArchetypes';
 import { resolveSimScenario, describeScenario } from './scenarios';
+import { resolveDefaultSimOptions } from './defaults';
 import { deriveParty } from './derive';
 import { simulate } from './engine';
 import {
@@ -24,9 +26,9 @@ import {
   ENEMY_BENCHMARK_LABEL, fastBenchmarkRun, selectEnemyAttackBenchmark, ttkValueFrom, withLightweightOptions,
   RESEARCH_DUMMY_LABEL,
 } from './optimizerBenchmarks';
-import { computeObjectiveScore, clamp01, scoringFormulaLines } from './optimizerScoring';
+import { boundedDamageQuality, computeObjectiveScore, clamp01, scoringFormulaLines } from './optimizerScoring';
 import {
-  DEFAULT_CONTROL_WEIGHT, EMPTY_OPTIMIZER_CONSTRAINTS, GEAR_POLICIES, LOCK_ROWS, normalizeGoals,
+  DEFAULT_CONTROL_WEIGHT, DEFAULT_WORST_SURVIVAL_WEIGHT, EMPTY_OPTIMIZER_CONSTRAINTS, GEAR_POLICIES, LOCK_ROWS, normalizeGoals,
   PARTNER_POOL_SCOPES,
   type EnemyBenchmarkDefinition, type GearPolicy, type OptimizeConfig, type OptimizerBenchmarkMetrics,
   type OptimizerBenchmarkResult, type OptimizerCandidateExtras, type OptimizerCandidateResultV2,
@@ -43,8 +45,10 @@ import { DEFAULT_GOALS } from './types';
 const MAX_PARTY = 6;
 const CANDIDATE_SHORTLIST_ALL = 56;
 const CANDIDATE_SHORTLIST_POOL_MAX = 48;
-const PARTNER_SHORTLIST_ALL = 48;
-const PARTNER_SHORTLIST_POOL_MAX = 48;
+// v4.2: slightly wider partner shortlists + defense/utility partner categories so support,
+// damage-reduction and control fusion traits are reachable outside pure offense rankings.
+const PARTNER_SHORTLIST_ALL = 56;
+const PARTNER_SHORTLIST_POOL_MAX = 56;
 const ROSTER_TRIES_ALL = 16;
 const FUSION_TRIES_CAP = 12;
 const SPELL_POOL_PER_CLASS = 12;
@@ -160,13 +164,13 @@ function resolveVariant(variant?: OptimizerVariantId | VariantConfig | null): Va
 
 export const FUSION_POLICY_COEFFICIENTS = {
   /**
-   * Strong default fusion preference (Stage 2): each fused slot is worth +0.75 score and each
-   * preserved existing pair +0.25, so the optimizer actively seeks synergy fusions instead of
-   * only using them as a near-tie tiebreak. Other policies remain available for callers/tests.
+   * Smarter default fusion preference (v4.2): a small tie-break only (+0.05 per fused slot,
+   * +0.02 per preserved existing pair) so the objective score decides between builds instead of
+   * a giant bonus overriding survivability/damage. require-all stays a hard gate while searching.
    */
-  preferPerFusedSlot: 0.75,
-  preferPerPreservedExistingPair: 0.25,
-  requireAllMissingSlotPenalty: 0.15,
+  preferPerFusedSlot: 0.05,
+  preferPerPreservedExistingPair: 0.02,
+  requireAllMissingSlotPenalty: 0.05,
 } as const;
 
 const FUSION_PREFERENCE_SCORE_CAP = MAX_PARTY * FUSION_POLICY_COEFFICIENTS.preferPerFusedSlot;
@@ -424,7 +428,7 @@ export function resolveOptimizerGearCaps(
       if (caps.maxCreatureRd === null) {
         resolved.maxCreatureRd = null;
       } else {
-        resolved.maxCreatureRd = finiteCap(caps.maxCreatureRd, resolved.maxCreatureRd ?? 600, 1, 9999);
+        resolved.maxCreatureRd = finiteCap(caps.maxCreatureRd, resolved.maxCreatureRd ?? 99999, 1, 99999);
       }
     }
   };
@@ -485,7 +489,7 @@ function relicRankCap(ctx: Ctx): number {
 function clampRelicRank(ctx: Ctx, rank: number): number {
   const cap = relicRankCap(ctx);
   const n = typeof rank === 'number' && Number.isFinite(rank) ? Math.round(rank) : 1;
-  if (cap <= 0) return 0;
+  if (cap <= 0 || n <= 0) return 0;
   return Math.max(1, Math.min(100, Math.min(cap, n)));
 }
 
@@ -1548,15 +1552,15 @@ function buildContext(
       }
     }
   }
-  if (req.candidateMode === 'custom' && (!req.customPoolIds || req.customPoolIds.length === 0) && ctx.requiredCreatureIds.length === 0) {
+  if (candidateModeIncludesCustom(req.candidateMode) && (!req.customPoolIds || req.customPoolIds.length === 0) && ctx.requiredCreatureIds.length === 0) {
     addNote(ctx, 'Custom pool has no creature IDs; only required creatures can be used.');
   }
   ctx.poolIds = new Set(poolCreatures.map((c) => c.id));
   ctx.poolSize = poolCreatures.length;
 
   const mode = req.candidateMode;
-  const isAll = mode === 'all';
-  const isBuild = mode === 'build';
+  const isAll = candidateModeIsAll(mode);
+  const isBuild = candidateModeIsBuild(mode);
   const poolLen = poolCreatures.length;
   const shortlistLimit = isAll
     ? CANDIDATE_SHORTLIST_ALL
@@ -1588,7 +1592,8 @@ function buildContext(
       if (short.filter((x) => creatureMatchesArchetype(x, aid, index)).length >= 2) break;
     }
   }
-  if (pool.theme === 'burning') {
+  const poolSelection = parseCandidatePoolMode(req.candidateMode);
+  if (pool.theme === 'burning' || poolSelection.modes.includes('theme:burning')) {
     for (const { c } of scored) {
       if (/efreet/i.test(c.family) || /efreet/i.test(c.name)) addShort(c, true);
     }
@@ -1663,6 +1668,28 @@ function buildContext(
         if (!tm) return 0;
         return (tm.dealtPct.attack + tm.dealtPct.spell + tm.dealtPct.indirect) * 600
           + tm.spellPotencyPct * 500 + (tm.attackIntBlend ?? 0) * 400 + tm.extraAttacks * 250;
+      },
+    },
+    {
+      id: 'defense',
+      score: (x) => {
+        const tm = x.tm;
+        if (!tm) return 0;
+        const statusLess = Object.values(tm.statusTakenLess ?? {}).reduce((n, v) => n + (v ?? 0), 0);
+        return tm.takenLessPct * 1200 + tm.barrierPct * 450 + tm.indirectTakenLessPct * 500 + statusLess * 100;
+      },
+    },
+    {
+      id: 'utility',
+      score: (x) => {
+        const tm = x.tm;
+        if (!tm) return 0;
+        return tm.startAlliesStatuses.length * 160
+          + tm.startEnemyStatuses.length * 130
+          + tm.periodicEnemyStatuses.length * 100
+          + tm.attackAppliesStatuses.length * 80
+          + Object.keys(tm.statPct ?? {}).length * 60
+          + (tm.teamWide ? 50 : 0);
       },
     },
   ];
@@ -2085,6 +2112,7 @@ function applyRecordScores(ctx: Ctx, record: EvalRecord): void {
     softCost: ctx.req.acquisition.softCost,
     level: ctx.req.sim.level,
     horizon: ctx.req.sim.horizon,
+    objective: ctx.req.sim.objective,
   });
   record.objectiveScore = roundScore(objectiveScore);
   record.components = components;
@@ -2229,17 +2257,20 @@ function partialObjectiveUpperBound(
   const w = ctx.req.goals;
   const controlWeight = w.control ?? DEFAULT_CONTROL_WEIGHT;
   const baselineDummy = ctx.baseline?.dummy.metrics;
-  const baseDamage = Math.max(1, baselineDummy?.expectedDamage ?? Math.max(1, dummyMetrics.expectedDamage));
-  const damageQuality = Math.max(0, dummyMetrics.expectedDamage / baseDamage);
+  const baseDamage = Math.max(1, baselineDummy?.expectedDamage ?? Math.max(1, Number.isFinite(dummyMetrics.expectedDamage) ? dummyMetrics.expectedDamage : 1));
+  const damageQuality = boundedDamageQuality(dummyMetrics.expectedDamage, baseDamage);
   const ttkQuality = ttkValueFrom(dummyMetrics.ttkTurns, ctx.req.sim.horizon);
   const canonicalRef = Math.max(1, ctx.req.sim.level * 10);
-  const speedQuality = Math.max(0, Math.min(3, Math.log2(1 + dummyMetrics.speedScore / canonicalRef)));
+  const speedScore = Number.isFinite(dummyMetrics.speedScore) ? Math.max(0, dummyMetrics.speedScore) : 0;
+  const speedQuality = Math.max(0, Math.min(3, Math.log2(1 + speedScore / canonicalRef)));
   const dummyPart = w.damage * damageQuality + w.ttk * ttkQuality + w.speed * speedQuality;
+  const worstSurvivalWeight = w.worstSurvival ?? 0;
   const enemyPart = enemy
     ? w.survivability * clamp01(enemy.survivabilityPct / 100)
       + controlWeight * Math.max(0, Math.min(3, enemy.controlQuality))
       + w.consistency * 1
-    : w.survivability * 1 + controlWeight * 3 + w.consistency * 1;
+      + worstSurvivalWeight * 1
+    : w.survivability * 1 + controlWeight * 3 + w.consistency * 1 + worstSurvivalWeight * 1;
   return dummyPart + enemyPart + acquisitionUpperContribution(ctx, cost, costKnown) + SCREEN_MARGIN;
 }
 
@@ -3249,6 +3280,11 @@ function fillRelics(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
     sanitizeRelics(build, ctx);
     return;
   }
+  // Benchmark gear assumption = NO Relics (switch Gear assumed to Max gear to optimize Relics).
+  if (ctx.gear.relicRank <= 0) {
+    build.relics = [];
+    return;
+  }
   const targetRank = clampRelicRank(ctx, ctx.gear.relicRank);
   if (ctx.req.gearPolicy === 'upgrade') {
     // Preserve identities/bearers; raise ranks on unlocked slots.
@@ -3473,6 +3509,14 @@ function pickGuildForRole(build: Build, ctx: Ctx): string | null {
 function fillCardsGuilds(build: Build, ctx: Ctx, phase: 'initial' | 'repair'): void {
   sanitizeCardsGuilds(build, ctx);
   if (!moveEnabled(ctx, 'cards') || ctx.req.gearPolicy === 'keep') return;
+  // Benchmark gear assumption = NO Cards and NO Guilds. Switch Gear assumed to Max gear to
+  // optimize them (explicit existing cards still evaluate when the Cards move is off).
+  if (ctx.req.sim.gearMode !== 'max') {
+    build.cardTargets = {};
+    build.guildTargets = {};
+    sanitizeCardsGuilds(build, ctx);
+    return;
+  }
   const hardRd = ctx.req.acquisition.hardMaxRd;
   const cardCap = cardTierCap(ctx);
   const maxCardTier = (card: CardSet) =>
@@ -4267,7 +4311,7 @@ function fusionSweep(ctx: Ctx, state: SearchState): boolean {
 function jointSweep(ctx: Ctx, state: SearchState): boolean {
   if (!moveEnabled(ctx, 'roster') || !moveEnabled(ctx, 'fusions')) return false;
   if (ctx.widePrimaryPool.length === 0 || ctx.widePartnerPool.length === 0) return false;
-  const primaryPool = optionWindow(ctx, ctx.widePrimaryPool, ctx.req.candidateMode === 'all' ? 4 : 5, 4);
+  const primaryPool = optionWindow(ctx, ctx.widePrimaryPool, candidateModeIsAll(ctx.req.candidateMode) ? 4 : 5, 4);
   const partnerPool = optionWindow(ctx, fusionSearchCandidates(ctx), ctx.variant.fusionTries, ctx.variant.fusionWideChunk).slice(0, 6);
   let improved = false;
   for (let i = 0; i < MAX_PARTY; i += 1) {
@@ -4974,9 +5018,10 @@ function searchRelics(ctx: Ctx, state: SearchState): boolean {
   if (hardRd != null && hardRd < 65) return false;
   const rankCap = relicRankCap(ctx);
   if (rankCap <= 0) return false;
+  const targetRank = clampRelicRank(ctx, ctx.gear.relicRank);
+  if (targetRank <= 0) return false;
   const allowed = eligibleRelicIds(ctx);
   if (allowed.length === 0) return false;
-  const targetRank = clampRelicRank(ctx, ctx.gear.relicRank);
   const relicScoreForSlot = (slot: PartySlot, relicId: string): number => {
     const relic = ctx.index.relicById.get(relicId);
     if (!relic) return -1;
@@ -6288,12 +6333,14 @@ export function mergeOptimizerResults(results: OptimizerResultV2[]): OptimizerRe
 /* -------------------------------------------------------------------------- */
 
 export function defaultOptimizeConfig(sim: SimOptions, build: Build | null, data: AppData): OptimizeConfig {
+  // v4.2 default: NO move groups selected so users explicitly choose what Optimize may change
+  // (faster runs; nothing is mutated by default). Party-aware real scenario + depth defaults.
   const moves: Record<string, boolean> = {};
-  for (const m of ['roster', 'fusions', 'order', 'traits', 'gems', 'artifacts', 'relics', 'perks', 'cards']) moves[m] = true;
+  for (const m of ['roster', 'fusions', 'order', 'traits', 'gems', 'artifacts', 'relics', 'perks', 'cards']) moves[m] = false;
   return {
     version: 1,
-    sim: deepClone(sim),
-    goals: { ...DEFAULT_GOALS, control: DEFAULT_CONTROL_WEIGHT },
+    sim: deepClone(resolveDefaultSimOptions(sim, build, data)),
+    goals: { ...DEFAULT_GOALS, control: DEFAULT_CONTROL_WEIGHT, worstSurvival: DEFAULT_WORST_SURVIVAL_WEIGHT },
     preset: 'balanced',
     moves,
     fusionPolicy: DEFAULT_FUSION_POLICY,

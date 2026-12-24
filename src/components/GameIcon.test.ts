@@ -18,7 +18,8 @@ describe('GameIcon', () => {
     expect(html).toContain('alt="Burning"');
     expect(html).toContain('class="gi-well"');
     expect(html).toContain('class="gi-img"');
-    expect(html).toContain('gi-spark');
+    // No hidden spark nodes or pre-sprite FX: icons render their real sprite immediately.
+    expect(html).not.toContain('gi-spark');
     expect(html).toMatch(/src="[^"]*sprites\/icons\/statuses\/burning\.png"/);
     expect(html).toContain('--gi-size:20px');
     expect(html).not.toContain('is-hover-anim');

@@ -183,7 +183,20 @@
 }
 .opt-job-x:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
 
-/* Toast sits above the strip, never over the run bar. */
+/* Toast sits above the strip, never over the run bar. On the Optimize page it is
+   portaled into a reserved in-flow slot above the theatre/results instead. */
+.opt-job-toast-slot { min-width: 0; }
+.opt-job-toast-slot:empty { display: none; }
+.opt-job-toast.is-inline {
+  position: static;
+  inset: auto;
+  width: 100%;
+  max-width: 100%;
+  margin: 0 0 8px;
+  box-shadow: none;
+  z-index: auto;
+  box-sizing: border-box;
+}
 .opt-job-toast {
   position: fixed;
   right: 12px;
@@ -411,4 +424,14 @@ body.has-opt-jobstrip { padding-bottom: 40px; }
   .opt-jobs-progress > span,
   .opt-job-x,
   .opt-job-toast { transition: none !important; animation: none !important; }
+}
+
+/* ===== v4.2 touch targets (coarse pointers / <=720px viewports only) ===== */
+@media (pointer: coarse), (max-width: 720px) {
+  .opt-jobs-all-btn.btn { height: auto; min-height: 40px; padding: 0 10px; }
+  .opt-job-x { width: 40px; height: 40px; min-width: 40px; }
+  .opt-job-toast-open.btn { height: auto; min-height: 40px; padding: 0 10px; }
+  .opt-jobs-row-actions .btn { height: auto; min-height: 40px; }
+  .opt-jobs-icon-btn.btn { width: 40px; height: 40px; }
+  .opt-jobs-panel-foot .btn { height: auto; min-height: 40px; }
 }

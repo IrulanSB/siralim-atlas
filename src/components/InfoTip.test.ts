@@ -107,6 +107,14 @@ describe('InfoTip static markup & accessibility contract', () => {
     expect(open).toContain('Controlled');
   });
 
+  it('supports a preferred maxWidth without losing the viewport clamp', () => {
+    const out = html(createElement(InfoTip, {
+      content: 'Wide row', defaultOpen: true, variant: 'dialog', title: 'Wide', maxWidth: 420,
+    }));
+    expect(out).toMatch(/max-width:\s*min\(420px/);
+    expect(out).not.toMatch(/\btitle=/);
+  });
+
   it('generates unique ids across multiple instances and re-exports from obsidian/ui', () => {
     const out = html(createElement('div', null,
       createElement(InfoTip, { key: 'a', content: 'A', defaultOpen: true }),

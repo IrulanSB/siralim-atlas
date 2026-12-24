@@ -52,6 +52,10 @@ export function formatSimSettings(options: SimOptions | null | undefined): strin
   ];
   if (options.scenario === 'library' && options.scenarioId) parts.push(`scenario ${options.scenarioId}`);
   if (options.scenario === 'custom' && options.encounter?.label) parts.push(options.encounter.label);
+  if (typeof options.difficulty === 'number' && options.difficulty > 0) parts.push(`difficulty ${options.difficulty}`);
+  if (typeof options.instability === 'number' && options.instability > 0) parts.push(`instability ${options.instability}`);
+  if (options.objective === 'no-loss') parts.push('no-loss objective');
+  else if (options.objective === 'survival') parts.push(`survival ${options.survivalTurns ?? 5} turns`);
   if (options.baseline?.guildBonuses) parts.push('guild bonuses on');
   return parts.join(' · ');
 }

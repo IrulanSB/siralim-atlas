@@ -14,8 +14,10 @@ import {
   SCRYING_ARC_RADIUS,
   SCRYING_NOTCHES,
   ScryingRing,
+  SlotEquip,
   SpecSeal,
   StampCheck,
+  StatTick,
   SummonRing,
   clampScryingPct,
   classTint,
@@ -252,5 +254,18 @@ describe('Motion components render statically (SSR smoke, no jsdom)', () => {
     expect((seals.match(/id="motion-print-seal-bottom-/g) ?? []).length).toBe(2);
     const ids = [...seals.matchAll(/id="(motion-print-seal-top-[^"]+)"/g)].map((m) => m[1]);
     expect(new Set(ids).size).toBe(2);
+  });
+
+  it('SlotEquip and StatTick render their plain final state on mount (motion only after a change)', () => {
+    const slot = renderToStaticMarkup(createElement(SlotEquip, { playKey: 'sword', as: 'span', className: 'gear', children: 'Sword' }));
+    expect(slot).toContain('class="motion-slot-equip-host is-inline gear"');
+    expect(slot).toContain('Sword');
+    expect(slot).not.toContain('motion-slot-equip-layer');
+
+    const stat = renderToStaticMarkup(createElement(StatTick, { value: 128, format: (n) => `${n}`, label: 'Attack' }));
+    expect(stat).toContain('class="motion-stat-tick"');
+    expect(stat).toContain('class="motion-stat-tick-num">128</span>');
+    expect(stat).toContain('aria-label="Attack"');
+    expect(stat).not.toContain('data-dir=');
   });
 });

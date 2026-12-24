@@ -519,6 +519,61 @@ describe('quick presets and slot filtering', () => {
     expect(upgradePresetForSelection(plan, new Set([plan.actions[0]?.id ?? 'x']))).toBeNull();
   });
 
+  it('legality-prunes default/preset selections so anointments never exceed the cap or conflict', () => {
+    const data = testData;
+    const index = testIndex;
+    const eligible = [...new Set(data.perks.filter((p) => p.anointmentEligible && !p.ascension).map((p) => p.id))];
+    expect(eligible.length).toBeGreaterThanOrEqual(10);
+    const base = createEmptyBuild(data.meta.snapshot, 'Current anoints');
+    base.specializationId = data.specs[0]?.id ?? null;
+    const target = structuredClone(base);
+    // Full cap: 5 current anointments vs 5 different target anointments. The non-destructive
+    // preset excludes the 5 removals, so adding all 5 target anointments would equip 10.
+    base.anointments = eligible.slice(0, 5);
+    target.anointments = eligible.slice(5, 10);
+    const plan = buildUpgradePlan(base, target, data, index);
+    const ctx = { current: base, target, data, index };
+
+    // Raw flag-only selection still exposes the 5 additions (illegal when applied) ...
+    const raw = upgradePresetSelection(plan, 'non-destructive')!;
+    expect(raw.size).toBe(5);
+    expect(applyUpgradeActions(base, target, plan, resolveUpgradeSelection(plan, raw).effectiveIds, data, index).ok).toBe(false);
+    // ... but legality-aware default selection drops every overflow addition.
+    const safe = defaultUpgradeSelection(plan, ctx);
+    expect(safe.size).toBe(0);
+    expect(upgradePresetForSelection(plan, safe, ctx)).toBe('non-destructive');
+    const applied = applyUpgradeActions(base, target, plan, resolveUpgradeSelection(plan, safe).effectiveIds, data, index);
+    expect(applied.ok).toBe(true);
+    expect(applied.build.anointments).toHaveLength(5);
+
+    // Headroom: 3 current -> 5 different target anointments; only 2 additions fit the cap.
+    const base2 = structuredClone(base);
+    base2.anointments = eligible.slice(0, 3);
+    const target2 = structuredClone(base2);
+    target2.anointments = eligible.slice(5, 10);
+    const plan2 = buildUpgradePlan(base2, target2, data, index);
+    const ctx2 = { current: base2, target: target2, data, index };
+    const safe2 = defaultUpgradeSelection(plan2, ctx2);
+    expect(safe2.size).toBe(2);
+    expect([...safe2].every((id) => plan2.actions.find((a) => a.id === id)?.category === 'anointment')).toBe(true);
+    const applied2 = applyUpgradeActions(base2, target2, plan2, resolveUpgradeSelection(plan2, safe2).effectiveIds, data, index);
+    expect(applied2.ok).toBe(true);
+    expect(applied2.build.anointments).toHaveLength(5);
+
+    // Other legality constraints use the same guard: a new Relic on an occupied bearer is skipped.
+    const relicCur = createEmptyBuild(data.meta.snapshot, 'Current relic');
+    relicCur.relics = [{ id: 'relic_plan_cur', relicId: data.relics[0].id, bearer: 0, rank: 1 }];
+    const relicTarget = structuredClone(relicCur);
+    relicTarget.relics = [{ id: 'relic_plan_new', relicId: data.relics[1].id, bearer: 0, rank: 1 }];
+    const relicPlan = buildUpgradePlan(relicCur, relicTarget, data, index);
+    const relicCtx = { current: relicCur, target: relicTarget, data, index };
+    const relicSafe = defaultUpgradeSelection(relicPlan, relicCtx);
+    expect(relicSafe.size).toBe(0);
+    const relicApplied = applyUpgradeActions(relicCur, relicTarget, relicPlan, resolveUpgradeSelection(relicPlan, relicSafe).effectiveIds, data, index);
+    expect(relicApplied.ok).toBe(true);
+    expect(relicApplied.build.relics).toHaveLength(1);
+  });
+
   it('groups target options by recency and same-spec match, and filters by search', () => {
     const core = fixtureCore();
     const current = createEmptyBuild(core.data.meta.snapshot, 'Current');

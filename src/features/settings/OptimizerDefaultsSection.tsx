@@ -105,6 +105,7 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
 
   const stagePresetValue = config.stageId ?? '';
   const goalPresetKnown = OPTIMIZER_GOAL_PRESETS.some((p) => p.id === config.preset);
+  const activePreset = OPTIMIZER_GOAL_PRESETS.find((p) => p.id === config.preset) ?? null;
 
   return (
     <section
@@ -151,6 +152,11 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
               <option value={config.preset}>{config.preset === 'custom' ? 'Custom weights' : config.preset}</option>
             ) : null}
           </select>
+          {activePreset ? (
+            <span className="settings-hint">
+              <strong>{activePreset.label}:</strong> {activePreset.tagline} <em>Gives up: {activePreset.sacrifices}</em>
+            </span>
+          ) : null}
         </label>
         <label className="settings-field">
           <span className="settings-field-label">
@@ -233,6 +239,7 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
 
       <div className="settings-subblock">
         <div className="settings-sub-label">Move groups</div>
+        <p className="settings-hint">Nothing is selected by default: tick only what Optimize is allowed to change. Unchecked groups stay exactly as they are in your build.</p>
         <div className="settings-check-grid">
           {OPTIMIZER_MOVES.map((move) => (
             <label className="settings-check" key={move.id}>
@@ -251,7 +258,7 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
       </div>
 
       <div className="settings-subblock">
-        <div className="settings-sub-label">Search bounds</div>
+        <div className="settings-sub-label">Build cost &amp; depth limits</div>
         <div className="settings-check-grid">
           <label className="settings-check">
             <input
@@ -260,8 +267,8 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
               onChange={(e) => commit({ ...config, softCost: e.target.checked })}
             />
             <span>
-              Soft acquisition cost
-              <InfoTip label="Soft acquisition cost">Score acquisition cost softly in the objective.</InfoTip>
+              Value cheaper-to-build upgrades (soft cost)
+              <InfoTip label="Value cheaper-to-build upgrades">Adds a ranking bonus when a build costs less than your current build. Build cost = Brimstone to craft/upgrade its artifacts + relic Piety / 5 + 100 per card copy. A build at one-third of your current cost gets the full bonus; it never blocks any candidate.</InfoTip>
             </span>
           </label>
           <label className="settings-check">
@@ -271,8 +278,8 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
               onChange={(e) => commit({ ...config, hardRdEnabled: e.target.checked })}
             />
             <span>
-              Hard Realm Depth filter
-              <InfoTip label="Hard Realm Depth filter">Restrict candidates by a hard Realm Depth cap.</InfoTip>
+              Only use creatures unlocked by a Realm Depth
+              <InfoTip label="Hard Realm Depth filter">Reject candidate creatures whose acquisition/unlock depth is above the cap below (for example, only creatures you can already catch at your progress point).</InfoTip>
             </span>
           </label>
           <label className="settings-check">
@@ -282,26 +289,26 @@ export function OptimizerDefaultsSection({ refreshKey, onNotify }: OptimizerDefa
               onChange={(e) => commit({ ...config, maxCostEnabled: e.target.checked })}
             />
             <span>
-              Max acquisition cost filter
-              <InfoTip label="Max acquisition cost filter">Restrict candidates by a maximum acquisition cost.</InfoTip>
+              Cap build cost (Brimstone-equivalent)
+              <InfoTip label="Cap build cost">Reject any candidate whose estimated build cost is above the cap below. Build cost = Brimstone for artifact tiers/extra upgrade + relic Piety / 5 + 100 per card copy. This is a hard filter, not a score.</InfoTip>
             </span>
           </label>
         </div>
         <div className="settings-grid settings-grid-2">
           <NumberSettingField
-            label="Hard Realm Depth cap"
+            label="Max creature unlock depth (RD)"
             value={config.hardRd}
             min={1}
-            max={600}
-            info="Hard Realm Depth cap used when the filter is enabled (1–600)."
+            max={99999}
+            info="Creature unlock/acquisition depth must be at or below this Arbitrary Realm Depth (1–99999) when the filter is enabled; enter any depth you have reached to match your exact progress point."
             onCommit={(v) => commit({ ...config, hardRd: v ?? 1 })}
           />
           <NumberSettingField
-            label="Max acquisition cost"
+            label="Max build cost (Brimstone-equivalent points)"
             value={config.maxCost}
             min={0}
             max={1000000000}
-            info="Maximum acquisition cost used when the filter is enabled."
+            info="Build-cost cap used when the filter is enabled: artifact Brimstone costs + relic Piety / 5 + 100 per card copy. 0 = free build only."
             onCommit={(v) => commit({ ...config, maxCost: v ?? 0 })}
           />
         </div>

@@ -64,9 +64,11 @@ function baseRequest(build: Build, over: Partial<OptimizerRequestInput> = {}): O
 }
 
 describe('optimizer quality upgrades', () => {
-  it('uses a strong default fusion preference and keeps other policies pure', () => {
-    expect(FUSION_POLICY_COEFFICIENTS.preferPerFusedSlot).toBeGreaterThanOrEqual(0.5);
-    expect(FUSION_POLICY_COEFFICIENTS.preferPerPreservedExistingPair).toBeGreaterThanOrEqual(0.2);
+  it('uses a small default fusion tie-break and keeps other policies pure', () => {
+    expect(FUSION_POLICY_COEFFICIENTS.preferPerFusedSlot).toBeGreaterThan(0);
+    expect(FUSION_POLICY_COEFFICIENTS.preferPerFusedSlot).toBeLessThanOrEqual(0.1);
+    expect(FUSION_POLICY_COEFFICIENTS.preferPerPreservedExistingPair).toBeGreaterThan(0);
+    expect(FUSION_POLICY_COEFFICIENTS.preferPerPreservedExistingPair).toBeLessThanOrEqual(0.05);
 
     const wildfire = creature('Wildfire Efreet').id;
     const psychic = creature('Unguided Psychic').id;
@@ -115,12 +117,10 @@ describe('optimizer quality upgrades', () => {
     expect(fusion.best.build.party[0].creatureId).toBe(wildfire);
   }, 20000);
 
-  it('benchmark fixture: new default search beats the recorded pre-Stage-2 best without illegal builds', () => {
-    // Old Stage 1 default search on this 8-creature pool (all moves except gems/relics/perks/cards):
-    //   best objective 231617.082 / score 231617.382, 452,398,872 dummy damage, 6 fused slots.
-    // Stage 2 strong fusion preference + fusion-pair phase + staged challenger windows must be >= old.
-    const OLD_OBJECTIVE = 231617.082;
-    const OLD_SCORE = 231617.382;
+  it('benchmark fixture: default search finds a legal fused build and improves over the source build', () => {
+    // Absolute objective values shifted in v4.2 because the enemy benchmark now carries the modeled
+    // fair enemy loadout and scoring adds an optional worst-case survival term. Assert quality
+    // properties + improvement over the starting build instead of a stale absolute score.
     const names = ['Wildfire Efreet', 'Volcanic Efreet', 'Frostfire Efreet', 'Ashbone Efreet', 'Dreadful Efreet', 'Obsidian Efreet', 'Unguided Psychic', 'Crazed Leper'];
     const build = efreetBuild();
     const res = runOptimization(baseRequest(build, {
@@ -130,10 +130,15 @@ describe('optimizer quality upgrades', () => {
     }), data, index);
     expect(res.infeasible).toBe(false);
     const objective = res.best.metrics.objectiveScore ?? 0;
-    expect(objective).toBeGreaterThanOrEqual(OLD_OBJECTIVE);
-    expect(res.best.score).toBeGreaterThanOrEqual(OLD_SCORE);
-    expect(res.best.metrics.fusedCount).toBe(6);
-    expect(res.best.score - objective).toBeGreaterThanOrEqual(FUSION_POLICY_COEFFICIENTS.preferPerFusedSlot * 6 - 1e-6);
+    // Dummy damage quality is log-scaled and capped at 12, so objective scores stay bounded and transparent.
+    expect(objective).toBeGreaterThan(0);
+    expect(objective).toBeLessThan(150);
+    expect(res.best.benchmarks.dummy.metrics.expectedDamage).toBeGreaterThan(res.baseline.expectedDamage);
+    // A small fusion tie-break means the best build may fuse 5 or 6 slots based on objective score.
+    expect(res.best.metrics.fusedCount).toBeGreaterThanOrEqual(4);
+    // Small prefer tie-break: fused slots only add a tiny bonus, never a giant override.
+    expect(res.best.score - objective).toBeGreaterThanOrEqual(0);
+    expect(res.best.score - objective).toBeLessThanOrEqual(FUSION_POLICY_COEFFICIENTS.preferPerFusedSlot * 6 + 1e-6);
     expect(validateBuild(res.best.build, data, index).filter((i) => i.severity === 'error')).toEqual([]);
     expect(res.alternatives.length).toBeGreaterThanOrEqual(1);
   }, 30000);

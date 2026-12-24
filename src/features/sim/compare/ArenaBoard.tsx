@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { GameIcon } from '../../../components/GameIcon';
 import { InfoTip } from '../../../components/InfoTip';
+import { resolveInstabilityMetadata } from '../../../lib/sim/instability';
 import type { CompareEntry } from '../../../lib/compare';
 import type { DataIndexes } from '../../../lib/types';
 import {
@@ -18,7 +19,9 @@ import {
   type ScenarioLeaderSummary,
 } from './arenaModel';
 import { fmtDamage } from '../../../lib/compareReport';
+import type { ResolvedCompareScenarioPick } from '../../../lib/sim/compareScenarios';
 import { MetricComparisonTable } from './CompareBits';
+import { CompareCharts } from './CompareCharts';
 import type { ScenarioPanelData } from './types';
 
 function specInfo(entry: CompareEntry, index: DataIndexes): { id: string; name: string } {
@@ -41,6 +44,7 @@ function StatusIcon({ status }: { status: CompareOutcomeStatus }) {
  */
 export function ArenaBoard({
   panelIndex, entries, panel, index, showRawNumbers, onToggleRaw, showDeltas, onToggleDeltas, leader,
+  picks, panelByKey, activeKey, onSelectScenario,
 }: {
   panelIndex: number;
   entries: CompareEntry[];
@@ -51,6 +55,10 @@ export function ArenaBoard({
   showDeltas: boolean;
   onToggleDeltas: () => void;
   leader?: ScenarioLeaderSummary;
+  picks: ResolvedCompareScenarioPick[];
+  panelByKey: Map<string, ScenarioPanelData>;
+  activeKey: string;
+  onSelectScenario: (key: string) => void;
 }) {
   const { pick, outcome, pendingIndices, targetHp, isClear } = panel;
   const pending = outcome.pending;
@@ -82,6 +90,19 @@ export function ArenaBoard({
               <span className={`compare-badge ${pick.libraryDef?.statsPolicy === 'data-backed' ? 'is-data' : 'is-proxy'}`}>{policy}</span>
             )}
             {pick.isProxy && !policy && <span className="compare-badge is-proxy">Proxy template</span>}
+            {(pick.options.instability ?? 0) > 0 && (() => {
+              const meta = resolveInstabilityMetadata(pick.options.instability);
+              return (
+                <InfoTip
+                  plain
+                  content={`${meta.summary} Extra Realm Properties: ${meta.extraRealmProperties} (metadata only).`}
+                  label="Realm Instability details"
+                  triggerClassName="compare-instability-chip"
+                >
+                  Instability {meta.level} · ~{meta.fusionChancePct}% fusion (approx)
+                </InfoTip>
+              );
+            })()}
           </div>
           <div className="compare-scenario-line">
             <span>{pick.actorSummary}</span>
@@ -231,6 +252,15 @@ export function ArenaBoard({
           );
         })}
       </div>
+
+      <CompareCharts
+        entries={entries}
+        panel={panel}
+        picks={picks}
+        panelByKey={panelByKey}
+        activeKey={activeKey}
+        onSelectScenario={onSelectScenario}
+      />
 
       <details className="compare-all-metrics-acc compare-raw-details">
         <summary>

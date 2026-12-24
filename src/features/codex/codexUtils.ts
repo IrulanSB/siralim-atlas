@@ -5,7 +5,7 @@ import type { ArtifactMod, Creature, DataIndexes, Perk, ReferenceData, SourceCla
 
 export const CODEX_TABS = [
   'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
-  'materials', 'scenarios', 'reference', 'data',
+  'materials', 'scenarios', 'reference', 'terms', 'data',
 ] as const;
 export type CodexTab = (typeof CODEX_TABS)[number];
 
@@ -28,7 +28,7 @@ export const CODEX_CATEGORIES = [
   {
     id: 'world',
     label: 'World',
-    tabs: ['scenarios', 'reference'],
+    tabs: ['scenarios', 'reference', 'terms'],
   },
 ] as const satisfies ReadonlyArray<{ id: string; label: string; tabs: readonly CodexTab[] }>;
 
@@ -110,7 +110,7 @@ export type CodexEntryTab = Exclude<CodexTab, 'reference' | 'data' | 'materials'
 export type DetailTab = CodexEntryTab | 'ingredients';
 export const DETAIL_TABS: readonly DetailTab[] = [
   'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
-  'ingredients', 'scenarios',
+  'ingredients', 'scenarios', 'terms',
 ];
 
 export function isDetailTab(value: string | null | undefined): value is DetailTab {
@@ -352,21 +352,41 @@ export function chunk<T>(items: readonly T[], size: number): T[][] {
 /* Sorting                                                             */
 /* ------------------------------------------------------------------ */
 
+/* Each column sorts in both directions. The historical ids (family, name, total,
+   health, …, depth) keep their original default direction for old deep links;
+   the reverse ids add the opposite direction. */
 export const CREATURE_SORTS = [
-  'family', 'name', 'total', 'health', 'attack', 'intelligence', 'defense', 'speed', 'depth',
+  'family', 'family-desc',
+  'name', 'name-desc',
+  'total', 'total-asc',
+  'health', 'health-asc',
+  'attack', 'attack-asc',
+  'intelligence', 'intelligence-asc',
+  'defense', 'defense-asc',
+  'speed', 'speed-asc',
+  'depth', 'depth-desc',
 ] as const;
 export type CreatureSort = (typeof CREATURE_SORTS)[number];
 
 export const CREATURE_SORT_LABELS: Record<CreatureSort, string> = {
   family: 'Family A–Z',
+  'family-desc': 'Family Z–A',
   name: 'Name A–Z',
-  total: 'Total stats ↓',
-  health: 'Health ↓',
-  attack: 'Attack ↓',
-  intelligence: 'Intelligence ↓',
-  defense: 'Defense ↓',
-  speed: 'Speed ↓',
-  depth: 'Realm depth ↑',
+  'name-desc': 'Name Z–A',
+  total: 'Total stats high → low',
+  'total-asc': 'Total stats low → high',
+  health: 'Health high → low',
+  'health-asc': 'Health low → high',
+  attack: 'Attack high → low',
+  'attack-asc': 'Attack low → high',
+  intelligence: 'Intelligence high → low',
+  'intelligence-asc': 'Intelligence low → high',
+  defense: 'Defense high → low',
+  'defense-asc': 'Defense low → high',
+  speed: 'Speed high → low',
+  'speed-asc': 'Speed low → high',
+  depth: 'Realm depth low → high',
+  'depth-desc': 'Realm depth high → low',
 };
 
 export function isCreatureSort(value: string | null | undefined): value is CreatureSort {
@@ -386,30 +406,55 @@ function hasCreatureStats(creature: Creature): boolean {
   return !!creature.hasStats && !!creature.baseStats;
 }
 
+type CreatureStatSortColumn = 'total' | 'health' | 'attack' | 'intelligence' | 'defense' | 'speed';
+
+function creatureStatSort(value: CreatureSort): { column: CreatureStatSortColumn; dir: 'asc' | 'desc' } | null {
+  if (value === 'total' || value === 'total-asc') return { column: 'total', dir: value === 'total' ? 'desc' : 'asc' };
+  for (const column of ['health', 'attack', 'intelligence', 'defense', 'speed'] as const) {
+    if (value === column) return { column, dir: 'desc' };
+    if (value === `${column}-asc`) return { column, dir: 'asc' };
+  }
+  return null;
+}
+
 export function compareCreatureSort(a: Creature, b: Creature, sort: CreatureSort): number {
   const sa = a.hasStats && a.baseStats ? a.baseStats : null;
   const sb = b.hasStats && b.baseStats ? b.baseStats : null;
+  const statSort = creatureStatSort(sort);
+  if (statSort) {
+    if (!sa && !sb) return compareText(a.name, b.name);
+    if (!sa) return 1; /* statless entries always sort last in both directions */
+    if (!sb) return -1;
+    const av = sa[statSort.column];
+    const bv = sb[statSort.column];
+    const delta = statSort.dir === 'desc' ? bv - av : av - bv;
+    return delta || compareText(a.name, b.name);
+  }
   switch (sort) {
-    case 'family': {
-      const fam = compareText(a.family, b.family);
+    case 'family':
+    case 'family-desc': {
+      const fam = sort === 'family-desc' ? compareText(b.family, a.family) : compareText(a.family, b.family);
       return fam !== 0 ? fam : compareText(a.name, b.name);
     }
     case 'name':
       return compareText(a.name, b.name);
-    case 'total':
-      return (sb?.total ?? -Infinity) - (sa?.total ?? -Infinity) || compareText(a.name, b.name);
-    case 'health':
-    case 'attack':
-    case 'intelligence':
-    case 'defense':
-    case 'speed':
-      return ((sb?.[sort] ?? -Infinity) - (sa?.[sort] ?? -Infinity)) || compareText(a.name, b.name);
-    case 'depth': {
-      const da = a.realmDepth ?? Number.POSITIVE_INFINITY;
-      const db = b.realmDepth ?? Number.POSITIVE_INFINITY;
-      if (da !== db) return da - db;
+    case 'name-desc':
+      return compareText(b.name, a.name);
+    case 'depth':
+    case 'depth-desc': {
+      const aMissing = a.realmDepth == null || !Number.isFinite(a.realmDepth);
+      const bMissing = b.realmDepth == null || !Number.isFinite(b.realmDepth);
+      if (aMissing || bMissing) {
+        if (aMissing && bMissing) return compareText(a.name, b.name);
+        return aMissing ? 1 : -1; /* missing depth always sorts last */
+      }
+      const da = a.realmDepth as number;
+      const db = b.realmDepth as number;
+      if (da !== db) return sort === 'depth-desc' ? db - da : da - db;
       return compareText(a.name, b.name);
     }
+    default:
+      return compareText(a.name, b.name);
   }
 }
 

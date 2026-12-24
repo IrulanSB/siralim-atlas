@@ -10,6 +10,7 @@ import { MiniParty, pendingPartyTiles } from './PartyStrip';
 import { EvidenceCharts } from './EvidenceCharts';
 import {
   hasRevisionInfo,
+  nextSharedSort,
   pendingCommentaryNotes,
   pendingCommentarySubtitle,
   pendingCredit,
@@ -24,12 +25,76 @@ import {
   pendingTags,
   pendingVoteView,
   sharedRevisionNumber,
+  sharedSortState,
   tagLabel,
   voteBreakdown,
+  type SharedSort,
+  type SharedSortColumn,
+  type SortDir,
   type VoteView,
 } from './communityHelpers';
 
 import './shared.css';
+
+// ---------------------------------------------------------------------------
+// Sortable column header (button toggles ascending ↔ descending with ↑/↓)
+// ---------------------------------------------------------------------------
+
+export interface SortThProps {
+  label: string;
+  className?: string;
+  active?: boolean;
+  dir?: SortDir | null;
+  onSort?: () => void;
+  /** Spoken column name when the visible label is abbreviated (e.g. "Stage · RD" → "realm depth"). */
+  sortLabel?: string;
+}
+
+export function SortTh({ label, className = '', active = false, dir = null, onSort, sortLabel }: SortThProps) {
+  const classes = `hl-th ${className}${active ? ' is-sorted' : ''}`.replace(/\s+/g, ' ').trim();
+  if (!onSort) {
+    return <span className={classes} role="columnheader">{label}</span>;
+  }
+  const next = dir === 'asc' ? 'descending' : dir === 'desc' ? 'ascending' : 'ascending or descending';
+  return (
+    <span
+      className={classes}
+      role="columnheader"
+      aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+    >
+      <button
+        type="button"
+        className="hl-sort-btn"
+        onClick={onSort}
+        aria-label={`Sort by ${sortLabel ?? label}: ${next}`}
+      >
+        <span className="hl-sort-label">{label}</span>
+        <span className={`hl-sort-arrow${active ? ' is-active' : ''}`} aria-hidden="true">
+          {active ? (dir === 'asc' ? '↑' : '↓') : '↕'}
+        </span>
+      </button>
+    </span>
+  );
+}
+
+/** Build the SortTh props for one column from the active Shared sort state. */
+export function sharedSortThProps(
+  label: string,
+  column: SharedSortColumn,
+  sort: SharedSort | undefined,
+  onSort: ((next: SharedSort) => void) | undefined,
+  sortLabel?: string,
+): SortThProps {
+  const state = sort ? sharedSortState(sort) : null;
+  const active = state?.column === column;
+  return {
+    label,
+    active,
+    dir: active ? state!.dir : null,
+    onSort: sort && onSort ? () => onSort(nextSharedSort(column, sort)) : undefined,
+    sortLabel,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Vote badge + breakdown
@@ -211,16 +276,21 @@ export function RevisionDetails({ rec }: { rec: SharedBuildRecord }) {
 // In-review pending rows + detail body (backend-native ids, no GitHub actions)
 // ---------------------------------------------------------------------------
 
-export function PendingTableHead() {
+export interface PendingTableHeadProps {
+  sort?: SharedSort;
+  onSort?: (next: SharedSort) => void;
+}
+
+export function PendingTableHead({ sort, onSort }: PendingTableHeadProps = {}) {
   return (
     <div className="hl-thead" role="rowgroup">
       <div className="hl-tr" role="row">
-        <span className="hl-th hl-col-name" role="columnheader">Name</span>
-        <span className="hl-th hl-col-byline" role="columnheader">Spec · Submitter</span>
-        <span className="hl-th hl-col-party" role="columnheader">Party</span>
-        <span className="hl-th hl-col-votes" role="columnheader">Votes</span>
-        <span className="hl-th hl-col-stage" role="columnheader">Stage · Tags</span>
-        <span className="hl-th hl-col-actions" role="columnheader">Actions</span>
+        <SortTh className="hl-col-name" {...sharedSortThProps('Name', 'name', sort, onSort)} />
+        <SortTh className="hl-col-byline" {...sharedSortThProps('Spec · Submitter', 'spec', sort, onSort, 'specialization')} />
+        <SortTh className="hl-col-party" {...sharedSortThProps('Party', 'party', sort, onSort, 'party creature count')} />
+        <SortTh className="hl-col-votes" {...sharedSortThProps('Votes', 'votes', sort, onSort)} />
+        <SortTh className="hl-col-stage" {...sharedSortThProps('Stage · RD', 'rd', sort, onSort, 'realm depth')} />
+        <SortTh label="Actions" className="hl-col-actions" />
       </div>
     </div>
   );
@@ -257,6 +327,7 @@ export function PendingRow({ item, index, position, onDetails }: PendingRowProps
       className="hl-row hl-tr hl-shared-row hl-pending-row"
       role="row"
       data-pending-id={key}
+      data-pending-status={status.bucket}
       style={{ '--i': position } as CSSProperties}
     >
       <div className="hl-cell hl-col-name" role="cell">

@@ -14,16 +14,35 @@
   --shell-z-palette: 97;
   --shell-z-modal: 100;
   --shell-z-toast: 120;
+  /* Stable viewport units + notch insets (v4.2). 100svh is the smallest viewport:
+     mobile browser toolbars collapsing never resize or shift the shell. */
+  --app-vh: 100vh;
+  --app-vh-stable: 100vh;
+  --shell-safe-top: env(safe-area-inset-top, 0px);
+  --shell-safe-right: env(safe-area-inset-right, 0px);
+  --shell-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --shell-safe-left: env(safe-area-inset-left, 0px);
+}
+@supports (height: 100dvh) {
+  :root { --app-vh: 100dvh; }
+}
+@supports (height: 100svh) {
+  :root { --app-vh-stable: 100svh; }
 }
 
 /* Pinned-footer shell: main grows, footer stays at the bottom of short pages. */
 .app-shell {
   min-height: 100vh;
-  min-height: 100dvh;
+  min-height: var(--app-vh-stable);
+  width: 100%;
   display: flex;
   flex-direction: column;
   background: var(--bg);
+  overflow-x: clip;
 }
+/* Any inner scroll pane owns its scroll: the moment it reaches an edge the
+   page behind it must not start scrolling ("only the touched panel scrolls"). */
+.app-shell * { overscroll-behavior: contain; }
 
 /* --- Top bar --------------------------------------------------------------- */
 .topbar {
@@ -41,14 +60,15 @@
   max-width: var(--shell-max);
   height: 100%;
   margin: 0 auto;
-  padding: 0 var(--shell-gutter);
+  padding-left: max(var(--shell-gutter), var(--shell-safe-left));
+  padding-right: max(var(--shell-gutter), var(--shell-safe-right));
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: nowrap;
 }
 
-/* Brand sigil — flat olive-brass square */
+/* Brand sigil — flat dark tile + brass hexagonal A crest (matches app icon) */
 .brand {
   display: inline-flex;
   align-items: center;
@@ -70,12 +90,11 @@
   align-items: center;
   justify-content: center;
   color: var(--gold-bright);
-  background: #1b211c;
-  border: 1px solid #766a3d;
-  transition: border-color var(--obs-d1) ease, background var(--obs-d1) ease;
+  background: transparent;
+  border: 0;
 }
-.brand:hover .brand-mark { border-color: var(--gold-bright); background: #20261f; }
-.brand-mark svg { width: 15px; height: 15px; display: block; }
+.brand:hover .brand-mark { filter: brightness(1.08); }
+.brand-mark svg { width: 24px; height: 24px; display: block; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
 .brand-name {
   font-family: var(--font-display);
@@ -133,7 +152,6 @@
     transform 160ms var(--obs-ease-out),
     width 160ms var(--obs-ease-out),
     opacity 100ms ease;
-  will-change: transform, width;
 }
 .topbar-meta { margin-left: auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .snapshot-pill {
@@ -233,11 +251,11 @@
 .topbar-tools .topbar-tool:hover .cmdk-trigger-hint .kbd { color: var(--gold-bright); border-color: var(--obs-gold-line-strong); }
 
 /* --- Main + route stage ---------------------------------------------------- */
-.app-main { flex: 1 0 auto; position: relative; }
-.route-stage { position: relative; }
-/* `backwards` fill lets the transform release after the entrance animation so the
-   stage never stays a containing block for position:fixed modals/drawers/toasts. */
-.route-stage.page-enter { animation: obs-rise 150ms var(--obs-ease-out) backwards; }
+.app-main { flex: 1 0 auto; position: relative; min-width: 0; }
+.route-stage { position: relative; min-width: 0; }
+/* No whole-stage enter animation: animating the route wrapper translates the
+   entire page on every navigation and creates a containing block on phones.
+   Pages stay put; only real state changes animate (see motion.css). */
 
 /* Mobile nav (default hidden) */
 .mobile-nav { display: none; }
@@ -247,7 +265,7 @@
   position: relative;
   flex: none;
   margin-top: 18px;
-  padding: 8px var(--shell-gutter) 9px;
+  padding: 8px max(var(--shell-gutter), var(--shell-safe-right)) 9px max(var(--shell-gutter), var(--shell-safe-left));
   border-top: 1px solid #3a3d2c;
   background: #101310;
 }
@@ -260,8 +278,8 @@
 }
 .footer-top { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; }
 .footer-brand { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: none; }
-.site-footer .brand-mark { width: 20px; height: 20px; border-color: #5a5639; background: #161a16; }
-.site-footer .brand-mark svg { width: 12px; height: 12px; }
+.site-footer .brand-mark { width: 20px; height: 20px; }
+.site-footer .brand-mark svg { width: 20px; height: 20px; }
 .footer-title {
   font-family: var(--font-display);
   font-size: 12px;
@@ -304,7 +322,12 @@
 .footer-meta strong { color: var(--ink-soft); font-weight: 600; font-family: var(--font-mono); font-size: 11px; }
 
 /* --- Generic page container shared by Home / Codex / Data / Playbook -------- */
-.page-wrap { max-width: var(--shell-max); margin: 0 auto; padding: 0 var(--shell-gutter); }
+.page-wrap {
+  max-width: var(--shell-max);
+  margin: 0 auto;
+  padding-left: max(var(--shell-gutter), var(--shell-safe-left));
+  padding-right: max(var(--shell-gutter), var(--shell-safe-right));
+}
 .page-head {
   padding: 9px 0 7px;
   display: flex;
@@ -327,7 +350,11 @@
 }
 
 @media (max-width: 960px) {
-  .topbar-inner { padding: 0 12px; gap: 8px; }
+  .topbar-inner {
+    padding-left: max(12px, var(--shell-safe-left));
+    padding-right: max(12px, var(--shell-safe-right));
+    gap: 8px;
+  }
   .topbar-meta { display: none; }
   .topnav { margin-left: auto; }
   .topnav-link { padding: 0 7px; gap: 3px; }
@@ -339,10 +366,14 @@
   .app-shell { padding-bottom: calc(var(--shell-mobile-nav-h) + env(safe-area-inset-bottom)); }
   .app-shell.is-build { padding-bottom: 0; }
 
-  .topbar-inner { padding: 0 10px; gap: 6px; }
+  .topbar-inner {
+    padding-left: max(10px, var(--shell-safe-left));
+    padding-right: max(10px, var(--shell-safe-right));
+    gap: 6px;
+  }
   .brand { gap: 5px; padding: 2px 2px 2px 0; }
   .brand-mark { width: 24px; height: 24px; }
-  .brand-mark svg { width: 14px; height: 14px; }
+  .brand-mark svg { width: 24px; height: 24px; }
   .brand-name { font-size: 12.5px; }
   .topnav { display: none; }
   .topbar-meta { display: flex; margin-left: auto; }
@@ -361,7 +392,10 @@
   .cmdk-trigger-label { font-size: 11.5px; }
   .topbar-tools .cmdk-trigger-hint .kbd { height: 20px; min-width: 20px; padding: 0 4px; font-size: 11px; }
 
-  .page-wrap { padding: 0 10px; }
+  .page-wrap {
+    padding-left: max(10px, var(--shell-safe-left));
+    padding-right: max(10px, var(--shell-safe-right));
+  }
 
   .mobile-nav {
     display: flex;
@@ -372,6 +406,8 @@
     z-index: var(--shell-z-mobile-nav);
     height: calc(var(--shell-mobile-nav-h) + env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
+    padding-left: var(--shell-safe-left);
+    padding-right: var(--shell-safe-right);
     background: #101310;
     border-top: 1px solid #5a5639;
   }
@@ -401,7 +437,10 @@
   .mobile-nav-link:hover { color: var(--ink); text-decoration: none; }
   .mobile-nav-link.is-active { color: var(--gold-bright); background: #171b16; }
 
-  .site-footer { margin-top: 12px; padding: 8px 10px 9px; }
+  .site-footer {
+    margin-top: 12px;
+    padding: 8px max(10px, var(--shell-safe-right)) 9px max(10px, var(--shell-safe-left));
+  }
   .footer-top { flex-direction: column; align-items: flex-start; gap: 4px; }
   .footer-tag { white-space: normal; }
   .footer-links { margin-left: 0; width: 100%; gap: 0 14px; }
@@ -426,9 +465,38 @@
 }
 
 @media (max-width: 380px) {
-  .topbar-inner { gap: 4px; padding: 0 8px; }
+  .topbar-inner {
+    gap: 4px;
+    padding-left: max(8px, var(--shell-safe-left));
+    padding-right: max(8px, var(--shell-safe-right));
+  }
   .topbar-tools .topbar-tool.cmdk-trigger { padding: 0 6px; gap: 4px; }
   .brand-name { font-size: 12px; }
+}
+
+/* --- Shared layout primitives (v4.2) ---------------------------------------
+   Use these instead of raw 100vh / ad-hoc scroll wrappers:
+   - .fill-viewport: page floor below the shell topbar using the stable (svh) unit
+   - .scroll-pane:   the one vertical scroller inside a workspace panel
+   - .scroll-row:    horizontal-only scroller (tables, tab strips)
+   Tokens: --app-vh (live dvh, fixed-height app workspaces) and
+   --app-vh-stable (smallest svh, body-scrolling pages) — never raw 100vh. */
+.fill-viewport { min-height: calc(var(--app-vh-stable) - var(--header-h)); }
+.scroll-pane { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.scroll-row { min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+
+@supports (height: 100svh) {
+  /* Stable page floors: feature CSS still writes `calc(100vh - var(--header-h))`,
+     and 100vh on phones equals the toolbar-collapsed viewport, which makes short
+     pages phantom-scrollable and shifts the layout when browser chrome collapses.
+     svh equals the visible viewport and never changes during a scroll gesture. */
+  .app-shell .wb,
+  .app-shell .compare-page,
+  .app-shell .playbook-page,
+  .app-shell .submit-page,
+  .app-shell .upgrade-page {
+    min-height: calc(100svh - var(--header-h));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -439,4 +507,17 @@
 @media print {
   .topbar, .mobile-nav, .site-footer { display: none !important; }
   .route-stage.page-enter { animation: none !important; }
+}
+
+/* ===== v4.2 touch targets (coarse pointers / <=720px viewports only) ===== */
+@media (pointer: coarse), (max-width: 720px) {
+  :root { --workspace-h: 40px; }
+  .app-shell .btn { min-height: 40px !important; }
+  .app-shell .btn.btn-sm { padding-left: 10px; padding-right: 10px; }
+  .app-shell .btn.btn-icon { width: 40px !important; min-width: 40px !important; min-height: 40px !important; padding: 0; }
+  .app-shell .icon-btn { min-width: 40px !important; min-height: 40px !important; }
+  .app-shell button.chip,
+  .app-shell a.chip { height: auto !important; min-height: 36px !important; padding-top: 0; padding-bottom: 0; }
+  .app-shell .build-nav-mobile-btn { height: 36px !important; min-height: 36px !important; padding: 0 9px; }
+  .app-shell .build-nav-mobile-item { min-height: 40px !important; padding-top: 6px; padding-bottom: 6px; }
 }

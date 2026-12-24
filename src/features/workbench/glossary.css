@@ -1,0 +1,70 @@
+/* Workbench-only additions around the shared glossary primitives:
+   cost explanation popovers, source badges (Game / Wiki / Game + Wiki / Unknown)
+   and small adjustments inside picker/roster cards. */
+
+.wb-cost-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 288px;
+  color: var(--ink-soft, #c9c7b8);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.wb-cost-info p { margin: 0; }
+.wb-cost-info b { color: var(--ink, #e6e4d8); font-weight: 650; }
+.wb-gloss-link {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  color: var(--gold-bright, #e0c88f);
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.wb-gloss-link:hover { color: var(--ink, #e6e4d8); }
+
+/* Hover-only cards are pointer-events:none; keep keyword colors but no hover chrome. */
+.info-tip-pop.wb-pick-peek .gloss-term-root .info-tip-trigger.gloss-term { text-decoration: none; pointer-events: none; }
+
+/* Real source badge pill for workbench slot rows (Game / Wiki / Game + Wiki / Unknown). */
+.wb-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px dashed var(--obs-line-strong, #3a3d2c);
+  border-radius: 2px;
+  background: rgba(180, 160, 100, 0.05);
+  color: var(--muted, #9aa08e);
+  font: 650 11px/1 var(--font-mono, monospace);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.wb-source::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  flex: none;
+  border-radius: 1px;
+  background: currentColor;
+}
+.wb-source[data-src='Game'] { color: #adc9a1; border: 1px solid rgba(143, 179, 127, 0.38); background: rgba(143, 179, 127, 0.1); }
+.wb-source[data-src='Wiki'] { color: #e0c88f; border: 1px solid rgba(217, 169, 92, 0.42); background: rgba(217, 169, 92, 0.1); }
+.wb-source[data-src='Game + Wiki'] { color: #d8c08a; border: 1px solid rgba(180, 160, 100, 0.45); background: rgba(192, 162, 92, 0.12); }
+.wb-source[data-src='Unknown'] { color: var(--muted, #9aa08e); border-style: dashed; }
+
+/* Workbench editors render GlossaryText inside dense 11px text: keep triggers inline. */
+.wb-picked-text .gloss-text,
+.wb-gem-text .gloss-text,
+.wb-prop-text .gloss-text,
+.wb-ntile-text .gloss-text,
+.wb-peek-row p .gloss-text,
+.teamw-effect-list .gloss-text,
+.teamw-tier-body .gloss-text,
+.setup-perk-text .gloss-text { display: inline; }

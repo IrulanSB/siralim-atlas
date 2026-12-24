@@ -24,6 +24,9 @@ import {
   explorerSourceCounts,
   explorerSourceFilterLabel,
   filterExplorerRecords,
+  normalizeExplorerSort,
+  parseExplorerSort,
+  toggleExplorerSort,
 } from './explorer';
 
 const data = {
@@ -257,14 +260,76 @@ describe('Data explorer search, source filter and sorting', () => {
     expect(allSources).toEqual(expectedAll);
   });
 
-  it('sorts by name A–Z when requested and preserves default order otherwise', () => {
+  it('sorts by name A–Z (legacy "name" alias) and Z–A while preserving default order otherwise', () => {
     const byName = filterExplorerRecords(records, { category: 'relics', sort: 'name' });
     const names = byName.map((r) => r.name);
     const sorted = [...names].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true }));
     expect(names).toEqual(sorted);
+    const byNameDesc = filterExplorerRecords(records, { category: 'relics', sort: 'name-desc' });
+    expect(byNameDesc).toHaveLength(byName.length);
+    const descNames = byNameDesc.map((r) => r.name);
+    for (let i = 1; i < descNames.length; i += 1) {
+      expect(descNames[i - 1].localeCompare(descNames[i], 'en', { sensitivity: 'base', numeric: true })).toBeGreaterThanOrEqual(0);
+    }
     const byDefault = filterExplorerRecords(records, { category: 'creatures' });
     expect(byDefault[0].refId).toBe('creature:4080');
     expect(byDefault.map((r) => r.refId)).toEqual(creaturesJson.map((c) => c.id));
+  });
+
+  it('toggles every column asc/desc, keeps unknown values last and breaks ties deterministically', () => {
+    expect(toggleExplorerSort('default', 'name')).toBe('name-asc');
+    expect(toggleExplorerSort('name-asc', 'name')).toBe('name-desc');
+    expect(toggleExplorerSort('name-desc', 'name')).toBe('name-asc');
+    expect(toggleExplorerSort('name-asc', 'category')).toBe('category-asc');
+    expect(normalizeExplorerSort('not-a-sort')).toBe('default');
+    expect(normalizeExplorerSort('name')).toBe('name-asc');
+    expect(parseExplorerSort('realm-desc')).toEqual({ key: 'realm', dir: 'desc' });
+
+    // Realm depth: numeric asc/desc, the 10 undocumented scenarios stay last in both directions.
+    const realmAsc = filterExplorerRecords(records, { category: 'scenarios', sort: 'realm-asc' });
+    const ascValues = realmAsc.map((r) => r.scenario?.realmDepth ?? null);
+    const ascUnknown = ascValues.findIndex((v) => v == null);
+    expect(ascUnknown).toBeGreaterThan(0);
+    expect(ascValues.slice(ascUnknown).every((v) => v == null)).toBe(true);
+    expect(ascValues.slice(ascUnknown)).toHaveLength(10);
+    const ascKnown = ascValues.slice(0, ascUnknown) as number[];
+    for (let i = 1; i < ascKnown.length; i += 1) expect(ascKnown[i]).toBeGreaterThanOrEqual(ascKnown[i - 1]);
+
+    const realmDesc = filterExplorerRecords(records, { category: 'scenarios', sort: 'realm-desc' });
+    const descValues = realmDesc.map((r) => r.scenario?.realmDepth ?? null);
+    const descUnknown = descValues.findIndex((v) => v == null);
+    expect(descUnknown).toBeGreaterThan(0);
+    expect(descValues.slice(descUnknown).every((v) => v == null)).toBe(true);
+    const descKnown = descValues.slice(0, descUnknown) as number[];
+    for (let i = 1; i < descKnown.length; i += 1) expect(descKnown[i]).toBeLessThanOrEqual(descKnown[i - 1]);
+
+    // Stable + deterministic: repeated calls return identical key order; unknown-source rows sort last.
+    expect(filterExplorerRecords(records, { category: 'scenarios', sort: 'realm-desc' }).map((r) => r.key))
+      .toEqual(realmDesc.map((r) => r.key));
+    const bySource = filterExplorerRecords(records, { category: 'traits', sort: 'source-desc' });
+    const tones = bySource.map((r) => r.sourceTone);
+    const unknownSource = tones.indexOf('unknown');
+    expect(unknownSource).toBeGreaterThan(0);
+    expect(tones.slice(unknownSource).every((t) => t === 'unknown')).toBe(true);
+
+    // Category sort is bidirectional too.
+    const catAsc = filterExplorerRecords(records, { category: 'all', sort: 'category-asc' }).map((r) => r.categoryLabel);
+    const catDesc = filterExplorerRecords(records, { category: 'all', sort: 'category-desc' }).map((r) => r.categoryLabel);
+    expect(catAsc[0]).toBe('Artifact mods');
+    expect(catDesc[0]).toBe('Traits');
+    expect(catDesc[catDesc.length - 1]).toBe('Artifact mods');
+
+    // Explicit sorts still respect category/source filters (and override relevance for a query).
+    const filtered = filterExplorerRecords(records, { category: 'creatures', source: 'game', sort: 'name-desc' });
+    expect(filtered.length).toBeGreaterThan(0);
+    expect(filtered.every((r) => r.category === 'creatures' && r.sourceTone === 'game')).toBe(true);
+    const filteredNames = filtered.map((r) => r.name);
+    for (let i = 1; i < filteredNames.length; i += 1) {
+      expect(filteredNames[i - 1].localeCompare(filteredNames[i], 'en', { sensitivity: 'base', numeric: true })).toBeGreaterThanOrEqual(0);
+    }
+    const queried = filterExplorerRecords(records, { category: 'scenarios', query: 'Luckmantria', sort: 'name-desc' });
+    expect(queried.length).toBeGreaterThan(0);
+    expect(queried.every((r) => r.category === 'scenarios')).toBe(true);
   });
 
   it('filters reference tables by subcategory and keeps table notes out of record counts', () => {

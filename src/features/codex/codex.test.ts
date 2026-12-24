@@ -3,13 +3,14 @@ import {
   createQueryMatcher, creatureHasStats, firstLetter, highlightSegments, prepareDoc, relevanceTierLabel,
 } from './codexSearch';
 import {
-  CODEX_CATEGORIES, CODEX_TABS, artifactModGroup, categoryForCodexTab, categoryTabs, classFilterLabel,
+  CODEX_CATEGORIES, CODEX_TABS, CREATURE_SORTS, CREATURE_SORT_LABELS, artifactModGroup, categoryForCodexTab, categoryTabs, classFilterLabel,
   clampPage, codexTabForDetailTab, compareCreatureSort, creatureStatMax, detailTabForCodexTab,
-  firstTabForCategory, isCodexCategory, isCodexTab, isDetailTab, isDuplicateEffectText, matchesRealmBand,
+  firstTabForCategory, isCodexCategory, isCodexTab, isCreatureSort, isDetailTab, isDuplicateEffectText, matchesRealmBand,
   normalizeDetailTab, orderCreatures, orderTraits, paginationRange, perkRankLabel, realmBandForDepth,
   realmBandLabel, splitSources, sourceSummary, specStamp, statBarPct, tierLabel, traitOwnerInfo,
   visibleClassFilters, type ClassFilter,
 } from './codexUtils';
+import { SPELL_SORT_OPTIONS } from '../../lib/spellFilters';
 import {
   applyEntryParams, entryShareUrl, parseCodexUrl, writeCodexFilters,
 } from './codexUrl';
@@ -163,11 +164,31 @@ describe('creature sorting and statless handling', () => {
     expect(ordered.map((c) => c.name)).toEqual(['Aegis Angel', 'Zombie', '4080']);
   });
 
-  it('compares stats with a stable name tie-break', () => {
-    const a = creature({ id: 'a', name: 'Alpha', hasStats: true, baseStats: stats({ health: 100 }) });
-    const b = creature({ id: 'b', name: 'Beta', hasStats: true, baseStats: stats({ health: 120 }) });
+  it('compares stats with a stable name tie-break in both directions', () => {
+    const a = creature({ id: 'a', name: 'Alpha', family: 'Beta', realmDepth: 20, hasStats: true, baseStats: stats({ health: 100, total: 300 }) });
+    const b = creature({ id: 'b', name: 'Beta', family: 'Alpha', realmDepth: 10, hasStats: true, baseStats: stats({ health: 120, total: 320 }) });
+    const statless = creature({ id: 'c', name: 'Gamma', family: 'Gamma' });
     expect(compareCreatureSort(a, b, 'health')).toBeGreaterThan(0);
+    expect(compareCreatureSort(a, b, 'health-asc')).toBeLessThan(0);
+    expect(compareCreatureSort(a, b, 'total')).toBeGreaterThan(0);
+    expect(compareCreatureSort(a, b, 'total-asc')).toBeLessThan(0);
     expect(compareCreatureSort(a, b, 'name')).toBeLessThan(0);
+    expect(compareCreatureSort(a, b, 'name-desc')).toBeGreaterThan(0);
+    expect(compareCreatureSort(a, b, 'family')).toBeGreaterThan(0);
+    expect(compareCreatureSort(a, b, 'family-desc')).toBeLessThan(0);
+    expect(compareCreatureSort(a, b, 'depth')).toBeGreaterThan(0);
+    expect(compareCreatureSort(a, b, 'depth-desc')).toBeLessThan(0);
+    // Statless / depth-less entries sort last in both directions.
+    expect(compareCreatureSort(a, statless, 'health')).toBeLessThan(0);
+    expect(compareCreatureSort(a, statless, 'health-asc')).toBeLessThan(0);
+    expect(compareCreatureSort(statless, b, 'health-asc')).toBeGreaterThan(0);
+    // Every column has both directions with distinct labels.
+    for (const column of ['family', 'name', 'total', 'health', 'attack', 'intelligence', 'defense', 'speed', 'depth']) {
+      expect(isCreatureSort(column), column).toBe(true);
+      const pair = CREATURE_SORTS.filter((id) => id === column || id.startsWith(`${column}-`));
+      expect(pair.length, column).toBe(2);
+      expect(new Set(pair.map((id) => CREATURE_SORT_LABELS[id])).size, column).toBe(2);
+    }
   });
 
   it('orders traits by family by default and by relevance while searching', () => {
@@ -380,7 +401,7 @@ describe('Stage 3B Codex tabs and URL state', () => {
     expect(CODEX_CATEGORIES.map((c) => [...c.tabs])).toEqual([
       ['creatures', 'traits', 'spells', 'relics', 'specs', 'perks'],
       ['artifacts', 'gems', 'cards', 'materials'],
-      ['scenarios', 'reference'],
+      ['scenarios', 'reference', 'terms'],
     ]);
     const covered = CODEX_CATEGORIES.flatMap((c) => [...c.tabs]);
     expect(new Set(covered).size).toBe(covered.length);
@@ -390,6 +411,7 @@ describe('Stage 3B Codex tabs and URL state', () => {
     expect(categoryForCodexTab('creatures')).toBe('creatures');
     expect(categoryForCodexTab('materials')).toBe('equipment');
     expect(categoryForCodexTab('reference')).toBe('world');
+    expect(categoryForCodexTab('terms')).toBe('world');
     expect(categoryForCodexTab('data')).toBeNull();
     expect(categoryTabs('equipment')).toEqual(['artifacts', 'gems', 'cards', 'materials']);
     expect(firstTabForCategory('creatures')).toBe('creatures');
@@ -397,19 +419,21 @@ describe('Stage 3B Codex tabs and URL state', () => {
     expect(firstTabForCategory('world')).toBe('scenarios');
   });
 
-  it('has 13 tabs including Materials, Scenarios and Data with artifacts under its own id', () => {
-    expect(CODEX_TABS).toHaveLength(13);
+  it('has 14 tabs including Materials, Scenarios, Terms and Data with artifacts under its own id', () => {
+    expect(CODEX_TABS).toHaveLength(14);
     expect(CODEX_TABS).toEqual([
       'creatures', 'traits', 'spells', 'artifacts', 'gems', 'relics', 'specs', 'perks', 'cards',
-      'materials', 'scenarios', 'reference', 'data',
+      'materials', 'scenarios', 'reference', 'terms', 'data',
     ]);
     expect(isCodexTab('materials')).toBe(true);
     expect(isCodexTab('scenarios')).toBe(true);
+    expect(isCodexTab('terms')).toBe(true);
     expect(isCodexTab('data')).toBe(true);
     expect(isCodexTab('artifacts')).toBe(true);
     expect(isCodexTab('nope')).toBe(false);
     expect(isDetailTab('artifacts')).toBe(true);
     expect(isDetailTab('scenarios')).toBe(true);
+    expect(isDetailTab('terms')).toBe(true);
     expect(isDetailTab('ingredients')).toBe(true);
     expect(isDetailTab('materials')).toBe(false);
     expect(isDetailTab('data')).toBe(false);
@@ -419,11 +443,13 @@ describe('Stage 3B Codex tabs and URL state', () => {
     expect(detailTabForCodexTab('artifacts')).toBe('artifacts');
     expect(detailTabForCodexTab('materials')).toBe('ingredients');
     expect(detailTabForCodexTab('scenarios')).toBe('scenarios');
+    expect(detailTabForCodexTab('terms')).toBe('terms');
     expect(detailTabForCodexTab('reference')).toBeNull();
     expect(detailTabForCodexTab('data')).toBeNull();
     expect(codexTabForDetailTab('ingredients')).toBe('materials');
     expect(codexTabForDetailTab('artifacts')).toBe('artifacts');
     expect(codexTabForDetailTab('scenarios')).toBe('scenarios');
+    expect(codexTabForDetailTab('terms')).toBe('terms');
     expect(tabForDetailTab('ingredients')).toBe('materials');
     expect(normalizeDetailTab('materials', 'artmod:attackdamage')).toBe('artifacts');
     expect(normalizeDetailTab('materials', 'material:brute-stitches')).toBe('ingredients');
@@ -524,6 +550,73 @@ describe('Stage 3B Codex tabs and URL state', () => {
     expect(params.get('scPolicy')).toBeNull();
     expect(params.get('scSort')).toBeNull();
     expect(params.get('dataView')).toBe('overview');
+  });
+
+  it('accepts bidirectional sort ids for creatures, spells and scenarios', () => {
+    expect(parseCodexUrl(new URLSearchParams('tab=creatures&sort=health-asc')).sort).toBe('health-asc');
+    expect(parseCodexUrl(new URLSearchParams('tab=creatures&sort=name-desc')).sort).toBe('name-desc');
+    expect(parseCodexUrl(new URLSearchParams('tab=creatures&sort=bogus')).sort).toBe('family');
+    expect(parseCodexUrl(new URLSearchParams('tab=scenarios&scSort=depth-desc')).scenarioSort).toBe('depth-desc');
+    expect(parseCodexUrl(new URLSearchParams('tab=scenarios&scSort=category-desc')).scenarioSort).toBe('category-desc');
+    expect(parseCodexUrl(new URLSearchParams('tab=scenarios&scSort=bogus')).scenarioSort).toBe('name');
+    // Spell sort ids come from the shared spellFilters list, so any published direction round-trips.
+    const ids = SPELL_SORT_OPTIONS.map((option) => option.id);
+    expect(ids).toContain('name-asc');
+    expect(ids).toContain('name-desc');
+    const last = ids[ids.length - 1];
+    expect(parseCodexUrl(new URLSearchParams(`tab=spells&spSort=${last}`)).spellSort).toBe(last);
+    expect(parseCodexUrl(new URLSearchParams('tab=spells&spSort=bogus')).spellSort).toBe('name-asc');
+  });
+
+  it('infers tab and entryTab from short deep links like #/codex?entry=term:confused', () => {
+    const term = parseCodexUrl(new URLSearchParams('entry=term%3Aconfused'));
+    expect(term.tab).toBe('terms');
+    expect(term.entry).toEqual({ tab: 'terms', id: 'term:confused' });
+    expect(term.termCat).toBe('all');
+
+    const creature = parseCodexUrl(new URLSearchParams('entry=creature%3A4080'));
+    expect(creature.tab).toBe('creatures');
+    expect(creature.entry).toEqual({ tab: 'creatures', id: 'creature:4080' });
+
+    const material = parseCodexUrl(new URLSearchParams('entry=material%3Abrute-stitches'));
+    expect(material.tab).toBe('materials');
+    expect(material.entry).toEqual({ tab: 'ingredients', id: 'material:brute-stitches' });
+
+    const scenario = parseCodexUrl(new URLSearchParams('entry=falsegod%3Amindwurm'));
+    expect(scenario.tab).toBe('scenarios');
+    expect(scenario.entry).toEqual({ tab: 'scenarios', id: 'falsegod:mindwurm' });
+
+    // Explicit params still win over inference; unrelated/garbage ids stay unresolved.
+    const explicitOther = parseCodexUrl(new URLSearchParams('tab=creatures&entryTab=terms&entry=term%3Ablind'));
+    expect(explicitOther.tab).toBe('creatures');
+    expect(explicitOther.entry).toEqual({ tab: 'terms', id: 'term:blind' });
+    expect(parseCodexUrl(new URLSearchParams('entry=not-an-entity')).entry).toBeNull();
+  });
+
+  it('parses, writes and clears the glossary category filter on the Terms tab', () => {
+    const params = new URLSearchParams('tab=terms&termCat=status&entryTab=terms&entry=term%3Aconfused&utm=keep');
+    const state = parseCodexUrl(params);
+    expect(state.tab).toBe('terms');
+    expect(state.termCat).toBe('status');
+    expect(state.entry).toEqual({ tab: 'terms', id: 'term:confused' });
+    writeCodexFilters(params, state);
+    expect(params.get('termCat')).toBe('status');
+    expect(params.get('entry')).toBe('term:confused');
+    expect(params.get('utm')).toBe('keep');
+    writeCodexFilters(params, { ...state, termCat: 'all' });
+    expect(params.get('termCat')).toBeNull();
+    expect(parseCodexUrl(new URLSearchParams('tab=terms&termCat=bogus')).termCat).toBe('all');
+  });
+
+  it('shares glossary term entries under the Terms tab', () => {
+    const url = new URL(entryShareUrl('https://example.test/atlas/#/codex?tab=terms&termCat=status', {
+      tab: 'terms', id: 'term:confused',
+    }));
+    const params = new URLSearchParams(url.hash.split('?')[1]);
+    expect(params.get('tab')).toBe('terms');
+    expect(params.get('entryTab')).toBe('terms');
+    expect(params.get('entry')).toBe('term:confused');
+    expect(params.get('termCat')).toBe('status');
   });
 
   it('shares entries under their hosting tabs', () => {

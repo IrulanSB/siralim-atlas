@@ -17,8 +17,8 @@ import { BulkSweep, ForgeMark } from '../../components/Motion';
 import { Accordion } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
 import { InfoTip } from '../../components/InfoTip';
-import { renderStatusText } from '../../lib/statusText';
 import { Card, SectionIssues, SourceChip } from './Card';
+import { GlossaryTerm, GlossaryText, codexHref } from './glossary';
 import { spellFocus, traitFocus } from './sources';
 import type { MaxPulse, OpenPicker, OpenSources } from './types';
 
@@ -61,7 +61,7 @@ function Picked({ name, badges, sub, text }: { name: string; badges?: ReactNode;
         {badges ? <span className="wb-picked-badges">{badges}</span> : null}
       </div>
       {sub ? <div className="wb-picked-sub">{sub}</div> : null}
-      {text ? <p className="wb-picked-text">{renderStatusText(text, { iconSize: 13 })}</p> : null}
+      {text ? <p className="wb-picked-text"><GlossaryText text={text} iconSize={13} /></p> : null}
     </>
   );
 }
@@ -488,7 +488,7 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
           <div className="wb-art-title">
             <span className="wb-art-type-ico" aria-hidden="true"><TypeIcon size={15} /></span>
             <span>{artType?.name ?? 'No artifact type'}</span>
-            <span className="wb-art-tag is-tier">Tier {tier}</span>
+            <GlossaryTerm term="artifact-tier" variant="chip" className="wb-tier-term">Tier {tier}</GlossaryTerm>
             {art.extraUpgrade ? <span className="wb-art-tag is-post">post-{netherTier}</span> : null}
           </div>
           <div className="wb-art-sub">
@@ -499,10 +499,24 @@ export function ArtifactEditor({ slot, slotIndex, data, index, patch, openPicker
         </div>
         <InfoTip
           plain
+          variant="dialog"
+          hoverOpen
           placement="top"
           triggerClassName="wb-cost-pill"
-          label={`Artifact cost at tier ${tier}`}
-          content={`Tier ${tier}: ${formatNumber(cost.tierCost)}${art.extraUpgrade ? ` + post-${netherTier} upgrade: ${formatNumber(cost.extraUpgrade)}` : ''} = ${formatNumber(cost.total)} Brimstone`}
+          label={`Artifact cost: ${formatNumber(cost.total)} Brimstone — how the cost works and where Brimstone comes from`}
+          title="Artifact cost & Brimstone"
+          content={(
+            <span className="wb-cost-info">
+              <p>
+                <b>{formatNumber(cost.total)} Brimstone</b> covers crafting ({formatNumber(cost.tierCost)} at tier {tier}){art.extraUpgrade ? ` plus the post-${netherTier} upgrade (${formatNumber(cost.extraUpgrade)})` : ''}.
+                {' '}Tier upgrades are step-priced: T1 → {maxTier} totals {formatNumber(rules.artifactCosts.cumulativeTo50)}; the post-{netherTier} upgrade adds {formatNumber(rules.artifactCosts.extraUpgrade)}.
+              </p>
+              <p>
+                Brimstone is the {data.reference.guilds.find((g) => g.currency.toLowerCase() === 'brimstone')?.name ?? 'Chaos Guild'} currency. Craft and upgrade Artifacts at the Blacksmith.
+              </p>
+              <a className="wb-gloss-link" href={codexHref('brimstone')}>Open in Codex →</a>
+            </span>
+          )}
         >
           <GameIcon kind="resource" id="brimstone" size={15} decorative />
           <span>

@@ -34,7 +34,8 @@ describe('docked picker preview band CSS invariants', () => {
     expect(rawCss.match(/\.dp-preview-wrap\s*\{/g)?.length).toBe(1);
     expect(rawCss.match(/\.dp-preview-stats\s*\{/g)?.length).toBe(1);
     expect(rawCss.match(/\.dp-preview-side\s*\{/g)?.length).toBe(1);
-    expect(rawCss.match(/\.wb-oneshot-anim\s*\{/g)?.length).toBe(2); // base layer + reduced-motion hide
+    // Preview shows the sprite immediately: no one-shot pre-roll FX layers remain.
+    expect(rawCss).not.toMatch(/wb-oneshot-anim|dp-summon-sigil/);
     expect(rawCss).not.toContain('dp-preview-main');
     expect(rawCss).not.toMatch(/\.dp-preview-wrap\s*\{[^}]*78px/s);
     expect(rawCss).not.toMatch(/\.dp-preview-wrap\s*\{[^}]*43%/s);
@@ -78,7 +79,7 @@ describe('docked picker preview band CSS invariants', () => {
     expect(css).toMatch(/\.dp-preview\.is-light\s+\.dp-preview-trait-text\s*\{\s*display:\s*none;\s*\}/);
   });
 
-  it('clamps trait text to two lines and scopes FX inside the sprite well', () => {
+  it('clamps trait text to two lines and keeps the preview well static (no pre-roll FX layers)', () => {
     const traitText = ruleBody(css, '.dp-preview-trait-text');
     expect(traitText).toMatch(/-webkit-line-clamp:\s*2/);
     expect(traitText).toMatch(/overflow:\s*hidden/);
@@ -91,20 +92,10 @@ describe('docked picker preview band CSS invariants', () => {
     expect(well).toMatch(/grid-column:\s*1/);
     expect(well).toMatch(/grid-row:\s*1/);
 
-    const anim = ruleBody(css, '.wb-oneshot-anim');
-    expect(anim).toMatch(/position:\s*absolute/);
-    expect(anim).toMatch(/left:\s*0/);
-    expect(anim).toMatch(/top:\s*0/);
-    // No legacy override floating the anim across the preview text.
+    // No legacy override floating the anim across the preview text, and no FX layers at all.
     expect(css).not.toMatch(/\.dp-preview\.is-generic\s+\.wb-oneshot-anim/);
-
-    const sigil = ruleBody(css, '.dp-summon-sigil');
-    expect(sigil).toMatch(/position:\s*absolute/);
-    expect(sigil).toMatch(/inset:\s*2px/);
-
-    // Reduced motion still disables FX/ring and the filter overlay animation.
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.dp-summon-sigil[^@]*animation:\s*none !important/s);
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.wb-oneshot-anim\s*\{\s*display:\s*none/s);
+    expect(css).not.toMatch(/wb-oneshot-anim|dp-summon-sigil|:has\(/);
+    expect(css).toMatch(/\.wb-dock-picker\.dp\s*\{[^}]*overflow-y:\s*auto/);
   });
 
   it('keeps narrow-phone overrides limited to horizontal spacing/type', () => {
@@ -144,6 +135,20 @@ describe('docked picker preview accessibility / FX markup', () => {
       size: 56,
     }));
     expect(html).toBe('');
+  });
+
+  it('keeps lazy-load stable: no scroll snap on batch append, sentinel re-observed after filters, recents in flow', () => {
+    const dock = read('DockPicker.tsx');
+    // Scroll-to-cursor must not run when only the lazy-load batch limit changes.
+    expect(dock).not.toMatch(/\[activeIndex,\s*limit,\s*scrollRootRef\]/);
+    // IntersectionObserver re-attaches when the filter panel closes (sentinel remounts).
+    expect(dock).toMatch(/\[results\.length,\s*limit,\s*filtersOpen,\s*scrollRootRef\]/);
+    expect(dock).toMatch(/\[mainSorted\.length,\s*limit,\s*filtersOpen,\s*scrollRootRef\]/);
+    // Recent-search dropdown is anchored below the controls block (not inside the search field),
+    // so it never overlays the Filters/Sort row; closing it cannot shift controls under the pointer.
+    expect(css).toMatch(/\.dp-search-wrap\s*\{\s*position:\s*static/);
+    expect(css).toMatch(/\.wb-dock-picker \.dp-controls\s*\{[^}]*position:\s*relative/);
+    expect(css).toMatch(/\.dp-recents\s*\{[^}]*position:\s*absolute[^}]*top:\s*calc\(100% \+ 2px\)/s);
   });
 
   it('renders title-less decorative game icons for picker chips, badges and status text', () => {

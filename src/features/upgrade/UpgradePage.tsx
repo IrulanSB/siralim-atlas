@@ -66,6 +66,7 @@ import {
   type UpgradeDiffField,
   type UpgradeDiffView,
 } from './upgradeDiff';
+import { UpgradeImpact, UpgradeReachedSnapshot } from './UpgradeImpact';
 import './upgrade.css';
 
 /** Compress "cost is not modeled" notes into short tokens for a single muted line. */
@@ -285,15 +286,24 @@ function UpgradeWorkspace({ build }: { build: Build }) {
     };
   }, [costPopOpen]);
 
-  const defaultSelectionRaw = useMemo(() => (plan ? defaultUpgradeSelection(plan) : null), [plan]);
+  // Legality context keeps preset/default selections from pre-selecting actions that would make
+  // the applied build invalid (e.g. anointment-cap overflow when removals are excluded).
+  const selectionContext = useMemo(
+    () => (target ? { current: build, target: target.build, data, index } : undefined),
+    [target, build, data, index],
+  );
+  const defaultSelectionRaw = useMemo(
+    () => (plan ? defaultUpgradeSelection(plan, selectionContext) : null),
+    [plan, selectionContext],
+  );
   const effectiveRawSelection = rawSelected === undefined ? defaultSelectionRaw : rawSelected;
   const selection = useMemo(
     () => (plan ? resolveUpgradeSelection(plan, effectiveRawSelection) : null),
     [plan, effectiveRawSelection],
   );
   const activePreset = useMemo(
-    () => (plan ? upgradePresetForSelection(plan, effectiveRawSelection) : null),
-    [plan, effectiveRawSelection],
+    () => (plan ? upgradePresetForSelection(plan, effectiveRawSelection, selectionContext) : null),
+    [plan, effectiveRawSelection, selectionContext],
   );
   const preview = useMemo(() => {
     if (!plan || !target || !selection) return null;
@@ -463,7 +473,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
 
   const applyPreset = (preset: UpgradePresetId) => {
     if (!plan) return;
-    setRawSelected(upgradePresetSelection(plan, preset));
+    setRawSelected(upgradePresetSelection(plan, preset, selectionContext));
     setApplyErrors([]);
   };
 
@@ -1187,6 +1197,7 @@ function UpgradeWorkspace({ build }: { build: Build }) {
                       </div>
                     </div>
                   </div>
+                  <UpgradeReachedSnapshot build={build} data={data} index={index} />
                   <div className="up-reached-actions" role="group" aria-label="Next steps">
                     {reachedActions.map((action) => (
                       action.to ? (
@@ -1261,6 +1272,20 @@ function UpgradeWorkspace({ build }: { build: Build }) {
 
               {showPlan && plan && selection && (
                 <>
+                  {diff && target && (
+                    <UpgradeImpact
+                      build={build}
+                      previewBuild={preview?.ok ? preview.build : build}
+                      targetBuild={target.build}
+                      data={data}
+                      index={index}
+                      diff={diff}
+                      selectedCount={selectedCount}
+                      totalCount={totalCount}
+                      slotFilter={slotFilter}
+                      onSelectSlot={setSlotFilter}
+                    />
+                  )}
                   {diff && (
                     <section className="up-diff obs-panel" aria-label="Before and after diff" data-testid="upgrade-diff">
                       <div className="up-section-head">

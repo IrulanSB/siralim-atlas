@@ -179,14 +179,15 @@ describe('doesNotStack trait propagation and deduplication', () => {
     expect(dSelf.allies[0].traitNames).toEqual(['Divine Form']);
     expect(dSelf.allies[0].traitModels.filter((m) => m.traitId === id)).toHaveLength(1);
     expect(traitPassiveCount(dSelf, id)).toBe(1);
-    expect(dSelf.allies[0].stats.intelligence).toBe(960); // level 100 * 16 * 0.30 = 480, +100% once = 960
+    // v4.2 default baseline personality is optimal: level 100 * 16 * 0.40 = 640, +100% once = 1280.
+    expect(dSelf.allies[0].stats.intelligence).toBe(1280);
 
     const sixSelfFused = fusedParty('Draco Chimera', 'Draco Chimera');
     // Clone the self-fused slot across all six slots.
     sixSelfFused.party = sixSelfFused.party.map((slot) => ({ ...slot, fusionId: creature('Draco Chimera').id }));
     const dSixSelf = deriveParty(sixSelfFused, data, index, { ...dummyOpts, horizon: 1 });
     expect(traitPassiveCount(dSixSelf, id)).toBe(1);
-    expect(dSixSelf.allies.every((a) => a.stats.intelligence === 960)).toBe(true);
+    expect(dSixSelf.allies.every((a) => a.stats.intelligence === 1280)).toBe(true);
   });
 
   it('keeps non-doesNotStack team-wide traits stacking (Triple Suns and a synthetic stat trait)', () => {

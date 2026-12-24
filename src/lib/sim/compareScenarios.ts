@@ -461,6 +461,10 @@ export interface SuggestCompareScenariosArgs {
   currentFirst?: boolean;
   /** Optional explicit build context; when present the context-aware picker chooses the library pick. */
   context?: BuildContextInput;
+  /** Optional party acquisition depth fallback when no tested RD signal exists (real nearest realm pack). */
+  fallbackRd?: number | null;
+  /** v4.2 real-default mode: omit the Training Dummy baseline when a real library scenario pick exists. */
+  omitDummy?: boolean;
 }
 
 interface GateTriggerInfo {
@@ -632,6 +636,9 @@ export function suggestCompareScenarios(args: SuggestCompareScenariosArgs): Comp
   const targetPicks = Math.max(1, Math.min(maxPicks, Math.floor(args.targetPicks ?? COMPARE_TARGET_SCENARIO_PICKS)));
   const gateDifficulty = clampGateDifficulty(args.gateDifficulty ?? DEFAULT_GATE_DIFFICULTY);
   const currentFirst = args.currentFirst === true;
+  const fallbackRd = typeof args.fallbackRd === 'number' && Number.isFinite(args.fallbackRd) && args.fallbackRd > 0
+    ? Math.round(args.fallbackRd)
+    : null;
   const defs = getCompareScenarioLibrary(data);
   const notes: string[] = [];
   const picks: CompareScenarioSuggestionPick[] = [];
@@ -729,12 +736,15 @@ export function suggestCompareScenarios(args: SuggestCompareScenariosArgs): Comp
       }
       if (!chosen) {
         if (testedRds.length === 0) {
-          const pack = defaultMidgamePack(defs);
+          const partyPack = fallbackRd != null ? pickNearestRealmPack(defs, fallbackRd) : null;
+          const pack = partyPack ?? defaultMidgamePack(defs);
           if (pack) {
             chosen = {
               def: pack,
               reasons: [
-                `${DEFAULT_MIDGAME_PACK_LABEL} → ${pack.name} (RD ${pack.realmDepth ?? 64}; representative pack, roster metadata only).`,
+                partyPack
+                  ? `Nearest real realm pack to party acquisition RD ${fallbackRd} → ${pack.name} (RD ${pack.realmDepth ?? '—'}; real scenario library content).`
+                  : `${DEFAULT_MIDGAME_PACK_LABEL} → ${pack.name} (RD ${pack.realmDepth ?? 64}; representative pack, roster metadata only).`,
               ],
             };
           }
@@ -781,7 +791,9 @@ export function suggestCompareScenarios(args: SuggestCompareScenariosArgs): Comp
       currentClass.identity ?? undefined,
     );
   }
-  add({ kind: 'dummy' }, ['Always included baseline — no enemy turns; measures raw damage, kill speed, consistency and party Speed.']);
+  if (!args.omitDummy || !libraryPick) {
+    add({ kind: 'dummy' }, ['Included baseline — no enemy turns; measures raw damage, kill speed, consistency and party Speed.']);
+  }
   add({ kind: 'enemy-attack' }, ['Always included benchmark — deterministic real-creature enemies that act and attack/cast; tests survival, control and clear reliability.']);
   if (libraryPick) {
     if (currentFirst && currentUsable && currentClass.identity === libraryIdentity) {
@@ -915,6 +927,10 @@ export interface ResolveCompareScenarioPlanArgs {
   signals?: CompareBuildSignal[];
   currentFirst?: boolean;
   maxPicks?: number;
+  /** Optional party acquisition depth fallback for auto library pick when no tested RD exists. */
+  fallbackRd?: number | null;
+  /** v4.2 real-default mode: omit the Training Dummy baseline when a real library scenario pick exists. */
+  omitDummy?: boolean;
 }
 
 function cloneOptions(options: SimOptions): SimOptions {
@@ -1189,6 +1205,8 @@ export function resolveCompareScenarioPlan(args: ResolveCompareScenarioPlanArgs)
       maxPicks,
       gateDifficulty,
       currentFirst: args.currentFirst,
+      fallbackRd: args.fallbackRd ?? null,
+      omitDummy: args.omitDummy,
     });
     specs = suggestion.picks.map((p) => p.spec);
     reasonsByKey = new Map(suggestion.picks.map((p) => [p.key, p.reasons]));

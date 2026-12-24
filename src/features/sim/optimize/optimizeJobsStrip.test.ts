@@ -108,6 +108,18 @@ describe('OptimizeJobsStrip compact layout', () => {
     expect(html).toContain('Dismiss notification');
   });
 
+  it('keeps the active strip phase truthful when a variant reports Done before the job is terminal', () => {
+    const jobs: OptimizeJob[] = [
+      job({
+        id: 'active', buildName: 'Active Build', status: 'running', startedAt: 1000,
+        progress: { phase: 'Done', pct: 100, detail: '2440 builds evaluated' },
+      }),
+    ];
+    const html = renderStrip(stripProps({ jobs, activeJobId: 'active' }));
+    expect(html).toContain('Merging variant results');
+    expect(html).not.toContain('>Done<');
+  });
+
   it('renders the first terminal state when no job is active or queued', () => {
     const jobs: OptimizeJob[] = [
       job({ id: 'done', buildName: 'Ready Build', buildId: 'build-9', status: 'done', finishedAt: 2000 }),

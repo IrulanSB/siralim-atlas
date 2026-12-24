@@ -24,8 +24,11 @@ import {
 } from './plan';
 import { buildReplayOutcome, replayTruncationMessage } from './outcome';
 import { InfoTip } from '../../../components/InfoTip';
+import { GlossaryText } from '../../../components/GlossaryText';
+import { describeInstability, resolveInstabilityMetadata } from '../../../lib/sim/instability';
 import { ReplayStage } from './ReplayStage';
 import { ReplayControls } from './ReplayControls';
+import { ReplayInsights } from './ReplayInsights';
 import './replay.css';
 
 /** Shared inputs for replay surfaces: trace-only or a full SimResult for RNG modes. */
@@ -34,8 +37,8 @@ export interface ReplaySource {
   trace?: SimTrace | null;
   /** Full `evaluateBuild` result: supplies Expected/Best/Worst traces + assumptions/coverage. */
   result?: SimResult | null;
-  /** Optional resolved scenario (dummy detection for the outcome banner). */
-  resolved?: Pick<ResolvedScenario, 'kind' | 'objective'> | null;
+  /** Optional resolved scenario (dummy detection / instability label for the outcome banner). */
+  resolved?: (Pick<ResolvedScenario, 'kind' | 'objective'> & Partial<Pick<ResolvedScenario, 'instability'>>) | null;
   /**
    * Load a higher-cap full trace on demand ("Load full log"). The host
    * re-evaluates the same run with `traceLimit: SIM_TRACE_FULL_MAX_EVENTS`;
@@ -67,6 +70,8 @@ export interface ReplayPanelProps extends ReplaySource {
   initialSpeed?: ReplaySpeed;
   className?: string;
   compact?: boolean;
+  /** Render the Instability chip in the panel header (hide when the host already shows it). */
+  showInstability?: boolean;
   /** Fired whenever the visible beat changes (for a host timeline cursor). */
   onEventChange?: (beatIndex: number, seq: number) => void;
 }
@@ -119,6 +124,7 @@ export function ReplayPanel({
   initialSpeed,
   className = '',
   compact = false,
+  showInstability = true,
   onEventChange,
 }: ReplayPanelProps) {
   const hintId = useId();
@@ -359,6 +365,7 @@ export function ReplayPanel({
 
   const showRng = showRngSwitch ?? Boolean(result);
   const showAssumptionBlock = showAssumptions ?? false;
+  const instabilityLevel = effectiveResult?.options.instability ?? resolved?.instability?.level ?? 0;
   const cov = coverageCounts(effectiveResult);
   const heading = title === undefined ? 'Battle replay' : title;
   const regionLabel = typeof heading === 'string' && heading ? `${heading} — simulated sequence` : 'Simulated battle replay';
@@ -404,6 +411,19 @@ export function ReplayPanel({
               Simulated
               <span className="sr-only"> — deterministic output from the combat simulator.</span>
             </span>
+            {showInstability && instabilityLevel > 0 && (() => {
+              const meta = resolveInstabilityMetadata(instabilityLevel);
+              return (
+                <InfoTip
+                  plain
+                  content={`${describeInstability(instabilityLevel)}. ${meta.summary}`}
+                  label="Realm Instability details"
+                  triggerClassName="replay-instability-chip"
+                >
+                  Instability {instabilityLevel} · ~{meta.fusionChancePct}% fusion (approx) · {meta.extraRealmProperties} props not simulated
+                </InfoTip>
+              );
+            })()}
             {subtitle && <span className="replay-subtitle">{subtitle}</span>}
           </div>
         </div>
@@ -535,11 +555,12 @@ export function ReplayPanel({
             onRestart={restart}
             onSpeedChange={changeSpeed}
           />
+          <ReplayInsights plan={plan} />
           <footer className="replay-foot">
             <div className="replay-foot-now">
               <span className={`replay-kind-chip is-${currentBeat?.tone ?? 'neutral'}`}>{currentBeat?.kind ?? 'event'}</span>
               {currentBeat?.source && <span className="replay-source">Source: {currentBeat.source}</span>}
-              {currentBeat?.note && !currentBeatIsCausal && <span className="replay-source">Note: {currentBeat.note}</span>}
+              {currentBeat?.note && !currentBeatIsCausal && <span className="replay-source">Note: <GlossaryText text={currentBeat.note} /></span>}
               {plan.approxCount > 0 && (
                 <span className="replay-approx-summary">
                   <i aria-hidden="true" /> {plan.approxCount} approx

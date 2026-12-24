@@ -128,10 +128,17 @@ describe('Codex Scenarios helpers', () => {
     const c = scenario({ id: 'scenario:c', name: 'Gamma', realmDepth: null, category: 'gate' });
     expect([a, b, c].sort((x, y) => compareScenarioSort(x, y, 'name')).map((x) => x.name))
       .toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect([a, b, c].sort((x, y) => compareScenarioSort(x, y, 'name-desc')).map((x) => x.name))
+      .toEqual(['Gamma', 'Beta', 'Alpha']);
     expect([a, b, c].sort((x, y) => compareScenarioSort(x, y, 'depth')).map((x) => x.name))
       .toEqual(['Beta', 'Alpha', 'Gamma']);
+    // Missing depth sorts last in both directions.
+    expect([a, b, c].sort((x, y) => compareScenarioSort(x, y, 'depth-desc')).map((x) => x.name))
+      .toEqual(['Alpha', 'Beta', 'Gamma']);
     expect([a, b, c].sort((x, y) => compareScenarioSort(x, y, 'category')).map((x) => x.name))
       .toEqual(['Beta', 'Alpha', 'Gamma']);
+    expect([a, b, c].sort((x, y) => compareScenarioSort(x, y, 'category-desc')).map((x) => x.name))
+      .toEqual(['Gamma', 'Alpha', 'Beta']);
   });
 
   it('resolves enemy creature and fusion names from ids without guessing', () => {

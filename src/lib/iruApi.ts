@@ -14,7 +14,11 @@
  *   cleared by Settings → Data tools). `refresh` bypasses the local cache.
  * - Config is fetched once per session from `api-config.json` (relative to BASE_URL).
  */
-import type { Build, SharedBuildEvidence, SharedBuildRevision } from './types';
+import type {
+  ArtifactPlan, Build, DataIndexes, GemPlan, NetherPlan, PartySlot, SharedBuildEvidence,
+  SharedBuildExtras, SharedBuildReactions, SharedBuildRecord, SharedBuildRevision,
+} from './types';
+import { stageFilterFor } from './sharedBuilds';
 
 export const IRU_API_CONFIG_FILE = 'api-config.json';
 export const DEFAULT_IRU_API_TIMEOUT_MS = 3000;
@@ -779,6 +783,13 @@ export function invalidateAtlasPendingCache(storage: CacheStorage | null = defau
   }
 }
 
+/** Drops one cached public submission detail (by id or slug) after an owner mutation. */
+export function invalidateAtlasSubmissionCache(id: string, options: IruApiRequestOptions = {}): void {
+  const key = typeof id === 'string' ? id.trim() : '';
+  if (!key) return;
+  removeCache(iruSubmissionCacheKey(key), options);
+}
+
 export function iruSubmissionCacheKey(id: string): string {
   return `${IRU_SUBMISSION_CACHE_PREFIX}${id}`;
 }
@@ -1141,6 +1152,22 @@ export function normalizeBackendSubmission(raw: unknown): AtlasSubmissionDetail 
   if (turnOrder) meta.turnOrder = turnOrder;
   if (macros) meta.macros = macros;
   if (statPriorities) meta.statPriorities = statPriorities;
+  const extraTextKeys = [
+    'whenToUse', 'mandatory', 'gate', 'weakness', 'matchups', 'anointNotes', 'relicNotes',
+    'changelog', 'specName',
+  ] as const;
+  for (const key of extraTextKeys) {
+    const value = firstNonEmptyString(metaSrc[key], contentSrc[key], src[key]);
+    if (value) meta[key] = value;
+  }
+  const warnings = cleanStringList(metaSrc.contentWarnings ?? src.contentWarnings, 10);
+  if (warnings.length > 0) meta.contentWarnings = warnings;
+  const experimentalRaw = metaSrc.experimental ?? src.experimental ?? contentSrc.experimental;
+  if (typeof experimentalRaw === 'boolean') meta.experimental = experimentalRaw;
+  for (const key of ['plannerUrl', 'sourceUrl'] as const) {
+    const value = firstNonEmptyString(metaSrc[key], src[key], contentSrc[key]);
+    if (value) meta[key] = value;
+  }
   if (tags.length > 0) meta.tags = tags;
   if (realmDepth != null) meta.realmDepth = realmDepth;
   if (supersedes) meta.supersedes = supersedes;
@@ -1409,6 +1436,9 @@ export async function fetchAtlasVote(
 
 /**
  * Fetches the bounded pending-submission list with votes and safe previews.
+ * On the backend-native Worker (`capturedAt` present), the truthful `declined` and
+ * `needs_changes` public status feeds are merged in too, each row keeping its own `status`
+ * so callers can bucket them without ever showing declined rows under In review.
  * Local 1h cache is used unless `refresh` is set. Backend disabled / failure → null.
  */
 export async function fetchAtlasPending(options: FetchPendingOptions = {}): Promise<AtlasPendingResult | null> {
@@ -1430,8 +1460,20 @@ export async function fetchAtlasPending(options: FetchPendingOptions = {}): Prom
   const repo = typeof response.body.repo === 'string' && response.body.repo.trim()
     ? response.body.repo.trim()
     : DEFAULT_ATLAS_REPO;
+  const combinedRaw: unknown[] = [...rawPending];
+  if (typeof response.body.capturedAt === 'string') {
+    // Backend-native D1 queue: add the other public status buckets for category tabs.
+    const [declinedRes, needsChangesRes] = await Promise.all([
+      requestJson(atlasSubmissionsUrl(base, 'declined'), options).catch(() => null),
+      requestJson(atlasSubmissionsUrl(base, 'needs_changes'), options).catch(() => null),
+    ]);
+    for (const extra of [declinedRes, needsChangesRes]) {
+      if (!extra || !extra.ok || !isRecord(extra.body) || extra.body.ok === false) continue;
+      if (Array.isArray(extra.body.submissions)) combinedRaw.push(...extra.body.submissions);
+    }
+  }
   const result: AtlasPendingResult = {
-    pending: normalizePendingList(rawPending, repo),
+    pending: normalizePendingList(combinedRaw, repo),
     generatedAt: typeof response.body.generatedAt === 'string' ? response.body.generatedAt : '',
     stale: response.body.stale === true,
     cached: response.body.cached === true,
@@ -1689,17 +1731,23 @@ export async function fetchAtlasVotesByIds(
   return null;
 }
 
+export type AtlasPublicFeedStatus = 'approved' | 'in_review' | 'pending' | 'declined' | 'needs_changes';
+
 /**
- * Fetches approved submission summaries (status + votes) via
- * GET /v1/atlas/submissions?status=approved. Used as fallback when the ids votes endpoint
- * is unavailable. Backend disabled / failure → null.
+ * Fetches a truthful status-filtered public feed via
+ * GET /v1/atlas/submissions?status=…:
+ * - approved: full published builds (slug/build/votes/evidence/reviewer fields)
+ * - in_review (or pending): preview-only pending + in_review rows (same shape as pending feed)
+ * - declined / needs_changes: public rows for that status only (never mixed with in_review)
+ * Backend disabled / failure → null.
  */
-export async function fetchAtlasApprovedSubmissions(
+export async function fetchAtlasSubmissionFeed(
+  status: AtlasPublicFeedStatus,
   options: IruApiRequestOptions = {},
 ): Promise<AtlasSubmissionDetail[] | null> {
   const base = await resolveBaseUrl(options);
   if (!base) return null;
-  const response = await requestJson(atlasSubmissionsUrl(base, 'approved'), options);
+  const response = await requestJson(atlasSubmissionsUrl(base, status), options);
   if (!response || !response.ok || !isRecord(response.body) || response.body.ok === false) return null;
   const rawList = Array.isArray(response.body.submissions)
     ? response.body.submissions
@@ -1713,6 +1761,421 @@ export async function fetchAtlasApprovedSubmissions(
   for (const item of rawList) {
     const detail = normalizeBackendSubmission(item);
     if (detail) out.push(detail);
+  }
+  return out;
+}
+
+/**
+ * Fetches approved submission details (status + votes + full build) via
+ * GET /v1/atlas/submissions?status=approved. Backend disabled / failure → null.
+ */
+export async function fetchAtlasApprovedSubmissions(
+  options: IruApiRequestOptions = {},
+): Promise<AtlasSubmissionDetail[] | null> {
+  return fetchAtlasSubmissionFeed('approved', options);
+}
+
+// ---------------------------------------------------------------------------
+// Live approved Shared builds (Worker-driven publication, no static shard edit)
+// ---------------------------------------------------------------------------
+
+export interface SharedBuildMappingOptions {
+  /** Optional app data indexes used to resolve specialization display names. */
+  index?: Pick<DataIndexes, 'specById'> | null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return isRecord(value) ? value : null;
+}
+
+function trimmedOrEmpty(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function finiteNumberOrNull(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value.trim()))) return Number(value.trim());
+  return null;
+}
+
+function cleanStage(value: unknown): SharedBuildRecord['stage'] {
+  const text = trimmedOrEmpty(value);
+  return text === 'story' || text === 'post-story' || text === 'gotg' || text === 'guilds' ? text : 'unknown';
+}
+
+function stringArray(value: unknown, max: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    const text = trimmedOrEmpty(item);
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    out.push(text);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+function sanitizeArtifactPlan(raw: unknown): ArtifactPlan {
+  const src = asRecord(raw) ?? {};
+  const stringOrNull = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  const slots = (value: unknown, count: number): (string | null)[] => {
+    const arr = Array.isArray(value) ? value : [];
+    return Array.from({ length: count }, (_, i) => stringOrNull(arr[i]));
+  };
+  const tier = finiteNumberOrNull(src.tier);
+  return {
+    typeId: stringOrNull(src.typeId),
+    tier: tier != null && tier >= 1 ? Math.min(Math.floor(tier), 50) : 1,
+    extraUpgrade: src.extraUpgrade === true,
+    statSlots: slots(src.statSlots, 3),
+    trickSlots: slots(src.trickSlots, 2),
+    spellSlotId: stringOrNull(src.spellSlotId),
+  };
+}
+
+function sanitizeNetherPlan(raw: unknown): NetherPlan {
+  const src = asRecord(raw) ?? {};
+  const stringOrNull = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  const slots = (value: unknown): (string | null)[] => {
+    const arr = Array.isArray(value) ? value : [];
+    return Array.from({ length: 3 }, (_, i) => stringOrNull(arr[i]));
+  };
+  const rarity = finiteNumberOrNull(src.rarity);
+  const extraGemSlots = finiteNumberOrNull(src.extraGemSlots);
+  return {
+    enabled: src.enabled === true,
+    rarity: rarity != null && rarity >= 0 ? Math.floor(rarity) : 0,
+    traitIds: slots(src.traitIds),
+    spellIds: slots(src.spellIds),
+    extraGemSlots: extraGemSlots != null && extraGemSlots >= 0 ? Math.min(Math.floor(extraGemSlots), 6) : 0,
+    note: typeof src.note === 'string' ? src.note : '',
+  };
+}
+
+function sanitizeGems(raw: unknown): GemPlan[] {
+  const arr = Array.isArray(raw) ? raw : [];
+  const gems: GemPlan[] = [];
+  for (let i = 0; i < Math.max(3, Math.min(arr.length, 6)); i += 1) {
+    const src = asRecord(arr[i]) ?? {};
+    const tier = finiteNumberOrNull(src.tier);
+    const props = Array.isArray(src.propertyIds) ? src.propertyIds : [];
+    gems.push({
+      spellId: typeof src.spellId === 'string' && src.spellId.trim() ? src.spellId.trim() : null,
+      tier: tier != null && tier >= 1 ? Math.min(Math.floor(tier), 15) : 1,
+      propertyIds: Array.from({ length: 3 }, (_, j) => (
+        typeof props[j] === 'string' && props[j].trim() ? (props[j] as string).trim() : null
+      )),
+    });
+  }
+  return gems;
+}
+
+function sanitizePartySlot(raw: unknown, index: number): PartySlot {
+  const src = asRecord(raw) ?? {};
+  const stringOrNull = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
+  return {
+    id: trimmedOrEmpty(src.id) || `slot_${index + 1}`,
+    creatureId: stringOrNull(src.creatureId),
+    fusionId: stringOrNull(src.fusionId),
+    artifact: sanitizeArtifactPlan(src.artifact),
+    artifactTraitId: stringOrNull(src.artifactTraitId),
+    nether: sanitizeNetherPlan(src.nether),
+    gems: sanitizeGems(src.gems),
+    notes: typeof src.notes === 'string' ? src.notes : '',
+  };
+}
+
+/** Normalizes a backend build to the canonical Build shape so live records render safely. */
+export function sanitizeLiveBuild(
+  raw: Build | Record<string, unknown>,
+  detail: Pick<AtlasSubmissionDetail, 'id' | 'createdAt' | 'updatedAt' | 'meta'>,
+  slug: string,
+  buildName: string,
+  approvedAt: string,
+): Build {
+  const src = asRecord(raw) ?? {};
+  const partyRaw = Array.isArray(src.party) ? src.party.slice(0, 6) : [];
+  const party = partyRaw.map((slot, i) => sanitizePartySlot(slot, i));
+  const relicPlans = Array.isArray(src.relics)
+    ? src.relics.filter(isRecord).slice(0, 12).map((relic, i) => ({
+      id: trimmedOrEmpty(relic.id) || `relic_${i + 1}`,
+      relicId: typeof relic.relicId === 'string' && relic.relicId.trim() ? relic.relicId.trim() : null,
+      bearer: typeof relic.bearer === 'number' && Number.isFinite(relic.bearer) ? Math.max(0, Math.floor(relic.bearer)) : null,
+      rank: typeof relic.rank === 'number' && Number.isFinite(relic.rank) && relic.rank >= 1 ? Math.floor(relic.rank) : 1,
+    }))
+    : [];
+  const numberMap = (value: unknown): Record<string, number> => {
+    const out: Record<string, number> = {};
+    if (!isRecord(value)) return out;
+    for (const [key, rawValue] of Object.entries(value)) {
+      if (typeof rawValue === 'number' && Number.isFinite(rawValue)) out[key] = rawValue;
+    }
+    return out;
+  };
+  const perkOrder = Array.isArray(src.perkOrder)
+    ? src.perkOrder.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).slice(0, 64)
+    : undefined;
+  const dataVersion = trimmedOrEmpty(src.dataVersion) || trimmedOrEmpty(detail.meta?.era) || 'live';
+  return {
+    id: trimmedOrEmpty(src.id) || detail.id,
+    name: trimmedOrEmpty(src.name) || buildName || slug,
+    createdAt: trimmedOrEmpty(src.createdAt) || detail.createdAt || approvedAt || new Date(0).toISOString(),
+    updatedAt: trimmedOrEmpty(src.updatedAt) || detail.updatedAt || approvedAt || new Date(0).toISOString(),
+    dataVersion,
+    notes: typeof src.notes === 'string' ? src.notes : '',
+    specializationId: typeof src.specializationId === 'string' && src.specializationId.trim()
+      ? src.specializationId.trim()
+      : null,
+    party,
+    perkRanks: numberMap(src.perkRanks),
+    ...(perkOrder ? { perkOrder } : {}),
+    anointments: stringArray(src.anointments, 12),
+    ascensionAllSpecs: src.ascensionAllSpecs === true,
+    relics: relicPlans,
+    cardTargets: numberMap(src.cardTargets),
+    guildTargets: numberMap(src.guildTargets),
+  };
+}
+
+function liveSharedExtras(build: Build): SharedBuildExtras {
+  let fusionCount = 0;
+  let anointmentCount = Array.isArray(build.anointments) ? build.anointments.length : 0;
+  let relicCount = 0;
+  let netherTraitCount = 0;
+  let artifactTraitCount = 0;
+  let creatureCount = 0;
+  for (const slot of build.party) {
+    if (slot.creatureId) creatureCount += 1;
+    if (slot.fusionId) fusionCount += 1;
+    if (slot.artifactTraitId) artifactTraitCount += 1;
+    if (slot.nether.enabled) {
+      netherTraitCount += slot.nether.traitIds.filter((id) => typeof id === 'string' && id.length > 0).length;
+    }
+  }
+  relicCount = build.relics.filter((relic) => !!relic.relicId).length;
+  return {
+    fusionCount,
+    anointmentCount,
+    relicCount,
+    netherTraitCount,
+    artifactTraitCount,
+    creatureCount,
+    missing: [],
+  };
+}
+
+/**
+ * Maps a backend submission detail (from the approved feed, or any status feed with a build)
+ * into the SharedBuildRecord shape used by the Shared builds UI. Returns null when the
+ * submission has no readable build. All text stays plain data — the UI renders it as text.
+ */
+export function sharedRecordFromSubmission(
+  detail: AtlasSubmissionDetail,
+  options: SharedBuildMappingOptions = {},
+): SharedBuildRecord | null {
+  if (!detail || typeof detail.id !== 'string' || !detail.id.trim()) return null;
+  const rawBuild = asRecord(detail.build);
+  if (!rawBuild || !Array.isArray(rawBuild.party) || rawBuild.party.length === 0) return null;
+  const meta = asRecord(detail.meta) ?? {};
+  const preview = asRecord(detail.preview) ?? {};
+  const commentary = asRecord(preview.commentary) ?? {};
+  const slugRaw = trimmedOrEmpty(detail.slug);
+  const slug = slugRaw || detail.id.trim();
+  const title =
+    firstNonEmptyString(meta.title, preview.title, preview.name, rawBuild.name) ?? 'Shared build';
+  const credit =
+    firstNonEmptyString(meta.credit, preview.credit, preview.author) ?? 'Unknown submitter';
+  const specId = typeof rawBuild.specializationId === 'string' && rawBuild.specializationId.trim()
+    ? rawBuild.specializationId.trim()
+    : null;
+  const specName =
+    (specId && options.index?.specById.get(specId)?.name)
+    || firstNonEmptyString(meta.specName, preview.specName)
+    || null;
+  const stage = cleanStage(meta.era ?? preview.stage ?? meta.stage);
+  const rd = finiteNumberOrNull(meta.realmDepth ?? meta.rd ?? preview.rd);
+  const tags = stringArray(meta.tags ?? preview.tags, 8);
+  const experimental = meta.experimental === true || preview.experimental === true;
+  const description = firstNonEmptyString(meta.summary, preview.summary, preview.description) ?? '';
+  const setup = firstNonEmptyString(meta.strategy, preview.strategy) ?? '';
+  const approvedAt =
+    firstNonEmptyString(detail.approvedAt, detail.updatedAt, detail.createdAt) ?? '';
+  const reviewedAt =
+    firstNonEmptyString(detail.reviewedAt, detail.approvedAt, detail.updatedAt, detail.createdAt) ?? '';
+  const reviewer = firstNonEmptyString(detail.reviewer) ?? 'Owner';
+  const revisionNumber = finiteNumberOrNull(detail.publishedRevision ?? detail.revision) ?? 1;
+  const buildName = `${specName || 'Any spec'} — ${title}`;
+  const build = sanitizeLiveBuild(rawBuild, detail, slug, buildName, approvedAt);
+
+  const commentaryText = (key: string): string | undefined => {
+    const direct = trimmedOrEmpty(meta[key]);
+    if (direct) return direct;
+    const fromPreview = commentary[key];
+    if (typeof fromPreview === 'string' && fromPreview.trim()) return fromPreview.trim();
+    if (Array.isArray(fromPreview)) {
+      const joined = fromPreview
+        .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        .join('\n')
+        .trim();
+      if (joined) return joined;
+    }
+    return undefined;
+  };
+  const warningsSource = Array.isArray(meta.contentWarnings)
+    ? meta.contentWarnings
+    : Array.isArray(commentary.contentWarnings)
+      ? commentary.contentWarnings
+      : [];
+  const contentWarnings = stringArray(warningsSource, 10);
+  const sourceUrl = trimmedOrEmpty(meta.sourceUrl) || undefined;
+  const plannerUrl = trimmedOrEmpty(meta.plannerUrl) || undefined;
+
+  const votes = detail.votes;
+  const reactions: SharedBuildReactions | undefined = votes && !votes.error
+    ? {
+      up: votes.up,
+      down: votes.down,
+      heart: votes.heart,
+      laugh: votes.laugh,
+      hooray: votes.hooray,
+      confused: votes.confused,
+      rocket: votes.rocket,
+      eyes: votes.eyes,
+      total: votes.total,
+      net: votes.net,
+      capturedAt: votes.capturedAt || approvedAt,
+    }
+    : undefined;
+
+  const evidenceRaw = asRecord(detail.evidence);
+  const evidence = evidenceRaw
+    && asRecord(evidenceRaw.dummy)
+    && asRecord(evidenceRaw.enemy)
+    && asRecord(evidenceRaw.coverage)
+    ? (evidenceRaw as unknown as SharedBuildEvidence)
+    : undefined;
+
+  const issueNumberRaw = meta.issueNumber;
+  const issueNumber =
+    typeof issueNumberRaw === 'number' && Number.isInteger(issueNumberRaw) && issueNumberRaw > 0
+      ? issueNumberRaw
+      : undefined;
+
+  const optional: Partial<SharedBuildRecord> = {};
+  const whenToUse = commentaryText('whenToUse');
+  if (whenToUse) optional.whenToUse = whenToUse;
+  const mandatory = commentaryText('mandatory');
+  if (mandatory) optional.mandatory = mandatory;
+  const gate = commentaryText('gate');
+  if (gate) optional.gate = gate;
+  const weakness = commentaryText('weakness');
+  if (weakness) optional.weakness = weakness;
+  const anointNotes = commentaryText('anointNotes');
+  if (anointNotes) optional.anointNotes = anointNotes;
+  const relicNotes = commentaryText('relicNotes');
+  if (relicNotes) optional.relicNotes = relicNotes;
+  const turnOrder = commentaryText('turnOrder');
+  if (turnOrder) optional.turnOrder = turnOrder;
+  const macros = commentaryText('macros');
+  if (macros) optional.macros = macros;
+  const statPriorities = commentaryText('statPriorities');
+  if (statPriorities) optional.statPriorities = statPriorities;
+  const matchups = commentaryText('matchups');
+  if (matchups) optional.matchups = matchups;
+  const changelog = commentaryText('changelog');
+  if (changelog) optional.changelog = changelog;
+  if (contentWarnings.length > 0) optional.contentWarnings = contentWarnings;
+  if (detail.reviewerNote) optional.reviewerNote = detail.reviewerNote;
+  if (issueNumber !== undefined) optional.issueNumber = issueNumber;
+  if (evidence) optional.evidence = evidence;
+  if (reactions) optional.reactions = reactions;
+  if (detail.supersedes) optional.supersedes = detail.supersedes;
+  if (Array.isArray(detail.revisionHistory) && detail.revisionHistory.length > 0) {
+    optional.revisionHistory = detail.revisionHistory;
+  }
+  if (sourceUrl) optional.sourceUrl = sourceUrl;
+  if (plannerUrl) optional.plannerUrl = plannerUrl;
+
+  return {
+    id: `shared:${slug}`,
+    slug,
+    submissionId: detail.id.trim(),
+    name: title,
+    buildName,
+    specId,
+    specName,
+    anySpec: specId === null,
+    stage,
+    stageLabel: stageFilterFor(stage).label,
+    rd,
+    experimental,
+    tags,
+    author: credit,
+    credit,
+    description,
+    setup,
+    ...optional,
+    reviewer,
+    reviewedAt,
+    approvedAt,
+    publishedRevision: revisionNumber > 0 ? Math.floor(revisionNumber) : 1,
+    provenanceNote: 'Published live from the iru-api review queue.',
+    build,
+    extras: liveSharedExtras(build),
+  };
+}
+
+/**
+ * Merges live published records ahead of the bundled static shard seeds, deduping by
+ * submission id, slug and record id. Live records are sorted newest-approved first so
+ * ordering stays stable; seed order is preserved for fallback records.
+ */
+export function mergeSharedBuilds(
+  seedRecords: readonly SharedBuildRecord[] | null | undefined,
+  liveRecords: readonly SharedBuildRecord[] | null | undefined,
+): SharedBuildRecord[] {
+  const out: SharedBuildRecord[] = [];
+  const seen = new Set<string>();
+  const add = (records: readonly SharedBuildRecord[] | null | undefined) => {
+    for (const rec of records ?? []) {
+      if (!rec || typeof rec !== 'object') continue;
+      const keys = [rec.submissionId, rec.slug, rec.id]
+        .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+        .map((value) => value.trim().toLowerCase());
+      if (keys.length === 0 || keys.some((key) => seen.has(key))) continue;
+      for (const key of keys) seen.add(key);
+      out.push(rec);
+    }
+  };
+  const sortedLive = [...(liveRecords ?? [])].sort((a, b) => (
+    (b.approvedAt || '').localeCompare(a.approvedAt || '') || a.id.localeCompare(b.id)
+  ));
+  add(sortedLive);
+  add(seedRecords);
+  return out;
+}
+
+/**
+ * Fetches live approved submissions and maps them to SharedBuildRecord[] (null when the
+ * backend is disabled/unreachable). Merge with the bundled seed list using mergeSharedBuilds.
+ */
+export async function fetchLiveSharedBuilds(
+  options: IruApiRequestOptions & SharedBuildMappingOptions = {},
+): Promise<SharedBuildRecord[] | null> {
+  const list = await fetchAtlasApprovedSubmissions(options);
+  if (!list) return null;
+  const out: SharedBuildRecord[] = [];
+  const seen = new Set<string>();
+  for (const detail of list) {
+    if (detail.status && detail.status !== 'approved') continue;
+    const record = sharedRecordFromSubmission(detail, { index: options.index });
+    if (!record) continue;
+    const key = record.slug.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(record);
   }
   return out;
 }

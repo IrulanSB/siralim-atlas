@@ -24,9 +24,9 @@ export interface PaletteScopeDef {
 }
 
 export const PALETTE_SCOPES: readonly PaletteScopeDef[] = [
-  { id: 'go', label: 'Go', hint: 'Places, build tools, actions, settings, data tools and recents' },
+  { id: 'go', label: 'Go', hint: 'Places, builds, actions, Codex entries, Codex terms and settings' },
   { id: 'builds', label: 'Builds', hint: 'Saved builds and build tools' },
-  { id: 'codex', label: 'Codex', hint: 'Creatures, traits, spells, relics, perks and statuses' },
+  { id: 'codex', label: 'Codex', hint: 'Creatures, traits, spells, relics, cards, perks, specs, scenarios and terms' },
   { id: 'actions', label: 'Actions', hint: 'Commands and build tools' },
 ];
 
@@ -41,8 +41,11 @@ export type CommandType =
   | 'traits'
   | 'spells'
   | 'relics'
+  | 'cards'
   | 'perks'
-  | 'statuses';
+  | 'specs'
+  | 'scenarios'
+  | 'terms';
 
 export type CommandGroupId = CommandType | 'recents';
 
@@ -80,7 +83,9 @@ export type LucideIconName =
   | 'sliders'
   | 'hard-drive'
   | 'chart'
-  | 'star';
+  | 'star'
+  | 'layers'
+  | 'swords';
 
 export type PaletteIcon =
   | { type: 'lucide'; name: LucideIconName }
@@ -122,6 +127,11 @@ export interface CommandIndexEntry {
   detail?: string;
   haystack: string;
   compact: string;
+  /** Precomputed normalized primary text (for instant fuzzy fallback). */
+  primaryText: string;
+  compactPrimary: string;
+  /** Word initials of the item label (e.g. "Hell Knight Bruiser" → "hkb"). */
+  initials: string;
 }
 
 export interface CommandIndex {
@@ -200,15 +210,19 @@ export const TYPE_LABELS: Record<CommandGroupId, string> = {
   traits: 'Traits',
   spells: 'Spells',
   relics: 'Relics',
+  cards: 'Cards',
   perks: 'Perks',
-  statuses: 'Statuses',
+  specs: 'Specs',
+  scenarios: 'Scenarios',
+  terms: 'Codex terms',
   recents: 'Recents',
 };
 
 const GROUP_LABELS: Record<CommandGroupId, string> = {
   ...TYPE_LABELS,
   tools: 'Build tools',
-  builds: 'Saved builds',
+  builds: 'Builds',
+  terms: 'Codex terms',
   recents: 'Recents',
 };
 
@@ -223,8 +237,11 @@ const GROUP_ICONS: Record<CommandGroupId, PaletteIcon> = {
   traits: { type: 'lucide', name: 'sparkles' },
   spells: { type: 'lucide', name: 'wand' },
   relics: { type: 'lucide', name: 'gem' },
+  cards: { type: 'lucide', name: 'layers' },
   perks: { type: 'lucide', name: 'shield' },
-  statuses: { type: 'lucide', name: 'activity' },
+  specs: { type: 'lucide', name: 'compass' },
+  scenarios: { type: 'lucide', name: 'swords' },
+  terms: { type: 'lucide', name: 'book' },
   recents: { type: 'lucide', name: 'history' },
 };
 
@@ -233,29 +250,33 @@ const GROUP_ICONS: Record<CommandGroupId, PaletteIcon> = {
  * Builds and Actions scopes override this with their own local order.
  */
 export const TAB_ORDER: readonly CommandGroupId[] = [
-  'builds', 'creatures', 'traits', 'spells', 'relics', 'perks', 'statuses',
+  'builds', 'creatures', 'traits', 'spells', 'relics', 'cards', 'perks', 'specs', 'scenarios', 'terms',
   'places', 'tools', 'actions', 'settings', 'data-tools', 'recents',
+];
+
+const CODEX_GROUPS: readonly CommandType[] = [
+  'creatures', 'traits', 'spells', 'relics', 'cards', 'perks', 'specs', 'scenarios', 'terms',
 ];
 
 const SCOPE_TAB_ORDER: Record<PaletteScope, readonly CommandGroupId[]> = {
   go: TAB_ORDER,
   builds: ['builds', 'tools'],
-  codex: ['creatures', 'traits', 'spells', 'relics', 'perks', 'statuses'],
+  codex: CODEX_GROUPS,
   actions: ['actions', 'tools'],
 };
 
 const SCOPE_QUERY_GROUPS: Record<PaletteScope, readonly CommandType[]> = {
   go: [
-    'places', 'tools', 'actions', 'settings', 'data-tools', 'builds',
-    'creatures', 'traits', 'spells', 'relics', 'perks', 'statuses',
+    'places', 'tools', 'actions', 'settings', 'data-tools', 'builds', ...CODEX_GROUPS,
   ],
   builds: ['builds', 'tools'],
-  codex: ['creatures', 'traits', 'spells', 'relics', 'perks', 'statuses'],
+  codex: CODEX_GROUPS,
   actions: ['actions', 'tools'],
 };
 
 const SCOPE_INVENTORY_GROUPS: Record<PaletteScope, readonly CommandGroupId[]> = {
-  go: ['places', 'tools', 'recents', 'actions', 'settings', 'data-tools'],
+  // Recents lead the empty Go inventory when present; quick actions stay one group below.
+  go: ['recents', 'places', 'tools', 'actions', 'settings', 'data-tools'],
   builds: ['builds', 'tools'],
   codex: [],
   actions: ['actions', 'tools'],
@@ -390,8 +411,14 @@ const DATA_TOOL_DEFS: readonly DataToolDef[] = [
    Small helpers
    -------------------------------------------------------------------------- */
 
+/** Codex tabs that support direct `entryTab` + `entry` deep links. */
+export type CommandCodexTab = Extract<
+  DetailTab,
+  'creatures' | 'traits' | 'spells' | 'relics' | 'perks' | 'cards' | 'specs' | 'scenarios' | 'terms'
+>;
+
 /** Codex deep link that opens a detail sheet directly on the matching tab. */
-export function codexEntryUrl(tab: Extract<DetailTab, 'creatures' | 'traits' | 'spells' | 'relics' | 'perks'>, id: string): string {
+export function codexEntryUrl(tab: CommandCodexTab, id: string): string {
   const params = new URLSearchParams();
   params.set('tab', tab);
   params.set('entryTab', tab);
@@ -483,7 +510,179 @@ function makeEntry(item: PaletteItem, fields: EntryFields): CommandIndexEntry {
   const keywords = clean(fields.keywords);
   const detail = fields.detail?.replace(/\s+/g, ' ').trim() || undefined;
   const haystack = normalizeHay([...primary, ...secondary, ...keywords]);
-  return { item, primary, secondary, keywords, detail, haystack, compact: haystack.replace(/ /g, '') };
+  const primaryText = normalizeHay(primary);
+  const labelWords = item.label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+  const initials = labelWords.map((word) => word[0]).join('');
+  return {
+    item,
+    primary,
+    secondary,
+    keywords,
+    detail,
+    haystack,
+    compact: haystack.replace(/ /g, ''),
+    primaryText,
+    compactPrimary: primaryText.replace(/ /g, ''),
+    initials,
+  };
+}
+
+/* --------------------------------------------------------------------------
+   Optional glossary / Codex terms (src/data/glossary* when present)
+   -------------------------------------------------------------------------- */
+
+export interface GlossarySearchTerm {
+  id: string;
+  term: string;
+  definition: string;
+  aliases: string[];
+  category: string;
+  /** Optional in-app route supplied by the glossary entry. */
+  to?: string;
+}
+
+function asRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function textField(value: unknown): string {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+}
+
+function slugTerm(term: string): string {
+  return term.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'term';
+}
+
+const GLOSSARY_METADATA_KEYS = new Set([
+  'version', 'updated', 'updatedat', 'date', 'schema', 'schemaversion', 'title', 'description', 'label', 'shortlabel', 'short', 'id', 'category', 'kind', 'group',
+  'source', 'sources', 'note', 'notes', 'count', 'total', 'icon', 'color', 'tags',
+]);
+
+/** Normalize one term-like record (or `{ term: "definition" }` map entry) defensively. */
+export function glossaryTermFromRecord(raw: Record<string, unknown>, fallbackTerm?: string): GlossarySearchTerm | null {
+  const term = textField(raw.term) || textField(raw.name) || textField(raw.title) || textField(fallbackTerm);
+  const definition = textField(raw.definition) || textField(raw.text) || textField(raw.description)
+    || textField(raw.summary) || textField(raw.body) || textField(raw.detail);
+  if (!term || !definition) return null;
+  const rawId = textField(raw.id) || textField(raw.slug);
+  const id = rawId ? (rawId.startsWith('term:') ? rawId : `term:${rawId}`) : `term:${slugTerm(term)}`;
+  const rawAliases = Array.isArray(raw.aliases) ? raw.aliases
+    : Array.isArray(raw.keywords) ? raw.keywords
+      : Array.isArray(raw.alt) ? raw.alt
+        : [];
+  const aliases = rawAliases
+    .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+    .map((value) => value.trim());
+  const category = textField(raw.category) || textField(raw.kind) || textField(raw.group);
+  const to = textField(raw.to) || textField(raw.href) || textField(raw.url) || textField(raw.route);
+  const out: GlossarySearchTerm = { id, term, definition, aliases, category };
+  if (to.startsWith('/') && !to.startsWith('//')) out.to = to;
+  return out;
+}
+
+/**
+ * Collect glossary terms from any `src/data/glossary*` module exports:
+ * arrays of `{ term, definition }`, default exports, term→definition maps, or category groups.
+ * Never throws on unknown shapes.
+ */
+export function glossaryTermsFromModules(modules: Record<string, unknown>): GlossarySearchTerm[] {
+  const out: GlossarySearchTerm[] = [];
+  const seenTerms = new Set<string>();
+  const visited = new WeakSet<object>();
+  const add = (raw: Record<string, unknown>, fallbackTerm?: string) => {
+    const term = glossaryTermFromRecord(raw, fallbackTerm);
+    if (!term) return;
+    const key = term.term.toLowerCase();
+    if (seenTerms.has(key)) return;
+    seenTerms.add(key);
+    out.push(term);
+  };
+  const walk = (value: unknown, depth: number, fallbackTerm?: string) => {
+    if (depth > 5 || value == null) return;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (asRecord(item)) {
+          const isTerm = ('term' in item || 'name' in item || 'title' in item)
+            && ('definition' in item || 'text' in item || 'description' in item || 'summary' in item || 'body' in item || 'detail' in item);
+          if (isTerm) add(item, fallbackTerm);
+          else walk(item, depth + 1, fallbackTerm);
+        }
+      }
+      return;
+    }
+    if (!asRecord(value)) return;
+    if (visited.has(value)) return;
+    visited.add(value);
+    const looksLikeTerm = ('term' in value || 'name' in value || 'title' in value)
+      && ('definition' in value || 'text' in value || 'description' in value || 'summary' in value || 'body' in value || 'detail' in value);
+    if (looksLikeTerm && !Object.keys(value).some((key) => /^(categories|entries|terms|items)$/i.test(key))) {
+      add(value, fallbackTerm);
+      return;
+    }
+    for (const [key, child] of Object.entries(value)) {
+      const lowerKey = key.toLowerCase();
+      if (GLOSSARY_METADATA_KEYS.has(lowerKey)) continue;
+      if (typeof child === 'string') {
+        if (key.length <= 80 && child.trim()) add({ term: key, definition: child }, fallbackTerm);
+        continue;
+      }
+      if (Array.isArray(child)) {
+        walk(child, depth + 1, fallbackTerm);
+        continue;
+      }
+      if (asRecord(child)) {
+        const childIsTerm = ('definition' in child || 'text' in child || 'description' in child || 'summary' in child || 'body' in child || 'detail' in child || 'term' in child || 'name' in child)
+          && !Object.keys(child).some((k) => /^(categories|entries|terms|items)$/i.test(k));
+        if (childIsTerm) add(child, key);
+        else walk(child, depth + 1, fallbackTerm);
+      }
+    }
+  };
+  for (const mod of Object.values(modules)) walk(mod, 0);
+  return out;
+}
+
+let cachedGlossaryModules: Record<string, unknown> | null = null;
+let cachedGlossaryTerms: GlossarySearchTerm[] | null = null;
+
+/** Optional eager glob: resolves to `{}` when no src/data/glossary* file exists yet. */
+function loadGlossaryModules(): Record<string, unknown> {
+  if (cachedGlossaryModules) return cachedGlossaryModules;
+  try {
+    const raw = import.meta.glob([
+      '../../data/glossary/index.{ts,tsx,js,mjs,json}',
+      '../../data/glossary.{ts,tsx,js,mjs,json}',
+      '!**/*.test.*',
+      '!**/*.spec.*',
+    ], { eager: true }) as Record<string, unknown>;
+    // Belt-and-suspenders: never pull test/spec modules (or their dev-only imports) into the app.
+    const modules: Record<string, unknown> = {};
+    for (const [path, mod] of Object.entries(raw ?? {})) {
+      if (/(^|\/)[^/]+\.(test|spec)\.[^/]+$/i.test(path)) continue;
+      if (path.includes('/data/glossary/') || /\/data\/glossary\.[a-z]+$/i.test(path)) {
+        modules[path] = mod;
+      }
+    }
+    cachedGlossaryModules = modules;
+  } catch {
+    cachedGlossaryModules = {};
+  }
+  return cachedGlossaryModules;
+}
+
+export function getGlossaryTerms(): GlossarySearchTerm[] {
+  if (cachedGlossaryTerms) return cachedGlossaryTerms;
+  try {
+    cachedGlossaryTerms = glossaryTermsFromModules(loadGlossaryModules());
+  } catch {
+    cachedGlossaryTerms = [];
+  }
+  return cachedGlossaryTerms;
 }
 
 function tagsToText(tags: Record<string, string[]> | null | undefined): string {
@@ -581,6 +780,241 @@ function submitActionItem(context: BuildIndexContext): PaletteItem {
   };
 }
 
+const SCENARIO_CATEGORY_LABELS: Record<string, string> = {
+  realm: 'Realm',
+  story: 'Story',
+  nether: 'Nether Boss',
+  gate: 'Gate of the Gods',
+  master: 'Rodian Master',
+  falsegod: 'False God',
+};
+
+interface CodexCommandCache {
+  index: DataIndexes;
+  creatures: CommandIndexEntry[];
+  traits: CommandIndexEntry[];
+  spells: CommandIndexEntry[];
+  relics: CommandIndexEntry[];
+  cards: CommandIndexEntry[];
+  perks: CommandIndexEntry[];
+  specs: CommandIndexEntry[];
+  scenarios: CommandIndexEntry[];
+  terms: CommandIndexEntry[];
+}
+
+/** Static Codex entries are expensive (~6k rows) and data-bound, so build once per AppData load. */
+const codexCommandCache = new WeakMap<AppData, CodexCommandCache>();
+
+function buildCodexCommandEntries(data: AppData, index: DataIndexes): Omit<CodexCommandCache, 'index'> {
+  const creatures = data.creatures.map((creature) => {
+    const traitText = index.traitById.get(creature.traitId)?.text ?? '';
+    const descriptor = [creature.family, creature.race, creature.klass].filter(Boolean).join(' · ');
+    const sublabel = `${descriptor}${creature.traitName ? ` · ${creature.traitName}` : ''}`;
+    const item: PaletteItem = {
+      id: `creature:${creature.id}`,
+      group: 'creatures',
+      label: creature.name,
+      sublabel,
+      icon: { type: 'sprite', name: creature.name, sprite: creature.sprite, klass: creature.klass },
+      action: { type: 'navigate', to: codexEntryUrl('creatures', creature.id) },
+    };
+    return makeEntry(item, {
+      primary: [creature.name, creature.traitName, creature.family, creature.race, creature.klass],
+      secondary: [traitText, creature.materialName],
+      keywords: [creature.family, creature.race, creature.klass, 'creature'],
+      detail: traitText,
+    });
+  });
+
+  const traits = data.traits.map((trait) => {
+    const item: PaletteItem = {
+      id: `trait:${trait.id}`,
+      group: 'traits',
+      label: trait.name,
+      sublabel: `${trait.class || 'Any class'} · ${trait.materialName || 'No material'}`,
+      icon: trait.class
+        ? { type: 'game', kind: 'class', id: trait.class }
+        : { type: 'lucide', name: 'sparkles' },
+      action: { type: 'navigate', to: codexEntryUrl('traits', trait.id) },
+    };
+    return makeEntry(item, {
+      primary: [trait.name, trait.materialName],
+      secondary: [trait.text],
+      keywords: [trait.class, trait.family, 'trait', trait.materialName],
+      detail: trait.text,
+    });
+  });
+
+  const spells = data.spells.map((spell) => {
+    const item: PaletteItem = {
+      id: `spell:${spell.id}`,
+      group: 'spells',
+      label: spell.name,
+      sublabel: `${spell.klass}${spell.charges != null ? ` · ${spell.charges} charges` : ''}`,
+      icon: spell.klass
+        ? { type: 'game', kind: 'class', id: spell.klass }
+        : { type: 'lucide', name: 'wand' },
+      action: { type: 'navigate', to: codexEntryUrl('spells', spell.id) },
+    };
+    return makeEntry(item, {
+      primary: [spell.name, spell.klass],
+      secondary: [spell.text],
+      keywords: [spell.klass, tagsToText(spell.tags), 'spell'],
+      detail: spell.text,
+    });
+  });
+
+  const relics = data.relics.map((relic) => {
+    const rankText = (relic.ranks ?? []).map((rank) => rank.text).join(' ');
+    const item: PaletteItem = {
+      id: `relic:${relic.id}`,
+      group: 'relics',
+      label: relic.name,
+      sublabel: relic.title && relic.title !== relic.name ? relic.title : `${relic.god} · ${relic.statBonus}`,
+      icon: { type: 'game', kind: 'relic', id: relic.id },
+      action: { type: 'navigate', to: codexEntryUrl('relics', relic.id) },
+    };
+    return makeEntry(item, {
+      primary: [relic.name, relic.title, relic.god, relic.statBonus],
+      secondary: [rankText],
+      keywords: ['relic', relic.god, relic.statBonus],
+      detail: rankText,
+    });
+  });
+
+  const cards = (data.cards ?? []).map((card) => {
+    const tierText = (card.tiers ?? []).map((tier) => `Tier ${tier.tier} (${tier.required} cards): ${tier.text}`).join(' ');
+    const item: PaletteItem = {
+      id: `card:${card.id}`,
+      group: 'cards',
+      label: card.family,
+      sublabel: `Card set · ${(card.tiers ?? []).length} tiers`,
+      icon: { type: 'lucide', name: 'layers' },
+      action: { type: 'navigate', to: codexEntryUrl('cards', card.id) },
+    };
+    return makeEntry(item, {
+      primary: [card.family, card.id.replace(/^cardset:/, '')],
+      secondary: [tierText],
+      keywords: ['card', 'card set', 'cards', card.id],
+      detail: tierText,
+    });
+  });
+
+  const perks = data.perks.map((perk) => {
+    const item: PaletteItem = {
+      id: `perk:${perk.id}`,
+      group: 'perks',
+      label: perk.name,
+      sublabel: perk.specName || 'Perk',
+      icon: perk.specId
+        ? { type: 'game', kind: 'spec', id: perk.specId }
+        : { type: 'lucide', name: 'shield' },
+      action: { type: 'navigate', to: codexEntryUrl('perks', perk.id) },
+    };
+    return makeEntry(item, {
+      primary: [perk.name, perk.specName],
+      secondary: [perk.text],
+      keywords: [perk.specName, perk.specId, tagsToText(perk.tags), 'perk'],
+      detail: perk.text,
+    });
+  });
+
+  const specs = (data.specs ?? []).map((spec) => {
+    const kind = spec.isChallenge ? 'Challenge specialization' : spec.isNew2_0 ? '2.0 specialization' : 'Specialization';
+    const item: PaletteItem = {
+      id: `spec:${spec.id}`,
+      group: 'specs',
+      label: spec.name,
+      sublabel: `${spec.abbreviation ? `${spec.abbreviation} · ` : ''}${kind}`,
+      icon: { type: 'game', kind: 'spec', id: spec.id },
+      action: { type: 'navigate', to: codexEntryUrl('specs', spec.id) },
+    };
+    return makeEntry(item, {
+      primary: [spec.name, spec.abbreviation],
+      secondary: [spec.description, spec.unlockText],
+      keywords: ['spec', 'specialization', 'class', spec.id, spec.isChallenge ? 'challenge' : '', spec.isNew2_0 ? '2.0' : ''],
+      detail: spec.description || spec.unlockText,
+    });
+  });
+
+  const scenarios = (data.scenarios?.scenarios ?? []).map((scenario) => {
+    const category = SCENARIO_CATEGORY_LABELS[scenario.category] ?? capitalize(scenario.category || 'scenario');
+    const meta = [
+      scenario.realmDepth != null ? `RD ${scenario.realmDepth}` : '',
+      scenario.proxy ? 'Proxy' : scenario.statsPolicy === 'profile-only' ? 'Profile' : scenario.confidence,
+    ].filter(Boolean).join(' · ');
+    const shortHint = scenario.category === 'gate' ? 'Gate'
+      : scenario.category === 'nether' ? 'Nether'
+        : scenario.category === 'master' ? 'Master'
+          : scenario.category === 'falsegod' ? 'False God'
+            : scenario.category === 'story' ? 'Story'
+              : 'Realm';
+    const item: PaletteItem = {
+      id: `scenario:${scenario.id}`,
+      group: 'scenarios',
+      label: scenario.name,
+      sublabel: `${category}${meta ? ` · ${meta}` : ''}`,
+      hint: shortHint,
+      icon: { type: 'lucide', name: 'swords' },
+      action: { type: 'navigate', to: codexEntryUrl('scenarios', scenario.id) },
+    };
+    const tagText = Array.isArray(scenario.tags) ? scenario.tags.join(' ') : '';
+    return makeEntry(item, {
+      primary: [
+        scenario.name, scenario.realm ?? '', scenario.group ?? '', scenario.klass ?? '', scenario.race ?? '', scenario.masterName ?? '',
+      ],
+      secondary: [scenario.description, scenario.strategy ?? '', tagText],
+      keywords: [
+        'scenario', 'encounter', category, scenario.category, scenario.confidence, scenario.statsPolicy,
+        scenario.proxy ? 'proxy template' : '', scenario.id,
+      ],
+      detail: scenario.description,
+    });
+  });
+
+  const statusNames = new Set<string>();
+  const terms: CommandIndexEntry[] = [];
+  for (const status of data.reference?.statuses ?? []) {
+    const key = status.name.trim().toLowerCase();
+    if (key) statusNames.add(key);
+    const item: PaletteItem = {
+      id: `status:${status.id}`,
+      group: 'terms',
+      label: status.name,
+      sublabel: `${capitalize(status.kind || 'status')} · Codex term`,
+      icon: { type: 'game', kind: 'status', id: status.id },
+      action: { type: 'navigate', to: codexReferenceSearchUrl(status.name) },
+    };
+    terms.push(makeEntry(item, {
+      primary: [status.name, status.kind],
+      secondary: [status.text],
+      keywords: [status.kind, 'status', 'reference', 'codex term', status.id],
+      detail: status.text,
+    }));
+  }
+  for (const term of getGlossaryTerms()) {
+    const key = term.term.trim().toLowerCase();
+    if (!key || statusNames.has(key)) continue;
+    statusNames.add(key);
+    const item: PaletteItem = {
+      id: term.id,
+      group: 'terms',
+      label: term.term,
+      sublabel: `${term.category ? `${capitalize(term.category)} · ` : ''}Codex term`,
+      icon: { type: 'lucide', name: 'book' },
+      action: { type: 'navigate', to: term.to ?? codexEntryUrl('terms', term.id) },
+    };
+    terms.push(makeEntry(item, {
+      primary: [term.term, ...term.aliases],
+      secondary: [term.definition],
+      keywords: ['glossary', 'term', 'codex', term.category, ...term.aliases],
+      detail: term.definition,
+    }));
+  }
+
+  return { creatures, traits, spells, relics, cards, perks, specs, scenarios, terms };
+}
+
 /** Build the searchable palette index. Call lazily when the palette opens. */
 export function buildCommandIndex(
   data: AppData,
@@ -667,117 +1101,12 @@ export function buildCommandIndex(
 
   const buildEntries = buildItems(index, sortBuildsByRecent(builds));
 
-  const creatures = data.creatures.map((creature) => {
-    const traitText = index.traitById.get(creature.traitId)?.text ?? '';
-    const descriptor = [creature.family, creature.race, creature.klass].filter(Boolean).join(' · ');
-    const sublabel = `${descriptor}${creature.traitName ? ` · ${creature.traitName}` : ''}`;
-    const item: PaletteItem = {
-      id: `creature:${creature.id}`,
-      group: 'creatures',
-      label: creature.name,
-      sublabel,
-      icon: { type: 'sprite', name: creature.name, sprite: creature.sprite, klass: creature.klass },
-      action: { type: 'navigate', to: codexEntryUrl('creatures', creature.id) },
-    };
-    return makeEntry(item, {
-      primary: [creature.name, creature.traitName, creature.family, creature.race, creature.klass],
-      secondary: [traitText, creature.materialName],
-      keywords: [creature.family, creature.race, creature.klass, 'creature'],
-      detail: traitText,
-    });
-  });
-
-  const traits = data.traits.map((trait) => {
-    const item: PaletteItem = {
-      id: `trait:${trait.id}`,
-      group: 'traits',
-      label: trait.name,
-      sublabel: `${trait.class || 'Any class'} · ${trait.materialName || 'No material'}`,
-      icon: trait.class
-        ? { type: 'game', kind: 'class', id: trait.class }
-        : { type: 'lucide', name: 'sparkles' },
-      action: { type: 'navigate', to: codexEntryUrl('traits', trait.id) },
-    };
-    return makeEntry(item, {
-      primary: [trait.name, trait.materialName],
-      secondary: [trait.text],
-      keywords: [trait.class, trait.family, 'trait', trait.materialName],
-      detail: trait.text,
-    });
-  });
-
-  const spells = data.spells.map((spell) => {
-    const item: PaletteItem = {
-      id: `spell:${spell.id}`,
-      group: 'spells',
-      label: spell.name,
-      sublabel: `${spell.klass}${spell.charges != null ? ` · ${spell.charges} charges` : ''}`,
-      icon: spell.klass
-        ? { type: 'game', kind: 'class', id: spell.klass }
-        : { type: 'lucide', name: 'wand' },
-      action: { type: 'navigate', to: codexEntryUrl('spells', spell.id) },
-    };
-    return makeEntry(item, {
-      primary: [spell.name, spell.klass],
-      secondary: [spell.text],
-      keywords: [spell.klass, tagsToText(spell.tags), 'spell'],
-      detail: spell.text,
-    });
-  });
-
-  const relics = data.relics.map((relic) => {
-    const rankText = (relic.ranks ?? []).map((rank) => rank.text).join(' ');
-    const item: PaletteItem = {
-      id: `relic:${relic.id}`,
-      group: 'relics',
-      label: relic.name,
-      sublabel: relic.title && relic.title !== relic.name ? relic.title : `${relic.god} · ${relic.statBonus}`,
-      icon: { type: 'game', kind: 'relic', id: relic.id },
-      action: { type: 'navigate', to: codexEntryUrl('relics', relic.id) },
-    };
-    return makeEntry(item, {
-      primary: [relic.name, relic.title, relic.god, relic.statBonus],
-      secondary: [rankText],
-      keywords: ['relic', relic.god, relic.statBonus],
-      detail: rankText,
-    });
-  });
-
-  const perks = data.perks.map((perk) => {
-    const item: PaletteItem = {
-      id: `perk:${perk.id}`,
-      group: 'perks',
-      label: perk.name,
-      sublabel: perk.specName || 'Perk',
-      icon: perk.specId
-        ? { type: 'game', kind: 'spec', id: perk.specId }
-        : { type: 'lucide', name: 'shield' },
-      action: { type: 'navigate', to: codexEntryUrl('perks', perk.id) },
-    };
-    return makeEntry(item, {
-      primary: [perk.name, perk.specName],
-      secondary: [perk.text],
-      keywords: [perk.specName, perk.specId, tagsToText(perk.tags), 'perk'],
-      detail: perk.text,
-    });
-  });
-
-  const statuses = (data.reference?.statuses ?? []).map((status) => {
-    const item: PaletteItem = {
-      id: `status:${status.id}`,
-      group: 'statuses',
-      label: status.name,
-      sublabel: `${capitalize(status.kind || 'status')} · reference`,
-      icon: { type: 'game', kind: 'status', id: status.id },
-      action: { type: 'navigate', to: codexReferenceSearchUrl(status.name) },
-    };
-    return makeEntry(item, {
-      primary: [status.name, status.kind],
-      secondary: [status.text],
-      keywords: [status.kind, 'status', 'reference', status.id],
-      detail: status.text,
-    });
-  });
+  let cache = codexCommandCache.get(data);
+  if (!cache || cache.index !== index) {
+    cache = { index, ...buildCodexCommandEntries(data, index) };
+    codexCommandCache.set(data, cache);
+  }
+  const { creatures, traits, spells, relics, cards, perks, specs, scenarios, terms } = cache;
 
   const entries: Record<CommandType, CommandIndexEntry[]> = {
     places,
@@ -790,8 +1119,11 @@ export function buildCommandIndex(
     traits,
     spells,
     relics,
+    cards,
     perks,
-    statuses,
+    specs,
+    scenarios,
+    terms,
   };
 
   // Resolve recent-use history ids against the live index (deleted builds/items drop out).
@@ -868,6 +1200,57 @@ function compareMatches(a: ScoredMatch, b: ScoredMatch): number {
     || a.entry.item.id.localeCompare(b.entry.item.id);
 }
 
+/**
+ * Fuzzy fallback score for a compact query (spaces/punctuation stripped) against normalized
+ * primary text. Matches characters in order; rewards word-boundary hits, contiguous runs and
+ * a leading match. Returns 0 when the query is not a subsequence (min 2 chars).
+ */
+export function fuzzyScoreInText(normalizedText: string, rawQuery: string): number {
+  const query = rawQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (query.length < 2 || !normalizedText) return 0;
+  const text = normalizedText.toLowerCase();
+  let cursor = 0;
+  let score = 0;
+  let boundaryHits = 0;
+  let consecutive = 0;
+  let bestRun = 0;
+  let first = -1;
+  let last = -1;
+  for (let qi = 0; qi < query.length; qi++) {
+    const ch = query[qi];
+    let found = -1;
+    for (let i = cursor; i < text.length; i++) {
+      const c = text[i];
+      if (c === ' ') continue;
+      if (c === ch) { found = i; break; }
+    }
+    if (found < 0) return 0;
+    if (first < 0) first = found;
+    const prev = found > 0 ? text[found - 1] : '';
+    if (found === 0 || prev === ' ' || prev === '-' || prev === ':' || prev === '/') boundaryHits += 1;
+    if (last >= 0 && found === last + 1) consecutive += 1;
+    else consecutive = 1;
+    if (consecutive > bestRun) bestRun = consecutive;
+    last = found;
+    cursor = found + 1;
+  }
+  const span = Math.max(1, last - first + 1);
+  const density = query.length / span;
+  score += 30 + query.length * 11 + boundaryHits * 15 + bestRun * 9;
+  if (first === 0) score += 30;
+  else if (first > 0 && text[first - 1] === ' ') score += 12;
+  score += Math.round(density * 30);
+  return Math.min(170, Math.max(1, Math.round(score)));
+}
+
+/** Acronym score for label initials (e.g. "hkb" or "hk" → "Hell Knight Bruiser"). */
+export function acronymScore(initials: string, compactQuery: string): number {
+  if (!initials || compactQuery.length < 2) return 0;
+  if (initials === compactQuery) return 520;
+  if (initials.startsWith(compactQuery)) return 400 + Math.min(60, compactQuery.length * 10);
+  return 0;
+}
+
 function matchEntries(
   entries: readonly CommandIndexEntry[],
   query: string,
@@ -875,17 +1258,37 @@ function matchEntries(
   compactQuery: string,
 ): ScoredMatch[] {
   const matches: ScoredMatch[] = [];
+  const canFuzzy = compactQuery.length >= 2;
   for (const entry of entries) {
     const allTokens = tokens.every((token) => entry.haystack.includes(token));
     const compactHit = compactQuery.length > 0 && entry.compact.includes(compactQuery);
-    if (!allTokens && !compactHit) continue;
-    const match = rankSearch(query, {
-      primary: entry.primary,
-      secondary: entry.secondary,
-      keywords: entry.keywords,
-    });
-    if (!match.matched) continue;
-    matches.push({ entry, score: match.score });
+    let score = 0;
+    let matched = false;
+    if (allTokens || compactHit) {
+      const match = rankSearch(query, {
+        primary: entry.primary,
+        secondary: entry.secondary,
+        keywords: entry.keywords,
+      });
+      if (match.matched) {
+        score = match.score;
+        matched = true;
+      }
+    }
+    if (!matched && canFuzzy) {
+      const fuzzy = fuzzyScoreInText(entry.primaryText, compactQuery);
+      const acronym = acronymScore(entry.initials, compactQuery);
+      const fallback = Math.max(fuzzy, acronym);
+      if (fallback > 0) {
+        score = fallback;
+        matched = true;
+      }
+    }
+    if (!matched) continue;
+    if (entry.compactPrimary && entry.compactPrimary === compactQuery) score += 35;
+    else if (entry.compactPrimary && entry.compactPrimary.startsWith(compactQuery)) score += 12;
+    score += Math.max(0, 24 - entry.item.label.length) * 0.2;
+    matches.push({ entry, score });
   }
   matches.sort(compareMatches);
   return matches;

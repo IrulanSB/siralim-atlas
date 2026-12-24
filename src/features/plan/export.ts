@@ -33,6 +33,9 @@ import {
 import { buildAcquisitionGuide, type BuildGuide } from '../../lib/guide';
 import type { SimOptions, SimResult } from '../../lib/sim/types';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
+import { resolveInstabilityMetadata } from '../../lib/sim/instability';
+import { describeDifficultySetting } from '../../lib/sim/difficulty';
+import { normalizeObjectiveMode, objectiveLabel } from '../../lib/sim/objectives';
 import { ASSUMPTION_CONFIDENCE_LABELS, buildPlaybookAssumptions } from '../playbook/playbookAssumptions';
 import {
   buildGuideKeyIndex,
@@ -1247,18 +1250,32 @@ export function buildToMarkdown(
           simOptions.baseline?.knowledge ? 'Knowledge rank C' : null,
           simOptions.baseline?.personality ? 'Optimal Personality' : null,
         ].filter(Boolean).join(', ') || 'Neutral baselines';
+        const objectiveMode = normalizeObjectiveMode(effectiveResolved.objectiveMode ?? simOptions.objective);
+        const objectiveText = effectiveResolved.objective === 'dummy'
+          ? 'training dummy (no enemy turns)'
+          : objectiveLabel(objectiveMode, effectiveResolved.survivalTurns ?? simOptions.survivalTurns);
+        const instabilityMeta = resolveInstabilityMetadata(simOptions.instability ?? 0);
+        const difficultyText = describeDifficultySetting(simOptions.difficulty ?? 0);
+        const gearText = simOptions.gearMode === 'max'
+          ? 'max gear'
+          : 'benchmark gear (T50 normal Artifact with all stat/trick slots, max Spell Gems, no Relics/cards/Guilds/Nether)';
         const strip = [
           `Scenario: ${summaryText.label} (${effectiveResolved.kind})`,
-          `Objective: ${isClear ? `clear all ${wavesTotal} wave${wavesTotal === 1 ? '' : 's'}` : 'training dummy'}`,
+          `Objective: ${objectiveText}${isClear ? ` (clear all ${wavesTotal} wave${wavesTotal === 1 ? '' : 's'})` : ''}`,
           `Horizon: ${simOptions.horizon} turns`,
-          `Gear: ${simOptions.gearMode === 'max' ? 'max gear' : 'benchmark gear'}`,
+          `Gear: ${gearText}`,
           `Baselines: ${baselineNames}`,
           `Ally Lv ${effectiveResolved.allyLevel} vs Enemy Lv ${effectiveResolved.enemyLevel}`,
           `RD ${effectiveResolved.realmDepth}`,
+          `Difficulty: ${difficultyText}`,
+          `Realm Instability: ${instabilityMeta.level === 0 ? '0 / 5 (Off)' : `${instabilityMeta.level} / 5`}`,
           `Captured: ${generated}`,
         ];
         lines.push('## Simulator summary', '');
         lines.push(`- ${strip.map((x) => `**${x.split(':')[0]}:** ${x.slice(x.indexOf(':') + 1).trim()}`).join(' · ')}`, '');
+        if (instabilityMeta.level > 0) {
+          lines.push(`- **Instability modeling:** ${esc(instabilityMeta.summary)}`, '');
+        }
         if (isClear) {
           lines.push(`- **Damage to clear:** ${num(e.totalDamage)} (bounds ${num(simResult.worst.totalDamage)} – ${num(simResult.best.totalDamage)} · target HP ${num(e.targetHp)} / total ${num(e.encounterHp ?? e.targetHp)})`);
           lines.push(`- **Turns to clear:** ${clearTurns != null ? `${clearTurns} turn${clearTurns === 1 ? '' : 's'}` : 'Not cleared in horizon'} (${wavesCleared}/${wavesTotal} wave${wavesTotal === 1 ? '' : 's'} cleared · ${num(e.enemyHpRemainingPct)}% enemy HP left)`);

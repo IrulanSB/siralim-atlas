@@ -5,6 +5,7 @@ import type { AppData, Build, DataIndexes, Perk, Spec } from '../../lib/types';
 import { GameIcon } from '../../components/GameIcon';
 import { InfoTip } from '../../components/InfoTip';
 import { Modal } from '../../components/ui';
+import { GlossaryText } from './glossary';
 import {
   DEFAULT_SPEC_FILTER, SPEC_FILTERS, filterSpecs, perkCostLabel, specCategory, specFilterCounts, specMeta,
   specPerksFor,
@@ -483,13 +484,13 @@ export function SetupWorkspace({
                             plain
                             placement="top"
                             triggerClassName="setup-perk-cost"
-                            label={`Point cost for ${perk.name}: ${perkCostLabel(perk)}`}
-                            content={perkCostLabel(perk)}
+                            label={`How ${perk.name} point cost works`}
+                            content={`Each rank costs ${perk.costPerRank} point${perk.costPerRank === 1 ? '' : 's'}. Rank changes here stay a draft — lowering a rank frees those points before you confirm.`}
                           >
                             {subtotal > 0 ? `${subtotal} pts` : `${perk.costPerRank} pts/rank`} · max {maxTotal}
                           </InfoTip>
                         </div>
-                        <p className="setup-perk-text">{perk.text}</p>
+                        <p className="setup-perk-text"><GlossaryText text={perk.text} iconSize={12} /></p>
                         <div className="setup-perk-controls">
                           <div className="setup-rank" role="group" aria-label={`${perk.name} rank`}>
                             <button

@@ -19,7 +19,7 @@ export const PLAYBOOK_SECTIONS: PlaybookSectionDef[] = [
   { id: 'commentary', label: 'Author commentary & macros', hint: 'Author commentary: strategy, opening and turn order, macros, stat priorities, matchups, weaknesses, gate notes, mandatory pieces, anointment and relic notes, revision notes and content notes.', defaultOn: true },
   { id: 'notes', label: 'Build notes & optimizer record', hint: 'Local build notes and optimizer record from the build; shared commentary lives in Author commentary & macros and Summary.', defaultOn: false },
   { id: 'pilot', label: 'Pilot notes', hint: 'Optional pilot-notes section: shared commentary notes plus inline editing of build notes.', defaultOn: false },
-  { id: 'numbers', label: 'Simulator summary', hint: 'Deterministic simulator summary, settings strip, coverage, assumptions and optional full turn log.', defaultOn: false },
+  { id: 'numbers', label: 'Simulator & benchmarks', hint: 'Deterministic simulator summary with real scenarios, benchmark gear assumptions, Realm Instability 0–5, objective modes, HP/damage charts, benchmark ladder, optimizer presets, stage presets, coverage, assumptions and optional full turn log.', defaultOn: false },
 ];
 
 export const DEFAULT_PLAYBOOK_SECTIONS: PlaybookSectionId[] = PLAYBOOK_SECTIONS.filter((s) => s.defaultOn).map((s) => s.id);

@@ -14,11 +14,11 @@ import { formatNumber } from '../../lib/format';
 import { highlightText } from '../../lib/searchText';
 import { renderStatusText } from '../../lib/statusText';
 import {
-  EXPLORER_CATEGORY_LABELS, buildExplorerRecords, explorerCategoryCounts,
+  EXPLORER_CATEGORY_LABELS, EXPLORER_SORT_OPTIONS, buildExplorerRecords, explorerCategoryCounts,
   explorerCategoryOptions, explorerReferenceCounts, explorerSourceCounts, explorerSourceFilterLabel,
-  filterExplorerRecords,
-  type ExplorerCategoryId, type ExplorerFilterCategory, type ExplorerRecord, type ExplorerSourceFilter,
-  type ExplorerSortId,
+  filterExplorerRecords, normalizeExplorerSort, parseExplorerSort, toggleExplorerSort,
+  type ExplorerCategoryId, type ExplorerFilterCategory, type ExplorerRecord, type ExplorerSortColumn,
+  type ExplorerSortId, type ExplorerSourceFilter,
 } from './explorer';
 
 const PAGE_SIZE = 50;
@@ -44,11 +44,6 @@ const SOURCE_FILTERS: ReadonlyArray<{ id: ExplorerSourceFilter; label: string }>
   { id: 'wiki', label: 'Wiki' },
   { id: 'both', label: 'Game + Wiki' },
   { id: 'unknown', label: 'Unknown' },
-];
-
-const SORT_OPTIONS: ReadonlyArray<{ id: ExplorerSortId; label: string }> = [
-  { id: 'default', label: 'Default order' },
-  { id: 'name', label: 'Name A–Z' },
 ];
 
 function RecordGlyph({ record }: { record: ExplorerRecord }) {
@@ -257,6 +252,28 @@ export function DataExplorer({ data }: { data: AppData }) {
   const start = filtered.length === 0 ? 0 : 1;
   const end = shown.length;
   const catalogCount = counts.indexed - counts.byCategory.scenarios;
+  const activeSort = parseExplorerSort(sort);
+  const sortHeader = (label: string, column: ExplorerSortColumn, ariaName: string) => {
+    const active = activeSort.key === column;
+    const dir = active ? activeSort.dir : null;
+    const next = active && dir === 'asc' ? 'descending' : 'ascending';
+    return (
+      <th
+        scope="col"
+        aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+      >
+        <button
+          type="button"
+          className={`data-ex-sort-btn${active ? ' is-active' : ''}`}
+          onClick={() => setSort(toggleExplorerSort(sort, column))}
+          aria-label={`Sort by ${ariaName} (${next})`}
+        >
+          <span>{label}</span>
+          <span className="data-ex-sort-arrow" aria-hidden="true">{active ? (dir === 'asc' ? '↑' : '↓') : '↕'}</span>
+        </button>
+      </th>
+    );
+  };
 
   const selectedCategoryLabel = category === 'all'
     ? 'All indexed records'
@@ -356,9 +373,9 @@ export function DataExplorer({ data }: { data: AppData }) {
             id="data-explorer-sort"
             className="obs-field obs-field-sm"
             value={sort}
-            onChange={(e) => setSort(e.target.value === 'name' ? 'name' : 'default')}
+            onChange={(e) => setSort(normalizeExplorerSort(e.target.value))}
           >
-            {SORT_OPTIONS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+            {EXPLORER_SORT_OPTIONS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
           </select>
         </label>
       </div>
@@ -415,10 +432,10 @@ export function DataExplorer({ data }: { data: AppData }) {
             <caption className="sr-only">{selectedCategoryLabel} explorer results</caption>
             <thead>
               <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Category</th>
-                <th scope="col">Details</th>
-                <th scope="col">Source</th>
+                {sortHeader('Name', 'name', 'name')}
+                {sortHeader('Category', 'category', 'category')}
+                {sortHeader('Details', 'realm', 'realm depth')}
+                {sortHeader('Source', 'source', 'source')}
               </tr>
             </thead>
             <tbody>

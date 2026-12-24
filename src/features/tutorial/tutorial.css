@@ -140,7 +140,8 @@
 }
 .tutorial-page .tut-bigplay svg { margin-left: 3px; }
 .tutorial-page .tut-bigplay:hover { background: var(--tut-gold-bright); }
-.tutorial-page .tut-bigplay:active { transform: translate(-50%, -50%) scale(0.97); }
+/* Flat pressed tint only: keep the translate centering, drop the scale pop. */
+.tutorial-page .tut-bigplay:active { transform: translate(-50%, -50%); background: var(--tut-gold-bright); opacity: 0.88; }
 
 .tutorial-page .tut-pbar {
   display: flex;

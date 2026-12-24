@@ -9,7 +9,11 @@ export interface GameIconProps {
   id: string;
   /** Tile size in CSS pixels (defaults: 20 status/class/stat/resource, 24 spec, 28 relic/minion/emblem/material). */
   size?: number;
-  /** Status icons default to 'idle'; other kinds default to 'none'. */
+  /**
+   * Legacy animation mode kept for API compatibility. Icons are intentionally
+   * static in v4.2: no idle loops, hover scales or spark pre-rolls play; the
+   * class hooks remain so existing callers/tests stay valid.
+   */
   animate?: 'idle' | 'hover' | 'none';
   className?: string;
   /** Accessible name override (no native title tooltip is emitted). */
@@ -137,12 +141,6 @@ export function GameIcon({
               {monogram}
             </text>
           </svg>
-        )}
-        {animateMode !== 'none' && (
-          <>
-            <span className="gi-spark gi-spark-a" />
-            <span className="gi-spark gi-spark-b" />
-          </>
         )}
       </span>
     </span>

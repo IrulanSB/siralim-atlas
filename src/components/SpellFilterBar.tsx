@@ -3,19 +3,32 @@ import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import {
   SPELL_FACET_GROUPS,
   SPELL_SORT_OPTIONS,
+  normalizeSpellSortId,
   type SpellFacetGroupId,
   type SpellFacetSelection,
   type SpellSortId,
+  type SpellSortOptionDef,
 } from '../lib/spellFilters';
 import './spellFilters.css';
+
+export { SPELL_SORT_OPTIONS, normalizeSpellSortId } from '../lib/spellFilters';
 
 export const ALL_SPELL_FACET_GROUPS: readonly SpellFacetGroupId[] = [
   'role', 'targeting', 'coverage', 'source', 'charges', 'other',
 ];
 
+/** Every spell sort column in both directions (asc + desc); shared with Codex via SPELL_SORT_OPTIONS. */
 export const SPELL_PICKER_SORT_IDS: readonly SpellSortId[] = [
-  'name-asc', 'charges-desc', 'charges-asc', 'damage-desc', 'new-desc',
+  'name-asc', 'name-desc',
+  'damage-desc', 'damage-asc',
+  'charges-desc', 'charges-asc',
+  'new-desc', 'new-asc',
 ];
+
+/** Ready-to-render sort choices (id + direction label) in canonical picker order. */
+export const SPELL_SORT_CHOICES: readonly SpellSortOptionDef[] = SPELL_PICKER_SORT_IDS
+  .map((id) => SPELL_SORT_OPTIONS.find((o) => o.id === id))
+  .filter((o): o is SpellSortOptionDef => !!o);
 
 export function countSpellFacetSelection(selection: SpellFacetSelection | undefined): number {
   if (!selection) return 0;
@@ -139,7 +152,14 @@ export function SpellFilterBar({
     : groupIds;
   const roleOptions = SPELL_FACET_GROUPS.find((g) => g.id === 'role')?.options ?? [];
   const selectedRoles = selection.role ?? [];
-  const sortDefs = SPELL_SORT_OPTIONS.filter((o) => sortOptions.includes(o.id));
+  const sortDefs = sortOptions
+    .map((id) => {
+      const normalized = normalizeSpellSortId(id);
+      return SPELL_SORT_OPTIONS.find((o) => o.id === normalized);
+    })
+    .filter((o): o is SpellSortOptionDef => !!o)
+    .filter((o, i, arr) => arr.findIndex((other) => other.id === o.id) === i);
+  const selectedSort = normalizeSpellSortId(sort, sortDefs[0]?.id ?? 'name-asc');
 
   return (
     <div
@@ -202,9 +222,9 @@ export function SpellFilterBar({
             <span className="spell-filter-sort-label">Sort</span>
             <select
               className="select select-sm"
-              value={sort}
+              value={selectedSort}
               aria-label="Sort spells"
-              onChange={(e) => onSortChange(e.target.value as SpellSortId)}
+              onChange={(e) => onSortChange(normalizeSpellSortId(e.target.value))}
             >
               {sortDefs.map((option) => (
                 <option key={option.id} value={option.id}>{option.label}</option>

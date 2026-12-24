@@ -16,7 +16,8 @@ import {
 } from '../../lib/submissions';
 import {
   castAtlasVote, checkAtlasHealth, clearAtlasBallot, fetchAtlasSubmission, fetchAtlasVotes, fetchAtlasVotesByIds,
-  getIruApiConfig, invalidateAtlasPendingCache, loadAtlasBallot, normalizeAtlasStatus, readAtlasPendingCache, saveAtlasBallot,
+  fetchLiveSharedBuilds, getIruApiConfig, invalidateAtlasPendingCache, loadAtlasBallot, mergeSharedBuilds,
+  normalizeAtlasStatus, readAtlasPendingCache, saveAtlasBallot,
   type AtlasBallotState, type AtlasSubmissionDetail, type AtlasVoteEntry, type PendingSubmission,
 } from '../../lib/iruApi';
 import { hasUsableEvidence, computeSimulatedEvidence } from '../../lib/communityEvidence';
@@ -215,7 +216,9 @@ export function SharedBuildPage() {
   const { builds, importBuild } = useBuilds();
   const navigate = useNavigate();
 
-  const shared = useMemo(() => sharedBuildsOf(data), [data]);
+  const seedShared = useMemo(() => sharedBuildsOf(data), [data]);
+  const [liveShared, setLiveShared] = useState<SharedBuildRecord[]>([]);
+  const shared = useMemo(() => mergeSharedBuilds(seedShared, liveShared), [seedShared, liveShared]);
   const approved = useMemo(() => findApprovedSharedRecord(shared, routeKey), [shared, routeKey]);
 
   const [receipts, setReceipts] = useState<SubmissionReceipt[]>(() => loadReceipts());
@@ -250,6 +253,17 @@ export function SharedBuildPage() {
   }, [apiBase]);
 
   const [retryNonce, setRetryNonce] = useState(0);
+
+  // Live approved builds: merge the Worker approved feed with the bundled shard so routes
+  // like /shared/<live-slug> resolve published submissions.
+  useEffect(() => {
+    if (!apiBase) return undefined;
+    let cancelled = false;
+    fetchLiveSharedBuilds({ apiBaseUrl: apiBase, index })
+      .then((records) => { if (!cancelled && records) setLiveShared(records); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [apiBase, index, retryNonce]);
   const [detail, setDetail] = useState<AtlasSubmissionDetail | null>(null);
   const [detailState, setDetailState] = useState<'idle' | 'loading' | 'ready' | 'error' | 'not_found'>('idle');
   const [detailOffline, setDetailOffline] = useState(false);

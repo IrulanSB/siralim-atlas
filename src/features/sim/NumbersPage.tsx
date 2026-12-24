@@ -15,6 +15,7 @@ import { measuredAdvice } from '../../lib/advisor/measured';
 import { ADVISOR_LOW_COVERAGE_PCT } from '../../lib/advisor/rules';
 import { gateEnemyLevel } from '../../lib/sim/assumptions';
 import { loadSimOptions } from '../../lib/sim/settings';
+import { resolveDefaultSimOptions } from '../../lib/sim/defaults';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { buildComparePath } from '../../lib/compareShare';
 import {
@@ -34,6 +35,11 @@ import { GameIcon } from '../../components/GameIcon';
 import { SegmentedTabs, StatTile, type SegmentedTab } from '../../components/obsidian';
 import { renderStatusText } from '../../lib/statusText';
 import { CLASS_SLUG, classColor, formatNumber } from '../../lib/format';
+import {
+  ContributionBars, MiniStackedBar, OutcomeRangeBars, TurnBarsChart,
+  type ContributionRow, type OutcomeRangeRow, type StackSegment,
+} from './replay/CombatCharts';
+import { buildReplayInsights } from './replay/insights';
 import {
   applyRunOptionsPatch,
   encodeRunOptionsParam,
@@ -88,6 +94,22 @@ function readRouteNotice(state: unknown): string | null {
   if (!state || typeof state !== 'object') return null;
   const notice = (state as { notice?: unknown }).notice;
   return typeof notice === 'string' && notice.trim() ? notice.trim() : null;
+}
+
+type BreakdownTone = 'gold' | 'violet' | 'enemy' | 'info' | 'ally' | 'status' | 'muted';
+
+function breakdownTone(kind: string): BreakdownTone {
+  switch (kind) {
+    case 'attack': return 'gold';
+    case 'spell': return 'violet';
+    case 'burning':
+    case 'bleeding': return 'enemy';
+    case 'poisoned': return 'ally';
+    case 'trait': return 'info';
+    case 'perk': return 'status';
+    case 'relic': return 'info';
+    default: return 'muted';
+  }
 }
 
 function parseEnemyPos(c: EnemyCombatantRuntime): { wave: number | null; slot: number | null } {
@@ -663,7 +685,7 @@ function RunOverridesDrawer({
                   onChange={(e) => setControl({ instability: Number(e.target.value) })}
                   aria-label="Realm Instability 0 to 5"
                 >
-                  {instabilityOptions().map((opt) => <option key={opt.value} value={opt.value}>{opt.label} · not modeled</option>)}
+                  {instabilityOptions().map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                 </select>
                 <em>{describeInstability(controls.instability)}</em>
               </div>
@@ -732,7 +754,8 @@ function NumbersCockpit({ id }: { id?: string }) {
   const [initialUrl] = useState(() => readNumbersUrlState(location.search));
   const [defaults] = useState<SimOptions>(() => loadSimOptions());
   const [initial] = useState(() => resolveInitialNumbersScenario({
-    baseOptions: defaults,
+    // Party-aware defaults: real library scenario + RD at least the party's highest acquisition depth.
+    baseOptions: resolveDefaultSimOptions(defaults, build, data),
     build,
     buildId: build?.id ?? id ?? '',
     data,
@@ -996,6 +1019,20 @@ function NumbersCockpit({ id }: { id?: string }) {
     () => (result ? sharedMetricsFromResult(result, replayPlanLike) : null),
     [result, replayPlanLike],
   );
+  const traceInsights = useMemo(() => buildReplayInsights(timelinePlan), [timelinePlan]);
+  const allyDamageBySlot = useMemo(() => {
+    const map = new Map<number, { amount: number; pct: number }>();
+    const allyTotal = traceInsights.damageByActor
+      .filter((row) => row.side === 'ally')
+      .reduce((sum, row) => sum + row.amount, 0);
+    for (const row of traceInsights.damageByActor) {
+      if (row.side !== 'ally' || row.slot == null) continue;
+      const pct = allyTotal > 0 ? Math.round((row.amount / allyTotal) * 1000) / 10 : 0;
+      const prev = map.get(row.slot);
+      map.set(row.slot, { amount: (prev?.amount ?? 0) + row.amount, pct: (prev?.pct ?? 0) + pct });
+    }
+    return map;
+  }, [traceInsights]);
   const timelineCursorIndex = useMemo(() => {
     if (timelineCursorSeq == null) return null;
     if (!timelinePlan.beats.some((b) => b.seq === timelineCursorSeq)) return null;
@@ -1129,12 +1166,13 @@ function NumbersCockpit({ id }: { id?: string }) {
   }, [build, scenarioSource]);
 
   const handleResetOverrides = useCallback(() => {
+    const partyDefaults = resolveDefaultSimOptions(defaults, build, data);
     const next: SimOptions = {
       ...options,
       level: defaults.level,
       horizon: defaults.horizon,
       gearMode: defaults.gearMode,
-      realmDepth: defaults.realmDepth,
+      realmDepth: partyDefaults.realmDepth,
       enemyLevel: defaults.enemyLevel,
       dummy: { ...defaults.dummy },
       baseline: { ...defaults.baseline },
@@ -1144,7 +1182,7 @@ function NumbersCockpit({ id }: { id?: string }) {
       survivalTurns: defaults.survivalTurns ?? defaults.horizon,
     };
     handleSettingsChange(next);
-  }, [options, defaults, handleSettingsChange]);
+  }, [options, defaults, build, data, handleSettingsChange]);
 
   const handleResetAuto = useCallback(() => {
     if (!build) return;
@@ -1276,7 +1314,7 @@ function NumbersCockpit({ id }: { id?: string }) {
     addWarning('Difficulty is Gate D1–D10 only; ignored for this non-Gate scenario.');
   }
   if ((options.instability ?? 0) > 0) {
-    addWarning(`${describeInstability(options.instability)} — no modifiers applied.`);
+    addWarning(`${describeInstability(options.instability)} — Realm Property effects are not simulated; no flat stat/level multiplier.`);
   }
 
   const eventCounts = e ? eventCountsOf(e, replayPlanLike) : null;
@@ -1314,18 +1352,92 @@ function NumbersCockpit({ id }: { id?: string }) {
   const credit = sharedMetrics ? { ...sharedMetrics.damage, hasOverkill: sharedMetrics.damage.raw - sharedMetrics.damage.credited > 0.5 || sharedMetrics.damage.overkill > 0.5 } : null;
 
   // Scenario chip label: "Amalgam Gardens · RD 64 · Auto-picked ▾"
+  const instabilityLevel = options.instability ?? 0;
   const chipLabelBits: string[] = [shortScenarioLabel(summary.label, 26)];
   if (displayResolved.kind === 'library' && displayResolved.realmDepth != null) {
     chipLabelBits.push(`RD ${displayResolved.realmDepth}`);
   } else if (scenarioGateTag(resolved)) {
     chipLabelBits.push(scenarioGateTag(resolved)!);
   }
+  if (instabilityLevel > 0) chipLabelBits.push(`Instability ${instabilityLevel}`);
   chipLabelBits.push(numbersScenarioSourceLabel(scenarioSource));
 
   const allies = e ? e.combatants.filter((c) => c.side === 'ally') : [];
   const maxAllyStat = e
     ? Math.max(1, ...allies.flatMap((c) => [c.final.attack, c.final.intelligence, c.final.defense, c.final.speed]))
     : 1;
+
+  // --- Breakdown charts: worst/expected/best range, damage types, statuses, event mix ---
+  const turnsOf = (m: SimMetrics): number | null => {
+    const v = m.clearTurns ?? m.ttkTurns;
+    return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  };
+  const rngTurns = result ? [turnsOf(result.worst), turnsOf(result.expected), turnsOf(result.best)] : [];
+  const outcomeRangeRows: OutcomeRangeRow[] = result ? [
+    {
+      key: 'dmg',
+      label: isClear ? 'Damage credited' : 'Damage',
+      worst: result.worst.totalDamage,
+      expected: result.expected.totalDamage,
+      best: result.best.totalDamage,
+      format: formatDamage,
+    },
+    {
+      key: 'hp',
+      label: 'Team HP left',
+      worst: result.worst.teamHpRemainingPct,
+      expected: result.expected.teamHpRemainingPct,
+      best: result.best.teamHpRemainingPct,
+      format: (n: number) => `${formatNumber(Math.round(n * 10) / 10)}%`,
+      max: 100,
+    },
+    ...(result.worst.deaths > 0 || result.expected.deaths > 0 || result.best.deaths > 0 ? [{
+      key: 'deaths',
+      label: 'Deaths',
+      worst: result.worst.deaths,
+      expected: result.expected.deaths,
+      best: result.best.deaths,
+      format: (n: number) => `${Math.round(n)} death${Math.round(n) === 1 ? '' : 's'}`,
+      max: Math.max(1, result.worst.deaths, result.expected.deaths, result.best.deaths),
+    }] : []),
+    ...(isClear && rngTurns.some((v) => v != null) ? [{
+      key: 'turns',
+      label: 'Turns to clear',
+      worst: rngTurns[0] ?? null,
+      expected: rngTurns[1] ?? null,
+      best: rngTurns[2] ?? null,
+      format: (n: number) => `${Math.round(n)} turn${Math.round(n) === 1 ? '' : 's'}`,
+    }] : []),
+  ] : [];
+
+  const engineKinds = e?.engineStats?.damageByKind;
+  const engineKindTotal = engineKinds ? (engineKinds.attack ?? 0) + (engineKinds.spell ?? 0) + (engineKinds.indirect ?? 0) : 0;
+  const damageTypeSegments: StackSegment[] = engineKinds && engineKindTotal > 0
+    ? [
+      { key: 'attack', label: 'Attack', value: engineKinds.attack ?? 0, tone: 'gold' },
+      { key: 'spell', label: 'Spell', value: engineKinds.spell ?? 0, tone: 'violet' },
+      { key: 'indirect', label: 'Indirect', value: engineKinds.indirect ?? 0, tone: 'info' },
+    ]
+    : traceInsights.damageByKind.map((row) => ({
+      key: row.kind,
+      label: row.label,
+      value: row.amount,
+      tone: (row.kind === 'attack' ? 'gold' : row.kind === 'spell' ? 'violet' : row.kind === 'dot' ? 'status' : row.kind === 'indirect' ? 'info' : 'muted') as StackSegment['tone'],
+    }));
+  const damageTypeSourceLabel = engineKinds && engineKindTotal > 0 ? 'engine damage kinds' : 'trace damage events';
+
+  const statusSeries = [
+    { key: 'ally', label: 'Allies', tone: 'ally' as const, values: traceInsights.statusesByTurn.map((p) => p.ally) },
+    { key: 'enemy', label: 'Enemies', tone: 'enemy' as const, values: traceInsights.statusesByTurn.map((p) => p.enemy) },
+  ];
+  const hasStatusUptime = traceInsights.statusesByTurn.some((p) => p.ally + p.enemy > 0);
+  const eventRows: ContributionRow[] = [
+    { key: 'statuses', label: 'Statuses applied', value: statusApps, tone: 'status' },
+    { key: 'triggers', label: 'Triggers fired', value: triggers, tone: 'gold' },
+    { key: 'ticks', label: 'Status ticks', value: statusTicks, tone: 'violet' },
+    { key: 'crits', label: 'Crits', value: critCount, tone: 'info' },
+    { key: 'dodges', label: 'Dodges', value: dodgeCount, tone: 'ally' },
+  ];
 
   return (
     <div className="numbers-page numbers-v4">
@@ -1556,7 +1668,7 @@ function NumbersCockpit({ id }: { id?: string }) {
                 label={(
                   <InfoTip
                     plain
-                    content={`Team HP remaining ${formatNumber(e.teamHpRemainingPct)}% · damage taken ${formatDamage(e.damageTaken)} · healing ${formatDamage(e.healingDone)} · ${e.deaths} death${e.deaths === 1 ? '' : 's'}.`}
+                    content={`Team HP remaining ${formatNumber(e.teamHpRemainingPct)}% · damage taken ${formatDamage(e.damageTaken)} · healing ${formatDamage(e.healingDone)} · ${e.deaths} death${e.deaths === 1 ? '' : 's'}. Worst-case survival ${formatNumber(result.worst.teamHpRemainingPct)}% · ${result.worst.deaths} worst-case death${result.worst.deaths === 1 ? '' : 's'}.`}
                     label="Survivability details"
                   >
                     Survivability
@@ -1733,6 +1845,72 @@ function NumbersCockpit({ id }: { id?: string }) {
                     </details>
                   </section>
 
+                  <div className="numbers-viz-grid">
+                    <section className="sim-panel numbers-viz-card" aria-label="Worst, expected and best outcomes">
+                      <div className="numbers-panel-head">
+                        <h2>Worst · Expected · Best</h2>
+                        <span className="numbers-panel-meta">simulation range</span>
+                      </div>
+                      {outcomeRangeRows.length > 0 ? (
+                        <OutcomeRangeBars rows={outcomeRangeRows} />
+                      ) : (
+                        <p className="sim-muted">No outcome range available.</p>
+                      )}
+                    </section>
+
+                    <section className="sim-panel numbers-viz-card" aria-label="Damage types">
+                      <div className="numbers-panel-head">
+                        <h2>Damage types</h2>
+                        <span className="numbers-panel-meta">{damageTypeSourceLabel}</span>
+                      </div>
+                      {damageTypeSegments.some((seg) => seg.value > 0) ? (
+                        <>
+                          <MiniStackedBar segments={damageTypeSegments} format={formatDamage} ariaLabel="Damage composition by type" />
+                          <ContributionBars
+                            rows={damageTypeSegments.map((seg) => ({ key: seg.key, label: seg.label, value: seg.value, tone: seg.tone }))}
+                            format={formatDamage}
+                            ariaLabel="Damage by type"
+                          />
+                        </>
+                      ) : (
+                        <p className="sim-muted">No typed damage recorded for this run.</p>
+                      )}
+                    </section>
+
+                    <section className="sim-panel numbers-viz-card" aria-label="Status uptime by turn">
+                      <div className="numbers-panel-head">
+                        <h2>Statuses by turn</h2>
+                        <span className="numbers-panel-meta">active at end of turn · trace</span>
+                      </div>
+                      {traceInsights.hasTrace && hasStatusUptime ? (
+                        <TurnBarsChart
+                          series={statusSeries}
+                          turns={traceInsights.turns}
+                          stacked
+                          height={58}
+                          minColPx={16}
+                          formatValue={(n) => `${Math.round(n)}`}
+                          ariaLabel="Active statuses per side at the end of each turn from the expected trace"
+                        />
+                      ) : (
+                        <p className="sim-muted">
+                          {traceInsights.hasTrace ? 'No statuses were active at turn boundaries.' : 'Trace events are not available for this run.'}
+                        </p>
+                      )}
+                    </section>
+
+                    <section className="sim-panel numbers-viz-card" aria-label="Event mix">
+                      <div className="numbers-panel-head">
+                        <h2>Event mix</h2>
+                        <span className="numbers-panel-meta">expected run</span>
+                      </div>
+                      <ContributionBars
+                        rows={eventRows}
+                        ariaLabel="Statuses applied, triggers fired, status ticks, crits and dodges"
+                      />
+                    </section>
+                  </div>
+
                   <div className="numbers-breakdown-row">
                     <section className="sim-panel numbers-outcome-panel" aria-label="Outcome">
                       <div className="numbers-panel-head">
@@ -1757,18 +1935,30 @@ function NumbersCockpit({ id }: { id?: string }) {
                       {e.breakdown.length === 0 ? (
                         <p className="sim-muted">No modeled damage dealt.</p>
                       ) : (
-                        <div className="numbers-breakdown">
-                          {e.breakdown.slice(0, 10).map((b) => (
-                            <div className="sim-bar-row" key={b.source}>
-                              <span className="sim-bar-label">
-                                {b.source}
-                                <span className="sr-only"> ({b.kind})</span>
-                              </span>
-                              <span className="sim-bar-track"><span className="sim-bar-fill" style={{ width: `${Math.max(1, b.pct)}%` }} /></span>
-                              <span className="sim-bar-val">{formatDamage(b.amount)} · {b.pct}%</span>
-                            </div>
-                          ))}
-                        </div>
+                        <>
+                          <MiniStackedBar
+                            segments={e.breakdown.slice(0, 7).map((b, bi) => ({
+                              key: `${b.source}-${bi}`,
+                              label: b.source,
+                              value: b.amount,
+                              tone: breakdownTone(b.kind),
+                            }))}
+                            format={formatDamage}
+                            ariaLabel="Damage composition by top sources"
+                          />
+                          <div className="numbers-breakdown">
+                            {e.breakdown.slice(0, 10).map((b) => (
+                              <div className="sim-bar-row" key={b.source}>
+                                <span className="sim-bar-label">
+                                  {b.source}
+                                  <span className="sr-only"> ({b.kind})</span>
+                                </span>
+                                <span className="sim-bar-track"><span className={`sim-bar-fill is-${breakdownTone(b.kind)}`} style={{ width: `${Math.max(1, b.pct)}%` }} /></span>
+                                <span className="sim-bar-val">{formatDamage(b.amount)} · {b.pct}%</span>
+                              </div>
+                            ))}
+                          </div>
+                        </>
                       )}
                     </section>
                   </div>
@@ -1776,13 +1966,14 @@ function NumbersCockpit({ id }: { id?: string }) {
                   <section className="sim-panel numbers-party-panel" aria-label="Party">
                     <div className="numbers-panel-head">
                       <h2>Party</h2>
-                      <span className="numbers-panel-meta">{allies.length} allies</span>
+                      <span className="numbers-panel-meta">{allies.length} allies · trace damage</span>
                     </div>
                     <div className="numbers-party-visual" role="list">
                       {allies.map((c) => {
                         const buildSlot = c.slot != null ? build.party[c.slot] : undefined;
                         const creature = buildSlot?.creatureId ? index.creatureById.get(buildSlot.creatureId) : undefined;
                         const hpPct = c.maxHp > 0 ? Math.max(0, Math.min(100, (c.hpRemaining / c.maxHp) * 100)) : 0;
+                        const dmg = c.slot != null ? allyDamageBySlot.get(c.slot) : undefined;
                         return (
                           <div className="numbers-party-row" role="listitem" key={`${c.slot}-${c.name}`}>
                             <span className="numbers-slot-no">{c.slot != null ? c.slot + 1 : '—'}</span>
@@ -1801,6 +1992,18 @@ function NumbersCockpit({ id }: { id?: string }) {
                             >
                               <span style={{ width: `${hpPct}%` }} />
                             </span>
+                            {dmg && dmg.amount > 0 ? (
+                              <span
+                                className="numbers-party-dmg"
+                                role="img"
+                                aria-label={`${c.name} dealt ${formatDamage(dmg.amount)} · ${Math.round(dmg.pct)}% of ally trace damage`}
+                              >
+                                <span className="numbers-party-dmg-track" aria-hidden="true">
+                                  <span style={{ width: `${Math.max(4, Math.min(100, dmg.pct))}%` }} />
+                                </span>
+                                <em>{formatDamage(dmg.amount)} · {Math.round(dmg.pct)}%</em>
+                              </span>
+                            ) : null}
                           </div>
                         );
                       })}

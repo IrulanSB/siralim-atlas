@@ -262,13 +262,17 @@ const MOBILE_DOCS = new Set(['mobile-home.png', 'optimize-mobile.png', 'playbook
   const readme = fs.readFileSync(path.join(SHOTS, 'README.md'), 'utf8');
   check('docs/screenshots/README.md lists every screenshot', DOCS.every((f) => readme.includes('`' + f + '`')), `${DOCS.filter((f) => !readme.includes('`' + f + '`')).join(', ') || 'all listed'}`);
   check('docs README calls out fixture Shared data + tutorial video + owner console', /fixture/i.test(readme) && readme.includes('tutorial-walkthrough-1080p.mp4') && readme.includes('owner-console.png'));
+  check('docs README flags screenshots as v4.1 captures predating v4.2.0', /predate v4\.2\.0/i.test(readme));
 }
-for (const [f, label] of [['og-image.png', 'OG image'], ['social-preview.png', 'social preview']]) {
+for (const [f, label, w, h, maxKB] of [
+  ['og-image.png', 'OG image', 1200, 630, 480],
+  ['social-preview.png', 'social preview', 1280, 640, 600],
+]) {
   const p = path.join(ROOT, 'public', f);
   if (!fs.existsSync(p)) { check(`${label} ${f} exists`, false); continue; }
   const size = pngSize(p);
   const kb = fs.statSync(p).size / 1024;
-  check(`${label} ${f} 1200x630 PNG <= 480 KB`, size && size.width === 1200 && size.height === 630 && kb <= 480, size ? `${size.width}x${size.height}, ${kb.toFixed(0)} KB` : 'not PNG');
+  check(`${label} ${f} ${w}x${h} PNG <= ${maxKB} KB`, size && size.width === w && size.height === h && kb <= maxKB, size ? `${size.width}x${size.height}, ${kb.toFixed(0)} KB` : 'not PNG');
 }
 {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
@@ -310,9 +314,11 @@ if (!assetsOnly) {
     const consoleErrors = [];
     page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
     page.on('pageerror', (e) => consoleErrors.push('PAGEERROR ' + e.message));
-    // Keep the live backend out of verification: empty pending + no external votes.
+    // Keep the live backend out of verification: empty pending/submissions + no external votes.
     await page.route('**/v1/atlas/pending*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, pending: [], generatedAt: '2026-12-22T00:00:00.000Z', cached: false, stale: false, repo: 'IrulanSB/siralim-atlas' }) }));
+    await page.route('**/v1/atlas/submissions*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, submissions: [] }) }));
     await page.route('**/v1/atlas/votes*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, votes: {} }) }));
+    await page.route('**/health', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, service: 'iru-api', turnstileRequired: false, turnstileSiteKey: '' }) }));
     const seeds = seedBuilds();
     await page.addInitScript(([k, v]) => {
       try { window.localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ }
@@ -405,9 +411,16 @@ if (!assetsOnly) {
     {
       const txt = (await page.locator('.tutorial-page').innerText()).toLowerCase();
       check('tutorial page copy avoids banned wording / retired cuts', !/\b(official|verified|unverified|patch notes)\b|two cuts|complete tutorial|feature tour/.test(txt));
-      const hasNew = ['spec & perks', 'target reached', 'theatre', 'hover', 'owner console', 'sheet'].every((needle) => txt.includes(needle));
-      const noStale = !/setup tab|inline gear|recommended picks|q44|releases\b/.test(txt);
-      check('tutorial copy reflects the feedback-update UI (no stale Setup tab / inline gear / Recommended picks / Q44 / Releases)', hasNew && noStale, `new=${hasNew} staleGone=${noStale}`);
+      const hasNew = [
+        'spec & perks first', 'use & next', 'synergy matrix',
+        'edit · numbers · optimize · upgrade · playbook', 'submit lives in the build',
+        'real auto-picked scenario', 'benchmark ladder', 'lead share',
+        'ten strategy presets', 'all move groups start off', 'pause, prev, next and replay', 'score anatomy',
+        'all, approved, in review, needs changes and declined', 'owner page at #/owner',
+        'horizon 20', 'version 4.2.0',
+      ].every((needle) => txt.includes(needle));
+      const noStale = !/setup tab|inline gear|recommended picks|q44|releases\b|max damage|6-tab|six-tab/.test(txt);
+      check('tutorial copy reflects the v4.2 simulator-truth release (Spec & Perks first, Use & next, 5-tab workspace, real scenario/20-turn defaults, 10 presets/all moves off, new charts, Shared status categories, Owner page)', hasNew && noStale, `new=${hasNew} staleGone=${noStale}`);
     }
     check('tutorial page does not overflow horizontally at 1440px', await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth <= 0));
 
@@ -539,7 +552,7 @@ if (!assetsOnly) {
     check('no Tutorial tab in topbar', !topLinks.some((l) => /tutorial/i.test(l.text)));
     check('Home toolbar keeps Tutorial, Import and New build', (await page.locator('.home-tutorial-link').count()) === 1 && (await page.locator('.home-head-actions').innerText()).includes('Tutorial') && (await page.locator('.home-import-btn').count()) === 1 && (await page.locator('.home-new-btn').count()) === 1);
     const footerLinks = await page.locator('.footer-links a').evaluateAll((els) => els.map((a) => ({ text: a.textContent.trim(), href: a.getAttribute('href') })));
-    check('footer links GitHub / Changelog / Siralim Wiki / Tutorial / Data / Settings', footerLinks.length === 6 && footerLinks[0].href === 'https://github.com/IrulanSB/siralim-atlas' && footerLinks[1].text === 'Changelog' && footerLinks[1].href === 'https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md' && footerLinks[2].href === 'https://siralimultimate.wiki.gg/' && footerLinks[3].href === '#/tutorial' && footerLinks[4].href === '#/codex?tab=data' && footerLinks[5].href === '#/settings' && footerLinks.every((f) => !/\/releases\b/.test(f.href || '')), footerLinks.map((f) => f.text).join(', '));
+    check('footer links GitHub / Changelog / Owner / Siralim Wiki / Data / Settings (no Tutorial)', footerLinks.length === 6 && footerLinks[0].href === 'https://github.com/IrulanSB/siralim-atlas' && footerLinks[1].text === 'Changelog' && footerLinks[1].href === 'https://github.com/IrulanSB/siralim-atlas/blob/main/CHANGELOG.md' && footerLinks[2].text === 'Owner' && footerLinks[2].href === '#/owner' && footerLinks[3].href === 'https://siralimultimate.wiki.gg/' && footerLinks[4].href === '#/codex?tab=data' && footerLinks[5].href === '#/settings' && footerLinks.every((f) => !/\/releases\b/.test(f.href || '') && f.href !== '#/tutorial'), footerLinks.map((f) => f.text).join(', '));
     await goto('/data', '.settings-page, .data-explorer, .codex-page');
     await page.waitForTimeout(400);
     check('/data redirects to /codex?tab=data', page.url().includes('#/codex?tab=data'), page.url().split('#')[1]);
@@ -566,6 +579,8 @@ if (!assetsOnly) {
     mp.on('console', (m) => { if (m.type() === 'error') mErrors.push(m.text()); });
     mp.on('pageerror', (e) => mErrors.push('PAGEERROR ' + e.message));
     await mp.route('**/v1/atlas/pending*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, pending: [], generatedAt: '2026-12-22T00:00:00.000Z', cached: false, stale: false, repo: 'IrulanSB/siralim-atlas' }) }));
+    await mp.route('**/v1/atlas/submissions*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, submissions: [] }) }));
+    await mp.route('**/health', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, service: 'iru-api', turnstileRequired: false, turnstileSiteKey: '' }) }));
     await mp.addInitScript(([k, v]) => { window.localStorage.setItem(k, JSON.stringify(v)); }, [STORE_KEY, seeds]);
     for (const hash of ['/', '/?tab=shared', '/tutorial', '/compare', '/codex', '/codex?tab=data', '/settings']) {
       await mp.goto(BASE + '#' + hash, { waitUntil: 'domcontentloaded' });
@@ -602,7 +617,7 @@ if (!assetsOnly) {
           visibleCompareEntries,
         };
       });
-      check(`mobile 390px ${hash}: no horizontal overflow, workspace bar (6 tabs) + single 44px compact topbar Compare replace mobile nav`, o.over <= 0 && o.nav === 0 && o.bar && o.tabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit' && o.mobileTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook|Submit' && o.compareHref === `#/build/${buildId}/compare` && !o.compareActive && o.compactVisible && o.compactHref === `#/build/${buildId}/compare` && o.compactLabel === 'Compare' && o.compactW >= 44 && o.compactH >= 44 && !o.compactActive && o.visibleCompareEntries === 1, `overflow=${o.over}px visibleNav=${o.nav} buildBar=${o.bar} tabs=${o.tabs.join('/')} compare=${o.compactHref} target=${o.compactW}x${o.compactH} visible=${o.visibleCompareEntries}`);
+      check(`mobile 390px ${hash}: no horizontal overflow, workspace bar (5 tabs) + single 44px compact topbar Compare replace mobile nav`, o.over <= 0 && o.nav === 0 && o.bar && o.tabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && o.mobileTabs.join('|') === 'Edit|Numbers|Optimize|Upgrade|Playbook' && o.compareHref === `#/build/${buildId}/compare` && !o.compareActive && o.compactVisible && o.compactHref === `#/build/${buildId}/compare` && o.compactLabel === 'Compare' && o.compactW >= 44 && o.compactH >= 44 && !o.compactActive && o.visibleCompareEntries === 1, `overflow=${o.over}px visibleNav=${o.nav} buildBar=${o.bar} tabs=${o.tabs.join('/')} compare=${o.compactHref} target=${o.compactW}x${o.compactH} visible=${o.visibleCompareEntries}`);
     }
     await mp.goto(BASE + '#/', { waitUntil: 'domcontentloaded' });
     await mp.waitForTimeout(900);

@@ -12,6 +12,8 @@ import { GameIcon } from '../../components/GameIcon';
 import { InfoTip, useTipPosition, type TipLayout } from '../../components/InfoTip';
 import { prefersReducedMotionNow } from './animManifest';
 import type { PickerRequest, TraitSlotKind } from './types';
+import type { TraitSlotRef } from './workbenchHelpers';
+import { GlossaryText } from './glossary';
 
 export interface RosterFlash {
   slotIndex: number;
@@ -32,6 +34,8 @@ export interface RosterProps {
   onHoverTrait: (slotIndex: number, kind: TraitSlotKind | null) => void;
   onOpenPicker: (req: PickerRequest) => void;
   onReorderSlot: (from: number, to: number) => void;
+  /** Sheet trait drag & drop: swap/move a trait slot with the same kind in another slot. */
+  onSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => void;
   onChooseSpec?: () => void;
   hasSpec: boolean;
 }
@@ -60,21 +64,21 @@ export function slotIssueCountsMap(party: PartySlot[], issues: ValidationIssue[]
   return out;
 }
 
-export const MAX_SUMMON_RINGS = 2;
-/** Lifetime of a roster summon ring element: phone CSS animation (1150ms) + margin. */
-export const SUMMON_RING_MS = 1400;
+export const MAX_EQUIP_FLASHES = 2;
+/** Lifetime of a roster equip-flash element: shared 260ms frame highlight + margin. */
+export const EQUIP_FLASH_MS = 320;
 
 /**
- * Cap concurrent one-shot summon rings (default <=2) and stamp newly changed
- * slots with a fresh key so their CSS animation remounts. When more slots change
- * than the cap allows, the newly changed slots win; untouched active rings keep
- * their existing key.
+ * Cap concurrent one-shot equip highlights (default <=2) and stamp newly changed
+ * slots with a fresh key so their shared `.motion-slot-equip-layer` replays. When
+ * more slots change than the cap allows, the newly changed slots win; untouched
+ * active flashes keep their existing key.
  */
-export function capSummonRings(
+export function capEquipFlashes(
   current: Readonly<Record<string, number>>,
   changed: readonly string[],
   stamp: number,
-  max: number = MAX_SUMMON_RINGS,
+  max: number = MAX_EQUIP_FLASHES,
 ): Record<string, number> {
   const limit = Math.max(1, Math.floor(max));
   const ids: string[] = [];
@@ -149,6 +153,11 @@ function PeekCard({
     } as React.CSSProperties)
     : { visibility: 'hidden' };
 
+  const netherTraits = netherTraitNames.length > 0;
+  const netherSpells = netherSpellNames.length > 0;
+  const netherNote = slot.nether.note?.trim() ?? '';
+  const showNether = slot.nether.enabled || netherTraits || netherSpells || !!netherNote;
+  const showArtifact = !!(artType || artTrait || statMods.length > 0 || trickMods.length > 0 || artSpell);
   return (
     <div
       ref={popRef}
@@ -183,53 +192,61 @@ function PeekCard({
         <div className="wb-peek-row">
           <span className="wb-peek-k">Innate trait</span>
           <b>{innate?.name ?? creature.traitName}{innate?.doesNotStack ? <span className="wb-peek-nostack">Does not stack</span> : null}</b>
-          <p>{innate?.text ?? 'Trait text is not documented in this snapshot.'}</p>
+          <p><GlossaryText text={innate?.text || 'Trait text is not documented in this snapshot.'}  iconSize={11} /></p>
         </div>
       ) : null}
       {hasFusion && fusion ? (
         <div className="wb-peek-row">
           <span className="wb-peek-k">Fused trait · via {fusion.name}</span>
           <b>{fused?.name ?? fusion.traitName}{fused?.doesNotStack ? <span className="wb-peek-nostack">Does not stack</span> : null}</b>
-          <p>{fused?.text ?? 'Trait text is not documented in this snapshot.'}</p>
+          <p><GlossaryText text={fused?.text || 'Trait text is not documented in this snapshot.'}  iconSize={11} /></p>
         </div>
       ) : null}
-      <div className="wb-peek-row">
-        <span className="wb-peek-k">Artifact</span>
-        <b>
-          {artType ? `${artType.name} · Tier ${slot.artifact.tier}${slot.artifact.extraUpgrade ? ' + post-50' : ''}` : 'No artifact type'}
-          {artTrait ? ` · ${artTrait.name}` : ''}
-          {artTrait?.doesNotStack ? <span className="wb-peek-nostack">Does not stack</span> : null}
-        </b>
-        <p>{artTrait?.text ?? 'No Artifact trait planned.'}</p>
-        {statMods.length > 0 || trickMods.length > 0 || artSpell ? (
-          <p>
-            {statMods.length ? `Stat: ${statMods.join(', ')}` : ''}
-            {trickMods.length ? `${statMods.length ? ' · ' : ''}Trick: ${trickMods.join(', ')}` : ''}
-            {artSpell ? `${statMods.length || trickMods.length ? ' · ' : ''}Spell: ${artSpell.name}` : ''}
-          </p>
-        ) : null}
-      </div>
-      <div className="wb-peek-row">
-        <span className="wb-peek-k">Nether stone</span>
-        <b>{slot.nether.enabled ? `On · rarity ${formatNumber(slot.nether.rarity)} · +${slot.nether.extraGemSlots} gem slot${slot.nether.extraGemSlots === 1 ? '' : 's'}` : 'Off'}</b>
-        {slot.nether.enabled && (netherTraitNames.length > 0 || netherSpellNames.length > 0) ? (
-          <p>
-            {netherTraitNames.length ? `Traits: ${netherTraitNames.join(', ')}` : ''}
-            {netherSpellNames.length ? `${netherTraitNames.length ? ' · ' : ''}Spells: ${netherSpellNames.join(', ')}` : ''}
-          </p>
-        ) : null}
-        {slot.nether.note ? <p>Note: {slot.nether.note}</p> : null}
-      </div>
-      <div className="wb-peek-row">
-        <span className="wb-peek-k">Spell Gems</span>
-        {gemLines.length > 0 ? (
+      {showArtifact ? (
+        <div className="wb-peek-row">
+          <span className="wb-peek-k">Artifact</span>
+          <b>
+            {artType ? `${artType.name} · Tier ${slot.artifact.tier}${slot.artifact.extraUpgrade ? ' + post-50' : ''}` : 'Artifact'}
+            {artTrait ? ` · ${artTrait.name}` : ''}
+            {artTrait?.doesNotStack ? <span className="wb-peek-nostack">Does not stack</span> : null}
+          </b>
+          {artTrait ? <p><GlossaryText text={artTrait.text || 'Trait text is not documented in this snapshot.'}  iconSize={11} /></p> : null}
+          {statMods.length > 0 || trickMods.length > 0 || artSpell ? (
+            <p>
+              {statMods.length ? `Stat: ${statMods.join(', ')}` : ''}
+              {trickMods.length ? `${statMods.length ? ' · ' : ''}Trick: ${trickMods.join(', ')}` : ''}
+              {artSpell ? `${statMods.length || trickMods.length ? ' · ' : ''}Spell: ${artSpell.name}` : ''}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {showNether ? (
+        <div className="wb-peek-row">
+          <span className="wb-peek-k">Nether stone</span>
+          <b>
+            {slot.nether.enabled
+              ? `On · rarity ${formatNumber(slot.nether.rarity)} · +${slot.nether.extraGemSlots} gem slot${slot.nether.extraGemSlots === 1 ? '' : 's'}`
+              : 'Off · planned entries kept'}
+          </b>
+          {netherTraits || netherSpells ? (
+            <p>
+              {netherTraits ? `Traits: ${netherTraitNames.join(', ')}` : ''}
+              {netherSpells ? `${netherTraits ? ' · ' : ''}Spells: ${netherSpellNames.join(', ')}` : ''}
+            </p>
+          ) : null}
+          {netherNote ? <p>Note: {netherNote}</p> : null}
+        </div>
+      ) : null}
+      {gemLines.length > 0 ? (
+        <div className="wb-peek-row">
+          <span className="wb-peek-k">Spell Gems</span>
           <ul className="wb-peek-gems">
             {gemLines.map((g, i) => (
               <li key={i}><b>{g.spell}</b> T{g.tier}{g.props ? ` · ${g.props}` : ''}</li>
             ))}
           </ul>
-        ) : <p>No Spell Gems socketed.</p>}
-      </div>
+        </div>
+      ) : null}
       {slot.notes.trim() ? (
         <div className="wb-peek-row">
           <span className="wb-peek-k">Slot notes</span>
@@ -251,35 +268,62 @@ interface TraitSlotProps {
   missing?: boolean;
   noStack?: boolean;
   disabled?: boolean;
+  /** Tile holds a movable trait: show the drag grip and allow drag/keyboard swap. */
+  canDrag?: boolean;
+  /** True while this tile is the drag source. */
+  dragging?: boolean;
+  /** Active trait drag hovering this tile: 'ok' same kind, 'bad' cross-kind. */
+  dropState?: 'ok' | 'bad' | null;
   onActivate: () => void;
   onHover: () => void;
   onLeave: () => void;
   onPeek: (el: HTMLElement | null) => void;
+  onTraitDragStart?: (e: ReactDragEvent<HTMLButtonElement>) => void;
+  onTraitDragOver?: (e: ReactDragEvent<HTMLButtonElement>) => void;
+  onTraitDrop?: (e: ReactDragEvent<HTMLButtonElement>) => void;
+  onTraitDragEnd?: () => void;
+  onTraitDragLeave?: () => void;
+  /** Alt+Arrow Up/Down swaps this trait with the adjacent slot's same slot. */
+  onSwapKey?: (direction: -1 | 1) => void;
 }
 
 function TraitSlot({
   kind, name, subline, tag, cue = false, active, empty = false, missing = false, noStack = false, disabled = false,
-  onActivate, onHover, onLeave, onPeek,
+  canDrag = false, dragging = false, dropState = null,
+  onActivate, onHover, onLeave, onPeek, onTraitDragStart, onTraitDragOver, onTraitDrop, onTraitDragEnd, onTraitDragLeave, onSwapKey,
 }: TraitSlotProps) {
   const kicker = kind === 'innate' ? 'Innate' : kind === 'fused' ? 'Fused' : 'Artifact';
+  const draggable = canDrag && !!onTraitDragStart;
   return (
     <button
       type="button"
-      className={`wb-tslot is-${kind}${active ? ' is-active' : ''}${empty ? ' is-empty' : ''}${missing ? ' is-missing' : ''}${cue ? ' is-cue' : ''}`}
+      className={`wb-tslot is-${kind}${active ? ' is-active' : ''}${empty ? ' is-empty' : ''}${missing ? ' is-missing' : ''}${cue ? ' is-cue' : ''}${dragging ? ' is-dragging' : ''}${dropState ? ` is-drop-${dropState}` : ''}`}
       data-trait-slot={kind}
       aria-pressed={active}
-      aria-label={`${kicker} trait: ${name}${subline ? ` — ${subline}` : ''}${noStack ? ' (does not stack)' : ''}`}
+      aria-label={`${kicker} trait: ${name}${subline ? ` — ${subline}` : ''}${noStack ? ' (does not stack)' : ''}${draggable ? '. Drag onto another slot’s same trait, or press Alt plus Arrow Up or Down, to swap.' : ''}`}
       disabled={disabled}
+      draggable={draggable}
       onClick={(e) => { e.stopPropagation(); onActivate(); }}
       onMouseEnter={(e) => { onHover(); onPeek(e.currentTarget); }}
       onMouseLeave={() => { onLeave(); onPeek(null); }}
       onFocus={(e) => { onHover(); onPeek(e.currentTarget); }}
       onBlur={() => { onLeave(); onPeek(null); }}
+      onDragStart={draggable ? onTraitDragStart : undefined}
+      onDragOver={onTraitDragOver}
+      onDrop={onTraitDrop}
+      onDragEnd={onTraitDragEnd}
+      onDragLeave={onTraitDragLeave}
+      onKeyDown={(e) => {
+        if (!e.altKey || !onSwapKey) return;
+        if (e.key === 'ArrowUp') { e.preventDefault(); onSwapKey(-1); }
+        else if (e.key === 'ArrowDown') { e.preventDefault(); onSwapKey(1); }
+      }}
     >
       <span className="wb-tslot-head">
         <span className="wb-tslot-kicker">{kicker}</span>
         {tag ? <span className={`wb-tslot-tag${tag === 'FUSE' ? ' is-fuse' : ''}${tag === 'NEXT' ? ' is-next' : ''}`}>{tag}</span> : null}
         {noStack ? <span className="wb-tslot-tag is-warn">NS</span> : null}
+        {draggable ? <span className="wb-tslot-grip" aria-hidden="true"><GripVertical size={10} /></span> : null}
       </span>
       <span className="wb-tslot-name">{name}</span>
       <span className="wb-tslot-sub">{subline}</span>
@@ -303,7 +347,7 @@ interface RosterRowProps {
   isDropTarget: boolean;
   isFirst: boolean;
   isLast: boolean;
-  summonKey: number | null;
+  equipKey: number | null;
   onSelectSlot: (slotIndex: number, kind?: TraitSlotKind) => void;
   onHoverTrait: (slotIndex: number, kind: TraitSlotKind | null) => void;
   onOpenPicker: (req: PickerRequest) => void;
@@ -314,12 +358,21 @@ interface RosterRowProps {
   onDragOver: (slotIndex: number, e: ReactDragEvent<HTMLDivElement>) => void;
   onDrop: (slotIndex: number, e: ReactDragEvent<HTMLDivElement>) => void;
   onDragEnd: () => void;
+  traitDrag: TraitSlotRef | null;
+  traitOver: (TraitSlotRef & { ok: boolean }) | null;
+  onTraitDragStart: (ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => void;
+  onTraitDragOver: (ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => void;
+  onTraitDrop: (ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => void;
+  onTraitDragLeave: (ref: TraitSlotRef) => void;
+  onTraitDragEnd: () => void;
+  onSwapTraitKey: (ref: TraitSlotRef, direction: -1 | 1) => void;
 }
 
 const RosterRow = React.memo(function RosterRow({
   slot, slotIndex, data, index, selected, activeTrait, hoverTrait, counts, flashKind, flashKey, cue,
   isDragging, isDropTarget, onSelectSlot, onHoverTrait, onOpenPicker, onReorderSlot, onPeek, onClosePeek,
-  onDragStart, onDragOver, onDrop, onDragEnd, summonKey,
+  onDragStart, onDragOver, onDrop, onDragEnd, equipKey,
+  traitDrag, traitOver, onTraitDragStart, onTraitDragOver, onTraitDrop, onTraitDragLeave, onTraitDragEnd, onSwapTraitKey,
 }: RosterRowProps) {
   const number = pad2(slotIndex + 1);
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
@@ -401,6 +454,21 @@ const RosterRow = React.memo(function RosterRow({
     : (slot.artifactTraitId ? 'missing in snapshot' : '＋ Choose trait');
   const artifactEmpty = !artTrait;
 
+  const traitWiring = (kind: TraitSlotKind, canDrag: boolean) => {
+    const over = traitOver && traitOver.slotIndex === slotIndex && traitOver.kind === kind ? traitOver : null;
+    return {
+      canDrag,
+      dragging: !!traitDrag && traitDrag.slotIndex === slotIndex && traitDrag.kind === kind,
+      dropState: over ? (over.ok ? ('ok' as const) : ('bad' as const)) : null,
+      onTraitDragStart: (e: ReactDragEvent<HTMLButtonElement>) => onTraitDragStart({ slotIndex, kind }, e),
+      onTraitDragOver: (e: ReactDragEvent<HTMLButtonElement>) => onTraitDragOver({ slotIndex, kind }, e),
+      onTraitDrop: (e: ReactDragEvent<HTMLButtonElement>) => onTraitDrop({ slotIndex, kind }, e),
+      onTraitDragLeave: () => onTraitDragLeave({ slotIndex, kind }),
+      onTraitDragEnd,
+      onSwapKey: canDrag ? (dir: -1 | 1) => onSwapTraitKey({ slotIndex, kind }, dir) : undefined,
+    };
+  };
+
   return (
     <div
       className={`wb-row${selected ? ' is-selected' : ''}${creature ? '' : ' is-empty'}${isDragging ? ' is-dragging' : ''}${isDropTarget ? ' is-drop-target' : ''}${cue === 'creature' ? ' is-start' : ''}`}
@@ -451,7 +519,7 @@ const RosterRow = React.memo(function RosterRow({
                     <CreatureSprite name={fusion.name} sprite={fusion.sprite} klass={fusion.klass} size="xs" />
                   </span>
                 ) : null}
-                {summonKey != null ? <span key={summonKey} className="wb-row-sprite-ring" aria-hidden="true" /> : null}
+                {equipKey != null ? <span key={equipKey} className="wb-row-sprite-equip motion-slot-equip-layer" aria-hidden="true" /> : null}
               </>
             ) : (
               <span className="wb-row-sprite-empty" aria-hidden="true"><Plus size={15} /></span>
@@ -492,6 +560,7 @@ const RosterRow = React.memo(function RosterRow({
             onHover={hover('innate')}
             onLeave={leave}
             onPeek={peek}
+            {...traitWiring('innate', !!slot.creatureId && !!creature)}
           />
           <TraitSlot
             kind="fused"
@@ -507,6 +576,7 @@ const RosterRow = React.memo(function RosterRow({
             onHover={hover('fused')}
             onLeave={leave}
             onPeek={peek}
+            {...traitWiring('fused', hasFusion)}
           />
           <TraitSlot
             kind="artifact"
@@ -520,6 +590,7 @@ const RosterRow = React.memo(function RosterRow({
             onHover={hover('artifact')}
             onLeave={leave}
             onPeek={peek}
+            {...traitWiring('artifact', !!slot.artifactTraitId)}
           />
         </div>
 
@@ -529,8 +600,12 @@ const RosterRow = React.memo(function RosterRow({
               plain
               placement="top"
               triggerClassName={`wb-marker is-nether${netherOn ? '' : ' is-off'}`}
-              label={netherOn ? `Nether blueprint on${netherEntries ? ' · entries planned' : ''}` : 'Nether blueprint off · entries kept'}
-              content={netherOn ? `Nether blueprint on${netherEntries ? ' · entries planned' : ''}` : 'Nether blueprint off · entries kept'}
+              label={netherOn ? `Nether blueprint on${netherEntries ? ' — entries planned' : ''}` : 'Nether blueprint off — entries kept'}
+              content={netherOn
+                ? (netherEntries
+                  ? 'Nether rolls are random; planned entries are targets, not guarantees. Edit in Team → Gear → Nether.'
+                  : 'Blueprint on with no traits or spells planned yet. Edit in Team → Gear → Nether.')
+                : 'Planned Nether entries are kept while the blueprint is off. Turn it on in Team → Gear → Nether.'}
             >
               <Sparkles size={12} aria-hidden="true" />
             </InfoTip>
@@ -541,7 +616,7 @@ const RosterRow = React.memo(function RosterRow({
               placement="top"
               triggerClassName="wb-marker is-gems"
               label={`${gemCount} Spell Gem${gemCount === 1 ? '' : 's'} with a spell`}
-              content={`${gemCount} Spell Gem${gemCount === 1 ? '' : 's'} with a spell socketed.`}
+              content="Filled Spell Gem slots. Open Team → Gear → Spell Gems to change spells, tiers or properties."
             >
               <Gem size={12} aria-hidden="true" /><span>{gemCount}</span>
             </InfoTip>
@@ -551,8 +626,8 @@ const RosterRow = React.memo(function RosterRow({
               plain
               placement="top"
               triggerClassName="wb-marker is-notes"
-              label="Slot note"
-              content="This slot has a note. Open Slot → Notes to read or edit it."
+              label="Slot note exists"
+              content="Open Team → Gear → Notes to read or edit this slot’s note."
             >
               <FileText size={12} aria-hidden="true" />
             </InfoTip>
@@ -568,20 +643,23 @@ const RosterRow = React.memo(function RosterRow({
 
 export function Roster({
   build, data, index, issues, activeSlot, activeTrait, flash, hoverTrait,
-  onSelectSlot, onHoverTrait, onOpenPicker, onReorderSlot, onChooseSpec, hasSpec,
+  onSelectSlot, onHoverTrait, onOpenPicker, onReorderSlot, onSwapTrait, onChooseSpec, hasSpec,
 }: RosterProps) {
   const dragFromRef = useRef<number | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
+  const [traitDrag, setTraitDrag] = useState<TraitSlotRef | null>(null);
+  const traitDragRef = useRef<TraitSlotRef | null>(null);
+  const [traitOver, setTraitOver] = useState<(TraitSlotRef & { ok: boolean }) | null>(null);
   const [peek, setPeek] = useState<PeekState | null>(null);
-  const [summonRings, setSummonRings] = useState<Record<string, number>>({});
+  const [equipFlashes, setEquipFlashes] = useState<Record<string, number>>({});
   const prevCreaturesRef = useRef<Record<string, string | null> | null>(null);
-  const ringTimersRef = useRef<Record<string, number>>({});
-  const summonRingsRef = useRef<Record<string, number>>({});
-  const ringSeqRef = useRef(0);
-  const commitSummonRings = (next: Record<string, number>) => {
-    summonRingsRef.current = next;
-    setSummonRings(next);
+  const flashTimersRef = useRef<Record<string, number>>({});
+  const equipFlashesRef = useRef<Record<string, number>>({});
+  const flashSeqRef = useRef(0);
+  const commitEquipFlashes = (next: Record<string, number>) => {
+    equipFlashesRef.current = next;
+    setEquipFlashes(next);
   };
   const peekAnchorRef = useRef<HTMLElement | null>(null);
   const peekPopRef = useRef<HTMLDivElement | null>(null);
@@ -623,8 +701,8 @@ export function Roster({
   const filled = build.party.filter((s) => !!s.creatureId).length;
   const fusedCount = build.party.filter((s) => !!s.creatureId && !!s.fusionId && s.fusionId !== s.creatureId).length;
 
-  // One-shot summon ring when a slot's creature changes (not on first render).
-  // At most two rings run at once; reduced motion triggers none (CSS hides any).
+  // One-shot flat equip highlight when a slot's creature changes (not on first render).
+  // At most two flashes run at once; reduced motion triggers none (shared motion CSS hides any).
   useEffect(() => {
     const prev = prevCreaturesRef.current;
     const next: Record<string, string | null> = {};
@@ -635,33 +713,33 @@ export function Roster({
         .map((slot) => slot.id);
       if (changed.length > 0) {
         if (prefersReducedMotionNow()) {
-          for (const timer of Object.values(ringTimersRef.current)) window.clearTimeout(timer);
-          ringTimersRef.current = {};
-          if (Object.keys(summonRingsRef.current).length > 0) commitSummonRings({});
+          for (const timer of Object.values(flashTimersRef.current)) window.clearTimeout(timer);
+          flashTimersRef.current = {};
+          if (Object.keys(equipFlashesRef.current).length > 0) commitEquipFlashes({});
         } else {
-          ringSeqRef.current += 1;
-          const stamp = Date.now() + ringSeqRef.current * 1000;
-          const capped = capSummonRings(summonRingsRef.current, changed, stamp);
+          flashSeqRef.current += 1;
+          const stamp = Date.now() + flashSeqRef.current * 1000;
+          const capped = capEquipFlashes(equipFlashesRef.current, changed, stamp);
           const changedSet = new Set(changed);
-          for (const id of Object.keys(ringTimersRef.current)) {
+          for (const id of Object.keys(flashTimersRef.current)) {
             if (!(id in capped)) {
-              window.clearTimeout(ringTimersRef.current[id]);
-              delete ringTimersRef.current[id];
+              window.clearTimeout(flashTimersRef.current[id]);
+              delete flashTimersRef.current[id];
             }
           }
           for (const id of Object.keys(capped)) {
             if (!changedSet.has(id)) continue;
-            if (ringTimersRef.current[id] != null) window.clearTimeout(ringTimersRef.current[id]);
-            ringTimersRef.current[id] = window.setTimeout(() => {
-              delete ringTimersRef.current[id];
-              const cur = summonRingsRef.current;
+            if (flashTimersRef.current[id] != null) window.clearTimeout(flashTimersRef.current[id]);
+            flashTimersRef.current[id] = window.setTimeout(() => {
+              delete flashTimersRef.current[id];
+              const cur = equipFlashesRef.current;
               if (!(id in cur)) return;
               const copy = { ...cur };
               delete copy[id];
-              commitSummonRings(copy);
-            }, SUMMON_RING_MS);
+              commitEquipFlashes(copy);
+            }, EQUIP_FLASH_MS);
           }
-          commitSummonRings(capped);
+          commitEquipFlashes(capped);
         }
       }
     }
@@ -669,7 +747,7 @@ export function Roster({
   }, [build.party]);
 
   useEffect(() => () => {
-    for (const timer of Object.values(ringTimersRef.current)) window.clearTimeout(timer);
+    for (const timer of Object.values(flashTimersRef.current)) window.clearTimeout(timer);
     if (peekTimerRef.current != null) window.clearTimeout(peekTimerRef.current);
   }, []);
 
@@ -684,6 +762,17 @@ export function Roster({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
+  }, [peek]);
+
+  // Any click dismisses the hover peek so it can never sit over the next target (e.g. the dock handle).
+  useEffect(() => {
+    if (!peek) return;
+    const onPointerDown = () => {
+      cancelPeekClose();
+      setPeek(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [peek]);
 
   const showPeek = (slotIndex: number, el: HTMLElement | null) => {
@@ -724,6 +813,61 @@ export function Roster({
     dragFromRef.current = null;
     setDragFrom(null);
     setDragOver(null);
+  };
+
+  // --- Trait drag & drop (innate â†” innate, fused â†” fused, artifact â†” artifact) ---
+  const clearTraitDrag = () => {
+    traitDragRef.current = null;
+    setTraitDrag(null);
+    setTraitOver(null);
+  };
+
+  const handleTraitDragStart = (ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => {
+    traitDragRef.current = ref;
+    setTraitDrag(ref);
+    try {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', `trait:${ref.kind}:${ref.slotIndex}`);
+    } catch {
+      // Synthetic events may not expose dataTransfer; state still carries the source.
+    }
+  };
+
+  const handleTraitDragOver = (ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => {
+    const from = traitDragRef.current;
+    if (!from) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try { e.dataTransfer.dropEffect = 'move'; } catch { /* ignore */ }
+    if (from.slotIndex === ref.slotIndex && from.kind === ref.kind) {
+      setTraitOver(null);
+      return;
+    }
+    const ok = from.kind === ref.kind;
+    setTraitOver((cur) => (
+      cur && cur.slotIndex === ref.slotIndex && cur.kind === ref.kind && cur.ok === ok
+        ? cur
+        : { ...ref, ok }
+    ));
+  };
+
+  const handleTraitDrop = (ref: TraitSlotRef, e: ReactDragEvent<HTMLButtonElement>) => {
+    const from = traitDragRef.current;
+    if (!from) return;
+    e.preventDefault();
+    e.stopPropagation();
+    clearTraitDrag();
+    onSwapTrait?.(from, ref);
+  };
+
+  const handleTraitDragLeave = (ref: TraitSlotRef) => {
+    setTraitOver((cur) => (cur && cur.slotIndex === ref.slotIndex && cur.kind === ref.kind ? null : cur));
+  };
+
+  const handleSwapTraitKey = (ref: TraitSlotRef, direction: -1 | 1) => {
+    const target = ref.slotIndex + direction;
+    if (target < 0 || target >= build.party.length) return;
+    onSwapTrait?.(ref, { slotIndex: target, kind: ref.kind });
   };
 
   const peekSlot = peek ? build.party[peek.slotIndex] : null;
@@ -769,7 +913,7 @@ export function Roster({
                 isDropTarget={dragOver === idx && dragFrom != null && dragFrom !== idx}
                 isFirst={idx === 0}
                 isLast={idx === build.party.length - 1}
-                summonKey={summonRings[slot.id] ?? null}
+                equipKey={equipFlashes[slot.id] ?? null}
                 onSelectSlot={onSelectSlot}
                 onHoverTrait={onHoverTrait}
                 onOpenPicker={onOpenPicker}
@@ -780,6 +924,14 @@ export function Roster({
                 onDragOver={handleDragOver}
                 onDrop={handleDrop}
                 onDragEnd={handleDragEnd}
+                traitDrag={traitDrag}
+                traitOver={traitOver}
+                onTraitDragStart={handleTraitDragStart}
+                onTraitDragOver={handleTraitDragOver}
+                onTraitDrop={handleTraitDrop}
+                onTraitDragLeave={handleTraitDragLeave}
+                onTraitDragEnd={clearTraitDrag}
+                onSwapTraitKey={handleSwapTraitKey}
               />
             </div>
           );
@@ -788,7 +940,7 @@ export function Roster({
 
       <footer className="wb-roster-foot">
         <span className="wb-roster-foot-note">
-          Click a trait to pick · drag the grip to reorder · gear lives in Team → Gear.
+          Click a trait to pick · drag a trait (or Alt+↑↓) onto the same trait in another slot to swap · drag the grip to reorder · gear lives in Team → Gear.
         </span>
       </footer>
 

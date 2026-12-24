@@ -4,15 +4,17 @@ import {
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { gateEnemyLevel } from '../../lib/sim/assumptions';
-import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
+import { describeScenario, pickDefaultBossScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { normalizeSimEncounter } from '../../lib/sim/settings';
+import { describeInstability, instabilityFusionChancePct, instabilityOptions } from '../../lib/sim/instability';
+import { normalizeDifficultySetting } from '../../lib/sim/difficulty';
 import type {
   ResolvedScenario, ScenariosData, SimEncounter, SimOptions,
 } from '../../lib/sim/types';
 import type { AppData, DataIndexes, ScenarioDef } from '../../lib/types';
 import { Modal } from '../../components/ui';
 import { InfoTip } from '../../components/InfoTip';
-import { EncounterBuilder, cloneEncounterForBuilder, countEncounterValid } from './EncounterBuilder';
+import { DraftNumberInput, EncounterBuilder, cloneEncounterForBuilder, countEncounterValid } from './EncounterBuilder';
 import './sim.css';
 
 /* ---------------------------------------------------------------------------
@@ -80,6 +82,7 @@ export function badgeToneFor(label: string): SimBadgeTone {
   if (l === 'wiki template' || l === 'derived' || l === 'template') return 'info';
   if (l === 'mixed stats') return 'warn';
   if (l === 'profile' || l === 'profile only') return 'violet';
+  if (l.startsWith('instability')) return 'info';
   if (l === 'proxy template' || l === 'proxy' || l === 'proxy stats' || l.includes('warning') || l.includes('fallback') || l.includes('override')) return 'warn';
   if (l.includes('clear')) return 'gold';
   if (l === 'dummy' || l === 'no enemy turns') return 'neutral';
@@ -300,7 +303,7 @@ export function ScenarioPickerModal({ open, options, onApply, onClose }: Scenari
 }
 
 type PickerTab = 'presets' | 'library' | 'custom';
-type PresetId = 'dummy' | 'realm' | 'boss';
+type PresetId = 'auto' | 'boss' | 'dummy';
 type CategoryFilter = 'all' | ScenarioDef['category'];
 
 const PAGE_SIZE = 40;
@@ -316,25 +319,25 @@ const DEPTH_BANDS: { id: string; label: string; min: number; max: number }[] = [
 
 const PRESET_DEFS: { id: PresetId; name: string; sub: string; desc: string; tag: string }[] = [
   {
-    id: 'dummy',
-    name: 'Training dummy',
-    sub: 'No enemy turns · default',
-    desc: 'Measures raw damage output over the turn horizon against a configurable or benchmark dummy. Enemy level and Realm Depth are not used.',
+    id: 'auto',
+    name: 'Real realm encounter (auto)',
+    sub: 'Real data-backed realm pack · nearest to your depth · default',
+    desc: 'Automatically picks the nearest real data-backed Realm encounter to your Realm Depth and uses your party highest creature unlock depth when available. Real creatures with innate traits, modeled artifacts and class-legal Spell Gems.',
     tag: 'Default',
   },
   {
-    id: 'realm',
-    name: 'Realm pack (6 benchmark enemies)',
-    sub: 'Synthetic preset · 1 wave · 6 synthetic enemies',
-    desc: 'Averaged realm preset: six synthetic enemies at the averaged realm stat line. For real creature packs use Scenario library → Realm packs.',
-    tag: 'Synthetic',
+    id: 'boss',
+    name: 'Real boss check',
+    sub: 'Nearest Nether Boss template (or Gate / False God template)',
+    desc: 'Picks the nearest simulatable real boss encounter to your Realm Depth: Nether Boss template first, then a Gate of the Gods god template, then a False God template. Labeled proxies stay clearly marked.',
+    tag: 'Real boss',
   },
   {
-    id: 'boss',
-    name: 'Benchmark boss (1 benchmark enemy)',
-    sub: 'Synthetic preset · 1 wave · 1 synthetic enemy',
-    desc: 'Averaged benchmark boss: averaged base stats with benchmark boss multipliers (25× HP, 1.25× Atk/Int, 1.15× Def, 0.9× Spd). For real bosses and Rodian Masters browse the Scenario library.',
-    tag: 'Synthetic',
+    id: 'dummy',
+    name: 'Training dummy (test tool)',
+    sub: 'No enemy turns · optional damage test',
+    desc: 'Measures raw damage output over the turn horizon against a configurable or benchmark dummy. Enemy level, Realm Depth and Realm Instability are not used.',
+    tag: 'Tool',
   },
 ];
 
@@ -387,10 +390,20 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
   const initialGateDiff = initialDef && initialDef.category === 'gate' && initialDef.difficulty != null ? String(initialDef.difficulty) : ALL;
 
   const [tab, setTab] = useState<PickerTab>(
-    options.scenario === 'custom' ? 'custom' : options.scenario === 'library' ? 'library' : 'presets',
+    options.scenario === 'custom'
+      ? 'custom'
+      : options.scenario === 'library' && options.scenarioId
+        ? 'library'
+        : 'presets',
   );
   const [preset, setPreset] = useState<PresetId | null>(
-    options.scenario === 'dummy' || options.scenario === 'realm' || options.scenario === 'boss' ? options.scenario : null,
+    options.scenario === 'dummy'
+      ? 'dummy'
+      : options.scenario === 'library' && !options.scenarioId
+        ? 'auto'
+        : options.scenario === 'library' || options.scenario === 'custom'
+          ? null
+          : 'auto',
   );
   const [libraryId, setLibraryId] = useState<string | null>(
     options.scenario === 'library' ? options.scenarioId : null,
@@ -398,6 +411,9 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
   const [encounter, setEncounter] = useState<SimEncounter>(() => (
     cloneEncounterForBuilder(options.scenario === 'custom' ? options.encounter : null)
   ));
+  const [draftRealmDepth, setDraftRealmDepth] = useState<number>(options.realmDepth || 1);
+  const [draftInstability, setDraftInstability] = useState<number>(options.instability ?? 0);
+  const [draftDifficulty, setDraftDifficulty] = useState<number>(normalizeDifficultySetting(options.difficulty ?? 0));
 
   const [category, setCategory] = useState<CategoryFilter>(initialCategory);
   const [query, setQuery] = useState('');
@@ -418,15 +434,32 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
     [tab, encounter],
   );
 
+  const defaultBossDef = useMemo(
+    () => pickDefaultBossScenario(data, draftRealmDepth),
+    [data, draftRealmDepth],
+  );
   const draftOptions = useMemo<SimOptions | null>(() => {
+    const context: SimOptions = {
+      ...options,
+      realmDepth: Math.max(1, Math.min(99999, Math.round(draftRealmDepth || 1))),
+      instability: Math.max(0, Math.min(5, Math.round(draftInstability || 0))),
+      difficulty: normalizeDifficultySetting(draftDifficulty),
+    };
     if (tab === 'presets') {
-      return preset ? { ...options, scenario: preset, scenarioId: null, encounter: null } : null;
+      if (preset === 'auto') return { ...context, scenario: 'library', scenarioId: null, encounter: null };
+      if (preset === 'boss') {
+        return defaultBossDef
+          ? { ...context, scenario: 'library', scenarioId: defaultBossDef.id, encounter: null }
+          : null;
+      }
+      if (preset === 'dummy') return { ...context, scenario: 'dummy', scenarioId: null, encounter: null };
+      return null;
     }
     if (tab === 'library') {
-      return libraryId ? { ...options, scenario: 'library', scenarioId: libraryId, encounter: null } : null;
+      return libraryId ? { ...context, scenario: 'library', scenarioId: libraryId, encounter: null } : null;
     }
-    return normalizedCustom ? { ...options, scenario: 'custom', encounter: normalizedCustom, scenarioId: null } : null;
-  }, [tab, preset, libraryId, normalizedCustom, options]);
+    return normalizedCustom ? { ...context, scenario: 'custom', encounter: normalizedCustom, scenarioId: null } : null;
+  }, [tab, preset, libraryId, normalizedCustom, options, draftRealmDepth, draftInstability, draftDifficulty, defaultBossDef]);
 
   const gateSpecialFoes = data.scenarios?.meta?.gateSpecialFoes ?? [];
   const gateIndirectDrPct = data.scenarios?.meta?.gateModifiers?.indirectDamageReductionPct;
@@ -438,7 +471,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
   const draftSummary = useMemo(() => (draftResolved ? describeScenario(draftResolved) : null), [draftResolved]);
 
   const canApply = tab === 'presets'
-    ? preset != null
+    ? (preset === 'auto' || preset === 'dummy' || (preset === 'boss' && !!defaultBossDef))
     : tab === 'library'
       ? !!(libraryDef && scenarioDefSelectable(libraryDef))
       : normalizedCustom != null;
@@ -512,7 +545,10 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
     onClose();
   };
 
-  const switchTab = (next: PickerTab) => setTab(next);
+  const switchTab = (next: PickerTab) => {
+    if (next === 'presets' && preset == null) setPreset('auto');
+    setTab(next);
+  };
 
   const gateTag = draftResolved ? scenarioGateTag(draftResolved) : null;
   const draftOverride = draftOptions?.enemyLevel != null && draftResolved && draftResolved.kind !== 'dummy' && draftResolved.kind !== 'fallback-dummy';
@@ -592,7 +628,7 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
       open
       onClose={onClose}
       title="Scenario"
-      subtitle="Pick the encounter. Level and Realm Depth live in Run overrides."
+      subtitle="Pick a real encounter. Depth, Realm Instability (0–5) and Gate difficulty live here; ally/enemy level stays in Run overrides."
       size="xl"
       className={`scn-modal scn-modal-${tab}`}
       bodyClassName="scn-modal-body"
@@ -634,10 +670,62 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
         </button>
       </div>
 
+      <div className="scn-context-controls" role="group" aria-label="Scenario context: depth, Realm Instability and Gate difficulty">
+        <label className="scn-control">
+          <span>Realm depth</span>
+          <DraftNumberInput
+            className="input sim-num"
+            value={draftRealmDepth}
+            min={1}
+            max={99999}
+            onChange={(v) => setDraftRealmDepth(v ?? 1)}
+            ariaLabel="Realm depth"
+          />
+        </label>
+        <label className="scn-control">
+          <span>
+            Realm Instability 0–5
+            <InfoTip
+              plain
+              placement="top"
+              label="About Realm Instability"
+              content="The game's real name is Realm Instability (some players call it insanity): 0 = off, 1–5 after the RD 33 story boss. Enemies can be Fused; model: approx 15% fusion chance per level for eligible non-boss enemies. Realm Properties are counted (2 per level) but their effects are not simulated; no flat stat multiplier is applied."
+            />
+          </span>
+          <select
+            className="select select-sm"
+            value={draftInstability}
+            onChange={(e) => setDraftInstability(Number(e.target.value))}
+            aria-label="Realm Instability 0 to 5"
+          >
+            {instabilityOptions().map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+          </select>
+        </label>
+        <label className="scn-control">
+          <span>Gate difficulty (Gate only)</span>
+          <select
+            className="select select-sm"
+            value={draftDifficulty}
+            onChange={(e) => setDraftDifficulty(normalizeDifficultySetting(e.target.value))}
+            aria-label="Gate of the Gods difficulty 0 to 10"
+          >
+            <option value={0}>None (scenario tier)</option>
+            {Array.from({ length: 10 }, (_, i) => i + 1).map((d) => (
+              <option key={d} value={d}>D{d} · Enemy Lv {gateEnemyLevel(d)}</option>
+            ))}
+          </select>
+        </label>
+        <span className="scn-context-note">
+          {draftInstability > 0
+            ? describeInstability(draftInstability)
+            : 'Realm Instability 0–5 (0 = off): enemy fusion is modeled approximately; Realm Property effects are not simulated.'}
+        </span>
+      </div>
+
       <div className="scn-panel" id={panelId} role="tabpanel" aria-labelledby={tabId(tab)}>
         {tab === 'presets' && (
           <>
-            <p className="scn-panel-note">Benchmark presets. Open the Scenario library for creatures and bosses.</p>
+            <p className="scn-panel-note">Real encounters first; Training Dummy is an optional damage-test tool.</p>
             <div className="scn-presets" role="group" aria-label="Quick scenario presets">
               {PRESET_DEFS.map((p) => {
                 const selected = preset === p.id;
@@ -658,6 +746,12 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
                     </span>
                     <span className="scn-preset-sub">{p.sub}</span>
                     <span className="scn-preset-desc">{p.desc}</span>
+                    {p.id === 'boss' && preset === 'boss' && defaultBossDef && (
+                      <span className="scn-preset-desc">Selected: {defaultBossDef.name} (RD {defaultBossDef.realmDepth ?? '—'})</span>
+                    )}
+                    {p.id === 'auto' && preset === 'auto' && draftResolved && (
+                      <span className="scn-preset-desc">Selected: {draftResolved.name} (RD {draftResolved.realmDepth})</span>
+                    )}
                   </button>
                 );
               })}
@@ -670,8 +764,8 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
             <div className="scn-empty-icon"><Info size={18} aria-hidden="true" /></div>
             <h3>Scenario library isn’t loaded</h3>
             <p>
-              This data snapshot has no scenario library shard, so only the quick presets and the Custom encounter builder are available.
-              Any saved library selection falls back to the training dummy with a warning.
+              This data snapshot has no scenario library shard, so only the optional Training Dummy tool and the Custom encounter builder are available.
+              Saved library selections fall back to the training dummy with a warning.
             </p>
             <button type="button" className="btn btn-sm btn-gold" onClick={() => switchTab('presets')}>Use quick presets</button>
           </div>
@@ -741,10 +835,10 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
                   plain
                   placement="top"
                   triggerClassName="scn-instability-honest"
-                  label="Realm Instability is not modeled in this snapshot"
-                  content="Realm Instability 0–5 is not modeled in this snapshot; no modifiers are applied."
+                  label="About Realm Instability 0–5"
+                  content={`${describeInstability(draftInstability)}. Use the Realm Instability selector above: enemy fusion is modeled as an explicit approximation; Realm Property effects and cross-realm spawns are not simulated.`}
                 >
-                  Instability 0–5: Not modeled in snapshot
+                  Instability {draftInstability}: {draftInstability > 0 ? 'fusion modeled (approx); properties not simulated' : 'off'}
                 </InfoTip>
               </div>
 
@@ -835,7 +929,8 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
                   selected={libraryId === def.id}
                   onSelect={() => setLibraryId(def.id)}
                   index={index}
-                  currentRd={options.realmDepth}
+                  currentRd={draftRealmDepth}
+                  instabilityLevel={draftInstability}
                 />
               ))}
               {filteredDefs.length > limit && (
@@ -850,7 +945,8 @@ function ScenarioPickerInner({ options, onApply, onClose }: ScenarioPickerInnerP
         {tab === 'custom' && (
           <>
             <p className="scn-panel-note">
-              Build an encounter from real statted creatures. Enemies use the simulator's enemy level unless a per-enemy override is set.
+              Build an encounter from real statted creatures and bosses. Enemies use the simulator's enemy level unless a per-enemy override is set.
+              Set Realm depth, Realm Instability (0–5) and Gate difficulty in the Scenario context row above. Enemies without explicit Spell Gems receive the modeled fair loadout (class artifact scaled by depth + up to 3 class-legal property-less tier-15 gems).
             </p>
             <EncounterBuilder value={encounter} onChange={setEncounter} />
             <p className="scn-panel-note scn-custom-summary">
@@ -1091,13 +1187,14 @@ function scenarioPolicyNote(def: ScenarioDef): string | null {
 }
 
 function ScenarioCard({
-  def, selected, onSelect, index, currentRd,
+  def, selected, onSelect, index, currentRd, instabilityLevel = 0,
 }: {
   def: ScenarioDef;
   selected: boolean;
   onSelect: () => void;
   index: DataIndexes;
   currentRd: number;
+  instabilityLevel?: number;
 }) {
   const [expanded, setExpanded] = useState(false);
   const blocked = scenarioDefBlockedReason(def);
@@ -1160,6 +1257,9 @@ function ScenarioCard({
         )}
         {isAvatarBacked && <span className="sim-badge is-info">Avatar-backed</span>}
         {isFamilyStack && <span className="sim-badge is-info">Family six-stack · derived</span>}
+        {instabilityLevel > 0 && (
+          <span className="sim-badge is-info">Instability {instabilityLevel} · fusion ~{instabilityFusionChancePct(instabilityLevel)}% (approx)</span>
+        )}
       </span>
       {meta.length > 0 && <span className="scn-card-meta">{meta.join(' · ')}</span>}
       {def.description && <span className="scn-card-desc">{def.description}</span>}
@@ -1239,6 +1339,14 @@ function ScenarioCard({
             </div>
           )}
           <ScenarioProfileDetails def={def} index={index} />
+          {instabilityLevel > 0 && (
+            <div className="scn-card-extra-block">
+              <span className="scn-card-extra-label">Realm Instability {instabilityLevel}</span>
+              <p className="scn-profile-text">
+                {describeInstability(instabilityLevel)}. Eligible non-boss enemies have a deterministic approx {instabilityFusionChancePct(instabilityLevel)}% chance to fuse with another real creature in their wave; Realm Property effects and cross-realm spawns are not simulated.
+              </p>
+            </div>
+          )}
           {unmodeled.length > 0 && (
             <div className="scn-card-extra-block">
               <span className="scn-card-extra-label">Unmodeled notes ({unmodeled.length})</span>

@@ -1138,7 +1138,7 @@ def main() -> int:
         "Generated offline by pipeline/build_scenarios.py from data/curated/scenarios.json and public/data catalogs. No network access at build or runtime.",
         f"Counts: {counts['total']} scenarios — realm {counts['realm']} ({family_count} derived family-stack roster samples + {pack_count} data-backed representative packs + {proxy_realm_pack_count} labeled proxy depth packs for RD 100-239), story {story_count}, nether {nether_count} ({nether_proxy_count} labeled proxy templates + {nether_count - nether_proxy_count} profile-only), gate {gate_count}, master {master_count}, falsegod {falsegod_count} ({falsegod_proxy_count} labeled proxy templates + {falsegod_count - falsegod_proxy_count} profile-only).",
         f"Profile-only scenarios ({profile_only_total}: 21 story bosses, 105 Nether Boss profiles, 10 False God profiles) intentionally keep zero waves because boss base stats and levels are not documented in structured data; documented class/race, parts, mechanics, trait tiers, materials and strategy are recorded for reference only. Labeled proxy counterpart scenarios ({proxy_total} total, including {proxy_realm_pack_count} RD 100-239 realm depth packs, {nether_proxy_count} Nether Boss proxies and {falsegod_proxy_count} False God proxies) are clearly marked with statsPolicy='proxy', confidence='proxy', proxy=true and schemaFlags so they are never presented as data-backed.",
-        "Labeled proxy templates use real statted creatures from public/data/creatures.json in deterministic synthetic rosters; they are approximations for simulation coverage, not exact game encounters. Enemy levels, traits, gems, fusions, elites and Realm Instability effects remain unmodeled; Realm Depth is metadata only and never scales enemy level.",
+        "Labeled proxy templates use real statted creatures from public/data/creatures.json in deterministic synthetic rosters; they are approximations for simulation coverage, not exact game encounters. Enemy levels, traits, gems, fusions and elites are not specified by the wiki tables; the simulator applies a labeled fair modeled enemy loadout (class artifact scaled by Realm Depth + up to 3 class-legal property-less tier-15 spell gems) and Realm Instability 0-5 is partially modeled (approx enemy fusion chance; Realm Properties counted but not simulated). Realm Depth is metadata only and never scales enemy level.",
         f"Gate of the Gods scenarios use an explicitly labelled Avatar-backed template: enemy 1 uses the summonable Avatar's base stats, class and ultimate spell (no separate Gate-god stat block is published; Gate challenge traits differ from summonable Avatars), scaled at enemy level and then multiplied by the benchmark boss multipliers applied to isBoss=true ({PROXY_BOSS_MULTIPLIERS}). Enemies 2-6 are a representative draw from pool from the realm's documented Roaming-race companion pool. Gate challenge traits are attached to the god enemy and the global 65% indirect damage reduction (gateModifiers.indirectDamageReductionPct) is applied in simulation; parser coverage reports unmodeled/approximate clauses. Companions remain a representative draw from pool and the Avatar-backed god template/ultimate spell remain approximations.",
         f"Rodian Master teams resolve 156/156 to real creature IDs; personal names are canonicalized from the installed 2.0 masters table (original wiki author retained as wikiAuthor when different); wiki spelling aliases resolved: {'; '.join(master_aliases)}. No unresolved names remain. The wiki table is treated as a legacy wiki template (confidence 'template'), not verified 2.0 game data.",
         f"Intentional duplicate creature IDs in Rodian Master waves are allowed and documented: {master_duplicate_teams} of {master_count} teams repeat one or more creature IDs exactly as listed in the wiki table; off-race guests are preserved and recorded per team ({master_guest_teams} teams have guests).",
@@ -1153,6 +1153,34 @@ def main() -> int:
             "counts": counts,
             "gateModifiers": {"indirectDamageReductionPct": GATE_INDIRECT_DR_PCT},
             "gateSpecialFoes": curated.get("gateSpecialFoes", []),
+            "realmInstability": {
+                "name": "Realm Instability",
+                "aliases": ["insanity"],
+                "min": 0,
+                "max": 5,
+                "off": 0,
+                "unlockRealmDepth": 33,
+                "scaleSource": "installed 2.0 codex/tutorial strings (0=off, 1-5 levels; unlocked after the RD 33 story boss)",
+                "documentedEffects": [
+                    "Creatures from other realms can spawn in realms they normally could not be found in.",
+                    "Number of Realm Properties increases and they are all stronger; wiki: 2 extra Realm Properties per level (one shown + one hidden).",
+                    "Enemies have a chance to be Fused.",
+                    "Greater rewards from realms at higher Instability.",
+                    "Higher Instability yields more Gate key fragments from Nether Bosses.",
+                    "Gate of the Gods fights use random companions if the last realm entered had Instability on (wiki).",
+                ],
+                "modeling": {
+                    "enemyFusion": "Modeled approximation: deterministic 15% fusion chance per Instability level (capped 75%) for eligible non-boss enemies in realm/master/custom encounters; real creature fusion stat averaging and fused trait apply.",
+                    "realmProperties": "Presence metadata only: 2 extra Realm Properties per level (wiki); property effects and magnitudes are not simulated.",
+                    "notModeled": [
+                        "flat enemy level/stat multiplier (none documented; Realm Instability is not Gate difficulty)",
+                        "cross-realm creature spawns / roster replacement",
+                        "reward scaling and Gate key fragments",
+                        "Gate companion randomization",
+                    ],
+                },
+                "researchFile": "pipeline/instability_research.json",
+            },
             "notes": [
                 "Scenario library compiled from data/curated/scenarios.json and public/data catalogs; fully offline. Data snapshot labels are derived/wiki/proxy; no official or verified claims are made for proxy templates.",
                 "Confidence labels: derived = deterministic roster selection/sample from real creatures; template = legacy wiki fixed team or Gate Avatar-backed difficulty template; proxy = labeled proxy template (Avatar-backed Gate god, RD 100-239 realm depth pack, Nether Boss proxy or False God proxy; synthetic construction from real creatures, approximations); profile = profile-only entry with documented mechanics but no invented enemy data.",
@@ -1232,8 +1260,8 @@ def main() -> int:
         "Scenarios: Rodian Creature Master teams come from the Siralim Wiki's legacy wiki table (sourced from Aster's Steam guide); personal names are canonicalized from installed 2.0 master strings, and teams/fusions/off-race guests may differ in 2.0 or under Realm Instability. Labeled confidence 'template'. "
         f"{master_duplicate_teams} of {master_count} teams intentionally repeat creature IDs as listed in the wiki table; duplicates are preserved and allowed in Master waves, and {master_guest_teams} teams include off-race guests recorded per team.",
         "Scenarios: Realm representative packs and family stacks are deterministic roster-derived samples from documented Roaming races / 6-of-race object encounters, not exact game encounter tables. Labeled proxy depth packs fill RD 100-239 with real data-backed creatures in synthetic rosters; they are proxy coverage, not exact encounters. Realm generation is procedural and the game publishes no exact enemy level curve, object-encounter species weights, trait/gem rolls or Realm Instability property weights/magnitudes; these are not invented.",
-        "Scenarios: Nether Boss and False God proxy templates are labeled approximations: real statted creatures are mapped deterministically to documented themes/body parts and core boss enemies use benchmark isBoss multipliers; exact boss stats, traits, fixed teams and mechanics remain unmodeled. Realm Instability 0-5 is accepted as metadata only (status not_modeled; qualitative installed-game effects recorded in pipeline/instability_research.json, no numeric modifiers invented).",
-        "Simulator: Story boss mechanics, False God six-part behaviors and Nether Boss trait tiers/fixed-team notes remain reference-only on profile entries because base stats/levels are undocumented; labeled proxy templates do not simulate those mechanics. Gate/Nether/False God companions and god templates are approximations; the Gate ultimate spell is not simulated as a separate boss action. Realm Instability modifiers, fusion probabilities and exact enemy level curves are not modeled or invented; Realm Depth never scales enemy level.",
+        "Scenarios: Nether Boss and False God proxy templates are labeled approximations: real statted creatures are mapped deterministically to documented themes/body parts and core boss enemies use benchmark isBoss multipliers; exact boss stats, traits, fixed teams and mechanics remain unmodeled. Realm Instability 0-5 is partially modeled: enemy fusion presence uses a labeled deterministic approximation (15% per level capped at 75% for eligible non-boss enemies); Realm Properties are counted (wiki: 2 per level) but their effects are not simulated; no flat enemy stat/level multiplier is invented (see pipeline/instability_research.json).",
+        "Simulator: Story boss mechanics, False God six-part behaviors and Nether Boss trait tiers/fixed-team notes remain reference-only on profile entries because base stats/levels are undocumented; labeled proxy templates do not simulate those mechanics. Gate/Nether/False God companions and god templates are approximations; the Gate ultimate spell is not simulated as a separate boss action. Realm Instability property effects/cross-realm spawns/rewards and exact enemy level curves are not modeled or invented; Realm Depth never scales enemy level. Enemy loadouts (class artifact tier scaling with Realm Depth, up to 3 class-legal property-less tier-15 spell gems) are labeled Modeled approximations.",
     ]
     gaps = [g for g in meta.get("gaps", []) if not str(g).startswith(("Scenarios: ", "Simulator: "))]
     meta["gaps"] = gaps + scenario_gaps

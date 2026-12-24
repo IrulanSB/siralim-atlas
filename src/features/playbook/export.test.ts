@@ -283,7 +283,7 @@ describe('standalone Playbook HTML export and snapshot metadata', () => {
     expect(meta.source).toBe('share');
     expect(meta.preset).toBe('compact');
     expect(meta.sim?.horizon).toBe(12);
-    expect(meta.sim?.baselines).toEqual(['Neutral baselines']);
+    expect(meta.sim?.baselines).toEqual(['Optimal Personality']);
     expect(meta.capturedAt).toBe('2026-12-05T14:32:00.000Z');
   });
 });

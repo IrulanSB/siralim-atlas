@@ -235,13 +235,16 @@ export function filterSpells(spells: readonly Spell[], opts: SpellFilterOptions 
 // Sort metrics
 // ---------------------------------------------------------------------------
 
+/** Every spell sort column is bidirectional (`-asc` / `-desc`); `recommended` is order-based. */
 export type SpellSortId =
   | 'recommended'
   | 'name-asc'
   | 'name-desc'
+  | 'damage-asc'
   | 'damage-desc'
-  | 'charges-desc'
   | 'charges-asc'
+  | 'charges-desc'
+  | 'new-asc'
   | 'new-desc';
 
 export interface SpellSortOptionDef {
@@ -249,15 +252,42 @@ export interface SpellSortOptionDef {
   label: string;
 }
 
+/** Complete bidirectional spell sort list (shared by workbench pickers, SpellFilterBar and Codex). */
 export const SPELL_SORT_OPTIONS: SpellSortOptionDef[] = [
   { id: 'recommended', label: 'Recommended' },
-  { id: 'name-asc', label: 'Default (A–Z)' },
+  { id: 'name-asc', label: 'Name (A → Z)' },
+  { id: 'name-desc', label: 'Name (Z → A)' },
   { id: 'damage-desc', label: 'Damage tier (high → low)' },
+  { id: 'damage-asc', label: 'Damage tier (low → high)' },
   { id: 'charges-desc', label: 'Charges (high → low)' },
   { id: 'charges-asc', label: 'Charges (low → high)' },
-  { id: 'name-desc', label: 'Name (Z → A)' },
   { id: 'new-desc', label: 'New in 2.0 first' },
+  { id: 'new-asc', label: 'New in 2.0 last' },
 ];
+
+/** Legacy/short sort ids kept working (e.g. saved prefs or old URLs: `name` → `name-asc`). */
+const SPELL_SORT_ALIASES: Readonly<Record<string, SpellSortId>> = {
+  name: 'name-asc',
+  alpha: 'name-asc',
+  damage: 'damage-desc',
+  charges: 'charges-desc',
+  new: 'new-desc',
+  newest: 'new-desc',
+  relevance: 'recommended',
+};
+
+export function isSpellSortId(value: unknown): value is SpellSortId {
+  return typeof value === 'string' && SPELL_SORT_OPTIONS.some((o) => o.id === value);
+}
+
+/** Map any stored/legacy spell sort id to a current bidirectional id (never throws). */
+export function normalizeSpellSortId(value: unknown, fallback: SpellSortId = 'name-asc'): SpellSortId {
+  if (typeof value !== 'string') return fallback;
+  const raw = value.trim();
+  if (!raw) return fallback;
+  if (isSpellSortId(raw)) return raw;
+  return SPELL_SORT_ALIASES[raw.toLowerCase()] ?? fallback;
+}
 
 export interface SpellSortContext {
   /** Ordered recommendation ids (best first). */
@@ -279,6 +309,12 @@ function orderOf(order: SpellSortContext['recommendedOrder'], id: string): numbe
   return idx >= 0 ? idx : null;
 }
 
+/** Descending damage-tier delta (special-scaling damage recognized; 0 when tied). */
+function damageMetricDelta(a: SpellFacts, b: SpellFacts): number {
+  const specialDelta = Number(b.specialScaling) - Number(a.specialScaling);
+  return (b.damageTier - a.damageTier) || (a.damageTier === 0 ? specialDelta : 0);
+}
+
 export function compareSpellFacts(
   a: SpellFacts,
   b: SpellFacts,
@@ -286,13 +322,13 @@ export function compareSpellFacts(
   ctx: SpellSortContext = {},
 ): number {
   const byName = () => a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
-  switch (sortId) {
+  switch (normalizeSpellSortId(sortId)) {
     case 'name-desc':
       return b.name.localeCompare(a.name) || b.id.localeCompare(a.id);
-    case 'damage-desc': {
-      const specialDelta = Number(b.specialScaling) - Number(a.specialScaling);
-      return (b.damageTier - a.damageTier) || (a.damageTier === 0 ? specialDelta : 0) || byName();
-    }
+    case 'damage-desc':
+      return damageMetricDelta(a, b) || byName();
+    case 'damage-asc':
+      return -damageMetricDelta(a, b) || byName();
     case 'charges-desc': {
       if (a.charges == null && b.charges == null) return byName();
       if (a.charges == null) return 1;
@@ -307,6 +343,8 @@ export function compareSpellFacts(
     }
     case 'new-desc':
       return (Number(b.isNew2_0) - Number(a.isNew2_0)) || byName();
+    case 'new-asc':
+      return (Number(a.isNew2_0) - Number(b.isNew2_0)) || byName();
     case 'recommended': {
       const oa = orderOf(ctx.recommendedOrder, a.id);
       const ob = orderOf(ctx.recommendedOrder, b.id);
@@ -330,8 +368,9 @@ export function compareSpellFacts(
 }
 
 export function sortSpells(spells: readonly Spell[], sortId: SpellSortId, ctx: SpellSortContext = {}): Spell[] {
+  const effectiveSort = normalizeSpellSortId(sortId);
   const items = spells.map((spell) => ({ spell, facts: spellFacts(spell) }));
-  items.sort((a, b) => compareSpellFacts(a.facts, b.facts, sortId, ctx));
+  items.sort((a, b) => compareSpellFacts(a.facts, b.facts, effectiveSort, ctx));
   return items.map((x) => x.spell);
 }
 

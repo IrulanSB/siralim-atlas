@@ -66,6 +66,7 @@ export function compareOptionsSignature(options: SimOptions): string {
           lb: enemy.label ?? null,
           ps: enemy.proxyStats ?? null,
           pc: enemy.proxyClass ?? null,
+          at: enemy.artifactTier ?? null,
         }))),
       }
       : null,

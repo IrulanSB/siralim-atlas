@@ -4,7 +4,8 @@ import {
   type DifficultyApplication, normalizeDifficultySetting, resolveDifficultyApplication,
 } from './difficulty';
 import {
-  type InstabilityMetadata, normalizeInstabilityLevel, resolveInstabilityMetadata,
+  type InstabilityMetadata, instabilityExtraProperties, instabilityFusionChance, instabilityFusionChancePct,
+  normalizeInstabilityLevel, resolveInstabilityMetadata,
 } from './instability';
 import { normalizeObjectiveMode, normalizeSurvivalTurns, objectiveLabel } from './objectives';
 import { normalizeSimEncounter } from './settings';
@@ -175,9 +176,174 @@ function metaWarnings(meta: ResolutionMeta, application: DifficultyApplication):
     warnings.push(`Difficulty ${meta.difficultySetting} applies to Gate of the Gods D1-D10 only; ignored for this non-Gate scenario.`);
   }
   if (meta.instability.level > 0) {
-    warnings.push(`Realm Instability ${meta.instability.level} is not modeled in this snapshot; no Instability modifiers are applied.`);
+    warnings.push(
+      `Realm Instability ${meta.instability.level} is partially modeled: approx ${instabilityFusionChancePct(meta.instability.level)}% enemy fusion chance for eligible non-boss enemies (exact game chance undocumented); `
+      + `${instabilityExtraProperties(meta.instability.level)} extra Realm Properties are present but their effects are not simulated; no flat enemy stat/level multiplier is applied.`,
+    );
   }
   return warnings;
+}
+
+/**
+ * Honest unmodeled notes for Realm Instability > 0. Realm Properties, cross-realm spawns,
+ * reward scaling and Gate companion randomization are not simulated; enemy fusion is modeled
+ * as an explicit deterministic approximation.
+ */
+export function instabilityUnmodeledNotes(level: unknown): string[] {
+  const l = normalizeInstabilityLevel(level);
+  if (l <= 0) return [];
+  return [
+    `Realm Instability ${l}: enemy fusion chance is a labeled modeling approximation (${instabilityFusionPctLabel(l)}; exact game chance not published).`,
+    `Realm Instability ${l}: ${instabilityExtraProperties(l)} extra Realm Properties (wiki: 2 per level, one shown + one hidden) are present; property effects are not simulated.`,
+    `Realm Instability ${l}: cross-realm creature spawns, greater rewards and Gate companion randomization are not modeled.`,
+  ];
+}
+
+function instabilityFusionPctLabel(level: number): string {
+  return `${instabilityFusionChancePct(level)}% (15% per level, capped at 75%)`;
+}
+
+function hash01(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i += 1) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  // Mulberry-ish finalizer for a uniform-enough deterministic draw.
+  h ^= h >>> 15;
+  h = Math.imul(h, 2246822507);
+  h ^= h >>> 13;
+  h = Math.imul(h, 3266489909);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+/**
+ * Deterministic Realm Instability fusion approximation: eligible non-boss enemies without an
+ * existing fusion have a level-scaled chance (15% per level, capped 75%) to be fused with
+ * another real creature from the same wave. Returns cloned waves; never mutates inputs.
+ */
+function applyInstabilityFusion(
+  waves: ScenarioEnemySpec[][],
+  args: { level: number; scenarioId: string; enemyLevel: number; realmDepth: number; allowFusion: boolean },
+): { waves: ScenarioEnemySpec[][]; fusedCount: number; eligibleCount: number } {
+  const chance = args.allowFusion ? instabilityFusionChance(args.level) : 0;
+  const cloned = waves.map((wave) => wave.map(cloneEnemySpec));
+  if (chance <= 0) return { waves: cloned, fusedCount: 0, eligibleCount: 0 };
+  let fusedCount = 0;
+  let eligibleCount = 0;
+  for (let wi = 0; wi < cloned.length; wi += 1) {
+    const wave = cloned[wi]!;
+    for (let ei = 0; ei < wave.length; ei += 1) {
+      const enemy = wave[ei]!;
+      if (!enemy.creatureId || enemy.isBoss === true || enemy.proxyStats || enemy.fusionId) continue;
+      eligibleCount += 1;
+      // Deterministic partner: next valid different creature id in this wave (cyclic).
+      let partnerId: string | null = null;
+      for (let step = 1; step < wave.length; step += 1) {
+        const other = wave[(ei + step) % wave.length]!;
+        if (other.creatureId && other.creatureId !== enemy.creatureId) { partnerId = other.creatureId; break; }
+      }
+      if (!partnerId) continue;
+      const key = `${args.scenarioId}|${args.realmDepth}|${args.enemyLevel}|${args.level}|${wi}|${ei}|${enemy.creatureId}`;
+      if (hash01(key) < chance) {
+        enemy.fusionId = partnerId;
+        fusedCount += 1;
+      }
+    }
+  }
+  return { waves: cloned, fusedCount, eligibleCount };
+}
+
+function instabilityAllowFusion(category: DataScenarioDef['category'] | null | undefined, kind: ResolvedScenario['kind']): boolean {
+  if (kind === 'custom') return true;
+  return category === 'realm' || category === 'master';
+}
+
+/* ---------------------------------------------------------------------------
+ * Default real-scenario helpers (shared by Settings, Numbers, Optimize, Compare)
+ * ------------------------------------------------------------------------- */
+
+export function getScenarioDefs(data: AppData | null | undefined): DataScenarioDef[] {
+  const carrier = data as unknown as { scenarios?: { scenarios?: DataScenarioDef[] } | DataScenarioDef[] } | null | undefined;
+  const raw = carrier?.scenarios;
+  if (Array.isArray(raw)) return raw;
+  const list = (raw as { scenarios?: DataScenarioDef[] } | undefined)?.scenarios;
+  return Array.isArray(list) ? list : [];
+}
+
+export function isScenarioDefSimulatable(def: DataScenarioDef | null | undefined): boolean {
+  if (!def || def.statsPolicy === 'profile-only') return false;
+  const waves = Array.isArray(def.waves) ? def.waves : [];
+  return waves.some((w) => Array.isArray(w?.enemies) && w.enemies.length > 0);
+}
+
+function depthDistance(def: DataScenarioDef, targetRd: number): number {
+  const rd = typeof def.realmDepth === 'number' && Number.isFinite(def.realmDepth) ? def.realmDepth : targetRd;
+  return Math.abs(rd - targetRd);
+}
+
+function rankDefaultDefs(defs: DataScenarioDef[], targetRd: number, preferDataBacked: boolean): DataScenarioDef[] {
+  return [...defs].sort((a, b) => {
+    if (preferDataBacked) {
+      const pa = a.statsPolicy === 'data-backed' ? 0 : 1;
+      const pb = b.statsPolicy === 'data-backed' ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+    }
+    const da = depthDistance(a, targetRd);
+    const db = depthDistance(b, targetRd);
+    if (da !== db) return da - db;
+    const ra = a.realmDepth ?? Number.MAX_SAFE_INTEGER;
+    const rb = b.realmDepth ?? Number.MAX_SAFE_INTEGER;
+    if (ra !== rb) return ra - rb;
+    const ca = a.statsPolicy === 'data-backed' ? 0 : 1;
+    const cb = b.statsPolicy === 'data-backed' ? 0 : 1;
+    if (ca !== cb) return ca - cb;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+/**
+ * Default real scenario: nearest simulatable real Realm pack to the target depth.
+ * Prefers data-backed packs over labeled proxy templates; deterministic tie-break by id.
+ */
+export function pickDefaultScenario(data: AppData | null | undefined, realmDepth: number): DataScenarioDef | null {
+  const target = clampRealmDepth(realmDepth);
+  const defs = getScenarioDefs(data).filter(isScenarioDefSimulatable);
+  const realm = defs.filter((d) => d.category === 'realm');
+  const dataBackedRealm = realm.filter((d) => d.statsPolicy === 'data-backed');
+  if (dataBackedRealm.length > 0) return rankDefaultDefs(dataBackedRealm, target, true)[0] ?? null;
+  if (realm.length > 0) return rankDefaultDefs(realm, target, true)[0] ?? null;
+  const dataBacked = defs.filter((d) => d.statsPolicy === 'data-backed');
+  if (dataBacked.length > 0) return rankDefaultDefs(dataBacked, target, true)[0] ?? null;
+  return rankDefaultDefs(defs, target, true)[0] ?? null;
+}
+
+/**
+ * Default real boss check: nearest simulatable Nether Boss template to depth, else a Gate god
+ * template, else a False God template. Proxy/template labels remain on the scenario.
+ */
+export function pickDefaultBossScenario(data: AppData | null | undefined, realmDepth: number): DataScenarioDef | null {
+  const target = clampRealmDepth(realmDepth);
+  const defs = getScenarioDefs(data).filter(isScenarioDefSimulatable);
+  const nether = defs.filter((d) => d.category === 'nether');
+  if (nether.length > 0) {
+    const proxies = nether.filter((d) => d.proxy === true || d.statsPolicy === 'proxy');
+    return rankDefaultDefs(proxies.length > 0 ? proxies : nether, target, false)[0] ?? null;
+  }
+  const gate = defs.filter((d) => d.category === 'gate');
+  if (gate.length > 0) {
+    const d1 = gate.find((d) => d.id === 'gate:4080:d1');
+    if (d1) return d1;
+    return rankDefaultDefs(gate, 1, false)[0] ?? null;
+  }
+  const falsegod = defs.filter((d) => d.category === 'falsegod');
+  if (falsegod.length > 0) return rankDefaultDefs(falsegod, target, false)[0] ?? null;
+  return null;
+}
+
+export function resolveDefaultScenarioId(data: AppData | null | undefined, realmDepth: number): string | null {
+  return pickDefaultScenario(data, realmDepth)?.id ?? null;
 }
 
 function metaFields(options: SimOptions, meta: Omit<ResolutionMeta, 'difficultySetting' | 'instability' | 'objectiveMode' | 'survivalTurns'>) {
@@ -315,14 +481,25 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
         metaFields: meta.fields,
       });
     }
-    const waves = encounter.waves.map((wave) => wave.map(cloneEnemySpec));
-    const hasProxy = waves.some((w) => w.some((e) => !!e.proxyStats));
     const enemyLevel = enemyOverride ?? level;
+    const instability = meta.full.instability;
+    const fusion = applyInstabilityFusion(encounter.waves, {
+      level: instability.level,
+      scenarioId: 'custom',
+      enemyLevel,
+      realmDepth,
+      allowFusion: instabilityAllowFusion(null, 'custom'),
+    });
+    const waves = fusion.waves;
+    const hasProxy = waves.some((w) => w.some((e) => !!e.proxyStats));
     const label = encounter.label?.trim();
     const counts = dummyWavesCount(waves);
     const warnings = [
       ...(hasProxy ? ['Custom encounter includes proxy stat overrides; those enemy stats are approximations.'] : []),
       ...meta.warnings,
+      ...(fusion.fusedCount > 0
+        ? [`Realm Instability ${instability.level}: modeled as an approx ${instabilityFusionChancePct(instability.level)}% chance; ${fusion.fusedCount} of ${fusion.eligibleCount} eligible non-boss enemies fused with another real creature from their wave.`]
+        : []),
     ];
     return {
       id: 'custom',
@@ -340,15 +517,19 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
       realm: null,
       description: `Custom builder encounter with ${counts.waves} wave${counts.waves === 1 ? '' : 's'} and ${counts.enemies} enem${counts.enemies === 1 ? 'y' : 'ies'}.`,
       warnings,
-      unmodeled: [],
+      unmodeled: instabilityUnmodeledNotes(instability.level),
       tags: ['custom'],
+      instabilityFusedCount: fusion.fusedCount,
+      instabilityFusionChancePct: instabilityFusionChancePct(instability.level),
+      instabilityExtraProperties: instabilityExtraProperties(instability.level),
       ...meta.fields,
     };
   }
 
   if (scenario === 'library') {
     const wantedId = typeof options.scenarioId === 'string' ? options.scenarioId.trim() : '';
-    const def = findLibraryScenario(wantedId, data, index);
+    const autoSelected = wantedId === '';
+    const def = autoSelected ? pickDefaultScenario(data, realmDepth) : findLibraryScenario(wantedId, data, index);
     if (!def) {
       const meta = metaFields(options, { category: null, scenarioId: wantedId || null });
       return dummyResolution({
@@ -357,20 +538,40 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
         kind: 'fallback-dummy',
         level,
         realmDepth,
-        description: 'Fallback training dummy: the selected scenario was not found in the scenario library.',
-        warnings: [`Scenario "${wantedId || '(none)'}" was not found in the scenario library; using the training dummy instead.`, ...meta.warnings],
+        description: autoSelected
+          ? 'Fallback training dummy: no simulatable scenario library entry is available.'
+          : 'Fallback training dummy: the selected scenario was not found in the scenario library.',
+        warnings: [
+          autoSelected
+            ? 'No simulatable scenario library entry is available; using the training dummy instead.'
+            : `Scenario "${wantedId || '(none)'}" was not found in the scenario library; using the training dummy instead.`,
+          ...meta.warnings,
+        ],
         tags: ['dummy', 'library', 'fallback'],
         metaFields: meta.fields,
       });
     }
 
-    const defWaves = collectLibraryWaves(def);
+    const baseDefWaves = collectLibraryWaves(def);
     const scenarioRealmDepth = clampRealmDepth(def.realmDepth ?? realmDepth);
     const meta = metaFields(options, {
       category: def.category,
       scenarioId: def.id,
       scenarioDifficulty: def.difficulty ?? null,
     });
+    const instability = meta.full.instability;
+    const fusion = applyInstabilityFusion(baseDefWaves, {
+      level: instability.level,
+      scenarioId: def.id,
+      enemyLevel: def.enemyLevel ?? clampEnemyLevel(def.allyLevel, level),
+      realmDepth: scenarioRealmDepth,
+      allowFusion: instabilityAllowFusion(def.category, 'library'),
+    });
+    const defWaves = fusion.waves;
+    const instabilityNotes = instabilityUnmodeledNotes(instability.level);
+    if (fusion.fusedCount > 0) {
+      meta.warnings.push(`Realm Instability ${instability.level}: modeled as an approx ${instabilityFusionChancePct(instability.level)}% chance; ${fusion.fusedCount} of ${fusion.eligibleCount} eligible non-boss enemies fused with another real creature from their wave.`);
+    }
     const proxyFields = {
       ...(def.proxy === true ? { proxy: true } : {}),
       ...(def.proxyKind ? { proxyKind: def.proxyKind } : {}),
@@ -382,7 +583,7 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
       category: def.category,
       group: def.group ?? null,
       realm: def.realm ?? null,
-      unmodeled: resolvedScenarioNotes(def),
+      unmodeled: [...resolvedScenarioNotes(def), ...instabilityNotes],
       scenarioDef: def,
       // Only profile-only definitions carry this marker; data-backed/mixed/proxy
       // entries with empty or malformed waves still fall back safely to the dummy
@@ -477,10 +678,13 @@ export function resolveSimScenario(options: SimOptions, data: AppData, index: Da
       realm: def.realm ?? null,
       description: def.description,
       warnings,
-      unmodeled: resolvedScenarioNotes(def),
+      unmodeled: [...resolvedScenarioNotes(def), ...instabilityNotes],
       tags: [...(def.tags ?? [])],
       scenarioDef: def,
       gateDifficulty: def.category === 'gate' ? diffApp.tier : null,
+      instabilityFusedCount: fusion.fusedCount,
+      instabilityFusionChancePct: instabilityFusionChancePct(instability.level),
+      instabilityExtraProperties: instabilityExtraProperties(instability.level),
       ...meta.fields,
       ...proxyFields,
     };
@@ -530,7 +734,10 @@ export function describeScenario(resolved: ResolvedScenario): ScenarioSummary {
       ? ` · ${counts.waves} wave${counts.waves === 1 ? '' : 's'} / ${counts.enemies} enem${counts.enemies === 1 ? 'y' : 'ies'}`
       : '';
     const gateText = resolved.category === 'gate' && resolved.gateDifficulty != null ? ` · Gate D${resolved.gateDifficulty}` : '';
-    detail = `${cat}${realmText} · ${objectiveText}${waveText} · ${levelText} · RD ${resolved.realmDepth}${gateText}`;
+    const instText = resolved.instability && resolved.instability.level > 0
+      ? ` · Instability ${resolved.instability.level}${resolved.instabilityFusedCount != null ? ` (${resolved.instabilityFusedCount} fused)` : ''}`
+      : '';
+    detail = `${cat}${realmText} · ${objectiveText}${waveText} · ${levelText} · RD ${resolved.realmDepth}${gateText}${instText}`;
   }
 
   const badges: string[] = [];
@@ -547,7 +754,11 @@ export function describeScenario(resolved: ResolvedScenario): ScenarioSummary {
   if (resolved.difficultyApplication && resolved.difficultyApplication.setting > 0 && resolved.difficultyApplication.status === 'not-applicable') {
     addBadge('Difficulty N/A · Gate only');
   }
-  if (resolved.instability && resolved.instability.level > 0) addBadge(`Instability ${resolved.instability.level} · not modeled`);
+  if (resolved.instability && resolved.instability.level > 0) {
+    const lvl = resolved.instability.level;
+    const fused = resolved.instabilityFusedCount != null ? ` · ${resolved.instabilityFusedCount} fused` : '';
+    addBadge(`Instability ${lvl} · fusion ~${instabilityFusionChancePct(lvl)}%${fused}`);
+  }
   if (resolved.proxy === true) addBadge('Labeled proxy');
   if (resolved.confidence) addBadge(CONFIDENCE_LABELS[resolved.confidence]);
   if (resolved.statsPolicy) addBadge(STATS_POLICY_LABELS[resolved.statsPolicy]);

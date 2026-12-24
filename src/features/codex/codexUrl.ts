@@ -13,9 +13,17 @@ import {
   type ScenarioCategoryFilter, type ScenarioPolicyFilter, type ScenarioSort,
 } from './codexCollections';
 import {
-  SPELL_FACET_GROUPS, SPELL_SORT_OPTIONS,
+  SPELL_FACET_GROUPS, SPELL_SORT_OPTIONS, normalizeSpellSortId,
   type SpellFacetGroupId, type SpellFacetSelection, type SpellSortId,
 } from '../../lib/spellFilters';
+import { isGlossaryCategory, type GlossaryCategory } from '../../data/glossary';
+
+export type TermCategoryFilter = GlossaryCategory | 'all';
+export const TERM_CATEGORIES: readonly TermCategoryFilter[] = ['all', 'status', 'stat', 'combat', 'mechanic', 'currency'];
+
+export function isTermCategoryFilter(value: string | null | undefined): value is TermCategoryFilter {
+  return value === 'all' || isGlossaryCategory(value);
+}
 
 export const CODEX_VIEWS = ['all', 'favorites', 'recents'] as const;
 export type CodexView = (typeof CODEX_VIEWS)[number];
@@ -44,10 +52,15 @@ export const SPELL_FILTER_URL_PARAMS: Record<SpellFacetGroupId, string> = {
 };
 
 const SPELL_FILTER_URL_KEYS = ['spSort', ...Object.values(SPELL_FILTER_URL_PARAMS)] as const;
-const SPELL_SORT_IDS = new Set<string>(SPELL_SORT_OPTIONS.map((o) => o.id));
 
 export function isSpellSortId(value: string | null | undefined): value is SpellSortId {
-  return value != null && SPELL_SORT_IDS.has(value);
+  return value != null && SPELL_SORT_OPTIONS.some((option) => option.id === value);
+}
+
+/** Default Codex spell sort: 'name-asc' when published, otherwise the first shared option. */
+export function defaultSpellSortId(): SpellSortId {
+  const preferred = SPELL_SORT_OPTIONS.find((option) => option.id === 'name-asc');
+  return preferred ? preferred.id : (SPELL_SORT_OPTIONS[0]?.id ?? ('name-asc' as SpellSortId));
 }
 
 export function parseSpellFacetParams(params: URLSearchParams): SpellFacetSelection {
@@ -99,6 +112,8 @@ export interface CodexUrlState {
   sort: CreatureSort;
   view: CodexView;
   dataView: DataView;
+  /** Glossary category filter on the Terms tab. */
+  termCat: TermCategoryFilter;
   page: number;
   entry: DetailRef | null;
 }
@@ -130,18 +145,51 @@ function positiveInt(value: string | null): number {
   return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
 }
 
+/**
+ * Infer which Codex tab hosts an entry id from its stable prefix, so short
+ * deep links like `#/codex?entry=term:confused` or `#/codex?entry=creature:4080`
+ * work without repeating `tab` / `entryTab`. Explicit entryTab still wins.
+ */
+export function inferDetailTabFromId(id: string | null | undefined): DetailTab | null {
+  if (!id) return null;
+  const prefix = id.includes(':') ? id.slice(0, id.indexOf(':')) : '';
+  switch (prefix) {
+    case 'term': return 'terms';
+    case 'creature': return 'creatures';
+    case 'trait': return 'traits';
+    case 'spell': return 'spells';
+    case 'artmod': return 'artifacts';
+    case 'gemprop': return 'gems';
+    case 'relic': return 'relics';
+    case 'spec': return 'specs';
+    case 'perk': return 'perks';
+    case 'cardset': return 'cards';
+    case 'material': return 'ingredients';
+    case 'scenario':
+    case 'realm':
+    case 'story':
+    case 'nether':
+    case 'gate':
+    case 'master':
+    case 'falsegod':
+      return 'scenarios';
+    default: return null;
+  }
+}
+
 export function parseEntryParams(params: URLSearchParams): DetailRef | null {
   const entryTab = params.get('entryTab');
   const entryId = params.get('entry');
   if (!entryId) return null;
-  const tab: DetailTab | null = normalizeDetailTab(entryTab, entryId);
+  const explicit = entryTab ? normalizeDetailTab(entryTab, entryId) : null;
+  const tab: DetailTab | null = explicit ?? inferDetailTabFromId(entryId);
   return tab ? { tab, id: entryId } : null;
 }
 
 export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
   const rawTab = params.get('tab');
   const entry = parseEntryParams(params);
-  let tab: CodexTab = isCodexTab(rawTab) ? rawTab : 'creatures';
+  let tab: CodexTab = isCodexTab(rawTab) ? rawTab : (entry ? codexTabForDetailTab(entry.tab) : 'creatures');
   /* Legacy artifact-property deep links used tab=materials&entryTab=materials&entry=artmod:… */
   if (rawTab === 'materials' && entry?.tab === 'artifacts') tab = 'artifacts';
   const cClass = params.get('cClass');
@@ -169,7 +217,7 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
     spellClass: isClassFilter(sClass) ? sClass : 'All',
     spellNewOnly: flag(params, 'sNew'),
     spellFacets: parseSpellFacetParams(params),
-    spellSort: isSpellSortId(params.get('spSort')) ? params.get('spSort') as SpellSortId : 'name-asc',
+    spellSort: normalizeSpellSortId(params.get('spSort'), defaultSpellSortId()),
     materialCat: isMaterialCat(mCat) ? mCat : 'all',
     materialSource: isMaterialSourceFilter(mSrc) ? mSrc : 'all',
     materialAcquisition: isMaterialAcquisitionFilter(mAcq) ? mAcq : 'all',
@@ -187,6 +235,7 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
     view: isCodexView(view) ? view : 'all',
     /* Locked v4 rule: /codex?tab=data and /data open the Data explorer unless dataView=overview. */
     dataView: isDataView(params.get('dataView')) ? params.get('dataView') as DataView : 'explorer',
+    termCat: isTermCategoryFilter(params.get('termCat')) ? params.get('termCat') as TermCategoryFilter : 'all',
     page: positiveInt(params.get('page')),
     entry,
   };
@@ -195,7 +244,7 @@ export function parseCodexUrl(params: URLSearchParams): CodexUrlState {
 const FILTER_KEYS = [
   'q', 'cClass', 'cNew', 'family', 'race', 'rdBand', 'cSrc', 'tClass', 'tNoStack', 'tArtifact', 'sClass', 'sNew',
   ...SPELL_FILTER_URL_KEYS,
-  'mCat', 'mSrc', 'mAcq', 'scCat', 'scPolicy', 'scSort', 'spec', 'pSpec', 'pAnoint',
+  'mCat', 'mSrc', 'mAcq', 'scCat', 'scPolicy', 'scSort', 'spec', 'pSpec', 'pAnoint', 'termCat',
   'sort', 'view', 'dataView', 'page',
 ] as const;
 
@@ -223,7 +272,7 @@ export function writeCodexFilters(params: URLSearchParams, state: CodexUrlState)
   for (const [groupId, value] of serializeSpellFacets(state.spellFacets)) {
     params.set(SPELL_FILTER_URL_PARAMS[groupId], value);
   }
-  if (state.spellSort !== 'name-asc') params.set('spSort', state.spellSort);
+  if (state.spellSort !== defaultSpellSortId()) params.set('spSort', state.spellSort);
   if (state.materialCat !== 'all') params.set('mCat', state.materialCat);
   if (state.materialSource !== 'all') params.set('mSrc', state.materialSource);
   if (state.materialAcquisition !== 'all') params.set('mAcq', state.materialAcquisition);
@@ -233,6 +282,7 @@ export function writeCodexFilters(params: URLSearchParams, state: CodexUrlState)
   if (state.specFilter !== 'all') params.set('spec', state.specFilter);
   if (state.perkSpec !== DEFAULT_PERK_SPEC) params.set('pSpec', state.perkSpec);
   if (state.perkAnointOnly) params.set('pAnoint', '1');
+  if (state.termCat !== 'all') params.set('termCat', state.termCat);
   if (state.sort !== 'family') params.set('sort', state.sort);
   if (state.view !== 'all') params.set('view', state.view);
   if (state.dataView === 'overview') params.set('dataView', 'overview');

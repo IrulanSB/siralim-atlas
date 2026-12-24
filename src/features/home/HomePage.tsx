@@ -19,8 +19,8 @@ import {
   submissionStatusForSavedBuild, type SubmissionReceipt,
 } from '../../lib/submissions';
 import {
-  fetchAtlasApprovedSubmissions, fetchAtlasPending, fetchAtlasVotes, fetchAtlasVotesByIds, getIruApiBaseUrl,
-  readAtlasPendingCache,
+  fetchAtlasApprovedSubmissions, fetchAtlasPending, fetchAtlasVotes, fetchAtlasVotesByIds, fetchLiveSharedBuilds,
+  getIruApiBaseUrl, mergeSharedBuilds, readAtlasPendingCache,
   type AtlasVoteEntry, type PendingSubmission,
 } from '../../lib/iruApi';
 import { syncReceiptsWithBackend } from '../../lib/communitySync';
@@ -32,21 +32,27 @@ import { ShareBuildModal } from '../../components/ShareBuildModal';
 import { formatDate, formatNumber } from '../../lib/format';
 import { MiniParty, savedPartyTiles, sharedPartyTiles, type SavedTile } from './PartyStrip';
 import {
-  PendingRow, PendingTableHead, RevisionBadge, VoteBadge,
+  PendingRow, PendingTableHead, RevisionBadge, SortTh, VoteBadge, sharedSortThProps,
 } from './SharedCommunity';
 import { SubmissionsPanel } from './SubmissionsPanel';
 import {
-  mergedVoteForShared, pendingSearchText, pendingSpecDisplay, pendingStage,
-  sortPendingItems, sortSharedRecords, tagLabel, type SharedSort, type VoteView,
+  SHARED_SEGMENTS, SHARED_SORT_OPTIONS, compareSharedSortValues, isSharedSegment, mergedVoteForShared,
+  nextSharedSort, partitionPendingByStatus, pendingKey, pendingSearchText, pendingSortValues, pendingSpecDisplay,
+  pendingStage, sharedCreatureCount, sharedRecordSortValues, sharedSortState, sortPendingItems,
+  sortSharedRecords, tagLabel, type PendingStatusPartition, type SharedSegment, type SharedSort,
+  type VoteView,
 } from './communityHelpers';
+import {
+  SAVED_SORT_OPTIONS, nextSavedSort, savedSortState, sortSavedBuilds, type SavedSort, type SavedSortColumn,
+} from './sortHelpers';
 import './home.css';
 import './shared.css';
 
 export { MiniParty, savedPartyTiles, sharedPartyTiles } from './PartyStrip';
 
 type HomeTab = 'saved' | 'shared';
-type SharedSegment = 'approved' | 'in_review';
 export type SavedSubmissionStatus = 'In review' | 'Approved' | 'Needs changes' | 'Declined';
+export type { SharedSegment, SharedSort } from './communityHelpers';
 
 const LIB_PAGE = 30;
 
@@ -113,14 +119,6 @@ function downloadJson(build: Build) {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-}
-
-function sharedCreatureCount(rec: SharedBuildRecord): number {
-  const raw = rec.extras?.creatureCount;
-  const count = typeof raw === 'number' && Number.isFinite(raw)
-    ? raw
-    : (rec.build?.party ?? []).filter((slot) => !!slot?.creatureId).length;
-  return Math.max(0, Math.min(6, Math.round(count)));
 }
 
 function sharedPartyBadge(rec: SharedBuildRecord): { text: string; partial: boolean } {
@@ -507,32 +505,58 @@ export function HomeHeadActions({ onImport, onNew }: { onImport: () => void; onN
   );
 }
 
-function SavedTableHead() {
+function SavedTableHead({
+  sort,
+  onSort,
+}: {
+  sort?: SavedSort;
+  onSort?: (next: SavedSort) => void;
+}) {
+  const state = sort ? savedSortState(sort) : null;
+  const th = (label: string, column: SavedSortColumn, className: string, sortLabel?: string) => {
+    const active = state?.column === column;
+    return (
+      <SortTh
+        label={label}
+        className={className}
+        active={active}
+        dir={active ? state!.dir : null}
+        sortLabel={sortLabel}
+        onSort={sort && onSort ? () => onSort(nextSavedSort(column, sort)) : undefined}
+      />
+    );
+  };
   return (
     <div className="hl-thead" role="rowgroup">
       <div className="hl-tr" role="row">
-        <span className="hl-th hl-col-name" role="columnheader">Name</span>
-        <span className="hl-th hl-col-spec" role="columnheader">Spec</span>
-        <span className="hl-th hl-col-party" role="columnheader">Party</span>
-        <span className="hl-th hl-col-status" role="columnheader">Status</span>
-        <span className="hl-th hl-col-origin" role="columnheader">Origin</span>
-        <span className="hl-th hl-col-updated" role="columnheader">Updated</span>
-        <span className="hl-th hl-col-actions" role="columnheader">Actions</span>
+        {th('Name', 'name', 'hl-col-name')}
+        {th('Spec', 'spec', 'hl-col-spec', 'specialization')}
+        {th('Party', 'party', 'hl-col-party', 'party creature count')}
+        <SortTh label="Status" className="hl-col-status" />
+        <SortTh label="Origin" className="hl-col-origin" />
+        {th('Updated', 'updated', 'hl-col-updated', 'updated date')}
+        <SortTh label="Actions" className="hl-col-actions" />
       </div>
     </div>
   );
 }
 
-function SharedTableHead() {
+function SharedTableHead({
+  sort,
+  onSort,
+}: {
+  sort?: SharedSort;
+  onSort?: (next: SharedSort) => void;
+}) {
   return (
     <div className="hl-thead" role="rowgroup">
       <div className="hl-tr" role="row">
-        <span className="hl-th hl-col-name" role="columnheader">Name</span>
-        <span className="hl-th hl-col-byline" role="columnheader">Spec · Submitter</span>
-        <span className="hl-th hl-col-party" role="columnheader">Party</span>
-        <span className="hl-th hl-col-votes" role="columnheader">Votes</span>
-        <span className="hl-th hl-col-stage" role="columnheader">Stage · Tags</span>
-        <span className="hl-th hl-col-actions" role="columnheader">Actions</span>
+        <SortTh className="hl-col-name" {...sharedSortThProps('Name', 'name', sort, onSort)} />
+        <SortTh className="hl-col-byline" {...sharedSortThProps('Spec · Submitter', 'spec', sort, onSort, 'specialization')} />
+        <SortTh className="hl-col-party" {...sharedSortThProps('Party', 'party', sort, onSort, 'party creature count')} />
+        <SortTh className="hl-col-votes" {...sharedSortThProps('Votes', 'votes', sort, onSort)} />
+        <SortTh className="hl-col-stage" {...sharedSortThProps('Stage · RD', 'rd', sort, onSort, 'realm depth')} />
+        <SortTh label="Actions" className="hl-col-actions" />
       </div>
     </div>
   );
@@ -560,8 +584,10 @@ export function HomePage() {
   const navigate = useNavigate();
   const { code } = useParams<{ code?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const shared = useMemo(() => sharedBuildsOf(data), [data]);
-  const sharedLike = useMemo(() => sharedBuildsList(data), [data]);
+  const seedShared = useMemo(() => sharedBuildsOf(data), [data]);
+  const [liveShared, setLiveShared] = useState<SharedBuildRecord[]>([]);
+  const shared = useMemo(() => mergeSharedBuilds(seedShared, liveShared), [seedShared, liveShared]);
+  const sharedLike = useMemo(() => shared, [shared]);
   const existingBuildIds = useMemo(() => new Set(builds.map((b) => b.id)), [builds]);
   const [receipts, setReceipts] = useState<SubmissionReceipt[]>(() => loadReceipts());
   const submissionStatuses = useMemo(() => savedSubmissionStatuses(data, builds, receipts), [data, builds, receipts]);
@@ -576,13 +602,17 @@ export function HomePage() {
   const [query, setQuery] = useState('');
   const [savedSpec, setSavedSpec] = useState('all');
   const [savedLegality, setSavedLegality] = useState<'all' | 'errors' | 'legal' | 'warnings'>('all');
-  const [savedSort, setSavedSort] = useState<'updated' | 'name'>('updated');
+  const [savedSort, setSavedSort] = useState<SavedSort>('updated');
   const [libSpec, setLibSpec] = useState('all');
   const [libStage, setLibStage] = useState('all');
   const [sharedSort, setSharedSort] = useState<SharedSort>('default');
-  const [sharedSegment, setSharedSegment] = useState<SharedSegment>('approved');
+  const [sharedSegment, setSharedSegment] = useState<SharedSegment>(() => {
+    const raw = searchParams.get('status');
+    return isSharedSegment(raw) ? raw : 'approved';
+  });
   const [libVisible, setLibVisible] = useState(LIB_PAGE);
   const [pendingVisible, setPendingVisible] = useState(LIB_PAGE);
+  const [allVisible, setAllVisible] = useState(LIB_PAGE);
   const [apiBase, setApiBase] = useState<string | null>(null);
   const [liveVotes, setLiveVotes] = useState<Record<string, AtlasVoteEntry>>({});
   const [pending, setPending] = useState<PendingSubmission[] | null>(null);
@@ -642,12 +672,31 @@ export function HomePage() {
     setTabParam(next);
   };
 
+  const selectSharedSegment = (next: SharedSegment) => {
+    if (next === activeSegment) return;
+    setSharedSegment(next);
+    setMenuOpenId(null);
+    setFiltersOpen(false);
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (next === 'approved') params.delete('status');
+      else params.set('status', next);
+      return params;
+    }, { replace: true });
+  };
+
   // Deep link: /?tab=shared (Builds remains the default; legacy ?tab=guides falls back to Builds).
   const tabParam = searchParams.get('tab');
   useEffect(() => {
     if (tabParam === 'shared') setTab('shared');
     else if (tabParam === 'saved' || tabParam === 'guides') setTab('saved');
   }, [tabParam]);
+
+  // Deep link: /?tab=shared&status=declined|needs_changes|in_review|all (Approved is the default).
+  const statusParam = searchParams.get('status');
+  useEffect(() => {
+    if (isSharedSegment(statusParam)) setSharedSegment(statusParam);
+  }, [statusParam]);
 
   const clearSharedFilters = () => {
     setQuery('');
@@ -741,7 +790,8 @@ export function HomePage() {
   useEffect(() => {
     setLibVisible(LIB_PAGE);
     setPendingVisible(LIB_PAGE);
-  }, [query, libSpec, libStage, sharedSort, activeTab, sharedSegment]);
+    setAllVisible(LIB_PAGE);
+  }, [query, libSpec, libStage, sharedSort, savedSort, activeTab, sharedSegment]);
 
   // Read api-config.json once; empty/unreachable = static snapshot-only mode.
   useEffect(() => {
@@ -753,6 +803,17 @@ export function HomePage() {
     return () => { cancelled = true; };
   }, []);
 
+  // Load live published builds from the Worker approved feed and merge them ahead of the
+  // bundled static shard (declined/needs-changes rows stay in the pending buckets only).
+  useEffect(() => {
+    if (!apiBase) return undefined;
+    let cancelled = false;
+    fetchLiveSharedBuilds({ apiBaseUrl: apiBase, index })
+      .then((records) => { if (!cancelled && records) setLiveShared(records); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [apiBase, index, activeTab]);
+
   // Reset pending request state when the API base resolves/changes.
   useEffect(() => {
     pendingReqRef.current += 1;
@@ -760,7 +821,7 @@ export function HomePage() {
     setPendingMeta(null);
     setPendingError(null);
     setPendingStatus('idle');
-    if (!apiBase) setSharedSegment('approved');
+    if (apiBase === '') setSharedSegment('approved');
     votesRequestedRef.current = '';
   }, [apiBase]);
 
@@ -788,7 +849,7 @@ export function HomePage() {
           return readAtlasPendingCache({ apiBaseUrl: apiBase })?.pending ?? prev ?? [];
         });
         setPendingStatus('error');
-        setPendingError('Could not load in-review submissions.');
+        setPendingError('Could not load pending submissions.');
       })
       .catch(() => {
         if (!aliveRef.current || reqId !== pendingReqRef.current) return;
@@ -797,7 +858,7 @@ export function HomePage() {
           return readAtlasPendingCache({ apiBaseUrl: apiBase })?.pending ?? prev ?? [];
         });
         setPendingStatus('error');
-        setPendingError('Could not load in-review submissions.');
+        setPendingError('Could not load pending submissions.');
       });
   }, [apiBase]);
 
@@ -910,32 +971,42 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, apiBase, receipts.length]);
 
-  // Spec + stage filter options include both approved builds and in-review submissions.
+  // Truthful status buckets: Approved rows come from the shared library; pending-feed rows split
+  // into In review / Needs changes / Declined. Approved rows are never shown under In review.
+  const pendingPartition = useMemo<PendingStatusPartition>(
+    () => (apiEnabled ? partitionPendingByStatus(pending) : partitionPendingByStatus(null)),
+    [apiEnabled, pending],
+  );
+  const approvedCount = shared.length;
+  const inReviewCount = pendingPartition.in_review.length;
+  const needsChangesCount = pendingPartition.needs_changes.length;
+  const declinedCount = pendingPartition.declined.length;
+  const pendingAllCount = pendingPartition.all.length;
+  const allSharedCount = approvedCount + pendingAllCount;
+  const sharedBadgeCount = allSharedCount;
+
+  // Spec + stage filter options include approved builds and every pending status bucket.
   const specOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const rec of shared) {
       const label = sharedSpecLabel(rec);
       counts.set(label, (counts.get(label) ?? 0) + 1);
     }
-    if (apiEnabled && pending) {
-      for (const item of pending) {
-        const label = pendingSpecDisplay(item, index).name;
-        counts.set(label, (counts.get(label) ?? 0) + 1);
-      }
+    for (const item of pendingPartition.all) {
+      const label = pendingSpecDisplay(item, index).name;
+      counts.set(label, (counts.get(label) ?? 0) + 1);
     }
     return [...counts.entries()].sort((a, b) => (
       (a[0] === 'Any specialization' ? 1 : 0) - (b[0] === 'Any specialization' ? 1 : 0) || a[0].localeCompare(b[0])
     ));
-  }, [shared, apiEnabled, pending, index]);
+  }, [shared, pendingPartition, index]);
 
   const stageOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const rec of shared) counts.set(rec.stage, (counts.get(rec.stage) ?? 0) + 1);
-    if (apiEnabled && pending) {
-      for (const item of pending) {
-        const st = pendingStage(item);
-        if (st) counts.set(st.id, (counts.get(st.id) ?? 0) + 1);
-      }
+    for (const item of pendingPartition.all) {
+      const st = pendingStage(item);
+      if (st) counts.set(st.id, (counts.get(st.id) ?? 0) + 1);
     }
     const order = [...SHARED_STAGE_FILTERS.map((s) => s.id), 'unknown'];
     return [...counts.entries()]
@@ -949,7 +1020,7 @@ export function HomePage() {
         const label = info.label || id;
         return { id, label: `${label}${info.band ? ` · ${info.band}` : ''}`, count };
       });
-  }, [shared, apiEnabled, pending]);
+  }, [shared, pendingPartition]);
 
   const filteredShared = useMemo(() => {
     return shared.filter((rec) => {
@@ -974,14 +1045,15 @@ export function HomePage() {
     [filteredShared, sharedSort, liveVotes],
   );
 
-  const pendingRows = useMemo(
-    () => (apiEnabled && pending ? sortPendingItems(pending, sharedSort) : []),
-    [apiEnabled, pending, sharedSort],
-  );
-
-  const filteredPending = useMemo(() => {
-    if (!apiEnabled) return [];
-    return pendingRows.filter((item) => {
+  const filteredPendingByBucket = useMemo(() => {
+    const empty = {
+      in_review: [] as PendingSubmission[],
+      needs_changes: [] as PendingSubmission[],
+      declined: [] as PendingSubmission[],
+      all: [] as PendingSubmission[],
+    };
+    if (!apiEnabled) return empty;
+    const keep = (item: PendingSubmission): boolean => {
       if (libSpec !== 'all' && pendingSpecDisplay(item, index).name !== libSpec) return false;
       if (libStage !== 'all') {
         const st = pendingStage(item);
@@ -989,8 +1061,54 @@ export function HomePage() {
       }
       if (!q) return true;
       return pendingSearchText(item, index).includes(q);
-    });
-  }, [apiEnabled, pendingRows, libSpec, libStage, q, index]);
+    };
+    return {
+      in_review: pendingPartition.in_review.filter(keep),
+      needs_changes: pendingPartition.needs_changes.filter(keep),
+      declined: pendingPartition.declined.filter(keep),
+      all: pendingPartition.all.filter(keep),
+    };
+  }, [apiEnabled, pendingPartition, libSpec, libStage, q, index]);
+
+  const sortedPendingByBucket = useMemo(() => {
+    if (!apiEnabled) {
+      return {
+        in_review: [] as PendingSubmission[],
+        needs_changes: [] as PendingSubmission[],
+        declined: [] as PendingSubmission[],
+        all: [] as PendingSubmission[],
+      };
+    }
+    return {
+      in_review: sortPendingItems(filteredPendingByBucket.in_review, sharedSort, index),
+      needs_changes: sortPendingItems(filteredPendingByBucket.needs_changes, sharedSort, index),
+      declined: sortPendingItems(filteredPendingByBucket.declined, sharedSort, index),
+      all: sortPendingItems(filteredPendingByBucket.all, sharedSort, index),
+    };
+  }, [apiEnabled, filteredPendingByBucket, sharedSort, index]);
+
+  // "All" segment: approved + non-approved pending rows sorted together with the same comparator.
+  const allSharedRows = useMemo(() => {
+    const approvedRows = filteredShared.map((rec, order) => ({
+      kind: 'approved' as const,
+      key: `shared:${rec.id}`,
+      rec,
+      values: sharedRecordSortValues(rec, liveVotes),
+      order,
+    }));
+    const pendingRows = filteredPendingByBucket.all.map((item, i) => ({
+      kind: 'pending' as const,
+      key: `pending:${pendingKey(item) || i}`,
+      item,
+      values: pendingSortValues(item, index),
+      order: approvedRows.length + i,
+    }));
+    const rows = [...approvedRows, ...pendingRows];
+    if (sharedSort !== 'default') {
+      rows.sort((a, b) => compareSharedSortValues(a.values, b.values, sharedSort) || (a.order - b.order));
+    }
+    return rows;
+  }, [filteredShared, filteredPendingByBucket.all, sharedSort, liveVotes, index]);
 
   const savedValidation = useMemo(() => {
     const byId = new Map<string, ReturnType<typeof summarizeIssues>>();
@@ -1042,13 +1160,14 @@ export function HomePage() {
         .join(' ');
       return `${b.name} ${spec} ${names} ${b.notes}`.toLowerCase().includes(q);
     });
-    if (savedSort === 'name') {
-      filtered.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
-        || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-    } else {
-      filtered.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-    }
-    return filtered;
+    const specNameForBuild = (b: Build): string => (
+      (b.specializationId ? index.specById.get(b.specializationId)?.name : '') || 'No specialization'
+    );
+    const partyCountForBuild = (b: Build): number => b.party.filter((slot) => !!slot.creatureId).length;
+    return sortSavedBuilds(filtered, savedSort, {
+      specNameOf: specNameForBuild,
+      partyCountOf: partyCountForBuild,
+    });
   }, [builds, savedSpec, savedLegality, savedSort, savedValidation, q, index]);
 
   useEffect(() => {
@@ -1203,17 +1322,52 @@ export function HomePage() {
   const filterCount = activeTab === 'shared' ? sharedFilterCount : savedFilterCount;
   const filtersPopoverId = 'home-filters-pop';
   const searchPlaceholder = activeTab === 'shared'
-    ? 'Search shared builds, in-review submissions, submitters, specs…'
+    ? 'Search shared builds, submitters, specs, realm depth…'
     : 'Search builds, creatures, specs…';
   const searchLabel = activeTab === 'shared' ? 'Search shared builds' : 'Search builds';
   const filtersLabel = activeTab === 'shared' ? 'Filter shared builds' : 'Filter builds';
 
-  const approvedCount = shared.length;
-  const inReviewCount = apiEnabled ? (pending?.length ?? 0) : 0;
-  const sharedBadgeCount = approvedCount + inReviewCount;
   const hasAnyBuildData = builds.length > 0
     || (activeTab === 'shared' && (approvedCount > 0 || apiEnabled || receipts.length > 0));
   const submissionsCount = receipts.length;
+
+  const segmentCount = (segment: SharedSegment): number => {
+    switch (segment) {
+      case 'all': return allSharedCount;
+      case 'approved': return approvedCount;
+      case 'in_review': return inReviewCount;
+      case 'needs_changes': return needsChangesCount;
+      case 'declined': return declinedCount;
+      default: return 0;
+    }
+  };
+  const segmentLabel = (segment: SharedSegment): string => (
+    SHARED_SEGMENTS.find((item) => item.id === segment)?.label ?? segment
+  );
+  const segmentMatchNoun: Record<SharedSegment, string> = {
+    all: 'shared builds',
+    approved: 'shared builds',
+    in_review: 'in-review builds',
+    needs_changes: 'needs-changes builds',
+    declined: 'declined builds',
+  };
+  const activePendingRawCount = activeSegment === 'approved' || activeSegment === 'all'
+    ? 0
+    : pendingPartition[activeSegment].length;
+  const activePendingFiltered = activeSegment === 'approved' || activeSegment === 'all'
+    ? []
+    : sortedPendingByBucket[activeSegment];
+  const activeShowing = activeSegment === 'approved'
+    ? Math.min(libVisible, filteredShared.length)
+    : activeSegment === 'all'
+      ? Math.min(allVisible, allSharedRows.length)
+      : Math.min(pendingVisible, activePendingFiltered.length);
+  const activeTotal = activeSegment === 'approved'
+    ? filteredShared.length
+    : activeSegment === 'all'
+      ? allSharedRows.length
+      : activePendingFiltered.length;
+  const pendingLoading = pending === null && pendingStatus === 'loading';
 
   const renderSavedEmpty = (): ReactNode => (
     <div className="home-empty">
@@ -1225,62 +1379,161 @@ export function HomePage() {
     </div>
   );
 
-  const renderSharedEmpty = (): ReactNode => (
+  const renderSharedEmpty = (segment: SharedSegment = 'approved'): ReactNode => {
+    if (segment === 'in_review') {
+      return (
+        <div className="home-empty">
+          <CompactEmpty
+            icon={<Inbox size={16} />}
+            title="No submissions in review"
+            line="Pending submissions appear here while they wait for review."
+          />
+        </div>
+      );
+    }
+    if (segment === 'needs_changes') {
+      return (
+        <div className="home-empty">
+          <CompactEmpty
+            icon={<AlertTriangle size={16} />}
+            title="No submissions need changes"
+            line="Submissions with reviewer-requested changes appear here."
+          />
+        </div>
+      );
+    }
+    if (segment === 'declined') {
+      return (
+        <div className="home-empty">
+          <CompactEmpty
+            icon={<XCircle size={16} />}
+            title="No declined submissions"
+            line="Declined submissions appear here with the reviewer’s note."
+          />
+        </div>
+      );
+    }
+    if (segment === 'all') {
+      return (
+        <div className="home-empty">
+          <CompactEmpty
+            icon={<ShieldCheck size={16} />}
+            title="No shared builds yet"
+            line={apiEnabled ? 'Approved and reviewed community submissions appear here.' : 'Approved builds ship in the data snapshot.'}
+          />
+        </div>
+      );
+    }
+    return (
+      <div className="home-empty">
+        <CompactEmpty
+          icon={<ShieldCheck size={16} />}
+          title={apiEnabled ? 'No approved builds yet' : 'No shared builds yet'}
+          line={apiEnabled ? 'Approved community builds appear here.' : 'Approved builds ship in the data snapshot.'}
+        />
+      </div>
+    );
+  };
+
+  const renderSharedNoMatches = (segment: SharedSegment): ReactNode => (
     <div className="home-empty">
       <CompactEmpty
-        icon={<ShieldCheck size={16} />}
-        title={apiEnabled ? 'No approved builds yet' : 'No shared builds yet'}
-        line={apiEnabled ? 'Approved community builds appear here.' : 'Approved builds ship in the data snapshot.'}
+        icon={<Search size={16} />}
+        title={`No ${segmentMatchNoun[segment]} match`}
+        line="Try another filter or search."
+      />
+      <div className="home-empty-action"><button type="button" className="btn btn-sm" onClick={clearSharedFilters}>Clear filters</button></div>
+    </div>
+  );
+
+  const renderPendingLoading = (segment: SharedSegment): ReactNode => (
+    <div className="home-empty">
+      <CompactEmpty
+        icon={<RefreshCw size={16} className="spin" />}
+        title={`Loading ${segmentLabel(segment).toLowerCase()}`}
+        line="Fetching pending submissions."
       />
     </div>
   );
 
-  const renderInReviewEmpty = (): ReactNode => (
+  const renderPendingUnavailable = (segment: SharedSegment): ReactNode => (
     <div className="home-empty">
       <CompactEmpty
-        icon={<Inbox size={16} />}
-        title="No submissions in review"
-        line="Pending submissions appear here while they wait for review."
+        icon={<AlertTriangle size={16} />}
+        title={`${segmentLabel(segment)} unavailable`}
+        line="Could not load pending submissions."
       />
+      <div className="home-empty-action">
+        <button type="button" className="btn btn-sm btn-gold" onClick={retryPending}>
+          <RefreshCw size={12} aria-hidden="true" /> Retry
+        </button>
+      </div>
     </div>
   );
 
-  const renderSharedToolbarSegments = (): ReactNode => (
-    <div className="shared-segments-row">
-      <div className="shared-segments" role="tablist" aria-label="Shared build status">
+  const renderPendingError = (): ReactNode => (
+    pendingError ? (
+      <div className="pending-inline-error" role="alert">
+        <AlertTriangle size={13} aria-hidden="true" />
+        <span>{pendingError}{pending && pending.length > 0 ? ' Showing saved rows.' : ''}</span>
         <button
           type="button"
-          role="tab"
-          aria-selected={activeSegment === 'approved'}
-          className={`shared-segment${activeSegment === 'approved' ? ' is-active' : ''}`}
-          onClick={() => setSharedSegment('approved')}
+          className="btn btn-sm btn-gold pending-retry-btn"
+          onClick={retryPending}
+          disabled={pendingStatus === 'loading'}
         >
-          Approved <span className="shared-segment-count">{formatNumber(approvedCount)}</span>
+          <RefreshCw size={11} aria-hidden="true" /> {pendingStatus === 'loading' ? 'Retrying…' : 'Retry'}
         </button>
-        {apiEnabled && (
+      </div>
+    ) : null
+  );
+
+  const renderPendingStale = (): ReactNode => (
+    pendingMeta?.stale ? (
+      <div className="pending-stale-line" role="status">
+        <AlertTriangle size={12} aria-hidden="true" /> Showing the last cached pending list.
+        <button type="button" className="link-btn" onClick={retryPending} disabled={pendingStatus === 'loading'}>Retry</button>
+      </div>
+    ) : null
+  );
+
+  const renderSharedToolbarSegments = (): ReactNode => {
+    const segments = apiEnabled ? SHARED_SEGMENTS : SHARED_SEGMENTS.filter((segment) => segment.id === 'approved');
+    return (
+      <div className="shared-segments-row">
+        <div className="shared-segments" role="tablist" aria-label="Shared build status">
+          {segments.map((segment) => {
+            const active = activeSegment === segment.id;
+            const toneClass = segment.id === 'needs_changes' || segment.id === 'declined' ? ` seg-${segment.id}` : '';
+            return (
+              <button
+                key={segment.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`shared-segment${active ? ' is-active' : ''}${toneClass}`}
+                onClick={() => selectSharedSegment(segment.id)}
+              >
+                {segment.label} <span className="shared-segment-count">{formatNumber(segmentCount(segment.id))}</span>
+                {segment.id === 'in_review' && pendingStatus === 'loading' && (
+                  <RefreshCw size={11} className="spin" aria-hidden="true" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <div className="shared-segments-actions">
           <button
             type="button"
-            role="tab"
-            aria-selected={activeSegment === 'in_review'}
-            className={`shared-segment${activeSegment === 'in_review' ? ' is-active' : ''}`}
-            onClick={() => setSharedSegment('in_review')}
+            className="btn btn-sm btn-ghost home-submissions-btn"
+            onClick={openSubmissions}
           >
-            In review <span className="shared-segment-count">{formatNumber(inReviewCount)}</span>
-            {pendingStatus === 'loading' && <RefreshCw size={11} className="spin" aria-hidden="true" />}
+            <Inbox size={12} aria-hidden="true" /> Submissions{submissionsCount > 0 ? ` (${formatNumber(submissionsCount)})` : ''}
           </button>
-        )}
+        </div>
       </div>
-      <div className="shared-segments-actions">
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost home-submissions-btn"
-          onClick={openSubmissions}
-        >
-          <Inbox size={12} aria-hidden="true" /> Submissions{submissionsCount > 0 ? ` (${formatNumber(submissionsCount)})` : ''}
-        </button>
-      </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="home">
@@ -1329,11 +1582,12 @@ export function HomePage() {
                     <select
                       className="obs-field obs-field-sm home-sort"
                       value={savedSort}
-                      onChange={(e) => setSavedSort(e.target.value as 'updated' | 'name')}
-                      aria-label="Sort saved builds"
+                      onChange={(e) => setSavedSort(e.target.value as SavedSort)}
+                      aria-label="Sort saved builds (ascending or descending)"
                     >
-                      <option value="updated">Recently updated</option>
-                      <option value="name">Name (A–Z)</option>
+                      {SAVED_SORT_OPTIONS.map((option) => (
+                        <option key={option.id} value={option.id}>{option.label}</option>
+                      ))}
                     </select>
                   )}
                   {activeTab === 'shared' && (
@@ -1341,10 +1595,11 @@ export function HomePage() {
                       className="obs-field obs-field-sm home-sort home-shared-sort"
                       value={sharedSort}
                       onChange={(e) => setSharedSort(e.target.value as SharedSort)}
-                      aria-label="Sort shared builds"
+                      aria-label="Sort shared builds (ascending or descending)"
                     >
-                      <option value="default">Curated order</option>
-                      <option value="most-upvoted">Most upvoted</option>
+                      {SHARED_SORT_OPTIONS.map((option) => (
+                        <option key={option.id} value={option.id}>{option.label}</option>
+                      ))}
                     </select>
                   )}
                   <div className="home-filters" ref={filtersRef}>
@@ -1372,7 +1627,7 @@ export function HomePage() {
                                 onChange={(e) => setLibSpec(e.target.value)}
                                 aria-label="Filter shared builds by specialization"
                               >
-                                <option value="all">All specializations ({formatNumber(approvedCount + inReviewCount)})</option>
+                                <option value="all">All specializations ({formatNumber(allSharedCount)})</option>
                                 {specOptions.map(([name, count]) => (
                                   <option key={name} value={name}>{name} ({formatNumber(count)})</option>
                                 ))}
@@ -1386,7 +1641,7 @@ export function HomePage() {
                                 onChange={(e) => setLibStage(e.target.value)}
                                 aria-label="Filter shared builds by stage"
                               >
-                                <option value="all">All stages ({formatNumber(approvedCount + inReviewCount)})</option>
+                                <option value="all">All stages ({formatNumber(allSharedCount)})</option>
                                 {stageOptions.map((s) => (
                                   <option key={s.id} value={s.id}>{s.label} ({formatNumber(s.count)})</option>
                                 ))}
@@ -1394,7 +1649,7 @@ export function HomePage() {
                             </label>
                             <div className="home-filters-foot">
                               <span className="lib-count">
-                                Showing <strong>{formatNumber(activeSegment === 'approved' ? Math.min(libVisible, filteredShared.length) : Math.min(pendingVisible, filteredPending.length))}</strong> of <strong>{formatNumber(activeSegment === 'approved' ? filteredShared.length : filteredPending.length)}</strong>
+                                Showing <strong>{formatNumber(activeShowing)}</strong> of <strong>{formatNumber(activeTotal)}</strong>
                               </span>
                               {sharedFilterCount > 0 && (
                                 <button type="button" className="link-btn" onClick={clearSharedFilters}>Clear filters</button>
@@ -1456,19 +1711,10 @@ export function HomePage() {
           <main className="lib-panel shared-panel" role="tabpanel" aria-label="Shared">
             {renderSharedToolbarSegments()}
             {activeSegment === 'approved' ? (
-              approvedCount === 0 ? renderSharedEmpty() : filteredShared.length === 0 ? (
-                <div className="home-empty">
-                  <CompactEmpty
-                    icon={<Search size={16} />}
-                    title="No shared builds match"
-                    line="Try another filter or search."
-                  />
-                  <div className="home-empty-action"><button type="button" className="btn btn-sm" onClick={clearSharedFilters}>Clear filters</button></div>
-                </div>
-              ) : (
+              approvedCount === 0 ? renderSharedEmpty('approved') : filteredShared.length === 0 ? renderSharedNoMatches('approved') : (
                 <>
                   <div className="hl-table hl-shared-table" role="table" aria-label="Approved shared builds">
-                    <SharedTableHead />
+                    <SharedTableHead sort={sharedSort} onSort={setSharedSort} />
                     <div className="hl-tbody" role="rowgroup">
                       {sortedShared.slice(0, libVisible).map((rec, i) => (
                         <SharedBuildRow
@@ -1492,54 +1738,80 @@ export function HomePage() {
                   )}
                 </>
               )
-            ) : (
+            ) : activeSegment === 'all' ? (
               <>
-                {pendingError && (
-                  <div className="pending-inline-error" role="alert">
-                    <AlertTriangle size={13} aria-hidden="true" />
-                    <span>{pendingError}{pending && pending.length > 0 ? ' Showing saved rows.' : ''}</span>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-gold pending-retry-btn"
-                      onClick={retryPending}
-                      disabled={pendingStatus === 'loading'}
-                    >
-                      <RefreshCw size={11} aria-hidden="true" /> {pendingStatus === 'loading' ? 'Retrying…' : 'Retry'}
-                    </button>
-                  </div>
-                )}
-                {pendingMeta?.stale && (
-                  <div className="pending-stale-line" role="status">
-                    <AlertTriangle size={12} aria-hidden="true" /> Showing the last cached in-review list.
-                    <button type="button" className="link-btn" onClick={retryPending} disabled={pendingStatus === 'loading'}>Retry</button>
-                  </div>
-                )}
-                {pending === null && pendingStatus === 'loading' ? (
-                  <div className="home-empty">
-                    <CompactEmpty icon={<RefreshCw size={16} className="spin" />} title="Loading in review" line="Fetching pending submissions." />
-                  </div>
-                ) : (pending?.length ?? 0) === 0 ? (
-                  pendingError ? (
-                    <div className="home-empty">
-                      <CompactEmpty icon={<AlertTriangle size={16} />} title="In review unavailable" line="Could not load pending submissions." />
-                      <div className="home-empty-action">
-                        <button type="button" className="btn btn-sm btn-gold" onClick={retryPending}>
-                          <RefreshCw size={12} aria-hidden="true" /> Retry
-                        </button>
-                      </div>
-                    </div>
-                  ) : renderInReviewEmpty()
-                ) : filteredPending.length === 0 ? (
-                  <div className="home-empty">
-                    <CompactEmpty icon={<Search size={16} />} title="No in-review builds match" line="Try another filter or search." />
-                    <div className="home-empty-action"><button type="button" className="btn btn-sm" onClick={clearSharedFilters}>Clear filters</button></div>
-                  </div>
+                {renderPendingError()}
+                {renderPendingStale()}
+                {allSharedRows.length === 0 ? (
+                  pendingLoading && approvedCount === 0
+                    ? renderPendingLoading('in_review')
+                    : pendingError && approvedCount === 0 && pendingAllCount === 0
+                      ? renderPendingUnavailable('in_review')
+                      : allSharedCount === 0
+                        ? renderSharedEmpty('all')
+                        : renderSharedNoMatches('all')
                 ) : (
                   <>
-                    <div className="hl-table hl-shared-table hl-pending-table" role="table" aria-label="Submissions in review">
-                      <PendingTableHead />
+                    <div className="hl-table hl-shared-table hl-all-table" role="table" aria-label="All shared builds and submissions">
+                      <SharedTableHead sort={sharedSort} onSort={setSharedSort} />
                       <div className="hl-tbody" role="rowgroup">
-                        {filteredPending.slice(0, pendingVisible).map((item, i) => (
+                        {allSharedRows.slice(0, allVisible).map((row, i) => (
+                          row.kind === 'approved' ? (
+                            <SharedBuildRow
+                              key={row.key}
+                              rec={row.rec}
+                              tiles={sharedPartyTiles(row.rec, index)}
+                              position={i}
+                              vote={mergedVoteForShared(row.rec, liveVotes)}
+                              onSaveCopy={copySharedBuild}
+                            />
+                          ) : (
+                            <PendingRow
+                              key={row.key}
+                              item={row.item}
+                              index={index}
+                              position={i}
+                              onDetails={(entry) => navigate(`/shared/${encodeURIComponent(entry.slug || entry.submissionId || (entry.id ?? ''))}`)}
+                            />
+                          )
+                        ))}
+                      </div>
+                    </div>
+                    {allSharedRows.length > allVisible && (
+                      <div className="lib-more">
+                        <button type="button" className="btn" onClick={() => setAllVisible((v) => v + LIB_PAGE)}>
+                          Show {LIB_PAGE} more <ChevronRight size={13} aria-hidden="true" />
+                        </button>
+                        <span>Showing {formatNumber(Math.min(allVisible, allSharedRows.length))} of {formatNumber(allSharedRows.length)} shared builds and submissions</span>
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                {renderPendingError()}
+                {renderPendingStale()}
+                {activePendingRawCount === 0 ? (
+                  pendingLoading
+                    ? renderPendingLoading(activeSegment)
+                    : pendingError
+                      ? renderPendingUnavailable(activeSegment)
+                      : renderSharedEmpty(activeSegment)
+                ) : activePendingFiltered.length === 0 ? renderSharedNoMatches(activeSegment) : (
+                  <>
+                    <div
+                      className="hl-table hl-shared-table hl-pending-table"
+                      role="table"
+                      aria-label={activeSegment === 'in_review'
+                        ? 'Submissions in review'
+                        : activeSegment === 'needs_changes'
+                          ? 'Submissions needing changes'
+                          : 'Declined submissions'}
+                    >
+                      <PendingTableHead sort={sharedSort} onSort={setSharedSort} />
+                      <div className="hl-tbody" role="rowgroup">
+                        {activePendingFiltered.slice(0, pendingVisible).map((item, i) => (
                           <PendingRow
                             key={item.id ?? item.submissionId ?? item.issueNumber ?? i}
                             item={item}
@@ -1550,12 +1822,12 @@ export function HomePage() {
                         ))}
                       </div>
                     </div>
-                    {filteredPending.length > pendingVisible && (
+                    {activePendingFiltered.length > pendingVisible && (
                       <div className="lib-more">
                         <button type="button" className="btn" onClick={() => setPendingVisible((v) => v + LIB_PAGE)}>
                           Show {LIB_PAGE} more <ChevronRight size={13} aria-hidden="true" />
                         </button>
-                        <span>Showing {formatNumber(Math.min(pendingVisible, filteredPending.length))} of {formatNumber(filteredPending.length)} in-review submissions</span>
+                        <span>Showing {formatNumber(Math.min(pendingVisible, activePendingFiltered.length))} of {formatNumber(activePendingFiltered.length)} {segmentMatchNoun[activeSegment]}</span>
                       </div>
                     )}
                   </>
@@ -1572,7 +1844,7 @@ export function HomePage() {
               </div>
             ) : (
               <div className="hl-table hl-saved-table" role="table" aria-label="Builds">
-                <SavedTableHead />
+                <SavedTableHead sort={savedSort} onSort={setSavedSort} />
                 <div className="hl-tbody" role="rowgroup">
                   {filteredBuilds.map((b, i) => {
                     const sum = savedValidation.byId.get(b.id) ?? { error: 0, warning: 0, info: 0 };

@@ -14,7 +14,7 @@ import { InfoTip } from '../../components/InfoTip';
 import { spellFacts, type SpellFacts } from '../../lib/sim/effectTaxonomy';
 import {
   SPELL_CHARGES_OPTIONS, SPELL_COVERAGE_OPTIONS, SPELL_ROLE_OPTIONS, SPELL_SORT_OPTIONS,
-  compareSpellFacts, spellMatchesFacetSelection,
+  compareSpellFacts, normalizeSpellSortId, spellMatchesFacetSelection,
   type SpellFacetSelection, type SpellSortId,
 } from '../../lib/spellFilters';
 
@@ -319,9 +319,8 @@ function SearchSelect({
  * Spell searchable combobox with taxonomy filters + sort
  * ------------------------------------------------------------------------- */
 const SPELL_CLASS_CHOICES = ['Chaos', 'Death', 'Life', 'Nature', 'Sorcery'] as const;
-const ENB_SPELL_SORT_OPTIONS = SPELL_SORT_OPTIONS.filter((o) =>
-  ['name-asc', 'name-desc', 'damage-desc', 'charges-desc', 'charges-asc'].includes(o.id),
-);
+// Full bidirectional spell sort list (name/damage/charges/new in both directions + recommended).
+const ENB_SPELL_SORT_OPTIONS = SPELL_SORT_OPTIONS;
 
 function SpellSearchSelect({
   options, value, onChange, placeholder, ariaLabel, maxRender = 60, disabled = false,
@@ -347,7 +346,7 @@ function SpellSearchSelect({
   const [roleFilter, setRoleFilter] = useState('');
   const [coverageFilter, setCoverageFilter] = useState('');
   const [chargesFilter, setChargesFilter] = useState('');
-  const [sort, setSort] = useState<SpellSortId>('name-asc');
+  const [sort, setSort] = useState<SpellSortId>(() => normalizeSpellSortId('name-asc'));
 
   useEffect(() => {
     if (!open) setText(selectedLabel);
@@ -507,7 +506,7 @@ function SpellSearchSelect({
               className="select select-sm"
               value={sort}
               aria-label="Sort spells"
-              onChange={(e) => { setSort(e.target.value as SpellSortId); setCursor(0); }}
+              onChange={(e) => { setSort(normalizeSpellSortId(e.target.value)); setCursor(0); }}
             >
               {ENB_SPELL_SORT_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
             </select>
@@ -556,7 +555,7 @@ function SpellSearchSelect({
 const GEM_TIERS = Array.from({ length: 15 }, (_, i) => i + 1);
 
 /** Mirrors the simulator's isBoss multipliers (see deriveEnemyWaves / legacy-boss benchmark). */
-export const BOSS_MULTIPLIER_NOTE = 'Benchmark boss multipliers: 25× HP, 1.25× Atk/Int, 1.15× Def, 0.9× Spd';
+export const BOSS_MULTIPLIER_NOTE = 'Modeled boss multipliers (assumption): 25x HP, 1.25x Atk/Int, 1.15x Def, 0.9x Spd';
 
 interface EnemyEditorProps {
   enemy: ScenarioEnemySpec;
@@ -697,6 +696,26 @@ function EnemyEditor({
             onChange={(v) => patch({ level: v })}
           />
         </label>
+        <label className="enb-field enb-field-level">
+          <span className="enb-field-label">
+            Artifact tier override
+            <InfoTip
+              content="Optional enemy artifact tier (1-50). Blank uses the modeled depth-scaled tier (reaches T50 with all stat/trick slots at RD 240+)."
+              label="About enemy artifact tier override"
+              placement="bottom"
+            />
+          </span>
+          <DraftNumberInput
+            className="input enb-num"
+            value={enemy.artifactTier ?? null}
+            min={1}
+            max={50}
+            allowBlank
+            placeholder="auto"
+            ariaLabel={`Enemy ${index + 1} artifact tier override`}
+            onChange={(v) => patch({ artifactTier: v })}
+          />
+        </label>
       </div>
 
       <div className="enb-sub">
@@ -741,7 +760,7 @@ function EnemyEditor({
             </button>
           )}
         </div>
-        {gems.length === 0 && <p className="enb-note">No enemy Spell Gems. Gems left without a spell are ignored on Apply.</p>}
+        {gems.length === 0 && <p className="enb-note">No explicit Spell Gems: the enemy automatically receives up to 3 class-legal damaging tier-15 property-less Spell Gems (modeled fair enemy loadout). Gems left without a spell are ignored on Apply.</p>}
         {gems.map((gem, gi) => {
           const propIds = gem.propertyIds ?? [];
           const propChoices = propOptions.filter((p) => !propIds.includes(p.id));

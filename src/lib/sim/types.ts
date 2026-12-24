@@ -40,6 +40,8 @@ export interface ScenarioEnemySpec {
   label?: string;
   proxyStats?: { health: number; attack: number; intelligence: number; defense: number; speed: number } | null;
   proxyClass?: string | null;
+  /** Optional explicit enemy artifact tier override (1-50). Missing = modeled from Realm Depth. */
+  artifactTier?: number | null;
 }
 
 export interface ScenarioWave {
@@ -53,6 +55,22 @@ export type ScenarioProvenanceClaim = Record<string, any>;
 
 export interface ScenarioGateModifiers {
   indirectDamageReductionPct?: number;
+}
+
+export interface ScenarioRealmInstabilityMeta {
+  name: string;
+  aliases?: string[];
+  min: number;
+  max: number;
+  off: number;
+  unlockRealmDepth?: number;
+  documentedEffects?: string[];
+  modeling?: {
+    enemyFusion?: string;
+    realmProperties?: string;
+    notModeled?: string[];
+  };
+  researchFile?: string;
 }
 
 export interface ScenarioOffRaceGuest {
@@ -115,6 +133,7 @@ export interface ScenariosData {
     gameBuildId: string;
     counts: Record<string, number>;
     gateModifiers?: ScenarioGateModifiers;
+    realmInstability?: ScenarioRealmInstabilityMeta;
   };
   scenarios: ScenarioDef[];
   notes?: string[];
@@ -182,11 +201,16 @@ export interface SimOptions {
 }
 
 export const DEFAULT_SIM_OPTIONS: SimOptions = {
+  /** Ally creature level. Scales ally stats (level x base stat x personality); fixed-level scenarios override it. Lv 100 is the Gate of the Gods ally level and a clean mid/late benchmark. */
   level: 100,
-  horizon: 5,
-  scenario: 'dummy',
+  /** Turn horizon (1-20). 20 gives long DoT/attrition/ramp strategies room to resolve. */
+  horizon: 20,
+  /** Real library scenario by default; a null scenarioId auto-selects the nearest real data-backed realm encounter to realmDepth. */
+  scenario: 'library',
+  /** Benchmark gear = max normal artifact (T50) with all stat/trick slots, max spell gems, no relics/cards/guilds/Nether. */
   gearMode: 'benchmark',
-  baseline: { guildBonuses: false, mastery: false, knowledge: false, personality: false },
+  /** Players change personality; Guild/Mastery are late-game systems (off); Codex knowledge rank C is not assumed by default. */
+  baseline: { guildBonuses: false, mastery: false, knowledge: false, personality: true },
   dummy: { hp: null, defense: null },
   scenarioId: null,
   realmDepth: 1,
@@ -235,6 +259,10 @@ export interface ResolvedScenario {
   proxy?: boolean;
   proxyKind?: string;
   schemaFlags?: ScenarioDef['schemaFlags'];
+  /** Realm Instability modeling metadata (0 = off). */
+  instabilityFusedCount?: number;
+  instabilityFusionChancePct?: number;
+  instabilityExtraProperties?: number;
 }
 
 export type EffectKind =
@@ -425,7 +453,8 @@ export type CandidateMode =
   | `theme:${string}`
   | `class:${string}`
   | `family:${string}`
-  | `origin:${string}`;
+  | `origin:${string}`
+  | `multi:${string}`;
 
 export type OptimizerMove =
   | 'roster' | 'fusions' | 'order' | 'traits' | 'gems' | 'artifacts' | 'relics' | 'perks' | 'cards';
@@ -443,8 +472,8 @@ export type OptimizerMove =
 export type FusionPolicy = 'any' | 'prefer' | 'require-all' | 'preserve-existing';
 
 export const FUSION_POLICIES: { id: FusionPolicy; label: string; hint: string }[] = [
-  { id: 'prefer', label: 'Prefer fusions', hint: 'Default: corrected score plus a strong fusion preference bonus for fused slots and preserved existing pairs, so fused builds are favored unless pure-score alternatives are clearly better.' },
-  { id: 'any', label: 'Any (pure score)', hint: 'Use the corrected objective score only; fusion search still runs and improves builds with no artificial fusion preference.' },
+  { id: 'prefer', label: 'Prefer fusions', hint: 'Default: objective score decides; fusions are only a small tie-break (+0.05 per fused slot, +0.02 per preserved existing pair), so a weaker fused build never beats a stronger unfused one.' },
+  { id: 'any', label: 'Any (pure score)', hint: 'Use the objective score only; fusion search still runs and improves builds with no fusion tie-break preference.' },
   { id: 'require-all', label: 'Require all slots fused', hint: 'Every filled primary slot must have a legal fusion partner when feasible; falls back best-effort with a warning note.' },
   { id: 'preserve-existing', label: 'Preserve existing fusions', hint: 'Keep every existing non-null fusion pair; previously unfused slots may still be fused.' },
 ];

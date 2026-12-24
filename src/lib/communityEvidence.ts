@@ -140,6 +140,7 @@ export function computeSimulatedEvidence(
       softCost: false,
       level: sim.level,
       horizon: sim.horizon,
+      objective: sim.objective,
     });
     const score = round1(clampRange((objectiveScore / 35) * 100, 0, 100));
 

@@ -132,7 +132,8 @@ describe('app shell integration (src/App.tsx)', () => {
     expect(appSource).not.toContain('EXTERNAL_LINKS.releases');
     expect(appSource).not.toContain('/releases');
     expect(appSource).toContain('>Siralim Wiki</a>');
-    expect(appSource).toContain('to="/tutorial">Tutorial</Link>');
+    expect(appSource).toContain('to="/owner">Owner</Link>');
+    expect(appSource).not.toContain('to="/tutorial">Tutorial</Link>');
     expect(appSource).toContain('to="/codex?tab=data">Data</Link>');
     expect(appSource).toContain('to="/settings">Settings</Link>');
     expect(appSource).toContain('An unofficial fan-made planner. Not affiliated with or endorsed by Thylacine Studios.');

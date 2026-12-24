@@ -14,6 +14,7 @@ import {
 } from '../build';
 import { gemSwappedClass } from '../pickerUtils';
 import { ARCHETYPE_BY_ID, archetypeReadinessFor } from '../sim/optimizerArchetypes';
+import { resolveInstabilityMetadata } from '../sim/instability';
 import type { SimOptions } from '../sim/types';
 import { maxNonAscensionPerks } from '../maximize';
 import { measuredAdvice, measuredAdviceFromOptimize } from './measured';
@@ -1051,6 +1052,34 @@ export function buildStaticAdvice(
         ],
       },
       actions: [navTarget('coverage', 'Open coverage', true)],
+    });
+  }
+
+  // Realm Instability context (only when the active scenario setting is above 0).
+  const instabilityLevelRaw = options.simResult?.options?.instability ?? options.simOptions?.instability ?? 0;
+  const instabilityLevel = typeof instabilityLevelRaw === 'number' && Number.isFinite(instabilityLevelRaw)
+    ? Math.max(0, Math.min(5, Math.round(instabilityLevelRaw)))
+    : 0;
+  if (!profile.empty && instabilityLevel > 0) {
+    const meta = resolveInstabilityMetadata(instabilityLevel);
+    const fusionPct = meta.fusionChancePct;
+    push({
+      id: `verify:instability:${meta.level}`,
+      category: 'verify',
+      priority: 'low',
+      scope: 'team',
+      title: `Realm Instability ${meta.level} is active in this scenario`,
+      reason: meta.summary,
+      confidence: 'modeled',
+      evidence: {
+        facts: [
+          `instability=${meta.level}/5`,
+          ...(typeof fusionPct === 'number' ? [`fusionChancePct=${fusionPct}% (approx)`] : []),
+          ...(typeof meta.extraRealmProperties === 'number' ? [`extraRealmProperties=${meta.extraRealmProperties} (not simulated)`] : []),
+        ],
+        rules: [meta.statusLabel],
+      },
+      actions: [navTarget('numbers', 'Open Numbers')],
     });
   }
 

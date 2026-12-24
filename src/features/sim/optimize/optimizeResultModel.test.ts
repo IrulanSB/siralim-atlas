@@ -150,6 +150,17 @@ describe('buildOutcomeChart', () => {
     expect(rows[3]).toMatchObject({ beforePct: 33.33333333333333, afterPct: 100 });
   });
 
+  it('adds a real worst-case enemy HP row only when the snapshot carries worst-case metrics', () => {
+    const { result, view } = fixture();
+    (result.baseline.benchmarks.enemy.metrics as { worstSurvivabilityPct?: number }).worstSurvivabilityPct = 40;
+    (view.benchmarks.enemy.metrics as { worstSurvivabilityPct?: number }).worstSurvivabilityPct = 90;
+    const rows = buildOutcomeChart(result, view);
+    expect(rows.map((r) => r.id)).toEqual(['dummy-damage', 'enemy-survival', 'enemy-worst-survival', 'dummy-speed', 'enemy-control']);
+    expect(rows[2]).toMatchObject({ label: 'Worst-case HP', beforeText: '40%', afterText: '90%', beforePct: 40, afterPct: 90 });
+    // Older snapshots without worst-case metrics keep the original four rows.
+    expect(buildOutcomeChart(fixture().result, fixture().view).map((r) => r.id)).not.toContain('enemy-worst-survival');
+  });
+
   it('clamps survival bars to 0..100 and handles zero baselines', () => {
     const { result, view } = fixture({ damage: 0, survival: 120 }, { damage: 0, survival: -10, control: 0, speed: 0 });
     const rows = buildOutcomeChart(result, view);

@@ -7,7 +7,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, Copy, Crown, Gem, Info,
-  Medal, ScrollText, Sparkles, Star, X,
+  MapPin, Medal, ScrollText, Sparkles, Star, X,
 } from 'lucide-react';
 import { CodexGameIcon } from './CodexBits';
 import { SourceList } from '../../components/SourceCard';
@@ -16,13 +16,17 @@ import { getClaims, useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
 import { classColor, formatNumber } from '../../lib/format';
 import { formatSourceRegistry, neutralizeWording } from '../../lib/sourceLabels';
+import {
+  codexCategoryHref, glossaryCategoryLabel, glossaryRelated, glossarySourceTone, matchGlossaryEntries,
+  resolveGlossaryEntry, type GlossaryEntry,
+} from '../../data/glossary';
 import type {
   AppData, ArtifactMod, CardSet, Creature, DataIndexes, GemProp, Material, Perk, Relic, ScenarioDef, SourceClaim,
   Spec, Spell, Trait,
 } from '../../lib/types';
 import {
   CodexBuildNote, CodexClassBadge, CodexSourceChip, DetailLabel, Disclosure, MechanicsSourceSection,
-  MetaCell, PerkBadges, PrimarySourceSection, SlotTags, SourceGroups, TagGroups, TextConfidence,
+  MetaCell, PerkBadges, PrimarySourceSection, RelatedTerms, SlotTags, SourceGroups, TagGroups, TextConfidence,
   renderCodexStatusText,
 } from './CodexBits';
 import {
@@ -351,19 +355,19 @@ function resolveDetail(ref: DetailRef, data: AppData, index: DataIndexes, onFoll
     }
     case 'spells': {
       const item = index.spellById.get(ref.id);
-      return item ? buildSpell(item, buildLabel) : null;
+      return item ? buildSpell(item, buildLabel, onFollow) : null;
     }
     case 'artifacts': {
       const item = index.artModById.get(ref.id);
-      return item ? buildArtifact(item, data, buildLabel) : null;
+      return item ? buildArtifact(item, data, buildLabel, onFollow) : null;
     }
     case 'gems': {
       const item = index.gemPropById.get(ref.id);
-      return item ? buildGem(item, buildLabel) : null;
+      return item ? buildGem(item, buildLabel, onFollow) : null;
     }
     case 'relics': {
       const item = index.relicById.get(ref.id);
-      return item ? buildRelic(item, data, buildLabel) : null;
+      return item ? buildRelic(item, data, buildLabel, onFollow) : null;
     }
     case 'specs': {
       const item = index.specById.get(ref.id);
@@ -371,11 +375,11 @@ function resolveDetail(ref: DetailRef, data: AppData, index: DataIndexes, onFoll
     }
     case 'perks': {
       const item = index.perkById.get(ref.id);
-      return item ? buildPerk(item, buildLabel) : null;
+      return item ? buildPerk(item, buildLabel, onFollow) : null;
     }
     case 'cards': {
       const item = index.cardById.get(ref.id);
-      return item ? buildCardSet(item, buildLabel) : null;
+      return item ? buildCardSet(item, buildLabel, onFollow) : null;
     }
     case 'ingredients': {
       const item = index.materialById.get(ref.id);
@@ -385,7 +389,18 @@ function resolveDetail(ref: DetailRef, data: AppData, index: DataIndexes, onFoll
       const item = index.scenarioById.get(ref.id);
       return item ? buildScenario(item, index, onFollow, buildLabel) : null;
     }
+    case 'terms': {
+      const entry = resolveGlossaryEntry(ref.id);
+      return entry ? buildTerm(entry, onFollow) : null;
+    }
   }
+}
+
+/** Unique glossary terms referenced by auto-detectable keywords in the text(s). */
+function termsFor(...texts: Array<string | null | undefined>): GlossaryEntry[] {
+  const combined = texts.filter((text): text is string => typeof text === 'string' && text.length > 0).join(' ');
+  if (!combined) return [];
+  return matchGlossaryEntries(combined, 8);
 }
 
 function normName(value: string): string {
@@ -707,6 +722,8 @@ function buildTrait(t: Trait, data: AppData, index: DataIndexes, onFollow: Follo
         <TextConfidence value={t.textConfidence} />
       </section>
 
+      <RelatedTerms entries={termsFor(t.text)} onOpen={onFollow} limit={6} />
+
       <section className="codex-detail-section">
         <DetailLabel>Available as</DetailLabel>
         {t.slots.length > 0 ? (
@@ -758,7 +775,7 @@ function splitSourcesNormalized(claims: SourceClaim[]): { primary: SourceClaim[]
 /* Spells                                                               */
 /* ------------------------------------------------------------------ */
 
-function buildSpell(s: Spell, buildLabel: string): ResolvedDetail {
+function buildSpell(s: Spell, buildLabel: string, onFollow: FollowFn): ResolvedDetail {
   const identity = identityItems([
     { key: 'class', label: 'Class', value: s.klass || 'Not documented' },
     { key: 'charges', label: 'Charges', value: s.charges != null ? formatNumber(s.charges) : 'Not documented' },
@@ -779,6 +796,8 @@ function buildSpell(s: Spell, buildLabel: string): ResolvedDetail {
         <TextConfidence value={s.textConfidence} />
       </section>
 
+      <RelatedTerms entries={termsFor(s.text)} onOpen={onFollow} />
+
       <TagGroups tags={s.tags} />
       <SourceGroups claims={getClaims(s)} buildLabel={buildLabel} />
     </div>
@@ -796,7 +815,7 @@ function buildSpell(s: Spell, buildLabel: string): ResolvedDetail {
 /* Artifact properties                                                 */
 /* ------------------------------------------------------------------ */
 
-function buildArtifact(m: ArtifactMod, data: AppData, buildLabel: string): ResolvedDetail {
+function buildArtifact(m: ArtifactMod, data: AppData, buildLabel: string, onFollow: FollowFn): ResolvedDetail {
   const group = artifactModGroup(m);
   const groupLabel = artifactGroupLabel(group);
   const slotLabel = artifactSlotLabel(m);
@@ -853,6 +872,8 @@ function buildArtifact(m: ArtifactMod, data: AppData, buildLabel: string): Resol
         </section>
       )}
 
+      <RelatedTerms entries={termsFor(m.text, m.materialName)} onOpen={onFollow} limit={6} />
+
       <SourceGroups claims={getClaims(m)} buildLabel={buildLabel} />
     </div>
   );
@@ -869,7 +890,7 @@ function buildArtifact(m: ArtifactMod, data: AppData, buildLabel: string): Resol
 /* Gem properties                                                       */
 /* ------------------------------------------------------------------ */
 
-function buildGem(g: GemProp, buildLabel: string): ResolvedDetail {
+function buildGem(g: GemProp, buildLabel: string, onFollow: FollowFn): ResolvedDetail {
   const hue = hashHue(g.materialName || g.name);
   const identity = identityItems([
     { key: 'material', label: 'Jewel material', value: g.materialName || 'Not documented' },
@@ -883,6 +904,8 @@ function buildGem(g: GemProp, buildLabel: string): ResolvedDetail {
           <p className="codex-reading">{renderCodexStatusText(g.text)}</p>
         </section>
       )}
+
+      <RelatedTerms entries={termsFor(g.text)} onOpen={onFollow} limit={6} />
 
       <SourceGroups claims={getClaims(g)} buildLabel={buildLabel} />
     </div>
@@ -900,7 +923,7 @@ function buildGem(g: GemProp, buildLabel: string): ResolvedDetail {
 /* Relics                                                               */
 /* ------------------------------------------------------------------ */
 
-function buildRelic(r: Relic, data: AppData, buildLabel: string): ResolvedDetail {
+function buildRelic(r: Relic, data: AppData, buildLabel: string, onFollow: FollowFn): ResolvedDetail {
   const rules = data.rules.relicRules;
   const rankRange = r.ranks.length > 0 ? ` · ranks ${r.ranks[0].rank}–${r.ranks[r.ranks.length - 1].rank}` : '';
   const identity = identityItems([
@@ -937,6 +960,11 @@ function buildRelic(r: Relic, data: AppData, buildLabel: string): ResolvedDetail
           </p>
         )}
       </section>
+
+      <RelatedTerms
+        entries={termsFor(r.title, r.statBonus, ...r.ranks.map((rank) => rank.text))}
+        onOpen={onFollow}
+      />
 
       <Disclosure
         className="codex-relic-rules"
@@ -1056,7 +1084,7 @@ function buildSpec(spec: Spec, index: DataIndexes, onFollow: FollowFn, buildLabe
 /* Perks                                                                */
 /* ------------------------------------------------------------------ */
 
-function buildPerk(p: Perk, buildLabel: string): ResolvedDetail {
+function buildPerk(p: Perk, buildLabel: string, onFollow: FollowFn): ResolvedDetail {
   const identity = identityItems([
     { key: 'spec', label: 'Specialization', value: p.specName },
     { key: 'ranks', label: 'Ranks', value: formatNumber(p.ranks) },
@@ -1085,6 +1113,8 @@ function buildPerk(p: Perk, buildLabel: string): ResolvedDetail {
         </p>
       )}
 
+      <RelatedTerms entries={termsFor(p.text)} onOpen={onFollow} limit={6} />
+
       <TagGroups tags={p.tags} />
       <SourceGroups claims={getClaims(p)} buildLabel={buildLabel} />
     </div>
@@ -1102,7 +1132,7 @@ function buildPerk(p: Perk, buildLabel: string): ResolvedDetail {
 /* Card sets                                                            */
 /* ------------------------------------------------------------------ */
 
-function buildCardSet(set: CardSet, buildLabel: string): ResolvedDetail {
+function buildCardSet(set: CardSet, buildLabel: string, onFollow: FollowFn): ResolvedDetail {
   const maxRequired = set.tiers.length > 0 && set.tiers.every((tier) => tier.required > 0)
     ? Math.max(...set.tiers.map((tier) => tier.required))
     : null;
@@ -1134,6 +1164,7 @@ function buildCardSet(set: CardSet, buildLabel: string): ResolvedDetail {
           </div>
         ))}
       </div>
+      <RelatedTerms entries={termsFor(...set.tiers.map((tier) => tier.text))} onOpen={onFollow} limit={6} />
       <SourceGroups claims={getClaims(set)} buildLabel={buildLabel} />
     </div>
   );
@@ -1513,6 +1544,111 @@ function buildScenario(s: ScenarioDef, index: DataIndexes, onFollow: FollowFn, b
     title: s.name,
     subtitle: `Scenario · ${scenarioCategoryLabel(s.category)}`,
     copyText: s.name,
+    identity,
+    body,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Glossary terms (Codex Terms tab)                                     */
+/* ------------------------------------------------------------------ */
+
+function buildTerm(entry: GlossaryEntry, onFollow: FollowFn): ResolvedDetail {
+  const related = glossaryRelated(entry);
+  const categoryLabel = glossaryCategoryLabel(entry.category);
+  const tone = glossarySourceTone(entry.source);
+  const bodyText = entry.definition ?? entry.summary;
+  const identity = identityItems([
+    { key: 'category', label: 'Category', value: categoryLabel },
+    { key: 'kind', label: 'Type', value: entry.kind },
+    entry.duration ? { key: 'duration', label: 'Duration', value: entry.duration } : null,
+    { key: 'source', label: 'Source', value: <CodexSourceChip label={entry.source} tone={tone} /> },
+  ]);
+  const body = (
+    <div className="codex-detail codex-term-detail">
+      <div className="codex-badges codex-badges-lead">
+        <span className={`mini-tag codex-term-cat is-${entry.category}`}>{categoryLabel}</span>
+        <span className="mini-tag">{entry.kind}</span>
+      </div>
+
+      <section className="codex-detail-section">
+        <DetailLabel>Definition</DetailLabel>
+        <p className="codex-reading">{bodyText}</p>
+        {entry.duration ? (
+          <p className="codex-note">
+            <Info size={14} aria-hidden="true" />
+            <span>Default duration: {entry.duration} Statuses can last a set number of turns or end when a condition is met.</span>
+          </p>
+        ) : null}
+      </section>
+
+      {entry.howToGet ? (
+        <section className="codex-detail-section">
+          <DetailLabel icon={<MapPin size={14} aria-hidden="true" />}>Where to get it</DetailLabel>
+          <p className="codex-term-get">
+            <MapPin size={14} aria-hidden="true" />
+            <span>{entry.howToGet}</span>
+          </p>
+        </section>
+      ) : null}
+
+      {entry.details && entry.details.length > 0 ? (
+        <section className="codex-detail-section">
+          <DetailLabel>Details</DetailLabel>
+          <dl className="codex-term-facts">
+            {entry.details.map((fact) => (
+              <div className="codex-term-fact" key={fact.label}>
+                <dt>{fact.label}</dt>
+                <dd>{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ) : null}
+
+      <section className="codex-detail-section">
+        <div className="codex-source-head">
+          <DetailLabel>Related terms</DetailLabel>
+          <a className="codex-term-browse" href={codexCategoryHref(entry.category)}>
+            Browse all {categoryLabel.toLowerCase()} <ArrowUpRight size={11} aria-hidden="true" />
+          </a>
+        </div>
+        {related.length > 0 ? (
+          <div className="codex-term-related">
+            {related.map((rel) => (
+              <button
+                key={rel.id}
+                type="button"
+                className="codex-linkchip"
+                onClick={() => onFollow({ tab: 'terms', id: rel.id })}
+                aria-label={`Open glossary entry ${rel.title}`}
+              >
+                {rel.title} <ArrowUpRight size={11} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="codex-note">
+            <Info size={14} aria-hidden="true" />
+            <span>No related terms are linked for this entry.</span>
+          </p>
+        )}
+        {entry.codexTab ? (
+          <div className="codex-detail-links">
+            <a className="btn btn-secondary btn-sm" href={`#/codex?tab=${entry.codexTab}`}>
+              Open the {entry.codexTab === 'materials' ? 'Materials' : entry.codexTab} tab <ArrowUpRight size={13} aria-hidden="true" />
+            </a>
+          </div>
+        ) : null}
+      </section>
+
+      <RecordLine id={entry.id} />
+    </div>
+  );
+  return {
+    title: entry.title,
+    subtitle: `Glossary · ${categoryLabel}`,
+    copyText: entry.title,
     identity,
     body,
   };

@@ -6,6 +6,10 @@ import type { AppData, Build, DataIndexes } from '../../lib/types';
 import type { SimOptions, SimResult } from '../../lib/sim/types';
 import type { OptimizerCandidateResultV2, OptimizerResultV2 } from '../../lib/sim/optimizerTypes';
 import { assumptionById } from '../../lib/sim/assumptionRegistry';
+import { loadSimOptions } from '../../lib/sim/settings';
+import { resolveDefaultSimOptions } from '../../lib/sim/defaults';
+import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
+import { resolveInstabilityMetadata } from '../../lib/sim/instability';
 import {
   ADVICE_CATEGORY_LABELS, ADVICE_CATEGORY_ORDER, ADVICE_PRIORITY_LABELS,
   type AdviceAction, type AdviceItem, type AdvicePickerTarget, type AdvisorCategory, type AdvisorCounts,
@@ -14,6 +18,9 @@ import {
 import { buildAdvisorReport } from '../../lib/advisor/rules';
 import { countAdviceItems } from '../../lib/advisor/util';
 import { applyAdviceFix } from '../../lib/advisor/fixes';
+import {
+  adviceCoverage, adviceFactChips, adviceMetrics, advicePrimaryAction, type AdviceMetricChip,
+} from '../../lib/advisor/insights';
 import {
   adviceScopeCounts, clearDismissedAdvice, dismissAdviceHash, filterAdviceItems, loadAdvisorPrefs,
   loadDismissedAdvice, pruneDismissedAdvice, undismissAdviceHash,
@@ -59,17 +66,28 @@ export function useAdvisorReport(args: UseAdvisorReportArgs): UseAdvisorReportRe
     setDismissed(loadDismissedAdvice(build.id));
   }, [build.id]);
 
+  // Fall back to saved Numbers settings so static checks (Guild baseline, Instability context)
+  // stay contextual even when the host does not pass simOptions.
+  const effectiveSimOptions = useMemo<SimOptions | null>(() => {
+    if (simOptions) return simOptions;
+    try {
+      return loadSimOptions();
+    } catch {
+      return null;
+    }
+  }, [simOptions]);
+
   const report = useMemo(() => {
     const options: BuildAdviceOptions = {
       ...(simResult ? { simResult } : {}),
-      ...(simOptions ? { simOptions } : {}),
+      ...(effectiveSimOptions ? { simOptions: effectiveSimOptions } : {}),
       ...(optimizeResult ? { optimizeResult } : {}),
       ...(optimizeCandidate ? { optimizeCandidate } : {}),
       ...(benchmarkName ? { benchmarkName } : {}),
       ...(settingsLabel ? { settingsLabel } : {}),
     };
     return buildAdvisorReport(build, data, index, options);
-  }, [build, data, index, simResult, simOptions, optimizeResult, optimizeCandidate, benchmarkName, settingsLabel]);
+  }, [build, data, index, simResult, effectiveSimOptions, optimizeResult, optimizeCandidate, benchmarkName, settingsLabel]);
 
   const dismissedSet = useMemo(() => new Set(dismissed), [dismissed]);
   const items = useMemo(() => report.items.filter((i) => !dismissedSet.has(i.evidenceHash)), [report, dismissedSet]);
@@ -161,6 +179,39 @@ function pickerLabel(action: Extract<AdviceAction, { kind: 'picker' }>): string 
   return p.kind;
 }
 
+function MetricBar({ metric }: { metric: AdviceMetricChip }) {
+  if (metric.pct == null) return null;
+  return (
+    <div className={`adv-metric is-${metric.tone ?? 'neutral'}`} data-metric={metric.key}>
+      <span className="adv-metric-label">{metric.label}</span>
+      <span
+        className="adv-metric-track"
+        role="img"
+        aria-label={`${metric.label}: ${metric.value}`}
+      >
+        <span className="adv-metric-fill" style={{ width: `${metric.pct}%` }} />
+      </span>
+      <strong className="adv-metric-value">{metric.value}</strong>
+    </div>
+  );
+}
+
+function CoverageBar({ item }: { item: AdviceItem }) {
+  const bar = adviceCoverage(item);
+  if (!bar) return null;
+  return (
+    <div className="adv-cov" aria-label={`Model coverage: exact ${bar.exactPct}%, approximate ${bar.approxPct}%, unmodeled ${bar.unmodeledPct}%`}>
+      <span className="adv-cov-label">Coverage</span>
+      <span className="adv-cov-stack" role="img" aria-label={`Exact ${bar.exactPct}%, approximate ${bar.approxPct}%, unmodeled ${bar.unmodeledPct}%`}>
+        <span className="adv-cov-seg is-exact" style={{ width: `${bar.exactPct}%` }} />
+        <span className="adv-cov-seg is-approx" style={{ width: `${bar.approxPct}%` }} />
+        <span className="adv-cov-seg is-unmodeled" style={{ width: `${bar.unmodeledPct}%` }} />
+      </span>
+      <span className="adv-cov-value">{bar.exactPct + bar.approxPct}% modeled</span>
+    </div>
+  );
+}
+
 export function AdvisorPanel(props: AdvisorPanelProps) {
   const hook = useAdvisorReport({
     build: props.build,
@@ -186,6 +237,7 @@ export function AdvisorPanelView({
   const [modeledOnly, setModeledOnly] = useState<boolean>(initialPrefs.modeledOnly);
   const [hiddenCategories, setHiddenCategories] = useState<AdvisorCategory[]>(initialPrefs.hiddenCategories);
   const [scope, setScope] = useState<AdvisorScopeFilter>(scopeProp ?? initialPrefs.scope);
+  const [highOnly, setHighOnly] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [applied, setApplied] = useState(false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -204,19 +256,38 @@ export function AdvisorPanelView({
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
   }, [scope, activeSlot, build.id]);
 
+  // Current build + scenario context (honest: saved settings resolved with party depth).
+  const context = useMemo(() => {
+    try {
+      const saved = simOptions ?? loadSimOptions();
+      const resolvedInput = resolveDefaultSimOptions(saved, build, data);
+      const summary = describeScenario(resolveSimScenario(resolvedInput, data, index));
+      const instability = resolveInstabilityMetadata(resolvedInput.instability ?? 0).level;
+      const gear = resolvedInput.gearMode === 'max' ? 'Max gear' : 'Benchmark gear';
+      return { scenarioLabel: summary.label, instability, gear };
+    } catch {
+      return null;
+    }
+  }, [simOptions, build, data, index]);
+
   // Local quick view filters initialized from Settings defaults; never persisted from the panel.
   const toggleCategory = (cat: AdvisorCategory) => {
     setHiddenCategories((prev) => (prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]));
   };
 
   const dismissedSet = useMemo(() => new Set(dismissed), [dismissed]);
-  const shown = useMemo(() => filterAdviceItems(items, {
+  const baseShown = useMemo(() => filterAdviceItems(items, {
     scope,
     activeSlot,
     modeledOnly,
     hiddenCategories,
     dismissed: new Set<string>(),
   }), [items, scope, activeSlot, modeledOnly, hiddenCategories]);
+  const shown = useMemo(
+    () => (highOnly ? baseShown.filter((item) => item.priority === 'high') : baseShown),
+    [baseShown, highOnly],
+  );
+  const highCount = useMemo(() => baseShown.filter((item) => item.priority === 'high').length, [baseShown]);
 
   const scopeCounts = useMemo(() => {
     const base = filterAdviceItems(report.items, {
@@ -233,6 +304,16 @@ export function AdvisorPanelView({
     () => report.items.filter((i) => dismissedSet.has(i.evidenceHash)).length,
     [report.items, dismissedSet],
   );
+
+  const measuredBenchmark = useMemo(() => {
+    for (const item of items) {
+      const bench = item.evidence.benchmark;
+      if (bench?.name) return bench;
+    }
+    return null;
+  }, [items]);
+
+  const priorityTotal = Math.max(1, counts.high + counts.medium + counts.low);
 
   const handleDismiss = (item: AdviceItem) => {
     dismiss(item.id);
@@ -286,39 +367,86 @@ export function AdvisorPanelView({
     setModeledOnly(false);
     setHiddenCategories([]);
     setScope('all');
+    setHighOnly(false);
   };
 
   const visibleCategories = ADVICE_CATEGORY_ORDER.filter((cat) => !hiddenCategories.includes(cat));
-  const hasAnyFilter = modeledOnly || hiddenCategories.length > 0 || scope !== 'all';
+  const hasAnyFilter = modeledOnly || hiddenCategories.length > 0 || scope !== 'all' || highOnly;
+  const filledSlots = build.party.filter((s) => !!s.creatureId).length;
+  const partySize = report.profile?.partySize ?? 6;
+  const specName = report.profile?.spec?.name ?? 'No specialization';
+  const profileCoveragePct = report.profile?.coverage?.modeledPct ?? 0;
 
   return (
     <div className={`advisor-panel ${className}`.trim()} data-advisor-fingerprint={report.fingerprint}>
       <div className="adv-head">
         <div className="adv-head-top">
-          <span className="eyebrow">Advisor · static plan review</span>
+          <span className="eyebrow">Advisor · plan review</span>
           <span className="adv-count-total" aria-label={`${counts.total} advisor items`}>
             {counts.total}
           </span>
         </div>
+        <div className="adv-context" aria-label="Build and scenario context">
+          <span className="adv-context-chip"><em>Party</em><strong>{filledSlots}/{partySize}</strong></span>
+          <span className="adv-context-chip"><em>Spec</em><strong>{specName}</strong></span>
+          <span className="adv-context-chip"><em>Coverage</em><strong>{profileCoveragePct}%</strong></span>
+          {context && (
+            <span className="adv-context-chip is-wide" aria-label={`Scenario: ${context.scenarioLabel}`}>
+              <em>Scenario</em><strong>{context.scenarioLabel}</strong>
+            </span>
+          )}
+          {context && context.instability > 0 && (
+            <span className="adv-context-chip is-warn" aria-label={`Realm Instability ${context.instability} of 5`}>
+              <em>Instability</em><strong>{context.instability}/5</strong>
+            </span>
+          )}
+          {context && <span className="adv-context-chip"><em>Gear</em><strong>{context.gear}</strong></span>}
+          {measuredBenchmark && (
+            <span
+              className={`adv-context-chip is-wide${measuredBenchmark.stale ? ' is-warn' : ''}`}
+              aria-label={`Benchmark: ${measuredBenchmark.name}${measuredBenchmark.settings ? `, ${measuredBenchmark.settings}` : ''}${measuredBenchmark.stale ? ', stale' : ''}`}
+            >
+              <em>Benchmark</em><strong>{measuredBenchmark.name}{measuredBenchmark.stale ? ' · stale' : ''}</strong>
+            </span>
+          )}
+        </div>
         <p className="adv-lede">
-          Modeled roles, coverage, rule checks and upgrades. Coverage is diagnostic and never a strength;
-          heuristic items are labeled.
+          Problem → why → fix, ordered Fix first. Coverage is diagnostic and never a strength; heuristic items are labeled.
         </p>
       </div>
 
-      <div className="adv-stats" aria-label="Advisor item counts">
-        {ADVICE_CATEGORY_ORDER.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            className={`adv-stat is-${cat}${hiddenCategories.includes(cat) ? ' is-off' : ''}${counts.byCategory[cat] > 0 ? '' : ' is-zero'}`}
-            aria-pressed={!hiddenCategories.includes(cat)}
-            onClick={() => toggleCategory(cat)}
-          >
-            <strong>{counts.byCategory[cat]}</strong>
-            <span>{ADVICE_CATEGORY_LABELS[cat]}</span>
-          </button>
-        ))}
+      <div className="adv-stats" aria-label="Advisor item counts by category">
+        {ADVICE_CATEGORY_ORDER.map((cat) => {
+          const count = counts.byCategory[cat];
+          const width = counts.total > 0 ? Math.round((count / counts.total) * 100) : 0;
+          return (
+            <button
+              key={cat}
+              type="button"
+              className={`adv-stat is-${cat}${hiddenCategories.includes(cat) ? ' is-off' : ''}${count > 0 ? '' : ' is-zero'}`}
+              aria-pressed={!hiddenCategories.includes(cat)}
+              aria-label={`${ADVICE_CATEGORY_LABELS[cat]}: ${count} item${count === 1 ? '' : 's'} — toggle visibility`}
+              onClick={() => toggleCategory(cat)}
+            >
+              <strong>{count}</strong>
+              <span>{ADVICE_CATEGORY_LABELS[cat]}</span>
+              <span className="adv-stat-bar" aria-hidden="true"><i style={{ width: `${width}%` }} /></span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="adv-priority" aria-label="Priority distribution">
+        <div className="adv-priority-bar" role="img" aria-label={`Priority: ${counts.high} high, ${counts.medium} medium, ${counts.low} low`}>
+          <span className="is-high" style={{ width: `${(counts.high / priorityTotal) * 100}%` }} />
+          <span className="is-medium" style={{ width: `${(counts.medium / priorityTotal) * 100}%` }} />
+          <span className="is-low" style={{ width: `${(counts.low / priorityTotal) * 100}%` }} />
+        </div>
+        <div className="adv-priority-legend">
+          <span className="is-high"><i aria-hidden="true" /> High {counts.high}</span>
+          <span className="is-medium"><i aria-hidden="true" /> Medium {counts.medium}</span>
+          <span className="is-low"><i aria-hidden="true" /> Low {counts.low}</span>
+        </div>
       </div>
 
       <div className="chip-row adv-filters" role="group" aria-label="Filter advisor by scope">
@@ -337,6 +465,16 @@ export function AdvisorPanelView({
         </button>
         <button type="button" className={`chip${scope === 'team' ? ' is-active' : ''}`} aria-pressed={scope === 'team'} onClick={() => setScope('team')}>
           Team <span className="chip-count">{scopeCounts.team}</span>
+        </button>
+        <button
+          type="button"
+          className={`chip adv-chip-high${highOnly ? ' is-active' : ''}`}
+          aria-pressed={highOnly}
+          disabled={highCount === 0 && !highOnly}
+          aria-label={`High priority only: ${highCount} item${highCount === 1 ? '' : 's'}`}
+          onClick={() => setHighOnly((v) => !v)}
+        >
+          High priority <span className="chip-count">{highCount}</span>
         </button>
       </div>
 
@@ -395,13 +533,18 @@ export function AdvisorPanelView({
                     const available = item.actions.filter(actionAvailable);
                     const isStale = item.confidence === 'measured'
                       && measuredAdviceIsStale(item, { buildFingerprint: report.fingerprint });
+                    const metrics = adviceMetrics(item);
+                    const factChips = adviceFactChips(item);
+                    const primary = advicePrimaryAction(item, actionAvailable);
+                    const bench = item.evidence.benchmark;
                     return (
                       <li
                         key={item.id}
-                        className={`adv-card is-${item.category}`}
+                        className={`adv-card is-${item.category} is-priority-${item.priority}`}
                         data-advice-id={item.id}
                         data-advice-category={item.category}
                         data-advice-confidence={item.confidence}
+                        data-advice-priority={item.priority}
                         data-evidence-hash={item.evidenceHash}
                       >
                         <div className="adv-card-top">
@@ -414,34 +557,64 @@ export function AdvisorPanelView({
                           {isStale && <span className="adv-stale">Stale measurement</span>}
                         </div>
                         <div className="adv-title">{item.title}</div>
-                        <p className="adv-reason">{item.reason}</p>
+                        <div className="adv-why-visible">
+                          <span className="adv-kicker">Why</span>
+                          <p className="adv-reason">{item.reason}</p>
+                        </div>
+                        {bench && (
+                          <div className={`adv-bench-chip${bench.stale ? ' is-stale' : ''}`} aria-label={`Benchmark ${bench.name}${bench.settings ? `, ${bench.settings}` : ''}`}>
+                            <strong>{bench.name}</strong>
+                            {bench.settings && <span>{bench.settings}</span>}
+                            {bench.stale && <em>Settings differ — rerun</em>}
+                          </div>
+                        )}
+                        {(metrics.length > 0 || factChips.length > 0) && (
+                          <div className="adv-metrics" aria-label="Key evidence">
+                            {metrics.map((m) => <MetricBar key={m.key} metric={m} />)}
+                            {factChips.length > 0 && (
+                              <div className="adv-fact-chips">
+                                {factChips.map((chip) => (
+                                  <span className={`adv-fact-chip${chip.tone === 'bad' ? ' is-bad' : ''}`} key={chip.key}>
+                                    <em>{chip.label}</em><strong>{chip.value}</strong>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        <CoverageBar item={item} />
                         {available.length > 0 && (
-                          <div className="adv-actions">
-                            {available.map((action) => {
-                              const cls = action.kind === 'apply-fix'
-                                ? `btn btn-sm ${action.primary ? 'btn-primary' : 'btn-secondary'}`
-                                : action.kind === 'picker'
-                                  ? `btn btn-sm ${action.primary ? 'btn-gold' : 'btn-secondary'}`
-                                  : `btn btn-sm btn-ghost${action.primary ? ' adv-action-primary' : ''}`;
-                              return (
-                                <button
-                                  key={action.id}
-                                  type="button"
-                                  className={`${cls} adv-action`}
-                                  data-action-kind={action.kind}
-                                  onClick={() => handleAction(item, action)}
-                                >
-                                  {action.label}
-                                  {action.kind === 'picker' ? <span className="sr-only"> — open picker: {pickerLabel(action)}</span> : null}
-                                  {action.kind === 'picker' && <ArrowRight size={12} aria-hidden="true" />}
-                                </button>
-                              );
-                            })}
+                          <div className="adv-fix">
+                            <span className="adv-kicker">{item.category === 'verify' ? 'Next step' : 'Fix'}</span>
+                            <div className="adv-actions">
+                              {available.map((action) => {
+                                const isPrimary = primary?.id === action.id;
+                                const cls = action.kind === 'apply-fix'
+                                  ? `btn btn-sm ${isPrimary || action.primary ? 'btn-primary' : 'btn-secondary'}`
+                                  : action.kind === 'picker'
+                                    ? `btn btn-sm ${isPrimary || action.primary ? 'btn-gold' : 'btn-secondary'}`
+                                    : `btn btn-sm btn-ghost${isPrimary || action.primary ? ' adv-action-primary' : ''}`;
+                                return (
+                                  <button
+                                    key={action.id}
+                                    type="button"
+                                    className={`${cls} adv-action`}
+                                    data-action-kind={action.kind}
+                                    data-action-primary={isPrimary ? 'true' : undefined}
+                                    onClick={() => handleAction(item, action)}
+                                  >
+                                    {action.label}
+                                    {action.kind === 'picker' ? <span className="sr-only"> — open picker: {pickerLabel(action)}</span> : null}
+                                    {action.kind === 'picker' && <ArrowRight size={12} aria-hidden="true" />}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
                         )}
                         <details className="adv-why">
                           <summary>
-                            <ChevronRight size={12} aria-hidden="true" /> Why
+                            <ChevronRight size={12} aria-hidden="true" /> Evidence &amp; assumptions
                           </summary>
                           <div className="adv-why-body">
                             {item.evidence.benchmark && (
@@ -528,7 +701,7 @@ export function AdvisorPanelView({
         <Info size={13} aria-hidden="true" />
         <p>
           Checks covers legality only; Advisor adds static roles, coverage, upgrade milestones and measured next steps.
-          {' '}<strong>{build.party.filter((s) => !!s.creatureId).length}</strong> filled slot{build.party.filter((s) => !!s.creatureId).length === 1 ? '' : 's'} evaluated
+          {' '}<strong>{filledSlots}</strong> filled slot{filledSlots === 1 ? '' : 's'} evaluated
           {hasAnyFilter ? ' with active filters' : ''}. <span className="adv-defaults-hint">Defaults in Settings</span>
         </p>
       </div>

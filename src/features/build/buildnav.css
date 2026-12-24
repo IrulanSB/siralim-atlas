@@ -1,6 +1,6 @@
 /* Siralim Industrial build workspace bar — single sticky 34px flat row.
-   Order: back · build name · spec · Edit · Numbers · Optimize · Upgrade · Playbook · Submit · status.
-   Compare lives in the primary top bar (build-scoped on build routes). */
+   Order: back · build name · spec · Edit · Numbers · Optimize · Upgrade · Playbook · status.
+   Submit build lives in the build dot menu; Compare lives in the primary top bar (build-scoped on build routes). */
 .build-nav {
   position: sticky;
   top: 0;
@@ -20,7 +20,7 @@
   min-width: 0;
 }
 .build-nav-name {
-  flex: 0 1 190px;
+  flex: 0 1 clamp(160px, 22vw, 280px);
   min-width: 0;
   padding-right: 8px;
   border-right: 1px solid var(--obs-line);
@@ -125,7 +125,7 @@
 .build-nav-tab svg { flex: none; width: 12px; height: 12px; opacity: 0.72; transition: color var(--obs-d1) ease, opacity var(--obs-d1) ease; }
 .build-nav-tab:hover { color: var(--ink); text-decoration: none; background: rgba(192, 162, 92, 0.06); }
 .build-nav-tab:hover svg { opacity: 1; }
-.build-nav-tab:active { transform: scale(0.98); }
+.build-nav-tab:active { color: var(--gold-bright); background: rgba(192, 162, 92, 0.14); }
 .build-nav-tab.is-active { color: var(--gold-bright); font-weight: 700; background: rgba(192, 162, 92, 0.07); }
 .build-nav-tab.is-active svg { opacity: 1; color: var(--gold-bright); }
 .build-nav-tab:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -3px; }
@@ -143,7 +143,6 @@
   transform: translate3d(var(--glider-x, 0px), 0, 0);
   opacity: var(--glider-o, 0);
   transition: transform var(--obs-d2) var(--obs-ease-out), width var(--obs-d2) var(--obs-ease-out), opacity var(--obs-d1) ease;
-  will-change: transform, width;
 }
 .build-nav-extra {
   margin-left: auto;
@@ -156,6 +155,13 @@
 /* Pages that merge their own controls (Workbench) own the inner padding. */
 .build-nav.build-nav-has-head .build-nav-inner { padding: 0; gap: 0; display: block; }
 .build-nav.build-nav-has-head .build-nav-inner > .wb-head { height: 100%; }
+
+/* Workbench merged header: give the editable build name room to read without growing the 34px bar.
+   Scoped to .build-nav-has-head so standalone nav pages keep their own layout. */
+.build-nav-has-head .wb-head .wb-name-field {
+  flex: 0 1 clamp(190px, 26vw, 320px);
+  min-width: 160px;
+}
 
 @media (max-width: 900px) {
   .build-nav-name { flex-basis: 140px; font-size: 11.5px; padding-right: 6px; }
@@ -170,6 +176,21 @@
   .build-nav-tabs { display: none; }
   .build-nav-mobile { display: flex; }
   .build-nav-tabbar { flex: 1 1 auto; }
+  /* Workbench merged header on phones: the title takes the spare row width, the pencil glyph
+     is dropped (the input itself is the edit affordance) and the tabs dropdown keeps its
+     intrinsic width instead of reserving flexible space. Height/touch targets are unchanged. */
+  .build-nav-has-head .wb-head { gap: 3px; }
+  .build-nav-has-head .wb-head .wb-name-field {
+    flex: 1 1 120px;
+    min-width: 96px;
+    max-width: none;
+  }
+  .build-nav-has-head .wb-head .wb-name-input {
+    padding: 0 4px;
+    font-size: 12px;
+  }
+  .build-nav-has-head .wb-head .wb-name-icon { display: none; }
+  .build-nav-has-head .wb-head .build-nav-tabbar { flex: 0 0 auto; }
   /* Workbench merges controls into this bar: keep the mobile tabs menu in the row. */
   .build-nav-has-head .build-nav-tabbar { flex: 1 1 auto; min-width: 0; justify-content: flex-end; }
   .build-nav-has-head .build-nav-mobile { margin-left: auto; }
@@ -179,4 +200,12 @@
 }
 @media print {
   .build-nav { display: none !important; }
+}
+
+/* ===== v4.2 touch targets (coarse pointers / <=720px viewports only) ===== */
+@media (pointer: coarse), (max-width: 720px) {
+  .build-nav { height: var(--workspace-h, 40px); }
+  .build-nav-mobile-btn { height: 36px; min-height: 36px; padding: 0 9px; }
+  .build-nav-mobile-item { min-height: 40px; padding-top: 6px; padding-bottom: 6px; }
+  .build-nav-tab { min-height: 40px; }
 }

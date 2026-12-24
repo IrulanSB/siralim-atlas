@@ -7,13 +7,14 @@
  * Upgrade targets are Saved builds, Shared builds, or a pasted share code / import link / exported
  * build JSON. Atlas guide targets were retired from this page.
  */
-import type { AppData, Build, DataIndexes, SharedBuildRecord } from '../../lib/types';
+import type { AppData, Build, DataIndexes, SharedBuildRecord, ValidationIssue } from '../../lib/types';
+import { validateBuild } from '../../lib/build';
 import { buildsShareLoadout } from '../../lib/stagePresets';
 import { migrateLegacyBuild } from '../../lib/buildMigration';
 import { decodeBuild } from '../../lib/codec';
 import { normalizePlaybookConfig, type PlaybookConfig } from '../../lib/playbookStore';
 import {
-  expandPrerequisites, upgradePlanSummary,
+  applyUpgradeActions, expandPrerequisites, upgradePlanSummary,
   type ApplyUpgradeResult, type UpgradeAction, type UpgradeCategory, type UpgradeCostDelta, type UpgradeCostTotals,
   type UpgradePlan, type UpgradePlanSummary,
 } from '../../lib/progression';
@@ -516,15 +517,64 @@ export const UPGRADE_CREATURE_TEAM_CATEGORIES: readonly UpgradeCategory[] = [
   'relic', 'card', 'guild',
 ];
 
+/** Build/data context used to keep preset selections legally applicable. */
+export interface UpgradeLegalityContext {
+  current: Build;
+  target: Build;
+  data: AppData;
+  index: DataIndexes;
+}
+
+function validationErrorKey(issue: ValidationIssue): string {
+  return `${issue.id}|${issue.message}`;
+}
+
 /**
- * Deterministic raw selection set for a quick preset (`null` = all actions selected).
+ * Drop candidate actions that introduce new validation errors when applied to the current build
+ * (e.g. anointment-cap overflow, relic-bearer conflicts, slot gem limits, locked artifact slots).
+ * The full preset is tested first so legal plans keep the exact deterministic selection; only
+ * failing plans fall back to a deterministic greedy subset that never introduces a legality error.
+ */
+function pruneSelectionForLegality(
+  plan: UpgradePlan,
+  candidateIds: ReadonlySet<string>,
+  context: UpgradeLegalityContext,
+): Set<string> {
+  if (candidateIds.size === 0) return new Set<string>();
+  const baseErrors = new Set(
+    validateBuild(context.current, context.data, context.index)
+      .filter((issue) => issue.severity === 'error')
+      .map(validationErrorKey),
+  );
+  const introducesNewError = (ids: Iterable<string>): boolean => {
+    const result = applyUpgradeActions(context.current, context.target, plan, ids, context.data, context.index);
+    return result.validation.some((issue) => issue.severity === 'error' && !baseErrors.has(validationErrorKey(issue)));
+  };
+  if (!introducesNewError(candidateIds)) return new Set(candidateIds);
+  const accepted: string[] = [];
+  for (const action of plan.actions) {
+    if (!candidateIds.has(action.id)) continue;
+    if (!introducesNewError([...accepted, action.id])) accepted.push(action.id);
+  }
+  return new Set(accepted);
+}
+
+/**
+ * Deterministic selection set for a quick preset (`null` = all actions selected).
  * - non-destructive: excludes both destructive and downgrade actions.
  * - gear: all artifact / Spell Gem / Nether categories.
  * - creatures-team: all creature / fusion / team-rule categories (the complement of gear).
+ * When `context` is provided, the preset is pruned to actions that keep the build legal
+ * (never pre-selecting anointment overflow, slot/relic conflicts, or other validation errors).
  */
-export function upgradePresetSelection(plan: UpgradePlan, preset: UpgradePresetId): Set<string> | null {
+export function upgradePresetSelection(
+  plan: UpgradePlan,
+  preset: UpgradePresetId,
+  context?: UpgradeLegalityContext,
+): Set<string> | null {
   if (preset === 'all') return null;
   if (preset === 'none') return new Set<string>();
+  let selected: Set<string>;
   if (preset === 'non-destructive') {
     // Only keep actions whose full transitive prerequisite closure is non-destructive and non-downgrade,
     // otherwise auto-selected prerequisites would reintroduce destructive/downgrade actions.
@@ -539,27 +589,30 @@ export function upgradePresetSelection(plan: UpgradePlan, preset: UpgradePresetI
       });
       if (closureSafe) safe.push(action.id);
     }
-    return new Set(safe);
+    selected = new Set(safe);
+  } else {
+    const categories = preset === 'gear' ? UPGRADE_GEAR_CATEGORIES : UPGRADE_CREATURE_TEAM_CATEGORIES;
+    const allowed = new Set<UpgradeCategory>(categories);
+    selected = new Set(plan.actions.filter((a) => allowed.has(a.category)).map((a) => a.id));
   }
-  const categories = preset === 'gear' ? UPGRADE_GEAR_CATEGORIES : UPGRADE_CREATURE_TEAM_CATEGORIES;
-  const allowed = new Set<UpgradeCategory>(categories);
-  return new Set(plan.actions.filter((a) => allowed.has(a.category)).map((a) => a.id));
+  return context ? pruneSelectionForLegality(plan, selected, context) : selected;
 }
 
-/** Safe default raw selection: every action whose prerequisite closure is non-destructive and non-downgrade. */
-export function defaultUpgradeSelection(plan: UpgradePlan): Set<string> {
-  return upgradePresetSelection(plan, DEFAULT_UPGRADE_PRESET) ?? new Set<string>();
+/** Safe default raw selection: non-destructive actions, legality-pruned when context is supplied. */
+export function defaultUpgradeSelection(plan: UpgradePlan, context?: UpgradeLegalityContext): Set<string> {
+  return upgradePresetSelection(plan, DEFAULT_UPGRADE_PRESET, context) ?? new Set<string>();
 }
 
 /** Identify which preset (if any) matches a raw selection (`null` = all actions). */
 export function upgradePresetForSelection(
   plan: UpgradePlan,
   rawSelected: ReadonlySet<string> | null | undefined,
+  context?: UpgradeLegalityContext,
 ): UpgradePresetId | null {
   if (rawSelected == null) return 'all';
   for (const preset of UPGRADE_PRESETS) {
     if (preset.id === 'all') continue;
-    const candidate = upgradePresetSelection(plan, preset.id);
+    const candidate = upgradePresetSelection(plan, preset.id, context);
     if (!candidate) continue;
     if (candidate.size !== rawSelected.size) continue;
     let equal = true;

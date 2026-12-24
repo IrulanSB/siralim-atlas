@@ -66,7 +66,7 @@ describe('optimizer', () => {
     expect(Number.isFinite(result.best.benchmarks.enemy.metrics.survivabilityPct)).toBe(true);
     expect(result.best.benchmarks.enemy.options.encounter?.label).toBeTruthy();
     expect(result.baseline.benchmarks.enemy.metrics.survivabilityPct).toBeGreaterThanOrEqual(0);
-    expect(result.enemyBenchmarkDefinition.creatures.length).toBe(3);
+    expect(result.enemyBenchmarkDefinition.creatures.length).toBe(6);
     for (const enemy of result.enemyBenchmarkDefinition.creatures) {
       expect(data.creatures.some((c) => c.id === enemy.creatureId && !!c.baseStats)).toBe(true);
       expect(enemy.spellId).toBeTruthy();
@@ -78,7 +78,7 @@ describe('optimizer', () => {
     expect(result.dummyBenchmarkOptions.scenario).toBe('dummy');
     // Score breakdown has explicit dual-benchmark components and no coverage term.
     const keys = result.best.scoreBreakdown.map((c) => c.key);
-    expect(keys).toEqual(['dummy.damage', 'dummy.ttk', 'dummy.speed', 'enemy.survival', 'enemy.control', 'enemy.reliability', 'acquisition']);
+    expect(keys).toEqual(['dummy.damage', 'dummy.ttk', 'dummy.speed', 'enemy.survival', 'enemy.control', 'enemy.reliability', 'enemy.worstSurvival', 'acquisition']);
     expect(keys.some((k) => /coverage/i.test(k))).toBe(false);
     const sum = result.best.scoreBreakdown.reduce((s, c) => s + c.contribution, 0);
     expect(Math.abs((result.best.metrics.objectiveScore ?? 0) - sum)).toBeLessThan(0.001);

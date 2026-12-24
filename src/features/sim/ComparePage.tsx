@@ -74,6 +74,7 @@ import {
   COMPARE_MAX_SCENARIO_PICKS,
   COMPARE_SCENARIO_SET_VERSION,
   DEFAULT_GATE_DIFFICULTY,
+  clampGateDifficulty,
   classifyCurrentScenario,
   extractCompareBuildSignal,
   findCompareScenarioDef,
@@ -113,6 +114,13 @@ import { buildStaticAdvice, type AdviceItem } from '../../lib/advisor';
 import type { AppData, Build, DataIndexes, PartySlot, RelicPlan, ScenarioDef, SharedBuildRecord } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
+import { partyMaxAcquisitionDepth, resolveDefaultSimOptions } from '../../lib/sim/defaults';
+import { ScenarioPickerModal } from './ScenarioPicker';
+import {
+  applyInstabilityOverride,
+  describeInstability,
+  instabilityOptions,
+} from '../../lib/sim/instability';
 import { EmptyState, Modal } from '../../components/ui';
 import { InfoTip } from '../../components/InfoTip';
 import { Accordion, Chip, SectionHead } from '../../components/obsidian';
@@ -872,6 +880,7 @@ export function ComparePage() {
   const [libSpec, setLibSpec] = useState('all');
   const [libLimit, setLibLimit] = useState(LIB_PAGE_SIZE);
   const [scenarioModal, setScenarioModal] = useState<ScenarioModalState | null>(null);
+  const [customScenarioOpen, setCustomScenarioOpen] = useState(false);
   const [notice, setNotice] = useState<NoticeState | null>(() => routeNotice);
   const [shareOpen, setShareOpen] = useState(false);
   const [includeSaved, setIncludeSaved] = useState(false);
@@ -989,14 +998,30 @@ export function ComparePage() {
     return map;
   }, [signals]);
 
+  // Party-aware base settings: default scenario/depth follow the anchor party's highest
+  // acquisition depth + nearest real library scenario when no explicit scenario/RD is set.
+  const partyBaseBuild = entries[0]?.build ?? anchorBuild ?? builds[0] ?? null;
+  const partyOptions = useMemo<SimOptions>(() => {
+    try {
+      return resolveDefaultSimOptions(options, partyBaseBuild, data);
+    } catch {
+      return options;
+    }
+  }, [options, partyBaseBuild, data]);
+  const partyDefaultRd = useMemo<number | null>(() => (
+    partyBaseBuild ? partyMaxAcquisitionDepth(partyBaseBuild, data) : null
+  ), [partyBaseBuild, data]);
+
   const resolvedScenarios = useMemo<ResolvedCompareScenarioPlan>(() => resolveCompareScenarioPlan({
     plan: scenarioPlan,
-    baseOptions: options,
+    baseOptions: partyOptions,
     data,
     index,
     signals,
     currentFirst: linkSettingsActive,
-  }), [scenarioPlan, options, data, index, signals, linkSettingsActive]);
+    fallbackRd: partyDefaultRd,
+    omitDummy: true,
+  }), [scenarioPlan, partyOptions, data, index, signals, linkSettingsActive, partyDefaultRd]);
 
   const effectivePlan = useMemo<CompareScenarioPlan>(() => ({
     version: COMPARE_SCENARIO_SET_VERSION,
@@ -1338,20 +1363,20 @@ export function ComparePage() {
 
   // Scenario-independent scenario info for modal/edit guards.
   const currentScenarioClass = useMemo(
-    () => classifyCurrentScenario(options, data, index),
-    [options, data, index],
+    () => classifyCurrentScenario(partyOptions, data, index),
+    [partyOptions, data, index],
   );
 
-  const resolvedOptions = useMemo(() => resolveSimScenario(options, data, index), [options, data, index]);
+  const resolvedOptions = useMemo(() => resolveSimScenario(partyOptions, data, index), [partyOptions, data, index]);
   const baseResolvedSummary = useMemo(() => describeScenario(resolvedOptions), [resolvedOptions]);
   const baseIsDummy = resolvedOptions.kind === 'dummy' || resolvedOptions.kind === 'fallback-dummy';
-  const baseSettingsSummaryLine = `${baseIsDummy ? 'Dummy base' : baseResolvedSummary.label} · Lv ${fmtInt(resolvedOptions.allyLevel)}${baseIsDummy ? '' : ` vs Enemy Lv ${fmtInt(resolvedOptions.enemyLevel)}`} · ${options.horizon} turn${options.horizon === 1 ? '' : 's'} · ${options.gearMode === 'max' ? 'Max gear' : 'Benchmark gear'} · RD ${fmtInt(options.realmDepth)}`;
+  const baseSettingsSummaryLine = `${baseIsDummy ? 'Dummy base' : baseResolvedSummary.label} · Lv ${fmtInt(resolvedOptions.allyLevel)}${baseIsDummy ? '' : ` vs Enemy Lv ${fmtInt(resolvedOptions.enemyLevel)}`} · ${partyOptions.horizon} turn${partyOptions.horizon === 1 ? '' : 's'} · ${partyOptions.gearMode === 'max' ? 'Max gear' : 'Benchmark gear'} · RD ${fmtInt(partyOptions.realmDepth)}`;
   const baselineBits: string[] = [];
-  if (options.baseline.guildBonuses) baselineBits.push('Guild bonuses');
-  if (options.baseline.mastery) baselineBits.push('Mastery');
-  if (options.baseline.knowledge) baselineBits.push('Knowledge C');
-  if (options.baseline.personality) baselineBits.push('Optimal personality');
-  const baseSettingsLine = `${baseSettingsSummaryLine}${baselineBits.length ? ` · ${baselineBits.join(', ')}` : ''}`;
+  if (partyOptions.baseline.guildBonuses) baselineBits.push('Guild bonuses');
+  if (partyOptions.baseline.mastery) baselineBits.push('Mastery');
+  if (partyOptions.baseline.knowledge) baselineBits.push('Knowledge C');
+  if (partyOptions.baseline.personality) baselineBits.push('Optimal personality');
+  const baseSettingsLine = `${baseSettingsSummaryLine}${(partyOptions.instability ?? 0) > 0 ? ` · Instability ${partyOptions.instability} (fusion approx; properties not simulated)` : ''}${baselineBits.length ? ` · ${baselineBits.join(', ')}` : ''}`;
 
   // -------------------------------------------------------------------------
   // Fairness + caveats
@@ -1591,11 +1616,11 @@ export function ComparePage() {
 
   const resetSettings = () => {
     const defaults = JSON.parse(JSON.stringify(compareDefaults.baseSettings)) as SimOptions;
-    setMyOptions(defaults);
+    setMyOptions(resolveDefaultSimOptions(defaults, partyBaseBuild, data));
     setUseLinkSettings(false);
     setLinkSnapshot(null);
     setSettingsInvalid(false);
-    setNotice({ text: 'Simulator settings reset to defaults.' });
+    setNotice({ text: 'Simulator settings reset to party-aware defaults.' });
   };
 
   const commitPicks = (
@@ -1970,6 +1995,46 @@ export function ComparePage() {
     setNotice({ text: 'Scenarios reset to auto-picked benchmarks.' });
   };
 
+  // Run-context controls in the Scenarios drawer (Realm Instability 0–5 + Gate tier).
+  const applyInstabilityLevel = (level: number) => {
+    setSim(applyInstabilityOverride(partyOptions, level));
+    setNotice({
+      text: level > 0
+        ? `${describeInstability(level)}. Enemy fusion is a labeled approximation; Realm Property effects are not simulated.`
+        : 'Realm Instability 0 (off).',
+    });
+  };
+
+  const applyGateDifficulty = (value: number) => {
+    const d = clampGateDifficulty(value);
+    setScenarioPlan((prev) => ({ ...prev, gateDifficulty: d }));
+    setNotice({ text: `Gate scenarios now use difficulty D${d}.` });
+  };
+
+  const openCustomScenario = () => {
+    setScenarioModal(null);
+    setDrawer(null);
+    setCustomScenarioOpen(true);
+  };
+
+  const applyCustomScenarioOptions = (next: SimOptions) => {
+    setCustomScenarioOpen(false);
+    setSim(next);
+    const specs = currentScenarioSpecs();
+    if (specs.some((spec) => spec.kind === 'current')) {
+      setScenarioDiagnostics([]);
+      setScenarioDiagDismissed(false);
+      setActiveScenarioKey('current');
+      setNotice({ text: 'Updated the Current settings scenario (custom target + run context).' });
+      return;
+    }
+    if (specs.length >= COMPARE_MAX_SCENARIO_PICKS) {
+      setNotice({ text: 'Applied to base settings; replace a scenario to add the Current settings scenario.' });
+      return;
+    }
+    applyScenarioEdit([...specs, { kind: 'current' }], 'Added the customized Current settings scenario.', 'current');
+  };
+
   // -------------------------------------------------------------------------
   // Share link + report builders (fresh evaluations; cached sync)
   // -------------------------------------------------------------------------
@@ -1981,9 +2046,9 @@ export function ComparePage() {
     entries,
     includeSaved,
     embeddedKeys: embeddedKeySignature ? embeddedKeySignature.split('\u001f') : [],
-    settings: includeSettings ? options : null,
+    settings: includeSettings ? partyOptions : null,
     scenarioSet: includeSettings ? effectivePlan : null,
-  }), [entries, includeSaved, includeSettings, options, embeddedKeySignature, effectivePlan]);
+  }), [entries, includeSaved, includeSettings, partyOptions, embeddedKeySignature, effectivePlan]);
 
   const loadoutDiffs = useMemo(() => {
     const map = new Map<string, LoadoutDiff>();
@@ -2776,6 +2841,10 @@ export function ComparePage() {
                 showDeltas={showDeltas}
                 onToggleDeltas={() => setShowDeltas((v) => !v)}
                 leader={activeLeader ?? undefined}
+                picks={resolvedScenarios.picks}
+                panelByKey={panelByKey}
+                activeKey={effectiveActiveKey}
+                onSelectScenario={(key) => setActiveScenarioKey(key)}
               />
             ) : (
               <section className="compare-panel compare-scenario-empty">
@@ -2788,8 +2857,6 @@ export function ComparePage() {
                 </div>
               </section>
             )}
-
-            <p className="compare-foot-note">Same options for every column.</p>
           </>
         )}
       </div>
@@ -2816,7 +2883,7 @@ export function ComparePage() {
         </div>
         <div className="compare-drawer-section">
           <div className="compare-drawer-section-head">
-            <h3>Base settings</h3>
+            <h3>Base settings &amp; run context</h3>
             <button
               type="button"
               className="btn btn-sm"
@@ -2827,8 +2894,65 @@ export function ComparePage() {
             </button>
           </div>
           <p className="compare-drawer-summary">{baseSettingsLine}</p>
+          <div className="compare-run-context">
+            <div className="compare-custom-scenario-row">
+              <p>Pick real game content or build a custom encounter / boss, then compare it as the <strong>Current settings</strong> scenario.</p>
+              <button type="button" className="btn btn-sm btn-gold" onClick={openCustomScenario}>
+                <FlaskConical size={12} aria-hidden="true" /> Customize scenario / boss
+              </button>
+            </div>
+            <div className="compare-run-fields">
+              <label className="compare-run-field">
+                <span>
+                  Realm Instability (0–5)
+                  <InfoTip
+                    plain
+                    content={`${describeInstability(partyOptions.instability ?? 0)}. Realm Instability 0–5 adds an enemy fusion chance (modeled here as a labeled 15%/level approximation, capped at 75%, for eligible non-boss enemies) and 2 extra Realm Properties per level (counted, not simulated). No flat enemy stat/level multiplier is invented.`}
+                    label="Realm Instability details"
+                  />
+                </span>
+                <select
+                  className="select select-sm"
+                  value={partyOptions.instability ?? 0}
+                  onChange={(e) => applyInstabilityLevel(Number(e.target.value))}
+                  aria-label="Realm Instability 0 to 5"
+                >
+                  {instabilityOptions().map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="compare-run-field">
+                <span>
+                  Gate difficulty (D1–D10)
+                  <InfoTip
+                    plain
+                    content="Gate of the Gods scenarios use fixed Ally Lv 100 plus the difficulty enemy-level table. Non-Gate picks ignore this."
+                    label="Gate difficulty details"
+                  />
+                </span>
+                <select
+                  className="select select-sm"
+                  value={resolvedScenarios.gateDifficulty}
+                  onChange={(e) => applyGateDifficulty(Number(e.target.value))}
+                  aria-label="Gate difficulty D1 to D10"
+                >
+                  {Array.from({ length: 10 }, (_, i) => i + 1).map((d) => (
+                    <option key={d} value={d}>D{d}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {(partyOptions.instability ?? 0) > 0 && (
+              <p className="compare-run-note">
+                {describeInstability(partyOptions.instability ?? 0)} — scenario picks carry Instability {partyOptions.instability}; Realm Property effects are not simulated and no flat enemy stat/level multiplier is applied.
+              </p>
+            )}
+          </div>
           <div className="compare-drawer-settings">
-            <SimSettingsPanel options={options} onChange={setSim} compact showScenario={false} showScenarioResolved={false} />
+            <SimSettingsPanel options={partyOptions} onChange={setSim} compact showScenario={false} showScenarioResolved={false} />
           </div>
           {linkSettingsActive && (
             <div className="compare-drawer-note">
@@ -3694,11 +3818,20 @@ export function ComparePage() {
         replaceLabel={scenarioPickerOpen.label}
         data={data}
         index={index}
-        baseOptions={options}
+        baseOptions={partyOptions}
         currentClass={currentScenarioClass}
         blockedReasonFor={blockedReasonForScenarioSpec}
         onApply={handleScenarioModalApply}
         onClose={closeScenarioModal}
+        onCustomize={openCustomScenario}
+        onBaseOptionsChange={setSim}
+      />
+
+      <ScenarioPickerModal
+        open={customScenarioOpen}
+        options={partyOptions}
+        onApply={applyCustomScenarioOptions}
+        onClose={() => setCustomScenarioOpen(false)}
       />
 
       {/* Share modal */}

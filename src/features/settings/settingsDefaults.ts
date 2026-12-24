@@ -9,14 +9,18 @@ import type { StorageLike } from '../../lib/playbookStore';
 import type { BackupStorage } from '../../lib/backup';
 import { clearLocalKeys } from '../../lib/backup';
 import {
-  LEGACY_SIM_OPTIONS_KEY, SIM_OPTIONS_KEY, normalizeSimOptions,
+  LEGACY_SIM_OPTIONS_KEY, LEGACY_SIM_OPTIONS_V2_KEY, SIM_OPTIONS_KEY, isLegacyDefaultSimOptions, normalizeSimOptions,
 } from '../../lib/sim/settings';
 import { DEFAULT_GOALS, DEFAULT_SIM_OPTIONS, type FusionPolicy, type GearMode, type SimOptions } from '../../lib/sim/types';
 import {
-  DEFAULT_CONTROL_WEIGHT, EMPTY_OPTIMIZER_CONSTRAINTS, GEAR_POLICIES, PARTNER_POOL_SCOPES,
+  DEFAULT_CONTROL_WEIGHT, DEFAULT_WORST_SURVIVAL_WEIGHT, EMPTY_OPTIMIZER_CONSTRAINTS, GEAR_POLICIES, PARTNER_POOL_SCOPES,
   normalizeGoals, type GearPolicy, type OptimizeConfig, type OptimizerConstraintsExtended, type OptimizerGearCaps,
   type OptimizerGoalWeights, type OptimizerSlotLocks, type PartnerPoolScope,
 } from '../../lib/sim/optimizerTypes';
+import {
+  DEFAULT_GOAL_PRESET_ID, OPTIMIZER_GOAL_PRESETS, legacyOptimizerPresetTarget, normalizeOptimizerPresetId,
+  optimizerGoalPreset, type OptimizerGoalPresetDef,
+} from '../../lib/sim/optimizerPresets';
 import { isAtlasGuideStageId } from '../../lib/stagePresets';
 import {
   OPTIMIZE_CONFIG_GLOBAL_KEY, OPTIMIZE_PRESETS_KEY, OPTIMIZE_RESULT_GLOBAL_KEY, deleteOptimizePreset,
@@ -49,9 +53,9 @@ import {
 } from '../../lib/sim/compareScenarios';
 
 export {
-  FAVORITES_KEY, RECENTS_KEY, REPLAY_SPEED_STORAGE_KEY, SIM_OPTIONS_KEY, LEGACY_SIM_OPTIONS_KEY,
+  FAVORITES_KEY, RECENTS_KEY, REPLAY_SPEED_STORAGE_KEY, SIM_OPTIONS_KEY, LEGACY_SIM_OPTIONS_KEY, LEGACY_SIM_OPTIONS_V2_KEY,
   OPTIMIZE_CONFIG_GLOBAL_KEY, OPTIMIZE_PRESETS_KEY, OPTIMIZE_RESULT_GLOBAL_KEY, ADVISOR_PREFS_KEY,
-  ADVISOR_DISMISSED_PREFIX,
+  ADVISOR_DISMISSED_PREFIX, OPTIMIZER_GOAL_PRESETS,
 };
 
 /** Additional key constants that are private in their owning store modules. */
@@ -73,7 +77,14 @@ export const COMPARE_SET_PREFIX = 'atlas.compare.set.v1.';
    -------------------------------------------------------------------------- */
 
 export function readSimDefaults(storage: StorageLike | null): SimOptions {
-  return normalizeSimOptions(storage ? readJson(storage, SIM_OPTIONS_KEY) ?? readJson(storage, LEGACY_SIM_OPTIONS_KEY) ?? DEFAULT_SIM_OPTIONS : DEFAULT_SIM_OPTIONS);
+  if (!storage) return normalizeSimOptions(DEFAULT_SIM_OPTIONS);
+  const current = readJson(storage, SIM_OPTIONS_KEY);
+  if (current != null) return normalizeSimOptions(current);
+  for (const legacyKey of [LEGACY_SIM_OPTIONS_V2_KEY, LEGACY_SIM_OPTIONS_KEY]) {
+    const legacy = readJson(storage, legacyKey);
+    if (legacy != null && !isLegacyDefaultSimOptions(legacy)) return normalizeSimOptions(legacy);
+  }
+  return normalizeSimOptions(DEFAULT_SIM_OPTIONS);
 }
 
 /**
@@ -106,7 +117,7 @@ export function writeSimDefaults(options: SimOptions, storage: StorageLike | nul
 export function resetSimDefaults(storage: StorageLike | null): SimOptions {
   const defaults = normalizeSimOptions(DEFAULT_SIM_OPTIONS);
   if (storage) {
-    for (const key of [SIM_OPTIONS_KEY, LEGACY_SIM_OPTIONS_KEY]) {
+    for (const key of [SIM_OPTIONS_KEY, LEGACY_SIM_OPTIONS_V2_KEY, LEGACY_SIM_OPTIONS_KEY]) {
       try { storage.removeItem(key); } catch { /* ignore */ }
     }
     syncGlobalOptimizeSim(storage, defaults);
@@ -150,7 +161,7 @@ export function resetReplayDefaults(storage: StorageLike | null): ReplaySpeed {
    Optimizer global config + named presets
    -------------------------------------------------------------------------- */
 
-const MAX_OPTIMIZE_RD = 600;
+const MAX_OPTIMIZE_RD = 99999;
 
 function readJson(storage: StorageLike, key: string): unknown {
   try {
@@ -175,9 +186,10 @@ function cloneJson<T>(value: T): T {
 }
 
 function defaultMoves(): Record<string, boolean> {
+  // v4.2: NO move groups selected by default; the player opts into what Optimize may change.
   return {
-    roster: true, fusions: true, order: true, traits: true, gems: true,
-    artifacts: true, relics: true, perks: true, cards: true,
+    roster: false, fusions: false, order: false, traits: false, gems: false,
+    artifacts: false, relics: false, perks: false, cards: false,
   };
 }
 
@@ -186,7 +198,7 @@ export function defaultGlobalOptimizeConfig(sim: SimOptions = DEFAULT_SIM_OPTION
   return {
     version: 1,
     sim: cloneJson(normalizeSimOptions(sim)),
-    goals: { ...DEFAULT_GOALS, control: DEFAULT_CONTROL_WEIGHT },
+    goals: { ...DEFAULT_GOALS, control: DEFAULT_CONTROL_WEIGHT, worstSurvival: DEFAULT_WORST_SURVIVAL_WEIGHT },
     preset: 'balanced',
     moves: defaultMoves(),
     fusionPolicy: 'prefer',
@@ -245,19 +257,49 @@ export function normalizeGlobalOptimizeConfig(raw: unknown, base: OptimizeConfig
   const goals = normalizeGoals(raw.goals as OptimizerGoalWeights | undefined);
   const moves: Record<string, boolean> = { ...defaultMoves() };
   if (isObject(raw.moves)) {
-    for (const id of Object.keys(moves)) moves[id] = raw.moves[id] !== false;
+    for (const id of Object.keys(moves)) {
+      if (raw.moves[id] !== undefined) moves[id] = raw.moves[id] !== false;
+    }
   }
   const fusionPolicy: FusionPolicy = raw.fusionPolicy === 'any' || raw.fusionPolicy === 'require-all' || raw.fusionPolicy === 'preserve-existing'
     ? raw.fusionPolicy
     : 'prefer';
   const gearPolicy: GearPolicy = raw.gearPolicy === 'upgrade' || raw.gearPolicy === 'keep' ? raw.gearPolicy : 'free';
   const partnerPoolScope: PartnerPoolScope = raw.partnerPoolScope === 'any' || raw.partnerPoolScope === 'current' ? raw.partnerPoolScope : 'same';
-  const simRaw = isObject(raw.sim) ? raw.sim : base.sim;
+  const simRaw = isObject(raw.sim) && !isLegacyDefaultSimOptions(raw.sim) ? raw.sim : base.sim;
+  let sim = normalizeSimOptions(simRaw);
+
+  // v4.1 preset ids (damage/safe/control/budget) migrate to their nearest v4.2 preset,
+  // including that preset's weights, cost flags and objective. Unknown ids fall back to balanced.
+  const rawPreset = typeof raw.preset === 'string' ? raw.preset.trim() : '';
+  const legacyTarget = legacyOptimizerPresetTarget(rawPreset);
+  const knownRawPreset = optimizerGoalPreset(rawPreset);
+  const preset = normalizeOptimizerPresetId(rawPreset || undefined, base.preset || DEFAULT_GOAL_PRESET_ID);
+  const migratedPreset = legacyTarget
+    ? optimizerGoalPreset(legacyTarget)
+    : (!knownRawPreset && rawPreset !== 'custom' && rawPreset !== '' ? optimizerGoalPreset(preset) : null);
+  if (migratedPreset) {
+    sim = normalizeSimOptions({
+      ...sim,
+      objective: migratedPreset.objective ?? 'clear',
+      survivalTurns: migratedPreset.objective === 'survival'
+        ? (migratedPreset.survivalTurns ?? sim.survivalTurns ?? 5)
+        : 5,
+    });
+  }
+  const finalGoals = migratedPreset ? normalizeGoals(migratedPreset.weights) : goals;
+  const finalSoftCost = migratedPreset ? migratedPreset.softCost : raw.softCost === true;
+  const finalHardRdEnabled = migratedPreset ? migratedPreset.hardRd : raw.hardRdEnabled === true;
+  const finalHardRd = migratedPreset && migratedPreset.hardRd
+    ? 240
+    : typeof raw.hardRd === 'number' && Number.isFinite(raw.hardRd)
+      ? Math.max(1, Math.min(MAX_OPTIMIZE_RD, Math.round(raw.hardRd)))
+      : base.hardRd;
   return {
     version: 1,
-    sim: normalizeSimOptions(simRaw),
-    goals,
-    preset: typeof raw.preset === 'string' && raw.preset ? raw.preset : base.preset,
+    sim,
+    goals: finalGoals,
+    preset,
     moves,
     fusionPolicy,
     gearPolicy,
@@ -270,11 +312,9 @@ export function normalizeGlobalOptimizeConfig(raw: unknown, base: OptimizeConfig
     allowedSpecIds: Array.isArray(raw.allowedSpecIds)
       ? raw.allowedSpecIds.filter((x): x is string => typeof x === 'string')
       : null,
-    softCost: raw.softCost === true,
-    hardRdEnabled: raw.hardRdEnabled === true,
-    hardRd: typeof raw.hardRd === 'number' && Number.isFinite(raw.hardRd)
-      ? Math.max(1, Math.min(MAX_OPTIMIZE_RD, Math.round(raw.hardRd)))
-      : base.hardRd,
+    softCost: finalSoftCost,
+    hardRdEnabled: finalHardRdEnabled,
+    hardRd: finalHardRd,
     maxCostEnabled: raw.maxCostEnabled === true,
     maxCost: typeof raw.maxCost === 'number' && Number.isFinite(raw.maxCost)
       ? Math.max(0, Math.round(raw.maxCost))
@@ -301,9 +341,28 @@ export function hasGlobalOptimizeConfig(storage: StorageLike | null): boolean {
   return isObject(raw);
 }
 
+/**
+ * Merge the optimizer config's embedded sim override over stored Sim defaults while keeping
+ * unrelated stored sim options. Preset objective/survivalTurns are authoritative for known
+ * presets; custom configs keep their own sim objective/survivalTurns.
+ */
+function mergeGlobalOptimizeSim(config: OptimizeConfig, storage: StorageLike | null): SimOptions {
+  const stored = normalizeSimOptions(readSimDefaults(storage));
+  const provided = isObject(config.sim) ? normalizeSimOptions(config.sim) : stored;
+  const presetId = typeof config.preset === 'string' && config.preset !== 'custom'
+    ? normalizeOptimizerPresetId(config.preset, '')
+    : '';
+  const preset = presetId && presetId !== 'custom' ? optimizerGoalPreset(presetId) : null;
+  const objective = preset ? (preset.objective ?? 'clear') : (provided.objective ?? stored.objective);
+  const survivalTurns = objective === 'survival'
+    ? (preset?.survivalTurns ?? provided.survivalTurns ?? stored.survivalTurns ?? 5)
+    : 5;
+  return normalizeSimOptions({ ...stored, objective, survivalTurns });
+}
+
 /** Persist only the global fallback config; per-build configs stay intact. */
 export function writeGlobalOptimizeConfig(config: OptimizeConfig, storage: StorageLike | null): OptimizeConfig {
-  const sim = normalizeSimOptions(readSimDefaults(storage));
+  const sim = mergeGlobalOptimizeSim(config, storage);
   const base = defaultGlobalOptimizeConfig(sim);
   const normalized = { ...normalizeGlobalOptimizeConfig(config, base), sim };
   if (storage) {
@@ -324,30 +383,24 @@ export function resetGlobalOptimizeConfig(storage: StorageLike | null): Optimize
   return defaults;
 }
 
-/** Goal presets mirrored from the Optimize page (ids/labels/weights stay identical). */
-export interface OptimizerGoalPresetDef {
-  id: string;
-  label: string;
-  weights: OptimizerGoalWeights;
-  softCost: boolean;
-  hardRd: boolean;
-}
-
-export const OPTIMIZER_GOAL_PRESETS: readonly OptimizerGoalPresetDef[] = [
-  { id: 'balanced', label: 'Balanced', weights: { ...DEFAULT_GOALS, control: DEFAULT_CONTROL_WEIGHT }, softCost: false, hardRd: false },
-  { id: 'damage', label: 'Max damage', weights: { damage: 10, ttk: 4, survivability: 1, consistency: 1, speed: 1, acquisition: 0, control: 2 }, softCost: false, hardRd: false },
-  { id: 'safe', label: 'Safe', weights: { damage: 4, ttk: 2, survivability: 9, consistency: 5, speed: 1, acquisition: 0, control: 5 }, softCost: false, hardRd: false },
-  { id: 'control', label: 'Control', weights: { damage: 4, ttk: 2, survivability: 5, consistency: 4, speed: 1, acquisition: 0, control: 9 }, softCost: false, hardRd: false },
-  { id: 'budget', label: 'Budget', weights: { damage: 5, ttk: 3, survivability: 4, consistency: 2, speed: 1, acquisition: 7, control: 3 }, softCost: true, hardRd: true },
-];
+/** Goal presets shared with the Optimize page (single source: optimizerPresets.ts). */
+export type { OptimizerGoalPresetDef };
 
 export function applyOptimizerGoalPreset(config: OptimizeConfig, presetId: string): OptimizeConfig {
-  const preset = OPTIMIZER_GOAL_PRESETS.find((p) => p.id === presetId);
+  const preset = optimizerGoalPreset(presetId) ?? optimizerGoalPreset(legacyOptimizerPresetTarget(presetId) ?? '');
   if (!preset) {
     return normalizeGlobalOptimizeConfig({ ...config, preset: 'custom' }, config);
   }
+  // Preset objective is authoritative: presets with no objective (balanced, DoT, stat stack, etc.)
+  // reset any prior objective override back to Clear (and survivalTurns back to the 5-turn default).
+  const objective = preset.objective ?? 'clear';
+  const survivalTurns = objective === 'survival'
+    ? (preset.survivalTurns ?? config.sim.survivalTurns ?? 5)
+    : 5;
+  const sim = { ...config.sim, objective, survivalTurns };
   return normalizeGlobalOptimizeConfig({
     ...config,
+    sim,
     preset: preset.id,
     goals: normalizeGoals(preset.weights),
     softCost: preset.softCost,
@@ -377,9 +430,11 @@ export function applyGlobalOptimizePreset(name: string, storage: StorageLike | n
   const wanted = name.trim().toLowerCase();
   const preset = listOptimizePresets(storage).find((p) => p.name.toLowerCase() === wanted);
   if (!preset) return null;
-  const sim = normalizeSimOptions(readSimDefaults(storage));
-  const base = defaultGlobalOptimizeConfig(sim);
-  const config = { ...normalizeGlobalOptimizeConfig(preset.config, base), sim };
+  const storedSim = normalizeSimOptions(readSimDefaults(storage));
+  const base = defaultGlobalOptimizeConfig(storedSim);
+  const normalizedPreset = normalizeGlobalOptimizeConfig(preset.config, base);
+  const sim = mergeGlobalOptimizeSim(normalizedPreset, storage);
+  const config = { ...normalizedPreset, sim };
   if (storage) {
     try { storage.setItem(OPTIMIZE_CONFIG_GLOBAL_KEY, JSON.stringify(config)); } catch { /* ignore */ }
   }

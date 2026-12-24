@@ -16,6 +16,8 @@ import type { TeamWorkspaceProps } from './TeamWorkspace';
 import { describePicker, buildCreatureUsageContext } from './pickerConfig';
 import { buildPickerItemSets } from './pickerItems';
 import { buildCreatureSearchIndex } from '../../lib/pickerUtils';
+import { DockPicker } from './DockPicker';
+import { PartyOverview } from './PartyOverview';
 import { InspectorPanel } from './InspectorPanel';
 import type { InspectorPanelProps } from './InspectorPanel';
 import { ArtifactEditor } from './ArtifactEditor';
@@ -140,6 +142,7 @@ function inspectorProps(overrides: Partial<InspectorPanelProps> = {}): Inspector
     onTabChange: () => {},
     onSelectTrait: () => {},
     onOpenPicker: () => {},
+    onSwapTrait: () => {},
     onOpenGear: () => {},
     issues: [],
     slotIssues: [],
@@ -485,6 +488,9 @@ describe('InspectorPanel (SSR markup)', () => {
     expect(html).toContain('averaged with Smoke Devil');
     expect(html).toContain('No issues flagged in Slot 01');
     expect(html).not.toContain('clamp-2');
+    // Touch/keyboard alternative to trait drag & drop: swap the active trait with another slot.
+    expect(html).toContain('wb-insp-swap');
+    expect(html).toContain('Swap with');
   });
 
   it('shows the innate trait when activeTrait is innate, and previews hovered traits from another slot', () => {
@@ -584,5 +590,98 @@ describe('SourcesAside + ChecksBody', () => {
     expect(html).toContain('Clear fusion');
     expect(html).toContain('Go to fusion picker');
     expect(html).not.toContain('Fusion Board');
+  });
+});
+
+describe('DockPicker (select-to-preview, explicit Use, no pre-roll FX)', () => {
+  it('renders Back, a single explicit Use action in the footer and no per-row Use action or summon pre-roll', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Picker parity');
+    build.party[0] = slotWith(AEGIS.id, null);
+    const sets = buildPickerItemSets(data, index);
+    const view = describePicker({ kind: 'creature', slotIndex: 0 }, build, data, index, sets)!;
+    const html = renderToStaticMarkup(inRouter(createElement(DockPicker, {
+      request: { kind: 'creature', slotIndex: 0 },
+      view,
+      build,
+      data,
+      index,
+      creatureIndex: buildCreatureSearchIndex(data, index),
+      onSelect: () => {},
+      onClear: () => {},
+      onClose: () => {},
+      onUseNext: () => {},
+    })));
+    expect(html).toContain('dp-back');
+    expect(html).toContain('Back');
+    expect(html).toContain('dp-use');
+    expect(html).toContain('Use &amp; next');
+    expect(html).toContain('↑↓ preview · Enter selects · Use adds · Esc back');
+    // No per-row apply chip and no auto-playing FX before the sprite.
+    expect(html).not.toContain('dp-row-act');
+    expect(html).not.toContain('wb-oneshot-anim');
+    expect(html).not.toContain('dp-summon-sigil');
+    // Current slot value is marked, rows are listbox options with aria-selected.
+    expect(html).toContain('data-current="true"');
+    expect(html).toContain('role="option"');
+    expect(html).toContain('aria-activedescendant=');
+  });
+
+  it('renders spell picker preview hint and explicit Use without row-level apply actions', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Spell parity');
+    build.party[0] = slotWith(AEGIS.id, null);
+    const sets = buildPickerItemSets(data, index);
+    const view = describePicker({ kind: 'artifactSpell', slotIndex: 0 }, build, data, index, sets)!;
+    const html = renderToStaticMarkup(inRouter(createElement(DockPicker, {
+      request: { kind: 'artifactSpell', slotIndex: 0 },
+      view,
+      build,
+      data,
+      index,
+      creatureIndex: buildCreatureSearchIndex(data, index),
+      onSelect: () => {},
+      onClear: () => {},
+      onClose: () => {},
+    })));
+    expect(html).toContain('dp-use');
+    expect(html).toContain('dp-back');
+    expect(html).toContain('Select a row to preview it here');
+    expect(html).not.toContain('dp-row-act');
+    expect(html).not.toContain('wb-oneshot-anim');
+  });
+});
+
+describe('PartyOverview synergy matrix (Q2-B)', () => {
+  it('highlights shared keywords, flags does-not-stack overlaps and lists coverage gaps + next steps', () => {
+    const build = createEmptyBuild(data.meta.snapshot, 'Synergy');
+    build.party[0] = slotWith(AEGIS.id, null);
+    build.party[1] = slotWith(AEGIS.id, null);
+    build.party[2] = slotWith(SMOKE.id, null, { artifactTraitId: SMOKE.traitId });
+    build.party[3] = slotWith(SMOKE.id, null);
+    const html = renderToStaticMarkup(createElement(PartyOverview, {
+      build,
+      index,
+      issues: [],
+      onOpenPicker: () => {},
+      onOpenChecks: () => {},
+      onChooseSpec: () => {},
+      onOpenGear: () => {},
+      hasSpec: true,
+    }));
+    expect(html).toContain('wb-synergy');
+    // Shelled appears on both Aegis Angel slots -> shared matrix row with 2/6 slots.
+    expect(html).toContain('Shelled');
+    expect(html).toContain('is-shared');
+    expect(html).toContain('2/6');
+    // Smoking Kills is does-not-stack and placed in Slot 03 (artifact trait) and Slot 04 (innate).
+    expect(html).toContain('Smoking Kills');
+    expect(html).toContain('does not stack');
+    expect(html).toContain('Slot 03, 04');
+    // Coverage gaps are derived from real party text, not a stat chart.
+    expect(html).toContain('Cleanse / revive');
+    expect(html).toContain('is-gap');
+    expect(html).not.toContain('wb-overview-chart');
+    // Contextual next steps + checks pill remain.
+    expect(html).toContain('Choose creature · Slot 05');
+    expect(html).toContain('Checks clean');
   });
 });

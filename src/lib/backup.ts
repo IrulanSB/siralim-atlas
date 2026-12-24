@@ -22,7 +22,7 @@
 import type { Build } from './types';
 import { migrateStoredBuilds } from './buildMigration';
 
-export const APP_VERSION = '4.1.0';
+export const APP_VERSION = '4.2.0';
 
 export const BACKUP_FORMAT = 'siralim-atlas-backup' as const;
 export const BACKUP_VERSION = 1 as const;
@@ -47,7 +47,8 @@ export const APP_STORAGE_KEYS = {
   submissions: 'siralim-atlas.submissions.v1',
   submitDraft: 'siralim-atlas.submit-draft.v1',
   submitDrafts: 'siralim-atlas.submit-drafts.v2',
-  simOptions: 'atlas.sim.options.v2',
+  simOptions: 'atlas.sim.options.v3',
+  legacySimOptionsV2: 'atlas.sim.options.v2',
   legacySimOptions: 'atlas.sim.options.v1',
   replaySpeed: 'siralim-atlas.replay.speed.v1',
   atlasPlanTargets: 'atlas.guides.plan.v1',

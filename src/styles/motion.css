@@ -999,14 +999,14 @@
   opacity: 0.85;
 }
 
-/* Subtle button press feedback: add .motion-press to a button. */
+/* Subtle button press feedback: add .motion-press to a button.
+   Flat opacity tint only — no scale() (touch press transforms wobble under the finger). */
 .motion-press {
-  transition: transform var(--motion-micro) var(--motion-ease-out);
+  transition: opacity var(--motion-micro) ease;
 }
 
 .motion-press:active:not(:disabled) {
-  transform: scale(0.975);
-  transition-duration: var(--motion-micro);
+  opacity: 0.82;
 }
 
 .motion-press:disabled { transition: none; }
@@ -1232,6 +1232,103 @@
 }
 
 /* ==========================================================================
+   13. Functional interaction motion (v4.2)
+   Opt-in hooks for REAL state changes only: socket/equip, item swap/move,
+   sheet/drawer open/close, stat/score tick, active highlight.
+   Flat border/tint flashes + <=10px settle moves; never applied to a whole
+   page or scroll container. At rest every hook shows its plain final state.
+   ========================================================================== */
+
+/* Slot equip / socket settle — brass frame + seated bottom edge, one-shot. */
+.motion-slot-equip { position: relative; }
+.motion-slot-equip::after,
+.motion-slot-equip-layer {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border: 1px solid var(--gold-bright);
+  border-bottom-width: 2px;
+  border-radius: inherit;
+  background: rgba(var(--motion-gold-rgb), 0.14);
+  opacity: 0;
+  animation: motion-slot-equip 260ms var(--motion-ease-out) both;
+}
+.motion-slot-equip-host { position: relative; }
+.motion-slot-equip-host.is-inline { display: inline-block; }
+
+@keyframes motion-slot-equip {
+  0% { opacity: 0; }
+  16% { opacity: 1; }
+  60% { opacity: 0.72; }
+  100% { opacity: 0; }
+}
+
+/* Item swap / move — directional settle for the incoming item. */
+.motion-swap-in { animation: motion-swap-in 180ms var(--motion-ease-out) both; }
+.motion-swap-back { animation: motion-swap-back 180ms var(--motion-ease-out) both; }
+
+@keyframes motion-swap-in {
+  0% { transform: translateX(6px); opacity: 0.55; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes motion-swap-back {
+  0% { transform: translateX(-6px); opacity: 0.55; }
+  100% { transform: none; opacity: 1; }
+}
+
+/* Panel / drawer open + close — attach only to the sheet itself, never a page. */
+.motion-sheet-in { animation: motion-sheet-in 200ms var(--motion-ease-out) both; }
+.motion-sheet-in-right { animation: motion-sheet-in-right 200ms var(--motion-ease-out) both; }
+.motion-sheet-out { animation: motion-sheet-out 120ms ease-in both; }
+
+@keyframes motion-sheet-in {
+  0% { transform: translateY(10px); opacity: 0.4; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes motion-sheet-in-right {
+  0% { transform: translateX(10px); opacity: 0.4; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes motion-sheet-out {
+  0% { transform: none; opacity: 1; }
+  100% { transform: translateY(6px); opacity: 0; }
+}
+
+/* Stat / score tick — directional flat tint when a number changes (StatTick). */
+.motion-stat-tick { display: inline-flex; align-items: baseline; font-variant-numeric: tabular-nums; }
+.motion-stat-tick-num { display: inline-block; padding: 0 2px; border-radius: 2px; }
+.motion-stat-tick[data-dir="up"] .motion-stat-tick-num { animation: motion-stat-up 240ms var(--motion-ease-out) backwards; }
+.motion-stat-tick[data-dir="down"] .motion-stat-tick-num { animation: motion-stat-down 240ms var(--motion-ease-out) backwards; }
+
+@keyframes motion-stat-up {
+  0% { background-color: rgba(143, 179, 127, 0.3); color: #dff0d8; }
+}
+@keyframes motion-stat-down {
+  0% { background-color: rgba(215, 118, 106, 0.28); color: #f3c0b8; }
+}
+
+/* Active highlight — quick brass outline on the newly selected row/tab/chip. */
+.motion-active-flash { position: relative; }
+.motion-active-flash::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  border: 1px solid var(--gold-bright);
+  border-radius: inherit;
+  opacity: 0;
+  animation: motion-active-flash 180ms var(--motion-ease-out) both;
+}
+
+@keyframes motion-active-flash {
+  0% { opacity: 0.9; }
+  100% { opacity: 0; }
+}
+
+/* ==========================================================================
    Reduced motion — hard off, not a 0.001ms animation.
    Static base styles (and ScryingRing's inline stroke-dashoffset) remain.
    ========================================================================== */
@@ -1330,6 +1427,15 @@
   .motion-slide-in,
   .motion-reveal,
   .motion-inflight-spin,
+  .motion-slot-equip::after,
+  .motion-slot-equip-layer,
+  .motion-swap-in,
+  .motion-swap-back,
+  .motion-sheet-in,
+  .motion-sheet-in-right,
+  .motion-sheet-out,
+  .motion-stat-tick-num,
+  .motion-active-flash::after,
   .route-stage.page-enter {
     animation: none !important;
     transition: none !important;
@@ -1353,9 +1459,9 @@
     transition: none !important;
   }
 
-  /* Press feedback relies on transform transitions; keep a static pressed
-     state readable without motion. */
-  .motion-press:active:not(:disabled) { transform: none; }
+  /* Press/socket feedback relies on motion hooks; keep their static states readable. */
+  .motion-press:active:not(:disabled) { opacity: 1; }
+  .motion-slot-equip-host { transition: none !important; }
 }
 
 /* ==========================================================================
@@ -1379,7 +1485,9 @@
   .obs-ember-layer,
   .obs-anim-sheen::after,
   .motion-fusion-burst,
-  .motion-gem-spark {
+  .motion-gem-spark,
+  .motion-slot-equip-layer,
+  .motion-active-flash::after {
     display: none !important;
     opacity: 0 !important;
   }

@@ -100,16 +100,20 @@ function render(node: ReturnType<typeof createElement>): string {
 }
 
 describe('Edit workspace split (Sheet vs Team)', () => {
-  it('Team tabs are Gear · Spec & Perks · Relics · Cards · Guilds · Notes with no Setup tab', () => {
+  it('Team tabs are Spec & Perks (first) · Gear · Relics · Cards · Guilds · Notes with no Setup tab', () => {
     const build = createEmptyBuild(data.meta.snapshot, 'Tabs');
     build.specializationId = SPEC.id;
     const html = render(createElement(TeamWorkspace, teamProps(build, { activeTab: 'relics' })));
     const tabs = [...html.matchAll(/role="tab"[^>]*>([^<]+)/g)].map((m) => m[1]!.trim());
-    expect(tabs).toEqual(['Gear', 'Spec &amp; Perks', 'Relics', 'Cards', 'Guilds', 'Notes']);
+    expect(tabs).toEqual(['Spec &amp; Perks', 'Gear', 'Relics', 'Cards', 'Guilds', 'Notes']);
     expect(html).not.toContain('>Setup<');
     expect(html).not.toContain('Edit → Setup');
     expect(html).toContain('Spec &amp; Perks');
     expect(html).toContain('data-team-panel="relics"');
+
+    // Default Team tab is Spec & Perks when no activeTab is supplied.
+    const defaultHtml = render(createElement(TeamWorkspace, teamProps(build, { activeTab: undefined })));
+    expect(defaultHtml).toContain('data-team-panel="spec"');
   });
 
   it('Team Gear renders a 6-slot party strip and one fixed tabbed gear editor for the selected slot', () => {
@@ -277,5 +281,13 @@ describe('Edit workspace split (Sheet vs Team)', () => {
     expect(css).toMatch(/\.wb-dock\.is-picking\s*>\s*\.wb-dock-mobile-bar[^{]*\{\s*display:\s*none\s*!important;/);
     // Accordion meta takes the remaining width (basis 0) so the chevron never wraps onto a lone row.
     expect(css).toMatch(/\.wb-acc-wrap\s+\.obs-acc-head\s+\.obs-acc-meta\s*\{[^}]*flex:\s*1 1 0;/);
+  });
+
+  it('Roster hover peek never intercepts clicks and the collapsed dock handle stays above it', () => {
+    const css = fs.readFileSync(new URL('./workbench.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.info-tip-pop\.is-rich\.wb-peek\s*\{[^}]*pointer-events:\s*none/);
+    expect(css).toMatch(/\.wb-dock-handle\s*\{[^}]*z-index:\s*200/);
+    const roster = fs.readFileSync(new URL('./Roster.tsx', import.meta.url), 'utf8');
+    expect(roster).toMatch(/document\.addEventListener\('pointerdown', onPointerDown, true\)/);
   });
 });

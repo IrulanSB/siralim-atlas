@@ -40,6 +40,7 @@ import {
   SPELL_SOURCE_OPTIONS,
   SPELL_TARGETING_OPTIONS,
   compareSpellFacts,
+  normalizeSpellSortId,
   rankSpellRecommendations,
   spellCoverageBadge,
   spellKindBadge,
@@ -157,15 +158,22 @@ export interface SpellPickerConfig {
 }
 
 const DEFAULT_PLACEHOLDER = 'Search spells by name, class, effect or source…';
-const SPELL_PICKER_SORT_IDS: SpellSortId[] = ['recommended', 'name-asc', 'damage-desc', 'charges-desc', 'charges-asc', 'name-desc'];
+const SPELL_PICKER_SORT_IDS: SpellSortId[] = [
+  'recommended', 'name-asc', 'name-desc',
+  'damage-desc', 'damage-asc',
+  'charges-desc', 'charges-asc',
+  'new-desc', 'new-asc',
+];
 const SPELL_PICKER_SORT_LABELS: Record<SpellSortId, string> = {
   recommended: 'Recommended',
-  'name-asc': 'Default (A–Z)',
+  'name-asc': 'Name (A → Z)',
+  'name-desc': 'Name (Z → A)',
   'damage-desc': 'Damage tier (high → low)',
+  'damage-asc': 'Damage tier (low → high)',
   'charges-desc': 'Charges (high → low)',
   'charges-asc': 'Charges (low → high)',
-  'name-desc': 'Name (Z → A)',
   'new-desc': 'New in 2.0 first',
+  'new-asc': 'New in 2.0 last',
 };
 
 function recommendationContext(input: SpellRecommendationInput | undefined): SpellSortContext {
@@ -415,7 +423,7 @@ export function buildSpellPickerConfig(ctx: SpellPickerContext): SpellPickerConf
     quickFilters,
     facets,
     sortOptions,
-    defaultSort: ctx.defaultSort ?? 'name-asc',
+    defaultSort: normalizeSpellSortId(ctx.defaultSort ?? 'name-asc'),
     recommended,
     recentKey: ctx.recentKey,
     placeholder: ctx.placeholder ?? DEFAULT_PLACEHOLDER,

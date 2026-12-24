@@ -19,7 +19,7 @@ export const GEAR_POLICIES: { id: GearPolicy; label: string; hint: string }[] = 
   {
     id: 'free',
     label: 'Optimize freely',
-    hint: 'Default: auto-fill legal gear to max targets, then locally search artifact type/tier/mods/spell slot, gem spell/tier/properties, artifact & Nether traits, relics, perks/anointments, cards and guilds.',
+    hint: 'Default: auto-fill legal gear to the selected Gear assumed target (Benchmark = T50 artifact stat/trick slots + max T15 gems, no relics/cards/guilds/Nether; Max = adds extra upgrade/Nether, rank-100 relics, cards/guilds), then locally search the enabled move groups.',
   },
   {
     id: 'upgrade',
@@ -36,7 +36,7 @@ export const GEAR_POLICIES: { id: GearPolicy; label: string; hint: string }[] = 
 export type PartnerPoolScope = 'same' | 'any' | 'current';
 
 export const PARTNER_POOL_SCOPES: { id: PartnerPoolScope; label: string; hint: string }[] = [
-  { id: 'same', label: 'Same as pool', hint: 'Fusion partners come from the selected creature pool (plus existing partners and required creatures).' },
+  { id: 'same', label: 'Same as pool', hint: 'Fusion partners come from the selected creature pool(s) and filters (plus existing partners and required creatures).' },
   { id: 'any', label: 'Any creature', hint: 'Fusion partners may come from every statted creature, even when the primary pool is restricted.' },
   { id: 'current', label: 'Current only', hint: 'Fusion partners are limited to creatures already used in the source build (and required creatures).' },
 ];
@@ -116,7 +116,11 @@ export const EMPTY_OPTIMIZER_CONSTRAINTS: OptimizerConstraintsExtended = {
 export interface OptimizerGoalWeights extends GoalWeights {
   /** Enemy-benchmark control weight (status disruption, dodges, triggers, resurrections). Optional for back-compat defaults to 3. */
   control?: number;
+  /** Worst-case survival weight (enemy-attack worst-case team HP% + deaths; 0 = off for back-compat). */
+  worstSurvival?: number;
 }
+
+export const DEFAULT_WORST_SURVIVAL_WEIGHT = 0;
 
 /** Optional artifact tier step keyed by Realm Depth (highest step with rd <= sim.realmDepth applies). */
 export interface OptimizerArtifactTierStep {
@@ -208,6 +212,10 @@ export interface OptimizerBenchmarkMetrics {
   clearTurns: number | null;
   targetHp: number;
   survivabilityPct: number;
+  /** Worst-case (all unfavorable rolls) team HP% remaining on the enemy benchmark. */
+  worstSurvivabilityPct?: number;
+  /** Worst-case allied deaths on the enemy benchmark. */
+  worstDeaths?: number;
   consistencyPct: number;
   speedScore: number;
   damageTaken: number;
@@ -311,7 +319,7 @@ export type OptimizerResultV2 = Omit<OptimizerResult, 'best' | 'alternatives' | 
 
 export const DEFAULT_CONTROL_WEIGHT = 3;
 
-export function normalizeGoals(goals: OptimizerGoalWeights | GoalWeights | null | undefined): Required<GoalWeights> & { control: number } {
+export function normalizeGoals(goals: OptimizerGoalWeights | GoalWeights | null | undefined): Required<GoalWeights> & { control: number; worstSurvival: number } {
   const g = (goals ?? {}) as Partial<OptimizerGoalWeights>;
   const clamp = (v: unknown, fallback: number) => {
     const n = typeof v === 'number' && Number.isFinite(v) ? v : fallback;
@@ -325,11 +333,12 @@ export function normalizeGoals(goals: OptimizerGoalWeights | GoalWeights | null 
     speed: clamp(g.speed, 2),
     acquisition: clamp(g.acquisition, 0),
     control: clamp(g.control, DEFAULT_CONTROL_WEIGHT),
+    worstSurvival: clamp(g.worstSurvival, DEFAULT_WORST_SURVIVAL_WEIGHT),
   };
 }
 
 export interface OptimizerFullRequest extends Omit<OptimizerRequestInput, 'goals' | 'acquisition'> {
-  goals: Required<GoalWeights> & { control: number };
+  goals: Required<GoalWeights> & { control: number; worstSurvival: number };
   acquisition: { hardMaxRd: number | null; softCost: boolean; maxCost: number | null };
   constraints: OptimizerConstraintsExtended;
   gearPolicy: GearPolicy;
@@ -343,7 +352,7 @@ export interface OptimizerFullRequest extends Omit<OptimizerRequestInput, 'goals
 export interface OptimizeConfig {
   version: 1;
   sim: SimOptions;
-  goals: Required<GoalWeights> & { control: number };
+  goals: Required<GoalWeights> & { control: number; worstSurvival?: number };
   preset: string;
   moves: Record<string, boolean>;
   fusionPolicy: FusionPolicy;

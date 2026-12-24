@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StorageLike } from '../../lib/playbookStore';
 import { normalizeSimOptions } from '../../lib/sim/settings';
 import { DEFAULT_SIM_OPTIONS, type SimOptions } from '../../lib/sim/types';
+import { OPTIMIZER_GOAL_PRESETS as SHARED_GOAL_PRESETS } from '../../lib/sim/optimizerPresets';
 import { OPTIMIZE_CONFIG_BUILD_PREFIX, OPTIMIZE_PRESETS_KEY, saveOptimizePreset } from '../../lib/optimizeStore';
 import { saveComparePicks, loadComparePicks } from '../../lib/compare';
 import { loadCompareScenarioSet, saveCompareScenarioSet } from '../../lib/compareShare';
@@ -10,10 +11,10 @@ import {
   ADVISOR_DISMISSED_PREFIX, ADVISOR_PREFS_KEY, COMPARE_DEFAULT_PICKS_KEY, COMPARE_DEFAULT_SET_KEY,
   COMPARE_DEFAULTS_KEY, COMPARE_PICKS_PREFIX, COMPARE_SET_PREFIX, OPTIMIZE_CONFIG_GLOBAL_KEY,
   PLAYBOOK_CONFIG_GLOBAL_KEY, PLAYBOOK_DEFAULTS_KEY, REPLAY_SPEED_STORAGE_KEY, SIM_OPTIONS_KEY,
-  LEGACY_SIM_OPTIONS_KEY, applyCompareDefaultsToSession, applyGlobalOptimizePreset, applyOptimizerGoalPreset,
+  LEGACY_SIM_OPTIONS_KEY, OPTIMIZER_GOAL_PRESETS, applyCompareDefaultsToSession, applyGlobalOptimizePreset, applyOptimizerGoalPreset,
   applyPlaybookDefaultPreset, captureCompareSessionDefaults, clearAdvisorDismissals, clearCompareSavedPicksAndSets,
   copySimDefaultsToCompareBase, defaultGlobalOptimizeConfig, deleteGlobalOptimizePreset, listGlobalOptimizePresets,
-  movePlaybookDefaultSection, readAdvisorDefaults, readAdvisorDismissalStats, readCompareDefaultPicks,
+  movePlaybookDefaultSection, normalizeGlobalOptimizeConfig, readAdvisorDefaults, readAdvisorDismissalStats, readCompareDefaultPicks,
   readCompareDefaultSet, readCompareDefaults, readCompareSessionSummary, readGlobalOptimizeConfig,
   readPlaybookDefaults, readReplayDefaults, readSimDefaults, resetAdvisorDefaults, resetCompareDefaults,
   resetGlobalOptimizeConfig, resetPlaybookDefaults, resetReplayDefaults, resetSimDefaults,
@@ -136,10 +137,13 @@ describe('Optimizer global config + presets', () => {
     expect(config.preset).toBe('balanced');
     expect(config.gearPolicy).toBe('free');
     expect(config.fusionPolicy).toBe('prefer');
-    expect(config.moves.roster).toBe(true);
+    // v4.2: no move groups selected by default; player opts into what Optimize may change.
+    expect(Object.values(config.moves).every((v) => v === false)).toBe(true);
+    expect(config.specMode).toBe('lock');
     expect(config.hardRd).toBe(240);
     expect(config.maxCost).toBe(100000);
     expect(config.sim).toEqual(normalizeSimOptions(DEFAULT_SIM_OPTIONS));
+    expect(config.sim).toMatchObject({ horizon: 20, scenario: 'library', baseline: { personality: true }, gearMode: 'benchmark' });
   });
 
   it('writes only the global config key and normalises invalid fields', () => {
@@ -152,42 +156,136 @@ describe('Optimizer global config + presets', () => {
       gearPolicy: 'upgrade',
       fusionPolicy: 'require-all',
       partnerPoolScope: 'any',
-      hardRd: 9999,
+      hardRd: 999999,
       maxCost: -50,
       stageId: 'mid',
       moves: { ...defaultGlobalOptimizeConfig().moves, gems: false },
-      preset: 'safe',
+      preset: 'dodge-control',
       version: 1,
     } as unknown as ReturnType<typeof defaultGlobalOptimizeConfig>, storage);
     expect(saved.goals.damage).toBe(10);
     expect(saved.goals.ttk).toBe(0);
     expect(saved.goals.control).toBe(10);
-    expect(saved.hardRd).toBe(600);
+    expect(saved.hardRd).toBe(99999);
     expect(saved.maxCost).toBe(0);
     expect(saved.gearPolicy).toBe('upgrade');
     expect(saved.fusionPolicy).toBe('require-all');
     expect(saved.partnerPoolScope).toBe('any');
     expect(saved.stageId).toBe('mid');
     expect(saved.moves.gems).toBe(false);
-    expect(saved.moves.roster).toBe(true);
+    expect(saved.moves.roster).toBe(false);
     expect(storage.getItem(buildKey)).toBe('{"keep":true}');
     expect(storage.getItem(OPTIMIZE_CONFIG_GLOBAL_KEY)).toBeTruthy();
     expect(readGlobalOptimizeConfig(storage)).toEqual(saved);
   });
 
-  it('applies goal presets identically to the Optimize page definitions', () => {
+  it('applies real-strategy goal presets identically to the Optimize page definitions', () => {
     const base = defaultGlobalOptimizeConfig();
-    const budget = applyOptimizerGoalPreset(base, 'budget');
-    expect(budget.preset).toBe('budget');
-    expect(budget.goals.acquisition).toBe(7);
-    expect(budget.softCost).toBe(true);
-    expect(budget.hardRdEnabled).toBe(true);
-    expect(budget.hardRd).toBe(240);
-    const damage = applyOptimizerGoalPreset(budget, 'damage');
-    expect(damage.preset).toBe('damage');
-    expect(damage.goals.damage).toBe(10);
-    expect(damage.softCost).toBe(false);
-    expect(damage.hardRdEnabled).toBe(false);
+    const neverDie = applyOptimizerGoalPreset(base, 'never-die');
+    expect(neverDie.preset).toBe('never-die');
+    expect(neverDie.goals.worstSurvival).toBe(10);
+    expect(neverDie.goals.survivability).toBe(8);
+    expect(neverDie.sim.objective).toBe('no-loss');
+    const turn0 = applyOptimizerGoalPreset(neverDie, 'turn0-clear');
+    expect(turn0.preset).toBe('turn0-clear');
+    expect(turn0.goals.ttk).toBe(10);
+    expect(turn0.goals.damage).toBe(9);
+    expect(turn0.sim.objective).toBe('clear');
+    expect(OPTIMIZER_GOAL_PRESETS.find((p) => p.id === 'never-die')?.tagline).toContain('zero deaths');
+    expect(OPTIMIZER_GOAL_PRESETS.every((p) => p.tagline.length > 10 && p.sacrifices.length > 3)).toBe(true);
+    const custom = applyOptimizerGoalPreset(turn0, 'not-a-preset');
+    expect(custom.preset).toBe('custom');
+  });
+
+  it('applies preset objective/survivalTurns and clears prior objective when the preset has none', () => {
+    const base = defaultGlobalOptimizeConfig();
+    // Put a prior survival objective override on the config first.
+    const survivalConfig = normalizeGlobalOptimizeConfig({
+      ...base,
+      sim: { ...base.sim, objective: 'survival', survivalTurns: 17 },
+    }, base);
+    expect(survivalConfig.sim).toMatchObject({ objective: 'survival', survivalTurns: 17 });
+
+    const neverDie = applyOptimizerGoalPreset(survivalConfig, 'never-die');
+    expect(neverDie.preset).toBe('never-die');
+    expect(neverDie.sim).toMatchObject({ objective: 'no-loss', survivalTurns: 5 });
+
+    // Balanced carries no objective: applying it clears the prior No-loss/survival override.
+    const balanced = applyOptimizerGoalPreset(neverDie, 'balanced');
+    expect(balanced.preset).toBe('balanced');
+    expect(balanced.sim).toMatchObject({ objective: 'clear', survivalTurns: 5 });
+
+    // Presets with an explicit Clear objective and presets with no objective both leave Clear.
+    const turn0 = applyOptimizerGoalPreset(survivalConfig, 'turn0-clear');
+    expect(turn0.sim).toMatchObject({ objective: 'clear', survivalTurns: 5 });
+    const dot = applyOptimizerGoalPreset(survivalConfig, 'dot-attrition');
+    expect(dot.sim).toMatchObject({ objective: 'clear', survivalTurns: 5 });
+
+    // Settings preset list is the shared optimizerPresets list (no local divergence).
+    expect(OPTIMIZER_GOAL_PRESETS).toBe(SHARED_GOAL_PRESETS);
+  });
+
+  it('round-trips preset objective/survivalTurns through write and read while preserving other stored sim options', () => {
+    const storage = new MemoryStorage();
+    writeSimDefaults({ ...DEFAULT_SIM_OPTIONS, level: 250, horizon: 12 }, storage);
+    const base = readGlobalOptimizeConfig(storage);
+
+    const neverDie = applyOptimizerGoalPreset(base, 'never-die');
+    const saved = writeGlobalOptimizeConfig(neverDie, storage);
+    expect(saved.sim).toMatchObject({ objective: 'no-loss', survivalTurns: 5, level: 250, horizon: 12 });
+    const readBack = readGlobalOptimizeConfig(storage);
+    expect(readBack.preset).toBe('never-die');
+    expect(readBack.goals.worstSurvival).toBe(10);
+    expect(readBack.sim).toMatchObject({ objective: 'no-loss', survivalTurns: 5, level: 250, horizon: 12 });
+
+    // Switching to a preset with no objective clears the prior No-loss override, keeping other sim options.
+    const balanced = applyOptimizerGoalPreset(readBack, 'balanced');
+    writeGlobalOptimizeConfig(balanced, storage);
+    expect(readGlobalOptimizeConfig(storage).sim).toMatchObject({ objective: 'clear', survivalTurns: 5, level: 250, horizon: 12 });
+
+    // Custom survival objective/turn count round-trips too.
+    const customSurvival = normalizeGlobalOptimizeConfig({
+      ...readBack,
+      preset: 'custom',
+      sim: { ...readBack.sim, objective: 'survival', survivalTurns: 12 },
+    }, readBack);
+    writeGlobalOptimizeConfig(customSurvival, storage);
+    expect(readGlobalOptimizeConfig(storage).sim).toMatchObject({ objective: 'survival', survivalTurns: 12, level: 250, horizon: 12 });
+  });
+
+  it('migrates old v4.1 stored preset ids (damage/safe/control/budget) to nearest v4.2 presets', () => {
+    const base = defaultGlobalOptimizeConfig();
+    const migrate = (preset: string) => normalizeGlobalOptimizeConfig({
+      ...base,
+      preset,
+      goals: { damage: 10, ttk: 4, survivability: 1, consistency: 1, speed: 1, acquisition: 0, control: 2 },
+      sim: { ...base.sim, objective: 'survival', survivalTurns: 12 },
+    }, base);
+    const damage = migrate('damage');
+    expect(damage.preset).toBe('boss-killer');
+    expect(damage.goals).toMatchObject({ damage: 9, ttk: 8, worstSurvival: 2 });
+    expect(damage.sim).toMatchObject({ objective: 'clear', survivalTurns: 5 });
+    const safe = migrate('safe');
+    expect(safe.preset).toBe('never-die');
+    expect(safe.goals.worstSurvival).toBe(10);
+    expect(safe.sim).toMatchObject({ objective: 'no-loss', survivalTurns: 5 });
+    const control = migrate('control');
+    expect(control.preset).toBe('dodge-control');
+    expect(control.goals.control).toBe(8);
+    const budget = migrate('budget');
+    expect(budget.preset).toBe('balanced');
+    expect(budget.softCost).toBe(false);
+    expect(budget.hardRdEnabled).toBe(false);
+    // Current ids and custom pass through untouched; unknown ids fall back to balanced.
+    expect(migrate('never-die').preset).toBe('never-die');
+    expect(migrate('custom').preset).toBe('custom');
+    expect(migrate('legacy-unknown').preset).toBe('balanced');
+    // Stored global config read path also migrates.
+    const storage = new MemoryStorage({
+      [OPTIMIZE_CONFIG_GLOBAL_KEY]: JSON.stringify({ ...base, preset: 'safe' }),
+    });
+    expect(readGlobalOptimizeConfig(storage).preset).toBe('never-die');
+    expect(readGlobalOptimizeConfig(storage).sim.objective).toBe('no-loss');
   });
 
   it('saves, loads, applies and deletes named presets', () => {

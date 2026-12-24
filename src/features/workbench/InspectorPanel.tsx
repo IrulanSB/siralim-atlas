@@ -6,15 +6,17 @@ import type { AppData, Build, DataIndexes, PartySlot, Trait, ValidationIssue } f
 import type { AdvicePickerTarget } from '../../lib/advisor';
 import { effectiveBaseStats, effectiveCreatureClass } from '../../lib/build';
 import type { EffectiveBaseStats } from '../../lib/build';
-import { renderStatusText } from '../../lib/statusText';
 import { CreatureSprite } from '../../components/ui';
 import { Chip, TraitBlock } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
+import { InfoTip } from '../../components/InfoTip';
+import { GlossaryText } from './glossary';
 import type { UseAdvisorReportResult } from './AdvisorPanel';
 import { AdvisorPanelView } from './AdvisorPanel';
 import { ChecksBody, SourcesBody } from './SourcesAside';
 import type { IssueQuickAction } from './SourcesAside';
 import { buildSlotSourceEntries, traitFocus } from './sources';
+import type { TraitSlotRef } from './workbenchHelpers';
 import type { AsideTab, PickerRequest, SourceFocus, TraitSlotKind } from './types';
 
 function pad2(n: number): string {
@@ -32,6 +34,8 @@ export interface InspectorPanelProps {
   onTabChange: (tab: AsideTab) => void;
   onSelectTrait: (kind: TraitSlotKind) => void;
   onOpenPicker: (req: PickerRequest) => void;
+  /** Touch/keyboard-accessible alternative to trait drag & drop: swap the active trait slot with another slot's same trait slot. */
+  onSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => void;
   /** Navigate to Team → Gear with this slot selected. */
   onOpenGear: (slotIndex: number) => void;
   issues: ValidationIssue[];
@@ -193,6 +197,7 @@ function StatGrid({ stats, fused, primaryTotal }: { stats: EffectiveBaseStats; f
 const InspectorBody = React.memo(function InspectorBody({
   slot, slotIndex, activeTrait, hoverTrait, hoverSlot, data, index, issues, slotIssues,
   onSelectTrait, onOpenPicker, onOpenGear, onOpenSources, onTabChange, onChooseSpec, hasSpec,
+  onSwapTrait, partyCount,
 }: {
   slot: PartySlot;
   slotIndex: number;
@@ -210,6 +215,8 @@ const InspectorBody = React.memo(function InspectorBody({
   onTabChange: (tab: AsideTab) => void;
   onChooseSpec?: () => void;
   hasSpec: boolean;
+  onSwapTrait?: (from: TraitSlotRef, to: TraitSlotRef) => void;
+  partyCount: number;
 }) {
   const number = pad2(slotIndex + 1);
   const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) ?? null : null;
@@ -229,6 +236,12 @@ const InspectorBody = React.memo(function InspectorBody({
   const errors = slotIssues.filter((i) => i.severity === 'error').length;
   const warnings = slotIssues.filter((i) => i.severity === 'warning').length;
   const infos = slotIssues.length - errors - warnings;
+  const canSwapActiveTrait = !!onSwapTrait && partyCount > 1 && (
+    activeTrait === 'innate' ? !!slot.creatureId && !!creature
+      : activeTrait === 'fused' ? hasFusion
+        : !!slot.artifactTraitId
+  );
+  const swapTraitLabel = activeTrait === 'innate' ? 'class (innate)' : activeTrait;
 
   if (!creature) {
     return (
@@ -301,6 +314,11 @@ const InspectorBody = React.memo(function InspectorBody({
       <section className="wb-insp-sec" aria-label="Stats">
         <div className="wb-insp-sec-head">
           <span className="wb-insp-sec-title">Base stats</span>
+          <InfoTip
+            placement="top"
+            label="About base stats"
+            content="Health is hit points; Attack powers basic attacks; Intellect powers spells; Defense reduces incoming damage; Speed affects turn order; Total sums the five. Fusion averages each stat with the partner, rounded down."
+          />
           {hasFusion && fusion ? <span className="wb-insp-sec-meta">averaged with {fusion.name}</span> : <span className="wb-insp-sec-meta">unfused</span>}
         </div>
         {effectiveStats ? (
@@ -333,7 +351,7 @@ const InspectorBody = React.memo(function InspectorBody({
               className="wb-insp-trait"
               kicker={`${traitInfo.kicker}${traitInfo.subline ? ` · ${traitInfo.subline}` : ''}${traitInfo.doesNotStack ? ' · Does not stack' : ''}`}
               name={traitInfo.name}
-              text={renderStatusText(traitInfo.trait.text || traitInfo.missingText, { iconSize: 14 })}
+              text={<GlossaryText text={traitInfo.trait.text || traitInfo.missingText} iconSize={13} />}
               meta={(
                 <span className="wb-insp-trait-meta">
                   <span><span className="wb-mat-label">Material</span> <b>{traitInfo.material || 'not documented'}</b></span>
@@ -359,6 +377,24 @@ const InspectorBody = React.memo(function InspectorBody({
               ) : null}
             </div>
           )
+        ) : null}
+        {canSwapActiveTrait && onSwapTrait ? (
+          <div className="wb-insp-swap" role="group" aria-label={`Swap ${swapTraitLabel} trait with another slot`}>
+            <span className="wb-insp-swap-label">Swap with</span>
+            {Array.from({ length: partyCount }, (_, i) => i)
+              .filter((i) => i !== slotIndex)
+              .map((i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className="chip dp-chip-sm wb-insp-swap-chip"
+                  aria-label={`Swap ${swapTraitLabel} trait with Slot ${pad2(i + 1)}`}
+                  onClick={() => onSwapTrait({ slotIndex, kind: activeTrait }, { slotIndex: i, kind: activeTrait })}
+                >
+                  {pad2(i + 1)}
+                </button>
+              ))}
+          </div>
         ) : null}
       </section>
 
@@ -399,7 +435,7 @@ const InspectorBody = React.memo(function InspectorBody({
         </div>
         <div className="wb-insp-gear-line">
           <span><Gem size={12} aria-hidden="true" /> {slot.gems.filter((g) => !!g.spellId).length}/{slot.gems.length} gems socketed</span>
-          <span><Sparkles size={12} aria-hidden="true" /> {slot.nether.enabled ? 'Nether blueprint on' : 'Nether off'}</span>
+          {slot.nether.enabled ? <span><Sparkles size={12} aria-hidden="true" /> Nether blueprint on</span> : null}
           <span><BookOpen size={12} aria-hidden="true" /> {buildSlotSourceEntries(slot, data, index).length} sources</span>
           <button type="button" className="link-btn" onClick={() => onOpenGear(slotIndex)}>Edit gear →</button>
         </div>
@@ -457,7 +493,7 @@ function SlotIssueList({ issues, onTabChange, limit }: { issues: ValidationIssue
 }
 
 export function InspectorPanel({
-  build, data, index, activeSlot, activeTrait, hoverTrait, tab, onTabChange, onSelectTrait, onOpenPicker, onOpenGear,
+  build, data, index, activeSlot, activeTrait, hoverTrait, tab, onTabChange, onSelectTrait, onOpenPicker, onSwapTrait, onOpenGear,
   issues, slotIssues, onGoToIssue, issueQuickActions, onIssueQuickAction, issueGoLabel,
   sourceFocus, onClearFocus, onOpenSources, advisorCount, advisorHook,
   onAdvisorApplyBuild, onGoToSlot, onGoToTeam, onOpenAdvisorPicker, onOpenCoverage, onOpenOptimizer, onOpenNumbers, onUndo,
@@ -535,6 +571,8 @@ export function InspectorPanel({
             onTabChange={onTabChange}
             onChooseSpec={onChooseSpec}
             hasSpec={hasSpec}
+            onSwapTrait={onSwapTrait}
+            partyCount={build.party.length}
           />
         ) : null}
         {activeTab === 'advisor' ? (

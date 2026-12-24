@@ -35,20 +35,32 @@ function baseConfig(): OptimizeConfig {
 }
 
 describe('optimizeConfig defaults', () => {
-  it('defines goal-first presets in the locked order', () => {
-    expect(GOAL_PRESETS.map((p) => p.label)).toEqual(['Balanced', 'Max damage', 'Safe', 'Control', 'Budget']);
-    expect(GOAL_PRESET_IDS).toEqual(['balanced', 'damage', 'safe', 'control', 'budget']);
+  it('defines real-strategy goal presets with plain-language goal and sacrifices', () => {
+    expect(GOAL_PRESETS.map((p) => p.label)).toEqual([
+      'Balanced', 'Never die', 'Turn-0 clear', 'Speed farm', 'Boss killer',
+      'DoT / attrition', 'Stat stack', 'Multi-cast & extra turns', 'Dodge / control lock', 'Minions / tribal',
+    ]);
+    expect(GOAL_PRESET_IDS).toEqual([
+      'balanced', 'never-die', 'turn0-clear', 'speed-farm', 'boss-killer',
+      'dot-attrition', 'stat-stack', 'multi-cast', 'dodge-control', 'minions-tribal',
+    ]);
     expect(DEFAULT_GOAL_PRESET).toBe('balanced');
     expect(goalPresetLabel('balanced')).toBe('Balanced');
-    expect(goalPresetLabel('budget')).toBe('Budget');
+    expect(goalPresetLabel('never-die')).toBe('Never die');
     expect(goalPresetLabel('custom')).toBe('Custom weights');
     expect(goalPresetLabel('unknown')).toBe('Custom weights');
-    expect(GOAL_PRESETS.find((p) => p.id === 'budget')).toMatchObject({ softCost: true, hardRd: true });
-    expect(GOAL_PRESETS.filter((p) => p.id !== 'budget').every((p) => !p.softCost && !p.hardRd)).toBe(true);
-    expect(GOAL_DEFS.map((d) => d.id)).toEqual(['damage', 'ttk', 'speed', 'survivability', 'control', 'consistency', 'acquisition']);
+    const neverDie = GOAL_PRESETS.find((p) => p.id === 'never-die')!;
+    expect(neverDie.weights).toMatchObject({ survivability: 8, worstSurvival: 10 });
+    expect(neverDie.objective).toBe('no-loss');
+    expect(neverDie.tagline).toContain('zero deaths');
+    expect(neverDie.sacrifices.length).toBeGreaterThan(3);
+    expect(GOAL_PRESETS.find((p) => p.id === 'turn0-clear')!.weights.ttk).toBe(10);
+    expect(GOAL_PRESETS.every((p) => !p.softCost && !p.hardRd)).toBe(true);
+    expect(GOAL_PRESETS.every((p) => p.tagline.length > 10 && p.sacrifices.length > 3)).toBe(true);
+    expect(GOAL_DEFS.map((d) => d.id)).toEqual(['damage', 'ttk', 'speed', 'survivability', 'worstSurvival', 'control', 'consistency', 'acquisition']);
   });
 
-  it('defaults all 9 move groups on with All/None constants', () => {
+  it('exposes All/None move-group constants (v4.2 default config selects none)', () => {
     expect(OPTIMIZER_MOVES).toHaveLength(9);
     expect(Object.keys(ALL_MOVES_ON).sort()).toEqual(OPTIMIZER_MOVES.map((m) => m.id).sort());
     expect(Object.values(ALL_MOVES_ON).every(Boolean)).toBe(true);
@@ -62,17 +74,19 @@ describe('optimizeConfig defaults', () => {
   it('uses goal-first config section order and collapsed Advanced setup', () => {
     expect(OPTIMIZE_CONFIG_SECTION_ORDER).toEqual(['goal', 'pool', 'moves', 'scoring', 'advanced']);
     expect(ADVANCED_SETUP_DEFAULT_OPEN).toBe(false);
-    expect(MAX_RD).toBe(600);
+    expect(MAX_RD).toBe(99999);
   });
 
   it('summarizes current goal weights for the Scoring summary', () => {
     const entries = goalWeightEntries({ damage: 10, ttk: 4, survivability: 1, consistency: 1, speed: 1, acquisition: 0, control: 2 });
-    expect(entries).toHaveLength(7);
+    expect(entries).toHaveLength(8);
     expect(entries[0]).toMatchObject({ id: 'damage', short: 'Damage', value: 10 });
-    const summary = goalWeightsSummary({ damage: 8, ttk: 5, survivability: 4, consistency: 3, speed: 2, acquisition: 0, control: 3 });
+    expect(entries.find((e) => e.id === 'worstSurvival')?.value).toBe(0);
+    const summary = goalWeightsSummary({ damage: 8, ttk: 5, survivability: 4, consistency: 3, speed: 2, acquisition: 0, control: 3, worstSurvival: 6 });
     expect(summary).toContain('Damage 8');
     expect(summary).toContain('TTK 5');
     expect(summary).toContain('Control 3');
+    expect(summary).toContain('Worst-case 6');
   });
 
   it('normalizes restored configs and rejects invalid values', () => {
@@ -86,7 +100,7 @@ describe('optimizeConfig defaults', () => {
       gearPolicy: 'upgrade',
       partnerPoolScope: 'current',
       hardRdEnabled: true,
-      hardRd: 9999,
+      hardRd: 999999,
       maxCostEnabled: true,
       maxCost: -50,
       specMode: 'choose',
@@ -96,13 +110,17 @@ describe('optimizeConfig defaults', () => {
       stageId: 'not-a-stage' as never,
     });
     expect(restored.sim.level).toBe(250);
-    expect(restored.preset).toBe('safe');
+    // v4.1 preset id 'safe' migrates to the nearest v4.2 preset and applies its objective/weights.
+    expect(restored.preset).toBe('never-die');
+    expect(restored.sim.objective).toBe('no-loss');
+    expect(restored.goals.worstSurvival).toBe(10);
     expect(restored.moves.roster).toBe(false);
     expect(restored.moves.fusions).toBe(true);
     expect(restored.fusionPolicy).toBe('prefer');
     expect(restored.gearPolicy).toBe('upgrade');
     expect(restored.partnerPoolScope).toBe('current');
     expect(restored.hardRd).toBe(MAX_RD);
+    expect(MAX_RD).toBe(99999);
     expect(restored.maxCost).toBe(0);
     expect(restored.specMode).toBe('choose');
     expect(restored.allowedSpecIds).toEqual(['spec:one']);

@@ -28,6 +28,7 @@ import {
   RESULT_ALTERNATIVES_PREVIEW, RESULT_TOP_CHANGES_PREVIEW, buildOutcomeChart, buildOutcomeTiles,
   previewAlternativeRows, previewChangeRows,
 } from './optimizeResultModel';
+import { ScoreAnatomy } from './OptimizeResultCharts';
 
 export interface OptimizeResultPanelProps {
   snapshot: ResultSnapshot;
@@ -527,7 +528,7 @@ function AlternativesPanel({
         </span>
       </div>
       <p className="opt-block-sub">
-        Ranked by weighted score. <span className="opt-pareto-key"><i aria-hidden="true" />Pareto</span> marks candidates not dominated on dummy damage/TTK/Speed and enemy survival/control/reliability.
+        Ranked by weighted score. <span className="opt-pareto-key"><i aria-hidden="true" />Pareto</span> marks candidates not dominated on dummy damage/TTK/Speed and enemy expected + worst-case survival/control/reliability.
       </p>
       <div className="opt-alt-list">
         {visibleRows.map((r, idx) => {
@@ -760,6 +761,16 @@ function BenchmarkDetails({
           <h4>Enemy attack benchmark · {horizonText}</h4>
           <dl className="opt-bench-detail-list">
             <div><dt>Team HP left</dt><dd>{fmtPct(e.survivabilityPct)}% <em>current {fmtPct(be.survivabilityPct)}%</em></dd></div>
+            {(e.worstSurvivabilityPct != null || e.worstDeaths != null) && (
+              <div>
+                <dt>Worst-case run</dt>
+                <dd>
+                  {e.worstSurvivabilityPct != null ? `${fmtPct(e.worstSurvivabilityPct)}% team HP` : '—'}
+                  {e.worstDeaths != null ? ` · ${e.worstDeaths} death${e.worstDeaths === 1 ? '' : 's'}` : ''}
+                  {' '}<em>current {be.worstSurvivabilityPct != null ? `${fmtPct(be.worstSurvivabilityPct)}%` : '—'}{be.worstDeaths != null ? ` · ${be.worstDeaths} death${be.worstDeaths === 1 ? '' : 's'}` : ''}</em>
+                </dd>
+              </div>
+            )}
             <div><dt>Control quality</dt><dd>{e.controlQuality.toFixed(2)} <em>{e.debuffsApplied} debuffs · {e.dodges} dodge{e.dodges === 1 ? '' : 's'} · {e.triggersFired} trigger{e.triggersFired === 1 ? '' : 's'}</em></dd></div>
             <div><dt>Reliability</dt><dd>{fmtPct(e.consistencyPct)}% <em>current {fmtPct(be.consistencyPct)}% · worst/expected floor</em></dd></div>
             <div>
@@ -1110,6 +1121,8 @@ export function OptimizeResultPanel({
         onReplay={handleReplay}
       />
 
+      <ScoreAnatomy result={result} view={view} rows={rows} onSelect={onSelect} />
+
       <PartyStrip build={view.build} index={index} filled={bestFilled} fused={bestFused} />
 
       <TopChangesPanel rows={displayChangeRows} isNoChange={isNoChange} />
@@ -1211,7 +1224,7 @@ export function OptimizeResultPanel({
                 <span className="opt-fact-hint">{policyLabel} · partner pool {partnerScopeLabel}</span>
               </div>
             </div>
-            <p className="sim-panel-note">Objective = Σ weight × quality across Training Dummy and Enemy attack; fusion policy adjustment is added after the objective; coverage is not a score component.</p>
+            <p className="sim-panel-note">Objective = Σ weight × quality across Training Dummy (damage, kill speed, Speed) and Enemy attack (expected survival, worst-case survival, control, reliability), plus optional build cost; fusion policy adjustment is added after the objective; coverage is not a score component.</p>
             <div className="sim-table-wrap opt-table-scroll">
               <table className="sim-table opt-score-table">
                 <thead>

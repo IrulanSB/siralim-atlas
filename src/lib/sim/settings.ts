@@ -4,8 +4,35 @@ import type {
 import { DEFAULT_SIM_OPTIONS } from './types';
 import type { StorageLike } from '../playbookStore';
 
-export const SIM_OPTIONS_KEY = 'atlas.sim.options.v2';
+export const SIM_OPTIONS_KEY = 'atlas.sim.options.v3';
+export const LEGACY_SIM_OPTIONS_V2_KEY = 'atlas.sim.options.v2';
 export const LEGACY_SIM_OPTIONS_KEY = 'atlas.sim.options.v1';
+
+/**
+ * v4.1 stored the old built-in defaults (Training Dummy, horizon 5, neutral personality...).
+ * Treat that exact default-shaped payload as "never customized" so upgraded users actually get
+ * the v4.2 real-scenario defaults instead of keeping a silent stale copy.
+ */
+export function isLegacyDefaultSimOptions(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const o = raw as Record<string, unknown>;
+  const b = (o.baseline && typeof o.baseline === 'object' ? o.baseline : {}) as Record<string, unknown>;
+  const dummy = (o.dummy && typeof o.dummy === 'object' ? o.dummy : {}) as Record<string, unknown>;
+  return o.scenario === 'dummy'
+    && (o.level === undefined || Number(o.level) === 100)
+    && (o.horizon === undefined || Number(o.horizon) === 5)
+    && (o.gearMode === undefined || o.gearMode === 'benchmark')
+    && (o.realmDepth === undefined || Number(o.realmDepth) === 1)
+    && (o.scenarioId == null)
+    && (o.enemyLevel == null)
+    && (o.encounter == null)
+    && (o.difficulty == null || Number(o.difficulty) === 0)
+    && (o.instability == null || Number(o.instability) === 0)
+    && (o.objective == null || o.objective === 'clear')
+    && (o.survivalTurns == null || Number(o.survivalTurns) === 5)
+    && (!b.guildBonuses) && (!b.mastery) && (!b.knowledge) && (!b.personality)
+    && (dummy.hp == null) && (dummy.defense == null);
+}
 
 export const MAX_ENCOUNTER_WAVES = 10;
 export const MAX_ENCOUNTER_ENEMIES_PER_WAVE = 6;
@@ -122,6 +149,10 @@ function sanitizeEnemy(raw: unknown): ScenarioEnemySpec | null {
   if (proxyStats) spec.proxyStats = proxyStats;
   const proxyClass = trimString(o.proxyClass, 60);
   if (proxyClass) spec.proxyClass = proxyClass;
+  if (o.artifactTier != null && typeof o.artifactTier !== 'boolean') {
+    const n = Number(o.artifactTier);
+    if (Number.isFinite(n)) spec.artifactTier = Math.max(1, Math.min(50, Math.round(n)));
+  }
   return spec;
 }
 
@@ -162,7 +193,7 @@ export function normalizeSimOptions(input: unknown): SimOptions {
   const dummyIn = (obj.dummy && typeof obj.dummy === 'object' ? obj.dummy : {}) as Partial<SimOptions['dummy']>;
   const scenario: SimScenario = SIM_SCENARIOS.includes(obj.scenario as SimScenario)
     ? (obj.scenario as SimScenario)
-    : 'dummy';
+    : DEFAULT_SIM_OPTIONS.scenario;
   const gearMode: GearMode = obj.gearMode === 'max' ? 'max' : 'benchmark';
   return {
     level: clampInt(obj.level, DEFAULT_SIM_OPTIONS.level, 1, 100000),
@@ -170,10 +201,10 @@ export function normalizeSimOptions(input: unknown): SimOptions {
     scenario,
     gearMode,
     baseline: {
-      guildBonuses: !!baselineIn.guildBonuses,
-      mastery: !!baselineIn.mastery,
-      knowledge: !!baselineIn.knowledge,
-      personality: !!baselineIn.personality,
+      guildBonuses: baselineIn.guildBonuses == null ? DEFAULT_SIM_OPTIONS.baseline.guildBonuses : !!baselineIn.guildBonuses,
+      mastery: baselineIn.mastery == null ? DEFAULT_SIM_OPTIONS.baseline.mastery : !!baselineIn.mastery,
+      knowledge: baselineIn.knowledge == null ? DEFAULT_SIM_OPTIONS.baseline.knowledge : !!baselineIn.knowledge,
+      personality: baselineIn.personality == null ? DEFAULT_SIM_OPTIONS.baseline.personality : !!baselineIn.personality,
     },
     dummy: {
       hp: dummyIn.hp == null ? null : Math.round(asFiniteNumber(dummyIn.hp, 1000, 1, 1_000_000_000)),
@@ -213,13 +244,16 @@ function readStoredJson(storage: StorageLike, key: string): unknown | undefined 
 export function loadSimOptions(storage: StorageLike | null = defaultStorage()): SimOptions {
   if (!storage) return normalizeSimOptions(DEFAULT_SIM_OPTIONS);
   try {
-    const v2 = readStoredJson(storage, SIM_OPTIONS_KEY);
-    if (v2 !== undefined && v2 !== null && typeof v2 === 'object' && !Array.isArray(v2)) {
-      return normalizeSimOptions(v2);
+    const current = readStoredJson(storage, SIM_OPTIONS_KEY);
+    if (current !== undefined && current !== null && typeof current === 'object' && !Array.isArray(current)) {
+      return normalizeSimOptions(current);
     }
-    const v1 = readStoredJson(storage, LEGACY_SIM_OPTIONS_KEY);
-    if (v1 !== undefined && v1 !== null && typeof v1 === 'object' && !Array.isArray(v1)) {
-      return normalizeSimOptions(v1);
+    for (const legacyKey of [LEGACY_SIM_OPTIONS_V2_KEY, LEGACY_SIM_OPTIONS_KEY]) {
+      const legacy = readStoredJson(storage, legacyKey);
+      if (legacy !== undefined && legacy !== null && typeof legacy === 'object' && !Array.isArray(legacy)) {
+        if (isLegacyDefaultSimOptions(legacy)) continue;
+        return normalizeSimOptions(legacy);
+      }
     }
     return normalizeSimOptions(DEFAULT_SIM_OPTIONS);
   } catch {

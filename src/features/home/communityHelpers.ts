@@ -12,9 +12,11 @@ import {
   type ReactionEntry,
 } from '../../lib/iruApi';
 import { formatDate, formatDateTime } from '../../lib/format';
-import { stageFilterFor } from '../../lib/sharedBuilds';
+import { sharedSpecLabel, stageFilterFor } from '../../lib/sharedBuilds';
 import { SUBMISSION_TAG_LABELS } from '../../lib/submissions';
 import type { DataIndexes, SharedBuildEvidence, SharedBuildRecord } from '../../lib/types';
+import { toggleSortDir, type SortDir } from './sortHelpers';
+export type { SortDir } from './sortHelpers';
 
 // ---------------------------------------------------------------------------
 // Pending / submission identity (backend-native ids + legacy issue fallback)
@@ -54,12 +56,99 @@ export function backendStatusLabel(raw: string | null | undefined): string {
   }
 }
 
-export function pendingStatus(item: Pick<PendingSubmission, 'status'>): { id: string; label: string; tone: 'gold' | 'success' | 'danger' } {
-  const id = normalizeAtlasStatus(item.status);
-  if (id === 'approved') return { id, label: 'Approved', tone: 'success' };
-  if (id === 'needs_changes') return { id, label: 'Needs changes', tone: 'danger' };
-  if (id === 'declined') return { id, label: 'Declined', tone: 'danger' };
-  return { id: 'in_review', label: 'In review', tone: 'gold' };
+/**
+ * Truthful Shared-library bucket for any backend/admin status string.
+ * Aliases (pending, published, changes_requested, rejected, removed, …) normalize through
+ * normalizeAtlasStatus; unknown/blank statuses stay under In review (never dropped).
+ */
+export type SharedStatusBucket = 'approved' | 'in_review' | 'needs_changes' | 'declined';
+export type SharedSegment = 'all' | SharedStatusBucket;
+
+export const SHARED_STATUS_BUCKETS: readonly SharedStatusBucket[] = [
+  'approved', 'in_review', 'needs_changes', 'declined',
+];
+
+export const SHARED_STATUS_LABELS: Record<SharedStatusBucket, string> = {
+  approved: 'Approved',
+  in_review: 'In review',
+  needs_changes: 'Needs changes',
+  declined: 'Declined',
+};
+
+export const SHARED_SEGMENTS: readonly { id: SharedSegment; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'approved', label: 'Approved' },
+  { id: 'in_review', label: 'In review' },
+  { id: 'needs_changes', label: 'Needs changes' },
+  { id: 'declined', label: 'Declined' },
+];
+
+export function isSharedSegment(value: unknown): value is SharedSegment {
+  return value === 'all' || value === 'approved' || value === 'in_review' || value === 'needs_changes' || value === 'declined';
+}
+
+export function sharedStatusBucket(raw: unknown): SharedStatusBucket {
+  const id = normalizeAtlasStatus(raw);
+  if (id === 'approved') return 'approved';
+  if (id === 'needs_changes') return 'needs_changes';
+  if (id === 'declined') return 'declined';
+  return 'in_review';
+}
+
+export function sharedStatusLabel(raw: unknown): string {
+  return SHARED_STATUS_LABELS[sharedStatusBucket(raw)];
+}
+
+export interface PendingStatusPartition {
+  /** Rows whose status is already approved (never shown under In review). */
+  approved: PendingSubmission[];
+  in_review: PendingSubmission[];
+  needs_changes: PendingSubmission[];
+  declined: PendingSubmission[];
+  /** Non-approved pending rows in feed order (deduped by pendingKey). */
+  all: PendingSubmission[];
+}
+
+/** Split a pending feed into truthful status buckets; approved rows never land in In review. */
+export function partitionPendingByStatus(
+  items: readonly PendingSubmission[] | null | undefined,
+): PendingStatusPartition {
+  const out: PendingStatusPartition = {
+    approved: [], in_review: [], needs_changes: [], declined: [], all: [],
+  };
+  if (!Array.isArray(items)) return out;
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const key = pendingKey(item);
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    const bucket = sharedStatusBucket(item.status);
+    out[bucket].push(item);
+    if (bucket !== 'approved') out.all.push(item);
+  }
+  return out;
+}
+
+export function pendingStatus(
+  item: Pick<PendingSubmission, 'status'>,
+): { id: SharedStatusBucket; label: string; tone: 'gold' | 'success' | 'ember' | 'danger'; bucket: SharedStatusBucket } {
+  const bucket = sharedStatusBucket(item.status);
+  switch (bucket) {
+    case 'approved': return { id: bucket, label: 'Approved', tone: 'success', bucket };
+    case 'needs_changes': return { id: bucket, label: 'Needs changes', tone: 'ember', bucket };
+    case 'declined': return { id: bucket, label: 'Declined', tone: 'danger', bucket };
+    default: return { id: 'in_review', label: 'In review', tone: 'gold', bucket: 'in_review' };
+  }
+}
+
+/** Creature count for a shared record: extras.creatureCount when present, else party slots. */
+export function sharedCreatureCount(rec: Pick<SharedBuildRecord, 'extras' | 'build'>): number {
+  const raw = rec.extras?.creatureCount;
+  const count = typeof raw === 'number' && Number.isFinite(raw)
+    ? raw
+    : (rec.build?.party ?? []).filter((slot) => !!slot?.creatureId).length;
+  return Math.max(0, Math.min(6, Math.round(count)));
 }
 
 // ---------------------------------------------------------------------------
@@ -322,60 +411,238 @@ export function voteCapturedLabel(vote: VoteView | null | undefined): string {
 }
 
 // ---------------------------------------------------------------------------
-// Sorting
+// Sorting (bidirectional: every sortable column has asc + desc states)
 // ---------------------------------------------------------------------------
 
-export type SharedSort = 'default' | 'most-upvoted';
+export type SharedSortColumn = 'name' | 'spec' | 'party' | 'votes' | 'rd' | 'date';
 
-function compareVoteKeys(
+export type SharedSort =
+  | 'default'
+  | 'most-upvoted'
+  | 'least-upvoted'
+  | 'newest'
+  | 'oldest'
+  | 'name-asc'
+  | 'name-desc'
+  | 'spec-asc'
+  | 'spec-desc'
+  | 'party-desc'
+  | 'party-asc'
+  | 'rd-asc'
+  | 'rd-desc';
+
+export interface SharedSortState {
+  column: SharedSortColumn;
+  dir: SortDir;
+}
+
+export interface SharedSortOption {
+  id: SharedSort;
+  label: string;
+  column?: SharedSortColumn;
+  dir?: SortDir;
+}
+
+export const SHARED_SORT_OPTIONS: readonly SharedSortOption[] = [
+  { id: 'default', label: 'Curated order' },
+  { id: 'most-upvoted', label: 'Most upvoted ↓', column: 'votes', dir: 'desc' },
+  { id: 'least-upvoted', label: 'Least upvoted ↑', column: 'votes', dir: 'asc' },
+  { id: 'newest', label: 'Newest first ↓', column: 'date', dir: 'desc' },
+  { id: 'oldest', label: 'Oldest first ↑', column: 'date', dir: 'asc' },
+  { id: 'name-asc', label: 'Name ↑ (A–Z)', column: 'name', dir: 'asc' },
+  { id: 'name-desc', label: 'Name ↓ (Z–A)', column: 'name', dir: 'desc' },
+  { id: 'spec-asc', label: 'Spec ↑ (A–Z)', column: 'spec', dir: 'asc' },
+  { id: 'spec-desc', label: 'Spec ↓ (Z–A)', column: 'spec', dir: 'desc' },
+  { id: 'party-desc', label: 'Party ↓ (most creatures)', column: 'party', dir: 'desc' },
+  { id: 'party-asc', label: 'Party ↑ (fewest creatures)', column: 'party', dir: 'asc' },
+  { id: 'rd-asc', label: 'Realm Depth ↑ (low → high)', column: 'rd', dir: 'asc' },
+  { id: 'rd-desc', label: 'Realm Depth ↓ (high → low)', column: 'rd', dir: 'desc' },
+];
+
+const SHARED_SORT_STATE: Record<SharedSort, SharedSortState | null> = {
+  default: null,
+  'most-upvoted': { column: 'votes', dir: 'desc' },
+  'least-upvoted': { column: 'votes', dir: 'asc' },
+  newest: { column: 'date', dir: 'desc' },
+  oldest: { column: 'date', dir: 'asc' },
+  'name-asc': { column: 'name', dir: 'asc' },
+  'name-desc': { column: 'name', dir: 'desc' },
+  'spec-asc': { column: 'spec', dir: 'asc' },
+  'spec-desc': { column: 'spec', dir: 'desc' },
+  'party-desc': { column: 'party', dir: 'desc' },
+  'party-asc': { column: 'party', dir: 'asc' },
+  'rd-asc': { column: 'rd', dir: 'asc' },
+  'rd-desc': { column: 'rd', dir: 'desc' },
+};
+
+export function sharedSortState(sort: SharedSort): SharedSortState | null {
+  return SHARED_SORT_STATE[sort] ?? null;
+}
+
+/** First-click default: name/spec/RD ascending; party/votes/date descending (biggest/newest first). */
+const SHARED_DEFAULT_DIR: Record<SharedSortColumn, SortDir> = {
+  name: 'asc',
+  spec: 'asc',
+  party: 'desc',
+  votes: 'desc',
+  rd: 'asc',
+  date: 'desc',
+};
+
+const SHARED_SORT_BY_COLUMN: Record<SharedSortColumn, [SharedSort, SharedSort]> = {
+  name: ['name-asc', 'name-desc'],
+  spec: ['spec-asc', 'spec-desc'],
+  party: ['party-desc', 'party-asc'],
+  votes: ['most-upvoted', 'least-upvoted'],
+  rd: ['rd-asc', 'rd-desc'],
+  date: ['newest', 'oldest'],
+};
+
+/** Clicking a column header: first click picks its natural direction, next click flips asc ↔ desc. */
+export function nextSharedSort(column: SharedSortColumn, current: SharedSort): SharedSort {
+  const state = sharedSortState(current);
+  const [defaultId, altId] = SHARED_SORT_BY_COLUMN[column];
+  if (state && state.column === column) {
+    const nextDir = toggleSortDir(state.dir);
+    return nextDir === SHARED_DEFAULT_DIR[column] ? defaultId : altId;
+  }
+  return defaultId;
+}
+
+export interface SharedSortVotes {
+  net: number;
+  up: number;
+  total: number;
+}
+
+export interface SharedSortValues {
+  name: string;
+  spec: string;
+  submitter: string;
+  party: number;
+  votes: SharedSortVotes;
+  rd: number | null;
+  date: string;
+}
+
+const ZERO_SORT_VOTES: SharedSortVotes = { net: 0, up: 0, total: 0 };
+
+function compareSortText(a: string, b: string): number {
+  return a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
+}
+
+function compareVoteKeysAsc(
   a: { net: number; up: number; total: number },
   b: { net: number; up: number; total: number },
 ): number {
-  return (b.net - a.net) || (b.up - a.up) || (b.total - a.total);
+  return (a.net - b.net) || (a.up - b.up) || (a.total - b.total);
 }
 
-/** Default keeps curated shard order; "most-upvoted" sorts by net, up, total, then date desc. */
+export function sharedRecordSortValues(
+  rec: SharedBuildRecord,
+  liveVotes: AtlasVoteMap | Record<string, AtlasVoteEntry> = {},
+): SharedSortValues {
+  const vote = mergeVoteForRecord(rec, liveVoteForShared(liveVotes, rec));
+  const totals = vote ? voteTotals(vote) : ZERO_SORT_VOTES;
+  return {
+    name: rec.name || rec.buildName || '',
+    spec: sharedSpecLabel(rec),
+    submitter: rec.author || rec.credit || '',
+    party: sharedCreatureCount(rec),
+    votes: { net: totals.net, up: totals.up, total: totals.total },
+    rd: typeof rec.rd === 'number' && Number.isFinite(rec.rd) ? rec.rd : null,
+    date: rec.approvedAt || rec.reviewedAt || '',
+  };
+}
+
+function pendingPartyCountForSort(item: PendingSubmission): number {
+  const preview = item.preview;
+  const raw = preview?.partyCount;
+  if (typeof raw === 'number' && Number.isFinite(raw)) return Math.max(0, Math.min(6, Math.round(raw)));
+  return (preview?.party ?? []).filter((slot) => !!slot?.creatureId).length;
+}
+
+function pendingSpecForSort(item: PendingSubmission, index?: DataIndexes): string {
+  if (index) return pendingSpecDisplay(item, index).name;
+  const preview = item.preview;
+  return preview?.specName?.trim() || preview?.specializationId?.trim() || 'Any specialization';
+}
+
+export function pendingSortValues(item: PendingSubmission, index?: DataIndexes): SharedSortValues {
+  const vote = pendingVoteView(item);
+  const totals = vote ? voteTotals(vote) : ZERO_SORT_VOTES;
+  const rd = pendingRd(item);
+  return {
+    name: pendingDisplayTitle(item),
+    spec: pendingSpecForSort(item, index),
+    submitter: pendingCredit(item),
+    party: pendingPartyCountForSort(item),
+    votes: { net: totals.net, up: totals.up, total: totals.total },
+    rd: rd != null && Number.isFinite(rd) ? rd : null,
+    date: item.createdAt || item.updatedAt || '',
+  };
+}
+
+/**
+ * Compare two sortable Shared rows. Returns 0 for the curated ("default") order.
+ * Realm Depth always puts unknown depths last in both directions; other ties fall back
+ * to stable, direction-independent tie-breakers.
+ */
+export function compareSharedSortValues(a: SharedSortValues, b: SharedSortValues, sort: SharedSort): number {
+  const state = sharedSortState(sort);
+  if (!state) return 0;
+  const { column, dir } = state;
+  if (column === 'rd') {
+    const aMissing = a.rd == null || !Number.isFinite(a.rd);
+    const bMissing = b.rd == null || !Number.isFinite(b.rd);
+    if (aMissing && bMissing) return compareSortText(a.name, b.name) || compareSortText(a.spec, b.spec);
+    if (aMissing) return 1;
+    if (bMissing) return -1;
+    const diff = (a.rd as number) - (b.rd as number);
+    if (diff !== 0) return dir === 'desc' ? -diff : diff;
+    return compareSortText(a.name, b.name);
+  }
+  let primary = 0;
+  switch (column) {
+    case 'name': primary = compareSortText(a.name, b.name); break;
+    case 'spec': primary = compareSortText(a.spec, b.spec); break;
+    case 'party': primary = a.party - b.party; break;
+    case 'votes': primary = compareVoteKeysAsc(a.votes, b.votes); break;
+    case 'date': primary = (a.date || '').localeCompare(b.date || ''); break;
+  }
+  if (primary !== 0) return dir === 'desc' ? -primary : primary;
+  if (column === 'votes' || column === 'name') {
+    const byDate = (b.date || '').localeCompare(a.date || '');
+    if (byDate !== 0) return byDate;
+  }
+  return compareSortText(a.name, b.name)
+    || compareSortText(a.spec, b.spec)
+    || compareSortText(a.submitter, b.submitter);
+}
+
+/** Default keeps curated shard order; every other sort is bidirectional and deterministic. */
 export function sortSharedRecords(
   records: readonly SharedBuildRecord[],
   sort: SharedSort,
   liveVotes: AtlasVoteMap | Record<string, AtlasVoteEntry> = {},
 ): SharedBuildRecord[] {
-  if (sort !== 'most-upvoted') return [...records];
+  if (sort === 'default') return [...records];
   return records
-    .map((rec, index) => {
-      const vote = mergeVoteForRecord(rec, liveVoteForShared(liveVotes, rec));
-      return {
-        rec,
-        index,
-        vote: vote ? voteTotals(vote) : { net: 0, up: 0, total: 0 },
-        date: rec.approvedAt || rec.reviewedAt || '',
-      };
-    })
-    .sort((a, b) => compareVoteKeys(a.vote, b.vote)
-      || b.date.localeCompare(a.date)
-      || (a.index - b.index))
+    .map((rec, index) => ({ rec, index, values: sharedRecordSortValues(rec, liveVotes) }))
+    .sort((a, b) => compareSharedSortValues(a.values, b.values, sort) || (a.index - b.index))
     .map((entry) => entry.rec);
 }
 
-/** Default keeps backend order (newest first); "most-upvoted" sorts pending rows by net too. */
+/** Default keeps backend order (newest first); every other sort is bidirectional and deterministic. */
 export function sortPendingItems(
   items: readonly PendingSubmission[],
   sort: SharedSort,
+  index?: DataIndexes,
 ): PendingSubmission[] {
-  if (sort !== 'most-upvoted') return [...items];
+  if (sort === 'default') return [...items];
   return items
-    .map((item, index) => {
-      const vote = pendingVoteView(item);
-      return {
-        item,
-        index,
-        vote: vote ? voteTotals(vote) : { net: 0, up: 0, total: 0 },
-        date: item.createdAt || '',
-      };
-    })
-    .sort((a, b) => compareVoteKeys(a.vote, b.vote)
-      || b.date.localeCompare(a.date)
-      || (a.index - b.index))
+    .map((item, order) => ({ item, order, values: pendingSortValues(item, index) }))
+    .sort((a, b) => compareSharedSortValues(a.values, b.values, sort) || (a.order - b.order))
     .map((entry) => entry.item);
 }
 

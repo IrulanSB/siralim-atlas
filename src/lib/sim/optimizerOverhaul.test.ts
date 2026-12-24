@@ -95,7 +95,7 @@ describe('optimizer overhaul: dual benchmark, scoring, coverage', () => {
     expect(res.best.benchmarks.dummy.options.level).toBe(100);
     expect(res.best.benchmarks.enemy.options.horizon).toBe(5);
     expect(res.best.benchmarks.enemy.options.scenario).toBe('custom');
-    expect(res.enemyBenchmarkDefinition.creatures.length).toBe(3);
+    expect(res.enemyBenchmarkDefinition.creatures.length).toBe(6);
     for (const enemy of res.enemyBenchmarkDefinition.creatures) {
       expect(data.creatures.some((c) => c.id === enemy.creatureId && !!c.baseStats)).toBe(true);
       expect(enemy.spellId && index.spellById.has(enemy.spellId)).toBe(true);
@@ -103,18 +103,19 @@ describe('optimizer overhaul: dual benchmark, scoring, coverage', () => {
     // Breakdown: explicit weights x quality; objective = sum; score = objective + fusion policy preference.
     const components = res.best.scoreBreakdown;
     expect(components.map((c) => c.key)).toEqual([
-      'dummy.damage', 'dummy.ttk', 'dummy.speed', 'enemy.survival', 'enemy.control', 'enemy.reliability', 'acquisition',
+      'dummy.damage', 'dummy.ttk', 'dummy.speed', 'enemy.survival', 'enemy.control', 'enemy.reliability', 'enemy.worstSurvival', 'acquisition',
     ]);
     expect(components.some((c) => /coverage/i.test(`${c.key} ${c.label}`))).toBe(false);
     expect(components.every((c) => Number.isFinite(c.weight) && Number.isFinite(c.quality) && Number.isFinite(c.contribution))).toBe(true);
     const sum = components.reduce((s, c) => s + c.contribution, 0);
     expect(res.best.metrics.objectiveScore).toBeCloseTo(sum, 5);
     expect(res.best.score).toBeGreaterThan(res.best.metrics.objectiveScore ?? 0);
-    // Strong default fusion preference: +0.75 per fused slot and +0.25 per preserved existing pair.
+    // Small default fusion tie-break: +0.05 per fused slot and +0.02 per preserved existing pair.
     const expectedBonus = FUSION_POLICY_COEFFICIENTS.preferPerFusedSlot
       + FUSION_POLICY_COEFFICIENTS.preferPerPreservedExistingPair;
     expect(res.best.score - (res.best.metrics.objectiveScore ?? 0)).toBeCloseTo(expectedBonus, 5);
-    expect(expectedBonus).toBeGreaterThanOrEqual(0.5);
+    expect(expectedBonus).toBeGreaterThan(0);
+    expect(expectedBonus).toBeLessThanOrEqual(0.15);
     // Coverage is separate clause-level counts and never scored.
     const cov = res.best.coverageTiers;
     expect(cov.exact + cov.approx + cov.unmodeled).toBeGreaterThan(0);

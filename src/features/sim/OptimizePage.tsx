@@ -1,14 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, ChevronUp, FlaskConical, Info, Pencil, Play, RotateCcw, Square,
+  AlertTriangle, ArrowLeft, CheckCircle2, ChevronUp, FlaskConical, Info, Pencil, Play, RotateCcw, Square, X,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds } from '../../lib/store';
 import { subscribeOptimizerDataCleared, useOptimizeJobs } from '../../lib/optimizeJobs';
 import type { OptimizeJob } from '../../lib/optimizeJobsCore';
-import { loadSimOptions } from '../../lib/sim/settings';
-import { ARCHETYPE_IDS, archetypeCreatureIds, resolveCandidatePool, type CandidateMode } from '../../lib/sim/candidatePools';
+import { isLegacyDefaultSimOptions, loadSimOptions } from '../../lib/sim/settings';
+import {
+  ARCHETYPE_DEFS, ARCHETYPE_IDS, CLASS_NAMES, ORIGIN_IDS, archetypeCreatureIds,
+  candidateModeIncludesCustom, encodeCandidatePoolMode, parseCandidatePoolMode, resolveCandidatePool,
+  type CandidateMode, type CandidatePoolSelection, type OriginId,
+} from '../../lib/sim/candidatePools';
+import { resolveDefaultSimOptions } from '../../lib/sim/defaults';
 import { STAGE_META, STAGE_PRESET_IDS, isStagePresetId } from '../../lib/stagePresets';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
 import {
@@ -28,7 +33,7 @@ import {
   resetOptimizeConfig, saveOptimizeConfig, saveOptimizeResultState,
   type PersistedOptimizeSnapshot,
 } from '../../lib/optimizeStore';
-import type { Build, StagePresetId } from '../../lib/types';
+import type { AppData, Build, StagePresetId } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { isStageOptimizeRouteState } from '../upgrade/upgradeLinks';
 import { SimSettingsPanel } from '../sim/SimSettingsPanel';
@@ -38,13 +43,20 @@ import { Accordion, EmptyDiorama } from '../../components/obsidian';
 import { ReplayModal } from './replay';
 import { OptimizeLiveStage } from './optimize/OptimizeLiveStage';
 import { OptimizeResultPanel } from './optimize/OptimizeResultPanel';
+import { OPTIMIZE_JOB_TOAST_SLOT_ID } from './optimize/OptimizeJobsStrip';
 import { InfoTip } from '../../components/InfoTip';
 import {
-  ALL_MOVES_OFF, ALL_MOVES_ON, GOAL_DEFS, GOAL_PRESETS, LOCK_KEYS, MAX_RD,
-  advancedSummary, enabledMoveCount, goalPresetLabel, goalWeightEntries,
+  ALL_MOVES_OFF, ALL_MOVES_ON, GOAL_DEFS, LOCK_KEYS, MAX_RD,
+  advancedSummary, enabledMoveCount, goalWeightEntries,
   isV2Result, mergeRestoredConfig, normName, normalizeConstraints, normalizeLocks,
   optimizeConfigKey, readGearPolicyRouteState, requestSignature,
 } from './optimize/optimizeConfig';
+import {
+  applyPresetSimOverrides, normalizePresetId, presetDisplayLabel, presetUiDef, presetUiDefs,
+} from './optimize/optimizePresetUi';
+import {
+  loadTheatreSpeed, normalizeTheatreSpeed, saveTheatreSpeed, useTheatrePacing,
+} from './optimize/theatrePacing';
 import {
   fmtInt, fmtPct, fmtScore, fusionPolicyLabel, gearCapsSummary, replayBenchmarkSpec, replayCacheKey,
   replayOptionsFor, type ReplayBenchmark, type ResultSnapshot,
@@ -102,6 +114,23 @@ function pickActiveJob(live: OptimizeJob[]): OptimizeJob | null {
     ?? null;
 }
 
+/**
+ * Load the per-build override (falling back to Settings global defaults) and resolve the
+ * simulation snapshot against v4.2 defaults: legacy default-shaped snapshots are treated as
+ * "never customized" (fresh Settings defaults), while explicit choices keep their scenario/
+ * settings and get the party acquisition-depth floor + real library scenario default.
+ */
+function loadResolvedOptimizeConfig(build: Build, data: AppData): OptimizeConfig {
+  const stored = loadOptimizeConfig(build.id);
+  const base = defaultOptimizeConfig(loadSimOptions(), build, data);
+  const merged = mergeRestoredConfig(base, stored);
+  const rawSim = stored?.sim;
+  if (!rawSim || isLegacyDefaultSimOptions(rawSim)) {
+    return { ...merged, sim: JSON.parse(JSON.stringify(base.sim)) as SimOptions };
+  }
+  return { ...merged, sim: resolveDefaultSimOptions(merged.sim, build, data) };
+}
+
 export function OptimizePage() {
   const { id } = useParams<{ id: string }>();
   const build = useBuild(id);
@@ -110,6 +139,7 @@ export function OptimizePage() {
     return (
       <div className="optimize-page">
         <div className="sim-page">
+          <div id={OPTIMIZE_JOB_TOAST_SLOT_ID} className="opt-job-toast-slot" />
           <EmptyState
             icon={<FlaskConical size={20} />}
             title="Build not found"
@@ -133,19 +163,19 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const { jobs, startJob, resumeJob, cancelJob, dismissBuildTerminal } = useOptimizeJobs();
   const reducedMotion = usePrefersReducedMotion();
 
-  const initialConfig = useMemo(() => {
-    const base = defaultOptimizeConfig(loadSimOptions(), build, data);
-    return mergeRestoredConfig(base, loadOptimizeConfig(build.id));
-  }, [build.id, data]);
+  const initialConfig = useMemo(() => loadResolvedOptimizeConfig(build, data), [build, data]);
   const initialPersisted = useMemo(() => loadOptimizeResultState(build.id), [build.id]);
 
+  const initialPreset = useMemo(() => normalizePresetId(initialConfig.preset), [initialConfig.preset]);
+  const presets = presetUiDefs();
   const [sim, setSim] = useState<SimOptions>(() => JSON.parse(JSON.stringify(initialConfig.sim)) as SimOptions);
   const [goals, setGoals] = useState<OptimizerGoalWeights>(() => ({ ...initialConfig.goals }));
-  const [preset, setPreset] = useState(initialConfig.preset);
-  const [weightsOpen, setWeightsOpen] = useState(initialConfig.preset === 'custom');
+  const [preset, setPreset] = useState(initialPreset);
+  const activePreset = presetUiDef(preset);
+  const [weightsOpen, setWeightsOpen] = useState(initialPreset === 'custom');
   const [moves, setMoves] = useState<Record<OptimizerMove, boolean>>(() => {
-    const out = { ...ALL_MOVES_ON };
-    for (const m of OPTIMIZER_MOVES) out[m.id] = initialConfig.moves[m.id] !== false;
+    const out = { ...ALL_MOVES_OFF };
+    for (const m of OPTIMIZER_MOVES) out[m.id] = initialConfig.moves[m.id] === true;
     return out;
   });
   const [fusionPolicy, setFusionPolicy] = useState<FusionPolicy>(initialConfig.fusionPolicy);
@@ -167,6 +197,17 @@ function OptimizeWorkspace({ build }: { build: Build }) {
 
   const [poolOpen, setPoolOpen] = useState(false);
   const [poolTab, setPoolTab] = useState<'pool' | 'constraints' | 'locks'>('pool');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [theatreSpeed, setTheatreSpeedState] = useState<number>(() => loadTheatreSpeed());
+  const [theatrePaused, setTheatrePaused] = useState(false);
+  const [theatreJobId, setTheatreJobId] = useState<string | null>(null);
+  const advancedRef = useRef<HTMLDetailsElement | null>(null);
+  const configScrollRef = useRef<HTMLDivElement | null>(null);
+  const setTheatreSpeed = (value: number) => {
+    const next = normalizeTheatreSpeed(value);
+    setTheatreSpeedState(next);
+    saveTheatreSpeed(next);
+  };
   const [isStackedViewport, setIsStackedViewport] = useState<boolean>(() => (
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(max-width: 680px)').matches
@@ -214,6 +255,27 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const pausedForBuild = activeJobForBuild?.status === 'paused';
   const queuedForBuild = activeJobForBuild?.status === 'queued';
   const progress = activeJobForBuild?.progress ?? null;
+
+  // Remember which job the theatre is presenting (kept after completion so buffered
+  // real progress phases can finish playing at a readable pace).
+  useEffect(() => {
+    if (activeJobForBuild?.id) setTheatreJobId(activeJobForBuild.id);
+  }, [activeJobForBuild?.id]);
+  const theatreJob = useMemo(
+    () => (theatreJobId ? jobs.find((j) => j.id === theatreJobId) ?? null : null),
+    [jobs, theatreJobId],
+  );
+  const pacingJobId = activeJobForBuild?.id ?? theatreJob?.id ?? null;
+  useEffect(() => { setTheatrePaused(false); }, [pacingJobId]);
+  const pacing = useTheatrePacing({
+    jobId: pacingJobId,
+    status: activeJobForBuild?.status ?? theatreJob?.status ?? null,
+    live: activeJobForBuild != null,
+    progress: activeJobForBuild?.progress ?? theatreJob?.progress ?? null,
+    speed: theatreSpeed,
+    enabled: !reducedMotion,
+    paused: theatrePaused,
+  });
 
   const seenTerminalRef = useRef<Set<string> | null>(null);
   if (seenTerminalRef.current === null) {
@@ -270,6 +332,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     setSelected(null);
     setPins(new Set());
     setError(null);
+    setTheatreJobId(null);
     setNotice('Optimizer results cleared.');
   }), []);
 
@@ -513,7 +576,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     partnerPoolScope,
     locks: normalizeLocks(locks),
     candidateMode,
-    customPoolIds: candidateMode === 'custom' ? [...customPoolIds] : [],
+    customPoolIds: candidateModeIncludesCustom(candidateMode) ? [...customPoolIds] : [],
     requiredCreatureNames: [...constraints.requiredCreatures],
     bannedCreatureNames: [...constraints.bannedCreatures],
     requiredTraitNames: [...constraints.requiredTraits],
@@ -528,20 +591,29 @@ function OptimizeWorkspace({ build }: { build: Build }) {
   const stale = snapshot != null && snapshot.requestKey !== currentRequestKey;
 
   const applyPreset = (pid: string) => {
-    const p = GOAL_PRESETS.find((x) => x.id === pid);
+    const p = presetUiDef(pid);
     if (!p) return;
     setPreset(pid);
     setGoals(normalizeGoals(p.weights));
     setSoftCost(p.softCost);
     setHardRdEnabled(p.hardRd);
-    if (p.hardRd) setHardRd(240);
+    if (p.hardRd) setHardRd(p.hardRdValue ?? 240);
+    // Preset objective is part of the preset contract: no-loss/survival presets set
+    // their objective; everything else resets objective to clear (never leave a stale
+    // No-loss mode from a previous preset selected).
+    const simPatch: Partial<SimOptions> = {
+      ...(p.simPatch ?? {}),
+      objective: p.objective ?? 'clear',
+      ...(p.objective === 'survival' ? { survivalTurns: p.survivalTurns ?? 5 } : {}),
+    };
+    setSim((prev) => applyPresetSimOverrides(prev, { ...p, simPatch }));
     setWeightsOpen(false);
   };
 
   const markPresetCustomIfMismatch = (nextSoft: boolean, nextHard: boolean, nextRd: number) => {
-    const p = GOAL_PRESETS.find((x) => x.id === preset);
+    const p = activePreset;
     if (!p) return;
-    const rdMismatch = p.hardRd && Math.round(nextRd) !== 240;
+    const rdMismatch = p.hardRd && Math.round(nextRd) !== (p.hardRdValue ?? 240);
     if (nextSoft !== p.softCost || nextHard !== p.hardRd || (nextHard && rdMismatch)) setPreset('custom');
   };
   const onSoftCostChange = (checked: boolean) => {
@@ -560,8 +632,51 @@ function OptimizeWorkspace({ build }: { build: Build }) {
 
   const setAllMoves = (on: boolean) => setMoves(on ? { ...ALL_MOVES_ON } : { ...ALL_MOVES_OFF });
 
+  const poolSelection = useMemo(() => parseCandidatePoolMode(candidateMode), [candidateMode]);
+  const updatePoolSelection = (patch: Partial<CandidatePoolSelection>) => {
+    const next: CandidatePoolSelection = {
+      modes: patch.modes ?? poolSelection.modes,
+      classes: patch.classes ?? poolSelection.classes,
+      families: patch.families ?? poolSelection.families,
+      origins: patch.origins ?? poolSelection.origins,
+    };
+    setCandidateMode(encodeCandidatePoolMode(next));
+  };
+  const togglePoolMode = (mode: CandidateMode) => {
+    if (mode === 'all') {
+      updatePoolSelection({ modes: ['all'] });
+      return;
+    }
+    const current = poolSelection.modes.filter((m) => m !== 'all');
+    const has = current.includes(mode);
+    const nextModes = has ? current.filter((m) => m !== mode) : [...current, mode];
+    if (nextModes.length === 0) {
+      updatePoolSelection({ modes: ['all'] });
+      return;
+    }
+    if (mode === 'custom' && !has && customPoolIds.length === 0) {
+      const ids = buildCreaturePoolIds(build, index);
+      if (ids.length > 0) setCustomPoolIds(ids);
+    }
+    updatePoolSelection({ modes: nextModes });
+  };
+  const togglePoolClassFilter = (klass: string) => {
+    const has = poolSelection.classes.includes(klass);
+    updatePoolSelection({ classes: has ? poolSelection.classes.filter((k) => k !== klass) : [...poolSelection.classes, klass] });
+  };
+  const togglePoolOriginFilter = (origin: OriginId) => {
+    const has = poolSelection.origins.includes(origin);
+    updatePoolSelection({ origins: has ? poolSelection.origins.filter((o) => o !== origin) : [...poolSelection.origins, origin] });
+  };
+  const hasPoolFilters = poolSelection.classes.length > 0 || poolSelection.families.length > 0 || poolSelection.origins.length > 0;
+  const clearPoolFilters = () => updatePoolSelection({ classes: [], families: [], origins: [] });
+  const resetPoolSelection = () => {
+    setCandidateMode('all');
+    setCustomPoolIds([]);
+  };
+
   const handleModeChange = (next: CandidateMode) => {
-    if (next === 'custom' && customPoolIds.length === 0) {
+    if (candidateModeIncludesCustom(next) && customPoolIds.length === 0) {
       const ids = buildCreaturePoolIds(build, index);
       if (ids.length > 0) setCustomPoolIds(ids);
     }
@@ -573,13 +688,43 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     setPoolOpen(true);
   };
 
+  const revealAdvancedSetup = () => {
+    const el = advancedRef.current;
+    if (!el) return;
+    if (isStackedViewport) {
+      try { el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' }); } catch { el.scrollIntoView(); }
+      return;
+    }
+    const scroller = configScrollRef.current;
+    if (!scroller) {
+      try { el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'nearest' }); } catch { el.scrollIntoView(); }
+      return;
+    }
+    const top = Math.max(0, el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 4);
+    try {
+      scroller.scrollTo({ top, behavior: reducedMotion ? 'auto' : 'smooth' });
+    } catch {
+      scroller.scrollTop = top;
+    }
+  };
+  const openAdvancedSetup = () => {
+    const el = advancedRef.current;
+    if (el && !el.open) el.open = true;
+    setAdvancedOpen(true);
+    window.requestAnimationFrame(() => revealAdvancedSetup());
+  };
+  const onAdvancedToggle = (event: SyntheticEvent<HTMLDetailsElement>) => {
+    const open = event.currentTarget.open;
+    setAdvancedOpen(open);
+    if (open) window.requestAnimationFrame(() => revealAdvancedSetup());
+  };
+
   /* ---------------------------------------------------------------------- */
   /* Reset config (returns to Settings global defaults; per-build override cleared) */
   /* ---------------------------------------------------------------------- */
   const handleResetConfig = () => {
     resetOptimizeConfig(build.id);
-    const base = defaultOptimizeConfig(loadSimOptions(), build, data);
-    const restored = mergeRestoredConfig(base, loadOptimizeConfig(build.id));
+    const restored = loadResolvedOptimizeConfig(build, data);
     const nextConstraints = {
       ...restored.constraints,
       maxAcquisitionCost: restored.maxCostEnabled ? Math.max(0, Math.round(Number(restored.maxCost) || 0)) : null,
@@ -589,9 +734,10 @@ function OptimizeWorkspace({ build }: { build: Build }) {
       skipSaveKeyRef.current = nextKey;
       setSim(JSON.parse(JSON.stringify(restored.sim)) as SimOptions);
       setGoals({ ...restored.goals });
-      setPreset(restored.preset);
-      setWeightsOpen(restored.preset === 'custom');
-      setMoves({ ...ALL_MOVES_ON, ...restored.moves } as Record<OptimizerMove, boolean>);
+      const restoredPreset = normalizePresetId(restored.preset);
+      setPreset(restoredPreset);
+      setWeightsOpen(restoredPreset === 'custom');
+      setMoves({ ...ALL_MOVES_OFF, ...restored.moves } as Record<OptimizerMove, boolean>);
       setFusionPolicy(restored.fusionPolicy);
       setGearPolicy(restored.gearPolicy);
       setPartnerPoolScope(restored.partnerPoolScope);
@@ -622,6 +768,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     setSnapshot(null);
     setSelected(null);
     setPins(new Set());
+    setTheatreJobId(null);
     setNotice('Cleared saved optimizer results and pins for this build.');
   };
 
@@ -632,7 +779,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     if (activeJobForBuild || !canRun) return;
     const req = makeRequest();
     const reqKey = requestSignature(req);
-    const presetLabel = goalPresetLabel(preset);
+    const runPresetLabel = preset === 'custom' ? 'Custom weights' : (activePreset?.label ?? presetDisplayLabel(preset));
     const movesSummary = OPTIMIZER_MOVES.filter((m) => req.moves[m.id]).map((m) => m.label).join(', ') || 'none';
     const poolLabel = livePool.poolLabel;
 
@@ -645,10 +792,11 @@ function OptimizeWorkspace({ build }: { build: Build }) {
       requestKey: reqKey,
       request: req,
       fusionPolicy: req.fusionPolicy ?? 'prefer',
-      presetLabel,
+      presetLabel: runPresetLabel,
       movesSummary,
       poolLabel,
     });
+    if (started.job?.id) setTheatreJobId(started.job.id);
     if (started.deduped) {
       setNotice(started.job.status === 'running' || started.job.status === 'paused'
         ? 'This optimizer run is already active.'
@@ -804,11 +952,13 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     ? (selected && (selected === snap.result.best || snap.result.alternatives.includes(selected)) ? selected : snap.result.best)
     : null;
   const pct = Math.max(0, Math.min(100, Math.round(progress?.pct ?? 0)));
-  const progressPhase = pausedForBuild
+  const rawProgressPhase = pausedForBuild
     ? 'Paused'
     : queuedForBuild
       ? 'Queued'
       : progress?.phase ?? 'Starting worker';
+  // Variant workers may emit Done before merge; only the terminal job status is Done.
+  const progressPhase = running && rawProgressPhase.trim() === 'Done' ? 'Merging variant results' : rawProgressPhase;
   const workerLoading = running && (!progress || progress.phase === 'Starting worker');
   const activeJobVisible = activeJobForBuild != null;
   const orbNote = pausedForBuild
@@ -818,7 +968,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
       : workerLoading
         ? 'Loading simulator data in background workers (first run only).'
         : 'Runs continue while you navigate. Cancel any time.';
-  const presetLabel = goalPresetLabel(preset);
+  const presetLabel = preset === 'custom' ? 'Custom weights' : (activePreset?.label ?? presetDisplayLabel(preset));
   const weightEntries = goalWeightEntries(goals);
   const gearPolicyDef = GEAR_POLICIES.find((p) => p.id === gearPolicy);
   const partnerPoolDef = PARTNER_POOL_SCOPES.find((p) => p.id === partnerPoolScope);
@@ -845,16 +995,29 @@ function OptimizeWorkspace({ build }: { build: Build }) {
     partnerLabel: partnerScopeLabel,
     fuseLabel: fusionPolicyLabel(fusionPolicy),
   });
-  const liveStageRequest = activeJobForBuild?.request ?? snap?.request ?? null;
-  const liveStageResult = snap?.result ?? null;
+  const liveStageRequest = activeJobForBuild?.request ?? theatreJob?.request ?? snap?.request ?? null;
+  const liveStageResult = snap?.result ?? theatreJob?.result ?? null;
   const liveStageBuild = liveStageRequest?.build ?? build;
   const liveStageDetail = pausedForBuild
     ? 'Interrupted by reload — resume or cancel.'
     : queuedForBuild
       ? 'Waiting for the active optimizer job to finish.'
       : progress?.detail;
-  const doneStageOpen = !activeJobVisible && !!snap && stageOpen;
-  const showReplayStrip = !activeJobVisible && !!snap && !stageOpen;
+  // Paced presentation of real observed phases (see theatrePacing.ts). Active jobs
+  // always show at least the latest real frame; buffered phases only hold briefly on
+  // fast runs so the theatre is readable without delaying results. The "pendingDone"
+  // case bridges the render between the job turning terminal and the snapshot state
+  // landing so the live panel never unmounts/remounts mid-playback.
+  const pendingDonePlayback = !activeJobVisible && !snap && theatreJob?.status === 'done';
+  const playbackHolding = !activeJobVisible && (pacing.finishing || pendingDonePlayback);
+  const showLivePanel = activeJobVisible || playbackHolding;
+  const stageFrame = showLivePanel ? pacing.frame : null;
+  const stagePhase = stageFrame?.phase ?? (playbackHolding ? (progressPhase ?? 'Done') : progressPhase);
+  const stagePct = stageFrame ? Math.max(0, Math.min(100, Math.round(stageFrame.pct))) : pct;
+  const stageDetail = stageFrame?.detail ?? liveStageDetail;
+  const stageRunning = activeJobVisible && running;
+  const doneStageOpen = !showLivePanel && !!snap && stageOpen;
+  const showReplayStrip = !showLivePanel && !!snap && !stageOpen;
   const bestOutcome = snap
     ? {
         rank: snap.result.best.rank,
@@ -902,8 +1065,19 @@ function OptimizeWorkspace({ build }: { build: Build }) {
               </span>
             </div>
           )}
-          {runBlockReason && !activeJobForBuild && <span className="opt-run-hint" role="note">{runBlockReason}</span>}
+          {runBlockReason && !activeJobForBuild && (
+            <span className="opt-run-hint" role="note">
+              {runBlockReason}
+              {allowedSpecsEmpty && (
+                <button type="button" className="link-btn opt-run-hint-link" onClick={openAdvancedSetup}>
+                  Open Advanced setup
+                </button>
+              )}
+            </span>
+          )}
         </div>
+
+        <div id={OPTIMIZE_JOB_TOAST_SLOT_ID} className="opt-job-toast-slot" />
 
         {hasMobileSwitch && (
           <div className="opt-mobile-switch" role="tablist" aria-label="Optimizer view">
@@ -928,31 +1102,36 @@ function OptimizeWorkspace({ build }: { build: Build }) {
           </div>
         )}
 
-        {(activeJobVisible || snap) && (
+        {(activeJobVisible || snap || showLivePanel) && (
           <div className="opt-stage-slot" ref={liveRef} hidden={theatreHiddenOnPhone}>
-            {activeJobVisible ? (
+            {showLivePanel ? (
               <section className="opt-progress opt-orb-panel opt-live-panel" role="region" aria-label="Optimizer progress">
                 <div className="opt-live-stage">
                   <OptimizeLiveStage
-                    pct={pct}
-                    phase={progressPhase}
-                    detail={liveStageDetail}
+                    key={`live-${pacingJobId ?? 'stage'}`}
+                    pct={stagePct}
+                    phase={stagePhase}
+                    detail={stageDetail}
                     build={liveStageBuild}
                     request={liveStageRequest}
                     result={liveStageResult}
-                    running={running}
+                    running={stageRunning}
                     reducedMotion={reducedMotion}
-                    poolLabel={livePool.poolLabel}
+                    poolLabel={activeJobVisible ? livePool.poolLabel : (snap?.poolLabel ?? livePool.poolLabel)}
                     data={data}
+                    speed={theatreSpeed}
+                    onSpeedChange={setTheatreSpeed}
+                    onSkip={pacing.skip}
+                    onPauseChange={setTheatrePaused}
                   />
                 </div>
                 <div className="opt-orb-body">
                   <div className="opt-orb-head">
-                    <span className="obs-kicker">Live stage · {presetLabel}</span>
-                    <span className="opt-orb-pct">{pausedForBuild ? 'Paused' : queuedForBuild ? 'Queued' : `${pct}%`}</span>
+                    <span className="obs-kicker">{activeJobVisible ? `Live stage · ${presetLabel}` : `Stage playback · ${presetLabel}`}</span>
+                    <span className="opt-orb-pct">{activeJobVisible ? (pausedForBuild ? 'Paused' : queuedForBuild ? 'Queued' : `${stagePct}%`) : `${stagePct}%`}</span>
                   </div>
                   <p className="opt-progress-phase" role="status" aria-live="polite">
-                    <strong>{progressPhase}</strong>{progress?.detail ? ` — ${progress.detail}` : ''}
+                    <strong>{stagePhase}</strong>{stageDetail ? ` — ${stageDetail}` : ''}
                   </p>
                   <div
                     className="coverage-bar opt-orb-bar"
@@ -960,24 +1139,43 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                     aria-label="Optimization progress"
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    aria-valuenow={pct}
-                    aria-valuetext={`${progressPhase} — ${pct}%`}
+                    aria-valuenow={stagePct}
+                    aria-valuetext={`${stagePhase} — ${stagePct}%`}
                   >
-                    <span style={{ width: `${pct}%` }} />
+                    <span style={{ width: `${stagePct}%` }} />
                   </div>
                   <p className="sim-panel-note opt-orb-note">
-                    {orbNote}
-                    {snap ? ' Previous results stay below until this run finishes.' : ''}
+                    {activeJobVisible ? (
+                      <>
+                        {pacing.buffered ? `Pacing observed phases at ${theatreSpeed}× — optimizer keeps running in the background. ` : ''}
+                        {orbNote}
+                        {snap ? ' Previous results stay below until this run finishes.' : ''}
+                      </>
+                    ) : snap ? (
+                      <>
+                        Playing back observed optimizer phases at {theatreSpeed}×. Results are already ready below.
+                        {pacing.buffered ? ` ${Math.max(0, pacing.total - 1 - pacing.index)} phase${pacing.total - 1 - pacing.index === 1 ? '' : 's'} left.` : ''}
+                      </>
+                    ) : (
+                      <>Finalizing results at {theatreSpeed}× playback…</>
+                    )}
                   </p>
                   <div className="opt-progress-actions">
-                    {pausedForBuild && (
+                    {activeJobVisible && pausedForBuild && (
                       <button type="button" className="btn btn-sm btn-primary" onClick={resume}>
                         <Play size={12} aria-hidden="true" /> Resume
                       </button>
                     )}
-                    <button type="button" className="btn btn-sm btn-danger" onClick={cancel}>
-                      <Square size={12} aria-hidden="true" /> {queuedForBuild ? 'Cancel queued' : pausedForBuild ? 'Cancel paused' : 'Cancel search'}
-                    </button>
+                    {activeJobVisible && (
+                      <button type="button" className="btn btn-sm btn-danger" onClick={cancel}>
+                        <Square size={12} aria-hidden="true" /> {queuedForBuild ? 'Cancel queued' : pausedForBuild ? 'Cancel paused' : 'Cancel search'}
+                      </button>
+                    )}
+                    {(!activeJobVisible || pacing.buffered || pacing.finishing) && (
+                      <button type="button" className="btn btn-sm" onClick={pacing.skip}>
+                        Skip to results
+                      </button>
+                    )}
                   </div>
                 </div>
               </section>
@@ -995,6 +1193,8 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                     reducedMotion={reducedMotion}
                     poolLabel={snap.poolLabel ?? livePool.poolLabel}
                     data={data}
+                    speed={theatreSpeed}
+                    onSpeedChange={setTheatreSpeed}
                   />
                 </div>
                 <div className="opt-orb-body">
@@ -1050,30 +1250,59 @@ function OptimizeWorkspace({ build }: { build: Build }) {
 
         <div className={`opt-layout${running || snap ? ' has-output' : ''}`}>
           <aside className="opt-config" aria-label="Optimizer settings" hidden={configHidden}>
-            <div className="opt-config-scroll">
+            <div className="opt-config-scroll" ref={configScrollRef}>
               <section className="opt-section opt-goal-section">
                 <div className="opt-sec-head-row">
                   <h2>Goal</h2>
                   <span className="opt-sec-badge">{presetLabel}</span>
+                  <InfoTip
+                    content={activePreset
+                      ? `${activePreset.label}: ${activePreset.description}${activePreset.objectiveLabel ? ` Objective: ${activePreset.objectiveLabel}.` : ''} Weights: ${activePreset.weightSummary || 'custom'}.`
+                      : 'Custom weights for this build. Use the preset cards to reset to a strategy, or adjust weights under Scoring.'}
+                    label="About the selected goal preset"
+                    placement="bottom"
+                  />
                 </div>
-                <div className="opt-preset-row" role="group" aria-label="Goal presets">
-                  {GOAL_PRESETS.map((p) => (
-                    <button
-                      type="button"
-                      key={p.id}
-                      className={`chip${preset === p.id ? ' is-active' : ''}`}
-                      aria-pressed={preset === p.id}
-                      onClick={() => applyPreset(p.id)}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                  {preset === 'custom' && <span className="opt-custom-tag">Custom</span>}
+                <div className="opt-preset-list" role="group" aria-label="Goal presets">
+                  {presets.map((p) => {
+                    const selected = preset === p.id;
+                    return (
+                      <button
+                        type="button"
+                        key={p.id}
+                        className={`opt-preset-card${selected ? ' is-active' : ''}`}
+                        aria-pressed={selected}
+                        aria-label={`${p.label}${p.objectiveLabel ? ` (${p.objectiveLabel})` : ''}: ${p.description}${p.weightSummary ? ` Weights: ${p.weightSummary}.` : ''}`}
+                        onClick={() => applyPreset(p.id)}
+                      >
+                        <span className="opt-preset-name-row">
+                          <span className="opt-preset-name">{p.label}</span>
+                          {p.objective === 'no-loss' && <span className="opt-preset-badge">No-loss</span>}
+                          {p.objective === 'survival' && <span className="opt-preset-badge">Survive {p.survivalTurns ?? 20}</span>}
+                          {p.softCost && <span className="opt-preset-badge">Cost</span>}
+                          {p.hardRd && <span className="opt-preset-badge">Hard RD</span>}
+                          {selected && <span className="opt-preset-picked" aria-hidden="true">Selected</span>}
+                        </span>
+                        <span className="opt-preset-line">{p.optimizes}</span>
+                      </button>
+                    );
+                  })}
+                  {preset === 'custom' && (
+                    <span className="opt-custom-tag">Custom weights — edited below</span>
+                  )}
                 </div>
                 <p className="opt-goal-note">
-                  Presets set scoring weights.
+                  {activePreset
+                    ? [
+                        activePreset.objectiveLabel && activePreset.objective !== 'clear' ? activePreset.objectiveLabel : '',
+                        activePreset.sacrifices ? `Trade-off: ${activePreset.sacrifices}` : activePreset.optimizes,
+                      ].filter(Boolean).join(' · ')
+                    : 'Custom scoring weights for this build.'}
+                </p>
+                <p className="opt-goal-note opt-goal-note-sub">
+                  Presets set scoring weights and may enable cost, hard RD or an objective mode.
                   <InfoTip
-                    content="Goal presets rewrite scoring weights (and Budget enables soft cost + hard RD). Fine-tune weights and fusion policy in Scoring below."
+                    content="Goal preset cards are driven by the optimizer preset list. Selecting one rewrites the scoring weights (and any preset objective, soft-cost or hard-RD setting). Fine-tune weights and fusion policy under Scoring."
                     label="About goal presets"
                     placement="bottom"
                   />
@@ -1109,6 +1338,147 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                   </span>
                   <span className="opt-pool-gear">Gear · {gearPolicyLabel}</span>
                 </button>
+                <div className="opt-pool-quick" aria-label="Pool categories and filters">
+                  <div className="opt-pool-quick-head">
+                    <span className="opt-pool-quick-title">Categories <em>multi-select</em></span>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={resetPoolSelection}
+                      disabled={candidateMode === 'all' && customPoolIds.length === 0}
+                    >
+                      Reset pool
+                    </button>
+                  </div>
+                  <div className="opt-pool-chips" role="group" aria-label="Pool categories (multi-select)">
+                    {([
+                      ['all', 'All creatures'],
+                      ['build', 'Current build'],
+                      ['party-family', 'Party families'],
+                      ['party-class', 'Party classes'],
+                    ] as [CandidateMode, string][]).map(([id, label]) => {
+                      const active = poolSelection.modes.includes(id);
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          className={`opt-pool-chip${active ? ' is-active' : ''}`}
+                          aria-pressed={active}
+                          onClick={() => togglePoolMode(id)}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className={`opt-pool-chip${poolSelection.modes.includes('custom') ? ' is-active' : ''}`}
+                      aria-pressed={poolSelection.modes.includes('custom')}
+                      onClick={() => togglePoolMode('custom')}
+                    >
+                      Custom pool
+                    </button>
+                  </div>
+                  <div className="opt-pool-chips" role="group" aria-label="Archetype pools (multi-select)">
+                    {ARCHETYPE_DEFS.map((def) => {
+                      const mode = `theme:${def.id}` as CandidateMode;
+                      const active = poolSelection.modes.includes(mode);
+                      return (
+                        <button
+                          key={def.id}
+                          type="button"
+                          className={`opt-pool-chip${active ? ' is-active' : ''}`}
+                          aria-pressed={active}
+                          aria-label={`${def.label} — ${def.description}`}
+                          onClick={() => togglePoolMode(mode)}
+                        >
+                          {def.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="opt-pool-filter-row">
+                    <span className="opt-pool-quick-title">Class</span>
+                    <div className="opt-pool-chips" role="group" aria-label="Class filter">
+                      {CLASS_NAMES.map((klass) => {
+                        const active = poolSelection.classes.includes(klass);
+                        return (
+                          <button
+                            key={klass}
+                            type="button"
+                            className={`opt-pool-chip is-filter${active ? ' is-active' : ''}`}
+                            aria-pressed={active}
+                            onClick={() => togglePoolClassFilter(klass)}
+                          >
+                            {klass}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="opt-pool-filter-row">
+                    <span className="opt-pool-quick-title">Origin</span>
+                    <div className="opt-pool-chips" role="group" aria-label="Origin filter">
+                      {ORIGIN_IDS.map((origin) => {
+                        const active = poolSelection.origins.includes(origin);
+                        const label = origin.charAt(0).toUpperCase() + origin.slice(1);
+                        return (
+                          <button
+                            key={origin}
+                            type="button"
+                            className={`opt-pool-chip is-filter${active ? ' is-active' : ''}`}
+                            aria-pressed={active}
+                            onClick={() => togglePoolOriginFilter(origin)}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  {(hasPoolFilters || poolSelection.modes.includes('custom') || poolSelection.families.length > 0 || customPoolIds.length > 0) && (
+                    <div className="opt-pool-active" aria-live="polite">
+                      <span className="opt-pool-active-label">Active:</span>
+                      {poolSelection.classes.map((k) => (
+                        <span className="opt-pool-tag" key={`class-${k}`}>
+                          {k} class
+                          <button type="button" aria-label={`Remove ${k} class filter`} onClick={() => togglePoolClassFilter(k)}>
+                            <X size={11} aria-hidden="true" />
+                          </button>
+                        </span>
+                      ))}
+                      {poolSelection.families.map((f) => (
+                        <span className="opt-pool-tag" key={`family-${f}`}>{f} family</span>
+                      ))}
+                      {poolSelection.origins.map((o) => (
+                        <span className="opt-pool-tag" key={`origin-${o}`}>
+                          {o} origin
+                          <button type="button" aria-label={`Remove ${o} origin filter`} onClick={() => togglePoolOriginFilter(o)}>
+                            <X size={11} aria-hidden="true" />
+                          </button>
+                        </span>
+                      ))}
+                      {poolSelection.modes.includes('custom') && (
+                        <span className="opt-pool-tag">{customPoolIds.length} custom picked</span>
+                      )}
+                      {poolSelection.families.length > 0 && (
+                        <button type="button" className="link-btn" onClick={() => updatePoolSelection({ families: [] })}>Clear families</button>
+                      )}
+                      {hasPoolFilters && (
+                        <button type="button" className="link-btn" onClick={clearPoolFilters}>Clear filters</button>
+                      )}
+                    </div>
+                  )}
+                  <div className="opt-pool-quick-foot">
+                    <button type="button" className="link-btn" onClick={() => openPoolModal('pool')}>Exact picks &amp; families…</button>
+                    <button type="button" className="link-btn" onClick={() => openPoolModal('constraints')}>
+                      Required / banned{requiredTotal + bannedTotal > 0 ? ` (${requiredTotal + bannedTotal})` : ''}
+                    </button>
+                    <button type="button" className="link-btn" onClick={() => openPoolModal('locks')}>
+                      Locks &amp; gear{lockCount > 0 ? ` (${lockCount})` : ''}
+                    </button>
+                  </div>
+                </div>
                 <label className="opt-field opt-runfield-spec">
                   <span>Specialization</span>
                   <select
@@ -1158,7 +1528,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                   <h2>Scoring</h2>
                   <span className="opt-sec-badge">{presetLabel}</span>
                   <InfoTip
-                    content="Objective = Σ weight × quality across Training Dummy and Enemy attack. Clause coverage is reported separately in results and never scored."
+                    content="Objective = Σ weight × quality across Training Dummy (damage, kill speed, Speed) and Enemy attack (expected survival, worst-case survival, control, reliability), plus optional build cost. Clause coverage is reported separately in results and never scored."
                     label="About scoring"
                     placement="bottom"
                   />
@@ -1247,7 +1617,12 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                 </div>
               </section>
 
-              <details className="opt-section opt-advanced obs-acc">
+              <details
+                id="opt-advanced-setup"
+                ref={advancedRef}
+                className={`opt-section opt-advanced obs-acc${advancedOpen ? ' is-open' : ''}`}
+                onToggle={onAdvancedToggle}
+              >
                 <summary>
                   <span className="opt-advanced-title">Advanced setup</span>
                   <span className="opt-advanced-meta">{advancedMeta}</span>
@@ -1451,7 +1826,7 @@ function OptimizeWorkspace({ build }: { build: Build }) {
                 <EmptyDiorama
                   className="opt-empty"
                   title="Run the optimizer to rank alternatives"
-                  line="Scores Training Dummy and enemy attack; the original build stays untouched until you save a copy."
+                  line="Scores the Training Dummy + real enemy-attack dual benchmarks; the original build stays untouched until you save a copy."
                   sprites={placeholderSprites}
                   icon={<FlaskConical size={20} />}
                 />

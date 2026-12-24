@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   LEGACY_SIM_OPTIONS_KEY,
+  LEGACY_SIM_OPTIONS_V2_KEY,
   loadSimOptions,
   normalizeSimEncounter,
   normalizeSimOptions,
@@ -25,7 +26,8 @@ describe('simulator settings persistence', () => {
     expect(normalizeSimOptions(null)).toEqual(DEFAULT_SIM_OPTIONS);
     expect(normalizeSimOptions({ level: 0, horizon: 100 })).toMatchObject({ level: 1, horizon: 20 });
     expect(normalizeSimOptions({ level: -50, horizon: -1 })).toMatchObject({ level: 1, horizon: 1 });
-    expect(normalizeSimOptions({ scenario: 'nope', gearMode: 'wat' })).toMatchObject({ scenario: 'dummy', gearMode: 'benchmark' });
+    expect(normalizeSimOptions({ scenario: 'nope', gearMode: 'wat' })).toMatchObject({ scenario: 'library', gearMode: 'benchmark' });
+    expect(DEFAULT_SIM_OPTIONS).toMatchObject({ horizon: 20, scenario: 'library', gearMode: 'benchmark', baseline: { personality: true, guildBonuses: false, mastery: false, knowledge: false } });
     const opts = normalizeSimOptions({
       level: 500, horizon: 8, scenario: 'boss', gearMode: 'max',
       baseline: { guildBonuses: true, mastery: 1, knowledge: false, personality: true },
@@ -174,7 +176,7 @@ describe('simulator settings persistence', () => {
     });
   });
 
-  it('saves and loads v2 options from local storage', () => {
+  it('saves and loads v3 options from local storage', () => {
     const storage = fakeStorage();
     expect(loadSimOptions(storage)).toEqual(DEFAULT_SIM_OPTIONS);
     const next = normalizeSimOptions({
@@ -189,7 +191,7 @@ describe('simulator settings persistence', () => {
     });
     saveSimOptions(next, storage);
     expect(storage.map.has(SIM_OPTIONS_KEY)).toBe(true);
-    expect(SIM_OPTIONS_KEY).toBe('atlas.sim.options.v2');
+    expect(SIM_OPTIONS_KEY).toBe('atlas.sim.options.v3');
     expect(loadSimOptions(storage)).toEqual(next);
   });
 
@@ -240,5 +242,19 @@ describe('simulator settings persistence', () => {
     expect(loadSimOptions(storage)).toEqual(DEFAULT_SIM_OPTIONS);
     expect(loadSimOptions(null)).toEqual(DEFAULT_SIM_OPTIONS);
     saveSimOptions(DEFAULT_SIM_OPTIONS, null);
+  });
+
+  it('ignores the old v4.1 built-in default-shaped v2 payload so new defaults apply', () => {
+    const storage = fakeStorage();
+    storage.map.set(LEGACY_SIM_OPTIONS_V2_KEY, JSON.stringify({
+      level: 100, horizon: 5, scenario: 'dummy', gearMode: 'benchmark',
+      baseline: { guildBonuses: false, mastery: false, knowledge: false, personality: false },
+      dummy: { hp: null, defense: null }, scenarioId: null, realmDepth: 1, enemyLevel: null,
+      encounter: null, difficulty: 0, instability: 0, objective: 'clear', survivalTurns: 5,
+    }));
+    expect(loadSimOptions(storage)).toEqual(DEFAULT_SIM_OPTIONS);
+    // A genuinely customized v2 payload is still honored.
+    storage.map.set(LEGACY_SIM_OPTIONS_V2_KEY, JSON.stringify({ level: 250, horizon: 8, scenario: 'custom', gearMode: 'max' }));
+    expect(loadSimOptions(storage)).toMatchObject({ level: 250, horizon: 8, scenario: 'custom', gearMode: 'max' });
   });
 });

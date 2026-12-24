@@ -51,6 +51,16 @@ import { formatDateTime, formatNumber } from '../../lib/format';
 import { evaluateBuild, formatDamage } from '../../lib/sim/evaluate';
 import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import { loadSimOptions } from '../../lib/sim/settings';
+import { resolveDefaultSimOptions } from '../../lib/sim/defaults';
+import { resolveInstabilityMetadata } from '../../lib/sim/instability';
+import { describeDifficultySetting } from '../../lib/sim/difficulty';
+import { buildBenchmarkLadder } from '../../lib/sim/benchmarkLadder';
+import { objectiveLabel, objectiveOptions, normalizeObjectiveMode } from '../../lib/sim/objectives';
+import { DEFAULT_GOAL_PRESET_ID, OPTIMIZER_GOAL_PRESETS } from '../../lib/sim/optimizerPresets';
+import {
+  BenchmarkAssumptionStrip, BenchmarkLadderDiagram, InstabilityBlock, OptimizerPresetGrid, ScenarioChips,
+  ScenarioDepthReference, TurnHpChart,
+} from './PlaybookV42';
 import type { CombatantSummary, PerTurnMetrics, SimOptions, SimResult } from '../../lib/sim/types';
 import type { AppData, Build, DataIndexes, ValidationIssue } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
@@ -355,7 +365,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
             )}
             {!shared.isShared && <span className="plan-pill-muted">Saved build</span>}
           </div>
-          <p className="plan-disclaimer">Legality is checked against the 2.0 snapshot rules and data; combat figures come from the deterministic Siralim Atlas simulator. Assumptions and coverage are listed in the Simulator summary.</p>
+          <p className="plan-disclaimer">Legality is checked against the 2.0 snapshot rules and data; combat figures come from the deterministic Siralim Atlas simulator. Assumptions and coverage are listed in the Simulator &amp; benchmarks section (enable it under Sheet options → Sections).</p>
         </header>
       );
     });
@@ -1183,7 +1193,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
     const hasAlly = combatants.some((c) => c.side === 'ally');
     if (hasAlly) {
       const numSection = addSection({
-        input: { sectionId: 'numbers', tocLabel: 'Simulator summary', kind: 'numbers', blocks: [] },
+        input: { sectionId: 'numbers', tocLabel: 'Simulator & benchmarks', kind: 'numbers', blocks: [] },
         kind: 'numbers',
       });
       const isClear = e.waves != null || e.clearTurns != null;
@@ -1191,6 +1201,53 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
         ? simResolved
         : { ...simResolved, kind: 'fallback-dummy' as const, objective: 'dummy' as const };
       const effectiveSummary = describeScenario(effectiveResolved);
+      const objectiveMode = normalizeObjectiveMode(effectiveResolved.objectiveMode ?? simOptions.objective);
+      const objectiveText = effectiveResolved.objective === 'dummy'
+        ? 'training dummy (no enemy turns)'
+        : objectiveLabel(objectiveMode, effectiveResolved.survivalTurns ?? simOptions.survivalTurns);
+      const instabilityMeta = resolveInstabilityMetadata(simOptions.instability ?? 0);
+      const difficultyLabel = describeDifficultySetting(simOptions.difficulty ?? 0);
+      const ladder = buildBenchmarkLadder({
+        data,
+        index,
+        targetRd: simOptions.realmDepth,
+        targetLevel: simOptions.level,
+        baseOptions: simOptions,
+      });
+      const weightShort: Record<string, string> = {
+        damage: 'Damage', ttk: 'TTK', speed: 'Speed', survivability: 'Survive', worstSurvival: 'Worst',
+        control: 'Control', consistency: 'Reliability', acquisition: 'Cost',
+      };
+      const optimizerPresets = OPTIMIZER_GOAL_PRESETS.map((p) => ({
+        id: p.id,
+        label: p.label,
+        optimizes: p.tagline,
+        sacrifices: p.sacrifices,
+        objectiveLabel: p.objective === 'no-loss'
+          ? 'No-loss objective'
+          : p.objective === 'survival'
+            ? `Survive ${p.survivalTurns ?? 5} turns`
+            : null,
+        weightSummary: Object.entries(p.weights)
+          .filter(([, v]) => typeof v === 'number' && Number.isFinite(v) && Number(v) > 0)
+          .map(([k, v]) => `${weightShort[k] ?? k} ${Math.round(Number(v))}`)
+          .join(' · '),
+        softCost: p.softCost,
+        hardRd: p.hardRd,
+      }));
+      const optimizerDefaultPreset = DEFAULT_GOAL_PRESET_ID;
+      const scenarioDefs = Array.isArray(data.scenarios?.scenarios) ? data.scenarios.scenarios : [];
+      const scenarioCategoryCounts = (() => {
+        const counts = new Map<string, number>();
+        for (const def of scenarioDefs) {
+          if (!def?.category) continue;
+          counts.set(def.category, (counts.get(def.category) ?? 0) + 1);
+        }
+        const labels: Record<string, string> = {
+          realm: 'Realm', story: 'Story', nether: 'Nether boss', gate: 'Gate', master: 'Master', falsegod: 'False God',
+        };
+        return [...counts.entries()].map(([key, count]) => ({ label: labels[key] ?? key, count }));
+      })();
       const wavesTotal = isClear ? (e.waves ?? 1) : 0;
       const wavesCleared = isClear ? (e.wavesCleared ?? (e.clearTurns != null ? wavesTotal : 0)) : 0;
       const clearTurns = e.clearTurns ?? e.ttkTurns;
@@ -1219,25 +1276,41 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       })();
       const capturedLabel = snapshotMeta?.capturedAt ? formatDateTime(snapshotMeta.capturedAt) : formatDateTime(generatedAt);
 
-      addBlock(numSection, { kind: 'atomic', id: 'num-head', units: 3.0 }, () => (
+      addBlock(numSection, { kind: 'atomic', id: 'num-head', units: 4.8 }, () => (
         <div className="pb-section-lead">
-          <div className="plan-kicker">Section · Simulator</div>
-          <h2>Simulator summary</h2>
-          <p>{effectiveSummary.label} — {effectiveSummary.detail}. Objective: {isClear ? `clear all ${wavesTotal} wave${wavesTotal === 1 ? '' : 's'} (damage capped at enemy HP)` : 'training dummy (no enemy turns)'}.</p>
+          <div className="plan-kicker">Section · Simulator &amp; benchmarks</div>
+          <h2>Simulator &amp; benchmarks</h2>
+          <p>{effectiveSummary.label} — {effectiveSummary.detail}. Objective: {objectiveText}. Deterministic engine estimate; actual game results can differ.</p>
+          <ScenarioChips badges={effectiveSummary.badges} />
         </div>
       ));
 
-      addBlock(numSection, { kind: 'atomic', id: 'num-strip', units: 4.6 }, () => (
+      addBlock(numSection, { kind: 'atomic', id: 'num-strip', units: 6.2 }, () => (
         <div className="pb-sim-strip" aria-label="Simulator settings">
           <span className="pb-sim-chip"><em>Scenario</em><strong>{effectiveSummary.label}</strong></span>
           <span className="pb-sim-chip"><em>Kind</em><strong>{effectiveResolved.kind}</strong></span>
-          <span className="pb-sim-chip"><em>Objective</em><strong>{isClear ? 'Clear' : 'Dummy'}</strong></span>
+          <span className="pb-sim-chip"><em>Objective</em><strong>{objectiveText}</strong></span>
           <span className="pb-sim-chip"><em>Horizon</em><strong>{simOptions.horizon} turns</strong></span>
           <span className="pb-sim-chip"><em>Gear</em><strong>{simOptions.gearMode === 'max' ? 'Max gear' : 'Benchmark gear'}</strong></span>
           <span className="pb-sim-chip"><em>Baselines</em><strong>{baselineText}</strong></span>
           <span className="pb-sim-chip"><em>Levels</em><strong>Ally {effectiveResolved.allyLevel} / Enemy {effectiveResolved.enemyLevel}</strong></span>
           <span className="pb-sim-chip"><em>Realm Depth</em><strong>{effectiveResolved.realmDepth}</strong></span>
+          <span className="pb-sim-chip"><em>Difficulty</em><strong>{difficultyLabel}</strong></span>
+          <span className="pb-sim-chip"><em>Instability</em><strong>{instabilityMeta.level === 0 ? '0 (Off)' : `${instabilityMeta.level} / 5`}</strong></span>
           <span className="pb-sim-chip"><em>Captured</em><strong>{capturedLabel}</strong></span>
+        </div>
+      ));
+
+      addBlock(numSection, { kind: 'atomic', id: 'num-context', units: 10.8 }, () => (
+        <div className="pb-v42-context">
+          <BenchmarkAssumptionStrip
+            gearMode={simOptions.gearMode}
+            baselines={baselineText.split(', ')}
+            horizon={simOptions.horizon}
+            level={effectiveResolved.allyLevel}
+            difficultyLabel={difficultyLabel}
+          />
+          <InstabilityBlock meta={instabilityMeta} />
         </div>
       ));
 
@@ -1276,12 +1349,18 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       ));
 
       if (breakdownRows.length > 0) {
-        addBlock(numSection, { kind: 'atomic', id: 'num-breakdown', units: 2.6 + breakdownRows.length * 1.0 }, () => (
+        addBlock(numSection, { kind: 'atomic', id: 'num-breakdown', units: 2.6 + breakdownRows.length * 1.16 }, () => (
           <>
             <h3 className="pb-subhead">Damage by source</h3>
-            <div className="pb-breakdown">
+            <div className="pb-breakdown pb-v42-breakdown">
               {breakdownRows.map((b) => (
-                <div key={b.source}><span>{b.source}</span><em>{formatDamage(b.amount)} · {b.pct}%</em></div>
+                <div key={b.source} className="pb-v42-break-row">
+                  <span>{b.source}</span>
+                  <span className="pb-v42-break-track" aria-hidden="true">
+                    <span style={{ width: `${Math.max(2, Math.min(100, b.pct))}%` }} />
+                  </span>
+                  <em>{formatDamage(b.amount)} · {b.pct}%</em>
+                </div>
               ))}
             </div>
           </>
@@ -1289,6 +1368,12 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       }
 
       if (perTurn.length > 0) {
+        addBlock(numSection, { kind: 'atomic', id: 'num-chart', units: 15.5 }, () => (
+          <>
+            <h3 className="pb-subhead">HP across turns</h3>
+            <TurnHpChart perTurn={perTurn} wavesTotal={wavesTotal} waveNums={waveNums} />
+          </>
+        ));
         addBlock(
           numSection,
           {
@@ -1400,6 +1485,22 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
         );
       }
 
+      addBlock(numSection, { kind: 'atomic', id: 'num-ladder', units: 16.5 }, () => (
+        <BenchmarkLadderDiagram ladder={ladder} />
+      ));
+
+      addBlock(numSection, { kind: 'atomic', id: 'num-presets', units: 3.2 + Math.ceil(optimizerPresets.length / 2) * 5.6 }, () => (
+        <OptimizerPresetGrid presets={optimizerPresets} defaultId={optimizerDefaultPreset} />
+      ));
+
+      addBlock(numSection, { kind: 'atomic', id: 'num-depth', units: 19 }, () => (
+        <ScenarioDepthReference
+          objectives={objectiveOptions()}
+          scenarioCount={scenarioDefs.length}
+          categoryCounts={scenarioCategoryCounts}
+        />
+      ));
+
       if (config.assumptions === 'summary') {
         addBlock(numSection, { kind: 'atomic', id: 'num-assumptions', units: 2.5 + assumptions.summary.length * 1.55 }, () => (
           <div className="pb-assumptions-block">
@@ -1505,7 +1606,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
       if (simOptions.baseline?.personality) parts.push('Optimal Personality');
       return parts.length ? parts.join(', ') : 'Neutral baselines';
     })();
-    const colophonUnits = 6.2;
+    const colophonUnits = 7.0;
     addBlock(last, { kind: 'atomic', id: 'colophon', units: colophonUnits }, () => (
       <section className="pb-colophon" aria-label="Colophon and metadata">
         <h2 className="pb-cover-h2">Colophon &amp; metadata</h2>
@@ -1514,7 +1615,7 @@ function buildDocumentModel(args: DocBuilderArgs): BuiltDocument {
           <div><dt>Data snapshot</dt><dd>{data.meta.snapshot} · game build {data.meta.steamBuildId || '—'} · ruleset {data.meta.ruleset || '2.0'}</dd></div>
           <div><dt>Snapshot</dt><dd>{snapshotMeta?.capturedAt ? `Captured ${formatDateTime(snapshotMeta.capturedAt)} (${snapshotMeta.source})` : 'Captured when printing, sharing or exporting.'}</dd></div>
           <div><dt>Output</dt><dd>{PLAYBOOK_PRESETS[config.preset].label} preset · {config.pageSize === 'letter' ? 'US Letter' : 'A4'} · {config.margins === 'narrow' ? '9 mm narrow' : '12 mm standard'} margins · {config.colorMode === 'ink' ? 'ink-friendly' : 'colour'} · assumptions {config.assumptions}</dd></div>
-          <div><dt>Simulator</dt><dd>{simSummary.label} ({simResolved.kind}) · {simOptions.horizon} turns · {simOptions.gearMode === 'max' ? 'max gear' : 'benchmark gear'} · {baselineText} · ally Lv {simResolved.allyLevel} / enemy Lv {simResolved.enemyLevel} · RD {simResolved.realmDepth}</dd></div>
+          <div><dt>Simulator</dt><dd>{simSummary.label} ({simResolved.kind}) · {simOptions.horizon} turns · {simOptions.gearMode === 'max' ? 'max gear' : 'benchmark gear (T50 Artifact, max gems, no Relics/cards/Guilds/Nether)'} · {baselineText} · ally Lv {simResolved.allyLevel} / enemy Lv {simResolved.enemyLevel} · RD {simResolved.realmDepth} · Instability {resolveInstabilityMetadata(simOptions.instability ?? 0).level === 0 ? '0 (Off)' : `${resolveInstabilityMetadata(simOptions.instability ?? 0).level} / 5`} · Difficulty {describeDifficultySetting(simOptions.difficulty ?? 0)}</dd></div>
           <div><dt>Progress</dt><dd>Check-offs stay local and private to this device; printed boxes are blank unless Print current ticks is enabled.</dd></div>
           <div><dt>Credits</dt><dd>Siralim Atlas — deterministic simulator and Playbook · gameplay data from the installed 2.0 game files and the Siralim Wiki.</dd></div>
         </dl>
@@ -1657,7 +1758,13 @@ export function PlaybookPage() {
     };
   }, [config.pageSize]);
 
-  const simOptions = useMemo(() => loadSimOptions(), []);
+  const simOptions = useMemo(() => {
+    try {
+      return resolveDefaultSimOptions(loadSimOptions(), build, data);
+    } catch {
+      return loadSimOptions();
+    }
+  }, [build, data]);
   const simResolved = useMemo(() => resolveSimScenario(simOptions, data, index), [simOptions, data, index]);
   const simSummary = useMemo(() => describeScenario(simResolved), [simResolved]);
 

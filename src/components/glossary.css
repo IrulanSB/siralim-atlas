@@ -1,0 +1,210 @@
+/* Siralim Atlas — glossary keyword triggers, InfoTip rich rows and glossary tooltip body.
+   Loaded with InfoTip and GlossaryText. Flat surfaces/tokens only, 11px minimum text. */
+
+/* --- InfoTip rich rows / actions (exported helpers) --------------------- */
+.info-tip-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.info-tip-row + .info-tip-row { margin-top: 3px; }
+.info-tip-row-label {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.info-tip-row-value {
+  color: var(--ink-soft);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.info-tip-row[data-tone="status"] .info-tip-row-label { color: #e0ad62; }
+.info-tip-row[data-tone="stat"] .info-tip-row-label { color: #86b6d8; }
+.info-tip-row[data-tone="combat"] .info-tip-row-label { color: #e09a70; }
+.info-tip-row[data-tone="mechanic"] .info-tip-row-label { color: #b7a2dd; }
+.info-tip-row[data-tone="currency"] .info-tip-row-label { color: var(--gold-bright); }
+
+.info-tip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid var(--obs-line, rgba(176, 170, 140, 0.14));
+  font-size: 11px;
+  line-height: 1.4;
+}
+.info-tip-link {
+  color: var(--gold-bright);
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.info-tip-link:hover { color: var(--ink); }
+
+/* --- GlossaryText / GlossaryTerm keyword triggers ----------------------- */
+.gloss-text { display: inline; }
+
+/* Keep keyword triggers in normal text flow so long phrases wrap with the sentence. */
+.gloss-term-root.info-tip.is-plain {
+  display: inline;
+  vertical-align: baseline;
+  max-width: none;
+}
+.gloss-term-root .info-tip-trigger.gloss-term {
+  --gloss-tone: var(--gold-bright);
+  display: inline;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--gloss-tone);
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  vertical-align: baseline;
+  cursor: help;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  transition: background-color var(--obs-d1, 120ms) ease;
+}
+.gloss-term-root .info-tip-trigger.gloss-term.is-status { --gloss-tone: #e0ad62; }
+.gloss-term-root .info-tip-trigger.gloss-term.is-status.is-buff { --gloss-tone: #8fc79a; }
+.gloss-term-root .info-tip-trigger.gloss-term.is-status.is-debuff { --gloss-tone: #e08578; }
+.gloss-term-root .info-tip-trigger.gloss-term.is-stat { --gloss-tone: #86b6d8; }
+.gloss-term-root .info-tip-trigger.gloss-term.is-combat { --gloss-tone: #e09a70; }
+.gloss-term-root .info-tip-trigger.gloss-term.is-mechanic { --gloss-tone: #b7a2dd; }
+.gloss-term-root .info-tip-trigger.gloss-term.is-currency { --gloss-tone: var(--gold-bright); }
+.gloss-term-root .info-tip-trigger.gloss-term:hover,
+.gloss-term-root .info-tip-trigger.gloss-term[aria-expanded="true"] {
+  background: rgba(226, 196, 122, 0.13);
+  text-decoration: underline solid;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  color: var(--gloss-tone);
+}
+.gloss-term-root .info-tip-trigger.gloss-term:active { transform: none; }
+.gloss-term-root .info-tip-trigger.gloss-term:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* Chip variant for costs / labels: always >= 11px and safe inside flex rows. */
+.gloss-term-root .info-tip-trigger.gloss-term.is-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border: 1px solid var(--obs-line-strong, rgba(176, 170, 140, 0.24));
+  border-radius: 999px;
+  background: rgba(176, 170, 140, 0.07);
+  font-size: 11px;
+  line-height: 1.35;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.gloss-term-root .info-tip-trigger.gloss-term.is-chip:hover,
+.gloss-term-root .info-tip-trigger.gloss-term.is-chip[aria-expanded="true"] {
+  background: rgba(226, 196, 122, 0.16);
+  border-color: var(--obs-gold-line, rgba(180, 160, 100, 0.28));
+  text-decoration: none;
+}
+
+/* --- Glossary tooltip body --------------------------------------------- */
+.info-tip-pop.gloss-tip { padding: 8px 10px; }
+.gloss-tip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.gloss-tip-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+.gloss-tip-kind {
+  color: var(--gold-bright);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.gloss-tip-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 5px;
+  border: 1px solid var(--obs-line-strong, rgba(176, 170, 140, 0.24));
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.gloss-tip-source-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+.gloss-tip-source.is-game .gloss-tip-source-dot { background: var(--success, #8fb37f); }
+.gloss-tip-source.is-wiki .gloss-tip-source-dot { background: var(--info, #7fa891); }
+.gloss-tip-source.is-both .gloss-tip-source-dot { background: var(--gold, #c0a25c); }
+.gloss-tip-summary {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.gloss-tip-facts { margin: 0; display: flex; flex-wrap: wrap; gap: 3px 10px; }
+.gloss-tip-fact { color: var(--ink-soft); font-size: 11px; line-height: 1.4; }
+.gloss-tip-fact b { color: var(--muted); font-weight: 650; margin-right: 3px; }
+.gloss-tip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding-top: 5px;
+  border-top: 1px solid var(--obs-line, rgba(176, 170, 140, 0.14));
+  font-size: 11px;
+  line-height: 1.4;
+}
+.gloss-tip-link {
+  color: var(--gold-bright);
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.gloss-tip-link:hover { color: var(--ink); }
+.gloss-tip-link.is-primary { color: var(--gold-bright); }
+
+@media (prefers-reduced-motion: reduce) {
+  .gloss-term-root .info-tip-trigger.gloss-term { transition: none; }
+}
+@media print {
+  .gloss-term-root .info-tip-trigger.gloss-term { color: inherit; text-decoration: none; }
+  .info-tip-row, .gloss-tip-body { font-size: 11px; }
+}

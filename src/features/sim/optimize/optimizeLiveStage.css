@@ -1,11 +1,13 @@
 /* ==========================================================================
-   Siralim Atlas v4.0.0 — Q44 FINAL Optimize live stage
+   Siralim Atlas v4.2.0 — Optimize live stage
    Scope: .ols* only (owned by OptimizeLiveStage.tsx). Siralim Industrial:
-   flat steel/olive/brass, 2px radii, pixelated 64px party sprites, mono
-   readouts, corners data-only. Fits the 140px desktop orb footprint at
-   424px wide; responsive down to the 344px stacked mobile panel.
-   Motion: finite one-shot animations only (<=2 concurrent FX beats), paused
-   with .is-paused (offscreen/hidden), fully static under .is-reduced and
+   flat steel/olive/brass, 2px radii, pixelated party sprites, mono readouts.
+   Cleanup: party bay is the single home for creatures; the operation bench is a
+   text/glyph comparison (no duplicate sprites, no decorative connector lines,
+   no socket matrix, no ambient particles). Active state is shown with outline /
+   highlight / one-shot state-change motion only.
+   Motion: finite one-shot animations scaled by --ols-pace (1x default), paused
+   with .is-paused (offscreen/hidden) and fully static under .is-reduced /
    prefers-reduced-motion.
    ========================================================================== */
 
@@ -27,6 +29,7 @@
   --ols-danger: var(--danger, #d7766a);
   --ols-sans: var(--font-sans, 'Segoe UI', system-ui, sans-serif);
   --ols-mono: var(--font-mono, 'Cascadia Code', Consolas, monospace);
+  --ols-pace: 1;
 
   position: relative;
   display: grid;
@@ -92,7 +95,7 @@
 }
 
 /* --------------------------------------------------------------------------
-   Top / bottom rails — data readouts only (no artwork)
+   Top / bottom rails — data readouts only
    -------------------------------------------------------------------------- */
 .ols-rail {
   display: flex;
@@ -191,9 +194,7 @@
   color: var(--ols-danger);
 }
 
-.ols-rail-bottom {
-  gap: 8px;
-}
+.ols-rail-bottom { gap: 8px; }
 .ols-evaluated {
   flex: none;
   color: var(--ols-muted);
@@ -242,7 +243,7 @@
   gap: 2px;
   padding: 0 2px;
   white-space: nowrap;
-  transition: transform 160ms cubic-bezier(0.2, 0.75, 0.25, 1);
+  transition: transform calc(160ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.75, 0.25, 1);
   will-change: transform;
 }
 .ols-ribbon.is-idle .ols-ribbon-track { transform: translate3d(0, 0, 0) !important; }
@@ -299,8 +300,6 @@
   display: inline-block;
   line-height: 1;
 }
-/* Fallback underline drawn by the active cell itself before measurement
-   (SSR / first paint): it can never be detached from its label. */
 .ols-rb-cell.is-active::after {
   content: '';
   position: absolute;
@@ -390,7 +389,7 @@
   bottom: 0;
   background: rgba(192, 162, 92, 0.7);
   border-radius: 1px;
-  transition: width 160ms linear;
+  transition: width calc(160ms * var(--ols-pace, 1)) linear;
 }
 .ols-lane.is-lead .ols-lane-fill { background: var(--ols-brass-bright); }
 .ols-lane.is-done .ols-lane-fill { background: rgba(143, 179, 127, 0.7); }
@@ -401,7 +400,7 @@
   height: 6px;
   margin-left: -1px;
   background: #d8dccd;
-  transition: left 160ms linear;
+  transition: left calc(160ms * var(--ols-pace, 1)) linear;
 }
 .ols-lane.is-pending .ols-lane-pin { opacity: 0.35; }
 .ols-lane-label {
@@ -421,88 +420,17 @@
 .ols-lane.is-done .ols-lane-label { color: var(--ols-success); }
 
 /* --------------------------------------------------------------------------
-   Operation bay grid: party bay (118) | hub (60) | bench (rest)
+   Operation bay: party bay (single creature home) | hub | operation readout
    -------------------------------------------------------------------------- */
 .ols-bay {
   position: relative;
   display: grid;
-  grid-template-columns: 118px 60px minmax(0, 1fr);
-  gap: 4px;
+  grid-template-columns: minmax(150px, 34%) 66px minmax(0, 1fr);
+  gap: 6px;
   min-width: 0;
   min-height: 0;
   height: 100%;
   align-items: stretch;
-}
-
-/* Causal socket matrix behind the party grid (lit by real socket state) */
-.ols-matrix {
-  position: absolute;
-  left: 2px;
-  top: 2px;
-  bottom: 2px;
-  width: 114px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 2px;
-  z-index: 0;
-  pointer-events: none;
-  opacity: 0.9;
-}
-.ols-matrix-row {
-  flex: 1 1 0;
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 2px;
-  min-height: 0;
-}
-.ols-matrix-cell {
-  display: block;
-  border-radius: 1px;
-  background: rgba(192, 162, 92, 0.07);
-  transition: background-color 140ms ease;
-}
-.ols-matrix-cell.is-on { background: rgba(192, 162, 92, 0.22); }
-.ols-matrix-cell.is-focus { background: rgba(226, 196, 122, 0.42); }
-.ols-matrix.is-seating .ols-matrix-cell.is-on {
-  animation: ols-cell-in 480ms ease both;
-  animation-delay: calc(var(--ols-i) * 55ms);
-}
-
-/* Causal link lines (slot -> hub -> operation bench) */
-.ols-links {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 3;
-  pointer-events: none;
-  overflow: visible;
-}
-.ols-links.is-idle { opacity: 0.35; }
-.ols-link-base {
-  fill: none;
-  stroke: rgba(192, 162, 92, 0.22);
-  stroke-width: 1;
-  stroke-dasharray: 1.5 3.5;
-  vector-effect: non-scaling-stroke;
-}
-.ols-link-dash {
-  fill: none;
-  stroke: rgba(226, 196, 122, 0.62);
-  stroke-width: 1.3;
-  stroke-linecap: butt;
-  stroke-dasharray: 4 9;
-  vector-effect: non-scaling-stroke;
-}
-.ols-link-node {
-  fill: var(--ols-brass-bright);
-  opacity: 0.85;
-}
-.ols-link-node.is-hub { fill: var(--ols-inset); stroke: var(--ols-brass-bright); stroke-width: 1.2; }
-.ols-link-node.is-bench { fill: var(--ols-brass); }
-.ols-constellation .ols-link-node {
-  animation: ols-node-in 520ms ease both;
 }
 
 /* --------------------------------------------------------------------------
@@ -528,14 +456,17 @@
   border-radius: 2px;
   background: rgba(14, 18, 13, 0.68);
   overflow: hidden;
+  transition: border-color calc(140ms * var(--ols-pace, 1)) ease, background calc(140ms * var(--ols-pace, 1)) ease;
 }
 .ols-tile.is-accepted {
   border-color: rgba(192, 162, 92, 0.48);
   background: rgba(17, 21, 15, 0.82);
 }
+/* Active item highlight: outline + brighter surface (replaces connector lines). */
 .ols-tile.is-focus {
-  border-color: rgba(192, 162, 92, 0.72);
-  background: rgba(20, 25, 17, 0.86);
+  border-color: var(--ols-brass-bright);
+  background: rgba(24, 30, 20, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(226, 196, 122, 0.34);
 }
 .ols-tile.is-locked { opacity: 0.68; }
 .ols-tile.is-locked::after {
@@ -547,7 +478,6 @@
   pointer-events: none;
   z-index: 4;
 }
-/* Battle Line Live corner brackets on the focused target tile */
 .ols-tile.is-focus::before {
   content: '';
   position: absolute;
@@ -555,14 +485,21 @@
   z-index: 5;
   pointer-events: none;
   background:
-    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) left top / 5px 1.5px no-repeat,
-    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) left top / 1.5px 5px no-repeat,
-    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) right top / 5px 1.5px no-repeat,
-    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) right top / 1.5px 5px no-repeat,
-    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) left bottom / 5px 1.5px no-repeat,
-    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) left bottom / 1.5px 5px no-repeat,
-    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) right bottom / 5px 1.5px no-repeat,
-    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) right bottom / 1.5px 5px no-repeat;
+    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) left top / 6px 2px no-repeat,
+    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) left top / 2px 6px no-repeat,
+    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) right top / 6px 2px no-repeat,
+    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) right top / 2px 6px no-repeat,
+    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) left bottom / 6px 2px no-repeat,
+    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) left bottom / 2px 6px no-repeat,
+    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) right bottom / 6px 2px no-repeat,
+    linear-gradient(var(--ols-brass-bright), var(--ols-brass-bright)) right bottom / 2px 6px no-repeat;
+}
+.ols-tile.is-refining {
+  border-color: rgba(192, 162, 92, 0.34);
+}
+.ols-tile.is-order-scan .ols-tile-num {
+  animation: ols-num-scan calc(480ms * var(--ols-pace, 1)) ease both;
+  animation-delay: calc(var(--ols-i, 0) * 42ms * var(--ols-pace, 1));
 }
 .ols-tile-num {
   position: absolute;
@@ -580,7 +517,7 @@
 .ols-tile-incoming {
   position: absolute;
   left: 50%;
-  top: 44%;
+  top: 43%;
   width: 24px;
   height: 24px;
   transform: translate(-50%, -50%);
@@ -591,16 +528,16 @@
 .ols-tile-sprite { z-index: 1; }
 .ols-tile-incoming { z-index: 2; }
 .ols-tile.is-swapping .ols-tile-sprite.is-outgoing {
-  animation: ols-swap-out 320ms cubic-bezier(0.3, 0.6, 0.3, 1) both;
-  animation-delay: var(--ols-delay, 0ms);
+  animation: ols-swap-out calc(300ms * var(--ols-pace, 1)) cubic-bezier(0.3, 0.6, 0.3, 1) both;
+  animation-delay: calc(var(--ols-delay, 0ms) * var(--ols-pace, 1));
 }
 .ols-tile.is-swapping .ols-tile-incoming {
-  animation: ols-swap-in 340ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: var(--ols-delay, 0ms);
+  animation: ols-swap-in calc(320ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc(var(--ols-delay, 0ms) * var(--ols-pace, 1));
 }
 .ols-tile.is-confirm .ols-tile-sprite {
-  animation: ols-confirm 420ms ease both;
-  animation-delay: var(--ols-delay, 0ms);
+  animation: ols-confirm calc(380ms * var(--ols-pace, 1)) ease both;
+  animation-delay: calc(var(--ols-delay, 0ms) * var(--ols-pace, 1));
 }
 .ols-tile.is-confirm::after {
   content: '';
@@ -609,10 +546,9 @@
   border: 1px solid rgba(226, 196, 122, 0.55);
   border-radius: 2px;
   pointer-events: none;
-  animation: ols-confirm-ring 420ms ease both;
-  animation-delay: var(--ols-delay, 0ms);
+  animation: ols-confirm-ring calc(380ms * var(--ols-pace, 1)) ease both;
+  animation-delay: calc(var(--ols-delay, 0ms) * var(--ols-pace, 1));
 }
-
 .ols-tile-partner {
   position: absolute;
   right: 1px;
@@ -631,8 +567,8 @@
 .ols-tile-partner .ols-monogram { font-size: 11px; }
 .ols-tile-partner .ols-sprite-img { width: 12px; height: 12px; }
 .ols-tile.is-seating-partner .ols-tile-partner {
-  animation: ols-dock 430ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc(var(--ols-i, 0) * 55ms);
+  animation: ols-dock calc(400ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc(var(--ols-i, 0) * 48ms * var(--ols-pace, 1));
 }
 .ols-plus {
   position: absolute;
@@ -670,7 +606,6 @@
   image-rendering: pixelated;
   display: block;
 }
-.ols-relic-img.is-lg { width: 26px; height: 26px; }
 .ols-relic-letter {
   font-style: normal;
   font-size: 11px;
@@ -678,8 +613,8 @@
   color: var(--ols-brass);
 }
 .ols-tile.is-seating-relic .ols-tile-relic {
-  animation: ols-seat 340ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc(var(--ols-i, 0) * 55ms);
+  animation: ols-seat calc(320ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc(var(--ols-i, 0) * 48ms * var(--ols-pace, 1));
 }
 .ols-tile-strip {
   position: absolute;
@@ -718,22 +653,20 @@
 .ols-cell-g.is-on { background: var(--ols-gold, var(--gold, #c0a25c)); border-color: var(--ols-brass-bright); }
 .ols-cell-g[data-gem="2"].is-on { background: #cfa85a; }
 .ols-cell-g[data-gem="3"].is-on { background: var(--ols-brass-bright); }
-.ols-cell-t, .ols-cell-n { width: 5px; }
-.ols-cell-g.is-on {
-  animation: none;
-}
+.ols-cell-t,
+.ols-cell-n { width: 5px; }
 .ols-tile.is-seating-gems .ols-cell-g.is-on {
-  animation: ols-pip 320ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc(var(--ols-i, 0) * 42ms + var(--ols-g, 0) * 52ms);
+  animation: ols-pip calc(300ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc((var(--ols-i, 0) * 40ms + var(--ols-g, 0) * 46ms) * var(--ols-pace, 1));
 }
 .ols-tile.is-seating-artifact .ols-cell-a.is-on {
-  animation: ols-pip 300ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc(var(--ols-i, 0) * 42ms);
+  animation: ols-pip calc(280ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc(var(--ols-i, 0) * 40ms * var(--ols-pace, 1));
 }
 .ols-tile.is-seating-trait .ols-cell-t.is-on,
 .ols-tile.is-seating-trait .ols-cell-n.is-on {
-  animation: ols-pip 320ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc(var(--ols-i, 0) * 42ms + 60ms);
+  animation: ols-pip calc(300ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc((var(--ols-i, 0) * 40ms + 50ms) * var(--ols-pace, 1));
 }
 
 .ols-sprite-img {
@@ -768,19 +701,6 @@
   height: 100%;
   color: var(--ols-faint);
   font-size: 11px;
-}
-
-.ols-scan {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 2px;
-  z-index: 6;
-  pointer-events: none;
-  background: linear-gradient(90deg, transparent, rgba(226, 196, 122, 0.9) 22%, rgba(226, 196, 122, 0.9) 78%, transparent);
-  box-shadow: 0 0 0 1px rgba(226, 196, 122, 0.12);
-  animation: ols-scan 900ms cubic-bezier(0.3, 0.65, 0.3, 1) both;
 }
 .ols-lock-tag {
   position: absolute;
@@ -836,7 +756,7 @@
   fill: none;
   stroke: var(--ols-brass-bright);
   stroke-width: 1.8;
-  transition: stroke-dasharray 180ms linear;
+  transition: stroke-dasharray calc(160ms * var(--ols-pace, 1)) linear;
 }
 .ols-ring-inner {
   fill: none;
@@ -893,7 +813,7 @@
   display: block;
   height: 100%;
   background: var(--ols-brass-bright);
-  transition: width 160ms linear;
+  transition: width calc(160ms * var(--ols-pace, 1)) linear;
 }
 .ols-seg.is-full > b { background: var(--ols-brass-bright); }
 .ols-seg.is-part > b { background: var(--ols-brass); }
@@ -913,14 +833,14 @@
 }
 
 /* --------------------------------------------------------------------------
-   Operation bench (Swap Bench causality + Fusion Crucible + Candidate bay)
+   Operation bench (challenge → compare → verdict readout; text/glyph only)
    -------------------------------------------------------------------------- */
 .ols-bench {
   position: relative;
   z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -933,7 +853,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 2px;
-  height: 9px;
+  height: 12px;
   min-width: 0;
   overflow: hidden;
 }
@@ -957,7 +877,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: 9px;
+  height: 12px;
   padding: 0 3px;
   border: 1px solid rgba(226, 196, 122, 0.5);
   border-radius: 1px;
@@ -1028,28 +948,32 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   height: 100%;
-  max-height: 45px;
-  padding: 1px 2px;
+  max-height: 48px;
+  padding: 2px 3px;
   border: 1px solid #2a3126;
   border-radius: 2px;
   background: var(--ols-panel);
   overflow: hidden;
+  transition: border-color calc(160ms * var(--ols-pace, 1)) ease, background calc(160ms * var(--ols-pace, 1)) ease;
 }
 .ols-pan-cur { border-left: 2px solid #465040; }
 .ols-pan-cand { border-right: 2px solid rgba(226, 196, 122, 0.52); background: #11160f; }
 .ols-bench.is-kept .ols-pan-cand { border-right-color: #3d463a; background: var(--ols-panel); }
 .ols-bench.is-result .ols-pan-cur { border-left-color: var(--ols-brass-bright); }
 .ols-bench.is-result .ols-pan-cand { border-right-color: var(--ols-brass-bright); background: #151a11; }
-.ols-bench.is-result .ols-pan-cand { animation: ols-result-in 420ms cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+.ols-bench.is-result .ols-pan-cand { animation: ols-result-in calc(380ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+.ols-bench.is-result .ols-pan-cur { animation: ols-result-cur calc(380ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+.ols-bench.is-press .ols-pan-cand { border-right-color: var(--ols-brass-bright); background: #151a11; }
+.ols-bench.is-press .ols-causal { color: var(--ols-brass-bright); }
 
 .ols-pan-well {
   position: relative;
   flex: none;
-  width: 27px;
-  height: 27px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
   border: 1px solid #343c31;
@@ -1059,8 +983,7 @@
   image-rendering: pixelated;
 }
 .ols-pan-cand .ols-pan-well { border-color: rgba(192, 162, 92, 0.45); background: #0c100c; }
-.ols-pan-well .ols-sprite-img { width: 26px; height: 26px; }
-.ols-pan-well .ols-monogram { width: 25px; height: 25px; font-size: 11px; }
+.ols-pan-well.is-creature-marker { border-style: dashed; background: #0c100c; }
 .ols-pan-well.is-glyph { background: #0e120d; }
 .ols-pan-well.is-empty {
   border-style: dashed;
@@ -1076,21 +999,22 @@
   line-height: 1;
   color: var(--ols-brass-bright);
 }
-.ols-glyph.is-gem { color: #e6c97f; font-size: 11px; }
+.ols-glyph.is-role { color: var(--ols-brass-bright); font-size: 12px; }
+.ols-glyph.is-gem { color: #e6c97f; }
 .ols-glyph.is-trait { color: #c9c08c; }
 .ols-glyph.is-artifact { color: #d8c493; }
 .ols-glyph.is-anoint { color: #c9b07a; }
 .ols-glyph.is-card { color: #a9bd9b; }
 .ols-glyph.is-spec { color: #a7c0c9; }
-.ols-glyph.is-order { color: var(--ols-brass-bright); font-size: 11px; }
-.ols-glyph.is-empty { color: var(--ols-faint); font-size: 11px; font-weight: 600; }
+.ols-glyph.is-order { color: var(--ols-brass-bright); }
+.ols-glyph.is-empty { color: var(--ols-faint); font-weight: 600; }
 .ols-glyph.is-danger { color: var(--ols-danger); }
 .ols-glyph.is-relic { color: var(--ols-brass-bright); }
 .ols-pan-text {
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
   overflow: hidden;
 }
@@ -1133,36 +1057,10 @@
 .ols-causal.is-result { color: var(--ols-brass-bright); }
 .ols-causal svg { display: block; overflow: visible; }
 
-/* Fusion Crucible clamp press */
-.ols-bench-body.is-press { z-index: 1; }
-.ols-bench-body.is-press .ols-pan { z-index: 2; }
-.ols-press-seam {
-  position: absolute;
-  left: 50%;
-  top: 3px;
-  bottom: 3px;
-  width: 2px;
-  margin-left: -1px;
-  z-index: 3;
-  background: var(--ols-brass-bright);
-  opacity: 0;
-  pointer-events: none;
-  animation: ols-press-seam 900ms cubic-bezier(0.3, 0.7, 0.3, 1) both;
-}
-.ols-bench-body.is-press .ols-pan-cur {
-  animation: ols-jaw-left 900ms cubic-bezier(0.3, 0.7, 0.3, 1) both;
-}
-.ols-bench-body.is-press .ols-pan-cand {
-  animation: ols-jaw-right 900ms cubic-bezier(0.3, 0.7, 0.3, 1) both;
-}
-.ols-bench-body.is-press .ols-causal { color: var(--ols-brass-bright); }
-
-/* Candidate flip-in on scan/swap/kept beats (insert/refine beats already run the
-   socket seat wave + socket matrix wave, keeping the <=2 concurrent FX budget). */
 .ols-bench-scan .ols-pan-cand .ols-pan-well,
 .ols-bench-swap .ols-pan-cand .ols-pan-well,
 .ols-bench-kept .ols-pan-cand .ols-pan-well {
-  animation: ols-probe-in 160ms ease both;
+  animation: ols-probe-in calc(180ms * var(--ols-pace, 1)) ease both;
 }
 
 /* Status card (Queued / Starting / Done without result / error / infeasible) */
@@ -1174,18 +1072,18 @@
 .ols-status-card {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   width: 100%;
   height: 100%;
-  max-height: 45px;
+  max-height: 48px;
   min-width: 0;
-  padding: 2px 4px;
+  padding: 3px 6px;
   border: 1px solid #2a3126;
   border-radius: 2px;
   background: var(--ols-panel);
   overflow: hidden;
 }
-.ols-status-card .ols-pan-well { width: 28px; height: 28px; }
+.ols-status-card .ols-pan-well { width: 24px; height: 24px; }
 .ols-status-card .ols-pan-text b { font-size: 11px; }
 
 /* Merge card (variant results converging) */
@@ -1197,7 +1095,7 @@
   border: 1px solid #2a3126;
   border-radius: 2px;
   background: var(--ols-panel);
-  max-height: 45px;
+  max-height: 48px;
   height: 100%;
 }
 .ols-merge-chips {
@@ -1208,8 +1106,8 @@
 .ols-merge-chip {
   display: grid;
   place-items: center;
-  width: 13px;
-  height: 13px;
+  width: 15px;
+  height: 15px;
   border: 1px solid rgba(192, 162, 92, 0.55);
   border-radius: 1px;
   background: rgba(192, 162, 92, 0.16);
@@ -1218,30 +1116,30 @@
   font-family: var(--ols-mono);
   font-size: 11px;
   font-weight: 700;
-  animation: ols-merge-chip 760ms cubic-bezier(0.2, 0.8, 0.25, 1) both;
-  animation-delay: calc(var(--ols-i, 0) * 70ms);
+  animation: ols-merge-chip calc(700ms * var(--ols-pace, 1)) cubic-bezier(0.2, 0.8, 0.25, 1) both;
+  animation-delay: calc(var(--ols-i, 0) * 70ms * var(--ols-pace, 1));
 }
 .ols-merge-arrow { color: var(--ols-brass); font-size: 11px; line-height: 1; }
 .ols-merge-out {
   display: grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 17px;
+  height: 17px;
   border: 1px solid var(--ols-brass-bright);
-  border-radius: 50%;
+  border-radius: 2px;
   background: var(--ols-brass);
   color: #10130d;
   font-size: 11px;
   font-weight: 800;
-  animation: ols-merge-out 520ms ease both;
-  animation-delay: 360ms;
+  animation: ols-merge-out calc(480ms * var(--ols-pace, 1)) ease both;
+  animation-delay: calc(300ms * var(--ols-pace, 1));
 }
 
 .ols-bench-foot {
   flex: none;
   display: flex;
   align-items: center;
-  height: 8px;
+  height: 12px;
   min-width: 0;
   overflow: hidden;
   font-family: var(--ols-mono);
@@ -1260,68 +1158,8 @@
 }
 .ols-bench.is-result .ols-bench-cap { color: var(--ols-brass-bright); }
 
-/* Mini party strip (order / kept / scan / result context) */
-.ols-mini {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 12px;
-  min-width: 0;
-  overflow: hidden;
-}
-.ols-mini-slot {
-  position: relative;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 12px;
-  padding-bottom: 1.5px;
-  border-bottom: 1.5px solid transparent;
-  opacity: 0.8;
-}
-.ols-mini-slot .ols-sprite-img,
-.ols-mini-slot .ols-monogram {
-  width: 11px;
-  height: 11px;
-}
-.ols-mini-slot .ols-monogram { font-size: 11px; border-radius: 1px; }
-.ols-mini-slot .ols-sprite-missing { font-size: 11px; }
-.ols-mini-slot.is-focus {
-  border-bottom-color: var(--ols-brass-bright);
-  opacity: 1;
-}
-.ols-mini.is-accepted .ols-mini-slot { opacity: 1; }
-.ols-mini-n {
-  position: absolute;
-  right: -1px;
-  bottom: 1px;
-  z-index: 2;
-  padding: 0 1px;
-  border-radius: 1px;
-  background: #0b0e0b;
-  color: var(--ols-brass-bright);
-  font-style: normal;
-  font-family: var(--ols-mono);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.1;
-}
-.ols-mini-p {
-  position: absolute;
-  right: 0;
-  top: 0;
-  width: 3.5px;
-  height: 3.5px;
-  border-radius: 50%;
-  background: var(--ols-brass-bright);
-  box-shadow: 0 0 0 1px #0c100c;
-}
-
 /* --------------------------------------------------------------------------
-   One-shot keyframes (all finite; base markup is the final/static state)
+   One-shot keyframes (all finite; base markup renders the settled state)
    -------------------------------------------------------------------------- */
 @keyframes ols-swap-in {
   0% { opacity: 0; transform: translate(calc(-50% + 15px), -50%) scale(0.84); }
@@ -1355,34 +1193,10 @@
   70% { opacity: 1; transform: scale(1.14); }
   100% { opacity: 1; transform: scale(1); }
 }
-@keyframes ols-scan {
-  0% { transform: translateY(0); opacity: 0; }
-  12% { opacity: 1; }
-  88% { opacity: 1; }
-  100% { transform: translateY(77px); opacity: 0; }
-}
-/* Party-order beat: slot numerals scan 1 -> 6 once (only when moves.order is on). */
-.ols-party.is-order-scan .ols-tile-num {
-  animation: ols-num-scan 560ms ease both;
-  animation-delay: calc(var(--ols-i, 0) * 55ms);
-}
 @keyframes ols-num-scan {
   0% { color: var(--ols-faint); transform: translateY(0); }
   35% { color: var(--ols-brass-bright); transform: translateY(-1px) scale(1.15); }
   100% { color: var(--ols-brass-bright); transform: translateY(0) scale(1); }
-}
-@keyframes ols-jaw-left {
-  0%, 100% { transform: translateX(0); }
-  32%, 58% { transform: translateX(8px); }
-}
-@keyframes ols-jaw-right {
-  0%, 100% { transform: translateX(0); }
-  32%, 58% { transform: translateX(-8px); }
-}
-@keyframes ols-press-seam {
-  0%, 24% { opacity: 0; transform: scaleY(0.4); }
-  36%, 58% { opacity: 1; transform: scaleY(1); }
-  100% { opacity: 0; transform: scaleY(0.6); }
 }
 @keyframes ols-probe-in {
   0% { opacity: 0.35; transform: translateX(3px) scale(0.92); }
@@ -1393,14 +1207,9 @@
   60% { opacity: 1; }
   100% { opacity: 1; transform: translateY(0); }
 }
-@keyframes ols-node-in {
-  0% { opacity: 0; transform: scale(0.5); }
-  100% { opacity: 0.85; transform: scale(1); }
-}
-@keyframes ols-cell-in {
-  0% { opacity: 0.15; }
-  55% { opacity: 1; }
-  100% { opacity: 0.7; }
+@keyframes ols-result-cur {
+  0% { opacity: 0.55; }
+  100% { opacity: 1; }
 }
 @keyframes ols-merge-chip {
   0% { opacity: 0; transform: translateX(-10px); }
@@ -1414,8 +1223,7 @@
 }
 
 /* --------------------------------------------------------------------------
-   Shell + accessible playback controls (controls sit OUTSIDE the aria-hidden
-   decorative stage so they stay focusable and readable).
+   Shell + accessible playback controls (outside the aria-hidden stage)
    -------------------------------------------------------------------------- */
 .ols-shell {
   --ols-brass: var(--gold, #c0a25c);
@@ -1468,8 +1276,8 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 26px;
-  min-height: 26px;
+  height: 28px;
+  min-height: 28px;
   padding: 0 8px;
   border: 1px solid var(--ols-line-strong);
   border-radius: 2px;
@@ -1505,18 +1313,43 @@
   opacity: 0.45;
   cursor: default;
 }
+.ols-ctrl-skip {
+  border-color: rgba(226, 196, 122, 0.5);
+  color: var(--ols-brass-bright);
+}
+.ols-speed {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.ols-ctrl-speed {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 4px 0 6px;
+  border: 1px solid var(--ols-line-strong);
+  border-radius: 2px;
+  background: #11160f;
+  color: var(--ols-soft);
+  font-family: var(--ols-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+.ols-ctrl-speed:hover {
+  border-color: var(--ols-brass);
+  color: var(--ols-brass-bright);
+}
+.ols-ctrl-speed:focus-visible {
+  outline: 2px solid var(--ols-brass-bright);
+  outline-offset: 1px;
+}
 
 /* --------------------------------------------------------------------------
-   Responsive — narrow container (stage is container), medium/wide desktop
-   theatre (>=721px viewports; container queries on the stage), and the
-   stacked phone layout (<=720px).
+   Container queries (desktop theatre sizing inside the full-width stage)
    -------------------------------------------------------------------------- */
 @container (max-width: 380px) {
-  .ols-bay {
-    grid-template-columns: 112px 50px minmax(0, 1fr);
-    gap: 3px;
-  }
-  .ols-matrix { width: 108px; left: 2px; }
+  .ols-bay { grid-template-columns: minmax(140px, 34%) 54px minmax(0, 1fr); gap: 4px; }
   .ols-ribbon-track { gap: 1px; }
   .ols-lane { gap: 1px; padding: 0 1.5px; }
   .ols-lane-label { font-size: 11px; }
@@ -1526,118 +1359,94 @@
   .ols-segs { width: 36px; }
   .ols-hub-cap { font-size: 11px; max-width: 46px; }
   .ols-bench-body { grid-template-columns: minmax(0, 1fr) 10px minmax(0, 1fr); }
-  .ols-pan { gap: 2px; padding: 1px; }
-  .ols-pan-well { width: 23px; height: 23px; }
-  .ols-pan-well .ols-sprite-img { width: 22px; height: 22px; }
-  .ols-pan-well .ols-monogram { width: 21px; height: 21px; font-size: 11px; }
-  .ols-pan-text b {
-    font-size: 11px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-height: 1.08;
-  }
-  .ols-pan-text em { font-size: 11px; line-height: 1.12; }
-  .ols-relic-img.is-lg { width: 21px; height: 21px; }
+  .ols-pan { gap: 2px; padding: 1px 2px; }
+  .ols-pan-well { width: 21px; height: 21px; }
+  .ols-pan-text b { font-size: 11px; }
+  .ols-pan-text em { font-size: 11px; }
   .ols-verdict { font-size: 11px; padding: 0 2px; }
-  .ols-verdict .ols-status { font-size: 11px; padding: 0.5px 1px; }
-  .ols-bench-label { font-size: 11px; }
-  .ols-bench-cap { font-size: 11px; }
-  .ols-links { display: none; }
-  .ols-pool { font-size: 11px; }
+  .ols-bench-label,
+  .ols-bench-cap,
+  .ols-pool,
   .ols-variants-text { font-size: 11px; }
 }
 
-/* Desktop theatre: medium containers (440–679px) fill the 240–340px stage. */
 @media (min-width: 721px) {
   @container (min-width: 440px) {
     .ols-bay {
-      grid-template-columns: minmax(190px, 27%) 100px minmax(0, 1fr);
-      gap: 6px;
+      grid-template-columns: minmax(0, 36%) 108px minmax(0, 1fr);
+      gap: 7px;
     }
-    .ols-matrix { width: calc((100% - 12px) * 0.27); left: 0; top: 0; bottom: 0; gap: 3px; padding: 4px; }
     .ols-party { gap: 3px; }
     .ols-tile-num { font-size: 11px; left: 3px; top: 2px; }
     .ols-tile-sprite,
-    .ols-tile-incoming { width: 38px; height: 38px; top: 45%; }
+    .ols-tile-incoming { width: 42px; height: 42px; top: 43%; }
     .ols-tile-partner { width: 20px; height: 20px; right: 2px; bottom: 13px; }
     .ols-tile-partner .ols-sprite-img { width: 17px; height: 17px; }
-    .ols-tile-partner .ols-monogram { font-size: 11px; }
     .ols-plus { font-size: 11px; left: -5px; top: -6px; }
     .ols-tile-relic { width: 15px; height: 15px; right: 2px; top: 2px; padding: 1px; }
     .ols-tile-strip { left: 3px; right: 3px; bottom: 3px; height: 9px; gap: 1.5px; }
-    .ols-cell { height: 9px; font-size: 8px; }
+    .ols-cell { height: 9px; font-size: 11px; }
     .ols-cell-a { width: 16px; }
     .ols-cell-g { width: 5px; }
     .ols-cell-t,
     .ols-cell-n { width: 9px; }
     .ols-hub { gap: 4px; }
-    .ols-hub-ring { width: 80px; height: 80px; }
-    .ols-hub-pct { font-size: 30px; padding: 1px 4px; }
+    .ols-hub-ring { width: 76px; height: 76px; }
+    .ols-hub-pct { font-size: 28px; padding: 1px 4px; }
     .ols-hub-pct small { font-size: 12px; }
-    .ols-segs { width: 64px; height: 5px; gap: 1.5px; }
-    .ols-hub-cap { max-width: 88px; font-size: 11px; }
-    .ols-bench { gap: 2px; padding: 0 2px; }
-    .ols-bench-top { height: 24px; gap: 4px; align-items: center; }
+    .ols-segs { width: 60px; height: 5px; gap: 1.5px; }
+    .ols-hub-cap { max-width: 84px; font-size: 11px; }
+    .ols-bench { gap: 3px; padding: 0 2px; }
+    .ols-bench-top { height: 22px; gap: 4px; align-items: center; }
     .ols-bench-label {
       font-size: 11px;
       line-height: 1.05;
       white-space: normal;
       overflow: hidden;
-      text-overflow: clip;
       display: -webkit-box;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
       overflow-wrap: anywhere;
     }
-    .ols-verdict { height: 16px; padding: 0 4px; font-size: 11px; }
-    .ols-verdict .ols-status { font-size: 10px; padding: 1px 3px; }
-    .ols-bench-body { grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); gap: 3px; }
-    .ols-pan { max-height: none; padding: 4px 5px; gap: 5px; }
-    .ols-pan-well { width: 38px; height: 38px; }
-    .ols-pan-well .ols-sprite-img { width: 36px; height: 36px; }
-    .ols-pan-well .ols-monogram { width: 35px; height: 35px; font-size: 13px; }
-    .ols-pan-well .ols-glyph { font-size: 15px; }
+    .ols-verdict { height: 17px; padding: 0 5px; font-size: 11px; }
+    .ols-verdict .ols-status { font-size: 11px; padding: 1px 3px; }
+    .ols-bench-body { grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); gap: 4px; }
+    .ols-pan { max-height: none; padding: 5px 6px; gap: 6px; }
+    .ols-pan-well { width: 36px; height: 36px; }
     .ols-pan-text { gap: 2px; }
     .ols-pan-text b {
       font-size: 12px;
-      line-height: 1.08;
+      line-height: 1.12;
       white-space: normal;
       overflow-wrap: anywhere;
       display: -webkit-box;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
     }
-    .ols-pan-text em { font-size: 11px; }
+    .ols-pan-text em { font-size: 11px; line-height: 1.18; }
     .ols-causal svg { width: 14px; height: 16px; }
-    .ols-bench-foot { height: 15px; font-size: 11px; }
-    .ols-bench-cap { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.15; }
-    .ols-mini { height: 16px; gap: 3px; }
-    .ols-mini-slot { width: 18px; height: 16px; }
-    .ols-mini-slot .ols-sprite-img,
-    .ols-mini-slot .ols-monogram { width: 14px; height: 14px; }
-    .ols-status-card { max-height: none; padding: 4px 6px; gap: 6px; }
-    .ols-status-card .ols-pan-well { width: 38px; height: 38px; }
+    .ols-bench-foot { height: 16px; font-size: 11px; }
+    .ols-bench-cap {
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-height: 1.15;
+      overflow-wrap: anywhere;
+    }
+    .ols-status-card { max-height: none; padding: 5px 7px; gap: 7px; }
+    .ols-status-card .ols-pan-well { width: 36px; height: 36px; }
     .ols-status-card .ols-pan-text b { font-size: 12px; }
-    .ols-bench-body.is-merge { max-height: none; gap: 8px; }
-    .ols-merge-chip { width: 20px; height: 20px; font-size: 12px; }
-    .ols-merge-out { width: 22px; height: 22px; font-size: 13px; }
-    .ols-rb-cell { font-size: 11px; padding: 0 7px 2px; }
+    .ols-bench-body.is-merge { max-height: none; gap: 9px; }
+    .ols-merge-chip { width: 20px; height: 20px; font-size: 11px; }
+    .ols-merge-out { width: 22px; height: 22px; font-size: 12px; }
+    .ols-rb-cell { font-size: 11px; padding: 0 8px 2px; }
     .ols-ribbon-track { gap: 3px; }
     .ols-lane { gap: 4px; padding: 0 4px; }
-    .ols-lane-key { width: 12px; height: 12px; font-size: 9px; }
+    .ols-lane-key { width: 12px; height: 12px; font-size: 11px; }
     .ols-lane-track { height: 4px; }
     .ols-lane-label { font-size: 11px; letter-spacing: 0.02em; }
     .ols-rail { font-size: 11px; }
-    .ols-scan { animation-name: ols-scan-mid; }
-  }
-  @keyframes ols-scan-mid {
-    0% { transform: translateY(0); opacity: 0; }
-    12% { opacity: 1; }
-    88% { opacity: 1; }
-    100% { transform: translateY(170px); opacity: 0; }
   }
 
   /* Desktop theatre: wide containers (>=900px, e.g. 1234px at 1440 viewport). */
@@ -1647,130 +1456,90 @@
     .ols-pool-icon { width: 15px; height: 15px; }
     .ols-variants { gap: 7px; }
     .ols-vpins { gap: 3px; }
-    .ols-vpin { width: 15px; height: 15px; font-size: 9px; border-radius: 2px; }
+    .ols-vpin { width: 15px; height: 15px; font-size: 11px; border-radius: 2px; }
     .ols-ribbon-track { gap: 4px; padding: 0 4px; }
     .ols-rb-cell { font-size: 12px; padding: 0 11px 3px; gap: 5px; border-radius: 2px; }
     .ols-rb-tick { font-size: 12px; }
     .ols-ribbon-marker { height: 3px; }
     .ols-lanes { gap: 6px; }
     .ols-lane { gap: 7px; padding: 0 7px; border-radius: 2px; }
-    .ols-lane-key { width: 19px; height: 19px; font-size: 10px; border-radius: 2px; }
+    .ols-lane-key { width: 19px; height: 19px; font-size: 11px; border-radius: 2px; }
     .ols-lane-track { flex: 1 1 36px; height: 5px; min-width: 24px; border-radius: 2px; }
     .ols-lane-pin { width: 3px; height: 11px; top: -3px; }
     .ols-lane-label { font-size: 12px; letter-spacing: 0.04em; }
 
     .ols-bay {
-      grid-template-columns: 28.5% 14.5% minmax(0, 1fr);
-      gap: 10px;
+      grid-template-columns: minmax(0, 42%) 164px minmax(0, 1fr);
+      gap: 12px;
     }
-    .ols-matrix {
-      width: calc((100% - 20px) * 0.285 + 4px);
-      left: 0;
-      top: 0;
-      bottom: 0;
-      gap: 4px;
-      padding: 5px;
-    }
-    .ols-matrix-row { gap: 4px; }
-    .ols-link-base { stroke-width: 1.4; }
-    .ols-link-dash { stroke-width: 1.8; }
-
-    .ols-party { gap: 4px; }
+    .ols-party { gap: 5px; }
     .ols-tile { border-radius: 2px; }
-    .ols-tile-num { font-size: 12px; left: 4px; top: 3px; }
+    .ols-tile-num { font-size: 12px; left: 5px; top: 4px; }
     .ols-tile-sprite,
-    .ols-tile-incoming { width: 56px; height: 56px; top: 45%; }
-    .ols-tile-partner { width: 26px; height: 26px; right: 4px; bottom: 18px; border-radius: 2px; }
-    .ols-tile-partner .ols-sprite-img { width: 22px; height: 22px; }
+    .ols-tile-incoming { width: 64px; height: 64px; top: 42%; }
+    .ols-tile-partner { width: 28px; height: 28px; right: 5px; bottom: 19px; border-radius: 2px; }
+    .ols-tile-partner .ols-sprite-img { width: 24px; height: 24px; }
     .ols-tile-partner .ols-monogram { font-size: 12px; }
     .ols-plus { font-size: 12px; left: -6px; top: -8px; }
-    .ols-tile-relic { width: 21px; height: 21px; right: 4px; top: 4px; padding: 2px; border-radius: 2px; }
+    .ols-tile-relic { width: 22px; height: 22px; right: 5px; top: 5px; padding: 2px; border-radius: 2px; }
     .ols-relic-letter { font-size: 12px; }
-    .ols-tile-strip { left: 4px; right: 4px; bottom: 4px; height: 12px; gap: 2px; }
-    .ols-cell { height: 12px; font-size: 9px; border-radius: 1px; }
-    .ols-cell-a { width: 21px; }
+    .ols-tile-strip { left: 5px; right: 5px; bottom: 4px; height: 12px; gap: 2px; }
+    .ols-cell { height: 12px; font-size: 11px; border-radius: 1px; }
+    .ols-cell-a { width: 22px; }
     .ols-cell-g { width: 7px; }
     .ols-cell-t,
     .ols-cell-n { width: 12px; }
-    .ols-lock-tag { right: 4px; bottom: 4px; padding: 2px 4px; font-size: 11px; }
-    .ols-scan { animation-name: ols-scan-wide; }
+    .ols-lock-tag { right: 5px; bottom: 5px; padding: 2px 4px; font-size: 11px; }
 
     .ols-hub { gap: 5px; }
-    .ols-hub-ring { width: 122px; height: 122px; transform: translate(-50%, -54%); }
-    .ols-hub-pct { font-size: 40px; padding: 2px 6px; border-radius: 2px; }
+    .ols-hub-ring { width: 126px; height: 126px; transform: translate(-50%, -54%); }
+    .ols-hub-pct { font-size: 42px; padding: 2px 6px; border-radius: 2px; }
     .ols-hub-pct small { font-size: 14px; }
-    .ols-segs { width: 94px; height: 7px; gap: 2px; }
-    .ols-hub-cap { max-width: 122px; font-size: 12px; letter-spacing: 0.1em; }
+    .ols-segs { width: 98px; height: 7px; gap: 2px; }
+    .ols-hub-cap { max-width: 126px; font-size: 12px; letter-spacing: 0.1em; }
 
-    .ols-bench { gap: 4px; padding: 0 2px; }
-    .ols-bench-top { height: 20px; gap: 6px; }
-    .ols-bench-label { font-size: 11px; letter-spacing: 0.06em; }
-    .ols-verdict { height: 20px; padding: 0 7px; font-size: 12px; gap: 4px; border-radius: 2px; }
-    .ols-verdict .ols-status { font-size: 10px; padding: 2px 4px; }
-    .ols-bench-body { grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr); gap: 6px; }
-    .ols-pan { max-height: none; padding: 6px 9px; gap: 9px; border-radius: 2px; }
-    .ols-pan-well { width: 56px; height: 56px; border-radius: 2px; }
-    .ols-pan-well .ols-sprite-img { width: 52px; height: 52px; }
-    .ols-pan-well .ols-monogram { width: 50px; height: 50px; font-size: 18px; }
-    .ols-glyph { font-size: 20px; }
-    .ols-glyph.is-gem,
-    .ols-glyph.is-order,
-    .ols-glyph.is-empty { font-size: 20px; }
-    .ols-relic-img.is-lg { width: 44px; height: 44px; }
+    .ols-bench { gap: 6px; padding: 0 2px; }
+    .ols-bench-top { height: 24px; gap: 6px; }
+    .ols-bench-label { font-size: 12px; letter-spacing: 0.06em; }
+    .ols-verdict { height: 22px; padding: 0 8px; font-size: 13px; gap: 4px; border-radius: 2px; }
+    .ols-verdict .ols-status { font-size: 11px; padding: 2px 4px; }
+    .ols-bench-body { grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr); gap: 8px; }
+    .ols-pan { max-height: none; padding: 8px 10px; gap: 11px; border-radius: 2px; }
+    .ols-pan-well { width: 58px; height: 58px; border-radius: 2px; }
+    .ols-glyph { font-size: 22px; }
+    .ols-glyph.is-role { font-size: 20px; }
     .ols-pan-text { gap: 4px; }
-    .ols-pan-text b { font-size: 14px; line-height: 1.15; }
+    .ols-pan-text b { font-size: 15px; line-height: 1.15; }
     .ols-pan-text em { font-size: 12px; line-height: 1.25; -webkit-line-clamp: 3; }
-    .ols-causal svg { width: 20px; height: 22px; }
-    .ols-bench-foot { height: 18px; font-size: 12px; }
-    .ols-bench-body.is-press .ols-pan-cur { animation-name: ols-jaw-left-wide; }
-    .ols-bench-body.is-press .ols-pan-cand { animation-name: ols-jaw-right-wide; }
-    .ols-mini { height: 20px; gap: 4px; }
-    .ols-mini-slot { width: 22px; height: 20px; }
-    .ols-mini-slot .ols-sprite-img,
-    .ols-mini-slot .ols-monogram { width: 18px; height: 18px; }
-    .ols-mini-n { font-size: 9px; }
-
-    .ols-status-card { max-height: none; padding: 8px 12px; gap: 10px; border-radius: 2px; }
-    .ols-status-card .ols-pan-well { width: 52px; height: 52px; }
-    .ols-status-card .ols-pan-text b { font-size: 14px; }
-    .ols-bench-body.is-merge { max-height: none; gap: 12px; border-radius: 2px; }
+    .ols-causal svg { width: 22px; height: 24px; }
+    .ols-bench-foot { height: 22px; font-size: 12px; }
+    .ols-status-card { max-height: none; padding: 10px 14px; gap: 12px; border-radius: 2px; }
+    .ols-status-card .ols-pan-well { width: 54px; height: 54px; }
+    .ols-status-card .ols-pan-text b { font-size: 15px; }
+    .ols-bench-body.is-merge { max-height: none; gap: 14px; border-radius: 2px; }
     .ols-merge-chips { gap: 4px; }
-    .ols-merge-chip { width: 26px; height: 26px; font-size: 13px; border-radius: 2px; }
-    .ols-merge-arrow { font-size: 16px; }
-    .ols-merge-out { width: 28px; height: 28px; font-size: 16px; }
+    .ols-merge-chip { width: 28px; height: 28px; font-size: 13px; border-radius: 2px; }
+    .ols-merge-arrow { font-size: 17px; }
+    .ols-merge-out { width: 30px; height: 30px; font-size: 16px; }
 
     .ols-rail-bottom { gap: 16px; }
     .ols-evaluated,
     .ols-focus { font-size: 12px; }
   }
-  @keyframes ols-scan-wide {
-    0% { transform: translateY(0); opacity: 0; }
-    12% { opacity: 1; }
-    88% { opacity: 1; }
-    100% { transform: translateY(184px); opacity: 0; }
-  }
-  @keyframes ols-jaw-left-wide {
-    0% { transform: translateX(0); }
-    32% { transform: translateX(22px); }
-    58% { transform: translateX(22px); }
-    100% { transform: translateX(0); }
-  }
-  @keyframes ols-jaw-right-wide {
-    0% { transform: translateX(0); }
-    32% { transform: translateX(-22px); }
-    58% { transform: translateX(-22px); }
-    100% { transform: translateX(0); }
-  }
 }
 
-/* Phone (<=720px): stacked readable theatre — ribbon, hub + lanes, 3x2 bay,
-   Swap Bench card under it, result/status line. */
+/* --------------------------------------------------------------------------
+   Phone (<=720px): stacked readable theatre — ribbon, hub + lanes, 3x2 bay,
+   operation readout underneath, result/status line.
+   -------------------------------------------------------------------------- */
 @media (max-width: 720px) {
   .ols-shell { gap: 5px; }
   .ols-controls { gap: 4px; }
   .ols-controls-state { flex: 1 1 100%; font-size: 11px; height: 15px; line-height: 15px; }
-  .ols-controls-btns { flex: 1 1 100%; gap: 4px; }
-  .ols-ctrl-btn { flex: 1 1 0; height: 36px; min-height: 36px; padding: 0 6px; font-size: 12px; gap: 4px; }
+  .ols-controls-btns { flex: 1 1 100%; flex-wrap: wrap; gap: 4px; }
+  .ols-ctrl-btn { flex: 1 1 calc(33.333% - 4px); height: 36px; min-height: 36px; padding: 0 6px; font-size: 12px; gap: 4px; }
+  .ols-speed { flex: 1 1 calc(33.333% - 4px); }
+  .ols-ctrl-speed { width: 100%; height: 36px; min-height: 36px; padding: 0 4px 0 8px; font-size: 12px; }
 
   .ols {
     display: grid;
@@ -1793,16 +1562,15 @@
     padding: 4px 6px;
     font-size: 12px;
   }
-  .ols-rail-top { grid-area: rail; height: auto; min-height: 18px; font-size: 10px; letter-spacing: 0.02em; flex-wrap: wrap; row-gap: 2px; white-space: normal; }
+  .ols-rail-top { grid-area: rail; height: auto; min-height: 18px; font-size: 11px; letter-spacing: 0.02em; flex-wrap: wrap; row-gap: 2px; white-space: normal; }
   .ols-rail-bottom { grid-area: bottom; height: auto; min-height: 16px; font-size: 11px; gap: 2px; align-items: stretch; white-space: normal; flex-direction: column; }
-  .ols-pool { flex: 1 1 auto; min-width: 0; gap: 3px; font-size: 10px; }
-  .ols-pool-text { font-size: 10px; }
+  .ols-pool { flex: 1 1 auto; min-width: 0; gap: 3px; font-size: 11px; }
+  .ols-pool-text { font-size: 11px; white-space: normal; line-height: 1.15; overflow: visible; text-overflow: clip; }
   .ols-pool-icon { width: 13px; height: 13px; }
-  .ols-pool-text { white-space: normal; line-height: 1.15; overflow: visible; text-overflow: clip; }
   .ols-variants { flex: 0 0 auto; }
   .ols-variants-text { display: none; }
   .ols-vpins { gap: 1.5px; }
-  .ols-vpin { width: 12px; height: 12px; font-size: 8px; }
+  .ols-vpin { width: 12px; height: 12px; font-size: 11px; }
 
   .ols-ribbon { grid-area: ribbon; height: 24px; }
   .ols-rb-cell { font-size: 12px; padding: 0 8px 2px; gap: 4px; }
@@ -1811,8 +1579,6 @@
   .ols-rb-label { white-space: nowrap; }
 
   .ols-bay { display: contents; }
-  .ols-matrix,
-  .ols-links { display: none; }
 
   .ols-hub {
     grid-area: hub;
@@ -1824,7 +1590,7 @@
   .ols-hub-pct { font-size: 26px; padding: 1px 3px; border-radius: 2px; }
   .ols-hub-pct small { font-size: 11px; }
   .ols-segs { width: 54px; height: 5px; gap: 1.5px; }
-  .ols-hub-cap { max-width: 100px; font-size: 10px; letter-spacing: 0.08em; }
+  .ols-hub-cap { max-width: 100px; font-size: 11px; letter-spacing: 0.08em; }
 
   .ols-lanes {
     grid-area: lanes;
@@ -1843,11 +1609,11 @@
     border-radius: 2px;
     overflow: hidden;
   }
-  .ols-lane-key { flex: none; width: 13px; height: 13px; font-size: 8px; }
+  .ols-lane-key { flex: none; width: 13px; height: 13px; font-size: 11px; }
   .ols-lane-label {
     flex: 1 1 auto;
     min-width: 0;
-    font-size: 10px;
+    font-size: 11px;
     line-height: 1.05;
     letter-spacing: 0;
     white-space: normal;
@@ -1869,27 +1635,26 @@
   .ols-lane-pin { top: -1.5px; height: 6px; width: 2px; }
 
   .ols-party { grid-area: party; height: 92px; gap: 3px; }
-  .ols-tile-sprite,
-  .ols-tile-incoming { width: 32px; height: 32px; top: 39%; }
+  .ols-tile-sprite, .ols-tile-incoming { width: 32px; height: 32px; top: 40%; }
   .ols-tile-num { font-size: 11px; left: 3px; top: 2px; }
   .ols-tile-partner { width: 17px; height: 17px; right: 2px; bottom: 11px; }
   .ols-tile-partner .ols-sprite-img { width: 14px; height: 14px; }
-  .ols-tile-partner .ols-monogram { font-size: 9px; }
-  .ols-plus { font-size: 10px; left: -4px; top: -6px; }
+  .ols-tile-partner .ols-monogram { font-size: 11px; }
+  .ols-plus { font-size: 11px; left: -4px; top: -6px; }
   .ols-tile-relic { width: 14px; height: 14px; right: 2px; top: 2px; padding: 1px; }
-  .ols-relic-letter { font-size: 10px; }
+  .ols-relic-letter { font-size: 11px; }
   .ols-tile-strip { left: 3px; right: 3px; bottom: 2px; height: 8.5px; gap: 1.5px; }
-  .ols-cell { height: 8.5px; font-size: 8px; }
+  .ols-cell { height: 8.5px; font-size: 11px; }
   .ols-cell-a { width: 15px; }
   .ols-cell-g { width: 5px; }
   .ols-cell-t,
   .ols-cell-n { width: 9px; }
-  .ols-lock-tag { font-size: 10px; padding: 1px 3px; }
+  .ols-lock-tag { font-size: 11px; padding: 1px 3px; }
 
   .ols-bench { grid-area: bench; height: 94px; gap: 2px; padding: 0 1px; overflow: hidden; }
   .ols-bench-top { height: 22px; gap: 4px; align-items: center; }
   .ols-bench-label {
-    font-size: 10px;
+    font-size: 11px;
     line-height: 1.05;
     letter-spacing: 0.02em;
     white-space: normal;
@@ -1901,17 +1666,12 @@
     overflow-wrap: anywhere;
   }
   .ols-verdict { height: 17px; padding: 0 5px; font-size: 12px; gap: 3px; }
-  .ols-verdict .ols-status { font-size: 9px; padding: 1px 2px; }
+  .ols-verdict .ols-status { font-size: 11px; padding: 1px 2px; }
   .ols-bench-body { grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr); gap: 2px; }
-  .ols-pan { max-height: none; padding: 2px 4px; gap: 5px; align-items: center; border-radius: 2px; }
+  .ols-pan { max-height: none; padding: 3px 4px; gap: 5px; align-items: center; border-radius: 2px; }
   .ols-pan-well { width: 34px; height: 34px; border-radius: 2px; }
-  .ols-pan-well .ols-sprite-img { width: 32px; height: 32px; }
-  .ols-pan-well .ols-monogram { width: 31px; height: 31px; font-size: 12px; }
-  .ols-glyph { font-size: 15px; }
-  .ols-glyph.is-gem,
-  .ols-glyph.is-order,
-  .ols-glyph.is-empty { font-size: 15px; }
-  .ols-relic-img.is-lg { width: 28px; height: 28px; }
+  .ols-glyph { font-size: 16px; }
+  .ols-glyph.is-role { font-size: 16px; }
   .ols-pan-text { gap: 1px; }
   .ols-pan-text b {
     font-size: 12px;
@@ -1924,7 +1684,7 @@
   }
   .ols-pan-text em { font-size: 11px; line-height: 1.12; -webkit-line-clamp: 2; }
   .ols-causal svg { width: 12px; height: 14px; }
-  .ols-bench-foot { height: 28px; font-size: 12px; align-items: center; }
+  .ols-bench-foot { height: 28px; font-size: 11px; align-items: center; }
   .ols-bench-cap {
     white-space: normal;
     display: -webkit-box;
@@ -1935,14 +1695,13 @@
     overflow: hidden;
     overflow-wrap: anywhere;
   }
-  .ols-mini { display: none; }
   .ols-status-card { max-height: none; padding: 4px 6px; gap: 6px; border-radius: 2px; }
   .ols-status-card .ols-pan-well { width: 34px; height: 34px; }
   .ols-status-card .ols-pan-text b { font-size: 12px; }
   .ols-bench-body.is-merge { max-height: none; gap: 8px; border-radius: 2px; }
-  .ols-merge-chip { width: 20px; height: 20px; font-size: 12px; }
+  .ols-merge-chip { width: 20px; height: 20px; font-size: 11px; }
   .ols-merge-arrow { font-size: 13px; }
-  .ols-merge-out { width: 22px; height: 22px; font-size: 13px; }
+  .ols-merge-out { width: 22px; height: 22px; font-size: 12px; }
 
   .ols-evaluated { flex: none; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
   .ols-focus {
@@ -1953,13 +1712,6 @@
     display: block;
     overflow: visible;
     overflow-wrap: anywhere;
-  }
-  .ols-scan { animation-name: ols-scan-tall; }
-  @keyframes ols-scan-tall {
-    0% { transform: translateY(0); opacity: 0; }
-    12% { opacity: 1; }
-    88% { opacity: 1; }
-    100% { transform: translateY(100px); opacity: 0; }
   }
 }
 

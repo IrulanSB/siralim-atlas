@@ -6,8 +6,8 @@ import { Stepper } from '../../components/ui';
 import { BulkSweep, GemFacets } from '../../components/Motion';
 import { Accordion } from '../../components/obsidian';
 import { GameIcon } from '../../components/GameIcon';
-import { renderStatusText } from '../../lib/statusText';
 import { Card, SectionIssues } from './Card';
+import { GlossaryTerm, GlossaryText } from './glossary';
 import { propFocus, spellFocus } from './sources';
 import type { OpenPicker, OpenSources } from './types';
 
@@ -78,7 +78,8 @@ function GemCard({
             {spell?.isNew2_0 ? <span className="mini-tag mini-gold">2.0</span> : null}
           </div>
           <div className="wb-gem-meta">
-            Tier {tier} · {spell ? `${spell.charges ?? '?'} charges` : 'no spell'} · {gi + 1} of {totalSlots}
+            <GlossaryTerm term="spell-gem-tier">Tier {tier}</GlossaryTerm>
+            {' · '}{spell ? `${spell.charges ?? '?'} charges` : 'no spell'} · {gi + 1} of {totalSlots}
           </div>
         </div>
         <span className="wb-gem-head-actions">
@@ -110,7 +111,7 @@ function GemCard({
           <div className="wb-spellbox">
             <div className="wb-spellbox-main">
               {spell ? (
-                <p className="wb-picked-text wb-gem-text">{renderStatusText(spell.text, { iconSize: 13 })}</p>
+                <p className="wb-picked-text wb-gem-text"><GlossaryText text={spell.text} iconSize={13} /></p>
               ) : (
                 <p className="wb-hint is-warn">
                   <AlertTriangle size={12} aria-hidden="true" /> Not found in this data snapshot. Clear it and choose again.
@@ -263,7 +264,7 @@ function GemCard({
 
                     {propId ? (
                       <>
-                        {prop?.text ? <p className="wb-prop-text">{renderStatusText(prop.text, { iconSize: 13 })}</p> : null}
+                        {prop?.text ? <p className="wb-prop-text"><GlossaryText text={prop.text} iconSize={13} /></p> : null}
                         <div className="wb-prop-foot">
                           <span className="wb-prop-mat">
                             {prop ? (prop.materialName || 'Material not documented') : 'Not in this data snapshot'}

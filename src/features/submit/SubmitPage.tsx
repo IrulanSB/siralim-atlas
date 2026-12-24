@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Copy, ExternalLink, History, Info,
-  ListChecks, RefreshCw, RotateCcw, Send, ShieldCheck, WifiOff, XCircle,
+  ListChecks, RefreshCw, RotateCcw, Send, WifiOff, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuilds } from '../../lib/store';
@@ -25,6 +25,10 @@ import {
   checkAtlasHealth, getIruApiConfig, invalidateAtlasPendingCache, submitAtlasSubmission, type AtlasSubmissionDetail,
 } from '../../lib/iruApi';
 import { computeSimulatedEvidence } from '../../lib/communityEvidence';
+import { loadSimOptions } from '../../lib/sim/settings';
+import { resolveDefaultSimOptions } from '../../lib/sim/defaults';
+import { resolveInstabilityMetadata } from '../../lib/sim/instability';
+import { describeScenario, resolveSimScenario } from '../../lib/sim/scenarios';
 import type { Build, SharedBuildEvidence } from '../../lib/types';
 import { BuildWorkspaceNav } from '../build/BuildWorkspaceNav';
 import { PartyLineup, buildPartyTiles } from '../home/PartyStrip';
@@ -32,6 +36,9 @@ import { EvidenceCharts } from '../home/EvidenceCharts';
 import { TurnstileBox } from '../home/TurnstileBox';
 import { ReceiptStatusChip, reviewerNoteSnippet } from '../home/SubmissionsPanel';
 import { backendStatusLabel, humanizeVoteError, tagLabel } from '../home/communityHelpers';
+import {
+  SubmitBenchmarkContext, SubmitBenchmarkSummary, SubmitInstabilityScale, SubmitObjectiveBars, SubmitReadinessMeter,
+} from './SubmitVisuals';
 import './submit.css';
 
 export type MetaState = Omit<SubmissionDraft, 'build'>;
@@ -421,6 +428,29 @@ function SubmitPageInner({ build }: { build: Build }) {
     () => submitCheckRows({ validation: preflight, build, specName: chosenSpecName, evidence }),
     [preflight, build, chosenSpecName, evidence],
   );
+
+  // Saved Numbers settings (real default scenario + Realm Instability) shown as context; the
+  // Simulated evidence itself always runs the fixed default benchmarks above.
+  const savedSimOptions = useMemo(() => loadSimOptions(), []);
+  const numbersScenario = useMemo(() => {
+    try {
+      const resolvedInput = resolveDefaultSimOptions(savedSimOptions, build, data);
+      return describeScenario(resolveSimScenario(resolvedInput, data, index));
+    } catch {
+      return null;
+    }
+  }, [savedSimOptions, build, data, index]);
+  const instabilityInfo = useMemo(() => {
+    const meta = resolveInstabilityMetadata(savedSimOptions.instability ?? 0);
+    return { level: meta.level, statusLabel: meta.statusLabel, summary: meta.summary };
+  }, [savedSimOptions]);
+  const requiredDone = useMemo(() => REQUIRED_DESCRIBE_FIELDS.filter((f) => {
+    if (f.key === 'title') return !!meta.title.trim();
+    if (f.key === 'credit') return !!meta.credit.trim();
+    if (f.key === 'era') return isSubmissionStage(meta.stage);
+    if (f.key === 'summary') return !!meta.summary.trim();
+    return !!meta.strategy.trim();
+  }).length, [meta.title, meta.credit, meta.stage, meta.summary, meta.strategy]);
 
   const changedDiffRows = useMemo<SubmissionDiffRow[]>(() => {
     if (!selectedTarget) return [];
@@ -1082,6 +1112,14 @@ function SubmitPageInner({ build }: { build: Build }) {
                   </div>
                 </div>
 
+                <div className="submit-preview-context" aria-label="Benchmark context and Realm Instability">
+                  <SubmitBenchmarkContext
+                    scenarioLabel={numbersScenario?.label}
+                    scenarioDetail={numbersScenario?.detail}
+                  />
+                  <SubmitInstabilityScale instability={instabilityInfo} />
+                </div>
+
                 <article className="submit-public-card" aria-label="Public card preview">
                   <header className="submit-public-head">
                     <div className="submit-public-badges">
@@ -1135,21 +1173,14 @@ function SubmitPageInner({ build }: { build: Build }) {
                 )}
 
                 <section className="submit-checks-block" aria-label="Submission checks">
-                  <div className="submit-checks-head">
-                    <h3><ShieldCheck size={14} aria-hidden="true" /> Checks</h3>
-                    <StatusPill tone={ready ? 'green' : 'gold'}>
-                      {ready ? '0 blockers' : `${blockerCount} blocker${blockerCount === 1 ? '' : 's'}`}
-                    </StatusPill>
-                  </div>
-                  <ul className="submit-check-list">
-                    {checkRows.map((row) => (
-                      <li key={row.id} className={`submit-check-row is-${row.state}`}>
-                        {row.state === 'ok' ? <Check size={13} aria-hidden="true" /> : row.state === 'warn' ? <AlertTriangle size={13} aria-hidden="true" /> : <XCircle size={13} aria-hidden="true" />}
-                        <span className="submit-check-label">{row.label}</span>
-                        <span className="submit-check-detail">{row.detail}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <SubmitReadinessMeter
+                    rows={checkRows}
+                    ready={ready}
+                    requiredDone={requiredDone}
+                    requiredTotal={REQUIRED_DESCRIBE_FIELDS.length}
+                    moreFilled={moreFilled}
+                    moreTotal={MORE_DETAIL_FIELDS.length}
+                  />
                   {!ready && preflight.blockers.length > 0 && (
                     <ul className="submit-blocker-list" aria-label="Blockers">
                       {preflight.blockers.slice(0, 8).map((blocker, i) => (
@@ -1199,6 +1230,56 @@ function SubmitPageInner({ build }: { build: Build }) {
                   <div>
                     <h2 id="submit-final-title">{selectedTarget ? `Submit revision v${selectedTarget.nextRevision}` : 'Submit build'}</h2>
                     <p className="submit-panel-note">Sends directly to review. Status starts as In review.</p>
+                  </div>
+                </div>
+
+                <ol className="submit-final-flow" aria-label="What happens after submitting">
+                  <li>
+                    <span className="submit-flow-num" aria-hidden="true">1</span>
+                    <span className="submit-flow-text"><strong>In review</strong><em>Reviewer sees the public card, Simulated evidence and warnings</em></span>
+                  </li>
+                  <li>
+                    <span className="submit-flow-num" aria-hidden="true">2</span>
+                    <span className="submit-flow-text"><strong>Approved</strong><em>Publishes to Shared builds with credit and tags</em></span>
+                  </li>
+                  <li>
+                    <span className="submit-flow-num" aria-hidden="true">3</span>
+                    <span className="submit-flow-text"><strong>Community</strong><em>Votes and reactions on the shared page</em></span>
+                  </li>
+                </ol>
+
+                <div className="submit-final-grid">
+                  <div className="submit-final-card">
+                    <SubmitReadinessMeter
+                      rows={checkRows}
+                      ready={ready}
+                      requiredDone={requiredDone}
+                      requiredTotal={REQUIRED_DESCRIBE_FIELDS.length}
+                      moreFilled={moreFilled}
+                      moreTotal={MORE_DETAIL_FIELDS.length}
+                    />
+                  </div>
+                  <div className="submit-final-card submit-final-evidence">
+                    <div className="submit-final-ev-head">
+                      <span className="submit-readiness-title">Simulated evidence</span>
+                      {evidence && (
+                        <span className="submit-final-score">
+                          {evidence.score != null && Number.isFinite(evidence.score)
+                            ? `${Math.round(evidence.score * 10) / 10}`
+                            : '—'} <em>/ 100</em>
+                        </span>
+                      )}
+                    </div>
+                    <SubmitObjectiveBars evidence={evidence} compact />
+                    {numbersScenario && (
+                      <div className="submit-final-context">
+                        <span>Numbers scenario</span>
+                        <strong>{numbersScenario.label}</strong>
+                        <span className="submit-final-inst">
+                          Instability {instabilityInfo.level === 0 ? '0 (Off)' : `${instabilityInfo.level} · ${instabilityInfo.statusLabel}`}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1301,78 +1382,101 @@ function SubmitPageInner({ build }: { build: Build }) {
           {/* Live preview card rail (Describe step); on later steps a compact readiness summary */}
           <aside className="submit-rail submit-side" aria-label="Live preview">
             {stepIndex === 0 ? (
-              <section className="obs-panel submit-live-preview" aria-label="Live preview card">
-                <header className="submit-live-head">
-                  <span className="obs-kicker">Live preview</span>
-                  <div className="submit-live-chips" aria-label="Readiness summary">
-                    {ready
-                      ? <StatusPill tone="green"><Check size={11} aria-hidden="true" /> Ready</StatusPill>
-                      : <StatusPill tone="gold">{blockerCount} blocker{blockerCount === 1 ? '' : 's'}</StatusPill>}
-                    <StatusPill tone={preflight.errorCount ? 'red' : 'green'}>{preflight.errorCount} error{preflight.errorCount === 1 ? '' : 's'}</StatusPill>
-                  </div>
-                </header>
-                <article className="submit-preview-card">
-                  <div className="submit-preview-badges">
-                    {isSubmissionStage(meta.stage) && (
-                      <span className={`stage-tag stage-${meta.stage}`}>
-                        {SUBMISSION_STAGES.find((s) => s.id === meta.stage)?.label}
-                      </span>
-                    )}
-                    {meta.rd.trim() && <span className="depth-tag">RD {meta.rd.trim()}</span>}
-                    {selectedTarget && <span className="shared-rev-tag">Revision v{selectedTarget.nextRevision}</span>}
-                  </div>
-                  <h3 className="submit-preview-title">{meta.title.trim() || build.name || 'Untitled build'}</h3>
-                  <div className="submit-preview-meta">
-                    {chosenSpec ? <GameIcon kind="spec" id={chosenSpec.id} size={14} label={chosenSpec.name} /> : null}
-                    <span>{chosenSpecName ?? 'Any specialization'}</span>
-                    <span>·</span>
-                    <span>{meta.credit.trim() || 'Credit name'}</span>
-                  </div>
-                  {meta.tags.length > 0 && (
-                    <div className="submit-preview-tags">
-                      {meta.tags.map((tag) => <span className="shared-tag" key={tag}>{tagLabel(tag)}</span>)}
+              <>
+                <section className="obs-panel submit-live-preview" aria-label="Live preview card">
+                  <header className="submit-live-head">
+                    <span className="obs-kicker">Live preview</span>
+                    <div className="submit-live-chips" aria-label="Readiness summary">
+                      {ready
+                        ? <StatusPill tone="green"><Check size={11} aria-hidden="true" /> Ready</StatusPill>
+                        : <StatusPill tone="gold">{blockerCount} blocker{blockerCount === 1 ? '' : 's'}</StatusPill>}
+                      <StatusPill tone={preflight.errorCount ? 'red' : 'green'}>{preflight.errorCount} error{preflight.errorCount === 1 ? '' : 's'}</StatusPill>
                     </div>
+                  </header>
+                  <article className="submit-preview-card">
+                    <div className="submit-preview-badges">
+                      {isSubmissionStage(meta.stage) && (
+                        <span className={`stage-tag stage-${meta.stage}`}>
+                          {SUBMISSION_STAGES.find((s) => s.id === meta.stage)?.label}
+                        </span>
+                      )}
+                      {meta.rd.trim() && <span className="depth-tag">RD {meta.rd.trim()}</span>}
+                      {selectedTarget && <span className="shared-rev-tag">Revision v{selectedTarget.nextRevision}</span>}
+                    </div>
+                    <h3 className="submit-preview-title">{meta.title.trim() || build.name || 'Untitled build'}</h3>
+                    <div className="submit-preview-meta">
+                      {chosenSpec ? <GameIcon kind="spec" id={chosenSpec.id} size={14} label={chosenSpec.name} /> : null}
+                      <span>{chosenSpecName ?? 'Any specialization'}</span>
+                      <span>·</span>
+                      <span>{meta.credit.trim() || 'Credit name'}</span>
+                    </div>
+                    {meta.tags.length > 0 && (
+                      <div className="submit-preview-tags">
+                        {meta.tags.map((tag) => <span className="shared-tag" key={tag}>{tagLabel(tag)}</span>)}
+                      </div>
+                    )}
+                    <div className="submit-preview-mini-party" aria-label={`Party: ${filledCreatures} creatures`}>
+                      {partyTiles.map((tile) => (tile.name ? (
+                        <span key={tile.slot} className="submit-preview-mini-slot" role="img" aria-label={tile.title}>
+                          <CreatureSprite name={tile.name} sprite={tile.sprite} klass={tile.klass} size="xs" />
+                        </span>
+                      ) : (
+                        <span key={tile.slot} className="submit-preview-mini-slot is-empty" aria-hidden="true">{tile.slot}</span>
+                      )))}
+                    </div>
+                    <p className="submit-preview-summary">{meta.summary.trim() || 'Short summary appears here as you type.'}</p>
+                    {fieldText(meta.strategy) && (
+                      <p className="submit-preview-strategy">{fieldText(meta.strategy).slice(0, 220)}{fieldText(meta.strategy).length > 220 ? '…' : ''}</p>
+                    )}
+                  </article>
+                  {preflight.blockers.length > 0 && (
+                    <button
+                      type="button"
+                      className="submit-rail-blockers-btn"
+                      onClick={() => focusField(preflight.blockers[0].field)}
+                    >
+                      <ListChecks size={12} aria-hidden="true" /> Review blockers
+                    </button>
                   )}
-                  <div className="submit-preview-mini-party" aria-label={`Party: ${filledCreatures} creatures`}>
-                    {partyTiles.map((tile) => (tile.name ? (
-                      <span key={tile.slot} className="submit-preview-mini-slot" role="img" aria-label={tile.title}>
-                        <CreatureSprite name={tile.name} sprite={tile.sprite} klass={tile.klass} size="xs" />
-                      </span>
-                    ) : (
-                      <span key={tile.slot} className="submit-preview-mini-slot is-empty" aria-hidden="true">{tile.slot}</span>
-                    )))}
-                  </div>
-                  <p className="submit-preview-summary">{meta.summary.trim() || 'Short summary appears here as you type.'}</p>
-                  {fieldText(meta.strategy) && (
-                    <p className="submit-preview-strategy">{fieldText(meta.strategy).slice(0, 220)}{fieldText(meta.strategy).length > 220 ? '…' : ''}</p>
-                  )}
-                </article>
-                {preflight.blockers.length > 0 && (
-                  <button
-                    type="button"
-                    className="submit-rail-blockers-btn"
-                    onClick={() => focusField(preflight.blockers[0].field)}
-                  >
-                    <ListChecks size={12} aria-hidden="true" /> Review blockers
-                  </button>
-                )}
-              </section>
+                </section>
+                <section className="obs-panel submit-rail-meter" aria-label="Readiness summary">
+                  <span className="obs-kicker">Readiness</span>
+                  <SubmitReadinessMeter
+                    rows={checkRows}
+                    ready={ready}
+                    requiredDone={requiredDone}
+                    requiredTotal={REQUIRED_DESCRIBE_FIELDS.length}
+                    moreFilled={moreFilled}
+                    moreTotal={MORE_DETAIL_FIELDS.length}
+                    compact
+                  />
+                </section>
+                <SubmitBenchmarkSummary
+                  evidence={evidence}
+                  instability={instabilityInfo}
+                  scenarioLabel={numbersScenario?.label}
+                  scenarioDetail={numbersScenario?.detail}
+                />
+              </>
             ) : (
-              <section className="obs-panel submit-rail-summary" aria-label="Readiness">
-                <span className="obs-kicker">Readiness</span>
-                <dl className="preset-facts shared-facts">
-                  <div><dt>Required fields</dt><dd>{REQUIRED_DESCRIBE_FIELDS.filter((f) => {
-                    if (f.key === 'title') return !!meta.title.trim();
-                    if (f.key === 'credit') return !!meta.credit.trim();
-                    if (f.key === 'era') return isSubmissionStage(meta.stage);
-                    if (f.key === 'summary') return !!meta.summary.trim();
-                    return !!meta.strategy.trim();
-                  }).length}/{REQUIRED_DESCRIBE_FIELDS.length} filled</dd></div>
-                  <div><dt>More detail</dt><dd>{moreFilled}/{MORE_DETAIL_FIELDS.length} optional</dd></div>
-                  <div><dt>Revision</dt><dd>{selectedTarget ? `v${selectedTarget.nextRevision} · supersedes ${selectedTarget.ref}` : 'New submission'}</dd></div>
-                  <div><dt>Backend</dt><dd>{apiBase === null ? 'Checking…' : apiBase ? 'Connected' : 'Offline'}</dd></div>
-                </dl>
-              </section>
+              <>
+                <section className="obs-panel submit-rail-summary" aria-label="Readiness">
+                  <span className="obs-kicker">Readiness</span>
+                  <SubmitReadinessMeter
+                    rows={checkRows}
+                    ready={ready}
+                    requiredDone={requiredDone}
+                    requiredTotal={REQUIRED_DESCRIBE_FIELDS.length}
+                    moreFilled={moreFilled}
+                    moreTotal={MORE_DETAIL_FIELDS.length}
+                    compact
+                  />
+                  <dl className="preset-facts shared-facts">
+                    <div><dt>Revision</dt><dd>{selectedTarget ? `v${selectedTarget.nextRevision} · supersedes ${selectedTarget.ref}` : 'New submission'}</dd></div>
+                    <div><dt>Backend</dt><dd>{apiBase === null ? 'Checking…' : apiBase ? 'Connected' : 'Offline'}</dd></div>
+                  </dl>
+                </section>
+              </>
             )}
           </aside>
         </div>

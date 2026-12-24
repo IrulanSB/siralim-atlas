@@ -1,6 +1,8 @@
 # Community backend (`iru-api` v4)
 
-Siralim Atlas is static-first, but its v4 community features — backend-native submissions, owner moderation, anonymous voting/reactions and the In-review feed — are served by a companion Cloudflare Worker, **`iru-api`**, at [github.com/IrulanSB/iru-api](https://github.com/IrulanSB/iru-api). The live service is deployed at **`https://iru-api.iru-api.workers.dev`** and is currently healthy (`GET /health` reports `ok: true`, `atlasDb: true`, `turnstileRequired: true`). The repository is public and has **no GitHub Actions or CI**; deployment is manual with Wrangler on the Cloudflare free plan (Worker + D1 + Workers KV + hourly Cron Trigger, using the free `*.workers.dev` URL, no custom domain). **No `iru-api` deploy or schema change is required for Atlas v4.1.0.** GitHub Releases are no longer used for Atlas: release notes live in the repository `CHANGELOG.md`, the app/root landing link to Changelog, and `/v1/site/summary` returns `latestRelease: null` cleanly.
+Siralim Atlas is static-first, but its v4 community features — backend-native submissions, owner moderation, anonymous voting/reactions and the In-review/status feeds — are served by a companion Cloudflare Worker, **`iru-api`**, at [github.com/IrulanSB/iru-api](https://github.com/IrulanSB/iru-api). The live service is deployed at **`https://iru-api.iru-api.workers.dev`** and is currently healthy (`GET /health` reports `ok: true`, `atlasDb: true`, `turnstileRequired: true`). The repository is public and has **no GitHub Actions or CI**; deployment is manual with Wrangler on the Cloudflare free plan (Worker + D1 + Workers KV + hourly Cron Trigger, using the free `*.workers.dev` URL, no custom domain).
+
+**Deployed Worker commits:** live `iru-api` runs **`0cb6bdd`**, **`023eea8`** and **`199ebb3`**, which add public status feeds (`status=approved|in_review|pending|declined|needs_changes`), admin auto-publish on approval (automatic slug generation + cache invalidation), a CORS origin allowlist and failed-admin-authorization rate limiting (`429` + `Retry-After`). **No further `iru-api` deploy or schema change is required for Atlas v4.2.0.** GitHub Releases are no longer used for Atlas: release notes live in the repository `CHANGELOG.md`, the app/root landing link to Changelog, and `/v1/site/summary` returns `latestRelease: null` cleanly.
 
 ## Live configuration
 
@@ -19,7 +21,7 @@ The Atlas repo ships `public/api-config.json` pointing at the live backend and i
 
 Live infrastructure: Worker **`iru-api`**, D1 database **`iru-api-atlas`** (binding `ATLAS_DB`, id `6729e4dc-588f-4a1e-94d7-b3b1b70d70e2`), KV namespace **`IRU_KV`** (binding `IRU_KV`), cron trigger `17 * * * *`. Configured Worker secrets: `ADMIN_TOKEN`, `TURNSTILE_SECRET`, `BALLOT_SECRET`; `GITHUB_TOKEN` is **unset** at the time of writing (legacy GitHub reads then use unauthenticated limits).
 
-Related docs: [USAGE.md](USAGE.md) for the app flows, [SUBMISSIONS.md](../SUBMISSIONS.md) for the submission schema, moderation flow and owner pipeline, [tools/owner-console/README.md](../tools/owner-console/README.md) for the local owner console, [DEPLOYMENT.md](DEPLOYMENT.md) for release steps.
+Related docs: [USAGE.md](USAGE.md) for the app flows, [SUBMISSIONS.md](../SUBMISSIONS.md) for the submission schema, moderation flow and owner pipeline, [tools/owner-console/README.md](../tools/owner-console/README.md) for the local fallback owner console, [DEPLOYMENT.md](DEPLOYMENT.md) for release steps.
 
 ## Architecture (v4)
 
@@ -59,8 +61,8 @@ Static sites (GitHub Pages, no server, no secrets)
 
 Design principles:
 
-- **D1 is the source of truth** for v4 submissions, statuses, revisions, votes, reactions, rate limits and KV cache versions. Moderation runs through the admin API; approved builds are published into `public/data/sharedBuilds.json` by the owner pipeline, not written automatically by visitors.
-- **KV is a throttled read cache** for the public pending/approved feeds. Automatic KV writes are limited to at most once per cache key per `KV_WRITE_MIN_INTERVAL_MS` (10 minutes); admin status changes bump a cache version and `POST /v1/admin/rebuild-cache` forces writes. KV entries are retained for 30 days and serve as stale fallback.
+- **D1 is the source of truth** for v4 submissions, statuses, revisions, votes, reactions, rate limits and KV cache versions. Moderation runs through the admin API or the in-app Owner page; approving a submission publishes it live from the Worker (status PATCH `approved`, automatic slug if omitted, cache invalidation). The app overlays live approved builds over the committed `sharedBuilds.json` snapshot, so no static rebuild is required for live publishing; the owner pipeline can still export/commit local approved records and Shared shards when desired.
+- **KV is a throttled read cache** for the public pending/approved/status feeds. Automatic KV writes are limited to at most once per cache key per `KV_WRITE_MIN_INTERVAL_MS` (10 minutes); admin status changes bump a cache version and invalidate the pending/approved feed caches, and `POST /v1/admin/rebuild-cache` forces writes. KV entries are retained for 30 days and serve as stale fallback.
 - **No accounts, cookies, tracking or PII.** Visitors need no credentials. Anonymous ballots are a random client token + an HMAC-signed server ballot ID. Only hashed IPs are used for rate-limit keys; the raw IP is used transiently for Turnstile verification.
 - **Graceful degradation:** every endpoint returns JSON with `ok`; failures return bounded JSON errors. Atlas treats network/HTTP/shape failures as offline fallback and keeps the last snapshot/cache. The app never polls.
 - **Security headers and CORS** are set on every response (see [Security, privacy and CORS](#security-privacy-and-cors)).
@@ -93,9 +95,14 @@ Submit a build. Body: `{ "build": {...}, "meta": { ... }, "turnstileToken": "...
 - **Deterministic content filter** (`src/filter.ts`, no AI/network): scans all public free-text fields. Severe reasons (`lexicon_match`, `excessive_links`, `contact_spam`) → **422 `content_rejected`** with a generic message that never echoes matched terms. Suspicious reasons → stored with status **`in_review`**, `held = 1` and admin-only `filter_reason_codes`. Clean → status **`pending`**. Reason codes are never returned publicly.
 - **Success:** `201` `{ ok: true, submission: detail }` where `detail` is the public submission shape (below). A revision addressed with `supersedes` links to the previous submission and carries the incremented `revision_number`; the stored revision history is maintained for later approval.
 
-### `GET /v1/atlas/submissions?status=approved`
+### `GET /v1/atlas/submissions?status=approved|in_review|pending|declined|needs_changes`
 
-Public approved feed (alias `GET /v1/atlas/approved`). Only `status=approved` is accepted on this route. Reads through the KV cache `v1:atlas:submissions:approved` (D1 read-through; stale fallback on D1 failure) and returns bounded approved records, newest first, limit 100. **This is the live Shared feed used by the app** (merged over the committed `sharedBuilds.json` snapshot). Unknown status → `400`.
+Truthful status-filtered public feed (deployed commit `0cb6bdd`). `/v1/atlas/approved` remains an alias for `status=approved`.
+
+- `status=approved`: full published approved Shared builds (slug/build/votes/evidence/reviewer fields), newest first, limit 100, read through KV cache `v1:atlas:submissions:approved` (D1 read-through; stale fallback on D1 failure). **This is the live Shared feed used by the app** (merged ahead of the committed `sharedBuilds.json` snapshot). Approved records become visible as soon as the admin PATCH commits and caches are invalidated.
+- `status=in_review` (or `pending`): preview-only pending + in-review rows in the same shape as `/v1/atlas/pending` (no full builds, no filter reason codes, no held flag).
+- `status=declined` and `status=needs_changes`: public rows for that status only (with reviewer note where public), never mixed into In review.
+- Unknown status → `400`; `pending` remains accepted. The app uses these feeds to split Home → Shared into **All / Approved / In review / Needs changes / Declined**.
 
 ### `GET /v1/atlas/submissions/{id}`
 
@@ -122,28 +129,38 @@ Public aggregate-only feed of pending + in-review submissions, newest first, lim
 
 ## Admin endpoints
 
-All `/v1/admin/*` routes require `Authorization: Bearer <ADMIN_TOKEN>` (or `X-Admin-Token`). The token is compared in constant time using SHA-256 digests and an XOR loop. If `ADMIN_TOKEN` is unset → `503 admin_unavailable`; wrong/missing token → `401 unauthorized` with `WWW-Authenticate: Bearer`. Tokens are never logged, echoed or stored.
+All `/v1/admin/*` routes require `Authorization: Bearer <ADMIN_TOKEN>` (or `X-Admin-Token`). The token is compared in constant time using SHA-256 digests and an XOR loop. If `ADMIN_TOKEN` is unset → `503 admin_unavailable`; wrong/missing token → `401 unauthorized` with `WWW-Authenticate: Bearer`. **Repeated failed admin authorization attempts are rate-limited** (`429 rate_limited` with `Retry-After` / `retryAfter`); the in-app Owner page and local fallback console surface the retry delay. Tokens are never logged, echoed or stored.
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| `GET` | `/v1/admin/queue?status=pending\|in_review\|held\|needs_changes\|declined\|approved\|all&limit=&offset=` | Returns `counts` + `submissions`. Default status `all`; limit default 50, max 200; `status=held` selects `held=1` rows. Each row includes submission metadata/preview/status/revision/supersedes/held/reason-code summary |
+| `GET` | `/v1/admin/queue?status=pending\|in_review\|held\|needs_changes\|declined\|approved\|all&limit=&offset=` | Returns `counts` + `submissions`. Default status `all`; limit default 50, max 200; `status=held` selects `held=1` rows. Each row includes submission metadata/preview/status/revision/supersedes/held/reason-code summary. Queue status tabs in the Owner page show **In review** (pending + in_review), **Approved**, **Declined**, **Needs changes** and **All** |
 | `GET` | `/v1/admin/submissions/{id}` | Full admin detail: build, meta, extras, aggregate votes, `held`, `filterReasonCodes`, reviewer fields, revision history. By id or slug |
-| `PATCH` | `/v1/admin/submissions/{id}` | Allowed keys: `status`, `reviewer_note`/`reviewerNote`, `reviewer`, `slug`, `evidence`, `revision_number`/`revisionNumber`, `revision_history`/`revisionHistory`, `supersedes`, `held`, `filter_reason_codes`/`filterReasonCodes`, `clear_filter_reasons`. Validates lengths (note ≤1000, reviewer ≤80 single line, slug kebab ≤80, evidence ≤8192 bytes, revision history ≤20 entries / 8192 bytes, supersedes slug or `sub_…` ≤120). Status side effects: `approved` clears `held` and sets `approved_at`/`reviewed_at`; `needs_changes`/`declined` clear `held` and set `reviewed_at`. Invalidates pending + approved feed caches |
-| `DELETE` | `/v1/admin/submissions/{id}` | Deletes votes/reactions and the submission |
+| `PATCH` | `/v1/admin/submissions/{id}` | Allowed keys: `status`, `title`, `reviewer_note`/`reviewerNote`, `reviewer`, `slug`, `evidence`, `revision_number`/`revisionNumber`, `revision_history`/`revisionHistory`, `supersedes`, `held`, `filter_reason_codes`/`filterReasonCodes`, `clear_filter_reasons`. Validates lengths (note ≤1000, reviewer ≤80 single line, slug kebab ≤80, evidence ≤8192 bytes, revision history ≤20 entries / 8192 bytes, supersedes slug or `sub_…` ≤120). **Status `approved` publishes the build live** (commit `023eea8`/`199ebb3`): the Worker creates/validates the approved record, **generates a slug from the title when blank** (or validates a supplied slug; collisions rejected), sets `approved_at`/`reviewed_at`, clears `held`, and **invalidates the pending/approved feed caches**. Optional title/note/reviewer fields are applied in the same PATCH. `needs_changes`/`declined` clear `held`, set `reviewed_at` and invalidate caches |
+| `DELETE` | `/v1/admin/submissions/{id}` | Deletes votes/reactions and the submission (also removes live approved visibility) |
 | `POST` | `/v1/admin/submissions/{id}/merge` | `{ "targetId": "..." }` merges the path submission into the target (also accepts `{ sourceId }` / `{ into }` forms); copies votes/reactions with `INSERT OR IGNORE` and deletes the source; self-merge rejected |
 | `POST` | `/v1/admin/rebuild-cache` | Forces pending + approved KV cache writes; returns `{ ok, kvWrites, counts, sizes }` |
-| `GET` | `/v1/admin/stats` | Aggregate submission/status/vote stats |
+| `GET` | `/v1/admin/stats` | Aggregate submission/status/vote stats (live D1 counts) |
 
-Aliases: `/v1/admin/submissions` (queue list), admin detail by slug. The owner pipeline uses these endpoints via `pipeline/iru_api.py`; see [SUBMISSIONS.md](../SUBMISSIONS.md#owner-pipeline).
+Aliases: `/v1/admin/submissions` (queue list), admin detail by slug. The in-app Owner page and owner pipeline use these endpoints; see [SUBMISSIONS.md](../SUBMISSIONS.md#owner-pipeline).
 
-### Local owner console (PC-only, optional)
+**Live D1 status note:** the held sample submission in the live `iru-api-atlas` D1 database was **declined by the owner** through the current flow. Live status counts/feeds reflect D1 (approved/pending/in-review/declined/needs_changes), so the sample is no longer part of the active held/in-review queue and does not appear as approved. Queue/stats counts are live values, not static totals.
 
-The owner console in [tools/owner-console/README.md](../tools/owner-console/README.md) is a local Node 18+ server (`npm run owner-console` → `http://127.0.0.1:8788/`, bound to loopback only, never built or deployed) that fronts these admin endpoints and the existing pipeline:
+### Owner page (`#/owner`, primary) and local fallback console
+
+**Primary flow (v4.2):** the in-app **Owner** page at `#/owner` (footer link next to Changelog) is the main moderation surface. It runs entirely in the browser against the same `/v1/admin/*` API:
+
+- The owner enters the admin token **once**; it is sent only as `Authorization: Bearer` to the configured `iru-api` base URL and stored locally only if the owner opts into **remember** (otherwise session-only). **Lock** clears it from the browser. The token is never bundled in the app.
+- Queue tabs **In review / Approved / Declined / Needs changes / All** with counts; detail separates public submission fields from admin-only fields (held flag, filter reason codes, reviewer fields) and shows the deterministic Simulated evidence.
+- **Approve & publish** PATCHes `status: "approved"` (optional title/slug tweak; blank slug is generated/validated by the Worker) — the Worker publishes live and invalidates caches, so **no terminal, local commit, push or deploy is required**. **Decline** / **Needs changes** require a reviewer note; **Delete**, **Merge duplicate** and **Rebuild cache** are available with confirmations. `401` locks the console and asks to re-enter the token; `429` surfaces the retry delay.
+- The app merges live approved builds over the committed snapshot, so approved builds appear in Shared immediately after refresh/invalidation.
+
+**Local fallback console:** the Node server in [tools/owner-console/README.md](../tools/owner-console/README.md) (`npm run owner-console` → `http://127.0.0.1:8788/`, Node 18+, zero dependencies, loopback-only, never built or deployed) remains available as an offline/fallback tool that fronts the admin API and pipeline scripts (`submission_queue.py` / `publish_submission.py`):
 
 - **Admin API usage:** `GET /health` (no token), `GET /v1/admin/stats`, `GET /v1/admin/queue?status=…`, `GET /v1/admin/submissions/{id}`, `POST /v1/admin/rebuild-cache`; `Authorization: Bearer ADMIN_TOKEN` is added server-side only.
-- **Pipeline usage:** **Approve & publish** runs `submission_queue.py` → `publish_submission.py` (validates, computes Simulated evidence, rebuilds the Shared shard, validates, creates a local commit, then PATCHes `approved`); **Needs changes** / **Decline** require a note and PATCH the status + reviewer note; **Delete** calls `DELETE`; **Merge** calls `POST …/merge`.
-- **Token handling:** resolves `ADMIN_TOKEN` from the environment or the same local fallback token file as `pipeline/iru_api.py` (env → `IRU_API_TOKEN_FILE` → `IRU_API_ADMIN_TOKEN_FILE` → default file), never sends it to the browser, URLs, argv, logs or error output, and redacts it from captured pipeline output. Requests are serialized; POSTs require loopback Host, exact Origin, `X-Owner-Console: 1` and JSON; static assets use CSP and `textContent`-only rendering.
-- **Never deploys:** the console only creates a local commit; review it and run `npm run deploy` (Atlas) separately. **No `iru-api` backend or D1/KV changes are needed** for the console or the feedback update; the Worker deploy steps below are unchanged.
+- **Pipeline usage:** **Approve & publish** runs `submission_queue.py` → `publish_submission.py` (validates, computes Simulated evidence, rebuilds the Shared shard, validates, creates a local commit, then PATCHes `approved`); **Needs changes** / **Decline** require a note and PATCH the status + reviewer note; **Delete** calls `DELETE`; **Merge** calls `POST …/merge`. Because the Worker now auto-publishes on `approved`, the local pipeline commit is optional for live visibility; review and `npm run deploy` separately if you want the static shard refreshed.
+- **Token handling:** resolves `ADMIN_TOKEN` from the environment or the same local fallback token file as `pipeline/iru_api.py` (env → `IRU_API_TOKEN_FILE` → `IRU_API_ADMIN_TOKEN_FILE` → default local token file shown on the Owner page / README), never sends it to the browser, URLs, argv, logs or error output, and redacts it from captured pipeline output. Requests are serialized; POSTs require loopback Host, exact Origin, `X-Owner-Console: 1` and JSON; static assets use CSP and `textContent`-only rendering.
+- **Never deploys:** the console only creates a local commit; run `npm run deploy` (Atlas) separately. **No `iru-api` backend or D1/KV changes are needed** for v4.2.0; the Worker commits listed above are already deployed.
+- **Tests:** local console **61 Node tests** (`node --test tools/owner-console`); Owner page/API helpers are covered by the app's Vitest suite; the `iru-api` repository has **144 tests across 4 files**.
 
 ## Content filter (`src/filter.ts`)
 
@@ -185,7 +202,7 @@ These remain for compatibility and auxiliary features; they are not part of the 
 | `FE_REPO` | `FE-Field-Guide` | Repo for FE project metadata/summary and cron warm-up |
 | `ALLOWED_REPOS` | `siralim-atlas,FE-Field-Guide,IrulanSB.github.io,iru-api` | Generic `/v1/repos/:repo/*` allowlist |
 | `CACHE_TTL_SECONDS` | `3600` | Fresh cache TTL (1 hour); values below 60 clamp to 60 |
-| `ALLOWED_ORIGIN` | `*` | CORS origin: `*` or comma-separated allowlist (e.g. `https://irulansb.github.io`); matching echoes `Origin` + `Vary: Origin`. Not an auth boundary |
+| `ALLOWED_ORIGIN` | `*` | CORS origin: `*` or comma-separated allowlist (e.g. `https://irulansb.github.io`); allowed origin matching echoes `Origin` + `Vary: Origin`; disallowed origins receive no CORS allow header. Not an auth boundary |
 | `ATLAS_SITE_URL` | `https://irulansb.github.io/siralim-atlas/` | Homepage URL used in legacy summary and sharedBuilds Pages fallback |
 | `FE_SITE_URL` | `https://irulansb.github.io/FE-Field-Guide/` | Homepage URL for FE project |
 | `TURNSTILE_SITE_KEY` | `0x4AAAAAAG9UKVAenfInN-2U` | Public Turnstile site key (safe to expose); also returned by `/health` when configured |
@@ -207,7 +224,7 @@ Prerequisites: a free Cloudflare account, Node.js/npm, and the `iru-api` reposit
 
 ```bash
 npm install
-npm test                  # 140 tests across 4 files: core 54, index 56, atlas 17, filter 13
+npm test                  # 144 tests across 4 files
 npm run typecheck
 
 npx wrangler login
@@ -237,7 +254,7 @@ curl https://iru-api.iru-api.workers.dev/v1/site/summary
 curl "https://iru-api.iru-api.workers.dev/v1/repos/FE-Field-Guide/releases?limit=5"
 ```
 
-For a fresh deployment, create a Turnstile widget for the site origin, put its **public site key** in `TURNSTILE_SITE_KEY` (`wrangler.toml`) and in Atlas `public/api-config.json`, and put its **secret** in `TURNSTILE_SECRET`. Then set `apiBaseUrl` in Atlas `public/api-config.json` to the Worker URL (no trailing slash) and rebuild/redeploy Atlas. Leaving `apiBaseUrl` empty keeps Atlas static/offline. Local owner tools use `IRU_API_URL` + `ADMIN_TOKEN`; for local development the pipeline can read `C:\Windows\Temp\opencode\iru-api\.admin-token.txt` (override with `IRU_API_TOKEN_FILE`). See [SUBMISSIONS.md](../SUBMISSIONS.md#owner-pipeline).
+For a fresh deployment, create a Turnstile widget for the site origin, put its **public site key** in `TURNSTILE_SITE_KEY` (`wrangler.toml`) and in Atlas `public/api-config.json`, and put its **secret** in `TURNSTILE_SECRET`. Then set `apiBaseUrl` in Atlas `public/api-config.json` to the Worker URL (no trailing slash) and rebuild/redeploy Atlas. Leaving `apiBaseUrl` empty keeps Atlas static/offline. Owner tools use `IRU_API_URL` + `ADMIN_TOKEN`; for local development the pipeline can read the local token file on the owner PC (the Owner page shows the default path; override with `IRU_API_TOKEN_FILE`). See [SUBMISSIONS.md](../SUBMISSIONS.md#owner-pipeline).
 
 ## Local development
 
@@ -250,21 +267,21 @@ npx wrangler dev  # local Worker with simulated KV; D1 local binding
 
 Copy `.dev.vars.example` to `.dev.vars` (gitignored) for local secrets (`GITHUB_TOKEN`, `ADMIN_TOKEN`, `TURNSTILE_SECRET`, `BALLOT_SECRET`, `TURNSTILE_SITE_KEY`). Tests never hit the network or deploy.
 
-The Atlas repo's local owner console (`npm run owner-console`, 61 Node tests via `node --test tools/owner-console`) talks to this deployed or local Worker through the same admin endpoints. Point it elsewhere with `--api-url` / `IRU_API_URL` (https only except localhost) and set `ADMIN_TOKEN` in the environment or the local token file; it is not part of the Worker deploy and requires no schema changes.
+The Atlas repo's owner tooling talks to this deployed or local Worker through the same admin endpoints. The in-app **Owner** page (`#/owner`) is the primary browser flow; the local fallback console (`npm run owner-console`, 61 Node tests via `node --test tools/owner-console`) remains for offline use. Point either elsewhere with `--api-url` / `IRU_API_URL` (https only except localhost) and set `ADMIN_TOKEN` in the environment (standalone) or the local token file on the owner PC (default path shown on the Owner page; override `IRU_API_TOKEN_FILE`). Neither is part of the Worker deploy and both require no schema changes.
 
 ## Security, privacy and CORS
 
-- **Admin auth:** constant-time comparison of SHA-256 digests; `503` if the secret is unset, `401` on mismatch; the token is never included in replies/logs. Owner tools send it only as `Authorization: Bearer`.
+- **Admin auth:** constant-time comparison of SHA-256 digests; `503` if the secret is unset, `401` on mismatch; **repeated failed admin auth attempts are rate-limited** (`429 rate_limited`, `Retry-After` / `retryAfter`); the token is never included in replies/logs. Owner tools send it only as `Authorization: Bearer`; the in-app Owner page keeps it only in memory/session storage unless the owner opts into remember, and Lock clears it.
 - **Writes:** Turnstile is enforced server-side for every submission and first ballot/ballot creation; payload sizes are capped (submit 160 KB/body, build 128 KB, admin PATCH 64 KB, vote 4 KB); strict allowlists reject unknown meta/build keys; the content filter scans all public free text, stores only reason codes, never matched terms, and returns generic messages.
 - **Rate limiting:** D1 counters keyed by hashed IP/ballot bucket. Raw IPs are used transiently for Turnstile siteverify only; no raw IP, user-agent, cookies or full request metadata are stored in D1 or KV. Ballot tokens are HMAC-signed opaque ids, not accounts.
 - **Feed cache safety:** KV feed docs carry a cache version from `cache_meta` and bounded previews only; malformed docs are ignored/refetched. Admin writes invalidate feed caches; automatic KV writes are throttled (min 10-minute gap per key) to stay well under the free 1,000 writes/day limit.
-- **Headers:** every response includes `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, and `Content-Type: application/json; charset=utf-8`. CORS defaults to `*` (public data; tighten `ALLOWED_ORIGIN` if desired). Preflight: `204`, `Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS`, `Access-Control-Allow-Headers: Content-Type, Accept, Authorization, X-Admin-Token, X-Ballot-Token`, `Access-Control-Max-Age: 86400`.
+- **Headers:** every response includes `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, and `Content-Type: application/json; charset=utf-8`. CORS defaults to `*` (public data) or an explicit `ALLOWED_ORIGIN` allowlist (comma-separated origins; matching origins echoed with `Vary: Origin`). Preflight: `204`, `Access-Control-Allow-Methods: GET, POST, PATCH, DELETE, OPTIONS`, `Access-Control-Allow-Headers: Content-Type, Accept, Authorization, X-Admin-Token, X-Ballot-Token`, `Access-Control-Max-Age: 86400`.
 - **Cost/abuse:** Worker free tier 100,000 req/day and 50 subrequests/invocation; D1/KV free allowances apply (check current Cloudflare docs). Public write endpoints are Turnstile-, validation- and rate-limit-gated. Do not put secrets in `api-config.json` or static files; restrict `ALLOWED_ORIGIN`/Cloudflare rate limits if abuse appears. Legacy `GITHUB_TOKEN` never goes to raw/Pages, and unexpected errors return a generic `500` without stack traces.
 
 ## Troubleshooting
 
 - **Write endpoints return `503 turnstile_unavailable`:** set `TURNSTILE_SECRET` on the Worker and redeploy; Atlas sends the public site key from `api-config.json` or `/health`. `403 turnstile_failed` means the token was missing/expired or the widget domain/key does not match.
-- **Admin endpoints return `503 admin_unavailable` / `401 unauthorized`:** set `ADMIN_TOKEN`; for pipeline use set `ADMIN_TOKEN` in the environment or the local token file. `401` means the Bearer token does not match.
+- **Admin endpoints return `503 admin_unavailable` / `401 unauthorized`:** set `ADMIN_TOKEN`; for pipeline use set `ADMIN_TOKEN` in the environment or the local token file. `401` means the Bearer token does not match. Repeated failures return **`429 rate_limited`** with `Retry-After`; wait for the window to reset before retrying (the Owner page shows the retry delay).
 - **`409 duplicate_submission`:** the same canonical build hash already exists; modify the build or submit a revision through `supersedes`.
 - **`422 content_rejected` with no detail:** a severe content-filter reason matched; matched terms are intentionally never echoed. Suspicious content instead returns `201` with status `in_review` and is visible to admins via `held`/`filter_reason_codes`.
 - **Stale `In review` / `Approved` feeds:** KV caches are versioned and written at most once per key per 10 minutes; admin PATCHes invalidate them and `POST /v1/admin/rebuild-cache` forces fresh writes. `GET /v1/atlas/pending?refresh=1` requests a refreshed read.

@@ -1,7 +1,9 @@
 /* Small shared view pieces used by lists, detail sheets and reference tables. */
 import { Fragment, type ReactElement, type ReactNode } from 'react';
-import { Info, Layers, MapPin } from 'lucide-react';
+import { ArrowUpRight, Info, Layers, MapPin } from 'lucide-react';
 import { GameIcon, type GameIconProps } from '../../components/GameIcon';
+import type { GlossaryEntry } from '../../data/glossary';
+import type { DetailRef } from './codexUtils';
 import { klassClass } from '../../components/obsidian';
 import { SourceList } from '../../components/SourceCard';
 import { evidenceKind, sourceLabel, type EvidenceKind, type SourceLabel } from '../../lib/sourceLabels';
@@ -190,6 +192,36 @@ export function Disclosure({
       </summary>
       <div className="codex-disclosure-body">{children}</div>
     </details>
+  );
+}
+
+/** Cross-links from an entity entry to the glossary terms its text references. */
+export function RelatedTerms({
+  entries, onOpen, limit = 8,
+}: {
+  entries: readonly GlossaryEntry[];
+  onOpen: (ref: DetailRef) => void;
+  limit?: number;
+}) {
+  const shown = entries.slice(0, limit);
+  if (shown.length === 0) return null;
+  return (
+    <section className="codex-detail-section codex-related-terms">
+      <DetailLabel>Related terms</DetailLabel>
+      <div className="codex-linkchips">
+        {shown.map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            className="codex-linkchip"
+            onClick={() => onOpen({ tab: 'terms', id: entry.id })}
+            aria-label={`Open glossary entry ${entry.title}`}
+          >
+            {entry.title} <ArrowUpRight size={11} aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 

@@ -9,10 +9,10 @@ import {
   activePerkPoints, anointmentCap, relicCostTotal, specPerks,
 } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
-import { renderStatusText } from '../../lib/statusText';
 import { GameIcon } from '../../components/GameIcon';
 import { InfoTip } from '../../components/InfoTip';
 import { CreatureSprite, Stepper } from '../../components/ui';
+import { GlossaryText } from './glossary';
 import { specMeta } from './specChooserHelpers';
 import { SetupWorkspace } from './SetupWorkspace';
 import type { SetupDraft } from './setupHelpers';
@@ -52,8 +52,8 @@ export interface TeamWorkspaceProps {
 }
 
 const TEAM_TABS: { id: TeamTab; label: string }[] = [
-  { id: 'gear', label: 'Gear' },
   { id: 'spec', label: 'Spec & Perks' },
+  { id: 'gear', label: 'Gear' },
   { id: 'relics', label: 'Relics' },
   { id: 'cards', label: 'Cards' },
   { id: 'guilds', label: 'Guilds' },
@@ -136,7 +136,12 @@ function TeamSummary({ build, data, index, onOpenSpec }: TeamSummaryProps) {
             placement="top"
             triggerClassName={`teamw-chip${build.anointments.includes(perk.id) ? ' is-anointed' : ''}`}
             label={`${perk.name} rank ${rank} of ${perk.ranks}: ${perk.text}`}
-            content={perk.text}
+            content={(
+              <span className="teamw-perk-tip">
+                <b>Rank {rank} of {perk.ranks}{build.anointments.includes(perk.id) ? ' · Anointed' : ''}.</b>{' '}
+                <GlossaryText text={perk.text} interactive={false} iconSize={11} />
+              </span>
+            )}
           >
             {perk.name} <b>{rank}/{perk.ranks}</b>
           </InfoTip>
@@ -158,7 +163,7 @@ export function TeamWorkspace({
   activeSlot, onSelectSlot, activeTab, onTabChange, gearTab, onGearTabChange, onRunMax, maxPulse,
   onChangeArtifactTraitOnSheet, setupFirstRun = false, onSetupConfirm, onSetupSaveExit, onSetupSkip,
 }: TeamWorkspaceProps) {
-  const [localTab, setLocalTab] = useState<TeamTab>(activeTab ?? 'gear');
+  const [localTab, setLocalTab] = useState<TeamTab>(activeTab ?? 'spec');
   const tab = activeTab ?? localTab;
   const setTab = (next: TeamTab) => {
     setLocalTab(next);
@@ -429,14 +434,14 @@ export function TeamWorkspace({
                             {unlocked.map((e) => (
                               <li key={e.rank} className="is-unlocked">
                                 <span className="teamw-rank-pill">R{e.rank}</span>
-                                <span>{renderStatusText(e.text)}</span>
+                                <span><GlossaryText text={e.text} iconSize={11} /></span>
                                 <Check size={12} aria-hidden="true" />
                               </li>
                             ))}
                             {locked.map((e) => (
                               <li key={e.rank} className="is-locked">
                                 <span className="teamw-rank-pill">R{e.rank}</span>
-                                <span>{renderStatusText(e.text)}</span>
+                                <span><GlossaryText text={e.text} iconSize={11} /></span>
                               </li>
                             ))}
                           </ul>
@@ -535,7 +540,7 @@ export function TeamWorkspace({
                               <span className="teamw-rank-pill">{ROMAN[t.tier] ?? t.tier}</span>
                               <span className="teamw-tier-body">
                                 <b>{t.required > 0 ? `${t.required} cards` : 'Card count unlisted'}{target === t.tier ? ' · Target' : reached ? ' · Reached' : ''}</b>
-                                <span>{renderStatusText(t.text)}</span>
+                                <span><GlossaryText text={t.text} iconSize={11} /></span>
                               </span>
                             </li>
                           );
@@ -585,7 +590,7 @@ export function TeamWorkspace({
                     </div>
                     <details className="teamw-details">
                       <summary><ChevronDown size={12} aria-hidden="true" /> Bonuses &amp; unlock</summary>
-                      <p>{renderStatusText(g.bonuses.join(' · '))}</p>
+                      <p><GlossaryText text={g.bonuses.join(' · ')} iconSize={11} /></p>
                       <p className="teamw-muted">Receptionist: {g.receptionist} · {g.unlock}</p>
                     </details>
                   </div>

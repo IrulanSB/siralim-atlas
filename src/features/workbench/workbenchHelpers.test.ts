@@ -3,7 +3,7 @@ import type { Build, PartySlot, SourceClaim } from '../../lib/types';
 import { createEmptyBuild, createEmptySlot } from '../../lib/build';
 import {
   WORKBENCH_SHORTCUTS, applyPartyReorder, buildFusionRedirectTarget, matchWorkbenchShortcut, parseSlotParam,
-  pickerContextTitle, pickerKickerLabel, reorderPartySlots, shortcutKeysLabel, slotFromSearch, specChooserFlow,
+  pickerContextTitle, pickerKickerLabel, reorderPartySlots, shortcutKeysLabel, slotFromSearch, specChooserFlow, swapTraitSlots,
 } from './workbenchHelpers';
 import { claimsSourceLabel } from './sources';
 
@@ -155,5 +155,100 @@ describe('spec chooser flow helpers', () => {
 
   it('changing a spec later only closes the chooser (no auto picker)', () => {
     expect(specChooserFlow(false)).toEqual({ openSheet: false, selectSlot: null, openCreaturePicker: false });
+  });
+});
+
+describe('swapTraitSlots (Sheet trait drag & drop)', () => {
+  function traitSlot(id: string, patch: Partial<PartySlot> = {}): PartySlot {
+    return { ...createEmptySlot(3), id, ...patch };
+  }
+  function buildWith(...party: PartySlot[]): Build {
+    return { ...createEmptyBuild('snap', 'Trait swap'), party };
+  }
+
+  it('swaps and moves Artifact traits one-to-one without touching other fields', () => {
+    const build = buildWith(
+      traitSlot('a', { creatureId: 'c:a', fusionId: 'c:fa', artifactTraitId: 't:one' }),
+      traitSlot('b', { creatureId: 'c:b', artifactTraitId: 't:two' }),
+      traitSlot('c', { creatureId: 'c:c' }),
+    );
+    const swap = swapTraitSlots(build, { slotIndex: 0, kind: 'artifact' }, { slotIndex: 1, kind: 'artifact' });
+    expect(swap.changed).toBe(true);
+    expect(swap.build.party[0].artifactTraitId).toBe('t:two');
+    expect(swap.build.party[1].artifactTraitId).toBe('t:one');
+    expect(swap.build.party[0].creatureId).toBe('c:a');
+    expect(swap.message).toContain('Swapped Artifact traits');
+
+    const move = swapTraitSlots(build, { slotIndex: 0, kind: 'artifact' }, { slotIndex: 2, kind: 'artifact' });
+    expect(move.changed).toBe(true);
+    expect(move.build.party[0].artifactTraitId).toBeNull();
+    expect(move.build.party[2].artifactTraitId).toBe('t:one');
+    expect(move.message).toContain('Moved the Artifact trait');
+  });
+
+  it('rejects cross-kind drops so an Artifact trait never leaves the Artifact slot', () => {
+    const build = buildWith(
+      traitSlot('a', { creatureId: 'c:a', artifactTraitId: 't:one' }),
+      traitSlot('b', { creatureId: 'c:b', fusionId: 'c:fb' }),
+    );
+    const toInnate = swapTraitSlots(build, { slotIndex: 0, kind: 'artifact' }, { slotIndex: 1, kind: 'innate' });
+    expect(toInnate.changed).toBe(false);
+    expect(toInnate.rejected).toBe(true);
+    expect(toInnate.build).toBe(build);
+    expect(toInnate.message).toMatch(/Artifact traits stay in Artifact Trait Slots/);
+
+    const toArtifact = swapTraitSlots(build, { slotIndex: 1, kind: 'fused' }, { slotIndex: 0, kind: 'artifact' });
+    expect(toArtifact.changed).toBe(false);
+    expect(toArtifact.rejected).toBe(true);
+  });
+
+  it('swaps class traits by exchanging primary creatures and blocks self-fusion', () => {
+    const build = buildWith(
+      traitSlot('a', { creatureId: 'c:a' }),
+      traitSlot('b', { creatureId: 'c:b', fusionId: 'c:a' }),
+      traitSlot('c', { creatureId: null }),
+    );
+    const blocked = swapTraitSlots(build, { slotIndex: 0, kind: 'innate' }, { slotIndex: 1, kind: 'innate' });
+    expect(blocked.changed).toBe(false);
+    expect(blocked.rejected).toBe(true);
+
+    const clean = buildWith(
+      traitSlot('a', { creatureId: 'c:a', fusionId: 'c:x' }),
+      traitSlot('b', { creatureId: 'c:b', fusionId: 'c:y' }),
+    );
+    const swapped = swapTraitSlots(clean, { slotIndex: 0, kind: 'innate' }, { slotIndex: 1, kind: 'innate' });
+    expect(swapped.changed).toBe(true);
+    expect(swapped.build.party[0].creatureId).toBe('c:b');
+    expect(swapped.build.party[1].creatureId).toBe('c:a');
+    expect(swapped.build.party[0].fusionId).toBe('c:x');
+    expect(swapped.message).toContain('Swapped creatures');
+
+    const emptyTarget = swapTraitSlots(build, { slotIndex: 1, kind: 'innate' }, { slotIndex: 2, kind: 'innate' });
+    expect(emptyTarget.changed).toBe(false);
+    expect(emptyTarget.rejected).toBe(true);
+  });
+
+  it('swaps and moves fusion partners without ever creating a self-fusion', () => {
+    const build = buildWith(
+      traitSlot('a', { creatureId: 'c:a', fusionId: 'c:fa' }),
+      traitSlot('b', { creatureId: 'c:b', fusionId: 'c:fb' }),
+      traitSlot('c', { creatureId: 'c:fa' }),
+      traitSlot('d', { creatureId: 'c:d' }),
+    );
+    const swapped = swapTraitSlots(build, { slotIndex: 0, kind: 'fused' }, { slotIndex: 1, kind: 'fused' });
+    expect(swapped.changed).toBe(true);
+    expect(swapped.build.party[0].fusionId).toBe('c:fb');
+    expect(swapped.build.party[1].fusionId).toBe('c:fa');
+
+    // Moving c:fa into slot 3 where c:fa is the primary creature would self-fuse.
+    const selfFuse = swapTraitSlots(build, { slotIndex: 0, kind: 'fused' }, { slotIndex: 2, kind: 'fused' });
+    expect(selfFuse.changed).toBe(false);
+    expect(selfFuse.rejected).toBe(true);
+
+    const moved = swapTraitSlots(build, { slotIndex: 0, kind: 'fused' }, { slotIndex: 3, kind: 'fused' });
+    expect(moved.changed).toBe(true);
+    expect(moved.build.party[0].fusionId).toBeNull();
+    expect(moved.build.party[3].fusionId).toBe('c:fa');
+    expect(moved.message).toContain('Moved the fusion partner');
   });
 });

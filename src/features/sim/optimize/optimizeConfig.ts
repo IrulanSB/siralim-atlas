@@ -3,6 +3,7 @@
  * normalization and request/config keys. Pure functions/data only for testability.
  */
 import { STAGE_META, isStagePresetId } from '../../../lib/stagePresets';
+import { candidateModeIncludesCustom } from '../../../lib/sim/candidatePools';
 import {
   DEFAULT_GOALS, FUSION_POLICIES, OPTIMIZER_MOVES, type FusionPolicy, type OptimizerMove,
 } from '../../../lib/sim/types';
@@ -12,9 +13,17 @@ import {
   type GearPolicy, type OptimizeConfig, type OptimizerConstraintsExtended, type OptimizerGoalWeights,
   type OptimizerRequestInput, type OptimizerResultV2, type OptimizerSlotLocks, type PartnerPoolScope,
 } from '../../../lib/sim/optimizerTypes';
+import {
+  DEFAULT_GOAL_PRESET_ID,
+  OPTIMIZER_GOAL_PRESETS,
+  legacyOptimizerPresetTarget,
+  normalizeOptimizerPresetId,
+  optimizerGoalPreset,
+  type OptimizerGoalPresetDef,
+} from '../../../lib/sim/optimizerPresets';
 
-export const MAX_RD = 600;
-export const DEFAULT_GOAL_PRESET = 'balanced';
+export const MAX_RD = 99999;
+export const DEFAULT_GOAL_PRESET = DEFAULT_GOAL_PRESET_ID;
 
 export interface GoalDef {
   id: keyof OptimizerGoalWeights;
@@ -24,30 +33,21 @@ export interface GoalDef {
 }
 
 export const GOAL_DEFS: GoalDef[] = [
-  { id: 'damage', label: 'Dummy damage', short: 'Damage', hint: 'Training Dummy expected damage vs the starting build (offense component).' },
-  { id: 'ttk', label: 'Dummy kill speed', short: 'TTK', hint: 'Training Dummy time-to-kill over the snapshot horizon.' },
+  { id: 'damage', label: 'Dummy damage', short: 'Damage', hint: 'Expected damage vs the starting build on the Training Dummy benchmark (offense component).' },
+  { id: 'ttk', label: 'Dummy kill speed', short: 'TTK', hint: 'Time-to-kill on the Training Dummy benchmark over the snapshot horizon.' },
   { id: 'speed', label: 'Dummy speed', short: 'Speed', hint: 'Average party Speed and acting first, scored against a level-based reference.' },
-  { id: 'survivability', label: 'Enemy survival', short: 'Survival', hint: 'Enemy-attack benchmark: team HP remaining after real enemies attack across turns.' },
+  { id: 'survivability', label: 'Enemy survival', short: 'Survival', hint: 'Enemy-attack benchmark: team HP remaining after real enemies attack across turns (expected run).' },
+  { id: 'worstSurvival', label: 'Worst-case survival', short: 'Worst-case', hint: 'Enemy-attack benchmark: team HP remaining and deaths in the all-unfavorable-rolls worst run (full quality only with 0 deaths).' },
   { id: 'control', label: 'Enemy control', short: 'Control', hint: 'Enemy-attack benchmark: debuffs applied, triggers, dodges, resurrections and minions (log-scaled).' },
-  { id: 'consistency', label: 'Enemy reliability', short: 'Reliability', hint: 'Enemy-attack benchmark: worst-case floor relative to expected.' },
-  { id: 'acquisition', label: 'Acquisition cost', short: 'Cost', hint: 'Soft acquisition cost only (requires soft cost scoring).' },
+  { id: 'consistency', label: 'Enemy reliability', short: 'Reliability', hint: 'Enemy-attack benchmark: worst-case damage floor relative to expected (consistency).' },
+  { id: 'acquisition', label: 'Build cost', short: 'Cost', hint: 'Soft acquisition cost bonus only (requires "Value cheaper-to-build upgrades" enabled).' },
 ];
 
-export interface GoalPresetDef {
-  id: string;
-  label: string;
-  weights: OptimizerGoalWeights;
-  softCost: boolean;
-  hardRd: boolean;
+export interface GoalPresetDef extends OptimizerGoalPresetDef {
+  weights: OptimizerGoalWeights & { control: number; worstSurvival: number };
 }
 
-export const GOAL_PRESETS: GoalPresetDef[] = [
-  { id: 'balanced', label: 'Balanced', weights: { ...DEFAULT_GOALS, control: DEFAULT_CONTROL_WEIGHT }, softCost: false, hardRd: false },
-  { id: 'damage', label: 'Max damage', weights: { damage: 10, ttk: 4, survivability: 1, consistency: 1, speed: 1, acquisition: 0, control: 2 }, softCost: false, hardRd: false },
-  { id: 'safe', label: 'Safe', weights: { damage: 4, ttk: 2, survivability: 9, consistency: 5, speed: 1, acquisition: 0, control: 5 }, softCost: false, hardRd: false },
-  { id: 'control', label: 'Control', weights: { damage: 4, ttk: 2, survivability: 5, consistency: 4, speed: 1, acquisition: 0, control: 9 }, softCost: false, hardRd: false },
-  { id: 'budget', label: 'Budget', weights: { damage: 5, ttk: 3, survivability: 4, consistency: 2, speed: 1, acquisition: 7, control: 3 }, softCost: true, hardRd: true },
-];
+export const GOAL_PRESETS: GoalPresetDef[] = OPTIMIZER_GOAL_PRESETS.map((p) => ({ ...p })) as GoalPresetDef[];
 
 export const GOAL_PRESET_IDS = GOAL_PRESETS.map((p) => p.id);
 
@@ -71,7 +71,8 @@ export function normName(value: string | null | undefined): string {
 }
 
 export function goalPresetDef(id: string): GoalPresetDef | null {
-  return GOAL_PRESETS.find((p) => p.id === id) ?? null;
+  const preset = optimizerGoalPreset(id);
+  return preset ? (preset as GoalPresetDef) : null;
 }
 
 export function goalPresetLabel(preset: string): string {
@@ -135,17 +136,40 @@ export function normalizeLocks(raw: Partial<OptimizerSlotLocks> | undefined): Op
 export function mergeRestoredConfig(base: OptimizeConfig, raw: OptimizeConfig | null): OptimizeConfig {
   if (!raw) return base;
   try {
-    const goals = normalizeGoals(raw.goals);
+    // Migrate v4.1 preset ids (damage/safe/control/budget) and unknown ids to current presets,
+    // applying the mapped preset's weights/flags/objective so preset label and weights stay in sync.
+    const rawPreset = typeof raw.preset === 'string' ? raw.preset.trim() : '';
+    const legacyTarget = legacyOptimizerPresetTarget(rawPreset);
+    const knownRawPreset = optimizerGoalPreset(rawPreset);
+    const presetId = normalizeOptimizerPresetId(rawPreset || undefined, base.preset || DEFAULT_GOAL_PRESET_ID);
+    const migratedPreset = legacyTarget
+      ? optimizerGoalPreset(legacyTarget)
+      : (!knownRawPreset && rawPreset !== 'custom' && rawPreset !== '' ? optimizerGoalPreset(presetId) : null);
+    const goals = migratedPreset ? normalizeGoals(migratedPreset.weights) : normalizeGoals(raw.goals);
     const moves: Record<string, boolean> = { ...base.moves };
-    for (const m of OPTIMIZER_MOVES) moves[m.id] = raw.moves?.[m.id] !== false;
+    // Preserve the base default (all off in v4.2) for move keys missing from older stored configs.
+    for (const m of OPTIMIZER_MOVES) {
+      const rawVal = raw.moves?.[m.id];
+      moves[m.id] = rawVal === undefined ? base.moves[m.id] !== false : rawVal !== false;
+    }
     const rawCaps = raw.gearCaps && typeof raw.gearCaps === 'object'
       ? raw.gearCaps
       : (raw.stageCaps && typeof raw.stageCaps === 'object' ? raw.stageCaps : null);
+    let sim = raw.sim && typeof raw.sim === 'object' ? { ...base.sim, ...raw.sim } : base.sim;
+    if (migratedPreset) {
+      sim = {
+        ...sim,
+        objective: migratedPreset.objective ?? 'clear',
+        survivalTurns: migratedPreset.objective === 'survival'
+          ? (migratedPreset.survivalTurns ?? sim.survivalTurns ?? 5)
+          : 5,
+      };
+    }
     return {
       ...base,
-      sim: raw.sim && typeof raw.sim === 'object' ? { ...base.sim, ...raw.sim } : base.sim,
+      sim,
       goals,
-      preset: typeof raw.preset === 'string' ? raw.preset : base.preset,
+      preset: presetId,
       moves,
       fusionPolicy: FUSION_POLICIES.some((p) => p.id === raw.fusionPolicy) ? raw.fusionPolicy : base.fusionPolicy,
       gearPolicy: raw.gearPolicy === 'upgrade' || raw.gearPolicy === 'keep' ? raw.gearPolicy : 'free',
@@ -154,9 +178,11 @@ export function mergeRestoredConfig(base: OptimizeConfig, raw: OptimizeConfig | 
       customPoolIds: Array.isArray(raw.customPoolIds) ? raw.customPoolIds.filter((x): x is string => typeof x === 'string') : [],
       specMode: raw.specMode === 'choose' ? 'choose' : 'lock',
       allowedSpecIds: Array.isArray(raw.allowedSpecIds) ? raw.allowedSpecIds.filter((x): x is string => typeof x === 'string') : null,
-      softCost: !!raw.softCost,
-      hardRdEnabled: !!raw.hardRdEnabled,
-      hardRd: Number.isFinite(raw.hardRd) ? Math.max(1, Math.min(MAX_RD, Math.round(raw.hardRd))) : base.hardRd,
+      softCost: migratedPreset ? migratedPreset.softCost : !!raw.softCost,
+      hardRdEnabled: migratedPreset ? migratedPreset.hardRd : !!raw.hardRdEnabled,
+      hardRd: migratedPreset && migratedPreset.hardRd
+        ? 240
+        : Number.isFinite(raw.hardRd) ? Math.max(1, Math.min(MAX_RD, Math.round(raw.hardRd))) : base.hardRd,
       maxCostEnabled: !!raw.maxCostEnabled,
       maxCost: Number.isFinite(raw.maxCost) ? Math.max(0, Math.round(raw.maxCost)) : base.maxCost,
       constraints: normalizeConstraints(raw.constraints),
@@ -187,7 +213,7 @@ export function requestSignature(req: OptimizerRequestInput): string {
     specMode: req.specMode,
     fusionPolicy: req.fusionPolicy ?? 'prefer',
     candidateMode: req.candidateMode,
-    customPoolIds: req.candidateMode === 'custom' ? [...(req.customPoolIds ?? [])].sort() : [],
+    customPoolIds: candidateModeIncludesCustom(req.candidateMode) ? [...(req.customPoolIds ?? [])].sort() : [],
     requiredCreatureNames: [...req.requiredCreatureNames].sort(),
     bannedCreatureNames: [...req.bannedCreatureNames].sort(),
     requiredTraitNames: [...req.requiredTraitNames].sort(),

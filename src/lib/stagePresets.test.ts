@@ -104,7 +104,9 @@ describe('Stage vocabulary and planning envelopes', () => {
     expect(stageRdTargetInBand('gate', 414)).toBe(true);
     expect(stageRdTargetInBand('endgame', 415)).toBe(true);
     expect(stageRdTargetInBand('endgame', 600)).toBe(true);
-    expect(stageRdTargetInBand('endgame', 601)).toBe(false);
+    expect(stageRdTargetInBand('endgame', 601)).toBe(true);
+    expect(stageRdTargetInBand('endgame', 99999)).toBe(true);
+    expect(stageRdTargetInBand('endgame', 100000)).toBe(false);
     expect(stageRdTargetInBand('endgame', 414.5)).toBe(false);
 
     expect(stageIdsInCanonicalOrder(['early', 'mid', 'late', 'gate', 'endgame'])).toBe(true);

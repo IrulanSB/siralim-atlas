@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Copy, Download, FileQuestion,
-  Lightbulb, ListChecks, MoreHorizontal, Pencil, Share2, Send, Sparkles, Trash2, Undo2, X, XCircle,
+  AlertTriangle, ArrowLeft, CheckCircle2, Copy, Download, FileQuestion,
+  MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Share2, Send, Sparkles, Trash2, Undo2, X, XCircle,
 } from 'lucide-react';
 import { useAppData } from '../../lib/data';
 import { useBuild, useBuilds, useBuildSaveStatus } from '../../lib/store';
@@ -32,6 +32,7 @@ import { Roster } from './Roster';
 import type { RosterFlash } from './Roster';
 import type { SlotTools } from './SlotMore';
 import { InspectorPanel } from './InspectorPanel';
+import { PartyOverview } from './PartyOverview';
 import { DockPicker } from './DockPicker';
 import { saveSetupDraft } from './SetupWorkspace';
 import { applySignatureCreature, setupDraftChanged, signatureCreatureNotice } from './setupHelpers';
@@ -39,8 +40,9 @@ import type { SetupDraft, SignatureCreatureOutcome } from './setupHelpers';
 import { TeamWorkspace } from './TeamWorkspace';
 import { AdvisorPanelView, useAdvisorReport } from './AdvisorPanel';
 import {
-  applyPartyReorder, matchWorkbenchShortcut, parseSlotParam, reorderPartySlots,
+  applyPartyReorder, matchWorkbenchShortcut, parseSlotParam, reorderPartySlots, swapTraitSlots,
 } from './workbenchHelpers';
+import type { TraitSlotRef } from './workbenchHelpers';
 import type { AdvicePickerTarget } from '../../lib/advisor';
 import type { AsideTab, GearTab, MaxPulse, PickerRequest, SourceFocus, TeamTab, TraitSlotKind } from './types';
 import type { IssueQuickAction } from './SourcesAside';
@@ -561,7 +563,7 @@ export function WorkbenchPage() {
   const [activeTrait, setActiveTrait] = useState<TraitSlotKind>('innate');
   const [hoverTrait, setHoverTrait] = useState<{ slotIndex: number; kind: TraitSlotKind } | null>(null);
   const [gearTabs, setGearTabs] = useState<Record<string, GearTab>>({});
-  const [teamTab, setTeamTab] = useState<TeamTab>('gear');
+  const [teamTab, setTeamTab] = useState<TeamTab>('spec');
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(() => readDockCollapsed());
   const [mobileDockOpen, setMobileDockOpen] = useState(false);
   const [flash, setFlash] = useState<RosterFlash | null>(null);
@@ -591,6 +593,16 @@ export function WorkbenchPage() {
   const fieldFlashRef = useRef<{ el: HTMLElement; timer: number } | null>(null);
   const jumpTimerRef = useRef<number | null>(null);
   const prevSaveStateRef = useRef(saveStatus.state);
+  const pickerRef = useRef<PickerRequest | null>(null);
+  pickerRef.current = picker;
+  const dockCollapsedRef = useRef(dockCollapsed);
+  dockCollapsedRef.current = dockCollapsed;
+  /** Remembers whether the rail was collapsed before the picker took it over, so Back restores it. */
+  const dockRestoreRef = useRef<{ collapsed: boolean } | null>(null);
+
+  const noteDockBeforePicker = useCallback(() => {
+    if (!pickerRef.current) dockRestoreRef.current = { collapsed: dockCollapsedRef.current };
+  }, []);
 
   const pickerSets = usePickerItemSets(data, index);
   const creatureIndex = useCreatureSearchIndex(data, index);
@@ -647,6 +659,17 @@ export function WorkbenchPage() {
 
   useEffect(() => { writeDockCollapsed(dockCollapsed); }, [dockCollapsed]);
 
+  // Lock the page behind the mobile bottom sheet (inspector / picker) while it is open.
+  useEffect(() => {
+    if (!mobileDockOpen || typeof document === 'undefined') return;
+    const narrow = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia('(max-width: 1023px)').matches;
+    if (!narrow) return;
+    const root = document.documentElement;
+    root.classList.add('wb-dock-sheet-open');
+    return () => root.classList.remove('wb-dock-sheet-open');
+  }, [mobileDockOpen]);
+
   // Opening a different build starts fresh at Slot 01 on the Sheet.
   useEffect(() => {
     lastSlotRef.current = 0;
@@ -655,7 +678,7 @@ export function WorkbenchPage() {
     setActiveTrait('innate');
     setHoverTrait(null);
     setGearTabs({});
-    setTeamTab('gear');
+    setTeamTab('spec');
     setMobileDockOpen(false);
     setFlash(null);
     setAsideTab('inspector');
@@ -758,13 +781,14 @@ export function WorkbenchPage() {
 
   const handleOpenPicker = useCallback((req: PickerRequest) => {
     lastSlotRef.current = req.slotIndex;
+    noteDockBeforePicker();
     setActiveSlot(req.slotIndex);
     setHoverTrait(null);
     setSourceFocus(null);
     setDockCollapsed(false);
     setPicker(req);
     if (isNarrowDock()) setMobileDockOpen(true);
-  }, []);
+  }, [noteDockBeforePicker]);
 
   const clearRouteState = useCallback(() => {
     if (!routeState) return;
@@ -831,6 +855,7 @@ export function WorkbenchPage() {
   /** Switch to the Sheet with the slot selected and open its artifact-trait picker. */
   const openTraitPickerOnSheet = useCallback((slotIndex: number) => {
     lastSlotRef.current = slotIndex;
+    noteDockBeforePicker();
     setActiveSlot(slotIndex);
     setActiveTrait('artifact');
     setMode('sheet');
@@ -839,7 +864,7 @@ export function WorkbenchPage() {
     setDockCollapsed(false);
     setPicker({ kind: 'artifactTrait', slotIndex });
     setMobileDockOpen(isNarrowDock());
-  }, []);
+  }, [noteDockBeforePicker]);
 
   // --- Spec & Perks workspace flow ---
   /** Save valid setup picks; a spec switch to a signature spec auto-inserts its unique creature in the same build update. */
@@ -884,6 +909,7 @@ export function WorkbenchPage() {
     setAsideTab('inspector');
     setDockCollapsed(false);
     if (slotOneEmpty) {
+      noteDockBeforePicker();
       setPicker({ kind: 'creature', slotIndex: 0 });
       if (isNarrowDock()) setMobileDockOpen(true);
     } else {
@@ -1147,9 +1173,16 @@ export function WorkbenchPage() {
   };
 
   const closePicker = useCallback(() => {
+    const restore = dockRestoreRef.current;
+    dockRestoreRef.current = null;
     setPicker(null);
     setMobileDockOpen(false);
+    if (restore?.collapsed && !isNarrowDock()) setDockCollapsed(true);
   }, []);
+
+  useEffect(() => {
+    if (!picker) dockRestoreRef.current = null;
+  }, [picker]);
 
   // --- Slot/gear operations (Undo/Redo covers all of them) ---
   const runToolUpdate = (updater: (b: Build) => Build, message?: string) => {
@@ -1157,6 +1190,18 @@ export function WorkbenchPage() {
     toolSeqRef.current += 1;
     updateBuild(buildId, updater, { coalesceKey: `wb-tool-${toolSeqRef.current}` });
     if (message) showNotice(message, { undo: true });
+  };
+
+  /** Sheet trait drag & drop (or Alt+Arrow): swap/move same-kind traits with Undo. */
+  const swapTraits = (from: TraitSlotRef, to: TraitSlotRef) => {
+    if (!build) return;
+    const result = swapTraitSlots(build, from, to);
+    if (!result.changed) {
+      if (result.rejected && result.message) showNotice(result.message);
+      return;
+    }
+    runToolUpdate(() => result.build, result.message);
+    triggerFlash(to.slotIndex, to.kind);
   };
 
   const applyMaxResolved = (resolved: MaxResolved) => {
@@ -1591,6 +1636,7 @@ export function WorkbenchPage() {
     const req = advicePickerToRequest(target);
     if (!req) return;
     lastSlotRef.current = req.slotIndex;
+    noteDockBeforePicker();
     setActiveSlot(req.slotIndex);
     setSourceFocus(null);
     setDockCollapsed(false);
@@ -2057,10 +2103,9 @@ export function WorkbenchPage() {
     : undefined;
 
   const pickerIsCreature = picker && (picker.kind === 'creature' || picker.kind === 'fusion');
-  const dockTabIcon = asideTab === 'advisor' ? <Lightbulb size={12} aria-hidden="true" />
-    : asideTab === 'checks' ? <ListChecks size={12} aria-hidden="true" />
-      : asideTab === 'sources' ? <BookOpen size={12} aria-hidden="true" />
-        : <Pencil size={12} aria-hidden="true" />;
+  const dockPanelLabel = picker && pickerView
+    ? (picker.kind === 'teamRelic' || picker.kind === 'teamCard' ? 'Relic and card picker' : 'Picker')
+    : 'Inspector';
 
   return (
     <div className="wb" ref={rootRef}>
@@ -2231,9 +2276,9 @@ export function WorkbenchPage() {
           </div>
           <span className="wb-mode-meta">
             {mode === 'team'
-              ? picker ? 'Docked picker' : 'Team — Gear, Spec & Perks, Relics, Cards, Guilds & Notes'
+              ? picker ? 'Docked picker — Back returns to Team' : 'Team — Spec & Perks, Gear, Relics, Cards, Guilds & Notes'
               : picker
-                ? 'Docked picker — Esc returns to the same panel'
+                ? 'Docked picker — Back or Esc returns to the Inspector'
                 : 'Party sheet — choose creatures and traits'}
           </span>
         </div>
@@ -2312,30 +2357,56 @@ export function WorkbenchPage() {
                 onHoverTrait={(slotIndex, kind) => setHoverTrait(kind ? { slotIndex, kind } : null)}
                 onOpenPicker={handleOpenPicker}
                 onReorderSlot={reorderSlot}
+                onSwapTrait={swapTraits}
                 onChooseSpec={openTeamSpec}
+                hasSpec={!!spec}
+              />
+              <PartyOverview
+                build={build}
+                index={index}
+                issues={issues}
+                onOpenPicker={handleOpenPicker}
+                onOpenChecks={openChecks}
+                onChooseSpec={openTeamSpec}
+                onOpenGear={(slotIndex) => {
+                  const slot = build.party[slotIndex];
+                  openGearAt(slotIndex, slot ? gearTabs[slot.id] ?? GEAR_TAB_DEFAULT : GEAR_TAB_DEFAULT);
+                }}
                 hasSpec={!!spec}
               />
             </div>
             {mobileDockOpen ? (
-              <button type="button" className="wb-dock-backdrop" aria-label="Close inspector" onClick={() => setMobileDockOpen(false)} />
+              <button
+                type="button"
+                className="wb-dock-backdrop"
+                aria-label={picker && pickerView ? 'Close picker' : 'Close inspector'}
+                onClick={() => {
+                  if (picker && pickerView) closePicker();
+                  else setMobileDockOpen(false);
+                }}
+              />
             ) : null}
             <aside
               className={`wb-dock${picker && pickerView ? ' is-picking' : ''}${mobileDockOpen ? ' is-mobile-open' : ''}`}
               aria-label={picker && pickerView ? (picker.kind === 'teamRelic' || picker.kind === 'teamCard' ? 'Relic and card picker' : 'Docked picker') : 'Inspector'}
             >
-              <button
-                type="button"
-                className="wb-dock-handle"
-                onClick={() => {
-                  if (isNarrowDock()) setMobileDockOpen(true);
-                  else setDockCollapsed((v) => !v);
-                }}
-                aria-label={dockCollapsed ? 'Expand inspector dock' : 'Collapse inspector dock'}
-                aria-expanded={!dockCollapsed}
-              >
-                {dockTabIcon}
-                {dockCollapsed ? <ChevronLeft size={11} aria-hidden="true" /> : <ChevronRight size={11} aria-hidden="true" />}
-              </button>
+              {!(picker && pickerView) ? (
+                <button
+                  type="button"
+                  className="wb-dock-handle"
+                  onClick={() => {
+                    if (isNarrowDock()) setMobileDockOpen(true);
+                    else setDockCollapsed((v) => !v);
+                  }}
+                  aria-label={dockCollapsed ? 'Show inspector panel' : 'Hide inspector panel'}
+                  aria-expanded={!dockCollapsed}
+                  data-tooltip={dockCollapsed ? 'Show inspector' : 'Hide inspector'}
+                >
+                  {dockCollapsed
+                    ? <PanelRightOpen size={14} aria-hidden="true" />
+                    : <PanelRightClose size={14} aria-hidden="true" />}
+                </button>
+              ) : null}
               <div className="wb-dock-mobile-bar">
                 <span>{picker && pickerView ? 'Picker' : 'Inspector'}</span>
                 <button
@@ -2373,6 +2444,7 @@ export function WorkbenchPage() {
                   onTabChange={(tab) => { setAsideTab(tab); if (tab !== 'sources') setSourceFocus(null); }}
                   onSelectTrait={selectTrait}
                   onOpenPicker={handleOpenPicker}
+                  onSwapTrait={swapTraits}
                   onOpenGear={(slotIndex) => {
                     const slot = build.party[slotIndex];
                     openGearAt(slotIndex, slot ? gearTabs[slot.id] ?? GEAR_TAB_DEFAULT : GEAR_TAB_DEFAULT);

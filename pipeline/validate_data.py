@@ -1585,9 +1585,24 @@ else:
     extra_top = set(scenarios_shard.keys()) - {"meta", "scenarios", "notes"}
     if extra_top:
         err(f"scenarios: unexpected top-level keys {sorted(extra_top)}")
-    extra_meta = set(smeta.keys()) - {"snapshot", "ruleset", "gameBuildId", "counts", "notes", "gateModifiers", "gateSpecialFoes"}
+    extra_meta = set(smeta.keys()) - {"snapshot", "ruleset", "gameBuildId", "counts", "notes", "gateModifiers", "gateSpecialFoes", "realmInstability"}
     if extra_meta:
         err(f"scenarios: unexpected meta keys {sorted(extra_meta)}")
+    ri = smeta.get("realmInstability")
+    if not isinstance(ri, dict):
+        err("scenarios: meta.realmInstability missing or not an object")
+    else:
+        if ri.get("name") != "Realm Instability":
+            err(f"scenarios: meta.realmInstability.name must be 'Realm Instability', got {ri.get('name')!r}")
+        if (ri.get("min"), ri.get("max"), ri.get("off")) != (0, 5, 0):
+            err("scenarios: meta.realmInstability must declare scale 0-5 with 0 = off")
+        if ri.get("unlockRealmDepth") != 33:
+            err("scenarios: meta.realmInstability.unlockRealmDepth must be 33")
+        modeling = ri.get("modeling")
+        if not isinstance(modeling, dict) or not isinstance(modeling.get("notModeled"), list) or not modeling.get("notModeled"):
+            err("scenarios: meta.realmInstability.modeling must list modeled and not-modeled effects")
+        if not any("flat enemy level/stat multiplier" in str(x).lower() for x in (modeling.get("notModeled") or [])):
+            err("scenarios: meta.realmInstability must state that no flat enemy level/stat multiplier is modeled")
     if smeta.get("gateModifiers") != {"indirectDamageReductionPct": GATE_INDIRECT_DR_PCT}:
         err(f"scenarios: meta.gateModifiers must be {{'indirectDamageReductionPct': {GATE_INDIRECT_DR_PCT}}}, got {smeta.get('gateModifiers')!r}")
     special_foes = smeta.get("gateSpecialFoes")

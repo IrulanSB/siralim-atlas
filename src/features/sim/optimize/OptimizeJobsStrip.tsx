@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import {
   AlertTriangle, ArrowDown, ArrowUp, ArrowUpRight, CheckCircle2, ListTodo, Pause, Play, Square, X,
@@ -17,6 +18,9 @@ export interface JobToast {
   kind: 'done' | 'error';
   message: string;
 }
+
+/** Reserved in-flow Optimize page slot so job toasts never overlay result content. */
+export const OPTIMIZE_JOB_TOAST_SLOT_ID = 'opt-job-toast-slot';
 
 export interface OptimizeJobsStripProps {
   jobs: OptimizeJob[];
@@ -54,7 +58,12 @@ function useTicker(active: boolean): number {
 
 function statusLabel(job: OptimizeJob): string {
   switch (job.status) {
-    case 'running': return job.progress?.phase ?? 'Starting worker';
+    case 'running': {
+      const phase = job.progress?.phase ?? 'Starting worker';
+      // Variant workers emit a transient Done phase before the job merges; keep the
+      // active strip label truthful until the job status itself is terminal.
+      return phase === 'Done' ? 'Merging variant results' : phase;
+    }
     case 'paused': return 'Paused';
     case 'queued': return 'Queued';
     case 'done': return 'Results ready';
@@ -324,6 +333,17 @@ export function OptimizeJobsStrip({
   const isBuildRoute = /^\/build\//.test(location.pathname);
   const isOptimizeRoute = /^\/build\/[^/]+\/optimize/.test(location.pathname);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [toastHost, setToastHost] = useState<HTMLElement | null>(null);
+
+  // On the Optimize page the toast renders in the page's reserved in-flow slot
+  // (above the theatre/results) instead of floating over result text.
+  useEffect(() => {
+    if (!isOptimizeRoute || typeof document === 'undefined') {
+      setToastHost(null);
+      return;
+    }
+    setToastHost(document.getElementById(OPTIMIZE_JOB_TOAST_SLOT_ID));
+  }, [isOptimizeRoute, toast]);
 
   const activeJob = jobs.find((j) => j.id === activeJobId && (j.status === 'running' || j.status === 'paused'))
     ?? jobs.find((j) => j.status === 'running')
@@ -355,6 +375,27 @@ export function OptimizeJobsStrip({
   const elapsed = activeJob?.status === 'running'
     ? formatJobElapsed(now - (activeJob.startedAt ?? activeJob.createdAt))
     : '';
+  const inlineToast = isOptimizeRoute && typeof document !== 'undefined';
+  const toastNode = toast ? (
+    <div className={`opt-job-toast is-${toast.kind}${inlineToast ? ' is-inline' : ''}`} role="status" aria-live="polite">
+      {toast.kind === 'done'
+        ? <CheckCircle2 size={14} aria-hidden="true" className="opt-job-toast-icon" />
+        : <AlertTriangle size={14} aria-hidden="true" className="opt-job-toast-icon" />}
+      <span className="opt-job-toast-text">{toast.message}</span>
+      {toast.kind === 'done' && (
+        <Link
+          to={`/build/${encodeURIComponent(toast.buildId)}/optimize`}
+          className="btn btn-sm btn-primary opt-job-toast-open"
+          onClick={onDismissToast}
+        >
+          Open results
+        </Link>
+      )}
+      <button type="button" className="opt-job-x" aria-label="Dismiss notification" onClick={onDismissToast}>
+        <X size={12} aria-hidden="true" />
+      </button>
+    </div>
+  ) : null;
 
   return (
     <>
@@ -439,26 +480,7 @@ export function OptimizeJobsStrip({
           onClose={() => setPanelOpen(false)}
         />
       )}
-      {toast && (
-        <div className={`opt-job-toast is-${toast.kind}`} role="status" aria-live="polite">
-          {toast.kind === 'done'
-            ? <CheckCircle2 size={14} aria-hidden="true" className="opt-job-toast-icon" />
-            : <AlertTriangle size={14} aria-hidden="true" className="opt-job-toast-icon" />}
-          <span className="opt-job-toast-text">{toast.message}</span>
-          {toast.kind === 'done' && (
-            <Link
-              to={`/build/${encodeURIComponent(toast.buildId)}/optimize`}
-              className="btn btn-sm btn-primary opt-job-toast-open"
-              onClick={onDismissToast}
-            >
-              Open results
-            </Link>
-          )}
-          <button type="button" className="opt-job-x" aria-label="Dismiss notification" onClick={onDismissToast}>
-            <X size={12} aria-hidden="true" />
-          </button>
-        </div>
-      )}
+      {toastNode && (inlineToast ? (toastHost ? createPortal(toastNode, toastHost) : null) : toastNode)}
     </>
   );
 }

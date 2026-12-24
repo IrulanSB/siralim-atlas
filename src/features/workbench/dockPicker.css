@@ -388,28 +388,6 @@
   border-radius: var(--radius-sm, 2px);
   background: #0c100c;
   overflow: hidden;
-  --dp-fx-filter:
-    sepia(1) saturate(2) hue-rotate(-10deg) brightness(1.06)
-    drop-shadow(0 0 1px rgba(7, 10, 7, 0.95))
-    drop-shadow(0 0 3px rgba(224, 200, 143, 0.55));
-  --dp-sigil-duration: 820ms;
-}
-/* While a one-shot FX plays, the static art steps back behind a dark summon
-   stage so the gold silhouette reads clearly inside the 56px well. Nothing
-   outside the well (name, trait, stats) is touched. */
-.dp-preview-well > :not(.wb-oneshot-anim):not(.dp-summon-sigil) {
-  transition: opacity 160ms ease;
-}
-.dp-preview-well:has(> .wb-oneshot-anim) > :not(.wb-oneshot-anim) { opacity: 0.18; }
-.dp-preview-well:has(> .wb-oneshot-anim)::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 50% 52%, rgba(224, 200, 143, 0.22) 0%, rgba(224, 200, 143, 0.07) 42%, rgba(9, 13, 9, 0) 68%),
-    radial-gradient(circle at 50% 50%, rgba(9, 13, 9, 0.9) 0%, rgba(9, 13, 9, 0.82) 48%, rgba(9, 13, 9, 0.38) 76%, rgba(9, 13, 9, 0) 100%);
 }
 .dp-preview-sprite,
 .dp-preview-well .picker-row-well {
@@ -641,54 +619,24 @@
   color: #e0c88f;
   font: 650 11px/1 var(--font-mono, monospace);
 }
-/* One-shot summon / sigil ring: lives inside .dp-preview-well, never over text. */
-.dp-summon-sigil {
-  position: absolute;
-  inset: 2px;
-  z-index: 1;
-  pointer-events: none;
-  border: 2px solid var(--gold-bright, #e0c88f);
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 50%, rgba(224, 200, 143, 0.18) 0%, rgba(224, 200, 143, 0.05) 55%, rgba(224, 200, 143, 0) 72%);
-  box-shadow: 0 0 0 1px rgba(8, 11, 8, 0.85), 0 0 10px rgba(224, 200, 143, 0.52), inset 0 0 9px rgba(224, 200, 143, 0.36);
-  animation: dp-sigil-ring var(--dp-sigil-duration, 820ms) cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-.dp-summon-sigil::after {
-  content: '';
-  position: absolute;
-  inset: 7px;
-  border: 1.5px dashed rgba(224, 200, 143, 0.85);
-  border-radius: 1px;
-  transform: rotate(45deg);
-}
-@keyframes dp-sigil-ring {
-  0% { opacity: 0; transform: scale(0.62) rotate(-24deg); }
-  26% { opacity: 1; transform: scale(1) rotate(-2deg); }
-  60% { opacity: 1; transform: scale(1.04) rotate(8deg); }
-  100% { opacity: 0; transform: scale(1.06) rotate(16deg); }
-}
-.wb-oneshot-anim {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 2;
-  pointer-events: none;
-  image-rendering: pixelated;
-  background-repeat: no-repeat;
-  filter: var(--dp-fx-filter);
-}
 
-.dp-search-wrap { position: relative; min-width: 0; }
+.dp-search-wrap { position: static; min-width: 0; }
 .dp-search-wrap .dp-search { min-height: 28px; width: 100%; }
+/* Recent searches dropdown: anchored below the whole controls block (search + Filters/Sort row)
+   so it never covers or intercepts the Filters / Sort controls; absolute so closing it cannot
+   shift the controls under the pointer. */
 .dp-recents {
   position: absolute;
   top: calc(100% + 2px);
-  left: 0;
-  right: 0;
+  left: 8px;
+  right: 8px;
   z-index: 40;
   display: flex;
   flex-direction: column;
   gap: 1px;
+  max-height: 168px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px;
   background: #121612;
   border: 1px solid var(--obs-line-strong, #3a3d2c);
@@ -720,6 +668,7 @@
 .dp-recent-item:hover, .dp-recent-item:focus-visible { background: rgba(192, 162, 92, 0.1); color: var(--gold-bright, #e0c88f); outline: none; }
 
 .wb-dock-picker .dp-controls {
+  position: relative;
   flex: none;
   padding: 6px 8px 5px;
   display: flex;
@@ -912,22 +861,6 @@
   .wb-dock-picker .dp-foot-actions .btn { min-height: 34px; }
   .wb-dock-picker .dp-hint { display: none; }
 }
-@media (max-width: 720px) {
-  /* Phones: stronger contrast + a slower, held ring and FX so the one-shot
-     preview effect reads at arm's length inside the 56px well. */
-  .dp-preview-well {
-    --dp-fx-filter:
-      sepia(1) saturate(2.3) hue-rotate(-12deg) brightness(1.1)
-      drop-shadow(0 0 1px rgba(6, 9, 6, 0.98))
-      drop-shadow(0 0 4px rgba(224, 200, 143, 0.72));
-    --dp-sigil-duration: 980ms;
-  }
-  .dp-summon-sigil {
-    box-shadow: 0 0 0 1px rgba(8, 11, 8, 0.9), 0 0 12px rgba(224, 200, 143, 0.62), inset 0 0 10px rgba(224, 200, 143, 0.42);
-  }
-  .dp-summon-sigil::after { inset: 6px; }
-  .dp-preview-well:has(> .wb-oneshot-anim) > :not(.wb-oneshot-anim) { opacity: 0.14; }
-}
 @media (max-width: 360px) {
   /* Narrow phones: keep the 58px well + 6 stat cells legible without overflow. */
   .dp-preview { column-gap: 6px; padding-left: 6px; padding-right: 6px; }
@@ -936,10 +869,156 @@
   .dp-preview-trait-line .dp-innate,
   .dp-preview-lightline .dp-innate { max-width: 54%; }
 }
+
+/* ==========================================================================
+   v4.2 Picker: single clean scroll container, select-to-preview, hover card
+   - The picker panel itself scrolls; the list has no nested scroll trap.
+   - Header (Back) + footer (Use) stay pinned while the middle scrolls.
+   - Filter panel replaces the list in flow instead of overlaying/scroll-trapping.
+   ========================================================================== */
+.wb-dock-picker.dp {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.wb-dock-picker .dp-head {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px 5px;
+  border-bottom: 1px solid var(--obs-line-strong, #3a3d2c);
+  background: var(--panel-2, #161b16);
+}
+.wb-dock-picker .dp-head-main { flex: 1 1 auto; min-width: 0; }
+.dp-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 26px;
+  padding: 0 7px 0 3px;
+  border: 1px solid var(--obs-line-strong, #3a3d2c);
+  border-radius: var(--radius-sm, 2px);
+  background: #141814;
+  color: var(--gold-bright, #e0c88f);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dp-back:hover { border-color: #6a623c; background: #1c231c; }
+.dp-back:focus-visible { outline: 2px solid var(--gold-bright, #e0c88f); outline-offset: 1px; }
+
+.wb-dock-picker .dp-body { flex: none; display: block; overflow: visible; min-height: 0; }
+.wb-dock-picker .dp-list {
+  flex: none;
+  overflow: visible;
+  max-height: none;
+  min-height: 0;
+  overscroll-behavior: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.dp-filter-overlay { position: static; inset: auto; animation: none; }
+.dp-filter-overlay .dp-filter-body { overflow: visible; flex: none; }
+.dp-filter-overlay .dp-active-chips { max-height: none; overflow: visible; }
+.wb-dock-picker .dp-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 9;
+  box-shadow: 0 -6px 14px rgba(0, 0, 0, 0.35);
+}
+.dp-foot-actions { flex-wrap: wrap; justify-content: flex-end; }
+.dp-use { min-width: 62px; justify-content: center; }
+.dp-row.is-current { border-color: rgba(143, 179, 127, 0.42); }
+.dp-row-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 19px;
+  padding: 0 5px;
+  border: 1px solid rgba(143, 179, 127, 0.38);
+  border-radius: var(--radius-sm, 2px);
+  background: rgba(143, 179, 127, 0.1);
+  color: #a9c9a1;
+  font: 650 11px/1 var(--font-mono, monospace);
+  white-space: nowrap;
+}
+.dp-row-side.is-current { justify-content: flex-start; }
+.dp-preview-trait-text.is-missing { display: block; color: var(--faint, #7a8172); font-style: italic; -webkit-line-clamp: 2; }
+.dp-preview-fulltext { display: block; max-width: 300px; color: var(--ink-soft, #c9c7b8); font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
+
+/* Rich hover card (Option A): beside the hovered row, never over it, never blocks the pointer. */
+.info-tip-pop.wb-pick-peek {
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: min(300px, var(--tip-max-w, calc(100vw - 16px)));
+  max-width: var(--tip-max-w, calc(100vw - 16px));
+  max-height: var(--tip-max-h, calc(100dvh - 16px));
+  overflow-y: auto;
+  padding: 8px 9px;
+  color: var(--ink-soft, #c9c7b8);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.wb-pick-peek-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; padding-bottom: 4px; border-bottom: 1px solid var(--obs-line, #2b3026); }
+.wb-pick-peek-kicker { font: 650 11px/1.2 var(--font-mono, monospace); letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold, #c0a25c); }
+.wb-pick-peek-head strong { font-family: var(--font-display, inherit); font-size: 13px; font-weight: 750; color: var(--ink, #e6e4d8); overflow-wrap: anywhere; }
+.wb-pick-peek-meta { width: 100%; color: var(--muted, #9aa08e); font-size: 11px; line-height: 1.3; }
+.wb-pick-peek-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+.wb-pick-peek-stats span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 2px 2px;
+  border: 1px solid var(--obs-line, #2b3026);
+  background: #0d110d;
+  font: 600 11px/1.1 var(--font-mono, monospace);
+  color: var(--faint, #7a8172);
+  text-transform: uppercase;
+}
+.wb-pick-peek-stats b { color: var(--ink, #e6e4d8); font-size: 11px; font-variant-numeric: tabular-nums; }
+.wb-pick-peek-trait { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; border-top: 1px solid var(--obs-line, #2b3026); }
+.wb-pick-peek-trait-k { font: 650 11px/1.2 var(--font-mono, monospace); letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold, #c0a25c); }
+.wb-pick-peek-trait b { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--ink, #e6e4d8); font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
+.wb-pick-peek-trait p { margin: 0; color: var(--ink-soft, #c9c7b8); font-size: 11.5px; line-height: 1.44; overflow-wrap: anywhere; }
+.wb-pick-peek-nostack {
+  display: inline-block;
+  padding: 1px 4px;
+  border: 1px solid rgba(215, 138, 112, 0.38);
+  border-radius: 2px;
+  background: rgba(215, 138, 112, 0.1);
+  color: #e3a199;
+  font: 600 10px/1.25 var(--font-mono, monospace);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.wb-pick-peek-badges { display: flex; flex-wrap: wrap; gap: 2px; }
+.wb-pick-peek-badges .mini-tag { height: 16px; padding: 0 4px; font-size: 11px; }
+.wb-pick-peek-why { color: var(--gold-bright, #e0c88f); font-size: 11px; line-height: 1.35; }
+.wb-pick-peek-note { color: var(--muted, #9aa08e); font-size: 11px; line-height: 1.35; }
+@media (hover: none) {
+  .info-tip-pop.wb-pick-peek { display: none; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .dp-summon-sigil, .dp-filter-overlay { animation: none !important; }
-  .dp-summon-sigil { opacity: 0; }
-  .wb-oneshot-anim { display: none; }
-  .dp-preview-well > :not(.wb-oneshot-anim):not(.dp-summon-sigil) { transition: none !important; }
-  .dp-preview-well:has(> .wb-oneshot-anim) > :not(.wb-oneshot-anim) { opacity: 1; }
+  .dp-back { transition: none !important; }
+}
+
+/* ===== v4.2 touch targets (coarse pointers / <=720px viewports only) ===== */
+@media (pointer: coarse), (max-width: 720px) {
+  .dp-back { height: 40px; min-height: 40px; padding: 0 10px; }
+  .wb-dock-picker .dp-foot { min-height: 48px; padding-top: 4px; padding-bottom: 4px; }
+  .wb-dock-picker .dp-foot-actions .btn,
+  .wb-dock-picker .dp-foot-actions .btn.btn-sm { height: auto; min-height: 40px; padding: 0 11px; font-size: 11.5px; }
+  .dp-row-act { min-width: 36px; min-height: 36px; }
+  .wb-dock-picker .dp-toolrow { height: auto; min-height: 40px; }
+  .wb-dock-picker .dp-toolrow .select { height: 36px !important; min-height: 36px !important; font-size: 12px !important; }
+  .wb-dock-picker .dp-filters-btn { height: 40px; min-height: 40px; }
 }

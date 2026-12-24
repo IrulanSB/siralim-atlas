@@ -48,13 +48,13 @@ describe('optimizeUi formatting', () => {
     const preferHint = FUSION_POLICIES.find((p) => p.id === 'prefer')?.hint ?? '';
     expect(FUSION_POLICIES.find((p) => p.id === 'prefer')?.label).toBe('Prefer fusions');
     expect(preferHint).toMatch(/Default:/);
-    expect(preferHint).toMatch(/strong fusion preference/i);
+    expect(preferHint).toMatch(/tie-break/i);
     expect(preferHint).not.toMatch(/near-ties/i);
   });
 
   it('summarizes resolved gear caps', () => {
     const text = gearCapsSummary({
-      maxArtifactTier: 25,
+      maxArtifactTier: 50,
       allowExtraUpgrade: true,
       maxGemTier: 10,
       maxRelicRank: 0,
@@ -66,7 +66,7 @@ describe('optimizeUi formatting', () => {
       maxCreatureRd: 80,
       allowExotics: false,
     });
-    expect(text).toContain('artifacts T25+');
+    expect(text).toContain('artifacts T50+');
     expect(text).toContain('gems T10');
     expect(text).toContain('no relics');
     expect(text).toContain('cards ≤T2');

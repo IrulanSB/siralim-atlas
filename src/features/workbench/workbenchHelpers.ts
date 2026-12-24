@@ -1,5 +1,5 @@
 import type { Build, PartySlot } from '../../lib/types';
-import type { PickerRequest } from './types';
+import type { PickerRequest, TraitSlotKind } from './types';
 
 /* ==========================================================================
    Keyboard shortcuts
@@ -224,4 +224,114 @@ export function specChooserFlow(firstRun: boolean): SpecFlowAction {
 /** Legacy `?slot=N` deep links select that slot on the Sheet (never opens a picker). */
 export function slotFromSearch(search: string): number | null {
   return parseSlotParam(search);
+}
+
+/* ==========================================================================
+   Trait-slot drag & drop (Sheet roster)
+   ========================================================================== */
+
+export interface TraitSlotRef {
+  slotIndex: number;
+  kind: TraitSlotKind;
+}
+
+export interface TraitSwapResult {
+  build: Build;
+  changed: boolean;
+  /** User-facing message (toast / notice). Empty when the gesture is a no-op. */
+  message: string;
+  /** True when the drop is not allowed; the message explains why and the build is unchanged. */
+  rejected?: boolean;
+}
+
+/**
+ * Swap one trait slot with the matching trait slot in another party slot.
+ * - artifact ↔ artifact: swaps artifactTraitId (empty target = move)
+ * - innate ↔ innate: swaps the primary creatures, i.e. their class traits (both slots must hold a creature)
+ * - fused ↔ fused: swaps fusion partners (never creates a self-fusion; empty target = move)
+ * Cross-kind drops are rejected: an Artifact trait never leaves the Artifact Trait Slot.
+ */
+export function swapTraitSlots(build: Build, from: TraitSlotRef, to: TraitSlotRef): TraitSwapResult {
+  const at = (i: number) => `Slot ${String(i + 1).padStart(2, '0')}`;
+  const a = build.party[from.slotIndex];
+  const b = build.party[to.slotIndex];
+  if (!a || !b) return { build, changed: false, message: '' };
+  if (from.slotIndex === to.slotIndex && from.kind === to.kind) return { build, changed: false, message: '' };
+
+  if (from.kind !== to.kind) {
+    const artifactInvolved = from.kind === 'artifact' || to.kind === 'artifact';
+    return {
+      build,
+      changed: false,
+      rejected: true,
+      message: artifactInvolved
+        ? 'Artifact traits stay in Artifact Trait Slots — drop onto another slot’s Artifact trait to swap.'
+        : 'Drop a trait onto the same kind of trait slot in another slot to swap.',
+    };
+  }
+
+  if (from.kind === 'artifact') {
+    if (!a.artifactTraitId) return { build, changed: false, message: '' };
+    if (a.artifactTraitId === b.artifactTraitId) return { build, changed: false, message: '' };
+    const party = build.party.map((s, i) => (
+      i === from.slotIndex ? { ...s, artifactTraitId: b.artifactTraitId }
+        : i === to.slotIndex ? { ...s, artifactTraitId: a.artifactTraitId }
+          : s
+    ));
+    const moved = !b.artifactTraitId;
+    return {
+      build: { ...build, party },
+      changed: true,
+      message: moved
+        ? `Moved the Artifact trait to ${at(to.slotIndex)}.`
+        : `Swapped Artifact traits between ${at(from.slotIndex)} and ${at(to.slotIndex)}.`,
+    };
+  }
+
+  if (from.kind === 'innate') {
+    if (!a.creatureId) return { build, changed: false, message: '' };
+    if (!b.creatureId) {
+      return { build, changed: false, rejected: true, message: `Choose a creature in ${at(to.slotIndex)} first to swap class traits.` };
+    }
+    if (a.creatureId === b.creatureId) return { build, changed: false, message: '' };
+    if (b.fusionId === a.creatureId || a.fusionId === b.creatureId) {
+      return { build, changed: false, rejected: true, message: 'Can’t swap those creatures — one would be fused with itself.' };
+    }
+    const party = build.party.map((s, i) => (
+      i === from.slotIndex ? { ...s, creatureId: b.creatureId }
+        : i === to.slotIndex ? { ...s, creatureId: a.creatureId }
+          : s
+    ));
+    return {
+      build: { ...build, party },
+      changed: true,
+      message: `Swapped creatures (class traits) between ${at(from.slotIndex)} and ${at(to.slotIndex)}.`,
+    };
+  }
+
+  // Fused trait ↔ fused trait: move / swap the fusion partners.
+  if (!a.fusionId || a.fusionId === a.creatureId) return { build, changed: false, message: '' };
+  if (!b.creatureId) {
+    return { build, changed: false, rejected: true, message: `Choose a creature in ${at(to.slotIndex)} first to receive a fusion partner.` };
+  }
+  const targetPartner = b.fusionId && b.fusionId !== b.creatureId ? b.fusionId : null;
+  if (a.fusionId === b.creatureId) {
+    return { build, changed: false, rejected: true, message: 'Can’t move that partner there — a creature can’t fuse with itself.' };
+  }
+  if (targetPartner && targetPartner === a.creatureId) {
+    return { build, changed: false, rejected: true, message: 'Can’t swap those partners — one would fuse with itself.' };
+  }
+  if (a.fusionId === targetPartner) return { build, changed: false, message: '' };
+  const party = build.party.map((s, i) => (
+    i === from.slotIndex ? { ...s, fusionId: targetPartner }
+      : i === to.slotIndex ? { ...s, fusionId: a.fusionId }
+        : s
+  ));
+  return {
+    build: { ...build, party },
+    changed: true,
+    message: targetPartner
+      ? `Swapped fusion partners between ${at(from.slotIndex)} and ${at(to.slotIndex)}.`
+      : `Moved the fusion partner to ${at(to.slotIndex)}.`,
+  };
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FlaskConical, RotateCcw } from 'lucide-react';
 import {
-  LEGACY_SIM_OPTIONS_KEY, OPTIMIZE_CONFIG_GLOBAL_KEY, REPLAY_SPEED_STORAGE_KEY, SIM_OPTIONS_KEY,
+  LEGACY_SIM_OPTIONS_KEY, LEGACY_SIM_OPTIONS_V2_KEY, OPTIMIZE_CONFIG_GLOBAL_KEY, REPLAY_SPEED_STORAGE_KEY, SIM_OPTIONS_KEY,
   readReplayDefaults, readSimDefaults, resetReplayDefaults, resetSimDefaults, writeReplayDefaults,
   writeSimDefaults,
 } from './settingsDefaults';
@@ -14,7 +14,7 @@ import {
 } from './SettingsControls';
 import { settingsSectionDomId } from './settingsSections';
 
-const SIM_RESET_KEYS = [SIM_OPTIONS_KEY, LEGACY_SIM_OPTIONS_KEY, REPLAY_SPEED_STORAGE_KEY, OPTIMIZE_CONFIG_GLOBAL_KEY];
+const SIM_RESET_KEYS = [SIM_OPTIONS_KEY, LEGACY_SIM_OPTIONS_V2_KEY, LEGACY_SIM_OPTIONS_KEY, REPLAY_SPEED_STORAGE_KEY, OPTIMIZE_CONFIG_GLOBAL_KEY];
 
 export interface SimDefaultsSectionProps {
   refreshKey: number;

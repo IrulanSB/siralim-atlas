@@ -317,7 +317,17 @@ describe('creature search index (fast creature/fusion picker)', () => {
       expect(burningByName[i].nameLower.localeCompare(burningByName[i - 1].nameLower)).toBeGreaterThanOrEqual(0);
     }
     expect(all.length).toBe(1362);
-    expect(CREATURE_SORT_OPTIONS.map((o) => o.id)).toEqual(expect.arrayContaining(['auto', 'name-asc', 'total-desc', 'hp-desc', 'attack-desc', 'intelligence-desc', 'defense-desc', 'speed-desc', 'realm-asc', 'realm-desc', 'trait-asc']));
+    expect(CREATURE_SORT_OPTIONS.map((o) => o.id)).toEqual(expect.arrayContaining([
+      'auto', 'name-asc', 'name-desc',
+      'total-desc', 'total-asc', 'hp-desc', 'hp-asc', 'attack-desc', 'attack-asc',
+      'intelligence-desc', 'intelligence-asc', 'defense-desc', 'defense-asc',
+      'speed-desc', 'speed-asc', 'realm-asc', 'realm-desc', 'trait-asc', 'trait-desc',
+    ]));
+    // Every named sort option also has an explicit opposite direction with a distinct label.
+    for (const o of CREATURE_SORT_OPTIONS) {
+      if (o.id === 'auto') continue;
+      expect(o.label).toMatch(/→/);
+    }
   });
 });
 

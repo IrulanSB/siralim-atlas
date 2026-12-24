@@ -5,8 +5,8 @@ import { NETHER_RARITY_CAP, NETHER_RARITY_SPELL_COST, NETHER_RARITY_TRAIT_COST }
 import { artifactTierRules, netherSlotUnlocked } from '../../lib/build';
 import { formatNumber } from '../../lib/format';
 import { Stepper } from '../../components/ui';
-import { renderStatusText } from '../../lib/statusText';
 import { SourceChip } from './Card';
+import { GlossaryText } from './glossary';
 import { spellFocus, traitFocus } from './sources';
 import type { OpenPicker, OpenSources } from './types';
 
@@ -42,7 +42,7 @@ function NetherTraitTile({ i, slotIndex, dataIndex, valueId, openPicker, openSou
             {trait ? <SourceChip claims={trait.acquisition} /> : null}
           </div>
           {trait ? <div className="wb-ntile-sub">Material · {trait.materialName || 'not documented'}</div> : null}
-          {trait?.text ? <p className="wb-ntile-text">{renderStatusText(trait.text, { iconSize: 13 })}</p> : null}
+          {trait?.text ? <p className="wb-ntile-text"><GlossaryText text={trait.text} iconSize={13} /></p> : null}
           {!trait ? <p className="wb-hint is-warn">Not found in this data snapshot.</p> : null}
           <div className="wb-ntile-actions">
             {trait ? (
@@ -87,7 +87,7 @@ function NetherSpellTile({ i, slotIndex, dataIndex, valueId, openPicker, openSou
             {spell ? <SourceChip claims={spell.acquisition} /> : null}
           </div>
           {spell ? <div className="wb-ntile-sub">{spell.klass || 'Unknown class'} · {spell.charges ?? '?'} charges</div> : null}
-          {spell?.text ? <p className="wb-ntile-text">{renderStatusText(spell.text, { iconSize: 13 })}</p> : null}
+          {spell?.text ? <p className="wb-ntile-text"><GlossaryText text={spell.text} iconSize={13} /></p> : null}
           {!spell ? <p className="wb-hint is-warn">Not found in this data snapshot.</p> : null}
           <div className="wb-ntile-actions">
             {spell ? (

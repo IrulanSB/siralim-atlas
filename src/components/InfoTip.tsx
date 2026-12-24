@@ -5,9 +5,11 @@ import React, {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Info } from 'lucide-react';
+import './glossary.css';
 
 /* ==========================================================================
    InfoTip — the single accessible tooltip/popover primitive for Siralim Atlas.
@@ -41,9 +43,18 @@ import { Info } from 'lucide-react';
      <button> or <a> — trigger is a real button).
    - triggerClassName: extra class on the trigger button.
    - hoverOpen: open on pointer hover (default true for tooltip, false for dialog).
+     Dialog popups opened by hover keep a short grace period on pointer leave so
+     the pointer can travel into the popup and click links.
    - focusOpen: open on keyboard focus (default true; keep true for tooltips).
    - open / defaultOpen / onOpenChange: optional controlled or initial state.
+   - maxWidth: preferred popup width in px (still clamped to the viewport).
    - disabled, id, className, contentClassName, gap, padding.
+
+   Rich rows & links (exported helpers, styled in components/glossary.css):
+   - <InfoTipRow label="Slot" tone="mechanic">Trait Slot</InfoTipRow>
+   - <InfoTipActions><a href="#/codex?entry=…">Open in Codex →</a></InfoTipActions>
+   - Keyword/cost triggers: use <GlossaryTerm term="…">text</GlossaryTerm> or
+     <GlossaryText text="…" /> from components/GlossaryText.
 
    Behavior & a11y
    - Opens on pointer hover (mouse/pen), keyboard focus, and tap/click.
@@ -430,10 +441,42 @@ export interface InfoTipProps {
   gap?: number;
   /** Minimum viewport margin in px (default 8). */
   padding?: number;
+  /** Preferred maximum popup width in px; always clamped inside the viewport. */
+  maxWidth?: number;
 }
 
 function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ');
+}
+
+export type InfoTipRowTone = 'default' | 'status' | 'stat' | 'combat' | 'mechanic' | 'currency';
+
+export interface InfoTipRowProps {
+  label: ReactNode;
+  children: ReactNode;
+  /** Optional keyword tone for the row label (styled in glossary.css). */
+  tone?: InfoTipRowTone;
+  className?: string;
+}
+
+/** Compact label/value row for rich InfoTip content (backwards-compatible addition). */
+export function InfoTipRow({ label, children, tone = 'default', className = '' }: InfoTipRowProps) {
+  return (
+    <div className={cx('info-tip-row', className)} data-tone={tone}>
+      <span className="info-tip-row-label">{label}</span>
+      <span className="info-tip-row-value">{children}</span>
+    </div>
+  );
+}
+
+export interface InfoTipActionsProps {
+  children: ReactNode;
+  className?: string;
+}
+
+/** Footer row for links/actions inside a dialog InfoTip. */
+export function InfoTipActions({ children, className = '' }: InfoTipActionsProps) {
+  return <div className={cx('info-tip-actions', className)}>{children}</div>;
 }
 
 export function InfoTip({
@@ -456,6 +499,7 @@ export function InfoTip({
   contentClassName = '',
   gap = 6,
   padding = 8,
+  maxWidth,
 }: InfoTipProps) {
   const reactId = useId();
   const safeId = (id ?? `info-tip-${reactId}`).replace(/[^a-zA-Z0-9_-]/g, '');
@@ -489,10 +533,22 @@ export function InfoTip({
   const rootRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  const leaveTimerRef = useRef<number | null>(null);
+  const clearLeaveTimer = () => {
+    if (leaveTimerRef.current == null || typeof window === 'undefined') return;
+    window.clearTimeout(leaveTimerRef.current);
+    leaveTimerRef.current = null;
+  };
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
+  }, []);
+
+  useEffect(() => () => {
+    if (leaveTimerRef.current != null && typeof window !== 'undefined') {
+      window.clearTimeout(leaveTimerRef.current);
+    }
   }, []);
 
   const layout = useTipPosition({
@@ -538,11 +594,20 @@ export function InfoTip({
   }, [isOpen, apply]);
 
   const onPointerEnter = (event: React.PointerEvent) => {
+    clearLeaveTimer();
     if (!allowHover || event.pointerType === 'touch') return;
     apply({ type: 'pointerEnter' });
   };
   const onPointerLeave = (event: React.PointerEvent) => {
     if (event.pointerType === 'touch') return;
+    if (variant === 'dialog' && allowHover && typeof window !== 'undefined') {
+      clearLeaveTimer();
+      leaveTimerRef.current = window.setTimeout(() => {
+        leaveTimerRef.current = null;
+        apply({ type: 'pointerLeave' });
+      }, 160);
+      return;
+    }
     apply({ type: 'pointerLeave' });
   };
   const onFocus = (event: React.FocusEvent) => {
@@ -573,15 +638,23 @@ export function InfoTip({
     }
   };
 
-  const popupStyle: React.CSSProperties = pos
-    ? ({
-      top: pos.top,
-      left: pos.left,
-      '--tip-arrow': `${pos.arrowOffset}px`,
-      '--tip-max-w': `${layout?.maxWidth ?? 300}px`,
-      '--tip-max-h': `${layout?.maxHeight ?? 600}px`,
-    } as React.CSSProperties)
-    : { visibility: 'hidden' };
+  const preferredWidth = typeof maxWidth === 'number' && Number.isFinite(maxWidth)
+    ? Math.max(160, Math.round(maxWidth))
+    : null;
+  const popupStyle: React.CSSProperties = {
+    ...(preferredWidth
+      ? { maxWidth: `min(${preferredWidth}px, var(--tip-max-w, calc(100vw - 16px)))` }
+      : {}),
+    ...(pos
+      ? {
+        top: pos.top,
+        left: pos.left,
+        '--tip-arrow': `${pos.arrowOffset}px`,
+        '--tip-max-w': `${layout?.maxWidth ?? 300}px`,
+        '--tip-max-h': `${layout?.maxHeight ?? 600}px`,
+      }
+      : { visibility: 'hidden' }),
+  } as React.CSSProperties;
 
   const popup = isOpen ? (
     <div

@@ -11,7 +11,7 @@ import {
   resolveDifficultyApplication,
 } from '../../../lib/sim/difficulty';
 import {
-  INSTABILITY_NOT_MODELED_LABEL,
+  INSTABILITY_STATUS_LABEL,
   applyInstabilityOverride,
   describeInstability,
   instabilityOptions,
@@ -46,7 +46,7 @@ export type RunObjectiveMode = 'clear' | 'no-loss' | 'survival';
 export interface RunEngineCapabilities {
   difficulty: boolean;
   objective: boolean;
-  /** Instability 0–5 control exists; engine is honest that modifiers are not modeled. */
+  /** Instability 0–5 control exists; enemy fusion is a labeled approximation, Realm Property effects are not simulated. */
   instability: boolean;
   benchmarkLadder: boolean;
   buildContext: boolean;
@@ -60,7 +60,7 @@ export const RUN_ENGINE_CAPABILITIES: RunEngineCapabilities = {
   buildContext: true,
 };
 
-export const INSTABILITY_HONEST_STATE = `${INSTABILITY_NOT_MODELED_LABEL} — no modifiers applied`;
+export const INSTABILITY_HONEST_STATE = `${INSTABILITY_STATUS_LABEL} — no flat enemy stat/level multiplier`;
 
 export interface RunControlPatch {
   difficulty?: number;
@@ -163,7 +163,7 @@ export function runOverrideSummary(options: SimOptions, defaults: SimOptions): R
     items.push(`Survival ${normalizeSurvivalTurns(options.survivalTurns)} turns`);
   }
   if (normalizeInstabilityLevel(options.instability ?? 0) !== normalizeInstabilityLevel(defaults.instability ?? 0)) {
-    items.push(`Instability ${normalizeInstabilityLevel(options.instability ?? 0)} (not modeled)`);
+    items.push(`Instability ${normalizeInstabilityLevel(options.instability ?? 0)} (fusion approx; properties not simulated)`);
   }
   return { count: items.length, items };
 }

@@ -27,6 +27,7 @@ const TutorialPage = lazy(() => import('./features/tutorial/TutorialPage').then(
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const SharedBuildPage = lazy(() => import('./features/home/SharedBuildPage').then((m) => ({ default: m.SharedBuildPage })));
 const ReplayPage = lazy(() => import('./features/sim/replay').then((m) => ({ default: m.ReplayPage })));
+const OwnerPage = lazy(() => import('./features/owner/OwnerPage').then((m) => ({ default: m.OwnerPage })));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -128,10 +129,16 @@ function useSlidingGlider(
 function BrandMark() {
   return (
     <span className="brand-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" focusable="false">
-        <path d="M12 1.8 21 7v10l-9 5.2L3 17V7l9-5.2Z" fill="rgba(217,181,106,.12)" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-        <path d="M12 5.3 16.5 12 12 18.7 7.5 12 12 5.3Z" fill="currentColor" stroke="none" />
-        <circle cx="20.4" cy="4.3" r="1" fill="currentColor" stroke="none" />
+      <svg viewBox="0 0 64 64" width="24" height="24" focusable="false">
+        <rect width="64" height="64" rx="6" fill="#101310" />
+        <rect x="1.5" y="1.5" width="61" height="61" rx="4.5" fill="none" stroke="#3a3d2c" strokeWidth="2" />
+        <path d="M32 6 54.5 19v26L32 58 9.5 45V19Z" fill="#1b211c" stroke="#e2c47a" strokeWidth="3.2" strokeLinejoin="miter" />
+        <path d="M32 12.5 48.5 22v20L32 51.5 15.5 42V22Z" fill="none" stroke="#766a3d" strokeWidth="1.6" />
+        <path d="M32 13.5 41 31H23Z" fill="#e2c47a" />
+        <path d="M32 50.5 23 33H41Z" fill="#c0a25c" />
+        <path d="M32 25.5 38.5 32 32 38.5 25.5 32Z" fill="#f0e0b8" />
+        <path d="M32 29.5 34.5 32 32 34.5 29.5 32Z" fill="#101310" />
+        <path d="M29.4 3.6h5.2v5.2h-5.2zM29.4 55.2h5.2v5.2h-5.2zM3.6 29.4h5.2v5.2H3.6zM55.2 29.4h5.2v5.2h-5.2z" fill="#f0e0b8" />
       </svg>
     </span>
   );
@@ -272,8 +279,8 @@ function ShellFooter() {
           <nav className="footer-links" aria-label="Project and app links">
             <a className="footer-link" href={EXTERNAL_LINKS.github.href} target="_blank" rel="noreferrer noopener">GitHub</a>
             <a className="footer-link" href={EXTERNAL_LINKS.changelog.href} target="_blank" rel="noreferrer noopener">Changelog</a>
+            <Link className="footer-link" to="/owner">Owner</Link>
             <a className="footer-link" href={EXTERNAL_LINKS.wiki.href} target="_blank" rel="noreferrer noopener">Siralim Wiki</a>
-            <Link className="footer-link" to="/tutorial">Tutorial</Link>
             <Link className="footer-link" to="/codex?tab=data">Data</Link>
             <Link className="footer-link" to="/settings">Settings</Link>
           </nav>
@@ -370,6 +377,7 @@ function RoutedApp() {
               <Route path="/tutorial" element={<TutorialPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/shared/:slug" element={<SharedBuildPage />} />
+              <Route path="/owner" element={<OwnerPage />} />
               <Route path="/import/:code" element={<HomePage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

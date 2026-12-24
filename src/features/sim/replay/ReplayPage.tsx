@@ -5,6 +5,7 @@ import { useAppData } from '../../../lib/data';
 import { useBuild } from '../../../lib/store';
 import { evaluateBuild } from '../../../lib/sim/evaluate';
 import { loadSimOptions } from '../../../lib/sim/settings';
+import { resolveDefaultSimOptions } from '../../../lib/sim/defaults';
 import { describeScenario, resolveSimScenario } from '../../../lib/sim/scenarios';
 import { BuildWorkspaceNav } from '../../build/BuildWorkspaceNav';
 import { EmptyState } from '../../../components/ui';
@@ -52,7 +53,7 @@ function ReplayRoute({ id }: { id?: string }) {
   searchRef.current = location.search;
 
   const [initial] = useState(() => resolveReplayRouteOptions({
-    baseOptions: loadSimOptions(),
+    baseOptions: resolveDefaultSimOptions(loadSimOptions(), build, data),
     build,
     buildId: build?.id ?? id ?? '',
     data,
@@ -163,7 +164,7 @@ function ReplayRoute({ id }: { id?: string }) {
               <span className="replay-context-chip">{options.horizon} turn{options.horizon === 1 ? '' : 's'} horizon</span>
               <span className="replay-context-chip">Objective {objectiveText}</span>
               {controls.difficulty > 0 && <span className="replay-context-chip">Difficulty {controls.difficulty}</span>}
-              {controls.instability > 0 && <span className="replay-context-chip">Instability {controls.instability} (not modeled)</span>}
+              {controls.instability > 0 && <span className="replay-context-chip">Instability {controls.instability} · fusion approx; properties not simulated</span>}
               <span className="replay-context-chip">{options.gearMode === 'max' ? 'Max gear' : 'Benchmark gear'}</span>
               {initial.restoredFromRunParam && <span className="replay-context-chip is-restored">Run context preserved</span>}
             </span>
@@ -179,6 +180,7 @@ function ReplayRoute({ id }: { id?: string }) {
             rngMode={rng}
             onRngModeChange={handleRng}
             showRngSwitch
+            showInstability={false}
             title={null}
             scenarioLabel={summary.label}
             buildName={build.name || 'Saved build'}

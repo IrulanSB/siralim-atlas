@@ -43,7 +43,80 @@ export type CandidateMode =
   | `origin:${OriginId}`
   | 'custom'
   /** Legacy optimizer mode, normalized to `theme:burning`. */
-  | 'efreet-burning';
+  | 'efreet-burning'
+  /** Encoded multi-pool selection + fine-grained filters (see encodeCandidatePoolMode). */
+  | `multi:${string}`;
+
+export interface CandidatePoolSelection {
+  /** Selected pool ids combined with OR (union). Empty = invalid/empty pool. */
+  modes: CandidateMode[];
+  /** Fine-grained filters applied after pool match (empty = no restriction). */
+  classes: string[];
+  families: string[];
+  origins: OriginId[];
+}
+
+function dedupeStrings(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
+  const out: string[] = [];
+  for (const v of values) {
+    if (typeof v !== 'string' || !v.trim()) continue;
+    const s = v.trim();
+    if (!out.includes(s)) out.push(s);
+  }
+  return out;
+}
+
+function cleanSelection(input: Partial<CandidatePoolSelection> | null | undefined): CandidatePoolSelection {
+  let modes = dedupeStrings(input?.modes).map((m) => (m === 'efreet-burning' ? 'theme:burning' : m)) as CandidateMode[];
+  if (modes.length === 0) modes = ['all'];
+  // "All creatures" swallows any other pool selection (union would be all anyway).
+  if (modes.includes('all')) modes = ['all'];
+  const origins = dedupeStrings(input?.origins).filter((o): o is OriginId => (ORIGIN_IDS as readonly string[]).includes(o));
+  return {
+    modes,
+    classes: dedupeStrings(input?.classes),
+    families: dedupeStrings(input?.families),
+    origins,
+  };
+}
+
+/** Parse a CandidateMode (single mode or encoded multi-pool selection) into its parts. */
+export function parseCandidatePoolMode(mode: CandidateMode | string | null | undefined): CandidatePoolSelection {
+  const raw = typeof mode === 'string' ? mode.trim() : '';
+  if (!raw) return { modes: ['all'], classes: [], families: [], origins: [] };
+  if (raw.startsWith('multi:')) {
+    try {
+      const parsed = JSON.parse(decodeURIComponent(raw.slice('multi:'.length))) as Partial<CandidatePoolSelection>;
+      return cleanSelection(parsed);
+    } catch {
+      return { modes: ['all'], classes: [], families: [], origins: [] };
+    }
+  }
+  return cleanSelection({ modes: [raw as CandidateMode] });
+}
+
+/** Encode a multi-pool selection with optional class/family/origin filters. */
+export function encodeCandidatePoolMode(input: Partial<CandidatePoolSelection> | null | undefined): CandidateMode {
+  const sel = cleanSelection(input);
+  const hasFilters = sel.classes.length > 0 || sel.families.length > 0 || sel.origins.length > 0;
+  if (sel.modes.length === 1 && !hasFilters) return sel.modes[0]!;
+  return `multi:${encodeURIComponent(JSON.stringify(sel))}`;
+}
+
+export function candidateModeIsAll(mode: CandidateMode | string | null | undefined): boolean {
+  const sel = parseCandidatePoolMode(mode);
+  return sel.modes.length === 1 && sel.modes[0] === 'all' && sel.classes.length === 0 && sel.families.length === 0 && sel.origins.length === 0;
+}
+
+export function candidateModeIsBuild(mode: CandidateMode | string | null | undefined): boolean {
+  const sel = parseCandidatePoolMode(mode);
+  return sel.modes.length === 1 && sel.modes[0] === 'build' && sel.classes.length === 0 && sel.families.length === 0 && sel.origins.length === 0;
+}
+
+export function candidateModeIncludesCustom(mode: CandidateMode | string | null | undefined): boolean {
+  return parseCandidatePoolMode(mode).modes.includes('custom');
+}
 
 export interface PoolDef {
   id: CandidateMode;
@@ -332,7 +405,7 @@ export function creatureUnlockRd(c: Creature): number {
   return rd;
 }
 
-export function creatureMatchesPool(
+function creatureMatchesSingleMode(
   c: Creature,
   mode: CandidateMode,
   build: Build,
@@ -390,6 +463,37 @@ export function creatureMatchesPool(
   return false;
 }
 
+/** Match a creature against a parsed multi-pool selection + fine-grained filters. */
+export function creatureMatchesSelection(
+  c: Creature,
+  selection: CandidatePoolSelection,
+  build: Build,
+  index: DataIndexes,
+  customIds?: ReadonlySet<string>,
+): boolean {
+  if (!c.baseStats) return false;
+  if (selection.classes.length > 0 && !selection.classes.includes(c.klass)) return false;
+  if (selection.families.length > 0 && !selection.families.includes(c.family)) return false;
+  if (selection.origins.length > 0) {
+    const okOrigin = selection.origins.some((origin) => creatureMatchesSingleMode(c, `origin:${origin}` as CandidateMode, build, index, customIds));
+    if (!okOrigin) return false;
+  }
+  if (selection.modes.length === 0) return false;
+  if (selection.modes.includes('all')) return true;
+  return selection.modes.some((mode) => creatureMatchesSingleMode(c, mode, build, index, customIds));
+}
+
+export function creatureMatchesPool(
+  c: Creature,
+  mode: CandidateMode,
+  build: Build,
+  index: DataIndexes,
+  customIds?: ReadonlySet<string>,
+): boolean {
+  const selection = parseCandidatePoolMode(mode);
+  return creatureMatchesSelection(c, selection, build, index, customIds);
+}
+
 function poolLabelForMode(mode: CandidateMode): string {
   if (mode === 'efreet-burning') {
     const def = BUILTIN_POOLS.find((p) => p.id === 'theme:burning');
@@ -405,6 +509,15 @@ function poolLabelForMode(mode: CandidateMode): string {
     return `${origin.charAt(0).toUpperCase()}${origin.slice(1)} origin`;
   }
   return mode;
+}
+
+function poolLabelForSelection(selection: CandidatePoolSelection): string {
+  const parts = selection.modes.map((m) => poolLabelForMode(m));
+  const filters: string[] = [];
+  if (selection.classes.length > 0) filters.push(`${selection.classes.join(' / ')} class only`);
+  if (selection.families.length > 0) filters.push(`${selection.families.join(' / ')} family only`);
+  if (selection.origins.length > 0) filters.push(`${selection.origins.join(' / ')} origin only`);
+  return [...parts, ...filters].join(' + ');
 }
 
 export function resolveCandidatePool(args: {
@@ -428,6 +541,7 @@ export function resolveCandidatePool(args: {
     data, index, build, mode, customIds, hardMaxRd, bannedCreatureIds, requiredCreatureIds,
   } = args;
   const customSet = customIds ? new Set(customIds) : undefined;
+  const selection = parseCandidatePoolMode(mode);
 
   let totalCount = 0;
   let skippedNoStats = 0;
@@ -441,7 +555,7 @@ export function resolveCandidatePool(args: {
     totalCount++;
     if (bannedCreatureIds?.has(c.id)) continue;
     if (hardMaxRd != null && creatureUnlockRd(c) > hardMaxRd) continue;
-    if (!creatureMatchesPool(c, mode, build, index, customSet)) continue;
+    if (!creatureMatchesSelection(c, selection, build, index, customSet)) continue;
     eligible.push(c);
   }
 
@@ -457,13 +571,17 @@ export function resolveCandidatePool(args: {
     creatures.push(c);
   }
 
+  const singleTheme = selection.modes.length === 1
+    && selection.classes.length === 0 && selection.families.length === 0 && selection.origins.length === 0
+    ? themeForMode(selection.modes[0]!)
+    : null;
   return {
     creatures,
     eligibleCount: eligible.length,
     totalCount,
     skippedNoStats,
-    theme: themeForMode(mode),
-    poolLabel: poolLabelForMode(mode),
+    theme: singleTheme,
+    poolLabel: poolLabelForSelection(selection),
   };
 }
 
@@ -485,15 +603,19 @@ export function poolTraitAllowed(
     requiredTraitIds?: readonly string[];
   },
 ): boolean {
-  const theme = themeForMode(args.mode);
-  if (!theme) return true;
+  const selection = parseCandidatePoolMode(args.mode);
+  const themes = selection.modes.map((m) => themeForMode(m));
+  // Trait selection is scoped only when EVERY selected pool is a theme pool.
+  if (themes.length === 0 || themes.some((t) => t == null)) return true;
   if (args.requiredTraitIds?.includes(trait.id)) return true;
-  if (isArchetypeId(theme)) {
-    if (archetypeTraitMatches(trait, theme)) return true;
-  } else if (themeTraitMatches(trait, theme)) {
-    return true;
+  for (const theme of themes as ThemeId[]) {
+    if (isArchetypeId(theme)) {
+      if (archetypeTraitMatches(trait, theme)) return true;
+    } else if (themeTraitMatches(trait, theme)) {
+      return true;
+    }
+    if (theme === 'burning' && normalizeKey(trait.name) === 'master of efreets') return true;
   }
-  if (theme === 'burning' && normalizeKey(trait.name) === 'master of efreets') return true;
 
   const ownerId = creatureIdFromName(trait.creature);
   return !!ownerId && args.poolCreatureIds.has(ownerId);

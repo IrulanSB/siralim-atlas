@@ -524,6 +524,14 @@ button.scn-card-trigger:hover { background: #1f242e; border-color: var(--border-
   border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: #101410; padding: 5px 6px;
 }
+.scn-context-controls {
+  display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: flex-end;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: #101410; padding: 6px 8px; margin-bottom: 8px;
+}
+.scn-context-controls .scn-control { flex: 1 1 150px; }
+.scn-context-controls .scn-control .input.sim-num { min-height: 28px; font-size: 12px; width: 100%; }
+.scn-context-note { flex: 1 1 100%; color: var(--muted); font-size: 11px; line-height: 1.35; }
 .scn-gate-extra {
   border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: #121612; padding: 4px 6px;

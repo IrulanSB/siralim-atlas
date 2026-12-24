@@ -8,12 +8,12 @@ import {
   HomeHeadActions, MiniParty, SavedBuildRow, SharedBuildRow, savedOriginInfo, savedPartyTiles, savedSubmissionStatuses,
   sharedPartyTiles,
 } from './HomePage';
-import type { SharedBuildEvidence, SharedBuildRecord } from '../../lib/types';
+import type { Build, SharedBuildEvidence, SharedBuildRecord } from '../../lib/types';
 import type { AtlasVoteEntry, PendingPreview, PendingSubmission } from '../../lib/iruApi';
 import type { SubmissionReceipt as Receipt } from '../../lib/submissions';
 import {
   EvidenceBlock, PendingDetail, PendingRow, PendingTableHead, ReactionBreakdown, RevisionBadge, RevisionDetails,
-  VoteBadge,
+  SortTh, VoteBadge,
 } from './SharedCommunity';
 import { EvidenceCharts } from './EvidenceCharts';
 import { VotingBar } from './VotingBar';
@@ -21,10 +21,14 @@ import { SubmissionsPanel, ReceiptStatusChip, reviewerNoteSnippet } from './Subm
 import { PartyLineup, pendingPartyTiles } from './PartyStrip';
 import {
   hasRevisionInfo, humanizeVoteError, issueUrlForPending, issueUrlForShared, liveVoteForShared, mergeVoteForRecord,
-  mergedVoteForShared, pendingCredit, pendingDisplayTitle, pendingKey, pendingOpenHref, pendingRef, pendingSearchText,
-  pendingSpecDisplay, pendingStatus, pendingVoteView, sharedRevisionNumber, snapshotVoteForRecord, sortPendingItems,
+  mergedVoteForShared, nextSharedSort, partitionPendingByStatus, pendingCredit, pendingDisplayTitle, pendingKey,
+  pendingOpenHref, pendingRef, pendingSearchText, pendingSpecDisplay, pendingStatus, pendingVoteView,
+  sharedRevisionNumber, sharedSortState, sharedStatusBucket, snapshotVoteForRecord, sortPendingItems,
   sortSharedRecords, voteBreakdown, voteReactionBreakdown, voteTooltip, type VoteView,
 } from './communityHelpers';
+import {
+  nextSavedSort, savedSortState, sortSavedBuilds, type SavedSort,
+} from './sortHelpers';
 import { dataWithShared, makeTestBuild, makeTestSharedRecord, testData, testIndex } from '../playbook/playbookTestFixtures';
 
 const noop = () => {};
@@ -140,6 +144,7 @@ describe('Home dense table components', () => {
     expect(shared).toContain('.hl-party-preview');
     expect(shared).toContain('.hl-party-wrap:hover .hl-party-preview');
     expect(shared).toContain('.hl-party-wrap:focus-within .hl-party-preview');
+    expect(shared).toContain('@media (hover: hover)');
     expect(shared).toContain('animation: hl-party-pop');
     expect(shared).toContain('prefers-reduced-motion');
     expect(shared).toContain('pointer-events: none');
@@ -283,8 +288,10 @@ describe('Home header + canonical layout contract', () => {
     expect(html).not.toContain('home-view-toggle');
   });
 
-  it('HomePage implements the one-toolbar Builds | Shared workspace with Approved | In review segments, Submissions panel and compact empty panels', () => {
+  it('HomePage implements the one-toolbar Builds | Shared workspace with truthful status segments, bidirectional sort headers, Submissions panel and compact empty panels', () => {
     const src = fs.readFileSync(new URL('./HomePage.tsx', import.meta.url), 'utf8');
+    const helpers = fs.readFileSync(new URL('./communityHelpers.ts', import.meta.url), 'utf8');
+    const communitySrc = fs.readFileSync(new URL('./SharedCommunity.tsx', import.meta.url), 'utf8');
     expect(src).not.toContain('siralim.atlas.home.view');
     expect(src).not.toContain('HOME_VIEW_KEY');
     expect(src).not.toContain('home-view-toggle');
@@ -300,14 +307,20 @@ describe('Home header + canonical layout contract', () => {
     expect(src).toContain('SavedBuildRow');
     expect(src).toContain('SharedBuildRow');
     expect(src).toContain('role="table"');
-    // Tabs: Builds | Shared, with the Shared badge including In review counts.
+    // Tabs: Builds | Shared, with the Shared badge including every pending status bucket.
     expect(src).toContain('> Builds <span className="home-tab-count">');
     expect(src).toContain('> Shared <span className="home-tab-count">');
-    expect(src).toContain('const sharedBadgeCount = approvedCount + inReviewCount;');
-    // Segments + counts.
+    expect(src).toContain('const allSharedCount = approvedCount + pendingAllCount;');
+    expect(src).toContain('const sharedBadgeCount = allSharedCount;');
+    // Segments + counts: All / Approved / In review / Needs changes / Declined.
     expect(src).toContain('role="tablist" aria-label="Shared build status"');
-    expect(src).toContain('Approved <span className="shared-segment-count">');
-    expect(src).toContain('In review <span className="shared-segment-count">');
+    expect(src).toContain('SHARED_SEGMENTS');
+    expect(src).toContain('shared-segment-count');
+    expect(src).toContain('selectSharedSegment');
+    expect(src).toContain("params.set('status', next)");
+    expect(helpers).toContain("needs_changes: 'Needs changes'");
+    expect(helpers).toContain("declined: 'Declined'");
+    expect(src).toContain('partitionPendingByStatus');
     expect(src).toContain('home-submissions-btn');
     expect(src).toContain('Submissions{');
     expect(src).toContain('<SubmissionsPanel');
@@ -317,13 +330,15 @@ describe('Home header + canonical layout contract', () => {
     expect(src).toContain('const retryPending = () =>');
     expect(src).toContain('pendingReqRef.current += 1');
     expect(src).toContain('readAtlasPendingCache');
-    // No api-config hides In review + offline live actions.
+    // No api-config hides non-approved segments + offline live actions.
     expect(src).toContain('const activeSegment: SharedSegment = apiEnabled ? sharedSegment : \'approved\';');
-    expect(src).toContain('{apiEnabled && (');
-    // Copy-light compact empty panels without duplicate CTAs.
+    expect(src).toContain('apiEnabled ? SHARED_SEGMENTS : SHARED_SEGMENTS.filter');
+    // Copy-light compact empty panels without duplicate CTAs (one per status bucket).
     expect(src).toContain('No builds yet');
     expect(src).toContain('No approved builds yet');
     expect(src).toContain('No submissions in review');
+    expect(src).toContain('No submissions need changes');
+    expect(src).toContain('No declined submissions');
     expect(src).toContain('home-empty-panel');
     // No old modals or GitHub user-flow actions.
     expect(src).not.toContain('Vote on GitHub');
@@ -335,11 +350,22 @@ describe('Home header + canonical layout contract', () => {
     expect(src).not.toContain('onboarding');
     // Wiring.
     expect(src).toContain('fetchAtlasPending');
+    expect(src).toContain('fetchLiveSharedBuilds');
+    expect(src).toContain('mergeSharedBuilds');
+    expect(src).toContain('setLiveShared');
     expect(src).toContain('fetchAtlasVotesByIds');
     expect(src).toContain('fetchAtlasApprovedSubmissions');
     expect(src).toContain('syncReceiptsWithBackend');
-    expect(src).toContain('Most upvoted');
-    expect(src).toContain('Curated order');
+    expect(helpers).toContain('Most upvoted ↓');
+    expect(helpers).toContain('Least upvoted ↑');
+    expect(helpers).toContain('Curated order');
+    expect(helpers).toContain('Realm Depth ↑ (low → high)');
+    expect(helpers).toContain('Realm Depth ↓ (high → low)');
+    expect(src).toContain('SHARED_SORT_OPTIONS');
+    expect(src).toContain('SAVED_SORT_OPTIONS');
+    expect(src).toContain('sharedSortThProps');
+    expect(communitySrc).toContain('aria-sort');
+    expect(communitySrc).toContain('hl-sort-arrow');
     expect(src).toContain('savedSubmissionStatuses');
     expect(src).toContain('mergedVoteForShared');
     expect(src).toContain('sortSharedRecords');
@@ -347,7 +373,7 @@ describe('Home header + canonical layout contract', () => {
     expect(src).toContain('<PendingRow');
   });
 
-  it('home.css has no sub-11px font sizes, keeps density, and contains the segment + empty panel styles', () => {
+  it('home.css has no sub-11px font sizes, keeps density, and contains the segment, sort header + empty panel styles', () => {
     const css = fs.readFileSync(new URL('./home.css', import.meta.url), 'utf8');
     const small = [...css.matchAll(/font-size:\s*([0-9.]+)px/g)]
       .map((m) => Number(m[1]))
@@ -356,6 +382,8 @@ describe('Home header + canonical layout contract', () => {
     expect(css).toContain('.hl-saved-table');
     expect(css).toContain('.hl-shared-table');
     expect(css).toContain('.hl-pending-table');
+    expect(css).toContain('.hl-sort-btn');
+    expect(css).toContain('.hl-sort-arrow');
     expect(css).not.toMatch(/linear-gradient|radial-gradient/);
     expect(css).not.toMatch(/text-shadow/);
     expect(css).not.toMatch(/infinite/);
@@ -1013,5 +1041,135 @@ describe('Submissions receipts panel', () => {
   it('renders an empty state when there are no receipts', () => {
     const html = renderToStaticMarkup(createElement(SubmissionsPanel, { receipts: [], sharedBuilds: [] }));
     expect(html).toContain('No submissions yet.');
+  });
+});
+
+describe('Shared status buckets and bidirectional sorting', () => {
+  it('classifies backend statuses truthfully and keeps declined/needs-changes/approved rows out of In review', () => {
+    expect(sharedStatusBucket('pending')).toBe('in_review');
+    expect(sharedStatusBucket('in_review')).toBe('in_review');
+    expect(sharedStatusBucket('changes_requested')).toBe('needs_changes');
+    expect(sharedStatusBucket('needs-changes')).toBe('needs_changes');
+    expect(sharedStatusBucket('rejected')).toBe('declined');
+    expect(sharedStatusBucket('removed')).toBe('declined');
+    expect(sharedStatusBucket('published')).toBe('approved');
+    expect(sharedStatusBucket(undefined)).toBe('in_review');
+    expect(pendingStatus({ status: 'declined' })).toMatchObject({ id: 'declined', label: 'Declined', bucket: 'declined' });
+    expect(pendingStatus({ status: 'changes_requested' })).toMatchObject({ id: 'needs_changes', label: 'Needs changes', tone: 'ember', bucket: 'needs_changes' });
+    expect(pendingStatus({ status: 'wat' }).bucket).toBe('in_review');
+
+    const items = [
+      makePendingItem({ id: 'sub_a', submissionId: 'sub_a', title: 'A', status: 'in_review' }),
+      makePendingItem({ id: 'sub_b', submissionId: 'sub_b', title: 'B', status: 'declined' }),
+      makePendingItem({ id: 'sub_c', submissionId: 'sub_c', title: 'C', status: 'needs_changes' }),
+      makePendingItem({ id: 'sub_d', submissionId: 'sub_d', title: 'D', status: 'approved' }),
+      makePendingItem({ id: 'sub_e', submissionId: 'sub_e', title: 'E', status: 'rejected' }),
+      makePendingItem({ id: 'sub_a', submissionId: 'sub_a', title: 'A duplicate', status: 'declined' }),
+    ];
+    const p = partitionPendingByStatus(items);
+    expect(p.in_review.map((i) => i.id)).toEqual(['sub_a']);
+    expect(p.needs_changes.map((i) => i.id)).toEqual(['sub_c']);
+    expect(p.declined.map((i) => i.title)).toEqual(['B', 'E']);
+    expect(p.approved.map((i) => i.id)).toEqual(['sub_d']);
+    expect(p.all.map((i) => i.id)).toEqual(['sub_a', 'sub_b', 'sub_c', 'sub_e']);
+    expect(partitionPendingByStatus(null).all).toEqual([]);
+  });
+
+  it('toggles shared sort columns between ascending and descending including Realm Depth with unknown last', () => {
+    expect(nextSharedSort('rd', 'default')).toBe('rd-asc');
+    expect(nextSharedSort('rd', 'rd-asc')).toBe('rd-desc');
+    expect(nextSharedSort('rd', 'rd-desc')).toBe('rd-asc');
+    expect(nextSharedSort('name', 'default')).toBe('name-asc');
+    expect(nextSharedSort('name', 'name-asc')).toBe('name-desc');
+    expect(nextSharedSort('name', 'name-desc')).toBe('name-asc');
+    expect(nextSharedSort('votes', 'default')).toBe('most-upvoted');
+    expect(nextSharedSort('votes', 'most-upvoted')).toBe('least-upvoted');
+    expect(nextSharedSort('votes', 'least-upvoted')).toBe('most-upvoted');
+    expect(nextSharedSort('party', 'default')).toBe('party-desc');
+    expect(nextSharedSort('party', 'party-desc')).toBe('party-asc');
+    expect(nextSharedSort('date', 'default')).toBe('newest');
+    expect(nextSharedSort('date', 'newest')).toBe('oldest');
+    expect(sharedSortState('rd-desc')).toEqual({ column: 'rd', dir: 'desc' });
+    expect(sharedSortState('default')).toBeNull();
+
+    const a = makeSharedRecord({ id: 'shared:a', slug: 'a', name: 'A', rd: 20, reactions: { ...snapshotReactionsFixture, up: 1, down: 0, total: 1, net: 1 }, approvedAt: '2026-12-01T00:00:00.000Z' });
+    const b = makeSharedRecord({ id: 'shared:b', slug: 'b', name: 'B', rd: 430, reactions: { ...snapshotReactionsFixture, up: 5, down: 0, total: 5, net: 5 }, approvedAt: '2026-12-03T00:00:00.000Z' });
+    const c = makeSharedRecord({ id: 'shared:c', slug: 'c', name: 'C', rd: null, reactions: { ...snapshotReactionsFixture, up: 2, down: 0, total: 2, net: 2 }, approvedAt: '2026-12-02T00:00:00.000Z' });
+    expect(sortSharedRecords([a, b, c], 'rd-asc').map((r) => r.name)).toEqual(['A', 'B', 'C']);
+    expect(sortSharedRecords([a, b, c], 'rd-desc').map((r) => r.name)).toEqual(['B', 'A', 'C']);
+    expect(sortSharedRecords([a, b, c], 'name-desc').map((r) => r.name)).toEqual(['C', 'B', 'A']);
+    expect(sortSharedRecords([a, b, c], 'most-upvoted').map((r) => r.name)).toEqual(['B', 'C', 'A']);
+    expect(sortSharedRecords([a, b, c], 'least-upvoted').map((r) => r.name)).toEqual(['A', 'C', 'B']);
+    expect(sortSharedRecords([a, b, c], 'newest').map((r) => r.name)).toEqual(['B', 'C', 'A']);
+    expect(sortSharedRecords([a, b, c], 'oldest').map((r) => r.name)).toEqual(['A', 'C', 'B']);
+    expect(sortSharedRecords([a, b, c], 'default').map((r) => r.name)).toEqual(['A', 'B', 'C']);
+
+    const p1 = makePendingItem({ id: 'p1', submissionId: 'p1', title: 'P1', status: 'in_review', preview: makePendingPreview({ title: 'P1', name: 'P1', testedRd: 90, partyCount: 6 }) });
+    const p2 = makePendingItem({ id: 'p2', submissionId: 'p2', title: 'P2', status: 'needs_changes', preview: makePendingPreview({ title: 'P2', name: 'P2', testedRd: 30, partyCount: 2 }) });
+    const p3 = makePendingItem({ id: 'p3', submissionId: 'p3', title: 'P3', status: 'declined', preview: makePendingPreview({ title: 'P3', name: 'P3', testedRd: null, rd: null, partyCount: 4 }) });
+    expect(sortPendingItems([p1, p2, p3], 'rd-asc', testIndex).map((p) => p.title)).toEqual(['P2', 'P1', 'P3']);
+    expect(sortPendingItems([p1, p2, p3], 'rd-desc', testIndex).map((p) => p.title)).toEqual(['P1', 'P2', 'P3']);
+    expect(sortPendingItems([p1, p2, p3], 'party-desc', testIndex).map((p) => p.title)).toEqual(['P1', 'P3', 'P2']);
+    expect(sortPendingItems([p1, p2, p3], 'party-asc', testIndex).map((p) => p.title)).toEqual(['P2', 'P3', 'P1']);
+    expect(sortPendingItems([p1, p2, p3], 'name-desc', testIndex).map((p) => p.title)).toEqual(['P3', 'P2', 'P1']);
+  });
+
+  it('sorts saved builds bidirectionally by name, spec, party and updated date', () => {
+    expect(nextSavedSort('name', 'updated')).toBe('name-asc');
+    expect(nextSavedSort('name', 'name-asc')).toBe('name-desc');
+    expect(nextSavedSort('updated', 'name-desc')).toBe('updated');
+    expect(nextSavedSort('updated', 'updated')).toBe('updated-asc');
+    expect(nextSavedSort('party', 'updated')).toBe('party-desc');
+    expect(savedSortState('spec-desc')).toEqual({ column: 'spec', dir: 'desc' });
+
+    const b1 = makeTestBuild({ id: 'b1', name: 'Alpha', specializationId: 'spec:hell-knight', updatedAt: '2026-12-01T00:00:00.000Z' });
+    const b2 = makeTestBuild({ id: 'b2', name: 'Beta', specializationId: 'spec:animator', updatedAt: '2026-12-03T00:00:00.000Z' });
+    b2.party[0] = { ...b2.party[0], creatureId: testData.creatures[0].id };
+    b2.party[1] = { ...b2.party[1], creatureId: testData.creatures[1]?.id ?? testData.creatures[0].id };
+    const ctx = {
+      specNameOf: (b: Build) => (b.specializationId === 'spec:hell-knight' ? 'Hell Knight' : b.specializationId === 'spec:animator' ? 'Animator' : 'No specialization'),
+      partyCountOf: (b: Build) => b.party.filter((slot) => !!slot.creatureId).length,
+    };
+    expect(sortSavedBuilds([b1, b2], 'name-asc', ctx).map((b) => b.name)).toEqual(['Alpha', 'Beta']);
+    expect(sortSavedBuilds([b1, b2], 'name-desc', ctx).map((b) => b.name)).toEqual(['Beta', 'Alpha']);
+    expect(sortSavedBuilds([b1, b2], 'spec-asc', ctx).map((b) => b.name)).toEqual(['Beta', 'Alpha']);
+    expect(sortSavedBuilds([b1, b2], 'spec-desc', ctx).map((b) => b.name)).toEqual(['Alpha', 'Beta']);
+    expect(sortSavedBuilds([b1, b2], 'updated', ctx).map((b) => b.name)).toEqual(['Beta', 'Alpha']);
+    expect(sortSavedBuilds([b1, b2], 'updated-asc', ctx).map((b) => b.name)).toEqual(['Alpha', 'Beta']);
+    expect(sortSavedBuilds([b1, b2], 'party-desc', ctx).map((b) => b.name)).toEqual(['Beta', 'Alpha']);
+    expect(sortSavedBuilds([b1, b2], 'party-asc', ctx).map((b) => b.name)).toEqual(['Alpha', 'Beta']);
+  });
+
+  it('renders sortable column headers with ↑/↓ indicators, aria-sort and keyboard buttons; plain headers when unsorted', () => {
+    const head = PendingTableHead as unknown as (props: { sort?: string; onSort?: () => void }) => ReturnType<typeof PendingTableHead>;
+    const asc = renderToStaticMarkup(createElement(head, { sort: 'rd-asc', onSort: noop }));
+    expect(asc).toContain('aria-sort="ascending"');
+    expect(asc).toContain('↑');
+    expect(asc).toContain('Stage · RD');
+    expect(asc).toContain('Sort by realm depth: descending');
+    const desc = renderToStaticMarkup(createElement(head, { sort: 'rd-desc', onSort: noop }));
+    expect(desc).toContain('aria-sort="descending"');
+    expect(desc).toContain('↓');
+    expect(desc).toContain('Sort by realm depth: ascending');
+    const plain = renderToStaticMarkup(createElement(PendingTableHead));
+    expect(plain).not.toContain('hl-sort-btn');
+    expect(plain).not.toContain('aria-sort');
+    expect(plain).toContain('Votes');
+    const nameCell = renderToStaticMarkup(createElement(SortTh, { label: 'Name', active: true, dir: 'asc', onSort: noop }));
+    expect(nameCell).toContain('aria-sort="ascending"');
+    expect(nameCell).toContain('↑');
+  });
+
+  it('marks pending row status buckets truthfully for declined and needs-changes rows', () => {
+    const declined = makePendingItem({ id: 'sub_dec', submissionId: 'sub_dec', status: 'rejected', preview: makePendingPreview({ title: 'Declined Build' }) });
+    const html = inRouter(createElement(PendingRow, { item: declined, index: testIndex, position: 0, onDetails: noop }));
+    expect(html).toContain('data-pending-status="declined"');
+    expect(html).toContain('review-badge is-declined');
+    expect(html).toContain('Declined');
+    const changes = makePendingItem({ id: 'sub_chg', submissionId: 'sub_chg', status: 'changes_requested', preview: makePendingPreview({ title: 'Changes Build' }) });
+    const changesHtml = inRouter(createElement(PendingRow, { item: changes, index: testIndex, position: 0, onDetails: noop }));
+    expect(changesHtml).toContain('data-pending-status="needs_changes"');
+    expect(changesHtml).toContain('review-badge is-needs_changes');
+    expect(changesHtml).toContain('Needs changes');
   });
 });

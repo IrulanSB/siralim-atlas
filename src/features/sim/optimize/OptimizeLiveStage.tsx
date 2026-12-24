@@ -2,8 +2,13 @@ import {
   useCallback, useEffect, useLayoutEffect, useRef, useState,
   type CSSProperties, type RefObject,
 } from 'react';
-import { Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
+import { FastForward, Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
 import { RELIC_ICONS } from '../../../lib/gameIcons';
+import {
+  BUILTIN_POOLS, encodeCandidatePoolMode, parseCandidatePoolMode,
+  type CandidatePoolSelection, type CandidateMode,
+} from '../../../lib/sim/candidatePools';
+import { THEATRE_SPEEDS } from './theatrePacing';
 import './optimizeLiveStage.css';
 
 /* ==========================================================================
@@ -50,6 +55,13 @@ export interface OptimizeLiveStageProps {
   demoAtMs?: number;
   /** Override prefers-reduced-motion (tests / previews). */
   reducedMotion?: boolean;
+  /** Playback speed multiplier (default 1). Scales holds and one-shot motion. */
+  speed?: number;
+  onSpeedChange?: (speed: number) => void;
+  /** Skip pacing / jump to the final state (instant finish). */
+  onSkip?: () => void;
+  /** Notifies the host when the user pauses or manually steps the theatre. */
+  onPauseChange?: (paused: boolean) => void;
   className?: string;
 }
 
@@ -709,23 +721,32 @@ export interface PoolCoreInfo {
   detailStatted: number | null;
 }
 
-function poolLabelForMode(candidateMode: string): string {
-  const raw = candidateMode.trim();
+function poolLabelForMode(mode: string): string {
+  const raw = mode.trim();
   const lower = raw.toLowerCase();
-  if (lower === 'theme:burning' || lower === 'efreet-burning') return 'Burning theme';
-  if (lower === 'all') return 'All creatures';
-  if (lower === 'build') return 'Current build';
-  if (lower === 'party-family') return 'Party families';
-  if (lower === 'party-class') return 'Party classes';
-  if (lower === 'custom') return 'Custom pool';
-  if (lower.startsWith('theme:')) return `${titleCase(raw.slice(6))} theme`;
-  if (lower.startsWith('class:')) return `${titleCase(raw.slice(6))} class`;
-  if (lower.startsWith('family:')) return `${titleCase(raw.slice(7))} family`;
-  if (lower.startsWith('origin:')) return `${titleCase(raw.slice(7))} origin`;
-  return raw ? titleCase(raw) : 'All creatures';
+  if (!raw) return 'All creatures';
+  const canonical = lower === 'efreet-burning' ? 'theme:burning' : lower;
+  const builtin = BUILTIN_POOLS.find((p) => p.id.toLowerCase() === canonical);
+  if (builtin) return builtin.label;
+  if (canonical === 'custom') return 'Custom pool';
+  if (canonical.startsWith('class:')) return `${titleCase(raw.slice(6))} class`;
+  if (canonical.startsWith('family:')) return `${titleCase(raw.slice(7))} family`;
+  if (canonical.startsWith('origin:')) return `${titleCase(raw.slice(7))} origin`;
+  if (canonical.startsWith('theme:')) return `${titleCase(raw.slice(6))} theme`;
+  return titleCase(raw);
 }
 
-/** Resolve the active candidate pool: Burning pool badge/candidates only for Burning theme. */
+/** Human label for a parsed single/multi pool selection (mirrors candidatePools.poolLabel). */
+export function poolLabelForSelection(selection: CandidatePoolSelection): string {
+  const modes = selection.modes.length > 0 ? selection.modes : (['all'] as CandidateMode[]);
+  const parts = modes.map((mode) => poolLabelForMode(mode));
+  if (selection.classes.length > 0) parts.push(`${selection.classes.join(' / ')} class only`);
+  if (selection.families.length > 0) parts.push(`${selection.families.join(' / ')} family only`);
+  if (selection.origins.length > 0) parts.push(`${selection.origins.join(' / ')} origin only`);
+  return parts.join(' + ');
+}
+
+/** Resolve the active candidate pool: Burning pool badge/candidates only for pure Burning theme. */
 export function resolvePoolInfo(
   request: any,
   detail?: string,
@@ -733,9 +754,10 @@ export function resolvePoolInfo(
   known?: { eligible?: number | null; statted?: number | null },
 ): PoolCoreInfo {
   const rawMode = String(request?.candidateMode ?? 'all').trim();
-  const lower = rawMode.toLowerCase();
-  const isBurning = lower === 'theme:burning' || lower === 'efreet-burning';
-  const label = (poolLabelOverride && poolLabelOverride.trim()) || (request?.poolLabel && String(request.poolLabel).trim()) || poolLabelForMode(rawMode);
+  const selection = parseCandidatePoolMode(rawMode);
+  const canonical = encodeCandidatePoolMode(selection);
+  const isBurning = canonical === 'theme:burning';
+  const label = (poolLabelOverride && poolLabelOverride.trim()) || (request?.poolLabel && String(request.poolLabel).trim()) || poolLabelForSelection(selection);
   const detailEligible = parseEligible(detail);
   const detailStatted = parseStatted(detail);
   const eligible = detailEligible ?? (known?.eligible ?? null);
@@ -1215,8 +1237,11 @@ function buildFixtureFinalBuild(): any {
 export const DEMO_REQUEST: any = {
   buildId: 'test_efreet_golden',
   build: buildFixtureSourceBuild(),
-  sim: { level: 100, horizon: 5, scenario: 'dummy', gearMode: 'benchmark', realmDepth: 1 },
-  goals: { damage: 8, ttk: 5, survivability: 4, consistency: 3, speed: 2, acquisition: 0, control: 3 },
+  sim: {
+    level: 100, horizon: 20, scenario: 'library', scenarioId: null, gearMode: 'benchmark', realmDepth: 1,
+    objective: 'clear', survivalTurns: 5,
+  },
+  goals: { damage: 8, ttk: 5, survivability: 4, consistency: 3, speed: 2, acquisition: 0, control: 3, worstSurvival: 0 },
   acquisition: { hardMaxRd: null, softCost: false, maxCost: null },
   moves: { ...ALL_MOVES_TRUE },
   specMode: 'lock',
@@ -2627,20 +2652,20 @@ function Sprite({ creature, className = '', fallbackClass = '' }: { creature: Cr
   );
 }
 
-function PlateWell({ plate }: { plate: BenchPlate }) {
+function PlateWell({ plate, side = 'current' }: { plate: BenchPlate; side?: 'current' | 'candidate' }) {
   if (plate.kind === 'creature' && plate.creature) {
+    // Creatures live only in the party bay; the operation bench shows a role marker
+    // plus the name readout instead of repeating the creature sprite.
     return (
-      <span className="ols-pan-well" data-plate="creature" data-creature={plate.creature.name}>
-        <Sprite creature={plate.creature} />
+      <span className="ols-pan-well is-creature-marker" data-plate="creature" data-creature={plate.creature.name} data-side={side}>
+        <span className="ols-glyph is-role" aria-hidden="true">{side === 'current' ? '●' : '→'}</span>
       </span>
     );
   }
   if (plate.kind === 'relic' && plate.relic) {
     return (
-      <span className="ols-pan-well is-relic" data-plate="relic" data-relic={plate.relic.name}>
-        {plate.relic.icon
-          ? <img className="ols-relic-img is-lg" src={assetUrl(plate.relic.icon)} alt="" draggable={false} loading="lazy" />
-          : <span className="ols-glyph is-relic" aria-hidden="true">R</span>}
+      <span className="ols-pan-well is-glyph" data-plate="relic" data-relic={plate.relic.name}>
+        <span className="ols-glyph is-relic" aria-hidden="true">R</span>
       </span>
     );
   }
@@ -2661,38 +2686,10 @@ function PlateWell({ plate }: { plate: BenchPlate }) {
   return <span className="ols-pan-well is-none" data-plate="none" aria-hidden="true" />;
 }
 
-function MiniStrip({
-  party, focusIndex, beat, numbered = false, accepted = false,
-}: {
-  party: PartySlotView[];
-  focusIndex: number;
-  beat: BeatKind;
-  numbered?: boolean;
-  accepted?: boolean;
-}) {
-  return (
-    <span className={`ols-mini${numbered ? ' is-numbered' : ''}${accepted ? ' is-accepted' : ''}`} data-beat={beat}>
-      {Array.from({ length: 6 }, (_, i) => {
-        const slot = party[i];
-        const active = i === focusIndex && !accepted;
-        return (
-          <span key={i} className={`ols-mini-slot${active ? ' is-focus' : ''}${slot?.fusion ? ' has-partner' : ''}`} data-slot={i + 1}>
-            {slot?.primary ? <Sprite creature={slot.primary} /> : <span className="ols-sprite-missing">—</span>}
-            {numbered ? <i className="ols-mini-n">{i + 1}</i> : null}
-            {slot?.fusion ? <i className="ols-mini-p" /> : null}
-          </span>
-        );
-      })}
-    </span>
-  );
-}
-
 function BenchView({
-  bench, party, focusSlot, beat, tilesState,
+  bench, beat, tilesState,
 }: {
   bench: BenchModel;
-  party: PartySlotView[];
-  focusSlot: number;
   beat: BeatKind;
   tilesState: { isDone: boolean; accepted: boolean };
 }) {
@@ -2704,7 +2701,7 @@ function BenchView({
       <div className={`ols-bench ols-bench-status is-${kind}`} data-bench={kind} data-verdict={verdict}>
         <div className="ols-bench-body is-status">
           <div className="ols-status-card">
-            <PlateWell plate={bench.candidate} />
+            <PlateWell plate={bench.candidate} side="candidate" />
             <span className="ols-pan-text">
               <b>{bench.candidate.title}</b>
               <em>{bench.candidate.sub}</em>
@@ -2714,7 +2711,6 @@ function BenchView({
         <div className="ols-bench-foot">
           <span className="ols-bench-cap">{bench.caption}</span>
         </div>
-        <MiniStrip party={party} focusIndex={focusSlot} beat={beat} accepted={tilesState.accepted} />
       </div>
     );
   }
@@ -2739,7 +2735,6 @@ function BenchView({
         <div className="ols-bench-foot">
           <span className="ols-bench-cap">{bench.caption}</span>
         </div>
-        <MiniStrip party={party} focusIndex={focusSlot} beat={beat} accepted={tilesState.accepted} />
       </div>
     );
   }
@@ -2761,11 +2756,10 @@ function BenchView({
       </div>
       <div
         className={`ols-bench-body is-${kind}${kind === 'press' ? ' is-press' : ''}`}
-        key={`${beat}-${focusSlot}-${verdict}-${bench.current.title}-${bench.candidate.title}`}
+        key={`${beat}-${bench.current.title}-${bench.candidate.title}`}
       >
-        {kind === 'press' ? <span className="ols-press-seam" aria-hidden="true" /> : null}
         <div className={`ols-pan ols-pan-cur is-${kind}`} data-side="current">
-          <PlateWell plate={bench.current} />
+          <PlateWell plate={bench.current} side="current" />
           <span className="ols-pan-text">
             <b>{bench.current.title}</b>
             <em>{bench.current.sub}</em>
@@ -2787,12 +2781,12 @@ function BenchView({
           ) : (
             <svg viewBox="0 0 14 12" width="12" height="10" focusable="false">
               <path d="M1 6 H12 M8.5 2.5 L12 6 L8.5 9.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
-              {kind === 'swap' || kind === 'scan' ? <path d="M3.5 2.5 L0.5 6 L3.5 9.5 M3.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.65" /> : null}
+              {kind === 'swap' || kind === 'scan' ? <path d="M3.5 2.5 L0.5 6 L3.5 9.5" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.65" /> : null}
             </svg>
           )}
         </span>
         <div className={`ols-pan ols-pan-cand is-${kind}`} data-side="candidate">
-          <PlateWell plate={bench.candidate} />
+          <PlateWell plate={bench.candidate} side="candidate" />
           <span className="ols-pan-text">
             <b>{bench.candidate.title}</b>
             <em>{bench.candidate.sub}</em>
@@ -2802,7 +2796,6 @@ function BenchView({
       <div className="ols-bench-foot">
         <span className="ols-bench-cap">{bench.caption}</span>
       </div>
-      <MiniStrip party={party} focusIndex={focusSlot} beat={beat} numbered={kind === 'order'} accepted={tilesState.accepted} />
     </div>
   );
 }
@@ -2940,7 +2933,7 @@ function PhaseRibbon({
    -------------------------------------------------------------------------- */
 
 function PartyGrid({
-  party, sourceParty, focusSlot, beat, moves, locks, phaseKey, reduced, accepted, focusLocked,
+  party, sourceParty, focusSlot, beat, moves, locks, accepted, focusLocked,
 }: {
   party: PartySlotView[];
   sourceParty: PartySlotView[];
@@ -2948,8 +2941,6 @@ function PartyGrid({
   beat: BeatKind;
   moves: Record<MoveId, boolean>;
   locks: any;
-  phaseKey: string;
-  reduced: boolean;
   accepted: boolean;
   focusLocked: boolean;
 }) {
@@ -2970,7 +2961,6 @@ function PartyGrid({
     <div
       className={[
         'ols-party',
-        reduced ? 'is-reduced' : '',
         isRosterBeat ? 'is-swapping-party' : '',
         refineBeat ? 'is-refining' : '',
         beat === 'order' && moves.order && !accepted ? 'is-order-scan' : '',
@@ -3056,7 +3046,6 @@ function PartyGrid({
           </div>
         );
       })}
-      {refineBeat && !reduced ? <span className="ols-scan" key={`scan-${phaseKey}`} aria-hidden="true" /> : null}
       {focusLocked && !accepted ? <span className="ols-lock-tag" aria-hidden="true">LOCKED</span> : null}
     </div>
   );
@@ -3121,92 +3110,6 @@ function Hub({
   );
 }
 
-function CausalArt({
-  activeIndex, party, focusSlot, beat, phaseKey, reduced, cells,
-}: {
-  activeIndex: number;
-  party: PartySlotView[];
-  focusSlot: number;
-  beat: BeatKind;
-  phaseKey: string;
-  reduced: boolean;
-  cells: RibbonCell[];
-}) {
-  // Socket matrix: 6 slots x 4 socket types [artifact, gem, trait, relic], lit from the real party state.
-  const rows: ('artifact' | 'gem' | 'trait' | 'relic')[] = ['artifact', 'gem', 'trait', 'relic'];
-  const focusCol = focusSlot;
-  const linked = beat !== 'queued' && beat !== 'done' && beat !== 'merging';
-  const tileX = [19, 59, 99];
-  const tileY = [18, 57];
-  const fx = tileX[focusSlot % 3];
-  const fy = tileY[focusSlot < 3 ? 0 : 1];
-  // Bay viewBox is 414 x 77; party 0..118, hub 122..182 (center 152), bench 186..414 (center 300)
-  const hubX = 152;
-  const hubY = 38.5;
-  const benchX = 300;
-  // Budget: at most two concurrent FX families per beat. Link lines stay static;
-  // insert beats pair the socket seat wave with the socket matrix wave, press beats
-  // pair the clamp jaws with partner docks, and refine beats sweep one scanline.
-  return (
-    <>
-      <div className={`ols-matrix${beat === 'gems' || beat === 'artifacts' || beat === 'relics' || beat === 'traits' ? ' is-seating' : ''}`} aria-hidden="true">
-        {rows.map((row, r) => (
-          <span className="ols-matrix-row" key={row} data-row={row}>
-            {Array.from({ length: 6 }, (_, i) => {
-              const slot = party[i];
-              const on = row === 'artifact' ? !!slot?.artifact
-                : row === 'gem' ? (slot?.gems.length ?? 0) > 0
-                  : row === 'trait' ? !!(slot?.artifactTrait || (slot?.nether.length ?? 0) > 0)
-                    : !!slot?.relic;
-              return (
-                <i
-                  key={i}
-                  className={`ols-matrix-cell${on ? ' is-on' : ''}${i === focusCol && on ? ' is-focus' : ''}`}
-                  data-on={on ? 'true' : undefined}
-                  data-row-index={r}
-                  style={{ '--ols-i': i } as CSSProperties}
-                />
-              );
-            })}
-          </span>
-        ))}
-      </div>
-      <svg
-        className={`ols-links${linked ? '' : ' is-idle'}`}
-        viewBox="0 0 414 77"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-        focusable="false"
-        key={`links-${phaseKey}`}
-      >
-        {linked ? (
-          <>
-            <path className="ols-link-base" d={`M ${fx} ${fy} L ${hubX - 12} ${hubY} L ${hubX + 12} ${hubY} L ${benchX - 8} ${hubY}`} />
-            <path className="ols-link-dash" d={`M ${fx} ${fy} L ${hubX - 12} ${hubY} L ${hubX + 12} ${hubY} L ${benchX - 8} ${hubY}`} />
-            <circle className="ols-link-node" cx={fx} cy={fy} r="2.4" />
-            <circle className="ols-link-node is-hub" cx={hubX} cy={hubY} r="2.2" />
-            <circle className="ols-link-node is-bench" cx={benchX - 8} cy={hubY} r="2.2" />
-          </>
-        ) : null}
-        {(beat === 'ranking' || beat === 'enriching' || beat === 'merging') && !reduced ? (
-          <g className="ols-constellation">
-            {tileX.flatMap((x, cx) => tileY.map((y, ry) => {
-              const idx = ry * 3 + cx;
-              return (
-                <g key={`c-${cx}-${ry}`}>
-                  <path className="ols-link-base" d={`M ${x} ${y} L ${hubX} ${hubY}`} />
-                  <circle className="ols-link-node" cx={x} cy={y} r="1.8" style={{ animationDelay: `${idx * 60}ms` } as CSSProperties} />
-                </g>
-              );
-            }))}
-          </g>
-        ) : null}
-        <title>{`Active phase ${cells[activeIndex]?.phase ?? 'idle'} linked to slot ${focusSlot + 1} and operation bench`}</title>
-      </svg>
-    </>
-  );
-}
-
 /* --------------------------------------------------------------------------
    Hooks (reduced motion, pause offscreen/hidden, demo clock)
    -------------------------------------------------------------------------- */
@@ -3268,16 +3171,19 @@ function useDemoClock(
   active: boolean,
   stop: boolean,
   fixedMs: number | undefined,
+  speed = 1,
 ): { ms: number; replay: () => void } {
   const [ms, setMs] = useState(0);
+  const rate = Math.max(0.25, Number.isFinite(speed) ? speed : 1);
   useEffect(() => {
     if (!active || stop || fixedMs != null) return undefined;
     const step = 130;
+    const interval = Math.max(28, Math.round(step / rate));
     const id = window.setInterval(() => {
       setMs((prev) => (prev + step) % DEMO_LOOP_MS);
-    }, step);
+    }, interval);
     return () => window.clearInterval(id);
-  }, [active, stop, fixedMs]);
+  }, [active, stop, fixedMs, rate]);
   const replay = useCallback(() => setMs(0), []);
   if (fixedMs != null) {
     const safe = Number.isFinite(fixedMs) ? fixedMs : 0;
@@ -3293,8 +3199,9 @@ function useDemoClock(
 export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
   const {
     pct, phase, detail, build, request, result, variants, running, data, poolLabel,
-    demo, demoAtMs, reducedMotion, className = '',
+    demo, demoAtMs, reducedMotion, speed = 1, onSpeedChange, onSkip, onPauseChange, className = '',
   } = props;
+  const stageSpeed = THEATRE_SPEEDS.includes(speed as typeof THEATRE_SPEEDS[number]) ? speed : 1;
 
   // Accept either the bare request/result or a job-like wrapper ({ request, result }).
   const requestInput = request?.request && !request.moves && !request.build ? request.request : request;
@@ -3317,7 +3224,11 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
   const manualActive = manualIndex != null;
   const held = heldByUser || manualActive;
   const animPaused = offscreenPaused || held;
-  const demoClock = useDemoClock(isDemoBase, offscreenPaused || reduced || held, demoAtMs);
+  useEffect(() => {
+    onPauseChange?.(held);
+  }, [held, onPauseChange]);
+  useEffect(() => () => { onPauseChange?.(false); }, [onPauseChange]);
+  const demoClock = useDemoClock(isDemoBase, offscreenPaused || reduced || held, demoAtMs, stageSpeed);
   const isDemoDone = isDemoBase && reduced && demoAtMs == null && !manualActive;
   const demoFrame = isDemoBase ? demoFrameAt(isDemoDone ? DEMO_DONE_AT : demoClock.ms) : null;
 
@@ -3415,7 +3326,6 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
   };
 
   const activeCell = model.activeIndex >= 0 ? model.cells[model.activeIndex] : null;
-  const phaseKey = `${model.activeIndex}:${model.phase}`;
   const phaseLabel = (activeCell?.phase ?? model.phase).toUpperCase();
   const hasAcceptedParty = !!(model.isDone && model.accepted?.party);
   const tileParty = model.displayParty;
@@ -3424,6 +3334,8 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
 
   const rootStyle = {
     '--ols-pct': `${model.pct}%`,
+    '--ols-speed': String(stageSpeed),
+    '--ols-pace': String(1 / Math.max(0.25, stageSpeed)),
   } as CSSProperties;
 
   const classes = [
@@ -3541,18 +3453,8 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
           ))}
         </div>
 
-        {/* Operation bay */}
+        {/* Operation bay: party (single home for creatures) | progress hub | operation readout */}
         <div className="ols-bay" data-beat={model.beat}>
-          <CausalArt
-            activeIndex={model.activeIndex}
-            party={model.isDone && model.accepted?.party ? model.accepted.party : model.workingParty}
-            focusSlot={model.focusSlot}
-            beat={model.beat}
-            phaseKey={phaseKey}
-            reduced={reduced}
-            cells={model.cells}
-          />
-
           <PartyGrid
             party={tileParty}
             sourceParty={tileSourceParty}
@@ -3560,8 +3462,6 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
             beat={model.beat}
             moves={model.moves}
             locks={model.locks}
-            phaseKey={phaseKey}
-            reduced={reduced}
             accepted={hasAcceptedParty}
             focusLocked={model.focusLocked}
           />
@@ -3570,8 +3470,6 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
 
           <BenchView
             bench={model.bench}
-            party={model.isDone && model.accepted?.party ? model.accepted.party : model.workingParty}
-            focusSlot={model.focusSlot}
             beat={model.beat}
             tilesState={{ isDone: model.isDone, accepted: hasAcceptedParty }}
           />
@@ -3633,6 +3531,32 @@ export function OptimizeLiveStage(props: OptimizeLiveStageProps) {
             <RotateCcw size={13} aria-hidden="true" />
             <span>Replay</span>
           </button>
+          {onSkip && (
+            <button
+              type="button"
+              className="ols-ctrl-btn ols-ctrl-skip"
+              aria-label="Skip stage playback to latest results"
+              onClick={onSkip}
+            >
+              <FastForward size={13} aria-hidden="true" />
+              <span>Skip</span>
+            </button>
+          )}
+          {onSpeedChange && (
+            <label className="ols-speed">
+              <span className="ols-sr">Playback speed</span>
+              <select
+                className="ols-ctrl-speed"
+                aria-label="Stage playback speed"
+                value={stageSpeed}
+                onChange={(e) => onSpeedChange(Number(e.target.value))}
+              >
+                {THEATRE_SPEEDS.map((value) => (
+                  <option key={value} value={value}>{value}×</option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
       </div>
     </div>

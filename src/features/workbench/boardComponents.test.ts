@@ -201,21 +201,21 @@ describe('SetupWorkspace (SSR markup)', () => {
 });
 
 describe('BuildWorkspaceNav (SSR markup)', () => {
-  it('renders 6 tabs with Submit at /build/:id/submit and a mobile dropdown (no Compare tab)', () => {
+  it('renders 5 tabs (Edit · Numbers · Optimize · Upgrade · Playbook; Submit lives in the workbench menu) and a mobile dropdown', () => {
     const build = richBuild();
     const html = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(BuildWorkspaceNav, { build })));
-    expect((html.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
-    expect((html.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((html.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
+    expect((html.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(5);
     expect(html).toContain('Edit');
     expect(html).toContain('Numbers');
     expect(html).toContain('Optimize');
     expect(html).toContain('Upgrade');
     expect(html).toContain('Playbook');
-    expect(html).toContain('Submit');
+    expect(html).not.toContain('Submit');
+    expect(html).not.toContain(`/build/${build.id}/submit`);
     expect(html).not.toContain('Compare');
     expect(html).not.toContain(`/build/${build.id}/compare`);
     expect(html).toContain('/build/build_');
-    expect(html).toContain('/submit"');
     expect(html).toContain('build-nav-mobile');
     expect(html).toContain('build-nav-mobile-menu');
     expect(html).not.toContain('Integrated picker');
@@ -228,9 +228,9 @@ describe('BuildWorkspaceNav (SSR markup)', () => {
       { initialEntries: [`/build/${build.id}/compare`] },
       createElement(BuildWorkspaceNav, { build }),
     ));
-    expect((html.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((html.match(/class="build-nav-tab(?: is-active)?"/g) ?? []).length).toBe(5);
     expect((html.match(/class="build-nav-tab is-active"/g) ?? []).length).toBe(0);
-    expect((html.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(6);
+    expect((html.match(/class="build-nav-mobile-item(?: is-active)?"/g) ?? []).length).toBe(5);
     expect((html.match(/class="build-nav-mobile-item is-active"/g) ?? []).length).toBe(0);
     expect(html).toContain('Workspace tabs — Tabs');
   });

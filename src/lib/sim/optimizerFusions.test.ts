@@ -182,7 +182,7 @@ describe('optimizer fusions, pools and preservation', () => {
     expect(result.best.benchmarks.dummy.metrics.expectedDamage).toBeLessThan(1e12);
     expect(result.best.metrics.objective).toBe('dummy');
     expect(result.best.benchmarks.enemy.metrics.survivabilityPct).toBeGreaterThanOrEqual(0);
-    expect(result.notes.some((n) => /48 partner shortlist/.test(n))).toBe(true);
+    expect(result.notes.some((n) => /56 partner shortlist/.test(n))).toBe(true);
     const psyId = creature('Unguided Psychic').id;
     expect(result.best.build.party.some((s) => s.fusionId === psyId)).toBe(true);
   }, 40000);

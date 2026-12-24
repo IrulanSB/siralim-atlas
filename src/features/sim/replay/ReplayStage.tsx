@@ -7,7 +7,7 @@ import { GameIcon } from '../../../components/GameIcon';
 import { InfoTip } from '../../../components/InfoTip';
 import { klassClass } from '../../../components/obsidian';
 import { formatNumber } from '../../../lib/format';
-import { renderStatusText } from '../../../lib/statusText';
+import { GlossaryText } from '../../../components/GlossaryText';
 import {
   laneStatusesAtBeat,
   type ReplayBeat,
@@ -706,7 +706,7 @@ export function ReplayStage({ plan, beatIndex, playing, totalTurns, truncated = 
       {beat.enemyPhase && (
         <div className="replay-turn-boundary" role="note">
           <span className="replay-turn-boundary-tag">Enemy turn {beat.turn}</span>
-          <span className="replay-turn-boundary-text">{renderStatusText(beat.label, { iconSize: 13 })}</span>
+          <span className="replay-turn-boundary-text"><GlossaryText text={beat.label} /></span>
           {beat.approx && (
             <span className="replay-approx-dot">
               <i aria-hidden="true" />
@@ -717,16 +717,18 @@ export function ReplayStage({ plan, beatIndex, playing, totalTurns, truncated = 
       )}
 
       <div className="replay-arena">
-        <div className="replay-side is-ally" aria-label="Allies">
-          {allyLanes.map(renderUnit)}
-        </div>
-        <div className="replay-center" aria-hidden="true">
+        <div className="replay-fx-layer" aria-hidden="true">
           <AtlasFxLayer
             beat={beat}
             plan={plan}
             playing={playing}
             fallback={<StageFx beat={beat} plan={plan} />}
           />
+        </div>
+        <div className="replay-side is-ally" aria-label="Allies">
+          {allyLanes.map(renderUnit)}
+        </div>
+        <div className="replay-center" aria-hidden="true">
           {centerFloatInfo && (
             <span
               key={`center-float-${beat.seq}`}
@@ -754,7 +756,7 @@ export function ReplayStage({ plan, beatIndex, playing, totalTurns, truncated = 
               animate="idle"
               title={beat.causalKind === 'confused' ? 'Confused' : 'Blinded'}
             />
-            <span>{beat.note}</span>
+            <span>{<GlossaryText text={beat.note} />}</span>
           </span>
         </div>
       )}
@@ -763,7 +765,7 @@ export function ReplayStage({ plan, beatIndex, playing, totalTurns, truncated = 
         <span className={`replay-kind-chip is-${beat.tone}`}>{kindLabel(beat.kind)}</span>
         {beat.actorSide === 'enemy' && <span className="replay-side-tag is-enemy">Enemy</span>}
         {beat.actorSide === 'ally' && <span className="replay-side-tag is-ally">Ally</span>}
-        <span className="replay-beat-narration" aria-live="polite">{renderStatusText(beat.label, { iconSize: 14 })}</span>
+        <span className="replay-beat-narration" aria-live="polite"><GlossaryText text={beat.label} /></span>
         {beat.approx && !beat.enemyPhase && (
           <span className="replay-approx-dot">
             <i aria-hidden="true" />

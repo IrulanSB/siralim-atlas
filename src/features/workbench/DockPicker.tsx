@@ -1,7 +1,7 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  AlertTriangle, Check, ChevronDown, Clock, Search, SlidersHorizontal, Sparkles, X,
+  AlertTriangle, Check, ChevronLeft, Clock, Search, SlidersHorizontal, Sparkles, X,
 } from 'lucide-react';
 import type { AppData, Build, DataIndexes, PickerItem, PartySlot } from '../../lib/types';
 import type { PickerQuickFilter } from '../../lib/pickerUtils';
@@ -12,8 +12,8 @@ import { highlightText } from '../../lib/searchText';
 import {
   CREATURE_SORT_OPTIONS, CREATURE_SOURCE_OPTIONS, CREATURE_THEMES, DEFAULT_CREATURE_FILTERS,
   PICKER_RECOMMENDED, PICKER_RECENT, applyPickerQuickFilters, countActiveCreatureFilters, creatureQueryTerms,
-  creatureUsageOptions, pickerFacetCounts, pickerFacetMatches, pickerFacetSelectionOf, pickerItemExtra,
-  pickerItemSearchScore, readPickerRecents, rememberPickerRecent, sortPickerItems,
+  creatureUsageOptions, normalizeCreatureSortId, pickerFacetCounts, pickerFacetMatches, pickerFacetSelectionOf,
+  pickerItemExtra, readPickerRecents, rememberPickerRecent, sortPickerItems,
   queryCreatureEntries,
   type CreatureFilterState, type CreatureSearchEntry, type CreatureSearchIndex, type CreatureSortId, type CreatureUsageContext,
 } from '../../lib/pickerUtils';
@@ -22,7 +22,7 @@ import { InfoTip } from '../../components/InfoTip';
 import { buildCreatureUsageContext } from './pickerConfig';
 import type { PickerView } from './pickerConfig';
 import {
-  PickerGameIcon, PickerRowIcon, badgeIconFor, highlightNode, itemMatchesTerms, pickerItemHaystack,
+  PickerGameIcon, PickerRowIcon, badgeIconFor, itemMatchesTerms, pickerItemHaystack,
   renderPickerStatusText, renderRichText, tokenizeQuery,
 } from './pickerRowBits';
 import type { PickerRequest } from './types';
@@ -30,8 +30,8 @@ import { pickerContextTitle, pickerKickerLabel } from './workbenchHelpers';
 import {
   loadCreaturePickerMemory, rememberSearchQuery, saveCreaturePickerMemory, type CreaturePickerMemory,
 } from './pickerMemory';
-import { OneShotAnim } from './OneShotAnim';
-import type { AnimQuery } from './animManifest';
+import { GlossaryText } from './glossary';
+import { PickerPeek } from './PickerPeek';
 
 export interface DockPickerProps {
   request: PickerRequest;
@@ -54,40 +54,53 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-// ---------------------------------------------------------------------------
-// Fixed-height preview band (150px) — light on hover, full on keyboard selection.
-// Layout: 58px sprite/FX well + identity column on row 1, full-width 2-line
-// trait text on row 2, full-width 6-cell stats strip on row 3. Every state
-// (empty, light, full, fusion, generic) occupies the same fixed height so the
-// results list never reflows on hover or cursor changes.
-// ---------------------------------------------------------------------------
-
-const PREVIEW_FX_SIZE = 56;
-
-function PreviewWell({ children, anim }: { children: ReactNode; anim: ReactNode }) {
-  return (
-    <div className="dp-preview-well" aria-hidden="true">
-      {children}
-      {anim}
-    </div>
-  );
+/** Scroll the active row into view inside the picker panel (never scrolls the page behind it). */
+function scrollRowInRoot(root: HTMLElement | null, row: HTMLElement | null): void {
+  if (!root || !row) return;
+  const rootRect = root.getBoundingClientRect();
+  const rowRect = row.getBoundingClientRect();
+  if (rowRect.height === 0) return;
+  const stickyTop = root.querySelector<HTMLElement>('.dp-head')?.getBoundingClientRect().height ?? 0;
+  const padTop = Math.max(8, stickyTop + 6);
+  const padBottom = 8;
+  if (rowRect.top < rootRect.top + padTop) {
+    root.scrollTop -= (rootRect.top + padTop - rowRect.top);
+  } else if (rowRect.bottom > rootRect.bottom - padBottom) {
+    root.scrollTop += (rowRect.bottom - (rootRect.bottom - padBottom));
+  }
 }
 
-function PreviewTraitLine({ label, name, noStack }: { label: string; name: string; noStack: boolean }) {
-  return (
-    <div className="dp-preview-trait-line">
-      <span className="dp-innate">{label}</span>
-      <span className="dp-preview-trait-name">{name}</span>
-      {noStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
-    </div>
-  );
+/** True when a keyboard event comes from a control that owns its own arrow keys. */
+function ownsArrowKeys(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.tagName === 'SELECT' || target.tagName === 'TEXTAREA';
 }
 
-function LightPreviewNote({ kind }: { kind: 'creature' | 'generic' }) {
+// ---------------------------------------------------------------------------
+// Fixed-height preview band (150px) — always shows the SELECTED (cursor) row.
+// Geometry is locked: 58px identity row, 30px trait line, 42px stats strip
+// (plus padding + hairline = 150px). Hover previews live in the PickerPeek card.
+// ---------------------------------------------------------------------------
+
+function PreviewWell({ children }: { children: ReactNode }) {
+  return <div className="dp-preview-well" aria-hidden="true">{children}</div>;
+}
+
+function PreviewTrait({ text, label, missing }: { text: string | null | undefined; label: string; missing: string }) {
+  if (!text) return <div className="dp-preview-trait-text is-missing">{missing}</div>;
   return (
-    <div className="dp-preview-light-note">
-      Quick look — {kind === 'creature' ? 'the active row shows the full trait text and base stats.' : 'the active row shows the full effect text.'}
-    </div>
+    <InfoTip
+      plain
+      variant="dialog"
+      hoverOpen
+      placement="top"
+      className="dp-preview-trait-tip"
+      triggerClassName="dp-preview-trait-text"
+      label={`${label} — full text`}
+      content={<span className="dp-preview-fulltext"><GlossaryText text={text} iconSize={12} /></span>}
+    >
+      {renderPickerStatusText(text, 12)}
+    </InfoTip>
   );
 }
 
@@ -129,13 +142,12 @@ function PreviewWarnCount({ preview }: { preview: FusionPreview }) {
   );
 }
 
-/** Fixed-height preview for a creature/fusion candidate. `light` = hover (identity + trait name only). */
+/** Fixed-height preview for the selected creature/fusion candidate. */
 const CreaturePreview = React.memo(function CreaturePreview({
-  kind, candidate, mode, slot, build, data, index, slotIndex,
+  kind, candidate, slot, build, data, index, slotIndex,
 }: {
   kind: 'creature' | 'fusion';
   candidate: CreatureSearchEntry | null;
-  mode: 'full' | 'light';
   slot: PartySlot;
   build: Build;
   data: AppData;
@@ -145,7 +157,11 @@ const CreaturePreview = React.memo(function CreaturePreview({
   if (!candidate) {
     return (
       <section className="dp-preview is-empty" aria-label="Preview">
-        <p className="dp-preview-note">Hover for a quick look; arrow keys show full trait and stats. Click or Enter applies.</p>
+        <p className="dp-preview-note">
+          {kind === 'fusion'
+            ? 'Select a fusion partner to preview the fused trait and averaged stats.'
+            : 'Select a creature to preview its trait and base stats.'}
+        </p>
       </section>
     );
   }
@@ -153,19 +169,9 @@ const CreaturePreview = React.memo(function CreaturePreview({
     const primaryId = slot.creatureId ?? null;
     const preview = fusionPreview(primaryId, candidate.id, slot, index, data, { build, slotIndex });
     const trait = preview.fusedTrait;
-    const light = mode === 'light';
     return (
-      <section className={`dp-preview is-fusion${light ? ' is-light' : ' is-full'}`} aria-label="Fusion preview">
-        <PreviewWell
-          anim={(
-            <OneShotAnim
-              query={{ category: 'creature', id: candidate.id, family: candidate.family }}
-              playKey={`${candidate.id}:${light ? 'l' : 'f'}`}
-              fallbackRing
-              size={PREVIEW_FX_SIZE}
-            />
-          )}
-        >
+      <section className="dp-preview is-fusion is-full" aria-label="Fusion preview">
+        <PreviewWell>
           <IconWell className="dp-preview-sprite" src={candidate.sprite} alt="" klass={candidate.klass} size="md" />
         </PreviewWell>
         <div className="dp-preview-head">
@@ -181,37 +187,22 @@ const CreaturePreview = React.memo(function CreaturePreview({
             </span>
             {candidate.realmDepth != null ? <span className="dp-preview-rd">RD {candidate.realmDepth}</span> : null}
           </div>
-          <PreviewTraitLine
-            label={light ? 'Fused trait' : `Fused · via ${candidate.name}`}
-            name={trait.name ?? candidate.traitName ?? 'Trait not documented'}
-            noStack={!!trait.doesNotStack}
-          />
+          <div className="dp-preview-trait-line">
+            <span className="dp-innate">Fused · via {candidate.name}</span>
+            <span className="dp-preview-trait-name">{trait.name ?? candidate.traitName ?? 'Trait not documented'}</span>
+            {trait.doesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
+          </div>
         </div>
-        {light ? (
-          <LightPreviewNote kind="creature" />
-        ) : (
-          <>
-            {trait.text ? (
-              <InfoTip
-                plain
-                placement="top"
-                className="dp-preview-trait-tip"
-                triggerClassName="dp-preview-trait-text"
-                label={`Full fused trait text: ${trait.name ?? candidate.traitName ?? 'trait'}`}
-                content={trait.text}
-              >
-                {renderPickerStatusText(trait.text, 12)}
-              </InfoTip>
-            ) : (
-              <div className="dp-preview-trait-text is-missing">Trait text is not documented in this snapshot.</div>
-            )}
-            <div className="dp-preview-side">
-              {preview.baseStats
-                ? <StatCells preview={preview} showDelta={!!primaryId} />
-                : <span className="dp-preview-note">No documented base stats.</span>}
-            </div>
-          </>
-        )}
+        <PreviewTrait
+          text={trait.text}
+          label={`Full fused trait text: ${trait.name ?? candidate.traitName ?? 'trait'}`}
+          missing="Trait text is not documented in this snapshot."
+        />
+        <div className="dp-preview-side">
+          {preview.baseStats
+            ? <StatCells preview={preview} showDelta={!!primaryId} />
+            : <span className="dp-preview-note">No documented base stats.</span>}
+        </div>
       </section>
     );
   }
@@ -224,19 +215,9 @@ const CreaturePreview = React.memo(function CreaturePreview({
   const preview = fusionPreview(candidate.id, partnerId, slot, index, data, { build, slotIndex });
   const trait = creature ? index.traitById.get(creature.traitId) ?? null : null;
   const stats = creature && creature.hasStats ? creature.baseStats : null;
-  const light = mode === 'light';
   return (
-    <section className={`dp-preview is-creature${light ? ' is-light' : ' is-full'}`} aria-label="Creature preview">
-      <PreviewWell
-        anim={(
-          <OneShotAnim
-            query={{ category: 'creature', id: candidate.id, family: candidate.family }}
-            playKey={`${candidate.id}:${light ? 'l' : 'f'}`}
-            fallbackRing
-            size={PREVIEW_FX_SIZE}
-          />
-        )}
-      >
+    <section className="dp-preview is-creature is-full" aria-label="Creature preview">
+      <PreviewWell>
         <IconWell className="dp-preview-sprite" src={candidate.sprite} alt="" klass={candidate.klass} size="md" />
       </PreviewWell>
       <div className="dp-preview-head">
@@ -251,65 +232,40 @@ const CreaturePreview = React.memo(function CreaturePreview({
           </span>
           {candidate.realmDepth != null ? <span className="dp-preview-rd">RD {candidate.realmDepth}</span> : null}
         </div>
-        <PreviewTraitLine
-          label="Innate"
-          name={trait?.name ?? candidate.traitName ?? 'Trait not documented'}
-          noStack={!!trait?.doesNotStack}
-        />
+        <div className="dp-preview-trait-line">
+          <span className="dp-innate">Innate</span>
+          <span className="dp-preview-trait-name">{trait?.name ?? candidate.traitName ?? 'Trait not documented'}</span>
+          {trait?.doesNotStack || candidate.traitDoesNotStack ? <span className="mini-tag mini-warning">No-stack</span> : null}
+        </div>
       </div>
-      {light ? (
-        <LightPreviewNote kind="creature" />
-      ) : (
-        <>
-          {trait?.text ? (
-            <InfoTip
-              plain
-              placement="top"
-              className="dp-preview-trait-tip"
-              triggerClassName="dp-preview-trait-text"
-              label={`Full innate trait text: ${trait.name ?? candidate.traitName ?? 'trait'}`}
-              content={trait.text}
-            >
-              {renderPickerStatusText(trait.text, 12)}
-            </InfoTip>
-          ) : (
-            <div className="dp-preview-trait-text is-missing">Trait text is not documented in this snapshot.</div>
-          )}
-          <div className="dp-preview-side">
-            {stats
-              ? <StatCells preview={preview} showDelta={false} />
-              : <span className="dp-preview-note">No documented base stats.</span>}
-          </div>
-        </>
-      )}
+      <PreviewTrait
+        text={trait?.text}
+        label={`Full innate trait text: ${trait?.name ?? candidate.traitName ?? 'trait'}`}
+        missing="Trait text is not documented in this snapshot."
+      />
+      <div className="dp-preview-side">
+        {stats
+          ? <StatCells preview={preview} showDelta={false} />
+          : <span className="dp-preview-note">No documented base stats.</span>}
+      </div>
     </section>
   );
 });
 
-/** Fixed-height preview for generic (trait/spell/relic/card/…) items. */
-function GenericPreview({ item, mode, animKind }: { item: PickerItem | null; mode: 'full' | 'light'; animKind: 'relic' | 'spell' | null }) {
+/** Fixed-height preview for the selected generic (trait/spell/relic/card/…) item. */
+function GenericPreview({ item }: { item: PickerItem | null }) {
   if (!item) {
     return (
       <section className="dp-preview is-empty" aria-label="Preview">
-        <p className="dp-preview-note">Hover for a quick look; arrow keys show full text. Click or Enter applies.</p>
+        <p className="dp-preview-note">Select a row to preview it here — Use adds it to the slot.</p>
       </section>
     );
   }
   const extras = pickerItemExtra(item);
   const desc = extras.descriptionText ?? item.description;
-  const light = mode === 'light';
   return (
-    <section className={`dp-preview is-generic${light ? ' is-light' : ' is-full'}`} aria-label="Item preview">
-      <PreviewWell
-        anim={(
-          <OneShotAnim
-            query={animKind ? ({ category: animKind, id: item.id, name: item.title } as AnimQuery) : { category: 'creature', id: null }}
-            playKey={`${animKind ?? 'none'}:${item.id}:${mode}`}
-            fallbackRing
-            size={PREVIEW_FX_SIZE}
-          />
-        )}
-      >
+    <section className="dp-preview is-generic is-full" aria-label="Item preview">
+      <PreviewWell>
         <PickerRowIcon item={item} compact={false} />
       </PreviewWell>
       <div className="dp-preview-head">
@@ -332,34 +288,21 @@ function GenericPreview({ item, mode, animKind }: { item: PickerItem | null; mod
           </div>
         ) : null}
       </div>
-      {light ? (
-        <LightPreviewNote kind="generic" />
-      ) : (
-        <>
-          {desc ? (
-            <InfoTip
-              plain
-              placement="top"
-              className="dp-preview-trait-tip"
-              triggerClassName="dp-preview-trait-text"
-              label={`Full ${extras.descriptionTitle ? `${extras.descriptionTitle} ` : ''}text`}
-              content={desc}
-            >
-              {renderPickerStatusText(desc, 12)}
-            </InfoTip>
-          ) : null}
-          {extras.why || item.meta ? (
-            <div className="dp-preview-side">
-              {extras.why ? (
-                <div className="dp-preview-why">
-                  <Sparkles size={10} aria-hidden="true" />
-                  <span className="dp-preview-tag-text">{extras.why}</span>
-                </div>
-              ) : <span className="dp-preview-note">{item.meta}</span>}
+      <PreviewTrait
+        text={desc}
+        label={`Full ${extras.descriptionTitle ? `${extras.descriptionTitle} ` : ''}text`}
+        missing="Text is not documented in this snapshot."
+      />
+      {extras.why || item.meta ? (
+        <div className="dp-preview-side">
+          {extras.why ? (
+            <div className="dp-preview-why">
+              <Sparkles size={10} aria-hidden="true" />
+              <span className="dp-preview-tag-text">{extras.why}</span>
             </div>
-          ) : null}
-        </>
-      )}
+          ) : <span className="dp-preview-note">{item.meta}</span>}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -370,7 +313,7 @@ function GenericPreview({ item, mode, animKind }: { item: PickerItem | null; mod
 
 function PickerSearch({
   inputRef, value, onChange, onKeyDown, placeholder, ariaLabel, recentQueries, onPickRecent,
-  onFocusChange, onClear,
+  onClear, listId, activeDesc,
 }: {
   inputRef: React.RefObject<HTMLInputElement | null>;
   value: string;
@@ -380,8 +323,9 @@ function PickerSearch({
   ariaLabel: string;
   recentQueries: readonly string[];
   onPickRecent: (query: string) => void;
-  onFocusChange?: (focused: boolean) => void;
   onClear: () => void;
+  listId?: string;
+  activeDesc?: string;
 }) {
   const [focused, setFocused] = useState(false);
   const showRecents = focused && value.trim() === '' && recentQueries.length > 0;
@@ -395,10 +339,12 @@ function PickerSearch({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={onKeyDown}
-          onFocus={() => { setFocused(true); onFocusChange?.(true); }}
-          onBlur={() => { setFocused(false); onFocusChange?.(false); }}
+          onFocus={() => { setFocused(true); }}
+          onBlur={() => { setFocused(false); }}
           placeholder={placeholder}
           aria-label={ariaLabel}
+          aria-controls={listId}
+          aria-activedescendant={activeDesc}
           autoComplete="off"
           spellCheck={false}
         />
@@ -437,6 +383,54 @@ function PickerSearch({
 }
 
 // ---------------------------------------------------------------------------
+// Shared picker footer: Clear selection · Use & next · Use (the ONLY apply path)
+// ---------------------------------------------------------------------------
+
+function PickerFoot({
+  hint, selectedId, onClear, activeLabel, canUse, onUse, useLabel, onUseNext,
+}: {
+  hint: string;
+  selectedId: string | null;
+  onClear: () => void;
+  activeLabel: string | null;
+  canUse: boolean;
+  onUse: () => void;
+  useLabel?: string;
+  onUseNext?: () => void;
+}) {
+  return (
+    <div className="dp-foot">
+      <span className="dp-hint">{hint}</span>
+      <span className="dp-foot-actions">
+        {selectedId ? (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClear}>Clear selection</button>
+        ) : null}
+        {onUseNext ? (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm dp-use-next"
+            disabled={!canUse}
+            aria-label={activeLabel ? `Use and choose next: ${activeLabel}` : 'Use and choose next'}
+            onClick={onUseNext}
+          >
+            Use &amp; next
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="btn btn-primary btn-sm dp-use"
+          disabled={!canUse}
+          aria-label={activeLabel ? `Use ${activeLabel}` : 'Use selected row'}
+          onClick={onUse}
+        >
+          <Check size={12} aria-hidden="true" /> {useLabel ?? 'Use'}
+        </button>
+      </span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Creature picker body (fast indexed path)
 // ---------------------------------------------------------------------------
 
@@ -446,19 +440,20 @@ interface CreatureRowProps {
   kind: 'creature' | 'fusion';
   active: boolean;
   hovered: boolean;
-  selected: boolean;
+  current: boolean;
   disabled: boolean;
   usage: CreatureUsageContext;
   slotCreatureId: string | null;
   slotFusionId: string | null;
   slotIndex: number;
-  onPick: (entry: CreatureSearchEntry) => void;
-  onHover: (index: number | null) => void;
+  domId: string;
+  onSelect: (rowIndex: number) => void;
+  onHover: (rowIndex: number | null, el: HTMLElement | null) => void;
   rowIndex: number;
 }
 
 const CreatureRow = React.memo(function CreatureRow({
-  entry, query, kind, active, hovered, selected, disabled, usage, slotCreatureId, slotFusionId, slotIndex, onPick, onHover, rowIndex,
+  entry, query, kind, active, hovered, current, disabled, usage, slotCreatureId, slotFusionId, slotIndex, domId, onSelect, onHover, rowIndex,
 }: CreatureRowProps) {
   const primary = usage.primarySlots.get(entry.id) ?? [];
   const fusion = usage.fusionSlots.get(entry.id) ?? [];
@@ -478,21 +473,22 @@ const CreatureRow = React.memo(function CreatureRow({
   }
   if (entry.isNew2_0) badges.unshift({ label: '2.0', tone: 'gold' });
   const familyLine = entry.family === entry.race ? entry.family : `${entry.family} · ${entry.race}`;
-  const actionLabel = disabled ? 'Primary' : kind === 'fusion' ? (selected ? 'Fused' : 'Fuse') : (selected ? 'Chosen' : 'Use');
   return (
     <button
       type="button"
       role="option"
-      aria-selected={selected}
+      id={domId}
+      aria-selected={active}
       aria-disabled={disabled || undefined}
       disabled={disabled}
       data-id={entry.id}
       data-nav-index={rowIndex}
-      className={`dp-row dp-crow${active ? ' is-active' : ''}${hovered ? ' is-hover' : ''}${selected ? ' is-selected' : ''}${disabled ? ' is-disabled' : ''}`}
-      onMouseMove={() => onHover(rowIndex)}
-      onMouseLeave={() => onHover(null)}
-      onFocus={() => onHover(null)}
-      onClick={() => onPick(entry)}
+      data-current={current ? 'true' : undefined}
+      tabIndex={-1}
+      className={`dp-row dp-crow${active ? ' is-active' : ''}${hovered ? ' is-hover' : ''}${current ? ' is-current' : ''}${disabled ? ' is-disabled' : ''}`}
+      onPointerMove={(e) => { if (e.pointerType === 'mouse') onHover(rowIndex, e.currentTarget); }}
+      onPointerLeave={(e) => { if (e.pointerType === 'mouse') onHover(null, null); }}
+      onClick={() => onSelect(rowIndex)}
     >
       <IconWell className="dp-row-icon" src={entry.sprite} alt="" klass={entry.klass} size="sm" />
       <span className="dp-row-text">
@@ -511,8 +507,8 @@ const CreatureRow = React.memo(function CreatureRow({
           {entry.klass || 'Unknown'} · {familyLine}{entry.realmDepth != null ? ` · RD ${entry.realmDepth}` : ''}
         </span>
       </span>
-      <span className={`dp-row-act${selected ? ' is-on' : ''}${disabled ? ' is-disabled' : ''}`} aria-hidden="true">
-        {selected ? <Check size={11} /> : null}{actionLabel}
+      <span className={`dp-row-side${current ? ' is-current' : ''}${disabled ? ' is-disabled' : ''}`}>
+        {current ? <span className="dp-row-current"><Check size={11} aria-hidden="true" /> Current</span> : null}
       </span>
       {disabled ? <span className="sr-only">Cannot fuse a creature with itself</span> : null}
     </button>
@@ -556,7 +552,7 @@ function MinStatInput({ label, value, onChange, ariaLabel }: { label: string; va
   );
 }
 
-function FilterOverlay({
+function FilterPanel({
   label, count, onClose, onClear, activeChips, children,
 }: {
   label: string;
@@ -567,7 +563,7 @@ function FilterOverlay({
   children: ReactNode;
 }) {
   return (
-    <div className="dp-filter-overlay" role="dialog" aria-label={`${label} filters`}>
+    <div className="dp-filter-overlay" role="group" aria-label={`${label} filters`}>
       <div className="dp-filter-head">
         <strong>{label} filters{count > 0 ? ` (${count})` : ''}</strong>
         <span className="dp-filter-head-actions">
@@ -584,41 +580,43 @@ function FilterOverlay({
 }
 
 function CreaturePickerBody({
-  view, request, build, index, creatureIndex, onSelect, onClear, onUseNext, onPreviewChange,
+  view, request, build, index, creatureIndex, scrollRootRef, onSelect, onClear, onUseNext, onPreviewChange,
 }: {
   view: PickerView;
   request: PickerRequest;
   build: Build;
   index: DataIndexes;
   creatureIndex: CreatureSearchIndex;
+  scrollRootRef: React.RefObject<HTMLDivElement | null>;
   onSelect: (id: string) => void;
   onClear: () => void;
   onUseNext?: (id: string) => void;
-  onPreviewChange: (entry: CreatureSearchEntry | null, mode: 'full' | 'light') => void;
+  onPreviewChange: (entry: CreatureSearchEntry | null) => void;
 }) {
   const kind = view.creatureKind ?? 'creature';
   const slotIndex = request.slotIndex;
   const slot = build.party[slotIndex];
+  const baseId = useId();
+  const listId = `${baseId}-list`;
+  const rowDomId = (idx: number) => `${baseId}-opt-${idx}`;
   const initialMemory = useMemo<CreaturePickerMemory>(
     () => loadCreaturePickerMemory(build.id, kind),
     [build.id, kind],
   );
   const [query, setQuery] = useState(initialMemory.query);
   const [filters, setFilters] = useState<CreatureFilterState>(() => ({ ...DEFAULT_CREATURE_FILTERS, ...initialMemory.filters, query: initialMemory.query }));
-  const [sortId, setSortId] = useState<CreatureSortId>(initialMemory.sortId);
+  const [sortId, setSortId] = useState<CreatureSortId>(() => normalizeCreatureSortId(initialMemory.sortId));
   const [recentQueries, setRecentQueries] = useState<string[]>(initialMemory.recentQueries);
   const [recentOnly, setRecentOnly] = useState(false);
   const [recents, setRecents] = useState<string[]>(() => readPickerRecents(view.recentKey));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [cursor, setCursor] = useState(0);
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-  const [scrollToCursor, setScrollToCursor] = useState(0);
+  const [hover, setHover] = useState<{ index: number; el: HTMLElement } | null>(null);
   const [limit, setLimit] = useState(QUERY_PAGE);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const hoverRaf = useRef<number | null>(null);
-  const pendingHover = useRef<number | null | undefined>(undefined);
+  const didInitRef = useRef(false);
   const memoryRef = useRef<CreaturePickerMemory>({ ...initialMemory, query, filters: { ...filters, query }, sortId, recentQueries });
   memoryRef.current = { query, filters: { ...filters, query }, sortId, recentQueries };
 
@@ -652,32 +650,40 @@ function CreaturePickerBody({
   }, [build.id, kind]);
 
   useEffect(() => {
-    setCursor(0);
-    setHoverIndex(null);
+    let next = 0;
+    if (!didInitRef.current) {
+      didInitRef.current = true;
+      const sel = view.selectedId ? results.findIndex((e) => e.id === view.selectedId) : -1;
+      if (sel >= 0) next = sel;
+    }
+    setCursor(next);
+    setHover(null);
     setLimit(QUERY_PAGE);
+    // Only reset when the result set changes (filters/search/sort), not on preview selection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [results]);
+
+  useEffect(() => {
+    setHover(null);
+  }, [filtersOpen]);
 
   useEffect(() => {
     const t = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 20);
     return () => window.clearTimeout(t);
   }, []);
 
-  useEffect(() => () => {
-    if (hoverRaf.current != null) window.cancelAnimationFrame(hoverRaf.current);
-  }, []);
-
   useEffect(() => {
-    const root = listRef.current;
+    const root = scrollRootRef.current;
     const target = sentinelRef.current;
     if (!root || !target || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) {
         setLimit((l) => (l < results.length ? Math.min(results.length, l + QUERY_PAGE) : l));
       }
-    }, { root, rootMargin: '140px 0px' });
+    }, { root, rootMargin: '160px 0px' });
     io.observe(target);
     return () => io.disconnect();
-  }, [results.length, limit]);
+  }, [results.length, limit, filtersOpen, scrollRootRef]);
 
   const setFilter = useCallback(<K extends keyof CreatureFilterState>(key: K, value: CreatureFilterState[K]) => {
     setFilters((prev) => ({ ...prev, [key]: value }));
@@ -685,15 +691,12 @@ function CreaturePickerBody({
     setCursor(0);
   }, []);
 
-  const queueHover = useCallback((idx: number | null) => {
-    pendingHover.current = idx ?? null;
-    if (hoverRaf.current != null) return;
-    hoverRaf.current = window.requestAnimationFrame(() => {
-      hoverRaf.current = null;
-      const next = pendingHover.current ?? null;
-      pendingHover.current = undefined;
-      setHoverIndex((prev) => (prev === next ? prev : next));
-    });
+  const onHover = useCallback((idx: number | null, el: HTMLElement | null) => {
+    if (idx == null || !el) {
+      setHover((prev) => (prev ? null : prev));
+      return;
+    }
+    setHover((prev) => (prev && prev.index === idx && prev.el === el ? prev : { index: idx, el }));
   }, []);
 
   const clearFilters = () => {
@@ -709,9 +712,9 @@ function CreaturePickerBody({
     inputRef.current?.focus();
   };
 
-  const disabledEntry = (entry: CreatureSearchEntry): boolean => (
-    kind === 'fusion' && !!slot?.creatureId && entry.id === slot.creatureId
-  );
+  const disabledEntry = useCallback((entry: CreatureSearchEntry | undefined): boolean => (
+    !!entry && kind === 'fusion' && !!slot?.creatureId && entry.id === slot.creatureId
+  ), [kind, slot?.creatureId]);
 
   const rememberQuery = useCallback(() => {
     const q = query.trim();
@@ -722,6 +725,7 @@ function CreaturePickerBody({
     setRecentQueries(next);
   }, [build.id, filters, kind, query, recentQueries, sortId]);
 
+  /** Apply the selected row (only called from the explicit Use / Use & next buttons). */
   const choose = useCallback((entry: CreatureSearchEntry) => {
     if (kind === 'fusion' && slot?.creatureId === entry.id) return;
     if (view.recentKey) setRecents(rememberPickerRecent(view.recentKey, entry.id));
@@ -729,59 +733,102 @@ function CreaturePickerBody({
     onSelect(entry.id);
   }, [kind, onSelect, rememberQuery, slot?.creatureId, view.recentKey]);
 
+  const useNext = useCallback((entry: CreatureSearchEntry) => {
+    if (!onUseNext || (kind === 'fusion' && slot?.creatureId === entry.id)) return;
+    if (view.recentKey) setRecents(rememberPickerRecent(view.recentKey, entry.id));
+    rememberQuery();
+    onUseNext(entry.id);
+  }, [kind, onUseNext, rememberQuery, slot?.creatureId, view.recentKey]);
+
   const activeIndex = results.length > 0 ? Math.max(0, Math.min(cursor, results.length - 1)) : -1;
   const activeEntry = activeIndex >= 0 ? results[activeIndex] : null;
-  const hoveredEntry = hoverIndex != null && hoverIndex >= 0 && hoverIndex < results.length ? results[hoverIndex] : null;
-  const previewEntry = hoveredEntry ?? activeEntry;
-  const previewMode: 'full' | 'light' = hoveredEntry && hoverIndex !== activeIndex ? 'light' : 'full';
+  const hoveredEntry = hover && hover.index >= 0 && hover.index < results.length ? results[hover.index] : null;
 
   useEffect(() => {
-    onPreviewChange(previewEntry ?? null, previewMode);
+    onPreviewChange(activeEntry ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewEntry?.id, previewMode, onPreviewChange]);
-
-  // Keep the keyboard-selected row visible in the list.
-  useEffect(() => {
-    if (!scrollToCursor) return;
-    const list = listRef.current;
-    const row = list?.querySelector<HTMLElement>(`[data-nav-index="${activeIndex}"]`);
-    if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
-  }, [scrollToCursor, activeIndex]);
+  }, [activeEntry, onPreviewChange]);
 
   const visible = results.slice(0, limit);
   const hasMore = visible.length < results.length;
 
   const moveCursor = (next: number) => {
-    setCursor(Math.max(0, Math.min(results.length - 1, next)));
-    setHoverIndex(null);
-    setScrollToCursor((n) => n + 1);
+    if (results.length === 0) return;
+    let idx = Math.max(0, Math.min(results.length - 1, next));
+    if (disabledEntry(results[idx]) && results.length > 1) {
+      const dir = next >= activeIndex ? 1 : -1;
+      let found = -1;
+      for (let i = idx; i >= 0 && i < results.length; i += dir) {
+        if (!disabledEntry(results[i])) { found = i; break; }
+      }
+      if (found < 0) {
+        for (let i = idx; i >= 0 && i < results.length; i -= dir) {
+          if (!disabledEntry(results[i])) { found = i; break; }
+        }
+      }
+      if (found >= 0) idx = found;
+    }
+    setCursor(idx);
+    setHover(null);
+    if (document.activeElement instanceof HTMLElement && document.activeElement.classList.contains('dp-row')) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+    if (idx + 6 > limit) setLimit((l) => Math.max(l, Math.min(results.length, idx + Math.ceil(QUERY_PAGE / 2))));
   };
 
-  const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      moveCursor(activeIndex + 1);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      moveCursor(activeIndex - 1);
-    } else if (e.key === 'Home' && !query) {
-      e.preventDefault();
-      moveCursor(0);
-    } else if (e.key === 'End' && !query) {
-      e.preventDefault();
-      moveCursor(results.length - 1);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (activeEntry && !disabledEntry(activeEntry)) choose(activeEntry);
-    } else if (e.key === 'Escape') {
-      if (query) {
-        e.preventDefault();
-        setFilter('query', '');
-      } else if (filtersOpen) {
-        e.preventDefault();
-        setFiltersOpen(false);
+  const selectRow = useCallback((rowIndex: number) => {
+    setCursor(rowIndex);
+    setHover(null);
+  }, []);
+
+  // Keep the cursor row visible inside the picker panel (never scrolls the page behind).
+  // Only cursor changes scroll: lazy-loaded batches appended below must not snap the view back.
+  useEffect(() => {
+    const root = scrollRootRef.current;
+    const row = root?.querySelector<HTMLElement>(`[data-nav-index="${activeIndex}"]`) ?? null;
+    scrollRowInRoot(root, row);
+  }, [activeIndex, scrollRootRef]);
+
+  // Root-level keyboard navigation: works from search, filters, chips and rows alike.
+  useEffect(() => {
+    const root = scrollRootRef.current;
+    if (!root) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ownsArrowKeys(ev.target)) return;
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        moveCursor(activeIndex + 1);
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        moveCursor(activeIndex - 1);
+      } else if (ev.key === 'Home' && ev.target !== inputRef.current) {
+        ev.preventDefault();
+        moveCursor(0);
+      } else if (ev.key === 'End' && ev.target !== inputRef.current) {
+        ev.preventDefault();
+        moveCursor(results.length - 1);
+      } else if (ev.key === 'Escape') {
+        if (filtersOpen) {
+          ev.preventDefault();
+          setFiltersOpen(false);
+        } else if (query) {
+          ev.preventDefault();
+          setQuery('');
+          setFilter('query', '');
+        }
+      } else if (ev.key === 'Enter' && ev.target === inputRef.current) {
+        // Enter never applies a creature: only the Use buttons add/replace.
+        ev.preventDefault();
       }
-    }
+    };
+    root.addEventListener('keydown', onKey);
+    return () => root.removeEventListener('keydown', onKey);
+  });
+
+  // Search input keeps a local Enter/Escape handler so typing never submits unexpectedly.
+  const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') e.preventDefault();
   };
 
   const classOptions = useMemo(() => [
@@ -857,6 +904,8 @@ function CreaturePickerBody({
           recentQueries={recentQueries}
           onPickRecent={(q) => { setQuery(q); setFilter('query', q); }}
           onClear={() => { setQuery(''); setFilter('query', ''); inputRef.current?.focus(); }}
+          listId={filtersOpen ? undefined : listId}
+          activeDesc={!filtersOpen && activeEntry ? rowDomId(activeIndex) : undefined}
         />
         <div className="dp-toolrow">
           <button
@@ -875,9 +924,9 @@ function CreaturePickerBody({
             <span className="dp-filter-label">Sort</span>
             <select
               className="select select-sm"
-              value={sortId}
+              value={normalizeCreatureSortId(sortId)}
               aria-label="Sort creatures"
-              onChange={(e) => setSortId(e.target.value as CreatureSortId)}
+              onChange={(e) => setSortId(normalizeCreatureSortId(e.target.value))}
             >
               {CREATURE_SORT_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
             </select>
@@ -886,49 +935,8 @@ function CreaturePickerBody({
       </div>
 
       <div className="dp-body">
-        <div className="dp-list" ref={listRef} role="listbox" aria-label="Creature candidates" onMouseLeave={() => queueHover(null)}>
-          {results.length === 0 ? (
-            <div className="dp-empty">
-              <strong>No creatures match these filters.</strong>
-              <span>Try a different search or clear the active filters.</span>
-              {activeFilterCount > 0 || query ? (
-                <button type="button" className="btn btn-secondary btn-sm" onClick={resetAll}>Clear search &amp; filters</button>
-              ) : null}
-            </div>
-          ) : (
-            visible.map((entry, idx) => (
-              <CreatureRow
-                key={entry.id}
-                entry={entry}
-                query={deferredQuery}
-                kind={kind}
-                active={idx === activeIndex}
-                hovered={idx === hoverIndex}
-                selected={selectedId === entry.id}
-                disabled={disabledEntry(entry)}
-                usage={usage}
-                slotCreatureId={slot?.creatureId ?? null}
-                slotFusionId={slot?.fusionId ?? null}
-                slotIndex={slotIndex}
-                onPick={choose}
-                onHover={queueHover}
-                rowIndex={idx}
-              />
-            ))
-          )}
-          {hasMore ? (
-            <div className="dp-more">
-              <div ref={sentinelRef} className="dp-sentinel" aria-hidden="true" />
-              <span>Showing {formatNumber(visible.length)} of {formatNumber(results.length)}</span>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLimit((l) => Math.min(results.length, l + QUERY_PAGE))}>
-                Show {Math.min(QUERY_PAGE, results.length - visible.length)} more
-              </button>
-            </div>
-          ) : null}
-        </div>
-
         {filtersOpen ? (
-          <FilterOverlay
+          <FilterPanel
             label="Creature"
             count={activeFilterCount}
             onClose={() => setFiltersOpen(false)}
@@ -981,32 +989,72 @@ function CreaturePickerBody({
                 <Sparkles size={11} aria-hidden="true" /> Relevance breaks ties while searching
               </span>
             ) : null}
-          </FilterOverlay>
-        ) : null}
+          </FilterPanel>
+        ) : (
+          <div className="dp-list" ref={listRef} role="listbox" id={listId} aria-label="Creature candidates" aria-activedescendant={activeEntry ? rowDomId(activeIndex) : undefined} onPointerLeave={() => setHover(null)}>
+            {results.length === 0 ? (
+              <div className="dp-empty">
+                <strong>No creatures match these filters.</strong>
+                <span>Try a different search or clear the active filters.</span>
+                {activeFilterCount > 0 || query ? (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={resetAll}>Clear search &amp; filters</button>
+                ) : null}
+              </div>
+            ) : (
+              visible.map((entry, idx) => (
+                <CreatureRow
+                  key={entry.id}
+                  entry={entry}
+                  query={deferredQuery}
+                  kind={kind}
+                  active={idx === activeIndex}
+                  hovered={hover ? idx === hover.index : false}
+                  current={selectedId === entry.id}
+                  disabled={disabledEntry(entry)}
+                  usage={usage}
+                  slotCreatureId={slot?.creatureId ?? null}
+                  slotFusionId={slot?.fusionId ?? null}
+                  slotIndex={slotIndex}
+                  domId={rowDomId(idx)}
+                  onSelect={selectRow}
+                  onHover={onHover}
+                  rowIndex={idx}
+                />
+              ))
+            )}
+            {hasMore ? (
+              <div className="dp-more">
+                <div ref={sentinelRef} className="dp-sentinel" aria-hidden="true" />
+                <span>Showing {formatNumber(visible.length)} of {formatNumber(results.length)}</span>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLimit((l) => Math.min(results.length, l + QUERY_PAGE))}>
+                  Show {Math.min(QUERY_PAGE, results.length - visible.length)} more
+                </button>
+              </div>
+            ) : null}
+          </div>
+        )}
       </div>
 
-      <div className="dp-foot">
-        <span className="dp-hint">↑↓ move · Enter choose · Esc close</span>
-        <span className="dp-foot-actions">
-          {view.selectedId ? (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onClear}>Clear selection</button>
-          ) : null}
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm dp-use-next"
-            disabled={!activeEntry || disabledEntry(activeEntry)}
-            onClick={() => {
-              if (activeEntry && onUseNext) {
-                if (view.recentKey) setRecents(rememberPickerRecent(view.recentKey, activeEntry.id));
-                rememberQuery();
-                onUseNext(activeEntry.id);
-              }
-            }}
-          >
-            {kind === 'fusion' ? 'Fuse & next' : 'Use & next'}
-          </button>
-        </span>
-      </div>
+      <PickerFoot
+        hint="↑↓ preview · Enter selects · Use adds · Esc back"
+        selectedId={selectedId}
+        onClear={onClear}
+        activeLabel={activeEntry?.name ?? null}
+        canUse={!!activeEntry && !disabledEntry(activeEntry)}
+        onUse={() => { if (activeEntry) choose(activeEntry); }}
+        useLabel={kind === 'fusion' ? 'Use partner' : 'Use'}
+        onUseNext={onUseNext ? () => { if (activeEntry) useNext(activeEntry); } : undefined}
+      />
+
+      {hoveredEntry && hover ? (
+        <PickerPeek
+          kind={kind}
+          anchor={hover.el}
+          entry={hoveredEntry}
+          index={index}
+          label={kind === 'fusion' ? 'Fusion candidate' : 'Creature'}
+        />
+      ) : null}
     </>
   );
 }
@@ -1021,18 +1069,19 @@ interface PreparedGeneric {
 }
 
 function GenericRow({
-  item, query, selected, active, hovered, why, recommended, onPick, onHover, rowIndex,
+  item, query, active, hovered, current, why, recommended, onSelect, onHover, rowIndex, domId,
 }: {
   item: PickerItem;
   query: string;
-  selected: boolean;
   active: boolean;
   hovered: boolean;
+  current: boolean;
   why?: string;
   recommended?: boolean;
-  onPick: (item: PickerItem) => void;
-  onHover: (idx: number | null) => void;
+  onSelect: (rowIndex: number) => void;
+  onHover: (idx: number | null, el: HTMLElement | null) => void;
   rowIndex: number;
+  domId: string;
 }) {
   const extras = pickerItemExtra(item);
   const descTitle = extras.descriptionTitle;
@@ -1041,14 +1090,16 @@ function GenericRow({
     <button
       type="button"
       role="option"
-      aria-selected={selected}
+      id={domId}
+      aria-selected={active}
       data-id={item.id}
       data-nav-index={rowIndex}
-      className={`dp-row dp-grow${active ? ' is-active' : ''}${hovered ? ' is-hover' : ''}${selected ? ' is-selected' : ''}${recommended ? ' is-recommended' : ''}`}
-      onMouseMove={() => onHover(rowIndex)}
-      onMouseLeave={() => onHover(null)}
-      onFocus={() => onHover(null)}
-      onClick={() => onPick(item)}
+      data-current={current ? 'true' : undefined}
+      tabIndex={-1}
+      className={`dp-row dp-grow${active ? ' is-active' : ''}${hovered ? ' is-hover' : ''}${current ? ' is-current' : ''}${recommended ? ' is-recommended' : ''}`}
+      onPointerMove={(e) => { if (e.pointerType === 'mouse') onHover(rowIndex, e.currentTarget); }}
+      onPointerLeave={(e) => { if (e.pointerType === 'mouse') onHover(null, null); }}
+      onClick={() => onSelect(rowIndex)}
     >
       <PickerRowIcon item={item} compact />
       <span className="dp-row-text">
@@ -1077,27 +1128,29 @@ function GenericRow({
       </span>
       <span className="dp-row-side">
         {item.meta ? <span className="dp-row-meta dp-row-meta-r">{highlightText(item.meta, query)}</span> : null}
-        {selected ? <span className="dp-row-check" aria-hidden="true"><Check size={13} /></span> : <span className="dp-row-act" aria-hidden="true">Use</span>}
+        {current ? <span className="dp-row-current"><Check size={11} aria-hidden="true" /> Current</span> : null}
       </span>
     </button>
   );
 }
 
 function GenericPickerBody({
-  view, requestKind, buildId, onSelect, onClear, onUseNext, onPreviewChange,
+  view, requestKind, buildId, kicker, scrollRootRef, onSelect, onClear, onUseNext, onPreviewChange,
 }: {
   view: PickerView;
   requestKind: PickerRequest['kind'];
   buildId: string;
+  kicker: string;
+  scrollRootRef: React.RefObject<HTMLDivElement | null>;
   onSelect: (id: string) => void;
   onClear: () => void;
   onUseNext?: (id: string) => void;
-  onPreviewChange: (item: PickerItem | null, mode: 'full' | 'light', animKind: 'relic' | 'spell' | null) => void;
+  onPreviewChange: (item: PickerItem | null) => void;
 }) {
   const { items } = view;
-  const animKind: 'relic' | 'spell' | null = requestKind === 'teamRelic' ? 'relic'
-    : (requestKind === 'artifactSpell' || requestKind === 'gemSpell' || requestKind === 'netherSpell') ? 'spell'
-      : null;
+  const baseId = useId();
+  const listId = `${baseId}-list`;
+  const rowDomId = (idx: number) => `${baseId}-opt-${idx}`;
   const memoryKey = `siralim.atlas.picker.generic.v1.${buildId}.${requestKind}`;
   const [query, setQuery] = useState(() => {
     try { return typeof window !== 'undefined' ? window.localStorage.getItem(memoryKey) ?? '' : ''; } catch { return ''; }
@@ -1124,21 +1177,16 @@ function GenericPickerBody({
   const [showHidden, setShowHidden] = useState(false);
   const [recents, setRecents] = useState<string[]>(() => readPickerRecents(view.recentKey));
   const [cursor, setCursor] = useState(0);
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-  const [scrollToCursor, setScrollToCursor] = useState(0);
+  const [hover, setHover] = useState<{ index: number; el: HTMLElement } | null>(null);
   const [limit, setLimit] = useState(QUERY_PAGE);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const hoverRaf = useRef<number | null>(null);
-  const pendingHover = useRef<number | null | undefined>(undefined);
+  const didInitRef = useRef(false);
 
   useEffect(() => {
     const t = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 20);
     return () => window.clearTimeout(t);
-  }, []);
-  useEffect(() => () => {
-    if (hoverRaf.current != null) window.cancelAnimationFrame(hoverRaf.current);
   }, []);
 
   const multiQuick = view.quickMode === 'multi';
@@ -1266,57 +1314,68 @@ function GenericPickerBody({
   const navigable = useMemo(() => (pinnedRows.length > 0 ? [...pinnedRows, ...mainSorted] : mainSorted), [pinnedRows, mainSorted]);
 
   useEffect(() => {
-    setCursor(0);
-    setHoverIndex(null);
+    let next = 0;
+    if (!didInitRef.current) {
+      didInitRef.current = true;
+      const sel = view.selectedId ? navigable.findIndex((it) => it.id === view.selectedId) : -1;
+      if (sel >= 0) next = sel;
+    }
+    setCursor(next);
+    setHover(null);
     setLimit(QUERY_PAGE);
+    // Only reset when the visible result set changes (filters/search/sort).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigable]);
 
   useEffect(() => {
-    const root = listRef.current;
+    setHover(null);
+  }, [filtersOpen]);
+
+  useEffect(() => {
+    const root = scrollRootRef.current;
     const target = sentinelRef.current;
     if (!root || !target || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver((entries) => {
       if (entries.some((e) => e.isIntersecting)) {
-        setLimit((l) => (l < navigable.length ? Math.min(navigable.length, l + QUERY_PAGE) : l));
+        setLimit((l) => (l < mainSorted.length ? Math.min(mainSorted.length, l + QUERY_PAGE) : l));
       }
-    }, { root, rootMargin: '140px 0px' });
+    }, { root, rootMargin: '160px 0px' });
     io.observe(target);
     return () => io.disconnect();
-  }, [navigable.length, limit]);
+  }, [mainSorted.length, limit, filtersOpen, scrollRootRef]);
 
-  const queueHover = useCallback((idx: number | null) => {
-    pendingHover.current = idx ?? null;
-    if (hoverRaf.current != null) return;
-    hoverRaf.current = window.requestAnimationFrame(() => {
-      hoverRaf.current = null;
-      const next = pendingHover.current ?? null;
-      pendingHover.current = undefined;
-      setHoverIndex((prev) => (prev === next ? prev : next));
-    });
+  const onHover = useCallback((idx: number | null, el: HTMLElement | null) => {
+    if (idx == null || !el) {
+      setHover((prev) => (prev ? null : prev));
+      return;
+    }
+    setHover((prev) => (prev && prev.index === idx && prev.el === el ? prev : { index: idx, el }));
   }, []);
 
   const activeIndex = navigable.length > 0 ? Math.max(0, Math.min(cursor, navigable.length - 1)) : -1;
   const activeItem = activeIndex >= 0 ? navigable[activeIndex] : null;
-  const hoveredItem = hoverIndex != null && hoverIndex >= 0 && hoverIndex < navigable.length ? navigable[hoverIndex] : null;
-  const previewItem = hoveredItem ?? activeItem;
-  const previewMode: 'full' | 'light' = hoveredItem && hoverIndex !== activeIndex ? 'light' : 'full';
+  const hoveredItem = hover && hover.index >= 0 && hover.index < navigable.length ? navigable[hover.index] : null;
 
   useEffect(() => {
-    onPreviewChange(previewItem ?? null, previewMode, animKind);
+    onPreviewChange(activeItem ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewItem?.id, previewMode, animKind, onPreviewChange]);
+  }, [activeItem, onPreviewChange]);
 
-  useEffect(() => {
-    if (!scrollToCursor) return;
-    const list = listRef.current;
-    const row = list?.querySelector<HTMLElement>(`[data-nav-index="${activeIndex}"]`);
-    if (row && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
-  }, [scrollToCursor, activeIndex]);
+  const selectRow = useCallback((rowIndex: number) => {
+    setCursor(rowIndex);
+    setHover(null);
+  }, []);
 
   const choose = useCallback((item: PickerItem) => {
     if (view.recentKey) setRecents(rememberPickerRecent(view.recentKey, item.id));
     onSelect(item.id);
   }, [onSelect, view.recentKey]);
+
+  const useNext = useCallback((item: PickerItem) => {
+    if (!onUseNext) return;
+    if (view.recentKey) setRecents(rememberPickerRecent(view.recentKey, item.id));
+    onUseNext(item.id);
+  }, [onUseNext, view.recentKey]);
 
   const toggleQuick = (id: string) => {
     if (multiQuick) setQuickIds((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
@@ -1339,35 +1398,73 @@ function GenericPickerBody({
   };
 
   const moveCursor = (next: number) => {
-    setCursor(Math.max(0, Math.min(navigable.length - 1, next)));
-    setHoverIndex(null);
-    setScrollToCursor((n) => n + 1);
+    if (navigable.length === 0) return;
+    const idx = Math.max(0, Math.min(navigable.length - 1, next));
+    setCursor(idx);
+    setHover(null);
+    if (document.activeElement instanceof HTMLElement && document.activeElement.classList.contains('dp-row')) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+    if (idx + 6 > limit) setLimit((l) => Math.max(l, Math.min(mainSorted.length, idx - pinnedRows.length + Math.ceil(QUERY_PAGE / 2))));
   };
 
-  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      moveCursor(activeIndex + 1);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      moveCursor(activeIndex - 1);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (activeItem) choose(activeItem);
-    } else if (e.key === 'Escape' && query) {
-      e.preventDefault();
-      setQuery('');
-    }
+  // Keep the cursor row visible inside the picker panel.
+  // Only cursor changes scroll: lazy-loaded batches appended below must not snap the view back.
+  useEffect(() => {
+    const root = scrollRootRef.current;
+    const row = root?.querySelector<HTMLElement>(`[data-nav-index="${activeIndex}"]`) ?? null;
+    scrollRowInRoot(root, row);
+  }, [activeIndex, scrollRootRef]);
+
+  // Root-level keyboard navigation: arrows work from search, filters, chips and rows.
+  useEffect(() => {
+    const root = scrollRootRef.current;
+    if (!root) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ownsArrowKeys(ev.target)) return;
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        moveCursor(activeIndex + 1);
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        moveCursor(activeIndex - 1);
+      } else if (ev.key === 'Home' && ev.target !== inputRef.current) {
+        ev.preventDefault();
+        moveCursor(0);
+      } else if (ev.key === 'End' && ev.target !== inputRef.current) {
+        ev.preventDefault();
+        moveCursor(navigable.length - 1);
+      } else if (ev.key === 'Escape') {
+        if (filtersOpen) {
+          ev.preventDefault();
+          setFiltersOpen(false);
+        } else if (query) {
+          ev.preventDefault();
+          setQuery('');
+        }
+      } else if (ev.key === 'Enter' && ev.target === inputRef.current) {
+        // Enter never applies an item: only the Use buttons add/replace.
+        ev.preventDefault();
+      }
+    };
+    root.addEventListener('keydown', onKey);
+    return () => root.removeEventListener('keydown', onKey);
+  });
+
+  const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') e.preventDefault();
   };
 
   const sortChoices = view.sortOptions && view.sortOptions.length > 0
     ? view.sortOptions
     : [{ id: 'name-asc', label: 'Name A–Z' }];
   const effectiveSort = sortChoices.some((o) => o.id === sortId) ? sortId : sortChoices[0].id;
-  const visibleMain = mainSorted.slice(0, limit);
+  const pinnedCount = pinnedRows.length;
+  const visibleMainCount = Math.max(limit, activeIndex >= pinnedCount ? activeIndex - pinnedCount + 1 : 0);
+  const visibleMain = mainSorted.slice(0, visibleMainCount);
   const totalResults = navigable.length;
   const hasMore = visibleMain.length < mainSorted.length;
-  const pinnedCount = pinnedRows.length;
   const showQuickRow = quickFilters.length > 0 || (!!view.recentKey && recents.length > 0);
   const activeChips: ReactNode[] = [];
   if (showQuickRow) {
@@ -1415,12 +1512,14 @@ function GenericPickerBody({
           inputRef={inputRef}
           value={query}
           onChange={setQuery}
-          onKeyDown={onKeyDown}
+          onKeyDown={onSearchKeyDown}
           placeholder={view.placeholder || 'Search…'}
           ariaLabel={view.placeholder || 'Search'}
           recentQueries={[]}
           onPickRecent={() => {}}
           onClear={() => { setQuery(''); inputRef.current?.focus(); }}
+          listId={filtersOpen ? undefined : listId}
+          activeDesc={!filtersOpen && activeItem ? rowDomId(activeIndex) : undefined}
         />
         <div className="dp-toolrow">
           <button
@@ -1445,75 +1544,8 @@ function GenericPickerBody({
       </div>
 
       <div className="dp-body">
-        <div className="dp-list" ref={listRef} role="listbox" aria-label={view.title || 'Choices'} onMouseLeave={() => queueHover(null)}>
-          {pinnedRows.length > 0 ? (
-            <div className="dp-pinned">
-              <div className="dp-pinned-head">
-                <span className="dp-pinned-title"><Sparkles size={11} aria-hidden="true" /> {view.recommended?.title ?? 'Recommended for this slot'}</span>
-                {view.recommended?.heuristic ? <span className="mini-tag mini-violet">Heuristic</span> : null}
-                <span className="dp-pinned-count">{pinnedRows.length} pinned</span>
-              </div>
-              {pinnedRows.map((it, i) => (
-                <GenericRow
-                  key={`pin-${it.id}`}
-                  item={it}
-                  query={deferredQuery}
-                  selected={view.selectedId === it.id}
-                  active={i === activeIndex}
-                  hovered={i === hoverIndex}
-                  why={recommendedReasons?.[it.id] ?? pickerItemExtra(it).why}
-                  recommended
-                  onPick={choose}
-                  onHover={queueHover}
-                  rowIndex={i}
-                />
-              ))}
-            </div>
-          ) : null}
-
-          {totalResults === 0 ? (
-            <div className="dp-empty">
-              <strong>Nothing matches that search.</strong>
-              <span>{filterCount > 0 || query ? 'Try a different search or clear the active filters.' : 'No items are available for this field.'}</span>
-              {filterCount > 0 || query ? (
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => { clearFilters(); setQuery(''); }}>
-                  Clear search &amp; filters
-                </button>
-              ) : null}
-            </div>
-          ) : (
-            visibleMain.map((it, i) => {
-              const idx = pinnedCount + i;
-              return (
-                <GenericRow
-                  key={it.id}
-                  item={it}
-                  query={deferredQuery}
-                  selected={view.selectedId === it.id}
-                  active={idx === activeIndex}
-                  hovered={idx === hoverIndex}
-                  why={recommendedIds.has(it.id) ? recommendedReasons?.[it.id] ?? pickerItemExtra(it).why : pickerItemExtra(it).why}
-                  recommended={recommendedIds.has(it.id) || !!pickerItemExtra(it).recommended}
-                  onPick={choose}
-                  onHover={queueHover}
-                  rowIndex={idx}
-                />
-              );
-            })
-          )}
-          {hasMore ? (
-            <div className="dp-more">
-              <div ref={sentinelRef} className="dp-sentinel" aria-hidden="true" />
-              <span>Showing {formatNumber(pinnedCount + visibleMain.length)} of {formatNumber(totalResults)}</span>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLimit((l) => Math.min(mainSorted.length, l + QUERY_PAGE))}>
-                Show {Math.min(QUERY_PAGE, mainSorted.length - visibleMain.length)} more
-              </button>
-            </div>
-          ) : null}
-        </div>
-
         {filtersOpen ? (
-          <FilterOverlay
+          <FilterPanel
             label="Picker"
             count={filterCount}
             onClose={() => setFiltersOpen(false)}
@@ -1607,34 +1639,98 @@ function GenericPickerBody({
                 <Sparkles size={11} aria-hidden="true" /> Relevance breaks ties while searching
               </span>
             ) : null}
-          </FilterOverlay>
-        ) : null}
+          </FilterPanel>
+        ) : (
+          <div className="dp-list" ref={listRef} role="listbox" id={listId} aria-label={view.title || 'Choices'} aria-activedescendant={activeItem ? rowDomId(activeIndex) : undefined} onPointerLeave={() => setHover(null)}>
+            {pinnedRows.length > 0 ? (
+              <div className="dp-pinned">
+                <div className="dp-pinned-head">
+                  <span className="dp-pinned-title"><Sparkles size={11} aria-hidden="true" /> {view.recommended?.title ?? 'Recommended for this slot'}</span>
+                  {view.recommended?.heuristic ? <span className="mini-tag mini-violet">Heuristic</span> : null}
+                  <span className="dp-pinned-count">{pinnedRows.length} pinned</span>
+                </div>
+                {pinnedRows.map((it, i) => (
+                  <GenericRow
+                    key={`pin-${it.id}`}
+                    item={it}
+                    query={deferredQuery}
+                    current={view.selectedId === it.id}
+                    active={i === activeIndex}
+                    hovered={hover ? i === hover.index : false}
+                    why={recommendedReasons?.[it.id] ?? pickerItemExtra(it).why}
+                    recommended
+                    onSelect={selectRow}
+                    onHover={onHover}
+                    rowIndex={i}
+                    domId={rowDomId(i)}
+                  />
+                ))}
+              </div>
+            ) : null}
+
+            {totalResults === 0 ? (
+              <div className="dp-empty">
+                <strong>Nothing matches that search.</strong>
+                <span>{filterCount > 0 || query ? 'Try a different search or clear the active filters.' : 'No items are available for this field.'}</span>
+                {filterCount > 0 || query ? (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => { clearFilters(); setQuery(''); }}>
+                    Clear search &amp; filters
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              visibleMain.map((it, i) => {
+                const idx = pinnedCount + i;
+                return (
+                  <GenericRow
+                    key={it.id}
+                    item={it}
+                    query={deferredQuery}
+                    current={view.selectedId === it.id}
+                    active={idx === activeIndex}
+                    hovered={hover ? idx === hover.index : false}
+                    why={recommendedIds.has(it.id) ? recommendedReasons?.[it.id] ?? pickerItemExtra(it).why : pickerItemExtra(it).why}
+                    recommended={recommendedIds.has(it.id) || !!pickerItemExtra(it).recommended}
+                    onSelect={selectRow}
+                    onHover={onHover}
+                    rowIndex={idx}
+                    domId={rowDomId(idx)}
+                  />
+                );
+              })
+            )}
+            {hasMore ? (
+              <div className="dp-more">
+                <div ref={sentinelRef} className="dp-sentinel" aria-hidden="true" />
+                <span>Showing {formatNumber(pinnedCount + visibleMain.length)} of {formatNumber(totalResults)}</span>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setLimit((l) => Math.min(mainSorted.length, l + QUERY_PAGE))}>
+                  Show {Math.min(QUERY_PAGE, mainSorted.length - visibleMain.length)} more
+                </button>
+              </div>
+            ) : null}
+          </div>
+        )}
       </div>
 
-      <div className="dp-foot">
-        <span className="dp-hint">↑↓ move · Enter choose · Esc close</span>
-        <span className="dp-foot-actions">
-          {view.selectedId ? (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onClear}>Clear selection</button>
-          ) : null}
-          {onUseNext ? (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm dp-use-next"
-              disabled={!activeItem}
-              onClick={() => { if (activeItem) onUseNext(activeItem.id); }}
-            >
-              Use &amp; next
-            </button>
-          ) : null}
-        </span>
-      </div>
+      <PickerFoot
+        hint="↑↓ preview · Enter selects · Use adds · Esc back"
+        selectedId={view.selectedId}
+        onClear={onClear}
+        activeLabel={activeItem?.title ?? null}
+        canUse={!!activeItem}
+        onUse={() => { if (activeItem) choose(activeItem); }}
+        onUseNext={onUseNext ? () => { if (activeItem) useNext(activeItem); } : undefined}
+      />
+
+      {hoveredItem && hover ? (
+        <PickerPeek kind="item" anchor={hover.el} item={hoveredItem} label={kicker} />
+      ) : null}
     </>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Docked picker shell
+// Docked picker shell — takes over the right rail (Back returns to Inspector)
 // ---------------------------------------------------------------------------
 
 export function DockPicker({
@@ -1648,18 +1744,12 @@ export function DockPicker({
   });
   const kind = view.creatureKind;
   const [activeEntry, setActiveEntry] = useState<CreatureSearchEntry | null>(null);
-  const [previewMode, setPreviewMode] = useState<'full' | 'light'>('full');
   const [activeItem, setActiveItem] = useState<PickerItem | null>(null);
-  const [genericMode, setGenericMode] = useState<'full' | 'light'>('full');
-  const [genericAnimKind, setGenericAnimKind] = useState<'relic' | 'spell' | null>(null);
-  const handleCreaturePreview = useCallback((entry: CreatureSearchEntry | null, mode: 'full' | 'light') => {
+  const handleCreaturePreview = useCallback((entry: CreatureSearchEntry | null) => {
     setActiveEntry(entry);
-    setPreviewMode(mode);
   }, []);
-  const handleGenericPreview = useCallback((item: PickerItem | null, mode: 'full' | 'light', anim: 'relic' | 'spell' | null) => {
+  const handleGenericPreview = useCallback((item: PickerItem | null) => {
     setActiveItem(item);
-    setGenericMode(mode);
-    setGenericAnimKind(anim);
   }, []);
 
   useEffect(() => {
@@ -1668,6 +1758,7 @@ export function DockPicker({
 
   const rootRef = useRef<HTMLDivElement>(null);
 
+  // Esc returns to the Inspector unless a popup/modal already consumed it or the body cleared a filter.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
@@ -1688,13 +1779,18 @@ export function DockPicker({
       data-picker-kind={request.kind}
     >
       <header className="dp-head">
+        <button
+          type="button"
+          className="dp-back"
+          onClick={onClose}
+          aria-label="Back — close picker"
+        >
+          <ChevronLeft size={14} aria-hidden="true" /><span>Back</span>
+        </button>
         <div className="dp-head-main">
           <span className="dp-kicker">{pickerKickerLabel(request)}</span>
           <h2 className="dp-title">{heading}</h2>
         </div>
-        <button type="button" className="icon-btn dp-close" onClick={onClose} aria-label="Close picker">
-          <X size={16} aria-hidden="true" />
-        </button>
       </header>
       {banner ? <div className="dp-banner">{banner}</div> : null}
       <div className="dp-preview-wrap" aria-live="polite">
@@ -1702,7 +1798,6 @@ export function DockPicker({
           <CreaturePreview
             kind={kind}
             candidate={activeEntry}
-            mode={previewMode}
             slot={slot}
             build={build}
             data={data}
@@ -1710,7 +1805,7 @@ export function DockPicker({
             slotIndex={request.slotIndex}
           />
         ) : (
-          <GenericPreview item={activeItem} mode={genericMode} animKind={genericAnimKind} />
+          <GenericPreview item={activeItem} />
         )}
       </div>
       {kind && slot ? (
@@ -1721,6 +1816,7 @@ export function DockPicker({
           build={build}
           index={index}
           creatureIndex={creatureIndex}
+          scrollRootRef={rootRef}
           onSelect={onSelect}
           onClear={onClear}
           onUseNext={onUseNext}
@@ -1732,6 +1828,8 @@ export function DockPicker({
           view={view}
           requestKind={request.kind}
           buildId={build.id}
+          kicker={pickerKickerLabel(request)}
+          scrollRootRef={rootRef}
           onSelect={onSelect}
           onClear={onClear}
           onUseNext={onUseNext}

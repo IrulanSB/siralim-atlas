@@ -121,7 +121,11 @@ describe('enemy derivation', () => {
       speed: Math.floor((primary.speed + partner.speed) / 2),
     };
     expect(enemy.baseStats).toEqual(raw);
-    expect(enemy.stats).toEqual(scaleBaseStats(raw, 100, 'Life', false));
+    // Modeled fair enemy loadout: class artifact (Life -> Helmet T5 at RD 1) adds +1.5% type stat
+    // and one +10% Health stat slot, so Health scales by 1.115 while other stats stay at base scale.
+    const expectedScaled = scaleBaseStats(raw, 100, 'Life', false);
+    expect(enemy.stats).toEqual({ ...expectedScaled, health: Math.round(expectedScaled.health * 1.115) });
+    expect(enemy.artifactLabel).toBe('Helmet T5');
     expect(enemy.traitNames).toEqual(expect.arrayContaining(['Ashes to Ashes', 'Pyre', 'Living Flame']));
     expect(enemy.traitNames).toHaveLength(3);
     expect(enemy.gemModels).toHaveLength(1);
@@ -157,12 +161,14 @@ describe('enemy derivation', () => {
     const enemy = derived.enemyTemplates[0];
     const base = creatureByName('Diamond Paragon').baseStats!;
     const scaled = scaleBaseStats(base, 100, 'Life', false);
-    expect(enemy.stats.health).toBe(Math.round(scaled.health * 2 * 25));
+    // Life -> Helmet T5 (RD 1 custom) gives +11.5% Health; boss multipliers apply on top.
+    expect(enemy.stats.health).toBe(Math.round(scaled.health * 1.115 * 2 * 25));
     expect(enemy.stats.attack).toBe(Math.round(scaled.attack * 2 * 1.25));
     expect(enemy.stats.intelligence).toBe(Math.round(scaled.intelligence * 2 * 1.25));
     expect(enemy.stats.defense).toBe(Math.round(scaled.defense * 2 * 1.15));
     expect(enemy.stats.speed).toBe(Math.round(scaled.speed * 2 * 0.9));
     expect(enemy.isBoss).toBe(true);
+    expect(enemy.artifactLabel).toBe('Helmet T5');
   });
 
   it('labels proxy Gate stats in enemyCoverage and warnings without pretending they are verified', () => {
@@ -179,7 +185,10 @@ describe('enemy derivation', () => {
     expect(enemy.name).toBe('Proxy God');
     expect(enemy.klass).toBe('Death');
     expect(enemy.baseStats).toEqual({ health: 20, attack: 10, intelligence: 10, defense: 10, speed: 10 });
-    expect(enemy.stats).toEqual(scaleBaseStats(enemy.baseStats, 100, 'Death', false));
+    // Gate proxy is Death -> Shield at endgame depth T50: +15% Defense type stat and 3x +10% Defense stat slots.
+    const baseScaled = scaleBaseStats(enemy.baseStats, 100, 'Death', false);
+    expect(enemy.stats).toEqual({ ...baseScaled, defense: Math.round(baseScaled.defense * 1.45) });
+    expect(enemy.artifactLabel).toBe('Shield T50');
     const proxyEntry = derived.enemyCoverage.entries.find((e) => e.name.startsWith('Proxy stats:'));
     expect(proxyEntry).toBeTruthy();
     expect(proxyEntry!.modeled).toBe(false);
@@ -260,24 +269,29 @@ describe('enemy combat, waves and clear metrics', () => {
         gems: [{ spellId: spellIdByName('Fireball'), tier: 10 }], label: 'Burner',
       },
     ]], { level: 5, horizon: 1, enemyLevel: 5 });
-    const res = evaluateBuild(b, data, index, opts, 'dot-source');
+    // Two turns so the Burning applied by Burner resolves on King Dumpling's next turn; the enemy
+    // now carries its modeled artifact (Staff T5 -> +spell potency / Intelligence), so the tick is 19.
+    const res = evaluateBuild(b, data, index, { ...opts, horizon: 2 }, 'dot-source');
     // Sorcery (Burner) is strong vs Nature (King Dumpling): 2x. If slot 0 (Life Aegis) were used it would be 0.5x
     // and the Burning tick would be fully absorbed by Defense (no Burning damage log at all).
     const burnLog = res.expected.log.find((l) => l.includes('takes Burning damage'));
     expect(burnLog).toBeTruthy();
-    expect(burnLog).toContain('17');
+    expect(burnLog).toContain('19');
   });
 
   it('activates all six enemies in a wave and populates enemy combatants with slot/wave/kit', () => {
     // A full durable party keeps every enemy alive long enough to take its turn (crit/dodge variance can otherwise kill a lone ally early).
     const b = buildWith(['Aegis Angel', 'Aegis Angel', 'Aegis Angel', 'Aegis Angel', 'Aegis Angel', 'Aegis Angel']);
     const labels = ['E0', 'E1', 'E2', 'E3', 'E4', 'E5'];
+    // Allies are durable enough to survive the modeled enemy loadout while every enemy takes a turn.
     const opts = custom([labels.map((label) => ({
-      creatureId: creatureByName('Diamond Paragon').id, level: 50, label,
-    }))], { level: 5, horizon: 1, enemyLevel: 5 });
+      creatureId: creatureByName('Diamond Paragon').id, level: 5, label,
+    }))], { level: 100, horizon: 1, enemyLevel: 5 });
     const res = evaluateBuild(b, data, index, opts, 'six-stack');
+    // Enemies now carry a modeled fair loadout (auto class-legal Spell Gems), so they may cast
+    // spells instead of basic attacks; each enemy must still take and log its action.
     for (const label of labels) {
-      expect(res.expected.log.some((l) => l.includes(label) && l.includes('attacks'))).toBe(true);
+      expect(res.expected.log.some((l) => l.includes(label) && (l.includes('attacks') || l.includes('casts')))).toBe(true);
     }
     const enemies = res.expected.combatants.filter((c) => c.side === 'enemy');
     expect(enemies).toHaveLength(6);
@@ -531,6 +545,14 @@ describe('follow-up engine regressions', () => {
     // 50% periodic Silenced from an enemy trait (Lights Out): player-best casts full, expected half, worst none.
     const castBuild = buildWith(['Astral Spacecat']);
     castBuild.party[0].gems = castBuild.party[0].gems.map((g, i) => (i === 0 ? { ...makeEmptyGem(), spellId: spellIdByName('Fireball'), tier: 10 } : g));
+    // A T50 Health artifact keeps the lone caster alive through the modeled enemy attack while
+    // staying slower than the boss, so the 50% periodic Silenced weighting (best > expected > 0=worst) is tested.
+    castBuild.party[0].artifact = {
+      ...castBuild.party[0].artifact,
+      typeId: 'helmet',
+      tier: 50,
+      statSlots: ['artmod:health', 'artmod:health', 'artmod:health'],
+    };
     const castOpts = custom([[
       { creatureId: creatureByName('Fallen Carnage').id, isBoss: true, level: 120, label: 'Silencer', traitIds: [traitIdByName('Lights Out')] },
     ]], { level: 100, horizon: 2, enemyLevel: 100 });
@@ -744,5 +766,29 @@ describe('enemy scenario determinism', () => {
       { creatureId: creatureByName('Diamond Paragon').id, level: 2, label: 'Two' },
     ]], { level: 100, horizon: 2 }), 'determinism');
     expect(two.expected.targetHp).toBe(first.expected.targetHp * 2);
+  });
+});
+
+describe('modeled fair enemy loadout', () => {
+  it('auto-assigns a depth-scaled class artifact and up to 3 property-less class-legal tier-15 gems', () => {
+    const b = buildWith(['Aegis Angel']);
+    const deep = custom([[{ creatureId: creatureByName('Diamond Paragon').id }]], { realmDepth: 240, enemyLevel: 100 });
+    const derivedDeep = deriveParty(b, data, index, deep);
+    const enemy = derivedDeep.enemyTemplates[0]!;
+    expect(enemy.artifactLabel).toBe('Helmet T50');
+    expect(enemy.gemModels).toHaveLength(3);
+    expect(enemy.gemModels.every((g) => g.tier === 15 && g.props.length === 0 && g.spell.klass === enemy.klass)).toBe(true);
+    expect(derivedDeep.enemyCoverage.entries.some((e) => /Modeled enemy artifact/.test(e.name))).toBe(true);
+    expect(derivedDeep.enemyCoverage.entries.some((e) => /Modeled enemy Spell Gems/.test(e.name))).toBe(true);
+    // Lower depth -> lower artifact tier, same class-legal gem assumption.
+    const shallow = custom([[{ creatureId: creatureByName('Diamond Paragon').id }]], { realmDepth: 1, enemyLevel: 100 });
+    const derivedShallow = deriveParty(b, data, index, shallow);
+    expect(derivedShallow.enemyTemplates[0]!.artifactLabel).toBe('Helmet T5');
+    expect(derivedShallow.enemyTemplates[0]!.gemModels).toHaveLength(3);
+    // Explicit custom gems win and are not auto-replaced.
+    const explicit = custom([[{ creatureId: creatureByName('Diamond Paragon').id, gems: [{ spellId: spellIdByName('Fireball'), tier: 10 }] }]], { realmDepth: 240 });
+    const derivedExplicit = deriveParty(b, data, index, explicit);
+    expect(derivedExplicit.enemyTemplates[0]!.gemModels).toHaveLength(1);
+    expect(derivedExplicit.enemyTemplates[0]!.gemModels[0]!.spell.name).toBe('Fireball');
   });
 });

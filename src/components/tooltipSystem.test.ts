@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { InfoTip, resolveTipPosition, type TipRect } from './InfoTip';
 import { GameIcon } from './GameIcon';
 import { SourceBadge } from './SourceCard';
+import { GlossaryTerm, GlossaryText } from './GlossaryText';
 import { renderStatusText } from '../lib/statusText';
 
 /* ==========================================================================
@@ -157,6 +158,22 @@ describe('shared icon/status primitives never emit native title tooltips', () =>
     expect(dialog).not.toMatch(/\btitle=/);
     expect(open).toContain('role="tooltip"');
     expect(dialog).toContain('role="dialog"');
+  });
+
+  it('GlossaryText and GlossaryTerm emit no native title and use the shared dialog InfoTip', () => {
+    const text = renderToStaticMarkup(React.createElement(GlossaryText, { text: 'Enemies are afflicted with Burning and Confused.' }));
+    expect(text).not.toMatch(/\btitle=/);
+    expect(text).toContain('gloss-term is-status is-debuff');
+    expect(text).toContain('aria-haspopup="dialog"');
+    expect(text).toContain('aria-expanded="false"');
+
+    const closed = renderToStaticMarkup(React.createElement(GlossaryTerm, { term: 'brimstone', variant: 'chip' }, '1,000 Brimstone'));
+    const open = renderToStaticMarkup(React.createElement(GlossaryTerm, { term: 'brimstone', defaultOpen: true }, 'Brimstone'));
+    expect(closed).not.toMatch(/\btitle=/);
+    expect(open).not.toMatch(/\btitle=/);
+    expect(closed).toContain('is-chip');
+    expect(open).toContain('role="dialog"');
+    expect(open).toContain('href="#/codex?entry=term%3Abrimstone"');
   });
 
   it('supports plain triggers for text/chips while keeping button semantics and aria wiring', () => {

@@ -4,7 +4,7 @@
   "snapshot": "2026-12-19",
   "ruleset": "Siralim Ultimate 2.0",
   "gameBuildId": "20548371",
-  "status": "not_modeled",
+  "status": "partially_modeled",
   "scale": {
     "min": 0,
     "max": 5,
@@ -199,8 +199,8 @@
     "note": "GEN8 data.win for this build carries string tables and assets (STRG/TXTR/AUDO) but not GML bytecode; numeric Instability formulas are compiled into SiralimUltimate.exe and no numeric table was found in the readable game strings/localization."
   },
   "conclusion": {
-    "status": "not_modeled",
-    "implementation": "SimOptions.instability is accepted (0-5) and exposed with honest metadata only; no simulator modifiers are applied. The 16 Nemesis modifiers and 67 realm property labels are reference-only and are never substituted as Instability.",
-    "why": "Exact per-level numeric effects are not documented in the extracted data; inventing modifiers would violate data honesty."
+    "status": "partially_modeled",
+    "implementation": "Realm Instability 0-5 (0 = off; the game's real name, not 'Insanity'). Modeled: eligible non-boss enemies in realm/master/custom encounters have a deterministic, labeled approximation of 15% fusion chance per Instability level (capped at 75%) using real creature fusion stats and fused traits. Metadata only: wiki-documented 2 extra Realm Properties per level (one shown + one hidden) are counted but their effects are not simulated. Not modeled: flat enemy level/stat multipliers (none documented; Instability is not Gate difficulty), cross-realm spawns, reward/key-fragment scaling and Gate companion randomization. The 16 Nemesis modifiers and 67 realm property labels remain reference-only and are never substituted as Instability modifiers.",
+    "why": "Exact per-level numeric fusion chances, property power and stat scaling are not documented in the extracted data. Enemy fusion presence and property count are represented with explicit labels/assumptions; no stat multiplier is invented."
   }
 }

@@ -341,3 +341,11 @@
   .teamw-slot-sub { display: none; }
   .teamw-gear .wb-gear-panel { height: min(68vh, 560px); }
 }
+
+/* ===== v4.2 touch targets (coarse pointers / <=720px viewports only) ===== */
+@media (pointer: coarse), (max-width: 720px) {
+  .teamw-tab { height: 44px; min-height: 44px; padding: 0 11px; font-size: 11.5px; }
+  .teamw-row-actions .btn { height: auto; min-height: 40px; padding: 0 9px; font-size: 11.5px; }
+  .teamw-row-actions .icon-btn { width: 40px; height: 40px; }
+  .teamw-bearer .select { height: 40px; min-height: 40px; }
+}

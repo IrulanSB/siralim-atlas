@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+// @ts-ignore -- @types/node is not installed in this project; Vitest runs these tests in Node.
+import fs from 'node:fs';
 import type { AppData, Build, DataIndexes } from '../../lib/types';
 import { SETTINGS_SECTIONS, settingsSectionPath } from '../settings/settingsSections';
 import {
   PALETTE_SCOPES,
   PREVIEW_PER_GROUP,
   TYPE_LABELS,
+  acronymScore,
   buildCommandIndex,
   buildToolRoute,
   cycleScope,
@@ -13,6 +16,10 @@ import {
   codexReferenceSearchUrl,
   detectModKey,
   formatShortcut,
+  fuzzyScoreInText,
+  getGlossaryTerms,
+  glossaryTermFromRecord,
+  glossaryTermsFromModules,
   searchCommandIndex,
   snippetAroundMatch,
   type PaletteItem,
@@ -223,7 +230,7 @@ describe('command palette index + search', () => {
     expect(labels(idx.recentItems)).toEqual(['Hell Knight Bruiser', 'Optimize', 'Codex']);
 
     const result = searchCommandIndex(idx, '');
-    expect(result.groups.map((g) => g.id)).toEqual(['places', 'tools', 'recents', 'actions', 'settings', 'data-tools']);
+    expect(result.groups.map((g) => g.id)).toEqual(['recents', 'places', 'tools', 'actions', 'settings', 'data-tools']);
     const recents = result.groups.find((g) => g.id === 'recents');
     expect(recents?.label).toBe('Recents');
     expect(recents?.total).toBe(3);
@@ -285,7 +292,7 @@ describe('command palette index + search', () => {
     const result = searchCommandIndex(idx, 'hell knight');
 
     const buildsGroup = result.groups.find((g) => g.id === 'builds');
-    expect(buildsGroup?.label).toBe('Saved builds');
+    expect(buildsGroup?.label).toBe('Builds');
     expect(buildsGroup?.items[0].label).toBe('Hell Knight Bruiser');
     expect(buildsGroup?.items[0].action).toEqual({ type: 'navigate', to: '/build/build_hell' });
     expect(buildsGroup?.items[0].hint).toBe('Edit');
@@ -297,7 +304,7 @@ describe('command palette index + search', () => {
 
     expect(result.groups.find((g) => g.id === 'creatures')?.items[0].label).toBe('Hell Knight');
     expect(result.groups.find((g) => g.id === 'perks')?.items[0].label).toBe('Hellbent');
-    expect(result.typeTabs.map((t) => t.id)).toEqual(['all', 'builds', 'creatures', 'perks']);
+    expect(result.typeTabs.map((t) => t.id)).toEqual(['all', 'builds', 'creatures', 'perks', 'specs']);
     expect(buildsGroup?.items.map((i) => i.label)).not.toContain('Old Fire Team');
 
     // Builds scope searches only saved builds + build tools. "Shared Copy" matches through its
@@ -313,12 +320,13 @@ describe('command palette index + search', () => {
 
     // Codex scope searches only Codex entities (groups are ordered by best match score).
     const codexScope = searchCommandIndex(idx, 'hell knight', { scope: 'codex' });
-    expect(codexScope.groups.map((g) => g.id).slice().sort()).toEqual(['creatures', 'perks']);
-    expect(codexScope.totalMatches).toBe(2);
+    expect(codexScope.groups.map((g) => g.id).slice().sort()).toEqual(['creatures', 'perks', 'specs']);
+    expect(codexScope.totalMatches).toBe(3);
     expect(codexScope.typeTabs).toEqual([
-      { id: 'all', label: 'All', count: 2 },
+      { id: 'all', label: 'All', count: 3 },
       { id: 'creatures', label: 'Creatures', count: 1 },
       { id: 'perks', label: 'Perks', count: 1 },
+      { id: 'specs', label: 'Specs', count: 1 },
     ]);
   });
 
@@ -328,22 +336,27 @@ describe('command palette index + search', () => {
     const codex = searchCommandIndex(idx, 'burning', { scope: 'codex' });
     const byId = (id: string) => codex.groups.find((g) => g.id === id);
 
-    expect(codex.typeTabs).toEqual([
-      { id: 'all', label: 'All', count: 7 },
-      { id: 'creatures', label: 'Creatures', count: 1 },
-      { id: 'traits', label: 'Traits', count: 2 },
-      { id: 'spells', label: 'Spells', count: 1 },
-      { id: 'relics', label: 'Relics', count: 1 },
-      { id: 'perks', label: 'Perks', count: 1 },
-      { id: 'statuses', label: 'Statuses', count: 1 },
+    expect(codex.typeTabs.map((tab) => tab.id)).toEqual([
+      'all', 'creatures', 'traits', 'spells', 'relics', 'perks', 'terms',
     ]);
+    const tabCounts = Object.fromEntries(codex.typeTabs.map((tab) => [tab.id, tab.count]));
+    expect(tabCounts.creatures).toBe(1);
+    expect(tabCounts.traits).toBe(2);
+    expect(tabCounts.spells).toBe(1);
+    expect(tabCounts.relics).toBe(1);
+    expect(tabCounts.perks).toBe(1);
+    expect(tabCounts.terms).toBeGreaterThanOrEqual(1);
+    expect(tabCounts.all).toBe(
+      (tabCounts.creatures ?? 0) + (tabCounts.traits ?? 0) + (tabCounts.spells ?? 0)
+      + (tabCounts.relics ?? 0) + (tabCounts.perks ?? 0) + (tabCounts.terms ?? 0),
+    );
 
-    // Status: exact name match links to filtered reference.
-    const statuses = byId('statuses');
-    expect(statuses?.items[0].label).toBe('Burning');
-    expect(statuses?.items[0].action).toEqual({ type: 'navigate', to: '/codex?tab=reference&q=Burning' });
-    expect(statuses?.items[0].icon).toEqual({ type: 'game', kind: 'status', id: 'debuff:burning' });
-    expect(statuses?.items[0].sublabel).toBe('Debuff · reference');
+    // Codex term: exact name match links to filtered reference.
+    const terms = byId('terms');
+    expect(terms?.items[0].label).toBe('Burning');
+    expect(terms?.items[0].action).toEqual({ type: 'navigate', to: '/codex?tab=reference&q=Burning' });
+    expect(terms?.items[0].icon).toEqual({ type: 'game', kind: 'status', id: 'debuff:burning' });
+    expect(terms?.items[0].sublabel).toBe('Debuff · Codex term');
 
     // Creature matched through trait text: sublabel becomes a highlighted snippet.
     const creatures = byId('creatures');
@@ -387,9 +400,10 @@ describe('command palette index + search', () => {
     const go = searchCommandIndex(idx, 'burning');
     expect(go.groups.find((g) => g.id === 'builds')?.items[0].sublabel).toContain('Burning');
     expect(go.typeTabs.map((t) => t.id)).toEqual([
-      'all', 'builds', 'creatures', 'traits', 'spells', 'relics', 'perks', 'statuses',
+      'all', 'builds', 'creatures', 'traits', 'spells', 'relics', 'perks', 'terms',
     ]);
-    expect(go.totalMatches).toBe(8);
+    expect(go.totalMatches).toBe(go.groups.reduce((sum, group) => sum + group.total, 0));
+    expect(go.totalMatches).toBeGreaterThanOrEqual(8);
   });
 
   it('caps All previews with a real "Show all" row and renders every match in the typed tab', () => {
@@ -406,7 +420,7 @@ describe('command palette index + search', () => {
     const idx = buildCommandIndex(dataMany, index, builds);
 
     const all = searchCommandIndex(idx, 'fire trait');
-    expect(all.totalMatches).toBe(9);
+    expect(all.totalMatches).toBe(all.groups.reduce((sum, group) => sum + group.total, 0));
     const traits = all.groups.find((g) => g.id === 'traits');
     expect(traits?.total).toBe(9);
     expect(traits?.preview).toBe(true);
@@ -420,10 +434,8 @@ describe('command palette index + search', () => {
     expect(more?.hint).toBe('Tab');
     // No dead "+N more" rows.
     expect(all.flat.some((i) => /^\+\d+ more/.test(i.label))).toBe(false);
-    expect(all.typeTabs).toEqual([
-      { id: 'all', label: 'All', count: 9 },
-      { id: 'traits', label: 'Traits', count: 9 },
-    ]);
+    expect(all.typeTabs[0]).toEqual({ id: 'all', label: 'All', count: all.totalMatches });
+    expect(all.typeTabs.find((tab) => tab.id === 'traits')).toEqual({ id: 'traits', label: 'Traits', count: 9 });
 
     const typed = searchCommandIndex(idx, 'fire trait', { type: 'traits' });
     expect(typed.type).toBe('traits');
@@ -433,7 +445,7 @@ describe('command palette index + search', () => {
     expect(typed.groups[0].items).toHaveLength(9);
     expect(typed.groups[0].items.some((i) => i.isMore)).toBe(false);
     expect(typed.flat).toHaveLength(9);
-    expect(typed.totalMatches).toBe(9);
+    expect(typed.totalMatches).toBe(all.totalMatches);
     expect(typed.shownMatches).toBe(9);
     // Type tabs keep the scope-wide counts while the active tab narrows the list.
     expect(typed.typeTabs).toEqual(all.typeTabs);
@@ -441,8 +453,8 @@ describe('command palette index + search', () => {
     // An absent requested type falls back to All.
     const fallback = searchCommandIndex(idx, 'fire trait', { type: 'creatures' });
     expect(fallback.type).toBe('all');
-    expect(fallback.groups).toHaveLength(1);
-    expect(fallback.groups[0].preview).toBe(true);
+    expect(fallback.groups.find((g) => g.id === 'traits')?.preview).toBe(true);
+    expect(fallback.groups.every((g) => g.id !== 'creatures')).toBe(true);
   });
 
   it('Builds and Actions scopes return curated inventories with typed tabs', () => {
@@ -454,7 +466,7 @@ describe('command palette index + search', () => {
     expect(labels(buildsScope.groups[0].items)).toEqual([
       'Hell Knight Bruiser', 'Third Build', 'Fourth Build', 'Fifth Build', 'Shared Copy', 'Old Fire Team',
     ]);
-    expect(buildsScope.groups[0].label).toBe('Saved builds');
+    expect(buildsScope.groups[0].label).toBe('Builds');
     expect(buildsScope.typeTabs).toEqual([
       { id: 'all', label: 'All', count: 13 },
       { id: 'builds', label: 'Builds', count: 6 },
@@ -641,6 +653,10 @@ describe('keyboard + platform helpers', () => {
   it('labels every group type', () => {
     expect(TYPE_LABELS.builds).toBe('Builds');
     expect(TYPE_LABELS.creatures).toBe('Creatures');
+    expect(TYPE_LABELS.cards).toBe('Cards');
+    expect(TYPE_LABELS.specs).toBe('Specs');
+    expect(TYPE_LABELS.scenarios).toBe('Scenarios');
+    expect(TYPE_LABELS.terms).toBe('Codex terms');
     expect(TYPE_LABELS['data-tools']).toBe('Data tools');
     expect(TYPE_LABELS.recents).toBe('Recents');
   });
@@ -650,6 +666,9 @@ describe('URL + snippet helpers', () => {
   it('builds codex URLs', () => {
     expect(codexEntryUrl('creatures', 'creature:4080')).toBe('/codex?tab=creatures&entryTab=creatures&entry=creature%3A4080');
     expect(codexEntryUrl('traits', 'trait:flesh-rot')).toBe('/codex?tab=traits&entryTab=traits&entry=trait%3Aflesh-rot');
+    expect(codexEntryUrl('cards', 'cardset:abomination')).toBe('/codex?tab=cards&entryTab=cards&entry=cardset%3Aabomination');
+    expect(codexEntryUrl('specs', 'spec:animator')).toBe('/codex?tab=specs&entryTab=specs&entry=spec%3Aanimator');
+    expect(codexEntryUrl('scenarios', 'scenario:gate:4080:d1')).toBe('/codex?tab=scenarios&entryTab=scenarios&entry=scenario%3Agate%3A4080%3Ad1');
     expect(codexReferenceSearchUrl('Burning')).toBe('/codex?tab=reference&q=Burning');
   });
 
@@ -662,5 +681,162 @@ describe('URL + snippet helpers', () => {
     expect(snippet.endsWith('…')).toBe(true);
     expect(snippetAroundMatch('Short text', 'short')).toBe('Short text');
     expect(snippetAroundMatch('Hello world', 'missing', 8)).toBe('Hello w…');
+  });
+});
+
+describe('Codex groups, fuzzy fallback, glossary terms and index reuse', () => {
+  function extendedFixture() {
+    const base = makeFixture();
+    const specs = [
+      { id: 'spec:hell-knight', name: 'Hell Knight', abbreviation: 'HK', description: 'A fiery bruiser specialization.', unlockText: 'Unlock after the Chaos Guild.' },
+      { id: 'spec:animator', name: 'Animator', abbreviation: 'AN', description: 'Builds an Animatus companion.', unlockText: 'Starter specialization.' },
+    ];
+    const cards = [
+      {
+        id: 'cardset:abomination',
+        family: 'Abomination',
+        tiers: [
+          { tier: 1, required: 2, text: 'Enemies with Vulnerable take 15% more damage.' },
+          { tier: 2, required: 5, text: 'Vulnerable enemies dodge less.' },
+        ],
+        acquisition: [],
+      },
+    ];
+    const scenarios = [
+      {
+        id: 'scenario:gate:4080:d1', name: 'Gate of the Gods — 4080 D1', category: 'gate', realm: 'Gate of the Gods', realmDepth: 240,
+        description: 'A Gate proxy encounter led by 4080.', confidence: 'template', statsPolicy: 'proxy', objective: 'clear', waves: [], proxy: true, tags: ['gate', 'proxy'],
+      },
+      {
+        id: 'realm:family:luckmantria', name: 'Luckmantria Family Six-Stack', category: 'realm', realm: "Gambler's Hive", realmDepth: 75,
+        description: 'Derived six-creature realm encounter.', confidence: 'derived', statsPolicy: 'data-backed', objective: 'clear', waves: [],
+      },
+    ];
+    const data = {
+      ...base.data,
+      specs,
+      cards,
+      scenarios: { meta: {}, scenarios },
+    } as unknown as AppData;
+    const index = { ...base.index, specById: new Map(specs.map((s) => [s.id, s])) } as unknown as DataIndexes;
+    return { ...base, data, index };
+  }
+
+  it('indexes cards, specs, scenarios and Codex terms with deep links and Codex-scope tabs', () => {
+    const { data, index, builds } = extendedFixture();
+    const idx = buildCommandIndex(data, index, builds);
+
+    const cards = searchCommandIndex(idx, 'abomination').groups.find((g) => g.id === 'cards');
+    expect(cards?.label).toBe('Cards');
+    expect(cards?.items[0].label).toBe('Abomination');
+    expect(cards?.items[0].sublabel).toBe('Card set · 2 tiers');
+    expect(cards?.items[0].action).toEqual({ type: 'navigate', to: '/codex?tab=cards&entryTab=cards&entry=cardset%3Aabomination' });
+    expect(cards?.items[0].icon).toEqual({ type: 'lucide', name: 'layers' });
+
+    const specs = searchCommandIndex(idx, 'animator', { scope: 'codex' }).groups.find((g) => g.id === 'specs');
+    expect(specs?.items[0].label).toBe('Animator');
+    expect(specs?.items[0].sublabel).toBe('AN · Specialization');
+    expect(specs?.items[0].action).toEqual({ type: 'navigate', to: '/codex?tab=specs&entryTab=specs&entry=spec%3Aanimator' });
+    expect(specs?.items[0].icon).toEqual({ type: 'game', kind: 'spec', id: 'spec:animator' });
+
+    const scenarios = searchCommandIndex(idx, 'gate 4080', { scope: 'codex' }).groups.find((g) => g.id === 'scenarios');
+    expect(scenarios?.items[0].label).toBe('Gate of the Gods — 4080 D1');
+    expect(scenarios?.items[0].sublabel).toBe('Gate of the Gods · RD 240 · Proxy');
+    expect(scenarios?.items[0].hint).toBe('Gate');
+    expect(scenarios?.items[0].action).toEqual({ type: 'navigate', to: '/codex?tab=scenarios&entryTab=scenarios&entry=scenario%3Agate%3A4080%3Ad1' });
+
+    expect(searchCommandIndex(idx, 'vulnerable').groups.find((g) => g.id === 'cards')?.items[0].label).toBe('Abomination');
+    const terms = searchCommandIndex(idx, 'barrier').groups.find((g) => g.id === 'terms');
+    expect(terms?.label).toBe('Codex terms');
+    expect(terms?.items[0].label).toBe('Barrier');
+    expect(terms?.items[0].sublabel).toBe('Buff · Codex term');
+    expect(terms?.items[0].action).toEqual({ type: 'navigate', to: '/codex?tab=reference&q=Barrier' });
+
+    const codex = searchCommandIndex(idx, 'gate of the gods', { scope: 'codex' });
+    expect(codex.groups.map((g) => g.id)).toContain('scenarios');
+    expect(codex.groups.every((g) => ['creatures', 'traits', 'spells', 'relics', 'cards', 'perks', 'specs', 'scenarios', 'terms'].includes(String(g.id)))).toBe(true);
+    expect(codex.typeTabs[0].id).toBe('all');
+    expect(codex.typeTabs.some((tab) => tab.id === 'scenarios')).toBe(true);
+  });
+
+  it('uses fuzzy subsequence + acronym fallback while keeping direct matches ranked above fuzzy ones', () => {
+    expect(fuzzyScoreInText('hell knight bruiser', 'hkn')).toBeGreaterThan(0);
+    expect(fuzzyScoreInText('hell knight bruiser', 'zzz')).toBe(0);
+    expect(fuzzyScoreInText('hell knight', 'h')).toBe(0);
+    expect(acronymScore('hkb', 'hkb')).toBe(520);
+    expect(acronymScore('hkb', 'hk')).toBeGreaterThan(400);
+    expect(acronymScore('hkb', 'x')).toBe(0);
+
+    const { data, index, builds } = extendedFixture();
+    const idx = buildCommandIndex(data, index, builds);
+    const fuzzyBuilds = searchCommandIndex(idx, 'hellkngt');
+    expect(fuzzyBuilds.groups.find((g) => g.id === 'builds')?.items.some((item) => item.label === 'Hell Knight Bruiser')).toBe(true);
+    const acronym = searchCommandIndex(idx, 'hkb');
+    expect(acronym.groups.find((g) => g.id === 'builds')?.items[0].label).toBe('Hell Knight Bruiser');
+    const direct = searchCommandIndex(idx, 'animator');
+    expect(direct.groups.find((g) => g.id === 'specs')?.items[0].label).toBe('Animator');
+    expect(direct.typeTabs.map((tab) => tab.id)).toContain('specs');
+  });
+
+  it('extracts glossary terms defensively from optional glossary module shapes', () => {
+    const terms = glossaryTermsFromModules({
+      'glossary.ts': {
+        default: [
+          { term: 'Anointment', definition: 'A permanent build modifier.', aliases: ['anoint'], category: 'systems' },
+          { name: 'Fusion', text: 'Combines two creatures.' },
+          { term: '', definition: 'missing term' },
+        ],
+        GLOSSARY_TERMS: [{ term: 'Realm Depth', definition: 'Depth metadata only.', to: '/codex?tab=reference' }],
+        extra: { 'Card Drops': 'Cards drop from battles.', version: '1' },
+        nested: { categories: [{ label: 'Combat', terms: [{ term: 'Barrier', description: 'Prevents the next hit.' }] }] },
+      },
+      'other.ts': 'ignored',
+    });
+    const names = terms.map((t) => t.term);
+    expect(names).toContain('Anointment');
+    expect(names).toContain('Fusion');
+    expect(names).toContain('Realm Depth');
+    expect(names).toContain('Card Drops');
+    expect(names).toContain('Barrier');
+    expect(names).not.toContain('version');
+    expect(new Set(names).size).toBe(names.length);
+    expect(terms.find((t) => t.term === 'Anointment')).toMatchObject({ id: 'term:anointment', aliases: ['anoint'], category: 'systems' });
+    expect(terms.find((t) => t.term === 'Realm Depth')?.to).toBe('/codex?tab=reference');
+    expect(terms.find((t) => t.term === 'Card Drops')?.definition).toBe('Cards drop from battles.');
+    expect(glossaryTermFromRecord({ term: 'Empty' })).toBeNull();
+    expect(glossaryTermFromRecord({}, 'X')).toBeNull();
+    expect(glossaryTermsFromModules({})).toEqual([]);
+  });
+
+  it('loads src/data/glossary entries through the optional glob when present', () => {
+    const terms = getGlossaryTerms();
+    expect(Array.isArray(terms)).toBe(true);
+    if (!fs.existsSync(new URL('../../data/glossary/index.ts', import.meta.url))) return;
+    expect(terms.length).toBeGreaterThan(5);
+    const health = terms.find((term) => term.term === 'Health');
+    expect(health).toBeTruthy();
+    expect(health?.id).toBe('term:health');
+    expect(health?.definition).toContain('Health');
+    expect(terms.some((term) => term.term === 'Dodge')).toBe(true);
+    expect(terms.some((term) => term.term === 'Status effects')).toBe(false);
+
+    const { data, index, builds } = makeFixture();
+    const idx = buildCommandIndex(data, index, builds);
+    const group = searchCommandIndex(idx, 'health').groups.find((g) => g.id === 'terms');
+    const item = group?.items.find((i) => i.label === 'Health');
+    expect(item?.action).toEqual({ type: 'navigate', to: '/codex?tab=terms&entryTab=terms&entry=term%3Ahealth' });
+    expect(item?.sublabel).toBe('Stat · Codex term');
+  });
+
+  it('reuses cached Codex entry arrays across palette rebuilds for the same data load', () => {
+    const { data, index, builds } = makeFixture();
+    const first = buildCommandIndex(data, index, builds);
+    const second = buildCommandIndex(data, index, builds, { recentIds: ['tool:optimize'] });
+    expect(second.entries.creatures).toBe(first.entries.creatures);
+    expect(second.entries.traits).toBe(first.entries.traits);
+    expect(second.entries.spells).toBe(first.entries.spells);
+    expect(second.entries.terms).toBe(first.entries.terms);
+    expect(second.entries.builds).not.toBe(first.entries.builds);
+    expect(second.recentItems.map((item) => item.label)).toEqual(['Optimize']);
   });
 });

@@ -1,4 +1,13 @@
-# Siralim Atlas — owner console (LOCAL ONLY)
+# Siralim Atlas — owner console (LOCAL ONLY, offline fallback)
+
+> **Primary flow (v4.2+): use the in-app Owner page on the live site — `#/owner`,
+> linked from the site footer next to Changelog.** It talks directly to the `iru-api`
+> admin API from the browser (token entered once on the owner's browser) and
+> **Approve & publish** writes the published build live with automatic cache
+> invalidation — no terminal, local server, git commit, push or deploy step.
+> This local Node console remains available as an offline/fallback tool for the
+> pipeline scripts described below; its approval step still creates a local commit
+> and is not required for publishing.
 
 A PC-only review console for the owner. It wraps the live `iru-api` admin API
 (`https://iru-api.iru-api.workers.dev`) and the existing publish pipeline behind

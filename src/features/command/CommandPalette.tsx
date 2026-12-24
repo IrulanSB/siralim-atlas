@@ -3,8 +3,8 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity, BarChart3, BookOpen, Clock, Command, Compass, Database, Download, FileText, FlaskConical,
-  Gem, GraduationCap, Hammer, HardDrive, History, Keyboard, Lightbulb, Library, PawPrint, Plus, RefreshCw,
-  Scale, Search, Send, Settings, Share2, Shield, SlidersHorizontal, Sparkles, Star, Upload, Wand2, Wrench, X,
+  Gem, GraduationCap, Hammer, HardDrive, History, Keyboard, Layers, Lightbulb, Library, PawPrint, Plus, RefreshCw,
+  Scale, Search, Send, Settings, Share2, Shield, SlidersHorizontal, Sparkles, Star, Swords, Upload, Wand2, Wrench, X,
   type LucideIcon,
 } from 'lucide-react';
 import type { Build } from '../../lib/types';
@@ -59,6 +59,8 @@ const LUCIDE_ICONS: Record<LucideIconName, LucideIcon> = {
   'hard-drive': HardDrive,
   chart: BarChart3,
   star: Star,
+  layers: Layers,
+  swords: Swords,
 };
 
 function PaletteGlyph({ icon, size = 15 }: { icon: PaletteIcon; size?: number }) {
@@ -92,9 +94,9 @@ function parseBuildId(pathname: string): string | null {
 function scopePlaceholder(scope: PaletteScope): string {
   switch (scope) {
     case 'builds': return 'Search saved builds…';
-    case 'codex': return 'Search creatures, traits, spells, relics, perks, statuses…';
+    case 'codex': return 'Search creatures, traits, spells, relics, cards, perks, specs, scenarios, terms…';
     case 'actions': return 'Search actions and build tools…';
-    default: return 'Search pages, builds, settings, and Codex…';
+    default: return 'Search pages, builds, Codex entries, terms, settings…';
   }
 }
 
@@ -565,7 +567,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                   aria-controls={listboxId}
                   aria-activedescendant={effectiveActive >= 0 ? `${optionPrefix}-${effectiveActive}` : undefined}
                   aria-autocomplete="list"
-                  aria-label="Search pages, builds, settings, and Codex"
+                  aria-label="Search builds, Codex entries and terms, pages, and actions"
                   placeholder={inputPlaceholder}
                   value={query}
                   onChange={(e) => {
@@ -658,7 +660,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                 ) : scope === 'codex' && !hasQuery ? (
                   <div className="cmdk-empty" role="status">
                     <div className="cmdk-empty-title">Search the Codex</div>
-                    <div className="cmdk-empty-line">Creatures, traits, spells, relics, perks, and statuses.</div>
+                    <div className="cmdk-empty-line">Creatures, traits, spells, relics, cards, perks, specs, scenarios, and Codex terms.</div>
                   </div>
                 ) : (
                   <div className="cmdk-empty" role="status">
@@ -700,11 +702,13 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
                 <span className="cmdk-sep" aria-hidden="true">·</span>
                 <span className="cmdk-hint"><Kbd>Tab</Kbd> type</span>
                 <span className="cmdk-sep" aria-hidden="true">·</span>
+                <span className="cmdk-hint"><Kbd>Alt</Kbd>+<Kbd>←</Kbd><Kbd>→</Kbd> scope</span>
+                <span className="cmdk-sep" aria-hidden="true">·</span>
                 <span className="cmdk-hint"><Kbd>↵</Kbd> open</span>
                 <span className="cmdk-sep" aria-hidden="true">·</span>
                 <span className="cmdk-hint"><Kbd>esc</Kbd> close</span>
               </span>
-              <span className="cmdk-foot-meta">
+              <span className="cmdk-foot-meta" role="status" aria-live="polite">
                 {hasQuery ? `${totalMatches} result${totalMatches === 1 ? '' : 's'}` : 'Siralim Atlas'}
               </span>
             </div>

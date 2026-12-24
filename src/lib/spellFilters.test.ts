@@ -46,7 +46,8 @@ describe('spell filter definitions', () => {
     expect(SPELL_FACET_GROUPS.map((g) => g.id)).toEqual(['role', 'targeting', 'coverage', 'source', 'charges', 'other']);
     expect(SPELL_COVERAGE_OPTIONS.map((o) => o.id)).toEqual(['exact', 'approx', 'unmodeled']);
     expect(SPELL_SORT_OPTIONS.map((o) => o.id)).toEqual([
-      'recommended', 'name-asc', 'damage-desc', 'charges-desc', 'charges-asc', 'name-desc', 'new-desc',
+      'recommended', 'name-asc', 'name-desc', 'damage-desc', 'damage-asc',
+      'charges-desc', 'charges-asc', 'new-desc', 'new-asc',
     ]);
   });
 
@@ -130,11 +131,29 @@ describe('spell sort metrics', () => {
     expect(sortedNullAsc[sortedNullAsc.length - 1].id).toBe('test:null');
   });
 
-  it('puts new 2.0 spells first when requested', () => {
+  it('puts new 2.0 spells first when requested (and last in reverse)', () => {
     const newSpell = spells.find((s) => s.isNew2_0);
     expect(newSpell).toBeTruthy();
     const ordered = sortSpells([byName('Fireball'), newSpell!], 'new-desc');
     expect(ordered[0].id).toBe(newSpell!.id);
+    const reversed = sortSpells([newSpell!, byName('Fireball')], 'new-asc');
+    expect(reversed[reversed.length - 1].id).toBe(newSpell!.id);
+  });
+
+  it('sorts damage tier in both directions, maps legacy ids and handles unknown ids', () => {
+    const descTiers = sortSpells(sample(), 'damage-desc').map((s) => spellFacts(s).damageTier);
+    expect(descTiers).toEqual([...descTiers].sort((a, b) => b - a));
+    const ascSpells = sortSpells(sample(), 'damage-asc');
+    const ascTiers = ascSpells.map((s) => spellFacts(s).damageTier);
+    expect(ascTiers).toEqual([...ascTiers].sort((a, b) => a - b));
+    expect(ascTiers[0]).toBe(0); // non-damage spells lead ascending
+    // Legacy ids map to the matching current id; unknown ids fall back to name asc.
+    expect(sortSpells(sample(), 'name' as SpellSortId).map((s) => s.name))
+      .toEqual(sortSpells(sample(), 'name-asc').map((s) => s.name));
+    expect(sortSpells(sample(), 'damage' as SpellSortId).map((s) => s.id))
+      .toEqual(sortSpells(sample(), 'damage-desc').map((s) => s.id));
+    expect(sortSpells(sample(), 'totally-unknown' as SpellSortId).map((s) => s.name))
+      .toEqual(sortSpells(sample(), 'name-asc').map((s) => s.name));
   });
 
   it('compares recommended order and exact-over-approx score ties', () => {

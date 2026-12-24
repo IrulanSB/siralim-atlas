@@ -62,7 +62,7 @@ export function pctDelta(a: number, b: number): string {
   return `${pct >= 0 ? '+' : ''}${pct.toFixed(Math.abs(pct) >= 100 ? 0 : 1)}%`;
 }
 
-/** Candidates not dominated on dummy damage/TTK/Speed and enemy survival/control/reliability. */
+/** Candidates not dominated on dummy damage/TTK/Speed and enemy expected + worst-case survival/control/reliability. */
 export function paretoSet(rows: OptimizerCandidateResultV2[]): Set<OptimizerCandidateResultV2> {
   const out = new Set<OptimizerCandidateResultV2>();
   for (const r of rows) {
@@ -79,6 +79,12 @@ export function paretoSet(rows: OptimizerCandidateResultV2[]): Set<OptimizerCand
       cmp(a.dummy.metrics.expectedDamage, b.dummy.metrics.expectedDamage);
       cmp(-(a.dummy.metrics.ttkTurns ?? 999), -(b.dummy.metrics.ttkTurns ?? 999));
       cmp(a.enemy.metrics.survivabilityPct, b.enemy.metrics.survivabilityPct);
+      const aw = a.enemy.metrics.worstSurvivabilityPct;
+      const bw = b.enemy.metrics.worstSurvivabilityPct;
+      if (aw != null && bw != null) cmp(aw, bw);
+      const ad = a.enemy.metrics.worstDeaths;
+      const bd = b.enemy.metrics.worstDeaths;
+      if (ad != null && bd != null) cmp(-ad, -bd);
       cmp(a.enemy.metrics.controlQuality, b.enemy.metrics.controlQuality);
       cmp(a.enemy.metrics.consistencyPct, b.enemy.metrics.consistencyPct);
       cmp(a.dummy.metrics.speedScore, b.dummy.metrics.speedScore);

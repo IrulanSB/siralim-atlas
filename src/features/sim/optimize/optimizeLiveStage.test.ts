@@ -26,6 +26,7 @@ import {
   variantReadout,
   type OptimizeLiveStageProps,
 } from './OptimizeLiveStage';
+import { encodeCandidatePoolMode } from '../../../lib/sim/candidatePools';
 
 /* -------------------------------------------------------------------------- */
 /* helpers                                                                     */
@@ -329,6 +330,21 @@ describe('resolvePoolInfo (asset selection semantics)', () => {
     expect(resolvePoolInfo({ candidateMode: 'theme:poison' })).toMatchObject({ isBurning: false, label: 'Poison theme' });
     expect(resolvePoolInfo({ candidateMode: 'all' }, '', 'Special pool')).toMatchObject({ isBurning: false, label: 'Special pool' });
     expect(resolvePoolInfo(null).isBurning).toBe(false);
+  });
+
+  it('derives readable labels for encoded multi-pool selections and filters', () => {
+    const multi = encodeCandidatePoolMode({ modes: ['theme:burning', 'theme:poison'] });
+    expect(multi.startsWith('multi:')).toBe(true);
+    const info = resolvePoolInfo({ candidateMode: multi });
+    expect(info.isBurning).toBe(false);
+    expect(info.label).toBe('Burning theme + Poison theme');
+    const filtered = encodeCandidatePoolMode({ modes: ['theme:minions'], classes: ['Sorcery'], families: ['Efreet'], origins: ['guild'] });
+    const filteredInfo = resolvePoolInfo({ candidateMode: filtered });
+    expect(filteredInfo.label).toContain('Sorcery class only');
+    expect(filteredInfo.label).toContain('Efreet family only');
+    expect(filteredInfo.label).toContain('guild origin only');
+    // Stored job poolLabel still wins over the derived label.
+    expect(resolvePoolInfo({ candidateMode: multi }, '', 'Saved pool label').label).toBe('Saved pool label');
   });
 
   it('covers all 27 real Burning-theme creatures with real sprites or monogram fallbacks', () => {
@@ -707,7 +723,8 @@ describe('OptimizeLiveStage asset + semantic selection', () => {
     expect(checked).toContain('data-verdict="KEPT"');
     expect(checked).toContain('order checked · no swap');
     expect(checked).not.toContain('data-gated="true"');
-    expect(checked).toMatch(/class="ols-mini is-numbered"/);
+    // Party order uses the single party bay (no duplicate mini creature strip).
+    expect(checked).not.toContain('ols-mini');
     expect(checked).toContain('class="ols-party is-order-scan"');
 
     const gated = render(liveProps('Searching party order', 34, { request: cloneRequest({ moves: { order: false } }), variants: undefined }));
@@ -715,7 +732,7 @@ describe('OptimizeLiveStage asset + semantic selection', () => {
     expect(gated).toContain('data-verdict="KEPT"');
     expect(gated).toContain('party order move off');
     expect(gated).toMatch(/data-phase="Searching party order"[^>]*data-gated="true"|data-gated="true"[^>]*data-phase="Searching party order"/);
-    expect(gated).not.toContain('ols-mini is-numbered');
+    expect(gated).not.toContain('ols-mini');
     expect(gated).not.toContain('is-order-scan');
   });
 

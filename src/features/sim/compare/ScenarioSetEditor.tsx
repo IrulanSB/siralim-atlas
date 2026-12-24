@@ -74,6 +74,7 @@ export function ScenarioSetEditor({
               </div>
               <div className="compare-scenario-levels">
                 {pick.actorSummary} · {pick.options.horizon} turn{pick.options.horizon === 1 ? '' : 's'} · {pick.options.gearMode === 'max' ? 'Max gear' : 'Benchmark gear'}
+                {(pick.options.instability ?? 0) > 0 ? ` · Instability ${pick.options.instability} (fusion approx; properties not simulated)` : ''}
               </div>
               {pick.reasons.length > 0 && (
                 <details className="compare-scenario-why">

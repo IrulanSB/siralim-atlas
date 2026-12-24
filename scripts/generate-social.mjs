@@ -16,25 +16,18 @@ const FONT = "'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif";
 const MONO = "'Cascadia Code', 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace";
 
 function emblem(prefix, size = 64) {
+  // Q7-B Rune Compass: dark tile + flat Industrial compass hex crest (matches public/favicon.svg).
   return `
   <svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">
-    <defs>
-      <radialGradient id="${prefix}-bg" cx="35%" cy="25%" r="90%">
-        <stop offset="0" stop-color="#3a3052"/>
-        <stop offset=".55" stop-color="#201a2d"/>
-        <stop offset="1" stop-color="#0d0b12"/>
-      </radialGradient>
-      <radialGradient id="${prefix}-glow" cx="50%" cy="50%" r="50%">
-        <stop offset="0" stop-color="#d7b26a" stop-opacity=".28"/>
-        <stop offset="1" stop-color="#d7b26a" stop-opacity="0"/>
-      </radialGradient>
-    </defs>
-    <rect width="64" height="64" rx="14" fill="url(#${prefix}-bg)"/>
-    <circle cx="32" cy="32" r="30" fill="url(#${prefix}-glow)"/>
-    <rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#c9aa70" stroke-opacity=".55" stroke-width="1.5"/>
-    <path d="M32 8 52 19.5v25L32 56 12 44.5v-25L32 8Z" fill="none" stroke="#d7b26a" stroke-width="1.7"/>
-    <path d="M32 15.5 45.5 23v18L32 48.5 18.5 41V23L32 15.5Z" fill="none" stroke="#c9aa70" stroke-opacity=".45" stroke-width="1"/>
-    <path d="M24.5 42.5c7.4 2 13-1.2 13-7.2 0-6.4-8.8-4.9-10.1-9-.7-2.5 1.1-4.3 4.2-4.3 2.5 0 4.6.8 6.7 2.5M22.5 46.5h19" fill="none" stroke="#f0d08c" stroke-width="2.9" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect width="64" height="64" rx="6" fill="#101310"/>
+    <rect x="1.5" y="1.5" width="61" height="61" rx="4.5" fill="none" stroke="#3a3d2c" stroke-width="2"/>
+    <path d="M32 6 54.5 19v26L32 58 9.5 45V19Z" fill="#1b211c" stroke="#e2c47a" stroke-width="3.2" stroke-linejoin="miter"/>
+    <path d="M32 12.5 48.5 22v20L32 51.5 15.5 42V22Z" fill="none" stroke="#766a3d" stroke-width="1.6"/>
+    <path d="M32 13.5 41 31H23Z" fill="#e2c47a"/>
+    <path d="M32 50.5 23 33H41Z" fill="#c0a25c"/>
+    <path d="M32 25.5 38.5 32 32 38.5 25.5 32Z" fill="#f0e0b8"/>
+    <path d="M32 29.5 34.5 32 32 34.5 29.5 32Z" fill="#101310"/>
+    <path d="M29.4 3.6h5.2v5.2h-5.2zM29.4 55.2h5.2v5.2h-5.2zM3.6 29.4h5.2v5.2H3.6zM55.2 29.4h5.2v5.2h-5.2z" fill="#f0e0b8"/>
   </svg>`;
 }
 
@@ -269,35 +262,27 @@ function socialHtml(width, height) {
 }
 
 function appleIconHtml() {
+  // Full-bleed opaque square (iOS applies its own corner mask): dark tile + Rune Compass crest.
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <style>
-  html, body { margin: 0; padding: 0; width: 180px; height: 180px; overflow: hidden; background: #0c0a11; }
+  html, body { margin: 0; padding: 0; width: 180px; height: 180px; overflow: hidden; background: #101310; }
   svg { display: block; width: 180px; height: 180px; }
 </style>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 64 64" aria-hidden="true">
-    <defs>
-      <radialGradient id="bg" cx="35%" cy="22%" r="95%">
-        <stop offset="0" stop-color="#3d3358"/>
-        <stop offset=".5" stop-color="#241d34"/>
-        <stop offset="1" stop-color="#0c0a11"/>
-      </radialGradient>
-      <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-        <stop offset="0" stop-color="#d7b26a" stop-opacity=".26"/>
-        <stop offset="1" stop-color="#d7b26a" stop-opacity="0"/>
-      </radialGradient>
-    </defs>
-    <rect width="64" height="64" fill="url(#bg)"/>
-    <circle cx="32" cy="32" r="33" fill="url(#glow)"/>
-    <rect x="3.4" y="3.4" width="57.2" height="57.2" rx="12" fill="none" stroke="#c9aa70" stroke-opacity=".34" stroke-width="0.8"/>
-    <g transform="translate(32 32) scale(1.18) translate(-32 -32)">
-      <path d="M32 8 52 19.5v25L32 56 12 44.5v-25L32 8Z" fill="none" stroke="#d7b26a" stroke-width="1.8"/>
-      <path d="M32 15.5 45.5 23v18L32 48.5 18.5 41V23L32 15.5Z" fill="none" stroke="#c9aa70" stroke-opacity=".46" stroke-width="1.05"/>
-      <path d="M24.5 42.5c7.4 2 13-1.2 13-7.2 0-6.4-8.8-4.9-10.1-9-.7-2.5 1.1-4.3 4.2-4.3 2.5 0 4.6.8 6.7 2.5M22.5 46.5h19" fill="none" stroke="#f0d08c" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect width="64" height="64" fill="#101310"/>
+    <g transform="translate(32 32) scale(0.94) translate(-32 -32)">
+      <path d="M32 6 54.5 19v26L32 58 9.5 45V19Z" fill="#1b211c" stroke="#e2c47a" stroke-width="3.2" stroke-linejoin="miter"/>
+      <path d="M32 12.5 48.5 22v20L32 51.5 15.5 42V22Z" fill="none" stroke="#766a3d" stroke-width="1.6"/>
+      <path d="M32 13.5 41 31H23Z" fill="#e2c47a"/>
+      <path d="M32 50.5 23 33H41Z" fill="#c0a25c"/>
+      <path d="M32 25.5 38.5 32 32 38.5 25.5 32Z" fill="#f0e0b8"/>
+      <path d="M32 29.5 34.5 32 32 34.5 29.5 32Z" fill="#101310"/>
+      <path d="M29.4 3.6h5.2v5.2h-5.2zM29.4 55.2h5.2v5.2h-5.2zM3.6 29.4h5.2v5.2H3.6zM55.2 29.4h5.2v5.2h-5.2z" fill="#f0e0b8"/>
     </g>
   </svg>
 </body>

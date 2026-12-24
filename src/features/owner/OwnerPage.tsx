@@ -1,0 +1,1344 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  AlertTriangle, ArrowLeft, CheckCircle2, Clock3, Eye, EyeOff, ExternalLink, GitMerge, Lock,
+  RefreshCw, ShieldCheck, Trash2, Wrench, XCircle,
+} from 'lucide-react';
+import { useAppData } from '../../lib/data';
+import { getIruApiConfig, invalidateAtlasPendingCache, invalidateAtlasSubmissionCache } from '../../lib/iruApi';
+import { formatDateTime, formatNumber } from '../../lib/format';
+import { CreatureSprite, Modal } from '../../components/ui';
+import {
+  OWNER_QUEUE_TABS, OWNER_REMEMBER_DEFAULT, OWNER_TOKEN_HINT_PATH,
+  buildOwnerApprovePatch, buildOwnerReviewNotePatch, clearStoredOwnerToken, deleteOwnerSubmission,
+  fetchOwnerQueue, fetchOwnerStats, fetchOwnerSubmission, isValidOwnerSubmissionId, mergeOwnerSubmission,
+  normalizeOwnerToken, ownerStatusLabel, ownerTabCount, patchOwnerSubmission, readStoredOwnerToken,
+  rebuildOwnerCache, storeOwnerToken, suggestOwnerSlug,
+  type OwnerAdminCounts, type OwnerApiResult, type OwnerQueueResponse, type OwnerStatsResponse,
+  type OwnerStatusTabKey, type OwnerSubmissionSummary,
+} from './ownerApi';
+import './owner.css';
+
+// ---------------------------------------------------------------------------
+// Small formatting helpers
+// ---------------------------------------------------------------------------
+
+const ERA_LABELS: Record<string, string> = {
+  story: 'Story',
+  'post-story': 'Post-story',
+  gotg: 'Gate of the Gods',
+  guilds: 'Guilds',
+};
+
+const COMMENTARY_FIELDS: readonly { key: string; label: string }[] = [
+  { key: 'turnOrder', label: 'Turn order' },
+  { key: 'macros', label: 'Macros' },
+  { key: 'statPriorities', label: 'Stat priorities' },
+  { key: 'matchups', label: 'Matchups' },
+  { key: 'weakness', label: 'Weaknesses & counters' },
+  { key: 'whenToUse', label: 'When to use' },
+  { key: 'gate', label: 'Acquisition / gate notes' },
+  { key: 'mandatory', label: 'Mandatory pieces' },
+  { key: 'anointNotes', label: 'Anointment notes' },
+  { key: 'relicNotes', label: 'Relic notes' },
+  { key: 'changelog', label: 'Revision notes' },
+];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function str(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function firstString(...values: unknown[]): string {
+  for (const value of values) {
+    const text = str(value);
+    if (text) return text;
+  }
+  return '';
+}
+
+function intOrZero(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : 0;
+}
+
+function signed(value: number): string {
+  return value > 0 ? `+${value}` : String(value);
+}
+
+function relativeTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '—';
+  const diff = Math.max(0, Date.now() - ms);
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+function statusTone(status: string, held?: boolean): 'gold' | 'green' | 'amber' | 'red' | 'neutral' {
+  if (held) return 'red';
+  switch (status) {
+    case 'approved': return 'green';
+    case 'needs_changes': return 'amber';
+    case 'declined': return 'red';
+    case 'in_review':
+    case 'pending': return 'gold';
+    default: return 'neutral';
+  }
+}
+
+function submissionTitle(sub: OwnerSubmissionSummary | null | undefined): string {
+  if (!sub) return '(untitled)';
+  const meta = isRecord(sub.meta) ? sub.meta : {};
+  return firstString(sub.title, meta.title, sub.preview?.title, sub.preview?.name) || '(untitled)';
+}
+
+function submissionCredit(sub: OwnerSubmissionSummary | null | undefined): string {
+  if (!sub) return 'Unknown submitter';
+  const meta = isRecord(sub.meta) ? sub.meta : {};
+  return firstString(sub.credit, meta.credit, sub.preview?.credit, sub.preview?.author) || 'Unknown submitter';
+}
+
+function submissionEra(sub: OwnerSubmissionSummary | null | undefined): string {
+  if (!sub) return '';
+  const meta = isRecord(sub.meta) ? sub.meta : {};
+  const raw = firstString(sub.era, meta.era, meta.stage, sub.preview?.stage);
+  return raw ? (ERA_LABELS[raw] ?? raw) : '';
+}
+
+function submissionRd(sub: OwnerSubmissionSummary | null | undefined): number | null {
+  if (!sub) return null;
+  const meta = isRecord(sub.meta) ? sub.meta : {};
+  const candidates = [meta.realmDepth, meta.rd, sub.preview?.testedRd, sub.preview?.rd];
+  for (const value of candidates) {
+    if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
+    if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) return Math.trunc(Number(value));
+  }
+  return null;
+}
+
+function voteSummaryText(sub: OwnerSubmissionSummary): string {
+  const votes = sub.votes;
+  if (!votes) return 'No vote data';
+  const up = intOrZero(votes.up);
+  const down = intOrZero(votes.down);
+  const net = typeof votes.net === 'number' && Number.isFinite(votes.net) ? votes.net : up - down;
+  const total = typeof votes.total === 'number' && Number.isFinite(votes.total) ? votes.total : up + down;
+  return `▲ ${up} · ▼ ${down} · net ${signed(net)} · total ${total}`;
+}
+
+function reactionChipsText(sub: OwnerSubmissionSummary): string {
+  const votes = sub.votes;
+  if (!votes) return '';
+  const entries: [string, unknown][] = [
+    ['❤', votes.heart], ['😄', votes.laugh], ['🎉', votes.hooray], ['😕', votes.confused],
+    ['🚀', votes.rocket], ['👀', votes.eyes],
+  ];
+  return entries
+    .filter(([, value]) => intOrZero(value) > 0)
+    .map(([emoji, value]) => `${emoji} ${intOrZero(value)}`)
+    .join(' · ');
+}
+
+function Pill({ tone, children }: { tone: string; children: ReactNode }) {
+  return <span className={`owner-pill is-${tone}`}>{children}</span>;
+}
+
+// ---------------------------------------------------------------------------
+// Confirm modal state
+// ---------------------------------------------------------------------------
+
+interface ConfirmRequest {
+  title: string;
+  lines: string[];
+  confirmLabel: string;
+  danger?: boolean;
+  run: () => Promise<void>;
+}
+
+interface NoticeState {
+  text: string;
+  href?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Page
+// ---------------------------------------------------------------------------
+
+export function OwnerPage() {
+  const { index } = useAppData();
+
+  const [apiBase, setApiBase] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [remembered, setRemembered] = useState(false);
+  const [tokenDraft, setTokenDraft] = useState('');
+  const [rememberDraft, setRememberDraft] = useState(OWNER_REMEMBER_DEFAULT);
+  const [showToken, setShowToken] = useState(false);
+  const [unlockBusy, setUnlockBusy] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+
+  const [tab, setTab] = useState<OwnerStatusTabKey>('review');
+  const [queue, setQueue] = useState<OwnerQueueResponse | null>(null);
+  const [stats, setStats] = useState<OwnerStatsResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<OwnerSubmissionSummary | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailNonce, setDetailNonce] = useState(0);
+
+  const [notice, setNotice] = useState<NoticeState | null>(null);
+  const [actionBusy, setActionBusy] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+
+  const [approveTitle, setApproveTitle] = useState('');
+  const [approveSlug, setApproveSlug] = useState('');
+  const [approveNote, setApproveNote] = useState('');
+  const [reviewerName, setReviewerName] = useState('');
+  const [noteText, setNoteText] = useState('');
+  const [mergeTarget, setMergeTarget] = useState('');
+
+  const queueSeq = useRef(0);
+  const detailSeq = useRef(0);
+
+  // Resolve the public API config once, then restore any stored token.
+  useEffect(() => {
+    let cancelled = false;
+    getIruApiConfig()
+      .then((cfg) => {
+        if (cancelled) return;
+        setApiBase(cfg.apiBaseUrl);
+        const stored = readStoredOwnerToken();
+        if (stored) {
+          setToken(stored.token);
+          setRemembered(stored.remember);
+          setRememberDraft(stored.remember);
+        }
+      })
+      .catch(() => { if (!cancelled) setApiBase(''); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const lockConsole = useCallback((message?: string) => {
+    clearStoredOwnerToken();
+    setToken(null);
+    setRemembered(false);
+    setQueue(null);
+    setStats(null);
+    setDetail(null);
+    setSelectedId(null);
+    setDetailError(null);
+    setError(null);
+    setNotice(null);
+    setActionError(null);
+    setActionBusy(null);
+    setConfirm(null);
+    setUnlockError(message ?? null);
+  }, []);
+
+  const loadAll = useCallback(async (
+    activeToken: string,
+    activeTab: OwnerStatusTabKey,
+    activeBase: string | null,
+  ) => {
+    if (!activeBase) return;
+    const seq = ++queueSeq.current;
+    setLoading(true);
+    setError(null);
+    const [statsRes, queueRes] = await Promise.all([
+      fetchOwnerStats(activeBase, activeToken),
+      fetchOwnerQueue(activeBase, activeToken, activeTab, { limit: 100 }),
+    ]);
+    if (seq !== queueSeq.current) return;
+    setLoading(false);
+    if (statsRes.ok) setStats(statsRes.data);
+    if (queueRes.ok) setQueue(queueRes.data);
+    const failure = !queueRes.ok ? queueRes : !statsRes.ok ? statsRes : null;
+    if (failure) {
+      if (failure.status === 401) {
+        lockConsole('Your owner token was not accepted. Enter the admin token again.');
+        return;
+      }
+      setError(failure.message);
+      return;
+    }
+    setError(null);
+  }, [lockConsole]);
+
+  useEffect(() => {
+    if (!apiBase || !token) return;
+    void loadAll(token, tab, apiBase);
+  }, [apiBase, token, tab, loadAll]);
+
+  // Keep a valid queue selection (auto-select first row, clear selection when empty).
+  useEffect(() => {
+    if (!queue) return;
+    const rows = Array.isArray(queue.submissions) ? queue.submissions : [];
+    setSelectedId((prev) => {
+      if (prev && rows.some((row) => row.id === prev)) return prev;
+      return rows.length > 0 ? rows[0].id : null;
+    });
+  }, [queue]);
+
+  // Clear stale detail immediately when the selection changes.
+  useEffect(() => {
+    setDetail((prev) => (prev && prev.id === selectedId ? prev : null));
+  }, [selectedId]);
+
+  // Load the selected submission detail + reset action forms.
+  useEffect(() => {
+    if (!apiBase || !token || !selectedId) {
+      setDetail(null);
+      setDetailLoading(false);
+      setDetailError(null);
+      return;
+    }
+    const seq = ++detailSeq.current;
+    setDetailLoading(true);
+    setDetailError(null);
+    fetchOwnerSubmission(apiBase, token, selectedId)
+      .then((res) => {
+        if (seq !== detailSeq.current) return;
+        setDetailLoading(false);
+        if (res.ok) {
+          const sub = res.data.submission;
+          setDetail(sub);
+          setApproveTitle(submissionTitle(sub));
+          setApproveSlug(str(sub.slug));
+          setApproveNote('');
+          setNoteText('');
+          setMergeTarget('');
+          setActionError(null);
+        } else if (res.status === 401) {
+          lockConsole('Your owner token was not accepted. Enter the admin token again.');
+        } else {
+          setDetail(null);
+          setDetailError(res.message);
+        }
+      })
+      .catch(() => {
+        if (seq !== detailSeq.current) return;
+        setDetailLoading(false);
+        setDetailError('Could not load this submission. Try refreshing.');
+      });
+  }, [apiBase, token, selectedId, detailNonce, lockConsole]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const onUnlock = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (!apiBase || unlockBusy) return;
+    setUnlockError(null);
+    const normalized = normalizeOwnerToken(tokenDraft);
+    if (!normalized) {
+      setUnlockError('Enter the owner admin token (no control characters, up to 512 characters).');
+      return;
+    }
+    setUnlockBusy(true);
+    const check = await fetchOwnerStats(apiBase, normalized);
+    setUnlockBusy(false);
+    if (!check.ok) {
+      setUnlockError(check.message);
+      return;
+    }
+    const stored = storeOwnerToken(normalized, rememberDraft);
+    setRemembered(stored ? rememberDraft : false);
+    setToken(normalized);
+    setTokenDraft('');
+    setUnlockError(null);
+  };
+
+  const counts: Partial<OwnerAdminCounts> | null = queue?.counts ?? stats?.counts ?? null;
+
+  const runMutation = async (
+    label: string,
+    task: () => Promise<OwnerApiResult<unknown>>,
+    onSuccess?: (data: unknown) => void,
+  ) => {
+    if (!token || !apiBase || actionBusy) return;
+    setActionBusy(label);
+    setActionError(null);
+    setNotice(null);
+    const res = await task();
+    if (res.ok) {
+      // Owner mutations change public status lists/details: drop local caches so the
+      // Shared builds / submission pages pick up the new state immediately.
+      invalidateAtlasPendingCache();
+      if (selectedId) invalidateAtlasSubmissionCache(selectedId);
+      onSuccess?.(res.data);
+      await loadAll(token, tab, apiBase);
+      setDetailNonce((n) => n + 1);
+    } else if (res.status === 401) {
+      lockConsole('Your owner token was not accepted. Enter the admin token again.');
+      return;
+    } else {
+      const fieldText = res.fieldErrors
+        ? Object.entries(res.fieldErrors).map(([key, value]) => `${key}: ${value}`).join(' · ')
+        : '';
+      setActionError(fieldText ? `${res.message} (${fieldText})` : res.message);
+    }
+    setActionBusy(null);
+  };
+
+  const onApprove = () => {
+    if (!detail || !token || !apiBase || actionBusy) return;
+    setActionError(null);
+    const originalTitle = submissionTitle(detail);
+    const built = buildOwnerApprovePatch({
+      originalTitle,
+      title: approveTitle,
+      slug: approveSlug,
+      note: approveNote,
+      reviewer: reviewerName,
+    });
+    if (!built.ok) {
+      setActionError(Object.values(built.errors).join(' '));
+      return;
+    }
+    const titlePreview = approveTitle.trim() || originalTitle;
+    const slugLine = approveSlug.trim()
+      ? `Custom slug: ${approveSlug.trim()}`
+      : `Slug is generated automatically (${built.suggestedSlug}).`;
+    const alreadyApproved = detail.status === 'approved';
+    setConfirm({
+      title: alreadyApproved ? 'Save changes & republish?' : 'Approve & publish this build?',
+      lines: [
+        `Publishes “${titlePreview}” to Shared builds immediately.`,
+        slugLine,
+        'Updates the live site right away — no local files, commit or deploy needed.',
+      ],
+      confirmLabel: alreadyApproved ? 'Save & republish' : 'Approve & publish',
+      danger: false,
+      run: () => runMutation(
+        'approve',
+        () => patchOwnerSubmission(apiBase, token, detail.id, built.patch),
+        (data) => {
+          const sub = isRecord(data) && isRecord(data.submission)
+            ? (data.submission as unknown as OwnerSubmissionSummary)
+            : null;
+          const slug = str(sub?.slug);
+          if (slug) invalidateAtlasSubmissionCache(slug);
+          setNotice({
+            text: `Published “${submissionTitle(sub) || titlePreview}” to Shared builds.`,
+            ...(slug ? { href: `#/shared/${encodeURIComponent(slug)}` } : {}),
+          });
+        },
+      ),
+    });
+  };
+
+  const onReviewDecision = (status: 'declined' | 'needs_changes') => {
+    if (!detail || !token || !apiBase || actionBusy) return;
+    setActionError(null);
+    const built = buildOwnerReviewNotePatch(status, { note: noteText, reviewer: reviewerName });
+    if (!built.ok) {
+      setActionError(Object.values(built.errors).join(' '));
+      return;
+    }
+    const title = submissionTitle(detail);
+    const isDecline = status === 'declined';
+    setConfirm({
+      title: isDecline ? 'Decline this submission?' : 'Request changes to this submission?',
+      lines: [
+        `${isDecline ? 'Declines' : 'Marks needs changes for'} “${title}”.`,
+        'The submission leaves the public In review list; the submitter sees your reviewer note on the submission page.',
+        isDecline ? 'You can also Delete the submission separately if you want it removed.' : 'The submitter can revise and submit a new revision.',
+      ],
+      confirmLabel: isDecline ? 'Decline' : 'Request changes',
+      danger: isDecline,
+      run: () => runMutation(
+        status,
+        () => patchOwnerSubmission(apiBase, token, detail.id, built.patch),
+        () => {
+          setNotice({
+            text: isDecline
+              ? `Declined “${title}”. It no longer appears under In review or Approved.`
+              : `Requested changes to “${title}”. It no longer appears under In review.`,
+          });
+        },
+      ),
+    });
+  };
+
+  const onDelete = () => {
+    if (!detail || !token || !apiBase || actionBusy) return;
+    setActionError(null);
+    const title = submissionTitle(detail);
+    setConfirm({
+      title: 'Delete this submission permanently?',
+      lines: [
+        `Deletes “${title}” (${detail.id}) plus its votes and reactions.`,
+        'This cannot be undone. If it was approved, it disappears from Shared builds immediately.',
+      ],
+      confirmLabel: 'Delete permanently',
+      danger: true,
+      run: () => runMutation(
+        'delete',
+        () => deleteOwnerSubmission(apiBase, token, detail.id),
+        () => { setNotice({ text: `Deleted “${title}”.` }); },
+      ),
+    });
+  };
+
+  const onMerge = () => {
+    if (!detail || !token || !apiBase || actionBusy) return;
+    setActionError(null);
+    const target = mergeTarget.trim();
+    if (!target) {
+      setActionError('Enter the target submission id or slug to keep.');
+      return;
+    }
+    if (!isValidOwnerSubmissionId(target)) {
+      setActionError('Target must be a submission id or slug (letters, digits, "_" or "-", max 120 characters).');
+      return;
+    }
+    if (target === detail.id) {
+      setActionError('Target must be a different submission than this one.');
+      return;
+    }
+    const title = submissionTitle(detail);
+    setConfirm({
+      title: 'Merge this duplicate into another submission?',
+      lines: [
+        `Duplicate removed: “${title}” (${detail.id})`,
+        `Kept target: ${target}`,
+        'Votes and reactions are moved to the target and this submission is deleted. This cannot be undone.',
+      ],
+      confirmLabel: 'Merge duplicate',
+      danger: true,
+      run: () => runMutation(
+        'merge',
+        () => mergeOwnerSubmission(apiBase, token, detail.id, target),
+        () => { setNotice({ text: `Merged “${title}” into ${target}.` }); },
+      ),
+    });
+  };
+
+  const onRebuildCache = () => {
+    if (!token || !apiBase || actionBusy) return;
+    setConfirm({
+      title: 'Rebuild the public API cache?',
+      lines: [
+        'Rebuilds the pending + approved list caches on the Worker.',
+        'Submissions, votes and reactions are not modified.',
+      ],
+      confirmLabel: 'Rebuild cache',
+      danger: false,
+      run: () => runMutation(
+        'rebuild-cache',
+        () => rebuildOwnerCache(apiBase, token),
+        (data) => {
+          const info = isRecord(data) ? data : {};
+          const sizes = isRecord(info.sizes) ? info.sizes : {};
+          setNotice({
+            text: `Cache rebuilt (pending ${intOrZero(sizes.pending)}, approved ${intOrZero(sizes.approved)}).`,
+          });
+        },
+      ),
+    });
+  };
+
+  const refreshAll = () => {
+    if (!apiBase || !token) return;
+    void loadAll(token, tab, apiBase);
+    if (selectedId) setDetailNonce((n) => n + 1);
+  };
+
+  const statsCells = useMemo(() => {
+    const c = counts ?? {};
+    const reviewCount = typeof c.review === 'number' ? c.review : intOrZero(c.pending) + intOrZero(c.in_review);
+    return [
+      { label: 'In review', value: counts ? formatNumber(reviewCount) : '—' },
+      { label: 'Pending', value: counts ? formatNumber(intOrZero(c.pending)) : '—' },
+      { label: 'Held', value: counts ? formatNumber(intOrZero(c.held)) : '—' },
+      { label: 'Needs changes', value: counts ? formatNumber(intOrZero(c.needs_changes)) : '—' },
+      { label: 'Approved', value: counts ? formatNumber(intOrZero(c.approved)) : '—' },
+      { label: 'Declined', value: counts ? formatNumber(intOrZero(c.declined)) : '—' },
+      { label: 'Total', value: counts ? formatNumber(intOrZero(c.all)) : '—' },
+      { label: 'Votes', value: stats ? formatNumber(stats.votes ?? 0) : '—' },
+      { label: 'Reactions', value: stats ? formatNumber(stats.reactions ?? 0) : '—' },
+    ];
+  }, [counts, stats]);
+
+  // ---- Config / unlock states ------------------------------------------------
+
+  if (apiBase === null) {
+    return (
+      <div className="owner-page">
+        <div className="page-wrap owner-wrap">
+          <div className="owner-state-card obs-panel" role="status">
+            <Clock3 size={18} aria-hidden="true" />
+            <div>
+              <strong>Opening owner console…</strong>
+              <p>Checking the live API configuration.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!apiBase) {
+    return (
+      <div className="owner-page">
+        <div className="page-wrap owner-wrap">
+          <nav className="owner-crumb" aria-label="Breadcrumb">
+            <Link to="/" className="shared-back-link"><ArrowLeft size={13} aria-hidden="true" /> Back to Atlas</Link>
+          </nav>
+          <section className="obs-panel owner-unlock" role="alert">
+            <span className="owner-unlock-mark" aria-hidden="true"><AlertTriangle size={20} /></span>
+            <h1>Owner console is offline</h1>
+            <p>
+              This site build has no live API URL configured, so submissions cannot be loaded or published here.
+              The Owner console becomes available once the site points at the live iru-api Worker.
+            </p>
+            <Link to="/" className="btn btn-primary">Back to Atlas</Link>
+          </section>
+        </div>
+      </div>
+    );
+  }
+
+  if (!token) {
+    return (
+      <div className="owner-page">
+        <div className="page-wrap owner-wrap">
+          <nav className="owner-crumb" aria-label="Breadcrumb">
+            <Link to="/" className="shared-back-link"><ArrowLeft size={13} aria-hidden="true" /> Back to Atlas</Link>
+          </nav>
+          <section className="obs-panel owner-unlock" aria-labelledby="owner-unlock-title">
+            <span className="owner-unlock-mark" aria-hidden="true"><ShieldCheck size={20} /></span>
+            <div className="eyebrow">Owner access</div>
+            <h1 id="owner-unlock-title">Owner console</h1>
+            <p className="owner-unlock-lede">
+              Review submissions and publish approved builds straight to Shared builds. Enter the admin token once
+              on this browser — it is never part of the site bundle and is sent only to the live API. The token is
+              kept session-only unless you choose to remember it on this browser.
+            </p>
+            <form className="owner-unlock-form" onSubmit={(event) => void onUnlock(event)}>
+              <label className="owner-field" htmlFor="owner-token-input">
+                <span className="owner-field-label">Admin token</span>
+                <span className="owner-token-row">
+                  <input
+                    id="owner-token-input"
+                    className="input"
+                    type={showToken ? 'text' : 'password'}
+                    value={tokenDraft}
+                    onChange={(event) => setTokenDraft(event.target.value)}
+                    autoComplete="current-password"
+                    spellCheck={false}
+                    placeholder="ADMIN_TOKEN"
+                    maxLength={512}
+                    disabled={unlockBusy}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary owner-token-toggle"
+                    onClick={() => setShowToken((value) => !value)}
+                    aria-label={showToken ? 'Hide token' : 'Show token'}
+                  >
+                    {showToken ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                  </button>
+                </span>
+              </label>
+              <label className="owner-check" htmlFor="owner-remember-input">
+                <input
+                  id="owner-remember-input"
+                  type="checkbox"
+                  checked={rememberDraft}
+                  onChange={(event) => setRememberDraft(event.target.checked)}
+                  disabled={unlockBusy}
+                />
+                <span>
+                  Remember on this browser
+                  <span className="owner-dim"> — unchecked by default (session-only); check to save the token in localStorage</span>
+                </span>
+              </label>
+              {unlockError && (
+                <p className="owner-error" role="alert">
+                  <AlertTriangle size={13} aria-hidden="true" /> {unlockError}
+                </p>
+              )}
+              <div className="owner-unlock-actions">
+                <button type="submit" className="btn btn-primary btn-lg" disabled={unlockBusy}>
+                  {unlockBusy ? 'Checking token…' : 'Unlock owner console'}
+                </button>
+                <Link to="/" className="btn btn-ghost">Cancel</Link>
+              </div>
+            </form>
+            <details className="owner-token-help">
+              <summary>Where is the token?</summary>
+              <p>
+                The token is the iru-api <code>ADMIN_TOKEN</code>. On the owner PC it is saved in{' '}
+                <code>{OWNER_TOKEN_HINT_PATH}</code>. Copy it into the field above once; <strong>Lock</strong> clears
+                it from this browser.
+              </p>
+            </details>
+          </section>
+        </div>
+      </div>
+    );
+  }
+
+  // ---- Console render helpers ------------------------------------------------
+
+  const renderParty = (sub: OwnerSubmissionSummary, compact: boolean) => {
+    const build = isRecord(sub.build) ? sub.build : null;
+    const rawParty = build && Array.isArray(build.party) ? build.party.filter(isRecord) : [];
+    const previewParty = Array.isArray(sub.preview?.party) ? sub.preview!.party! : [];
+    const slots: { slot: number; creatureId: string | null; fusionId: string | null }[] = [];
+    if (rawParty.length > 0) {
+      rawParty.slice(0, 6).forEach((slot, i) => {
+        slots.push({
+          slot: i + 1,
+          creatureId: str(slot.creatureId) || null,
+          fusionId: str(slot.fusionId) || null,
+        });
+      });
+    } else if (previewParty.length > 0) {
+      previewParty.slice(0, 6).forEach((slot, i) => {
+        slots.push({
+          slot: i + 1,
+          creatureId: str(slot?.creatureId) || null,
+          fusionId: str(slot?.fusionId) || null,
+        });
+      });
+    }
+    const filled = slots.filter((slot) => slot.creatureId);
+    if (filled.length === 0) return <span className="owner-dim">No party preview</span>;
+    return (
+      <ul className={`owner-party${compact ? ' is-compact' : ''}`}>
+        {filled.map((slot) => {
+          const creature = slot.creatureId ? index.creatureById.get(slot.creatureId) : null;
+          const fusion = slot.fusionId ? index.creatureById.get(slot.fusionId) : null;
+          const name = creature?.name ?? slot.creatureId ?? 'Unknown creature';
+          return (
+            <li key={slot.slot} className="owner-party-slot">
+              <CreatureSprite name={name} sprite={creature?.sprite ?? null} klass={creature?.klass ?? null} size="xs" />
+              <span className="owner-party-name">
+                {name}
+                {fusion ? <span className="owner-dim"> + {fusion.name}</span> : null}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  };
+
+  const renderQueueCard = (sub: OwnerSubmissionSummary) => {
+    const selected = sub.id === selectedId;
+    const title = submissionTitle(sub);
+    const credit = submissionCredit(sub);
+    const era = submissionEra(sub);
+    const rd = submissionRd(sub);
+    const status = str(sub.status) || 'pending';
+    const meta = isRecord(sub.meta) ? sub.meta : {};
+    const summary = firstString(sub.summary, meta.summary, sub.preview?.summary, sub.preview?.description);
+    const specName = firstString(sub.preview?.specName, meta.specName);
+    const reasons = Array.isArray(sub.filterReasonCodes)
+      ? sub.filterReasonCodes.filter((code): code is string => typeof code === 'string' && code.length > 0)
+      : [];
+    const reactions = reactionChipsText(sub);
+    const createdIso = firstString(sub.createdAt, sub.updatedAt);
+    return (
+      <li key={sub.id} className="owner-queue-entry">
+        <button
+          type="button"
+          className={`owner-queue-card${selected ? ' is-selected' : ''}`}
+          onClick={() => setSelectedId(sub.id)}
+          aria-pressed={selected}
+        >
+          <span className="owner-card-top">
+            <span className="owner-card-title">{title}</span>
+            <span className="owner-card-pills">
+              {sub.held ? <Pill tone="red">HELD</Pill> : null}
+              <Pill tone={statusTone(status, sub.held)}>{ownerStatusLabel(status)}</Pill>
+            </span>
+          </span>
+          <span className="owner-card-meta">
+            <span>by {credit}</span>
+            {specName ? <span>{specName}</span> : null}
+            {era ? <span>{era}</span> : null}
+            {rd != null ? <span>RD {rd}</span> : null}
+            {str(sub.slug) ? <span className="owner-mono">{sub.slug}</span> : null}
+            {typeof sub.revisionNumber === 'number' && sub.revisionNumber > 1 ? <span>rev {sub.revisionNumber}</span> : null}
+          </span>
+          {summary ? <span className="owner-card-summary">{summary}</span> : null}
+          <span className="owner-card-party">{renderParty(sub, true)}</span>
+          {reasons.length > 0 ? (
+            <span className="owner-card-reasons">
+              <span className="owner-admin-label">ADMIN · filter</span>
+              {reasons.slice(0, 4).map((code) => <span key={code} className="owner-chip is-reason">{code}</span>)}
+              {reasons.length > 4 ? <span className="owner-chip">+{reasons.length - 4}</span> : null}
+            </span>
+          ) : null}
+          <span className="owner-card-foot">
+            <span className="owner-mono">{voteSummaryText(sub)}</span>
+            {reactions ? <span className="owner-mono owner-dim">{reactions}</span> : null}
+            <span className="owner-card-date">
+              <Clock3 size={11} aria-hidden="true" /> {relativeTime(createdIso)}
+              <span className="sr-only"> — created {formatDateTime(createdIso)}</span>
+            </span>
+          </span>
+        </button>
+      </li>
+    );
+  };
+
+  const currentStatus = detail ? str(detail.status) : '';
+  const isApproved = currentStatus === 'approved';
+  const suggestedSlug = suggestOwnerSlug(approveTitle.trim() || (detail ? submissionTitle(detail) : 'shared-build'));
+
+  const renderDetail = () => {
+    if (!selectedId) {
+      return (
+        <div className="owner-state-card obs-panel" role="status">
+          <ShieldCheck size={18} aria-hidden="true" />
+          <div>
+            <strong>Nothing selected</strong>
+            <p>Choose a submission from the queue to review its details and take action.</p>
+          </div>
+        </div>
+      );
+    }
+    if (detailLoading && !detail) {
+      return (
+        <div className="owner-state-card obs-panel" role="status">
+          <Clock3 size={18} aria-hidden="true" />
+          <div><strong>Loading submission…</strong><p>Fetching admin detail, full build and votes.</p></div>
+        </div>
+      );
+    }
+    if (detailError && !detail) {
+      return (
+        <div className="owner-state-card obs-panel is-error" role="alert">
+          <AlertTriangle size={18} aria-hidden="true" />
+          <div>
+            <strong>Could not load this submission</strong>
+            <p>{detailError}</p>
+            <div className="owner-state-actions">
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setDetailNonce((n) => n + 1)}>Retry</button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={refreshAll}>Refresh queue</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    if (!detail) {
+      return (
+        <div className="owner-state-card obs-panel" role="status">
+          <ShieldCheck size={18} aria-hidden="true" />
+          <div><strong>Submission unavailable</strong><p>It may have been deleted or merged — refresh the queue.</p></div>
+        </div>
+      );
+    }
+
+    const meta = isRecord(detail.meta) ? detail.meta : {};
+    const build = isRecord(detail.build) ? detail.build : null;
+    const preview = isRecord(detail.preview) ? detail.preview : {};
+    const commentary = isRecord(preview.commentary) ? preview.commentary : {};
+    const title = submissionTitle(detail);
+    const credit = submissionCredit(detail);
+    const era = submissionEra(detail);
+    const rd = submissionRd(detail);
+    const tags = (Array.isArray(meta.tags) ? meta.tags : Array.isArray(preview.tags) ? preview.tags : [])
+      .filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0);
+    const summary = firstString(meta.summary, detail.summary, preview.summary, preview.description);
+    const strategy = firstString(meta.strategy, detail.strategy, preview.strategy);
+    const buildNotes = str(build?.notes);
+    const reasons = Array.isArray(detail.filterReasonCodes)
+      ? detail.filterReasonCodes.filter((code): code is string => typeof code === 'string' && code.length > 0)
+      : [];
+    const specId = str(build?.specializationId);
+    const specName = (specId ? index.specById.get(specId)?.name : '') || firstString(preview.specName, meta.specName);
+    const commentaryRows: { key: string; label: string; text: string }[] = [];
+    for (const field of COMMENTARY_FIELDS) {
+      const direct = str(meta[field.key]);
+      const fromPreview = commentary[field.key];
+      let text = direct;
+      if (!text && typeof fromPreview === 'string') text = fromPreview.trim();
+      if (!text && Array.isArray(fromPreview)) {
+        text = fromPreview.filter((line): line is string => typeof line === 'string' && line.trim().length > 0).join('\n').trim();
+      }
+      if (text) commentaryRows.push({ key: field.key, label: field.label, text });
+    }
+    const warningsRaw = Array.isArray(meta.contentWarnings)
+      ? meta.contentWarnings
+      : Array.isArray(commentary.contentWarnings) ? commentary.contentWarnings : [];
+    const warnings = warningsRaw.filter((line): line is string => typeof line === 'string' && line.trim().length > 0);
+    const reactions = reactionChipsText(detail);
+    const reviewHistory = Array.isArray(detail.revisionHistory) ? detail.revisionHistory : [];
+    const slug = str(detail.slug);
+    const busy = Boolean(actionBusy);
+
+    return (
+      <div className="owner-detail">
+        <section className="obs-panel owner-detail-head" aria-label="Submission header">
+          <div className="owner-detail-title-row">
+            <div>
+              <div className="eyebrow">Submission review</div>
+              <h2 className="owner-detail-title">{title}</h2>
+            </div>
+            <div className="owner-detail-pills">
+              {detail.held ? <Pill tone="red">HELD</Pill> : null}
+              <Pill tone={statusTone(currentStatus, detail.held)}>{ownerStatusLabel(currentStatus)}</Pill>
+              {typeof detail.revisionNumber === 'number' && detail.revisionNumber > 1
+                ? <Pill tone="neutral">rev {detail.revisionNumber}</Pill>
+                : null}
+            </div>
+          </div>
+          <div className="owner-detail-idline owner-mono">
+            id: {detail.id}
+            {slug ? ` · slug: ${slug}` : ' · slug: generated on publish'}
+            {detail.buildHash ? ` · build ${detail.buildHash.slice(0, 16)}…` : ''}
+          </div>
+          <dl className="owner-facts">
+            <div><dt>Author</dt><dd>{credit}</dd></div>
+            <div><dt>Specialization</dt><dd>{specName || 'Any specialization'}</dd></div>
+            <div><dt>Era</dt><dd>{era || '—'}</dd></div>
+            <div><dt>Realm depth</dt><dd>{rd != null ? `RD ${rd}` : '—'}</dd></div>
+            <div><dt>Created</dt><dd>{formatDateTime(detail.createdAt)}</dd></div>
+            <div><dt>Updated</dt><dd>{formatDateTime(detail.updatedAt)}</dd></div>
+            <div><dt>Reviewed</dt><dd>{formatDateTime(detail.reviewedAt)}</dd></div>
+            <div><dt>Approved</dt><dd>{formatDateTime(detail.approvedAt)}</dd></div>
+            {detail.supersedes ? <div><dt>Supersedes</dt><dd className="owner-mono">{detail.supersedes}</dd></div> : null}
+          </dl>
+          {tags.length > 0 ? (
+            <div className="owner-chips">
+              {tags.map((tag) => <span key={tag} className="owner-chip">{tag}</span>)}
+            </div>
+          ) : null}
+          {detail.reviewerNote ? (
+            <div className="owner-reviewer-note">
+              <span className="owner-admin-label">Reviewer note{detail.reviewer ? ` · ${detail.reviewer}` : ''}</span>
+              <p>{detail.reviewerNote}</p>
+            </div>
+          ) : null}
+        </section>
+
+        <section className="obs-panel owner-admin-box" aria-label="Admin-only signals">
+          <div className="owner-section-head">
+            <Pill tone="admin">ADMIN ONLY</Pill>
+            <span className="owner-dim">Not exposed by the public site — admin detail fields only</span>
+          </div>
+          <dl className="owner-facts">
+            <div><dt>Held for review</dt><dd>{detail.held ? 'Yes · held' : 'No'}</dd></div>
+            <div><dt>Filter reason codes</dt><dd>
+              {reasons.length > 0
+                ? <span className="owner-chips">{reasons.map((code) => <span key={code} className="owner-chip is-reason">{code}</span>)}</span>
+                : 'None'}
+            </dd></div>
+            <div><dt>Votes (backend)</dt><dd className="owner-mono">{voteSummaryText(detail)}{reactions ? ` · ${reactions}` : ''}</dd></div>
+            <div><dt>Reviewer</dt><dd>{detail.reviewer || '—'}</dd></div>
+            <div><dt>Stored reviewer note</dt><dd>{detail.reviewerNote || '—'}</dd></div>
+            <div><dt>Build hash</dt><dd className="owner-mono owner-break">{detail.buildHash || '—'}</dd></div>
+          </dl>
+        </section>
+
+        <section className="obs-panel owner-detail-card" aria-label="Public submission fields">
+          <h3>Submission content</h3>
+          <div className="owner-text-blocks">
+            {summary ? <div className="owner-text-block"><span className="owner-block-label">Summary</span><p>{summary}</p></div> : null}
+            {strategy ? <div className="owner-text-block"><span className="owner-block-label">Strategy &amp; game plan</span><p>{strategy}</p></div> : null}
+            {buildNotes ? <div className="owner-text-block"><span className="owner-block-label">Build notes</span><p>{buildNotes}</p></div> : null}
+            {commentaryRows.map((row) => (
+              <div className="owner-text-block" key={row.key}>
+                <span className="owner-block-label">{row.label}</span>
+                <p>{row.text}</p>
+              </div>
+            ))}
+            {warnings.length > 0 ? (
+              <div className="owner-text-block is-warning">
+                <span className="owner-block-label">Content notes</span>
+                {warnings.map((line, i) => <p key={i}>{line}</p>)}
+              </div>
+            ) : null}
+            {!summary && !strategy && !buildNotes && commentaryRows.length === 0 && warnings.length === 0 ? (
+              <p className="owner-dim">This submission has no summary, strategy or extra notes.</p>
+            ) : null}
+          </div>
+          {reviewHistory.length > 0 ? (
+            <div className="owner-history">
+              <span className="owner-block-label">Revision history</span>
+              <ol className="owner-history-list">
+                {reviewHistory.map((entry, i) => {
+                  const rec = isRecord(entry) ? entry : {};
+                  return (
+                    <li key={`${intOrZero(rec.revision)}-${i}`}>
+                      <strong>v{intOrZero(rec.revision) || '?'}</strong>
+                      {str(rec.title) ? ` — ${str(rec.title)}` : ''}
+                      {rec.approvedAt ? ` · ${formatDateTime(String(rec.approvedAt))}` : ''}
+                      {str(rec.submissionId) ? ` · ${str(rec.submissionId)}` : ''}
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          ) : null}
+        </section>
+
+        <section className="obs-panel owner-detail-card" aria-label="Party">
+          <div className="owner-section-head">
+            <h3>Party</h3>
+            {specName ? <span className="owner-dim">Specialization: <strong>{specName}</strong></span> : null}
+          </div>
+          {renderParty(detail, false)}
+        </section>
+
+        <section className="obs-panel owner-actions" aria-label="Owner actions">
+          <div className="owner-section-head">
+            <h2 className="owner-actions-title">Review actions</h2>
+            <span className="owner-dim">Changes go live immediately — no files, commit or deploy.</span>
+          </div>
+          {actionError ? (
+            <p className="owner-error" role="alert"><AlertTriangle size={13} aria-hidden="true" /> {actionError}</p>
+          ) : null}
+          {busy ? (
+            <p className="owner-busy" role="status"><RefreshCw size={13} className="spin" aria-hidden="true" /> Running {actionBusy}… controls are locked until it finishes.</p>
+          ) : null}
+          <label className="owner-field" htmlFor="owner-reviewer-name">
+            <span className="owner-field-label">Reviewer name (optional, used for approve / feedback)</span>
+            <input
+              id="owner-reviewer-name"
+              className="input"
+              type="text"
+              value={reviewerName}
+              onChange={(event) => setReviewerName(event.target.value)}
+              maxLength={80}
+              autoComplete="off"
+              placeholder="Owner"
+              disabled={busy}
+            />
+          </label>
+
+          <div className="owner-action-grid">
+            <section className="owner-action-card owner-action-approve" aria-labelledby="owner-approve-heading">
+              <h3 id="owner-approve-heading">Approve &amp; publish</h3>
+              <p className="owner-action-desc">
+                Publishes straight to Shared builds on the live site. Leave slug blank to generate one from the title;
+                tweak the title if needed before publishing.
+              </p>
+              <div className="owner-field-row">
+                <label className="owner-field" htmlFor="owner-approve-title">
+                  <span className="owner-field-label">Title</span>
+                  <input
+                    id="owner-approve-title"
+                    className="input"
+                    type="text"
+                    value={approveTitle}
+                    onChange={(event) => setApproveTitle(event.target.value)}
+                    maxLength={70}
+                    autoComplete="off"
+                    disabled={busy}
+                  />
+                </label>
+                <label className="owner-field" htmlFor="owner-approve-slug">
+                  <span className="owner-field-label">Slug (optional)</span>
+                  <input
+                    id="owner-approve-slug"
+                    className="input owner-mono"
+                    type="text"
+                    value={approveSlug}
+                    onChange={(event) => setApproveSlug(event.target.value)}
+                    maxLength={80}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={`auto: ${suggestedSlug}`}
+                    disabled={busy}
+                  />
+                </label>
+              </div>
+              <label className="owner-field" htmlFor="owner-approve-note">
+                <span className="owner-field-label">Publish note (optional)</span>
+                <textarea
+                  id="owner-approve-note"
+                  className="input"
+                  rows={2}
+                  value={approveNote}
+                  onChange={(event) => setApproveNote(event.target.value)}
+                  maxLength={1000}
+                  placeholder="Shown on the published build, e.g. Tested at RD 90…"
+                  disabled={busy}
+                />
+              </label>
+              <div className="owner-action-buttons">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onApprove}
+                  disabled={busy}
+                >
+                  <CheckCircle2 size={14} aria-hidden="true" />
+                  {actionBusy === 'approve' ? 'Publishing…' : isApproved ? 'Save changes & republish' : 'Approve & publish'}
+                </button>
+              </div>
+            </section>
+
+            <section className="owner-action-card" aria-labelledby="owner-feedback-heading">
+              <h3 id="owner-feedback-heading">Reviewer feedback</h3>
+              <p className="owner-action-desc">
+                A note is required. Declined and needs-changes submissions leave the public In review list and are
+                shown under their own status with your note.
+              </p>
+              <label className="owner-field" htmlFor="owner-note-text">
+                <span className="owner-field-label">Reviewer note (required)</span>
+                <textarea
+                  id="owner-note-text"
+                  className="input"
+                  rows={3}
+                  value={noteText}
+                  onChange={(event) => setNoteText(event.target.value)}
+                  maxLength={1000}
+                  placeholder="Explain what to change or why this is declined…"
+                  disabled={busy}
+                />
+              </label>
+              <div className="owner-action-buttons">
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={() => onReviewDecision('needs_changes')}
+                  disabled={busy}
+                >
+                  <Wrench size={14} aria-hidden="true" />
+                  {actionBusy === 'needs_changes' ? 'Saving…' : 'Request changes'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => onReviewDecision('declined')}
+                  disabled={busy}
+                >
+                  <XCircle size={14} aria-hidden="true" />
+                  {actionBusy === 'declined' ? 'Declining…' : 'Decline'}
+                </button>
+              </div>
+            </section>
+
+            <section className="owner-action-card owner-action-danger" aria-labelledby="owner-danger-heading">
+              <h3 id="owner-danger-heading">Duplicate &amp; delete</h3>
+              <div className="owner-mini-action">
+                <label className="owner-field" htmlFor="owner-merge-target">
+                  <span className="owner-field-label">Merge this duplicate into (target id or slug to keep)</span>
+                  <input
+                    id="owner-merge-target"
+                    className="input owner-mono"
+                    type="text"
+                    value={mergeTarget}
+                    onChange={(event) => setMergeTarget(event.target.value)}
+                    maxLength={120}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="sub_… or kept-slug"
+                    disabled={busy}
+                  />
+                </label>
+                <button type="button" className="btn btn-secondary" onClick={onMerge} disabled={busy}>
+                  <GitMerge size={14} aria-hidden="true" />
+                  {actionBusy === 'merge' ? 'Merging…' : 'Merge duplicate'}
+                </button>
+                <p className="owner-action-desc">Moves votes and reactions to the target and deletes this submission. Cannot be undone.</p>
+              </div>
+              <div className="owner-mini-action">
+                <button type="button" className="btn btn-danger" onClick={onDelete} disabled={busy}>
+                  <Trash2 size={14} aria-hidden="true" />
+                  {actionBusy === 'delete' ? 'Deleting…' : 'Delete submission'}
+                </button>
+                <p className="owner-action-desc">Permanently removes the submission, its votes and reactions. If approved, it disappears from Shared builds immediately.</p>
+              </div>
+            </section>
+          </div>
+
+          <details className="owner-raw">
+            <summary>Raw admin JSON (full build, meta, extras and evidence)</summary>
+            <pre className="owner-mono">{JSON.stringify(detail, null, 2)}</pre>
+          </details>
+        </section>
+      </div>
+    );
+  };
+
+  const queueRows = queue?.submissions ?? [];
+  const queueMeta = queue
+    ? `${queueRows.length} shown · fetched ${relativeTime(queue.generatedAt)}`
+    : '';
+
+  return (
+    <div className="owner-page">
+      <div className="page-wrap owner-wrap">
+        <nav className="owner-crumb" aria-label="Breadcrumb">
+          <Link to="/" className="shared-back-link"><ArrowLeft size={13} aria-hidden="true" /> Back to Atlas</Link>
+          <Link to="/?tab=shared" className="shared-back-link"><ExternalLink size={12} aria-hidden="true" /> View Shared builds</Link>
+        </nav>
+
+        <header className="owner-header">
+          <div className="owner-header-main">
+            <div className="eyebrow">Owner</div>
+            <h1>Submission review</h1>
+            <p className="owner-header-lede">
+              Approve to publish live. Declined and needs-changes submissions leave In review; every change goes
+              straight to the live API with no local files, commands or deploy step.
+            </p>
+          </div>
+          <div className="owner-header-tools">
+            <span className="owner-status-chip" aria-label={`Live API connected: ${apiBase}`}>
+              <span className="owner-live-dot" aria-hidden="true" />
+              Live API
+            </span>
+            <span
+              className="owner-token-chip"
+              aria-label={remembered ? 'Token saved in localStorage on this browser' : 'Token kept for this browser session only'}
+            >
+              <Lock size={11} aria-hidden="true" /> {remembered ? 'Remembered on this browser' : 'Session only'}
+            </span>
+            <button type="button" className="btn btn-secondary" onClick={refreshAll} disabled={loading}>
+              <RefreshCw size={14} className={loading ? 'spin' : ''} aria-hidden="true" /> Refresh
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={onRebuildCache} disabled={Boolean(actionBusy)}>
+              <Wrench size={14} aria-hidden="true" /> Rebuild cache
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => lockConsole()}>
+              <Lock size={14} aria-hidden="true" /> Lock
+            </button>
+          </div>
+        </header>
+
+        <section className="owner-stats" aria-label="Submission stats">
+          {statsCells.map((cell) => (
+            <div key={cell.label} className="owner-stat">
+              <span className="owner-stat-label">{cell.label}</span>
+              <span className="owner-stat-value">{cell.value}</span>
+            </div>
+          ))}
+        </section>
+
+        {notice ? (
+          <div className="owner-banner is-ok" role="status">
+            <CheckCircle2 size={14} aria-hidden="true" />
+            <span>{notice.text}</span>
+            {notice.href ? (
+              <a className="owner-banner-link" href={notice.href}>
+                Open published page <ExternalLink size={11} aria-hidden="true" />
+              </a>
+            ) : null}
+            <button type="button" className="owner-banner-close" onClick={() => setNotice(null)} aria-label="Dismiss message">×</button>
+          </div>
+        ) : null}
+
+        {error ? (
+          <div className="owner-banner is-error" role="alert">
+            <AlertTriangle size={14} aria-hidden="true" />
+            <span>{error}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={refreshAll}>Retry</button>
+          </div>
+        ) : null}
+
+        <main className="owner-workspace">
+          <section className="owner-queue-pane" aria-labelledby="owner-queue-title">
+            <div className="owner-pane-head">
+              <h2 id="owner-queue-title">Review queue</h2>
+              <span className="owner-dim owner-mono">{queueMeta}</span>
+            </div>
+            <div className="owner-tabs" role="group" aria-label="Filter submissions by status">
+              {OWNER_QUEUE_TABS.map((item) => {
+                const active = tab === item.key;
+                const count = counts ? ownerTabCount(counts, item.key) : null;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`owner-tab${active ? ' is-active' : ''}`}
+                    onClick={() => setTab(item.key)}
+                    aria-pressed={active}
+                  >
+                    {item.label}
+                    <span className="owner-tab-count">{count === null ? '·' : formatNumber(count)}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {loading && !queue ? (
+              <div className="owner-state-card obs-panel" role="status">
+                <Clock3 size={18} aria-hidden="true" />
+                <div><strong>Loading queue…</strong><p>Fetching submissions from the live admin API.</p></div>
+              </div>
+            ) : error && !queue ? (
+              <div className="owner-state-card obs-panel is-error" role="alert">
+                <AlertTriangle size={18} aria-hidden="true" />
+                <div>
+                  <strong>Could not load the queue</strong>
+                  <p>{error}</p>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={refreshAll}>Retry</button>
+                </div>
+              </div>
+            ) : queueRows.length === 0 ? (
+              <div className="owner-state-card obs-panel" role="status">
+                <ShieldCheck size={18} aria-hidden="true" />
+                <div>
+                  <strong>Nothing in this view</strong>
+                  <p>No submissions match this category right now. Try another tab or refresh the queue.</p>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={refreshAll}>Refresh queue</button>
+                </div>
+              </div>
+            ) : (
+              <ul className="owner-queue-list" aria-label="Submissions">
+                {queueRows.map((sub) => renderQueueCard(sub))}
+              </ul>
+            )}
+          </section>
+
+          <section className="owner-detail-pane" aria-label="Submission review">
+            {renderDetail()}
+          </section>
+        </main>
+      </div>
+
+      <Modal
+        open={confirm !== null}
+        onClose={() => { if (!actionBusy) setConfirm(null); }}
+        title={confirm?.title}
+        size="sm"
+        footer={(
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setConfirm(null)} disabled={Boolean(actionBusy)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={`btn ${confirm?.danger ? 'btn-danger' : 'btn-primary'}`}
+              onClick={() => {
+                const request = confirm;
+                if (!request) return;
+                setConfirm(null);
+                void request.run();
+              }}
+              disabled={Boolean(actionBusy)}
+            >
+              {confirm?.confirmLabel || 'Confirm'}
+            </button>
+          </>
+        )}
+      >
+        <div className="owner-confirm-body">
+          {(confirm?.lines ?? []).map((line, i) => <p key={i}>{line}</p>)}
+        </div>
+      </Modal>
+    </div>
+  );
+}

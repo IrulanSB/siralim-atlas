@@ -6,14 +6,21 @@ import {
   ARCHETYPE_DEFS,
   ARCHETYPE_IDS,
   BUILTIN_POOLS,
+  CLASS_NAMES,
+  FAMILY_NAMES,
+  ORIGIN_IDS,
   archetypeCreatureIds,
   archetypeReadiness,
   creatureUnlockRd,
+  encodeCandidatePoolMode,
+  parseCandidatePoolMode,
   resolveCandidatePool,
   themeForMode,
   type ArchetypeId,
   type ArchetypeReadiness,
   type CandidateMode,
+  type CandidatePoolSelection,
+  type OriginId,
   type PoolDef,
 } from '../../lib/sim/candidatePools';
 import {
@@ -31,6 +38,7 @@ import { spellFacts, type SpellFacts } from '../../lib/sim/effectTaxonomy';
 import {
   SPELL_ROLE_LABELS,
   compareSpellFacts,
+  normalizeSpellSortId,
   spellFacetCountsForFacts,
   spellMatchesFacetSelection,
   type SpellFacetSelection,
@@ -162,7 +170,10 @@ function CandidatePoolModalInner({
   initialTab = 'pool',
 }: CandidatePoolModalProps) {
   const { data, index } = useAppData();
-  const mode = normalizePoolMode(rawMode);
+  // v4.2: mode can be a single pool OR an encoded multi-pool selection + class/family/origin filters.
+  const selection = useMemo(() => parseCandidatePoolMode(rawMode), [rawMode]);
+  const mode = encodeCandidatePoolMode(selection);
+  const selectedModes = selection.modes;
   const [tab, setTab] = useState<'pool' | 'constraints' | 'locks'>(initialTab);
   const [poolQuery, setPoolQuery] = useState('');
   const [customQuery, setCustomQuery] = useState('');
@@ -170,7 +181,7 @@ function CandidatePoolModalInner({
   const [constraintQuery, setConstraintQuery] = useState('');
   const [constraintKind, setConstraintKind] = useState<'all' | 'creature' | 'trait' | 'spell' | 'artifact' | 'relic' | 'card' | 'guild' | 'perk' | 'archetype'>('all');
   const [spellSelection, setSpellSelection] = useState<SpellFacetSelection>({});
-  const [spellSort, setSpellSort] = useState<SpellSortId>('name-asc');
+  const [spellSort, setSpellSort] = useState<SpellSortId>(() => normalizeSpellSortId('name-asc'));
   const [resultLimit, setResultLimit] = useState(40);
   const baseId = useId();
 
@@ -241,12 +252,60 @@ function CandidatePoolModalInner({
     [data.creatures],
   );
 
-  const activeEligible = mode === 'custom' ? customEligible : (builtinPoolCounts.get(mode) ?? 0);
-  const activeDef = BUILTIN_POOLS.find((p) => p.id === mode);
-  const activeLabel = mode === 'custom' ? 'Custom pool' : (activeDef?.label ?? String(mode));
-  const activeIsTheme = themeForMode(mode) != null;
-  const activeArchetype = mode.startsWith('theme:') ? (mode.slice('theme:'.length) as ArchetypeId) : null;
+  const activePool = useMemo(() => resolveCandidatePool({
+    data,
+    index,
+    build,
+    mode,
+    customIds: customPoolIds,
+    hardMaxRd,
+    bannedCreatureIds,
+    requiredCreatureIds,
+  }), [data, index, build, mode, customPoolIds, hardMaxRd, bannedCreatureIds, requiredCreatureIds]);
+  const activeEligible = activePool.eligibleCount;
+  const activeDef = selectedModes.length === 1 ? BUILTIN_POOLS.find((p) => p.id === selectedModes[0]) : undefined;
+  const activeLabel = activePool.poolLabel || (selectedModes.length === 1 && selectedModes[0] === 'custom' ? 'Custom pool' : selectedModes.join(' + '));
+  const activeIsTheme = selectedModes.length > 0 && selectedModes.every((m) => themeForMode(m) != null);
+  const activeArchetype = selectedModes.map((m) => (m.startsWith('theme:') ? m.slice('theme:'.length) : null)).find((x): x is ArchetypeId => !!x && (ARCHETYPE_IDS as readonly string[]).includes(x)) ?? null;
   const activeArchetypeReady = activeArchetype ? readinessById.get(activeArchetype) : null;
+  const filtersActive = selection.classes.length > 0 || selection.families.length > 0 || selection.origins.length > 0;
+  const commitSelection = (patch: Partial<CandidatePoolSelection>) => {
+    const next: CandidatePoolSelection = {
+      modes: patch.modes ? patch.modes.map((m) => normalizePoolMode(m)) : selectedModes,
+      classes: patch.classes ?? selection.classes,
+      families: patch.families ?? selection.families,
+      origins: patch.origins ?? selection.origins,
+    };
+    if (next.modes.length === 0) next.modes = ['all'];
+    if (next.modes.includes('custom') && customPoolIds.length === 0) {
+      const ids = buildCreaturePoolIds(build, index);
+      if (ids.length > 0) onChangeCustomPoolIds(ids);
+    }
+    onChangeMode(encodeCandidatePoolMode(next));
+  };
+  const toggleMode = (id: CandidateMode) => {
+    const normalized = normalizePoolMode(id);
+    if (normalized === 'all') {
+      commitSelection({ modes: ['all'] });
+      return;
+    }
+    const had = selectedModes.includes(normalized);
+    const rest = selectedModes.filter((m) => m !== 'all' && m !== normalized);
+    const next = had ? rest : [...rest, normalized];
+    commitSelection({ modes: next.length > 0 ? next : ['all'] });
+  };
+  const toggleClassFilter = (klass: string) => {
+    const next = selection.classes.includes(klass)
+      ? selection.classes.filter((c) => c !== klass)
+      : [...selection.classes, klass];
+    commitSelection({ classes: next });
+  };
+  const toggleOriginFilter = (origin: OriginId) => {
+    const next = selection.origins.includes(origin)
+      ? selection.origins.filter((o) => o !== origin)
+      : [...selection.origins, origin];
+    commitSelection({ origins: next });
+  };
 
   /* ---------------------------------------------------------------------- */
   /* Pool tab                                                                */
@@ -272,13 +331,7 @@ function CandidatePoolModalInner({
     return poolQueryNorm.split(/\s+/).filter(Boolean).every((t) => hay.includes(t));
   }, [poolQueryNorm, customPoolIds.length]);
 
-  const selectMode = (next: CandidateMode) => {
-    if (next === 'custom' && customPoolIds.length === 0) {
-      const ids = buildCreaturePoolIds(build, index);
-      if (ids.length > 0) onChangeCustomPoolIds(ids);
-    }
-    onChangeMode(next);
-  };
+  const selectMode = (next: CandidateMode) => toggleMode(next);
 
   const stattedCreatures = useMemo(
     () => data.creatures.filter((c) => !!c.baseStats).slice().sort((a, b) => a.name.localeCompare(b.name)),
@@ -492,7 +545,7 @@ function CandidatePoolModalInner({
       <div className="cnp-foot-preview">
         <span className="cnp-foot-title">
           {activeLabel} · {activeEligible.toLocaleString('en-US')} eligible
-          {mode === 'custom' ? ` · ${customPoolIds.length} selected` : ''}
+          {selectedModes.includes('custom') ? ` · ${customPoolIds.length} selected` : ''}
         </span>
         <span className="cnp-foot-sub">
           {constraintTotal > 0 ? `${constraintTotal} required/banned item${constraintTotal === 1 ? '' : 's'}` : 'No required/banned items'}
@@ -585,17 +638,62 @@ function CandidatePoolModalInner({
             </div>
             <p className="cnp-note">
               {activeIsTheme
-                ? 'Theme pool: tag-driven from IR + data tags. Trait selection is scoped to this theme (required traits are always allowed).'
-                : 'Trait pool stays global: Artifact Trait and Nether traits are not limited to this creature pool.'}
-              {' '}Counts reflect the hard RD filter and banned creatures; required creatures outside the pool are added by the optimizer.
+                ? 'Theme pools selected: tag-driven from IR + data tags. Trait selection is scoped to these themes (required traits are always allowed).'
+                : 'Multi-select pools combine with OR (any selected pool matches). Trait pool stays global unless every selected pool is a theme.'}
+              {' '}Fine-grained class / family / origin filters apply after pool matching. Counts reflect the hard RD filter, filters and banned creatures; required creatures outside the pool are added by the optimizer.
             </p>
+
+            <div className="cnp-active-filters" role="group" aria-label="Fine-grained pool filters" style={{ flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              <span className="cnp-group-title" style={{ margin: 0 }}>Filters</span>
+              <span className="chip-row" role="group" aria-label="Filter by class">
+                {CLASS_NAMES.map((klass) => (
+                  <button
+                    key={klass}
+                    type="button"
+                    className={`chip${selection.classes.includes(klass) ? ' is-active' : ''}`}
+                    aria-pressed={selection.classes.includes(klass)}
+                    onClick={() => toggleClassFilter(klass)}
+                  >
+                    {klass}
+                  </button>
+                ))}
+              </span>
+              <label className="scn-control" style={{ flex: '0 1 180px' }}>
+                <span>Family filter</span>
+                <select
+                  className="select select-sm"
+                  value={selection.families[0] ?? ''}
+                  onChange={(e) => commitSelection({ families: e.target.value ? [e.target.value] : [] })}
+                  aria-label="Filter pool by family"
+                >
+                  <option value="">All families</option>
+                  {FAMILY_NAMES.map((family) => <option key={family} value={family}>{family}</option>)}
+                </select>
+              </label>
+              <span className="chip-row" role="group" aria-label="Filter by origin">
+                {ORIGIN_IDS.map((origin) => (
+                  <button
+                    key={origin}
+                    type="button"
+                    className={`chip${selection.origins.includes(origin) ? ' is-active' : ''}`}
+                    aria-pressed={selection.origins.includes(origin)}
+                    onClick={() => toggleOriginFilter(origin)}
+                  >
+                    {origin}
+                  </button>
+                ))}
+              </span>
+              {filtersActive && (
+                <button type="button" className="link-btn" onClick={() => commitSelection({ classes: [], families: [], origins: [] })}>Clear filters</button>
+              )}
+            </div>
 
             <section className="cnp-presets" aria-label="Archetype pool presets">
               <h3 className="cnp-group-title">Archetype pools &amp; readiness <span className="cnp-group-count">{ARCHETYPE_IDS.length} tag-driven pools</span></h3>
               <div className="cnp-preset-grid">
                 {ARCHETYPE_DEFS.map((def) => {
                   const ready = readinessById.get(def.id);
-                  const selected = mode === `theme:${def.id}`;
+                  const selected = selectedModes.includes(`theme:${def.id}` as CandidateMode);
                   return (
                     <button
                       key={def.id}
@@ -648,7 +746,7 @@ function CandidatePoolModalInner({
                   <div className="cnp-rows">
                     {defs.map((def) => {
                       const count = builtinPoolCounts.get(def.id) ?? 0;
-                      const selected = mode === def.id;
+                      const selected = selectedModes.includes(def.id);
                       const isArchetype = def.group === 'archetypes';
                       const isTheme = themeForMode(def.id) != null;
                       const ready = def.archetype ? readinessById.get(def.archetype) : null;
@@ -701,16 +799,16 @@ function CandidatePoolModalInner({
                   </h3>
                   <button
                     type="button"
-                    className={`cnp-row${mode === 'custom' ? ' is-selected' : ''}${customEligible === 0 ? ' is-empty' : ''}`}
-                    aria-pressed={mode === 'custom'}
+                    className={`cnp-row${selectedModes.includes('custom') ? ' is-selected' : ''}${customEligible === 0 ? ' is-empty' : ''}`}
+                    aria-pressed={selectedModes.includes('custom')}
                     onClick={() => selectMode('custom')}
                   >
-                    <span className="cnp-radio" aria-hidden="true">{mode === 'custom' && <Check size={12} />}</span>
+                    <span className="cnp-radio" aria-hidden="true">{selectedModes.includes('custom') && <Check size={12} />}</span>
                     <span className="cnp-row-main">
                       <span className="cnp-row-head">
                         <span className="cnp-row-label">Custom pool</span>
                         <span className="cnp-tag">Global trait pool</span>
-                        {mode === 'custom' && <span className="cnp-selected-tag">Selected</span>}
+                        {selectedModes.includes('custom') && <span className="cnp-selected-tag">Selected</span>}
                       </span>
                       <span className="cnp-row-desc">
                         Pick any creatures with base stats from the checklist. Starts from the current build when empty; required creatures are added even if outside the pool.
@@ -722,7 +820,7 @@ function CandidatePoolModalInner({
                     </span>
                   </button>
 
-                  {mode === 'custom' && (
+                  {selectedModes.includes('custom') && (
                     <div className="cnp-custom">
                       <div className="cnp-custom-head">
                         <span className="cnp-custom-count">
@@ -922,7 +1020,7 @@ function CandidatePoolModalInner({
                   onSelectionChange={setSpellSelection}
                   counts={constraintSpellFacetCounts}
                   sort={spellSort}
-                  onSortChange={setSpellSort}
+                  onSortChange={(next) => setSpellSort(normalizeSpellSortId(next))}
                   showQuickRoles
                   quickRoleIds={['damage', 'heal', 'buff', 'debuff', 'control', 'barrier', 'cleanse', 'dispel', 'resurrect']}
                   ariaLabel="Filter required and banned spells"

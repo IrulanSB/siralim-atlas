@@ -771,3 +771,72 @@ export function PrintSeal({
     </span>
   );
 }
+
+/* ==========================================================================
+   13. Functional interaction motion (v4.2)
+   One-shot hooks that visualize a real state change (never ambient/timed FX):
+   - SlotEquip: brass socket settle when an item/creature is placed in a slot
+   - StatTick: directional flat tint when a numeric stat/score changes
+   CSS-only hooks in motion.css (apply to keyed elements, no JS):
+   - .motion-swap-in / .motion-swap-back  item swap or move direction
+   - .motion-sheet-in / .motion-sheet-in-right / .motion-sheet-out  sheet open/close
+   - .motion-active-flash  newly selected row/tab/chip highlight
+   Every one renders its plain final state at mount and with reduced motion.
+   ========================================================================== */
+
+export interface SlotEquipProps {
+  /** Change to replay the one-shot socket highlight (e.g. equipped item id). */
+  playKey?: string | number | null;
+  children: ReactNode;
+  className?: string;
+  /** Wrapper tag; "span" renders inline-block. Default "div". */
+  as?: 'div' | 'span';
+}
+
+export function SlotEquip({ playKey, children, className = '', as: Tag = 'div' }: SlotEquipProps) {
+  const [pulse, setPulse] = useState(0);
+  const prevRef = useRef(playKey);
+  useEffect(() => {
+    if (prevRef.current === playKey) return;
+    prevRef.current = playKey;
+    if (playKey !== undefined && playKey !== null) setPulse((p) => p + 1);
+  }, [playKey]);
+  return (
+    <Tag className={cx('motion-slot-equip-host', Tag === 'span' && 'is-inline', className)}>
+      {pulse > 0 ? <span key={pulse} className="motion-slot-equip-layer" aria-hidden="true" /> : null}
+      {children}
+    </Tag>
+  );
+}
+
+export interface StatTickProps {
+  /** Numeric value; a change replays a directional tick flash. */
+  value: number;
+  /** Optional formatter for display (defaults to String(value)). */
+  format?: (value: number) => string;
+  className?: string;
+  /** Accessible label override; when omitted the number is read as plain text. */
+  label?: string;
+}
+
+export function StatTick({ value, format, className = '', label }: StatTickProps) {
+  const safe = Number.isFinite(value) ? value : 0;
+  const prevRef = useRef(safe);
+  const [tick, setTick] = useState<{ dir: 'up' | 'down'; seq: number; value: number } | null>(null);
+  useEffect(() => {
+    if (safe === prevRef.current) return;
+    const dir: 'up' | 'down' = safe > prevRef.current ? 'up' : 'down';
+    prevRef.current = safe;
+    setTick((prev) => ({ dir, seq: (prev?.seq ?? 0) + 1, value: safe }));
+  }, [safe]);
+  // Drop a stale tick if the value changes again before the effect commits.
+  const dir = tick && tick.value === safe ? tick.dir : undefined;
+  const seq = tick && tick.value === safe ? tick.seq : 0;
+  const text = format ? format(safe) : String(safe);
+  const a11y = label ? { role: 'img' as const, 'aria-label': label } : {};
+  return (
+    <span className={cx('motion-stat-tick', className)} data-dir={dir} {...a11y}>
+      <span key={`${dir ?? 'base'}-${seq}`} className="motion-stat-tick-num">{text}</span>
+    </span>
+  );
+}

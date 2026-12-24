@@ -1550,12 +1550,18 @@ class Battle {
       case 'adjacentAllies':
       case 'adjacentAny': {
         const adjSel = selector as Extract<TargetSelector, { kind: 'adjacentEnemies' | 'adjacentAllies' | 'adjacentAny' }>;
-        const refWho = adjSel.of === 'target' ? (ctx.target ?? base) : adjSel.of === 'spellTarget' ? (ctx.primaryTarget ?? ctx.target ?? base) : base;
+        let refWho = adjSel.of === 'target' ? (ctx.target ?? base) : adjSel.of === 'spellTarget' ? (ctx.primaryTarget ?? ctx.target ?? base) : base;
         const targetSideForAdj = kind === 'adjacentAllies' ? base.side : kind === 'adjacentEnemies' ? this.opposingSide(base.side) : refWho.side;
-        const sideList = this.aliveOnSide(targetSideForAdj).sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
+        // "adjacent enemies" (of self) is relative to the primary enemy target when the source is on
+        // the opposing side; adjacency is computed over all slots (including just-killed targets).
+        if (kind === 'adjacentEnemies' && refWho.side !== targetSideForAdj) {
+          const fallback = ctx.primaryTarget ?? ctx.target ?? null;
+          if (fallback && fallback.side === targetSideForAdj) refWho = fallback;
+        }
+        const sideList = [...this.allOnSide(targetSideForAdj)].sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
         const idx = sideList.indexOf(refWho);
         if (idx >= 0) candidates = [sideList[idx - 1], sideList[idx + 1]].filter((x): x is FighterState => !!x);
-        else candidates = sideList.slice(0, 2);
+        else candidates = this.aliveOnSide(targetSideForAdj).slice(0, 2);
         candidates = this.filterCandidates(candidates, selector);
         break;
       }
@@ -1754,9 +1760,9 @@ class Battle {
     // perStack scaling
     if (amount.perStack && a) {
       const stacks = a.minions.reduce((s, m) => s + m.stacks, 0) || a.traitModels.length || 1;
-      return val * stacks;
+      return Number.isFinite(val * stacks) ? val * stacks : 0;
     }
-    return val;
+    return Number.isFinite(val) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(-Number.MAX_SAFE_INTEGER, val)) : 0;
   }
 
   private addOnceFlagCheck(conditions: EffectCondition[] | undefined, key: string): boolean {
@@ -2052,7 +2058,9 @@ class Battle {
     if (sleepBlock > 0) mods *= Math.max(0, 1 - sleepBlock);
     mods *= (opts.extraMult ?? 1) * (attacker.bonusAttackMult ?? 1);
     mods *= this.targetTakenMult(target, 'attack', attacker, { bypassReduction: opts.additional || opts.bypassReduction });
-    return Math.max(0, Math.round(base * mods));
+    const out = base * mods;
+    if (!Number.isFinite(out)) return 0;
+    return Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.round(out)));
   }
 
   /** Expected-mode chance weighting: control status potency stores the probability (best/worst = 1/0). */
@@ -2392,9 +2400,10 @@ class Battle {
   }
 
   private applyDamage(target: FighterState, amount: number, sourceName: string, kind: ContributionRow['kind'], opts: { attacker?: FighterState | null; action?: string; silent?: boolean; damageKind?: DamageKind; noReflect?: boolean; noLeech?: boolean; depth?: number; cannotKill?: boolean; traceKind?: SimEventKind; statusId?: string; spellName?: string; approx?: boolean; crit?: boolean; control?: SimTraceControl; traceNote?: string; traceActor?: FighterState | null } = {}): number {
-    if (!target.alive || amount <= 0) return 0;
-    let dmg = Math.round(amount);
-    if (dmg <= 0) return 0;
+    if (!target.alive || !Number.isFinite(amount) || amount <= 0) return 0;
+    const safeAmount = Math.min(Number.MAX_SAFE_INTEGER, amount);
+    let dmg = Math.round(safeAmount);
+    if (!Number.isFinite(dmg) || dmg <= 0) return 0;
     const depth = opts.depth ?? 0;
     const damageKind: DamageKind = opts.damageKind ?? (kind === 'attack' ? 'attack' : kind === 'spell' ? 'spell' : 'indirect');
     // One-shot damage prevention / reduction rules stored on the target.
@@ -3451,11 +3460,13 @@ class Battle {
     /** Causal control annotation when targeting was altered by Confusion/Blind. */
     note?: string;
     control?: SimTraceControl;
+    /** True only for real attack actions (manual/extra attacks); triggered damage must not re-fire after_attack. */
+    attackAction?: boolean;
   }): { dealt: number; hpDamage: number; dodged: boolean; crit: boolean; blocked: boolean; finalDamage: number; critBonus: number; attempted: boolean } {
     const { attacker, target, kind } = opts;
     const zero = { dealt: 0, hpDamage: 0, dodged: false, crit: false, blocked: false, finalDamage: 0, critBonus: 0, attempted: false };
     if (!target.alive || !attacker.alive) return zero;
-    let base = opts.baseDamage;
+    let base = Number.isFinite(opts.baseDamage) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, opts.baseDamage)) : 0;
     const probWeight = this.rngMode === 'expected' ? clamp01(opts.weight ?? 1) : 1;
     if (base <= 0 && kind !== 'indirect') return zero;
 
@@ -3586,7 +3597,8 @@ class Battle {
       }
     }
 
-    const weightedDamage = Math.max(0, Math.round(base * probWeight));
+    const weightedRaw = Math.round(base * probWeight);
+    const weightedDamage = Number.isFinite(weightedRaw) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, weightedRaw)) : 0;
     if (weightedDamage <= 0 && probWeight > 0 && base <= 0) {
       // Still counts as action/avoided? no damage event.
       return zero;
@@ -3619,8 +3631,13 @@ class Battle {
       this.emitEvent('after_damage_dealt', { actor: attacker, subject: attacker, target, amount: dealt, damageKind: kind, crit, weight: evW, sourceName: opts.sourceName, outcome: 'damaged' });
       this.emitEvent('after_damage_taken', { actor: attacker, subject: target, target, amount: dealt, damageKind: kind, crit, weight: evW, sourceName: opts.sourceName, outcome: 'damaged' });
       if (kind === 'attack') {
-        this.emitEvent('after_attack_damage', { actor: attacker, subject: attacker, target, amount: dealt, damageKind: kind, crit, weight: evW, sourceName: opts.sourceName, outcome: 'hit' });
-        this.emitEvent('after_attack', { actor: attacker, subject: attacker, target, amount: dealt, damageKind: kind, crit, weight: evW, sourceName: opts.sourceName, outcome: 'hit' });
+        // Only real attack actions fire "after this creature attacks" / "after attack damage".
+        // Triggered attack-kind damage (e.g. Shadow Scythe's 200%-of-damage-dealt splash) must
+        // not re-trigger after_attack, otherwise damageDealt scaling recurses exponentially.
+        if (opts.attackAction === true) {
+          this.emitEvent('after_attack_damage', { actor: attacker, subject: attacker, target, amount: dealt, damageKind: kind, crit, weight: evW, sourceName: opts.sourceName, outcome: 'hit' });
+          this.emitEvent('after_attack', { actor: attacker, subject: attacker, target, amount: dealt, damageKind: kind, crit, weight: evW, sourceName: opts.sourceName, outcome: 'hit' });
+        }
       } else if (kind === 'spell') {
         this.emitEvent('after_spell_damage', { actor: attacker, subject: attacker, target, amount: dealt, damageKind: kind, crit, weight: evW, sourceName: opts.sourceName, outcome: 'hit' });
       }
@@ -3631,8 +3648,8 @@ class Battle {
         this.emitEvent('after_critical', { actor: attacker, subject: attacker, target, amount: dealt, damageKind: kind, crit: true, sourceName: opts.sourceName, outcome: 'crit' });
         this.emitEvent('after_crit_received', { actor: attacker, subject: target, target: attacker, amount: dealt, damageKind: kind, crit: true, sourceName: opts.sourceName, outcome: 'crit' });
       }
-      // Splashing: 50% of attack damage to adjacent enemies.
-      if (kind === 'attack' && this.hasStatus(attacker, 'splashing')) {
+      // Splashing: 50% of attack damage to adjacent enemies (attack actions only).
+      if (kind === 'attack' && opts.attackAction === true && this.hasStatus(attacker, 'splashing')) {
         const st = attacker.statuses.splashing!;
         const str = this.rngMode === 'expected' ? (this.statusStrength(st) || 1) : 1;
         const splashPct = SIM_CONSTANTS.splashingPct * str;
@@ -3809,6 +3826,8 @@ class Battle {
     if (actions.length === 0) return;
     for (const action of actions) {
       if (action.type === 'doNothing') continue;
+      // On-attack/on-cast damage modifiers are applied to the triggering action itself before it resolves.
+      if ((ctx.event?.trigger === 'after_attack' || ctx.event?.trigger === 'after_cast') && this.isTriggeredDamageRuleAction(action)) continue;
       const isRuleAction = action.type === 'modifyRule' || action.type === 'modifyDodge' || action.type === 'modifyCrit';
       let weight = ctx.weight ?? 1;
       if (this.rngMode === 'expected' && action.conditions?.length) weight *= this.conditionChanceWeight(action.conditions, ctx);
@@ -4002,6 +4021,87 @@ class Battle {
     return selector.kind === 'allEnemies' || selector.kind === 'allAllies' || selector.kind === 'allCreatures' || selector.kind === 'adjacentEnemies' || selector.kind === 'adjacentAny' || selector.kind === 'randomAny';
   }
 
+  private isTriggeredDamageRuleAction(action: EffectAction): action is ModifyRuleAction {
+    return action.type === 'modifyRule'
+      && (action.rule === 'damageDealt' || action.rule === 'attackDamage' || action.rule === 'spellDamage' || action.rule === 'indirectDamage');
+  }
+
+  /**
+   * Collect damage-rule modifiers from "when this creature attacks/casts ..." clauses and apply
+   * them to the triggering attack/spell itself. Those clauses describe a modifier on the action
+   * ("it deals 200% more damage"), not a permanent stacking buff; applying them as persistent
+   * rule mutations made damage grow exponentially across turns/casts.
+   */
+  private collectTriggeredDamageRuleMult(
+    owner: FighterState,
+    trigger: 'after_attack' | 'after_cast',
+    baseCtx: ExecCtx,
+    target: FighterState | null,
+    damageKind: DamageKind,
+  ): number {
+    let mult = 1;
+    for (const binding of this.bindingsForTrigger(owner, trigger)) {
+      const clause = binding.clause;
+      const actions = clause.actions.filter((a): a is ModifyRuleAction => this.isTriggeredDamageRuleAction(a)
+        && a.scope !== 'enemies' && a.scope !== 'allCreatures' && a.scope !== 'triggerSubject');
+      if (actions.length === 0) continue;
+      const event: TriggerEvent = {
+        trigger,
+        actor: owner,
+        subject: owner,
+        target,
+        weight: 1,
+        sequence: ++this.eventSeq,
+        ...(baseCtx.spellModel ? { spellModel: baseCtx.spellModel } : {}),
+        ...(baseCtx.gem ? { gem: baseCtx.gem } : {}),
+      };
+      const ctx: ExecCtx = {
+        ...baseCtx,
+        actor: owner,
+        owner,
+        sourceName: binding.sourceName,
+        sourceIR: binding.ir,
+        target,
+        primaryTarget: target,
+        weight: 1,
+        event,
+      };
+      if (!this.evalConditions(clause.conditions, ctx)) continue;
+      let baseWeight = this.conditionChanceWeight(clause.conditions, ctx);
+      if ((clause.chance ?? 1) < 1) {
+        const chance = clause.chance ?? 1;
+        if (this.rngMode === 'expected') baseWeight *= chance;
+        else if (this.procChance(owner.side, chance) <= 0) continue;
+      }
+      if (baseWeight <= 0) continue;
+      for (const action of actions) {
+        let actionWeight = baseWeight;
+        if (action.conditions?.length) {
+          if (!this.evalConditions(action.conditions, ctx)) continue;
+          actionWeight *= this.conditionChanceWeight(action.conditions, ctx);
+        }
+        if (action.chance != null && action.chance < 1) {
+          if (this.rngMode === 'expected') actionWeight *= action.chance;
+          else if (this.procChance(owner.side, action.chance) <= 0) continue;
+        }
+        if (actionWeight <= 0) continue;
+        const bag = createRuleMods();
+        let scaledAction: ModifyRuleAction = action;
+        const mode = action.mode ?? 'flat';
+        const value = action.value ?? 0;
+        if (this.rngMode === 'expected' && actionWeight !== 1) {
+          if (mode === 'percent') scaledAction = { ...action, value: value * actionWeight };
+          else if (mode === 'multiplier') scaledAction = { ...action, mode: 'percent', value: (value - 1) * actionWeight };
+        }
+        applyIRRuleMod(bag, scaledAction);
+        const actionMult = (bag.damageDealtMult ?? 1) * (bag.damageDealtKindMult?.[damageKind] ?? 1);
+        if (Number.isFinite(actionMult)) mult *= actionMult;
+      }
+    }
+    if (!Number.isFinite(mult)) return 1;
+    return Math.max(0, Math.min(1000, mult));
+  }
+
   private executeIRAction(owner: FighterState, binding: IrBindingRuntime | null, ir: EffectIR, action: EffectAction, ctx: ExecCtx): void {
     const depth = ctx.depth ?? 0;
     if (depth > 12) return;
@@ -4043,11 +4143,29 @@ class Battle {
             if (!target.alive && hitTarget === target) break;
             if (!hitTarget.alive) break;
             if (kind === 'attack' && !this.claimActionCounter(owner, 'attacks')) break;
-            const raw = this.irDamageScaling(action, ctx, hitTarget) * mult;
+            const rawScaled = this.irDamageScaling(action, ctx, hitTarget);
+            const rawUnclamped = Number.isFinite(rawScaled) ? rawScaled * mult : 0;
+            const raw = Number.isFinite(rawUnclamped) ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, rawUnclamped)) : 0;
+            const fromDamageDealt = action.amount.scaling === 'damageDealt';
             let base: number;
             let canDodge = action.canDodge;
             let canCrit = action.canCrit;
-            if (kind === 'attack') {
+            if (fromDamageDealt) {
+              // "Deals damage equal to X% of the damage dealt": the scaled amount is already final
+              // damage from the triggering hit, so do not re-apply attack/spell/indirect modifiers
+              // (re-applying them compounded Shadow Scythe/Sweeping Smash-style effects exponentially).
+              base = Math.round(raw);
+              if (kind === 'attack') {
+                canDodge = action.canDodge ?? true;
+                canCrit = action.canCrit ?? true;
+              } else if (kind === 'spell') {
+                canDodge = action.canDodge ?? (hitTarget.rules.spellDodgeRatio > 0);
+                canCrit = action.canCrit ?? SIM_CONSTANTS.critAppliesToSpells;
+              } else {
+                canDodge = false;
+                canCrit = false;
+              }
+            } else if (kind === 'attack') {
               base = this.attackDamage(owner, hitTarget, {
                 attackPower: raw, extraMult: 1, ignoreDefensePct: action.ignoreDefensePct, additional: action.additional,
               });
@@ -4357,6 +4475,15 @@ class Battle {
           }
           return;
         }
+        // Reactive triggered damage modifiers (after damage taken/dealt, after being attacked, ...)
+        // must not mutate persistent rules on every trigger; that caused unbounded stacking across
+        // turns. Attack/cast damage modifiers were already applied for the triggering action.
+        if (action.type === 'modifyRule'
+          && (action.rule === 'damageDealt' || action.rule === 'attackDamage' || action.rule === 'spellDamage'
+            || action.rule === 'indirectDamage' || action.rule === 'damageTaken')
+          && ctx.event
+          && String(ctx.event.trigger).startsWith('after_')
+          && ctx.event.trigger !== 'after_start_of_battle_effects') return;
         const recipients = this.ruleRecipients(owner, action, ctx, target);
         for (const r of recipients) {
           if (!r.alive) continue;
@@ -4437,8 +4564,9 @@ class Battle {
       }
     }
     if (amount.scaling === 'custom') {
-      const base = ctx.event?.amount ?? 0;
-      return base * amount.value;
+      const base = Number.isFinite(ctx.event?.amount ?? 0) ? (ctx.event?.amount ?? 0) : 0;
+      const v = base * amount.value;
+      return Number.isFinite(v) ? v : 0;
     }
     return this.scalingFor(amount, ctx, target);
   }
@@ -4574,8 +4702,9 @@ class Battle {
             this.emitEvent('after_attacked', { actor: owner, subject: target, target: owner, outcome: 'negated', weight: weight * tw.weight });
             continue;
           }
+          const preAttackMult = this.collectTriggeredDamageRuleMult(owner, 'after_attack', ctx, target, 'attack');
           let base = this.attackDamage(owner, target, {
-            extraMult: multiplier * preMult,
+            extraMult: multiplier * preMult * preAttackMult,
             attackPower: undefined,
           });
           const oulalaMult = target.side === owner.side && owner.side === 'enemy'
@@ -4586,7 +4715,7 @@ class Battle {
           const res = this.resolveDamageHit({
             attacker: owner, target, baseDamage: base, kind: 'attack', canDodge, canCrit,
             sourceName: ctx.sourceName, actionName: 'attacks', contributionKind: 'attack',
-            weight: weight * tw.weight, ignoreShelled: true, ctx,
+            weight: weight * tw.weight, ignoreShelled: true, ctx, attackAction: true,
             approx: ctx.approx,
             ...(attackControl ? { note: ctx.controlNote, control: attackControl } : {}),
           });
@@ -5597,8 +5726,15 @@ class Battle {
         this.removeMinionStacks(caster, m.key, m.stacks, caster);
       }
     }
+    const preCastMult = this.collectTriggeredDamageRuleMult(
+      caster,
+      'after_cast',
+      { actor: caster, owner: caster, sourceName: sourceLabel, spellModel: model, gem, weight: 1 },
+      targets[0] ?? null,
+      'spell',
+    );
     const prevSpellMult = caster.bonusSpellDamageMult ?? 1;
-    caster.bonusSpellDamageMult = prevSpellMult * fireImpMult;
+    caster.bonusSpellDamageMult = prevSpellMult * fireImpMult * preCastMult;
 
     const modelIRs = getModelIRs(model);
     const modelHasModeled = modelIRs.some(irHasModeledClauses);
@@ -5981,7 +6117,8 @@ class Battle {
             this.emitEvent('after_attacked', { actor: attacker, subject: branchTarget, target: attacker, outcome: 'negated', weight: br.weight });
             break;
           }
-          let base = this.attackDamage(attacker, branchTarget, { extraMult: preMult });
+          const preAttackMult = this.collectTriggeredDamageRuleMult(attacker, 'after_attack', controlCtx, branchTarget, 'attack');
+          let base = this.attackDamage(attacker, branchTarget, { extraMult: preMult * preAttackMult });
           // Oulala: confused enemies deal 150% more damage to each other with attacks.
           if ((controlCtx.confusedRedirect || this.rngMode === 'expected')
             && attacker.side === branchTarget.side && attacker.side === 'enemy' && opponentHasOulala && this.hasStatus(attacker, 'confused')) {
@@ -5990,7 +6127,7 @@ class Battle {
           const res = this.resolveDamageHit({
             attacker, target: branchTarget, baseDamage: base, kind: 'attack', canDodge: true, canCrit: true,
             sourceName: 'Attack', actionName: attacks > 1 ? `attacks (${a + 1}/${attacks})` : 'attacks',
-            contributionKind: 'attack', weight: br.weight, ignoreShelled: true,
+            contributionKind: 'attack', weight: br.weight, ignoreShelled: true, attackAction: true,
             ctx: { ...controlCtx, confusedRedirect: controlCtx.confusedRedirect },
             ...(br.control ? { note: this.controlNoteFor(br.control), control: br.control } : {}),
           });

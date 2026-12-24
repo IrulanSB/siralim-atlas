@@ -142,49 +142,94 @@ describe('difficulty 0-10 = real Gate of the Gods D1-D10 only', () => {
   });
 });
 
-describe('Realm Instability 0-5 research-backed status', () => {
-  it('normalizes 0-5 and exposes not_modeled metadata with documented qualitative effects only', () => {
+describe('Realm Instability 0-5 partially modeled status', () => {
+  it('normalizes 0-5 and exposes partially_modeled metadata: fusion approx + property count only', () => {
     expect(normalizeInstabilityLevel(-5)).toBe(0);
     expect(normalizeInstabilityLevel(9)).toBe(5);
     expect(normalizeInstabilityLevel('3')).toBe(3);
     const meta = resolveInstabilityMetadata(3);
-    expect(meta.status).toBe('not_modeled');
+    expect(meta.status).toBe('partially_modeled');
     expect(meta.level).toBe(3);
     expect(meta.scale).toMatchObject({ min: 0, max: 5, off: 0 });
     expect(meta.statusLabel).toBe(INSTABILITY_NOT_MODELED_LABEL);
-    expect(meta.appliesToSimulation).toBe(false);
-    expect(meta.modifiers).toEqual([]);
+    expect(meta.appliesToSimulation).toBe(true);
+    expect(meta.fusionChancePct).toBe(45);
+    expect(meta.extraRealmProperties).toBe(6);
+    expect(meta.modifiers.map((m) => m.id)).toEqual(['enemy-fusion-chance', 'realm-properties']);
     expect(meta.rewardEffectsModeled).toBe(false);
     expect(meta.documentedEffects.map((e) => e.id)).toEqual(expect.arrayContaining([
       'cross-realm-spawns', 'more-stronger-realm-properties', 'enemy-fusion-chance', 'greater-rewards', 'gate-key-fragments',
     ]));
-    expect(meta.documentedEffects.every((e) => e.modeled === false && e.magnitudeDocumented === false)).toBe(true);
+    const fusion = meta.documentedEffects.find((e) => e.id === 'enemy-fusion-chance')!;
+    expect(fusion.modeled).toBe(true);
+    expect(fusion.modeling).toBe('modeled-approximation');
+    expect(meta.documentedEffects.filter((e) => e.id !== 'enemy-fusion-chance').every((e) => e.modeled === false)).toBe(true);
+    expect(meta.documentedEffects.every((e) => e.magnitudeDocumented === false)).toBe(true);
     expect(meta.sources.some((s) => s.text.includes('set from 1 to 5'))).toBe(true);
     expect(meta.neverSubstitute.toLowerCase()).toContain('nemesis');
     expect(meta.neverSubstitute.toLowerCase()).toContain('never');
     expect(meta.researchFile).toBe('pipeline/instability_research.json');
-    expect(instabilityOptions().every((o) => o.status === 'not_modeled')).toBe(true);
-    expect(describeInstability(0)).toContain('Not modeled in snapshot');
-    expect(describeInstability(4)).toBe('Instability 4 · Not modeled in snapshot');
-    expect(instabilityStatusSummary(2)).toMatchObject({ status: 'not_modeled', level: 2, appliesToSimulation: false, modifiers: [] });
+    expect(instabilityOptions().every((o) => o.status === 'partially_modeled')).toBe(true);
+    expect(describeInstability(0)).toBe('Instability 0 (Off)');
+    expect(describeInstability(4)).toContain('enemy fusion ~60% (modeled approx)');
+    expect(instabilityStatusSummary(2)).toMatchObject({ status: 'partially_modeled', level: 2, appliesToSimulation: true });
+    expect(instabilityStatusSummary(2).modifiers).toHaveLength(2);
+    expect(resolveInstabilityMetadata(0).appliesToSimulation).toBe(false);
+    expect(resolveInstabilityMetadata(0).modifiers).toEqual([]);
   });
 
-  it('never alters scenario resolution and adds an honest warning when level > 0', () => {
-    const off = resolveSimScenario(opts({ scenario: 'library', scenarioId: 'gate:4080:d5', instability: 0 }), data, index);
-    const on = resolveSimScenario(opts({ scenario: 'library', scenarioId: 'gate:4080:d5', instability: 3 }), data, index);
-    expect(on.enemyLevel).toBe(off.enemyLevel);
-    expect(on.allyLevel).toBe(off.allyLevel);
-    expect(on.waves).toEqual(off.waves);
-    expect(on.unmodeled).toEqual(off.unmodeled);
-    expect(off.instability?.status).toBe('not_modeled');
-    expect(on.instability?.level).toBe(3);
-    expect(on.instability?.modifiers).toEqual([]);
-    expect(on.warnings.join(' ')).toContain('Realm Instability 3 is not modeled');
-    expect(off.warnings.join(' ')).not.toContain('Realm Instability');
-    expect(describeScenario(on).badges).toContain('Instability 3 · not modeled');
+  it('adds no flat stat/level multiplier; fusion applies deterministically only to eligible non-boss enemies', () => {
+    const gateOff = resolveSimScenario(opts({ scenario: 'library', scenarioId: 'gate:4080:d5', instability: 0 }), data, index);
+    const gateOn = resolveSimScenario(opts({ scenario: 'library', scenarioId: 'gate:4080:d5', instability: 3 }), data, index);
+    expect(gateOn.enemyLevel).toBe(gateOff.enemyLevel);
+    expect(gateOn.allyLevel).toBe(gateOff.allyLevel);
+    expect(gateOn.waves).toEqual(gateOff.waves); // gate is not auto-fused
+    expect(gateOff.instability?.status).toBe('partially_modeled');
+    expect(gateOff.instability?.level).toBe(0);
+    expect(gateOn.instability?.level).toBe(3);
+    expect(gateOn.instability?.modifiers).toHaveLength(2);
+    expect(gateOn.unmodeled.length).toBeGreaterThan(gateOff.unmodeled.length);
+    expect(gateOn.unmodeled.join(' ')).toContain('Realm Properties');
+    expect(gateOn.warnings.join(' ')).toContain('Realm Instability 3 is partially modeled');
+    expect(gateOn.warnings.join(' ')).toContain('no flat enemy stat/level multiplier');
+    expect(gateOff.warnings.join(' ')).not.toContain('Realm Instability');
+    expect(describeScenario(gateOn).badges.some((b) => b.startsWith('Instability 3 · fusion ~45%'))).toBe(true);
     // Never substitutes reference nemesis modifiers or realm property labels.
-    const blob = JSON.stringify(on.instability);
+    const blob = JSON.stringify(gateOn.instability);
     expect(blob).not.toContain('Agile');
     expect(blob).not.toContain('realmprop_');
+
+    // Custom non-boss encounter at Instability 5: deterministic fusions with real creatures in the wave.
+    const customOpts = (instability: number) => opts({
+      scenario: 'custom',
+      instability,
+      level: 100,
+      encounter: {
+        waves: [[
+          { creatureId: 'creature:asura-bonebreaker' },
+          { creatureId: 'creature:ace-luckmantria' },
+          { creatureId: 'creature:club-luckmantria' },
+          { creatureId: 'creature:diamond-luckmantria' },
+        ]],
+      },
+    });
+    const off = resolveSimScenario(customOpts(0), data, index);
+    const on = resolveSimScenario(customOpts(5), data, index);
+    const onAgain = resolveSimScenario(customOpts(5), data, index);
+    expect(on.waves).toEqual(onAgain.waves);
+    expect(off.instabilityFusedCount).toBe(0);
+    expect(on.instabilityFusionChancePct).toBe(75);
+    expect(on.instabilityFusedCount).toBeGreaterThan(0);
+    expect(on.waves[0]!.filter((e) => !!e.fusionId).length).toBe(on.instabilityFusedCount);
+    // Bosses are excluded from auto-fusion.
+    const boss = resolveSimScenario(opts({
+      scenario: 'custom',
+      instability: 5,
+      encounter: { waves: [[
+        { creatureId: 'creature:asura-bonebreaker', isBoss: true },
+        { creatureId: 'creature:ace-luckmantria' },
+      ]] },
+    }), data, index);
+    expect(boss.waves[0]![0]!.fusionId ?? null).toBeNull();
   });
 });

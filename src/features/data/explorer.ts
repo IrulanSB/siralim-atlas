@@ -21,7 +21,55 @@ export type ExplorerCategoryId =
 
 export type ExplorerFilterCategory = 'all' | ExplorerCategoryId;
 export type ExplorerSourceFilter = 'all' | SourceTone;
-export type ExplorerSortId = 'default' | 'name';
+/** Columns that can be sorted (default keeps catalog order / query relevance). */
+export type ExplorerSortKey = 'default' | 'name' | 'category' | 'realm' | 'source';
+export type ExplorerSortColumn = Exclude<ExplorerSortKey, 'default'>;
+export type ExplorerSortDir = 'asc' | 'desc';
+export type ExplorerSortId =
+  | 'default'
+  | 'name-asc' | 'name-desc'
+  | 'category-asc' | 'category-desc'
+  | 'realm-asc' | 'realm-desc'
+  | 'source-asc' | 'source-desc';
+/** Legacy `'name'` is still accepted as an alias for `'name-asc'`. */
+export type ExplorerSortInput = ExplorerSortId | 'name';
+
+export const EXPLORER_SORT_OPTIONS: ReadonlyArray<{ id: ExplorerSortId; label: string }> = Object.freeze([
+  { id: 'default', label: 'Default order' },
+  { id: 'name-asc', label: 'Name A\u2013Z' },
+  { id: 'name-desc', label: 'Name Z\u2013A' },
+  { id: 'category-asc', label: 'Category A\u2013Z' },
+  { id: 'category-desc', label: 'Category Z\u2013A' },
+  { id: 'realm-asc', label: 'Realm depth low \u2192 high' },
+  { id: 'realm-desc', label: 'Realm depth high \u2192 low' },
+  { id: 'source-asc', label: 'Source A\u2013Z' },
+  { id: 'source-desc', label: 'Source Z\u2013A' },
+]);
+
+const SORT_ID_RE = /^(name|category|realm|source)-(asc|desc)$/;
+
+/** Normalize any sort input (including legacy `'name'`) to a canonical id. */
+export function normalizeExplorerSort(sort: ExplorerSortInput | string | null | undefined): ExplorerSortId {
+  if (!sort || sort === 'default') return 'default';
+  if (sort === 'name') return 'name-asc';
+  const match = SORT_ID_RE.exec(sort);
+  return match ? `${match[1]}-${match[2]}` as ExplorerSortId : 'default';
+}
+
+/** Split a sort id into its column key + direction (`default` -> `{ key: 'default', dir: 'asc' }`). */
+export function parseExplorerSort(sort: ExplorerSortInput | string | null | undefined): { key: ExplorerSortKey; dir: ExplorerSortDir } {
+  const id = normalizeExplorerSort(sort);
+  if (id === 'default') return { key: 'default', dir: 'asc' };
+  const match = SORT_ID_RE.exec(id)!;
+  return { key: match[1] as ExplorerSortColumn, dir: match[2] as ExplorerSortDir };
+}
+
+/** Clicking a column header: a new column starts ascending; the active column flips direction. */
+export function toggleExplorerSort(current: ExplorerSortInput | string | null | undefined, column: ExplorerSortColumn): ExplorerSortId {
+  const parsed = parseExplorerSort(current);
+  const dir: ExplorerSortDir = parsed.key === column && parsed.dir === 'asc' ? 'desc' : 'asc';
+  return `${column}-${dir}` as ExplorerSortId;
+}
 
 export interface ExplorerCategoryDef {
   id: ExplorerCategoryId;
@@ -1098,12 +1146,54 @@ export interface ExplorerFilterOptions {
   category?: ExplorerFilterCategory;
   query?: string;
   source?: ExplorerSourceFilter;
-  sort?: ExplorerSortId;
+  sort?: ExplorerSortInput;
+}
+
+function compareSortText(a: string, b: string): number {
+  return a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
+}
+
+/**
+ * Deterministic comparator for explicit sorts. Unknown/missing values always
+ * sink to the end regardless of direction; ties break on default catalog order
+ * (`order`), so equal keys never shuffle between renders.
+ */
+function compareExplorerSort(a: ExplorerRecord, b: ExplorerRecord, key: ExplorerSortColumn, dir: ExplorerSortDir): number {
+  const sign = dir === 'asc' ? 1 : -1;
+  let cmp = 0;
+  if (key === 'name') {
+    const av = a.name.trim();
+    const bv = b.name.trim();
+    if (!av || !bv) cmp = av ? -1 : bv ? 1 : 0;
+    else cmp = sign * compareSortText(av, bv);
+  } else if (key === 'category') {
+    const av = a.categoryLabel.trim();
+    const bv = b.categoryLabel.trim();
+    if (!av || !bv) cmp = av ? -1 : bv ? 1 : 0;
+    else cmp = sign * compareSortText(av, bv);
+  } else if (key === 'source') {
+    const aUnknown = a.sourceTone === 'unknown' || !a.source.trim();
+    const bUnknown = b.sourceTone === 'unknown' || !b.source.trim();
+    if (aUnknown || bUnknown) cmp = aUnknown && bUnknown ? 0 : aUnknown ? 1 : -1;
+    else cmp = sign * compareSortText(a.source, b.source);
+  } else if (key === 'realm') {
+    const av = a.scenario?.realmDepth;
+    const bv = b.scenario?.realmDepth;
+    const aValid = typeof av === 'number' && Number.isFinite(av);
+    const bValid = typeof bv === 'number' && Number.isFinite(bv);
+    if (!aValid || !bValid) cmp = aValid && !bValid ? -1 : !aValid && bValid ? 1 : 0;
+    else cmp = sign * ((av as number) - (bv as number));
+  }
+  if (cmp !== 0) return cmp;
+  if (a.order !== b.order) return a.order - b.order;
+  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
 }
 
 /**
  * Filter, rank and sort explorer records. Empty query preserves the category
- * default order; a non-empty query ranks by relevance (name > text > keywords).
+ * default order; a non-empty query ranks by relevance (name > text > keywords)
+ * unless an explicit column sort is chosen. Every column sort is bidirectional
+ * with unknown values last and deterministic catalog-order tie-breaks.
  */
 export function filterExplorerRecords(
   records: readonly ExplorerRecord[],
@@ -1112,7 +1202,7 @@ export function filterExplorerRecords(
   const category = options.category ?? 'all';
   const query = (options.query ?? '').trim();
   const source = options.source ?? 'all';
-  const sort = options.sort ?? 'default';
+  const { key: sortKey, dir: sortDir } = parseExplorerSort(options.sort);
   const matched: Array<{ record: ExplorerRecord; score: number }> = [];
   for (const record of records) {
     if (!inCategory(record, category)) continue;
@@ -1122,11 +1212,7 @@ export function filterExplorerRecords(
     matched.push({ record, score: search.score });
   }
   matched.sort((a, b) => {
-    if (sort === 'name') {
-      const byName = a.record.name.localeCompare(b.record.name, 'en', { sensitivity: 'base', numeric: true });
-      if (byName !== 0) return byName;
-      return a.record.order - b.record.order;
-    }
+    if (sortKey !== 'default') return compareExplorerSort(a.record, b.record, sortKey as ExplorerSortColumn, sortDir);
     if (query && b.score !== a.score) return b.score - a.score;
     return a.record.order - b.record.order;
   });

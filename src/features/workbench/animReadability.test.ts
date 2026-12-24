@@ -9,7 +9,7 @@ import {
   PHONE_FX_HOLD_MS, PHONE_FX_MAX_FPS, buildOneShotSchedule, isPhoneViewportNow, oneShotHoldFrame,
 } from './animManifest';
 import { OneShotAnim } from './OneShotAnim';
-import { MAX_SUMMON_RINGS, SUMMON_RING_MS, capSummonRings } from './Roster';
+import { EQUIP_FLASH_MS, MAX_EQUIP_FLASHES, capEquipFlashes } from './Roster';
 import { FusionCandidatePreview } from './FusionCandidatePreview';
 
 const dir = path.resolve(process.cwd(), 'src/features/workbench');
@@ -96,74 +96,63 @@ describe('one-shot FX schedule (phone readability)', () => {
         });
 });
 
-describe('roster summon ring concurrency cap', () => {
-  it('caps concurrent rings at two and gives newly changed slots fresh keys', () => {
-    expect(MAX_SUMMON_RINGS).toBe(2);
-    expect(SUMMON_RING_MS).toBeGreaterThanOrEqual(1150);
-    const one = capSummonRings({}, ['slot_1'], 100);
+describe('roster equip flash concurrency cap', () => {
+  it('caps concurrent flat equip flashes at two and gives newly changed slots fresh keys', () => {
+    expect(MAX_EQUIP_FLASHES).toBe(2);
+    expect(EQUIP_FLASH_MS).toBeGreaterThanOrEqual(260);
+    expect(EQUIP_FLASH_MS).toBeLessThanOrEqual(600);
+    const one = capEquipFlashes({}, ['slot_1'], 100);
     expect(Object.keys(one)).toEqual(['slot_1']);
     expect(one.slot_1).toBe(100);
 
-    const two = capSummonRings(one, ['slot_2'], 200);
+    const two = capEquipFlashes(one, ['slot_2'], 200);
     expect(Object.keys(two).sort()).toEqual(['slot_1', 'slot_2']);
     expect(two.slot_1).toBe(100);
     expect(two.slot_2).toBe(200);
 
-    // Third concurrent change evicts the oldest ring; newest + surviving keep keys.
-    const three = capSummonRings(two, ['slot_3'], 300);
+    // Third concurrent change evicts the oldest flash; newest + surviving keep keys.
+    const three = capEquipFlashes(two, ['slot_3'], 300);
     expect(Object.keys(three).sort()).toEqual(['slot_2', 'slot_3']);
     expect(three.slot_2).toBe(200);
     expect(three.slot_3).toBe(300);
   });
 
-  it('re-stamps a changed slot while preserving untouched active rings', () => {
+  it('re-stamps a changed slot while preserving untouched active flashes', () => {
     const current = { slot_1: 50, slot_2: 60 };
-    const next = capSummonRings(current, ['slot_1'], 500);
+    const next = capEquipFlashes(current, ['slot_1'], 500);
     expect(next.slot_1).toBeGreaterThan(50);
     expect(next.slot_2).toBe(60);
-    // Duplicate ids in `changed` never consume extra ring slots.
-    const dup = capSummonRings({}, ['slot_1', 'slot_1', 'slot_1'], 700);
+    // Duplicate ids in `changed` never consume extra flash slots.
+    const dup = capEquipFlashes({}, ['slot_1', 'slot_1', 'slot_1'], 700);
     expect(Object.keys(dup)).toEqual(['slot_1']);
   });
 
   it('handles bulk changes (e.g. optimizer apply) without exceeding the cap', () => {
     const changed = ['slot_1', 'slot_2', 'slot_3', 'slot_4', 'slot_5', 'slot_6'];
-    const next = capSummonRings({}, changed, 900);
+    const next = capEquipFlashes({}, changed, 900);
     expect(Object.keys(next)).toHaveLength(2);
     expect(Object.keys(next)).toEqual(['slot_5', 'slot_6']);
   });
 });
 
 describe('mobile FX CSS invariants (picker, roster, fusion preview)', () => {
-  it('keeps the picker FX layer count/geometry and adds a phone readability stage', () => {
-    expect(read('dockPicker.css').match(/\.wb-oneshot-anim\s*\{/g)?.length).toBe(2);
-    expect(dockCss).toMatch(/\.dp-preview-well:has\(> \.wb-oneshot-anim\)\s*>\s*:not\(\.wb-oneshot-anim\)\s*\{\s*opacity:/);
-    expect(dockCss).toMatch(/\.dp-preview-well:has\(> \.wb-oneshot-anim\)::after/);
-    expect(dockCss).toMatch(/\.wb-oneshot-anim\s*\{[^}]*filter:\s*var\(--dp-fx-filter\)/);
-    // Phone FX tuning block: stronger contrast + slower ring, and it never touches
-    // the 58px well / 150px band geometry (no width/height/padding/grid changes).
-    const phoneBlocks = [...dockCss.matchAll(/@media \(max-width: 720px\)\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1] ?? '');
-    const fxPhone = phoneBlocks.find((b) => b.includes('--dp-fx-filter')) ?? '';
-    expect(fxPhone).toContain('--dp-sigil-duration: 980ms');
-    expect(fxPhone).not.toMatch(/(?:^|[;{\s])(?:width|height|grid-template-rows|grid-template-columns|padding)\s*:/);
-    // Reduced motion: no animation layers or dimmed sprite.
-    expect(dockCss).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.wb-oneshot-anim\s*\{\s*display:\s*none/);
-    expect(dockCss).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.dp-preview-well:has\(> \.wb-oneshot-anim\)\s*>\s*:not\(\.wb-oneshot-anim\)\s*\{\s*opacity:\s*1/);
+  it('keeps the picker preview free of pre-roll FX layers so the sprite shows immediately', () => {
+    expect(dockCss).not.toMatch(/wb-oneshot-anim|dp-summon-sigil/);
+    expect(dockCss).not.toContain(':has(');
+    expect(dockCss).not.toContain('dp-sigil-ring');
+    // Picker panel is the single clean scroll container; list does not trap scroll.
+    expect(dockCss).toMatch(/\.wb-dock-picker\.dp\s*\{[^}]*overflow-y:\s*auto/);
+    expect(dockCss).toMatch(/\.wb-dock-picker \.dp-list\s*\{[^}]*overflow:\s*visible/);
   });
 
-  it('gives the roster summon ring a phone timing/size rule without layout or overflow changes', () => {
-    const ring = /\.wb-row-sprite-ring\s*\{([^}]*)\}/.exec(workbenchCss)?.[1] ?? '';
-    expect(ring).toMatch(/position:\s*absolute/);
-    expect(ring).toMatch(/pointer-events:\s*none/);
-    expect(ring).not.toMatch(/\bwidth\s*:/);
-    expect(ring).not.toMatch(/\bheight\s*:/);
-    expect(workbenchCss).toContain('@keyframes wb-summon-ring-phone');
-    const phoneBlock = /@media \(max-width: 720px\)\s*\{([\s\S]*?)\n\}/g;
-    const blocks = [...workbenchCss.matchAll(phoneBlock)].map((m) => m[1]).join('\n');
-    expect(blocks).toMatch(/animation:\s*wb-summon-ring-phone\s+1150ms/);
-    expect(workbenchCss).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.wb-row-sprite-ring\s*\{\s*animation:\s*none !important;\s*opacity:\s*0;/);
-    // Ring is decorative and absolutely positioned, so row height stays content-defined.
-    expect(read('Roster.tsx')).toMatch(/className="wb-row-sprite-ring" aria-hidden="true"/);
+  it('uses the shared flat equip highlight for roster creature changes (no scale/rotate ring)', () => {
+    expect(read('Roster.tsx')).toContain('className="wb-row-sprite-equip motion-slot-equip-layer" aria-hidden="true"');
+    expect(read('Roster.tsx')).not.toContain('wb-row-sprite-ring');
+    expect(workbenchCss).not.toMatch(/wb-row-sprite-ring|wb-summon-ring/);
+    expect(workbenchCss).toContain('.wb-row-sprite-equip');
+    expect(workbenchCss).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[^@]*\.wb-row-sprite-equip\s*\{\s*display:\s*none !important;/);
+    // Dock open/close no longer animates layout column widths.
+    expect(workbenchCss).not.toMatch(/\.wb-sheet\s*\{[^}]*transition:\s*grid-template-columns/s);
   });
 
   it('slows and enlarges the fusion sigil on phones and makes it static under reduced motion', () => {

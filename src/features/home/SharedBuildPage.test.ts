@@ -62,6 +62,9 @@ describe('SharedBuildPage contract', () => {
     expect(src).toContain('findApprovedSharedRecord');
     expect(src).toContain('findLocalReceiptForRoute');
     expect(src).toContain('readAtlasPendingCache');
+    expect(src).toContain('fetchLiveSharedBuilds');
+    expect(src).toContain('mergeSharedBuilds');
+    expect(src).toContain('setLiveShared');
     expect(src).toContain('fetchAtlasSubmission');
     expect(src).toContain('fetchAtlasVotesByIds');
     expect(src).toContain('castAtlasVote');

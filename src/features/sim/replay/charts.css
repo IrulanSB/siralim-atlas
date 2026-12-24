@@ -1,0 +1,124 @@
+/* ==========================================================================
+   Combat charts (Compare / Numbers / Replay) — flat Industrial, inline SVG.
+   Shared by CombatCharts.tsx. 11px type floor, hairline borders, 2px corners.
+   ========================================================================== */
+
+.cc-curve .is-gold, .cc-turnbars .is-gold, .cc-bars .is-gold, .cc-bar-row.is-gold,
+.cc-stack-wrap .is-gold, .cc-legend .is-gold, .cc-meter.is-gold {
+  --cc-tone: #e2c47a; --cc-rgb: 226, 196, 122;
+}
+.cc-curve .is-ally, .cc-turnbars .is-ally, .cc-bars .is-ally, .cc-bar-row.is-ally,
+.cc-stack-wrap .is-ally, .cc-legend .is-ally, .cc-meter.is-ally {
+  --cc-tone: #8fb37f; --cc-rgb: 143, 179, 127;
+}
+.cc-curve .is-enemy, .cc-turnbars .is-enemy, .cc-bars .is-enemy, .cc-bar-row.is-enemy,
+.cc-stack-wrap .is-enemy, .cc-legend .is-enemy, .cc-meter.is-enemy {
+  --cc-tone: #d7766a; --cc-rgb: 215, 118, 106;
+}
+.cc-curve .is-violet, .cc-turnbars .is-violet, .cc-bars .is-violet, .cc-bar-row.is-violet,
+.cc-stack-wrap .is-violet, .cc-legend .is-violet, .cc-meter.is-violet {
+  --cc-tone: #9f92cf; --cc-rgb: 159, 146, 207;
+}
+.cc-curve .is-info, .cc-turnbars .is-info, .cc-bars .is-info, .cc-bar-row.is-info,
+.cc-stack-wrap .is-info, .cc-legend .is-info, .cc-meter.is-info {
+  --cc-tone: #7fa891; --cc-rgb: 127, 168, 145;
+}
+.cc-curve .is-status, .cc-turnbars .is-status, .cc-bars .is-status, .cc-bar-row.is-status,
+.cc-stack-wrap .is-status, .cc-legend .is-status, .cc-meter.is-status {
+  --cc-tone: #b9a5e0; --cc-rgb: 185, 165, 224;
+}
+.cc-curve .is-muted, .cc-turnbars .is-muted, .cc-bars .is-muted, .cc-bar-row.is-muted,
+.cc-stack-wrap .is-muted, .cc-legend .is-muted, .cc-meter.is-muted {
+  --cc-tone: #8a8f83; --cc-rgb: 138, 143, 131;
+}
+
+/* Legend */
+.cc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 8px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); line-height: 1.3; min-width: 0; }
+.cc-legend-item { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.cc-legend-item > i { width: 12px; height: 0; flex: none; border-top: 2px solid var(--cc-tone, #c4c9bc); }
+.cc-legend-item.is-dashed > i { border-top-style: dashed; }
+
+/* Curve */
+.cc-curve { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cc-curve-plot {
+  position: relative; border: 1px solid var(--border, #2c3026); border-radius: 2px;
+  background: #101410;
+  overflow: hidden;
+}
+.cc-curve-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cc-grid { stroke: rgba(196, 201, 188, 0.13); stroke-width: 1; }
+.cc-line { fill: none; stroke: var(--cc-tone, #c4c9bc); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.cc-line.is-dashed { stroke-dasharray: 4 3; opacity: 0.72; }
+.cc-axis {
+  position: absolute; left: 3px; z-index: 1; font-family: var(--font-mono); font-size: 11px;
+  line-height: 1; color: var(--faint, #7f8478); background: rgba(16, 20, 16, 0.72); padding: 1px 2px; border-radius: 2px;
+  pointer-events: none;
+}
+.cc-axis.is-top { top: 2px; }
+.cc-axis.is-bottom { bottom: 2px; }
+.cc-curve-x { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 11px; color: var(--faint, #7f8478); line-height: 1.2; }
+
+/* Outcome range */
+.cc-range { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cc-range-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cc-range-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1px 6px; flex-wrap: wrap; min-width: 0; }
+.cc-range-label { font-size: 11px; font-weight: 650; color: var(--ink-soft, #c4c9bc); line-height: 1.25; }
+.cc-range-values { display: inline-flex; align-items: baseline; gap: 5px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+.cc-range-values em { font-style: normal; color: var(--faint, #7f8478); }
+.cc-range-values strong { color: var(--gold-bright, #e2c47a); font-weight: 700; }
+.cc-range-track { position: relative; height: 8px; border-radius: 2px; background: #141814; border: 1px solid var(--border, #2c3026); overflow: hidden; }
+.cc-range-span { position: absolute; top: 1px; bottom: 1px; background: rgba(192, 162, 92, 0.3); border-left: 1px solid var(--gold, #b99b52); border-right: 1px solid var(--gold, #b99b52); }
+.cc-range-mark { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: var(--gold-bright, #e2c47a); }
+
+/* Turn bars */
+.cc-turnbars { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cc-tb-scroll {
+  overflow-x: auto; overflow-y: hidden; max-width: 100%; min-width: 0;
+  border: 1px solid var(--border, #2c3026); border-radius: 2px; background: #101410;
+  padding: 4px 5px 2px 4px; scrollbar-width: thin; scrollbar-color: rgba(192, 162, 92, 0.35) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+.cc-tb-inner { display: grid; gap: 2px; align-items: end; min-width: 100%; box-sizing: border-box; }
+.cc-tb-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cc-tb-plot { position: relative; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid rgba(196, 201, 188, 0.2); }
+.cc-tb-bars { display: flex; align-items: flex-end; justify-content: center; gap: 1px; width: 100%; height: 100%; }
+.cc-tb-bar { flex: 1 1 0; max-width: 8px; min-width: 2px; background: var(--cc-tone, #c4c9bc); border-radius: 1px 1px 0 0; }
+.cc-tb-stack { display: flex; flex-direction: column-reverse; width: 100%; max-width: 14px; height: 100%; }
+.cc-tb-seg { flex: none; width: 100%; min-height: 1px; background: var(--cc-tone, #c4c9bc); }
+.cc-tb-turn { min-height: 12px; font-family: var(--font-mono); font-size: 11px; line-height: 1.1; color: var(--faint, #7f8478); text-align: center; white-space: nowrap; overflow: hidden; }
+.cc-turnbars-legend { padding-top: 1px; }
+
+/* Contribution bars */
+.cc-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cc-bar-row {
+  display: grid; grid-template-columns: minmax(62px, 0.95fr) minmax(36px, 1.05fr) auto;
+  align-items: center; gap: 4px; min-width: 0; font-size: 11px; line-height: 1.3;
+}
+.cc-bar-label {
+  display: inline-flex; align-items: center; gap: 3px; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft, #c4c9bc);
+}
+.cc-bar-track { height: 6px; border-radius: 2px; background: #1a1f18; overflow: hidden; }
+.cc-bar-track > span { display: block; height: 100%; background: var(--cc-tone, #c4c9bc); border-radius: 1px; }
+.cc-bar-value { font-family: var(--font-mono); font-size: 11px; color: var(--ink-soft, #c4c9bc); white-space: nowrap; text-align: right; }
+.cc-bar-value em { font-style: normal; color: var(--muted, #8a8f83); }
+
+/* Stacked composition bar */
+.cc-stack-wrap { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cc-stack { display: flex; height: 10px; border-radius: 2px; overflow: hidden; background: #141814; border: 1px solid var(--border, #2c3026); }
+.cc-stack-seg { display: block; height: 100%; background: var(--cc-tone, #c4c9bc); border-right: 1px solid rgba(12, 15, 12, 0.65); }
+.cc-stack-seg:last-child { border-right: 0; }
+.cc-stack-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 8px; font-family: var(--font-mono); font-size: 11px; color: var(--muted, #8a8f83); line-height: 1.3; min-width: 0; }
+.cc-stack-legend .cc-legend-item > i { width: 7px; height: 7px; border: 0; background: var(--cc-tone, #c4c9bc); }
+.cc-stack-legend strong { color: var(--ink-soft, #c4c9bc); font-weight: 650; }
+.cc-stack-legend em { font-style: normal; color: var(--faint, #7f8478); }
+
+/* Meter */
+.cc-meter { display: block; height: 6px; border-radius: 2px; background: #1a1f18; overflow: hidden; min-width: 24px; }
+.cc-meter > span:first-child { display: block; height: 100%; background: var(--cc-tone, #e2c47a); border-radius: 1px; }
+
+.cc-empty { margin: 0; font-size: 11px; color: var(--muted, #8a8f83); line-height: 1.35; }
+
+@media (max-width: 520px) {
+  .cc-bar-row { grid-template-columns: minmax(56px, 0.9fr) minmax(30px, 1fr) auto; }
+}

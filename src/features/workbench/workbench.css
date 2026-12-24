@@ -299,6 +299,7 @@
   position: sticky;
   top: calc(var(--workspace-h, 34px) + 6px);
   height: calc(100vh - var(--workspace-h, 34px) - 14px);
+  height: calc(100dvh - var(--workspace-h, 34px) - 14px);
   max-height: 880px;
   min-height: 460px;
   display: flex;
@@ -1362,11 +1363,12 @@
 .wb-save-banner .btn { flex: none; height: 26px; padding: 0 8px; font-size: 11px; }
 
 /* Dock: collapsible with attached edge handle */
-.wb-sheet { position: relative; transition: grid-template-columns 160ms ease; }
+.wb-sheet { position: relative; transition: none; }
 .wb-dock {
   position: sticky;
   top: calc(var(--workspace-h, 34px) + 6px);
   height: calc(100vh - var(--workspace-h, 34px) - 14px);
+  height: calc(100dvh - var(--workspace-h, 34px) - 14px);
   max-height: 880px;
   min-height: 460px;
   display: flex;
@@ -1455,48 +1457,9 @@
   pointer-events: none;
 }
 .wb-row-fusion-sprite .sprite { width: 15px !important; height: 15px !important; }
-.wb-row-sprite-ring {
-  position: absolute;
-  inset: -4px;
-  z-index: 2;
-  pointer-events: none;
-  border: 1.5px solid var(--gold-bright, #e0c88f);
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 50%, rgba(224, 200, 143, 0.2) 0%, rgba(224, 200, 143, 0.05) 58%, rgba(224, 200, 143, 0) 74%);
-  box-shadow: 0 0 0 1px rgba(8, 11, 8, 0.85), 0 0 8px rgba(224, 200, 143, 0.5), inset 0 0 6px rgba(224, 200, 143, 0.34);
-  animation: wb-summon-ring 820ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-.wb-row-sprite-ring::after {
-  content: '';
-  position: absolute;
-  inset: 5px;
-  border: 1px dashed rgba(224, 200, 143, 0.82);
-  border-radius: 1px;
-  transform: rotate(45deg);
-}
-@keyframes wb-summon-ring {
-  0% { opacity: 0; transform: scale(0.58) rotate(-20deg); }
-  26% { opacity: 1; transform: scale(0.94) rotate(-4deg); }
-  58% { opacity: 0.96; transform: scale(1.06) rotate(8deg); }
-  100% { opacity: 0; transform: scale(1.14) rotate(16deg); }
-}
-/* Phones: slower ring with a longer full-opacity plateau so the one-shot
-   creature-change sigil around the 31px roster sprite is unmistakable.
-   Geometry stays inside the row (max 1.14x of a 39px ring = 6.7px overhang). */
-@media (max-width: 720px) {
-  .wb-row-sprite-ring {
-    border-width: 2px;
-    box-shadow: 0 0 0 1px rgba(8, 11, 8, 0.9), 0 0 10px rgba(224, 200, 143, 0.62), inset 0 0 8px rgba(224, 200, 143, 0.42);
-    animation: wb-summon-ring-phone 1150ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  }
-  .wb-row-sprite-ring::after { inset: 4px; border-width: 1.5px; }
-}
-@keyframes wb-summon-ring-phone {
-  0% { opacity: 0; transform: scale(0.72) rotate(-18deg); }
-  18% { opacity: 1; transform: scale(0.98) rotate(-4deg); }
-  60% { opacity: 1; transform: scale(1.08) rotate(6deg); }
-  100% { opacity: 0; transform: scale(1.14) rotate(12deg); }
-}
+/* Flat one-shot equip highlight (shared .motion-slot-equip-layer: brass frame flash, no scale/rotate). */
+.wb-row-sprite-equip { inset: -2px; border-radius: 2px; }
+
 .wb-roster-head { justify-content: space-between; }
 .wb-roster-foot { padding: 5px 8px; font-size: 11px; color: var(--faint, #7a8172); }
 .wb-roster-foot-note { font-size: 11px; line-height: 1.3; }
@@ -1757,20 +1720,38 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wb-row-sprite-ring { animation: none !important; opacity: 0; }
+  .wb-row-sprite-equip { display: none !important; }
   .wb-sheet-handle, .wb-head-more-pop { animation: none !important; }
   .wb-sheet { transition: none; }
 }
 
 
 /* Dock child sizing in the flex column (works for picker + inspector + team picker sheet). */
-.wb-dock > .wb-dock-picker.dp,
-.wb-dock > .wb-dock-panel {
+.wb-dock > .dp,
+.wb-dock > .wb-dock-mobile-bar + .dp {
+  flex: 1 1 0;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+/* The docked picker is ONE clean scroll container (header + footer stay sticky). */
+.wb-dock > .wb-dock-picker.dp {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.wb-dock > .wb-dock-panel,
+.wb-dock > .wb-dock-mobile-bar + .wb-dock-panel {
   flex: 1 1 0;
   height: auto;
   max-height: none;
   min-height: 0;
   overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--panel);
 }
 .wb-dock-handle { height: 42px; }
 @media (max-width: 1023px) {
@@ -1779,4 +1760,470 @@
   /* The docked picker renders its own header + close button, so the mobile sheet bar would duplicate the X. */
   .wb-dock.is-picking > .wb-dock-mobile-bar,
   .wb-sheet.is-dock-collapsed .wb-dock.is-picking > .wb-dock-mobile-bar { display: none !important; }
+}
+
+/* ==========================================================================
+   v4.2 Viewport workspace layout · party overview · trait drag & drop
+   ========================================================================== */
+@media (min-width: 1024px) {
+  .wb {
+    height: calc(100vh - var(--header-h));
+    height: calc(100dvh - var(--header-h));
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .wb > .build-nav { flex: none; }
+  .wb > .wb-save-banner { flex: none; }
+  .wb-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 8px;
+  }
+  .wb-modebar { flex: none; }
+  .wb-sheet {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .wb-sheet > .wb-roster-col {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .wb-sheet > .wb-roster-col > .wb-roster { flex: none; }
+  .wb-sheet > .wb-roster-col > .wb-overview { flex: 1 0 auto; }
+  .wb-dock {
+    position: relative;
+    top: auto;
+    height: 100%;
+    max-height: none;
+    min-height: 0;
+    align-self: stretch;
+  }
+  .wb-sheet.is-dock-collapsed .wb-dock { height: 100%; min-height: 0; top: auto; }
+  .wb-team-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .wb-team-view.wb-sheet {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-rows: minmax(0, 1fr);
+    gap: 8px;
+    align-items: stretch;
+  }
+  .wb-team-view > .wb-roster-col {
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .wb-team-view .teamw { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .wb-team-view .teamw > .teamw-tabs,
+  .wb-team-view .teamw > .teamw-summary { flex: none; }
+  .wb-team-view .teamw > .teamw-panel {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .wb-team-view .teamw > .teamw-panel.teamw-gear { overflow: hidden; }
+  .wb-team-view .teamw-gear-editor { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .wb-team-view .teamw-gear .wb-gear-panel { height: 100%; flex: 1 1 auto; min-height: 0; }
+  .wb-team-view .teamw > .teamw-panel.teamw-spec { overflow: hidden; display: flex; flex-direction: column; }
+  .wb-team-view .teamw-spec .setup { flex: 1 1 auto; min-height: 0; height: 100%; }
+  .wb-team-view .teamw-spec .setup-body { flex: 1 1 auto; min-height: 0; }
+  .wb-team-view .teamw-spec .setup-list,
+  .wb-team-view .teamw-spec .setup-detail,
+  .wb-team-view .teamw-spec .setup-perks { max-height: none; }
+}
+@media (max-width: 1023px) {
+  .wb { height: auto; min-height: calc(100vh - var(--header-h)); display: block; overflow-x: clip; overflow-y: visible; }
+  .wb-shell { display: block; }
+  .wb-sheet > .wb-roster-col { display: flex; flex-direction: column; gap: 8px; }
+  .wb-team-view { display: flex; flex-direction: column; min-height: 0; }
+  .wb-team-view .teamw > .teamw-panel { overflow: visible; }
+}
+
+/* Party overview: synergy keyword matrix, coverage hints + next steps (Sheet, under the roster) */
+.wb-overview {
+  border: 1px solid var(--obs-gold-line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.wb-overview-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--obs-line-strong);
+  background: var(--panel-2);
+  min-width: 0;
+}
+.wb-overview-title-wrap { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.wb-overview-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.wb-overview-facts {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font: 600 11px/1.25 var(--font-mono);
+}
+.wb-overview-checks {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid #454631;
+  border-radius: var(--radius-sm);
+  background: #1a201b;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wb-overview-checks.is-ok { color: #adc9a1; border-color: rgba(143, 179, 127, 0.36); background: rgba(143, 179, 127, 0.08); }
+.wb-overview-checks.is-warn { color: #e0c88f; border-color: rgba(217, 169, 92, 0.4); background: rgba(217, 169, 92, 0.08); }
+.wb-overview-checks.is-error { color: #e3a199; border-color: rgba(215, 118, 106, 0.42); background: rgba(215, 118, 106, 0.08); }
+.wb-overview-checks:hover { border-color: var(--obs-gold-line-strong); }
+.wb-overview-checks:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
+
+.wb-syn-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(168px, 208px);
+  gap: 8px;
+  padding: 7px 8px 8px;
+  min-width: 0;
+}
+.wb-syn-main { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.wb-syn-matrix { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wb-syn-row {
+  display: grid;
+  grid-template-columns: minmax(104px, 150px) repeat(6, minmax(18px, 1fr)) 42px;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 2px 3px;
+  border: 1px solid transparent;
+  border-left: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+.wb-syn-row.is-head {
+  cursor: default;
+  color: var(--faint);
+  font: 650 11px/1.2 var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding-bottom: 1px;
+}
+.wb-syn-row.is-shared { background: rgba(192, 162, 92, 0.07); border-color: rgba(192, 162, 92, 0.22); border-left-color: var(--gold); }
+.wb-syn-row.is-party { border-left-color: var(--gold-bright); }
+.wb-syn-row[data-tone='buff'] { --syn-tone: #8fc79a; }
+.wb-syn-row[data-tone='debuff'] { --syn-tone: #e08578; }
+.wb-syn-row[data-tone='stat'] { --syn-tone: #86b6d8; }
+.wb-syn-row[data-tone='combat'] { --syn-tone: #e0b46a; }
+.wb-syn-row[data-tone='mechanic'] { --syn-tone: #b7a2dd; }
+.wb-syn-kw-col { color: var(--faint); }
+.wb-syn-kw { min-width: 0; display: flex; align-items: center; overflow: hidden; }
+.wb-syn-kw .gloss-term-root { display: inline-flex; min-width: 0; max-width: 100%; }
+.wb-syn-kw .info-tip-trigger.gloss-term.is-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  max-width: 100%;
+  padding: 0 5px;
+  border: 1px solid var(--obs-line-strong);
+  border-radius: 2px;
+  background: #141814;
+  color: var(--syn-tone, var(--ink-soft));
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-syn-kw .info-tip-trigger.gloss-term.is-chip:hover,
+.wb-syn-kw .info-tip-trigger.gloss-term.is-chip[aria-expanded='true'] {
+  background: #1a201a;
+  border-color: #6a623c;
+  color: var(--syn-tone, var(--gold-bright));
+  text-decoration: none;
+}
+.wb-syn-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  height: 20px;
+  font: 650 11px/1 var(--font-mono);
+  color: var(--faint);
+}
+.wb-syn-cell.is-on i { width: 8px; height: 8px; border-radius: 1px; background: var(--syn-tone, var(--gold-bright)); display: inline-block; flex: none; }
+.wb-syn-cell.is-on b { font-size: 11px; font-weight: 700; color: var(--muted); }
+.wb-syn-colhead { color: var(--faint); font: 650 11px/1.2 var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; }
+.wb-syn-colhead.wb-syn-cell { height: 16px; }
+.wb-syn-total { text-align: right; font: 650 11px/1 var(--font-mono); color: var(--muted); white-space: nowrap; padding-right: 2px; }
+.wb-syn-row.is-shared .wb-syn-total { color: var(--gold-bright); }
+.wb-syn-empty {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 8px 6px;
+  border: 1px dashed var(--obs-line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 11px;
+}
+.wb-syn-empty svg { flex: none; color: var(--gold); }
+.wb-syn-empty span { flex: 1 1 160px; min-width: 0; }
+.wb-syn-more { align-self: flex-start; font-size: 11px; padding: 1px 2px; }
+
+.wb-syn-coverage { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--obs-line); min-width: 0; }
+.wb-syn-cov-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.wb-syn-cov-tip.info-tip.is-plain { display: inline-flex; }
+button.wb-syn-cov {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 5px;
+  border: 1px solid var(--obs-line-strong);
+  border-radius: var(--radius-sm);
+  background: #141814;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: help;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+button.wb-syn-cov:hover, button.wb-syn-cov[aria-expanded='true'] { border-color: #6a623c; color: var(--ink); }
+button.wb-syn-cov:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
+button.wb-syn-cov.is-shared { border-color: rgba(143, 179, 127, 0.4); color: #cfe3c4; background: rgba(143, 179, 127, 0.08); }
+button.wb-syn-cov.is-single { color: var(--muted); }
+button.wb-syn-cov.is-gap { border-style: dashed; border-color: rgba(215, 118, 106, 0.5); color: #e3a199; background: rgba(215, 118, 106, 0.06); }
+.wb-syn-cov-bar { display: inline-flex; align-items: center; gap: 1px; }
+.wb-syn-cov-bar i { width: 5px; height: 8px; background: #262b23; display: inline-block; }
+.wb-syn-cov.is-shared .wb-syn-cov-bar i.is-on { background: #8fb37f; }
+.wb-syn-cov.is-single .wb-syn-cov-bar i.is-on { background: var(--gold); }
+.wb-syn-cov.is-gap .wb-syn-cov-bar i { background: rgba(215, 118, 106, 0.2); }
+.wb-syn-cov-n { font: 650 11px/1 var(--font-mono); opacity: 0.85; }
+.wb-syn-cov.is-gap .wb-syn-cov-n { color: #e3a199; text-transform: uppercase; letter-spacing: 0.04em; }
+.wb-syn-cov-tip-body { display: block; max-width: 260px; font-size: 11.5px; line-height: 1.45; color: var(--ink-soft); }
+.wb-syn-cov-tip-body b { color: var(--ink); }
+
+.wb-overview-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-left: 8px; border-left: 1px solid var(--obs-line); }
+.wb-overview-next { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wb-overview-next-kicker { font: 650 11px/1.2 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+.wb-overview-actions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.wb-overview-action {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 1px solid var(--obs-line-strong);
+  border-radius: var(--radius-sm);
+  background: #141814;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.wb-overview-action span { flex: 1 1 auto; min-width: 0; }
+.wb-overview-action svg { flex: none; }
+.wb-overview-action:hover { border-color: #6a623c; color: var(--gold-bright); background: #1a201a; }
+.wb-overview-action.is-primary { border-color: var(--obs-gold-line-strong); color: var(--gold-bright); background: rgba(192, 162, 92, 0.1); }
+.wb-overview-action:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 1px; }
+.wb-overview-done { margin: 0; display: flex; align-items: flex-start; gap: 4px; color: var(--success); font-size: 11px; line-height: 1.4; }
+.wb-overview-done svg { flex: none; margin-top: 1px; }
+.wb-syn-flags { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.wb-syn-flag-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.wb-syn-flag {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 4px 5px;
+  border: 1px solid rgba(217, 169, 92, 0.38);
+  border-left: 2px solid var(--warning);
+  border-radius: var(--radius-sm);
+  background: rgba(217, 169, 92, 0.07);
+  color: #e0c88f;
+  font-size: 11px;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+.wb-syn-flag svg { flex: none; margin-top: 1px; }
+.wb-syn-flag b { color: var(--ink); font-weight: 650; }
+
+@media (max-width: 900px) {
+  .wb-syn-body { grid-template-columns: minmax(0, 1fr); }
+  .wb-overview-side { padding-left: 0; padding-top: 6px; border-left: 0; border-top: 1px solid var(--obs-line); }
+}
+@media (max-width: 720px) {
+  .wb-syn-row { gap: 2px; padding: 2px; }
+  .wb-syn-kw .info-tip-trigger.gloss-term.is-chip { padding: 0 4px; }
+  .wb-overview-action { min-height: 34px; }
+  button.wb-syn-cov { height: 30px; padding: 0 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-overview-action, button.wb-syn-cov { transition: none !important; }
+}
+
+/* Trait drag & drop affordances on the Sheet roster */
+.wb-tslot-grip { margin-left: auto; display: inline-flex; align-items: center; color: var(--faint); opacity: 0.65; flex: none; }
+.wb-tslot:hover .wb-tslot-grip,
+.wb-tslot:focus-visible .wb-tslot-grip { opacity: 1; color: var(--gold-bright); }
+.wb-tslot[draggable='true'] { cursor: grab; }
+.wb-tslot.is-dragging { opacity: 0.45; }
+.wb-tslot.is-drop-ok {
+  border-color: var(--gold-bright);
+  background: rgba(192, 162, 92, 0.14);
+  box-shadow: inset 0 0 0 1px var(--gold-bright);
+}
+.wb-tslot.is-drop-bad {
+  border-color: var(--danger);
+  background: rgba(215, 118, 106, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(215, 118, 106, 0.55);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-tslot { transition: none !important; }
+}
+
+/* Dock collapse handle: always above hover cards, one icon + a small styled hover hint (no native title). */
+.wb-dock-handle { position: absolute; z-index: 200; }
+/* Roster hover peek is informational only (pointer-events: none): it must never intercept clicks
+   on the dock handle, trait tiles or rows; narrower so it covers less of the roster on flip. */
+.info-tip-pop.is-rich.wb-peek {
+  pointer-events: none;
+  width: min(320px, var(--tip-max-w, calc(100vw - 16px)));
+}
+.wb-dock-handle::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  right: calc(100% + 5px);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 20;
+  padding: 2px 6px;
+  border: 1px solid #6a623c;
+  border-radius: var(--radius-sm);
+  background: #1b211c;
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 100ms ease;
+}
+.wb-dock-handle:hover::after,
+.wb-dock-handle:focus-visible::after { opacity: 1; visibility: visible; }
+.wb-sheet.is-dock-collapsed .wb-dock-handle::after { right: calc(100% + 5px); }
+@media (max-width: 1023px) {
+  .wb-dock-handle::after { display: none; }
+}
+
+/* Build actions live in the workbench header ⋯ menu; BuildWorkspaceNav's rail omits Submit. */
+.wb-art-title .gloss-term-root { display: inline-flex; }
+.wb-gem-meta .gloss-term-root .info-tip-trigger.gloss-term { font: inherit; color: #e0ad62; }
+
+@media (min-width: 1024px) {
+  /* Constrain the Spec & Perks grid so each column scrolls internally inside the fixed workspace. */
+  .wb-team-view .teamw-spec .setup-body { grid-template-rows: minmax(0, 1fr); }
+  .wb-team-view .teamw-spec .setup-left,
+  .wb-team-view .teamw-spec .setup-detail,
+  .wb-team-view .teamw-spec .setup-perks { min-height: 0; }
+  .wb-team-view .teamw-spec .setup-detail { overflow-y: auto; }
+  .wb-team-view .teamw-spec .setup-perks { overflow: hidden; }
+  .wb-team-view .teamw-panel.teamw-spec { padding: 0; border: 0; background: transparent; }
+}
+
+/* Mobile bottom sheet: contain scroll chaining and lock the page behind the open sheet. */
+@media (max-width: 1023px) {
+  .wb-dock.is-mobile-open { overscroll-behavior: contain; }
+  html.wb-dock-sheet-open, html.wb-dock-sheet-open body { overflow: hidden; }
+}
+
+/* Phones: trait tile sublines (e.g. "via Asura Blooddrinker", "innate · does not stack")
+   wrap to a second line instead of being clipped mid-word; the full text is always available. */
+@media (max-width: 700px) {
+  .wb-tslot { padding: 4px 5px 4px 6px; }
+  .wb-tslot-name { overflow-wrap: anywhere; }
+  .wb-tslot-sub {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+}
+
+/* Inspector trait swap row (touch-friendly alternative to trait drag & drop). */
+.wb-insp-swap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.wb-insp-swap-label {
+  font: 650 11px/1.2 var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin-right: 2px;
+}
+.wb-insp-swap-chip { min-width: 28px; height: 22px; justify-content: center; padding: 0 5px; font-family: var(--font-mono); }
+
+/* ===== v4.2 touch targets (coarse pointers / <=720px viewports only) ===== */
+@media (pointer: coarse), (max-width: 720px) {
+  .wb-modebar { height: auto; min-height: 40px; }
+  .wb-mode-switch { height: auto; }
+  .wb-mode-btn { height: auto; min-height: 40px; padding: 0 12px; font-size: 11.5px; }
+  .wb-spec-chip { height: 36px; min-height: 36px; min-width: 36px; padding: 0 8px; }
+  .wb-head-more-btn { width: 36px; height: 36px; }
+  .wb-head .icon-btn, .wb-head-undo .wb-icon-btn { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
+  .wb-overview-checks { min-height: 36px; padding: 0 9px; }
+  .wb-row-grip { min-height: 40px; }
+  .wb-row-creature { min-height: 40px; }
+  .wb-slot-menu-btn.btn { width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0 !important; justify-content: center; }
+  .wb-slot-menu-item { height: auto; min-height: 40px; padding: 8px 10px; font-size: 12px; }
+  .wb-slot-menu-targets .chip { min-height: 36px; }
+  .wb-preset-chip { height: 36px; min-height: 36px; padding: 0 9px; font-size: 11.5px; }
+  .wb-gear-actions .btn { height: auto; min-height: 40px; }
+  .wb-syn-more.link-btn, .wb-artslot-sheet-link.link-btn { min-height: 36px; padding: 0 8px; display: inline-flex; align-items: center; }
+  .wb-acc-wrap .obs-acc-head { min-height: 40px; }
 }

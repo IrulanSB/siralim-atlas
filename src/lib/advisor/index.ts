@@ -9,4 +9,5 @@ export * from './measured';
 export * from './recommend';
 export * from './fixes';
 export * from './prefs';
+export * from './insights';
 export * from './util';

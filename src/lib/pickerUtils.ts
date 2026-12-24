@@ -971,18 +971,22 @@ export function creatureUsageMatches(entry: CreatureSearchEntry, usage: Creature
   }
 }
 
+export type CreatureSortField =
+  | 'name'
+  | 'total'
+  | 'hp'
+  | 'attack'
+  | 'intelligence'
+  | 'defense'
+  | 'speed'
+  | 'realm'
+  | 'trait';
+
+/** Every sort column is bidirectional (asc & desc); `auto` = relevance while searching, else name A–Z. */
 export type CreatureSortId =
   | 'auto'
-  | 'name-asc'
-  | 'total-desc'
-  | 'hp-desc'
-  | 'attack-desc'
-  | 'intelligence-desc'
-  | 'defense-desc'
-  | 'speed-desc'
-  | 'realm-asc'
-  | 'realm-desc'
-  | 'trait-asc';
+  | `${CreatureSortField}-asc`
+  | `${CreatureSortField}-desc`;
 
 export interface CreatureSortOption {
   id: CreatureSortId;
@@ -991,17 +995,42 @@ export interface CreatureSortOption {
 
 export const CREATURE_SORT_OPTIONS: readonly CreatureSortOption[] = [
   { id: 'auto', label: 'Relevance (auto)' },
-  { id: 'name-asc', label: 'Name A–Z' },
-  { id: 'total-desc', label: 'Total stats' },
-  { id: 'hp-desc', label: 'HP' },
-  { id: 'attack-desc', label: 'Attack' },
-  { id: 'intelligence-desc', label: 'Intelligence' },
-  { id: 'defense-desc', label: 'Defense' },
-  { id: 'speed-desc', label: 'Speed' },
+  { id: 'name-asc', label: 'Name (A → Z)' },
+  { id: 'name-desc', label: 'Name (Z → A)' },
+  { id: 'total-desc', label: 'Total stats (high → low)' },
+  { id: 'total-asc', label: 'Total stats (low → high)' },
+  { id: 'hp-desc', label: 'HP (high → low)' },
+  { id: 'hp-asc', label: 'HP (low → high)' },
+  { id: 'attack-desc', label: 'Attack (high → low)' },
+  { id: 'attack-asc', label: 'Attack (low → high)' },
+  { id: 'intelligence-desc', label: 'Intelligence (high → low)' },
+  { id: 'intelligence-asc', label: 'Intelligence (low → high)' },
+  { id: 'defense-desc', label: 'Defense (high → low)' },
+  { id: 'defense-asc', label: 'Defense (low → high)' },
+  { id: 'speed-desc', label: 'Speed (high → low)' },
+  { id: 'speed-asc', label: 'Speed (low → high)' },
   { id: 'realm-asc', label: 'Realm Depth (early → deep)' },
   { id: 'realm-desc', label: 'Realm Depth (deep → early)' },
-  { id: 'trait-asc', label: 'Trait A–Z' },
+  { id: 'trait-asc', label: 'Trait (A → Z)' },
+  { id: 'trait-desc', label: 'Trait (Z → A)' },
 ];
+
+/** True for every sort id offered by the creature picker (unknown/stale ids fall back to `auto`). */
+export function isCreatureSortId(value: unknown): value is CreatureSortId {
+  return typeof value === 'string' && CREATURE_SORT_OPTIONS.some((o) => o.id === value);
+}
+
+/** Normalize stored/legacy sort ids (e.g. bare `name`, `total`, `realm`) to a current bidirectional id. */
+export function normalizeCreatureSortId(value: unknown): CreatureSortId {
+  if (typeof value !== 'string' || !value) return 'auto';
+  if (isCreatureSortId(value)) return value;
+  const bare = value.toLowerCase();
+  if (bare === 'relevance') return 'auto';
+  if ((CREATURE_SORT_OPTIONS as readonly { id: string }[]).some((o) => o.id === `${bare}-asc`)) {
+    return `${bare}-asc` as CreatureSortId;
+  }
+  return 'auto';
+}
 
 export function compareCreatureName(a: CreatureSearchEntry, b: CreatureSearchEntry): number {
   return a.nameLower.localeCompare(b.nameLower) || a.name.localeCompare(b.name) || a.order - b.order;
@@ -1071,7 +1100,11 @@ export function filterCreatureEntries(
   return out;
 }
 
-/** Second pass: sort filtered rows. Relevance applies when searching with the `auto` sort. */
+/**
+ * Second pass: sort filtered rows. Relevance applies when searching with the
+ * `auto` sort. Every named sort column supports both directions (`-asc` / `-desc`);
+ * unknown or legacy ids degrade gracefully (bare `name` → name-asc, else name A–Z).
+ */
 export function sortCreatureRows(
   rows: { entry: CreatureSearchEntry; score: number }[],
   sortId: CreatureSortId,
@@ -1079,32 +1112,39 @@ export function sortCreatureRows(
 ): { entry: CreatureSearchEntry; score: number }[] {
   const list = rows.slice();
   const byName = (a: { entry: CreatureSearchEntry }, b: { entry: CreatureSearchEntry }) => compareCreatureName(a.entry, b.entry);
-  if (searching && (sortId === 'auto' || (sortId as string) === 'relevance')) {
+  const normalized = normalizeCreatureSortId(sortId);
+  if (searching && (normalized === 'auto' || (sortId as string) === 'relevance')) {
     return list.sort((a, b) => b.score - a.score || byName(a, b));
   }
-  switch (sortId) {
-    case 'name-asc':
-      return list.sort(byName);
-    case 'total-desc':
-      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.total, 'desc'));
-    case 'hp-desc':
-      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.hp, 'desc'));
-    case 'attack-desc':
-      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.attack, 'desc'));
-    case 'intelligence-desc':
-      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.intelligence, 'desc'));
-    case 'defense-desc':
-      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.defense, 'desc'));
-    case 'speed-desc':
-      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.speed, 'desc'));
-    case 'realm-asc':
-      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.realmDepth, 'asc'));
-    case 'realm-desc':
-      return list.sort((a, b) => compareCreatureMetric(a.entry, b.entry, (e) => e.realmDepth, 'desc'));
-    case 'trait-asc':
-      return list.sort((a, b) => a.entry.traitNameLower.localeCompare(b.entry.traitNameLower)
-        || a.entry.traitName.localeCompare(b.entry.traitName)
-        || byName(a, b));
+  const match = /^([a-z]+)-(asc|desc)$/.exec(normalized);
+  const field = match?.[1] ?? '';
+  const direction: 'asc' | 'desc' = match?.[2] === 'desc' ? 'desc' : 'asc';
+  const metric = (pick: (e: CreatureSearchEntry) => number | null) => list.sort(
+    (a, b) => compareCreatureMetric(a.entry, b.entry, pick, direction),
+  );
+  switch (field) {
+    case 'name':
+      return list.sort((a, b) => (direction === 'desc' ? -byName(a, b) : byName(a, b)));
+    case 'total':
+      return metric((e) => e.total);
+    case 'hp':
+      return metric((e) => e.hp);
+    case 'attack':
+      return metric((e) => e.attack);
+    case 'intelligence':
+      return metric((e) => e.intelligence);
+    case 'defense':
+      return metric((e) => e.defense);
+    case 'speed':
+      return metric((e) => e.speed);
+    case 'realm':
+      return metric((e) => e.realmDepth);
+    case 'trait':
+      return list.sort((a, b) => {
+        const cmp = a.entry.traitNameLower.localeCompare(b.entry.traitNameLower)
+          || a.entry.traitName.localeCompare(b.entry.traitName);
+        return (direction === 'desc' ? -cmp : cmp) || byName(a, b);
+      });
     case 'auto':
     default:
       return list.sort(byName);

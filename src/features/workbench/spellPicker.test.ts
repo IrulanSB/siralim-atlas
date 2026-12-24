@@ -84,8 +84,11 @@ describe('buildSpellPickerConfig', () => {
       'New in 2.0', 'Low charges (≤5)', 'Auto-cast only', 'Ultimate',
     ]);
     expect(cfg.sortOptions.map((o) => o.id)).toEqual([
-      'recommended', 'name-asc', 'damage-desc', 'charges-desc', 'charges-asc', 'name-desc',
+      'recommended', 'name-asc', 'name-desc', 'damage-desc', 'damage-asc',
+      'charges-desc', 'charges-asc', 'new-desc', 'new-asc',
     ]);
+    // Both directions are present and carry explicit direction labels.
+    expect(cfg.sortOptions.find((o) => o.id === 'damage-asc')!.label).toMatch(/low → high/);
 
     const byId = cfg.byId;
     const matching = cfg.quickFilters.find((f) => f.id === 'class-match')!;

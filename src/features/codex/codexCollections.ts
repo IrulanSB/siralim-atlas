@@ -203,7 +203,11 @@ export function scenarioConfidenceLabel(confidence: ScenarioDef['confidence']): 
   return confidenceLabel(confidence) ?? 'Profile';
 }
 
-export const SCENARIO_SORTS = ['name', 'depth', 'category'] as const;
+/* Each scenario column sorts in both directions; the historical ids (name, depth,
+   category) keep their original direction so old deep links still work. */
+export const SCENARIO_SORTS = [
+  'name', 'name-desc', 'depth', 'depth-desc', 'category', 'category-desc',
+] as const;
 export type ScenarioSort = (typeof SCENARIO_SORTS)[number];
 
 export function isScenarioSort(value: string | null | undefined): value is ScenarioSort {
@@ -212,8 +216,11 @@ export function isScenarioSort(value: string | null | undefined): value is Scena
 
 export const SCENARIO_SORT_LABELS: Readonly<Record<ScenarioSort, string>> = {
   name: 'Name A–Z',
-  depth: 'Realm depth',
-  category: 'Category',
+  'name-desc': 'Name Z–A',
+  depth: 'Realm depth low → high',
+  'depth-desc': 'Realm depth high → low',
+  category: 'Category (Realm → False God)',
+  'category-desc': 'Category (False God → Realm)',
 };
 
 const SCENARIO_CATEGORY_ORDER: Readonly<Record<ScenarioDef['category'], number>> = {
@@ -221,18 +228,26 @@ const SCENARIO_CATEGORY_ORDER: Readonly<Record<ScenarioDef['category'], number>>
 };
 
 export function compareScenarioSort(a: ScenarioDef, b: ScenarioDef, sort: ScenarioSort): number {
-  if (sort === 'depth') {
-    const da = a.realmDepth ?? Number.POSITIVE_INFINITY;
-    const db = b.realmDepth ?? Number.POSITIVE_INFINITY;
-    if (da !== db) return da - db;
+  if (sort === 'depth' || sort === 'depth-desc') {
+    const aMissing = a.realmDepth == null || !Number.isFinite(a.realmDepth);
+    const bMissing = b.realmDepth == null || !Number.isFinite(b.realmDepth);
+    if (aMissing || bMissing) {
+      if (aMissing && bMissing) return compareText(a.name, b.name);
+      return aMissing ? 1 : -1; /* missing depth always sorts last */
+    }
+    const da = a.realmDepth as number;
+    const db = b.realmDepth as number;
+    if (da !== db) return sort === 'depth-desc' ? db - da : da - db;
     return compareText(a.name, b.name);
   }
-  if (sort === 'category') {
+  if (sort === 'category' || sort === 'category-desc') {
     const ca = SCENARIO_CATEGORY_ORDER[a.category] ?? 99;
     const cb = SCENARIO_CATEGORY_ORDER[b.category] ?? 99;
-    if (ca !== cb) return ca - cb;
+    const delta = sort === 'category-desc' ? cb - ca : ca - cb;
+    if (delta !== 0) return delta;
     return compareText(a.name, b.name);
   }
+  if (sort === 'name-desc') return compareText(b.name, a.name);
   return compareText(a.name, b.name);
 }
 
